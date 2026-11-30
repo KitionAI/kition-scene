@@ -157,8 +157,15 @@ export function NumberBox({ label, value, min, max, step, precision, unit, disab
     const field = element.current
     if (!field) return undefined
     fields.set(field, self.current)
+    // A press on the label scrubs; WebKit may take a drag from it for a drag of its text (with
+    // Ctrl held, for one), which ends the scrub and drops the label's text into the box.
+    const noTextDrag = (event: DragEvent) => {
+      if (event.target instanceof Element && event.target.closest('.kui-number-field-label')) event.preventDefault()
+    }
+    field.addEventListener('dragstart', noTextDrag)
     return () => {
       fields.delete(field)
+      field.removeEventListener('dragstart', noTextDrag)
     }
     // The field's element and the actions' object stay the same for the field's life.
     // eslint-disable-next-line react-hooks/exhaustive-deps

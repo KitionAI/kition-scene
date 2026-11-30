@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-play-first-frame
+feature: scene.editor.fields-animation
+intent: >-
+  Playback opens on the frame it began at. Its first tick can carry a time stamp from a little
+  before the click on Play (Chromium handles the click within the animation frame the tick runs
+  in); that time counts as none. Before, it counted as minus one frame, so playback opened on the
+  range's last frame and went round: once on the CI runner, web/tests/flow.mjs read frame 2 after
+  Play from frame 1.
+layer: gate
+source:
+  kind: probe
+  from: the kit's CI, test:flow, first attempt (play advances the frames - 2)
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/flow.mjs, chromium] }
+  - exec: { cmd: [node, web/tests/flow.mjs, webkit] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+tags: [browser]
+requires: [chromium, webkit]
+since: "2026-11-29"
+timeout_s: 600

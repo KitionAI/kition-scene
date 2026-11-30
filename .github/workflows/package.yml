@@ -1,0 +1,39 @@
+name: Package
+
+# Builds this kit's package on GitHub and publishes it on npm (@kition/scene and
+# @kition/scene-<platform>), with Kition's reusable workflow (KitionAI/kition,
+# .github/workflows/kit-package.yml; docs/kits.md, section 4b, there). Releasing is a maintainer's
+# step: only a maintainer starts it, by hand (gh workflow run package.yml). A version npm already
+# holds is never published again.
+# The input `scope` publishes to another npm scope for a rehearsal (for example @kitionstage, as
+# @kitionstage/scene and @kitionstage/scene-<platform>), with the secret NPM_TOKEN_STAGE; the input
+# `platforms` limits a run to the platforms it names.
+
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: The npm scope to publish to (another scope than @kition is a rehearsal, with the secret NPM_TOKEN_STAGE)
+        required: false
+        default: '@kition'
+        type: string
+      platforms:
+        description: Only these platforms (separated by commas); empty for every platform
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  package:
+    uses: KitionAI/kition/.github/workflows/kit-package.yml@main
+    with:
+      kit: scene
+      scope: ${{ inputs.scope }}
+      platforms: ${{ inputs.platforms }}
+    secrets:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      NPM_TOKEN_STAGE: ${{ secrets.NPM_TOKEN_STAGE }}

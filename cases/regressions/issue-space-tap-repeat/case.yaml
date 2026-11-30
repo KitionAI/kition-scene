@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-space-tap-repeat
+feature: scene.editor.fields-animation
+intent: >-
+  A tap of Space pauses playback every time: test:fields's "a second tap pauses" failed once in CI on Chromium and passed on rerun. The pause is the one press test:fields makes
+  while playback runs, and Playwright sends a key's up only once the page has handled its down, so
+  with the page busy drawing playback its press could last longer than a tap (250 ms by the events'
+  time stamps), which the editor rightly takes for a hold. web/tests/space-tap-repeat.mjs taps
+  Space to play and again to pause, up to 15 rounds on Chromium and on WebKit within a time budget,
+  telling taps from holds by the time stamps the editor reads (web/tests/space-tap.mjs, which
+  test:fields uses too), asserts the play state after each tap, and prints how long the presses
+  made during playback lasted and how many were holds.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: Kition Scene CI on GitHub's Linux runners (web/tests/fields.mjs)
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/space-tap-repeat.mjs, chromium] }
+  - exec: { cmd: [node, web/tests/space-tap-repeat.mjs, webkit] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+tags: [browser]
+requires: [chromium, webkit]
+since: "2026-11-29"
+timeout_s: 600

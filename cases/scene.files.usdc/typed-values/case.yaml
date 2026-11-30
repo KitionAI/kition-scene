@@ -1,0 +1,32 @@
+format: 1
+id: scene.files.usdc/typed-values
+feature: scene.files.usdc
+intent: Binary USD keeps declared numeric precision, arrays, quaternion component order, uniform and custom qualifiers, connection and relationship targets, nested boolean custom data, schema lists, and time samples as recorded in typed.stage.json.
+layer: gate
+dimension: fidelity
+source:
+  kind: probe
+  from: crates/formats/usd/tests/fixtures/usdc/typed.stage.json
+  license: owned
+  note: The synthetic typed.usda input and its expected stage report typed.stage.json.
+input:
+  - repo:crates/formats/usd/tests/fixtures/usdc/typed.usda
+steps:
+  - cargo-test:
+      package: kition-scene-usd
+      test: usdc_write
+      filter: binary_values_match_the_reference_stage_report
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+reference:
+  - id: openusd-values
+    tool: UPSTREAM
+    version: "committed fixture"
+    platform: macOS
+    made: "2026-10-30"
+    how: crates/formats/usd/tests/fixtures/usdc/typed.stage.json records each authored property's type, variability, custom flag, default, connections, targets, every sample, authored custom data and schema lists of typed.usda.
+    kind: external
+since: "2026-11-17"
+timeout_s: 60

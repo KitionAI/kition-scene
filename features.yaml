@@ -1,0 +1,690 @@
+format: 1
+kit: scene
+updated: "2026-11-23"
+gate_budget_s: 600
+protected:
+  - bindings/wasm/tests/fixtures/released-0.17.0.kscene
+  - crates/engine/physics/tests/fixtures/effector-weights-reference.json
+  - crates/engine/nodes/tests/fixtures/spline-types-reference.json
+  - crates/engine/nodes/tests/fixtures/spline-types-consumers-reference.json
+  - crates/engine/nodes/tests/fixtures/spline-types-vector-reference.json
+  - crates/engine/nodes/tests/fixtures/spline-types-boundary-reference.json
+  - crates/formats/usd/tests/fixtures/sensor-fit-boundary.json
+  - crates/engine/model/tests/fixtures/sensor-fit-extreme-reference.json
+  - crates/engine/model/tests/fixtures/sensor-fit-reference.json
+  - crates/formats/blend/tests/fixtures/sensor-fit.blend
+  - crates/formats/blend/tests/fixtures/sensor-fit-formats.json
+  - bindings/wasm/tests/fixtures/released-0.16.0.kscene
+  - crates/engine/particles/tests/fixtures/boids-*.json
+  - crates/engine/physics/tests/fixtures/motors-reference.json
+  - bindings/wasm/tests/fixtures/released-0.15.0.kscene
+  - crates/engine/model/tests/fixtures/multires-recovery-reference.json
+  - crates/render/trace/tests/fixtures/viewport-projections/**
+  - crates/engine/model/tests/fixtures/unwrap-*.json
+  - crates/engine/model/tests/fixtures/nla-groups-reference.json
+  - crates/engine/model/tests/fixtures/nla-groups-move-reference.json
+  - bindings/wasm/tests/fixtures/released-0.13.0.kscene
+  - crates/formats/usd/tests/fixtures/usdc/**
+features:
+  - id: scene.mesh.smooth-by-angle
+    title: Shade Smooth by Angle (split normals at sharp edges)
+    dimension: [function, fidelity, conversion]
+    priority: P1
+    status: has
+    commands: [object.shadeSmoothByAngle, object.shadeSmooth, object.shadeFlat]
+    paths: [crates/engine/model/src/mesh.rs, crates/engine/model/src/tangents.rs, crates/kdm/kdm-model/src/mesh_blob.rs, crates/render/raster/src/cache.rs, crates/render/raster/src/lib.rs, crates/render/trace/src/lib.rs, bindings/wasm/src/gl.rs, crates/formats/exchange/src/gltf.rs, crates/formats/fbx/src/export.rs, crates/formats/usd/src/export.rs, web/src/SidePanel.tsx]
+    target: Blender
+    gap: The angle is a mesh setting rather than a Smooth by Angle modifier or marked sharp edges; no Keep Sharp Edges option, and imports do not read sharp edges. Normals are area-weighted, as plain smooth shading here.
+    cases: [scene.mesh.smooth-by-angle/split-normals]
+    since: "2026-11-17"
+  - id: scene.render.ambient-occlusion
+    title: Ambient occlusion settings for fast renders
+    dimension: [function, fidelity]
+    priority: P1
+    status: has
+    commands: [render.set, render.image]
+    paths: [crates/engine/model/src/scene.rs, crates/render/raster/src/lib.rs, crates/render/raster/src/ao.rs, bindings/wasm/src/commands.rs, web/src/SidePanel.tsx]
+    target: Blender
+    gap: Screen-space estimate from the depth picture; the automatic distance (6 % of the scene's diagonal, 0.05 to 2 m) is the default, so existing renders keep their look; no fixed default distance. No bent normals or bounce approximation; path-traced renders ignore these settings.
+    cases: [scene.render.ambient-occlusion/settings]
+    since: "2026-11-17"
+  - id: scene.render.color-management
+    title: Colour management of renders (view transform, look, exposure)
+    dimension: [function, fidelity]
+    priority: P1
+    status: has
+    commands: [render.set, render.image, render.trace.start]
+    paths: [crates/engine/model/src/color.rs, crates/render/raster/src/lib.rs, crates/render/trace/src/lib.rs, bindings/wasm/src/commands_compositor.rs, bindings/wasm/src/commands_render.rs, web/src/SidePanel.tsx]
+    target: Blender
+    gap: Standard is the default. AgX is a published polynomial approximation; no Filmic, False Color, Raw, display gamma, white balance, or curves. Only the rendered viewport and final renders are colour managed, not the material view.
+    cases: [scene.render.color-management/view-transforms]
+    since: "2026-11-17"
+  - id: scene.nodes.spline-types
+    title: Geometry-node Catmull-Rom and NURBS splines
+    dimension: [function, fidelity, conversion, robustness, performance]
+    priority: P1
+    status: has
+    commands: [node.describe, node.addNode, node.setValue, node.link]
+    paths: [crates/engine/nodes/src/**, crates/engine/model/src/node_tree.rs, web/src/NodeEditor.tsx, web/src/NodeEditorStrings.ts]
+    target: Blender
+    gap: NURBS to Bezier requires cubic Bezier knots from a prior Bezier or Catmull-Rom conversion and equal positive weights; other NURBS must be resampled to Poly first. NURBS order is limited to 16, weights to 100000000, and new spline coordinates, radius and tilt to magnitude 1000000000000. No custom knot vectors or object-curve type changes.
+    cases: [scene.nodes.spline-types/reference-and-commands, scene.nodes.spline-types/editor-flow, regressions/issue-spline-types-vector-trim]
+    since: "2026-11-17"
+  - id: scene.physics.effector-weights
+    title: Independent cloth and soft-body field weights
+    dimension: [function, fidelity, conversion, robustness]
+    priority: P1
+    status: has
+    commands: [physics.cloth.add, physics.cloth.set, physics.softBody.add, physics.softBody.set, physics.bake, physics.bakeStep, physics.free]
+    paths: [crates/engine/model/src/physics_weights.rs, crates/engine/model/src/physics.rs, crates/engine/physics/src/bake.rs, crates/engine/physics/src/cloth.rs, crates/engine/physics/src/soft.rs, bindings/wasm/src/commands_field_weights.rs, bindings/wasm/src/commands_physics.rs, bindings/wasm/src/described.rs, web/src/EffectorWeights.tsx, web/src/PhysicsInfo.ts, web/src/PhysicsPanel.tsx, web/src/PhysicsPanel.css]
+    target: Blender
+    gap: Cloth and soft bodies only, for the five existing field kinds; weight-transfer identities match the reference values while the existing solvers retain their trajectory and flow limitations. No particle, hair, rigid-world, fluid, collection-filter or unsupported-field weights.
+    cases: [scene.physics.effector-weights/reference-and-round-trip, scene.physics.effector-weights/editor-flow, scene.physics.effector-weights/released-spline-editing, regressions/issue-effector-weights-extreme, regressions/issue-effector-weights-grid, regressions/issue-effector-weights-schema, regressions/issue-effector-weights-failure-ui]
+    since: "2026-11-17"
+  - id: scene.camera.sensor-fit
+    title: Camera sensor fit and sensor height
+    dimension: [function, fidelity, conversion, robustness]
+    priority: P1
+    status: has
+    commands: [camera.set]
+    paths: [crates/engine/model/src/scene.rs, crates/render/raster/src/view.rs, crates/render/raster/src/lib.rs, crates/formats/blend/src/lib.rs, crates/formats/exchange/src/gltf.rs, crates/formats/fbx/src/**, crates/formats/usd/src/**, bindings/wasm/src/commands.rs, bindings/wasm/src/commands_compositor.rs, bindings/wasm/src/gl.rs, bindings/wasm/src/inspect.rs, web/src/SidePanel.tsx]
+    target: Blender
+    gap: Square pixels only. Exchange formats preserve the fitted frame at matching output aspect, not the editable fit policy or original sensor identity; FBX import retains its existing focal-length limits. Orthographic apertures are written in native USD units (tenths of a scene unit, as the USD specification defines them).
+    cases: [scene.camera.sensor-fit/reference-and-round-trip, scene.camera.sensor-fit/editor-flow, regressions/issue-sensor-fit-defocus, regressions/issue-sensor-fit-extreme, regressions/issue-sensor-fit-fbx-gate, regressions/issue-sensor-fit-picking, regressions/issue-sensor-fit-portrait-usd]
+    since: "2026-11-17"
+  - id: scene.particles.boids
+    title: Airborne boids with averaged steering rules
+    dimension: [function, fidelity, conversion, robustness, performance]
+    priority: P1
+    status: has
+    commands: [particle.add, particle.set, particle.stats, particle.convert]
+    paths: [crates/engine/particles/src/boids.rs, crates/engine/particles/src/settings.rs, crates/engine/particles/src/sim.rs, crates/engine/model/src/particles.rs, crates/kdm/kdm-model/src/repair.rs, bindings/wasm/src/commands_boids.rs, bindings/wasm/src/commands_particles.rs, web/src/Boids.tsx, web/src/Particles.tsx]
+    target: Blender
+    gap: Average airborne Goal/Avoid/Separate/Flock only; at-rest births, current target snapshots, bounded neighborhoods and deterministic turns (no seed-dependent turn state); no ground, scene forces, collisions, volume emission or cross-system flocking.
+    cases: [scene.particles.boids/reference-and-round-trip, scene.particles.boids/editor-flow, scene.particles.boids/released-camera-framing, regressions/issue-boids-fractional-events, regressions/issue-boids-rule-target, regressions/issue-boids-schema]
+    since: "2026-11-17"
+  - id: scene.sculpt.multires-recovery
+    title: Multiresolution Unsubdivide and Rebuild Subdivisions
+    dimension: [function, fidelity, conversion, robustness]
+    priority: P1
+    status: has
+    commands: [multires.unsubdivide, multires.rebuildSubdivisions]
+    paths: [crates/engine/model/src/multires*, bindings/wasm/src/commands_multires.rs, web/src/SculptPanel.tsx]
+    target: Blender
+    gap: Complete manifold quad subdivisions with an identifying corner or extraordinary vertex per component only; up to six levels, 100000 base faces and 250000 highest-level faces. Nonlinear UV detail, groups, shape keys, masks, face sets, hiding, seams and pins are refused. Intermediate recovered surfaces are not guaranteed to match the reference levels.
+    cases: [scene.sculpt.multires-recovery/reference-and-round-trip, scene.sculpt.multires-recovery/editor-flow]
+    since: "2026-11-17"
+  - id: scene.animation.nla-groups
+    title: NLA transition and meta strips
+    dimension: [function, fidelity, conversion]
+    priority: P1
+    status: has
+    commands: [nla.addTransition, nla.makeMeta, nla.dissolveMeta, nla.setStrip]
+    paths: [crates/engine/model/src/nla*, crates/kdm/kdm-model/src/read.rs, crates/kdm/kdm-model/src/repair.rs, bindings/wasm/src/commands_nla.rs, web/src/NlaEditor.tsx]
+    target: Blender
+    gap: Editing children inside a meta requires ungrouping it first.
+    cases: [scene.animation.nla-groups/reference-and-round-trip, regressions/issue-nla-groups-endpoint]
+    since: "2026-11-17"
+  - id: scene.animation.keyframes
+    title: Keyframe insertion through the command bridge
+    dimension: [function, performance]
+    priority: P0
+    status: has
+    commands: [animation.insertKey]
+    paths: [crates/kdm/kdm-model/src/write.rs]
+    cases: [regressions/issue-anim-insertkey-cost, scene.animation.keyframes/save-reopen]
+    since: "2026-11-17"
+  - id: scene.animation.limits
+    title: F-curve Limits modifier
+    dimension: [function, fidelity, conversion]
+    priority: P1
+    status: has
+    commands: [graph.addModifier, graph.setModifier, graph.removeModifier]
+    paths: [crates/engine/model/src/fmodifier.rs, web/src/FModifierPanel.tsx]
+    target: Blender
+    cases: [scene.animation.limits/reference-and-round-trip]
+    since: "2026-11-17"
+  - id: scene.agent.observe
+    title: An agent reads the scene and places objects from it
+    dimension: [ai]
+    priority: P0
+    status: has
+    requirements: [AX13]
+    cases: [scene.agent.observe/under-the-light]
+    since: "2026-11-17"
+  - id: scene.agent.act
+    title: An agent replaces a material (assign, then delete the old one)
+    dimension: [ai]
+    priority: P0
+    status: has
+    requirements: [AX13]
+    cases: [scene.agent.act/red-material, regressions/issue-deterministic-save]
+    since: "2026-11-17"
+  - id: scene.agent.recover
+    title: An agent fixes what the check reports
+    dimension: [ai]
+    priority: P0
+    status: has
+    requirements: [AX13]
+    cases: [scene.agent.recover/inside-out, regressions/issue-unknown-params]
+    since: "2026-11-17"
+  - id: scene.agent.conversation
+    title: An agent builds a modifier stack over a conversation
+    dimension: [ai]
+    priority: P1
+    status: has
+    requirements: [AX13]
+    cases: [scene.agent.conversation/modifier-stack]
+    since: "2026-11-17"
+  - id: scene.agent.preview
+    title: An agent previews the scene from a named view or a camera at a time, in a pass, or a sheet of views or times, whatever the editor shows
+    dimension: [ai]
+    priority: P1
+    status: has
+    commands: [file.render]
+    paths: [bindings/wasm/src/render.rs, crates/render/raster/src/label.rs, crates/render/raster/src/view.rs, bindings/headless/src/main.rs, kit.json, agent/guide.md]
+    cases: [scene.agent.preview/explicit-view, scene.agent.preview/headless-agent-view]
+    since: "2026-11-17"
+  - id: scene.agent.context
+    title: An agent's call names the objects, time and mesh elements it acts on, and leaves the editor's selection, active object, mode, current frame and viewport as they were
+    dimension: [ai]
+    priority: P0
+    status: has
+    commands: [material.assign, animation.insertKey, mesh.extrude, select.objects, mode.set, frame.set]
+    paths: [bindings/wasm/src/lib.rs, bindings/wasm/src/acts.rs, bindings/wasm/src/reads.json, bindings/wasm/src/context.rs, bindings/wasm/src/commands.rs, bindings/headless/src/main.rs, bindings/headless/tests/context.rs, bindings/wasm/tests/context.rs, bindings/wasm/tests/acts.rs]
+    requirements: [AX13]
+    cases: [scene.agent.context/explicit-call-context, scene.agent.context/reads-declared, scene.agent.context/three-objects-one-run, regressions/issue-inspect-editor-state]
+    since: "2026-11-17"
+  - id: scene.agent.ids
+    title: One id space at the agent's tools; the scene in memory is the scene its saved file opens as
+    dimension: [ai]
+    priority: P0
+    status: has
+    commands: [object.rename, object.hide, material.assign]
+    paths: [crates/kdm/kdm-model/model/schema.json, crates/kdm/kdm-model/src/repair.rs, bindings/wasm/src/params.rs, bindings/wasm/src/lib.rs, bindings/headless/tests/ids.rs, bindings/wasm/tests/saved.rs, crates/kdm/kdm-model/tests/tool_ids.rs, bindings/wasm/tests/typed_failure.rs]
+    requirements: [AX13]
+    cases: [scene.agent.ids/one-id-space, scene.agent.ids/tool-ids-in-replicas, scene.agent.ids/in-memory-is-saved, scene.agent.ids/model-reply-names, regressions/issue-saved-multires, regressions/issue-receipt-keys, regressions/issue-digit-names]
+    since: "2026-11-17"
+  - id: scene.agent.places
+    title: World points, element indexes and names are places; a write by them is refused after others changed what they name
+    dimension: [ai]
+    priority: P0
+    status: has
+    commands: [mesh.extrude, object.rename]
+    paths: [bindings/wasm/src/place.rs, bindings/wasm/src/commands.rs, crates/kdm/kdm-model/model/schema.json, bindings/headless/tests/outside.rs, bindings/wasm/tests/places.rs, agent/guide.md]
+    requirements: [AX13]
+    cases: [scene.agent.places/place-premise, scene.agent.places/outside-changes]
+    since: "2026-11-17"
+  - id: scene.agent.receipts
+    title: Compact equal-offset receipts and carried world transforms
+    dimension: [ai]
+    priority: P1
+    status: has
+    commands: [object.translate, object.rotate, object.scale]
+    paths: [bindings/wasm/src/lib.rs, bindings/wasm/src/place.rs, bindings/headless/tests/premise_guards.rs, bindings/headless/tests/ids.rs, bindings/headless/tests/outside.rs, agent/guide.md]
+    requirements: [AX13]
+    cases: [scene.agent.receipts/compact-and-carried]
+    since: "2026-11-17"
+  - id: scene.agent.premises
+    title: Each call holds what it reads or replaces, for every write command; object parameters are marked; derived topology and bounds
+    dimension: [ai]
+    priority: P0
+    status: has
+    commands: [object.translate, object.rename, object.hide, material.assign, material.set, modifier.set, constraint.set, vertexGroup.assign, animation.insertKey, light.set, camera.set, object.parent, mesh.extrude]
+    paths: [bindings/wasm/src/place.rs, bindings/wasm/src/rests.rs, bindings/wasm/src/reads.json, bindings/wasm/src/params.rs, bindings/wasm/src/lib.rs, bindings/wasm/src/commands_drivers.rs, bindings/wasm/src/commands_nodes.rs, crates/kdm/kdm-model/model/schema.json, bindings/headless/tests/premises.rs, bindings/headless/tests/premise_guards.rs, bindings/wasm/tests/object_params.rs, bindings/wasm/tests/saved.rs, bindings/wasm/src/collab.rs, bindings/wasm/src/context.rs, bindings/wasm/tests/reread.rs, agent/guide.md]
+    requirements: [AX13]
+    cases: [scene.agent.premises/per-call, scene.agent.premises/object-parameters, scene.agent.premises/independent-reading, scene.agent.premises/independent-writes, scene.agent.places/outside-changes, regressions/issue-premise-guards, regressions/issue-premise-guarded-references, regressions/issue-premise-names, regressions/issue-premise-bounds-destinations, regressions/issue-file-reread, regressions/issue-driven-value-sources, regressions/issue-session-object-held]
+    since: "2026-11-17"
+  - id: scene.files.usdc
+    title: Export binary USD layers with typed scene data
+    dimension: [conversion, function, fidelity, robustness, performance]
+    priority: P1
+    status: has
+    commands: [file.export]
+    paths:
+      - crates/formats/usd/src/**
+      - bindings/wasm/src/formats.rs
+      - web/src/App.tsx
+    cases:
+      - scene.files.usdc/reference-round-trip
+      - scene.files.usdc/editor-export
+      - scene.files.usdc/typed-values
+      - scene.files.usdc/table-compression
+    since: "2026-11-17"
+  - id: scene.viewport.rendered
+    title: Progressive rendered shading in the viewport
+    dimension: [function, fidelity, performance, conversion]
+    priority: P1
+    status: has
+    commands: [view.shading, view.rendered, view.renderedStep]
+    paths: [crates/render/trace/src/**, crates/render/raster/src/**, bindings/wasm/src/viewport_trace.rs, web/src/RenderedViewport.tsx]
+    target: Blender
+    gap: CPU previews use at most 512 pixels per side and 256 samples; motion blur and compositing are final-render features.
+    cases: [scene.viewport.rendered/engine-and-reference, scene.viewport.rendered/editor-progress, regressions/issue-3]
+    since: "2026-11-17"
+  - id: scene.uv.minimum-stretch
+    title: Minimum-stretch UV unwrapping
+    dimension: [function, fidelity, conversion, robustness]
+    priority: P1
+    status: has
+    commands: [uv.unwrap]
+    paths: [crates/engine/model/src/minimum_stretch.rs, crates/engine/model/src/unwrap.rs, bindings/wasm/src/commands_uvedit.rs, web/src/UvEditor.tsx]
+    target: Blender
+    gap: Importance weights and optional flips are not exposed. Nondegenerate orientable charts are required; a noninjective pinned initialization is rejected. At most 128 islands and 20000 chart vertices per operation.
+    cases: [scene.uv.minimum-stretch/reference-and-atomicity]
+    since: "2026-11-17"
+  - id: scene.uv.live-unwrap
+    title: Live relaxation while pinned UVs move
+    dimension: [function, fidelity, conversion, robustness]
+    priority: P1
+    status: has
+    commands: [uv.liveUnwrap, uv.preview, uv.translate, uv.rotate, uv.scale]
+    paths: [crates/engine/model/src/unwrap.rs, bindings/wasm/src/commands_uvedit.rs, bindings/wasm/src/lib.rs, web/src/UvEditor.tsx]
+    target: Blender
+    gap: UV selection remains synchronized with the mesh. Live unwrap is the UV Editor option; automatic seam or mesh-edit unwrapping in the 3D viewport is not implemented.
+    cases: [scene.uv.live-unwrap/commands-and-reference, scene.uv.live-unwrap/editor-flow, regressions/issue-uv-rendered-preview]
+    since: "2026-11-17"
+  - id: scene.physics.motors
+    title: Rigid body constraint motors
+    dimension: [function, fidelity, conversion, robustness]
+    priority: P1
+    status: has
+    commands: [physics.constraint.add, physics.constraint.set, physics.constraint.connect, physics.bake]
+    paths: [crates/engine/model/src/physics.rs, crates/engine/physics/src/joint.rs, bindings/wasm/src/commands_physics.rs, web/src/PhysicsLinks.tsx]
+    target: Blender
+    gap: Motor targets are static settings; animated target velocities and maximum impulses are not exposed.
+    cases: [scene.physics.motors/reference-and-round-trip, scene.physics.motors/editor-controls, scene.physics.motors/released-sculpt-recovery]
+    since: "2026-11-17"
+  - id: scene.object.basics
+    title: Add cubes, cylinders and spheres, delete objects, and place, turn and size them
+    dimension: [function, conversion, data-safety]
+    priority: P0
+    status: has
+    commands: [object.addCube, object.addCylinder, object.addUvSphere, object.transform, edit.delete]
+    paths: [bindings/wasm/src/commands.rs, crates/engine/model/src/scene.rs, bindings/wasm/tests/round_trip.rs]
+    target: Blender
+    cases: [scene.object.basics/save-reopen, regressions/issue-delete-named-objects, regressions/issue-delete-object-references, regressions/issue-object-info-deleted-object, regressions/issue-outliner-delete-save, regressions/issue-object-kind-surface]
+    since: "2026-11-17"
+  - id: scene.material.basics
+    title: Make, rename, colour and assign materials (roughness, transmission, IOR)
+    dimension: [function, conversion, data-safety]
+    priority: P0
+    status: has
+    commands: [material.new, material.set, material.assign]
+    paths: [bindings/wasm/src/commands.rs, bindings/wasm/tests/round_trip.rs]
+    target: Blender
+    cases: [scene.material.basics/save-reopen]
+    since: "2026-11-17"
+  - id: scene.modifier.basics
+    title: Add, change and reorder modifiers (subdivision, bevel, mirror)
+    dimension: [function, conversion, data-safety]
+    priority: P0
+    status: has
+    commands: [modifier.add, modifier.set, modifier.move]
+    paths: [bindings/wasm/src/commands.rs, bindings/wasm/tests/round_trip.rs]
+    target: Blender
+    cases: [scene.modifier.basics/save-reopen, regressions/issue-armature-modifier-operand]
+    since: "2026-11-17"
+  - id: scene.mesh.basics
+    title: Select faces in edit mode, inset and extrude them
+    dimension: [function, conversion, data-safety]
+    priority: P0
+    status: has
+    commands: [mesh.select, mesh.inset, mesh.extrude]
+    paths: [bindings/wasm/src/commands.rs, crates/engine/model/src/mesh.rs, bindings/wasm/tests/round_trip.rs]
+    target: Blender
+    cases: [scene.mesh.basics/save-reopen, regressions/issue-extrude-offset]
+    since: "2026-11-17"
+  - id: scene.edit.history
+    title: "Undo, redo, delete, duplicate and selection"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [edit.undo, edit.redo, edit.duplicate, edit.selectAll, edit.deselectAll, select.objects]
+    paths: [bindings/wasm/src/commands_rig.rs, bindings/wasm/examples/bench.rs, bindings/wasm/src/commands_curve.rs, bindings/wasm/examples/conformance.rs, web/tests/drafts.mjs, bindings/headless/tests/drafts.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [regressions/issue-undo-holds-its-step, regressions/issue-undo-passed-over-history, regressions/issue-merge-restore-undo-labels, regressions/issue-batch-undo-labels, regressions/issue-draft-preview-repaired, regressions/issue-merge-cancelled-by-repair]
+    since: "2026-11-17"
+  - id: scene.object.add
+    title: "Add meshes, curves, lights, cameras and empties"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [object.addPlane, object.addCircle, object.addIcoSphere, object.addCone, object.addTorus, object.addGrid, object.addLight, object.addCamera, object.addEmpty, object.addArmature, object.addCurveBezier, object.addCurveCircle, object.addCurvePath, object.addText, object.addLattice]
+    paths: [bindings/wasm/src/commands_curve.rs, bindings/wasm/src/check.rs, bindings/wasm/examples/bench.rs, bindings/wasm/examples/sculpt_bench.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    since: "2026-11-17"
+  - id: scene.object.transform
+    title: "Object transforms, parenting, origins and visibility"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [object.translate, object.rotate, object.scale, object.applyTransform, object.originToGeometry, object.order, object.rename, object.parent, object.clearParent, object.hide, object.reveal, object.join, object.setCamera, object.lookAt, object.parentArmature, object.convertToMesh]
+    paths: [bindings/wasm/src/check.rs, bindings/wasm/examples/conformance.rs, bindings/wasm/src/commands_curve.rs, bindings/wasm/src/commands_rig.rs]
+    cases: [regressions/issue-origin-to-geometry, regressions/issue-gates-named-objects, regressions/issue-parent-frame, regressions/issue-reparent-keeps-world, regressions/issue-clear-parent-own-constraints, regressions/issue-scale-selected-children, regressions/issue-promo-parent-space, regressions/issue-append-keeps-data, regressions/issue-apply-transform-keys]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    since: "2026-11-17"
+  - id: scene.mode.switch
+    title: "Object, Edit, Pose, Sculpt and Weight Paint modes"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [mode.toggle, mode.set, mode.armature, mode.pose, mode.weightPaint, mode.sculpt, mode.particleEdit, mode.shape]
+    paths: [bindings/wasm/src/commands_particles.rs, bindings/wasm/src/commands_sculpt.rs, bindings/wasm/src/commands_curve.rs, bindings/wasm/src/commands_constraints.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    since: "2026-11-17"
+  - id: scene.mesh.edit
+    title: "Mesh editing: select modes, extrude, inset, bevel, loop cut and the other Edit Mode tools"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [mesh.selectMode, mesh.selectVertexMode, mesh.selectEdgeMode, mesh.selectFaceMode, mesh.bevel, mesh.subdivide, mesh.loopCut, mesh.merge, mesh.deleteFaces, mesh.deleteVertices, mesh.fill, mesh.flip, mesh.recalculateNormals, mesh.translate, mesh.scale, mesh.setGeometry, mesh.extrudeIndividual, mesh.dissolveVertices, mesh.dissolveEdges, mesh.dissolveFaces, mesh.bridge, mesh.bisect, mesh.separate, mesh.symmetrize, mesh.spin, mesh.bevelVertices, mesh.rotate, mesh.proportional, mesh.markSeam, mesh.clearSeam, mesh.knife, mesh.edgeSlide]
+    paths: [bindings/wasm/src/commands_model.rs, bindings/wasm/src/commands_uvedit.rs, bindings/wasm/src/tools.rs, bindings/wasm/examples/conformance.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [regressions/issue-edit-mode-named-object, regressions/issue-bisect-symmetrize-whole-mesh, regressions/issue-elements-faces-exact, regressions/issue-fill-uvs, regressions/issue-edit-face-sets]
+    since: "2026-11-17"
+  - id: scene.modifier.stack
+    title: "Modifier stack"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [modifier.remove, modifier.apply, modifier.setImage]
+    paths: [bindings/wasm/examples/bench.rs, bindings/wasm/src/commands_uv.rs, bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    since: "2026-11-17"
+  - id: scene.material.manage
+    title: "Materials"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [material.clear, material.delete, material.setTexture]
+    paths: [bindings/wasm/examples/conformance.rs, bindings/wasm/src/check.rs, bindings/wasm/src/commands_uv.rs, bindings/wasm/src/files.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [regressions/issue-4, regressions/issue-set-material-deleted-material]
+    since: "2026-11-17"
+  - id: scene.render.lights-world
+    title: "Lights, cameras, world and render settings"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [light.set, world.set, world.setImage, render.trace.step, render.trace.image, render.trace.cancel, render.animation]
+    paths: [bindings/wasm/src/commands_render.rs, bindings/wasm/src/commands_anim.rs, bindings/wasm/src/commands_world.rs, bindings/wasm/src/files.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    since: "2026-11-17"
+  - id: scene.file.import-export
+    title: "Import and export"
+    dimension: [conversion, function]
+    priority: P1
+    status: partial
+    commands: [file.import]
+    paths: [bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    since: "2026-11-17"
+  - id: scene.platform.color-scheme
+    title: "The viewport's background, grid and frame shade follow the host's light or dark color scheme, live; the scene's colours, the file and renders do not"
+    dimension: [platform, function]
+    priority: P1
+    status: has
+    commands: [view.scheme]
+    paths: [crates/render/raster/src/lib.rs, bindings/wasm/src/gl.rs, bindings/wasm/src/commands.rs, web/src/colorScheme.ts, web/src/Viewport.tsx, web/src/GlViewport.tsx, web/src/gl/renderer.ts, web/tests/scheme.mjs]
+    gap: "Renders, exports, the headless kit's pictures and previews stay in the light scheme by design."
+    cases: [regressions/issue-dark-viewport, regressions/issue-dark-first-frame]
+    since: "2026-11-19"
+  - id: scene.platform.document-identity
+    title: "A host reads the document id a .kscene carries and forks a copied scene into a new document with no history (file.identity, file.fork; Kit Process Protocol 5.6)"
+    dimension: [platform, data-safety]
+    priority: P1
+    status: has
+    paths: [bindings/headless/src/lib.rs, bindings/headless/src/main.rs, bindings/headless/tests/identity.rs, kit.json]
+    cases: [scene.platform.document-identity/fork, scene.platform.document-identity/no-replica]
+    since: "2026-11-20"
+  - id: scene.file.content-only
+    title: "A .kscene holds the scene's content, not its history: content.json (the KDM content encoding, kition-sdk data model 7.4) and the blobs the state references, no deleted content, no overwritten values, no version, no origins (kition-sdk rule M16b); it opens as the same document alone or on the host's stored replica"
+    dimension: [platform, data-safety]
+    priority: P0
+    status: has
+    paths: [crates/formats/kscene/src/lib.rs, bindings/wasm/src/lib.rs, bindings/wasm/src/collab.rs, bindings/headless/src/lib.rs, bindings/wasm/tests/content_file.rs, bindings/headless/tests/content_file.rs, bindings/wasm/tests/samples.rs]
+    cases: [scene.file.content-only/no-history, scene.file.content-only/reopen-and-converge]
+    since: "2026-11-23"
+  - id: scene.view.state
+    title: "The person's view (viewport, shading, grid, overlays, selection, current frame, UV options) is their view state, kept by the host (Kit UI protocol 7n, capability view-state), never in the .kscene: two sessions that open the same file and save without an edit write the same bytes"
+    dimension: [platform, data-safety]
+    priority: P1
+    status: has
+    commands: [view.state, view.restore]
+    paths: [crates/formats/kscene/src/lib.rs, bindings/wasm/src/lib.rs, bindings/wasm/tests/content_file.rs, web/src/App.tsx, web/src/main.tsx]
+    cases: [scene.view.state/two-sessions-same-bytes]
+    since: "2026-11-24"
+  - id: scene.view.viewport
+    title: "Viewport shading, views and overlays"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [view.wireframe, view.solid, view.material, view.front, view.right, view.top, view.back, view.left, view.bottom, view.camera, view.perspective, view.frameAll, view.frameSelected, view.grid, view.overlays, view.orbit, view.pan, view.zoom, view.set, view.resize]
+    paths: [bindings/wasm/examples/bench.rs, bindings/wasm/examples/sculpt_bench.rs, bindings/wasm/src/viewport_trace.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [regressions/issue-1, regressions/issue-2, regressions/issue-early-viewport-input]
+    since: "2026-11-17"
+  - id: scene.uv.editing
+    title: "UV projections and UV editing"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [uv.smartProject, uv.cubeProject, uv.cylinderProject, uv.sphereProject, uv.planarProject, uv.reset, uv.clear, uv.stitch, uv.pin, uv.unpin, uv.layout]
+    paths: [bindings/wasm/src/commands_uv.rs, bindings/wasm/src/commands_uvedit.rs, bindings/wasm/examples/conformance.rs, bindings/wasm/src/check.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    since: "2026-11-17"
+  - id: scene.animation.timeline
+    title: "Keyframes, frames, drivers, keying sets, actions, NLA and the graph editor"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [animation.deleteKey, animation.clear, animation.setInterpolation, frame.set, frame.next, frame.previous, frame.start, frame.end, animation.nextKey, animation.previousKey, frame.range, driver.add, driver.set, driver.remove, keyingSet.new, keyingSet.remove, keyingSet.addPaths, keyingSet.removePath, keyingSet.setActive, action.new, action.assign, action.remove, action.rename, nla.pushDown, nla.addTrack, nla.removeTrack, nla.setTrack, nla.addStrip, nla.removeStrip, nla.setAction, nla.tweak, nla.tweakExit, graph.moveKey, graph.deleteKey, graph.setInterpolation]
+    paths: [bindings/wasm/src/commands_drivers.rs, bindings/wasm/src/commands_anim.rs, bindings/wasm/src/commands_nla.rs, bindings/wasm/src/commands_rig.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [regressions/issue-interpolation-tweak-frame, regressions/issue-action-remove-tweak]
+    since: "2026-11-17"
+  - id: scene.rigging.armature
+    title: "Bones, poses, vertex groups, shape keys and constraints"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [bone.add, bone.extrude, bone.set, bone.select, pose.set, pose.clear, pose.insertKey, pose.deleteKey, vertexGroup.add, vertexGroup.remove, vertexGroup.assign, vertexGroup.unassign, vertexGroup.select, shapeKey.add, shapeKey.remove, shapeKey.set, shapeKey.offset, shapeKey.insertKey, constraint.add, constraint.set, constraint.remove, constraint.move, constraint.apply, constraint.setInverse, constraint.clearInverse]
+    paths: [bindings/wasm/src/commands_rig.rs, bindings/wasm/src/commands_constraints.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [regressions/issue-bone-set-named-armature, regressions/issue-apply-constraint-once]
+    since: "2026-11-17"
+  - id: scene.sculpt.paint
+    title: "Sculpting, multiresolution and weight painting"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [paint.group, paint.brush, paint.tool, paint.sample, paint.gradient, paint.stroke, paint.vertices, paint.normalizeAll, sculpt.brush, sculpt.stroke, sculpt.maskInvert, sculpt.maskClear, sculpt.maskFill, sculpt.maskSmooth, sculpt.tool, sculpt.dyntopo, sculpt.detailFlood, sculpt.gesture, sculpt.faceSetsFromMask, sculpt.faceSetsFromVisible, sculpt.faceSetsFromLooseParts, sculpt.faceSetsClear, sculpt.faceSetVisibility, sculpt.hideFaceSet, sculpt.isolateFaceSet, sculpt.showAllFaces, sculpt.remesh, multires.subdivide, multires.deleteHigher, multires.applyBase, multires.reshape]
+    paths: [bindings/wasm/src/commands_sculpt.rs, bindings/wasm/src/commands_sculpt_topology.rs, bindings/wasm/src/commands_constraints.rs, bindings/wasm/src/commands_multires.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [regressions/issue-paint-named-mesh-group, regressions/issue-dyntopo-multires-levels]
+    since: "2026-11-17"
+  - id: scene.particles.hair
+    title: "Particle systems and grooming"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [particle.remove, particleEdit.brush, particleEdit.stroke, particleEdit.reset]
+    paths: [bindings/wasm/src/commands_particles.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [regressions/issue-removed-index]
+    since: "2026-11-17"
+  - id: scene.collab.presence
+    title: "Presence of other people in the scene"
+    dimension: [collab, function]
+    priority: P1
+    status: partial
+    commands: [presence.local, presence.peers, presence.place]
+    paths: [bindings/wasm/src/commands_presence.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    since: "2026-11-17"
+  - id: scene.curve.text-lattice
+    title: "Curves, text objects and lattices"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [curve.set, text.set, curve.setSplines, curve.select, curve.translate, curve.extrude, curve.subdivide, curve.toggleCyclic, curve.setHandleType, curve.deletePoints, text.insert, text.delete, text.caret, lattice.set, lattice.movePoints, lattice.select]
+    paths: [bindings/wasm/src/commands_curve.rs, bindings/wasm/src/commands_lattice.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [regressions/issue-named-object-modes]
+    since: "2026-11-17"
+  - id: scene.physics.simulation
+    title: "Rigid bodies, cloth, soft bodies, fields and constraints"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [physics.world.set, physics.rigidBody.add, physics.rigidBody.set, physics.rigidBody.remove, physics.cloth.remove, physics.softBody.remove, physics.collision.add, physics.collision.remove, physics.field.new, physics.field.add, physics.field.set, physics.field.remove, physics.constraint.remove]
+    paths: [bindings/wasm/src/commands_physics.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    since: "2026-11-17"
+  - id: scene.nodes.geometry
+    title: "Geometry node groups"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [node.newGroup, node.removeGroup, node.renameGroup, node.removeNodes, node.moveNodes, node.unlink, node.addInput, node.removeInput, node.addOutput, node.removeOutput, node.addZoneItem, node.removeZoneItem]
+    paths: [bindings/wasm/src/commands_nodes.rs, bindings/wasm/examples/conformance.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    since: "2026-11-17"
+  - id: scene.compositor.nodes
+    title: "Compositor"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [compositor.new, compositor.set, compositor.setImage, compositor.pickMatte, compositor.preview]
+    paths: [bindings/wasm/src/commands_compositor.rs, bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs]
+    target: Blender
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [regressions/issue-matte-pick-place, regressions/issue-webkit-link-drag]
+    since: "2026-11-17"
+  - id: scene.editor.display-modes
+    title: The editor in each display mode (Menus, Single line, Classic, Focus); Focus shows the viewport alone
+    dimension: [function]
+    priority: P1
+    status: has
+    paths: [web/src/App.tsx, web/src/scene.ts, web/tests/modes.mjs, web/tests/focus.mjs]
+    cases: [regressions/issue-focus-shows-timeline, regressions/issue-published-editor-shim]
+    since: "2026-11-17"
+  - id: scene.editor.basics
+    title: "The viewport's basics by hand: clicks, boxes and right clicks select, keys wait out a drag, the tools' overlays show over the GPU picture, and number fields keep typed precision and preview a label drag"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [object.previewTransform, select.objects]
+    paths: [bindings/wasm/src/tools.rs, bindings/wasm/src/commands.rs, crates/render/raster/src/lib.rs, web/src/App.tsx, web/src/Viewport.tsx, web/src/ToolOverlay.ts, web/src/NumberBox.tsx, web/src/SidePanel.tsx, web/src/gesture.ts, web/src/devHost.ts, web/tests/basics.mjs, web/tests/first-ten-minutes.mjs, bindings/wasm/tests/basics.rs]
+    target: Blender
+    gap: "The label drag's live preview covers object location, rotation and scale only; F2's box is for a hidden outliner only; a click on another object's outliner row leaves a mesh's edit mode first, other edit modes are not handled; the active object's outline is #FFAA40 and selected edit-mode elements are one orange (#F15800); the moving object keeps its outline colour."
+    cases: [regressions/issue-keys-during-drag, regressions/issue-overlays-over-gpu, regressions/issue-field-precision, regressions/issue-field-label-drag, regressions/issue-click-with-transform-tool, regressions/issue-box-select-modifiers, regressions/issue-command-click-origin, regressions/issue-pick-light-lines, regressions/issue-right-click-selects, regressions/issue-numpad-select-mode, regressions/issue-outliner-edit-mode, regressions/issue-f2-rename, regressions/issue-saved-placeholder, regressions/issue-keyboard-on-open, regressions/issue-nothing-to-do-note, regressions/issue-no-op-unsaved, regressions/issue-double-click-edit-mode]
+    since: "2026-11-26"
+  - id: scene.editor.modal-transform
+    title: "Modal transforms: G, R and S follow the pointer without a button held; X / Y / Z and Shift+axis keep to an axis or a plane (again: local, a third time: free); typed values (with minus, Tab, Backspace); Ctrl steps and Shift slows; the left button or Enter confirms one undo step, the right button or Escape cancels; Shift+D moves the copies; the tool from before the key comes back when a key's transform ends; Alt+G / Alt+R / Alt+S clear; the header, the axis lines and the keys in the status bar"
+    dimension: [function]
+    priority: P0
+    status: partial
+    commands: [modal.begin, modal.pointer, modal.key, modal.wheel, modal.confirm, modal.cancel, modal.state]
+    paths: [bindings/wasm/src/modal.rs, bindings/wasm/src/tools.rs, bindings/wasm/src/commands_rig.rs, bindings/wasm/src/commands_curve.rs, bindings/wasm/src/commands_lattice.rs, bindings/wasm/src/inspect.rs, web/src/modal.ts, web/src/App.tsx, web/src/Viewport.tsx, web/src/GlViewport.tsx, web/src/ToolOverlay.ts, web/src/gesture.ts, web/tests/modal.mjs, bindings/wasm/tests/modal.rs]
+    target: Blender
+    gap: "No expressions or units in typed values (no advanced mode on =: a letter is an axis key); the side panel shows the new values only once the transform is confirmed; no trackball (R R), no automatic constraint (middle button), no vertex/edge slide by G G; Ctrl's move step is 1 m in every view (it does not follow the grid in orthographic views); the pointer does not wrap at the screen's edge."
+    cases: [regressions/issue-g-starts-modal, regressions/issue-x-during-drag-constrains, regressions/issue-duplicate-moves, regressions/issue-transform-lag, regressions/issue-right-click-cancels, regressions/issue-modal-key-keeps-tool]
+    since: "2026-11-26"
+  - id: scene.editor.modal-operators
+    title: "Edit mode's operations as modals: E extrudes and moves along the faces' normal (loose vertices and edges: freely; the right button keeps the extrusion), I insets by the pointer (Ctrl: depth), Ctrl/Cmd+B bevels by the pointer with the wheel's segments, Ctrl/Cmd+R shows the loop, cuts it on a click and slides it; typed values; X / Delete, M and P open the Delete, Merge and Separate menus at the pointer; menu rows that asked for raw parameters start the modal"
+    dimension: [function]
+    priority: P0
+    status: partial
+    commands: [modal.begin, modal.pointer, modal.key, modal.wheel, modal.confirm, modal.cancel, mesh.extrude, mesh.inset, mesh.bevel, mesh.loopCut]
+    paths: [bindings/wasm/src/modal.rs, bindings/wasm/src/tools.rs, bindings/wasm/src/commands.rs, web/src/App.tsx, web/src/modal.ts, web/src/ModalUi.tsx, web/src/PointerMenu.tsx, web/src/ToolOverlay.ts, web/src/Viewport.tsx, web/tests/editops.mjs, bindings/wasm/tests/editops.rs]
+    target: Blender
+    gap: "Inset is per face (no region inset) and has no Outset, Boundary or Individual switches; bevel has no profile, no width types and no vertex mode from Ctrl+B (Cmd+Shift+B runs a fixed vertex bevel); loop cut has no smoothness and slides one loop at a time; no Alt+E menu; the Delete menu has no Edges, Only Edges & Faces, Limited Dissolve or Edge Loops, the Merge menu only At Center, the Separate menu only Selection (the engine has no others); object mode's X deletes at once (a test asserts it), without a confirmation."
+    cases: [regressions/issue-extrude-fixed-distance, regressions/issue-extrude-cancel-keeps, regressions/issue-inset-fixed-thickness, regressions/issue-bevel-fixed-width, regressions/issue-loop-cut-form]
+    since: "2026-11-26"
+  - id: scene.editor.adjust-last
+    title: "Adjust Last Operation: a panel in the viewport's corner with the last operation's parameters (from its command's description; a transform's vector, axis and orientation); a changed value runs it again in place of its undo step; F9 opens the fields; any other change ends it"
+    dimension: [function]
+    priority: P0
+    status: partial
+    commands: [operation.get, operation.set]
+    paths: [bindings/wasm/src/operation.rs, bindings/wasm/src/modal.rs, bindings/wasm/src/commands.rs, bindings/wasm/src/inspect.rs, web/src/AdjustLast.tsx, web/src/scene.ts, web/tests/editops.mjs, bindings/wasm/tests/editops.rs]
+    target: Blender
+    gap: "Only the commands listed as adjustable in operation.rs (adding mesh objects, lights, cameras and empties; edit mode's operations; transforms; duplicate) show it; a value set to nothing (a move of zero) ends it; choices without a stated default show a blank; a field applies on Enter or when it loses the focus, not while its label is dragged; each change reruns the whole operation (about 0.2 s on the default cube, 0.3–0.5 s on a 143k-vertex sphere)."
+    cases: [regressions/issue-no-adjust-last, regressions/issue-added-object-no-size]
+    since: "2026-11-26"
+  - id: scene.editor.navigation
+    title: "Navigation: the keypad's views (Ctrl/Cmd: from the other side), opposite, orbit and pan steps, zoom steps and perspective in every mode; Alt+1 / 3 / 7 and a View menu on ` without a keypad; smooth changes of view and automatic perspective; the right button cancels a middle-button drag; the navigation gizmo (click an axis, again for the other side, drag to orbit; zoom, pan, camera and perspective buttons); a trackpad's two fingers orbit (Shift: pan, Ctrl/Cmd or a pinch: zoom) while the wheel zooms; Ctrl+middle drag zooms; the zoom stays within limits; the camera view's frame zooms and moves; Ctrl/Cmd+Alt+keypad 0 puts the active camera at the view"
+    dimension: [function]
+    priority: P0
+    status: partial
+    commands: [view.back, view.left, view.bottom, view.set]
+    paths: [web/src/navigation.ts, web/src/navigator.ts, web/src/NavGizmo.tsx, web/src/Viewport.tsx, web/src/GlViewport.tsx, web/src/viewState.ts, web/src/App.tsx, crates/render/raster/src/view.rs, bindings/wasm/src/commands.rs, web/tests/navigate.mjs, web/tests/first-ten-minutes.mjs, bindings/wasm/tests/navigate.rs]
+    target: Blender
+    gap: "No walk or fly, local view, roll (Shift+keypad 4 / 6), align to the active object (Shift+keypad 1 / 3 / 7), Ctrl+keypad 0, Alt+middle snapping, zoom to the pointer or border zoom; the tilt stops at straight up and straight down (no orbit over the top); entering and leaving the camera view jumps instead of moving smoothly; a trackpad is told from a mouse by its scroll events alone (a trackpad's whole-pixel vertical scroll at a gesture's start zooms), and no real trackpad has been tried; the camera placed at the view keeps its own lens and the camera's undo step is named Set Transform; a camera with a parent is not placed. A document still opens with the engine's own view and, when opened from a file, nothing selected (a default view and a selected cube on opening were left out: any change right after the document opens replaces the development host's \"open in\" status, which every browser test and the SDK's mode smoke test wait for)."
+    cases: [regressions/issue-keypad-views, regressions/issue-back-left-bottom-views, regressions/issue-navigation-gizmo, regressions/issue-trackpad-orbit, regressions/issue-align-camera-to-view, regressions/issue-zoom-limits, regressions/issue-auto-perspective, regressions/issue-camera-view-frame, regressions/issue-camera-view-frame-by-hand, regressions/issue-undo-after-menu, regressions/issue-right-button-cancels-orbit]
+    since: "2026-11-26"
+  - id: scene.editor.transform-tools
+    title: "The 3D cursor, the transform gizmos, the pivot point, the transform orientation and snapping: Shift+right click places the cursor on the surface under the pointer, new objects from the menus land at it, Shift+S and Shift+C; the Move, Rotate and Scale tools' gizmos (arrows, squares, rings, box-ended axes; hover lights a handle, a drag keeps to its axis or plane, the release confirms, the right button cancels); the pivot point (median, bounding box, individual origins, 3D cursor, active) on `.`; the orientation (global, local, normal, view) on `,`, which the axis keys and the gizmo follow; Shift+Tab snapping to increments, vertices, edges and faces, Ctrl inverting it"
+    dimension: [function]
+    priority: P0
+    status: partial
+    commands: [cursor.set, cursor.reset, cursor.moveToSelected, cursor.moveToActive, transform.set, modal.begin, modal.key, modal.pointer]
+    paths: [bindings/wasm/src/cursor.rs, bindings/wasm/src/snap.rs, bindings/wasm/src/ray.rs, bindings/wasm/src/modal.rs, web/src/TransformGizmo.ts, web/src/TransformControls.tsx, web/src/Viewport.tsx, web/src/App.tsx, web/tests/gizmo.mjs, bindings/wasm/tests/cursor.rs]
+    target: Blender
+    gap: "The cursor has a place but no rotation of its own and is not dragged by the Cursor tool (there is none); Shift+S has no Cursor to Grid, Selection to Grid, Selection to Active or Keep Offset rows, and Selection to Cursor with a parented object among several moves their middle to the cursor; the gizmos have no trackball area, no Scale Cage and no Transform tool, the dragged handle is hidden with the rest during its drag, and a press on a gizmo's middle is the tool's own drag (as before); individual origins and the active element work for objects and a mesh's vertices (in edit mode there is no active element: the median is used), other modes use the median or the cursor; the normal orientation in object mode is the local one; snapping moves only (rotations and scales step by increments when it is on), snaps from the moved objects' box corners or the selected vertices with no Snap Base choice, leaves out the mesh being edited as a face target and edges whose ends leave the view, and has no grid, volume, edge-center or perpendicular targets; Shift+Tab toggles but the snap settings panel is the strip's drop-down."
+    cases: [regressions/issue-3d-cursor, regressions/issue-transform-gizmo, regressions/issue-pivot-orientation-snap, regressions/issue-cursor-view-state, regressions/issue-pivot-point, regressions/issue-transform-orientation, regressions/issue-snapping]
+    since: "2026-11-26"
+  - id: scene.editor.interface
+    title: "The editor's skeleton: the viewport header (the mode drop-down, edit mode's vertex / edge / face buttons, the mode's menus, the orientation, pivot point, snapping, overlays and shading buttons), the frame's menus by mode, Shift+A's Add menu at the pointer, right-click menus by mode and in the outliner, F3's search, Z's shading pie, Ctrl+Tab's modes, T and N, the toolbar by mode, the status bar's hints, the side panel's Item section, the outliner's drag to parent, Set Parent To and Link Materials"
+    dimension: [function]
+    priority: P0
+    status: partial
+    commands: [object.parent, object.clearParent, material.assign, mode.set, mode.sculpt, mode.weightPaint, mode.pose, mode.armature, mode.shape, view.shading]
+    paths: [web/src/ViewportHeader.tsx, web/src/menus.ts, web/src/PointerMenu.tsx, web/src/PieMenu.tsx, web/src/CommandSearch.tsx, web/src/StatusHints.tsx, web/src/ChromeStrings.ts, web/src/SidePanel.tsx, web/src/Viewport.tsx, web/src/App.tsx, web/tests/chrome.mjs]
+    target: Blender
+    gap: "Shift+A in edit mode adds nothing (the engine adds objects, not primitives into the edited mesh); the header has no Selectability & Visibility or Gizmo controls and the overlays popover holds the grid only; the menus have no underlined letters and no type-to-search; only Z is a pie (the others are plain menus) and it has no number keys; the outliner has no collections, range select, filter or keyboard navigation, and Shift/Ctrl on a drag do nothing; Set Parent To offers Object and Object (Keep Transform), which both keep the world transform; Ctrl+P is Control+P on a Mac only (Cmd+P is Kition's, and on other systems Ctrl+P is that same reserved key; in a browser window Ctrl+P and Cmd+P print the page); Ctrl+Tab reaches the page only where the browser leaves it; the toolbar's Extrude, Inset, Bevel and Loop Cut buttons start the operation as the key does (no tool stays active), and there are no Cursor, Transform or Annotate tools; the status bar's hints are written by the page from the mode, the tool and the held modifier, not sent by the engine; the Item section's median is in world space and edits it through the object's rotation and scale (its parents' too); Add Constraint's and Add Modifier's kinds run without a target, so kinds that need one report it."
+    cases: [regressions/issue-viewport-header, regressions/issue-shift-a-menu, regressions/issue-context-menus-by-mode, regressions/issue-outliner-drag-parent, regressions/issue-search-export]
+    since: "2026-11-26"
+  - id: scene.editor.selection
+    title: "Selecting by hand: clicks, boxes, circles and lassos picked with rays (no software picture drawn for them; while the GPU viewport draws, an event owes the software picture nothing), Select Box as the default tool (Shift adds, Ctrl/Cmd takes out) with Select Circle and Select Lasso on W, B and C, Ctrl+right drag, A twice, Ctrl/Cmd+I, X-ray (Alt+Z, the header's button: see-through surfaces, region selects take what is hidden), edit mode's loops (Alt+click), rings (Ctrl+Alt+click), linked parts (L, Ctrl/Cmd+L), more and less (Ctrl/Cmd+keypad + and −) and shortest path (Ctrl/Cmd+click), Shift+H, and an undo that keeps the selection"
+    dimension: [function]
+    priority: P0
+    status: partial
+    commands: [select.circle, select.lasso, select.loop, select.ring, select.linked, select.more, select.less, view.toggleXray, edit.selectAll, object.hide]
+    paths: [bindings/wasm/src/select.rs, bindings/wasm/src/ray.rs, bindings/wasm/src/tools.rs, bindings/wasm/src/lib.rs, web/src/selection.ts, web/src/Viewport.tsx, web/src/App.tsx, web/src/menus.ts, web/src/ViewportHeader.tsx, web/src/StatusHints.tsx, web/src/ToolOverlay.ts, web/src/gl/renderer.ts, web/tests/select.mjs, bindings/wasm/tests/select.rs]
+    target: Blender
+    gap: "The edit-mode selection is a set of vertices, so a ring of edges selects the quads between them and a face loop the same band (edges and faces are not kept apart); there is no active element, so the shortest path starts from the element clicked before; a click does not cycle through objects behind one another, and Alt+click has no list of the objects under the pointer; a region over a mesh looks at an even spread of at most 4096 of its points and 24 × 24 rays (a sliver that falls between them is missed), and past 250,000 visibility rays the edited mesh's vertices in a region are taken as they are; Select More/Less has no Next/Previous Active and object mode has no hierarchy steps; Select Linked has no seam delimit and no Linked Flat Faces; Select Similar, Select Random, Checker Deselect, Select Mirror, Select All by Trait and Side of Active are not there; Shift+H works in object mode (the engine has no hidden mesh elements outside sculpt mode); the Select Box tool has no Difference or Intersect buttons (Shift+Ctrl+drag intersects) and its box cannot be moved with Space; C's circle and the Select Circle tool are 25 points across (the wheel sizes C's, not the tool's); the software viewport draws no X-ray look (its selection still goes through); the edit-mode undo keeps the selected vertices by index when the vertex and face counts stay, and clears them otherwise."
+    cases: [regressions/issue-select-without-software-frame, regressions/issue-select-occlusion-xray, regressions/issue-select-loop-ring, regressions/issue-select-linked-more-less, regressions/issue-select-circle-lasso, regressions/issue-xray-view-state, regressions/issue-undo-keeps-selection, regressions/issue-select-by-hand]
+    since: "2026-11-26"
+  - id: scene.editor.fields-animation
+    title: "Number fields and animation basics: units and arithmetic typed into a field (50cm, 2mm, 1m 50cm, 45deg, 1+1, 2*3, brackets), an entry that does not read shaking the field and sending nothing, the wheel leaving a field alone, label drags in whole steps with Ctrl/Cmd and fine with Shift, a double click typing into the field, Backspace over a field resetting it, Ctrl/Cmd+C and V over fields, the field's right-click menu (Copy, Paste, Reset to Default, Insert Keyframe); a tap of Space playing and pausing, Escape stopping playback, the arrows through frames and keys, I and K keying, auto-keying (the timeline's record button) in the transform's own step; a shared material's user count making a copy for one object, and a material-less mesh's swatch making it one"
+    dimension: [function]
+    priority: P0
+    status: partial
+    commands: [transform.set, modal.confirm, animation.insertKey, object.transform, material.new, material.set, material.setTexture, material.assign]
+    paths: [web/src/NumberBox.tsx, web/src/keying.ts, web/src/playback.ts, web/src/FieldStrings.ts, web/src/SidePanel.tsx, web/src/Timeline.tsx, web/src/App.tsx, bindings/wasm/src/modal.rs, bindings/wasm/src/cursor.rs, bindings/wasm/src/lib.rs, web/tests/fields.mjs, web/tests/space-tap.mjs, web/tests/space-tap-repeat.mjs, bindings/wasm/tests/modal.rs]
+    target: Blender
+    gap: "The modal transform's typed numbers still take digits, the point, minus, slash, Backspace and Tab only (no units, no arithmetic, no advanced mode with =); fields take mm, cm, m, km, in and ft and deg, ° and rad, with no pi, functions, yards or the inch and foot marks, and show values in their own unit (0.01 m is not shown as 1 cm); Ctrl+Wheel does not step a field, there are no arrows at a field's ends, no Alt to change every selected object, no dragging down across fields, no I or Alt+I over a field, no drivers from a field, and the timeline's frame, start and end and the slider rows keep the frame's own fields; Reset to Default puts a transform back to the identity and other fields to the default the engine's command describes in brackets (a field without one has no reset); the paste takes the value copied in the editor, not text from other applications; Space plays only when tapped (shorter than 250 ms with no press of a button while it is down, since the frame holds Space for its hand tool), with no reverse play (Shift+Ctrl+Space) and no playback frame rate shown; auto-keying keys location, rotation or scale of objects (what a move, a rotation or a scale changed), not bones, curve points or other properties, records no Only Insert Needed or keying-set mode, and a field's or Alt+G's key goes in one step named Batch Edit; K offers the keying sets in object mode only; the material copy is named by the engine's numbering and copies settings, images and shader but not the material's own keys."
+    cases: [regressions/issue-field-units-expressions, regressions/issue-field-hover-menu, regressions/issue-space-playback, regressions/issue-auto-key, regressions/issue-material-single-user, regressions/issue-pause-frame-in-flight, regressions/issue-play-first-frame, regressions/issue-pause-frame-landed-not-drawn, regressions/issue-space-tap-repeat]
+    since: "2026-11-26"

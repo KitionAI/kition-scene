@@ -1,0 +1,292 @@
+/* The geometry node editor: a panel under the viewport with a pannable, zoomable canvas of node
+   boxes on a dotted light surface, links drawn as curves between socket dots. */
+
+.scene-nodes {
+  display: flex;
+  flex-direction: column;
+  height: 300px;
+  border-top: 1px solid var(--kit-border);
+  background: var(--kit-surface);
+}
+
+.scene-nodes-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  font-size: var(--kui-font-size-sm);
+  flex: none;
+}
+
+.scene-nodes-header .scene-nodes-spacer {
+  flex: 1;
+}
+
+.scene-nodes-canvas {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  background-color: var(--kit-surface-muted);
+  background-image: radial-gradient(circle, var(--kit-border) 1px, transparent 1px);
+  touch-action: none;
+  /* A drag from a socket or a title is the editor's, never a text selection: WebKit takes only the
+     prefixed property, and a selection it made on one drag turned the next drag into a drag of
+     that selection, so the link was never dropped. */
+  -webkit-user-select: none;
+  user-select: none;
+  outline: none;
+  cursor: default;
+}
+
+.scene-nodes-canvas[data-panning] {
+  cursor: grabbing;
+}
+
+.scene-nodes-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.scene-nodes-links {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.scene-nodes-link {
+  fill: none;
+  stroke: var(--kit-text-muted);
+  stroke-width: 1.75;
+}
+
+.scene-nodes-link[data-type='geometry'] {
+  stroke: var(--scene-socket-geometry);
+}
+
+.scene-nodes-link[data-dragging] {
+  stroke-dasharray: 5 4;
+}
+
+.scene-node {
+  position: absolute;
+  width: 200px;
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kit-radius-control);
+  background: var(--kit-surface);
+  box-shadow: var(--kit-shadow-card);
+  font-size: var(--kui-font-size-xs);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.scene-node[data-selected] {
+  border-color: var(--kit-primary);
+  box-shadow: 0 0 0 1px var(--kit-primary), var(--kit-shadow-card);
+}
+
+.scene-node-header {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--kit-border);
+  border-radius: var(--kit-radius-control) var(--kit-radius-control) 0 0;
+  background: var(--kit-surface-muted);
+  font-weight: 600;
+  cursor: grab;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scene-node-header[data-category='Input'] {
+  background: color-mix(in srgb, var(--scene-node-input) 10%, var(--kit-surface-muted));
+}
+
+.scene-node-header[data-category='Geometry'],
+.scene-node-header[data-category='Mesh'],
+.scene-node-header[data-category='Mesh Primitives'],
+.scene-node-header[data-category='Point'],
+.scene-node-header[data-category='Instances'] {
+  background: color-mix(in srgb, var(--scene-node-geometry) 10%, var(--kit-surface-muted));
+}
+
+.scene-node-header[data-category='Utilities'],
+.scene-node-header[data-category='Attribute'],
+.scene-node-header[data-category='Rotation'],
+.scene-node-header[data-category='Simulation'],
+.scene-node-header[data-category='Material'] {
+  background: color-mix(in srgb, var(--scene-node-utility) 10%, var(--kit-surface-muted));
+}
+
+.scene-node-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+}
+
+.scene-node-row[data-side='output'] {
+  justify-content: flex-end;
+}
+
+.scene-node-row-label {
+  flex: none;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--kit-text);
+}
+
+.scene-node-row-value {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+  justify-content: flex-end;
+}
+
+/* A node's values are Tessera's 18 px controls (`size="3xs"`): figures and text set right. */
+.scene-node-input {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.scene-node-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.scene-node-socket {
+  position: absolute;
+  top: 7px;
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--scene-socket-outline);
+  border-radius: 50%;
+  background: var(--scene-socket);
+  cursor: crosshair;
+}
+
+.scene-node-socket[data-side='input'] {
+  left: -6px;
+}
+
+.scene-node-socket[data-side='output'] {
+  right: -6px;
+}
+
+.scene-node-socket[data-type='geometry'] {
+  background: var(--scene-socket-geometry);
+}
+
+.scene-node-socket[data-type='vector'],
+.scene-node-socket[data-type='rotation'] {
+  background: var(--scene-socket-vector);
+}
+
+.scene-node-socket[data-type='int'] {
+  background: var(--scene-socket-int);
+}
+
+.scene-node-socket[data-type='bool'] {
+  background: var(--scene-socket-bool);
+}
+
+.scene-node-socket[data-type='object'],
+.scene-node-socket[data-type='material'],
+.scene-node-socket[data-type='string'] {
+  background: var(--scene-socket-data);
+  border-radius: var(--kui-radius-xs);
+}
+
+.scene-node-socket[data-field]::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--scene-socket-field);
+}
+
+.scene-nodes-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 100%;
+  color: var(--kit-text-muted);
+}
+
+.scene-nodes-hint {
+  position: absolute;
+  right: 10px;
+  bottom: 6px;
+  font-size: var(--kui-font-size-2xs);
+  color: var(--kit-text-muted);
+  pointer-events: none;
+}
+
+.scene-gn-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scene-gn-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A Group node's way into its group (in its title), and the path back out in the header. */
+.scene-node-enter {
+  margin-left: auto;
+}
+
+/* Removes a socket that follows data: a zone's item, a group's input or output. */
+.scene-node-remove {
+  flex: none;
+}
+
+.scene-nodes-path {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.scene-nodes-crumb {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.scene-nodes-crumb-gap {
+  color: var(--kit-text-muted);
+}
+
+.scene-nodes-crumb .kui-button[data-current] {
+  font-weight: 600;
+}
+
+/* A zone: a light frame behind its input, its output, and the nodes between them. */
+.scene-nodes-zone {
+  position: absolute;
+  border: 1px solid color-mix(in srgb, var(--kit-primary) 25%, transparent);
+  border-radius: var(--kit-radius-card);
+  background: color-mix(in srgb, var(--kit-primary) 5%, transparent);
+  pointer-events: none;
+}
+
+.scene-nodes-zone[data-kind='simulation'] {
+  border-color: color-mix(in srgb, var(--scene-zone-simulation) 30%, transparent);
+  background: color-mix(in srgb, var(--scene-zone-simulation) 6%, transparent);
+}

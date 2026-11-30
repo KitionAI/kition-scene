@@ -1,0 +1,139 @@
+//! Skins and morph targets: our files back into our scenes. Compared by where the posed, keyed
+//! vertices end up in the world at several frames.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+
+use kition_scene_exchange::{Format, export, import, place};
+use kition_scene_model::armature::{Armature, Bone};
+use kition_scene_model::glam::{Mat4, Vec3};
+use kition_scene_model::{Fill, Modifier, ModifierKind, ObjectData, Primitive, Property, Scene, ShapeKey, VertexGroup};
+use serde_json::Value;
+
+/// A two-bone rig deforming a column with a shape key, keyed on frames 1 and 21.
+fn rigged() -> Scene {
+    let mut scene = Scene::empty();
+    let lower = Bone::new("Lower", Vec3::ZERO, Vec3::Z);
+    let mut upper = Bone::new("Upper", Vec3::Z, Vec3::new(0.0, 0.2, 2.0));
+    upper.roll = 0.4;
+    upper.parent = Some("Lower".into());
+    upper.connected = true;
+    let rig = scene.add_object("Rig", ObjectData::Armature(Armature { bones: vec![lower, upper] }));
+    let mut column = Primitive::Cylinder { vertices: 8, radius: 0.2, depth: 2.0, fill: Fill::Ngon }.build().unwrap();
+    column.uvs.clear();
+    column.transform(Mat4::from_translation(Vec3::Z));
+    column.groups = vec![
+        VertexGroup { name: "Lower".into(), weights: column.positions.iter().map(|point| 1.0 - point.z / 2.0).collect() },
+        VertexGroup { name: "Upper".into(), weights: column.positions.iter().map(|point| point.z / 2.0).collect() },
+    ];
+    column.shape_keys = vec![ShapeKey {
+        name: "Wide".into(),
+        offsets: column.positions.iter().map(|point| Vec3::new(point.x, point.y, 0.0) * 0.5).collect(),
+        value: 0.0,
+    }];
+    let mesh = scene.add_object("Column", ObjectData::Mesh(column));
+    for id in [rig, mesh] {
+        let object = scene.object_mut(id).unwrap();
+        object.location = Vec3::new(1.0, 0.0, 0.0);
+        object.rotation = Vec3::new(0.0, 0.0, 0.3);
+    }
+    scene.object_mut(mesh).unwrap().modifiers.push(Modifier::new(ModifierKind::Armature {
+        object: Some(rig),
+        preserve_volume: false,
+        deform: Default::default(),
+    }));
+    for bone in ["Lower", "Upper"] {
+        for property in [Property::BoneLocation, Property::BoneRotation, Property::BoneScale] {
+            scene.insert_key_at(rig, property, bone, 1.0).unwrap();
+        }
+    }
+    scene.insert_key_at(mesh, Property::ShapeKey, "Wide", 1.0).unwrap();
+    {
+        let ObjectData::Armature(armature) = &mut scene.object_mut(rig).unwrap().data else { panic!() };
+        let lower = armature.bone_mut("Lower").unwrap();
+        lower.pose.location = Vec3::new(0.1, 0.0, 0.05);
+        lower.pose.rotation = Vec3::new(0.0, 0.4, 0.0);
+        armature.bone_mut("Upper").unwrap().pose.rotation = Vec3::new(0.5, 0.2, -0.3);
+    }
+    scene.object_mut(mesh).unwrap().mesh_mut().unwrap().shape_keys[0].value = 1.0;
+    for bone in ["Lower", "Upper"] {
+        for property in [Property::BoneLocation, Property::BoneRotation, Property::BoneScale] {
+            scene.insert_key_at(rig, property, bone, 21.0).unwrap();
+        }
+    }
+    scene.insert_key_at(mesh, Property::ShapeKey, "Wide", 21.0).unwrap();
+    scene.go_to_frame(1.0);
+    scene.validate().unwrap();
+    scene
+}
+
+/// Every mesh vertex in world space at `frame`, sorted (vertex order differs between programs).
+fn posed(scene: &Scene, frame: f32) -> Vec<Vec3> {
+    let at = scene.at_frame(frame);
+    let mut out = Vec::new();
+    for object in at.objects.iter().filter(|object| object.mesh().is_some()) {
+        let world = at.world_matrix(object.id).unwrap();
+        out.extend(object.evaluated_mesh(&at).unwrap().positions.iter().map(|point| world.transform_point3(*point)));
+    }
+    sort(out)
+}
+
+fn sort(mut points: Vec<Vec3>) -> Vec<Vec3> {
+    let round = |value: f32| (value * 1000.0).round() as i64;
+    points.sort_by_key(|point| (round(point.x), round(point.y), round(point.z)));
+    points.dedup_by(|a, b| a.distance(*b) < 1e-4);
+    points
+}
+
+fn worst(a: &[Vec3], b: &[Vec3]) -> f32 {
+    assert_eq!(a.len(), b.len(), "vertex counts");
+    // Each point against its nearest (sorting by rounded coordinates can swap near neighbours).
+    a.iter().map(|point| b.iter().map(|other| point.distance(*other)).fold(f32::INFINITY, f32::min)).fold(0.0, f32::max)
+}
+
+#[test]
+fn skins_and_shape_keys_round_trip() {
+    let scene = rigged();
+    assert!(worst(&posed(&scene, 1.0), &posed(&scene, 21.0)) > 0.3, "the pose and the shape key move the column");
+    for format in [Format::Glb, Format::Gltf] {
+        let bytes = export(&scene, format, None).unwrap();
+        let imported = import(&bytes, format).unwrap();
+        let mut back = Scene::empty();
+        place(&mut back, imported).unwrap();
+        back.validate().unwrap();
+        let rig = back.objects.iter().find(|object| matches!(object.data, ObjectData::Armature(_))).unwrap();
+        let ObjectData::Armature(armature) = &rig.data else { panic!() };
+        assert_eq!(armature.bones.iter().map(|bone| bone.name.as_str()).collect::<Vec<_>>(), ["Lower", "Upper"]);
+        assert_eq!(armature.bones[1].parent.as_deref(), Some("Lower"));
+        let column = back.object_named("Column").unwrap();
+        assert!(
+            matches!(column.modifiers.first().map(|modifier| &modifier.kind), Some(ModifierKind::Armature { object: Some(id), .. }) if *id == rig.id)
+        );
+        let mesh = column.mesh().unwrap();
+        assert_eq!(mesh.shape_keys.iter().map(|key| key.name.as_str()).collect::<Vec<_>>(), ["Wide"]);
+        for vertex in 0..mesh.positions.len() {
+            let sum: f32 = mesh.groups.iter().map(|group| group.weights[vertex]).sum();
+            assert!((sum - 1.0).abs() < 1e-4, "weights sum to 1: {sum}");
+        }
+        for frame in [1.0, 6.0, 11.0, 21.0] {
+            let difference = worst(&posed(&scene, frame), &posed(&back, frame));
+            // Pose keys come back sampled per frame and linear between, so in-between frames
+            // match the curve at the samples.
+            assert!(difference < 2e-3, "{format:?} frame {frame}: {difference}");
+        }
+    }
+}
+
+#[test]
+fn hostile_skins_are_refused() {
+    let bytes = export(&rigged(), Format::Gltf, None).unwrap();
+    let json: Value = serde_json::from_slice(&bytes).unwrap();
+    let mut bad_joint = json.clone();
+    bad_joint["skins"][0]["joints"][0] = serde_json::json!(999);
+    assert!(import(&serde_json::to_vec(&bad_joint).unwrap(), Format::Gltf).is_err());
+    let mut bad_binds = json.clone();
+    let accessor = bad_binds["skins"][0]["inverseBindMatrices"].as_u64().unwrap() as usize;
+    bad_binds["accessors"][accessor]["count"] = serde_json::json!(1);
+    assert!(import(&serde_json::to_vec(&bad_binds).unwrap(), Format::Gltf).is_err());
+    let mut cycle = json;
+    cycle["nodes"][0]["children"] = serde_json::json!([0]);
+    assert!(import(&serde_json::to_vec(&cycle).unwrap(), Format::Gltf).is_err());
+}

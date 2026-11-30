@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-pause-frame-landed-not-drawn
+feature: scene.editor.fields-animation
+intent: >-
+  A tap of Space that pauses playback leaves the scene at the frame the timeline showed when it
+  was tapped, also when the last frame request has landed but its frame is not drawn yet: the
+  editor answers a request before it draws the new frame, and a tap that came in between paused
+  with nothing on its way, so the scene stayed at the frame that landed. Once on the CI runner the
+  pause showed frame 18 and the scene ended at 20. web/tests/first-ten-minutes.mjs drives the
+  timeline's frame requests (web/src/playback.ts' FrameRequests) with fake requests in every order
+  of request, landing, drawing and pause, then pauses a heavy scene by hand.
+layer: gate
+source:
+  kind: probe
+  from: the kit's CI, test:first-ten-minutes, chromium (the pause stays at the frame shown when Space was tapped (18), not one on its way (20))
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/first-ten-minutes.mjs, chromium] }
+  - exec: { cmd: [node, web/tests/first-ten-minutes.mjs, webkit] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+tags: [browser]
+requires: [chromium, webkit]
+since: "2026-11-29"
+timeout_s: 600

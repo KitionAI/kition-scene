@@ -1,0 +1,19 @@
+format: 1
+id: scene.viewport.rendered/engine-and-reference
+feature: scene.viewport.rendered
+intent: Rendered orbit and camera views use scene light with progressive sampling, retain full-resolution picking and overlays, and discard stale input revisions without changing document history.
+layer: gate
+dimension: fidelity
+source:
+  kind: probe
+  from: crates/render/trace/tests/fixtures/viewport-projections/reference.json
+  license: owned
+  note: Independently constructed scenes and the expected values in crates/render/trace/tests/fixtures/viewport-projections.
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, test: viewport_projections }
+  - cargo-test: { package: kition-scene-kit, test: rendered_viewport }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-11-17"
+timeout_s: 60

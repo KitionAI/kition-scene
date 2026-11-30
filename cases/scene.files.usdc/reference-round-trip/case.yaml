@@ -1,0 +1,34 @@
+format: 1
+id: scene.files.usdc/reference-round-trip
+feature: scene.files.usdc
+intent: Binary USD exports preserve the recorded geometry, hierarchy, materials, lights, camera, joint weights and animated deformation at frames 1, 11 and 21.
+layer: gate
+dimension: conversion
+source:
+  kind: probe
+  from: crates/formats/usd/tests/fixtures/usdc
+  license: owned
+  note: The fixtures under crates/formats/usd/tests/fixtures/usdc are the expected scenes and reports.
+input:
+  - repo:crates/formats/usd/tests/fixtures/usdc/default.usdc
+  - repo:crates/formats/usd/tests/fixtures/usdc/things.usdc
+  - repo:crates/formats/usd/tests/fixtures/usdc/skinned.usdc
+steps:
+  - cargo-test:
+      package: kition-scene-usd
+      test: usdc_write
+      filter: binary_exports_match_the_reference_scenes
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+reference:
+  - id: recorded-scenes
+    tool: UPSTREAM
+    version: "committed fixture"
+    platform: macOS
+    made: "2026-10-30"
+    how: crates/formats/usd/tests/fixtures/usdc/default.json, things.json and skinned.json record the three scenes' world transforms, evaluated vertices, weights, materials, lights and cameras.
+    kind: external
+since: "2026-11-17"
+timeout_s: 60

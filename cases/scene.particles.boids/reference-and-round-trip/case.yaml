@@ -1,0 +1,31 @@
+format: 1
+id: scene.particles.boids/reference-and-round-trip
+feature: scene.particles.boids
+intent: Airborne Average rules use recorded observations, bounded deterministic replay and typed atomic document commands, including rendering, undo and saved files.
+layer: gate
+dimension: fidelity
+source:
+  kind: probe
+  from: crates/engine/particles/tests/fixtures/boids-reference.json
+  license: owned
+input:
+  - repo:crates/engine/particles/tests/fixtures/boids-reference.json
+  - repo:crates/engine/particles/tests/fixtures/boids-public-state.json
+  - repo:crates/engine/particles/tests/fixtures/boids-mixed-public-state.json
+steps:
+  - cargo-test: { package: kition-scene-particles, test: boids }
+  - cargo-test: { package: kition-scene-particles, test: boids_bounds }
+  - cargo-test: { package: kition-scene-particles, test: boids_public_state }
+  - cargo-test: { package: kition-scene-kit, test: boids }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+reference:
+  - id: recorded
+    tool: UPSTREAM
+    version: "committed fixture"
+    platform: macOS arm64
+    made: "2026-10-31"
+    how: Boid settings and particle motion recordings in crates/engine/particles/tests/fixtures/boids-reference.json, boids-public-state.json and boids-mixed-public-state.json; 24 parameter and rule cases, plus identical-public-state seed comparisons documenting hidden turn behavior. Steering tolerances are 0.0005 m and 0.001 m/s.
+    kind: external
+since: "2026-11-17"
+timeout_s: 60

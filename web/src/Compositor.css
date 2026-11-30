@@ -1,0 +1,121 @@
+/* Compositing: the Scene panel's rows, node values that are colours, pictures, and curves, and the
+   node editor's backdrop. */
+.scene-compositing {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* A node's colour: Tessera's 18 px swatch, as wide as the old colour well. */
+.kui-swatch-button.scene-node-color {
+  width: 44px;
+}
+
+.scene-node-image {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.scene-node-image .scene-node-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.scene-node-curves {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scene-node-curves-tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.scene-node-curves-tabs .kui-button {
+  flex: 1;
+}
+
+.scene-node-curves-box {
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kui-radius-sm);
+  background: var(--kit-surface-muted);
+  touch-action: none;
+}
+
+.scene-node-curves-diagonal {
+  stroke: var(--kit-border);
+  stroke-dasharray: 3 3;
+  fill: none;
+}
+
+/* The combined curve and the points in the interface's ink, as Tessera's CurveEditor draws them. */
+.scene-node-curves-line {
+  stroke: var(--kit-text);
+  stroke-width: 1.5;
+  fill: none;
+}
+
+.scene-node-curves-box[data-channel='r'] .scene-node-curves-line {
+  stroke: var(--scene-curve-r);
+}
+
+.scene-node-curves-box[data-channel='g'] .scene-node-curves-line {
+  stroke: var(--scene-curve-g);
+}
+
+.scene-node-curves-box[data-channel='b'] .scene-node-curves-line {
+  stroke: var(--scene-curve-b);
+}
+
+.scene-node-curves-box circle {
+  fill: var(--kit-surface);
+  stroke: var(--kit-text);
+  cursor: grab;
+}
+
+.scene-compositor-backdrop {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 240px;
+  min-height: 80px;
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kit-radius-card);
+  background: var(--kit-surface);
+  box-shadow: var(--kit-shadow-card);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.scene-compositor-backdrop img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.scene-node[data-tall] .scene-node-row:last-child {
+  height: auto;
+}
+
+.scene-compositor-backdrop[data-picking] {
+  pointer-events: auto;
+  cursor: crosshair;
+  border-color: var(--kit-primary);
+}
+.scene-node-matte {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+.scene-node-matte .scene-node-input {
+  flex: 1;
+  min-width: 0;
+}

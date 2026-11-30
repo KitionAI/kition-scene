@@ -1,0 +1,60 @@
+/* The Particles panel and Particle Edit's tool header (Particles.tsx). */
+
+.scene-particles-list {
+  gap: 2px;
+  margin-bottom: 8px;
+  padding: 4px;
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kit-radius-control);
+}
+
+.scene-particles-item {
+  border-radius: var(--kui-radius-md);
+}
+
+.scene-particles-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene-particles-kind {
+  flex: none;
+  color: var(--kit-text-muted);
+  font-size: 0.85em;
+}
+
+.scene-particles-settings[aria-disabled='true'] {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.scene-particles-field {
+  margin: 4px 0;
+}
+
+.scene-particles-colliders {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 4px 0;
+}
+
+.scene-particles-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.scene-particles-actions > :first-child {
+  margin-right: auto;
+}
+
+.scene-particles-note {
+  margin: 4px 0 0;
+}
+
+.scene-boids { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 6px; }
+.scene-boid-rule { border-top: 1px solid var(--kit-border); padding-top: 6px; }

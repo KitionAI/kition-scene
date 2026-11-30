@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-double-click-edit-mode
+feature: scene.editor.basics
+intent: >-
+  A double click on a mesh in object mode is the two clicks it is made of: it selects the mesh and
+  the editor stays in object mode. Before, a double click entered edit mode, which a
+  person did by accident.
+layer: gate
+source:
+  kind: probe
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/first-ten-minutes.mjs, chromium] }
+  - exec: { cmd: [node, web/tests/first-ten-minutes.mjs, webkit] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+tags: [browser]
+requires: [chromium, webkit]
+since: "2026-11-26"
+timeout_s: 420

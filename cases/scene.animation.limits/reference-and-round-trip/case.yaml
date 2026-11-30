@@ -1,0 +1,28 @@
+format: 1
+id: scene.animation.limits/reference-and-round-trip
+feature: scene.animation.limits
+intent: Independent frame and value bounds match the recording, including influence, ranges and modifier order; settings survive undo, action tweaking and saved files, also in a scene opened from a .kscene with NLA tracks (the released-0.13.0.kscene fixture, a current .kscene despite its name).
+layer: gate
+dimension: fidelity
+source:
+  kind: probe
+  from: crates/engine/model/tests/fixtures/nla-groups-reference.json
+  license: owned
+input:
+  - repo:bindings/wasm/tests/fixtures/released-0.13.0.kscene
+  - repo:crates/engine/model/tests/fixtures/nla-groups-cases.json
+steps:
+  - cargo-test: { package: kition-scene-model, test: nla_groups_reference }
+  - cargo-test: { package: kition-scene-kit, test: nla_groups }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+reference:
+  - id: recorded
+    tool: UPSTREAM
+    version: "committed fixture"
+    platform: macOS arm64
+    made: "2026-10-30"
+    how: crates/engine/model/tests/fixtures/nla-groups-reference.json holds the numeric recording; the Rust test checks it offline.
+    kind: external
+since: "2026-11-17"
+timeout_s: 60

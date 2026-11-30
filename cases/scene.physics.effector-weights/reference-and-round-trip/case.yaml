@@ -1,0 +1,28 @@
+format: 1
+id: scene.physics.effector-weights/reference-and-round-trip
+feature: scene.physics.effector-weights
+intent: Recorded weight-transfer identities, defaults, full ranges, typed atomic edits, independent caches, undo and save/reopen remain consistent for cloth and soft bodies.
+layer: gate
+dimension: fidelity
+source:
+  kind: probe
+  from: crates/engine/physics/tests/fixtures/effector-weights-reference.json
+  license: owned
+input:
+  - repo:crates/engine/physics/tests/fixtures/effector-weights-reference.json
+steps:
+  - cargo-test: { package: kition-scene-physics, test: effector_weights }
+  - cargo-test: { package: kition-scene-physics, test: effector_weights_bounds }
+  - cargo-test: { package: kition-scene-kit, test: effector_weights }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+reference:
+  - id: recorded
+    tool: UPSTREAM
+    version: "committed fixture"
+    platform: macOS arm64
+    made: "2026-10-31"
+    how: Effector-weight defaults and 148 cloth/soft-body recordings in crates/engine/physics/tests/fixtures/effector-weights-reference.json; identities compare centroid transfers within 0.00002 m separately in each solver. This does not assert identical absolute trajectories.
+    kind: external
+since: "2026-11-17"
+timeout_s: 60

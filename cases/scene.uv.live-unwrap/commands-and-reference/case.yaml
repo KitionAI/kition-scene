@@ -1,0 +1,29 @@
+format: 1
+id: scene.uv.live-unwrap/commands-and-reference
+feature: scene.uv.live-unwrap
+intent: Moving pinned UVs relaxes only their islands. Preview is read-only, final move and solve share one undo step, settings remain local, and UVs and preferences survive host save and reopen.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: crates/engine/model/tests/fixtures/unwrap-live-reference.json
+  license: owned
+input:
+  - repo:crates/engine/model/tests/fixtures/unwrap-cases.json
+  - repo:crates/engine/model/tests/fixtures/unwrap-live-reference.json
+  - repo:crates/engine/model/tests/fixtures/unwrap-onepin-reference.json
+steps:
+  - cargo-test: { package: kition-scene-model, test: unwrap_reference, filter: live }
+  - cargo-test: { package: kition-scene-kit, test: uv_live }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+reference:
+  - id: recorded
+    tool: UPSTREAM
+    version: "committed fixture"
+    platform: macOS arm64
+    made: "2026-10-30"
+    how: crates/engine/model/tests/fixtures/unwrap-live-reference.json and unwrap-onepin-reference.json record the UVs with Live Unwrap off and on after a pinned UV is moved by [0.12, 0.07]. Two-pin coordinates within 0.03 UV units; one-pin rigid translation within 0.00002 UV units. All pins remain exact.
+    kind: external
+since: "2026-11-17"
+timeout_s: 60

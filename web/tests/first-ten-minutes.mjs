@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { recordSpace, tapSpace } from './space-tap.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const shots = process.env.KITION_SCENE_SNAPSHOT
@@ -932,10 +933,11 @@ try {
   await page.keyboard.press('KeyI')
   await until(async () => (await named('Cube')).animated?.join() === 'location,rotation,scale', 'I keys location, rotation and scale')
   const play = kit.getByTestId('scene-timeline-play')
-  await page.keyboard.press('Space')
-  await until(async () => (await play.getAttribute('data-playing')) === 'true', 'a tap of Space plays')
-  await page.keyboard.press('Space')
-  await until(async () => (await play.getAttribute('data-playing')) == null, 'and pauses')
+  // A tap by the key events' time stamps, as the editor tells it from a hold (tests/space-tap.mjs).
+  await recordSpace(frame)
+  const tap = (playing, message) => tapSpace({ page, frame, play, until, playing, message })
+  await tap(true, 'a tap of Space plays')
+  await tap(false, 'and pauses')
   await run([{ command: 'animation.clear', params: {} }, { command: 'frame.set', params: { frame: 1 } }])
   await until(async () => !(await named('Cube')).animated?.length, 'keys cleared')
   // The pause's frame requests in every order, driven with fake requests that land and are drawn
@@ -1034,10 +1036,9 @@ try {
       observer.disconnect()
     }).observe(button, { attributes: true, attributeFilter: ['data-playing'] })
   })
-  await page.keyboard.press('Space')
-  await until(async () => (await play.getAttribute('data-playing')) === 'true', 'a tap plays the heavy scene')
+  await tap(true, 'a tap plays the heavy scene')
   await until(async () => (await details()).animation.frame > 8, 'it plays on')
-  await page.keyboard.press('Space')
+  await tap(false, 'a second tap pauses')
   await until(async () => (await frame.evaluate(() => window.__pausedAt)) != null, 'a second tap pauses')
   const pausedAt = await frame.evaluate(() => window.__pausedAt)
   // Once no frame is on its way any more (the timeline says so), the frame is where the pause left it.

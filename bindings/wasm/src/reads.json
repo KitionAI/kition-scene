@@ -52,7 +52,6 @@
   "edit.duplicate": ["mode", "selection"],
   "file.export": ["time"],
   "file.import": ["time"],
-  "file.inspect": ["mode", "selection", "time"],
   "frame.end": ["time"],
   "frame.next": ["time"],
   "frame.previous": ["time"],

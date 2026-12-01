@@ -543,18 +543,8 @@ export const MENU_ORDER = ['File', 'Edit', 'View', 'Add', 'Object', 'Mesh', 'Cur
 /** Menus kept in a read-only document. */
 export const VIEW_MENUS = ['View', 'Render']
 
-/** The menu tab Single line and Classic open on: adding objects is what a scene starts with. */
+/** The menu tab Classic opens on: adding objects is what a scene starts with. */
 export const DEFAULT_TAB = 'Add'
-
-/** The commands Single line's row shows, by menu (Undo and Redo are in the top bar). */
-export const SCENE_PRIMARY: Record<string, readonly string[]> = {
-  Edit: ['edit.duplicate', 'edit.delete', 'edit.selectAll', 'edit.deselectAll'],
-  Add: ['object.addCube', 'object.addUvSphere', 'object.addCylinder', 'object.addPlane', 'object.addLight', 'object.addCamera'],
-  Object: ['edit.duplicate', 'edit.delete', 'object.join', 'object.shadeSmooth', 'object.shadeFlat'],
-  Mesh: ['mesh.extrude', 'mesh.inset', 'mesh.subdivide', 'mesh.merge'],
-  View: ['view.frameAll', 'view.frameSelected', 'view.camera'],
-  Render: ['render.image'],
-}
 
 /** Linear 0..1 to an sRGB byte. */
 export function toByte(linear: number) {

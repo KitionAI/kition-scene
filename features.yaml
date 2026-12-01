@@ -1,6 +1,6 @@
 format: 1
 kit: scene
-updated: "2026-11-23"
+updated: "2026-12-01"
 gate_budget_s: 600
 protected:
   - bindings/wasm/tests/fixtures/released-0.17.0.kscene
@@ -447,6 +447,15 @@ features:
     paths: [bindings/headless/src/lib.rs, bindings/headless/src/main.rs, bindings/headless/tests/identity.rs, kit.json]
     cases: [scene.platform.document-identity/fork, scene.platform.document-identity/no-replica]
     since: "2026-11-20"
+  - id: scene.platform.common
+    title: "The scene conforms to KitCommon 1.0: the common commands (file.inspect, file.render, file.export with ids and scale, file.properties), the SDK's export dialog with the scene's scopes, the File menu, properties and the command palette; the Render dialog saves the picture as an export"
+    dimension: [function, platform]
+    priority: P1
+    status: has
+    commands: [file.inspect, file.export, file.properties]
+    paths: [kit.json, bindings/wasm/src/commands.rs, bindings/wasm/src/commands_anim.rs, bindings/wasm/src/described.rs, bindings/wasm/tests/kit_common.rs, web/src/main.tsx, web/src/App.tsx, web/src/RenderDialog.tsx, web/tests/common.mjs]
+    cases: [scene.platform.common/commands, scene.platform.common/editor]
+    since: "2026-12-01"
   - id: scene.file.content-only
     title: "A .kscene holds the scene's content, not its history: content.json (the KDM content encoding, kition-sdk data model 7.4) and the blobs the state references, no deleted content, no overwritten values, no version, no origins (kition-sdk rule M16b); it opens as the same document alone or on the host's stored replica"
     dimension: [platform, data-safety]
@@ -582,7 +591,7 @@ features:
     cases: [regressions/issue-matte-pick-place, regressions/issue-webkit-link-drag]
     since: "2026-11-17"
   - id: scene.editor.display-modes
-    title: The editor in each display mode (Menus, Single line, Classic, Focus); Focus shows the viewport alone
+    title: "The editor in each display mode: Menus by default, Classic opens on Add; the timeline and the kit's editors show below the viewport"
     dimension: [function]
     priority: P1
     status: has

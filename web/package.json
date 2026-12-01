@@ -24,11 +24,12 @@
     "test:space-tap-repeat": "node tests/space-tap-repeat.mjs chromium; c=$?; node tests/space-tap-repeat.mjs webkit && exit $c",
     "test:first-ten-minutes": "node tests/first-ten-minutes.mjs chromium && node tests/first-ten-minutes.mjs webkit",
     "test:drafts": "node tests/drafts.mjs chromium && node tests/drafts.mjs webkit",
+    "test:common": "node tests/common.mjs chromium && node tests/common.mjs webkit",
     "test:contract": "node ../../kition-sdk/tools/check-manifest.mjs ../kit.json --module public/engine"
   },
   "dependencies": {
-    "@kition/sdk": "npm:@kitionstage/sdk@0.5.2-stage.41",
-    "@kition/tessera": "npm:@kitionstage/tessera@0.1.1-stage.18",
+    "@kition/sdk": "npm:@kitionstage/sdk@0.1.1-stage.12",
+    "@kition/tessera": "npm:@kitionstage/tessera@0.1.0-stage.21",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

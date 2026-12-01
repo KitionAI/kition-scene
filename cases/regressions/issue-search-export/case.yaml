@@ -2,7 +2,7 @@ format: 1
 id: regressions/issue-search-export
 feature: scene.editor.interface
 intent: >-
-  Export chosen in F3's search opens the export dialog (its format and Selected only), as the File
+  Export chosen in F3's search opens the export dialog (its format and scope), as the File
   menu's Export row does, and Import there asks the host for a file, as the File menu's Import
   does. Before, the search ran file.export (and file.import) with no parameters, and an error
   toast said "invalid-params: `format` is required" instead.

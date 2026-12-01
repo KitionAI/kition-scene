@@ -1,0 +1,26 @@
+format: 1
+id: scene.platform.common/editor
+feature: scene.platform.common
+intent: >-
+  kition-sdk's shared editor test of KitCommon 1.0 on the scene's sample, through the development
+  host: the frame's status bar; the export button in the top bar, and Mod+Shift+E opening the
+  export dialog with the nine formats of `exports` and Cancel before Export; the File menu's rows
+  Import…, Export…, Properties…, in the order of CM-S1; Mod+Shift+P opening the frame's command
+  palette (F3 stays the scene's own search). A 3D viewport has no percentage zoom (CM-S2 exempt).
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: web/tests/common.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/common.mjs, chromium]
+  - exec:
+      cmd: [node, web/tests/common.mjs, webkit]
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+since: "2026-12-01"
+timeout_s: 300
+requires: [chromium, webkit]

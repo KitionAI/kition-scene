@@ -2,6 +2,13 @@
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
   "khp": "1.0",
   "level": "basic",
+  "common": "1.0",
+  "commonExempt": [
+    {
+      "rule": "CM-S2",
+      "reason": "A 3D viewport has no percentage zoom: the view moves its camera closer or farther (view.zoom's factor, the scroll wheel, Ctrl/Cmd+= and −), and there is no document size to fit or show at 100 %"
+    }
+  ],
   "id": "kit.scene",
   "name": "Scene",
   "version": "0.1.0",

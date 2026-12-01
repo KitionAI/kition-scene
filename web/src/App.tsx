@@ -3,10 +3,8 @@ import { ImageIcon } from '@kition/tessera/icons/react'
 import {
   Button,
   Checkbox,
-  Choice,
   Dialog,
   EditorFrame,
-  FrameChrome,
   EngineToolRail,
   IconButton,
   KitEditorProvider,
@@ -16,10 +14,12 @@ import {
   isMac,
   commandMenuTabs,
   createKitStrings,
+  fileTab,
   toast,
   useEngineTools,
   useKitEditorState,
   useKitSession,
+  type ExportOptions,
   type FrameTab,
   type HostConnection,
   type KitCanvasHandle,
@@ -28,7 +28,7 @@ import {
 } from '@kition/sdk/editor'
 import { engineManifest } from './engine'
 import { CATALOGS } from './strings'
-import { DEFAULT_TAB, HOST_FILE_COMMANDS, MENU_ORDER, SCENE_PRIMARY, VIEW_MENUS, describe } from './scene'
+import { DEFAULT_TAB, HOST_FILE_COMMANDS, MENU_ORDER, VIEW_MENUS, describe } from './scene'
 import { PeersProvider, useScenePresence } from './Presence'
 import { SceneViewport } from './Viewport'
 import { SidePanel } from './SidePanel'
@@ -61,16 +61,11 @@ import { PieMenu, type PieState } from './PieMenu'
 import { CommandSearch, searchEntries } from './CommandSearch'
 import { StatusHints } from './StatusHints'
 
-const EXPORT_FORMATS = ['glb', 'gltf', 'obj', 'stl', 'fbx', 'usda', 'usdc', 'usdz', 'png'] as const
-type ExportFormat = (typeof EXPORT_FORMATS)[number]
+/** The formats that write the scene's objects (the export dialog's scopes apply to them); png renders through the camera. */
+const MODEL_FORMATS = ['glb', 'gltf', 'obj', 'stl', 'fbx', 'usda', 'usdc', 'usdz']
+/** The export formats' names, by the kit's string keys. */
+const FORMAT_LABELS: Record<string, string> = { glb: 'formatGlb', gltf: 'formatGltf', obj: 'formatObj', stl: 'formatStl', fbx: 'formatFbx', usda: 'formatUsda', usdc: 'formatUsdc', usdz: 'formatUsdz', png: 'formatPng' }
 const IMPORT_FORMATS = ['glb', 'gltf', 'obj', 'stl', 'fbx', 'usd', 'usda', 'usdc', 'usdz', 'blend']
-
-function decodeBase64(text: string) {
-  const binary = atob(text)
-  const bytes = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-  return bytes
-}
 
 function encodeBase64(bytes: Uint8Array) {
   let binary = ''
@@ -250,10 +245,29 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const { commands } = editor
   const [rendering, setRendering] = useState(false)
   const [uvOpen, setUvOpen] = useState(false)
-  const [exporting, setExporting] = useState<{ format: ExportFormat; selectedOnly: boolean } | null>(null)
   const latest = useRef({ editor, host })
   latest.current = { editor, host }
   const base = (host.init.document.path.split('/').pop() ?? 'Scene').replace(/\.kscene$/i, '')
+  // The export dialog (File > Export…, the frame's export button, Mod+Shift+E): the scene's
+  // objects, all or the selected ones, for the exchange formats; a PNG renders the camera's view.
+  const hasSelection = (state?.selected.length ?? 0) > 0
+  const exportOptions = useMemo<ExportOptions>(
+    () => ({
+      scopes: [
+        { id: 'scene', label: t('exportScene'), formats: MODEL_FORMATS },
+        {
+          id: 'selection',
+          label: t('exportSelection'),
+          formats: MODEL_FORMATS,
+          disabled: !hasSelection,
+          params: () => ({ ids: (latest.current.editor.session.state?.selected ?? []).map(String) }),
+        },
+      ],
+      formatLabels: Object.fromEntries(Object.entries(FORMAT_LABELS).map(([format, key]) => [format, t(key)])),
+      fields: { scale: { label: t('exportScale') }, samples: { label: t('exportSamples') }, frame: { label: t('exportFrame') } },
+    }),
+    [hasSelection, t],
+  )
 
   // The development page's flows set the person's selection, view, mode and frame through this:
   // an agent's ai/run keeps an editor state of its own (C3b), so it cannot set the person's.
@@ -289,20 +303,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }
   }, [t])
 
-  const runExport = useCallback(async (format: ExportFormat, selectedOnly: boolean) => {
-    const { editor: current, host: connection } = latest.current
-    try {
-      const answer = await current.session.doc?.execute('file.export', { format, selectedOnly })
-      const parsed = answer ? (JSON.parse(answer) as { base64: string }) : null
-      if (!parsed) throw new Error('nothing exported')
-      const written = await connection.exportFile(`${base}.${format}`, decodeBase64(parsed.base64))
-      toast('success', t('exported', { name: written.split('/').pop() ?? written }))
-    } catch (error) {
-      current.report(t('exportFailed'), error)
-    }
-  }, [base, t])
-
-  /** Menu rows the editor runs itself: they answer files and pictures, not changes. */
+  /**
+   * Menu rows the editor runs itself: they answer files and pictures, not changes. Export… and
+   * Properties… run without parameters, which opens the frame's dialog for them.
+   */
   const onCommand = useCallback(
     (id: string) => {
       const modal = MENU_MODALS[id]
@@ -311,7 +315,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         return
       }
       if (id === 'render.image' || id === 'render.trace.start') void renderImage()
-      else if (id === 'file.export') setExporting({ format: 'glb', selectedOnly: false })
       else if (id === 'file.import') void importFile()
       else if (addsObject(id) && latest.current.editor.session.state?.mode === 'object') {
         // A new object goes where the 3D cursor is (world aligned).
@@ -321,12 +324,13 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     [importFile, renderImage],
   )
 
-  // Export needs the kit's format dialog and the host's destination picker.
-  const tabs = useMemo<FrameTab[]>(() => commandMenuTabs(commands, {
+  // The File menu is the shared one (KitCommon CM-S1): Import…, Export…, Properties…; Import asks
+  // the host for the file.
+  const { byId } = editor
+  const tabs = useMemo<FrameTab[]>(() => [fileTab({ byId, host, t }, { onCommand }), ...commandMenuTabs(commands, {
     order: MENU_ORDER,
-    exclude: [...HOST_FILE_COMMANDS, 'file.export', ...FORM_ROW_IDS, ...KIND_ROW_IDS],
+    exclude: [...HOST_FILE_COMMANDS, 'file.export', 'file.import', ...FORM_ROW_IDS, ...KIND_ROW_IDS],
     before: {
-      File: [{ label: t('exportTitle'), testId: 'scene-cmd-file.export', onSelect: () => onCommand('file.export') }],
       Edit: [{ label: `${t('searchTitle')}… (F3)`, testId: 'scene-cmd-search', onSelect: () => latestSearch.current() }],
       ...Object.fromEntries(
         [...new Set([...Object.keys(FORM_ROWS), ...Object.keys(KIND_ROWS)])].map((menu) => [
@@ -348,9 +352,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     },
     phrase,
     view: VIEW_MENUS,
-    primary: SCENE_PRIMARY,
     onCommand,
-  }), [commands, onCommand, phrase, t])
+  })], [byId, commands, host, onCommand, phrase, t])
   // The frame's menus the mode has a use for (the header changes with the mode): Mesh in edit
   // mode, Object in object mode, and so on.
   const activeType = state?.objects.find((object) => object.id === state.active)?.type ?? null
@@ -994,8 +997,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     setPie({ at: pointerPoint(viewport), title: t('shadingMode'), items, key: code, testId: 'scene-pie' })
   }
   /**
-   * The keys of the editor's menus and areas: Shift+A adds, F3 (and Ctrl/Cmd+Shift+P, which a
-   * browser does not take) searches, Z opens the shading pie, Ctrl+Tab the mode menu, T and N show
+   * The keys of the editor's menus and areas: Shift+A adds, F3 searches (Mod+Shift+P is the
+   * frame's command palette), Z opens the shading pie, Ctrl+Tab the mode menu, T and N show
    * or hide the toolbar and the side panel, Ctrl+P (the Control key: Cmd+P is Kition's) parents and
    * Ctrl/Cmd+L links materials. Answers whether the key was taken.
    */
@@ -1007,10 +1010,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }
     const command = event.metaKey || event.ctrlKey
     if (event.key === 'F3' && !command && !event.altKey && !event.shiftKey) {
-      setSearching(true)
-      return take()
-    }
-    if (command && event.shiftKey && !event.altKey && event.code === 'KeyP') {
       setSearching(true)
       return take()
     }
@@ -1157,6 +1156,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           defaultTab={DEFAULT_TAB}
           canvas={canvas}
           zoom={null}
+          exportOptions={exportOptions}
           onKeyDown={onKeyDown}
           actions={<IconButton icon={ImageIcon} label={`${phrase('Render Image')} (F12)`} disabled={!state || state.camera == null} onClick={() => void renderImage()} data-testid="scene-render" />}
           status={statusLine}
@@ -1199,20 +1199,16 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
                 header={state ? <ViewportHeader info={state} context={headerContext} onMode={switchMode} readOnly={host.readOnly === true} /> : null}
                 contextMenu={contextMenuNow}
               />
-              {state && uvOpen && mode === 'edit' ? (
-                <FrameChrome>
-                  <UvEditor info={state} onClose={() => setUvOpen(false)} />
-                </FrameChrome>
-              ) : null}
+              {state && uvOpen && mode === 'edit' ? <UvEditor info={state} onClose={() => setUvOpen(false)} /> : null}
             </div>
-            {/* The kit's own editors and the timeline: Focus shows the viewport alone. */}
+            {/* The kit's own editors and the timeline. */}
             {state ? (
-              <FrameChrome>
+              <>
                 {graph ? <GraphEditor info={state} engine={doc?.info} /> : null}
                 {nlaOpen ? <NlaEditor info={state} animation={animationOf(doc?.info)} /> : null}
                 {nodes ? <NodeEditor info={state} /> : null}
                 <Timeline animation={animationOf(doc?.info)} hasSelection={state.selected.length > 0} info={state} />
-              </FrameChrome>
+              </>
             ) : null}
           </div>
         </EditorFrame>
@@ -1258,6 +1254,14 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
             actions={
               <>
                 <Button
+                  onClick={() => {
+                    setRenaming(null)
+                    focusEditor()
+                  }}
+                >
+                  {t('cancel')}
+                </Button>
+                <Button
                   variant="primary"
                   onClick={() => {
                     const name = renaming.name.trim()
@@ -1268,14 +1272,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
                   data-testid="scene-rename-run"
                 >
                   {t('rename')}
-                </Button>
-                <Button
-                  onClick={() => {
-                    setRenaming(null)
-                    focusEditor()
-                  }}
-                >
-                  {t('close')}
                 </Button>
               </>
             }
@@ -1297,40 +1293,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
               }}
               data-testid="scene-rename-field"
             />
-          </Dialog>
-        ) : null}
-        {exporting ? (
-          <Dialog
-            title={t('exportTitle')}
-            testId="scene-export-dialog"
-            onClose={() => setExporting(null)}
-            actions={
-              <>
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    const { format, selectedOnly } = exporting
-                    setExporting(null)
-                    void runExport(format, selectedOnly)
-                  }}
-                  data-testid="scene-export-run"
-                >
-                  {t('exportRun')}
-                </Button>
-                <Button onClick={() => setExporting(null)}>{t('close')}</Button>
-              </>
-            }
-          >
-            <div className="scene-export">
-              <Choice
-                label={t('exportFormat')}
-                value={exporting.format}
-                choices={EXPORT_FORMATS.map((format) => [format, t(`format${format[0].toUpperCase()}${format.slice(1)}`)] as const)}
-                onChange={(format) => setExporting({ ...exporting, format })}
-                testId="scene-export-format"
-              />
-              <Checkbox label={t('exportSelected')} checked={exporting.selectedOnly} disabled={exporting.format === 'png'} onChange={(selectedOnly) => setExporting({ ...exporting, selectedOnly })} />
-            </div>
           </Dialog>
         ) : null}
       </div>

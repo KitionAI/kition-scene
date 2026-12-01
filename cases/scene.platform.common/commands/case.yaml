@@ -1,0 +1,24 @@
+format: 1
+id: scene.platform.common/commands
+feature: scene.platform.common
+intent: >-
+  The common commands of KitCommon 1.0 (section 3, CM-F2, CM-F3, CM-S10): file.export takes `ids`
+  (object ids or names) for the objects an exchange format writes and `scale` for a PNG's size
+  (1 is the scene's render size, the same picture as without it), and refuses a parameter that
+  does not apply to the format; file.inspect reads the whole scene without the editor's mode,
+  selection and view; file.properties answers the scene's facts (objects, meshes, the render
+  size) and no metadata. None of them changes the scene.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: "KitCommon 1.0 adoption"
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: kit_common }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-01"

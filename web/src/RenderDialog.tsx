@@ -92,7 +92,9 @@ export function RenderDialog({
       setStatus({ state: 'running', fraction: 0, samples: 0, target: how === 'path' ? count : 1 })
       try {
         if (how === 'fast') {
-          const answer = JSON.parse(await doc.execute('render.image', { samples: 2 })) as { base64: string }
+          // The picture File > Export… writes as PNG (file.export's defaults), so Save Image here
+          // and the export write the same file.
+          const answer = JSON.parse(await doc.execute('file.export', { format: 'png', samples: 2, scale: 1 })) as { base64: string }
           if (mine !== run.current) return
           show(decodeBase64(answer.base64))
           setStatus({ state: 'done', fraction: 1, samples: 1, target: 1 })
@@ -189,6 +191,7 @@ export function RenderDialog({
       onClose={onClose}
       actions={
         <>
+          <Button onClick={onClose}>{t('close')}</Button>
           {running ? (
             <Button onClick={cancel} data-testid="scene-render-cancel">
               {t('cancel')}
@@ -204,6 +207,7 @@ export function RenderDialog({
             onClick={async () => {
               if (!picture) return
               try {
+                // Written as an export is (KitCommon CM-F12): beside the document, with the shared notice.
                 const written = await host.exportFile(`${base}.png`, picture.bytes)
                 toast('success', t('exported', { name: written.split('/').pop() ?? written }))
               } catch (error) {
@@ -214,7 +218,6 @@ export function RenderDialog({
           >
             {t('saveImage')}
           </Button>
-          <Button onClick={onClose}>{t('close')}</Button>
         </>
       }
     >

@@ -61,7 +61,7 @@ try {
   /** The meshes' vertices as the engine exports them (OBJ, world space written Y-up), back in Z-up world space. */
   const exported = async () => {
     const text = await frame.evaluate(async () => {
-      const answer = await window.kitScene.engine().execute('file.export', { format: 'obj', selectedOnly: false })
+      const answer = await window.kitScene.engine().execute('file.export', { format: 'obj' })
       return atob(JSON.parse(answer).base64)
     })
     return text

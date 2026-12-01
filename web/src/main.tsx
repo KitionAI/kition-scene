@@ -15,7 +15,16 @@ const alone = window.setTimeout(() => {
   root.render(<div className="kui-alone">{t('noHost')}</div>)
 }, 3000)
 
-void connectHost({ id: 'kit.scene', version: '0.1.0', capabilities: ['ai', 'replica', 'checkpoints', 'view-state', 'presence'], brand: manifest.ui.brand, display: manifest.ui.display as 'menus' }).then((host) => {
+// The manifest's `exports` give the frame its export button, File > Export… and the export dialog
+// (KitCommon CM-F); the engine answers the file's bytes in base64.
+void connectHost({
+  id: manifest.id,
+  version: manifest.version,
+  capabilities: ['ai', 'replica', 'checkpoints', 'view-state', 'presence'],
+  brand: manifest.ui.brand,
+  display: manifest.ui.display as 'menus',
+  exports: manifest.exports,
+}).then((host) => {
   window.clearTimeout(alone)
   // The kit's own Chinese names for the engine's English labels.
   const phrase = withPhrases((english) => english, PHRASES, host.init.locale)

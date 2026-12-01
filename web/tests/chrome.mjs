@@ -210,7 +210,7 @@ try {
   await kit.getByTestId('scene-export-dialog').waitFor()
   await until(async () => (await kit.getByTestId('scene-search').count()) === 0, 'the search closed')
   assert.equal(await kit.locator('.kui-toast').filter({ hasText: 'format' }).count(), 0, 'no error about the format')
-  await kit.getByTestId('scene-export-format').waitFor()
+  await kit.getByTestId('scene-export-dialog-format').waitFor()
   await escape('scene-export-dialog')
   // Its Import asks the host for a file, as the File menu's row does.
   const picks = await page.evaluate(() => window.devHost.hostPicks.length)

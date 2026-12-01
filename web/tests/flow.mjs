@@ -63,8 +63,8 @@ try {
   step('the status bar counts the objects', /3 objects/.test(await kit.getByTestId('scene-status').textContent()))
   await kit.getByTestId('scene-menu-File').click()
   await kit.getByTestId('scene-cmd-file.export').click()
-  await kit.getByTestId('scene-export-format').selectOption('usdc')
-  await kit.getByTestId('scene-export-run').click()
+  await kit.getByTestId('scene-export-dialog-format').selectOption('usdc')
+  await kit.getByTestId('scene-export-dialog-export').click()
   const binaryExported = await until(() => page.evaluate(() => window.devHost.files.has('Sample.usdc')))
   const binaryHeader = binaryExported ? await page.evaluate(() => new TextDecoder().decode(new Uint8Array(window.devHost.files.get('Sample.usdc').bytes).slice(0, 8))) : ''
   step('Export writes a binary USD layer through the host', binaryHeader === 'PXR-USDC', binaryHeader)

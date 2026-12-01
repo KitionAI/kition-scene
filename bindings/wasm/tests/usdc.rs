@@ -13,7 +13,7 @@ fn binary_usd_export_is_read_only_and_selected_only_round_trips() {
     let before = doc.inspect().unwrap();
     let revision = doc.revision();
     let dirty = doc.dirty();
-    let exported = doc.execute("file.export", json!({"format":"usdc","selectedOnly":true})).unwrap();
+    let exported = doc.execute("file.export", json!({"format":"usdc","ids":["Cube"]})).unwrap();
     assert_eq!(exported["mime"], "application/octet-stream");
     assert_eq!(exported["extension"], "usdc");
     assert!(exported["base64"].as_str().unwrap().starts_with("UFhSLVVTREM"));

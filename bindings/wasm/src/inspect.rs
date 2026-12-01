@@ -28,6 +28,21 @@ fn evaluated(doc: &SceneDocument, object: &kition_scene_model::Object) -> Option
     doc.meshes.borrow_mut().get(&doc.scene, object, false)
 }
 
+/// The whole of `inspect()`: the scene and the session, with what each part of the kit adds.
+pub fn whole(doc: &SceneDocument) -> Value {
+    let mut inspected = inspect(doc);
+    crate::commands_anim::extend_inspect(doc, &mut inspected);
+    crate::commands_drivers::extend_inspect(doc, &mut inspected);
+    crate::commands_nla::extend_inspect(doc, &mut inspected);
+    crate::commands_rig::extend_inspect(doc, &mut inspected);
+    crate::commands_constraints::extend_inspect(doc, &mut inspected);
+    crate::commands_sculpt::extend_inspect(doc, &mut inspected);
+    crate::commands_particles::extend_inspect(doc, &mut inspected);
+    crate::commands_curve::extend_inspect(doc, &mut inspected);
+    crate::commands_physics::extend_inspect(doc, &mut inspected);
+    inspected
+}
+
 pub fn inspect(doc: &SceneDocument) -> Value {
     let scene = &doc.scene;
     let empty = kition_scene_model::Mesh::default();

@@ -55,7 +55,7 @@ fn curves_are_added_set_and_kept_by_the_file() {
     // Exports bake them to meshes.
     run(&mut back, "select.objects", json!({ "objects": "BezierCircle" }));
     for format in ["obj", "stl", "glb"] {
-        let exported = run(&mut back, "file.export", json!({ "format": format, "selectedOnly": true }));
+        let exported = run(&mut back, "file.export", json!({ "format": format, "ids": ["BezierCircle"] }));
         assert!(exported["base64"].as_str().unwrap().len() > 2000, "{format} holds the filled circle");
     }
 }

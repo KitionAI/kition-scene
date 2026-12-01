@@ -502,6 +502,29 @@ impl SceneDocument {
         };
         crate::commands_compositor::camera_png(self, &scene, samples)
     }
+
+    /// [`render_png_at`](Self::render_png_at) at `scale` times the scene's render size (`file.export`'s
+    /// `scale`); refused when a side would pass the largest render size.
+    pub fn render_png_scaled(&self, samples: u32, frame: Option<f32>, scale: f32) -> Result<Vec<u8>, String> {
+        if (scale - 1.0).abs() < f32::EPSILON {
+            return self.render_png_at(samples, frame);
+        }
+        let posed = match frame {
+            Some(frame) if frame.is_finite() => self.scene.at_frame(frame),
+            Some(_) => return Err(bad("the frame is not a number")),
+            None => self.scene.clone(),
+        };
+        let mut scene = crate::commands_particles::render_scene(self, posed);
+        let max = kition_scene_model::scene::MAX_RENDER_SIDE;
+        let side = |pixels: u32| ((pixels as f32 * scale).round() as u32).max(1);
+        let (width, height) = (side(scene.render.width), side(scene.render.height));
+        if width > max || height > max {
+            return Err(bad(format!("at this scale the picture is {width} × {height}, more than {max} on a side")));
+        }
+        scene.render.width = width;
+        scene.render.height = height;
+        crate::commands_compositor::camera_png(self, &scene, samples)
+    }
 }
 
 fn round(value: f32) -> f64 {

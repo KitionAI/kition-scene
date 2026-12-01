@@ -311,8 +311,13 @@ lists the choices.
 ### Exporting
 
 [`file.export`](/kits/scene/commands/file.export/) `{format}` writes the scene as `glb`, `gltf`,
-`obj`, `stl`, `fbx`, `usda`, `usdc`, `usdz` or `png` (`frame` picks the frame a PNG renders). It
-answers the file's bytes as `base64` and writes no file in the workspace.
+`obj`, `stl`, `fbx`, `usda`, `usdc`, `usdz` or `png`: `ids` (object ids or names) exports only those
+objects; a PNG renders through the scene camera (`frame` picks the frame, `scale` multiplies the
+render size, `samples` sets the quality). A parameter that does not apply to the format is refused.
+It answers the file's bytes as `base64` and writes no file in the workspace.
+[`file.inspect`](/kits/scene/commands/file.inspect/) reads the whole scene without the editor's
+mode, selection and view, and [`file.properties`](/kits/scene/commands/file.properties/) its facts
+(objects by kind, vertices, faces, the frame range, the render size).
 [`file.import`](/kits/scene/commands/file.import/) brings glTF, FBX, USD, OBJ, STL and `.blend`
 files into the scene.
 

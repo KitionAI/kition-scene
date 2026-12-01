@@ -39,9 +39,17 @@ fn decode(base64: &str) -> Vec<u8> {
     out
 }
 
-/// The objects (`o` lines) and vertices (`v` lines) of an OBJ export.
-fn obj(doc: &mut SceneDocument, selected_only: bool) -> (usize, usize) {
-    let exported = run(doc, "file.export", json!({ "format": "obj", "selectedOnly": selected_only }));
+/// The objects (`o` lines) and vertices (`v` lines) of an OBJ export: of the objects `only`
+/// names, or the whole scene.
+fn obj(doc: &mut SceneDocument, only: Option<&str>) -> (usize, usize) {
+    let exported = run(
+        doc,
+        "file.export",
+        match only {
+            Some(name) => json!({ "format": "obj", "ids": [name] }),
+            None => json!({ "format": "obj" }),
+        },
+    );
     let text = String::from_utf8(decode(exported["base64"].as_str().unwrap())).unwrap();
     (text.lines().filter(|line| line.starts_with("o ")).count(), text.lines().filter(|line| line.starts_with("v ")).count())
 }
@@ -155,7 +163,7 @@ fn hair_is_groomed_in_one_undo_step_and_the_file_keeps_it() {
 #[test]
 fn particles_show_in_pictures_and_exports_and_select_their_emitter() {
     let mut doc = plane();
-    let (objects, vertices) = obj(&mut doc, false);
+    let (objects, vertices) = obj(&mut doc, None);
     // One particle that drifts along +X for 5 m and never falls, 2 m wide.
     run(
         &mut doc,
@@ -163,10 +171,10 @@ fn particles_show_in_pictures_and_exports_and_select_their_emitter() {
         json!({ "count": 1, "emitFrom": "verts", "frameStart": 1, "frameEnd": 1, "lifetime": 500, "normalVelocity": 0, "gravity": 0, "objectVelocity": [1.25, 0, 0], "size": 2 }),
     );
     run(&mut doc, "frame.set", json!({ "frame": 101 }));
-    // Exports bake the halo; selected-only takes the emitter's particles with it.
-    assert_eq!(obj(&mut doc, false), (objects + 1, vertices + 6));
+    // Exports bake the halo; an export of the emitter alone takes its particles with it.
+    assert_eq!(obj(&mut doc, None), (objects + 1, vertices + 6));
     run(&mut doc, "select.objects", json!({ "objects": "Plane" }));
-    assert_eq!(obj(&mut doc, true).0, 2);
+    assert_eq!(obj(&mut doc, Some("Plane")).0, 2);
     // The viewport draws it where the particle is; a click there selects the plane.
     run(&mut doc, "view.top", json!({}));
     run(&mut doc, "edit.deselectAll", json!({}));

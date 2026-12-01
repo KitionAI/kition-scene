@@ -127,11 +127,16 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 
 ## Defaults
 
-No schema states a default; the parameter descriptions name the defaults that exist.
+Defaults the engine states in its schemas (other defaults are named in the parameter descriptions).
+
+| Command | Parameter | Default |
+|---|---|---|
+| `file.export` | `samples` | `2` |
+| `file.export` | `scale` | `1` |
 
 ## Commands
 
-362 commands, by menu.
+364 commands, by menu.
 
 ### Edit
 
@@ -312,6 +317,8 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `sensor` number, Sensor width in millimetres, used by Auto and Horizontal
   - `sensorFit` string, one of `auto` | `horizontal` | `vertical`, Frame dimension held by the sensor or orthographic scale; Auto holds the longer dimension
   - `sensorHeight` number, Sensor height in millimetres, 1 to 200; used by Vertical
+- `file.inspect` (reads): Reads the structure of the whole scene: its objects, materials, images, node groups, camera, world, render settings and animation, without the editor's mode, selection, view or tool. Does not change the scene. No parameters.
+- `file.properties` (reads): Reads the scene's facts (objects by kind, vertices and faces, materials, images, the frame range, the render size, the units) as `facts`; a scene has no `metadata` to change. Does not change the scene. No parameters.
 - `view.shading` (reads): Sets the viewport shading to wireframe, solid, material preview or rendered.
   - `mode` string, required, one of `wireframe` | `solid` | `material` | `rendered`, How surfaces are drawn
 - `view.renderedStep` (reads): Advances the rendered viewport in bounded worker steps; a headless caller can wait for the completed preview. Sampling never changes the document or undo history.
@@ -1516,11 +1523,12 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ### File
 
-- `file.export` (reads): Exports the scene (or `selectedOnly`) as glTF/GLB, OBJ, STL, FBX, USD (usda, usdc, usdz) or a PNG render and answers the file as base64. Does not change the scene.
+- `file.export` (reads): Exports the scene (or the objects `ids` names) as glTF/GLB, OBJ, STL, FBX or USD (usda, usdc, usdz), or renders it through the scene camera as a PNG (at `scale` times the render size), and answers the file as base64. Does not change the scene.
   - `format` string, required, one of `glb` | `gltf` | `obj` | `stl` | `fbx` | `usda` | `usdc` | `usdz` | `png`, The file format
-  - `frame` number, png: the frame to render (the current frame when left out)
-  - `samples` integer, png: samples per pixel side, 1 to 4 (2)
-  - `selectedOnly` boolean, Only the selected objects
+  - `frame` number, Formats: png. The frame to render (the current frame when left out)
+  - `ids` string[], Formats: glb, gltf, obj, stl, fbx, usda, usdc, usdz. Only these objects, by id (as inspect lists them) or name; the whole scene when left out
+  - `samples` integer, default `2`, Formats: png. Samples per pixel side, 1 to 4 (2)
+  - `scale` number, default `1`, Formats: png. The picture's size as a multiple of the scene's render size, 0.1 to 4 (1)
 - `file.import` (writes): Imports a glTF/GLB, OBJ, STL, FBX, USD or .blend file from the workspace (`path`) or base64 into the scene.
   - `base64` string, The file's bytes, instead of a path
   - `format` string, one of `glb` | `gltf` | `obj` | `stl` | `fbx` | `usd` | `usda` | `usdc` | `usdz` | `blend`, The format of base64 bytes

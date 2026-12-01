@@ -965,17 +965,7 @@ impl KitDocument for SceneDocument {
     }
 
     fn inspect(&self) -> Result<Value, String> {
-        let mut inspected = inspect::inspect(self);
-        commands_anim::extend_inspect(self, &mut inspected);
-        commands_drivers::extend_inspect(self, &mut inspected);
-        commands_nla::extend_inspect(self, &mut inspected);
-        commands_rig::extend_inspect(self, &mut inspected);
-        commands_constraints::extend_inspect(self, &mut inspected);
-        commands_sculpt::extend_inspect(self, &mut inspected);
-        commands_particles::extend_inspect(self, &mut inspected);
-        commands_curve::extend_inspect(self, &mut inspected);
-        commands_physics::extend_inspect(self, &mut inspected);
-        Ok(inspected)
+        Ok(inspect::whole(self))
     }
 
     fn commands(&self) -> Vec<KitCommand> {

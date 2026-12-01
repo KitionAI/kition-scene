@@ -199,7 +199,13 @@ fn describe(id: &str) -> &'static str {
         }
         "file.render" => crate::render::DESCRIPTION,
         "file.export" => {
-            "Exports the scene (or `selectedOnly`) as glTF/GLB, OBJ, STL, FBX, USD (usda, usdc, usdz) or a PNG render and answers the file as base64. Does not change the scene."
+            "Exports the scene (or the objects `ids` names) as glTF/GLB, OBJ, STL, FBX or USD (usda, usdc, usdz), or renders it through the scene camera as a PNG (at `scale` times the render size), and answers the file as base64. Does not change the scene."
+        }
+        "file.inspect" => {
+            "Reads the structure of the whole scene: its objects, materials, images, node groups, camera, world, render settings and animation, without the editor's mode, selection, view or tool. Does not change the scene."
+        }
+        "file.properties" => {
+            "Reads the scene's facts (objects by kind, vertices and faces, materials, images, the frame range, the render size, the units) as `facts`; a scene has no `metadata` to change. Does not change the scene."
         }
         "file.import" => "Imports a glTF/GLB, OBJ, STL, FBX, USD or .blend file from the workspace (`path`) or base64 into the scene.",
         "view.shading" => "Sets the viewport shading to wireframe, solid, material preview or rendered.",
@@ -621,6 +627,12 @@ fn output(id: &str) -> Option<Value> {
         }
         "file.export" => {
             r#"{"type":"object","additionalProperties":true,"properties":{"base64":{"type":"string"},"extension":{"type":"string"},"format":{"type":"string"},"mime":{"type":"string"}}}"#
+        }
+        "file.inspect" => {
+            r#"{"type":"object","additionalProperties":true,"properties":{"objects":{"type":"array","items":{"type":"object","additionalProperties":true}},"materials":{"type":"array","items":{"type":"object","additionalProperties":true}}}}"#
+        }
+        "file.properties" => {
+            r#"{"type":"object","additionalProperties":false,"properties":{"facts":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"label":{"type":"string"},"value":{"type":"string"}}}},"metadata":{"type":"object","additionalProperties":true}}}"#
         }
         "view.rendered" => r#"{"type":"object","additionalProperties":true,"properties":{"changed":{"type":"boolean"}}}"#,
         "view.renderedStep" => {

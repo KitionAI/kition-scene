@@ -595,9 +595,23 @@ static SPECS: &[Spec] = &[
     spec("file.export", "Export", &["File"], None, false, Needs::Always, || {
         s::of(vec![
             ("format", s::required(s::choice("The file format", &["glb", "gltf", "obj", "stl", "fbx", "usda", "usdc", "usdz", "png"]))),
-            ("selectedOnly", s::boolean("Only the selected objects")),
-            ("samples", s::integer("png: samples per pixel side, 1 to 4 (2)")),
-            ("frame", s::number("png: the frame to render (the current frame when left out)")),
+            (
+                "ids",
+                serde_json::json!({
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Formats: glb, gltf, obj, stl, fbx, usda, usdc, usdz. Only these objects, by id (as inspect lists them) or name; the whole scene when left out",
+                }),
+            ),
+            (
+                "scale",
+                serde_json::json!({ "type": "number", "minimum": 0.1, "maximum": 4, "default": 1, "description": "Formats: png. The picture's size as a multiple of the scene's render size, 0.1 to 4 (1)" }),
+            ),
+            (
+                "samples",
+                serde_json::json!({ "type": "integer", "minimum": 1, "maximum": 4, "default": 2, "description": "Formats: png. Samples per pixel side, 1 to 4 (2)" }),
+            ),
+            ("frame", s::number("Formats: png. The frame to render (the current frame when left out)")),
         ])
     }),
     spec("file.import", "Import", &["File"], None, true, Needs::ObjectMode, || {
@@ -607,6 +621,8 @@ static SPECS: &[Spec] = &[
             ("format", s::choice("The format of base64 bytes", &["glb", "gltf", "obj", "stl", "fbx", "usd", "usda", "usdc", "usdz", "blend"])),
         ])
     }),
+    spec("file.inspect", "Inspect", &[], None, false, Needs::Always, none),
+    spec("file.properties", "Properties", &[], None, false, Needs::Always, none),
     // View.
     spec("view.shading", "Viewport Shading", &[], None, false, Needs::Always, || {
         s::of(vec![("mode", s::required(s::choice("How surfaces are drawn", &["wireframe", "solid", "material", "rendered"])))])
@@ -1296,6 +1312,8 @@ fn run_view(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Va
             );
         }
         "file.export" => return export(doc, params),
+        "file.inspect" => return file_inspect(doc),
+        "file.properties" => return properties(doc),
         other => return crate::commands_model::run_view(doc, other, params),
     }
     doc.touched();
@@ -1364,19 +1382,85 @@ fn unbase64(text: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// `file.export`: the scene (or the objects `ids` names) in an exchange format, or a PNG render
+/// through the scene camera, as base64 (KitCommon 1.0, section 3.1). A parameter that does not
+/// apply to the format is refused, not ignored (CM-F3).
 fn export(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
     let format = params::string(params, "format")?.ok_or_else(|| bad("`format` is required"))?;
-    let only = if params::boolean(params, "selectedOnly")?.unwrap_or(false) { Some(doc.session.editor.selected.clone()) } else { None };
-    let (bytes, mime) = if format == "png" {
-        (doc.render_png_at(params::integer(params, "samples")?.unwrap_or(2), params::number(params, "frame")?)?, "image/png")
+    let picture = format == "png";
+    let applies: &[&str] = if picture { &["scale", "samples", "frame"] } else { &["ids"] };
+    if let Some(other) =
+        ["ids", "scale", "samples", "frame"].into_iter().find(|key| params.get(*key).is_some_and(|value| !value.is_null()) && !applies.contains(key))
+    {
+        return Err(bad(format!("`{other}` does not apply to {format}")));
+    }
+    let (bytes, mime) = if picture {
+        let scale = params::number(params, "scale")?.unwrap_or(1.0);
+        if !(scale.is_finite() && (0.1..=4.0).contains(&scale)) {
+            return Err(bad("`scale` must be between 0.1 and 4"));
+        }
+        let samples = params::integer(params, "samples")?.unwrap_or(2);
+        if !(1..=4).contains(&samples) {
+            return Err(bad("`samples` must be between 1 and 4"));
+        }
+        (doc.render_png_scaled(samples, params::number(params, "frame")?, scale)?, "image/png")
     } else {
         let exchange = crate::formats::Exchange::from_extension(format)
             .filter(|_| crate::formats::EXPORTS.contains(&format))
             .ok_or_else(|| bad(format!("`format` must be {}, or png, not {format}", crate::formats::EXPORTS.join(", "))))?;
+        let only = params::objects(&doc.scene, params, "ids")?;
+        if only.as_ref().is_some_and(Vec::is_empty) {
+            return Err(bad("`ids` names no object"));
+        }
         let (scene, only) = crate::commands_particles::export_scene(doc, only);
         exchange.export(&scene, only.as_deref())?
     };
     Ok(json!({ "format": format, "extension": format, "mime": mime, "base64": base64(&bytes) }))
+}
+
+/// The session's parts of `inspect`: what the person's editor shows, not what the file holds.
+const SESSION_KEYS: [&str; 6] = ["mode", "selection", "view", "transform", "tool", "operation"];
+
+/// `file.inspect`: the structure of the whole scene, as `inspect` reads it without the session's
+/// parts (the mode, the selection, the view, the transform settings, the tool, the last operation).
+fn file_inspect(doc: &SceneDocument) -> Result<Value, String> {
+    let mut inspected = crate::inspect::whole(doc);
+    if let Some(map) = inspected.as_object_mut() {
+        for key in SESSION_KEYS {
+            map.remove(key);
+        }
+    }
+    Ok(inspected)
+}
+
+/// `file.properties` (KitCommon 1.0, section 3.1): the scene's facts as `{ label, value }` rows
+/// (its objects by kind, the meshes' vertices and faces, materials, images, the frame range, the
+/// render size and the units) and its metadata a person may change, which a scene has none of.
+fn properties(doc: &SceneDocument) -> Result<Value, String> {
+    use kition_scene_model::ObjectData;
+    let scene = &doc.scene;
+    let count = |kind: fn(&ObjectData) -> bool| scene.objects.iter().filter(|object| kind(&object.data)).count();
+    let meshes = || scene.objects.iter().filter_map(|object| object.mesh());
+    let vertices: usize = meshes().map(|mesh| mesh.positions.len()).sum();
+    let faces: usize = meshes().map(|mesh| mesh.faces.len()).sum();
+    let timeline = scene.animation.timeline;
+    let fact = |label: &str, value: String| json!({ "label": label, "value": value });
+    Ok(json!({
+        "facts": [
+            fact("Objects", scene.objects.len().to_string()),
+            fact("Meshes", count(|data| matches!(data, ObjectData::Mesh(_))).to_string()),
+            fact("Vertices", vertices.to_string()),
+            fact("Faces", faces.to_string()),
+            fact("Lights", count(|data| matches!(data, ObjectData::Light(_))).to_string()),
+            fact("Cameras", count(|data| matches!(data, ObjectData::Camera(_))).to_string()),
+            fact("Materials", scene.materials.len().to_string()),
+            fact("Images", scene.images.len().to_string()),
+            fact("Frames", format!("{} to {} at {} fps", timeline.start, timeline.end, (f64::from(timeline.fps) * 100.0).round() / 100.0)),
+            fact("Render size", format!("{} × {} px", scene.render.width, scene.render.height)),
+            fact("Units", "Metres, Z up".to_owned()),
+        ],
+        "metadata": {},
+    }))
 }
 
 fn primitive(command: &str, params: &Value) -> Result<Primitive, String> {

@@ -63,6 +63,11 @@ try {
   step('the status bar counts the objects', /3 objects/.test(await kit.getByTestId('scene-status').textContent()))
   await kit.getByTestId('scene-menu-File').click()
   await kit.getByTestId('scene-cmd-file.export').click()
+  // A scale chosen for PNG must drop out of the USDC command or the engine refuses the export.
+  await kit.getByTestId('scene-export-dialog-format').selectOption('png')
+  const doubleScale = kit.getByTestId('scene-export-dialog-field-scale-2')
+  await doubleScale.click()
+  step('PNG export selects 2× scale', (await doubleScale.getAttribute('aria-pressed')) === 'true')
   await kit.getByTestId('scene-export-dialog-format').selectOption('usdc')
   await kit.getByTestId('scene-export-dialog-export').click()
   const binaryExported = await until(() => page.evaluate(() => window.devHost.files.has('Sample.usdc')))

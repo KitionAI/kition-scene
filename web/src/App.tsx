@@ -1159,6 +1159,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           canvas={canvas}
           ownKeys={kitManifest.ui.keys as KitOwnKey[]}
           zoomKeys="none"
+          zoomControl={{ fit: false }}
           exportOptions={exportOptions}
           onKeyDown={onKeyDown}
           actions={<IconButton icon={ImageIcon} label={`${phrase('Render Image')} (F12)`} disabled={!state || state.camera == null} onClick={() => void renderImage()} data-testid="scene-render" />}

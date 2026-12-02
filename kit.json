@@ -3,6 +3,16 @@
   "khp": "1.0",
   "level": "basic",
   "common": "1.0",
+  "commonOwn": [
+    {
+      "command": "render.trace.start",
+      "reason": "Starts a progressive camera render with its own samples, light bounces and denoising. The render dialog shows the picture as it converges."
+    },
+    {
+      "command": "render.animation",
+      "reason": "Renders a sequence of camera pictures over a frame range with a frame step and samples per pixel."
+    }
+  ],
   "commonExempt": [
     {
       "rule": "CM-S2",
@@ -218,6 +228,17 @@
   "ui": {
     "mode": "embedded",
     "display": "menus",
+    "keys": [
+      "F3", "F9", "Shift+A", "K", "T", "N", "Z", "`", ".", ",", "Ctrl+Tab",
+      { "key": "Ctrl+P", "platform": "mac", "reason": "Opens Set Parent To in Object mode." },
+      "Space", "G", "R", "S", "Alt+G", "Alt+R", "Alt+S", "Cmd+R", "Shift+Tab", "Shift+S", "Shift+C",
+      "B", "C", "L", "Shift+L", "Cmd+L", "Cmd+I", "Alt+Z", "Shift+H",
+      "Cmd+=", "Cmd+-", "Cmd+Alt+1", "Cmd+Alt+3", "Cmd+Alt+7",
+      "Numpad0", "Numpad1", "Numpad2", "Numpad3", "Numpad4", "Numpad5", "Numpad6", "Numpad7", "Numpad8", "Numpad9",
+      "NumpadDecimal", "NumpadAdd", "NumpadSubtract", "Cmd+Alt+Numpad0",
+      "Cmd+Numpad1", "Cmd+Numpad2", "Cmd+Numpad3", "Cmd+Numpad4", "Cmd+Numpad6", "Cmd+Numpad7", "Cmd+Numpad8",
+      "Cmd+NumpadAdd", "Cmd+NumpadSubtract"
+    ],
     "entry": "ui/index.html",
     "menus": [
       "File",

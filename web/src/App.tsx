@@ -24,8 +24,10 @@ import {
   type HostConnection,
   type KitCanvasHandle,
   type KitCommand,
+  type KitOwnKey,
   type Phrases,
 } from '@kition/sdk/editor'
+import kitManifest from '../../kit.json'
 import { engineManifest } from './engine'
 import { CATALOGS } from './strings'
 import { DEFAULT_TAB, HOST_FILE_COMMANDS, MENU_ORDER, VIEW_MENUS, describe } from './scene'
@@ -1155,7 +1157,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           tabs={shownTabs}
           defaultTab={DEFAULT_TAB}
           canvas={canvas}
-          zoom={null}
+          ownKeys={kitManifest.ui.keys as KitOwnKey[]}
+          zoomKeys="none"
           exportOptions={exportOptions}
           onKeyDown={onKeyDown}
           actions={<IconButton icon={ImageIcon} label={`${phrase('Render Image')} (F12)`} disabled={!state || state.camera == null} onClick={() => void renderImage()} data-testid="scene-render" />}

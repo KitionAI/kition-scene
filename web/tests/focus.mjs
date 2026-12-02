@@ -1,5 +1,5 @@
 // The editor's display modes, past the mode smoke (tests/modes.mjs): node tests/focus.mjs [chromium|webkit]
-// Classic opens on Add, not File, and Add's ribbon offers Cube, UV Sphere, Light and Camera; the
+// Classic opens on Add, and its ribbon offers Cube, UV Sphere, Cylinder, Plane, Light and Camera. The
 // timeline and the Graph, NLA, and Node editors are the kit's own bars below the viewport and show
 // when they are turned on.
 import assert from 'node:assert/strict'
@@ -30,6 +30,8 @@ try {
   await until(async () => (await app.getAttribute('data-mode')) === 'classic', 'Classic shows')
   await until(async () => (await kit.locator('.kui-ribbon-tab[aria-selected="true"]').count()) === 1, 'a tab is chosen')
   assert.equal(await kit.locator('.kui-ribbon-tab[aria-selected="true"]').getAttribute('data-tab'), 'Add', 'Classic opens on Add')
+  await kit.getByTestId('scene-cmd-object.addCylinder').waitFor({ state: 'visible' })
+  await kit.getByTestId('scene-cmd-object.addPlane').waitFor({ state: 'visible' })
   for (const id of ['scene-cmd-object.addCube', 'scene-cmd-object.addUvSphere', 'scene-cmd-object.addLight', 'scene-cmd-object.addCamera']) {
     await until(async () => (await kit.getByTestId(id).count()) > 0, `Add's ribbon offers ${id}`)
   }

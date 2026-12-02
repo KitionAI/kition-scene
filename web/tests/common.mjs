@@ -29,6 +29,8 @@ try {
   await kit.getByTestId('scene-viewport').waitFor({ state: 'visible', timeout: 60000 })
   await kit.locator('.kui-frame-top [data-kit-ui-id="command:file.export"]').first().waitFor({ state: 'visible', timeout: 30000 })
   const results = await checkCommonEditor(kit, { exports: manifest.exports.length })
+  const percentageZoom = await kit.locator('.kui-status-bar .kui-zoom').count()
+  results.push({ step: 'camera-zoom', ok: percentageZoom === 0, detail: 'the 3D viewport has no percentage zoom in the status bar' })
   for (const result of results) {
     if (!result.ok) failures += 1
     console.log(`${result.ok ? 'PASS' : 'FAIL'} ${manifest.id} ${result.step} - ${result.detail}`)

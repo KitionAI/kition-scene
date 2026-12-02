@@ -28,8 +28,8 @@
     "test:contract": "node ../../kition-sdk/tools/check-manifest.mjs ../kit.json --module public/engine"
   },
   "dependencies": {
-    "@kition/sdk": "npm:@kitionstage/sdk@0.1.1-stage.12",
-    "@kition/tessera": "npm:@kitionstage/tessera@0.1.0-stage.21",
+    "@kition/sdk": "npm:@kitionstage/sdk@0.1.1-stage.14",
+    "@kition/tessera": "npm:@kitionstage/tessera@0.1.0-stage.23",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

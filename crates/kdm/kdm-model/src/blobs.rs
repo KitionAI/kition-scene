@@ -21,6 +21,11 @@ impl SharedBlobs {
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// Isolated writes for a speculative request, sharing the immutable byte arrays.
+    pub fn fork(&self) -> Self {
+        Self(Arc::new(Mutex::new(self.lock().clone())))
+    }
+
     /// Adds bytes under `hash`; answers whether they were new. Bytes that do not hash to `hash`
     /// are refused.
     pub fn insert(&self, hash: &str, bytes: &[u8]) -> Result<bool, String> {

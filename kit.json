@@ -298,10 +298,7 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "structured"
-    ],
-    "leases": [],
+    "leases": ["page", "object"],
     "serverValidation": false
   },
   "objectModel": {

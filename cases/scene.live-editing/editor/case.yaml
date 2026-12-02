@@ -1,0 +1,19 @@
+format: 1
+id: scene.live-editing/editor
+feature: scene.live-editing
+intent: >-
+  A holder's colour and name identify a refused edit. Light and dark pictures show selections,
+  carets and leases. Editing survives incoming changes until its target disappears. Checkpoints
+  reopen quietly and collaborator marks stay out of exported pictures and models.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: web/tests/live-editing.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/live-editing.mjs, chromium] }
+  - exec: { cmd: [node, web/tests/live-editing.mjs, webkit] }
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+since: "2026-12-02"
+timeout_s: 300
+requires: [chromium, webkit]

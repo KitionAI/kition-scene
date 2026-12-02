@@ -1,3 +1,5 @@
+import { ScenePanelOverlay } from './SceneOverlay'
+import { useGestureLease } from './sceneLeases'
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Button, Checkbox, Choice, ContextMenu, IconButton, MenuItem, Select, TextInput, useKitEditor, useReadOnly } from '@kition/sdk/editor'
 import { MenuGroup } from '@kition/tessera/ui'
@@ -276,7 +278,7 @@ function NodeBox({
   const left = node.location[0] + (offset?.x ?? 0)
   const top = node.location[1] + (offset?.y ?? 0)
   return (
-    <div className="scene-node" style={{ left, top }} data-selected={selected || undefined} data-tall={node.inputs.some((socket) => socket.type === 'curves') || undefined} data-testid={`scene-node-${node.id}`} data-kind={node.kind} onPointerDown={(event) => event.stopPropagation()}>
+    <div className="scene-node" data-scene-record={`node.${node.id}`} style={{ left, top }} data-selected={selected || undefined} data-tall={node.inputs.some((socket) => socket.type === 'curves') || undefined} data-testid={`scene-node-${node.id}`} data-kind={node.kind} onPointerDown={(event) => event.stopPropagation()}>
       <div
         className="scene-node-header"
         data-category={node.category}
@@ -389,6 +391,7 @@ export function NodeEditor({ info }: { info: SceneInfo }) {
   const [path, setPath] = useState<number[]>([])
   const [view, setView] = useState<View>({ x: 0, y: 0, zoom: 1 })
   const [selected, setSelected] = useState<number[]>([])
+  const lease = useGestureLease()
   const [drag, setDrag] = useState<Drag | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
   const [kinds, setKinds] = useState<{ tree: string; kinds: NodeKindInfo[] } | null>(null)
@@ -399,6 +402,18 @@ export function NodeEditor({ info }: { info: SceneInfo }) {
   const entered = path.filter((id) => info.nodeGroups.some((group) => group.id === id))
   const groupId = entered.length ? entered[entered.length - 1] : topId
   const group = info.nodeGroups.find((item) => item.id === groupId) ?? null
+  useEffect(() => {
+    const publish = () => {
+      const focused = canvas.current?.closest('.scene-nodes')?.contains(document.activeElement)
+      window.dispatchEvent(new CustomEvent('scene-node-selection', {detail: focused ? selected : []}))
+    }
+    publish()
+    document.addEventListener('focusin', publish)
+    return () => {
+      document.removeEventListener('focusin', publish)
+      window.dispatchEvent(new CustomEvent('scene-node-selection', {detail: []}))
+    }
+  }, [selected])
   const enter = (id: number) => {
     setPath([...entered, id])
     setSelected([])
@@ -474,9 +489,12 @@ export function NodeEditor({ info }: { info: SceneInfo }) {
     canvas.current?.focus({ preventScroll: true })
     const ids = event.shiftKey ? (selected.includes(node.id) ? selected.filter((id) => id !== node.id) : [...selected, node.id]) : selected.includes(node.id) ? selected : [node.id]
     setSelected(ids)
-    if (readOnly) return
+    if (readOnly || !group) return
     canvas.current?.setPointerCapture(event.pointerId)
-    setDrag({ kind: 'nodes', start: local(event), ids, offset: { x: 0, y: 0 } })
+    const start = local(event)
+    void lease.begin('node.moveNodes', {group:group.id, nodes:ids}).then(granted => {
+      if (granted) setDrag({ kind: 'nodes', start, ids, offset: { x: 0, y: 0 } })
+    })
   }
 
   const onSocket = (event: ReactPointerEvent, node: NodeInfo, side: 'input' | 'output', socket: SocketInfo) => {
@@ -485,7 +503,9 @@ export function NodeEditor({ info }: { info: SceneInfo }) {
     canvas.current?.setPointerCapture(event.pointerId)
     const at = toCanvas(local(event))
     if (side === 'output') {
-      setDrag({ kind: 'link', from: node.id, fromSocket: socket.id, type: socket.type, at, detach: null })
+      void lease.begin('node.link', {group:group.id, from:node.id}).then(granted => {
+        if (granted) setDrag({ kind: 'link', from: node.id, fromSocket: socket.id, type: socket.type, at, detach: null })
+      })
       return
     }
     // From a linked input: take its link to wherever it is dropped.
@@ -493,7 +513,9 @@ export function NodeEditor({ info }: { info: SceneInfo }) {
     if (existing) {
       const source = group.nodes.find((item) => item.id === existing.from)
       const type = source?.outputs.find((item) => item.id === existing.fromSocket)?.type ?? socket.type
-      setDrag({ kind: 'link', from: existing.from, fromSocket: existing.fromSocket, type, at, detach: existing })
+      void lease.begin('node.unlink', {group:group.id, from:existing.from, to:node.id}).then(granted => {
+        if (granted) setDrag({ kind: 'link', from: existing.from, fromSocket: existing.fromSocket, type, at, detach: existing })
+      })
     }
   }
 
@@ -523,6 +545,7 @@ export function NodeEditor({ info }: { info: SceneInfo }) {
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     const current = drag
+    lease.end()
     setDrag(null)
     if (!current || !group) return
     if (current.kind === 'pan') {
@@ -632,10 +655,10 @@ export function NodeEditor({ info }: { info: SceneInfo }) {
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={() => setDrag(null)}
+        onPointerCancel={() => { lease.end(); setDrag(null) }}
         onWheel={onWheel}
         onKeyDown={onKeyDown}
-        data-testid="scene-nodes-canvas"
+        data-scene-record={group ? `group.${group.id}` : undefined} data-testid="scene-nodes-canvas"
       >
         {group ? (
           <div className="scene-nodes-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
@@ -688,6 +711,7 @@ export function NodeEditor({ info }: { info: SceneInfo }) {
         {group && tree === 'compositor' && backdrop && info.camera != null ? (
           <CompositorBackdrop group={group} revision={`${JSON.stringify(group)}|${JSON.stringify(info.world)}|${info.render.width}x${info.render.height}|${info.objects.length}`} />
         ) : null}
+        <ScenePanelOverlay />
         <span className="scene-nodes-hint">{t('nodesHint')}</span>
       </div>
       {/* Type to filter, Up and Down through the rows, Enter adds the first one left. */}

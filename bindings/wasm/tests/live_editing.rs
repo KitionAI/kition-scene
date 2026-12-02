@@ -64,14 +64,22 @@ fn live_editing_checkpoint_text_and_personal_multi_object_undo() {
     run(&mut docs[1], "text.insert", json!({"object":"Words","text":"🌐"}));
     submit(&mut docs, 0, &mut seq);
     submit(&mut docs, 1, &mut seq);
-    let body = |doc: &SceneDocument| match &doc.scene().object_named("Words").unwrap().data {
-        kition_scene_model::ObjectData::Text(text) => text.body.clone(),
-        _ => unreachable!(),
+    let body = |doc: &SceneDocument| {
+        doc.scene()
+            .object_named("Words")
+            .and_then(|o| match &o.data {
+                kition_scene_model::ObjectData::Text(text) => Some(text.body.clone()),
+                _ => None,
+            })
+            .unwrap()
     };
     assert_eq!(body(&docs[0]), "T猫🌐");
     run(&mut docs[0], "object.hide", json!({"objects":["Words","Cube"]}));
     run(&mut docs[1], "object.rename", json!({"object":"Camera","name":"PeerCamera"}));
     submit(&mut docs, 1, &mut seq);
+    let touched = LiveRequest::TouchedObjects(vec![pending(&docs[0])]).through(|key| __export_changes(&docs[1], key), str::to_owned).unwrap();
+    let observed: Vec<Vec<String>> = serde_json::from_slice(&touched).unwrap();
+    assert_eq!(observed[0].len(), 2, "history reports both hidden objects");
     submit(&mut docs, 0, &mut seq);
     for doc in &docs {
         assert!(doc.scene().object_named("Cube").unwrap().hidden);
@@ -95,7 +103,18 @@ fn live_editing_checkpoint_text_and_personal_multi_object_undo() {
         run(&mut docs[i], command, json!({"name":format!("Item {turn}")}));
         let j = (i + 1) % 3;
         run(&mut docs[j], "text.insert", json!({"object":"Words","text":format!("{turn}")}));
+        // A third person moves or reorders an object every engine already has, concurrently
+        // with the two unsent edits above.
+        let k = (i + 2) % 3;
+        let target = if turn == 0 { "Cube".to_owned() } else { format!("Item {}", random as usize % turn) };
+        if random & 16 == 0 {
+            run(&mut docs[k], "object.translate", json!({"objects":[target],"offset":[1,0,0]}));
+        } else {
+            let at = docs[k].scene().objects.iter().position(|o| o.name == target).unwrap();
+            run(&mut docs[k], "object.order", json!({"object":target,"index":usize::from(at == 0)}));
+        }
         submit(&mut docs, i, &mut seq);
+        submit(&mut docs, k, &mut seq);
         submit(&mut docs, j, &mut seq);
     }
     let cold = join(&mut docs[2], seq);
@@ -133,4 +152,62 @@ fn live_editing_remote_during_transform_and_deletion_in_text_edit() {
     submit(&mut docs, 1, &mut seq);
     assert!(docs[0].session().shape.is_none());
     assert!(docs[0].session().editor.selected.is_empty());
+}
+
+#[test]
+fn live_editing_repeated_letters_stay_at_the_authored_caret() {
+    let mut source = base();
+    run(&mut source, "text.set", json!({"object":"Words","body":"aaaa"}));
+    let mut docs = [join(&mut source, 0), join(&mut source, 0)];
+    for doc in &mut docs {
+        run(doc, "select.objects", json!({"objects":"Words"}));
+        run(doc, "mode.shape", json!({}));
+    }
+    run(&mut docs[0], "text.caret", json!({"by":-4}));
+    run(&mut docs[1], "text.caret", json!({"by":-2}));
+    run(&mut docs[0], "text.insert", json!({"text":"a"}));
+    let mut seq = 0;
+    submit(&mut docs, 0, &mut seq);
+    assert_eq!(docs[1].inspect().unwrap()["mode"]["caret"], 3, "the incoming first a moves the caret between the original middle letters");
+    run(&mut docs[1], "text.insert", json!({"text":"😀"}));
+    submit(&mut docs, 1, &mut seq);
+    for doc in &docs {
+        assert_eq!(doc.inspect().unwrap()["mode"]["mode"], "textEdit");
+        assert!(matches!(&doc.scene().object_named("Words").unwrap().data, kition_scene_model::ObjectData::Text(t) if t.body == "aaa😀aa"));
+    }
+}
+
+#[test]
+fn live_editing_scopes_follow_durable_owners_on_two_engines() {
+    let mut source = base();
+    run(&mut source, "object.parent", json!({"objects":["Cube","Words"],"parent":"Camera"}));
+    run(&mut source, "action.new", json!({"name":"Walk"}));
+    let mut a = join(&mut source, 0);
+    let mut b = join(&mut source, 0);
+    let scope = |doc: &SceneDocument, command, params| doc.lease_scopes(command, &params).unwrap().as_array().unwrap().clone();
+    let cube = scope(&a, "object.rename", json!({"object":"Cube","name":"Box"}));
+    let text = scope(&b, "text.set", json!({"object":"Words","size":2}));
+    assert_eq!(cube.len(), 1);
+    assert_eq!(text.len(), 1);
+    assert_ne!(cube, text);
+    let parent = scope(&a, "object.translate", json!({"objects":["Camera"],"offset":[1,0,0]}));
+    assert!(parent.contains(&cube[0]) && parent.contains(&text[0]), "parent reserves both descendants");
+    let move_cube = scope(&b, "object.translate", json!({"objects":["Cube"],"offset":[2,0,0]}));
+    assert_eq!(move_cube, cube, "siblings can move independently");
+    let delete = scope(&b, "edit.delete", json!({"objects":["Camera"]}));
+    assert!(parent.iter().all(|s| delete.contains(s)));
+    let order = scope(&a, "object.order", json!({"object":"Cube","index":0}));
+    assert!(order.contains(&json!({"type":"page","page":cube[0]["page"]})));
+    assert!(scope(&b, "object.addCube", json!({})).is_empty());
+    assert!(scope(&b, "text.insert", json!({"object":"Words","text":"A"})).is_empty());
+    run(&mut b, "select.objects", json!({"objects":"Cube"}));
+    assert_eq!(scope(&b, "mode.toggle", json!({})), cube);
+    let rename_action = scope(&a, "action.rename", json!({"name":"Walk","to":"Run"}));
+    assert!(rename_action.iter().any(|s| s["type"] == "object" && s["page"] == "scene.actions"));
+    let version = __version(&a);
+    assert_eq!(scope(&a, "modelBatch", json!({"ops":[{"op":"set","target":cube[0]["id"],"field":"hidden","value":true}]})), cube);
+    assert_eq!(__version(&a), version);
+    assert!(pending(&a).is_empty());
+    run(&mut a, "object.rename", json!({"object":"Cube","name":"Box"}));
+    assert_eq!(scope(&a, "object.rename", json!({"object":"Box","name":"Renamed"})), cube);
 }

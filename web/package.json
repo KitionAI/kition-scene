@@ -11,6 +11,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "test:live-editing": "node tests/live-editing.mjs chromium && node tests/live-editing.mjs webkit",
     "test:flow": "node tests/flow.mjs chromium && node tests/flow.mjs webkit",
     "test:modes": "node tests/modes.mjs chromium && node tests/modes.mjs webkit && node tests/focus.mjs chromium && node tests/focus.mjs webkit",
     "test:basics": "node tests/basics.mjs chromium && node tests/basics.mjs webkit",

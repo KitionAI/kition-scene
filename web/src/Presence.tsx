@@ -28,6 +28,7 @@ const parse = (answer: unknown) => (typeof answer === 'string' ? (JSON.parse(ans
  * nothing is sent and nobody is there.
  */
 export function useScenePresence(host: HostConnection, editor: Editor, revision: unknown) {
+  const live = host.init.capabilities.includes('live-editing') || host.init.capabilities.includes('history-authors') && host.readOnly === true
   const { doc } = editor.session
   const [local, setLocal] = useState<KitPresence | null>(null)
   const { available, peers } = usePresence(host, local)
@@ -36,16 +37,46 @@ export function useScenePresence(host: HostConnection, editor: Editor, revision:
   latest.current = { editor, available }
   const pointer = useRef<[number, number] | null>(null)
 
+  const graphSelection = useRef<number[]>([])
   const share = useCallback(async () => {
     const { editor: current, available: on } = latest.current
     if (!on || !current.session.doc) return
     try {
       const answer = parse(await current.session.run('presence.local', pointer.current ? { pointer: pointer.current } : {}, null, { refresh: 'none' }))
-      if (answer && typeof answer === 'object') setLocal(answer as KitPresence)
+      if (answer && typeof answer === 'object') {
+        const value = answer as KitPresence
+        if (graphSelection.current.length) {
+          const selected = new Set(graphSelection.current.map(id => 'node.' + id))
+          const tags: Record<string,string> = JSON.parse(await current.session.doc.invoke<string>('collaborationPanelIds'))
+          value.selection = Object.entries(tags).filter(([,tag]) => selected.has(tag)).map(([id]) => id)
+        }
+        const field = document.activeElement
+        if (field instanceof HTMLTextAreaElement && field.matches('.scene-text-body') && value.selection.length === 1) {
+          const position = (end: number) => ({object: value.selection[0]!, field:'text', offset: Array.from(field.value.slice(0,end)).length})
+          const [start, end] = [position(field.selectionStart), position(field.selectionEnd)]
+          const backward = field.selectionDirection === 'backward'
+          value.textRange = {anchor: backward ? end : start, focus: backward ? start : end}
+          value.caret = value.textRange.focus
+        }
+        setLocal(value)
+      }
     } catch {
       // The next change shares again.
     }
   }, [])
+
+  useEffect(() => {
+    const graph = (event: Event) => {
+      graphSelection.current = (event as CustomEvent<number[]>).detail
+      void share()
+    }
+    window.addEventListener('scene-node-selection', graph)
+    const field = (event: Event) => {
+      if (event.target instanceof HTMLTextAreaElement && event.target.matches('.scene-text-body')) void share()
+    }
+    for (const name of ['selectionchange', 'focusin', 'focusout']) document.addEventListener(name, field, true)
+    return () => { window.removeEventListener('scene-node-selection', graph); for (const name of ['selectionchange', 'focusin', 'focusout']) document.removeEventListener(name, field, true) }
+  }, [share])
 
   // The pointer, at most every PRESENCE_INTERVAL_MS.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -71,7 +102,7 @@ export function useScenePresence(host: HostConnection, editor: Editor, revision:
 
   // The other people: handed to the engine as they change; placed again after every change.
   useEffect(() => {
-    if (!available || !doc) return
+    if (live || !available || !doc) return
     let current = true
     void (async () => {
       try {
@@ -84,9 +115,9 @@ export function useScenePresence(host: HostConnection, editor: Editor, revision:
     return () => {
       current = false
     }
-  }, [available, doc, peers])
+  }, [available, doc, peers, live])
   useEffect(() => {
-    if (!available || !doc || !peers.length) return
+    if (live || !available || !doc || !peers.length) return
     let current = true
     void (async () => {
       try {
@@ -99,9 +130,9 @@ export function useScenePresence(host: HostConnection, editor: Editor, revision:
     return () => {
       current = false
     }
-  }, [available, doc, revision, peers.length])
+  }, [available, doc, revision, peers.length, live])
 
-  return { available, peers: available ? (placement?.peers ?? []) : [], movePointer }
+  return { live, available, peers: available ? (placement?.peers ?? []) : [], movePointer }
 }
 
 /** Each object's peers (by key), for the outliner's badges. */

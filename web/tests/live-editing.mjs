@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
 
 const browserName = process.argv[2] ?? 'chromium'
-const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
+const server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), configFile: fileURLToPath(new URL('../vite.config.ts', import.meta.url)), server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
 await server.listen()
 const browser = await ({ chromium, webkit }[browserName]).launch()
 try {
@@ -68,20 +69,25 @@ try {
   const peer = { principal: 'peer-mira', name: 'Mira', color: '#bd4776' }
   const output = () => page.evaluate(async () => {
     const ai = window.devHost.connection().ai
-    return [(await ai.run([{ command: 'file.export', params: { format: 'glb' } }], false)).completed[0].result.dataBase64, (await ai.preview(96)).png]
+    return [(await ai.run([{ command: 'file.export', params: { format: 'glb' } }], false)).completed[0].result.base64, (await ai.preview(96)).png]
   })
-  const before = await output()
-  assert(before.every(Boolean))
   for (const scheme of ['light', 'dark']) {
-    for (const kind of ['selection', 'caret', 'lease']) {
+    await page.evaluate(s => { window.devHost.setPeers([], []); window.devHost.setScheme(s) }, scheme)
+    await run('view.scheme', { scheme })
+    const before = await output()
+    assert(before.every(Boolean))
+    await page.emulateMedia({ media: 'print' })
+    const soloPrint = await kit.getByTestId('scene-viewport').screenshot()
+    await page.emulateMedia({ media: 'screen' })
+    for (const kind of ['selection', 'caret', 'pointer', 'lease']) {
       await page.evaluate(({ scheme, kind, cube, label, scope, peer }) => {
         window.devHost.setScheme(scheme)
-        window.devHost.setPeers([{ ...peer, selection: kind === 'selection' ? [cube] : [], ...(kind === 'caret' && { caret: { object: label, field: 'text', offset: 1 } }) }],
+        window.devHost.setPeers([{ ...peer, selection: kind === 'selection' ? [cube] : [], ...(kind === 'pointer' && {viewport:{pointer:[0,0,0]}}), ...(kind === 'caret' && { caret: { object: label, field: 'text', offset: 1 } }) }],
           kind === 'lease' ? [{ scope, holder: { principalId: peer.principal, name: peer.name, color: peer.color, self: false } }] : [])
       }, { scheme, kind, cube, label, scope, peer })
-      const mark = kit.locator('[data-mark="' + kind + '"]').first()
+      const mark = kit.locator('[data-mark="' + (kind === 'pointer' ? 'caret' : kind) + '"]').first()
       await mark.waitFor({ timeout: 8000 })
-      if (kind === 'caret') assert.equal(await mark.locator('.kui-collaborator-flag').textContent(), peer.name)
+      if (kind === 'caret' || kind === 'pointer') assert.equal(await mark.locator('.kui-collaborator-flag').textContent(), peer.name)
       const shot = await mark.screenshot()
       const pixels = await page.evaluate(async png => {
         const img = new Image()
@@ -99,16 +105,20 @@ try {
       }, shot.toString('base64'))
       assert(pixels >= 4, scheme + ' ' + kind + ' screenshot shows Mira’s colour')
     }
-    assert.deepEqual(await output(), before)
+    const after = await output()
+    assert.deepEqual(after, before, scheme + " GLB and thumbnail bytes match their solo controls")
     await page.emulateMedia({ media: 'print' })
-    assert(await kit.locator('[data-mark="lease"]').isHidden())
+    assert(await kit.getByTestId('scene-viewport').locator('[data-mark="lease"]').isHidden())
+    assert.deepEqual(await kit.getByTestId('scene-viewport').screenshot(), soloPrint, scheme + ' printed viewport pixels match')
     await page.emulateMedia({ media: 'screen' })
   }
   const basis = await info()
+  const history = () => frame.evaluate(() => window.kitScene.engine().info.inspected.undo)
+  const undo = await history()
   for (const [command, params] of [
     ['object.hide', { objects: ['Words', 'Cube'] }], ['edit.delete', { objects: ['Cube'] }],
-    ['object.order', { object: 'Words', index: 0 }], ['object.move', { objects: ['Camera'], delta: [2, 0, 0] }],
-    ['modal.begin', { kind: 'move' }], ['mode.edit', {}],
+    ['object.order', { object: 'Words', index: 0 }], ['object.translate', { objects: ['Camera'], offset: [2, 0, 0] }],
+    ['modal.begin', { kind: 'move' }], ['mode.toggle', {}],
   ]) {
     const count = await frame.evaluate(() => window.liveMessages.length)
     await run(command, params)
@@ -117,18 +127,63 @@ try {
     const after = await info()
     assert.deepEqual(after.objects, basis.objects)
     assert.equal(after.mode, basis.mode)
-    assert.deepEqual(after.undo, basis.undo)
+    assert.deepEqual(await history(), undo)
     assert.equal(await page.evaluate(async () => (await window.devHost.connection().live.export()).changes.byteLength), 0)
   }
+  await page.evaluate(({peer, scope}) => window.devHost.setPeers([], [{scope, holder:{principalId: peer.principal,name:peer.name,color:peer.color,self:false}}]),
+    {peer, scope:JSON.stringify({type:'page',page:'scene.objects'})})
+  await kit.getByTestId('scene-viewport').locator('[data-mark="lease"]').waitFor()
+  await run('object.rename', {object:'Cube', name:'Blocked by order'})
+  assert.deepEqual((await info()).objects, basis.objects, 'a held order refuses a member edit in the opposite direction')
+  const batchError = await frame.evaluate(async id => {
+    try {
+      await window.kitScene.engine().modelBatch({ ops: [{ op: 'set', target: id, field: 'name', value: 'Refused' }] })
+      return null
+    } catch (error) { return error.data?.holder?.name }
+  }, cube)
+  assert.equal(batchError, 'Mira', 'a raw batch is refused before it can write')
   await page.evaluate(() => window.devHost.setPeers([], []))
+  const counts = () => frame.evaluate(scope => {
+    const count = name => window.liveMessages.filter(m => m.method === name && m.params.scope === scope).length
+    return count('host/leaseAcquire') - count('host/leaseRelease')
+  }, scope)
+  const leaseBaseline = await counts()
+  await run('mode.toggle')
+  assert.equal(await counts(), leaseBaseline + 1, 'edit mode holds mesh until exit')
+  await run('mode.toggle')
+  assert.equal(await counts(), leaseBaseline)
+  const name = kit.getByTestId('scene-name')
+  await name.focus()
+  await frame.waitForFunction(({ scope, n }) => window.liveMessages.filter(m => m.method === 'host/leaseAcquire' && m.params.scope === scope).length > n, {
+    scope, n: await frame.evaluate(scope => window.liveMessages.filter(m => m.method === 'host/leaseRelease' && m.params.scope === scope).length, scope)
+  }, {timeout: 5000})
+  await name.blur()
+  await frame.waitForFunction(scope => {
+    const count = method => window.liveMessages.filter(m => m.method === method && m.params.scope === scope).length
+    return count('host/leaseAcquire') === count('host/leaseRelease')
+  }, scope)
   await run('modal.begin', { kind: 'move' })
   await run('modal.key', { key: 'x' })
   await run('modal.key', { key: '3' })
   await page.evaluate(() => window.remote('text.insert', { object: 'Words', text: '!' }))
+  assert.equal(await counts(), leaseBaseline + 1, 'remote typing leaves the transform reservation active')
   await run('modal.confirm')
+  assert.equal(await counts(), leaseBaseline)
   assert.equal((await info()).objects.find(o => o.name === 'Cube').location[0], basis.objects.find(o => o.name === 'Cube').location[0] + 3)
   await page.evaluate(() => window.ack())
   await select('Words')
+  const body = kit.getByTestId('scene-text-body')
+  await body.focus()
+  await body.evaluate(el => { el.setSelectionRange(2, 2); el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })) })
+  await page.evaluate(() => window.remote('text.insert', { object: 'Words', text: '+' }))
+  assert(await body.evaluate(el => el === document.activeElement && el.selectionStart === 2), 'remote typing preserves the properties textarea and its composition')
+  await body.evaluate(el => {
+    el.setRangeText('字', 2, 2, 'end')
+    el.dispatchEvent(new CompositionEvent('compositionend', { data: '字', bubbles: true }))
+  })
+  await page.waitForFunction(async () => (await window.devHost.connection().live.export()).changes.byteLength > 0)
+  await page.evaluate(() => window.ack())
+  assert.equal((await info()).objects.find(o => o.name === 'Words').text.body, 'Sc字ene!+')
   await run('mode.shape')
   const sink = kit.locator('textarea.kui-text-sink')
   await sink.evaluate(el => {
@@ -142,7 +197,7 @@ try {
   await page.evaluate(() => window.remote('object.rename', { object: 'Cube', name: 'Box' }))
   assert.deepEqual((await local()).caret, caret)
   assert(await sink.evaluate(el => el === document.activeElement && el.value === 'ni'))
-  await sink.evaluate(el => el.dispatchEvent(new CompositionEvent('compositionend', { data: '你', bubbles: true })))
+  await sink.evaluate(el => { el.value = '你'; el.dispatchEvent(new CompositionEvent('compositionend', { data: '你', bubbles: true })) })
   await page.waitForFunction(async () => (await window.devHost.connection().live.export()).changes.byteLength > 0)
   await page.evaluate(() => window.ack())
   await page.evaluate(() => window.remote('edit.delete', { objects: ['Words'] }))
@@ -156,6 +211,18 @@ try {
   assert.deepEqual(await version(), saved)
   assert.equal(await page.evaluate(async () => (await window.devHost.connection().live.export()).changes.byteLength), 0)
   assert.equal(await kit.locator('body').evaluate(() => window.liveMessages.filter(m => m.method === 'replica/changed').length), 0)
+  await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/dev.html?role=viewer&presence=1&checkpoints=1')
+  await page.waitForFunction(() => document.querySelector('#status').textContent.includes(' open in '))
+  const viewer = page.frames().find(f => f.url().includes('/index.html'))
+  const viewed = await viewer.evaluate(async () => {
+    await window.kitScene.run([{ command: 'select.objects', params: { objects: 'Cube' } }])
+    return JSON.parse(await window.kitScene.engine().execute('presence.local', {})).selection[0]
+  })
+  await page.waitForFunction(id => !!id && window.devHost.presences.some(p => p.selection.includes(id)), viewed)
+  await page.evaluate(({peer, viewed}) => window.devHost.connection().historyAuthors.show([{author:peer, objects:[viewed]}]), {peer, viewed})
+  await kit.getByTestId('scene-viewport').locator('[data-mark="history"]').waitFor()
+  await page.evaluate(() => window.devHost.connection().historyAuthors.clear())
+  await kit.getByTestId('scene-viewport').locator('[data-mark="history"]').waitFor({state:'hidden'})
   console.log('PASS Scene live editing (' + browserName + ')')
 } finally {
   await browser.close()

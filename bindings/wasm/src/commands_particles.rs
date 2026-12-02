@@ -939,6 +939,14 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
     mode.insert("particleEdit".into(), json!({ "system": session.system, "brush": session.brush, "stroking": session.stroke.is_some() }));
 }
 
+impl ParticleEditSession {
+    pub(crate) fn refresh_stroke(&mut self, scene: &kition_scene_model::Scene) -> Option<kition_scene_model::Id> {
+        let stroke = self.stroke.as_mut()?;
+        stroke.before.scene = scene.clone();
+        Some(self.object)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

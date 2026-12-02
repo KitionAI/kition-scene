@@ -1,3 +1,4 @@
+import { LeaseFields } from './LeaseFields'
 import { PlusIcon, TrashIcon } from '@kition/tessera/icons/react'
 import { Button, Choice, IconButton, MenuButton, MenuItem, PanelSection, TextInput, useKitEditor, useReadOnly } from '@kition/sdk/editor'
 import type { DriverInfo, DriverVariable } from './AnimationData'
@@ -259,8 +260,10 @@ export function ActionsSection({ info }: { info: SceneInfo }) {
       {actions.length ? (
         <div className="scene-anim-list">
           {actions.map((action, index) => (
-            <div className="scene-anim-item" key={action.name} data-testid={`scene-action-${index}`}>
-              <TextField label={t('actionName')} value={action.name} onCommit={(to) => to.trim() && run('action.rename', { name: action.name, to: to.trim() })} testId={`scene-action-${index}-name`} />
+            <div className="scene-anim-item" key={action.name} data-scene-record={`action.${action.name}`} data-testid={`scene-action-${index}`}>
+              <LeaseFields command="action.remove" params={{name: action.name}}>
+                <TextField label={t('actionName')} value={action.name} onCommit={(to) => to.trim() && run('action.rename', { name: action.name, to: to.trim() })} testId={`scene-action-${index}-name`} />
+              </LeaseFields>
               <span className="kui-muted scene-anim-meta">{action.range ? t('actionSummary', { channels: action.channels, start: action.range[0], end: action.range[1] }) : t('actionEmpty')}</span>
               <span className="scene-anim-actions">
                 <Button size="sm" disabled={readOnly || info.selected.length === 0 || info.mode !== 'object'} onClick={() => run('action.assign', { action: action.name })} data-testid={`scene-action-${index}-assign`}>
@@ -305,7 +308,7 @@ export function KeyingSetsSection({ info }: { info: SceneInfo }) {
       {sets.length ? (
         <div className="scene-anim-list">
           {sets.map((set, index) => (
-            <div className="scene-anim-set" key={set.name} data-testid={`scene-keying-set-${index}`} data-active={info.animation.keyingSets.active === set.name || undefined}>
+            <div className="scene-anim-set" data-scene-record={`keyingSet.${set.name}`} key={set.name} data-testid={`scene-keying-set-${index}`} data-active={info.animation.keyingSets.active === set.name || undefined}>
               <div className="scene-anim-item">
                 <span className="scene-anim-name">{set.name}</span>
                 <span className="kui-muted scene-anim-meta">{t('keyingPaths', { count: set.paths.length })}</span>

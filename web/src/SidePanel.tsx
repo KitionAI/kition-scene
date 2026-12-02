@@ -1,3 +1,5 @@
+import { ScenePanelOverlay } from './SceneOverlay'
+import { LeaseFields } from './LeaseFields'
 import { PresenceBadges } from './Presence'
 import { createContext, useContext, useEffect, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { ArrowDownIcon, ArrowUpIcon, BoxIcon, CameraIcon, WaypointsIcon, CheckIcon, EyeIcon, EyeOffIcon, Grid2x2Icon, LightbulbIcon, Move3dIcon, PlusIcon, SplineIcon, TrashIcon, TypeIcon, type IconComponent } from '@kition/tessera/icons/react'
@@ -353,7 +355,7 @@ function Outliner({ info }: { info: SceneInfo }) {
       text: object.name,
       label: (
         <>
-          <span className="scene-outliner-label">{object.name}</span>
+          <span className="scene-outliner-label" data-scene-record={`object.${object.id}`}>{object.name}</span>
           {object.id === info.camera ? <span className="scene-badge">{t('activeCamera')}</span> : null}
           <PresenceBadges object={object.id} label={(name, editing) => t(editing ? 'peerEditing' : 'peerSelected', { name })} />
         </>
@@ -966,7 +968,7 @@ function MaterialSection({ object, info }: { object: SceneObject; info: SceneInf
       {material ? (
         <>
           <ColorRow label={t('baseColor')} value={material.baseColor} onCommit={(baseColor) => run('material.set', { material: material.id, baseColor })} testId="scene-base-color" />
-          <div className="scene-track">
+          <div className="scene-track" data-scene-record={`material.${material.id}`}>
             <NumberInput label={t('metallic')} value={material.metallic} min={0} max={1} step={0.01} track onCommit={(metallic) => run('material.set', { material: material.id, metallic })} testId="scene-metallic" />
             <NumberInput label={t('roughness')} value={material.roughness} min={0} max={1} step={0.01} track onCommit={(roughness) => run('material.set', { material: material.id, roughness })} testId="scene-roughness" />
           </div>
@@ -1324,7 +1326,7 @@ export function SidePanel({ info }: { info: SceneInfo }) {
     >
       <Outliner info={info} />
       {active ? (
-        <>
+        <LeaseFields key={active.id} command="object.rename" params={{object: active.id}}>
           <ItemSection key={`item-${active.id}-${info.mode}`} object={active} info={info} />
           <ObjectSection key={`object-${active.id}`} object={active} info={info} />
           <SculptSections info={info} />
@@ -1332,14 +1334,14 @@ export function SidePanel({ info }: { info: SceneInfo }) {
           {active.type === 'mesh' ? <ParticlesSection object={active} info={info} /> : null}
           <ShapeSections object={active} info={info} />
           {active.type === 'lattice' ? <LatticeSection key={`lattice-${active.id}`} object={active} info={info} /> : null}
-          {active.type === 'mesh' || active.type === 'curve' || active.type === 'text' ? <MaterialSection object={active} info={info} /> : null}
+          {active.type === 'mesh' || active.type === 'curve' || active.type === 'text' ? <LeaseFields command={active.material == null ? 'object.rename' : 'material.set'} params={active.material == null ? {object: active.id} : {material: active.material}}><MaterialSection object={active} info={info} /></LeaseFields> : null}
           {active.type === 'light' ? <LightSection object={active} /> : null}
           {active.type === 'camera' ? <CameraSection object={active} info={info} /> : null}
           <RigSections object={active} info={info} />
           <ConstraintsSection key={`constraints-${active.id}`} object={active} info={info} />
           <DriversSection key={`drivers-${active.id}`} object={active} info={info} />
           <PhysicsSection key={`physics-${active.id}`} object={active} info={info} />
-        </>
+        </LeaseFields>
       ) : (
         <p className="kui-muted scene-empty scene-no-active">{t('nothingSelected')}</p>
       )}
@@ -1347,6 +1349,7 @@ export function SidePanel({ info }: { info: SceneInfo }) {
       <ActionsSection info={info} />
       <KeyingSetsSection info={info} />
       <PhysicsWorldSection info={info} />
+      <ScenePanelOverlay />
     </Panel>
   )
 }

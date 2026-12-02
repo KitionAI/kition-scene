@@ -210,6 +210,21 @@ enum Items {
     Rerun { object: Id, original: ObjectData, selected: BTreeSet<u32> },
 }
 
+impl Modal {
+    pub(crate) fn duplicates(&self) -> bool {
+        self.duplicate.is_some()
+    }
+
+    pub(crate) fn refresh_basis(&mut self, scene: &kition_scene_model::Scene) {
+        if let Some(step) = &mut self.duplicate {
+            step.scene = scene.clone();
+        }
+        if let Some(extrusion) = &mut self.extrusion {
+            extrusion.before.scene = scene.clone();
+        }
+    }
+}
+
 impl Items {
     /// The object whose axes are the local ones (the first object, or the edited one).
     fn first_object(&self) -> Option<Id> {

@@ -1,4 +1,5 @@
-import { Button, Checkbox, Choice, PanelSection, Segmented, Textarea, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { TextBody } from './TextBody'
+import { Button, Checkbox, Choice, PanelSection, Segmented, useKitEditor, useReadOnly } from '@kition/sdk/editor'
 import { NumberInput, Row, useRun } from './SidePanel'
 import type { SceneInfo, SceneObject } from './scene'
 
@@ -149,18 +150,7 @@ function TextSection({ object, info }: { object: SceneObject; info: SceneInfo })
     <PanelSection title={p('Text')} testId="scene-text">
       <ModeSwitch object={object} info={info} edit="textEdit" />
       <Row label={t('textBody')}>
-        <Textarea
-          key={text.body}
-          className="scene-text-body"
-          rows={Math.min(6, Math.max(2, text.body.split('\n').length))}
-          defaultValue={text.body}
-          disabled={readOnly || editing}
-          onBlur={(event) => {
-            const body = event.currentTarget.value
-            if (body !== text.body) set({ body })
-          }}
-          data-testid="scene-text-body"
-        />
+        <TextBody object={object.id} body={text.body} disabled={readOnly || editing} />
       </Row>
       {editing ? <p className="kui-muted scene-text-hint">{t('textEditHint')}</p> : null}
       <Row label={t('textSize')}>

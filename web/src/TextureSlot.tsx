@@ -63,7 +63,7 @@ export function TextureSlot({ material, info, slot, label }: { material: SceneMa
   }
   return (
     <div className="scene-texture" data-testid={`scene-texture-${slot}`}>
-      <span className="scene-texture-thumb" aria-hidden={!url}>
+      <span data-scene-record={hash ? `image.${hash}` : undefined} className="scene-texture-thumb" aria-hidden={!url}>
         {url ? <img src={url} alt="" draggable={false} /> : null}
       </span>
       <span className="scene-texture-name" title={image?.name ?? ''}>

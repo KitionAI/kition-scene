@@ -192,7 +192,13 @@ static SPECS: &[Spec] = &[
     }),
     spec("curve.deletePoints", "Delete Points", CURVE, None, true, Needs::CurveSelection, none),
     spec("text.insert", "Type Text", TEXT, None, true, Needs::Text, || {
-        s::of(vec![target(), ("text", s::required(s::string("What to type at the caret (or the end)")))])
+        s::of(vec![
+            target(),
+            ("text", s::required(s::string("What to type at the caret (or the end)"))),
+            ("index", s::integer("Character offset of a replacement")),
+            ("count", s::integer("Characters replaced at the offset")),
+            ("basis", s::string("Text displayed when the replacement started")),
+        ])
     }),
     spec("text.delete", "Delete Characters", TEXT, None, true, Needs::TextEdit, || {
         s::of(vec![("count", s::integer("How many (1)")), ("forward", s::boolean("Delete after the caret instead of before"))])
@@ -349,14 +355,18 @@ pub(crate) fn change(doc: &mut SceneDocument, label: &str, work: impl FnOnce(&mu
     let before = doc.step(label);
     let session = doc.session.clone();
     match work(doc) {
-        Ok(value) => {
+        Ok(mut value) => {
+            let text_start = value
+                .as_object_mut()
+                .and_then(|v| v.remove("spliceStart"))
+                .and_then(|v| Some((Id::try_from(v.get(0)?.as_u64()?).ok()?, usize::try_from(v.get(1)?.as_u64()?).ok()?)));
             doc.tidy_session();
             if let Err(error) = doc.scene.validate() {
                 doc.restore(before);
                 doc.session = session;
                 return Err(format!("failed: the change would break the scene ({error})"));
             }
-            doc.committed(before)?;
+            doc.committed_at(before, text_start)?;
             Ok(value)
         }
         Err(error) => {
@@ -760,7 +770,7 @@ fn move_caret(text: &Text, caret: usize, params: &Value) -> Result<usize, String
     })
 }
 
-fn insert_text(doc: &mut SceneDocument, id: Id, typed: &str) -> Result<Value, String> {
+fn insert_text(doc: &mut SceneDocument, id: Id, typed: &str, params: &Value) -> Result<Value, String> {
     if typed.contains('\0') {
         return Err(bad("the text cannot hold a null character"));
     }
@@ -770,20 +780,33 @@ fn insert_text(doc: &mut SceneDocument, id: Id, typed: &str) -> Result<Value, St
     };
     let text = text_mut(doc, id)?;
     let mut characters: Vec<char> = text.body.chars().collect();
-    let at = caret.unwrap_or(characters.len()).min(characters.len());
+    let index = params::integer(params, "index")?.map(|i| i as usize);
+    let at = index.or(caret).unwrap_or(characters.len());
+    let end = at.saturating_add(params::integer(params, "count")?.unwrap_or(0) as usize);
+    // A properties field can commit an IME replacement after another person's typing.
+    // Preserve incoming characters within the replaced interval as well as on either side.
+    let basis = params::string(params, "basis")?.unwrap_or(&text.body);
+    let was: Vec<_> = basis.chars().collect();
+    let prefix = was.iter().zip(&characters).take_while(|(a, b)| a == b).count();
+    let suffix = was.iter().rev().zip(characters.iter().rev()).take(was.len().min(characters.len()) - prefix).take_while(|(a, b)| a == b).count();
+    let suffix_at = characters.len() - suffix;
+    let follow = |i: usize| if i < prefix { i } else { suffix_at + i.saturating_sub(was.len() - suffix) };
+    let (at, end) = (at.min(was.len()), end.min(was.len()));
+    let interleaved = if at < prefix && end > was.len() - suffix { characters.get(prefix..suffix_at).unwrap_or_default().to_vec() } else { vec![] };
+    let (at, end) = (follow(at), follow(end));
     let added: Vec<char> = typed.chars().filter(|character| *character == '\n' || !character.is_control()).collect();
-    if characters.len() + added.len() > kition_scene_model::text::MAX_LENGTH {
+    if characters.len() - (end - at) + added.len() + interleaved.len() > kition_scene_model::text::MAX_LENGTH {
         return Err(bad("the text would be too long"));
     }
     let count = added.len();
-    characters.splice(at..at, added);
+    characters.splice(at..end, added.into_iter().chain(interleaved));
     text.body = characters.into_iter().collect();
     if let Some(ShapeSession::Text(edit)) = doc.session.shape.as_mut()
         && edit.object == id
     {
         edit.caret = at + count;
     }
-    Ok(json!({ "object": id, "caret": at + count }))
+    Ok(json!({ "object": id, "caret": at + count, "spliceStart":[id,at] }))
 }
 
 fn delete_characters(doc: &mut SceneDocument, count: usize, forward: bool) -> Result<Value, String> {
@@ -800,7 +823,7 @@ fn delete_characters(doc: &mut SceneDocument, count: usize, forward: bool) -> Re
     if let Some(ShapeSession::Text(edit)) = doc.session.shape.as_mut() {
         edit.caret = from;
     }
-    Ok(json!({ "caret": from }))
+    Ok(json!({ "caret": from, "spliceStart":[edit.object,from] }))
 }
 
 fn apply_curve_settings(curve: &mut Curve, params: &Value) -> Result<(), String> {
@@ -1031,7 +1054,7 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
         "text.insert" => {
             let id = target_id(doc, params, false)?;
             let typed = params::string(params, "text")?.ok_or_else(|| bad("`text` is required"))?.to_string();
-            insert_text(doc, id, &typed)
+            insert_text(doc, id, &typed, params)
         }
         "text.delete" => {
             let count = params::integer(params, "count")?.unwrap_or(1) as usize;
@@ -1430,7 +1453,7 @@ pub fn typing(doc: &SceneDocument) -> bool {
 /// Typed text in text edit mode: inserted at the caret as one step.
 pub fn type_text(doc: &mut SceneDocument, typed: &str) -> Result<(), String> {
     let Some(ShapeSession::Text(edit)) = doc.session.shape.clone() else { return Ok(()) };
-    change(doc, "Type Text", |doc| insert_text(doc, edit.object, typed)).map(|_| ())
+    change(doc, "Type Text", |doc| insert_text(doc, edit.object, typed, &Value::Null)).map(|_| ())
 }
 
 /// An editing key in text edit mode; answers whether it was taken.

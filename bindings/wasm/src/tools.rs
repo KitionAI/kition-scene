@@ -773,6 +773,21 @@ pub(crate) fn snap_angle(last: Option<(f64, f64)>, at: (f64, f64)) -> (f64, f64)
     (x0 + length * cos, y0 + length * sin)
 }
 
+impl SceneDocument {
+    pub(crate) fn refresh_stroke_basis(&mut self, scene: &kition_scene_model::Scene) -> Option<kition_scene_model::Id> {
+        if let Some(step) = self.tool.drag.as_mut().and_then(|drag| drag.before.as_mut()) {
+            step.scene = scene.clone();
+            return step.active;
+        }
+        self.session
+            .paint
+            .as_mut()
+            .and_then(|s| s.refresh_stroke(scene))
+            .or_else(|| self.session.sculpt.as_mut().and_then(|s| s.refresh_stroke(scene)))
+            .or_else(|| self.session.particle_edit.as_mut().and_then(|s| s.refresh_stroke(scene)))
+    }
+}
+
 #[cfg(test)]
 mod snap_tests {
     use super::snap_angle;

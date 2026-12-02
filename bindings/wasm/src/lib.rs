@@ -9,6 +9,7 @@
 pub mod acts;
 mod check;
 mod collab;
+mod collaboration;
 mod commands;
 mod commands_anim;
 mod commands_boids;
@@ -49,6 +50,7 @@ mod render;
 mod rests;
 mod select;
 mod snap;
+mod text_anchor;
 mod tools;
 mod viewport_trace;
 
@@ -596,6 +598,10 @@ impl SceneDocument {
     /// Records the change the running command made (from `before` to the view) as one
     /// transaction of its origin. A change the replica refuses is put back and fails the command.
     fn committed(&mut self, before: Step) -> Result<(), String> {
+        self.committed_at(before, None)
+    }
+
+    fn committed_at(&mut self, before: Step, text_start: Option<(Id, usize)>) -> Result<(), String> {
         // Driven values follow what the command changed.
         let frame = self.scene.animation.timeline.frame as f32;
         self.scene.apply_drivers(frame);
@@ -622,7 +628,8 @@ impl SceneDocument {
         let version = self.replica.version();
         // What the step writes, for an undo's premises.
         let touched = UndoScope::of(origin.kind).map(|_| rests::Touched::between(&stored, &after));
-        let recorded = self.replica.record(&origin, |tx| Ok(write::write_changes(tx, &stored, &after, next.map(|next| (key.as_str(), next)))?));
+        let recorded =
+            self.replica.record(&origin, |tx| Ok(write::write_changes_at(tx, &stored, &after, next.map(|next| (key.as_str(), next)), text_start)?));
         match recorded {
             Ok(written) => {
                 let mut added = Vec::new();
@@ -1193,8 +1200,13 @@ impl KitSessionDocument for SceneDocument {
     }
 
     fn import_changes(&mut self, bytes: &[u8]) -> Result<Damage, String> {
+        if let Some(request) = kition_kit::kdm::live_port::LiveRequest::from_import(bytes) {
+            return self.import_live(request);
+        }
         let damage = self.replica.import_changes(bytes).map_err(|error| error.to_string())?;
-        self.replica_changed();
+        if damage != Damage::None {
+            self.follow_remote();
+        }
         Ok(damage)
     }
 

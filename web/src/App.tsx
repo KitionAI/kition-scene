@@ -31,6 +31,7 @@ import kitManifest from '../../kit.json'
 import { engineManifest } from './engine'
 import { CATALOGS } from './strings'
 import { DEFAULT_TAB, HOST_FILE_COMMANDS, MENU_ORDER, VIEW_MENUS, describe } from './scene'
+import { useSceneLeases } from './sceneLeases'
 import { PeersProvider, useScenePresence } from './Presence'
 import { SceneViewport } from './Viewport'
 import { SidePanel } from './SidePanel'
@@ -201,6 +202,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   )
   const editor = useKitEditorState(session, host, t, 'scene', phrase, undefined, editorOptions)
   const { doc, change, state } = session
+  useSceneLeases(host, doc, t)
   const presence = useScenePresence(host, editor, state)
   // A key pressed while the tools were busy (a pointer event in flight) comes back here once they
   // are done: it runs the command or picks the tool it would have, so no key is lost.

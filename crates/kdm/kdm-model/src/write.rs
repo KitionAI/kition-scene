@@ -196,7 +196,7 @@ fn body(object: &Object) -> &str {
 
 /// Makes the `text` field of `id`, which holds `old`, hold `new`: what lies between their common
 /// start and end is deleted and typed, so a peer's typing elsewhere in it stays.
-fn write_text(tx: &mut Tx<'_>, id: &ObjectId, old: &str, new: &str) -> KdmResult<()> {
+fn write_text(tx: &mut Tx<'_>, id: &ObjectId, old: &str, new: &str, splice_start: Option<usize>) -> KdmResult<()> {
     let old: Vec<char> = old.chars().collect();
     let new: Vec<char> = new.chars().collect();
     let length = tx.text_len(id, "text")?;
@@ -209,7 +209,10 @@ fn write_text(tx: &mut Tx<'_>, id: &ObjectId, old: &str, new: &str) -> KdmResult
         }
         return Ok(());
     }
-    let start = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    // Identical adjacent letters still have distinct positions. Limit the prefix to the
+    // person's actual splice when a typing command supplies its starting offset.
+    let limit = splice_start.unwrap_or(usize::MAX);
+    let start = old.iter().zip(&new).take(limit).take_while(|(a, b)| a == b).count();
     let room = old.len().min(new.len()) - start;
     let end = old.iter().rev().zip(new.iter().rev()).take(room).take_while(|(a, b)| a == b).count();
     let removed = old.len() - start - end;
@@ -278,7 +281,7 @@ fn add_object(tx: &mut Tx<'_>, object: &Object, channels: &[&Channel], written: 
     for ((field, shape), values) in OBJECT_LISTS.iter().zip(object_lists(object, channels)?) {
         held::write(tx, &id, field, shape, &values, Mint::Random)?;
     }
-    write_text(tx, &id, "", body(object))?;
+    write_text(tx, &id, "", body(object), None)?;
     let length = tx.list_items(&root_id(), "objects")?.len();
     tx.list_insert(&root_id(), "objects", length, &id)?;
     Ok(id)
@@ -388,6 +391,17 @@ fn delete_record(tx: &mut Tx<'_>, field: &str, id: &ObjectId, fields: &[(&str, &
 /// images, what they hold, and the root's settings and lists. `issued` is the actor's `keys` entry
 /// and the next id its range mints, written when it moved.
 pub fn write_changes(tx: &mut Tx<'_>, before: &Scene, after: &Scene, issued: Option<(&str, Id)>) -> KdmResult<Written> {
+    write_changes_at(tx, before, after, issued, None)
+}
+
+/// Writes a command with the authored offset when it spliced an object's text.
+pub fn write_changes_at(
+    tx: &mut Tx<'_>,
+    before: &Scene,
+    after: &Scene,
+    issued: Option<(&str, Id)>,
+    text_start: Option<(Id, usize)>,
+) -> KdmResult<Written> {
     let mut written = Written::default();
     let root = root_id();
 
@@ -429,7 +443,7 @@ pub fn write_changes(tx: &mut Tx<'_>, before: &Scene, after: &Scene, issued: Opt
                 set_changed(tx, id, &object_fields(old)?, &object_fields(object)?)?;
                 write_lists(tx, id, &OBJECT_LISTS, object_lists(old, old_keys)?, object_lists(object, new_keys)?)?;
                 if body(old) != body(object) {
-                    write_text(tx, id, body(old), body(object))?;
+                    write_text(tx, id, body(old), body(object), text_start.filter(|(key, _)| *key == object.id).map(|(_, at)| at))?;
                 }
                 if let (ObjectData::Mesh(old_mesh), ObjectData::Mesh(new_mesh)) = (&old.data, &object.data) {
                     if old_mesh != new_mesh {

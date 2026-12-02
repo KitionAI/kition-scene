@@ -1,0 +1,16 @@
+format: 1
+id: scene.live-editing/engines
+feature: scene.live-editing
+intent: >-
+  Editors starting together or joining an agreed checkpoint keep simultaneous text and object
+  edits, undo their own multi-object changes, preserve gestures and character positions across
+  incoming updates, and reopen an identical snapshot with an empty pending export.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: bindings/wasm/tests/live_editing.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: live_editing }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+since: "2026-12-02"

@@ -274,6 +274,31 @@ object they selected, and their vertices in this view's pixels for the editor to
 who have it. The agent is a peer like anyone, recognised by its `agent` principal. Presence is
 never saved, undone, or part of the replica.
 
+#### Live editing and leases
+
+Scene negotiates `live-editing` when the host offers an ordered log and the open engine exposes the live replica methods. Each editor opens the agreed snapshot with its blobs, starts at the host sequence, and exports pending transactions. The host delivers remote batches in order and acknowledges the author's exact submitted bytes. Undo produces a new submission for the author's own change. Opening a matching file and snapshot produces an empty export.
+
+Scene has one flat `Scene.objects` list. Parenting is an object property. The following scopes are JSON strings. An object scope has `type: "object"`, `page` and `id`. A container order has `type: "page"` and `page`. The id is the durable KDM record id, so renaming or moving a record keeps its lease.
+
+| Edit | Scope | Lifetime |
+| --- | --- | --- |
+| Move, rotate, scale, rename, restyle, reparent or delete a scene object | Object in `scene.objects`, including each descendant of an affected parent | Pointer or modal begin through confirm/cancel, field edit through commit/cancel, or the command |
+| Reorder the outliner | Page `scene.objects` | The reorder command |
+| Add a scene object | None | The new record receives a fresh id |
+| Type or erase letters in a text object | None for `Object.text`. Frame and text layout settings use the object's scope | Character operations merge during typing |
+| Mesh, sculpt, hair, weight paint, curve or rig editing | The edited object in `scene.objects`; mesh and hair geometry are whole blobs | Mode entry through exit, including brush strokes |
+| Material or image changes | Material in `scene.materials` or image in `scene.images`. Changing a texture slot edits its material | Field, gesture or command |
+| Animation and owned stack entries | Object or material for its own channels, modifiers, constraints, bones and NLA tracks. Shared actions and keying sets are in `scene.actions` and `scene.keyingSets` | The command and its affected records |
+| Node graph | Group in `scene.nodeGroups`; node in `nodes.<group KDM id>`. A group reservation also takes its node page | Drag or command |
+| Scene settings | Object `scene.<field>` in page `scene` for world, render, timeline, physics and scene camera settings | The setting change |
+| Personal viewport camera, frame navigation and selection | None | Per editor |
+
+The editor acquires every required grant before sending a write and releases earlier grants on refusal. The host supplies the holder's name and colour. An incoming submission refreshes the basis of a transform, field preview or stroke. Deleting an edited object ends the edit, removes the missing selection and tells the person. Typing inside its frame can coexist with another editor's frame manipulation.
+
+Presence carries durable selection ids, text positions in Unicode scalar values, and a pointer in scene coordinates. The SDK draws peer marks and history authors over the local projection. Print hides this layer, and model export and thumbnail rendering read the engine independently of it. Hosts serving presence alone use Scene's viewport pointer, selected-vertex marks and outliner badges.
+
+The editor assembles blob-bearing checkpoints. The host stores the file, replica snapshot, blobs and the agreed sequence together and supplies them on a late join.
+
 ### 7.5 File
 
 A `.kscene` file (format version 1) holds the scene's content, not its history (kition-sdk data

@@ -202,6 +202,7 @@
 
 /* The side panel. */
 .scene-side {
+  position: relative;
   width: 288px;
 }
 
@@ -1366,4 +1367,18 @@
 /* The timeline's auto-keying button, red while on (a record dot). */
 .scene-timeline-autokey[data-on='true'] {
   color: var(--kit-danger);
+}
+
+@media print {
+  .kui-collaboration-overlay,
+  .scene-presence,
+  .scene-presence-badges {
+    display: none !important;
+  }
+}
+
+.scene-panel-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }

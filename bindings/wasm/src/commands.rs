@@ -876,7 +876,8 @@ pub fn execute(doc: &mut SceneDocument, command: &str, params: &Value) -> Result
     }
     // A number field's preview ends before any other change, which then starts from the scene
     // as it was (a field's final value is an `object.transform` of its own, one undo step).
-    if command != PREVIEW_TRANSFORM
+    if !command.starts_with("presence.")
+        && command != PREVIEW_TRANSFORM
         && (spec_of(command).is_none_or(|spec| spec.mutates) || matches!(command, "edit.undo" | "edit.redo"))
         && let Some(before) = doc.field_preview.take()
     {

@@ -121,7 +121,14 @@ fn shared(doc: &SceneDocument) -> Value {
         viewport.insert("editing".into(), json!(id));
         viewport.insert("vertices".into(), json!(doc.session.vertices.iter().take(VERTEX_LIMIT).collect::<Vec<_>>()));
     }
-    json!({ "selection": selection, "viewport": viewport })
+    let mut presence = json!({ "selection": selection, "viewport": viewport });
+    if let Some(crate::commands_curve::ShapeSession::Text(edit)) = &doc.session.shape
+        && let Some(id) = by_key.get(&edit.object)
+        && let Some(fields) = presence.as_object_mut()
+    {
+        fields.insert("caret".into(), json!({"object":id,"field":"text","offset":edit.caret}));
+    }
+    presence
 }
 
 /// `presence.local`: takes the pointer and answers what this person shares.

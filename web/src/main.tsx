@@ -20,7 +20,7 @@ const alone = window.setTimeout(() => {
 void connectHost({
   id: manifest.id,
   version: manifest.version,
-  capabilities: ['ai', 'replica', 'checkpoints', 'view-state', 'presence'],
+  capabilities: ['ai', 'replica', 'checkpoints', 'view-state', 'presence', 'lease', 'history-authors'],
   brand: manifest.ui.brand,
   display: manifest.ui.display as 'menus',
   exports: manifest.exports,

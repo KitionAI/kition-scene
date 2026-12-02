@@ -111,8 +111,7 @@ impl SceneDocument {
         if late {
             let stored = read::read_scene(self.replica.replica(), &self.blobs, &mut kition_scene_kdm::mesh_blob::MeshCache::default())?;
             self.replica.model_mut().adopt(stored);
-            self.view_from_replica(None);
-            self.revision += 1;
+            self.follow_remote();
         }
         Ok(late)
     }
@@ -195,6 +194,39 @@ mod web {
 
     #[wasm_bindgen(js_class = "SceneDocument", wasm_bindgen = kition_kit::wasm_bindgen)]
     impl WebDocument {
+        #[wasm_bindgen(js_name = sceneLeaseScopes)]
+        pub fn scene_lease_scopes(&mut self, command: &str, params: &str, agent: &str) -> Result<String, JsError> {
+            let params = serde_json::from_str(params).map_err(|e| error(format!("{e}")))?;
+            use kition_kit::KitDocument;
+            if agent.is_empty() {
+                return self.0.lease_scopes(command, &params).map(|v| v.to_string()).map_err(error);
+            }
+            let context: serde_json::Value = serde_json::from_str(agent).map_err(|e| error(format!("{e}")))?;
+            let person = self.0.snapshot();
+            let scopes = (|| {
+                if let Some(state) = context["state"].as_str() {
+                    self.0.restore_editor_state(&serde_json::from_str(state).map_err(|e| format!("{e}"))?)?;
+                }
+                if !context["set"].is_null() {
+                    self.0.set_context(&serde_json::from_value(context["set"].clone()).map_err(|e| format!("{e}"))?)?;
+                }
+                self.0.lease_scopes(command, &params)
+            })();
+            self.0.put_back(&person);
+            scopes.map(|v| v.to_string()).map_err(error)
+        }
+
+        #[wasm_bindgen(js_name = collaborationPanelIds)]
+        pub fn collaboration_panel_ids(&self) -> Result<String, JsError> {
+            serde_json::to_string(&self.0.panel_ids()).map_err(|e| error(e.to_string()))
+        }
+
+        #[wasm_bindgen(js_name = collaborationPlaces)]
+        pub fn collaboration_places(&self, targets: &str) -> Result<String, JsError> {
+            let targets = serde_json::from_str(targets).map_err(|e| error(format!("{e}")))?;
+            Ok(self.0.collaboration_places(targets).to_string())
+        }
+
         #[wasm_bindgen(js_name = openWithReplica)]
         pub fn open_with_replica(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8]) -> Result<WebDocument, JsError> {
             SceneDocument::open_with_replica(name, bytes, snapshot, blobs).map(WebDocument).map_err(error)

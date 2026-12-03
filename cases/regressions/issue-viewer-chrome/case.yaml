@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-viewer-chrome
+feature: scene.editor.viewer
+intent: >-
+  A read-only document's screen holds no editing control: no mode drop-down, no transform settings, no outliner eyes, no auto-keying, Insert or Delete Keyframe or keying set in the timeline, the frame range as text and not as fields, no paint or sculpt toggles, no Add or transform hints, no add buttons in Actions and Keying Sets and no invitation to stash keys, and no Adjust Last Operation in the View menu; the viewing controls stay. A viewer used to see them disabled.
+layer: gate
+source:
+  kind: probe
+  from: web/tests/viewer.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/viewer.mjs, chromium, chrome] }
+  - exec: { cmd: [node, web/tests/viewer.mjs, webkit, chrome] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+tags: [browser]
+requires: [chromium, webkit]
+since: "2026-12-02"
+timeout_s: 240

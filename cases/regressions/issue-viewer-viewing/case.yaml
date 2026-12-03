@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-viewer-viewing
+feature: scene.editor.viewer
+intent: >-
+  A read-only document's viewing features work and write nothing: the shading buttons, the navigation buttons' projection toggle, the keypad's views, playback and the timeline's frame field.
+layer: gate
+source:
+  kind: probe
+  from: web/tests/viewer.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/viewer.mjs, chromium, viewing] }
+  - exec: { cmd: [node, web/tests/viewer.mjs, webkit, viewing] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+tags: [browser]
+requires: [chromium, webkit]
+since: "2026-12-02"
+timeout_s: 240

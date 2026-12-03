@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-viewer-read-only
+feature: scene.editor.viewer
+intent: >-
+  A read-only document's editing keys (Delete, Backspace, X, I, Shift+D, G, Shift+S, the period and comma, Shift+A, K, F2, F9, Cmd/Ctrl+X and V, Alt+G, Shift+H, Ctrl+Tab, Tab) change nothing, enter no mode and open no menu, dialog or Adjust Last Operation, and modal.begin (Shift+D's copies at once), modal.confirm and operation.set, which the engine declares as reads, are refused: nothing is written. A viewer's keys used to fall through to commands the editor then refused with an error card.
+layer: gate
+source:
+  kind: probe
+  from: web/tests/viewer.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/viewer.mjs, chromium, read-only] }
+  - exec: { cmd: [node, web/tests/viewer.mjs, webkit, read-only] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+tags: [browser]
+requires: [chromium, webkit]
+since: "2026-12-02"
+timeout_s: 240

@@ -36,19 +36,22 @@ export function ViewportHeader({ info, context, onMode, readOnly }: { info: Scen
   return (
     <div className="scene-header" data-testid="scene-header" data-mode={info.mode} onPointerDown={(event) => event.target !== event.currentTarget && event.stopPropagation()}>
       <div className="scene-header-start">
-        <Choice
-          label={t('modeChoice')}
-          quiet
-          value={info.mode}
-          disabled={readOnly || modes.length < 2}
-          choices={(modes.includes(info.mode) ? modes : [info.mode, ...modes]).map((mode) => [mode, t(MODE_LABELS[mode])] as const)}
-          onChange={(mode: SceneMode) => {
-            onMode(mode)
-            focusEditor()
-          }}
-          testId="scene-mode-select"
-        />
-        {info.mode === 'edit' ? (
+        {/* A read-only document enters no editing mode: no mode drop-down. */}
+        {readOnly ? null : (
+          <Choice
+            label={t('modeChoice')}
+            quiet
+            value={info.mode}
+            disabled={modes.length < 2}
+            choices={(modes.includes(info.mode) ? modes : [info.mode, ...modes]).map((mode) => [mode, t(MODE_LABELS[mode])] as const)}
+            onChange={(mode: SceneMode) => {
+              onMode(mode)
+              focusEditor()
+            }}
+            testId="scene-mode-select"
+          />
+        )}
+        {info.mode === 'edit' && !readOnly ? (
           <span className="scene-header-group" role="group" aria-label={t('selectMode')}>
             {(['vertex', 'edge', 'face'] as const).map((kind, index) => (
               <IconButton

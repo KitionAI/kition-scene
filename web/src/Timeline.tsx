@@ -116,16 +116,19 @@ export function Timeline({ animation, hasSelection, info }: { animation: Animati
   return (
     <div ref={root} className="scene-timeline" data-testid="scene-timeline">
       <div className="scene-timeline-controls">
-        <IconButton
-          icon={CircleDotIcon}
-          label={t('autoKey')}
-          className="scene-timeline-autokey"
-          aria-pressed={info?.transform.autoKey ?? false}
-          data-on={info?.transform.autoKey || undefined}
-          disabled={readOnly || !info}
-          onClick={() => void editor.run('transform.set', { autoKey: !info?.transform.autoKey })}
-          data-testid="scene-timeline-autokey"
-        />
+        {/* A read-only document plays and goes through its frames: no keying, no auto-keying. */}
+        {readOnly ? null : (
+          <IconButton
+            icon={CircleDotIcon}
+            label={t('autoKey')}
+            className="scene-timeline-autokey"
+            aria-pressed={info?.transform.autoKey ?? false}
+            data-on={info?.transform.autoKey || undefined}
+            disabled={!info}
+            onClick={() => void editor.run('transform.set', { autoKey: !info?.transform.autoKey })}
+            data-testid="scene-timeline-autokey"
+          />
+        )}
         <TransportBar
           buttons={[
             { id: 'start', label: t('jumpStart'), icon: SkipBackIcon, onPress: () => void editor.run('frame.start', {}) },
@@ -138,20 +141,24 @@ export function Timeline({ animation, hasSelection, info }: { animation: Animati
         <span className="scene-timeline-field scene-timeline-frame">
           <NumberField label={t('frame')} value={frame} step={1} min={-1048574} max={1048574} testId="scene-timeline-frame" onChange={(value, final) => final && goTo(value)} />
         </span>
-        <IconButton
-          icon={KeyframeIcon}
-          label={`${t('insertKey')} (I)`}
-          disabled={readOnly || !hasSelection}
-          onClick={() => void editor.run('animation.insertKey', {})}
-          data-testid="scene-timeline-insert"
-          data-keyed={keyed || undefined}
-        />
-        {info ? (
-          <span className="scene-timeline-keying">
-            <KeyingSetChoice info={info} />
-          </span>
-        ) : null}
-        <IconButton icon={TrashIcon} label={`${t('deleteKey')} (Alt+I)`} disabled={readOnly || !hasSelection || !keyed} onClick={() => void editor.run('animation.deleteKey', {})} data-testid="scene-timeline-delete" />
+        {readOnly ? null : (
+          <>
+            <IconButton
+              icon={KeyframeIcon}
+              label={`${t('insertKey')} (I)`}
+              disabled={!hasSelection}
+              onClick={() => void editor.run('animation.insertKey', {})}
+              data-testid="scene-timeline-insert"
+              data-keyed={keyed || undefined}
+            />
+            {info ? (
+              <span className="scene-timeline-keying">
+                <KeyingSetChoice info={info} />
+              </span>
+            ) : null}
+            <IconButton icon={TrashIcon} label={`${t('deleteKey')} (Alt+I)`} disabled={!hasSelection || !keyed} onClick={() => void editor.run('animation.deleteKey', {})} data-testid="scene-timeline-delete" />
+          </>
+        )}
       </div>
       <div
         ref={ruler}
@@ -181,12 +188,21 @@ export function Timeline({ animation, hasSelection, info }: { animation: Animati
         </span>
       </div>
       <div className="scene-timeline-range">
-        <span className="scene-timeline-field">
-          <NumberField label={t('start')} value={start} step={1} min={-1048574} max={end} testId="scene-timeline-start" onChange={(value, final) => final && value !== start && void editor.run('frame.range', { start: value })} />
-        </span>
-        <span className="scene-timeline-field">
-          <NumberField label={t('end')} value={end} step={1} min={start} max={1048574} testId="scene-timeline-end" onChange={(value, final) => final && value !== end && void editor.run('frame.range', { end: value })} />
-        </span>
+        {/* The frame range is the scene's: a read-only document shows it as text. */}
+        {readOnly ? (
+          <span className="scene-timeline-range-text kui-muted tabular-nums" data-testid="scene-timeline-range-text">
+            {t('start')} {start} · {t('end')} {end}
+          </span>
+        ) : (
+          <>
+            <span className="scene-timeline-field">
+              <NumberField label={t('start')} value={start} step={1} min={-1048574} max={end} testId="scene-timeline-start" onChange={(value, final) => final && value !== start && void editor.run('frame.range', { start: value })} />
+            </span>
+            <span className="scene-timeline-field">
+              <NumberField label={t('end')} value={end} step={1} min={start} max={1048574} testId="scene-timeline-end" onChange={(value, final) => final && value !== end && void editor.run('frame.range', { end: value })} />
+            </span>
+          </>
+        )}
         <span className="scene-timeline-fps kui-muted">{t('fpsValue', { fps: Math.round(fps * 100) / 100 })}</span>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { KitRpcError } from '@kition/sdk/protocol'
 import { ImageIcon } from '@kition/tessera/icons/react'
 import {
   Button,
@@ -59,7 +60,7 @@ import { runKeyed } from './keying'
 import { viewMenuRows, viewNavigator } from './navigator'
 import { orientationMenuRows, pivotMenuRows, selectionToCursor, snapMenuRows } from './TransformControls'
 import { ViewportHeader } from './ViewportHeader'
-import { ADD_MENU, KIND_SUBMENUS, buildRows, contextMenu, frameMenuShown, MODE_LABELS, modeSteps, modesFor, type MenuContext, type SceneMode } from './menus'
+import { ADD_MENU, KIND_SUBMENUS, buildRows, contextMenu, frameMenuShown, MODE_LABELS, modeSteps, modesFor, viewerCommand, viewerContext, viewerContextMenu, type MenuContext, type SceneMode } from './menus'
 import { PieMenu, type PieState } from './PieMenu'
 import { CommandSearch, searchEntries } from './CommandSearch'
 import { StatusHints } from './StatusHints'
@@ -148,6 +149,14 @@ function pick(event: Pick<NavKey, 'code' | 'key' | 'metaKey' | 'ctrlKey' | 'altK
   return { code: event.code, key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, shiftKey: event.shiftKey, target: event.target }
 }
 
+/**
+ * Commands the engine declares as reads (session commands, no undo step of their own) that change
+ * the scene: a transform's begin (Shift+D's copies at once) and confirm (the transform's step), and
+ * Adjust Last Operation. A read-only document's editor refuses them as the SDK refuses the
+ * commands that declare a change.
+ */
+const WRITING_READS = new Set(['modal.begin', 'modal.confirm', 'operation.set'])
+
 /** The tools that work on the mesh being edited, off the rail in other modes. */
 const EDIT_TOOLS = ['loopCut', 'knife', 'slide']
 const NO_TOOLS: string[] = []
@@ -203,6 +212,20 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const editor = useKitEditorState(session, host, t, 'scene', phrase, undefined, editorOptions)
   const { doc, change, state } = session
   useSceneLeases(host, doc, t)
+  // A read-only document runs none of the reads that change the scene, whoever asks.
+  useEffect(() => {
+    if (!doc || !host.readOnly) return
+    const execute = doc.execute
+    doc.execute = async (command, params = {}, origin, agent) => {
+      if (WRITING_READS.has(command)) {
+        throw Object.assign(new KitRpcError(-32000, `\`${command}\` is not allowed: the document is read-only`, { reason: 'read-only', command }), { reason: 'read-only' })
+      }
+      return execute.call(doc, command, params, origin, agent)
+    }
+    return () => {
+      doc.execute = execute
+    }
+  }, [doc, host])
   const presence = useScenePresence(host, editor, state)
   // A key pressed while the tools were busy (a pointer event in flight) comes back here once they
   // are done: it runs the command or picks the tool it would have, so no key is lost.
@@ -372,7 +395,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   )
 
   // Single keys (X, A, E, Tab, 1, 3, .) the frame binds only with a modifier.
-  const plain = useMemo(() => commands.filter((command: KitCommand) => plainShortcut(command.shortcut)), [commands])
+  // A read-only document's keys run only what a viewer is offered: the rest are left to the frame.
+  const viewer = host.readOnly === true
+  const plain = useMemo(() => commands.filter((command: KitCommand) => plainShortcut(command.shortcut) && (!viewer || viewerCommand(command))), [commands, viewer])
   const runPlain = (event: Pick<KeyboardEvent, 'code' | 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>) => {
     // A key several commands share (I: inset in edit mode, insert keyframe in object mode) runs the one that can.
     const matching = plain.filter((item) => keyMatches(item.shortcut!, event))
@@ -395,7 +420,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     // A key held back while a pointer event was on its way, and the gesture still under way.
     if (toolGesture.held) return
     const wanted = (shift ? `Shift+${key}` : key).toLowerCase()
-    const matching = commands.filter((item: KitCommand) => item.shortcut?.toLowerCase() === wanted)
+    const matching = commands.filter((item: KitCommand) => item.shortcut?.toLowerCase() === wanted && (!viewer || viewerCommand(item)))
     const command = matching.find((item: KitCommand) => editor.enabled(item.id))
     if (command) {
       void editor.run(command.id, {})
@@ -428,7 +453,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     if (!(event.metaKey || event.ctrlKey)) return false
     const command = commandForShortcut(commands, event)
     const doc = editor.session.doc
-    if (!command || !doc || editor.enabled(command.id)) return false
+    if (!command || !doc || editor.enabled(command.id) || (viewer && !viewerCommand(command))) return false
     void doc.disabledCommands().then((disabled) => {
       if (!disabled.includes(command.id)) void latest.current.editor.run(command.id, {})
     })
@@ -663,7 +688,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
    * back at the origin and everything framed. Answers whether the key was taken.
    */
   const transformKey = (event: Pick<KeyboardEvent, 'code' | 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'preventDefault' | 'stopPropagation' | 'target'>) => {
-    if (!state || event.metaKey || event.ctrlKey || event.altKey) return false
+    if (!state || viewer || event.metaKey || event.ctrlKey || event.altKey) return false
     if (event.target instanceof Element && event.target.closest('.scene-nodes')) return false
     const take = () => {
       event.preventDefault()
@@ -801,17 +826,20 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     const open = (event: Event) => {
       const { at, actions } = (event as CustomEvent<FieldMenuDetail>).detail
       const command = isMac() ? 'Cmd' : 'Ctrl'
-      const rows: PointerMenuRow[] = [
-        { id: 'copy', label: t('fieldCopy'), shortcut: `${command}+C`, onSelect: () => actions.copy() },
-        { id: 'paste', label: t('fieldPaste'), shortcut: `${command}+V`, disabled: !actions.paste, onSelect: () => actions.paste?.() },
-        { id: 'reset', label: t('fieldReset'), shortcut: 'Backspace', disabled: !actions.reset, onSelect: () => actions.reset?.() },
-      ]
-      if (actions.insertKey) rows.push('separator', { id: 'insertKey', label: t('fieldInsertKey'), onSelect: () => actions.insertKey?.() })
+      const rows: PointerMenuRow[] = [{ id: 'copy', label: t('fieldCopy'), shortcut: `${command}+C`, onSelect: () => actions.copy() }]
+      // A read-only document's field is only copied.
+      if (!host.readOnly) {
+        rows.push(
+          { id: 'paste', label: t('fieldPaste'), shortcut: `${command}+V`, disabled: !actions.paste, onSelect: () => actions.paste?.() },
+          { id: 'reset', label: t('fieldReset'), shortcut: 'Backspace', disabled: !actions.reset, onSelect: () => actions.reset?.() },
+        )
+      }
+      if (actions.insertKey && !host.readOnly) rows.push('separator', { id: 'insertKey', label: t('fieldInsertKey'), onSelect: () => actions.insertKey?.() })
       setPopup({ at, title: actions.label, testId: 'scene-field-menu', rows })
     }
     window.addEventListener(FIELD_MENU_EVENT, open)
     return () => window.removeEventListener(FIELD_MENU_EVENT, open)
-  }, [t])
+  }, [t, host])
   const openMenu = (title: string, testId: string, rows: PointerMenuRow[]) => {
     const viewport = document.querySelector('[data-testid="scene-viewport"]')
     setPopup({ at: pointerPoint(viewport), title, testId, rows })
@@ -833,7 +861,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }
     const command = event.metaKey || event.ctrlKey
     if (event.key === 'F9' && !command && !event.altKey && !event.shiftKey) {
-      toggleAdjustLast()
+      if (!viewer) toggleAdjustLast()
       return take()
     }
     const edit = state?.mode === 'edit' && !host.readOnly
@@ -975,7 +1003,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       if (toCursor) void editor.run(toCursor.command, toCursor.params)
     },
   }
-  const menuContext: MenuContext = { commands: commandMap, phrase, runCommand: runMenuCommand, action: (name) => actions[name]?.() }
+  const ownContext: MenuContext = { commands: commandMap, phrase, runCommand: runMenuCommand, action: (name) => actions[name]?.() }
+  // A read-only document's menus leave out the rows that edit (not disabled: absent).
+  const menuContext = viewer ? viewerContext(ownContext) : ownContext
   const headerContext: MenuContext = { ...menuContext, disabled: (id) => !editor.enabled(id) }
   /** Shift+A's menu at the pointer: what object mode adds (edit mode adds nothing into a mesh yet). */
   const openAddMenu = () => {
@@ -1018,16 +1048,16 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       return take()
     }
     if (event.code === 'Tab' && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
-      openModeMenu()
+      if (!viewer) openModeMenu()
       return take()
     }
     // A text's edit mode takes letters as typed text.
     if (state?.mode === 'textEdit') return false
-    if (event.code === 'KeyP' && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && isMac() && state?.mode === 'object') {
+    if (event.code === 'KeyP' && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && isMac() && state?.mode === 'object' && !viewer) {
       parentMenu()
       return take()
     }
-    if (event.code === 'KeyL' && command && !event.altKey && !event.shiftKey && state?.mode === 'object') {
+    if (event.code === 'KeyL' && command && !event.altKey && !event.shiftKey && state?.mode === 'object' && !viewer) {
       linkMaterials()
       return take()
     }
@@ -1056,7 +1086,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const contextMenuNow = () => {
     const shown = latest.current.editor.session.state
     if (!shown) return { title: '', kind: 'none', rows: [] }
-    const spec = contextMenu(shown)
+    const spec = viewer ? viewerContextMenu(shown) : contextMenu(shown)
     return { title: phrase(spec.title), kind: spec.kind, rows: buildRows(spec.items, menuContext) }
   }
   const modalActive = useModalActive()
@@ -1137,14 +1167,14 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const statusLine = state ? (
     <>
       {status}
-      {!modalActive && !tools.status ? <StatusHints info={state} tool={tools.active} t={t} /> : null}
+      {!modalActive && !tools.status ? <StatusHints info={state} tool={tools.active} t={t} viewer={viewer} /> : null}
     </>
   ) : null
   const statusEnd = state ? (
     <span className="scene-status-end">
       {mode === 'edit' ? <ProportionalControl info={state} /> : null}
-      <WeightPaintToggle info={state} />
-      <SculptToggle info={state} />
+      {viewer ? null : <WeightPaintToggle info={state} />}
+      {viewer ? null : <SculptToggle info={state} />}
       {mode === 'edit' ? <Checkbox label={t('uvEditor')} checked={uvOpen} onChange={setUvOpen} testId="scene-uv-toggle" /> : null}
       <Checkbox label={t('graphEditor')} checked={graph} onChange={setGraph} testId="scene-graph-toggle" />
       <Checkbox label={t('nlaEditor')} checked={nlaOpen} onChange={setNlaOpen} testId="scene-nla-toggle" />
@@ -1235,7 +1265,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         />
         {searching ? (
           <CommandSearch
-            entries={searchEntries(commands, editor.enabled, phrase, (id) => runMenuCommand(id))}
+            entries={searchEntries(viewer ? commands.filter(viewerCommand) : commands, editor.enabled, phrase, (id) => runMenuCommand(id))}
             onClose={() => {
               setSearching(false)
               window.requestAnimationFrame(() => focusEditor())

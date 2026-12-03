@@ -369,11 +369,12 @@ function Outliner({ info }: { info: SceneInfo }) {
       testId: 'scene-outliner-item',
       toggleTestId: `scene-outliner-toggle-${object.name}`,
       data: { name: object.name, id: object.id, active: info.active === object.id || undefined, hidden: object.hidden || undefined },
-      trailing: (
+      // Hiding is the scene's (it is saved): a read-only document's rows have no eye.
+      trailing: readOnly ? undefined : (
         <IconButton
           icon={object.hidden ? EyeOffIcon : EyeIcon}
           label={p(object.hidden ? 'Show Hidden' : 'Hide')}
-          disabled={readOnly || info.mode === 'edit'}
+          disabled={info.mode === 'edit'}
           className="scene-outliner-eye"
           onClick={() => run(object.hidden ? 'object.reveal' : 'object.hide', { objects: [object.id] })}
           data-testid={`scene-outliner-eye-${object.name}`}

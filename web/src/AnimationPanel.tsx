@@ -248,10 +248,10 @@ export function ActionsSection({ info }: { info: SceneInfo }) {
       title={p('Actions')}
       testId="scene-actions"
       actions={
-        <IconButton
+        readOnly ? undefined : <IconButton
           icon={PlusIcon}
           label={t('stashAction')}
-          disabled={readOnly || !active || active.animated.length === 0 || info.mode !== 'object'}
+          disabled={!active || active.animated.length === 0 || info.mode !== 'object'}
           onClick={() => active && run('action.new', { object: active.id, name: `${active.name}Action` })}
           data-testid="scene-stash-action"
         />
@@ -275,7 +275,7 @@ export function ActionsSection({ info }: { info: SceneInfo }) {
           ))}
         </div>
       ) : (
-        <p className="kui-muted scene-empty">{t('noActions')}</p>
+        <p className="kui-muted scene-empty">{t(readOnly ? 'noActionsViewer' : 'noActions')}</p>
       )}
     </PanelSection>
   )
@@ -293,10 +293,10 @@ export function KeyingSetsSection({ info }: { info: SceneInfo }) {
       title={p('Keying Sets')}
       testId="scene-keying-sets"
       actions={
-        <IconButton
+        readOnly ? undefined : <IconButton
           icon={PlusIcon}
           label={t('newKeyingSet')}
-          disabled={readOnly || info.selected.length === 0 || info.mode !== 'object'}
+          disabled={info.selected.length === 0 || info.mode !== 'object'}
           onClick={async () => {
             const made = (await editor.run('keyingSet.new', {})) as { name?: string } | undefined
             if (made?.name) await editor.run('keyingSet.addPaths', { name: made.name })

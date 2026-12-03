@@ -26,6 +26,51 @@ export type MenuContext = {
   action: (name: string) => void
   /** Rows the editor's list says cannot run now (header menus); absent: every row is offered. */
   disabled?: (id: string) => boolean
+  /** The editor actions offered (a read-only document's); absent: every action. */
+  actionShown?: (name: string) => boolean
+}
+
+/** The command groups a read-only document's viewer is offered: looking, selecting, the frame, renders and the file's reads. */
+const VIEWER_GROUPS = ['view', 'select', 'frame', 'render', 'file']
+/** Commands of other groups a viewer is offered. */
+const VIEWER_COMMANDS = ['edit.selectAll', 'edit.deselectAll', 'animation.nextKey', 'animation.previousKey']
+/** The editor actions a viewer is offered: the editor's areas, the search, a render and the region selects. */
+const VIEWER_ACTIONS = ['toggleToolbar', 'toggleSidebar', 'search', 'render', 'selectBox', 'selectCircle']
+
+/**
+ * Whether a read-only document's viewer is offered `command`: one that changes nothing and only
+ * looks. The modes, the 3D cursor, the transform's settings and the tools' brushes change nothing
+ * either, but they are for editing, so a viewer has none of them.
+ */
+export function viewerCommand(command: Pick<KitCommand, 'id' | 'mutates'>) {
+  return command.mutates !== true && (VIEWER_COMMANDS.includes(command.id) || VIEWER_GROUPS.includes(command.id.split('.')[0] ?? ''))
+}
+
+/** `context` with only what a viewer is offered: rows of other commands and actions are left out, not disabled. */
+export function viewerContext(context: MenuContext): MenuContext {
+  return {
+    ...context,
+    commands: new Map([...context.commands].filter(([, command]) => viewerCommand(command))),
+    actionShown: (name) => VIEWER_ACTIONS.includes(name),
+  }
+}
+
+/** The right button's menu on a read-only document's viewport: selecting, framing and rendering. */
+export function viewerContextMenu(info: SceneInfo): { title: string; kind: string; items: MenuSpec[] } {
+  const selected = info.selected.length > 0
+  return {
+    title: 'View',
+    kind: 'viewer',
+    items: [
+      { command: 'edit.selectAll', label: 'Select All', params: { action: 'select' }, shortcut: 'A', id: 'select-all' },
+      ...(selected ? [{ command: 'edit.deselectAll', shortcut: 'Alt+A' }] : []),
+      '|',
+      ...(selected ? [{ command: 'view.frameSelected', shortcut: 'Numpad .' }] : []),
+      { command: 'view.frameAll', shortcut: 'Home' },
+      '|',
+      { action: 'render', label: 'Render Image', shortcut: 'F12' },
+    ],
+  }
 }
 
 const MODIFIER_KINDS: Array<[string, string]> = [
@@ -536,6 +581,7 @@ export function buildRows(specs: readonly MenuSpec[], context: MenuContext, pref
       continue
     }
     if ('action' in spec) {
+      if (context.actionShown && !context.actionShown(spec.action)) continue
       rows.push({ id: spec.action, label: context.phrase(spec.label), shortcut: spec.shortcut, checked: spec.checked, onSelect: () => context.action(spec.action) })
       continue
     }

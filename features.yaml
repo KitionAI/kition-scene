@@ -598,6 +598,16 @@ features:
     paths: [web/src/App.tsx, web/src/scene.ts, web/tests/modes.mjs, web/tests/focus.mjs]
     cases: [regressions/issue-focus-shows-timeline, regressions/issue-published-editor-shim]
     since: "2026-11-17"
+  - id: scene.editor.viewer
+    title: "A read-only document (a viewer's, as an attachment preview opens it) invites no editing: no mode drop-down, no outliner eyes, no keying or auto-keying in the timeline and the frame range as text, no Add or transform hints, no add buttons in Actions and Keying Sets; the right button's menu on the viewport holds only Select All, Select None, Frame Selected, Frame All and Render Image, and a number field's only Copy; the editing keys (Tab, X, Delete, I, Shift+D, G, Ctrl+Tab, Shift+S, the period and comma, F9, F2, Cmd/Ctrl+X and V) change nothing and open no menu; a transform's begin and confirm and Adjust Last Operation are refused; and shading, the view's buttons and keys, playback and the frame field work without a write"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [view.shading, view.perspective, view.top, frame.set, edit.selectAll, edit.deselectAll, view.frameAll, view.frameSelected]
+    paths: [web/src/App.tsx, web/src/menus.ts, web/src/ViewportHeader.tsx, web/src/Timeline.tsx, web/src/SidePanel.tsx, web/src/AnimationPanel.tsx, web/src/AnimationStrings.ts, web/src/StatusHints.tsx, web/tests/viewer.mjs]
+    gap: "The properties editors (the side panel's sections, the node, graph and NLA editors) still show their fields disabled rather than as text or not at all: the read-only checks of the particles, physics, camera and spline-type cases read those disabled fields. The engine declares modal.begin, modal.confirm and operation.set as reads although they change the scene; the editor refuses them in a read-only document, and their declarations stay until the write-command count of the declarations test is changed with them. The modes (mode.set, mode.toggle and the paint and sculpt modes), the 3D cursor and the transform settings are reads an agent can still run on a viewer's editor (they change no document). The ribbon, the read-only notice and the comments are the shared editor's."
+    cases: [regressions/issue-viewer-read-only, regressions/issue-viewer-chrome, regressions/issue-viewer-menus, regressions/issue-viewer-viewing]
+    since: "2026-12-02"
   - id: scene.editor.basics
     title: "The viewport's basics by hand: clicks, boxes and right clicks select, keys wait out a drag, the tools' overlays show over the GPU picture, and number fields keep typed precision and preview a label drag"
     dimension: [function]

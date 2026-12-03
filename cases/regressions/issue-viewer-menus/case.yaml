@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-viewer-menus
+feature: scene.editor.viewer
+intent: >-
+  A read-only document's right-button menu on the viewport holds only Select All, Select None, Frame Selected, Frame All and Render Image, with none of the rows that edit (Shade Smooth, Duplicate, Rename, Snap, Parent, Insert Keyframe, Delete, Add, Show Hidden, the cursor), and a number field's menu holds only Copy. A viewer used to be offered the editing rows.
+layer: gate
+source:
+  kind: probe
+  from: web/tests/viewer.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/viewer.mjs, chromium, menus] }
+  - exec: { cmd: [node, web/tests/viewer.mjs, webkit, menus] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+tags: [browser]
+requires: [chromium, webkit]
+since: "2026-12-02"
+timeout_s: 240

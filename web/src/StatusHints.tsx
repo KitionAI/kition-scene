@@ -39,10 +39,11 @@ export function statusHints(info: SceneInfo, tool: string, held: Held, circle = 
 }
 
 /** The status bar's hints: what the mouse buttons and the main keys do now (the left end of the status bar). */
-export function StatusHints({ info, tool, t }: { info: SceneInfo; tool: string; t: (key: string) => string }) {
+export function StatusHints({ info, tool, t, viewer = false }: { info: SceneInfo; tool: string; t: (key: string) => string; viewer?: boolean }) {
   const held = useHeld()
   const circle = useSyncExternalStore(selectionGestures.subscribe, () => selectionGestures.circle != null)
-  const hints = statusHints(info, tool, held, circle)
+  // A read-only document's viewer neither transforms nor adds.
+  const hints = statusHints(info, tool, held, circle).filter(([, hint]) => !viewer || (hint !== 'hintTransform' && hint !== 'hintAdd'))
   return (
     <span className="scene-hints" data-testid="scene-status-hints" data-held={held}>
       {hints.map(([key, hint]) => (

@@ -129,8 +129,8 @@ pub fn list(replica: &Replica) -> Result<Value> {
                 "orphaned": orphaned,
                 "comments": thread.comments.iter().map(|c| {
                     let mut comment = json!({ "id": c.id.as_str(), "author": c.author, "body": c.body, "created": c.created });
-                    if let Some(name) = &c.name {
-                        comment["name"] = json!(name);
+                    if let (Some(name), Some(fields)) = (&c.name, comment.as_object_mut()) {
+                        fields.insert("name".into(), json!(name));
                     }
                     comment
                 }).collect::<Vec<_>>(),

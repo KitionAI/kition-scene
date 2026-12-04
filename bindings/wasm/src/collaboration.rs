@@ -12,6 +12,8 @@ use crate::commands_curve::ShapeSession;
 use crate::{SceneDocument, commands, params, rests};
 
 const OBJECTS: &str = "scene.objects";
+/// Lease scopes as pages and, for an object scope, its id.
+type Scopes = BTreeSet<(String, Option<String>)>;
 /// The page of comment threads' leases.
 const COMMENTS: &str = "comments";
 
@@ -102,7 +104,7 @@ impl SceneDocument {
     /// every existing record it changes. `Ok(Err(..))` when the request itself fails there (it
     /// writes nothing then); `Err` with `unplanned:` when it changes a record no scope covers, so
     /// the editor refuses the edit rather than write it uncoordinated (lease gap L4).
-    fn written_scopes(&self, request: &Value) -> Result<Result<BTreeSet<(String, Option<String>)>, Value>, String> {
+    fn written_scopes(&self, request: &Value) -> Result<Result<Scopes, Value>, String> {
         let blobs = self.blobs.fork();
         let fork = self.replica.fork(ActorId::random(), Box::new(blobs.clone())).map_err(|e| e.to_string())?;
         let mut draft = Self::attach(fork, blobs, self.session.editor.clone());

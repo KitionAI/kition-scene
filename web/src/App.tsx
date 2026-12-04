@@ -19,6 +19,8 @@ import {
   useEngineTools,
   useKitEditorState,
   useKitSession,
+  type CommentAnchor,
+  type CommentsOptions,
   type ExportOptions,
   type FrameTab,
   type HostConnection,
@@ -418,6 +420,42 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     // The filter reads the mode and the active object's type, which `shownKey` names.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [tabs, shownKey],
+  )
+
+  // Comments (KitCommon CM-C): the frame's button and panel over the engine's `comment.*`; a new
+  // thread goes on the selected objects (their records' ids), else on the whole scene; a thread's
+  // row double-clicked selects its objects and frames them. The pins are CommentPins.tsx.
+  const commentOptions = useMemo<CommentsOptions | undefined>(
+    () =>
+      doc
+        ? {
+            markerVariant: () => 'pin',
+            revisionKey: change.revision,
+            selectionAnchor: async () => {
+              const info = latestShown.current
+              const selected = info?.selected ?? []
+              if (!selected.length) return { page: 'scene', label: t('commentScene') }
+              const tags = JSON.parse(await doc.invoke<string>('collaborationPanelIds')) as Record<string, string>
+              const records = new Map(Object.entries(tags).flatMap(([record, tag]) => (tag.startsWith('object.') ? [[tag.slice(7), record] as const] : [])))
+              const ids = selected.flatMap((id) => records.get(String(id)) ?? []).slice(0, 100)
+              if (!ids.length) return { page: 'scene', label: t('commentScene') }
+              const name = info?.objects.find((object) => object.id === selected[0])?.name ?? ''
+              return { ids, label: t('commentOn', { name }) }
+            },
+            onActivate: (thread) => {
+              const ids = (thread.anchor as CommentAnchor).ids ?? []
+              if (!ids.length) return
+              void doc.invoke<string>('collaborationPanelIds').then(async (json) => {
+                const tags = JSON.parse(json) as Record<string, string>
+                const objects = ids.flatMap((id) => (tags[id]?.startsWith('object.') ? [Number(tags[id]!.slice(7))] : []))
+                if (!objects.length) return
+                await latest.current.editor.run('select.objects', { objects })
+                await latest.current.editor.run('view.frameSelected', {})
+              })
+            },
+          }
+        : undefined,
+    [doc, change.revision, t],
   )
 
   // Single keys (X, A, E, Tab, 1, 3, .) the frame binds only with a modifier.
@@ -1222,6 +1260,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           zoomKeys="none"
           zoomControl={{ fit: false }}
           exportOptions={exportOptions}
+          commentOptions={commentOptions}
           onKeyDown={onKeyDown}
           status={statusLine}
           statusEnd={statusEnd}

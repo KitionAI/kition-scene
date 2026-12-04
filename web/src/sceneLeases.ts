@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { KitRpcError } from '@kition/sdk/protocol'
-import { colourOf, useKitEditor, kitLeases, withObjectLease, type HostConnection, type KitEngine, type LeaseOutcome } from '@kition/sdk/editor'
+import { colourOf, useKitEditor, kitLeases, withObjectLease, type HostConnection, type KitEngine, type LeaseOptions, type LeaseOutcome } from '@kition/sdk/editor'
 
 type Scope = { type: 'object'; page: string; id: string } | { type: 'page'; page: string }
 type Close = () => Promise<void>
@@ -47,7 +47,7 @@ function reservations(host: HostConnection, t: (key: string, values?: Record<str
     } else if (outcome.reason === 'unavailable') host.notify({ level: 'warning', title: t('leaseUnreachable') })
     throw refusedWith(key, outcome)
   }
-  async function take(scope: Scope): Promise<Close> {
+  async function take(scope: Scope, options?: LeaseOptions): Promise<Close> {
     const key = keyOf(scope)
     let grant = active.get(key)
     if (!grant) {
@@ -56,7 +56,7 @@ function reservations(host: HostConnection, t: (key: string, values?: Record<str
       const ended = withObjectLease(host, other?.scope ?? key, async () => {
         entered.open()
         await done.promise
-      }).then(outcome => {
+      }, options).then(outcome => {
         if (!outcome.granted) throw refusedWith(key, outcome)
       })
       grant = { users: 0, entered: Promise.race([entered.promise, ended]), finish: done.open, ended }
@@ -95,10 +95,10 @@ function reservations(host: HostConnection, t: (key: string, values?: Record<str
       }
     }
   }
-  const reserve = async (scopes: Scope[]) => {
+  const reserve = async (scopes: Scope[], options?: LeaseOptions) => {
     const grants: Close[] = []
     const drop = async () => { for (const close of grants.splice(0).reverse()) await close() }
-    try { for (const scope of scopes) grants.push(await take(scope)) } catch (e) { await drop(); throw e }
+    try { for (const scope of scopes) grants.push(await take(scope, options)) } catch (e) { await drop(); throw e }
     return drop
   }
   /** Confirms every grant held now (before a press's release or a key that commits a tool's edit). */
@@ -177,7 +177,8 @@ export function useSceneLeases(host: HostConnection, doc: KitEngine | null, t: (
         if (!agent) host.notify({ level: 'warning', title: t('leaseUnplanned') })
         throw new KitRpcError(-32000, 'This change cannot be coordinated with the other editors', { reason: 'unplanned' })
       }
-      return reserve(scopes)
+      // A comment thread is leased with the comment permission: a commenter may take it.
+      return reserve(scopes, command.startsWith('comment.') ? { permission: 'comment' } : undefined)
     }
     gestures.set(doc, acquire)
     doc.execute = async (command, params = {}, origin, agent) => {

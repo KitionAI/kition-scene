@@ -593,6 +593,15 @@ other NURBS-to-Bézier conversions report `scene.nodesError`. Use Resample Curve
 when a sampled conversion is intended. These nodes change graph geometry, not native curve
 objects.
 
+### Comments
+
+`comment.add { anchor, body }` starts a thread on objects (`anchor: { ids: [<object record id>], label? }`,
+the ids presence and `comment.list` give) or on the whole scene (`anchor: { page: "scene" }`);
+`comment.reply`, `comment.edit` (only the comment's author), `comment.resolve`, `comment.move` and
+`comment.delete` take the thread's `id`. A comment is written as the caller and dated now; each
+write is one undo step and changes nothing of the scene. `comment.list { resolved?, author? }`
+answers every thread with its comments, and `orphaned` when its objects are gone.
+
 ## Example 1: a table
 
 The new scene has `Cube` (id 2) with material `Material`, `Light` and `Camera`.

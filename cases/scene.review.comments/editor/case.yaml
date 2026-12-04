@@ -1,0 +1,26 @@
+format: 1
+id: scene.review.comments/editor
+feature: scene.review.comments
+intent: >-
+  In the editor, through the development host: the frame's top bar has the comments button; the
+  person selects the cube and starts a thread from the comments panel, anchored to the cube's
+  record and pinned over the viewport; a reply joins it; resolving takes the pin away; with nothing
+  selected a new thread goes on the whole scene, without a pin; the scene saves itself with the
+  threads; one thread deleted leaves the other.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: web/tests/comments.mjs
+  license: Apache-2.0
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/comments.mjs, chromium]
+  - exec:
+      cmd: [node, web/tests/comments.mjs, webkit]
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+since: "2026-12-03"
+timeout_s: 300
+requires: [chromium, webkit]

@@ -308,6 +308,23 @@
         "asset": { "kind": "string", "readOnly": true },
         "mime": { "kind": "string", "readOnly": true }
       }
+    },
+    "CommentThread": {
+      "batchOps": { "*": { "direct": true } },
+      "fields": {
+        "anchor": { "kind": "json" },
+        "resolved": { "kind": "boolean", "optional": true },
+        "comments": { "kind": "list", "of": "Comment" }
+      }
+    },
+    "Comment": {
+      "batchOps": { "*": { "direct": true } },
+      "fields": {
+        "author": { "kind": "string" },
+        "name": { "kind": "string", "optional": true },
+        "body": { "kind": "text" },
+        "created": { "kind": "string" }
+      }
     }
   }
 }

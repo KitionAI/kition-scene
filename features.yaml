@@ -464,6 +464,16 @@ features:
     paths: [crates/formats/kscene/src/lib.rs, bindings/wasm/src/lib.rs, bindings/wasm/src/collab.rs, bindings/headless/src/lib.rs, bindings/wasm/tests/content_file.rs, bindings/headless/tests/content_file.rs, bindings/wasm/tests/samples.rs]
     cases: [scene.file.content-only/no-history, scene.file.content-only/reopen-and-converge]
     since: "2026-11-23"
+  - id: scene.review.comments
+    title: "Comment threads on objects or on the whole scene: the frame's comments panel and pins over the viewport, written as the caller, one undo step each, saved with the content, leased by the thread"
+    dimension: [collab, function]
+    priority: P1
+    status: has
+    commands: [comment.list, comment.add, comment.reply, comment.edit, comment.resolve, comment.move, comment.delete]
+    paths: [crates/kdm/kdm-model/src/comments.rs, bindings/wasm/src/commands_comments.rs, bindings/wasm/tests/comments.rs, web/src/CommentPins.tsx, web/src/App.tsx, web/tests/comments.mjs, kit.json]
+    gap: "A thread is on objects or on the scene, not on a point in space (KitCommon's anchor point is two-dimensional); a person who may only comment cannot comment on a read-only scene yet."
+    cases: [scene.review.comments/threads, scene.review.comments/editor]
+    since: "2026-12-03"
   - id: scene.view.state
     title: "The person's view (viewport, shading, grid, overlays, selection, current frame, UV options) is their view state, kept by the host (Kit UI protocol 7n, capability view-state), never in the .kscene: two sessions that open the same file and save without an edit write the same bytes"
     dimension: [platform, data-safety]

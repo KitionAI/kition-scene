@@ -605,12 +605,26 @@ fn describe(id: &str) -> &'static str {
         "compositor.setImage" => "Sets the image an image node of the compositing group reads (workspace path or base64).",
         "compositor.pickMatte" => "Adds the name under `x`, `y` of the render to a Cryptomatte node's matte (or takes it away with `remove`).",
         "compositor.preview" => "Answers the compositing group's result (or a viewer node) as a picture of `size`.",
+        "comment.list" => {
+            "Lists the comment threads, oldest first (only `resolved` or open ones, or those `author` wrote in): each with its anchor, whether it is resolved, its comments (author, name, body, created), and `orphaned` when its objects are gone."
+        }
+        "comment.add" => {
+            "Starts a comment thread on objects (`anchor: { ids: [object record ids], label? }`) or on the whole scene (`anchor: { page: \"scene\" }`) with its first comment, written as the caller; answers the thread's and the comment's ids."
+        }
+        "comment.reply" => "Adds a comment to thread `id`, written as the caller; answers its id.",
+        "comment.edit" => "Replaces the text of `comment` in thread `id`; only the comment's author changes it.",
+        "comment.resolve" => "Marks thread `id` resolved (or open again with `resolved: false`).",
+        "comment.move" => "Puts thread `id` on another anchor (objects, or the whole scene).",
+        "comment.delete" => "Deletes thread `id`, or one `comment` of it (only its author deletes a comment).",
         _ => "",
     }
 }
 
 fn output(id: &str) -> Option<Value> {
     let schema = match id {
+        "comment.list" => {
+            r#"{"type":"object","additionalProperties":true,"properties":{"threads":{"type":"array","items":{"type":"object","additionalProperties":true,"properties":{"id":{"type":"string"},"anchor":{"type":"object","additionalProperties":true},"resolved":{"type":"boolean"},"orphaned":{"type":"boolean"},"comments":{"type":"array","items":{"type":"object","additionalProperties":true,"properties":{"id":{"type":"string"},"author":{"type":"string"},"name":{"type":"string"},"body":{"type":"string"},"created":{"type":"string"}}}}}}}}}"#
+        }
         "edit.selectAll" => r#"{"type":"object","additionalProperties":true,"properties":{"changed":{"type":"boolean"}}}"#,
         "edit.deselectAll" => r#"{"type":"object","additionalProperties":true,"properties":{"changed":{"type":"boolean"}}}"#,
         "select.objects" => r#"{"type":"object","additionalProperties":true,"properties":{"changed":{"type":"boolean"}}}"#,

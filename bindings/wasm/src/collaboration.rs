@@ -12,6 +12,8 @@ use crate::commands_curve::ShapeSession;
 use crate::{SceneDocument, commands, params, rests};
 
 const OBJECTS: &str = "scene.objects";
+/// The page of comment threads' leases.
+const COMMENTS: &str = "comments";
 
 impl SceneDocument {
     /// Importing a batch updates the basis of in-flight previews as well as the displayed
@@ -157,6 +159,13 @@ impl SceneDocument {
                 }
             }
         }
+        // A thread and its comments are the thread's.
+        for thread in replica.objects_of_type(kition_kit::kdm::comment::COMMENT_THREAD_TYPE) {
+            for comment in replica.list(&thread, "comments").unwrap_or_default() {
+                owners.insert(comment, (COMMENTS.into(), thread.clone()));
+            }
+            owners.insert(thread.clone(), (COMMENTS.into(), thread));
+        }
         for (ty, field, _) in kition_scene_kdm::held::LISTS {
             if ty == "Scene" {
                 continue;
@@ -218,6 +227,14 @@ impl SceneDocument {
     pub fn lease_scopes(&self, command: &str, params: &Value) -> Result<Value, String> {
         if command == "modelBatch" {
             return self.batch_scopes(params);
+        }
+        // A comment thread is its own object, leased with the comment permission; a new thread
+        // takes no lease (a fresh record), and the list reads.
+        if command.starts_with("comment.") {
+            return Ok(match params.get("id").and_then(Value::as_str) {
+                Some(thread) if command != "comment.add" && command != "comment.list" => json!([{"type":"object","page":COMMENTS,"id":thread}]),
+                _ => json!([]),
+            });
         }
         let mut scopes = BTreeSet::new();
         let active = self.session.editor.active;

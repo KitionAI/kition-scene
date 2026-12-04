@@ -806,6 +806,7 @@ pub fn catalogue(doc: &SceneDocument) -> Vec<KitCommand> {
     commands.extend(crate::commands_nodes::catalogue(doc));
     commands.extend(crate::commands_compositor::catalogue(doc));
     commands.extend(crate::commands_promo::catalogue(doc));
+    commands.extend(crate::commands_comments::catalogue(doc));
     commands
 }
 
@@ -962,6 +963,9 @@ fn run_module(doc: &mut SceneDocument, command: &str, params: &Value) -> Option<
         return Some(result);
     }
     if let Some(result) = crate::commands_promo::execute(doc, command, params) {
+        return Some(result);
+    }
+    if let Some(result) = crate::commands_comments::execute(doc, command, params) {
         return Some(result);
     }
     if let Some(result) = crate::commands_particles::execute(doc, command, params) {

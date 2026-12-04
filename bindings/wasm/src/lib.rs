@@ -8,11 +8,13 @@
 
 pub mod acts;
 mod check;
+mod clock;
 mod collab;
 mod collaboration;
 mod commands;
 mod commands_anim;
 mod commands_boids;
+mod commands_comments;
 mod commands_compositor;
 mod commands_constraints;
 mod commands_curve;

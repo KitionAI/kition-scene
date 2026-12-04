@@ -33,6 +33,10 @@ serde_json = { workspace = true }
 png = { workspace = true }
 zip = { workspace = true }
 
+# The page's clock, for when a comment is written (WebAssembly has no system clock).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+
 [dev-dependencies]
 # Counted ids for the tests and the showcase sample builder that build the same document twice
 # (KITION_REPRODUCIBLE_IDS); never in [dependencies]: a shipped engine draws its ids at random.

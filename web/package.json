@@ -28,6 +28,7 @@
     "test:common": "node tests/common.mjs chromium && node tests/common.mjs webkit",
     "test:viewer": "node tests/viewer.mjs chromium && node tests/viewer.mjs webkit",
     "test:frame-ui": "node tests/frame-ui.mjs chromium && node tests/frame-ui.mjs webkit",
+    "test:comments": "node tests/comments.mjs chromium && node tests/comments.mjs webkit",
     "test:contract": "node ../../kition-sdk/tools/check-manifest.mjs ../kit.json --module public/engine"
   },
   "dependencies": {

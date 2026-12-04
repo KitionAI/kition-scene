@@ -1382,3 +1382,19 @@
   inset: 0;
   pointer-events: none;
 }
+
+/* Comment pins over the viewport (CommentPins.tsx): above the scene, under the menus. */
+.scene-comment-pins {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.scene-comment-pin {
+  position: absolute;
+  line-height: 0;
+  pointer-events: auto;
+  transform: translateY(-100%);
+}

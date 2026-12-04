@@ -699,11 +699,19 @@ fn every_write_rests_on_what_its_handler_reads() {
     );
     println!("LESS {less:?}");
     println!("MORE {more:?}");
-    assert_eq!(writes.len(), 257, "the write commands read");
+    assert_eq!(writes.len(), 263, "the write commands read");
     assert!(wrong.is_empty(), "{} rows differ from the readings", wrong.len());
 }
 
 const ROWS: &[Row] = &[
+    // ---- Comments: threads beside the content; a comment command writes only threads and holds
+    // nothing of the scene's objects (the thread itself is the replica's, checked by its own lease).
+    r("comment.add", r##"{"anchor": {"page": "scene"}, "body": "Look"}"##, "", &[]),
+    r("comment.reply", r##"{"id": "thread", "body": "Done"}"##, "", &[]),
+    r("comment.edit", r##"{"id": "thread", "comment": "first", "body": "Look again"}"##, "", &[]),
+    r("comment.resolve", r##"{"id": "thread"}"##, "", &[]),
+    r("comment.move", r##"{"id": "thread", "anchor": {"page": "scene"}}"##, "", &[]),
+    r("comment.delete", r##"{"id": "thread"}"##, "", &[]),
     // ---- Reading 1: edit.undo .. object.lookAt ----
     // edit.undo: scope param else the origin's kind; inverts that scope's last transaction in the replica (rests on the whole history).
     // (on what that transaction wrote; `tests/undo_premises.rs` checks steps of both scopes.)

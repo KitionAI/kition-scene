@@ -4,6 +4,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Comments: threads on objects or on the whole scene (`comment.list`, `comment.add`, `comment.reply`,
+  `comment.edit`, `comment.resolve`, `comment.move`, `comment.delete`), the shared `CommentThread`
+  and `Comment` types beside the content, one undo step each, saved with the scene; the frame's
+  comments button and panel, pins over the viewport, and a thread leased by its own id.
 - A `.kscene` entry the kit does not know is kept byte for byte and written back by every save (and
   a fork); an entry whose name is not safe makes the file damaged.
 - Images are attachments: an `Image` record names `kition-asset:<sha256>` and its MIME type, and no

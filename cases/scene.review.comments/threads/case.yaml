@@ -1,0 +1,23 @@
+format: 1
+id: scene.review.comments/threads
+feature: scene.review.comments
+intent: >-
+  A thread goes on objects (their records' ids) or on the whole scene; an anchor naming no object
+  or another page is refused; replies, an edit only by the comment's author, resolve and delete are
+  one transaction and one undo step of their caller, written as them; the person's undo takes back
+  their own reply and leaves an agent's; comments leave the scene and the view alone, are saved
+  with the content and come back when the file opens again; a thread whose objects are gone is
+  orphaned; a thread is leased by its own id, a new thread by none.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/comments.rs (threads_on_objects_and_on_the_scene)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: comments }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-03"

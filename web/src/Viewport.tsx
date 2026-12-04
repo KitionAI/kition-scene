@@ -5,6 +5,7 @@ import { WeightPaintControls } from './WeightPaint'
 import { SculptControls } from './Sculpt'
 import { ParticleEditControls } from './Particles'
 import { SceneOverlay } from './SceneOverlay'
+import { CommentPins } from './CommentPins'
 import { PresenceLayer, type PlacedPeer } from './Presence'
 import { useGpuViewport } from './GlViewport'
 import { RenderedViewport } from './RenderedViewport'
@@ -963,6 +964,7 @@ export function SceneViewport({
       {info ? <SculptControls info={info} /> : null}
       {info ? <ParticleEditControls info={info} /> : null}
       {presence?.live ? <SceneOverlay region={region} /> : presence ? <PresenceLayer peers={presence.peers} region={region} /> : null}
+      <CommentPins region={region} />
       <ContextMenu at={menu} onClose={() => setMenu(null)} label={shownMenu ? shownMenu.title : p('Scene')} testId="scene-context-menu">
         {shownMenu ? (
           <>

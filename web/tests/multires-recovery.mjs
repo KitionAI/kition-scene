@@ -25,7 +25,8 @@ try {
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html`)
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 })
   const kit = page.frameLocator('#kit')
-  await run('select.objects', { objects: 'Cube' })
+  // The person selects the cube in the outliner (an agent's selection is its own, not the panel's).
+  await kit.locator('[data-testid="scene-outliner-item"][data-name="Cube"] .scene-outliner-name').click()
   await run('mesh.setGeometry', { object: 'Cube', positions: fixture.positions, faces: fixture.faces })
   await kit.getByTestId('scene-add-modifier').click()
   await kit.getByTestId('scene-add-modifier-multires').click()

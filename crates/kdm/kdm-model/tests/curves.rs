@@ -10,7 +10,7 @@ use kition_scene_kdm::write::{Written, write_scene};
 use kition_scene_model::{CurvePrimitive, ObjectData, Scene, Text};
 
 fn keep(blobs: &mut MemoryBlobs, written: Written) {
-    for blob in written.blobs {
+    for blob in written.assets {
         blobs.put(&blob.bytes, "application/octet-stream");
     }
 }

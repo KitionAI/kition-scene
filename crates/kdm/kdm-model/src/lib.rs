@@ -5,12 +5,13 @@
 //! ([`write::write_changes`]) writes what a command changed as one transaction, after
 //! [`write::stored_form`] puts back the stored values of animated properties (the view shows
 //! them at the local frame, which is never replicated). [`repair::repair`] is the deterministic
-//! post-merge repair. Meshes, images, and groomed hair are blobs ([`mesh_blob`], [`blobs`],
-//! [`hair_blob`]).
+//! post-merge repair. Meshes, groomed hair ([`mesh_blob`], [`hair_blob`], in parts: [`geometry`])
+//! and images are attachments the session's store ([`blobs`]) and the host's asset store keep.
 #![forbid(unsafe_code)]
 
 pub mod blobs;
 pub mod comments;
+pub mod geometry;
 pub mod hair_blob;
 pub mod held;
 pub mod ids;
@@ -81,12 +82,7 @@ impl SceneModel {
         Ok(())
     }
 
-    /// Whether a blob the scene references is still missing (a peer's blobs come late).
-    pub fn missing_blobs(&self, replica: &Replica, blobs: &dyn BlobSource) -> Vec<String> {
-        read::blob_hashes(replica).into_iter().filter(|hash| blobs.get(hash).is_none()).collect()
-    }
-
-    /// The images the scene names whose bytes the session lacks (the host's asset store has them).
+    /// The attachments the scene names whose bytes the session lacks (the host's asset store has them).
     pub fn missing_assets(&self, replica: &Replica, blobs: &dyn BlobSource) -> Vec<String> {
         read::asset_hashes(replica).into_iter().filter(|hash| blobs.get(hash).is_none()).collect()
     }

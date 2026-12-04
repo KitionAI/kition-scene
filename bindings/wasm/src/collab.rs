@@ -1,14 +1,15 @@
 //! The members a host uses to share a scene (engine contract 2): open a scene from a replica the
-//! host stored, the replica's id, the blob exchange (`blobs`, `blobsSince`, `addBlobs`; meshes and
-//! groomed hair are blobs), the attachments (`assets`, `assetBytes`, `wantedAssets`, `addAsset`:
-//! images, which the replica names `kition-asset:<sha256>` and the host's asset store keeps), and
-//! the object model served over the change exchange (`ReplicaPort`) for
-//! `kition-scene`. Follows Kition Board's `bindings/wasm/src/collab.rs`.
+//! host stored, the replica's id, the attachments (`assets`, `assetBytes`, `wantedAssets`,
+//! `addAsset`, `addAssets`: images and the parts of meshes and groomed hair, which the replica names
+//! `kition-asset:<sha256>` and the host's asset store keeps), the blob exchange (`blobs` and
+//! `blobsSince` answer no bytes, so no change carries any; `addBlobs` takes hash-checked bytes a
+//! host hands over, as attachments), and the object model served over the change exchange
+//! (`ReplicaPort`) for `kition-scene`. Follows Kition Board's `bindings/wasm/src/collab.rs`.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use kition_kit::kdm::{ActorId, Origin, Replica, Schema, Version};
+use kition_kit::kdm::{ActorId, Origin, Replica, Schema};
 use kition_kit::session::{BlobSource, KitSession, KitSessionDocument};
 use kition_kit::{KitCommand, KitDocument};
 use kition_scene_kdm::blobs::{SharedBlobs, decode_bundle, encode_bundle};
@@ -16,29 +17,6 @@ use kition_scene_kdm::{SceneModel, read, write};
 use serde_json::{Value, json};
 
 use crate::SceneDocument;
-
-/// Which blobs arrived with which version, so `blobsSince` answers what a peer at a version lacks.
-#[derive(Clone, Debug, Default)]
-pub struct BlobLog(Vec<(Version, Vec<String>)>);
-
-impl BlobLog {
-    /// Records `hashes` as new at `version`.
-    pub fn record(&mut self, version: Version, hashes: Vec<String>) {
-        if !hashes.is_empty() {
-            self.0.push((version, hashes));
-        }
-    }
-
-    /// Every hash logged.
-    pub fn known(&self) -> BTreeSet<String> {
-        self.0.iter().flat_map(|(_, hashes)| hashes.iter().cloned()).collect()
-    }
-
-    /// The hashes logged at versions `since` does not include.
-    fn after(&self, since: &Version) -> BTreeSet<String> {
-        self.0.iter().filter(|(version, _)| !since.includes(version)).flat_map(|(_, hashes)| hashes.iter().cloned()).collect()
-    }
-}
 
 impl SceneDocument {
     /// The replica's document id (stable across saves; never the file's path).
@@ -76,62 +54,61 @@ impl SceneDocument {
         Ok(doc)
     }
 
-    /// Every blob the scene references that the store holds, as a blob bundle.
+    /// The blob bundle the scene's replica travels with: empty. Every byte the scene references is
+    /// an attachment the host's asset store shares, so no change and no bundle carries any.
     pub fn blobs_bundle(&self) -> Vec<u8> {
-        encode_bundle(&self.blob_pairs(read::blob_hashes(self.replica.replica())))
+        Vec::new()
     }
 
-    /// The blobs a peer at `since` (an encoded version; empty for none) needs to reach this
-    /// document's state, as a blob bundle.
-    pub fn blobs_since(&self, since: &[u8]) -> Result<Vec<u8>, String> {
-        if since.is_empty() {
-            return Ok(self.blobs_bundle());
-        }
-        let since = Version::decode(since).map_err(|error| error.to_string())?;
-        let mut hashes = self.blob_log.after(&since);
-        // Blobs that came another way (a file, a peer) count as new: a peer that has them ignores them.
-        let known = self.blob_log.known();
-        hashes.extend(read::blob_hashes(self.replica.replica()).into_iter().filter(|hash| !known.contains(hash)));
-        Ok(encode_bundle(&self.blob_pairs(hashes)))
+    /// What a peer at `since` needs besides the changes: no bytes ([`Self::blobs_bundle`]).
+    pub fn blobs_since(&self, _since: &[u8]) -> Result<Vec<u8>, String> {
+        Ok(Vec::new())
     }
 
-    fn blob_pairs(&self, hashes: BTreeSet<String>) -> Vec<(String, Arc<[u8]>)> {
+    /// The bytes of every attachment the scene references that this session holds, as a bundle:
+    /// what a host that keeps no asset store of its own hands another session of the scene (an
+    /// agent's draft session, a test's peer) through [`Self::add_blobs`] or `openWithReplica`.
+    pub fn asset_bundle(&self) -> Vec<u8> {
+        encode_bundle(&self.asset_pairs(read::asset_hashes(self.replica.replica())))
+    }
+
+    fn asset_pairs(&self, hashes: BTreeSet<String>) -> Vec<(String, Arc<[u8]>)> {
         hashes.into_iter().filter_map(|hash| self.blobs.get(&hash).map(|bytes| (hash, bytes))).collect()
     }
 
-    /// Takes a peer's blobs (before or after their changes). Answers whether the view changed: a
-    /// mesh or an image the scene references that was missing fills in.
+    /// Takes attachments' bytes a host hands over as a bundle (an agent's draft, a checkpoint),
+    /// each checked against its hash; not an edit. Answers whether the view changed: something the
+    /// scene references that was missing filled in.
     pub fn add_blobs(&mut self, bundle: &[u8]) -> Result<bool, String> {
-        let wanted = read::blob_hashes(self.replica.replica());
-        let mut added = Vec::new();
+        let wanted = read::asset_hashes(self.replica.replica());
         let mut late = false;
         for (hash, bytes) in decode_bundle(bundle)? {
-            if self.blobs.insert(&hash, &bytes)? {
-                late |= wanted.contains(&hash);
-                added.push(hash);
-            }
+            late |= self.blobs.insert(&hash, &bytes)? && wanted.contains(&hash);
         }
-        self.blob_log.record(self.replica.version(), added);
         if late {
-            let stored = read::read_scene(self.replica.replica(), &self.blobs, &mut kition_scene_kdm::mesh_blob::MeshCache::default())?;
-            self.replica.model_mut().adopt(stored);
-            self.follow_remote();
+            self.reread_attachments()?;
         }
         Ok(late)
     }
 
-    /// Every image the scene names, as `[{ref, mime, name}]` (`ref` is `kition-asset:<sha256>`): the
-    /// attachments the editor keeps in the host's asset store.
+    /// The scene read again after bytes it lacked came; what the person was doing stays.
+    fn reread_attachments(&mut self) -> Result<(), String> {
+        let stored = read::read_scene(self.replica.replica(), &self.blobs, &mut kition_scene_kdm::mesh_blob::MeshCache::default())?;
+        self.replica.model_mut().adopt(stored);
+        let content = self.content;
+        self.follow_remote();
+        self.content = content;
+        Ok(())
+    }
+
+    /// Every attachment the scene names (the parts of each mesh and groomed hair, then the images),
+    /// as `[{ref, mime, name}]` (`ref` is `kition-asset:<sha256>`): what the editor keeps in the
+    /// host's asset store.
     pub fn asset_list(&self) -> Value {
-        let replica = self.replica.replica();
-        let images = replica.list(&kition_scene_kdm::root_id(), "images").unwrap_or_default();
         Value::Array(
-            images
-                .iter()
-                .filter_map(|id| {
-                    let get = |field: &str| replica.get(id, field).ok().and_then(|value| value.as_str().map(str::to_owned));
-                    Some(json!({ "ref": get("asset")?, "mime": get("mime").unwrap_or_default(), "name": get("name").unwrap_or_default() }))
-                })
+            read::assets(self.replica.replica())
+                .into_iter()
+                .map(|asset| json!({ "ref": write::asset_ref(&asset.hash), "mime": asset.mime, "name": asset.name }))
                 .collect(),
         )
     }
@@ -141,7 +118,7 @@ impl SceneDocument {
         asset_hash(reference).and_then(|hash| self.blobs.get(hash)).map(|bytes| bytes.to_vec()).unwrap_or_default()
     }
 
-    /// The references of the images the scene names whose bytes this session lacks.
+    /// The references of the attachments the scene names whose bytes this session lacks.
     pub fn wanted_assets(&self) -> Vec<String> {
         self.replica.model().missing_assets(self.replica.replica(), &self.blobs).iter().map(|hash| write::asset_ref(hash)).collect()
     }
@@ -154,11 +131,7 @@ impl SceneDocument {
         if !new || !read::asset_hashes(self.replica.replica()).contains(hash) {
             return Ok(false);
         }
-        let stored = read::read_scene(self.replica.replica(), &self.blobs, &mut kition_scene_kdm::mesh_blob::MeshCache::default())?;
-        self.replica.model_mut().adopt(stored);
-        let content = self.content;
-        self.follow_remote();
-        self.content = content;
+        self.reread_attachments()?;
         Ok(true)
     }
 
@@ -177,16 +150,12 @@ impl SceneDocument {
         if let Some(reason) = self.unresolved_in(&fresh.replica.model().stored) {
             return Err(reason);
         }
-        let theirs_blobs = fresh.blob_pairs(fresh.blobs.hashes().into_iter().collect());
+        let theirs_blobs = fresh.asset_pairs(fresh.blobs.hashes().into_iter().collect());
         let before = kition_kit::session::state(self.replica.replica()).map_err(|error| error.to_string())?;
         let after = kition_kit::session::state(fresh.replica.replica()).map_err(|error| error.to_string())?;
-        let mut added = Vec::new();
-        let travelling = read::blob_hashes(fresh.replica.replica());
+        // Attachments: kept, never sent with the changes.
         for (hash, bytes) in theirs_blobs {
-            // Images are attachments: kept, never sent with the changes.
-            if self.blobs.insert(&hash, &bytes)? && travelling.contains(&hash) {
-                added.push(hash);
-            }
+            self.blobs.insert(&hash, &bytes)?;
         }
         if before != after {
             let schema = kition_scene_kdm::schema();
@@ -195,7 +164,6 @@ impl SceneDocument {
                 .map_err(|error| error.to_string())?;
             self.replica_changed();
         }
-        self.blob_log.record(self.replica.version(), added);
         Ok(true)
     }
 }
@@ -261,6 +229,13 @@ mod web {
         #[wasm_bindgen(js_name = addAsset)]
         pub fn add_asset(&mut self, reference: &str, bytes: &[u8]) -> Result<bool, JsError> {
             self.0.add_asset(reference, bytes).map_err(error)
+        }
+
+        /// Takes many attachments' bytes at once (a bundle of hash-checked bytes), reading the scene
+        /// again once; not an edit, so a viewer takes them too.
+        #[wasm_bindgen(js_name = addAssets)]
+        pub fn add_assets(&mut self, bundle: &[u8]) -> Result<bool, JsError> {
+            self.0.add_blobs(bundle).map_err(error)
         }
 
         #[wasm_bindgen(js_name = sceneLeaseScopes)]

@@ -274,10 +274,9 @@ pub struct SceneDocument {
     session: Session,
     /// The scene's KDM replica (engine contract 2); its model is the scene as stored.
     replica: KitSession<SceneModel>,
-    /// The meshes and images the replica references, shared with the replica's store.
+    /// The bytes of the attachments the replica references (images, the parts of meshes and
+    /// hair), shared with the replica's store.
     blobs: SharedBlobs,
-    /// Which versions brought which blobs, for `blobsSince`.
-    blob_log: collab::BlobLog,
     /// The opened file's entries the kit does not know, written back by every save.
     extra: Vec<(String, Vec<u8>)>,
     /// Who the running command acts for: the person, or an agent through `execute_as`.
@@ -421,7 +420,6 @@ impl SceneDocument {
             },
             replica,
             blobs,
-            blob_log: collab::BlobLog::default(),
             extra: Vec::new(),
             origin: person(),
             history: History::default(),
@@ -637,17 +635,11 @@ impl SceneDocument {
             self.replica.record(&origin, |tx| Ok(write::write_changes_at(tx, &stored, &after, next.map(|next| (key.as_str(), next)), text_start)?));
         match recorded {
             Ok(written) => {
-                let mut added = Vec::new();
-                for blob in written.blobs {
-                    if self.blobs.insert(&blob.hash, &blob.bytes)? {
-                        added.push(blob.hash);
-                    }
-                }
-                // Images are attachments: the session keeps their bytes, no change carries them.
+                // Images and the parts of meshes and hair are attachments: the session keeps their
+                // bytes (the editor puts the new ones in the host's asset store), no change carries them.
                 for asset in written.assets {
                     self.blobs.insert(&asset.hash, &asset.bytes)?;
                 }
-                self.blob_log.record(self.replica.version(), added);
                 self.replica.model_mut().adopt(after);
                 commands_physics::tidy(self);
                 if self.replica.version() != version
@@ -911,7 +903,7 @@ impl KitDocument for SceneDocument {
             write::write_scene(tx, &scene)
         })
         .map_err(|error| error.to_string())?;
-        for blob in written.blobs.into_iter().chain(written.assets) {
+        for blob in written.assets {
             blobs.insert(&blob.hash, &blob.bytes)?;
         }
         let replica = KitSession::from_replica(replica, Box::new(blobs.clone())).map_err(|error| error.to_string())?;
@@ -1027,8 +1019,9 @@ impl KitDocument for SceneDocument {
         self.replica_changed();
     }
 
-    /// The scene as a `.kscene` file: the document's content (no history, rule M16b) and the blobs
-    /// its state references; nothing of the person's session (the view state is the host's), so
+    /// The scene as a `.kscene` file: the document's content (no history, rule M16b) and, for now,
+    /// the bytes of the attachments its state references (`blobs/<sha256>`; a headless session
+    /// that opens the file alone needs them); nothing of the person's session (the view state is the host's), so
     /// the same content saves to the same bytes in every session. The content is
     /// `Replica::content_snapshot` (kition-sdk data model 7.3 and 7.4): it depends on the state
     /// alone, so an unchanged scene saves to the same bytes.

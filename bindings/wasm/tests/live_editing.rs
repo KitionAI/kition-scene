@@ -37,14 +37,20 @@ fn join(doc: &mut SceneDocument, seq: u64) -> SceneDocument {
 fn submit(docs: &mut [SceneDocument], writer: usize, seq: &mut u64) {
     let changes = pending(&docs[writer]);
     assert!(!changes.is_empty());
-    let blobs = docs[writer].blobs_bundle();
+    // A change carries no bytes: the attachments it names (the parts of a mesh) come from the
+    // host's asset store, which the writer's editor keeps them in.
+    assert!(docs[writer].blobs_bundle().is_empty() && docs[writer].blobs_since(&[]).unwrap().is_empty());
+    let writer_assets = docs[writer].asset_bundle();
     *seq += 1;
     for (i, doc) in docs.iter_mut().enumerate() {
         if i == writer {
             import(doc, LiveRequest::Accept(*seq, changes.clone()));
         } else {
-            doc.add_blobs(&blobs).unwrap();
             import(doc, LiveRequest::Receive(*seq, changes.clone(), None));
+            if !doc.wanted_assets().is_empty() {
+                doc.add_blobs(&writer_assets).unwrap();
+            }
+            assert!(doc.wanted_assets().is_empty(), "every attachment the change names came from the store");
         }
     }
 }
@@ -128,7 +134,7 @@ fn live_editing_checkpoint_text_and_personal_multi_object_undo() {
 fn live_editing_remote_during_transform_and_deletion_in_text_edit() {
     let mut source = base();
     // Start directly to test the gesture independently of checkpoint cleanliness.
-    let mut first = SceneDocument::open_with_replica(FILE, &[], &__snapshot(&source).unwrap(), &source.blobs_bundle()).unwrap();
+    let mut first = SceneDocument::open_with_replica(FILE, &[], &__snapshot(&source).unwrap(), &source.asset_bundle()).unwrap();
     import(&mut first, LiveRequest::Start(0));
     import(&mut source, LiveRequest::Start(0));
     let mut docs = [first, source];

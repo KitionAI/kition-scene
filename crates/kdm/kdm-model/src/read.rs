@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use kition_kit::kdm::{ObjectId, Replica};
-use kition_kit::session::{BlobRef, BlobSource};
+use kition_kit::session::BlobSource;
 use kition_scene_model::animation::{Animation, Channel, Timeline};
 use kition_scene_model::glam::{Mat4, Vec3};
 use kition_scene_model::particles::ParticleSystem;
@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use crate::mesh_blob::MeshCache;
 use crate::root_id;
-use crate::{hair_blob, held};
+use crate::{geometry, hair_blob, held};
 
 fn field(replica: &Replica, id: &ObjectId, name: &str) -> Value {
     replica.get(id, name).unwrap_or(Value::Null)
@@ -49,37 +49,51 @@ fn key(value: &Value) -> Option<Id> {
     value.as_u64().and_then(|key| u32::try_from(key).ok())
 }
 
-fn blob_ref(value: &Value) -> Option<BlobRef> {
-    serde_json::from_value(value.clone()).ok()
+/// One attachment the replica names: its SHA-256, MIME type, and a name to keep it under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedAsset {
+    pub hash: String,
+    pub mime: String,
+    pub name: String,
 }
 
-/// Every blob hash the replica's records name: meshes and groomed hair (images are attachments,
-/// [`asset_hashes`]).
-pub fn blob_hashes(replica: &Replica) -> BTreeSet<String> {
+/// Every attachment the replica names, each once: the parts of each mesh and groomed hair
+/// ([`geometry`]), then the images. The replica references them (`kition-asset:<sha256>`) and
+/// never holds their bytes.
+pub fn assets(replica: &Replica) -> Vec<NamedAsset> {
     let root = root_id();
-    let mut out = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
     for id in replica.list(&root, "objects").unwrap_or_default() {
+        let object = field(replica, &id, "name").as_str().unwrap_or("Object").to_owned();
         for name in ["mesh", "hair"] {
-            if let Some(blob) = blob_ref(&field(replica, &id, name)) {
-                out.insert(blob.hash);
+            let Some(manifest) = geometry::manifest(&field(replica, &id, name)) else { continue };
+            for part in manifest.parts {
+                if seen.insert(part.clone()) {
+                    out.push(NamedAsset { hash: part, mime: manifest.mime.clone(), name: format!("{object} {name}") });
+                }
             }
+        }
+    }
+    for id in replica.list(&root, "images").unwrap_or_default() {
+        let Some(hash) = field(replica, &id, "hash").as_str().map(str::to_owned) else { continue };
+        if seen.insert(hash.clone()) {
+            let mime = field(replica, &id, "mime").as_str().unwrap_or_default().to_owned();
+            out.push(NamedAsset { hash, mime, name: field(replica, &id, "name").as_str().unwrap_or("Image").to_owned() });
         }
     }
     out
 }
 
-/// Every image the replica's records name, by the SHA-256 of its bytes: the attachments, which the
-/// replica references (`kition-asset:<sha256>`) and never holds.
+/// Every attachment the replica names, by the SHA-256 of its bytes ([`assets`]).
 pub fn asset_hashes(replica: &Replica) -> BTreeSet<String> {
-    replica.list(&root_id(), "images").unwrap_or_default().iter().filter_map(|id| field(replica, id, "hash").as_str().map(str::to_owned)).collect()
+    assets(replica).into_iter().map(|asset| asset.hash).collect()
 }
 
-/// What a `.kscene` file holds besides its content: the blobs, and for now the images' bytes too, so
-/// that a headless session that opens the file alone can render and export them.
+/// What a `.kscene` file holds besides its content: for now the bytes of every attachment the
+/// replica names, so that a headless session that opens the file alone can render and export it.
 pub fn file_blob_hashes(replica: &Replica) -> BTreeSet<String> {
-    let mut out = blob_hashes(replica);
-    out.extend(asset_hashes(replica));
-    out
+    asset_hashes(replica)
 }
 
 /// Each object's KDM id by its key (presence shares selections as KDM ids).
@@ -93,8 +107,8 @@ pub fn object_ids(replica: &Replica) -> std::collections::BTreeMap<Id, ObjectId>
         .collect()
 }
 
-/// The scene the replica holds. A mesh or image whose blob has not arrived yet reads as empty;
-/// it fills in when its blob comes (the document reads the replica again then).
+/// The scene the replica holds. A mesh or image whose bytes (a part of them) have not arrived yet
+/// reads as empty; it fills in when they come (the document reads the replica again then).
 pub fn read_scene(replica: &Replica, blobs: &dyn BlobSource, meshes: &mut MeshCache) -> Result<Scene, String> {
     let root = root_id();
     if !replica.exists(&root) {
@@ -121,11 +135,11 @@ pub fn read_scene(replica: &Replica, blobs: &dyn BlobSource, meshes: &mut MeshCa
         let name = field(replica, &id, "name").as_str().unwrap_or("Object").to_owned();
         let data = match field(replica, &id, "kind").as_str() {
             Some("mesh") => {
-                let mesh = match blob_ref(&field(replica, &id, "mesh")) {
-                    Some(blob) => {
-                        named.insert(blob.hash.clone());
-                        match blobs.get(&blob.hash) {
-                            Some(bytes) => meshes.get(&blob.hash, &bytes).map_err(|error| error.to_string())?.as_ref().clone(),
+                let mesh = match geometry::manifest(&field(replica, &id, "mesh")) {
+                    Some(manifest) => {
+                        named.insert(manifest.hash.clone());
+                        match meshes.get(&manifest.hash, || manifest.assemble(blobs)) {
+                            Some(mesh) => mesh.map_err(|error| error.to_string())?.as_ref().clone(),
                             None => Mesh::default(),
                         }
                     }
@@ -178,8 +192,8 @@ pub fn read_scene(replica: &Replica, blobs: &dyn BlobSource, meshes: &mut MeshCa
                 Value::Array(list(replica, &id, "particles", &held::PARTICLE_SYSTEM, &name)?),
                 &format!("{name}'s particle systems"),
             )?;
-            // Groomed hair whose blob has not arrived yet shows as generated until it does.
-            if let Some(bytes) = blob_ref(&field(replica, &id, "hair")).and_then(|blob| blobs.get(&blob.hash)) {
+            // Groomed hair whose bytes have not arrived yet shows as generated until they do.
+            if let Some(bytes) = geometry::manifest(&field(replica, &id, "hair")).and_then(|manifest| manifest.assemble(blobs)) {
                 hair_blob::apply(&mut object, &bytes).map_err(|error| format!("damaged: {name}'s hair: {error}"))?;
             }
         }

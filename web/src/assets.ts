@@ -1,15 +1,19 @@
 /**
- * The scene's images in the host's asset store (Kit UI protocol section 7k, `asset.put` and
- * `asset.get`; the kit asset standard). The replica names an image `kition-asset:<sha256>` with its
- * MIME type, and a change carries only that reference, never the bytes: the host keeps the bytes (on
- * the person's machine in the workspace's `.kition/objects/`, on Kition One in its object store).
+ * The scene's attachments in the host's asset store (Kit UI protocol section 7k, `asset.put` and
+ * `asset.get`; the kit asset standard): its images, and the parts of its meshes and groomed hair
+ * (owner decision E3; kition-scene-kdm `geometry.rs`, a mesh's bytes cut where their content says,
+ * so a sculpt stroke makes a few new parts). The replica names each `kition-asset:<sha256>` with its
+ * MIME type, and a change carries only that reference, never the bytes: the host keeps the bytes
+ * (on the person's machine in the workspace's `.kition/objects/`, on Kition One in its object store).
  *
- * - Every image the scene names is kept in the host's store once ([`SceneAssets.sync`]): a texture,
- *   a world or compositor image, a displacement image, and the images an import brought. An image
- *   chosen in a panel is kept first ([`keepImage`]), and refused with the person's notice where the
- *   host keeps no assets ([`ImagesUnavailable`]): the bytes never go into the scene instead.
- * - The engine renders images itself, so it is handed the bytes of those it names and lacks (a
- *   collaborator's image), read from the host (`wantedAssets`, then `addAsset`; not an edit).
+ * - Every attachment the scene names is kept in the host's store once ([`SceneAssets.sync`]), a few
+ *   at a time: a mesh's new parts after an edit, a texture, a world or compositor image, a
+ *   displacement image, and what an import brought. An image chosen in a panel is kept first
+ *   ([`keepImage`]), and refused with the person's notice where the host keeps no assets
+ *   ([`ImagesUnavailable`]): the bytes never go into the scene instead.
+ * - The engine draws them itself, so it is handed the bytes of those it names and lacks (a
+ *   collaborator's mesh parts and images), read from the host a few at a time and handed over in
+ *   batches (`wantedAssets`, then `addAssets`; not an edit, so a viewer takes them too).
  *
  * The host and the engine come in as plain functions, so this module runs without a browser.
  */
@@ -27,10 +31,54 @@ export type AssetEngine = {
   assets(): Promise<Array<{ ref: string; mime: string; name?: string }>>
   /** The bytes of one, when the session holds them (else empty). */
   bytes(ref: string): Promise<Uint8Array>
-  /** The references of the images it names and lacks. */
+  /** The references of the attachments it names and lacks. */
   wanted(): Promise<string[]>
-  /** Hands it an image's bytes; answers whether what it shows changed. */
-  give(ref: string, bytes: Uint8Array): Promise<boolean>
+  /** Hands it attachments' bytes (a bundle, [`assetBundle`]); answers whether what it shows changed. */
+  give(bundle: Uint8Array): Promise<boolean>
+}
+
+/** How many puts and gets run at once. */
+const AT_ONCE = 8
+/** How many attachments one hand-over to the engine carries at most. */
+const PER_BATCH = 128
+
+/** The SHA-256 a `kition-asset:` reference names. */
+const hashOf = (ref: string) => /^kition-asset:([0-9a-f]{64})$/.exec(ref)?.[1] ?? null
+
+/**
+ * Attachments' bytes as the engine takes them: `(64-character hex SHA-256, u64 LE length, bytes)`
+ * for each (the kits' blob encoding).
+ */
+export function assetBundle(items: Array<{ ref: string; bytes: Uint8Array }>): Uint8Array {
+  const kept = items.flatMap((item) => {
+    const hash = hashOf(item.ref)
+    return hash ? [{ hash, bytes: item.bytes }] : []
+  })
+  const out = new Uint8Array(kept.reduce((size, item) => size + 72 + item.bytes.byteLength, 0))
+  const view = new DataView(out.buffer)
+  let at = 0
+  for (const { hash, bytes } of kept) {
+    for (let i = 0; i < 64; i += 1) out[at + i] = hash.charCodeAt(i)
+    view.setBigUint64(at + 64, BigInt(bytes.byteLength), true)
+    out.set(bytes, at + 72)
+    at += 72 + bytes.byteLength
+  }
+  return out
+}
+
+/** Runs `work` on every item, at most `limit` at once; answers the results in order. */
+async function inTurns<T, R>(items: T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length)
+  let next = 0
+  const lane = async () => {
+    while (next < items.length) {
+      const index = next
+      next += 1
+      out[index] = await work(items[index] as T)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane))
+  return out
 }
 
 /** An image refused because the host keeps no assets; its message is the person's notice. */
@@ -106,18 +154,21 @@ export class SceneAssets {
 
   private async once(): Promise<boolean> {
     if (!this.store.keeps()) return false
-    for (const { ref, mime, name } of await this.engine.assets().catch(() => [])) {
-      if (this.kept.has(ref)) continue
+    const fresh = (await this.engine.assets().catch(() => [])).filter(({ ref }) => !this.kept.has(ref))
+    await inTurns(fresh, AT_ONCE, async ({ ref, mime, name }) => {
       const bytes = await this.engine.bytes(ref).catch(() => new Uint8Array())
-      if (!bytes.byteLength) continue
-      if ((await this.store.put(bytes, mime, name).catch(() => null)) === ref) this.kept.add(ref)
-    }
+      if (bytes.byteLength && (await this.store.put(bytes, mime, name).catch(() => null)) === ref) this.kept.add(ref)
+    })
     let took = false
-    for (const ref of await this.engine.wanted().catch(() => [] as string[])) {
-      const asset = await this.store.get(ref).catch(() => null)
-      if (!asset) continue
-      this.kept.add(ref)
-      if (await this.engine.give(ref, new Uint8Array(asset.bytes)).catch(() => false)) took = true
+    const wanted = await this.engine.wanted().catch(() => [] as string[])
+    for (let start = 0; start < wanted.length; start += PER_BATCH) {
+      const read = await inTurns(wanted.slice(start, start + PER_BATCH), AT_ONCE, async (ref): Promise<Array<{ ref: string; bytes: Uint8Array }>> => {
+        const asset = await this.store.get(ref).catch(() => null)
+        return asset ? [{ ref, bytes: new Uint8Array(asset.bytes) }] : []
+      })
+      const found = read.flat()
+      for (const { ref } of found) this.kept.add(ref)
+      if (found.length && (await this.engine.give(assetBundle(found)).catch(() => false))) took = true
     }
     return took
   }

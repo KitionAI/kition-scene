@@ -1,6 +1,6 @@
 format: 1
 kit: scene
-updated: "2026-12-02"
+updated: "2026-12-04"
 gate_budget_s: 600
 protected:
   - bindings/wasm/tests/fixtures/released-0.17.0.kscene
@@ -474,6 +474,14 @@ features:
     gap: "A thread is on objects or on the scene, not on a point in space (KitCommon's anchor point is two-dimensional); a person who may only comment cannot comment on a read-only scene yet."
     cases: [scene.review.comments/threads, scene.review.comments/editor]
     since: "2026-12-03"
+  - id: scene.collab.geometry-assets
+    title: "Meshes and groomed hair are attachments in parts (kition-asset references the host's asset store keeps), so a change carries references and no geometry bytes, and an edit makes new only the parts it touched: a sculpt stroke on a 200,000-vertex mesh puts a few parts, not the mesh; a peer reads the parts it lacks from the store; the .kscene keeps their bytes for now"
+    dimension: [collab, performance]
+    priority: P1
+    status: has
+    paths: [crates/kdm/kdm-model/src/geometry.rs, crates/kdm/kdm-model/src/read.rs, crates/kdm/kdm-model/src/write.rs, bindings/wasm/src/collab.rs, bindings/wasm/tests/geometry_assets.rs, web/src/assets.ts]
+    cases: [scene.collab.geometry-assets/sculpt-stroke]
+    since: "2026-12-04"
   - id: scene.view.state
     title: "The person's view (viewport, shading, grid, overlays, selection, current frame, UV options) is their view state, kept by the host (Kit UI protocol 7n, capability view-state), never in the .kscene: two sessions that open the same file and save without an edit write the same bytes"
     dimension: [platform, data-safety]

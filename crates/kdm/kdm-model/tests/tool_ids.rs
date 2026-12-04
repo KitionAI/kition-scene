@@ -22,7 +22,7 @@ fn create(scene: &Scene) -> (Replica, MemoryBlobs) {
     let mut blobs = MemoryBlobs::default();
     let (replica, written) =
         Replica::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, scene)).unwrap();
-    for blob in written.blobs {
+    for blob in written.assets {
         kition_kit::session::BlobSink::put(&mut blobs, &blob.bytes, "application/octet-stream");
     }
     (replica, blobs)

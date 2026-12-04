@@ -13,7 +13,7 @@ use kition_scene_model::{Id, Link, Node, NodeGroup, Scene};
 use serde_json::json;
 
 fn keep(blobs: &mut MemoryBlobs, written: Written) {
-    for blob in written.blobs {
+    for blob in written.assets {
         blobs.put(&blob.bytes, "application/octet-stream");
     }
 }

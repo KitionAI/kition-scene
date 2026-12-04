@@ -113,13 +113,13 @@ fn exact(doc: &SceneDocument) -> (String, View) {
 fn merge_agent_draft(doc: &mut SceneDocument, agent: &Origin) -> Value {
     use kition_kit::session::{__export_changes, __snapshot};
     let base = KitSessionDocument::session(doc).version();
-    let mut draft = SceneDocument::open_with_replica("Undo.kscene", &[], &__snapshot(doc).unwrap(), &doc.blobs_bundle()).unwrap();
+    let mut draft = SceneDocument::open_with_replica("Undo.kscene", &[], &__snapshot(doc).unwrap(), &doc.asset_bundle()).unwrap();
     draft.execute_as("object.addEmpty", json!({ "name": "Drafted", "location": [0, 5, 0] }), agent).unwrap();
     doc.execute("object.addEmpty", json!({ "name": "Mine", "location": [0, -5, 0] })).unwrap();
     let mine = doc.inspect().unwrap()["undo"].clone();
     assert!(mine.is_string(), "{mine}");
     let changes = __export_changes(&draft, &base.encode()).unwrap();
-    doc.add_blobs(&draft.blobs_bundle()).unwrap();
+    doc.add_blobs(&draft.asset_bundle()).unwrap();
     KitSessionDocument::merge_changes(doc, &changes, agent).unwrap();
     mine
 }
@@ -255,13 +255,13 @@ fn a_drafts_preview_is_the_repaired_merge() {
     let mut doc = SceneDocument::create("Preview.kscene", 320, 180).unwrap();
     let agent = Origin::agent("agent:test");
     let base = KitSessionDocument::session(&doc).version();
-    let mut draft = SceneDocument::open_with_replica("Preview.kscene", &[], &__snapshot(&doc).unwrap(), &doc.blobs_bundle()).unwrap();
+    let mut draft = SceneDocument::open_with_replica("Preview.kscene", &[], &__snapshot(&doc).unwrap(), &doc.asset_bundle()).unwrap();
     draft.execute_as("object.parent", json!({ "objects": ["Cube"], "parent": "Light" }), &agent).unwrap();
     draft.execute_as("object.translate", json!({ "objects": "Cube", "offset": [1, 0, 0] }), &agent).unwrap();
     assert!(draft.scene().object_named("Cube").unwrap().parent.is_some(), "the control: the draft parents the cube");
     let changes = __export_changes(&draft, &base.encode()).unwrap();
     doc.execute("edit.delete", json!({ "objects": "Light" })).unwrap();
-    doc.add_blobs(&draft.blobs_bundle()).unwrap();
+    doc.add_blobs(&draft.asset_bundle()).unwrap();
 
     let session = KitSessionDocument::session(&doc);
     let (version, before) = (session.version(), exact(&doc));
@@ -302,7 +302,7 @@ fn a_merge_the_repair_cancels_names_no_step() {
     let agent = Origin::agent("agent:test");
     let label = |doc: &SceneDocument, key: &str| doc.inspect().unwrap()[key].clone();
     let base = KitSessionDocument::session(&doc).version();
-    let mut draft = SceneDocument::open_with_replica("Cancelled.kscene", &[], &__snapshot(&doc).unwrap(), &doc.blobs_bundle()).unwrap();
+    let mut draft = SceneDocument::open_with_replica("Cancelled.kscene", &[], &__snapshot(&doc).unwrap(), &doc.asset_bundle()).unwrap();
     draft.execute_as("object.parent", json!({ "objects": ["Cube"], "parent": "Light" }), &agent).unwrap();
     let changes = __export_changes(&draft, &base.encode()).unwrap();
     let start = exact(&doc);
@@ -312,7 +312,7 @@ fn a_merge_the_repair_cancels_names_no_step() {
     assert!(deletion.is_string() && deletion != json!(kition_scene_kit::MERGE_DRAFT_LABEL), "{deletion}");
     let depth = KitSessionDocument::session(&doc).undo_depth(UndoScope::Person);
 
-    doc.add_blobs(&draft.blobs_bundle()).unwrap();
+    doc.add_blobs(&draft.asset_bundle()).unwrap();
     KitSessionDocument::merge_changes(&mut doc, &changes, &agent).unwrap();
     assert_eq!(exact(&doc), deleted, "the repair took the draft back whole: the merge changes nothing");
     assert_eq!(KitSessionDocument::session(&doc).undo_depth(UndoScope::Person), depth, "the merge records no step");

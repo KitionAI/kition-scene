@@ -327,7 +327,7 @@ impl KitAdapter for SceneKit {
     }
 
     fn blobs(&self, doc: &mut SceneDocument) -> Result<Blobs> {
-        decode_blobs(&doc.blobs_bundle())
+        decode_blobs(&doc.asset_bundle())
     }
 
     fn add_blobs(&self, doc: &mut SceneDocument, blobs: &Blobs) -> Result<()> {

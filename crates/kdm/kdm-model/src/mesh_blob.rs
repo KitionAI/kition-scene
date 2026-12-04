@@ -1,4 +1,4 @@
-//! A mesh as one blob (`docs/architecture.md` section 7.1): the binary geometry buffer (positions,
+//! A mesh's bytes (`docs/architecture.md` section 7.1; kept as assets in parts, [`crate::geometry`]): the binary geometry buffer (positions,
 //! faces, loose edges, UVs, seams, pins; magic `KSMB`, little-endian) followed by a JSON tail
 //! with the shading, vertex groups, shape keys, the sculpt mask, face sets, hidden faces, and
 //! multiresolution offsets (base64 little-endian floats, one string per level). Decoding checks
@@ -269,14 +269,18 @@ pub fn decode(bytes: &[u8]) -> Result<Mesh, SceneError> {
 pub struct MeshCache(HashMap<String, Arc<Mesh>>);
 
 impl MeshCache {
-    /// The mesh of the blob `hash` with bytes `bytes`, decoded once.
-    pub fn get(&mut self, hash: &str, bytes: &[u8]) -> Result<Arc<Mesh>, SceneError> {
+    /// The mesh whose bytes hash to `hash`, decoded once: `bytes` are asked for only when it is not
+    /// decoded yet, and `None` when they are not all here.
+    pub fn get(&mut self, hash: &str, bytes: impl FnOnce() -> Option<Vec<u8>>) -> Option<Result<Arc<Mesh>, SceneError>> {
         if let Some(mesh) = self.0.get(hash) {
-            return Ok(mesh.clone());
+            return Some(Ok(mesh.clone()));
         }
-        let mesh = Arc::new(decode(bytes)?);
+        let mesh = match decode(&bytes()?) {
+            Ok(mesh) => Arc::new(mesh),
+            Err(error) => return Some(Err(error)),
+        };
         self.0.insert(hash.to_owned(), mesh.clone());
-        Ok(mesh)
+        Some(Ok(mesh))
     }
 
     /// Forgets meshes no longer named.

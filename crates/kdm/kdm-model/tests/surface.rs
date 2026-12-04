@@ -28,7 +28,7 @@ fn a_surface_object_is_written_and_read_back() {
     let mut blobs = MemoryBlobs::default();
     let (mut replica, written) =
         Replica::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, &scene)).unwrap();
-    for blob in written.blobs {
+    for blob in written.assets {
         blobs.put(&blob.bytes, "application/octet-stream");
     }
     let back = read_scene(&replica, &blobs, &mut MeshCache::default()).unwrap();

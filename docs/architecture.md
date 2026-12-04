@@ -39,9 +39,9 @@ tests); the feature comparison with a desktop modeller is in `docs/parity/`.
 format version 1, kit, KDM and schema versions, document id), `content.json` (the scene's
 content: the KDM content encoding of the replica's state, DEFLATE at a fixed level, no history),
 content-addressed mesh and image data under
-`blobs/<sha256>` (those the state references: meshes and groomed hair, and for now the images'
-bytes too, so that a headless session that opens the file alone renders and exports them; the
-replica itself only names an image, see section 7.1); nothing of a person's session and no preview
+`blobs/<sha256>` (the bytes of the attachments the state references: the parts of each mesh and
+groomed hair, and the images; for now the file keeps them, so that a headless session that opens
+the file alone renders and exports them; the replica itself only names them, see section 7.1); nothing of a person's session and no preview
 image. An entry the kit does not know (another program's part) is kept byte for byte and written
 back after the blobs by every save; one whose name is not safe makes the file damaged. Writing the
 same parts gives the same bytes. Reading validates the archive, the content
@@ -182,7 +182,7 @@ records.
 | Type | Fields | Notes |
 | --- | --- | --- |
 | `Scene` (root, id `scene`) | `objects` (list of `Object`), `materials` (list of `Material`), `images` (list of `Image`), `nodeGroups` (list of `NodeGroup`), `world`, `render`, `timeline`, `physics` (json each), `camera` (integer, optional), `actions` (list of `Action`), `keyingSets` (list of `KeyingSet`), `activeKeyingSet` (json, optional), `keys` (map) | The lists keep the outliner's and the panels' order. `timeline` is the frame range and rate, never the current frame. `keys` holds the ids each actor's range has issued. |
-| `Object` | `key` (integer), `name`, `kind` (enum), `data` (json), `mesh` (blob, optional), `location`, `rotation`, `scale` (json each), `parent` (integer, optional), `parentInverse` (json, optional), `hidden` (boolean), `material` (integer, optional), `text` (text), `bones` (list of `Bone`), `modifiers` (list of `Modifier`), `constraints` (list of `Constraint`), `physics` (json, optional), `particles` (list of `ParticleSystem`), `hair` (blob, optional), `animation` (list of `Channel`), `nla` (list of `NlaTrack`), `nlaAction` (json, optional), `tweak` (json, optional) | `key` is the engine's object id, which commands, inspect, and references use. Location, rotation, and scale are separate registers. `data` is the kind's settings without an armature's bones and a text's body. |
+| `Object` | `key` (integer), `name`, `kind` (enum), `data` (json), `mesh` (blob-shaped manifest of the mesh's parts, optional), `location`, `rotation`, `scale` (json each), `parent` (integer, optional), `parentInverse` (json, optional), `hidden` (boolean), `material` (integer, optional), `text` (text), `bones` (list of `Bone`), `modifiers` (list of `Modifier`), `constraints` (list of `Constraint`), `physics` (json, optional), `particles` (list of `ParticleSystem`), `hair` (blob-shaped manifest of the groomed strands' parts, optional), `animation` (list of `Channel`), `nla` (list of `NlaTrack`), `nlaAction` (json, optional), `tweak` (json, optional) | `key` is the engine's object id, which commands, inspect, and references use. Location, rotation, and scale are separate registers. `data` is the kind's settings without an armature's bones and a text's body. |
 | `Material` | `key`, `name`, `data` (json), `animation` (list of `Channel`) | `data` is everything but the id and name. |
 | `Channel` | `property`, `index`, `path` (optional), `keys`, `driver`, `modifiers` (json, optional) | One component of one property; its keys are one register. |
 | `Modifier`, `Constraint`, `ParticleSystem`, `NlaStrip` | `name`, `data` (json) | `data` is the item's settings; a meta strip's children are in its `data`. |
@@ -195,11 +195,22 @@ records.
 | `Image` | `hash` (the SHA-256 of its bytes), `name`, `format`, `asset` (`kition-asset:<sha256>`), `mime` | Images are attachments (the kit asset standard): the record names the image and never holds its bytes, so no change or blob bundle carries them. The session keeps the bytes; the editor keeps every image in the host's asset store and hands the engine those it lacks (`assets`, `assetBytes`, `wantedAssets`, `addAsset`; web/src/assets.ts); an image a panel reads is kept there first and refused with a notice where the host keeps no assets. The same picture added twice is one record. |
 
 Choices:
-- **Geometry is a blob.** A mesh's positions, faces, loose edges, UVs, seams, pins, vertex
-  groups, shape keys, and shading are one content-hashed blob (`mesh_blob`, the `.kscene`
-  mesh buffer with a JSON tail). An edit-mode operation replaces the whole blob in one register,
-  so a mesh is always one whole mesh, never a mix that breaks faces, and edits of different meshes
-  are separate registers.
+- **Geometry is attachments in parts.** A mesh's positions, faces, loose edges, UVs, seams, pins,
+  vertex groups, shape keys, shading, mask, face sets and multiresolution levels are one buffer
+  (`mesh_blob`, a binary buffer with a JSON tail; groomed hair likewise, `hair_blob`). The buffer is
+  cut into parts where its content says (`geometry.rs`: a gear rolling hash over the last 64 bytes,
+  parts of 16 to 256 KiB, about 80 KiB on average; a buffer of up to 16 KiB is one part), and each
+  part is an attachment the host's asset store keeps, named `kition-asset:<sha256>` (the kit asset
+  standard). The `mesh` and `hair` registers hold the manifest `{hash, mime, size, chunks}` (`hash`
+  the whole buffer's SHA-256; a one-part buffer has `asset` instead of `chunks`, its one part being
+  the whole). An edit-mode operation replaces the manifest in one register, so a mesh is always one
+  whole mesh, never a mix that breaks faces, and edits of different meshes are separate registers;
+  a change carries the manifest and no bytes. An edit makes new only the parts around what it
+  touched: one sculpt stroke on a 203,401-vertex grid (12.97 MB in 155 parts) makes 2 new parts
+  (294 KB to put) and a 25.5 KB change (`bindings/wasm/tests/geometry_assets.rs`). A mesh with a
+  part not yet here reads as empty until the part comes; the editor puts new parts in the host's
+  store and hands the engine those it lacks (`assets`, `assetBytes`, `wantedAssets`, `addAssets`;
+  `web/src/assets.ts`).
 - **Stacks are lists of records.** An object's modifiers, constraints, particle systems, NLA
   tracks (and each track's strips) and an armature's bones (and each bone's constraints) are
   records of their own in an ordered list (`held.rs`): adding to a stack or editing one item of
@@ -291,7 +302,7 @@ Scene has one flat `Scene.objects` list. Parenting is an object property. The fo
 | Reorder the outliner | Page `scene.objects` | The reorder command |
 | Add a scene object | None | The new record receives a fresh id |
 | Type or erase letters in a text object | None for `Object.text`. Frame and text layout settings use the object's scope | Character operations merge during typing |
-| Mesh, sculpt, hair, weight paint, curve or rig editing | The edited object in `scene.objects`; mesh and hair geometry are whole blobs | Mode entry through exit, including brush strokes |
+| Mesh, sculpt, hair, weight paint, curve or rig editing | The edited object in `scene.objects`; mesh and hair geometry are one manifest each (their parts are attachments) | Mode entry through exit, including brush strokes |
 | Material or image changes | Material in `scene.materials` or image in `scene.images`. Changing a texture slot edits its material | Field, gesture or command |
 | Animation and owned stack entries | Object or material for its own channels, modifiers, constraints, bones and NLA tracks. Shared actions and keying sets are in `scene.actions` and `scene.keyingSets` | The command and its affected records |
 | Node graph | Group in `scene.nodeGroups`; node in `nodes.<group KDM id>`. A group reservation also takes its node page | Drag or command |
@@ -302,7 +313,7 @@ The engine plans a command's scopes (`sceneLeaseScopes`) from the table of what 
 
 Presence carries durable selection ids, text positions in Unicode scalar values, and a pointer in scene coordinates. The SDK draws peer marks and history authors over the local projection. Print hides this layer, and model export and thumbnail rendering read the engine independently of it. Hosts serving presence alone use Scene's viewport pointer, selected-vertex marks and outliner badges.
 
-The editor assembles blob-bearing checkpoints. The host stores the file, replica snapshot, blobs and the agreed sequence together and supplies them on a late join. The blobs are meshes and groomed hair; images travel as references, and each editor reads their bytes from the host's asset store.
+The editor assembles checkpoints. The host stores the file, replica snapshot and the agreed sequence together and supplies them on a late join; the blob bundle is empty (`blobs` and `blobsSince` answer no bytes). Meshes, groomed hair and images travel as references, and each editor reads their bytes from the host's asset store.
 
 ### 7.5 File
 
@@ -311,7 +322,8 @@ model 7.3, rule M16b). It is a ZIP of `mimetype`, `meta.json` (`format`, `format
 `kdm`, `schemaVersion`, `docId`, and nothing a save changes), `content.json` (the KDM content
 encoding, kition-sdk data model 7.4, DEFLATE at a fixed level: the state with its document id and
 object ids, and no version, lineage, actor or origin; no deleted or overwritten content), and
-`blobs/<sha256>` (every mesh and image the state references); no preview image. The
+`blobs/<sha256>` (for now, the bytes of every attachment the state references: mesh and hair
+parts and images); no preview image. The
 history lives with the host (`snapshot()` of the live replica and its checkpoints), never in the
 file.
 

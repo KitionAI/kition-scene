@@ -13,7 +13,7 @@ use kition_scene_model::fmodifier::{FModifier, FModifierKind};
 use kition_scene_model::nla::BlendType;
 
 fn keep(blobs: &mut MemoryBlobs, written: Written) {
-    for blob in written.blobs {
+    for blob in written.assets {
         blobs.put(&blob.bytes, "application/octet-stream");
     }
 }

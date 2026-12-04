@@ -43,7 +43,11 @@ fn an_image_is_a_reference_and_its_bytes_travel_through_the_asset_store() {
 
     // The replica names the image and holds no bytes; neither do its changes' blob bundles.
     let assets: Value = doc.asset_list();
-    assert_eq!(assets, json!([{ "ref": reference, "mime": "image/png", "name": "Red" }]));
+    // The starter cube's mesh (one part) comes first: geometry is an attachment too (E3).
+    let listed = assets.as_array().unwrap();
+    assert_eq!(listed.len(), 2, "{assets}");
+    assert_eq!((listed[0]["mime"].as_str(), listed[0]["name"].as_str()), (Some("application/vnd.kition.scene.mesh"), Some("Cube mesh")));
+    assert_eq!(listed[1], json!({ "ref": reference, "mime": "image/png", "name": "Red" }));
     assert_eq!(doc.asset_bytes(&reference), png, "the session keeps the bytes");
     assert!(doc.wanted_assets().is_empty());
     let snapshot = __snapshot(&doc).unwrap();
@@ -54,6 +58,23 @@ fn an_image_is_a_reference_and_its_bytes_travel_through_the_asset_store() {
     // A collaborator who opens the replica without the file lacks the bytes until the host's
     // store hands them over; that is not an edit.
     let mut peer = SceneDocument::open_with_replica("Asset.kscene", &[], &snapshot, &bundle).unwrap();
+    // The starter cube's mesh is an attachment too: the store hands it over first.
+    let cube: Vec<String> = doc
+        .asset_list()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|asset| asset["ref"].as_str().unwrap().to_owned())
+        .filter(|asset| *asset != reference)
+        .collect();
+    let mut wanted = peer.wanted_assets();
+    wanted.sort();
+    let mut every = [cube.clone(), vec![reference.clone()]].concat();
+    every.sort();
+    assert_eq!(wanted, every);
+    for part in &cube {
+        assert!(peer.add_asset(part, &doc.asset_bytes(part)).unwrap());
+    }
     assert_eq!(peer.wanted_assets(), vec![reference.clone()]);
     assert!(peer.asset_bytes(&reference).is_empty());
     assert!(peer.add_asset(&reference, b"not the picture").is_err(), "bytes that do not hash to the reference are refused");

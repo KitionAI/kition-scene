@@ -110,7 +110,7 @@ fn imported_edits_invalidate_samples() {
     }
     let bytes = starter().save_file(None).unwrap();
     let mut author = rendered(SceneDocument::open("Peer.kscene", &bytes).unwrap());
-    let (base, blobs) = (__snapshot(&author).unwrap(), author.blobs_bundle());
+    let (base, blobs) = (__snapshot(&author).unwrap(), author.asset_bundle());
     // Two edits on the document's line of changes, taken by another session in order.
     let start = __version(&author);
     run(&mut author, "object.transform", json!({"objects":"Cube","location":[1,0,0]}));

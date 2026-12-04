@@ -11,7 +11,7 @@ use kition_scene_model::physics::{FieldKind, ForceField, JointKind, ObjectPhysic
 use kition_scene_model::{ObjectData, Primitive, Scene};
 
 fn keep(blobs: &mut MemoryBlobs, written: Written) {
-    for blob in written.blobs {
+    for blob in written.assets {
         blobs.put(&blob.bytes, "application/octet-stream");
     }
 }

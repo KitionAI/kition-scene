@@ -1,11 +1,10 @@
 //! The command bridge (`docs/architecture.md` section 7.2): writes a whole scene in a replica's
 //! creating transaction ([`write_scene`]), or only what a command changed ([`write_changes`]),
-//! the changed meshes and images as new blobs.
+//! the changed meshes, groomed hair and images as new assets ([`crate::geometry`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use kition_kit::kdm::{ObjectId, Tx};
-use kition_kit::session::{BlobRef, sha256_hex};
 use kition_scene_model::animation::{self, Channel, Timeline};
 use kition_scene_model::glam::Mat4;
 use kition_scene_model::nla::ActionBlend;
@@ -14,9 +13,9 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::held::{self, Mint, Shape};
-use crate::{KdmResult, hair_blob, kdm_err, mesh_blob, root_id};
+use crate::{KdmResult, geometry, hair_blob, kdm_err, mesh_blob, root_id};
 
-/// A blob a write references, for the caller to put in the store with the transaction.
+/// An asset a write references, for the caller to put in the store with the transaction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewBlob {
     pub hash: String,
@@ -26,10 +25,9 @@ pub struct NewBlob {
 /// What a write needs written beside it.
 #[derive(Debug, Clone, Default)]
 pub struct Written {
-    /// Meshes and groomed hair: the replica's blobs, which travel with its changes.
-    pub blobs: Vec<NewBlob>,
-    /// Images: attachments (the kit asset standard). The replica names them `kition-asset:<sha256>`
-    /// and holds no bytes; the session's store keeps them and the host's asset store shares them.
+    /// Images and the parts of meshes and groomed hair: attachments (the kit asset standard). The
+    /// replica names them `kition-asset:<sha256>` and holds no bytes; the session's store keeps
+    /// them and the host's asset store shares them, so no change carries them.
     pub assets: Vec<NewBlob>,
 }
 
@@ -45,11 +43,9 @@ fn to_json(value: &impl Serialize) -> KdmResult<Value> {
     serde_json::to_value(value).map_err(kdm_err)
 }
 
-fn blob(bytes: Vec<u8>, mime: &str, written: &mut Written) -> KdmResult<Value> {
-    let hash = sha256_hex(&bytes);
-    let reference = BlobRef { hash: hash.clone(), mime: mime.to_owned(), size: bytes.len() as u64 };
-    written.blobs.push(NewBlob { hash, bytes });
-    to_json(&reference)
+/// A mesh's manifest (its parts are assets).
+fn mesh_value(mesh: &kition_scene_model::Mesh, written: &mut Written) -> Value {
+    geometry::write(&mesh_blob::encode(mesh), mesh_blob::MIME, written)
 }
 
 /// The scene as the replica stores it: `after` with every animated property put back to the value
@@ -274,20 +270,20 @@ fn groomed(object: &Object) -> Vec<(&str, &[Vec<kition_scene_model::glam::Vec3>]
     object.particles.iter().filter(|system| !system.groomed.is_empty()).map(|system| (system.name.as_str(), system.groomed.as_slice())).collect()
 }
 
-/// The object's `hair` register: a blob of its groomed strands, or null when none are groomed.
+/// The object's `hair` register: the manifest of its groomed strands, or null when none are groomed.
 fn hair_value(object: &Object, written: &mut Written) -> KdmResult<Value> {
     let groomed = groomed(object);
     if groomed.is_empty() {
         return Ok(Value::Null);
     }
-    blob(hair_blob::encode(&groomed).map_err(kdm_err)?, hair_blob::MIME, written)
+    Ok(geometry::write(&hair_blob::encode(&groomed).map_err(kdm_err)?, hair_blob::MIME, written))
 }
 
 /// Creates an object's record with what it holds, at the end of the scene's `objects`.
 fn add_object(tx: &mut Tx<'_>, object: &Object, channels: &[&Channel], written: &mut Written) -> KdmResult<ObjectId> {
     let mut fields = to_map(object_fields(object)?);
     if let ObjectData::Mesh(mesh) = &object.data {
-        fields.insert("mesh".into(), blob(mesh_blob::encode(mesh), mesh_blob::MIME, written)?);
+        fields.insert("mesh".into(), mesh_value(mesh, written));
     }
     let hair = hair_value(object, written)?;
     if !hair.is_null() {
@@ -463,11 +459,11 @@ pub fn write_changes_at(
                 }
                 if let (ObjectData::Mesh(old_mesh), ObjectData::Mesh(new_mesh)) = (&old.data, &object.data) {
                     if old_mesh != new_mesh {
-                        let reference = blob(mesh_blob::encode(new_mesh), mesh_blob::MIME, &mut written)?;
+                        let reference = mesh_value(new_mesh, &mut written);
                         tx.set(id, "mesh", reference)?;
                     }
                 } else if let ObjectData::Mesh(new_mesh) = &object.data {
-                    let reference = blob(mesh_blob::encode(new_mesh), mesh_blob::MIME, &mut written)?;
+                    let reference = mesh_value(new_mesh, &mut written);
                     tx.set(id, "mesh", reference)?;
                 } else if matches!(old.data, ObjectData::Mesh(_)) {
                     tx.set(id, "mesh", Value::Null)?;

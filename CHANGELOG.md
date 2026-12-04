@@ -4,6 +4,13 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Meshes and groomed hair are attachments too: their bytes are cut into parts where the content
+  says (16 to 256 KiB), each a `kition-asset:<sha256>` the host's asset store keeps, and the `mesh`
+  and `hair` registers hold the parts' manifest. A change carries references only (`blobs` and
+  `blobsSince` answer no bytes); an edit makes new only the parts it touched (one sculpt stroke on a
+  203,401-vertex grid: 2 new parts, 294 KB to put, a 25.5 KB change, where it sent the whole 13 MB
+  mesh before). The editor puts new parts in the store 8 at a time and hands the engine those it
+  lacks in batches (`addAssets`). The `.kscene` file still holds the parts' bytes.
 - The person's view is written to the host a second after it stops changing, when the document or
   the page goes away, and after each save (it was written after saves only).
 - Comments: threads on objects or on the whole scene (`comment.list`, `comment.add`, `comment.reply`,

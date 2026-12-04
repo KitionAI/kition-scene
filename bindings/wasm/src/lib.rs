@@ -472,11 +472,12 @@ impl SceneDocument {
         if state.get("v").and_then(Value::as_u64) != Some(VIEW_STATE_VERSION) {
             return false;
         }
-        let Ok(mut editor) = serde_json::from_value::<Editor>(state.clone()) else { return false };
-        let frame = editor.frame.take().filter(|frame| frame.unsigned_abs() <= kition_scene_model::animation::MAX_FRAME.unsigned_abs());
-        editor.selected = std::mem::take(&mut self.session.editor.selected);
-        editor.active = self.session.editor.active.take();
-        self.session.editor = editor;
+        let Ok(mut restored) = serde_json::from_value::<Editor>(state.clone()) else { return false };
+        let frame = restored.frame.take().filter(|frame| frame.unsigned_abs() <= kition_scene_model::animation::MAX_FRAME.unsigned_abs());
+        // The selection is carried over as the session has it, never looked at (nor taken from
+        // the state): restoring a view does not depend on what is selected.
+        let Editor { selected, active, .. } = std::mem::replace(&mut self.session.editor, restored);
+        self.session.editor = Editor { selected, active, ..self.session.editor.clone() };
         if let Some(frame) = frame {
             self.scene.go_to_frame(frame as f32);
         }

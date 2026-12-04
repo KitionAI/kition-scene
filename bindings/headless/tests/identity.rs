@@ -180,6 +180,7 @@ async fn an_unsaved_scene_has_no_identity_and_bytes_that_are_no_scene_are_refuse
         meta: kition_scene_kscene::Meta { kdm: 1, schema_version: 1, doc_id: "damaged".into() },
         content: b"not a replica".to_vec(),
         blobs: Vec::new(),
+        extra: Vec::new(),
     };
     std::fs::write(dir.join("Damaged.kscene"), kition_scene_kscene::write(&damaged).unwrap()).unwrap();
     for name in ["Text", "Damaged"] {

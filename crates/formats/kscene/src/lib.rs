@@ -3,7 +3,8 @@
 //! the kit, the KDM version, the schema version and the document id), `content.json` (the scene's
 //! content, DEFLATE at a fixed level: the KDM content encoding, its state and nothing else;
 //! kition-sdk data model 7.3 and 7.4, rule M16b), `blobs/<sha256>` (the meshes and images the state
-//! references). Nothing else: no editor state (a person's view, selection and current frame are
+//! references). Any other entry with a safe name (another program's, a later version's part) is kept
+//! byte for byte and written back after them ([`File::extra`]). The kit writes nothing else: no editor state (a person's view, selection and current frame are
 //! the host's view state, Kit UI protocol section 7n), no preview image. Writing is deterministic
 //! for the same parts, so two sessions that save the same content write the same bytes.
 #![forbid(unsafe_code)]
@@ -49,6 +50,9 @@ pub struct File {
     pub content: Vec<u8>,
     /// Blobs by their SHA-256 (lowercase hex), sorted by hash.
     pub blobs: Vec<(String, Vec<u8>)>,
+    /// Entries the kit does not know, by name, in the order the file had them: written back
+    /// unchanged after the blobs.
+    pub extra: Vec<(String, Vec<u8>)>,
 }
 
 /// Why a file did not read or write.
@@ -94,6 +98,11 @@ pub fn write(file: &File) -> Result<Vec<u8>, Error> {
     blobs.dedup_by(|a, b| a.0 == b.0);
     for (hash, bytes) in blobs {
         put(&format!("blobs/{hash}"), deflated, bytes)?;
+    }
+    for (name, bytes) in &file.extra {
+        if safe_name(name) && !known(name) {
+            put(name, deflated, bytes)?;
+        }
     }
     let cursor = zip.finish().map_err(|error| invalid(error.to_string()))?;
     Ok(cursor.into_inner())
@@ -151,7 +160,34 @@ pub fn read(bytes: &[u8]) -> Result<File, Error> {
         blobs.push((hash, bytes));
     }
     blobs.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(File { meta, content, blobs })
+    let others: Vec<String> = archive.file_names().filter(|name| !known(name) && !name.ends_with('/')).map(str::to_owned).collect();
+    if others.len() > MAX_BLOBS {
+        return Err(invalid("the file holds too many entries"));
+    }
+    let mut extra = Vec::with_capacity(others.len());
+    for name in others {
+        if !safe_name(&name) {
+            return Err(invalid(format!("damaged: {name} is not a safe entry name")));
+        }
+        let bytes = entry(&mut archive, &name)?;
+        extra.push((name, bytes));
+    }
+    Ok(File { meta, content, blobs, extra })
+}
+
+/// The entries the kit reads and writes itself.
+fn known(name: &str) -> bool {
+    matches!(name, "mimetype" | "meta.json" | CONTENT) || name.starts_with("blobs/")
+}
+
+/// Whether `name` is a safe entry name: relative, no `..` or `.` component, no backslash, no drive.
+fn safe_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('/')
+        && !name.contains('\\')
+        && !name.split('/').any(|part| part == ".." || part == ".")
+        && name.as_bytes().get(1).is_none_or(|byte| *byte != b':')
+        && !name.contains('\0')
 }
 
 fn entry(archive: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Vec<u8>, Error> {
@@ -173,6 +209,7 @@ mod tests {
             meta: Meta { kdm: 1, schema_version: 1, doc_id: "doc".into() },
             content: b"content bytes".to_vec(),
             blobs: vec![("a".repeat(64), b"mesh".to_vec()), ("b".repeat(64), b"image".to_vec())],
+            extra: Vec::new(),
         }
     }
 
@@ -202,6 +239,34 @@ mod tests {
         wanted.sort_unstable();
         assert_eq!(sorted, wanted, "{names:?}");
         assert_eq!(names.first(), Some(&"mimetype"), "mimetype comes first");
+    }
+
+    /// An entry the kit does not know (another program's, a later version's part) is kept byte for
+    /// byte and written back after the blobs; an entry whose name is not safe makes the file damaged.
+    #[test]
+    fn unknown_entries_are_written_back_unchanged() {
+        let file = File { extra: vec![("notes/readme.txt".into(), b"kept".to_vec()), ("thumbnail.png".into(), vec![1, 2, 3])], ..sample() };
+        let bytes = write(&file).unwrap();
+        let back = read(&bytes).unwrap();
+        assert_eq!(back.extra, file.extra);
+        assert_eq!(write(&back).unwrap(), bytes, "written back to the same bytes");
+        let archive = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
+        let names: Vec<&str> = archive.file_names().collect();
+        assert_eq!(names.last(), Some(&"thumbnail.png"), "unknown entries come last: {names:?}");
+
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, data) in [
+            ("mimetype", MIME.as_bytes().to_vec()),
+            ("meta.json", entry(&mut zip::ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap(), "meta.json").unwrap()),
+            (CONTENT, b"content bytes".to_vec()),
+            ("../escape", b"x".to_vec()),
+        ] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(&data).unwrap();
+        }
+        let unsafe_file = zip.finish().unwrap().into_inner();
+        assert!(read(&unsafe_file).unwrap_err().0.contains("safe"));
     }
 
     #[test]

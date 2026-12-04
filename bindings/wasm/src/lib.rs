@@ -276,6 +276,8 @@ pub struct SceneDocument {
     blobs: SharedBlobs,
     /// Which versions brought which blobs, for `blobsSince`.
     blob_log: collab::BlobLog,
+    /// The opened file's entries the kit does not know, written back by every save.
+    extra: Vec<(String, Vec<u8>)>,
     /// Who the running command acts for: the person, or an agent through `execute_as`.
     origin: Origin,
     /// The labels of the steps each scope can undo and redo, newest last.
@@ -418,6 +420,7 @@ impl SceneDocument {
             replica,
             blobs,
             blob_log: collab::BlobLog::default(),
+            extra: Vec::new(),
             origin: person(),
             history: History::default(),
             revision: 0,
@@ -892,8 +895,10 @@ impl KitDocument for SceneDocument {
     /// on a new line of changes.
     fn open(_name: &str, bytes: &[u8]) -> Result<Self, String> {
         let blobs = SharedBlobs::default();
-        let (_, replica) = open_file(bytes, &blobs)?;
-        Ok(Self::attach(replica, blobs, Editor::default()))
+        let (file, replica) = open_file(bytes, &blobs)?;
+        let mut doc = Self::attach(replica, blobs, Editor::default());
+        doc.extra = file.extra;
+        Ok(doc)
     }
 
     /// A new document: the starter scene, written in the replica's creating transaction.
@@ -1037,7 +1042,8 @@ impl KitDocument for SceneDocument {
             schema_version: replica.schema().schema_version,
             doc_id: replica.doc_id().to_string(),
         };
-        kition_scene_kscene::write(&kition_scene_kscene::File { meta, content, blobs }).map_err(|error| error.to_string())
+        // Entries another program put in the file are written back as they came.
+        kition_scene_kscene::write(&kition_scene_kscene::File { meta, content, blobs, extra: self.extra.clone() }).map_err(|error| error.to_string())
     }
 
     /// Records that the file holds the last save (no edit: the scene, the revision and the undo

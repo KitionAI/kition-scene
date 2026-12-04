@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- A `.kscene` entry the kit does not know is kept byte for byte and written back by every save (and
+  a fork); an entry whose name is not safe makes the file damaged.
 - Images are attachments: an `Image` record names `kition-asset:<sha256>` and its MIME type, and no
   change or blob bundle carries image bytes. The editor keeps every image in the host's asset store
   and hands the engine those it lacks (`assets`, `assetBytes`, `wantedAssets`, `addAsset`); a panel

@@ -42,7 +42,9 @@ content-addressed mesh and image data under
 `blobs/<sha256>` (those the state references: meshes and groomed hair, and for now the images'
 bytes too, so that a headless session that opens the file alone renders and exports them; the
 replica itself only names an image, see section 7.1); nothing of a person's session and no preview
-image. Writing the same parts gives the same bytes. Reading validates the archive, the content
+image. An entry the kit does not know (another program's part) is kept byte for byte and written
+back after the blobs by every save; one whose name is not safe makes the file damaged. Writing the
+same parts gives the same bytes. Reading validates the archive, the content
 against `meta.json`'s document id, referenced blobs, and scene and refuses damaged files. See section 7.5 for the replica's file boundary.
 
 ## 4. Engine and editor
@@ -340,7 +342,7 @@ Identity and forks (Kit Process Protocol 5.6, KitModel M7a; `kition_scene::Scene
 the same document. Its identity is the docId of `content.json`; an empty file has none, and other
 bytes or damaged content are refused. A fork writes the SDK's copy under a new docId as
 `content.json`, sets `meta.json`'s docId to it, keeps only the blobs
-its state references, and nothing else.
+its state references and the entries the kit does not know, and nothing else.
 
 ### Rigid body motors
 

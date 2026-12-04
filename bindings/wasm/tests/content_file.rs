@@ -258,3 +258,18 @@ fn two_sessions_that_open_the_same_file_and_save_without_editing_write_the_same_
     assert_eq!(third.view_state()["selected"], json!([kept]));
     assert_eq!(third.view_state()["active"], json!(kept));
 }
+
+/// A file's entry the kit does not know (another program's part) is written back unchanged by every
+/// save of the scene opened from it, after an edit too.
+#[test]
+fn an_entry_the_kit_does_not_know_is_written_back() {
+    let mut scene = SceneDocument::create(FILE, 320, 240).unwrap();
+    let mut parts = kition_scene_kscene::read(&scene.save(Some(FILE)).unwrap()).unwrap();
+    parts.extra.push(("extensions/notes.txt".into(), b"kept as it came".to_vec()));
+    let bytes = kition_scene_kscene::write(&parts).unwrap();
+    let mut opened = SceneDocument::open(FILE, &bytes).unwrap();
+    assert_eq!(opened.save(Some(FILE)).unwrap(), bytes, "an unchanged scene saves to the same bytes, the entry with it");
+    opened.execute("object.rename", json!({ "object": "Cube", "name": "Box" })).unwrap();
+    let saved = kition_scene_kscene::read(&opened.save(Some(FILE)).unwrap()).unwrap();
+    assert_eq!(saved.extra, vec![("extensions/notes.txt".to_owned(), b"kept as it came".to_vec())]);
+}

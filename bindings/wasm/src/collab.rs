@@ -63,15 +63,17 @@ impl SceneDocument {
                 .map_err(|error| format!("the stored replica does not open: {error}"))?;
             return Ok(Self::attach(replica, store, crate::Editor::default()));
         }
-        let (_, opened) = crate::open_file(bytes, &store)?;
-        match Replica::load(kition_scene_kdm::schema(), snapshot, ActorId::random()) {
+        let (file, opened) = crate::open_file(bytes, &store)?;
+        let mut doc = match Replica::load(kition_scene_kdm::schema(), snapshot, ActorId::random()) {
             Ok(mut stored) if stored.doc_id() == opened.replica().doc_id() => {
                 kition_kit::session::take_file(&mut stored, opened.replica()).map_err(|error| format!("damaged: {error}"))?;
                 let stored = KitSession::<SceneModel>::from_replica(stored, Box::new(store.clone())).map_err(|error| format!("damaged: {error}"))?;
-                Ok(Self::attach(stored, store, crate::Editor::default()))
+                Self::attach(stored, store, crate::Editor::default())
             }
-            _ => Ok(Self::attach(opened, store, crate::Editor::default())),
-        }
+            _ => Self::attach(opened, store, crate::Editor::default()),
+        };
+        doc.extra = file.extra;
+        Ok(doc)
     }
 
     /// Every blob the scene references that the store holds, as a blob bundle.

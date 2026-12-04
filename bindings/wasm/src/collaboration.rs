@@ -91,12 +91,24 @@ impl SceneDocument {
         if request["ops"].as_array().is_none_or(Vec::is_empty) {
             return Ok(json!([]));
         }
+        let mut scopes = self.written_scopes(request)?.map_err(|e| e.to_string())?;
+        self.expand_containers(&mut scopes);
+        Ok(scope_values(scopes))
+    }
+
+    /// What `request` writes, run on a private fork of the replica (the trial run): the scope of
+    /// every existing record it changes. `Ok(Err(..))` when the request itself fails there (it
+    /// writes nothing then); `Err` with `unplanned:` when it changes a record no scope covers, so
+    /// the editor refuses the edit rather than write it uncoordinated (lease gap L4).
+    fn written_scopes(&self, request: &Value) -> Result<Result<BTreeSet<(String, Option<String>)>, Value>, String> {
         let blobs = self.blobs.fork();
         let fork = self.replica.fork(ActorId::random(), Box::new(blobs.clone())).map_err(|e| e.to_string())?;
         let mut draft = Self::attach(fork, blobs, self.session.editor.clone());
         draft.session = self.session.clone();
         let start = draft.replica.version();
-        kition_kit::session::model::session_batch(&mut draft, request, false).map_err(|e| e.to_json().to_string())?;
+        if let Err(error) = kition_kit::session::model::session_batch(&mut draft, request, false) {
+            return Ok(Err(error.to_json()));
+        }
         let bytes = draft.replica.export_changes(&start).map_err(|e| e.to_string())?;
         let batch: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
         let mut scopes = BTreeSet::new();
@@ -120,10 +132,11 @@ impl SceneDocument {
                 }
             } else if let Some((page, owner)) = owners.get(&id) {
                 scopes.insert((page.clone(), Some(owner.to_string())));
+            } else {
+                return Err(format!("unplanned: the edit changes {id}, which no lease scope covers"));
             }
         }
-        self.expand_containers(&mut scopes);
-        Ok(scope_values(scopes))
+        Ok(Ok(scopes))
     }
 
     // Top-level assets have independent ids. Stack entries belong to the object, material
@@ -238,6 +251,7 @@ impl SceneDocument {
         ) {
             return self.batch_scopes(&json!({"ops":[{"op":"command","id":command,"params":params}]}));
         }
+        let original = params;
         let schema = commands::schema_of(self, command);
         let params = crate::place::resolve_pick(&self.scene, schema, params)?;
         let params = params::ids_as_numbers(&self.scene, schema, &params);
@@ -319,8 +333,17 @@ impl SceneDocument {
                 }
             }
         }
-        if scopes.is_empty() && !implicit {
-            scopes.insert(("scene".into(), Some("scene".into())));
+        if !implicit {
+            // The trial run: what the command writes on a fork joins what the table above names,
+            // so no record it changes goes uncoordinated (L4). A command that fails there writes
+            // nothing; it keeps the scene's own scope, as one whose writes cannot be told.
+            match self.written_scopes(&json!({"ops":[{"op":"command","id":command,"params":original}]}))? {
+                Ok(written) => scopes.extend(written),
+                Err(_) if scopes.is_empty() => {
+                    scopes.insert(("scene".into(), Some("scene".into())));
+                }
+                Err(_) => {}
+            }
         }
         self.expand_containers(&mut scopes);
         Ok(scope_values(scopes))

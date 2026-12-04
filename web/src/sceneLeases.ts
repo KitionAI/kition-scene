@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { KitRpcError } from '@kition/sdk/protocol'
-import { useKitEditor, kitLeases, withObjectLease, type HostConnection, type KitEngine } from '@kition/sdk/editor'
+import { colourOf, useKitEditor, kitLeases, withObjectLease, type HostConnection, type KitEngine, type LeaseOutcome } from '@kition/sdk/editor'
 
 type Scope = { type: 'object'; page: string; id: string } | { type: 'page'; page: string }
 type Close = () => Promise<void>
@@ -22,10 +22,31 @@ function latch() {
   return { open, promise }
 }
 
+type Refusal = Extract<LeaseOutcome, { granted: false }>
+const refusedWith = (key: string, outcome: Refusal) =>
+  new KitRpcError(-32000, outcome.reason === 'unavailable' ? 'The other editors cannot be reached' : outcome.holder?.name ? `${outcome.holder.name} is editing this object` : 'Edit refused', { reason: outcome.reason, holder: outcome.holder, scope: key })
+
 // A tool may submit a command on the same object while its pointer or mode holds a lease.
 // Keep the host grant until the last local use ends. Release earlier grants on refusal.
-function reservations(host: HostConnection) {
+function reservations(host: HostConnection, t: (key: string, values?: Record<string, string>) => string) {
   const active = new Map<string, { users: number; entered: Promise<void>; finish: () => void; ended: Promise<void> }>()
+  const leases = kitLeases(host)
+  /**
+   * A grant taken earlier (a press, a mode, a transform or a field under way) may have expired while
+   * the connection was down, and someone else may hold it now: before the edit that writes, this
+   * session confirms it still holds it, else asks again (lease gap L2). A refusal tells the person.
+   */
+  async function confirm(key: string) {
+    const outcome = await leases.reconfirm(key)
+    if (outcome.granted) return
+    if (outcome.reason === 'held') {
+      const { holder } = outcome
+      const title = holder ? t('leaseHeld', { name: holder.name }) : t('leaseHeldSomeone')
+      const coloured = holder && (holder.color || host.init.capabilities.includes('notice-color'))
+      host.notify(coloured ? { level: 'info', title, color: colourOf(holder.principalId, holder.color) } : { level: 'info', title })
+    } else if (outcome.reason === 'unavailable') host.notify({ level: 'warning', title: t('leaseUnreachable') })
+    throw refusedWith(key, outcome)
+  }
   async function take(scope: Scope): Promise<Close> {
     const key = keyOf(scope)
     let grant = active.get(key)
@@ -36,10 +57,29 @@ function reservations(host: HostConnection) {
         entered.open()
         await done.promise
       }).then(outcome => {
-        if (!outcome.granted) throw new KitRpcError(-32000, outcome.holder?.name ?? 'Edit refused', { reason: outcome.reason, holder: outcome.holder, scope: key })
+        if (!outcome.granted) throw refusedWith(key, outcome)
       })
       grant = { users: 0, entered: Promise.race([entered.promise, ended]), finish: done.open, ended }
       active.set(key, grant)
+    } else if (grant.users > 0) {
+      // Reused while another use holds it: confirmed below, once that use has it.
+      grant.users++
+      const mine = grant
+      const close = async () => {
+        if (--mine.users === 0) {
+          if (active.get(key) === mine) active.delete(key)
+          mine.finish()
+          await mine.ended
+        }
+      }
+      try {
+        await mine.entered
+        await confirm(key)
+      } catch (e) {
+        await close()
+        throw e
+      }
+      return close
     }
     const mine = grant
     mine.users++
@@ -49,18 +89,26 @@ function reservations(host: HostConnection) {
     }
     return async () => {
       if (--mine.users === 0) {
-        active.delete(key)
+        if (active.get(key) === mine) active.delete(key)
         mine.finish()
         await mine.ended
       }
     }
   }
-  return async (scopes: Scope[]) => {
+  const reserve = async (scopes: Scope[]) => {
     const grants: Close[] = []
     const drop = async () => { for (const close of grants.splice(0).reverse()) await close() }
     try { for (const scope of scopes) grants.push(await take(scope)) } catch (e) { await drop(); throw e }
     return drop
   }
+  /** Confirms every grant held now (before a press's release or a key that commits a tool's edit). */
+  const confirmHeld = async () => {
+    for (const [key, grant] of [...active]) {
+      try { await grant.entered } catch { continue }
+      await confirm(key)
+    }
+  }
+  return { reserve, confirmHeld }
 }
 
 function inspected(doc: KitEngine) {
@@ -97,7 +145,7 @@ export function useGestureLease() {
   }
 }
 
-export function useSceneLeases(host: HostConnection, doc: KitEngine | null, t: (key: string) => string) {
+export function useSceneLeases(host: HostConnection, doc: KitEngine | null, t: (key: string, values?: Record<string, string>) => string) {
   const removed = useRef(false)
   useEffect(() => {
     if (removed.current) {
@@ -109,7 +157,7 @@ export function useSceneLeases(host: HostConnection, doc: KitEngine | null, t: (
     if (!doc || !host.init.capabilities.includes('lease') || host.readOnly) return
     const execute = doc.execute.bind(doc), tool = doc.tool.bind(doc), live = doc.liveUpdate.bind(doc)
     const edits = doc.commands().then(rows => new Set(rows.filter(c => c.mutates).map(c => c.id)))
-    const reserve = reservations(host)
+    const { reserve, confirmHeld } = reservations(host, t)
     const held = new Map<Lifetime, Close>()
     let disposed = false
     async function release(kind: Lifetime) {
@@ -120,7 +168,15 @@ export function useSceneLeases(host: HostConnection, doc: KitEngine | null, t: (
     type Agent = Parameters<KitEngine['execute']>[3]
     async function acquire(command: string, params: Record<string, unknown>, agent?: Agent) {
       const context = agent ? JSON.stringify({ state: agent.state.state, set: agent.set }) : ''
-      const scopes: Scope[] = JSON.parse(await doc!.invoke<string>('sceneLeaseScopes', command, JSON.stringify(params), context))
+      let scopes: Scope[]
+      try {
+        scopes = JSON.parse(await doc!.invoke<string>('sceneLeaseScopes', command, JSON.stringify(params), context))
+      } catch (error) {
+        // The engine's trial run found a change no lease covers: refused, never written uncoordinated (L4).
+        if (!String(error instanceof Error ? error.message : error).includes('unplanned')) throw error
+        if (!agent) host.notify({ level: 'warning', title: t('leaseUnplanned') })
+        throw new KitRpcError(-32000, 'This change cannot be coordinated with the other editors', { reason: 'unplanned' })
+      }
       return reserve(scopes)
     }
     gestures.set(doc, acquire)
@@ -149,7 +205,11 @@ export function useSceneLeases(host: HostConnection, doc: KitEngine | null, t: (
         if (held.has('modal') && command !== 'modal.begin' && !inspected(doc)?.tool?.modal) await release('modal')
         return answer
       } catch (error) {
-        if (!agent && error instanceof KitRpcError && (error.data as { reason?: string })?.reason === 'held') return '{"active":false,"changed":false}'
+        const reason = error instanceof KitRpcError ? (error.data as { reason?: string } | undefined)?.reason : undefined
+        // A transform whose leases are gone does not commit: it goes back, as Escape takes it back.
+        if (reason && command === 'modal.confirm') await execute('modal.cancel', {}, origin, agent).catch(() => undefined)
+        // The person was told (another editor has it, the others cannot be reached, it cannot be coordinated).
+        if (!agent && (reason === 'held' || reason === 'unavailable' || reason === 'unplanned')) return '{"active":false,"changed":false}'
         throw error
       } finally {
         await close?.()
@@ -177,6 +237,17 @@ export function useSceneLeases(host: HostConnection, doc: KitEngine | null, t: (
             held.set('pointer', close)
           }
           catch (e) { if (!(e instanceof KitRpcError)) throw e; refusedPointer = true }
+        }
+      }
+      // The release (or Enter) commits what the press began: the held grants must still be this
+      // session's. When one is gone, the gesture is cancelled instead and nothing is written (L2).
+      const commits = event?.action === 'up' || (name === 'toolKey' && String(args[0]) === 'Enter')
+      if (commits && !refusedPointer && held.size) {
+        try { await confirmHeld() } catch (e) {
+          if (!(e instanceof KitRpcError)) throw e
+          refusedPointer = true
+          const cancel = event ? [JSON.stringify({ ...event, action: 'cancel' })] : ['Escape']
+          try { await tool(name, cancel, settled, quiet) } catch { /* nothing under way */ }
         }
       }
       try {

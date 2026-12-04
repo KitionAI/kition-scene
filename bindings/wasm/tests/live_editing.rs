@@ -211,3 +211,53 @@ fn live_editing_scopes_follow_durable_owners_on_two_engines() {
     run(&mut a, "object.rename", json!({"object":"Cube","name":"Box"}));
     assert_eq!(scope(&a, "object.rename", json!({"object":"Box","name":"Renamed"})), cube);
 }
+
+/// A command's leases are planned by running it on a fork (the trial run): the plan writes nothing,
+/// and every existing object a command changes is in its plan (lease gap L4), whatever the table of
+/// what commands read names.
+#[test]
+fn live_editing_trial_run_plans_every_object_a_command_changes() {
+    let mut source = base();
+    run(&mut source, "object.addCube", json!({"name":"Second","location":[3,0,0]}));
+    let names = ["Cube", "Second", "Words", "Light", "Camera"];
+    let mut checked = 0;
+    for (command, params) in [
+        ("object.join", json!({})),
+        ("object.shadeSmooth", json!({"objects":["Second"]})),
+        ("object.hide", json!({"objects":["Second","Words"]})),
+        ("object.parent", json!({"objects":["Second"],"parent":"Cube"})),
+        ("object.convertToMesh", json!({"objects":["Words"]})),
+    ] {
+        let mut doc = join(&mut source, 0);
+        // Join takes the selection: the active object last.
+        run(&mut doc, "select.objects", json!({"objects":["Second","Cube"]}));
+        assert!(pending(&doc).is_empty());
+        let all = doc.lease_scopes("edit.delete", &json!({"objects":names})).unwrap();
+        let objects: Vec<String> = all
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["page"] == "scene.objects" && s["type"] == "object")
+            .map(|s| s["id"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(objects.len(), names.len(), "{all}");
+        let version = __version(&doc);
+        let plan = doc.lease_scopes(command, &params).unwrap_or_else(|e| panic!("{command} has no plan: {e}"));
+        assert_eq!(__version(&doc), version, "planning {command} wrote a change");
+        assert!(pending(&doc).is_empty(), "planning {command} left a change to send");
+        let plan = plan.as_array().unwrap().clone();
+        doc.execute(command, params.clone()).unwrap_or_else(|e| panic!("{command}: {e}"));
+        let sent = pending(&doc);
+        assert!(!sent.is_empty(), "{command} changed nothing");
+        checked += 1;
+        let changes: Value =
+            serde_json::from_slice(&sent).unwrap_or_else(|e| panic!("{command}: {e} {:?}", String::from_utf8_lossy(&sent[..sent.len().min(80)])));
+        for op in changes["changes"].as_array().into_iter().flatten().flat_map(|c| c["ops"].as_array().cloned().unwrap_or_default()) {
+            let Some(id) = op["id"].as_str() else { continue };
+            if objects.iter().any(|o| o == id) && op["field"] != "text" {
+                assert!(plan.iter().any(|s| s["id"] == id), "{command} changes object {id} outside its plan {plan:?}");
+            }
+        }
+    }
+    assert_eq!(checked, 5);
+}

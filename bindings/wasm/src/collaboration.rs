@@ -12,6 +12,11 @@ use crate::commands_curve::ShapeSession;
 use crate::{SceneDocument, commands, params, rests};
 
 const OBJECTS: &str = "scene.objects";
+/// Whether `command` acts on the editor state it is given with no table rule of its own: a
+/// transform's and a mode's steps, the agent's preview, a pointer event.
+fn implicit(command: &str) -> bool {
+    command.starts_with("modal.") || command.starts_with("mode.") || command == "object.previewTransform" || command == "pointer"
+}
 /// Lease scopes as pages and, for an object scope, its id.
 type Scopes = BTreeSet<(String, Option<String>)>;
 /// The page of comment threads' leases.
@@ -238,7 +243,34 @@ impl SceneDocument {
                 _ => json!([]),
             });
         }
-        let mut scopes = BTreeSet::new();
+        // Moving in the outliner and parenting name their objects themselves, whatever the mode:
+        // decided before the table, whose look at the editor state they do not need.
+        if command == "object.order" {
+            return self.table_scopes(command, params, |doc, params, scopes| {
+                // The moved object (`object` else the active one) and the scene's list of objects.
+                scopes.insert((OBJECTS.into(), None));
+                Ok(match (params.get("object"), doc.session.editor.active) {
+                    (Some(object), _) => BTreeSet::from([params::resolve(&doc.scene, object)?]),
+                    (None, Some(active)) => BTreeSet::from([active]),
+                    (None, None) => doc.session.editor.selected.iter().copied().collect(),
+                })
+            });
+        }
+        if command == "object.parent" {
+            return self.table_scopes(command, params, |doc, params, _| {
+                // The children (`objects` else the selection) and the parent (`parent` else the
+                // active object): only their own records, not their siblings' parent.
+                let mut ids: BTreeSet<Id> =
+                    params::objects(&doc.scene, params, "objects")?.unwrap_or_else(|| doc.session.editor.selected.clone()).into_iter().collect();
+                match params.get("parent") {
+                    Some(parent) => {
+                        ids.insert(params::resolve(&doc.scene, parent)?);
+                    }
+                    None => ids.extend(doc.session.editor.active),
+                }
+                Ok(ids)
+            });
+        }
         let active = self.session.editor.active;
         let typing = matches!(self.session.shape, Some(ShapeSession::Text(_)));
         let free = command.starts_with("object.add")
@@ -270,12 +302,65 @@ impl SceneDocument {
         ) {
             return self.batch_scopes(&json!({"ops":[{"op":"command","id":command,"params":params}]}));
         }
-        let original = params;
+        self.table_scopes(command, params, |doc, params, scopes| doc.planned_ids(command, params, scopes))
+    }
+
+    /// The scopes of `command` with `original` parameters: the records of the objects `plan`
+    /// names (given the parameters resolved, it may add scene lists to the scopes), and what the
+    /// trial run finds it writes.
+    fn table_scopes(
+        &self,
+        command: &str,
+        original: &Value,
+        plan: impl FnOnce(&Self, &Value, &mut Scopes) -> Result<BTreeSet<Id>, String>,
+    ) -> Result<Value, String> {
         let schema = commands::schema_of(self, command);
-        let params = crate::place::resolve_pick(&self.scene, schema, params)?;
+        let params = crate::place::resolve_pick(&self.scene, schema, original)?;
         let params = params::ids_as_numbers(&self.scene, schema, &params);
+        let mut scopes = BTreeSet::new();
+        let mut ids = plan(self, &params, &mut scopes)?;
+        if matches!(command, "node.moveNodes" | "node.setValue")
+            && let Some(group) = params.get("group").and_then(Value::as_u64).and_then(|i| Id::try_from(i).ok())
+        {
+            ids.remove(&group);
+        }
+        let records = self.records();
+        for id in ids {
+            if let Some((page, record)) = records.get(&id) {
+                if page == "scene.nodes" {
+                    for group in self.replica.replica().objects_of_type("NodeGroup") {
+                        if self.replica.replica().list(&group, "nodes").unwrap_or_default().iter().any(|n| n.as_str() == record) {
+                            scopes.insert((format!("nodes.{group}"), Some(record.clone())));
+                        }
+                    }
+                } else {
+                    scopes.insert((page.clone(), Some(record.clone())));
+                }
+            }
+        }
+        if !implicit(command) {
+            // The trial run: what the command writes on a fork joins what the table above names,
+            // so no record it changes goes uncoordinated (L4). A command that fails there writes
+            // nothing; it keeps the scene's own scope, as one whose writes cannot be told.
+            match self.written_scopes(&json!({"ops":[{"op":"command","id":command,"params":original}]}))? {
+                Ok(written) => scopes.extend(written),
+                Err(_) if scopes.is_empty() => {
+                    scopes.insert(("scene".into(), Some("scene".into())));
+                }
+                Err(_) => {}
+            }
+        }
+        self.expand_containers(&mut scopes);
+        Ok(scope_values(scopes))
+    }
+
+    /// What the lease table names for `command` (its parameters resolved): the objects it acts
+    /// on, the editor state standing in for those left out (the selection, the active object,
+    /// each mode's session object, what is under the pointer), and the scene's lists it writes
+    /// into `scopes`.
+    fn planned_ids(&self, command: &str, params: &Value, scopes: &mut Scopes) -> Result<BTreeSet<Id>, String> {
         let mut ids = BTreeSet::new();
-        let roots = rests::rests(&self.scene, self.rests_editor(), command, &params);
+        let roots = rests::rests(&self.scene, self.rests_editor(), command, params);
         if let Some(roots) = roots {
             for (on, need) in roots {
                 match on {
@@ -302,9 +387,9 @@ impl SceneDocument {
                 }
             }
         }
-        let implicit = command.starts_with("modal.") || command.starts_with("mode.") || command == "object.previewTransform" || command == "pointer";
+        let implicit = implicit(command);
         if implicit || (ids.is_empty() && scopes.is_empty()) {
-            if let Some(named) = params::objects(&self.scene, &params, "objects")? {
+            if let Some(named) = params::objects(&self.scene, params, "objects")? {
                 ids.extend(named);
             } else if let Some(value) = params.get("object") {
                 ids.insert(params::resolve(&self.scene, value)?);
@@ -318,54 +403,12 @@ impl SceneDocument {
         {
             ids.extend(crate::commands_particles::owners(self, self.object_by_ray(x as f32, y as f32, false).into_iter().collect()));
         }
-        if command == "object.order" {
-            scopes.insert((OBJECTS.into(), None));
-        }
         // Moving siblings shares their parent's transform as a read dependency. Only the
         // moved objects and their own descendants participate in the gesture.
-        if matches!(command, "object.translate" | "object.rotate" | "object.transform" | "object.scale" | "object.clearParent" | "object.parent") {
-            ids = params::objects(&self.scene, &params, "objects")?.unwrap_or_else(|| self.session.editor.selected.clone()).into_iter().collect();
+        if matches!(command, "object.translate" | "object.rotate" | "object.transform" | "object.scale" | "object.clearParent") {
+            ids = params::objects(&self.scene, params, "objects")?.unwrap_or_else(|| self.session.editor.selected.clone()).into_iter().collect();
         }
-        if command == "object.parent" {
-            if let Some(parent) = params.get("parent") {
-                ids.insert(params::resolve(&self.scene, parent)?);
-            } else {
-                ids.extend(active);
-            }
-        }
-        if matches!(command, "node.moveNodes" | "node.setValue")
-            && let Some(group) = params.get("group").and_then(Value::as_u64).and_then(|i| Id::try_from(i).ok())
-        {
-            ids.remove(&group);
-        }
-        let records = self.records();
-        for id in ids {
-            if let Some((page, record)) = records.get(&id) {
-                if page == "scene.nodes" {
-                    for group in self.replica.replica().objects_of_type("NodeGroup") {
-                        if self.replica.replica().list(&group, "nodes").unwrap_or_default().iter().any(|n| n.as_str() == record) {
-                            scopes.insert((format!("nodes.{group}"), Some(record.clone())));
-                        }
-                    }
-                } else {
-                    scopes.insert((page.clone(), Some(record.clone())));
-                }
-            }
-        }
-        if !implicit {
-            // The trial run: what the command writes on a fork joins what the table above names,
-            // so no record it changes goes uncoordinated (L4). A command that fails there writes
-            // nothing; it keeps the scene's own scope, as one whose writes cannot be told.
-            match self.written_scopes(&json!({"ops":[{"op":"command","id":command,"params":original}]}))? {
-                Ok(written) => scopes.extend(written),
-                Err(_) if scopes.is_empty() => {
-                    scopes.insert(("scene".into(), Some("scene".into())));
-                }
-                Err(_) => {}
-            }
-        }
-        self.expand_containers(&mut scopes);
-        Ok(scope_values(scopes))
+        Ok(ids)
     }
 
     pub fn collaboration_places(&self, targets: Vec<Value>) -> Value {

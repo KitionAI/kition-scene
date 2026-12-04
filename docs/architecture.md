@@ -39,7 +39,9 @@ tests); the feature comparison with a desktop modeller is in `docs/parity/`.
 format version 1, kit, KDM and schema versions, document id), `content.json` (the scene's
 content: the KDM content encoding of the replica's state, DEFLATE at a fixed level, no history),
 content-addressed mesh and image data under
-`blobs/<sha256>` (those the state references); nothing of a person's session and no preview
+`blobs/<sha256>` (those the state references: meshes and groomed hair, and for now the images'
+bytes too, so that a headless session that opens the file alone renders and exports them; the
+replica itself only names an image, see section 7.1); nothing of a person's session and no preview
 image. Writing the same parts gives the same bytes. Reading validates the archive, the content
 against `meta.json`'s document id, referenced blobs, and scene and refuses damaged files. See section 7.5 for the replica's file boundary.
 
@@ -187,7 +189,7 @@ records.
 | `Action` | `name`, `channels` (list of `Channel`) | |
 | `KeyingSet` | `name`, `paths` (json) | |
 | `NodeGroup`, `Node`, `Link` | a group's `key`, `name`, `tree`, `inputs`, `outputs`, `nodes` (list of `Node`), `links` (list of `Link`); a node's `key`, `kind`, `location`, `values` (map) | |
-| `Image` | `hash` (the SHA-256 of its bytes), `name`, `format`, `bytes` (blob) | Images are content-addressed: the same picture added twice is one record. |
+| `Image` | `hash` (the SHA-256 of its bytes), `name`, `format`, `asset` (`kition-asset:<sha256>`), `mime` | Images are attachments (the kit asset standard): the record names the image and never holds its bytes, so no change or blob bundle carries them. The session keeps the bytes; the editor keeps every image in the host's asset store and hands the engine those it lacks (`assets`, `assetBytes`, `wantedAssets`, `addAsset`; web/src/assets.ts); an image a panel reads is kept there first and refused with a notice where the host keeps no assets. The same picture added twice is one record. |
 
 Choices:
 - **Geometry is a blob.** A mesh's positions, faces, loose edges, UVs, seams, pins, vertex
@@ -297,7 +299,7 @@ The engine plans a command's scopes (`sceneLeaseScopes`) from the table of what 
 
 Presence carries durable selection ids, text positions in Unicode scalar values, and a pointer in scene coordinates. The SDK draws peer marks and history authors over the local projection. Print hides this layer, and model export and thumbnail rendering read the engine independently of it. Hosts serving presence alone use Scene's viewport pointer, selected-vertex marks and outliner badges.
 
-The editor assembles blob-bearing checkpoints. The host stores the file, replica snapshot, blobs and the agreed sequence together and supplies them on a late join.
+The editor assembles blob-bearing checkpoints. The host stores the file, replica snapshot, blobs and the agreed sequence together and supplies them on a late join. The blobs are meshes and groomed hair; images travel as references, and each editor reads their bytes from the host's asset store.
 
 ### 7.5 File
 

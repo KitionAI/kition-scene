@@ -638,6 +638,10 @@ impl SceneDocument {
                         added.push(blob.hash);
                     }
                 }
+                // Images are attachments: the session keeps their bytes, no change carries them.
+                for asset in written.assets {
+                    self.blobs.insert(&asset.hash, &asset.bytes)?;
+                }
                 self.blob_log.record(self.replica.version(), added);
                 self.replica.model_mut().adopt(after);
                 commands_physics::tidy(self);
@@ -900,7 +904,7 @@ impl KitDocument for SceneDocument {
             write::write_scene(tx, &scene)
         })
         .map_err(|error| error.to_string())?;
-        for blob in written.blobs {
+        for blob in written.blobs.into_iter().chain(written.assets) {
             blobs.insert(&blob.hash, &blob.bytes)?;
         }
         let replica = KitSession::from_replica(replica, Box::new(blobs.clone())).map_err(|error| error.to_string())?;
@@ -1024,7 +1028,7 @@ impl KitDocument for SceneDocument {
     fn save(&self, _name: Option<&str>) -> Result<Vec<u8>, String> {
         let replica = self.replica.replica();
         let content = replica.content_snapshot().map_err(|error| error.to_string())?;
-        let blobs = read::blob_hashes(replica)
+        let blobs = read::file_blob_hashes(replica)
             .into_iter()
             .filter_map(|hash| kition_kit::session::BlobSource::get(&self.blobs, &hash).map(|bytes| (hash, bytes.to_vec())))
             .collect();

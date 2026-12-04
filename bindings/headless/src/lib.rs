@@ -35,7 +35,7 @@ impl kition_headless::EmbeddedReplica for SceneFiles {
     fn replace(&self, file: &[u8], snapshot: &[u8]) -> Result<Vec<u8>, RpcError> {
         let mut parts = kition_scene_kscene::read(file).map_err(unsupported)?;
         let replica = Replica::load(kition_scene_kdm::schema(), snapshot, ActorId::random()).map_err(unsupported)?;
-        let referenced = kition_scene_kdm::read::blob_hashes(&replica);
+        let referenced = kition_scene_kdm::read::file_blob_hashes(&replica);
         parts.blobs.retain(|(hash, _)| referenced.contains(hash));
         parts.meta.doc_id = replica.doc_id().to_string();
         parts.meta.schema_version = replica.schema().schema_version;

@@ -4,6 +4,11 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Images are attachments: an `Image` record names `kition-asset:<sha256>` and its MIME type, and no
+  change or blob bundle carries image bytes. The editor keeps every image in the host's asset store
+  and hands the engine those it lacks (`assets`, `assetBytes`, `wantedAssets`, `addAsset`); a panel
+  refuses an image where the host keeps no assets. The `.kscene` file still holds the images' bytes,
+  so a headless session that opens it alone renders and exports them.
 - Leases cover every write: the engine plans a command's scopes from a trial run on a fork as well
   as from its table, and refuses (with a notice) a change it cannot coordinate; a grant held since a
   press, a mode, a transform or a field is confirmed again before the edit writes, and a lost one

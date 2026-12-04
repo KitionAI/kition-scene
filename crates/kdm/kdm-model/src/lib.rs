@@ -84,6 +84,11 @@ impl SceneModel {
     pub fn missing_blobs(&self, replica: &Replica, blobs: &dyn BlobSource) -> Vec<String> {
         read::blob_hashes(replica).into_iter().filter(|hash| blobs.get(hash).is_none()).collect()
     }
+
+    /// The images the scene names whose bytes the session lacks (the host's asset store has them).
+    pub fn missing_assets(&self, replica: &Replica, blobs: &dyn BlobSource) -> Vec<String> {
+        read::asset_hashes(replica).into_iter().filter(|hash| blobs.get(hash).is_none()).collect()
+    }
 }
 
 impl KitModel for SceneModel {

@@ -53,7 +53,8 @@ fn blob_ref(value: &Value) -> Option<BlobRef> {
     serde_json::from_value(value.clone()).ok()
 }
 
-/// Every blob hash the replica's records name.
+/// Every blob hash the replica's records name: meshes and groomed hair (images are attachments,
+/// [`asset_hashes`]).
 pub fn blob_hashes(replica: &Replica) -> BTreeSet<String> {
     let root = root_id();
     let mut out = BTreeSet::new();
@@ -64,11 +65,20 @@ pub fn blob_hashes(replica: &Replica) -> BTreeSet<String> {
             }
         }
     }
-    for id in replica.list(&root, "images").unwrap_or_default() {
-        if let Some(blob) = blob_ref(&field(replica, &id, "bytes")) {
-            out.insert(blob.hash);
-        }
-    }
+    out
+}
+
+/// Every image the replica's records name, by the SHA-256 of its bytes: the attachments, which the
+/// replica references (`kition-asset:<sha256>`) and never holds.
+pub fn asset_hashes(replica: &Replica) -> BTreeSet<String> {
+    replica.list(&root_id(), "images").unwrap_or_default().iter().filter_map(|id| field(replica, id, "hash").as_str().map(str::to_owned)).collect()
+}
+
+/// What a `.kscene` file holds besides its content: the blobs, and for now the images' bytes too, so
+/// that a headless session that opens the file alone can render and export them.
+pub fn file_blob_hashes(replica: &Replica) -> BTreeSet<String> {
+    let mut out = blob_hashes(replica);
+    out.extend(asset_hashes(replica));
     out
 }
 
@@ -210,8 +220,9 @@ pub fn read_scene(replica: &Replica, blobs: &dyn BlobSource, meshes: &mut MeshCa
         let Some(hash) = field(replica, &id, "hash").as_str().map(str::to_owned) else { continue };
         let name = field(replica, &id, "name").as_str().unwrap_or("Image").to_owned();
         let format: ImageFormat = parse(field(replica, &id, "format"), &format!("image {name}'s format"))?;
-        let bytes =
-            blob_ref(&field(replica, &id, "bytes")).and_then(|blob| blobs.get(&blob.hash)).map(|bytes| Arc::new(bytes.to_vec())).unwrap_or_default();
+        // The bytes are the session's (the host's asset store hands them over); until they come the
+        // image is kept, empty.
+        let bytes = blobs.get(&hash).map(|bytes| Arc::new(bytes.to_vec())).unwrap_or_default();
         scene.images.push(Image { hash, name, format, bytes });
     }
     meshes.retain(&named);

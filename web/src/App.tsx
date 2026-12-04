@@ -34,6 +34,8 @@ import { engineManifest } from './engine'
 import { CATALOGS } from './strings'
 import { DEFAULT_TAB, HOST_FILE_COMMANDS, MENU_ORDER, VIEW_MENUS, describe } from './scene'
 import { useSceneLeases } from './sceneLeases'
+import { SceneAssets } from './assets'
+import { hostAssetStore } from './hostAssets'
 import { PeersProvider, useScenePresence } from './Presence'
 import { SceneViewport } from './Viewport'
 import { SidePanel } from './SidePanel'
@@ -213,6 +215,27 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const editor = useKitEditorState(session, host, t, 'scene', phrase, undefined, editorOptions)
   const { doc, change, state } = session
   useSceneLeases(host, doc, t)
+  // The scene's images in the host's asset store (assets.ts): kept there once, and the engine
+  // handed the bytes of those it names and lacks, at open and after every change.
+  const sceneAssets = useMemo(
+    () =>
+      doc
+        ? new SceneAssets(hostAssetStore(host), {
+            assets: async () => JSON.parse(await doc.invoke<string>('assets')) as Array<{ ref: string; mime: string; name?: string }>,
+            bytes: (ref) => doc.invoke<Uint8Array>('assetBytes', ref),
+            wanted: async () => JSON.parse(await doc.invoke<string>('wantedAssets')) as string[],
+            give: (ref, bytes) => doc.invoke<boolean>('addAsset', ref, bytes),
+          })
+        : null,
+    [doc, host],
+  )
+  useEffect(() => {
+    // Bytes handed over change what the viewport shows: it draws again.
+    if (!sceneAssets) return
+    void sceneAssets.sync().then((took) => {
+      if (took) void latest.current.editor.session.run('view.state', {}, null, { refresh: 'repaint' }).catch(() => undefined)
+    })
+  }, [change.revision, sceneAssets])
   // A read-only document runs none of the reads that change the scene, whoever asks.
   useEffect(() => {
     if (!doc || !host.readOnly) return

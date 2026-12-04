@@ -3,6 +3,7 @@ import { ImagePlusIcon, TrashIcon } from '@kition/tessera/icons/react'
 import { IconButton, useKitEditor, useReadOnly } from '@kition/sdk/editor'
 import { encodeBase64 } from './TextureSlot'
 import type { SceneInfo } from './scene'
+import { keepPickedImage } from './hostAssets'
 
 /** The image types a world takes: equirectangular HDR, PNG, or JPEG. */
 const WORLD_FORMATS = ['hdr', 'png', 'jpg', 'jpeg']
@@ -51,6 +52,7 @@ export function WorldImageSlot({ info }: { info: SceneInfo }) {
       if (!path) return
       const { bytes } = await host.files.read(path)
       const name = path.split('/').pop() ?? path
+      if (!(await keepPickedImage(host, new Uint8Array(bytes), name, t('imagesUnavailable')))) return
       await run('world.setImage', { base64: encodeBase64(new Uint8Array(bytes)), name })
     } catch (error) {
       report(t('imageFailed'), error)

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ImagePlusIcon, TrashIcon } from '@kition/tessera/icons/react'
 import { IconButton, useKitEditor, useReadOnly } from '@kition/sdk/editor'
 import type { SceneInfo, SceneMaterial } from './scene'
+import { keepPickedImage } from './hostAssets'
 
 /** The image types a material slot takes. */
 const IMAGE_FORMATS = ['png', 'jpg', 'jpeg']
@@ -56,6 +57,7 @@ export function TextureSlot({ material, info, slot, label }: { material: SceneMa
       if (!path) return
       const { bytes } = await host.files.read(path)
       const name = path.split('/').pop() ?? path
+      if (!(await keepPickedImage(host, new Uint8Array(bytes), name, t('imagesUnavailable')))) return
       await run('material.setTexture', { material: material.id, slot, base64: encodeBase64(new Uint8Array(bytes)), name })
     } catch (error) {
       report(t('imageFailed'), error)

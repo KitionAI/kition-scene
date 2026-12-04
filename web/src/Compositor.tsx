@@ -5,6 +5,7 @@ import { linearHex, type SceneInfo } from './scene'
 import type { NodeGroupInfo, NodeInfo } from './NodeEditorTypes'
 import { Row } from './SidePanel'
 import './Compositor.css'
+import { keepPickedImage } from './hostAssets'
 
 /** The compositing groups of the scene. */
 export function compositorGroups(info: SceneInfo) {
@@ -95,10 +96,11 @@ export function NodeColor({ node, id, label, value, disabled, onSet }: { node: N
 
 /** An Image node's picture: one of the scene's images, or a file read in. */
 export function NodeImage({ node, group, info, disabled }: { node: NodeInfo; group: NodeGroupInfo; info: SceneInfo; disabled: boolean }) {
-  const { run, t } = useKitEditor()
+  const { host, run, t } = useKitEditor()
   const value = typeof node.values.Image === 'string' ? node.values.Image : ''
   const read = async (chosen: File) => {
     const bytes = new Uint8Array(await chosen.arrayBuffer())
+    if (!(await keepPickedImage(host, bytes, chosen.name, t('imagesUnavailable')))) return
     let binary = ''
     for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000))
     void run('compositor.setImage', { group: group.id, node: node.id, base64: btoa(binary), name: chosen.name })

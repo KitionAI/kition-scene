@@ -297,8 +297,7 @@
       "batchOps": {
         "create": { "direct": true },
         "set.name": { "direct": true },
-        "set.format": { "direct": true },
-        "set.bytes": { "direct": true }
+        "set.format": { "direct": true }
       },
       "label": "name",
       "toolId": { "field": "hash" },
@@ -306,7 +305,8 @@
         "hash": { "kind": "string", "readOnly": true },
         "name": { "kind": "string" },
         "format": { "kind": "string" },
-        "bytes": { "kind": "blob" }
+        "asset": { "kind": "string", "readOnly": true },
+        "mime": { "kind": "string", "readOnly": true }
       }
     }
   }

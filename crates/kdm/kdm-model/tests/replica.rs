@@ -11,8 +11,10 @@ use kition_scene_kdm::{SceneModel, ids, root_id, schema};
 use kition_scene_model::glam::Vec3;
 use kition_scene_model::{ObjectData, Primitive, Scene};
 
+/// Keeps what a write put beside the replica, as the document's bridge does: the blobs, and the
+/// images' bytes (attachments the replica only names; the session keeps them).
 fn keep(blobs: &mut MemoryBlobs, written: Written) {
-    for blob in written.blobs {
+    for blob in written.blobs.into_iter().chain(written.assets) {
         blobs.put(&blob.bytes, "application/octet-stream");
     }
 }

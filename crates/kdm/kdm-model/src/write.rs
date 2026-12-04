@@ -26,8 +26,20 @@ pub struct NewBlob {
 /// What a write needs written beside it.
 #[derive(Debug, Clone, Default)]
 pub struct Written {
+    /// Meshes and groomed hair: the replica's blobs, which travel with its changes.
     pub blobs: Vec<NewBlob>,
+    /// Images: attachments (the kit asset standard). The replica names them `kition-asset:<sha256>`
+    /// and holds no bytes; the session's store keeps them and the host's asset store shares them.
+    pub assets: Vec<NewBlob>,
 }
+
+/// The reference an image's record holds instead of its bytes (the kit asset standard, R2).
+pub fn asset_ref(hash: &str) -> String {
+    format!("{ASSET_PREFIX}{hash}")
+}
+
+/// The prefix of an attachment's reference.
+pub const ASSET_PREFIX: &str = "kition-asset:";
 
 fn to_json(value: &impl Serialize) -> KdmResult<Value> {
     serde_json::to_value(value).map_err(kdm_err)
@@ -245,7 +257,11 @@ fn image_fields(image: &Image, written: &mut Written) -> KdmResult<Map<String, V
     fields.insert("hash".into(), Value::String(image.hash.clone()));
     fields.insert("name".into(), Value::String(image.name.clone()));
     fields.insert("format".into(), to_json(&image.format)?);
-    fields.insert("bytes".into(), blob(image.bytes.as_ref().clone(), image.format.mime(), written)?);
+    fields.insert("asset".into(), Value::String(asset_ref(&image.hash)));
+    fields.insert("mime".into(), Value::String(image.format.mime().to_owned()));
+    if !image.bytes.is_empty() {
+        written.assets.push(NewBlob { hash: image.hash.clone(), bytes: image.bytes.as_ref().clone() });
+    }
     Ok(fields)
 }
 

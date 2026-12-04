@@ -5,6 +5,7 @@ import { NumberInput, Row, useRun } from './SidePanel'
 import { encodeBase64, useImageUrl } from './TextureSlot'
 import './ModifierFields.css'
 import type { Modifier, SceneInfo, SceneObject } from './scene'
+import { keepPickedImage } from './hostAssets'
 
 const IMAGE_FORMATS = ['png', 'jpg', 'jpeg']
 
@@ -131,6 +132,7 @@ export function DisplaceImageFields({ object, info, modifier, index }: Props) {
       if (!path) return
       const { bytes } = await host.files.read(path)
       const imageName = path.split('/').pop() ?? path
+      if (!(await keepPickedImage(host, new Uint8Array(bytes), imageName, t('imagesUnavailable')))) return
       await run('modifier.setImage', { object: object.id, index, base64: encodeBase64(new Uint8Array(bytes)), imageName })
     } catch (error) {
       report(t('imageFailed'), error)

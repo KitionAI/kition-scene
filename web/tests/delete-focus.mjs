@@ -22,6 +22,8 @@ await context.addInitScript(() => {
     return post.call(this, data, ...rest)
   }
 })
+// The test saves by hand (Save, Cmd+S) and counts the host's versions: autosave stays off.
+await context.addInitScript(() => window.localStorage.setItem('kit.scene.autosave', 'off'))
 const page = await context.newPage()
 const errors = []
 page.on('pageerror', (error) => errors.push(error.message))

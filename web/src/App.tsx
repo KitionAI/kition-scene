@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { KitRpcError } from '@kition/sdk/protocol'
-import { ImageIcon } from '@kition/tessera/icons/react'
 import {
   Button,
   Checkbox,
@@ -23,11 +22,13 @@ import {
   type ExportOptions,
   type FrameTab,
   type HostConnection,
+  type IconComponent,
   type KitCanvasHandle,
   type KitCommand,
   type KitOwnKey,
   type Phrases,
 } from '@kition/sdk/editor'
+import { MoveIcon, RotateCwIcon, ScalingIcon, SearchIcon, SliceIcon, TextCursorInputIcon } from '@kition/tessera/icons/react'
 import kitManifest from '../../kit.json'
 import { engineManifest } from './engine'
 import { CATALOGS } from './strings'
@@ -99,20 +100,20 @@ const MENU_MODALS: Record<string, ModalKind | ModalOperation> = {
  * editor puts its own rows at the top of their menus instead, which start the modal (or the
  * rename box), by menu.
  */
-const FORM_ROWS: Record<string, Array<{ id: string; label: string; shortcut: string; modal?: ModalKind | ModalOperation }>> = {
+const FORM_ROWS: Record<string, Array<{ id: string; label: string; shortcut: string; icon: IconComponent; modal?: ModalKind | ModalOperation }>> = {
   Object: [
-    { id: 'object.translate', label: 'Move', shortcut: 'G', modal: 'move' },
-    { id: 'object.rotate', label: 'Rotate', shortcut: 'R', modal: 'rotate' },
-    { id: 'object.scale', label: 'Scale', shortcut: 'S', modal: 'scale' },
-    { id: 'object.rename', label: 'Rename', shortcut: 'F2' },
+    { id: 'object.translate', label: 'Move', shortcut: 'G', icon: MoveIcon, modal: 'move' },
+    { id: 'object.rotate', label: 'Rotate', shortcut: 'R', icon: RotateCwIcon, modal: 'rotate' },
+    { id: 'object.scale', label: 'Scale', shortcut: 'S', icon: ScalingIcon, modal: 'scale' },
+    { id: 'object.rename', label: 'Rename', shortcut: 'F2', icon: TextCursorInputIcon },
   ],
   Mesh: [
-    { id: 'mesh.loopCut', label: 'Loop Cut', shortcut: 'Ctrl+R', modal: 'loopCut' },
-    { id: 'mesh.translate', label: 'Move', shortcut: 'G', modal: 'move' },
-    { id: 'mesh.rotate', label: 'Rotate', shortcut: 'R', modal: 'rotate' },
-    { id: 'mesh.scale', label: 'Scale', shortcut: 'S', modal: 'scale' },
+    { id: 'mesh.loopCut', label: 'Loop Cut', shortcut: 'Ctrl+R', icon: SliceIcon, modal: 'loopCut' },
+    { id: 'mesh.translate', label: 'Move', shortcut: 'G', icon: MoveIcon, modal: 'move' },
+    { id: 'mesh.rotate', label: 'Rotate', shortcut: 'R', icon: RotateCwIcon, modal: 'rotate' },
+    { id: 'mesh.scale', label: 'Scale', shortcut: 'S', icon: ScalingIcon, modal: 'scale' },
   ],
-  Curve: [{ id: 'curve.translate', label: 'Move', shortcut: 'G', modal: 'move' }],
+  Curve: [{ id: 'curve.translate', label: 'Move', shortcut: 'G', icon: MoveIcon, modal: 'move' }],
 }
 const FORM_ROW_IDS = Object.values(FORM_ROWS).flatMap((rows) => rows.map((row) => row.id))
 
@@ -358,18 +359,20 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     order: MENU_ORDER,
     exclude: [...HOST_FILE_COMMANDS, 'file.export', 'file.import', ...FORM_ROW_IDS, ...KIND_ROW_IDS],
     before: {
-      Edit: [{ label: `${t('searchTitle')}… (F3)`, testId: 'scene-cmd-search', onSelect: () => latestSearch.current() }],
+      Edit: [{ label: `${t('searchTitle')}… (F3)`, icon: SearchIcon, testId: 'scene-cmd-search', onSelect: () => latestSearch.current() }],
       ...Object.fromEntries(
         [...new Set([...Object.keys(FORM_ROWS), ...Object.keys(KIND_ROWS)])].map((menu) => [
           menu,
           [
             ...(FORM_ROWS[menu] ?? []).map((row) => ({
               label: `${phrase(row.label)} (${row.shortcut})`,
+              icon: row.icon,
               testId: `scene-cmd-${row.id}`,
               onSelect: () => (row.modal ? modalTransform.begin(row.modal) : latestRename.current()),
             })),
             ...(KIND_ROWS[menu] ?? []).map((id) => ({
               label: `${phrase(KIND_SUBMENUS[id].label)}…`,
+              icon: commandIcon({ id }),
               testId: `scene-cmd-${id}`,
               onSelect: () => latestKinds.current(id),
             })),
@@ -1186,6 +1189,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     <KitEditorProvider editor={editor} tools={tools}>
       <div className="scene-editor-root" onKeyDownCapture={frameKeyDown} onKeyUpCapture={frameKeyUp}>
         <EditorFrame
+          // An edit saves itself a moment later (KitCommon CM-S11): the top bar says Saved, and Save
+          // shows only while an edit waits. A read-only scene has nothing to save.
+          autosave={!host.readOnly}
           tabs={shownTabs}
           defaultTab={DEFAULT_TAB}
           canvas={canvas}
@@ -1194,7 +1200,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           zoomControl={{ fit: false }}
           exportOptions={exportOptions}
           onKeyDown={onKeyDown}
-          actions={<IconButton icon={ImageIcon} label={`${phrase('Render Image')} (F12)`} disabled={!state || state.camera == null} onClick={() => void renderImage()} data-testid="scene-render" />}
           status={statusLine}
           statusEnd={statusEnd}
           rail={

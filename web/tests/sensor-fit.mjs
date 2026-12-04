@@ -8,6 +8,8 @@ const server = await createServer({ root: new URL('..', import.meta.url).pathnam
 await server.listen()
 const browser = await (which === 'webkit' ? webkit : chromium).launch()
 const page = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
+// The test saves by hand (Save, Cmd+S) and counts the host's versions: autosave stays off.
+await page.addInitScript(() => window.localStorage.setItem('kit.scene.autosave', 'off'))
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
 const details = async () => (await page.evaluate(() => window.devHost.connection().ai.inspect())).details
@@ -41,10 +43,12 @@ try {
   await until(async () => (await camera()).sensorFit === 'vertical')
   await setNumber('scene-camera-sensor-height', 21)
   await until(async () => (await camera()).sensorHeight === 21)
-  await kit.getByTestId('scene-undo').click()
+  await kit.getByTestId('scene-menu-Edit').click()
+  await kit.getByTestId('scene-cmd-edit.undo').click()
   await until(async () => (await camera()).sensorHeight === 24)
   assert.equal((await camera()).sensorFit, 'vertical')
-  await kit.getByTestId('scene-redo').click()
+  await kit.getByTestId('scene-menu-Edit').click()
+  await kit.getByTestId('scene-cmd-edit.redo').click()
   await until(async () => (await camera()).sensorHeight === 21)
   await openSection('scene-settings')
   await setNumber('scene-render-width', 200)

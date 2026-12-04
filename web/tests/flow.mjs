@@ -17,6 +17,8 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 900 
 // KITION_SCENE_GL=off runs the whole flow on the software viewport (the GPU viewport's fallback).
 let gpu = process.env.KITION_SCENE_GL !== 'off'
 if (!gpu) await context.addInitScript(() => window.localStorage.setItem('kition.scene.gl', 'off'))
+// The test saves by hand (Save, Cmd+S) and counts the host's versions: autosave stays off.
+await context.addInitScript(() => window.localStorage.setItem('kit.scene.autosave', 'off'))
 const page = await context.newPage()
 // The editor's shortcuts take Cmd where the page says it runs on a Mac (kit-editor reads
 // navigator.platform), else Ctrl. Playwright's ControlOrMeta follows the machine running the test
@@ -436,7 +438,8 @@ try {
 
   // Path tracing in the render dialog: a small render, a few samples, stepped in the worker.
   await frame.evaluate(() => window.kitScene.run([{ command: 'render.set', params: { width: 160, height: 90 } }]))
-  await kit.getByTestId('scene-render').click()
+  await kit.getByTestId('scene-menu-Render').click()
+  await kit.getByTestId('scene-cmd-render.image').click()
   await until(async () => (await kit.getByTestId('scene-render-image').count()) === 1, 150)
   step('the render dialog opens with a fast render', (await kit.getByTestId('scene-render-image').count()) === 1)
   await kit.getByTestId('scene-render-engine-path').click()
@@ -1145,7 +1148,8 @@ try {
       for (let index = 0; index < data.length; index += 4) sum += data[index] + data[index + 1] + data[index + 2]
       return sum / (data.length / 4) / 3
     })
-  await kit.getByTestId('scene-render').click()
+  await kit.getByTestId('scene-menu-Render').click()
+  await kit.getByTestId('scene-cmd-render.image').click()
   await until(async () => (await kit.getByTestId('scene-render-image').count()) === 1, 150)
   await page.waitForTimeout(200)
   const brighter = await renderBrightness()

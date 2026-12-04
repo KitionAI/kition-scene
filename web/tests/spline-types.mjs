@@ -8,6 +8,8 @@ const server = await createServer({ root: new URL('..', import.meta.url).pathnam
 await server.listen()
 const browser = await (which === 'webkit' ? webkit : chromium).launch()
 const page = await browser.newPage({ viewport: { width: 1700, height: 1100 } })
+// The test saves by hand (Save, Cmd+S) and counts the host's versions: autosave stays off.
+await page.addInitScript(() => window.localStorage.setItem('kit.scene.autosave', 'off'))
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
 const details = async () => (await page.evaluate(() => window.devHost.connection().ai.inspect())).details
@@ -80,10 +82,12 @@ try {
   await until(async () => (await node('setNurbsWeight')).values.Weight === 0.5)
   await select.selectOption('nurbs')
   await until(async () => (await vertices()) === 9)
-  await kit.getByTestId('scene-undo').click()
+  await kit.getByTestId('scene-menu-Edit').click()
+  await kit.getByTestId('scene-cmd-edit.undo').click()
   await until(async () => (await node('setSplineType')).values.splineType === 'catmullRom')
   assert.equal(await vertices(), 5)
-  await kit.getByTestId('scene-redo').click()
+  await kit.getByTestId('scene-menu-Edit').click()
+  await kit.getByTestId('scene-cmd-edit.redo').click()
   await until(async () => (await node('setSplineType')).values.splineType === 'nurbs')
   assert.equal(await vertices(), 9)
   if (process.env.KITION_CURVES_SCREENSHOT) await page.screenshot({ path: process.env.KITION_CURVES_SCREENSHOT })

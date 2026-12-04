@@ -71,8 +71,15 @@ try {
   await kit.locator('.kui-app').focus()
   await page.keyboard.press('Meta+z')
   await until(async () => JSON.stringify((await layout()).faces) === JSON.stringify(before.faces))
-  await kit.getByTestId('scene-redo').click()
-  await until(async () => !(await kit.getByTestId('scene-redo').isEnabled()))
+  await kit.getByTestId('scene-menu-Edit').click()
+  await kit.getByTestId('scene-cmd-edit.redo').click()
+  // Redo is in Edit (the top bar no longer holds it in Menus mode): nothing left to redo.
+  await until(async () => {
+    await kit.getByTestId('scene-menu-Edit').click()
+    const enabled = await kit.getByTestId('scene-cmd-edit.redo').isEnabled()
+    await page.keyboard.press('Escape')
+    return !enabled
+  })
   await until(async () => JSON.stringify((await layout()).faces) === JSON.stringify(moved.faces))
   console.log(`PASS ${which}: live pointer preview, fixed pins, one-step undo and redo`)
 

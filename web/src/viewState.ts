@@ -4,9 +4,9 @@ import { readViewState, writeViewState, type HostConnection, type useKitSession 
 type Session = ReturnType<typeof useKitSession>
 /**
  * The person's view of the scene, as the host keeps it (`{ v: 1, ... }`): the engine's `view.state`
- * answer (the viewport's camera and shading, grid and overlays, the selection and the active
- * object, the current frame, the 3D cursor, the transform settings, the UV options). A scene has no
- * pages, so there is no `page`.
+ * answer (the viewport's camera and shading, grid and overlays, the current frame, the 3D cursor,
+ * the transform settings, the UV options; no selection, as in every kit). A scene has no pages, so
+ * there is no `page`.
  */
 export type SceneViewState = Record<string, unknown>
 

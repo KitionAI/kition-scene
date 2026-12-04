@@ -448,29 +448,34 @@ impl SceneDocument {
         doc
     }
 
-    /// The person's view state (`view.state`, kept by the host after each save, Kit UI protocol
-    /// section 7n): the viewport's camera, shading, grid and overlays, the selection and the
-    /// active object, the current frame and the UV options, versioned (`v`). Never in the file.
+    /// The person's view state (`view.state`, kept by the host, Kit UI protocol section 7n): the
+    /// viewport's camera, shading, grid and overlays, the current frame and the UV options,
+    /// versioned (`v`). Never in the file. It keeps no selection, as no kit's view state does
+    /// (owner, 2026-12-03): a scene opened again has nothing selected.
     pub fn view_state(&self) -> Value {
-        let editor = Editor { frame: Some(self.scene.animation.timeline.frame), ..self.session.editor.clone() };
+        let editor = Editor { frame: Some(self.scene.animation.timeline.frame), selected: Vec::new(), active: None, ..self.session.editor.clone() };
         let mut state = serde_json::to_value(&editor).unwrap_or(Value::Null);
         if let Some(object) = state.as_object_mut() {
+            object.remove("selected");
+            object.remove("active");
             object.insert("v".into(), Value::from(VIEW_STATE_VERSION));
         }
         state
     }
 
     /// Puts back a view state [`SceneDocument::view_state`] answered, in this session or another
-    /// one, leaving out what the scene no longer has (an object deleted since, a camera view of a
-    /// camera that is gone). A state of another version, or one that does not read, changes
-    /// nothing (Kit UI protocol UI-S1). No edit: the document stays clean. Answers whether it was
-    /// put back.
+    /// one, leaving out what the scene no longer has (a camera view of a camera that is gone). The
+    /// selection stays as it is: a view state names none (a `selected` or `active` in it is not
+    /// taken). A state of another version, or one that does not read, changes nothing (Kit UI
+    /// protocol UI-S1). No edit: the document stays clean. Answers whether it was put back.
     pub fn restore_view_state(&mut self, state: &Value) -> bool {
         if state.get("v").and_then(Value::as_u64) != Some(VIEW_STATE_VERSION) {
             return false;
         }
         let Ok(mut editor) = serde_json::from_value::<Editor>(state.clone()) else { return false };
         let frame = editor.frame.take().filter(|frame| frame.unsigned_abs() <= kition_scene_model::animation::MAX_FRAME.unsigned_abs());
+        editor.selected = std::mem::take(&mut self.session.editor.selected);
+        editor.active = self.session.editor.active.take();
         self.session.editor = editor;
         if let Some(frame) = frame {
             self.scene.go_to_frame(frame as f32);
@@ -482,14 +487,19 @@ impl SceneDocument {
 
     /// This scene's file (saved as [`SceneDocument::save_file`] saves it) opened in a new session
     /// that, as the editor does, sizes its viewport to this one's and takes this session's view
-    /// state back ([`SceneDocument::view_state`], which a host keeps apart from the file). For
-    /// code that saves and reopens a scene the way a person does (tests).
+    /// state back ([`SceneDocument::view_state`], which a host keeps apart from the file), then
+    /// selects what this session has selected, so the code goes on where it was (a view state names
+    /// no selection: a person's reopened scene has nothing selected). For code that saves and
+    /// reopens a scene (tests).
     pub fn reopen(&mut self, name: &str) -> Result<SceneDocument, String> {
         let bytes = self.save_file(Some(name))?;
         let mut opened = SceneDocument::open(name, &bytes)?;
         opened.session.width = self.session.width;
         opened.session.height = self.session.height;
         opened.restore_view_state(&self.view_state());
+        opened.session.editor.selected = self.session.editor.selected.clone();
+        opened.session.editor.active = self.session.editor.active;
+        opened.tidy_session();
         Ok(opened)
     }
 

@@ -243,7 +243,10 @@ fn two_sessions_that_open_the_same_file_and_save_without_editing_write_the_same_
     let mut third = SceneDocument::open(FILE, &one).unwrap();
     let revision = third.revision();
     assert_eq!(third.execute("view.restore", json!({ "state": shown })).unwrap()["restored"], true);
-    assert_eq!(third.view_state(), first.view_state(), "the first session's view, selection and frame");
+    assert_eq!(third.view_state(), first.view_state(), "the first session's view and frame");
+    // The view state keeps no selection (owner, 2026-12-03): the third session selects nothing.
+    assert!(shown.get("selected").is_none() && shown.get("active").is_none(), "{shown}");
+    assert_eq!(third.inspect().unwrap()["selection"]["objects"], json!([]));
     assert_eq!(third.inspect().unwrap()["animation"]["frame"], 40);
     assert!(third.revision() > revision && !third.dirty(), "a repaint, no edit");
     assert!(third.save_file(Some(FILE)).unwrap() == file, "and the file stays the same");
@@ -251,12 +254,13 @@ fn two_sessions_that_open_the_same_file_and_save_without_editing_write_the_same_
     let mut other = shown.clone();
     other["v"] = json!(2);
     assert_eq!(third.execute("view.restore", json!({ "state": other })).unwrap()["restored"], false);
+    // A state that names a selection (and an object the scene no longer has) is put back without it.
     let mut gone = shown;
     gone["selected"] = json!([kept, 999_999]);
     gone["active"] = json!(999_999);
     assert_eq!(third.execute("view.restore", json!({ "state": gone })).unwrap()["restored"], true);
-    assert_eq!(third.view_state()["selected"], json!([kept]));
-    assert_eq!(third.view_state()["active"], json!(kept));
+    assert_eq!(third.inspect().unwrap()["selection"]["objects"], json!([]));
+    assert!(third.view_state().get("selected").is_none() && third.view_state().get("active").is_none());
 }
 
 /// A file's entry the kit does not know (another program's part) is written back unchanged by every

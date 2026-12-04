@@ -1449,8 +1449,9 @@ try {
     await until(async () => (await details()).mode.mode === 'object')
   }
 
-  // The person's view state (Kit UI protocol 7n): a selection, a frame and the grid off, kept by
-  // the host after the save, never in the file, and back after a reload.
+  // The person's view state (Kit UI protocol 7n): a frame and the grid off, kept by the host after
+  // the save, never in the file, and back after a reload. It holds no selection, as in every kit
+  // (owner, 2026-12-03): a reload opens with nothing selected.
   const chosen = (await details()).objects[0]
   await frame.evaluate((id) => window.kitScene.run([
     { command: 'select.objects', params: { objects: [id] } },
@@ -1461,8 +1462,8 @@ try {
     const now = await details()
     return { selected: now.selection.objects, frame: now.animation?.frame, grid: now.view.grid }
   }
-  const wanted = JSON.stringify({ selected: [chosen.id], frame: 12, grid: false })
-  await until(async () => JSON.stringify(await shown()) === wanted)
+  await until(async () => JSON.stringify(await shown()) === JSON.stringify({ selected: [chosen.id], frame: 12, grid: false }))
+  const wanted = JSON.stringify({ selected: [], frame: 12, grid: false })
   await kit.getByTestId('scene-save').click()
   await until(async () => (await page.evaluate(() => window.devHost.files.get('Sample.kscene').version)) > 1)
   const saved = Buffer.from(await page.evaluate(() => Array.from(new Uint8Array(window.devHost.files.get('Sample.kscene').bytes))))
@@ -1471,12 +1472,12 @@ try {
   const keptView = () => page.evaluate(() => window.devHost.history.viewState('Sample.kscene'))
   const kept = await until(async () => {
     const view = (await keptView()).state
-    return view?.v === 1 && view.frame === 12 && view.grid === false && JSON.stringify(view.selected) === JSON.stringify([chosen.id])
+    return view?.v === 1 && view.frame === 12 && view.grid === false && !('selected' in view) && !('active' in view)
   })
   step('the host keeps the view state after the save', kept, JSON.stringify((await keptView()).state))
   await page.evaluate(() => window.devHost.reload())
   const back = await until(async () => JSON.stringify(await shown()) === wanted, 200)
-  step('a reload puts the selection, the frame and the grid back', back, `${JSON.stringify(await shown().catch((error) => String(error)))} wanted ${wanted}`)
+  step('a reload puts the frame and the grid back and selects nothing', back, `${JSON.stringify(await shown().catch((error) => String(error)))} wanted ${wanted}`)
 } catch (error) {
   failures += 1
   console.log(`FAIL ${error instanceof Error ? error.stack : String(error)}`)

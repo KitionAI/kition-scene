@@ -241,10 +241,10 @@ fn describe(id: &str) -> &'static str {
         }
         "view.resize" => "Sets the viewport size in pixels, which previews and the camera view use.",
         "view.state" => {
-            "Answers the person's view state (viewport, shading, grid and overlays, selection, current frame, UV options), which the editor keeps with the host; never part of the file."
+            "Answers the person's view state (viewport, shading, grid and overlays, current frame, UV options; no selection), which the editor keeps with the host; never part of the file."
         }
         "view.restore" => {
-            "Puts back a view state `view.state` answered, leaving out objects the scene no longer has; a state of another version changes nothing. No edit."
+            "Puts back a view state `view.state` answered, leaving out what the scene no longer has and keeping the selection as it is; a state of another version changes nothing. No edit."
         }
         "mesh.extrudeIndividual" => {
             "Extrudes each selected face separately along its own normal by `distance`, in edit mode on the edited mesh's selected elements (`mode.set {mode: \"edit\"}` and `mesh.select` first)."

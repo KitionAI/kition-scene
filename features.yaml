@@ -483,7 +483,7 @@ features:
     cases: [scene.collab.geometry-assets/sculpt-stroke]
     since: "2026-12-04"
   - id: scene.view.state
-    title: "The person's view (viewport, shading, grid, overlays, selection, current frame, UV options) is their view state, kept by the host (Kit UI protocol 7n, capability view-state), never in the .kscene: two sessions that open the same file and save without an edit write the same bytes"
+    title: "The person's view (viewport, shading, grid, overlays, current frame, UV options; no selection, so a scene opens with nothing selected) is their view state, kept by the host (Kit UI protocol 7n, capability view-state), never in the .kscene: two sessions that open the same file and save without an edit write the same bytes"
     dimension: [platform, data-safety]
     priority: P1
     status: has

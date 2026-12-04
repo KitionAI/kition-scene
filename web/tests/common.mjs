@@ -1,11 +1,11 @@
 // KitCommon 1.0's shared editor test on the scene's sample, through the development host:
 // node tests/common.mjs [chromium|webkit]. kition-sdk's `checkCommonEditor`
 // (`@kition/sdk/dev-host/common-smoke`) checks what the editor frame draws for every kit: the status
-// bar, the export button and Mod+Shift+E opening the export dialog with the manifest's formats and
-// Cancel before Export, the File menu's rows in their order (Import…, Export…, Properties…) and
+// bar, File ▸ Export and Mod+Shift+E opening the export dialog with the manifest's formats and
+// Cancel before Export, the File menu's rows in their order (Import…, Export ▸, Properties…) and
 // the command palette. A 3D viewport has no percentage zoom (kit.json's commonExempt, CM-S2), and
 // the scene has no text to find and no comments. It runs once the scene is open and its commands
-// are in: the frame draws the export button and binds its key only then. Prints PASS or FAIL per
+// are in: the frame draws File ▸ Export and binds its key only then. Prints PASS or FAIL per
 // step. Run it with no HTTP proxy set: the dev server is on loopback.
 import { readFileSync } from 'node:fs'
 import { chromium, webkit } from 'playwright'
@@ -25,9 +25,11 @@ try {
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto(`${origin}/dev.html?modes=menus&locale=en-US`)
   const kit = await (await page.waitForSelector('#kit')).contentFrame()
-  // The scene is open, and its commands are in: the viewport is drawn and the export button exists.
+  // The scene is open, and its commands are in: the viewport is drawn and File ▸ Export ▸ exists.
   await kit.getByTestId('scene-viewport').waitFor({ state: 'visible', timeout: 60000 })
-  await kit.locator('.kui-frame-top [data-kit-ui-id="command:file.export"]').first().waitFor({ state: 'visible', timeout: 30000 })
+  await kit.locator('.kui-frame-top [data-kit-ui-id="menu:File"]').first().click()
+  await kit.locator('.kui-popover [data-kit-ui-id="menu:File/Export"]').first().waitFor({ state: 'visible', timeout: 30000 })
+  await kit.locator('.kui-app').first().press('Escape')
   const results = await checkCommonEditor(kit, { exports: manifest.exports.length })
   const percentageZoom = await kit.locator('.kui-status-bar .kui-zoom').count()
   results.push({ step: 'camera-zoom', ok: percentageZoom === 0, detail: 'the 3D viewport has no percentage zoom in the status bar' })
@@ -38,9 +40,11 @@ try {
   // The File menu has the shared rows the scene has, and only those.
   await kit.locator('.kui-frame-top [data-kit-ui-id="menu:File"]').first().click()
   const rows = await kit.locator('.kui-popover [role="menuitem"]').evaluateAll((items) => items.map((row) => (row.getAttribute('aria-label') ?? row.querySelector('.kui-menu-label')?.textContent ?? row.textContent ?? '').replace(/(Cmd|Ctrl|⌘|⇧|⌥).*$/, '').trim()))
-  const fileRows = JSON.stringify(rows) === JSON.stringify(['Import…', 'Export…', 'Properties…'])
+  // Export is the redesigned frame's submenu of the formats (File ▸ Export ▸), not an Export… row.
+  const exportSubmenu = await kit.locator('.kui-popover [data-kit-ui-id="menu:File/Export"]').count()
+  const fileRows = JSON.stringify(rows) === JSON.stringify(['Import…', 'Export', 'Properties…']) && exportSubmenu === 1
   if (!fileRows) failures += 1
-  console.log(`${fileRows ? 'PASS' : 'FAIL'} ${manifest.id} file-rows - File has Import…, Export…, Properties… (${rows.join(', ')})`)
+  console.log(`${fileRows ? 'PASS' : 'FAIL'} ${manifest.id} file-rows - File has Import…, Export ▸, Properties… (${rows.join(', ')})`)
   await kit.locator('.kui-app').first().press('Escape')
   if (errors.length) failures += 1
   console.log(`${errors.length ? 'FAIL' : 'PASS'} no page errors${errors.length ? ` - ${errors.join(' | ')}` : ''}`)

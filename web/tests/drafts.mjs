@@ -86,10 +86,16 @@ const deleteByHand = async (name) => {
   await page.keyboard.press('Delete')
   await until(async () => (await named(name)) == null && !(await rows()).includes(name), `Delete removes ${name}`)
 }
+// Undo and Redo are rows of the Edit menu in the redesigned frame (the top bar has no buttons).
 const press = async (name) => {
-  const button = kit.getByTestId(`scene-${name}`)
-  await until(() => button.isEnabled(), `${name} is enabled`)
-  await button.click()
+  const row = kit.getByTestId(`scene-cmd-edit.${name}`)
+  await until(async () => {
+    await kit.getByTestId('scene-menu-Edit').click()
+    if (await row.isEnabled()) return true
+    await kit.locator('.kui-app').first().press('Escape')
+    return false
+  }, `${name} is enabled`)
+  await row.click()
 }
 const isEmpty = (summary) => Object.values(summary ?? {}).every((value) => !Array.isArray(value) || value.length === 0)
 let failures = 0

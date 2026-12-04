@@ -1464,7 +1464,8 @@ try {
   }
   await until(async () => JSON.stringify(await shown()) === JSON.stringify({ selected: [chosen.id], frame: 12, grid: false }))
   const wanted = JSON.stringify({ selected: [], frame: 12, grid: false })
-  await kit.getByTestId('scene-save').click()
+  // Saved through the frame's Mod+S: the redesigned top bar has no Save button.
+  await kit.locator('.kui-app').first().press(`${mod}+s`)
   await until(async () => (await page.evaluate(() => window.devHost.files.get('Sample.kscene').version)) > 1)
   const saved = Buffer.from(await page.evaluate(() => Array.from(new Uint8Array(window.devHost.files.get('Sample.kscene').bytes))))
   step('saves a .kscene through the host', saved[0] === 0x50 && saved[1] === 0x4b)

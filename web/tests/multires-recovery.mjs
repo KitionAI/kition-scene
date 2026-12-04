@@ -69,7 +69,8 @@ try {
   assert.deepEqual((await cube()).mesh, rebuilt.mesh)
   assert.deepEqual((await cube()).dimensions, rebuilt.dimensions)
   assert.equal((await details()).undo, undo)
-  await kit.getByTestId('scene-save').click()
+  // Saved through the frame's Mod+S: the redesigned top bar has no Save button.
+  await kit.locator('.kui-app').first().press(`${(await page.evaluate(() => /Mac|iPhone|iPad/i.test(navigator.platform))) ? 'Meta' : 'Control'}+s`)
   await until(async () => (await page.evaluate(() => window.devHost.files.get('Sample.kscene').version)) > 1)
   await page.evaluate(async () => {
     const file = window.devHost.files.get('Sample.kscene')

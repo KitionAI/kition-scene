@@ -92,7 +92,8 @@ try {
   assert.equal(await vertices(), 9)
   if (process.env.KITION_CURVES_SCREENSHOT) await page.screenshot({ path: process.env.KITION_CURVES_SCREENSHOT })
   const saved = await group()
-  await kit.getByTestId('scene-save').click()
+  // Saved through the frame's Mod+S: the redesigned top bar has no Save button.
+  await kit.locator('.kui-app').first().press(`${(await page.evaluate(() => /Mac|iPhone|iPad/i.test(navigator.platform))) ? 'Meta' : 'Control'}+s`)
   await until(async () => (await page.evaluate(() => window.devHost.files.get('Sample.kscene').version)) > 1)
   await page.evaluate(async () => {
     const file = window.devHost.files.get('Sample.kscene')

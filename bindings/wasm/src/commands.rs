@@ -1023,10 +1023,12 @@ fn run_module(doc: &mut SceneDocument, command: &str, params: &Value) -> Option<
 }
 
 /// Whether `command` leaves a transform under way running: its own commands, the view's,
-/// presence, proportional editing's settings, and the agent's preview.
+/// presence, proportional editing's settings, the agent's preview, and the comment threads' list
+/// (the frame reads it again whenever the scene's revision moves, a transform's steps too).
 fn keeps_modal(command: &str) -> bool {
     ["modal.", "view.", "presence.", "cursor.", "transform."].iter().any(|prefix| command.starts_with(prefix))
         || command == "operation.get"
+        || command == "comment.list"
         || command == "mesh.proportional"
         || command == crate::render::RENDER
 }

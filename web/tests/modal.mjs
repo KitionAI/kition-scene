@@ -18,6 +18,8 @@ const gpuArgs = process.platform === 'darwin' ? ['--use-angle=metal', '--enable-
 const browser = await (which === 'webkit' ? webkit : chromium).launch(which === 'webkit' ? {} : { args: gpuArgs })
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
 await context.addInitScript((setting) => window.localStorage.setItem('kition.scene.gl', setting), process.env.KITION_SCENE_GL === 'off' ? 'off' : 'on')
+// The cancel checks compare the unsaved state before and after: autosave stays off.
+await context.addInitScript(() => window.localStorage.setItem('kit.scene.autosave', 'off'))
 const page = await context.newPage()
 const errors = []
 page.on('pageerror', (error) => errors.push(error.message))

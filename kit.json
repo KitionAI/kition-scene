@@ -290,6 +290,10 @@
       "model.save",
       "model.describe",
       "model.batch",
+      "model.liveStart",
+      "model.liveExport",
+      "model.liveReceive",
+      "model.liveAccept",
       "file.identity"
     ]
   },

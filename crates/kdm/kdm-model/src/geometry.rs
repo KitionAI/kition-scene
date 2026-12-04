@@ -33,21 +33,17 @@ const CUT_MASK: u64 = 0xffff << 48;
 /// The bytes the rolling hash covers (a 64-bit gear hash forgets a byte after 64 shifts).
 const WINDOW: usize = 64;
 
+/// The gear hash's word for entry `index`: splitmix64's `index`-th output from a fixed seed.
+fn gear_word(index: usize) -> u64 {
+    let state = 0x6b69_7469_6f6e_7363u64.wrapping_add((index as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+    let mut z = state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
 /// The gear hash's table: 256 fixed pseudo-random words (splitmix64 from a fixed seed).
-const GEAR: [u64; 256] = {
-    let mut table = [0u64; 256];
-    let mut state = 0x6b69_7469_6f6e_7363u64;
-    let mut index = 0;
-    while index < 256 {
-        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        table[index] = z ^ (z >> 31);
-        index += 1;
-    }
-    table
-};
+static GEAR: std::sync::LazyLock<[u64; 256]> = std::sync::LazyLock::new(|| std::array::from_fn(gear_word));
 
 /// Where `bytes` is cut into parts: consecutive ranges covering it (none for no bytes).
 pub fn cuts(bytes: &[u8]) -> Vec<Range<usize>> {
@@ -62,7 +58,8 @@ pub fn cuts(bytes: &[u8]) -> Vec<Range<usize>> {
         let mut end = last;
         let mut hash = 0u64;
         for (at, byte) in bytes.iter().enumerate().take(last).skip(start + MIN_PART - WINDOW) {
-            hash = (hash << 1).wrapping_add(GEAR[usize::from(*byte)]);
+            // A byte indexes the 256-entry table, so `get` always finds its word.
+            hash = (hash << 1).wrapping_add(GEAR.get(usize::from(*byte)).copied().unwrap_or(0));
             if at + 1 >= start + MIN_PART && hash & CUT_MASK == 0 {
                 end = at + 1;
                 break;

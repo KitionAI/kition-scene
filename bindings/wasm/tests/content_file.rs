@@ -263,7 +263,7 @@ fn two_sessions_that_open_the_same_file_and_save_without_editing_write_the_same_
 /// save of the scene opened from it, after an edit too.
 #[test]
 fn an_entry_the_kit_does_not_know_is_written_back() {
-    let mut scene = SceneDocument::create(FILE, 320, 240).unwrap();
+    let scene = SceneDocument::create(FILE, 320, 240).unwrap();
     let mut parts = kition_scene_kscene::read(&scene.save(Some(FILE)).unwrap()).unwrap();
     parts.extra.push(("extensions/notes.txt".into(), b"kept as it came".to_vec()));
     let bytes = kition_scene_kscene::write(&parts).unwrap();

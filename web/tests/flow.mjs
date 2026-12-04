@@ -64,7 +64,9 @@ try {
   step('the viewport paints the cube in its centre', painted, JSON.stringify((await sample()).centre))
   step('the status bar counts the objects', /3 objects/.test(await kit.getByTestId('scene-status').textContent()))
   await kit.getByTestId('scene-menu-File').click()
-  await kit.getByTestId('scene-cmd-file.export').click()
+  // The export dialog is File > Export > More Export Options… (the frame's File menu).
+  await kit.getByTestId('scene-file-export-menu').hover()
+  await kit.getByTestId('scene-file-export-more').click()
   // A scale chosen for PNG must drop out of the USDC command or the engine refuses the export.
   await kit.getByTestId('scene-export-dialog-format').selectOption('png')
   const doubleScale = kit.getByTestId('scene-export-dialog-field-scale-2')

@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- The person's view is written to the host a second after it stops changing, when the document or
+  the page goes away, and after each save (it was written after saves only).
 - Comments: threads on objects or on the whole scene (`comment.list`, `comment.add`, `comment.reply`,
   `comment.edit`, `comment.resolve`, `comment.move`, `comment.delete`), the shared `CommentThread`
   and `Comment` types beside the content, one undo step each, saved with the scene; the frame's

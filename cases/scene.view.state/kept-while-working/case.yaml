@@ -1,0 +1,24 @@
+format: 1
+id: scene.view.state/kept-while-working
+feature: scene.view.state
+intent: >-
+  In the editor, through the development host, with no save happening: a change of the person's
+  view (the current frame, the grid) is not written while it moves, is written to the host a moment
+  after it rests, without a save and without an edit, and comes back when the document opens again.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: web/tests/view-state.mjs
+  license: Apache-2.0
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/view-state.mjs, chromium]
+  - exec:
+      cmd: [node, web/tests/view-state.mjs, webkit]
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+since: "2026-12-03"
+timeout_s: 300
+requires: [chromium, webkit]

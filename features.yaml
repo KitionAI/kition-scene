@@ -480,8 +480,8 @@ features:
     priority: P1
     status: has
     commands: [view.state, view.restore]
-    paths: [crates/formats/kscene/src/lib.rs, bindings/wasm/src/lib.rs, bindings/wasm/tests/content_file.rs, web/src/App.tsx, web/src/main.tsx]
-    cases: [scene.view.state/two-sessions-same-bytes]
+    paths: [crates/formats/kscene/src/lib.rs, bindings/wasm/src/lib.rs, bindings/wasm/tests/content_file.rs, web/src/App.tsx, web/src/main.tsx, web/src/viewState.ts, web/tests/view-state.mjs]
+    cases: [scene.view.state/two-sessions-same-bytes, scene.view.state/kept-while-working]
     since: "2026-11-24"
   - id: scene.view.viewport
     title: "Viewport shading, views and overlays"

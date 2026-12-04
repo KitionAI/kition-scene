@@ -319,8 +319,9 @@ The person's view (the viewport's camera, shading, grid and overlays, the select
 object, the current frame, the UV options) is never in the file either, so two sessions that open
 the same file and save it without an edit write the same bytes. It is the person's view state
 (Kit UI protocol section 7n): the editor reads it with `readViewState` when a document opens and
-puts it back with `view.restore`, and `useKitSession`'s `viewState` option keeps the last
-`view.state` answer with the host after each save. A host without the `view-state` capability
+puts it back with `view.restore`, and writes the last `view.state` answer to the host a second
+after the view stops changing, when the document or the page goes away, and after each save
+(`useKitSession`'s `viewState` option); none of it is an edit. A host without the `view-state` capability
 keeps none: the scene opens with the default view and nothing selected. `view.restore` ignores a
 state whose `v` is not 1 and leaves out objects the scene no longer has. The viewport's size is
 the editor's canvas (`view.resize`), not part of the view state. A file without

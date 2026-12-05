@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Backspace outside a text field is the editor's: it no longer takes a viewer's page Back in
+  WebKit (and the editor with it).
 - Meshes and groomed hair are attachments too: their bytes are cut into parts where the content
   says (16 to 256 KiB), each a `kition-asset:<sha256>` the host's asset store keeps, and the `mesh`
   and `hair` registers hold the parts' manifest. A change carries references only (`blobs` and

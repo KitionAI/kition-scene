@@ -176,6 +176,13 @@ pub fn read_scene(replica: &Replica, blobs: &dyn BlobSource, meshes: &mut MeshCa
             value => parse::<Mat4>(value, "a parent inverse")?,
         };
         object.hidden = field(replica, &id, "hidden").as_bool().unwrap_or(false);
+        object.line_art = match field(replica, &id, "lineArt") {
+            Value::Null => kition_scene_model::LineArtUsage::Include,
+            Value::String(usage) => {
+                kition_scene_model::LineArtUsage::from_name(&usage).ok_or_else(|| format!("damaged: {name}'s line art usage {usage:?} is unknown"))?
+            }
+            _ => return Err(format!("damaged: {name}'s line art usage is not a name")),
+        };
         object.material = key(&field(replica, &id, "material"));
         object.modifiers =
             parse::<Vec<Modifier>>(Value::Array(list(replica, &id, "modifiers", &held::MODIFIER, &name)?), &format!("{name}'s modifiers"))?;

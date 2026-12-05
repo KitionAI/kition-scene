@@ -38,6 +38,13 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - A PNG export can be path-traced (`engine: "trace"`, `traceSamples`, `denoise`), the picture
   rendered shading shows, instead of the viewport's rasteriser; `traceBounces` (8) lets light pass
   glass inside glass.
+- Freestyle lines over path-traced renders (`render.set {freestyle, lineThickness, lineColor,
+  creaseAngle}`, Blender's defaults: 1 px, black, 134.43°): silhouettes, borders against the
+  background, an object passing in front of itself, and creases, found from the geometry through
+  2 × 2 points a pixel and widened to the thickness, before compositing. A sharded render draws the
+  same lines as a whole one. `object.lineArt {objects, usage}` sets an object's Line Art usage:
+  `include`, `occlusionOnly` (it hides lines and gets none: skies, clouds) or `exclude`; it is
+  saved, undone and carried in the replica (`lineArt`).
 - The Layer Weight shader node works: its Fresnel and Facing outputs were never evaluated (it was
   in the add menu, and gave 0), so ink rims and facing ratios came out flat.
 - The denoiser tells emissive surfaces apart: one that only emits had a black albedo guide like

@@ -20,6 +20,7 @@ pub mod bvh;
 mod denoise;
 pub mod glass;
 pub mod lights;
+mod lines;
 pub mod passes;
 pub mod sampling;
 pub mod volume;
@@ -251,6 +252,8 @@ struct World {
     /// Each object's space, for shader groups, and the object it is.
     spaces: Vec<Space>,
     objects: Vec<Id>,
+    /// How each object (by its index in `spaces`) takes part in Freestyle lines.
+    line_art: Vec<kition_scene_model::LineArtUsage>,
     /// The material each material slot is (none for the fallback surface).
     material_ids: Vec<Option<Id>>,
     /// The world's volume.
@@ -290,6 +293,10 @@ pub struct Tracer {
     cursor: usize,
     /// How the picture's light is shown (the scene's colour management).
     display: kition_scene_model::color::ColorManagement,
+    /// Freestyle lines over the finished picture, when the scene draws them.
+    freestyle: Option<kition_scene_model::Freestyle>,
+    /// How much of each pixel the lines cover, worked out once the render is done.
+    line_cover: std::sync::OnceLock<Vec<f32>>,
 }
 
 impl Tracer {
@@ -303,21 +310,36 @@ impl Tracer {
         if count == 0 || index >= count {
             return Err("invalid-params: the shard is not one of the render's".into());
         }
-        let mut tracer = Self::collector(scene, options)?;
-        let camera_id = scene.camera.ok_or("not-allowed: the scene has no camera")?;
-        let (width, height) = (tracer.width, tracer.height);
-        let camera = camera_view(scene, camera_id).ok_or("not-allowed: the scene camera is not a camera")?.fit(width, height, width, height);
-        tracer.world = Some(compile(scene, camera, Some(camera_id), None, true)?);
-        tracer.rows = (index..height).step_by(count as usize).collect();
+        let mut tracer = Self::final_render(scene, options)?;
+        tracer.world = Some(Self::final_world(scene, tracer.width, tracer.height)?);
+        tracer.rows = (index..tracer.height).step_by(count as usize).collect();
         Ok(tracer)
     }
 
     /// A render that traces nothing itself and is made of its shards' sums ([`Tracer::merge`]).
+    /// It keeps the scene's geometry only when it draws Freestyle lines over the picture.
     pub fn collector(scene: &Scene, options: TraceOptions) -> Result<Self, String> {
+        let mut tracer = Self::final_render(scene, options)?;
+        if tracer.freestyle.is_some() {
+            tracer.world = Some(Self::final_world(scene, tracer.width, tracer.height)?);
+        }
+        Ok(tracer)
+    }
+
+    /// A final render of `scene` at its render size, its colour management and its lines.
+    fn final_render(scene: &Scene, options: TraceOptions) -> Result<Self, String> {
         scene.camera.ok_or("not-allowed: the scene has no camera")?;
         let mut tracer = Self::empty(scene.render.width, scene.render.height, options)?;
         tracer.display = scene.render.color_management;
+        tracer.freestyle = scene.render.freestyle.enabled.then_some(scene.render.freestyle);
         Ok(tracer)
+    }
+
+    /// The scene through its camera, for a final render `width` × `height`.
+    fn final_world(scene: &Scene, width: u32, height: u32) -> Result<World, String> {
+        let camera_id = scene.camera.ok_or("not-allowed: the scene has no camera")?;
+        let camera = camera_view(scene, camera_id).ok_or("not-allowed: the scene camera is not a camera")?.fit(width, height, width, height);
+        compile(scene, camera, Some(camera_id), None, true)
     }
 
     fn empty(width: u32, height: u32, options: TraceOptions) -> Result<Self, String> {
@@ -345,6 +367,8 @@ impl Tracer {
             pass: 0,
             cursor: 0,
             display: kition_scene_model::color::ColorManagement::default(),
+            freestyle: None,
+            line_cover: std::sync::OnceLock::new(),
         })
     }
 
@@ -638,7 +662,15 @@ impl Tracer {
                 }
             }
         }
-        if denoise { denoise::atrous(&colour, &albedo, &normal, self.width, self.height) } else { colour }
+        let mut picture = if denoise { denoise::atrous(&colour, &albedo, &normal, self.width, self.height) } else { colour };
+        if let (Some(style), Some(world), true) = (&self.freestyle, &self.world, self.progress().done) {
+            let cover = self.line_cover.get_or_init(|| lines::coverage(world, self.width, self.height, style));
+            let ink = Vec3::from(style.color);
+            for (pixel, share) in picture.iter_mut().zip(cover) {
+                *pixel = pixel.lerp(ink, share.clamp(0.0, 1.0));
+            }
+        }
+        picture
     }
 
     /// The picture so far, as straight-alpha sRGB RGBA8, through the scene's colour management.
@@ -877,6 +909,7 @@ fn compile(
     let mut shading = Vec::new();
     let mut spaces = Vec::new();
     let mut objects = Vec::new();
+    let mut line_art = Vec::new();
     let mut material_ids = Vec::new();
     // Moving triangles, kept apart until the still ones are all in.
     let mut moving_shading: Vec<Shading> = Vec::new();
@@ -904,6 +937,7 @@ fn compile(
         let space = Space::new(world, local.min, local.max);
         spaces.push(space);
         objects.push(object.id);
+        line_art.push(object.line_art);
         let slot = *material_slots.entry(object.material).or_insert_with(|| {
             material_ids.push(object.material);
             let mut data = object.material.and_then(|id| scene.material(id).ok()).map_or_else(MaterialData::fallback, |material| MaterialData {
@@ -1053,6 +1087,7 @@ fn compile(
         still,
         spaces,
         objects,
+        line_art,
         material_ids,
         medium,
         media,

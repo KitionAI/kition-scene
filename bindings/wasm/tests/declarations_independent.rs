@@ -699,7 +699,7 @@ fn every_write_rests_on_what_its_handler_reads() {
     );
     println!("LESS {less:?}");
     println!("MORE {more:?}");
-    assert_eq!(writes.len(), 263, "the write commands read");
+    assert_eq!(writes.len(), 264, "the write commands read");
     assert!(wrong.is_empty(), "{} rows differ from the readings", wrong.len());
 }
 
@@ -873,6 +873,10 @@ const ROWS: &[Row] = &[
     // was: {}
     r("object.hide", r##"{}"##, "selection", &[("$Cube", "hidden", "-")]),
     r("object.hide", r##"{"objects": ["Cube"]}"##, "", &[("$Cube", "hidden,name", "-")]),
+    // object.lineArt: objects else the selection; sets lineArt (replaced).
+    r("object.lineArt", r##"{"objects": ["$Cube"], "usage": "occlusionOnly"}"##, "", &[("$Cube", "lineArt", "-")]),
+    r("object.lineArt", r##"{"usage": "exclude"}"##, "selection", &[("$Cube", "lineArt", "-")]),
+    r("object.lineArt", r##"{"objects": ["Cube"], "usage": "include"}"##, "", &[("$Cube", "lineArt,name", "-")]),
     // object.reveal: objects (only the hidden ones among them) else every hidden object; reads hidden.
     r("object.reveal", r##"{"objects": ["$Cube"]}"##, "", &[("$Cube", "hidden", "-")]),
     r("object.reveal", r##"{"objects": ["Cube"]}"##, "", &[("$Cube", "hidden,name", "-")]),

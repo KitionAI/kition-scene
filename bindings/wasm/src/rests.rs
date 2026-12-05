@@ -290,6 +290,7 @@ const RULES: &[Rule] = &[
     // A rename replaces the name (a lost update otherwise).
     rule(&["object.rename"], Who::Object, &["name"], At::Here, &[]),
     rule(&["object.hide"], Who::Objects, &["hidden"], At::Here, &[]),
+    rule(&["object.lineArt"], Who::Objects, &["lineArt"], At::Here, &[]),
     // object.order moves the object to an index of the scene's objects. The list is held by the
     // insertion window `place::under` gives (a premise on the root's whole `objects` would refuse
     // every insertion elsewhere in the list).

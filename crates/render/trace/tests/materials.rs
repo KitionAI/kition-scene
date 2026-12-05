@@ -102,3 +102,34 @@ fn a_world_image_lights_the_scene() {
     let [r, _, b] = pixel(&image, w, 32, 12);
     assert!(b > r + 20, "the cube's top is lit by the blue sky: {r} {b}");
 }
+
+/// Two lights of one brightness and different hues meet at a line: the denoiser keeps the line
+/// where the undenoised picture has it. An emissive surface reflects nothing, so its albedo guide
+/// is its emission's colour (it was black for both, and the filter averaged across).
+#[test]
+fn the_denoiser_keeps_the_edge_between_two_emissive_surfaces() {
+    let mut scene = small(Scene::starter());
+    let cube = scene.object_named("Cube").unwrap().id;
+    scene.remove_objects(&[cube]).unwrap();
+    for (name, x, emission) in [("Warm", -15.0, Vec3::new(0.9, 0.25, 0.2)), ("Cool", 15.0, Vec3::new(0.2, 0.42, 0.9))] {
+        let plane = scene.add_object(name, ObjectData::Mesh(Primitive::Plane { size: 30.0 }.build().unwrap()));
+        let material = scene.add_material(name);
+        let edit = scene.material_mut(material).unwrap();
+        edit.base_color = [0.0, 0.0, 0.0, 1.0];
+        edit.emission = emission;
+        edit.emission_strength = 1.0;
+        let object = scene.object_mut(plane).unwrap();
+        object.material = Some(material);
+        object.location = Vec3::new(x, 0.0, 0.0);
+    }
+    let (raw, width, height) = render(&scene, options(4)).unwrap();
+    let (denoised, ..) = render(&scene, TraceOptions { denoise: true, ..options(4) }).unwrap();
+    let mut worst = 0u8;
+    for y in 0..height {
+        for x in 0..width {
+            let (a, b) = (pixel(&raw, width, x, y), pixel(&denoised, width, x, y));
+            worst = worst.max((0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap());
+        }
+    }
+    assert!(worst <= 24, "the denoiser moved a pixel by {worst}");
+}

@@ -38,7 +38,18 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - A PNG export can be path-traced (`engine: "trace"`, `traceSamples`, `denoise`), the picture
   rendered shading shows, instead of the viewport's rasteriser; `traceBounces` (8) lets light pass
   glass inside glass.
+- The Layer Weight shader node works: its Fresnel and Facing outputs were never evaluated (it was
+  in the add menu, and gave 0), so ink rims and facing ratios came out flat.
+- The denoiser tells emissive surfaces apart: one that only emits had a black albedo guide like
+  every other, so the filter averaged across their edges (flat, toon or sign-like materials came
+  out smeared). Its guide is now its base colour plus its emission, up to white.
 - The manifest's `exports` entries no longer name a command (K5); `agent.export.command` does.
+- The path tracer's denoiser no longer keeps lone dark or bright speckles: a pixel far off its
+  neighbourhood's median is averaged away at the finest level only, so thin shadows (under a sill,
+  beside a pipe) stay sharp. Seen through glass at low samples.
+- The rendered viewport sharpens: after its quick preview (512 px on the longest side), it traces
+  the viewport again at full resolution, denoised, as Blender's does; any change starts over from
+  the quick preview. A large viewport used to keep the enlarged preview, blocky, for good.
 
 ## 0.1.0
 

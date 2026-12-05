@@ -1308,7 +1308,15 @@ fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direct
     // Glass is the dielectric part's transmission, tinted by the base colour.
     let glass = Dielectric { eta: if entering { ior } else { 1.0 / ior }, roughness: surface.roughness, tint: surface.base };
     let share = (transmission * (1.0 - metallic)).clamp(0.0, 1.0);
-    Some(SurfaceHit { position, geometric, shading, layered: Layered { surface, glass, share }, emission, albedo: surface.base })
+    let albedo = albedo_guide(surface.base, emission);
+    Some(SurfaceHit { position, geometric, shading, layered: Layered { surface, glass, share }, emission, albedo })
+}
+
+/// The colour the denoiser tells surfaces apart by: the base colour, and an emissive surface's
+/// own light (its emission, up to white). A surface that only emits reflects nothing, so by its
+/// base colour every one of them would be black alike, and the filter would average across them.
+fn albedo_guide(base: Vec3, emission: Vec3) -> Vec3 {
+    (base + emission).min(Vec3::ONE)
 }
 
 /// A point just off a surface, on the side `towards` points.

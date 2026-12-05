@@ -101,6 +101,7 @@ enum Op {
     TextureCoordinate,
     GeometryInfo,
     Fresnel,
+    LayerWeight,
     Principled,
     Diffuse,
     Glossy,
@@ -259,6 +260,7 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
         "textureCoordinate" => Op::TextureCoordinate,
         "geometryInfo" => Op::GeometryInfo,
         "fresnel" => Op::Fresnel,
+        "layerWeight" => Op::LayerWeight,
         "principledBsdf" => Op::Principled,
         "diffuseBsdf" => Op::Diffuse,
         "glossyBsdf" => Op::Glossy,
@@ -578,6 +580,17 @@ impl Program {
                 let ior = f(0).max(1e-5);
                 let eta = if point.backfacing { 1.0 / ior } else { ior };
                 outputs.push(Val::F(fresnel(unit(1).dot(point.incoming), eta)));
+            }
+            Op::LayerWeight => {
+                // Blender's Layer Weight: Fresnel of an IOR of 1 / (1 − Blend), and Facing, one
+                // minus |cos| bent by Blend (0.5 leaves it straight).
+                let blend = f(0).clamp(0.0, 1.0 - 1e-5);
+                let cosine = unit(1).dot(point.incoming);
+                let eta = (1.0 - blend).max(1e-5);
+                let eta = if point.backfacing { eta } else { 1.0 / eta };
+                let bend = if blend < 0.5 { 2.0 * blend } else { 0.5 / (1.0 - blend) };
+                outputs.push(Val::F(fresnel(cosine, eta)));
+                outputs.push(Val::F(1.0 - cosine.abs().powf(bend)));
             }
             Op::Principled => {
                 let p = Principled {
@@ -949,6 +962,38 @@ mod tests {
         assert_ne!(first.emission, second.emission);
         assert!(first.emission.x == 0.0 || second.emission.x == 0.0);
         assert!(first.emission.x == 3.0 || second.emission.x == 3.0);
+    }
+
+    #[test]
+    fn layer_weight_facing_rises_towards_the_silhouette() {
+        let scene = Scene::default();
+        // Facing into an emission's strength: 0 seen head-on, near 1 at a grazing angle.
+        let g = group(
+            vec![node(1, "layerWeight", json!({ "Blend": 0.5 })), node(2, "emission", json!({})), node(3, "materialOutput", json!({}))],
+            vec![link(1, "Facing", 2, "Strength"), link(2, "Emission", 3, "Surface")],
+        );
+        let program = Program::new(&scene, &g, &mut Pictures::default());
+        let seen = |incoming: Vec3| {
+            let mut point = Point::at(Vec3::ZERO, Vec3::Z);
+            point.incoming = incoming.normalize();
+            program.eval(&point, &Space::identity()).emission.x
+        };
+        assert!(seen(Vec3::Z).abs() < 1e-5, "head-on");
+        assert!((seen(Vec3::new(1.0, 0.0, 1.0)) - (1.0 - std::f32::consts::FRAC_1_SQRT_2)).abs() < 1e-4, "45°");
+        assert!(seen(Vec3::new(1.0, 0.0, 0.02)) > 0.97, "grazing");
+        // Its Fresnel is the Fresnel node's at an IOR of 1 / (1 − Blend) = 2.
+        let fresnel_of = |kind: &str, values: Value, socket: &str| {
+            let g = group(
+                vec![node(1, kind, values), node(2, "emission", json!({})), node(3, "materialOutput", json!({}))],
+                vec![link(1, socket, 2, "Strength"), link(2, "Emission", 3, "Surface")],
+            );
+            let program = Program::new(&scene, &g, &mut Pictures::default());
+            let mut point = Point::at(Vec3::ZERO, Vec3::Z);
+            point.incoming = Vec3::new(1.0, 0.0, 1.0).normalize();
+            program.eval(&point, &Space::identity()).emission.x
+        };
+        let layer = fresnel_of("layerWeight", json!({ "Blend": 0.5 }), "Fresnel");
+        assert!(layer > 0.0 && (layer - fresnel_of("fresnel", json!({ "IOR": 2.0 }), "Fac")).abs() < 1e-5, "{layer}");
     }
 
     #[test]

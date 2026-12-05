@@ -100,3 +100,53 @@ fn hostile_textures_are_refused_or_skipped() {
     broken["accessors"][texcoord]["count"] = serde_json::json!(100_000);
     assert!(import(broken.to_string().as_bytes(), Format::Gltf).is_err());
 }
+
+/// A .gltf whose buffer and image are files beside it (the common layout: `scene.gltf`,
+/// `scene.bin`, `Textures/paint.png`) reads as the same model as one with them embedded, through
+/// a resolver that reads the folder; without one it is refused, naming the file it needs.
+#[test]
+fn a_gltf_with_separate_files_reads_them_from_its_folder() {
+    use kition_scene_exchange::{import_with, relative_path};
+    let embedded = export(&textured_cube(), Format::Gltf, None).unwrap();
+    let mut json: Value = serde_json::from_slice(&embedded).unwrap();
+    let mut folder: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let decode = |uri: &str| {
+        let data = uri.split_once(";base64,").unwrap().1;
+        let table = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = Vec::new();
+        let clean: Vec<u8> = data.bytes().filter(|byte| *byte != b'=').collect();
+        for chunk in clean.chunks(4) {
+            let mut value = 0u32;
+            for (index, byte) in chunk.iter().enumerate() {
+                value |= (table.iter().position(|item| item == byte).unwrap() as u32) << (18 - 6 * index);
+            }
+            out.extend(value.to_be_bytes().iter().skip(1).take(chunk.len() - 1));
+        }
+        out
+    };
+    let buffer = json["buffers"][0]["uri"].as_str().unwrap().to_owned();
+    folder.insert("scene.bin".into(), decode(&buffer));
+    json["buffers"][0]["uri"] = "scene.bin".into();
+    // The image goes out of the buffer into a file of its own.
+    folder.insert("Textures/paint me.png".into(), png_bytes());
+    json["images"][0] = serde_json::json!({ "name": "paint.png", "uri": "Textures/paint%20me.png" });
+    let separate = serde_json::to_vec(&json).unwrap();
+    let resolve = |path: &str| folder.get(path).cloned();
+    let read = import_with(&separate, Format::Gltf, &resolve).unwrap();
+    let whole = import(&embedded, Format::Gltf).unwrap();
+    let (mut a, mut b) = (Scene::empty(), Scene::empty());
+    place(&mut a, read).unwrap();
+    place(&mut b, whole).unwrap();
+    assert_eq!(first_mesh(&a).positions, first_mesh(&b).positions);
+    assert_eq!(a.images.len(), 1, "the texture came from Textures/paint me.png");
+    assert_eq!(*a.images[0].bytes, png_bytes());
+    // Without the folder the file is refused by the name it needs.
+    let error = import(&separate, Format::Gltf).unwrap_err().to_string();
+    assert!(error.contains("scene.bin"), "{error}");
+    // Only paths inside the folder are asked for.
+    assert_eq!(relative_path("Textures/a%20b.png").as_deref(), Some("Textures/a b.png"));
+    assert_eq!(relative_path("./x/../../etc/passwd"), None);
+    assert_eq!(relative_path("/etc/passwd"), None);
+    assert_eq!(relative_path("https://example.com/a.png"), None);
+    assert_eq!(relative_path("C:/a.png"), None);
+}

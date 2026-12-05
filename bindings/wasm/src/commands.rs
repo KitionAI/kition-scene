@@ -2878,7 +2878,8 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             Ok(json!({ "objects": ids }))
         }
         "file.import" => {
-            let (bytes, format) = match (params::string(params, "path")?, params::string(params, "base64")?) {
+            let path = params::string(params, "path")?;
+            let (bytes, format) = match (path, params::string(params, "base64")?) {
                 (Some(path), _) => {
                     let extension = path.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
                     let format = crate::formats::Exchange::from_extension(&extension)
@@ -2894,7 +2895,14 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 }
                 (None, None) => return Err(bad("give `path` or `base64`")),
             };
-            let imported = format.import(&bytes)?;
+            // A file read from a folder brings the parts it names next to it (a glTF file's .bin and
+            // textures); bytes given inline have no folder.
+            let folder = path.map(|path| path.rsplit_once(['/', '\\']).map_or("", |(folder, _)| folder).to_owned());
+            let resolve = |relative: &str| {
+                let folder = folder.as_deref()?;
+                kition_kit::host::read(&if folder.is_empty() { relative.to_owned() } else { format!("{folder}/{relative}") }).ok()
+            };
+            let imported = format.import_with(&bytes, &resolve)?;
             let ids = kition_scene_exchange::place(&mut doc.scene, imported).map_err(|error| error.to_string())?;
             select_only(doc, ids.clone());
             Ok(json!({ "objects": ids }))

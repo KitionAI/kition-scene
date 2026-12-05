@@ -135,25 +135,34 @@ export function useScenePresence(host: HostConnection, editor: Editor, revision:
     }
   }, [available, doc, revision, peers.length, live])
 
-  // The agent's cursor fades once it has built nothing new for AGENT_LINGER_MS.
-  // The engine's own agent peer (it leaves it out when the host shows the agent itself).
-  const agent = placement?.peers.find((peer) => peer.agent && peer.principal === 'agent')
-  const agentKey = agent ? agent.objects.join(',') : ''
-  const [agentSince, setAgentSince] = useState<{ key: string; at: number }>({ key: '', at: 0 })
+  // Each agent's cursor fades once it has built nothing new for AGENT_LINGER_MS (the engine's
+  // own agent peers; it leaves them out when the host shows the agent itself).
+  const agents = (placement?.peers ?? []).filter((peer) => peer.agent && (peer.principal === 'agent' || peer.principal.startsWith('agent:')))
+  const agentKeys = agents.map((peer) => `${peer.principal}=${peer.objects.join(',')}`).join(';')
+  const seen = useRef(new Map<string, { key: string; at: number }>())
   const [, tick] = useState(0)
   useEffect(() => {
-    if (!agentKey) return
-    setAgentSince({ key: agentKey, at: Date.now() })
+    if (!agentKeys) return
+    const now = Date.now()
+    for (const peer of agents) {
+      const key = peer.objects.join(',')
+      if (seen.current.get(peer.principal)?.key !== key) seen.current.set(peer.principal, { key, at: now })
+    }
+    tick((n) => n + 1)
     const timer = setTimeout(() => tick((n) => n + 1), AGENT_LINGER_MS + 50)
     return () => clearTimeout(timer)
-  }, [agentKey])
-  const agentGone = agent != null && (agentSince.key !== agentKey || Date.now() - agentSince.at > AGENT_LINGER_MS)
-  const placed = (placement?.peers ?? []).filter((peer) => (available || peer === agent) && !(peer === agent && agentGone))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentKeys])
+  const gone = (peer: PlacedPeer) => {
+    const last = seen.current.get(peer.principal)
+    return !last || last.key !== peer.objects.join(',') || Date.now() - last.at > AGENT_LINGER_MS
+  }
+  const placed = (placement?.peers ?? []).filter((peer) => (agents.includes(peer) ? !gone(peer) : available))
   return { live, available, peers: placed, movePointer }
 }
 
 /** How long the agent's cursor stays where it last built. */
-const AGENT_LINGER_MS = 4000
+const AGENT_LINGER_MS = 8000
 
 /** Each object's peers (by key), for the outliner's badges. */
 export function peersByObject(peers: readonly PlacedPeer[]) {

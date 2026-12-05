@@ -321,10 +321,11 @@ pub struct SceneDocument {
     /// The editor states `editor_state` answered lately: `restore_editor_state` puts one of them
     /// back as it is, and checks any other against the scene first (never saved).
     answered: RefCell<Vec<Value>>,
-    /// The objects the agent's last change wrote (KitAgent A20: viewers show the agent as a peer
-    /// of its own), where `presence.place` puts its cursor; a person's change clears it. Kept
-    /// outside the session, which an agent's call context swaps (never saved).
-    pub(crate) agent_focus: BTreeSet<Id>,
+    /// The agents as peers of their own (KitAgent A20): who the agent is now (`presence.agent`)
+    /// and what each one's last change wrote, where `presence.place` puts their cursors; a
+    /// person's change clears them. Kept outside the session, which an agent's call context swaps
+    /// (never saved).
+    pub(crate) agents: commands_presence::AgentPeers,
 }
 
 /// One undo step as the kit recorded it: its label, and what it wrote.
@@ -445,7 +446,7 @@ impl SceneDocument {
             particles: RefCell::default(),
             kept_modes: RefCell::default(),
             answered: RefCell::default(),
-            agent_focus: BTreeSet::new(),
+            agents: commands_presence::AgentPeers::default(),
         };
         let frame = editor.frame.take();
         doc.session.editor = editor;
@@ -665,9 +666,9 @@ impl SceneDocument {
                 }
                 self.replica.model_mut().adopt(after);
                 match agent_wrote {
-                    Some(objects) if !objects.is_empty() => self.agent_focus = objects,
+                    Some(objects) if !objects.is_empty() => self.agents.wrote(objects),
                     Some(_) => {}
-                    None if origin.kind == kition_kit::kdm::OriginKind::Person => self.agent_focus.clear(),
+                    None if origin.kind == kition_kit::kdm::OriginKind::Person => self.agents.focus.clear(),
                     None => {}
                 }
                 commands_physics::tidy(self);

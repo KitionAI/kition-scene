@@ -117,3 +117,29 @@ fn the_agent_is_a_peer_at_what_it_last_built() {
     run(&mut doc, "object.translate", json!({ "objects": ["Box"], "offset": [0, 1, 0] }));
     assert_eq!(agent_peer(&mut doc), None);
 }
+
+/// Several agents on one scene name themselves (`presence.agent`): each gets a cursor of its own,
+/// at what it last built, in its colour; the newest is placed last.
+#[test]
+fn named_agents_each_get_a_cursor() {
+    let mut doc = SceneDocument::open("Room.kscene", &starter()).unwrap();
+    run(&mut doc, "view.resize", json!({ "width": 640, "height": 400 }));
+    let agent = kition_kit::kdm::Origin::agent("agent");
+    let step = |doc: &mut SceneDocument, command: &str, params: Value| doc.execute_as(command, params, &agent).unwrap();
+    step(&mut doc, "presence.agent", json!({ "name": "Agent 1", "color": "#ff5a5f" }));
+    step(&mut doc, "object.addCube", json!({ "name": "West", "location": [-3, 0, 0], "size": 1 }));
+    step(&mut doc, "presence.agent", json!({ "name": "Agent 2" }));
+    step(&mut doc, "object.addCube", json!({ "name": "East", "location": [3, 0, 0], "size": 1 }));
+    let placed = run(&mut doc, "presence.place", json!({}));
+    let agents: Vec<&Value> = placed["peers"].as_array().unwrap().iter().filter(|peer| peer["agent"] == true).collect();
+    assert_eq!(agents.iter().map(|peer| peer["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Agent 1", "Agent 2"]);
+    assert_eq!(agents[0]["color"], "#ff5a5f");
+    assert_eq!(agents[0]["principal"], "agent:Agent 1");
+    assert!(agents[1]["color"].as_str().unwrap().starts_with('#'), "a colour picked from the name");
+    assert!(agents[0]["pointer"][0].as_f64().unwrap() < agents[1]["pointer"][0].as_f64().unwrap(), "West is left of East");
+    // Naming changes nothing in the scene, and a bad name or colour is refused.
+    let revision = doc.inspect().unwrap()["objects"].as_array().unwrap().len();
+    assert!(doc.execute_as("presence.agent", json!({ "name": "" }), &agent).is_err());
+    assert!(doc.execute_as("presence.agent", json!({ "name": "A", "color": "red" }), &agent).is_err());
+    assert_eq!(doc.inspect().unwrap()["objects"].as_array().unwrap().len(), revision);
+}

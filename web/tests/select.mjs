@@ -279,14 +279,19 @@ try {
   await until(async () => (await state()).vertices.length === 0, 'nothing selected')
   // Each box is counted on its own, from a steady count before it to one after it: the X-ray
   // toggles between them repaint as they may, and a slow machine's late repaint of one must not
-  // be counted against a box.
-  const editFrames = await steadyFrames()
+  // be counted against a box. Nor an autosave (a second after the last change, Tab's here): the
+  // kit SDK repaints the software picture after a save, so the scene is saved before each count.
+  const saved = async () => {
+    await page.evaluate(() => window.devHost.connection().save())
+    return steadyFrames()
+  }
+  const editFrames = await saved()
   await dragBox([around[0], around[1]], [around[2], around[3]])
   await until(async () => (await state()).vertices.length === 7, async () => `the box takes the seven vertices that show (${(await state()).vertices})`)
   if (gpu) assert.equal(await steadyFrames(), editFrames, 'an edit mode box drew no software picture')
   await page.keyboard.press('Alt+KeyZ')
   await until(async () => (await state()).xray === true, 'X-ray on')
-  const xrayFrames = await steadyFrames()
+  const xrayFrames = await saved()
   await dragBox([around[0], around[1]], [around[2], around[3]])
   await until(async () => (await state()).vertices.length === 8, 'with X-ray all eight')
   if (gpu) assert.equal(await steadyFrames(), xrayFrames, 'an X-ray box drew no software picture')

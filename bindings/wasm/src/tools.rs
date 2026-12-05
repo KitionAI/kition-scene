@@ -41,7 +41,6 @@ const EDIT_TOOLS: &[&str] = &["loopCut", "knife", "slide"];
 /// Screen pixels of drag for a full slide (factor 1).
 const SLIDE_PIXELS: f64 = 200.0;
 
-
 const ORANGE: [u8; 4] = [241, 88, 0, 255];
 const YELLOW: [u8; 4] = [255, 214, 0, 255];
 

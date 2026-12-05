@@ -321,6 +321,10 @@ pub struct SceneDocument {
     /// The editor states `editor_state` answered lately: `restore_editor_state` puts one of them
     /// back as it is, and checks any other against the scene first (never saved).
     answered: RefCell<Vec<Value>>,
+    /// The objects the agent's last change wrote (KitAgent A20: viewers show the agent as a peer
+    /// of its own), where `presence.place` puts its cursor; a person's change clears it. Kept
+    /// outside the session, which an agent's call context swaps (never saved).
+    pub(crate) agent_focus: BTreeSet<Id>,
 }
 
 /// One undo step as the kit recorded it: its label, and what it wrote.
@@ -441,6 +445,7 @@ impl SceneDocument {
             particles: RefCell::default(),
             kept_modes: RefCell::default(),
             answered: RefCell::default(),
+            agent_focus: BTreeSet::new(),
         };
         let frame = editor.frame.take();
         doc.session.editor = editor;
@@ -642,6 +647,13 @@ impl SceneDocument {
         let version = self.replica.version();
         // What the step writes, for an undo's premises.
         let touched = UndoScope::of(origin.kind).map(|_| rests::Touched::between(&stored, &after));
+        // Where the agent works: the objects its change writes, shown to the person as its cursor.
+        let agent_wrote: Option<BTreeSet<Id>> = match origin.kind {
+            kition_kit::kdm::OriginKind::Agent => {
+                touched.as_ref().map(|touched| touched.ids.iter().copied().filter(|id| after.object(*id).is_ok()).collect())
+            }
+            _ => None,
+        };
         let recorded =
             self.replica.record(&origin, |tx| Ok(write::write_changes_at(tx, &stored, &after, next.map(|next| (key.as_str(), next)), text_start)?));
         match recorded {
@@ -652,6 +664,12 @@ impl SceneDocument {
                     self.blobs.insert(&asset.hash, &asset.bytes)?;
                 }
                 self.replica.model_mut().adopt(after);
+                match agent_wrote {
+                    Some(objects) if !objects.is_empty() => self.agent_focus = objects,
+                    Some(_) => {}
+                    None if origin.kind == kition_kit::kdm::OriginKind::Person => self.agent_focus.clear(),
+                    None => {}
+                }
                 commands_physics::tidy(self);
                 if self.replica.version() != version
                     && let Some(scope) = UndoScope::of(origin.kind)

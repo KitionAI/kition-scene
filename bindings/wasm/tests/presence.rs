@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 use kition_kit::KitDocument;
+use kition_kit::session::KitSessionDocument;
 use kition_scene_kit::SceneDocument;
 use serde_json::{Value, json};
 
@@ -76,4 +77,43 @@ fn edit_mode_shares_the_mesh_and_its_vertices() {
         json!({ "peers": [{ "principal": "u:bob", "name": "Bob", "color": "#e33", "selection": [], "viewport": shared["viewport"] }] }),
     );
     assert_eq!(placed["peers"][0]["vertices"].as_array().unwrap().len(), 2, "{placed}");
+}
+
+/// KitAgent A20: while the agent edits the scene, the person sees it as a peer of its own, its
+/// cursor at what its last change wrote, even from a host that serves no presence. A person's
+/// change takes it away, and a host that shows the agent itself gets no second one.
+#[test]
+fn the_agent_is_a_peer_at_what_it_last_built() {
+    let mut doc = SceneDocument::open("Room.kscene", &starter()).unwrap();
+    run(&mut doc, "view.resize", json!({ "width": 640, "height": 400 }));
+    let agent_peer = |doc: &mut SceneDocument| {
+        let placed = run(doc, "presence.place", json!({}));
+        placed["peers"].as_array().unwrap().iter().find(|peer| peer["agent"] == true).cloned()
+    };
+    assert_eq!(agent_peer(&mut doc), None, "no agent before it edits");
+    let agent = kition_kit::kdm::Origin::agent("agent");
+    doc.execute_as("object.addUvSphere", json!({ "name": "Ball", "location": [0, 0, 1] }), &agent).unwrap();
+    let ball = doc.inspect().unwrap()["objects"].as_array().unwrap().iter().find(|object| object["name"] == "Ball").unwrap()["id"].clone();
+    let peer = agent_peer(&mut doc).expect("the agent shows once it builds");
+    assert_eq!(peer["name"], "Agent");
+    assert_eq!(peer["objects"], json!([ball]));
+    let [x, y] = [peer["pointer"][0].as_f64().unwrap(), peer["pointer"][1].as_f64().unwrap()];
+    assert!((0.0..=640.0).contains(&x) && (0.0..=400.0).contains(&y), "its cursor is in the view: {peer}");
+    // Its next change moves it there.
+    doc.execute_as("object.addCube", json!({ "name": "Box", "location": [3, 0, 0], "size": 1 }), &agent).unwrap();
+    let moved = agent_peer(&mut doc).unwrap();
+    assert_ne!(moved["objects"], peer["objects"]);
+    assert!(moved["pointer"][0].as_f64().unwrap() != x, "{moved}");
+    // A host that shows the agent itself: no second agent.
+    run(
+        &mut doc,
+        "presence.peers",
+        json!({ "peers": [{ "principal": "agent", "name": "Claude", "color": "#7c5cff", "selection": [], "agent": { "origin": "agent" } }] }),
+    );
+    let placed = run(&mut doc, "presence.place", json!({}));
+    assert_eq!(placed["peers"].as_array().unwrap().iter().filter(|peer| peer["agent"] == true).count(), 1);
+    run(&mut doc, "presence.peers", json!({ "peers": [] }));
+    // The person's change takes it away.
+    run(&mut doc, "object.translate", json!({ "objects": ["Box"], "offset": [0, 1, 0] }));
+    assert_eq!(agent_peer(&mut doc), None);
 }

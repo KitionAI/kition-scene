@@ -277,7 +277,41 @@ fn place(doc: &SceneDocument) -> Value {
             })
         })
         .collect();
+    let mut peers = peers;
+    if let Some(agent) = agent_peer(doc, &screen) {
+        peers.push(agent);
+    }
     json!({ "peers": peers, "width": doc.session.width, "height": doc.session.height })
+}
+
+/// The colour of the agent's cursor when no host gives the agent a peer of its own.
+pub const AGENT_COLOR: &str = "#7c5cff";
+
+/// The agent as a peer of its own (KitAgent A20) while it edits this scene: its cursor at the top
+/// of what its last change wrote, named Agent. None when it wrote nothing here yet (or a person
+/// changed the scene since), and none when the host already shows the agent among the peers.
+fn agent_peer(doc: &SceneDocument, screen: &dyn Fn(Vec3) -> Option<[f32; 2]>) -> Option<Value> {
+    if doc.agent_focus.is_empty() || doc.session.presence.peers.iter().any(|peer| peer.agent) {
+        return None;
+    }
+    let ids: Vec<Id> = doc.agent_focus.iter().copied().filter(|id| doc.scene.object(*id).is_ok()).collect();
+    let bounds = doc.scene.bounds(Some(&ids));
+    if ids.is_empty() || bounds.is_empty() {
+        return None;
+    }
+    let top = Vec3::new((bounds.min.x + bounds.max.x) * 0.5, (bounds.min.y + bounds.max.y) * 0.5, bounds.max.z);
+    let pointer = screen(top)?;
+    Some(json!({
+        "principal": "agent",
+        "name": "Agent",
+        "color": AGENT_COLOR,
+        "agent": true,
+        "objects": ids,
+        "editing": Value::Null,
+        "pointer": pointer,
+        "label": pointer,
+        "vertices": [],
+    }))
 }
 
 #[cfg(test)]

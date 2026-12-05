@@ -314,9 +314,18 @@ try {
   await page.keyboard.press('Alt+KeyZ')
   await until(async () => (await state()).xray === true, 'X-ray on')
   const xrayFrames = await steadyFrames()
+  await frame.evaluate(() => {
+    window.__calls.length = 0
+    window.__watching = true
+  })
   await dragBox([around[0], around[1]], [around[2], around[3]])
   await until(async () => (await state()).vertices.length === 8, 'with X-ray all eight')
-  if (gpu) assert.equal(await steadyFrames(), xrayFrames, 'an X-ray box drew no software picture')
+  if (gpu) {
+    const after = await steadyFrames()
+    const why = after === xrayFrames ? '' : JSON.stringify(await frame.evaluate(() => ({ gl: window.sceneGl, calls: window.__calls })))
+    await frame.evaluate(() => (window.__watching = false))
+    assert.equal(after, xrayFrames, `an X-ray box drew no software picture ${why}`)
+  }
   await page.keyboard.press('Alt+KeyZ')
   await until(async () => (await state()).xray === false, 'X-ray off')
   passed('edit mode takes what shows; X-ray takes all')

@@ -1,0 +1,8 @@
+{
+  "name": "kition-scene-city-record",
+  "private": true,
+  "type": "module",
+  "description": "Records the city build in the Kition Scene development page, with six cursors",
+  "scripts": { "record": "node record.mjs --record frames" },
+  "dependencies": { "playwright": "1.59.1" }
+}

@@ -116,8 +116,11 @@ export function useScenePresence(host: HostConnection, editor: Editor, revision:
       current = false
     }
   }, [available, doc, peers, live])
+  // Placed again after every change: the other people's labels follow the view, and the agent
+  // (KitAgent A20) is a peer of the engine's own while it builds, also where the host serves no
+  // presence (Kition's gateway page, the desktop app).
   useEffect(() => {
-    if (live || !available || !doc || !peers.length) return
+    if (live || !doc) return
     let current = true
     void (async () => {
       try {
@@ -132,8 +135,25 @@ export function useScenePresence(host: HostConnection, editor: Editor, revision:
     }
   }, [available, doc, revision, peers.length, live])
 
-  return { live, available, peers: available ? (placement?.peers ?? []) : [], movePointer }
+  // The agent's cursor fades once it has built nothing new for AGENT_LINGER_MS.
+  // The engine's own agent peer (it leaves it out when the host shows the agent itself).
+  const agent = placement?.peers.find((peer) => peer.agent && peer.principal === 'agent')
+  const agentKey = agent ? agent.objects.join(',') : ''
+  const [agentSince, setAgentSince] = useState<{ key: string; at: number }>({ key: '', at: 0 })
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (!agentKey) return
+    setAgentSince({ key: agentKey, at: Date.now() })
+    const timer = setTimeout(() => tick((n) => n + 1), AGENT_LINGER_MS + 50)
+    return () => clearTimeout(timer)
+  }, [agentKey])
+  const agentGone = agent != null && (agentSince.key !== agentKey || Date.now() - agentSince.at > AGENT_LINGER_MS)
+  const placed = (placement?.peers ?? []).filter((peer) => (available || peer === agent) && !(peer === agent && agentGone))
+  return { live, available, peers: placed, movePointer }
 }
+
+/** How long the agent's cursor stays where it last built. */
+const AGENT_LINGER_MS = 4000
 
 /** Each object's peers (by key), for the outliner's badges. */
 export function peersByObject(peers: readonly PlacedPeer[]) {

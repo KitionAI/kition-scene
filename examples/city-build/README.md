@@ -50,8 +50,9 @@ Without an editor open, the same commands build the file headless.
 
 The video shows six cursors, one per district. They are the editor's multiplayer presence, driven
 by `tools/record.mjs` on the editor's development page (a source build of `kition-scene/web`),
-which also records the frames. The installed editor shows the agent's edits live, without a
-cursor for it yet.
+which also records the frames. In the installed editor, from the Scene kit release after 0.1.1,
+the agent shows as one cursor named Agent at what it builds; on 0.1.1 the edits show live, without
+a cursor.
 
 ## The command file
 

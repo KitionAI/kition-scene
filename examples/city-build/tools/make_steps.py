@@ -153,6 +153,9 @@ for label in ordered:
 actions.sort(key=lambda a: (PHASES.index(a["phase"]), a["_rank"]))
 for a in actions:
     del a["_rank"]
+    # Each action names its agent first, so the person's editor shows one cursor per agent.
+    who = AGENTS[a["agent"]]
+    a["steps"].insert(0, {"command": "presence.agent", "params": {"name": who["name"], "color": who["color"]}})
 finish = [{"command": "edit.deselectAll", "params": {}}]
 doc = {"format": "kition-scene-steps/1",
        "title": "A city, planned by an AI, built in 2,954 commands",

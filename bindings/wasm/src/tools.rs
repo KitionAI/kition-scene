@@ -9,7 +9,7 @@
 //! it. While a transform runs, the pointer and the keys go to it. The context-menu key selects
 //! the object under the pointer when it is not selected, before the editor opens its menu.
 //! Picking uses rays (`select.rs`), never the software picture; while the editor's GPU viewport
-//! draws, an event owes the software picture no repaint (`take_damage`).
+//! draws, an event owes the software picture no repaint (`take_damage` answers no pixel).
 
 use glam::Vec3;
 use kition_kit::KitDocument;
@@ -41,9 +41,6 @@ const EDIT_TOOLS: &[&str] = &["loopCut", "knife", "slide"];
 /// Screen pixels of drag for a full slide (factor 1).
 const SLIDE_PIXELS: f64 = 200.0;
 
-/// An area of no document pixel: the software picture owes nothing for an event (the GPU
-/// viewport shows it; the picture is drawn when asked for).
-const NO_PIXELS: ToolDamage = ToolDamage { x0: -2.0, y0: -2.0, x1: -1.0, y1: -1.0 };
 
 const ORANGE: [u8; 4] = [241, 88, 0, 255];
 const YELLOW: [u8; 4] = [255, 214, 0, 255];
@@ -754,7 +751,7 @@ impl KitTools for SceneDocument {
     /// While the editor's GPU viewport draws, an event owes the software picture nothing: it is
     /// drawn when something asks for it (the agent's screenshot, the software viewport).
     fn take_damage(&mut self) -> Option<ToolDamage> {
-        self.gl_shown.then_some(NO_PIXELS)
+        self.gl_shown.then_some(ToolDamage::NONE)
     }
 }
 

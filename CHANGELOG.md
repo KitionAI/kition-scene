@@ -4,6 +4,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- While the GPU viewport shows the picture, a tool's event answers no pixel to repaint (it
+  answered an area off the picture, for which a page in the middle of a render drew the whole
+  software picture again).
 - Backspace outside a text field is the editor's: it no longer takes a viewer's page Back in
   WebKit (and the editor with it).
 - Meshes and groomed hair are attachments too: their bytes are cut into parts where the content

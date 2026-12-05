@@ -280,52 +280,16 @@ try {
   // Each box is counted on its own, from a steady count before it to one after it: the X-ray
   // toggles between them repaint as they may, and a slow machine's late repaint of one must not
   // be counted against a box.
-  // Should a box draw a software picture, the engine calls made meanwhile say who asked for it.
-  await frame.evaluate(() => {
-    const doc = window.kitScene.engine()
-    const calls = (window.__calls = [])
-    for (let o = doc; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
-      for (const name of Object.getOwnPropertyNames(o)) {
-        const call = doc[name]
-        if (name === 'constructor' || typeof call !== 'function' || call.__watched) continue
-        const watched = (...args) => {
-          if (window.__watching && args[0] !== 'softwareFrames') {
-            calls.push(`${name}(${typeof args[0] === 'string' ? args[0] : ''}) ${new Error().stack?.split('\n').slice(2, 6).map((line) => line.trim()).join(' < ')}`)
-          }
-          return call.apply(doc, args)
-        }
-        watched.__watched = true
-        try {
-          doc[name] = watched
-        } catch {}
-      }
-    }
-  })
   const editFrames = await steadyFrames()
-  await frame.evaluate(() => (window.__watching = true))
   await dragBox([around[0], around[1]], [around[2], around[3]])
   await until(async () => (await state()).vertices.length === 7, async () => `the box takes the seven vertices that show (${(await state()).vertices})`)
-  if (gpu) {
-    const after = await steadyFrames()
-    const why = after === editFrames ? '' : JSON.stringify(await frame.evaluate(() => ({ gl: window.sceneGl, calls: window.__calls })))
-    await frame.evaluate(() => (window.__watching = false))
-    assert.equal(after, editFrames, `an edit mode box drew no software picture ${why}`)
-  }
+  if (gpu) assert.equal(await steadyFrames(), editFrames, 'an edit mode box drew no software picture')
   await page.keyboard.press('Alt+KeyZ')
   await until(async () => (await state()).xray === true, 'X-ray on')
   const xrayFrames = await steadyFrames()
-  await frame.evaluate(() => {
-    window.__calls.length = 0
-    window.__watching = true
-  })
   await dragBox([around[0], around[1]], [around[2], around[3]])
   await until(async () => (await state()).vertices.length === 8, 'with X-ray all eight')
-  if (gpu) {
-    const after = await steadyFrames()
-    const why = after === xrayFrames ? '' : JSON.stringify(await frame.evaluate(() => ({ gl: window.sceneGl, calls: window.__calls })))
-    await frame.evaluate(() => (window.__watching = false))
-    assert.equal(after, xrayFrames, `an X-ray box drew no software picture ${why}`)
-  }
+  if (gpu) assert.equal(await steadyFrames(), xrayFrames, 'an X-ray box drew no software picture')
   await page.keyboard.press('Alt+KeyZ')
   await until(async () => (await state()).xray === false, 'X-ray off')
   passed('edit mode takes what shows; X-ray takes all')

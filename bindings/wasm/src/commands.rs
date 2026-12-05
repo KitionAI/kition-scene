@@ -609,7 +609,28 @@ static SPECS: &[Spec] = &[
             ),
             (
                 "samples",
-                serde_json::json!({ "type": "integer", "minimum": 1, "maximum": 4, "default": 2, "description": "Formats: png. Samples per pixel side, 1 to 4 (2)" }),
+                serde_json::json!({ "type": "integer", "minimum": 1, "maximum": 4, "default": 2, "description": "Formats: png. With the fast engine: samples per pixel side, 1 to 4 (2)" }),
+            ),
+            (
+                "engine",
+                serde_json::json!({
+                    "type": "string",
+                    "enum": ["fast", "trace"],
+                    "default": "fast",
+                    "description": "Formats: png. fast draws with the rasteriser the viewport's solid and material views use; trace path-traces light, soft shadows, glass and reflections, as rendered shading draws them (fast)",
+                }),
+            ),
+            (
+                "traceSamples",
+                serde_json::json!({ "type": "integer", "minimum": 1, "maximum": kition_scene_trace::MAX_SAMPLES, "default": 64, "description": "Formats: png. With the trace engine: samples per pixel (64)" }),
+            ),
+            (
+                "denoise",
+                serde_json::json!({ "type": "boolean", "default": true, "description": "Formats: png. With the trace engine: smooth the remaining noise away (true)" }),
+            ),
+            (
+                "traceBounces",
+                serde_json::json!({ "type": "integer", "minimum": 1, "maximum": kition_scene_trace::MAX_BOUNCES, "default": 8, "description": "Formats: png. With the trace engine: the longest light path, in bounces; glass in glass needs 6 or more (8)" }),
             ),
             ("frame", s::number("Formats: png. The frame to render (the current frame when left out)")),
         ])
@@ -1395,9 +1416,11 @@ fn unbase64(text: &str) -> Result<Vec<u8>, String> {
 fn export(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
     let format = params::string(params, "format")?.ok_or_else(|| bad("`format` is required"))?;
     let picture = format == "png";
-    let applies: &[&str] = if picture { &["scale", "samples", "frame"] } else { &["ids"] };
-    if let Some(other) =
-        ["ids", "scale", "samples", "frame"].into_iter().find(|key| params.get(*key).is_some_and(|value| !value.is_null()) && !applies.contains(key))
+    let given = |key: &str| params.get(key).is_some_and(|value| !value.is_null());
+    let applies: &[&str] = if picture { &["scale", "samples", "frame", "engine", "traceSamples", "traceBounces", "denoise"] } else { &["ids"] };
+    if let Some(other) = ["ids", "scale", "samples", "frame", "engine", "traceSamples", "traceBounces", "denoise"]
+        .into_iter()
+        .find(|key| given(key) && !applies.contains(key))
     {
         return Err(bad(format!("`{other}` does not apply to {format}")));
     }
@@ -1406,11 +1429,29 @@ fn export(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
         if !(scale.is_finite() && (0.1..=4.0).contains(&scale)) {
             return Err(bad("`scale` must be between 0.1 and 4"));
         }
-        let samples = params::integer(params, "samples")?.unwrap_or(2);
-        if !(1..=4).contains(&samples) {
-            return Err(bad("`samples` must be between 1 and 4"));
+        let frame = params::number(params, "frame")?;
+        let traced = match params::string(params, "engine")?.unwrap_or("fast") {
+            "fast" => false,
+            "trace" => true,
+            other => return Err(bad(format!("`engine` must be fast or trace, not {other}"))),
+        };
+        let (fast_only, trace_only) = (["samples"], ["traceSamples", "traceBounces", "denoise"]);
+        if let Some(key) = if traced { fast_only.iter().find(|key| given(key)) } else { trace_only.iter().find(|key| given(key)) } {
+            let engine = if traced { "fast" } else { "trace" };
+            return Err(bad(format!("`{key}` applies to the {engine} engine only")));
         }
-        (doc.render_png_scaled(samples, params::number(params, "frame")?, scale)?, "image/png")
+        let png = if traced {
+            let samples = params::integer(params, "traceSamples")?.unwrap_or(64);
+            let bounces = params::integer(params, "traceBounces")?.unwrap_or(8);
+            doc.render_png_traced(samples, bounces, params::boolean(params, "denoise")?.unwrap_or(true), frame, scale)?
+        } else {
+            let samples = params::integer(params, "samples")?.unwrap_or(2);
+            if !(1..=4).contains(&samples) {
+                return Err(bad("`samples` must be between 1 and 4"));
+            }
+            doc.render_png_scaled(samples, frame, scale)?
+        };
+        (png, "image/png")
     } else {
         let exchange = crate::formats::Exchange::from_extension(format)
             .filter(|_| crate::formats::EXPORTS.contains(&format))

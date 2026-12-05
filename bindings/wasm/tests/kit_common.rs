@@ -88,6 +88,37 @@ fn a_png_export_is_the_render_at_its_scale() {
 }
 
 #[test]
+fn a_png_export_can_be_path_traced() {
+    let mut doc = scene();
+    let before = doc.save_file(None).unwrap();
+    let fast = run(&mut doc, "file.export", json!({ "format": "png" }));
+    let traced = run(&mut doc, "file.export", json!({ "format": "png", "engine": "trace", "traceSamples": 4 }));
+    assert_eq!(png_size(&traced), (64, 48));
+    assert_ne!(traced["base64"], fast["base64"], "the trace engine draws its own picture");
+    // The same render is the same picture, and it keeps no render under way.
+    assert_eq!(run(&mut doc, "file.export", json!({ "format": "png", "engine": "trace", "traceSamples": 4 }))["base64"], traced["base64"]);
+    assert!(doc.execute("render.trace.image", json!({})).is_err(), "an export leaves render.trace alone");
+    assert_eq!(png_size(&run(&mut doc, "file.export", json!({ "format": "png", "engine": "trace", "traceSamples": 1, "scale": 0.5 }))), (32, 24));
+    assert_ne!(
+        run(&mut doc, "file.export", json!({ "format": "png", "engine": "trace", "traceSamples": 4, "denoise": false }))["base64"],
+        traced["base64"],
+        "denoise is on by default"
+    );
+    for (params, says) in [
+        (json!({ "format": "png", "engine": "trace", "samples": 2 }), "fast engine only"),
+        (json!({ "format": "png", "traceSamples": 8 }), "trace engine only"),
+        (json!({ "format": "png", "engine": "trace", "traceSamples": 0 }), "between 1 and"),
+        (json!({ "format": "png", "engine": "trace", "traceBounces": 0 }), "between 1 and"),
+        (json!({ "format": "png", "engine": "cycles" }), "fast or trace"),
+        (json!({ "format": "glb", "engine": "trace" }), "does not apply"),
+    ] {
+        let error = doc.execute("file.export", params.clone()).unwrap_err();
+        assert!(error.contains(says), "{params}: {error}");
+    }
+    assert_eq!(doc.save_file(None).unwrap(), before, "exports change nothing");
+}
+
+#[test]
 fn inspect_and_properties_read_the_scene() {
     let mut doc = scene();
     let before = doc.save_file(None).unwrap();

@@ -383,6 +383,8 @@ fn agent_peers(doc: &SceneDocument, screen: &dyn Fn(Vec3) -> Option<[f32; 2]>) -
                 "name": name,
                 "color": focus.color,
                 "agent": true,
+                // Placed by the engine itself, not a peer the host sent: the editor fades it.
+                "engine": true,
                 "objects": ids,
                 "editing": Value::Null,
                 "pointer": pointer,

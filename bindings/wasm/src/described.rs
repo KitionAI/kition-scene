@@ -517,6 +517,9 @@ fn describe(id: &str) -> &'static str {
         "presence.local" => "Shares this person's pointer and selection with collaborators; answers what it shares.",
         "presence.peers" => "Tells the editor where other people's pointers and selections are, for drawing them.",
         "presence.place" => "Answers where to draw other people's pointers in the viewport.",
+        "presence.agent" => {
+            "Names the agent whose steps follow, for its cursor in the person's editor (`name`, `color`); several agents on one scene each name theirs. Changes nothing in the scene."
+        }
         "object.addCurveBezier" => {
             "Adds a Bezier curve at `location` (with rotation, scale and `name`) and answers its name and object id; name it to address it in the same run."
         }
@@ -734,6 +737,7 @@ fn output(id: &str) -> Option<Value> {
         "presence.place" => {
             r#"{"type":"object","additionalProperties":true,"properties":{"height":{"type":"integer"},"peers":{"type":"array"},"width":{"type":"integer"}}}"#
         }
+        "presence.agent" => r#"{"type":"object","additionalProperties":true,"properties":{"name":{"type":"string"},"color":{"type":"string"}}}"#,
         "physics.bakeStep" => {
             r#"{"type":"object","additionalProperties":true,"properties":{"frames":{"type":"integer"},"state":{"type":"string","enum":["none","baking","baked","outdated","failed"]},"total":{"type":"integer"},"error":{"type":"string","description":"Failure detail when state is failed; retry explicitly after correcting settings"}}}"#
         }

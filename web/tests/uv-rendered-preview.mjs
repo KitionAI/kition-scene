@@ -14,6 +14,9 @@ const errors = []
 page.on('pageerror', error => errors.push(error.message))
 const fixture = JSON.parse(await readFile(new URL('../../crates/engine/model/tests/fixtures/unwrap-cases.json', import.meta.url), 'utf8'))[0]
 const run = async (command, params = {}) => (await page.evaluate(({ command, params }) => window.devHost.connection().ai.run([{ command, params }], false), { command, params })).completed[0].result
+// The person's own editor: the UV editor, the drag and Undo below are theirs, and an agent's run
+// keeps an editor state of its own (C3b), so the setup's selection and mode are set as the person.
+const person = (command, params = {}) => page.frames().find(frame => frame.url().includes('index.html')).evaluate(steps => window.kitScene.run(steps), [{ command, params }])
 const layout = () => run('uv.layout', { all: true })
 const until = async (check, message) => {
   const end = Date.now() + 15000
@@ -28,16 +31,16 @@ try {
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 })
   const kit = page.frameLocator('#kit')
   const frame = page.frames().find(frame => frame.url().includes('index.html'))
-  await run('select.objects', { objects: 'Cube' })
-  await run('mesh.setGeometry', { object: 'Cube', positions: fixture.positions, faces: fixture.faces })
-  await run('mode.set', { mode: 'edit' })
-  await run('uv.unwrap', { method: 'minimumStretch' })
-  await run('mesh.select', { vertices: [0, 4] })
-  await run('uv.pin')
-  await run('mesh.select', { vertices: [4] })
-  await run('uv.liveUnwrap', { on: true, method: 'minimumStretch' })
+  await person('select.objects', { objects: 'Cube' })
+  await person('mesh.setGeometry', { object: 'Cube', positions: fixture.positions, faces: fixture.faces })
+  await person('mode.set', { mode: 'edit' })
+  await person('uv.unwrap', { method: 'minimumStretch' })
+  await person('mesh.select', { vertices: [0, 4] })
+  await person('uv.pin')
+  await person('mesh.select', { vertices: [4] })
+  await person('uv.liveUnwrap', { on: true, method: 'minimumStretch' })
   await kit.getByTestId('scene-uv-toggle').click()
-  await run('view.rendered')
+  await person('view.rendered')
   await run('view.renderedStep', { samples: 1, wait: true })
   const before = await layout()
   const xy = id => frame.evaluate(id => {

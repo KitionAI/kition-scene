@@ -123,6 +123,9 @@ fn describe(id: &str) -> &'static str {
         "object.rename" => "Renames `object` (name or id) to `name`.",
         "object.parent" => "Parents `objects` (names or ids; the selection without it) to `parent`, keeping their world transform.",
         "object.clearParent" => "Clears the parent of `objects` (names or ids; the selection without it), keeping their world transform.",
+        "object.lineArt" => {
+            "Sets how `objects` (names or ids; the selection without it) take part in Freestyle lines: `include`, `occlusionOnly` or `exclude`."
+        }
         "object.hide" => "Hides `objects` (names or ids; the selection without it) in the viewport and renders.",
         "object.reveal" => "Shows `objects` (names or ids; the selection without it) again, or every hidden object without it.",
         "object.shadeSmooth" => "Shades the meshes of `objects` (names or ids; the selection without it) smooth.",
@@ -192,7 +195,7 @@ fn describe(id: &str) -> &'static str {
         }
         "world.set" => "Sets the world background color and strength, rotation and volume.",
         "render.set" => {
-            "Sets render width and height, motion blur and shutter, ambient occlusion (on, distance, strength), and colour management (view transform, look, exposure)."
+            "Sets render width and height, motion blur and shutter, ambient occlusion (on, distance, strength), colour management (view transform, look, exposure), and Freestyle lines over path-traced renders (on, thickness, colour, crease angle)."
         }
         "render.image" => {
             "Renders the active camera's view (at `frame`, with `samples`) and answers it as a base64 PNG with its size. Does not change the scene."

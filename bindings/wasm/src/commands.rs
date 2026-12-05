@@ -315,6 +315,18 @@ static SPECS: &[Spec] = &[
     }),
     spec("object.clearParent", "Clear Parent", &["Object", "Parent"], Some("Alt+P"), true, Needs::Selection, targets),
     spec("object.hide", "Hide", &["Object", "Show/Hide"], Some("H"), true, Needs::Selection, targets),
+    spec("object.lineArt", "Line Art Usage", &["Object"], None, true, Needs::Selection, || {
+        s::of(vec![
+            ("objects", s::objects("The objects; the selection when left out")),
+            (
+                "usage",
+                s::required(s::choice(
+                    "How the objects take part in Freestyle lines: include (lines, and they hide the lines behind them), occlusionOnly (they hide lines but get none: skies, clouds), exclude (lines do not see them)",
+                    &kition_scene_model::LineArtUsage::NAMES,
+                )),
+            ),
+        ])
+    }),
     spec("object.reveal", "Show Hidden", &["Object", "Show/Hide"], Some("Alt+H"), true, Needs::ObjectMode, || {
         s::of(vec![("objects", s::objects("The hidden objects to show; every hidden object when left out"))])
     }),
@@ -583,6 +595,10 @@ static SPECS: &[Spec] = &[
             ),
             ("aoStrength", s::number("How much of the occlusion shows, 0 to 4 (1)")),
             ("exposure", s::number("Stops of exposure before the view transform, -32 to 32 (0)")),
+            ("freestyle", s::boolean("Freestyle: draw lines over path-traced renders at silhouettes, borders and creases (off)")),
+            ("lineThickness", s::number("Freestyle lines' width in pixels at the render size, 0 to 64 (1)")),
+            ("lineColor", s::color("Freestyle lines' colour (black)")),
+            ("creaseAngle", s::number("Folds with a dihedral angle below this many degrees are creases and get a line, 0 to 180 (134.43)")),
         ])
     }),
     spec("render.image", "Render Image", &["Render"], Some("F12"), false, Needs::Camera, || {
@@ -2202,6 +2218,16 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             }
             Ok(json!({ "objects": ids }))
         }
+        "object.lineArt" => {
+            let ids = chosen(doc, params)?;
+            let name = params::string(params, "usage")?.ok_or_else(|| bad("`usage` is required"))?;
+            let usage = kition_scene_model::LineArtUsage::from_name(name)
+                .ok_or_else(|| bad(format!("`usage` is include, occlusionOnly or exclude, not {name}")))?;
+            for id in &ids {
+                doc.scene.object_mut(*id).map_err(|error| error.to_string())?.line_art = usage;
+            }
+            Ok(json!({ "objects": ids, "usage": usage.name() }))
+        }
         "object.hide" => {
             let ids = chosen(doc, params)?;
             for id in &ids {
@@ -2845,6 +2871,26 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 }
                 occlusion.strength = strength;
             }
+            let mut lines = doc.scene.render.freestyle;
+            if let Some(on) = params::boolean(params, "freestyle")? {
+                lines.enabled = on;
+            }
+            if let Some(thickness) = params::number(params, "lineThickness")? {
+                lines.thickness = thickness;
+            }
+            if let Some([r, g, b, _]) = params::color(params, "lineColor")? {
+                lines.color = [r, g, b];
+            }
+            if let Some(angle) = params::number(params, "creaseAngle")? {
+                lines.crease_angle = angle;
+            }
+            if !lines.in_range() {
+                return Err(bad(format!(
+                    "`lineThickness` is 0 to {} pixels and `creaseAngle` 0 to 180 degrees",
+                    kition_scene_model::Freestyle::MAX_THICKNESS
+                )));
+            }
+            doc.scene.render.freestyle = lines;
             let display = &mut doc.scene.render.color_management;
             if let Some(view) = params::string(params, "view")? {
                 display.view = kition_scene_model::color::ViewTransform::from_name(view)

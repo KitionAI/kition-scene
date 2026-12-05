@@ -204,6 +204,45 @@ impl ObjectData {
     }
 }
 
+/// How an object takes part in Freestyle lines (Blender's Object ▸ Line Art ▸ Usage).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LineArtUsage {
+    /// It gets lines, and hides the lines behind it.
+    #[default]
+    Include,
+    /// It hides the lines behind it but gets none (a sky, clouds).
+    OcclusionOnly,
+    /// Lines do not see it: they are drawn as if it were not there.
+    Exclude,
+}
+
+impl LineArtUsage {
+    /// The names commands and files use.
+    pub const NAMES: [&'static str; 3] = ["include", "occlusionOnly", "exclude"];
+
+    pub fn is_include(&self) -> bool {
+        *self == Self::Include
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Include => "include",
+            Self::OcclusionOnly => "occlusionOnly",
+            Self::Exclude => "exclude",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "include" => Some(Self::Include),
+            "occlusionOnly" => Some(Self::OcclusionOnly),
+            "exclude" => Some(Self::Exclude),
+            _ => None,
+        }
+    }
+}
+
 /// One object in the scene.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -223,6 +262,9 @@ pub struct Object {
     pub parent_inverse: Mat4,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// How it takes part in Freestyle lines.
+    #[serde(default, skip_serializing_if = "LineArtUsage::is_include")]
+    pub line_art: LineArtUsage,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<Id>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -273,6 +315,7 @@ impl Object {
             parent: None,
             parent_inverse: Mat4::IDENTITY,
             hidden: false,
+            line_art: LineArtUsage::Include,
             material: None,
             modifiers: Vec::new(),
             constraints: Vec::new(),
@@ -801,6 +844,47 @@ pub enum ShutterPosition {
     End,
 }
 
+/// Freestyle: lines drawn over path-traced renders where surfaces end against what is behind them
+/// (silhouettes and borders) and where a surface folds sharper than the crease angle, as Blender's
+/// Render ▸ Freestyle draws them by default.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Freestyle {
+    pub enabled: bool,
+    /// The lines' width in pixels at the render size (1).
+    pub thickness: f32,
+    /// Linear RGB (black).
+    pub color: [f32; 3],
+    /// Where a surface folds to a dihedral angle below this, in degrees, the fold is a crease
+    /// (134.43, Blender's).
+    pub crease_angle: f32,
+}
+
+impl Default for Freestyle {
+    fn default() -> Self {
+        Self { enabled: false, thickness: 1.0, color: [0.0; 3], crease_angle: 134.43 }
+    }
+}
+
+impl Freestyle {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The widest line, in pixels.
+    pub const MAX_THICKNESS: f32 = 64.0;
+
+    /// Whether the settings are in range (a finite width from 0 to the widest, a finite colour, a
+    /// crease angle from 0 to 180 degrees).
+    pub fn in_range(&self) -> bool {
+        self.thickness.is_finite()
+            && (0.0..=Self::MAX_THICKNESS).contains(&self.thickness)
+            && self.color.iter().all(|channel| channel.is_finite() && *channel >= 0.0)
+            && self.crease_angle.is_finite()
+            && (0.0..=180.0).contains(&self.crease_angle)
+    }
+}
+
 /// Motion blur: what moves while the shutter is open is blurred along its path.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -914,6 +998,9 @@ pub struct RenderSettings {
     /// How a final render's light becomes the picture (view transform, look, exposure).
     #[serde(default, skip_serializing_if = "crate::color::ColorManagement::is_default")]
     pub color_management: crate::color::ColorManagement,
+    /// Lines over path-traced renders.
+    #[serde(default, skip_serializing_if = "Freestyle::is_default")]
+    pub freestyle: Freestyle,
 }
 
 fn yes() -> bool {
@@ -935,6 +1022,7 @@ impl Default for RenderSettings {
             motion_blur: MotionBlur::default(),
             ambient_occlusion: AmbientOcclusion::default(),
             color_management: crate::color::ColorManagement::default(),
+            freestyle: Freestyle::default(),
         }
     }
 }
@@ -1399,6 +1487,9 @@ impl Scene {
             || self.render.color_management.exposure.abs() > crate::color::ColorManagement::MAX_EXPOSURE
         {
             return Err(SceneError::InvalidFile("the render exposure is out of range".into()));
+        }
+        if !self.render.freestyle.in_range() {
+            return Err(SceneError::InvalidFile("the Freestyle line settings are out of range".into()));
         }
         if !(self.world.rotation.is_finite() && self.world.strength.is_finite()) {
             return Err(SceneError::InvalidFile("the world's rotation or strength is not a number".into()));

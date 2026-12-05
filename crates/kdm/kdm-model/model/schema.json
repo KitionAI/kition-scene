@@ -25,7 +25,8 @@
         "set.render.sequencer": { "direct": true },
         "set.render.motionBlur": { "direct": true },
         "set.render.ambientOcclusion": { "direct": true },
-        "set.render.colorManagement": { "direct": true }
+        "set.render.colorManagement": { "direct": true },
+        "set.render.freestyle": { "direct": true }
       },
       "fields": {
         "objects": { "kind": "list", "of": "Object" },
@@ -77,6 +78,7 @@
         "set.scale.2": { "direct": true },
         "set.parentInverse": { "direct": true },
         "set.hidden": { "direct": true },
+        "set.lineArt": { "direct": true },
         "set.mesh": { "direct": true },
         "set.hair": { "direct": true },
         "set.data.power": { "direct": true },
@@ -148,6 +150,7 @@
         "parent": { "kind": "integer", "optional": true, "position": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
         "parentInverse": { "kind": "json", "optional": true, "position": true },
         "hidden": { "kind": "boolean", "label": "hidden" },
+        "lineArt": { "kind": "string", "optional": true },
         "material": { "kind": "integer", "optional": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
         "text": { "kind": "text" },
         "bones": { "kind": "list", "of": "Bone" },

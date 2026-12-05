@@ -581,6 +581,26 @@ and [`object.lookAt`](/kits/scene/commands/object.lookAt/) on the camera), then:
   objects, not on the copies an Array modifier makes: lay the row out as separate objects
   ([`edit.duplicate`](/kits/scene/commands/edit.duplicate/) with an `offset`) instead.
 
+### Cel (anime) shading
+
+There is no Shader to RGB node; build flat tones from the normal instead, in a shader group
+([`node.newGroup`](/kits/scene/commands/node.newGroup/) `{tree: "shader", material}`, then
+[`node.addNode`](/kits/scene/commands/node.addNode/) and [`node.link`](/kits/scene/commands/node.link/)):
+
+- Geometry `Normal` → Mapping (`vectorType: "point"`, `Scale` 0.5, `Location` 0.5, `Rotation` the
+  Euler angles in radians that turn the key light's direction onto +Z) → Separate Color `Blue`
+  → Color Ramp (`interpolation: "constant"`; shadow at 0, lit at 0.5) → Emission → Surface.
+- Ink rims on smooth shapes: Layer Weight `Facing` → a constant Color Ramp (black to white at about
+  0.75) → a Mix Shader's `Fac`, between the tones' Emission and a dark Emission. Flat-faced boxes
+  turn whole faces dark this way; leave their rims out.
+- Ink lines: [`render.set`](/kits/scene/commands/render.set/) `{freestyle: true, lineThickness: 2}`
+  draws Freestyle lines over path-traced renders (silhouettes, borders, creases sharper than
+  `creaseAngle`). Give skies and clouds
+  [`object.lineArt`](/kits/scene/commands/object.lineArt/) `{usage: "occlusionOnly"}`: they hide the
+  lines behind them but get none. Freestyle does not show in fast renders or the viewport.
+- Set `render.set {view: "standard"}` so the emission colours come out as given; an emission-only
+  scene needs no lights and converges in a few `traceSamples`.
+
 ### Geometry-node spline types
 
 Use [`node.addNode`](/kits/scene/commands/node.addNode/) `{kind: "setSplineType", values:

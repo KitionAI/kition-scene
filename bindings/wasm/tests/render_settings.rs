@@ -80,3 +80,48 @@ fn the_world_image_is_kept_saved_and_cleared() {
     assert!(doc.execute("world.setImage", json!({ "base64": base64(b"not an image") })).is_err());
     assert!(doc.execute("world.setImage", json!({})).is_err());
 }
+
+#[test]
+fn freestyle_lines_are_render_settings() {
+    let mut doc = starter();
+    let render = |doc: &SceneDocument| doc.inspect().unwrap()["render"].clone();
+    assert_eq!(render(&doc)["freestyle"], false);
+    assert_eq!(render(&doc)["lineThickness"], 1.0);
+    run(&mut doc, "render.set", json!({ "freestyle": true, "lineThickness": 2.5, "lineColor": "#ff0000", "creaseAngle": 120 }));
+    let shown = render(&doc);
+    assert_eq!((shown["freestyle"].clone(), shown["lineThickness"].clone(), shown["creaseAngle"].clone()), (json!(true), json!(2.5), json!(120.0)));
+    assert_eq!(shown["lineColor"], json!([1.0, 0.0, 0.0]));
+    // Out of range is refused, and leaves the settings as they were.
+    for params in [
+        json!({ "lineThickness": -1 }),
+        json!({ "lineThickness": 65 }),
+        json!({ "creaseAngle": 181 }),
+        json!({ "freestyle": false, "creaseAngle": -5 }),
+    ] {
+        assert!(doc.execute("render.set", params.clone()).is_err(), "{params}");
+    }
+    assert_eq!(render(&doc), shown);
+    // Saved with the scene; undone in one step.
+    let reopened = SceneDocument::open("t.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(reopened.inspect().unwrap()["render"], shown);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(render(&doc)["freestyle"], false);
+}
+
+#[test]
+fn line_art_usage_is_an_object_setting() {
+    let mut doc = starter();
+    let usage = |doc: &SceneDocument| {
+        doc.inspect().unwrap()["objects"].as_array().unwrap().iter().find(|object| object["name"] == "Cube").unwrap()["lineArt"].clone()
+    };
+    assert_eq!(usage(&doc), Value::Null, "include is the default and goes unsaid");
+    let answer = run(&mut doc, "object.lineArt", json!({ "objects": ["Cube"], "usage": "occlusionOnly" }));
+    assert_eq!(answer["usage"], "occlusionOnly");
+    assert_eq!(usage(&doc), "occlusionOnly");
+    assert!(doc.execute("object.lineArt", json!({ "objects": ["Cube"], "usage": "hidden" })).is_err());
+    assert!(doc.execute("object.lineArt", json!({ "objects": ["Cube"] })).is_err(), "`usage` is required");
+    let reopened = SceneDocument::open("t.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(reopened.inspect().unwrap()["objects"], doc.inspect().unwrap()["objects"]);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(usage(&doc), Value::Null);
+}

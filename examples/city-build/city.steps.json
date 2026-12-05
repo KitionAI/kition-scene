@@ -372,6 +372,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T063 Slab 0",
@@ -415,6 +422,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T077 Slab 0",
@@ -457,6 +471,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -625,6 +646,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T072 Slab 0",
@@ -668,6 +696,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T064 Slab 0",
@@ -710,6 +745,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -1002,6 +1044,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T061 Slab 0",
@@ -1168,6 +1217,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -1336,6 +1392,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T068 Slab 0",
@@ -1379,6 +1442,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T081 Slab 0",
@@ -1421,6 +1491,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -1713,6 +1790,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T066 Slab 0",
@@ -1880,6 +1964,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T071 Slab 0",
@@ -2046,6 +2137,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -2338,6 +2436,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T076 Slab 0",
@@ -2505,6 +2610,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T098 Slab 0",
@@ -2547,6 +2659,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -2591,6 +2710,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T069 Slab 0",
@@ -2633,6 +2759,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -2801,6 +2934,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T097 Slab 0",
@@ -2844,6 +2984,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T100 Slab 0",
@@ -2886,6 +3033,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -3054,6 +3208,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T070 Slab 0",
@@ -3221,6 +3382,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T087 Slab 0",
@@ -3263,6 +3431,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -3555,6 +3730,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T075 Slab 0",
@@ -3722,6 +3904,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T085 Slab 0",
@@ -3764,6 +3953,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -3808,6 +4004,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T079 Slab 0",
@@ -3851,6 +4054,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T086 Slab 0",
@@ -3893,6 +4103,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -4185,6 +4402,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T058 Slab 0",
@@ -4352,6 +4576,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T088 Slab 0",
@@ -4394,6 +4625,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -4438,6 +4676,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T080 Slab 0",
@@ -4480,6 +4725,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -4524,6 +4776,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T109 Slab 0",
@@ -4566,6 +4825,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -4610,6 +4876,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T056 Slab 0",
@@ -4652,6 +4925,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -4696,6 +4976,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T105 Slab 0",
@@ -4739,6 +5026,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T114 Slab 0",
@@ -4781,6 +5075,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -4949,6 +5250,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T082 Slab 0",
@@ -4991,6 +5299,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -5035,6 +5350,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T104 Slab 0",
@@ -5077,6 +5399,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -5369,6 +5698,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T106 Slab 0",
@@ -5411,6 +5747,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -5703,6 +6046,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T103 Slab 0",
@@ -5994,6 +6344,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T090 Slab 0",
@@ -6036,6 +6393,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -6080,6 +6444,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T108 Slab 0",
@@ -6122,6 +6493,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -6414,6 +6792,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T101 Slab 0",
@@ -6704,6 +7089,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -6996,6 +7388,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T111 Slab 0",
@@ -7287,6 +7686,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T092 Slab 0",
@@ -7330,6 +7736,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T091 Slab 0",
@@ -7372,6 +7785,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -7664,6 +8084,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T120 Slab 0",
@@ -7707,6 +8134,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T119 Slab 0",
@@ -7749,6 +8183,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -8165,6 +8606,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T044 Asphalt 0",
@@ -8393,6 +8841,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -8623,6 +9078,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T052 Asphalt 0",
@@ -8851,6 +9313,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -9081,6 +9550,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T047 Asphalt 0",
@@ -9309,6 +9785,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -9566,6 +10049,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T050 Asphalt 0 Base",
@@ -9821,6 +10311,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -10113,6 +10610,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T043 Asphalt 0",
@@ -10341,6 +10845,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -10598,6 +11109,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T051 Asphalt 0",
@@ -10827,6 +11345,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T055 Asphalt 0",
@@ -11055,6 +11580,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -11312,6 +11844,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T011 Asphalt 0",
@@ -11540,6 +12079,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -11832,6 +12378,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T010 Asphalt 0",
@@ -12061,6 +12614,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T041 Asphalt 0",
@@ -12289,6 +12849,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -12581,6 +13148,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T040 Asphalt 0",
@@ -12809,6 +13383,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -13039,6 +13620,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T028 Asphalt 0",
@@ -13267,6 +13855,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -13559,6 +14154,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T073 Asphalt 0",
@@ -13849,6 +14451,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -14141,6 +14750,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T027 Asphalt 0",
@@ -14369,6 +14985,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -14599,6 +15222,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T035 Asphalt 0",
@@ -14828,6 +15458,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T078 Asphalt 0",
@@ -15056,6 +15693,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -15313,6 +15957,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T030 Asphalt 0",
@@ -15542,6 +16193,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T031 Asphalt 0",
@@ -15770,6 +16428,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -16027,6 +16692,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T025 Asphalt 0",
@@ -16255,6 +16927,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -16485,6 +17164,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T036 Asphalt 0",
@@ -16713,6 +17399,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -16943,6 +17636,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T037 Asphalt 0",
@@ -17172,6 +17872,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T023 Asphalt 0",
@@ -17400,6 +18107,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -17657,6 +18371,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T022 Asphalt 0",
@@ -17885,6 +18606,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -18115,6 +18843,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T000 Asphalt 0",
@@ -18343,6 +19078,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -18573,6 +19315,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T001 Asphalt 0",
@@ -18801,6 +19550,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -19031,6 +19787,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T020 Asphalt 0",
@@ -19259,6 +20022,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -19551,6 +20321,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T017 Asphalt 0",
@@ -19779,6 +20556,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -20009,6 +20793,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T003 Asphalt 0",
@@ -20237,6 +21028,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -20529,6 +21327,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T012 Asphalt 0",
@@ -20757,6 +21562,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -20987,6 +21799,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T005 Asphalt 0",
@@ -21215,6 +22034,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -21445,6 +22271,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T014 Asphalt 0",
@@ -21673,6 +22506,13 @@
     0.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -21903,6 +22743,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T016 Asphalt 0",
@@ -22132,6 +22979,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T063 Ground Floor 1",
@@ -22183,6 +23037,13 @@
     0.25
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -22236,6 +23097,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T063 Floor 2",
@@ -22287,6 +23155,13 @@
     0.65
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -22340,6 +23215,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T077 Floor 9",
@@ -22392,6 +23274,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T072 Ground Floor 1",
@@ -22443,6 +23332,13 @@
     1.25
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -22576,6 +23472,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T077 Ledge 21",
@@ -22708,6 +23611,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T072 Floor 2",
@@ -22759,6 +23669,13 @@
     0.6
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -23215,6 +24132,13 @@
     0.6
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -23854,6 +24778,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCylinder",
      "params": {
       "name": "T063 Drainpipe 17",
@@ -24012,6 +24943,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCylinder",
      "params": {
       "name": "T077 Drainpipe 24",
@@ -24141,6 +25079,13 @@
     1.25
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -24274,6 +25219,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T064 Ground Floor 1",
@@ -24325,6 +25277,13 @@
     0.6
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -24742,6 +25701,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T064 Floor 2",
@@ -24793,6 +25759,13 @@
     1.35
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
     {
      "command": "object.addCylinder",
      "params": {
@@ -24936,6 +25909,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T068 Ground Floor 1",
@@ -24987,6 +25967,13 @@
     0.25
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -25040,6 +26027,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T068 Floor 2",
@@ -25091,6 +26085,13 @@
     0.65
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -25144,6 +26145,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T068 Floor 9",
@@ -25195,6 +26203,13 @@
     1.25
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -25327,6 +26342,13 @@
     0.6
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -25744,6 +26766,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCylinder",
      "params": {
       "name": "T064 Drainpipe 17",
@@ -25886,6 +26915,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T068 Ledge 21",
@@ -26018,6 +27054,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T081 Ledge 14",
@@ -26149,6 +27192,13 @@
     0.6
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -26788,6 +27838,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T081 Window Frame 3",
@@ -27244,6 +28301,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCylinder",
      "params": {
       "name": "T068 Drainpipe 24",
@@ -27373,6 +28437,13 @@
     1.35
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCylinder",
      "params": {
@@ -27532,6 +28603,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T060 Ground Floor 1",
@@ -27583,6 +28661,13 @@
     0.25
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -27636,6 +28721,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T060 Floor 2",
@@ -27687,6 +28779,13 @@
     0.65
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -27740,6 +28839,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T087 Ground Floor 1",
@@ -27791,6 +28897,13 @@
     1.25
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -27924,6 +29037,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T069 Ledge 14",
@@ -28056,6 +29176,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T087 Floor 2",
@@ -28107,6 +29234,13 @@
     0.6
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -28564,6 +29698,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T069 Window Frame 3",
@@ -28980,6 +30121,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T087 Floor 9",
@@ -29031,6 +30179,13 @@
     1.35
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCylinder",
      "params": {
@@ -29190,6 +30345,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCylinder",
      "params": {
       "name": "T069 Drainpipe 17",
@@ -29332,6 +30494,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T085 Garage 1",
@@ -29383,6 +30552,13 @@
     1.65
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -29516,6 +30692,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T059 Ground Floor 1",
@@ -29567,6 +30750,13 @@
     0.25
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -29620,6 +30810,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T086 Ground Floor 1",
@@ -29671,6 +30868,13 @@
     0.6
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -30310,6 +31514,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T059 Floor 2",
@@ -30361,6 +31572,13 @@
     0.65
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -30414,6 +31632,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T086 Floor 2",
@@ -30465,6 +31690,13 @@
     1.75
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCylinder",
      "params": {
@@ -30596,6 +31828,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T059 Floor 9",
@@ -30647,6 +31886,13 @@
     1.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -30700,6 +31946,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T059 Floor 16",
@@ -30751,6 +32004,13 @@
     1.45
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -30804,6 +32064,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T088 Ground Floor 1",
@@ -30855,6 +32122,13 @@
     0.85
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -30948,6 +32222,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T088 Floor 2",
@@ -30999,6 +32280,13 @@
     0.6
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -31082,6 +32370,13 @@
     2.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -31215,6 +32510,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T079 Ledge 28",
@@ -31346,6 +32648,13 @@
     1.25
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -31479,6 +32788,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T085 Roof Vent 6",
@@ -31552,6 +32868,13 @@
     0.6
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -32413,6 +33736,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T079 Window Frame 3",
@@ -33273,6 +34603,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T086 Window Frame 3",
@@ -33729,6 +35066,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCylinder",
      "params": {
       "name": "T059 Drainpipe 31",
@@ -33862,6 +35206,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCylinder",
      "params": {
       "name": "T079 Drainpipe 31",
@@ -33994,6 +35345,13 @@
     1.35
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCylinder",
      "params": {
@@ -34153,6 +35511,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T088 Ledge 14",
@@ -34285,6 +35650,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T084 Garage 1",
@@ -34336,6 +35708,13 @@
     0.6
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -34753,6 +36132,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T056 Ground Floor 1",
@@ -34805,6 +36191,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T083 Garage 1",
@@ -34856,6 +36249,13 @@
     1.35
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCylinder",
      "params": {
@@ -34999,6 +36399,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T056 Floor 2",
@@ -35050,6 +36457,13 @@
     1.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -35103,6 +36517,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T082 Garage 1",
@@ -35154,6 +36575,13 @@
     0.25
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -35207,6 +36635,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T089 Floor 2",
@@ -35258,6 +36693,13 @@
     0.85
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -35351,6 +36793,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T089 Floor 9",
@@ -35402,6 +36851,13 @@
     1.65
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -35535,6 +36991,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T083 Roof 4",
@@ -35627,6 +37090,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T084 Garage Frame 2",
@@ -35710,6 +37180,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T089 Floor 16",
@@ -35761,6 +37238,13 @@
     0.6
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -36400,6 +37884,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T083 Garage Frame 2",
@@ -36483,6 +37974,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T084 Roof Vent 6",
@@ -36556,6 +38054,13 @@
     1.75
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
     {
      "command": "object.addCylinder",
      "params": {
@@ -36687,6 +38192,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T083 Roof Vent 6",
@@ -36760,6 +38272,13 @@
     0.85
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -36852,6 +38371,13 @@
     2.05
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -36985,6 +38511,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T082 Garage Frame 2",
@@ -37067,6 +38600,13 @@
     0.6
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -37928,6 +39468,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T090 Ground Floor 1",
@@ -37979,6 +39526,13 @@
     0.95
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -38053,6 +39607,13 @@
     2.15
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCylinder",
      "params": {
@@ -38187,6 +39748,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T090 Floor 2",
@@ -38238,6 +39806,13 @@
     1.25
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -38370,6 +39945,13 @@
     0.6
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -38787,6 +40369,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T092 Garage 1",
@@ -38838,6 +40427,13 @@
     1.35
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCylinder",
      "params": {
@@ -38981,6 +40577,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T091 Ground Floor 1",
@@ -39033,6 +40636,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T091 Floor 2",
@@ -39084,6 +40694,13 @@
     0.85
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -39177,6 +40794,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T091 Floor 9",
@@ -39228,6 +40852,13 @@
     0.6
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -39312,6 +40943,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T092 Roof Vent 6",
@@ -39385,6 +41023,13 @@
     1.65
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -39517,6 +41162,13 @@
     0.6
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -40156,6 +41808,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCylinder",
      "params": {
       "name": "T091 Drainpipe 24",
@@ -40285,6 +41944,13 @@
     0.35
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCone",
      "params": {
@@ -40530,6 +42196,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCone",
      "params": {
       "name": "T097 Pine 1",
@@ -40773,6 +42446,13 @@
     0.35
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
     {
      "command": "object.addCone",
      "params": {
@@ -41018,6 +42698,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCone",
      "params": {
       "name": "T117 Pine 1",
@@ -41261,6 +42948,13 @@
     0.35
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCone",
      "params": {
@@ -41676,6 +43370,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 6",
+      "color": "#ff7ab6"
+     }
+    },
+    {
      "command": "object.addCone",
      "params": {
       "name": "T118 Pine 1",
@@ -41920,6 +43621,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCone",
      "params": {
       "name": "T105 Pine 1",
@@ -42163,6 +43871,13 @@
     0.35
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
     {
      "command": "object.addCone",
      "params": {
@@ -42578,6 +44293,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCone",
      "params": {
       "name": "T104 Pine 1",
@@ -42822,6 +44544,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCone",
      "params": {
       "name": "T106 Pine 1",
@@ -43065,6 +44794,13 @@
     0.35
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCone",
      "params": {
@@ -43480,6 +45216,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 2",
+      "color": "#ffb400"
+     }
+    },
+    {
      "command": "object.addCone",
      "params": {
       "name": "T108 Pine 1",
@@ -43893,6 +45636,13 @@
     0.35
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
     {
      "command": "object.addCone",
      "params": {
@@ -44308,6 +46058,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 4",
+      "color": "#4f7cff"
+     }
+    },
+    {
      "command": "object.addCone",
      "params": {
       "name": "T119 Pine 1",
@@ -44722,6 +46479,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 1",
+      "color": "#ff5a5f"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T003 Post Foot 7",
@@ -45029,6 +46793,13 @@
     0.5
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 5",
+      "color": "#b45cff"
+     }
+    },
     {
      "command": "object.addCube",
      "params": {
@@ -45338,6 +47109,13 @@
    ],
    "steps": [
     {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
+    {
      "command": "object.addCube",
      "params": {
       "name": "T051 Post Foot 7",
@@ -45645,6 +47423,13 @@
     0.3
    ],
    "steps": [
+    {
+     "command": "presence.agent",
+     "params": {
+      "name": "Agent 3",
+      "color": "#00c2a8"
+     }
+    },
     {
      "command": "object.addCylinder",
      "params": {

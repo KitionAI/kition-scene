@@ -50,9 +50,9 @@ Without an editor open, the same commands build the file headless.
 
 The video shows six cursors, one per district. They are the editor's multiplayer presence, driven
 by `tools/record.mjs` on the editor's development page (a source build of `kition-scene/web`),
-which also records the frames. In the installed editor, from the Scene kit release after 0.1.1,
-the agent shows as one cursor named Agent at what it builds; on 0.1.1 the edits show live, without
-a cursor.
+which also records the frames. From Scene 0.1.2, the installed editor shows the same six cursors:
+each action starts with `presence.agent {name, color}`, so the editor shows its agent's cursor at
+what it builds (KitAgent A20). On 0.1.1 the edits show live, without cursors.
 
 ## The command file
 
@@ -82,8 +82,9 @@ that `scene_run` takes from an agent over MCP, and that the editor runs from its
 ```
 
 - **setup**: materials, sun, sky and camera.
-- **actions**: 255 of them, 2,954 commands in all. Each is one agent's job: the tile or floor it builds,
-  where its cursor goes (`at`, in scene metres) and the commands it runs. The phases run in order:
+- **actions**: 255 of them, 2,954 building commands in all. Each is one agent's job: the tile or floor
+  it builds, where its cursor goes (`at`, in scene metres) and the commands it runs, the first of
+  them `presence.agent`, which names the agent for its cursor. The phases run in order:
   ground, roads, buildings, trees, lamps, fountain.
 - Each action is one `scene_run` call. In an open editor it runs as the agent's edit, so your
   selection and panels stay as they are.

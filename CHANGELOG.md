@@ -33,6 +33,12 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   rows of a menu differ (object, edit, curve, armature, pose, weight paint and sculpt modes); the
   Chinese menus name X-Ray, Overlays and the edge-loop selections in Chinese; an edit saves itself
   (not in a read-only scene). `tests/frame-ui.mjs` checks it.
+- Agents export with `scene_export`: the manifest declares `agent.export`, so a model or a render
+  goes straight to a workspace file instead of base64 in an answer.
+- A PNG export can be path-traced (`engine: "trace"`, `traceSamples`, `denoise`), the picture
+  rendered shading shows, instead of the viewport's rasteriser; `traceBounces` (8) lets light pass
+  glass inside glass.
+- The manifest's `exports` entries no longer name a command (K5); `agent.export.command` does.
 
 ## 0.1.0
 

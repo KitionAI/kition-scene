@@ -26,8 +26,9 @@ The kit's prefix is `scene`. Its tools are:
 
 Every tool takes `path`, the scene's path in the workspace. With `draft: true` your edits go to
 your draft of the scene and leave the file as it is; only the person merges or discards a draft.
-It has no `scene_export` tool: export with a [`file.export`](/kits/scene/commands/file.export/)
-step in `scene_run` (see Exporting, under Common tasks).
+`scene_export` `{path, to, options?}` writes the scene to a new workspace file through
+[`file.export`](/kits/scene/commands/file.export/): a model (`.glb`, `.usdz`, ...) or a PNG render
+(see Exporting, under Common tasks).
 
 ## Addressing and coordinates
 
@@ -310,11 +311,17 @@ lists the choices.
 
 ### Exporting
 
-[`file.export`](/kits/scene/commands/file.export/) `{format}` writes the scene as `glb`, `gltf`,
-`obj`, `stl`, `fbx`, `usda`, `usdc`, `usdz` or `png`: `ids` (object ids or names) exports only those
-objects; a PNG renders through the scene camera (`frame` picks the frame, `scale` multiplies the
-render size, `samples` sets the quality). A parameter that does not apply to the format is refused.
-It answers the file's bytes as `base64` and writes no file in the workspace.
+`scene_export` `{path, to, options}` writes a new file in the workspace; `options` are
+[`file.export`](/kits/scene/commands/file.export/)'s parameters. It writes `glb`, `gltf`, `obj`, `stl`,
+`fbx`, `usda`, `usdc`, `usdz` or `png`: `ids` (object ids or names) exports only those objects; a
+PNG renders through the scene camera (`frame` picks the frame, `scale` multiplies the render size).
+A PNG's `engine` is `fast` (the default: the rasteriser of the solid and material views, `samples`
+1 to 4 per pixel side) or `trace`, the path tracer rendered shading uses, for the final picture:
+soft shadows, glass, reflections and bounced light, `traceSamples` per pixel (64), `denoise`
+(on) and `traceBounces` (8; glass in glass needs 6 or more). A traced 1280 × 720 frame takes seconds to a minute (more for glass); for a shot, export one
+PNG per frame (`frame`) as `shots/Name_0001.png`, `_0002`, ..., and the Motion kit imports the
+sequence. A parameter that does not apply to the format or the engine is refused.
+In `scene_run`, `file.export` answers the file's bytes as `base64` and writes no file.
 [`file.inspect`](/kits/scene/commands/file.inspect/) reads the whole scene without the editor's
 mode, selection and view, and [`file.properties`](/kits/scene/commands/file.properties/) its facts
 (objects by kind, vertices, faces, the frame range, the render size).

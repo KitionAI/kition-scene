@@ -34,9 +34,11 @@ impl Exchange {
         }
     }
 
-    pub fn import(self, bytes: &[u8]) -> Result<Imported, String> {
+    /// Reads the file, its separate parts (a glTF file's buffers and images) through `resolve`
+    /// by their paths relative to its folder.
+    pub fn import_with(self, bytes: &[u8], resolve: kition_scene_exchange::Resolver<'_>) -> Result<Imported, String> {
         match self {
-            Self::Basic(format) => kition_scene_exchange::import(bytes, format),
+            Self::Basic(format) => kition_scene_exchange::import_with(bytes, format, resolve),
             Self::Fbx => kition_scene_fbx::read(bytes),
             Self::Usd | Self::Usdc | Self::Usdz => kition_scene_usd::read(bytes),
         }

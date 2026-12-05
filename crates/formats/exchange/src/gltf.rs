@@ -599,6 +599,32 @@ struct View<'a> {
 struct Document<'a> {
     json: &'a Value,
     buffers: Vec<Vec<u8>>,
+    /// The bytes of a file next to the glTF file, by its URI (none when there is no folder).
+    resolve: Resolver<'a>,
+}
+
+/// Reads a file the glTF file names by a relative URI, when the file came from a folder.
+pub type Resolver<'a> = &'a dyn Fn(&str) -> Option<Vec<u8>>;
+
+/// A relative URI as a path inside the glTF file's folder: percent-decoded, with no scheme, no
+/// absolute path and no `..` step out of the folder.
+pub fn relative_path(uri: &str) -> Option<String> {
+    if uri.contains(':') || uri.starts_with('/') || uri.starts_with('\\') {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(uri.len());
+    let mut rest = uri.bytes();
+    while let Some(byte) = rest.next() {
+        if byte == b'%' {
+            let hex = [rest.next()?, rest.next()?];
+            bytes.push(u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?);
+        } else {
+            bytes.push(byte);
+        }
+    }
+    let path = String::from_utf8(bytes).ok()?.replace('\\', "/");
+    let steps: Vec<&str> = path.split('/').filter(|step| !step.is_empty() && *step != ".").collect();
+    (!steps.is_empty() && !steps.contains(&"..")).then(|| steps.join("/"))
 }
 
 impl Document<'_> {
@@ -728,7 +754,9 @@ impl Document<'_> {
         } else if let Some(uri) = image.get("uri").and_then(Value::as_str) {
             match uri.strip_prefix("data:").and_then(|rest| rest.split_once(";base64,")) {
                 Some((_, data)) => base64::decode(data).ok_or_else(|| invalid(format!("image {source}'s data URI is not base64")))?,
-                None => return Err(invalid(format!("the image {uri} is a separate file; use a .glb or a .gltf with embedded images"))),
+                None => relative_path(uri).and_then(|path| (self.resolve)(&path)).ok_or_else(|| {
+                    invalid(format!("the image {uri} is a separate file that cannot be read; import the file from its folder, or use a .glb or a .gltf with embedded images"))
+                })?,
             }
         } else {
             return Ok(None);
@@ -763,7 +791,7 @@ impl Document<'_> {
     }
 }
 
-fn load_buffers(json: &Value, bin: Option<&[u8]>) -> Result<Vec<Vec<u8>>, SceneError> {
+fn load_buffers(json: &Value, bin: Option<&[u8]>, resolve: Resolver<'_>) -> Result<Vec<Vec<u8>>, SceneError> {
     let mut out = Vec::new();
     for (index, buffer) in json.get("buffers").and_then(Value::as_array).map_or(&[][..], Vec::as_slice).iter().enumerate() {
         let length = usize_of(buffer, "byteLength").ok_or_else(|| invalid(format!("buffer {index} has no length")))?;
@@ -772,7 +800,9 @@ fn load_buffers(json: &Value, bin: Option<&[u8]>) -> Result<Vec<Vec<u8>>, SceneE
                 let (_, data) = uri.split_once(";base64,").ok_or_else(|| invalid(format!("buffer {index}'s data URI is not base64")))?;
                 base64::decode(data).ok_or_else(|| invalid(format!("buffer {index}'s data URI is not valid base64")))?
             }
-            Some(uri) => return Err(invalid(format!("the glTF file needs the external file `{uri}`; use a .glb or a .gltf with embedded buffers"))),
+            Some(uri) => relative_path(uri).and_then(|path| resolve(&path)).ok_or_else(|| {
+                invalid(format!("the glTF file needs the external file `{uri}`, which cannot be read; import the file from its folder, or use a .glb or a .gltf with embedded buffers"))
+            })?,
             None if index == 0 => bin.ok_or_else(|| invalid("the glTF file has no binary chunk"))?.to_vec(),
             None => return Err(invalid(format!("buffer {index} has no data"))),
         };
@@ -1116,7 +1146,9 @@ fn polygon_of(triangles: &[[u32; 3]]) -> Option<Vec<u32>> {
     (polygon.len() == boundary.len() && polygon.len() >= 3).then_some(polygon)
 }
 
-pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
+/// Reads a glTF file whose separate buffers and images `resolve` reads by their paths relative
+/// to the file's folder ([`relative_path`]).
+pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, SceneError> {
     let (json, bin) = split(bytes)?;
     if !json.is_object() {
         return Err(invalid("not a glTF file"));
@@ -1125,7 +1157,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
     if !version.starts_with('2') {
         return Err(invalid("not a glTF 2.0 file"));
     }
-    let document = Document { buffers: load_buffers(&json, bin)?, json: &json };
+    let document = Document { buffers: load_buffers(&json, bin, resolve)?, json: &json, resolve };
     let nodes = document.list("nodes");
     if nodes.len() > MAX_ITEMS {
         return Err(invalid("the file has too many nodes"));

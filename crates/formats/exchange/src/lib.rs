@@ -7,6 +7,7 @@
 
 mod base64;
 mod gltf;
+pub use gltf::{Resolver, relative_path};
 mod obj;
 mod stl;
 
@@ -122,8 +123,14 @@ pub fn export(scene: &Scene, format: Format, only: Option<&[Id]>) -> Result<Vec<
 
 /// Reads a file of `format`.
 pub fn import(bytes: &[u8], format: Format) -> Result<Imported, SceneError> {
+    import_with(bytes, format, &|_| None)
+}
+
+/// Reads a file of `format` whose separate parts (a glTF file's buffers and images) `resolve`
+/// reads by their paths relative to the file's folder.
+pub fn import_with(bytes: &[u8], format: Format, resolve: Resolver<'_>) -> Result<Imported, SceneError> {
     match format {
-        Format::Glb | Format::Gltf => gltf::import(bytes),
+        Format::Glb | Format::Gltf => gltf::import_with(bytes, resolve),
         Format::Obj => obj::import(bytes),
         Format::Stl => stl::import(bytes),
     }

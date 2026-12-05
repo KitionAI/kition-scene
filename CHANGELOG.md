@@ -50,6 +50,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - The rendered viewport sharpens: after its quick preview (512 px on the longest side), it traces
   the viewport again at full resolution, denoised, as Blender's does; any change starts over from
   the quick preview. A large viewport used to keep the enlarged preview, blocky, for good.
+- glTF import reads a file's separate buffers and images (`scene.gltf` with `scene.bin`, a .glb
+  whose texture is `Textures/colormap.png`) from its folder when imported by `path`; URIs are
+  percent-decoded, and absolute paths, `..` and URL schemes are refused. Bytes given as `base64`
+  still need them embedded.
 
 ## 0.1.0
 

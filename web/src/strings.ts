@@ -1239,6 +1239,7 @@ export const PHRASES: Record<string, Record<string, string>> = {
     'Shade Smooth by Angle': '按角度平滑着色',
     Auto: '自动',
     'Shade Flat': '平直着色',
+    'Line Art Usage': '线条画用途',
     Join: '合并',
     'Set Active Camera': '设为活动相机',
     'Look At': '朝向',

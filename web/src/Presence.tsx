@@ -9,6 +9,8 @@ export type PlacedPeer = {
   name: string
   color: string
   agent: boolean
+  /** An agent the engine placed itself (KitAgent A20), not a peer the host sent. */
+  engine?: boolean
   objects: number[]
   editing: number | null
   pointer: [number, number] | null
@@ -119,8 +121,15 @@ export function useScenePresence(host: HostConnection, editor: Editor, revision:
   // Placed again after every change: the other people's labels follow the view, and the agent
   // (KitAgent A20) is a peer of the engine's own while it builds, also where the host serves no
   // presence (Kition's gateway page, the desktop app).
+  // Only when it can show anyone: the host's peers, or the agent's change (editedBy).
+  const agentEdited = (editor.session as { editedBy?: { by?: string } | null }).editedBy?.by === 'agent'
   useEffect(() => {
     if (live || !doc) return
+    if (!((available && peers.length) || agentEdited)) {
+      // Nobody to show: a person's change after the agent's takes its cursors away at once.
+      setPlacement(null)
+      return
+    }
     let current = true
     void (async () => {
       try {
@@ -133,31 +142,24 @@ export function useScenePresence(host: HostConnection, editor: Editor, revision:
     return () => {
       current = false
     }
-  }, [available, doc, revision, peers.length, live])
+  }, [available, doc, revision, peers.length, live, agentEdited])
 
-  // Each agent's cursor fades once it has built nothing new for AGENT_LINGER_MS (the engine's
-  // own agent peers; it leaves them out when the host shows the agent itself).
-  const agents = (placement?.peers ?? []).filter((peer) => peer.agent && (peer.principal === 'agent' || peer.principal.startsWith('agent:')))
+  // The agents' cursors stay while any agent works, and fade together once none has changed the
+  // scene for AGENT_LINGER_MS (the engine's own agent peers; it leaves them out when the host
+  // shows the agent itself). Each one stands where its agent last built.
+  const agents = (placement?.peers ?? []).filter((peer) => peer.engine === true)
   const agentKeys = agents.map((peer) => `${peer.principal}=${peer.objects.join(',')}`).join(';')
-  const seen = useRef(new Map<string, { key: string; at: number }>())
+  const lastAgentChange = useRef(0)
   const [, tick] = useState(0)
   useEffect(() => {
     if (!agentKeys) return
-    const now = Date.now()
-    for (const peer of agents) {
-      const key = peer.objects.join(',')
-      if (seen.current.get(peer.principal)?.key !== key) seen.current.set(peer.principal, { key, at: now })
-    }
+    lastAgentChange.current = Date.now()
     tick((n) => n + 1)
     const timer = setTimeout(() => tick((n) => n + 1), AGENT_LINGER_MS + 50)
     return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentKeys])
-  const gone = (peer: PlacedPeer) => {
-    const last = seen.current.get(peer.principal)
-    return !last || last.key !== peer.objects.join(',') || Date.now() - last.at > AGENT_LINGER_MS
-  }
-  const placed = (placement?.peers ?? []).filter((peer) => (agents.includes(peer) ? !gone(peer) : available))
+  const agentsGone = Date.now() - lastAgentChange.current > AGENT_LINGER_MS
+  const placed = (placement?.peers ?? []).filter((peer) => (agents.includes(peer) ? !agentsGone : available))
   return { live, available, peers: placed, movePointer }
 }
 

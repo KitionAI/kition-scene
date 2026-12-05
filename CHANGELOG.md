@@ -59,9 +59,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   the quick preview. A large viewport used to keep the enlarged preview, blocky, for good.
 - The agent is a peer of its own while it edits (KitAgent A20): a cursor named Agent at the top of
   what its last change wrote, also where the host serves no presence (Kition's gateway page, the
-  desktop app). It fades 8 s after the agent's last change, a person's change takes it away, and a
-  host that shows the agent itself gets no second one. `presence.agent {name, color}` names the
-  agent whose steps follow: several agents on one scene each get a cursor of their own.
+  desktop app). `presence.agent {name, color}` names the agent whose steps follow, so several
+  agents on one scene each get a cursor of their own. The cursors fade together 8 s after the last
+  agent change, a person's change takes them away at once, and a host that shows the agent itself
+  gets no second one.
 - glTF import reads a file's separate buffers and images (`scene.gltf` with `scene.bin`, a .glb
   whose texture is `Textures/colormap.png`) from its folder when imported by `path`; URIs are
   percent-decoded, and absolute paths, `..` and URL schemes are refused. Bytes given as `base64`

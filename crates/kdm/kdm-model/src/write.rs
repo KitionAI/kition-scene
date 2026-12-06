@@ -156,6 +156,7 @@ fn object_fields(object: &Object) -> KdmResult<BTreeMap<&'static str, Value>> {
     fields.insert("parent", object.parent.map_or(Value::Null, Value::from));
     fields.insert("parentInverse", if object.parent_inverse == Mat4::IDENTITY { Value::Null } else { to_json(&object.parent_inverse)? });
     fields.insert("hidden", Value::Bool(object.hidden));
+    fields.insert("lineArt", if object.line_art.is_include() { Value::Null } else { Value::String(object.line_art.name().to_owned()) });
     fields.insert("material", object.material.map_or(Value::Null, Value::from));
     fields.insert(
         "physics",

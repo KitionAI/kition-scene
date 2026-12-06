@@ -21,7 +21,7 @@
   ],
   "id": "kit.scene",
   "name": "Scene",
-  "version": "0.1.1",
+  "version": "0.1.3",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -56,48 +56,39 @@
   "exports": [
     {
       "extension": "glb",
-      "mime": "model/gltf-binary",
-      "command": "file.export"
+      "mime": "model/gltf-binary"
     },
     {
       "extension": "gltf",
-      "mime": "model/gltf+json",
-      "command": "file.export"
+      "mime": "model/gltf+json"
     },
     {
       "extension": "obj",
-      "mime": "model/obj",
-      "command": "file.export"
+      "mime": "model/obj"
     },
     {
       "extension": "stl",
-      "mime": "model/stl",
-      "command": "file.export"
+      "mime": "model/stl"
     },
     {
       "extension": "fbx",
-      "mime": "application/octet-stream",
-      "command": "file.export"
+      "mime": "application/octet-stream"
     },
     {
       "extension": "usda",
-      "mime": "model/vnd.usda",
-      "command": "file.export"
+      "mime": "model/vnd.usda"
     },
     {
       "extension": "usdc",
-      "mime": "application/octet-stream",
-      "command": "file.export"
+      "mime": "application/octet-stream"
     },
     {
       "extension": "usdz",
-      "mime": "model/vnd.usdz+zip",
-      "command": "file.export"
+      "mime": "model/vnd.usdz+zip"
     },
     {
       "extension": "png",
-      "mime": "image/png",
-      "command": "file.export"
+      "mime": "image/png"
     }
   ],
   "imports": [
@@ -269,6 +260,10 @@
     "objectModel": true,
     "layout": false,
     "render": "file.render",
+    "export": {
+      "command": "file.export",
+      "data": "base64"
+    },
     "describe": {
       "noun": "3D scene",
       "fileTypes": ".kscene",

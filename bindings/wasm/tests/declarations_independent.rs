@@ -699,7 +699,7 @@ fn every_write_rests_on_what_its_handler_reads() {
     );
     println!("LESS {less:?}");
     println!("MORE {more:?}");
-    assert_eq!(writes.len(), 263, "the write commands read");
+    assert_eq!(writes.len(), 264, "the write commands read");
     assert!(wrong.is_empty(), "{} rows differ from the readings", wrong.len());
 }
 
@@ -873,6 +873,10 @@ const ROWS: &[Row] = &[
     // was: {}
     r("object.hide", r##"{}"##, "selection", &[("$Cube", "hidden", "-")]),
     r("object.hide", r##"{"objects": ["Cube"]}"##, "", &[("$Cube", "hidden,name", "-")]),
+    // object.lineArt: objects else the selection; sets lineArt (replaced).
+    r("object.lineArt", r##"{"objects": ["$Cube"], "usage": "occlusionOnly"}"##, "", &[("$Cube", "lineArt", "-")]),
+    r("object.lineArt", r##"{"usage": "exclude"}"##, "selection", &[("$Cube", "lineArt", "-")]),
+    r("object.lineArt", r##"{"objects": ["Cube"], "usage": "include"}"##, "", &[("$Cube", "lineArt,name", "-")]),
     // object.reveal: objects (only the hidden ones among them) else every hidden object; reads hidden.
     r("object.reveal", r##"{"objects": ["$Cube"]}"##, "", &[("$Cube", "hidden", "-")]),
     r("object.reveal", r##"{"objects": ["Cube"]}"##, "", &[("$Cube", "hidden,name", "-")]),
@@ -1118,13 +1122,13 @@ const ROWS: &[Row] = &[
     // render.set: the named settings into scene.render (the size check reads the other side).
     // was: {}
     r("render.set", r##"{"width": 640}"##, "", &[("scene", "render", "-")]),
-    // file.import: appends the file's objects/materials/images; keyframes land by scene.timeline fps, objects take their values at the current frame; scene.camera set only when it has none. Gate: object mode (refuses only).
-    // was: {}
-    r("file.import", r##"{"path": "model.glb"}"##, "time", &[("scene", "camera,timeline", "-")]),
-    // was: {}
-    r("file.import", r##"{"base64": "AA==", "format": "obj"}"##, "time", &[("scene", "camera,timeline", "-")]),
-    // was: {}
-    r("file.import", r##"{"path": "model.blend"}"##, "time", &[("scene", "camera,timeline", "-")]),
+    // file.import: appends the file's objects/materials/images; keyframes land by scene.timeline fps, objects take their values at the current frame; scene.camera set only when it has none; the file's animations become actions (names made unique) and a scene with no actions (and no keys) takes the frame range of the keys that play. Gate: object mode (refuses only).
+    // was: {scene camera,timeline}
+    r("file.import", r##"{"path": "model.glb"}"##, "time", &[("scene", "actions,camera,timeline", "-")]),
+    // was: {scene camera,timeline}
+    r("file.import", r##"{"base64": "AA==", "format": "obj"}"##, "time", &[("scene", "actions,camera,timeline", "-")]),
+    // was: {scene camera,timeline}
+    r("file.import", r##"{"path": "model.blend"}"##, "time", &[("scene", "actions,camera,timeline", "-")]),
     // ---- Reading 3: UV, UV edit, images, sculpt, multires ----
     // Correction to reading-3: only the commands_uvedit mutating commands get `elements` in their schema
     // (commands.rs:733-741). For uv.* projections, material.setTexture, modifier.setImage, sculpt.* and
@@ -1639,13 +1643,14 @@ const ROWS: &[Row] = &[
     // was: {$Cube */*}
     r("action.new", r##"{"name": "Act", "object": "Cube"}"##, "", &[("$Cube", "animation,name", "-")]),
     // action.assign: action by name; objects else the SELECTION; replaces the object's own keys (drivers kept and
-    // block channels; tweak only refuses); bone channels need the armature's bones (data).
-    // was: {$Cube */*}
-    r("action.assign", r##"{"objects": ["$Cube"], "action": "Act"}"##, "", &[("$Cube", "animation", "-"), ("scene", "actions", "-")]),
-    // was: {$Cube */*}
-    r("action.assign", r##"{"objects": ["Cube"], "action": "Act"}"##, "", &[("$Cube", "animation,name", "-"), ("scene", "actions", "-")]),
-    // was: {}
-    r("action.assign", r##"{"action": "Act"}"##, "selection", &[("$Cube", "animation", "-"), ("scene", "actions", "-")]),
+    // block channels; tweak only refuses); bone channels need the armature's bones (data), shape key channels a
+    // mesh's shape keys (mesh).
+    // was: {$Cube animation}
+    r("action.assign", r##"{"objects": ["$Cube"], "action": "Act"}"##, "", &[("$Cube", "animation,mesh", "-"), ("scene", "actions", "-")]),
+    // was: {$Cube animation,name}
+    r("action.assign", r##"{"objects": ["Cube"], "action": "Act"}"##, "", &[("$Cube", "animation,mesh,name", "-"), ("scene", "actions", "-")]),
+    // was: {$Cube animation}
+    r("action.assign", r##"{"action": "Act"}"##, "selection", &[("$Cube", "animation,mesh", "-"), ("scene", "actions", "-")]),
     // was: {$Arm */*}
     r("action.assign", r##"{"objects": ["$Arm"], "action": "Act"}"##, "", &[("$Arm", "animation,data", "-"), ("scene", "actions", "-")]),
     // action.remove / action.rename: the action by name; strips, tweaks and Action constraints of every object

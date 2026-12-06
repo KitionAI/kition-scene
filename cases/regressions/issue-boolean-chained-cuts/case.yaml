@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-boolean-chained-cuts
+feature: scene.modifier.stack
+intent: >-
+  Boolean differences stay exact over a chain of cuts: six window cutters (filled, extruded curves,
+  welded) cut from a drum one by one each take the same volume (53.63 → 52.5625, as the reference
+  solver), a sliver an earlier cut left behind is not read as a solid of its own, a cutter of
+  overlapping parts cuts as their union (the eight-arch arcade leaves 1.7361), and operands wound
+  inside out, with cavities, or made from a filled curve with a hole are read as the solid they bound.
+  A boolean that cannot be made says why: `modifier.add` and `modifier.set` answer a `warning`,
+  `scene_check` reports `scene.booleanError`, and `modifier.apply` refuses it with the reason instead
+  of applying it as no change; the Mesh Boolean node's error carries the reason too.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/booleans.rs, bindings/wasm/tests/contract.rs (a_boolean_that_cannot_be_made_warns_is_reported_and_is_not_applied), crates/engine/nodes/src/mesh_ops.rs (a_boolean_that_cannot_be_made_says_why)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: booleans }
+  - cargo-test: { package: kition-scene-kit, test: contract, filter: a_boolean_that_cannot_be_made_warns_is_reported_and_is_not_applied }
+  - cargo-test: { package: kition-scene-nodes, filter: "mesh_ops::tests::a_boolean_that_cannot_be_made_says_why" }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-05"
+timeout_s: 300

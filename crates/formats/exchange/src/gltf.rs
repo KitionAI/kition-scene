@@ -17,6 +17,8 @@ use crate::{Imported, ImportedObject, MAX_ITEMS, base64, chosen, from_y_up, inva
 
 #[path = "gltf_anim.rs"]
 mod anim;
+#[path = "gltf_clips.rs"]
+mod clips;
 #[path = "gltf_skin.rs"]
 mod skin;
 
@@ -54,6 +56,8 @@ struct Writer {
     bin: Vec<u8>,
     views: Vec<Value>,
     accessors: Vec<Value>,
+    /// Animation input accessors by their times' bits (animations share them).
+    times: HashMap<Vec<u32>, usize>,
 }
 
 impl Writer {
@@ -108,13 +112,19 @@ impl Writer {
         self.view(bytes, None)
     }
 
+    /// Indices as 16-bit numbers when every one fits, else 32-bit.
     fn indices(&mut self, values: &[u32]) -> usize {
-        let mut bytes = Vec::with_capacity(values.len() * 4);
+        let short = values.iter().all(|value| *value < u32::from(u16::MAX));
+        let mut bytes = Vec::with_capacity(values.len() * if short { 2 } else { 4 });
         for value in values {
-            bytes.extend(value.to_le_bytes());
+            match u16::try_from(*value) {
+                Ok(small) if short => bytes.extend(small.to_le_bytes()),
+                _ => bytes.extend(value.to_le_bytes()),
+            }
         }
         let view = self.view(&bytes, Some(34963));
-        self.accessors.push(json!({ "bufferView": view, "componentType": UNSIGNED_INT, "count": values.len(), "type": "SCALAR" }));
+        let component = if short { UNSIGNED_SHORT } else { UNSIGNED_INT };
+        self.accessors.push(json!({ "bufferView": view, "componentType": component, "count": values.len(), "type": "SCALAR" }));
         self.accessors.len() - 1
     }
 }
@@ -142,37 +152,53 @@ fn mesh_json(writer: &mut Writer, mesh: &Mesh, name: &str, material: Option<usiz
             sources = (0..mesh.vertex_count()).collect();
             (positions, normals, indices)
         } else {
-            // Every face gets its own corners, with the face's normal (or the vertex's, smooth)
-            // and the corner's texture coordinate (V flipped: glTF's runs down).
+            // Every face corner gets the face's normal (or the vertex's, smooth) and its texture
+            // coordinate (V flipped: glTF's runs down); corners alike in vertex, normal, and
+            // texture coordinate share one written vertex.
             let corner_normals = mesh.corner_normals();
             let mut positions = Vec::new();
             let mut normals = Vec::new();
-            let mut first_corner = Vec::with_capacity(mesh.faces.len());
+            let mut written: HashMap<(u32, [u32; 3], [u32; 2]), u32> = HashMap::new();
+            // The written vertex of each face's corners.
+            let mut corner_vertex: Vec<Vec<u32>> = Vec::with_capacity(mesh.faces.len());
             for (face_index, face) in mesh.faces.iter().enumerate() {
-                first_corner.push(u32::try_from(positions.len()).unwrap_or(u32::MAX));
                 let normal = to_y_up(mesh.face_normal(face));
+                let mut corners = Vec::with_capacity(face.len());
                 for (corner, index) in face.iter().enumerate() {
-                    sources.push(*index);
-                    positions.push(to_y_up(mesh.positions.get(*index as usize).copied().unwrap_or(Vec3::ZERO)));
-                    normals.push(corner_normals.get(face_index).and_then(|list| list.get(corner)).map_or(normal, |normal| to_y_up(*normal)));
-                    if uvs {
+                    let normal = corner_normals.get(face_index).and_then(|list| list.get(corner)).map_or(normal, |normal| to_y_up(*normal));
+                    let uv = if uvs {
                         let uv = mesh.corner_uv(face_index, corner);
-                        coordinates.push(Vec2::new(uv.x, 1.0 - uv.y));
-                    }
+                        Some(Vec2::new(uv.x, 1.0 - uv.y))
+                    } else {
+                        None
+                    };
+                    let bits = |value: f32| if value == 0.0 { 0 } else { value.to_bits() };
+                    let key = (*index, normal.to_array().map(bits), uv.unwrap_or(Vec2::ZERO).to_array().map(bits));
+                    let vertex = *written.entry(key).or_insert_with(|| {
+                        sources.push(*index);
+                        positions.push(to_y_up(mesh.positions.get(*index as usize).copied().unwrap_or(Vec3::ZERO)));
+                        normals.push(normal);
+                        if let Some(uv) = uv {
+                            coordinates.push(uv);
+                        }
+                        u32::try_from(positions.len() - 1).unwrap_or(u32::MAX)
+                    });
+                    corners.push(vertex);
                 }
+                corner_vertex.push(corners);
             }
             let mut indices = Vec::with_capacity(triangles.len() * 3);
             for (triangle, face) in &triangles {
                 let corners = mesh.faces.get(*face as usize).map_or(&[][..], Vec::as_slice);
-                let base = first_corner.get(*face as usize).copied().unwrap_or(0);
-                let lookup: Option<HashMap<u32, u32>> = (corners.len() > 16)
-                    .then(|| corners.iter().enumerate().map(|(slot, index)| (*index, u32::try_from(slot).unwrap_or(0))).collect());
+                let vertices = corner_vertex.get(*face as usize).map_or(&[][..], Vec::as_slice);
+                let lookup: Option<HashMap<u32, usize>> =
+                    (corners.len() > 16).then(|| corners.iter().enumerate().map(|(slot, index)| (*index, slot)).collect());
                 for index in triangle {
                     let slot = match &lookup {
                         Some(map) => map.get(index).copied().unwrap_or(0),
-                        None => corners.iter().position(|corner| corner == index).and_then(|slot| u32::try_from(slot).ok()).unwrap_or(0),
+                        None => corners.iter().position(|corner| corner == index).unwrap_or(0),
                     };
-                    indices.push(base + slot);
+                    indices.push(vertices.get(slot).copied().unwrap_or(0));
                 }
             }
             (positions, normals, indices)
@@ -353,9 +379,15 @@ fn node_transform(node: &mut Map<String, Value>, local: Mat4) {
 
 pub fn export(scene: &Scene, only: Option<&[Id]>, binary: bool) -> Result<Vec<u8>, SceneError> {
     let ids = chosen(scene, only, true)?;
+    // The clips stashed on the objects go out as animations of their own; the keys that play
+    // (the NLA and F-curve modifiers baked into keys on every frame) as `Animation`.
+    let clips = clips::clips(scene, &ids)?;
+    let active = clips::active(scene, &ids);
+    let baked = active.baked_animation()?;
+    let scene = baked.as_ref().unwrap_or(&active);
     let requested: Option<BTreeSet<Id>> = only.map(|ids| ids.iter().copied().collect());
     let index_of: HashMap<Id, usize> = ids.iter().enumerate().map(|(index, id)| (*id, index)).collect();
-    let mut writer = Writer { bin: Vec::new(), views: Vec::new(), accessors: Vec::new() };
+    let mut writer = Writer { bin: Vec::new(), views: Vec::new(), accessors: Vec::new(), times: HashMap::new() };
     let mut nodes: Vec<Value> = Vec::with_capacity(ids.len());
     let mut meshes = Vec::new();
     let mut cameras = Vec::new();
@@ -487,10 +519,22 @@ pub fn export(scene: &Scene, only: Option<&[Id]>, binary: bool) -> Result<Vec<u8
     if !rigs.skins.is_empty() {
         root.insert("skins".into(), Value::Array(rigs.skins.clone()));
     }
-    let objects = anim::export(scene, &ids, &index_of, &mut writer)?;
-    let poses = skin::export_animation(scene, &rigs, &mut writer)?;
-    if let Some(animations) = skin::merge_animations(objects, poses) {
-        root.insert("animations".into(), animations);
+    let mut animations: Vec<Value> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
+    for (name, from) in std::iter::once(("Animation", scene)).chain(clips.iter().map(|clip| (clip.name.as_str(), &clip.scene))) {
+        let mut tracks = anim::export(from, &ids, &index_of, &mut writer)?.unwrap_or_default();
+        if let Some(poses) = skin::export_animation(from, &rigs, &mut writer)? {
+            tracks.extend(poses);
+        }
+        if tracks.channels.is_empty() {
+            continue;
+        }
+        let name = kition_scene_model::scene::unique_name(name, |taken| names.iter().any(|other| other == taken));
+        animations.push(json!({ "name": name, "channels": tracks.channels, "samplers": tracks.samplers }));
+        names.push(name);
+    }
+    if !animations.is_empty() {
+        root.insert("animations".into(), Value::Array(animations));
     }
     while !writer.bin.len().is_multiple_of(4) {
         writer.bin.push(0);
@@ -599,6 +643,32 @@ struct View<'a> {
 struct Document<'a> {
     json: &'a Value,
     buffers: Vec<Vec<u8>>,
+    /// The bytes of a file next to the glTF file, by its URI (none when there is no folder).
+    resolve: Resolver<'a>,
+}
+
+/// Reads a file the glTF file names by a relative URI, when the file came from a folder.
+pub type Resolver<'a> = &'a dyn Fn(&str) -> Option<Vec<u8>>;
+
+/// A relative URI as a path inside the glTF file's folder: percent-decoded, with no scheme, no
+/// absolute path and no `..` step out of the folder.
+pub fn relative_path(uri: &str) -> Option<String> {
+    if uri.contains(':') || uri.starts_with('/') || uri.starts_with('\\') {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(uri.len());
+    let mut rest = uri.bytes();
+    while let Some(byte) = rest.next() {
+        if byte == b'%' {
+            let hex = [rest.next()?, rest.next()?];
+            bytes.push(u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?);
+        } else {
+            bytes.push(byte);
+        }
+    }
+    let path = String::from_utf8(bytes).ok()?.replace('\\', "/");
+    let steps: Vec<&str> = path.split('/').filter(|step| !step.is_empty() && *step != ".").collect();
+    (!steps.is_empty() && !steps.contains(&"..")).then(|| steps.join("/"))
 }
 
 impl Document<'_> {
@@ -728,7 +798,9 @@ impl Document<'_> {
         } else if let Some(uri) = image.get("uri").and_then(Value::as_str) {
             match uri.strip_prefix("data:").and_then(|rest| rest.split_once(";base64,")) {
                 Some((_, data)) => base64::decode(data).ok_or_else(|| invalid(format!("image {source}'s data URI is not base64")))?,
-                None => return Err(invalid(format!("the image {uri} is a separate file; use a .glb or a .gltf with embedded images"))),
+                None => relative_path(uri).and_then(|path| (self.resolve)(&path)).ok_or_else(|| {
+                    invalid(format!("the image {uri} is a separate file that cannot be read; import the file from its folder, or use a .glb or a .gltf with embedded images"))
+                })?,
             }
         } else {
             return Ok(None);
@@ -763,7 +835,7 @@ impl Document<'_> {
     }
 }
 
-fn load_buffers(json: &Value, bin: Option<&[u8]>) -> Result<Vec<Vec<u8>>, SceneError> {
+fn load_buffers(json: &Value, bin: Option<&[u8]>, resolve: Resolver<'_>) -> Result<Vec<Vec<u8>>, SceneError> {
     let mut out = Vec::new();
     for (index, buffer) in json.get("buffers").and_then(Value::as_array).map_or(&[][..], Vec::as_slice).iter().enumerate() {
         let length = usize_of(buffer, "byteLength").ok_or_else(|| invalid(format!("buffer {index} has no length")))?;
@@ -772,7 +844,9 @@ fn load_buffers(json: &Value, bin: Option<&[u8]>) -> Result<Vec<Vec<u8>>, SceneE
                 let (_, data) = uri.split_once(";base64,").ok_or_else(|| invalid(format!("buffer {index}'s data URI is not base64")))?;
                 base64::decode(data).ok_or_else(|| invalid(format!("buffer {index}'s data URI is not valid base64")))?
             }
-            Some(uri) => return Err(invalid(format!("the glTF file needs the external file `{uri}`; use a .glb or a .gltf with embedded buffers"))),
+            Some(uri) => relative_path(uri).and_then(|path| resolve(&path)).ok_or_else(|| {
+                invalid(format!("the glTF file needs the external file `{uri}`, which cannot be read; import the file from its folder, or use a .glb or a .gltf with embedded buffers"))
+            })?,
             None if index == 0 => bin.ok_or_else(|| invalid("the glTF file has no binary chunk"))?.to_vec(),
             None => return Err(invalid(format!("buffer {index} has no data"))),
         };
@@ -993,7 +1067,9 @@ fn import_mesh(document: &Document<'_>, index: usize) -> Result<(Mesh, Option<us
     }
     let (welded, remap) = weld_exact(&positions);
     let map = |index: u32| remap.get(index as usize).copied().unwrap_or(u32::MAX);
-    // Faces split by normal mean flat shading.
+    // Faces split by normal mean flat shading; normals less than a degree apart where a
+    // texture seam splits a smooth surface's vertices are the same normal.
+    let alike = |a: Vec3, b: Vec3| a.normalize_or_zero().dot(b.normalize_or_zero()) >= 1f32.to_radians().cos();
     let mut seen: HashMap<u32, Vec3> = HashMap::new();
     let mut any_normal = false;
     let mut flat = false;
@@ -1002,7 +1078,7 @@ fn import_mesh(document: &Document<'_>, index: usize) -> Result<(Mesh, Option<us
             any_normal = true;
             let target = map(u32::try_from(index).unwrap_or(u32::MAX));
             match seen.get(&target) {
-                Some(other) if !other.abs_diff_eq(*normal, 1e-4) => flat = true,
+                Some(other) if !alike(*other, *normal) => flat = true,
                 Some(_) => {}
                 None => {
                     seen.insert(target, *normal);
@@ -1116,7 +1192,9 @@ fn polygon_of(triangles: &[[u32; 3]]) -> Option<Vec<u32>> {
     (polygon.len() == boundary.len() && polygon.len() >= 3).then_some(polygon)
 }
 
-pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
+/// Reads a glTF file whose separate buffers and images `resolve` reads by their paths relative
+/// to the file's folder ([`relative_path`]).
+pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, SceneError> {
     let (json, bin) = split(bytes)?;
     if !json.is_object() {
         return Err(invalid("not a glTF file"));
@@ -1125,7 +1203,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
     if !version.starts_with('2') {
         return Err(invalid("not a glTF 2.0 file"));
     }
-    let document = Document { buffers: load_buffers(&json, bin)?, json: &json };
+    let document = Document { buffers: load_buffers(&json, bin, resolve)?, json: &json, resolve };
     let nodes = document.list("nodes");
     if nodes.len() > MAX_ITEMS {
         return Err(invalid("the file has too many nodes"));
@@ -1191,8 +1269,8 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
     let mut armature_objects: HashMap<usize, (usize, Mat4, Mat4)> = HashMap::new();
     // (mesh object, skin)
     let mut skinned: Vec<(usize, usize, usize)> = Vec::new();
-    // (mesh node, mesh object, shape key names)
-    let mut morphed: Vec<(usize, usize, Vec<String>)> = Vec::new();
+    // (mesh node, mesh object, shape key names, their values at rest)
+    let mut morphed: Vec<(usize, usize, Vec<String>, Vec<f32>)> = Vec::new();
     // The node each imported object came from, for its animation.
     let mut node_of = Vec::new();
     let mut visited = vec![false; nodes.len()];
@@ -1240,7 +1318,12 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
                 mesh.groups.clear();
             }
             if !mesh.shape_keys.is_empty() {
-                morphed.push((index, out.objects.len(), mesh.shape_keys.iter().map(|key| key.name.clone()).collect()));
+                morphed.push((
+                    index,
+                    out.objects.len(),
+                    mesh.shape_keys.iter().map(|key| key.name.clone()).collect(),
+                    mesh.shape_keys.iter().map(|key| key.value).collect(),
+                ));
             }
             ObjectData::Mesh(mesh)
         } else if let Some(camera) = usize_of(node, "camera") {
@@ -1296,10 +1379,10 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
     }
     // Each skin's bones, on its armature object (made at the origin when its joints hang from
     // no node).
-    let mut armatures: Vec<(skin::Skin, usize, Mat4, kition_scene_model::Armature)> = Vec::new();
+    let mut armatures: Vec<(skin::Skin, usize, Mat4, kition_scene_model::Armature, Option<usize>)> = Vec::new();
     for (index, found) in skins.iter().enumerate() {
-        let (object, scene_world) = match skin_root(found).and_then(|root| armature_objects.get(&root).copied()) {
-            Some((object, _, scene_world)) => (object, scene_world),
+        let (object, scene_world, node) = match skin_root(found).and_then(|root| Some((root, armature_objects.get(&root).copied()?))) {
+            Some((root, (object, _, scene_world))) => (object, scene_world, Some(root)),
             None => {
                 out.objects.push(ImportedObject {
                     name: "Armature".into(),
@@ -1312,7 +1395,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
                     material: None,
                 });
                 node_of.push(usize::MAX);
-                (out.objects.len() - 1, Mat4::IDENTITY)
+                (out.objects.len() - 1, Mat4::IDENTITY, None)
             }
         };
         // Skins sharing an armature node share the armature (the first one's bones).
@@ -1324,11 +1407,11 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
         if let Some(slot) = out.objects.get_mut(object) {
             slot.data = ObjectData::Armature(armature.clone());
         }
-        armatures.push((found.clone(), object, scene_world, armature));
+        armatures.push((found.clone(), object, scene_world, armature, node));
     }
     for (mesh, skin, _) in &skinned {
         let Some(found) = skins.get(*skin) else { continue };
-        let Some((_, rig, _, armature)) = armatures.iter().find(|(other, ..)| other.joints == found.joints).or_else(|| {
+        let Some((_, rig, _, armature, _)) = armatures.iter().find(|(other, ..)| other.joints == found.joints).or_else(|| {
             skin_root(found)
                 .and_then(|root| armature_objects.get(&root))
                 .and_then(|(object, ..)| armatures.iter().find(|(_, other, ..)| other == object))
@@ -1350,9 +1433,52 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
         }
         out.deforms.push((*mesh, *rig));
     }
-    out.animation = anim::import(&document, &node_of, &out.objects)?;
-    out.animation.extend(skin::import_animation(&document, &armatures, &morphed)?);
+    // Each animation is a clip of its own; the first that moves anything plays.
+    let mut budget = 0usize;
+    let targets = |node: usize| morphed.iter().find(|(mesh_node, ..)| *mesh_node == node).map(|(_, _, names, _)| names.len());
+    let clips = anim::read_clips(&document, &targets, &mut budget)?;
+    // The objects each clip animates: by their nodes, their joints, or their weights.
+    spend_on_clips(&mut budget, clips.len(), node_of.len().saturating_add(armatures.len()).saturating_add(morphed.len()))?;
+    let participants: Vec<BTreeSet<usize>> = clips
+        .iter()
+        .map(|clip| {
+            let mut objects: BTreeSet<usize> =
+                node_of.iter().enumerate().filter(|(_, node)| clip.transforms(**node).is_some()).map(|(object, _)| object).collect();
+            for (skin, object, ..) in &armatures {
+                if skin.joints.iter().any(|joint| clip.transforms(*joint).is_some()) {
+                    objects.insert(*object);
+                }
+            }
+            for (node, object, ..) in &morphed {
+                if clip.nodes.get(node).is_some_and(|paths| paths.contains_key("weights")) {
+                    objects.insert(*object);
+                }
+            }
+            objects
+        })
+        .collect();
+    let mut keys = anim::import(&clips, &participants, nodes, &node_of, &out.objects, &mut budget)?;
+    let poses = skin::import_animation(&document, &clips, &participants, &armatures, &morphed, &mut budget)?;
+    for (list, more) in keys.iter_mut().zip(poses) {
+        list.extend(more);
+    }
+    let mut names: Vec<String> = Vec::new();
+    for (clip, channels) in clips.iter().zip(keys) {
+        // Unnamed animations are `Animation`; names are made unique (`walk.001`).
+        let name =
+            kition_scene_model::scene::unique_name(clip.name.as_deref().unwrap_or("Animation"), |taken| names.iter().any(|other| other == taken));
+        names.push(name.clone());
+        if !channels.is_empty() {
+            out.clips.push(crate::ImportedClip { name, channels });
+        }
+    }
+    out.animation = out.clips.first().map(|clip| clip.channels.clone()).unwrap_or_default();
     Ok(out)
+}
+
+/// Counts working out which of `objects` objects each of `clips` clips animates.
+fn spend_on_clips(budget: &mut usize, clips: usize, objects: usize) -> Result<(), SceneError> {
+    anim::spend(budget, clips.saturating_mul(objects))
 }
 
 #[cfg(test)]

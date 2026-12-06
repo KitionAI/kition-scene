@@ -65,6 +65,9 @@ pub fn inspect(doc: &SceneDocument) -> Value {
             if object.hidden {
                 map.insert("hidden".into(), json!(true));
             }
+            if !object.line_art.is_include() {
+                map.insert("lineArt".into(), json!(object.line_art.name()));
+            }
             if let Some(material) = object.material {
                 map.insert("material".into(), json!(material));
             }
@@ -274,6 +277,10 @@ pub fn inspect(doc: &SceneDocument) -> Value {
             "view": scene.render.color_management.view.name(),
             "look": scene.render.color_management.look.name(),
             "exposure": round(scene.render.color_management.exposure),
+            "freestyle": scene.render.freestyle.enabled,
+            "lineThickness": round(scene.render.freestyle.thickness),
+            "lineColor": triple(glam::Vec3::from(scene.render.freestyle.color)),
+            "creaseAngle": round(scene.render.freestyle.crease_angle),
         },
         "units": "metres, Z up, rotations in degrees (XYZ Euler)",
         "mode": { "mode": mode, "object": editing, "proportional": doc.session.proportional.map(crate::commands_model::proportional_json), "select": match doc.session.select_mode { SelectMode::Vertex => "vertex", SelectMode::Edge => "edge", SelectMode::Face => "face" } },

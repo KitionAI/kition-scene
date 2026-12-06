@@ -81,3 +81,162 @@ fn curves_and_texts_go_out_to_fbx_and_usda_as_meshes() {
         assert!(back.iter().any(|object| object["mesh"]["faces"].as_u64().unwrap_or(0) > 0), "{format}: the text's faces came back");
     }
 }
+
+fn unbase64(text: &str) -> Vec<u8> {
+    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let (mut bits, mut count, mut out) = (0u32, 0, Vec::new());
+    for byte in text.bytes().filter(|byte| *byte != b'=') {
+        bits = (bits << 6) | TABLE.iter().position(|item| *item == byte).unwrap() as u32;
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            out.push((bits >> count) as u8);
+        }
+    }
+    out
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let triple = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let bits = (u32::from(triple[0]) << 16) | (u32::from(triple[1]) << 8) | u32::from(triple[2]);
+        for slot in 0..4 {
+            out.push(if slot <= chunk.len() { TABLE[((bits >> (18 - 6 * slot)) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+
+/// The JSON chunk of an exported GLB answer.
+fn glb_json(answer: &Value) -> Value {
+    let bytes = unbase64(answer["base64"].as_str().unwrap());
+    let length = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    serde_json::from_slice(&bytes[20..20 + length]).unwrap()
+}
+
+fn node_names(json: &Value) -> Vec<String> {
+    json["nodes"].as_array().unwrap().iter().map(|node| node["name"].as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn exporting_a_parent_takes_its_descendants_only_when_asked() {
+    let mut doc = doc();
+    run(&mut doc, "object.addEmpty", json!({ "name": "Holder" }));
+    run(&mut doc, "object.addCube", json!({ "name": "Kid", "location": [2, 0, 0] }));
+    run(&mut doc, "object.addCube", json!({ "name": "Grandkid", "location": [4, 0, 0] }));
+    run(&mut doc, "object.parent", json!({ "objects": ["Kid"], "parent": "Holder" }));
+    run(&mut doc, "object.parent", json!({ "objects": ["Grandkid"], "parent": "Kid" }));
+    // An empty alone is nothing to export: refused, naming the way to take its children.
+    let error = doc.execute("file.export", json!({ "format": "glb", "ids": ["Holder"] })).unwrap_err();
+    assert!(error.starts_with("invalid-params") && error.contains("includeChildren"), "{error}");
+    let answer = run(&mut doc, "file.export", json!({ "format": "glb", "ids": ["Holder"], "includeChildren": true }));
+    let json = glb_json(&answer);
+    assert_eq!(node_names(&json), ["Holder", "Kid", "Grandkid"]);
+    assert_eq!(json["meshes"].as_array().unwrap().len(), 2);
+    // Without it, a child alone goes out with its ancestors as plain nodes, as before.
+    let answer = run(&mut doc, "file.export", json!({ "format": "glb", "ids": ["Kid"] }));
+    assert_eq!(glb_json(&answer)["meshes"].as_array().unwrap().len(), 1);
+    // Other formats take it too; without `ids` it is refused.
+    run(&mut doc, "file.export", json!({ "format": "obj", "ids": ["Holder"], "includeChildren": true }));
+    let error = doc.execute("file.export", json!({ "format": "glb", "includeChildren": true })).unwrap_err();
+    assert!(error.contains("`includeChildren` applies with `ids` only"), "{error}");
+    let error = doc.execute("file.export", json!({ "format": "png", "includeChildren": true })).unwrap_err();
+    assert!(error.contains("does not apply to png"), "{error}");
+}
+
+#[test]
+fn object_parent_points_to_child_of_for_bones() {
+    let doc = doc();
+    let parent = doc.commands().into_iter().find(|command| command.id == "object.parent").unwrap();
+    assert!(parent.description.contains("childOf") && parent.description.contains("targetBone"), "{}", parent.description);
+    let export = doc.commands().into_iter().find(|command| command.id == "file.export").unwrap();
+    assert!(export.schema.unwrap()["includeChildren"]["type"] == "boolean");
+}
+
+/// A GLB of three clips: `Wave` and `Nod` turn the rig's bone, `Grin` keys the shape key of the
+/// face it skins.
+fn clip_file() -> String {
+    use kition_scene_model::armature::{Armature, Bone};
+    use kition_scene_model::glam::Vec3;
+    use kition_scene_model::{Mesh, ObjectData, Property, Scene, ShapeKey};
+    let mut scene = Scene::empty();
+    let rig = scene.add_object("Rig", ObjectData::Armature(Armature { bones: vec![Bone::new("Arm", Vec3::ZERO, Vec3::Z)] }));
+    // Skinned by the rig (a glTF file knows bones by the skins that use them).
+    let face = Mesh {
+        positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
+        faces: vec![vec![0, 1, 2]],
+        shape_keys: vec![ShapeKey { name: "Smile".into(), offsets: vec![Vec3::Z * 0.1; 3], value: 0.0 }],
+        groups: vec![kition_scene_model::VertexGroup { name: "Arm".into(), weights: vec![1.0; 3] }],
+        ..Mesh::default()
+    };
+    let face = scene.add_object("Face", ObjectData::Mesh(face));
+    scene.object_mut(face).unwrap().modifiers.push(kition_scene_model::Modifier::new(kition_scene_model::ModifierKind::Armature {
+        object: Some(rig),
+        preserve_volume: false,
+        deform: Default::default(),
+    }));
+    let key = |frame: f32, value: f32| kition_scene_model::Keyframe { frame, value, interpolation: kition_scene_model::Interpolation::Linear };
+    let channel = |property: Property, index: u8, path: &str, keys: Vec<kition_scene_model::Keyframe>| kition_scene_model::animation::ActionChannel {
+        property,
+        index,
+        path: path.into(),
+        keys,
+        modifiers: Vec::new(),
+    };
+    for (name, object, channels) in [
+        ("Wave", rig, vec![channel(Property::BoneRotation, 2, "Arm", vec![key(0.0, 0.0), key(24.0, 1.0)])]),
+        ("Nod", rig, vec![channel(Property::BoneRotation, 0, "Arm", vec![key(0.0, 0.0), key(12.0, 0.5)])]),
+        ("Grin", face, vec![channel(Property::ShapeKey, 0, "Smile", vec![key(0.0, 0.0), key(10.0, 1.0)])]),
+    ] {
+        scene.animation.actions.push(kition_scene_model::animation::Action { name: name.into(), channels });
+        let track = scene.nla_add_track(object, Some(name), None).unwrap();
+        scene.nla_add_strip(object, Some(track), name, 0.0).unwrap();
+        scene.object_mut(object).unwrap().nla.tracks[track].muted = true;
+    }
+    base64(&kition_scene_exchange::export(&scene, kition_scene_exchange::Format::Glb, None).unwrap())
+}
+
+#[test]
+fn imported_clips_are_listed_and_switched_with_action_assign() {
+    let mut doc = doc();
+    let answer = run(&mut doc, "file.import", json!({ "base64": clip_file(), "format": "glb" }));
+    let listed: Vec<(String, bool)> = answer["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|action| (action["name"].as_str().unwrap().to_string(), action["playing"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(listed, [("Wave".to_string(), true), ("Nod".into(), false), ("Grin".into(), false)]);
+    assert_eq!(answer["actions"][1]["range"], json!([0.0, 12.0]));
+    let inspected = doc.inspect().unwrap();
+    let actions: Vec<&str> = inspected["animation"]["actions"].as_array().unwrap().iter().map(|action| action["name"].as_str().unwrap()).collect();
+    assert_eq!(actions, ["Wave", "Nod", "Grin"]);
+    let pose = |doc: &SceneDocument| {
+        let rig = doc.scene().object_named("Rig").unwrap();
+        let kition_scene_model::ObjectData::Armature(armature) = &rig.data else { panic!() };
+        armature.bones[0].pose.rotation
+    };
+    run(&mut doc, "frame.set", json!({ "frame": 12 }));
+    assert!((pose(&doc).z - 0.5).abs() < 1e-3, "{}", pose(&doc));
+    // Nod plays instead: its keys replace the rig's own.
+    run(&mut doc, "action.assign", json!({ "objects": ["Rig"], "action": "Nod" }));
+    run(&mut doc, "frame.set", json!({ "frame": 12 }));
+    assert!((pose(&doc).x - 0.5).abs() < 1e-3 && pose(&doc).z.abs() < 1e-3, "{}", pose(&doc));
+    // A shape key clip goes onto the face's shape keys.
+    let assigned = run(&mut doc, "action.assign", json!({ "objects": ["Face"], "action": "Grin" }));
+    assert_eq!(assigned["channels"], 1);
+    run(&mut doc, "frame.set", json!({ "frame": 5 }));
+    let smile = doc.scene().object_named("Face").unwrap().mesh().unwrap().shape_keys[0].value;
+    assert!((smile - 0.5).abs() < 1e-3, "{smile}");
+    // Saved and opened again, the clips are still there, stashed.
+    let mut doc = SceneDocument::open("t.kscene", &doc.save_file(None).unwrap()).unwrap();
+    let rig = doc.scene().object_named("Rig").unwrap();
+    let tracks: Vec<(&str, bool)> = rig.nla.tracks.iter().map(|track| (track.name.as_str(), track.muted)).collect();
+    assert_eq!(tracks, [("Wave", true), ("Nod", true)]);
+    // Back out: the three clips again, by name.
+    let exported = glb_json(&run(&mut doc, "file.export", json!({ "format": "glb" })));
+    let names: Vec<&str> = exported["animations"].as_array().unwrap().iter().map(|animation| animation["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Wave", "Nod", "Grin"]);
+}

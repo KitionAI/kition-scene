@@ -109,6 +109,27 @@ pub(crate) fn now() -> f64 {
 }
 
 /// The tracer's picture as a PNG: composited once the render is done.
+impl SceneDocument {
+    /// A PNG of the scene path-traced through its camera, as rendered shading draws it: posed at
+    /// `frame` (the current frame when `None`), at `scale` times the render size, with `samples`
+    /// per pixel and paths of at most `bounces`, denoised when `denoise`. The render is not kept:
+    /// `render.trace.*` is untouched.
+    pub fn render_png_traced(&self, samples: u32, bounces: u32, denoise: bool, frame: Option<f32>, scale: f32) -> Result<Vec<u8>, String> {
+        if !(1..=kition_scene_trace::MAX_SAMPLES).contains(&samples) {
+            return Err(bad(format!("`traceSamples` must be between 1 and {}", kition_scene_trace::MAX_SAMPLES)));
+        }
+        if !(1..=kition_scene_trace::MAX_BOUNCES).contains(&bounces) {
+            return Err(bad(format!("`traceBounces` must be between 1 and {}", kition_scene_trace::MAX_BOUNCES)));
+        }
+        let scene = self.render_scene_at(frame, scale)?;
+        let options =
+            TraceOptions { samples, bounces, denoise, passes: crate::commands_compositor::wants_light_passes(&scene), ..TraceOptions::default() };
+        let mut tracer = Tracer::new(&scene, options)?;
+        tracer.finish();
+        trace_picture(&scene, &tracer)
+    }
+}
+
 fn trace_picture(scene: &kition_scene_model::Scene, tracer: &Tracer) -> Result<Vec<u8>, String> {
     if !(tracer.progress().done && crate::commands_compositor::compositing(scene)) {
         return crate::encode_png(tracer.width(), tracer.height(), &tracer.image());

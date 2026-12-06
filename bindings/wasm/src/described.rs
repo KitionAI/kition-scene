@@ -121,8 +121,13 @@ fn describe(id: &str) -> &'static str {
         }
         "object.order" => "Moves `object` to position `index` among its siblings in the outliner.",
         "object.rename" => "Renames `object` (name or id) to `name`.",
-        "object.parent" => "Parents `objects` (names or ids; the selection without it) to `parent`, keeping their world transform.",
+        "object.parent" => {
+            "Parents `objects` (names or ids; the selection without it) to `parent`, keeping their world transform. To hang an object from a bone of an armature, add a Child Of constraint instead: `constraint.add {type: \"childOf\", object, target: <armature>, targetBone: <bone>}` (glTF export bakes it into the object's motion)."
+        }
         "object.clearParent" => "Clears the parent of `objects` (names or ids; the selection without it), keeping their world transform.",
+        "object.lineArt" => {
+            "Sets how `objects` (names or ids; the selection without it) take part in Freestyle lines: `include`, `occlusionOnly` or `exclude`."
+        }
         "object.hide" => "Hides `objects` (names or ids; the selection without it) in the viewport and renders.",
         "object.reveal" => "Shows `objects` (names or ids; the selection without it) again, or every hidden object without it.",
         "object.shadeSmooth" => "Shades the meshes of `objects` (names or ids; the selection without it) smooth.",
@@ -192,14 +197,14 @@ fn describe(id: &str) -> &'static str {
         }
         "world.set" => "Sets the world background color and strength, rotation and volume.",
         "render.set" => {
-            "Sets render width and height, motion blur and shutter, ambient occlusion (on, distance, strength), and colour management (view transform, look, exposure)."
+            "Sets render width and height, motion blur and shutter, ambient occlusion (on, distance, strength), colour management (view transform, look, exposure), and Freestyle lines over path-traced renders (on, thickness, colour, crease angle)."
         }
         "render.image" => {
             "Renders the active camera's view (at `frame`, with `samples`) and answers it as a base64 PNG with its size. Does not change the scene."
         }
         "file.render" => crate::render::DESCRIPTION,
         "file.export" => {
-            "Exports the scene (or the objects `ids` names) as glTF/GLB, OBJ, STL, FBX or USD (usda, usdc, usdz), or renders it through the scene camera as a PNG (at `scale` times the render size), and answers the file as base64. Does not change the scene."
+            "Exports the scene (or the objects `ids` names, with `includeChildren` their descendants too) as glTF/GLB, OBJ, STL, FBX or USD (usda, usdc, usdz), or renders it through the scene camera as a PNG (at `scale` times the render size), and answers the file as base64. glTF writes the keys that play as `Animation` and every action stashed on an exported object's NLA as an animation of its own. Does not change the scene."
         }
         "file.inspect" => {
             "Reads the structure of the whole scene: its objects, materials, images, node groups, camera, world, render settings and animation, without the editor's mode, selection, view or tool. Does not change the scene."
@@ -207,7 +212,9 @@ fn describe(id: &str) -> &'static str {
         "file.properties" => {
             "Reads the scene's facts (objects by kind, vertices and faces, materials, images, the frame range, the render size, the units) as `facts`; a scene has no `metadata` to change. Does not change the scene."
         }
-        "file.import" => "Imports a glTF/GLB, OBJ, STL, FBX, USD or .blend file from the workspace (`path`) or base64 into the scene.",
+        "file.import" => {
+            "Imports a glTF/GLB, OBJ, STL, FBX, USD or .blend file from the workspace (`path`) or base64 into the scene and answers the new root objects. Each glTF animation becomes an action per object it animates (named after the animation) stashed on that object's NLA as a muted track; the answer's `actions` lists them, and the first plays as the objects' own keys. Play another with `action.assign {objects, action}`."
+        }
         "view.shading" => "Sets the viewport shading to wireframe, solid, material preview or rendered.",
         "view.wireframe" => "Sets the viewport shading to wireframe.",
         "view.solid" => "Sets the viewport shading to solid.",
@@ -344,7 +351,9 @@ fn describe(id: &str) -> &'static str {
         "keyingSet.removePath" => "Removes path `index` from keying set `name`.",
         "keyingSet.setActive" => "Makes keying set `name` the one `animation.insertKey` uses by default.",
         "action.new" => "Creates an action named `name` and assigns it to `object`.",
-        "action.assign" => "Assigns action `action` to `objects` (names or ids; the selection without it).",
+        "action.assign" => {
+            "Assigns action `action` to `objects` (names or ids; the selection without it): its keys replace each object's own (bone keys go to an armature's bones of the same names, shape key keys to a mesh's shape keys of the same names), so the object plays it."
+        }
         "action.remove" => "Deletes action `name` from the file; objects using it lose their animation.",
         "action.rename" => "Renames action `name` to `to`.",
         "nla.pushDown" => "Pushes `object`'s active action down into a new NLA strip.",
@@ -514,6 +523,9 @@ fn describe(id: &str) -> &'static str {
         "presence.local" => "Shares this person's pointer and selection with collaborators; answers what it shares.",
         "presence.peers" => "Tells the editor where other people's pointers and selections are, for drawing them.",
         "presence.place" => "Answers where to draw other people's pointers in the viewport.",
+        "presence.agent" => {
+            "Names the agent whose steps follow, for its cursor in the person's editor (`name`, `color`); several agents on one scene each name theirs. Changes nothing in the scene."
+        }
         "object.addCurveBezier" => {
             "Adds a Bezier curve at `location` (with rotation, scale and `name`) and answers its name and object id; name it to address it in the same run."
         }
@@ -731,6 +743,7 @@ fn output(id: &str) -> Option<Value> {
         "presence.place" => {
             r#"{"type":"object","additionalProperties":true,"properties":{"height":{"type":"integer"},"peers":{"type":"array"},"width":{"type":"integer"}}}"#
         }
+        "presence.agent" => r#"{"type":"object","additionalProperties":true,"properties":{"name":{"type":"string"},"color":{"type":"string"}}}"#,
         "physics.bakeStep" => {
             r#"{"type":"object","additionalProperties":true,"properties":{"frames":{"type":"integer"},"state":{"type":"string","enum":["none","baking","baked","outdated","failed"]},"total":{"type":"integer"},"error":{"type":"string","description":"Failure detail when state is failed; retry explicitly after correcting settings"}}}"#
         }

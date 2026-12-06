@@ -22,6 +22,37 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   tool id is its `asset`; the `mesh` and `hair` registers hold the whole buffer's asset reference
   with `chunks` beside it, `{asset, mime, size, chunks?}`; the engine's `assets` lists asset
   references (`{asset, mime, name, size?}`). Files holding the earlier forms are not read.
+- Boolean modifiers stay exact over chains of cuts: six window cutters cut from a drum one by one
+  each take their share (the third to sixth took nothing, or the cut failed and left the mesh as it
+  was), a cutter in overlapping parts cuts as their union, operands wound inside out or with
+  cavities are read as the solid they bound, and the result is welded back into n-gons. A 2D curve
+  filled on both sides and extruded is one closed, outward-facing solid, holes included.
+- A boolean that cannot be made says why and what to do (an open operand, too many pieces or
+  triangles, a result that does not close): `modifier.add` and `modifier.set` answer it as
+  `warning`, `scene_check` reports `scene.booleanError`, `modifier.apply` refuses it (it applied it
+  as no change), and the Mesh Boolean node's error names the reason.
+- A glTF file's animations come in as actions, one per object each animates, named after the
+  animation and stashed on the object's NLA as muted tracks; the first plays and the others wait
+  (they were mixed into one set of keys, the last animation of each node winning, and their names
+  lost). `file.import` answers them (`actions`), `action.assign` plays another (shape key keys
+  too), and a scene with no animation takes the frames of the one that plays. Bones an animation
+  leaves alone hold at rest in it; each keeps its own steps and turns.
+- glTF export writes each stashed action as an animation of its own, by name and over its own
+  frames, beside the keys that play (`Animation`); a character's five animations go out as five.
+  Linear keys go out at their own times (constant ones stepped) instead of on every frame, a
+  property that holds still as two keys or none, corners alike in vertex, normal and texture
+  coordinate share one vertex, and indices and joints take 16 and 8 bits where they fit: a 4.08 MB
+  skinned character went out at 10.36 MB, now 4.11 MB.
+- glTF import reads a smooth mesh whose seam vertices' normals differ by less than a degree as
+  smooth (it read it as flat-shaded, and wrote every face corner out as a vertex of its own).
+- `file.export` takes `includeChildren` to export the descendants of the objects `ids` names, and
+  refuses `ids` naming only empties (it answered a file with nothing in it). `object.parent` says
+  that a bone is followed with a `childOf` constraint and `targetBone`.
+- While the GPU viewport shows the picture, a tool's event answers no pixel to repaint (it
+  answered an area off the picture, for which a page in the middle of a render drew the whole
+  software picture again).
+- Backspace outside a text field is the editor's: it no longer takes a viewer's page Back in
+  WebKit (and the editor with it).
 - Meshes and groomed hair are attachments too: their bytes are cut into parts where the content
   says (16 to 256 KiB), each a `kition-asset:<sha256>` the host's asset store keeps, and the `mesh`
   and `hair` registers hold the parts' manifest. A change carries references only (`blobs` and
@@ -51,6 +82,40 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   rows of a menu differ (object, edit, curve, armature, pose, weight paint and sculpt modes); the
   Chinese menus name X-Ray, Overlays and the edge-loop selections in Chinese; an edit saves itself
   (not in a read-only scene). `tests/frame-ui.mjs` checks it.
+- Agents export with `scene_export`: the manifest declares `agent.export`, so a model or a render
+  goes straight to a workspace file instead of base64 in an answer.
+- A PNG export can be path-traced (`engine: "trace"`, `traceSamples`, `denoise`), the picture
+  rendered shading shows, instead of the viewport's rasteriser; `traceBounces` (8) lets light pass
+  glass inside glass.
+- Freestyle lines over path-traced renders (`render.set {freestyle, lineThickness, lineColor,
+  creaseAngle}`, Blender's defaults: 1 px, black, 134.43°): silhouettes, borders against the
+  background, an object passing in front of itself, and creases, found from the geometry through
+  2 × 2 points a pixel and widened to the thickness, before compositing. A sharded render draws the
+  same lines as a whole one. `object.lineArt {objects, usage}` sets an object's Line Art usage:
+  `include`, `occlusionOnly` (it hides lines and gets none: skies, clouds) or `exclude`; it is
+  saved, undone and carried in the replica (`lineArt`).
+- The Layer Weight shader node works: its Fresnel and Facing outputs were never evaluated (it was
+  in the add menu, and gave 0), so ink rims and facing ratios came out flat.
+- The denoiser tells emissive surfaces apart: one that only emits had a black albedo guide like
+  every other, so the filter averaged across their edges (flat, toon or sign-like materials came
+  out smeared). Its guide is now its base colour plus its emission, up to white.
+- The manifest's `exports` entries no longer name a command (K5); `agent.export.command` does.
+- The path tracer's denoiser no longer keeps lone dark or bright speckles: a pixel far off its
+  neighbourhood's median is averaged away at the finest level only, so thin shadows (under a sill,
+  beside a pipe) stay sharp. Seen through glass at low samples.
+- The rendered viewport sharpens: after its quick preview (512 px on the longest side), it traces
+  the viewport again at full resolution, denoised, as Blender's does; any change starts over from
+  the quick preview. A large viewport used to keep the enlarged preview, blocky, for good.
+- The agent is a peer of its own while it edits (KitAgent A20): a cursor named Agent at the top of
+  what its last change wrote, also where the host serves no presence (Kition's gateway page, the
+  desktop app). `presence.agent {name, color}` names the agent whose steps follow, so several
+  agents on one scene each get a cursor of their own. The cursors fade together 8 s after the last
+  agent change, a person's change takes them away at once, and a host that shows the agent itself
+  gets no second one.
+- glTF import reads a file's separate buffers and images (`scene.gltf` with `scene.bin`, a .glb
+  whose texture is `Textures/colormap.png`) from its folder when imported by `path`; URIs are
+  percent-decoded, and absolute paths, `..` and URL schemes are refused. Bytes given as `base64`
+  still need them embedded.
 
 ## 0.1.0
 

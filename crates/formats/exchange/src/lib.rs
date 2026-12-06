@@ -7,10 +7,11 @@
 
 mod base64;
 mod gltf;
+pub use gltf::{Resolver, relative_path};
 mod obj;
 mod stl;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use kition_scene_model::glam::{Mat4, Vec3, Vec4};
 use kition_scene_model::{Id, Material, ObjectData, Scene, SceneError};
@@ -69,10 +70,44 @@ pub struct Imported {
     pub materials: Vec<Material>,
     /// Images the materials name by hash.
     pub images: Vec<kition_scene_model::Image>,
-    /// Keyframes of the objects' transforms.
+    /// Keyframes the objects play: their own keys.
     pub animation: Vec<ImportedChannel>,
+    /// Named animations of the file (a glTF file's animations), each kept as actions: one per
+    /// object it animates, stashed on that object's NLA as a muted track named after the clip.
+    pub clips: Vec<ImportedClip>,
     /// Meshes deformed by armatures: (mesh object, armature object), indices into `objects`.
     pub deforms: Vec<(usize, usize)>,
+}
+
+/// One named animation of a file: the keys of every object it animates.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImportedClip {
+    /// Unique among the file's clips.
+    pub name: String,
+    pub channels: Vec<ImportedChannel>,
+}
+
+/// An action [`place_imported`] made from a clip.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedAction {
+    pub name: String,
+    /// The clip it came from.
+    pub clip: String,
+    /// The object it animates (whose NLA stashes it).
+    pub object: Id,
+    /// The first and last keyed frames.
+    pub range: (f32, f32),
+    /// Whether the clip is the one the objects play (their own keys).
+    pub playing: bool,
+}
+
+/// What [`place_imported`] added.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Placed {
+    /// The new objects that have no parent.
+    pub roots: Vec<Id>,
+    /// The actions made from the file's clips, clip by clip.
+    pub actions: Vec<PlacedAction>,
 }
 
 /// The keys of one component of an imported object's property.
@@ -108,10 +143,13 @@ pub struct ImportedObject {
 }
 
 /// Writes the scene's visible objects (only those in `only`, when given) in `format`.
+///
+/// glTF takes the scene's animation as named animations: the keys that play (the NLA and F-curve
+/// modifiers baked into keys) as `Animation`, and every clip stashed on the exported objects'
+/// NLA (a muted track of action strips; tracks of one name on several objects make one clip) as
+/// an animation of the track's name, sampled over the clip's own frames. An object whose own
+/// keys are exactly a clip it stashes leaves them to that clip.
 pub fn export(scene: &Scene, format: Format, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError> {
-    // The NLA and F-curve modifiers go out as the keys they make on every frame.
-    let baked = if matches!(format, Format::Glb | Format::Gltf) { scene.baked_animation()? } else { None };
-    let scene = baked.as_ref().unwrap_or(scene);
     match format {
         Format::Glb => gltf::export(scene, only, true),
         Format::Gltf => gltf::export(scene, only, false),
@@ -122,8 +160,14 @@ pub fn export(scene: &Scene, format: Format, only: Option<&[Id]>) -> Result<Vec<
 
 /// Reads a file of `format`.
 pub fn import(bytes: &[u8], format: Format) -> Result<Imported, SceneError> {
+    import_with(bytes, format, &|_| None)
+}
+
+/// Reads a file of `format` whose separate parts (a glTF file's buffers and images) `resolve`
+/// reads by their paths relative to the file's folder.
+pub fn import_with(bytes: &[u8], format: Format, resolve: Resolver<'_>) -> Result<Imported, SceneError> {
     match format {
-        Format::Glb | Format::Gltf => gltf::import(bytes),
+        Format::Glb | Format::Gltf => gltf::import_with(bytes, resolve),
         Format::Obj => obj::import(bytes),
         Format::Stl => stl::import(bytes),
     }
@@ -132,6 +176,17 @@ pub fn import(bytes: &[u8], format: Format) -> Result<Imported, SceneError> {
 /// Adds imported objects to the scene with new ids and unique names, appending their
 /// materials. Returns the ids of the new objects that have no parent.
 pub fn place(scene: &mut Scene, imported: Imported) -> Result<Vec<Id>, SceneError> {
+    place_imported(scene, imported).map(|placed| placed.roots)
+}
+
+/// [`place`], also making the file's clips actions: each clip becomes one action per object it
+/// animates (named after the clip; for every object but the one it keys most, `<clip>_<object>`),
+/// stashed on that object's NLA as a muted track named after the clip that holds one strip of
+/// it. The objects' own keys (`animation`) play. A scene with no animation before takes the
+/// frame range of the keys that play.
+pub fn place_imported(scene: &mut Scene, imported: Imported) -> Result<Placed, SceneError> {
+    let fresh = scene.animation.channels.is_empty() && scene.animation.actions.is_empty();
+    let playing_clip = imported.clips.iter().position(|clip| !clip.channels.is_empty() && clip.channels == imported.animation);
     let count = imported.objects.len();
     for (index, object) in imported.objects.iter().enumerate() {
         if object.parent.is_some_and(|parent| parent >= count) {
@@ -223,22 +278,12 @@ pub fn place(scene: &mut Scene, imported: Imported) -> Result<Vec<Id>, SceneErro
     // values at the current frame.
     let fps = scene.animation.timeline.fps;
     let frame = scene.animation.timeline.frame as f32;
+    let mut playing: Option<(f32, f32)> = None;
     for channel in imported.animation {
         let Some(&target) = ids.get(channel.object) else { continue };
-        let mut keys: Vec<kition_scene_model::Keyframe> = Vec::with_capacity(channel.keys.len());
-        for (time, value) in channel.keys {
-            let frame = (time * fps * 1000.0).round() / 1000.0;
-            if !(frame.is_finite() && value.is_finite()) || frame.abs() > kition_scene_model::animation::MAX_FRAME as f32 {
-                return Err(invalid("an imported keyframe is out of range"));
-            }
-            match keys.last_mut() {
-                Some(last) if (last.frame - frame).abs() < 1e-4 => last.value = value,
-                Some(last) if last.frame > frame => return Err(invalid("imported keyframes are not in order")),
-                _ => keys.push(kition_scene_model::Keyframe { frame, value, interpolation: channel.interpolation }),
-            }
-        }
-        if keys.is_empty() || channel.index >= channel.property.components() {
-            continue;
+        let Some(keys) = scene_keys(&channel, fps)? else { continue };
+        if let (Some(first), Some(last)) = (keys.first(), keys.last()) {
+            playing = Some(playing.map_or((first.frame, last.frame), |(a, b)| (a.min(first.frame), b.max(last.frame))));
         }
         let animated = kition_scene_model::Channel {
             target,
@@ -257,7 +302,70 @@ pub fn place(scene: &mut Scene, imported: Imported) -> Result<Vec<Id>, SceneErro
         });
         scene.animation.channels.push(animated);
     }
-    Ok(roots)
+    let mut actions = Vec::new();
+    for (slot, clip) in imported.clips.into_iter().enumerate() {
+        // Per object: its channels of the clip, as an action's.
+        let mut per_object: BTreeMap<usize, Vec<kition_scene_model::animation::ActionChannel>> = BTreeMap::new();
+        for channel in &clip.channels {
+            if ids.get(channel.object).is_none() {
+                continue;
+            }
+            let Some(keys) = scene_keys(channel, fps)? else { continue };
+            per_object.entry(channel.object).or_default().push(kition_scene_model::animation::ActionChannel {
+                property: channel.property,
+                index: channel.index,
+                path: channel.path.clone(),
+                keys,
+                modifiers: Vec::new(),
+            });
+        }
+        // The object the clip keys most keeps the clip's name.
+        let primary = per_object.iter().max_by(|a, b| a.1.len().cmp(&b.1.len()).then(b.0.cmp(a.0))).map(|(object, _)| *object);
+        for (object, channels) in per_object {
+            let Some(&target) = ids.get(object) else { continue };
+            let base = if Some(object) == primary { clip.name.clone() } else { format!("{}_{}", clip.name, scene.object(target)?.name) };
+            let name = kition_scene_model::scene::unique_name(&base, |taken| scene.animation.actions.iter().any(|action| action.name == taken));
+            let action = kition_scene_model::animation::Action { name: name.clone(), channels };
+            let Some(range) = action.range() else { continue };
+            scene.animation.actions.push(action);
+            // Stashed: a muted track holding one strip of it (while the object has room).
+            if scene.object(target)?.nla.tracks.len() < kition_scene_model::nla::MAX_TRACKS && scene.object(target)?.nla.tweak.is_none() {
+                let track = scene.nla_add_track(target, Some(&clip.name), None)?;
+                scene.nla_add_strip(target, Some(track), &name, range.0)?;
+                if let Some(found) = scene.object_mut(target)?.nla.tracks.get_mut(track) {
+                    found.muted = true;
+                }
+            }
+            actions.push(PlacedAction { name, clip: clip.name.clone(), object: target, range, playing: playing_clip == Some(slot) });
+        }
+    }
+    if let (true, Some((first, last))) = (fresh, playing) {
+        let limit = kition_scene_model::animation::MAX_FRAME;
+        let start = (first.floor() as i32).clamp(-limit, limit);
+        let end = (last.ceil() as i32).clamp(-limit, limit);
+        let timeline = &mut scene.animation.timeline;
+        timeline.start = start;
+        timeline.end = end.max(start.saturating_add(1)).min(limit);
+    }
+    Ok(Placed { roots, actions })
+}
+
+/// A channel's keys on the scene's frames (seconds times `fps`), one per frame; `None` when it
+/// has none or names a component its property does not have.
+fn scene_keys(channel: &ImportedChannel, fps: f32) -> Result<Option<Vec<kition_scene_model::Keyframe>>, SceneError> {
+    let mut keys: Vec<kition_scene_model::Keyframe> = Vec::with_capacity(channel.keys.len());
+    for (time, value) in &channel.keys {
+        let frame = (time * fps * 1000.0).round() / 1000.0;
+        if !(frame.is_finite() && value.is_finite()) || frame.abs() > kition_scene_model::animation::MAX_FRAME as f32 {
+            return Err(invalid("an imported keyframe is out of range"));
+        }
+        match keys.last_mut() {
+            Some(last) if (last.frame - frame).abs() < 1e-4 => last.value = *value,
+            Some(last) if last.frame > frame => return Err(invalid("imported keyframes are not in order")),
+            _ => keys.push(kition_scene_model::Keyframe { frame, value: *value, interpolation: channel.interpolation }),
+        }
+    }
+    Ok((!keys.is_empty() && channel.index < channel.property.components()).then_some(keys))
 }
 
 /// Scene (Z-up) to Y-up: (x, y, z) → (x, z, -y).

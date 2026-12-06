@@ -24,18 +24,12 @@ use kition_scene_model::vertex_data::{ShapeKey, VertexGroup};
 use kition_scene_model::{Id, Interpolation, Mesh, ModifierKind, Object, Property, Scene, SceneError};
 use serde_json::{Map, Value, json};
 
+use super::anim::{Layout, Mode, Plan as Sampling, Tracks, spend, write_transform};
 use super::{Document, FLOAT, UNSIGNED_BYTE, UNSIGNED_SHORT, View, Writer, read_u32, to_gltf_world, usize_of, y_up};
-use crate::{ImportedChannel, MAX_ITEMS, invalid, to_y_up};
-
-/// The most samples one exported pose animation may write per joint.
-const MAX_SAMPLES: i64 = 100_000;
+use crate::{ImportedChannel, invalid, to_y_up};
 
 /// Four joints and their weights per vertex.
 type Influences = (Vec<[u16; 4]>, Vec<[f32; 4]>);
-/// glTF animation channels and their samplers.
-pub(super) type Tracks = (Vec<Value>, Vec<Value>);
-/// A joint's sampled translations, rotations, scales, and its last rotation.
-type JointTrack = (Vec<f32>, Vec<f32>, Vec<f32>, Option<Quat>);
 
 /// What a mesh adds to its primitives: joints and weights per vertex, and shape keys.
 #[derive(Debug, Clone, Default)]
@@ -120,15 +114,21 @@ pub(super) fn plan(scene: &Scene, object: &Object, exported: &HashMap<Id, usize>
 }
 
 impl Writer {
+    /// Joint indices as bytes when every one fits, else 16-bit numbers.
     fn joints(&mut self, values: &[[u16; 4]]) -> usize {
-        let mut bytes = Vec::with_capacity(values.len() * 8);
+        let small = values.iter().flatten().all(|value| *value <= u16::from(u8::MAX));
+        let mut bytes = Vec::with_capacity(values.len() * if small { 4 } else { 8 });
         for value in values {
             for component in value {
-                bytes.extend(component.to_le_bytes());
+                match u8::try_from(*component) {
+                    Ok(byte) if small => bytes.push(byte),
+                    _ => bytes.extend(component.to_le_bytes()),
+                }
             }
         }
         let view = self.view(&bytes, Some(34962));
-        self.accessors.push(json!({ "bufferView": view, "componentType": UNSIGNED_SHORT, "count": values.len(), "type": "VEC4" }));
+        let component = if small { UNSIGNED_BYTE } else { UNSIGNED_SHORT };
+        self.accessors.push(json!({ "bufferView": view, "componentType": component, "count": values.len(), "type": "VEC4" }));
         self.accessors.len() - 1
     }
 
@@ -310,115 +310,92 @@ fn key_range<'a>(channels: impl Iterator<Item = &'a kition_scene_model::Channel>
     channels.filter_map(|channel| Some((channel.keys.first()?.frame, channel.keys.last()?.frame))).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
 }
 
-/// Pose and shape key animation as glTF channels and samplers (sampler indices from 0).
+/// Pose and shape key animation as glTF channels and samplers (sampler indices from 0), each
+/// joint and morphed mesh sampled as an object's node is (see `gltf_anim`).
 pub(super) fn export_animation(scene: &Scene, rigs: &Rigs, writer: &mut Writer) -> Result<Option<Tracks>, SceneError> {
     let fps = scene.animation.timeline.fps;
-    let mut channels = Vec::new();
-    let mut samplers = Vec::new();
+    let mut tracks = Tracks::default();
     let mut stepper = scene.clone();
-    let varies = |values: &[f32], width: usize| {
-        values.chunks(width).any(|chunk| values.get(..width).is_some_and(|first| chunk.iter().zip(first).any(|(a, b)| (a - b).abs() > 1e-6)))
-    };
-    let sample = |first: i64, last: i64| -> Result<Vec<i64>, SceneError> {
-        if last - first + 1 > MAX_SAMPLES {
-            return Err(invalid("an animation is too long to export"));
-        }
-        Ok((first..=last).collect())
-    };
     for joints in &rigs.joints {
+        let Some(armature) = armature_of(scene, joints.armature) else { continue };
         let bone_channels = || {
             scene.animation.channels.iter().filter(|channel| {
                 channel.target == joints.armature && matches!(channel.property, Property::BoneLocation | Property::BoneRotation | Property::BoneScale)
             })
         };
-        // Constrained and driven bones move with what they follow: sample them over every key
-        // in the scene.
-        let constrained = armature_of(scene, joints.armature).is_some_and(|armature| armature.bones.iter().any(|bone| !bone.constraints.is_empty()))
-            || bone_channels().any(|channel| channel.driver.is_some());
-        let range = if constrained { key_range(scene.animation.channels.iter()) } else { key_range(bone_channels()) };
-        let Some((start, end)) = range else { continue };
-        let animated: BTreeSet<String> = if constrained {
-            armature_of(scene, joints.armature).map(|armature| armature.bones.iter().map(|bone| bone.name.clone()).collect()).unwrap_or_default()
+        // Constrained and driven bones move with what they follow: every bone is sampled over
+        // every key in the scene, at every frame.
+        let constrained = armature.bones.iter().any(|bone| !bone.constraints.is_empty()) || bone_channels().any(|channel| channel.driver.is_some());
+        let mut plans: BTreeMap<usize, Sampling> = BTreeMap::new();
+        if constrained {
+            let Some((start, end)) = key_range(scene.animation.channels.iter()) else { continue };
+            for index in 0..armature.bones.len() {
+                let mut plan = Sampling::new(start, end);
+                plan.dense();
+                plans.insert(index, plan);
+            }
         } else {
-            bone_channels().map(|channel| channel.path.clone()).collect()
-        };
-        let frames = sample(start.floor() as i64, end.ceil() as i64)?;
-        let times: Vec<f32> = frames.iter().map(|frame| *frame as f32 / fps).collect();
-        let Some(bones) = armature_of(scene, joints.armature).map(|armature| armature.bones.clone()) else { continue };
-        // Per bone: translations, rotations, scales.
-        let mut tracks: Vec<JointTrack> = vec![(Vec::new(), Vec::new(), Vec::new(), None); bones.len()];
-        for frame in &frames {
-            stepper.go_to_frame(*frame as f32);
-            let Some(armature) = armature_of(&stepper, joints.armature) else { continue };
-            let poses = kition_scene_model::constraints::bone_matrices(&stepper, joints.armature, 0);
-            for (bone, track) in armature.bones.iter().zip(tracks.iter_mut()) {
-                let (scale, mut rotation, translation) = joint_local(armature, &poses, bone).to_scale_rotation_translation();
-                if track.3.is_some_and(|previous| previous.dot(rotation) < 0.0) {
-                    rotation = -rotation;
-                }
-                track.3 = Some(rotation);
-                track.0.extend(translation.to_array());
-                track.1.extend(rotation.normalize().to_array());
-                track.2.extend(scale.to_array());
+            for channel in bone_channels() {
+                let (Some(index), Some(start), Some(end)) =
+                    (armature.bones.iter().position(|bone| bone.name == channel.path), channel.keys.first(), channel.keys.last())
+                else {
+                    continue;
+                };
+                let plan = plans.entry(index).or_insert_with(|| Sampling::new(start.frame, end.frame));
+                plan.add(&channel.keys, !channel.modifiers.is_empty(), channel.property == Property::BoneRotation);
             }
         }
-        let input = writer.floats(&times, "SCALAR", 1, true);
-        for ((bone, track), node) in bones.iter().zip(&tracks).zip(&joints.nodes) {
-            if !animated.contains(&bone.name) {
-                continue;
-            }
-            for (path, values, kind, width) in
-                [("translation", &track.0, "VEC3", 3), ("rotation", &track.1, "VEC4", 4), ("scale", &track.2, "VEC3", 3)]
-            {
-                if !varies(values, width) {
-                    continue;
-                }
-                let output = writer.floats(values, kind, width, false);
-                samplers.push(json!({ "input": input, "output": output, "interpolation": "LINEAR" }));
-                channels.push(json!({ "sampler": samplers.len() - 1, "target": { "node": node, "path": path } }));
-            }
+        if plans.is_empty() {
+            continue;
+        }
+        // Every joint's local transform at a frame, worked out once per frame.
+        let mut cache: HashMap<u32, Vec<Vec<f32>>> = HashMap::new();
+        let mut locals = |frame: f32| -> Vec<Vec<f32>> {
+            cache
+                .entry(frame.to_bits())
+                .or_insert_with(|| {
+                    stepper.go_to_frame(frame);
+                    let Some(armature) = armature_of(&stepper, joints.armature) else { return Vec::new() };
+                    let poses = kition_scene_model::constraints::bone_matrices(&stepper, joints.armature, 0);
+                    armature.bones.iter().map(|bone| super::anim::trs(joint_local(armature, &poses, bone))).collect()
+                })
+                .clone()
+        };
+        let poses = kition_scene_model::constraints::bone_matrices(scene, joints.armature, 0);
+        for (index, plan) in plans {
+            let (Some(bone), Some(node)) = (armature.bones.get(index), joints.nodes.get(index)) else { continue };
+            let rest = super::anim::trs(joint_local(armature, &poses, bone));
+            let samples = super::anim::sample(&plan, Layout::Transform, &mut |frame| {
+                locals(frame).get(index).cloned().ok_or_else(|| invalid("a bone went missing while its animation was sampled"))
+            })?;
+            write_transform(&mut tracks, writer, *node, &samples, &rest, plan.mode == Mode::Step, fps);
         }
     }
     for (node, mesh_id) in &rigs.morphed {
         let key_channels = || scene.animation.channels.iter().filter(|channel| channel.target == *mesh_id && channel.property == Property::ShapeKey);
         let Some((start, end)) = key_range(key_channels()) else { continue };
-        let frames = sample(start.floor() as i64, end.ceil() as i64)?;
-        let mut values = Vec::new();
-        for frame in &frames {
-            stepper.go_to_frame(*frame as f32);
-            if let Some(mesh) = stepper.object(*mesh_id).ok().and_then(|object| object.mesh()) {
-                values.extend(mesh.shape_keys.iter().map(|key| key.value));
-            }
+        let mut plan = Sampling::new(start, end);
+        for channel in key_channels() {
+            plan.add(&channel.keys, !channel.modifiers.is_empty() || channel.driver.is_some(), false);
         }
-        let times: Vec<f32> = frames.iter().map(|frame| *frame as f32 / fps).collect();
-        let input = writer.floats(&times, "SCALAR", 1, true);
-        let output = writer.floats(&values, "SCALAR", 1, false);
-        samplers.push(json!({ "input": input, "output": output, "interpolation": "LINEAR" }));
-        channels.push(json!({ "sampler": samplers.len() - 1, "target": { "node": node, "path": "weights" } }));
-    }
-    Ok((!channels.is_empty()).then_some((channels, samplers)))
-}
-
-/// One animation of object, pose, and shape key channels together (one per scene).
-pub(super) fn merge_animations(objects: Option<Value>, poses: Option<Tracks>) -> Option<Value> {
-    let Some((channels, samplers)) = poses else { return objects };
-    let mut animations = objects.unwrap_or_else(|| json!([{ "name": "Animation", "channels": [], "samplers": [] }]));
-    let animation = animations.get_mut(0)?.as_object_mut()?;
-    let offset = animation.get("samplers").and_then(Value::as_array).map_or(0, Vec::len);
-    if let Some(list) = animation.get_mut("samplers").and_then(Value::as_array_mut) {
-        list.extend(samplers);
-    }
-    if let Some(list) = animation.get_mut("channels").and_then(Value::as_array_mut) {
-        for mut channel in channels {
-            if let Some(sampler) = channel.get("sampler").and_then(Value::as_u64)
-                && let Some(map) = channel.as_object_mut()
-            {
-                map.insert("sampler".into(), json!(sampler + offset as u64));
-            }
-            list.push(channel);
+        let rest: Vec<f32> = scene.object(*mesh_id)?.mesh().map(|mesh| mesh.shape_keys.iter().map(|key| key.value).collect()).unwrap_or_default();
+        let samples = super::anim::sample(&plan, Layout::Weights, &mut |frame| {
+            stepper.go_to_frame(frame);
+            Ok(stepper
+                .object(*mesh_id)
+                .ok()
+                .and_then(|object| object.mesh())
+                .map(|mesh| mesh.shape_keys.iter().map(|key| key.value).collect())
+                .unwrap_or_default())
+        })?;
+        let frames: Vec<f32> = samples.iter().map(|(frame, _)| *frame).collect();
+        let values: Vec<&[f32]> = samples.iter().map(|(_, value)| value.as_slice()).collect();
+        if values.iter().any(|value| value.len() != rest.len()) || rest.is_empty() {
+            continue;
         }
+        tracks.write(writer, *node, "weights", &frames, &values, &rest, false, plan.mode == Mode::Step, fps);
     }
-    Some(animations)
+    Ok((!tracks.channels.is_empty()).then_some(tracks))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -717,161 +694,229 @@ fn pose_from(armature: &mut Armature, joints: &[usize], worlds: &[Mat4], to_arma
         .collect();
     for (index, bone) in armature.bones.iter_mut().enumerate() {
         let (Some(rest), Some(now)) = (rests.get(index), posed.get(index)) else { continue };
-        let local = match parents.get(index).copied().flatten() {
+        let parent = match parents.get(index).copied().flatten() {
             Some(parent) => {
                 let (Some(parent_rest), Some(parent_now)) = (rests.get(parent), posed.get(parent)) else { continue };
-                rest.inverse() * *parent_rest * parent_now.inverse() * *now
+                Some((*parent_rest, *parent_now))
             }
-            None => rest.inverse() * *now,
+            None => None,
         };
-        let (scale, rotation, location) = local.to_scale_rotation_translation();
-        if !(scale.is_finite() && rotation.is_finite() && location.is_finite()) {
-            continue;
-        }
-        bone.pose.location = if location.length() < 1e-6 { Vec3::ZERO } else { location };
-        bone.pose.rotation = matrix_euler(Mat3::from_quat(rotation));
-        bone.pose.scale = if scale.abs_diff_eq(Vec3::ONE, 1e-6) { Vec3::ONE } else { scale };
-        if bone.pose.rotation.abs_diff_eq(Vec3::ZERO, 1e-6) {
-            bone.pose.rotation = Vec3::ZERO;
+        if let Some((location, rotation, scale)) = pose_of(*rest, parent, *now) {
+            bone.pose.location = location;
+            bone.pose.rotation = rotation;
+            bone.pose.scale = scale;
         }
     }
 }
 
-/// The pose and shape key keys of the file's animations: joints of skin `armatures[k].0` belong
-/// to the imported armature object `armatures[k].1` (with world matrix `armatures[k].2`), and
-/// morphed meshes `meshes` map node → (object, key names).
+/// The pose (location, Euler rotation, scale) that puts a bone resting at `rest` (under a
+/// parent resting at, and posed to, `parent`) at the posed frame `now`.
+fn pose_of(rest: Mat4, parent: Option<(Mat4, Mat4)>, now: Mat4) -> Option<(Vec3, Vec3, Vec3)> {
+    let local = match parent {
+        Some((parent_rest, parent_now)) => rest.inverse() * parent_rest * parent_now.inverse() * now,
+        None => rest.inverse() * now,
+    };
+    let (scale, rotation, location) = local.to_scale_rotation_translation();
+    if !(scale.is_finite() && rotation.is_finite() && location.is_finite()) {
+        return None;
+    }
+    let location = if location.length() < 1e-6 { Vec3::ZERO } else { location };
+    let mut euler = matrix_euler(Mat3::from_quat(rotation));
+    if euler.abs_diff_eq(Vec3::ZERO, 1e-6) {
+        euler = Vec3::ZERO;
+    }
+    let scale = if scale.abs_diff_eq(Vec3::ONE, 1e-6) { Vec3::ONE } else { scale };
+    Some((location, euler, scale))
+}
+
+/// The pose and shape key keys of each of the file's clips: joints of skin `armatures[k].0`
+/// belong to the imported armature object `armatures[k].1` (with world matrix `armatures[k].2`,
+/// made from node `armatures[k].4` when there is one), and morphed meshes `meshes` map node →
+/// (object, key names, key values at rest).
+///
+/// A bone's pose follows its joint and the nodes between it and its parent joint (or, for a
+/// root joint, the armature's node, whose own motion is the armature object's); a clip moves a
+/// bone when it animates one of them, at their keys' times.
 pub(super) fn import_animation(
     document: &Document<'_>,
-    armatures: &[(Skin, usize, Mat4, Armature)],
-    meshes: &[(usize, usize, Vec<String>)],
-) -> Result<Vec<ImportedChannel>, SceneError> {
-    let animations = document.list("animations");
-    let mut out = Vec::new();
-    if animations.is_empty() {
+    clips: &[super::anim::ClipData],
+    participants: &super::anim::Participants,
+    armatures: &[(Skin, usize, Mat4, Armature, Option<usize>)],
+    meshes: &[(usize, usize, Vec<String>, Vec<f32>)],
+    budget: &mut usize,
+) -> Result<Vec<Vec<ImportedChannel>>, SceneError> {
+    let mut out: Vec<Vec<ImportedChannel>> = vec![Vec::new(); clips.len()];
+    if clips.is_empty() {
         return Ok(out);
     }
     let nodes = document.list("nodes");
-    // Node → path → sampler.
-    let mut animated: BTreeMap<usize, BTreeMap<String, super::anim::Sampler>> = BTreeMap::new();
-    let mut total = 0usize;
-    for animation in animations {
-        let samplers = animation.get("samplers").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-        for channel in animation.get("channels").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
-            let Some(target) = channel.get("target") else { continue };
-            let (Some(node), Some(path)) = (usize_of(target, "node"), target.get("path").and_then(Value::as_str)) else { continue };
-            let wanted_joint = armatures.iter().any(|(skin, ..)| skin.joints.contains(&node));
-            let morph = meshes.iter().find(|(mesh_node, ..)| *mesh_node == node);
-            let components = match path {
-                "translation" | "scale" if wanted_joint => 3,
-                "rotation" if wanted_joint => 4,
-                "weights" if morph.is_some() => morph.map_or(1, |(_, _, names)| names.len().max(1)),
-                _ => continue,
-            };
-            let index = usize_of(channel, "sampler").ok_or_else(|| invalid("an animation channel has no sampler"))?;
-            let sampler = samplers.get(index).ok_or_else(|| invalid(format!("animation sampler {index} is not there")))?;
-            let found = if path == "weights" {
-                super::anim::weights_sampler(document, sampler, components)?
-            } else {
-                super::anim::sampler(document, sampler, components)?
-            };
-            total = total.saturating_add(found.times.len());
-            if total > MAX_ITEMS {
-                return Err(invalid("the file's animations are too large"));
-            }
-            animated.entry(node).or_default().insert(path.to_string(), found);
-        }
-    }
-    for (skin, object, armature_world, armature) in armatures {
-        let tracks: Vec<&BTreeMap<String, super::anim::Sampler>> = skin.joints.iter().filter_map(|joint| animated.get(joint)).collect();
-        if tracks.is_empty() {
-            continue;
-        }
-        let mut times: Vec<f32> = tracks.iter().flat_map(|paths| paths.values().flat_map(|sampler| sampler.times.iter().copied())).collect();
-        times.sort_by(f32::total_cmp);
-        times.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
-        let step = tracks.iter().all(|paths| paths.values().all(|sampler| sampler.step));
+    let (worlds, parents) = node_worlds(document)?;
+    for (skin, object, armature_world, armature, armature_node) in armatures {
         let to_armature = armature_world.inverse() * y_up().inverse();
-        // Joint worlds at each time: walk from the root of each joint through the nodes, every
-        // node at its sampled (or rest) local transform.
-        let (_, parents) = node_worlds(document)?;
-        let local_at = |node: usize, time: f32| -> Result<Mat4, SceneError> {
-            let rest = super::node_matrix(nodes.get(node).ok_or_else(|| invalid("a node is not there"))?)?;
-            let Some(paths) = animated.get(&node) else { return Ok(rest) };
-            let (rest_scale, rest_rotation, rest_translation) = rest.to_scale_rotation_translation();
-            let vec3 = |path: &str, rest: Vec3| paths.get(path).and_then(|sampler| sampler.at(time)).map_or(rest, |value| Vec3::from_slice(&value));
-            let rotation =
-                paths.get("rotation").and_then(|sampler| sampler.at(time)).map_or(rest_rotation, |value| Quat::from_slice(&value).normalize());
-            Ok(Mat4::from_scale_rotation_translation(vec3("scale", rest_scale), rotation, vec3("translation", rest_translation)))
-        };
-        let mut keys: Vec<Vec<[f32; 9]>> = vec![Vec::with_capacity(times.len()); armature.bones.len()];
-        let mut previous: Vec<Option<Vec3>> = vec![None; armature.bones.len()];
-        for time in &times {
-            let mut worlds = vec![Mat4::IDENTITY; nodes.len()];
-            for joint in &skin.joints {
-                let mut chain = vec![*joint];
-                while let Some(up) = chain.last().and_then(|last| parents.get(*last).copied().flatten()) {
-                    if chain.len() > nodes.len() {
-                        return Err(invalid("the node hierarchy has a cycle"));
-                    }
-                    chain.push(up);
+        // Each joint's chain: the nodes from below the armature's node down to it, top first.
+        let mut chains: Vec<Vec<usize>> = Vec::with_capacity(skin.joints.len());
+        // Each chain's frame above it: the armature node's world at rest (or none, for a chain
+        // that does not hang from it).
+        let mut bases: Vec<Mat4> = Vec::with_capacity(skin.joints.len());
+        for joint in &skin.joints {
+            let mut chain = vec![*joint];
+            let mut base = Mat4::IDENTITY;
+            while let Some(up) = chain.last().and_then(|last| parents.get(*last).copied().flatten()) {
+                if Some(up) == *armature_node {
+                    base = worlds.get(up).copied().unwrap_or(Mat4::IDENTITY);
+                    break;
                 }
-                let mut world = Mat4::IDENTITY;
-                for node in chain.into_iter().rev() {
-                    world *= local_at(node, *time)?;
+                if chain.len() > nodes.len() {
+                    return Err(invalid("the node hierarchy has a cycle"));
                 }
-                if let Some(slot) = worlds.get_mut(*joint) {
-                    *slot = world;
-                }
+                chain.push(up);
             }
-            let mut posed = armature.clone();
-            pose_from(&mut posed, &skin.joints, &worlds, to_armature);
-            for (index, bone) in posed.bones.iter().enumerate() {
-                let mut euler = bone.pose.rotation;
-                if let Some(Some(last)) = previous.get(index) {
-                    let unwrap = |angle: f32, last: f32| angle + ((last - angle) / std::f32::consts::TAU).round() * std::f32::consts::TAU;
-                    euler = Vec3::new(unwrap(euler.x, last.x), unwrap(euler.y, last.y), unwrap(euler.z, last.z));
-                }
-                if let Some(slot) = previous.get_mut(index) {
-                    *slot = Some(euler);
-                }
-                let (location, scale) = (bone.pose.location, bone.pose.scale);
-                if let Some(list) = keys.get_mut(index) {
-                    list.push([location.x, location.y, location.z, euler.x, euler.y, euler.z, scale.x, scale.y, scale.z]);
-                }
-            }
+            chain.reverse();
+            chains.push(chain);
+            bases.push(base);
         }
-        let interpolation = if step { Interpolation::Constant } else { Interpolation::Linear };
-        for (bone, bone_keys) in armature.bones.iter().zip(&keys) {
-            for (slot, (property, index)) in [Property::BoneLocation, Property::BoneRotation, Property::BoneScale]
-                .iter()
-                .flat_map(|property| (0..3u8).map(move |index| (*property, index)))
-                .enumerate()
-            {
-                let values: Vec<(f32, f32)> = times.iter().zip(bone_keys).filter_map(|(time, key)| Some((*time, *key.get(slot)?))).collect();
-                let Some(&(_, first)) = values.first() else { continue };
-                if values.iter().all(|(_, value)| (value - first).abs() < 1e-6) {
-                    continue;
-                }
-                out.push(ImportedChannel { object: *object, property, index, path: bone.name.clone(), keys: values, interpolation });
-            }
-        }
-    }
-    for (node, object, names) in meshes {
-        let Some(sampler) = animated.get(node).and_then(|paths| paths.get("weights")) else { continue };
-        for (slot, name) in names.iter().enumerate() {
-            let values: Vec<(f32, f32)> =
-                sampler.times.iter().zip(&sampler.values).filter_map(|(time, value)| Some((*time, *value.get(slot)?))).collect();
-            if values.is_empty() {
+        let rests: Vec<Mat4> = armature.bones.iter().map(Bone::rest_matrix).collect();
+        let parent_of: Vec<Option<usize>> = armature
+            .bones
+            .iter()
+            .map(|bone| bone.parent.as_deref().and_then(|parent| armature.bones.iter().position(|other| other.name == parent)))
+            .collect();
+        for (index, bone) in armature.bones.iter().enumerate() {
+            let Some(chain) = chains.get(index) else { continue };
+            let parent = parent_of.get(index).copied().flatten();
+            let above: BTreeSet<usize> =
+                parent.and_then(|parent| chains.get(parent)).map(|chain| chain.iter().copied().collect()).unwrap_or_default();
+            // The nodes whose motion is this bone's own.
+            let own: Vec<usize> = chain.iter().copied().filter(|node| !above.contains(node)).collect();
+            if !clips.iter().any(|clip| own.iter().any(|node| clip.transforms(*node).is_some())) {
                 continue;
             }
-            out.push(ImportedChannel {
-                object: *object,
-                property: Property::ShapeKey,
-                index: 0,
-                path: name.clone(),
-                keys: values,
-                interpolation: if sampler.step { Interpolation::Constant } else { Interpolation::Linear },
-            });
+            let rest_pose = [
+                bone.pose.location.x,
+                bone.pose.location.y,
+                bone.pose.location.z,
+                bone.pose.rotation.x,
+                bone.pose.rotation.y,
+                bone.pose.rotation.z,
+                bone.pose.scale.x,
+                bone.pose.scale.y,
+                bone.pose.scale.z,
+            ];
+            let mut moves: super::anim::Moves = Vec::with_capacity(clips.len());
+            for clip in clips {
+                let tracks: Vec<&BTreeMap<String, super::anim::Sampler>> = own.iter().filter_map(|node| clip.transforms(*node)).collect();
+                if tracks.is_empty() {
+                    moves.push(None);
+                    continue;
+                }
+                let mut times: Vec<f32> = tracks.iter().flat_map(|paths| paths.values().flat_map(|sampler| sampler.times.iter().copied())).collect();
+                times.sort_by(f32::total_cmp);
+                times.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+                spend(budget, times.len().saturating_mul(chain.len().max(1)))?;
+                let step = tracks.iter().all(|paths| paths.values().all(|sampler| sampler.step));
+                // A node's local matrix at `time` in this clip (at rest where it does not move).
+                let local_at = |node: usize, time: f32| -> Result<Mat4, SceneError> {
+                    let rest = super::node_matrix(nodes.get(node).ok_or_else(|| invalid("a node is not there"))?)?;
+                    let Some(paths) = clip.transforms(node) else { return Ok(rest) };
+                    let (rest_scale, rest_rotation, rest_translation) = rest.to_scale_rotation_translation();
+                    let vec3 =
+                        |path: &str, rest: Vec3| paths.get(path).and_then(|sampler| sampler.at(time)).map_or(rest, |value| Vec3::from_slice(&value));
+                    let rotation = paths
+                        .get("rotation")
+                        .and_then(|sampler| sampler.at(time))
+                        .map_or(rest_rotation, |value| Quat::from_slice(&value).normalize());
+                    Ok(Mat4::from_scale_rotation_translation(vec3("scale", rest_scale), rotation, vec3("translation", rest_translation)))
+                };
+                let posed = |bone: usize, time: f32| -> Result<Mat4, SceneError> {
+                    let (Some(chain), Some(base)) = (chains.get(bone), bases.get(bone)) else { return Ok(to_armature) };
+                    let mut world = *base;
+                    for node in chain {
+                        world *= local_at(*node, time)?;
+                    }
+                    Ok(to_armature * world)
+                };
+                let mut keys: Vec<[f32; 9]> = Vec::with_capacity(times.len());
+                let mut previous: Option<Vec3> = None;
+                for time in &times {
+                    let now = posed(index, *time)?;
+                    let parent_frames = match parent.and_then(|parent| Some((parent, rests.get(parent)?))) {
+                        Some((parent, parent_rest)) => Some((*parent_rest, posed(parent, *time)?)),
+                        None => None,
+                    };
+                    let rest = rests.get(index).copied().unwrap_or(Mat4::IDENTITY);
+                    let (location, mut euler, scale) =
+                        pose_of(rest, parent_frames, now).unwrap_or((bone.pose.location, bone.pose.rotation, bone.pose.scale));
+                    // Unwrapped within the clip, so it does not jump by whole turns.
+                    if let Some(last) = previous {
+                        let unwrap = |angle: f32, last: f32| angle + ((last - angle) / std::f32::consts::TAU).round() * std::f32::consts::TAU;
+                        euler = Vec3::new(unwrap(euler.x, last.x), unwrap(euler.y, last.y), unwrap(euler.z, last.z));
+                    }
+                    previous = Some(euler);
+                    keys.push([location.x, location.y, location.z, euler.x, euler.y, euler.z, scale.x, scale.y, scale.z]);
+                }
+                moves.push(Some((times, keys, step)));
+            }
+            super::anim::emit(
+                clips,
+                participants,
+                &moves,
+                rest_pose,
+                [Property::BoneLocation, Property::BoneRotation, Property::BoneScale],
+                *object,
+                &bone.name,
+                &mut out,
+                budget,
+            )?;
+        }
+    }
+    for (node, object, names, rests) in meshes {
+        let animated: Vec<Option<&super::anim::Sampler>> =
+            clips.iter().map(|clip| clip.nodes.get(node).and_then(|paths| paths.get("weights"))).collect();
+        if animated.iter().all(Option::is_none) {
+            continue;
+        }
+        for (slot, name) in names.iter().enumerate() {
+            let rest = rests.get(slot).copied().unwrap_or(0.0);
+            let per_clip: Vec<Option<Vec<(f32, f32)>>> = animated
+                .iter()
+                .map(|found| {
+                    found.map(|sampler| {
+                        sampler.times.iter().zip(&sampler.values).filter_map(|(time, value)| Some((*time, *value.get(slot)?))).collect()
+                    })
+                })
+                .collect();
+            let away = per_clip.iter().flatten().any(|keys| keys.iter().any(|(_, value)| (value - rest).abs() > 1e-5));
+            if !away {
+                continue;
+            }
+            for (((clip, (found, keys)), list), animates) in clips.iter().zip(animated.iter().zip(per_clip)).zip(out.iter_mut()).zip(participants) {
+                let (mut keys, step) = match (keys, found) {
+                    (Some(keys), Some(sampler)) => (keys, sampler.step),
+                    _ => match clip.span {
+                        Some((first, last)) if animates.contains(object) => (vec![(first, rest), (last, rest)], false),
+                        _ => continue,
+                    },
+                };
+                if let (Some(&(start, value)), Some(&(end, _))) = (keys.first(), keys.last())
+                    && keys.len() > 2
+                    && keys.iter().all(|(_, other)| (other - value).abs() <= 1e-6)
+                {
+                    keys = vec![(start, value), (end, value)];
+                }
+                keys.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-7);
+                if keys.is_empty() {
+                    continue;
+                }
+                spend(budget, keys.len())?;
+                list.push(ImportedChannel {
+                    object: *object,
+                    property: Property::ShapeKey,
+                    index: 0,
+                    path: name.clone(),
+                    keys,
+                    interpolation: if step { Interpolation::Constant } else { Interpolation::Linear },
+                });
+            }
         }
     }
     Ok(out)

@@ -290,6 +290,7 @@ const RULES: &[Rule] = &[
     // A rename replaces the name (a lost update otherwise).
     rule(&["object.rename"], Who::Object, &["name"], At::Here, &[]),
     rule(&["object.hide"], Who::Objects, &["hidden"], At::Here, &[]),
+    rule(&["object.lineArt"], Who::Objects, &["lineArt"], At::Here, &[]),
     // object.order moves the object to an index of the scene's objects. The list is held by the
     // insertion window `place::under` gives (a premise on the root's whole `objects` would refuse
     // every insertion elsewhere in the list).
@@ -317,8 +318,10 @@ const RULES: &[Rule] = &[
     rule(&["light.set", "camera.set"], Who::Object, &["data"], At::Here, &[]),
     rule(&["world.set", "world.setImage"], Who::Nobody, &[], At::Here, &["world"]),
     rule(&["render.set"], Who::Nobody, &[], At::Here, &["render"]),
-    // file.import: keys land by the timeline's fps, a camera becomes the scene's when it has none.
-    rule(&["file.import"], Who::Nobody, &[], At::Here, &["camera", "timeline"]),
+    // file.import: keys land by the timeline's fps, a camera becomes the scene's when it has none,
+    // a scene with no animation takes the frame range of the keys that play, and the file's
+    // animations become actions with names the scene's do not have.
+    rule(&["file.import"], Who::Nobody, &[], At::Here, &["camera", "timeline", "actions"]),
     // UV projections read each mesh's local positions and faces; reset only each face's corner
     // count; clear nothing.
     rule(
@@ -1011,8 +1014,13 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         "action.assign" => {
             rests.scene(&["actions"]);
             for id in rests.objects_or_selection() {
-                let armature = scene.object(id).is_ok_and(|object| matches!(object.data, ObjectData::Armature(_)));
-                rests.of(id, if armature { &["animation", "data"] } else { &["animation"] });
+                // An armature's bones, or a mesh's shape keys, take the action's named keys.
+                let fields: &[&str] = match scene.object(id).map(|object| &object.data) {
+                    Ok(ObjectData::Armature(_)) => &["animation", "data"],
+                    Ok(ObjectData::Mesh(_)) => &["animation", "mesh"],
+                    _ => &["animation"],
+                };
+                rests.of(id, fields);
             }
         }
         // pushDown names the action after the object when no name is given.

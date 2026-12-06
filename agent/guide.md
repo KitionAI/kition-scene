@@ -26,8 +26,9 @@ The kit's prefix is `scene`. Its tools are:
 
 Every tool takes `path`, the scene's path in the workspace. With `draft: true` your edits go to
 your draft of the scene and leave the file as it is; only the person merges or discards a draft.
-It has no `scene_export` tool: export with a [`file.export`](/kits/scene/commands/file.export/)
-step in `scene_run` (see Exporting, under Common tasks).
+`scene_export` `{path, to, options?}` writes the scene to a new workspace file through
+[`file.export`](/kits/scene/commands/file.export/): a model (`.glb`, `.usdz`, ...) or a PNG render
+(see Exporting, under Common tasks).
 
 ## Addressing and coordinates
 
@@ -316,16 +317,36 @@ lists the choices.
 
 ### Exporting
 
-[`file.export`](/kits/scene/commands/file.export/) `{format}` writes the scene as `glb`, `gltf`,
-`obj`, `stl`, `fbx`, `usda`, `usdc`, `usdz` or `png`: `ids` (object ids or names) exports only those
-objects; a PNG renders through the scene camera (`frame` picks the frame, `scale` multiplies the
-render size, `samples` sets the quality). A parameter that does not apply to the format is refused.
-It answers the file's bytes as `base64` and writes no file in the workspace.
+`scene_export` `{path, to, options}` writes a new file in the workspace; `options` are
+[`file.export`](/kits/scene/commands/file.export/)'s parameters. It writes `glb`, `gltf`, `obj`, `stl`,
+`fbx`, `usda`, `usdc`, `usdz` or `png`: `ids` (object ids or names) exports only those objects
+(their ancestors go along as plain nodes, their children do not), and `includeChildren: true` adds
+every descendant of them; `ids` naming only empties is refused, since the file would hold nothing. A
+PNG renders through the scene camera (`frame` picks the frame, `scale` multiplies the render size).
+A PNG's `engine` is `fast` (the default: the rasteriser of the solid and material views, `samples`
+1 to 4 per pixel side) or `trace`, the path tracer rendered shading uses, for the final picture:
+soft shadows, glass, reflections and bounced light, `traceSamples` per pixel (64), `denoise`
+(on) and `traceBounces` (8; glass in glass needs 6 or more). A traced 1280 × 720 frame takes seconds to a minute (more for glass); for a shot, export one
+PNG per frame (`frame`) as `shots/Name_0001.png`, `_0002`, ..., and the Motion kit imports the
+sequence. A parameter that does not apply to the format or the engine is refused.
+In `scene_run`, `file.export` answers the file's bytes as `base64` and writes no file.
 [`file.inspect`](/kits/scene/commands/file.inspect/) reads the whole scene without the editor's
 mode, selection and view, and [`file.properties`](/kits/scene/commands/file.properties/) its facts
 (objects by kind, vertices, faces, the frame range, the render size).
 [`file.import`](/kits/scene/commands/file.import/) brings glTF, FBX, USD, OBJ, STL and `.blend`
 files into the scene.
+
+A glTF file's animations (a character's walk, run, idle, ...) come in as actions: one per object an
+animation moves (named after the animation; `<animation>_<object>` for the other objects of an
+animation that moves several), each stashed on its object's NLA as a muted track of the animation's
+name, so nothing plays two of them at once. The first animation plays as the objects' own keys, and
+the timeline of a scene that had no animation takes its frames. The import's answer lists them
+(`actions`: `name`, `clip`, `object`, `range` in frames, `playing`), as `file.inspect` does under
+`animation.actions`. To play another, [`action.assign`](/kits/scene/commands/action.assign/)
+`{objects: ["Armature"], action: "walk"}` (and [`frame.range`](/kits/scene/commands/frame.range/)
+to its `range`). glTF export writes the keys that play as `Animation` and each stashed track as an
+animation of its name over its own frames, so the file's animations go back out by name; an
+object whose own keys are exactly one of its stashed animations leaves them to that animation.
 
 ### UV editing
 
@@ -580,6 +601,26 @@ and [`object.lookAt`](/kits/scene/commands/object.lookAt/) on the camera), then:
   objects, not on the copies an Array modifier makes: lay the row out as separate objects
   ([`edit.duplicate`](/kits/scene/commands/edit.duplicate/) with an `offset`) instead.
 
+### Cel (anime) shading
+
+There is no Shader to RGB node; build flat tones from the normal instead, in a shader group
+([`node.newGroup`](/kits/scene/commands/node.newGroup/) `{tree: "shader", material}`, then
+[`node.addNode`](/kits/scene/commands/node.addNode/) and [`node.link`](/kits/scene/commands/node.link/)):
+
+- Geometry `Normal` → Mapping (`vectorType: "point"`, `Scale` 0.5, `Location` 0.5, `Rotation` the
+  Euler angles in radians that turn the key light's direction onto +Z) → Separate Color `Blue`
+  → Color Ramp (`interpolation: "constant"`; shadow at 0, lit at 0.5) → Emission → Surface.
+- Ink rims on smooth shapes: Layer Weight `Facing` → a constant Color Ramp (black to white at about
+  0.75) → a Mix Shader's `Fac`, between the tones' Emission and a dark Emission. Flat-faced boxes
+  turn whole faces dark this way; leave their rims out.
+- Ink lines: [`render.set`](/kits/scene/commands/render.set/) `{freestyle: true, lineThickness: 2}`
+  draws Freestyle lines over path-traced renders (silhouettes, borders, creases sharper than
+  `creaseAngle`). Give skies and clouds
+  [`object.lineArt`](/kits/scene/commands/object.lineArt/) `{usage: "occlusionOnly"}`: they hide the
+  lines behind them but get none. Freestyle does not show in fast renders or the viewport.
+- Set `render.set {view: "standard"}` so the emission colours come out as given; an emission-only
+  scene needs no lights and converges in a few `traceSamples`.
+
 ### Geometry-node spline types
 
 Use [`node.addNode`](/kits/scene/commands/node.addNode/) `{kind: "setSplineType", values:
@@ -695,6 +736,10 @@ was not before. Without `elements`, the same run would be `mode.set {mode: "edit
   [`render.image`](/kits/scene/commands/render.image/).
 - **Scale or size:** `scale` multiplies an object's size; `size` and `radius`/`depth` set a new
   primitive's real size in metres.
+- **Parenting to a bone:** [`object.parent`](/kits/scene/commands/object.parent/) parents to an
+  object; to make an object follow a bone (a hat on a character's head), add
+  [`constraint.add`](/kits/scene/commands/constraint.add/) `{type: "childOf", object, target:
+  <armature>, targetBone: <bone>}`. glTF export bakes the constraint into the object's motion.
 
 ## Checks
 
@@ -703,9 +748,9 @@ was not before. Without `elements`, the same run would be `mode.set {mode: "edit
 run as it is. Act on the code, not on the message. A `fix` is a suggestion: run it only when it is
 what the person asked for. Every code the kit reports is on the [checks page](/kits/scene/checks/).
 
-It reports zero scale, broken Geometry Nodes, empty or inside-out meshes, faces with no area or
-mixed normals, image materials without UVs, no camera, no light, meshes out of the camera's view,
-and unused materials. Fixes use [`object.transform`](/kits/scene/commands/object.transform/),
+It reports zero scale, broken Geometry Nodes, booleans that cannot be made, empty or inside-out
+meshes, faces with no area or mixed normals, image materials without UVs, no camera, no light,
+meshes out of the camera's view, and unused materials. Fixes use [`object.transform`](/kits/scene/commands/object.transform/),
 [`mesh.recalculateNormals`](/kits/scene/commands/mesh.recalculateNormals/),
 [`object.addCamera`](/kits/scene/commands/object.addCamera/), [`object.addLight`](/kits/scene/commands/object.addLight/),
 [`object.lookAt`](/kits/scene/commands/object.lookAt/), [`uv.smartProject`](/kits/scene/commands/uv.smartProject/)
@@ -715,6 +760,14 @@ and [`material.delete`](/kits/scene/commands/material.delete/).
 - `scene.nodesError` (error): a Geometry Nodes group cannot run (a cycle, a missing Group Output, a
   result too large, or an unsupported NURBS-to-Bézier conversion), so the modifier leaves the mesh
   as it is.
+- `scene.booleanError` (warning): a Boolean modifier cannot be made, so it leaves the mesh as it is;
+  the message names the modifier and why (no operand, an operand that is open or in too many pieces,
+  too many triangles, or a result that does not close) and what to do. `modifier.add` and
+  `modifier.set` answer the same message as `warning`, and
+  [`modifier.apply`](/kits/scene/commands/modifier.apply/) refuses such a boolean instead of
+  applying it as no change. An operand must be a closed solid: a cutter made of separate parts may
+  overlap itself (it cuts as their union), but every edge must be shared by two faces; merge its
+  seams with a weld modifier first.
 - `scene.outOfShot` (info): deleting or moving objects can leave them outside the camera's view. Aim
   the camera with [`object.lookAt`](/kits/scene/commands/object.lookAt/)
   `{object: "Camera", target: [x, y, z]}`.

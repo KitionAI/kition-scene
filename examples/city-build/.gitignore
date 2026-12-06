@@ -1,0 +1,4 @@
+node_modules/
+frames/
+__pycache__/
+replay-workspace/

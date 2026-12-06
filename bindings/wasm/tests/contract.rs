@@ -168,6 +168,32 @@ fn bevel_boolean_and_screw_through_commands() {
 }
 
 #[test]
+fn a_boolean_that_cannot_be_made_warns_is_reported_and_is_not_applied() {
+    let mut doc = SceneDocument::open("t.kscene", &starter()).unwrap();
+    // A plane bounds no solid: the boolean cannot be made and leaves the cube as it is.
+    run(&mut doc, "object.addPlane", json!({ "name": "Sheet", "size": 1, "location": [0, 0, 1] }));
+    let added = run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "boolean", "operand": "Sheet" }));
+    let warning = added["warning"].as_str().unwrap_or_else(|| panic!("no warning: {added}"));
+    assert!(warning.contains("Cube's boolean cannot be made") && warning.contains("the operand Sheet is not a closed solid"), "{warning}");
+    let cube = doc.inspect().unwrap()["objects"][0].clone();
+    assert_eq!(cube["mesh"]["evaluated"]["vertices"], 8, "{cube}");
+    let diagnostic = doc.check().into_iter().find(|diagnostic| diagnostic.code == "scene.booleanError").expect("scene.booleanError");
+    assert!(diagnostic.message.contains("Sheet is not a closed solid"), "{}", diagnostic.message);
+    // Applying it is refused with the reason, and leaves the modifier and the mesh in place.
+    let error = doc.execute("modifier.apply", json!({ "object": "Cube", "index": 0 })).unwrap_err();
+    assert!(error.starts_with("failed: Boolean cannot be applied to Cube:") && error.contains("not a closed solid"), "{error}");
+    let cube = doc.inspect().unwrap()["objects"][0].clone();
+    assert_eq!((cube["modifiers"].as_array().map(Vec::len), cube["mesh"]["vertices"].as_u64()), (Some(1), Some(8)), "{cube}");
+    // A closed operand clears the warning and the diagnostic.
+    run(&mut doc, "object.addCube", json!({ "name": "Cutter", "location": [1, 1, 1] }));
+    let set = run(&mut doc, "modifier.set", json!({ "object": "Cube", "index": 0, "operand": "Cutter" }));
+    assert!(set.get("warning").is_none(), "{set}");
+    assert!(doc.check().iter().all(|diagnostic| diagnostic.code != "scene.booleanError"));
+    run(&mut doc, "modifier.apply", json!({ "object": "Cube", "index": 0 }));
+    assert_eq!(doc.inspect().unwrap()["objects"][0]["mesh"]["vertices"], 14);
+}
+
+#[test]
 fn path_traced_renders_run_in_steps_and_change_nothing() {
     let mut doc = SceneDocument::open("t.kscene", &starter()).unwrap();
     run(&mut doc, "render.set", json!({ "width": 64, "height": 36 }));

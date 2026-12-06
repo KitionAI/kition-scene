@@ -34,6 +34,41 @@ pub struct Peer {
     pub agent: bool,
 }
 
+/// The agents as peers of their own (KitAgent A20), by the name `presence.agent` gave them:
+/// where each one's last change wrote. A person's change clears them (never saved).
+#[derive(Debug, Clone)]
+pub struct AgentPeers {
+    /// Who the agent's next changes are: `Agent` until `presence.agent` names it.
+    pub name: String,
+    pub color: String,
+    /// Each agent's last write, by name.
+    pub focus: BTreeMap<String, AgentFocus>,
+    next: u64,
+}
+
+/// What one agent's last change wrote.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AgentFocus {
+    pub color: String,
+    pub objects: BTreeSet<Id>,
+    /// The order of the writes (the newest is placed last).
+    pub order: u64,
+}
+
+impl Default for AgentPeers {
+    fn default() -> Self {
+        Self { name: "Agent".into(), color: AGENT_COLOR.into(), focus: BTreeMap::new(), next: 0 }
+    }
+}
+
+impl AgentPeers {
+    /// The agent named now wrote `objects`.
+    pub fn wrote(&mut self, objects: BTreeSet<Id>) {
+        self.next += 1;
+        self.focus.insert(self.name.clone(), AgentFocus { color: self.color.clone(), objects, order: self.next });
+    }
+}
+
 /// Presence state of the session.
 #[derive(Debug, Clone, Default)]
 pub struct PresenceSession {
@@ -56,7 +91,8 @@ fn command(id: &str, title: &str, schema: Value) -> KitCommand {
     }
 }
 
-/// The commands this file adds (for editors; agents need none of them).
+/// The commands this file adds (for editors; agents need only `presence.agent`, to name their
+/// cursors when several work at once).
 pub fn catalogue(_doc: &SceneDocument) -> Vec<KitCommand> {
     vec![
         command(
@@ -70,6 +106,14 @@ pub fn catalogue(_doc: &SceneDocument) -> Vec<KitCommand> {
             s::of(vec![("peers", s::required(serde_json::json!({ "type": "json", "description": "presence/peers as the host sent it" })))]),
         ),
         command("presence.place", "Place Other People", s::of(vec![])),
+        command(
+            "presence.agent",
+            "Name the Agent",
+            s::of(vec![
+                ("name", s::required(s::string("The name the agent's cursor shows, 1 to 40 characters (Agent)"))),
+                ("color", s::string("Its colour, #rgb or #rrggbb (one picked from the name when left out)")),
+            ]),
+        ),
     ]
 }
 
@@ -84,6 +128,7 @@ pub fn execute(doc: &mut SceneDocument, command: &str, params: &Value) -> Option
         "presence.local" => Some(local(doc, params)),
         "presence.peers" => Some(peers(doc, params)),
         "presence.place" => Some(Ok(place(doc))),
+        "presence.agent" => Some(name_agent(doc, params)),
         _ => None,
     }
 }
@@ -191,6 +236,34 @@ fn peers(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
     Ok(place(doc))
 }
 
+/// The colours of agents' cursors named without one, picked from the name.
+const AGENT_COLORS: [&str; 8] = ["#7c5cff", "#ff5a5f", "#ffb400", "#00c2a8", "#4f7cff", "#b45cff", "#ff7ab6", "#2fbf71"];
+
+/// `presence.agent {name, color?}`: who the agent's next changes are, for its cursor (several
+/// agents working on one scene through one connection each name theirs). No edit.
+fn name_agent(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
+    let name = params.get("name").and_then(Value::as_str).map(str::trim).unwrap_or_default();
+    if name.is_empty() || name.chars().count() > 40 {
+        return Err(bad("`name` is 1 to 40 characters"));
+    }
+    let color = match params.get("color").and_then(Value::as_str) {
+        Some(color) => {
+            let hex = color.strip_prefix('#').unwrap_or_default();
+            if !matches!(hex.len(), 3 | 6) || !hex.chars().all(|digit| digit.is_ascii_hexdigit()) {
+                return Err(bad("`color` is #rgb or #rrggbb"));
+            }
+            color.to_owned()
+        }
+        None => {
+            let sum = name.bytes().fold(0usize, |sum, byte| sum.wrapping_mul(31).wrapping_add(usize::from(byte)));
+            AGENT_COLORS.get(sum % AGENT_COLORS.len()).copied().unwrap_or(AGENT_COLOR).to_owned()
+        }
+    };
+    doc.agents.name = name.to_owned();
+    doc.agents.color.clone_from(&color);
+    Ok(json!({ "name": name, "color": color }))
+}
+
 /// A `#rgb` or `#rrggbb` colour as linear RGB, or a neutral grey.
 pub fn linear(color: &str) -> [f32; 3] {
     let hex = color.strip_prefix('#').unwrap_or_default();
@@ -277,7 +350,49 @@ fn place(doc: &SceneDocument) -> Value {
             })
         })
         .collect();
+    let mut peers = peers;
+    peers.extend(agent_peers(doc, &screen));
     json!({ "peers": peers, "width": doc.session.width, "height": doc.session.height })
+}
+
+/// The colour of the agent's cursor when no host gives the agent a peer of its own.
+pub const AGENT_COLOR: &str = "#7c5cff";
+
+/// The agents as peers of their own (KitAgent A20) while they edit this scene: each one's cursor
+/// at the top of what its last change wrote, by the name `presence.agent` gave it (Agent when
+/// none), the newest last. None for an agent that wrote nothing here (or since a person's change),
+/// and none at all when the host already shows the agent among the peers.
+fn agent_peers(doc: &SceneDocument, screen: &dyn Fn(Vec3) -> Option<[f32; 2]>) -> Vec<Value> {
+    if doc.session.presence.peers.iter().any(|peer| peer.agent) {
+        return Vec::new();
+    }
+    let mut agents: Vec<(&String, &AgentFocus)> = doc.agents.focus.iter().collect();
+    agents.sort_by_key(|(_, focus)| focus.order);
+    agents
+        .into_iter()
+        .filter_map(|(name, focus)| {
+            let ids: Vec<Id> = focus.objects.iter().copied().filter(|id| doc.scene.object(*id).is_ok()).collect();
+            let bounds = doc.scene.bounds(Some(&ids));
+            if ids.is_empty() || bounds.is_empty() {
+                return None;
+            }
+            let top = Vec3::new((bounds.min.x + bounds.max.x) * 0.5, (bounds.min.y + bounds.max.y) * 0.5, bounds.max.z);
+            let pointer = screen(top)?;
+            Some(json!({
+                "principal": if name == "Agent" { "agent".to_owned() } else { format!("agent:{name}") },
+                "name": name,
+                "color": focus.color,
+                "agent": true,
+                // Placed by the engine itself, not a peer the host sent: the editor fades it.
+                "engine": true,
+                "objects": ids,
+                "editing": Value::Null,
+                "pointer": pointer,
+                "label": pointer,
+                "vertices": [],
+            }))
+        })
+        .collect()
 }
 
 #[cfg(test)]

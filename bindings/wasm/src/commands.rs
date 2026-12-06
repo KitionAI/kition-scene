@@ -315,6 +315,18 @@ static SPECS: &[Spec] = &[
     }),
     spec("object.clearParent", "Clear Parent", &["Object", "Parent"], Some("Alt+P"), true, Needs::Selection, targets),
     spec("object.hide", "Hide", &["Object", "Show/Hide"], Some("H"), true, Needs::Selection, targets),
+    spec("object.lineArt", "Line Art Usage", &["Object"], None, true, Needs::Selection, || {
+        s::of(vec![
+            ("objects", s::objects("The objects; the selection when left out")),
+            (
+                "usage",
+                s::required(s::choice(
+                    "How the objects take part in Freestyle lines: include (lines, and they hide the lines behind them), occlusionOnly (they hide lines but get none: skies, clouds), exclude (lines do not see them)",
+                    &kition_scene_model::LineArtUsage::NAMES,
+                )),
+            ),
+        ])
+    }),
     spec("object.reveal", "Show Hidden", &["Object", "Show/Hide"], Some("Alt+H"), true, Needs::ObjectMode, || {
         s::of(vec![("objects", s::objects("The hidden objects to show; every hidden object when left out"))])
     }),
@@ -583,6 +595,10 @@ static SPECS: &[Spec] = &[
             ),
             ("aoStrength", s::number("How much of the occlusion shows, 0 to 4 (1)")),
             ("exposure", s::number("Stops of exposure before the view transform, -32 to 32 (0)")),
+            ("freestyle", s::boolean("Freestyle: draw lines over path-traced renders at silhouettes, borders and creases (off)")),
+            ("lineThickness", s::number("Freestyle lines' width in pixels at the render size, 0 to 64 (1)")),
+            ("lineColor", s::color("Freestyle lines' colour (black)")),
+            ("creaseAngle", s::number("Folds with a dihedral angle below this many degrees are creases and get a line, 0 to 180 (134.43)")),
         ])
     }),
     spec("render.image", "Render Image", &["Render"], Some("F12"), false, Needs::Camera, || {
@@ -604,12 +620,37 @@ static SPECS: &[Spec] = &[
                 }),
             ),
             (
+                "includeChildren",
+                serde_json::json!({ "type": "boolean", "default": false, "description": "Formats: glb, gltf, obj, stl, fbx, usda, usdc, usdz. With `ids`: every descendant of those objects (children, their children, ...) too (false)" }),
+            ),
+            (
                 "scale",
                 serde_json::json!({ "type": "number", "minimum": 0.1, "maximum": 4, "default": 1, "description": "Formats: png. The picture's size as a multiple of the scene's render size, 0.1 to 4 (1)" }),
             ),
             (
                 "samples",
-                serde_json::json!({ "type": "integer", "minimum": 1, "maximum": 4, "default": 2, "description": "Formats: png. Samples per pixel side, 1 to 4 (2)" }),
+                serde_json::json!({ "type": "integer", "minimum": 1, "maximum": 4, "default": 2, "description": "Formats: png. With the fast engine: samples per pixel side, 1 to 4 (2)" }),
+            ),
+            (
+                "engine",
+                serde_json::json!({
+                    "type": "string",
+                    "enum": ["fast", "trace"],
+                    "default": "fast",
+                    "description": "Formats: png. fast draws with the rasteriser the viewport's solid and material views use; trace path-traces light, soft shadows, glass and reflections, as rendered shading draws them (fast)",
+                }),
+            ),
+            (
+                "traceSamples",
+                serde_json::json!({ "type": "integer", "minimum": 1, "maximum": kition_scene_trace::MAX_SAMPLES, "default": 64, "description": "Formats: png. With the trace engine: samples per pixel (64)" }),
+            ),
+            (
+                "denoise",
+                serde_json::json!({ "type": "boolean", "default": true, "description": "Formats: png. With the trace engine: smooth the remaining noise away (true)" }),
+            ),
+            (
+                "traceBounces",
+                serde_json::json!({ "type": "integer", "minimum": 1, "maximum": kition_scene_trace::MAX_BOUNCES, "default": 8, "description": "Formats: png. With the trace engine: the longest light path, in bounces; glass in glass needs 6 or more (8)" }),
             ),
             ("frame", s::number("Formats: png. The frame to render (the current frame when left out)")),
         ])
@@ -1395,9 +1436,12 @@ fn unbase64(text: &str) -> Result<Vec<u8>, String> {
 fn export(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
     let format = params::string(params, "format")?.ok_or_else(|| bad("`format` is required"))?;
     let picture = format == "png";
-    let applies: &[&str] = if picture { &["scale", "samples", "frame"] } else { &["ids"] };
-    if let Some(other) =
-        ["ids", "scale", "samples", "frame"].into_iter().find(|key| params.get(*key).is_some_and(|value| !value.is_null()) && !applies.contains(key))
+    let given = |key: &str| params.get(key).is_some_and(|value| !value.is_null());
+    let applies: &[&str] =
+        if picture { &["scale", "samples", "frame", "engine", "traceSamples", "traceBounces", "denoise"] } else { &["ids", "includeChildren"] };
+    if let Some(other) = ["ids", "includeChildren", "scale", "samples", "frame", "engine", "traceSamples", "traceBounces", "denoise"]
+        .into_iter()
+        .find(|key| given(key) && !applies.contains(key))
     {
         return Err(bad(format!("`{other}` does not apply to {format}")));
     }
@@ -1406,23 +1450,83 @@ fn export(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
         if !(scale.is_finite() && (0.1..=4.0).contains(&scale)) {
             return Err(bad("`scale` must be between 0.1 and 4"));
         }
-        let samples = params::integer(params, "samples")?.unwrap_or(2);
-        if !(1..=4).contains(&samples) {
-            return Err(bad("`samples` must be between 1 and 4"));
+        let frame = params::number(params, "frame")?;
+        let traced = match params::string(params, "engine")?.unwrap_or("fast") {
+            "fast" => false,
+            "trace" => true,
+            other => return Err(bad(format!("`engine` must be fast or trace, not {other}"))),
+        };
+        let (fast_only, trace_only) = (["samples"], ["traceSamples", "traceBounces", "denoise"]);
+        if let Some(key) = if traced { fast_only.iter().find(|key| given(key)) } else { trace_only.iter().find(|key| given(key)) } {
+            let engine = if traced { "fast" } else { "trace" };
+            return Err(bad(format!("`{key}` applies to the {engine} engine only")));
         }
-        (doc.render_png_scaled(samples, params::number(params, "frame")?, scale)?, "image/png")
+        let png = if traced {
+            let samples = params::integer(params, "traceSamples")?.unwrap_or(64);
+            let bounces = params::integer(params, "traceBounces")?.unwrap_or(8);
+            doc.render_png_traced(samples, bounces, params::boolean(params, "denoise")?.unwrap_or(true), frame, scale)?
+        } else {
+            let samples = params::integer(params, "samples")?.unwrap_or(2);
+            if !(1..=4).contains(&samples) {
+                return Err(bad("`samples` must be between 1 and 4"));
+            }
+            doc.render_png_scaled(samples, frame, scale)?
+        };
+        (png, "image/png")
     } else {
         let exchange = crate::formats::Exchange::from_extension(format)
             .filter(|_| crate::formats::EXPORTS.contains(&format))
             .ok_or_else(|| bad(format!("`format` must be {}, or png, not {format}", crate::formats::EXPORTS.join(", "))))?;
-        let only = params::objects(&doc.scene, params, "ids")?;
+        let mut only = params::objects(&doc.scene, params, "ids")?;
         if only.as_ref().is_some_and(Vec::is_empty) {
             return Err(bad("`ids` names no object"));
+        }
+        let children = params::boolean(params, "includeChildren")?.unwrap_or(false);
+        if let Some(listed) = only.as_mut() {
+            if children {
+                *listed = with_descendants(&doc.scene, listed);
+            }
+            // Only empties (and lattices) would write a file with nothing in it.
+            let content =
+                |id: &Id| doc.scene.object(*id).is_ok_and(|object| !matches!(object.data, ObjectData::Empty { .. } | ObjectData::Lattice(_)));
+            if !listed.iter().any(content) {
+                let left = doc
+                    .scene
+                    .objects
+                    .iter()
+                    .any(|object| object.parent.is_some_and(|parent| listed.contains(&parent)) && !listed.contains(&object.id));
+                return Err(bad(if left {
+                    "the objects `ids` names hold nothing to export (empties); their children stay out unless `includeChildren` is true"
+                } else {
+                    "the objects `ids` names hold nothing to export (empties)"
+                }));
+            }
+        } else if children {
+            return Err(bad("`includeChildren` applies with `ids` only"));
         }
         let (scene, only) = crate::commands_particles::export_scene(doc, only);
         exchange.export(&scene, only.as_deref())?
     };
     Ok(json!({ "format": format, "extension": format, "mime": mime, "base64": base64(&bytes) }))
+}
+
+/// `ids` and every descendant of them, in scene order.
+fn with_descendants(scene: &Scene, ids: &[Id]) -> Vec<Id> {
+    let mut wanted: BTreeSet<Id> = ids.iter().copied().collect();
+    // Parents come before or after children in the list: repeat until nothing is added (at most
+    // one pass per level of the hierarchy).
+    for _ in 0..=scene.objects.len() {
+        let before = wanted.len();
+        for object in &scene.objects {
+            if object.parent.is_some_and(|parent| wanted.contains(&parent)) {
+                wanted.insert(object.id);
+            }
+        }
+        if wanted.len() == before {
+            break;
+        }
+    }
+    scene.objects.iter().map(|object| object.id).filter(|id| wanted.contains(id)).collect()
 }
 
 /// The session's parts of `inspect`: what the person's editor shows, not what the file holds.
@@ -1623,6 +1727,15 @@ fn factor3(params: &Value) -> Result<Vec3, String> {
         Some(Value::Number(_)) => Ok(Vec3::splat(params::need_number(params, "factor")?)),
         Some(_) => params::vec3(params, "factor")?.ok_or_else(|| bad("`factor` must be a number or [x, y, z]")),
         None => Err(bad("`factor` is required")),
+    }
+}
+
+/// Adds `warning` to a modifier command's answer when one of the object's Boolean modifiers
+/// cannot be made (it then leaves the mesh as it is; `scene_check` reports `scene.booleanError`).
+fn boolean_warning(doc: &SceneDocument, id: Id, answer: &mut Value) {
+    let Ok(object) = doc.scene.object(id) else { return };
+    if let Some(error) = kition_scene_model::modifiers::boolean_error(object, &doc.scene) {
+        answer["warning"] = json!(format!("{}'s boolean cannot be made, so it leaves the mesh as it is: {error}", object.name));
     }
 }
 
@@ -2169,6 +2282,16 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             }
             Ok(json!({ "objects": ids }))
         }
+        "object.lineArt" => {
+            let ids = chosen(doc, params)?;
+            let name = params::string(params, "usage")?.ok_or_else(|| bad("`usage` is required"))?;
+            let usage = kition_scene_model::LineArtUsage::from_name(name)
+                .ok_or_else(|| bad(format!("`usage` is include, occlusionOnly or exclude, not {name}")))?;
+            for id in &ids {
+                doc.scene.object_mut(*id).map_err(|error| error.to_string())?.line_art = usage;
+            }
+            Ok(json!({ "objects": ids, "usage": usage.name() }))
+        }
         "object.hide" => {
             let ids = chosen(doc, params)?;
             for id in &ids {
@@ -2508,7 +2631,9 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             modifier.name = kition_scene_model::scene::unique_name(&modifier.name, |name| object.modifiers.iter().any(|other| other.name == name));
             let name = modifier.name.clone();
             object.modifiers.push(modifier);
-            Ok(json!({ "object": id, "index": object.modifiers.len() - 1, "name": name }))
+            let mut answer = json!({ "object": id, "index": object.modifiers.len() - 1, "name": name });
+            boolean_warning(doc, id, &mut answer);
+            Ok(answer)
         }
         "modifier.set" => {
             let (id, index) = find_modifier(doc, params)?;
@@ -2533,7 +2658,9 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 }
                 modifier.name = name;
             }
-            Ok(json!({ "object": id, "index": index }))
+            let mut answer = json!({ "object": id, "index": index });
+            boolean_warning(doc, id, &mut answer);
+            Ok(answer)
         }
         "modifier.remove" => {
             let (id, index) = find_modifier(doc, params)?;
@@ -2554,7 +2681,14 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             for earlier in object.modifiers.iter().take(index).filter(|modifier| modifier.enabled) {
                 mesh = stack.apply(earlier, mesh, object, &snapshot, 0);
             }
-            mesh = stack.apply(modifier, mesh, object, &snapshot, 0);
+            mesh = match &modifier.kind {
+                // A boolean that cannot be made is refused, not applied as no change.
+                ModifierKind::Boolean { operation, object: operand } => {
+                    kition_scene_model::modifiers::boolean_result(&mesh, *operation, *operand, object, &snapshot)
+                        .map_err(|why| format!("failed: {} cannot be applied to {}: {why}", modifier.name, object.name))?
+                }
+                _ => stack.apply(modifier, mesh, object, &snapshot, 0),
+            };
             let object = doc.scene.object_mut(id).map_err(|error| error.to_string())?;
             object.modifiers.drain(..=index);
             if let Some(current) = object.mesh_mut() {
@@ -2812,6 +2946,26 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 }
                 occlusion.strength = strength;
             }
+            let mut lines = doc.scene.render.freestyle;
+            if let Some(on) = params::boolean(params, "freestyle")? {
+                lines.enabled = on;
+            }
+            if let Some(thickness) = params::number(params, "lineThickness")? {
+                lines.thickness = thickness;
+            }
+            if let Some([r, g, b, _]) = params::color(params, "lineColor")? {
+                lines.color = [r, g, b];
+            }
+            if let Some(angle) = params::number(params, "creaseAngle")? {
+                lines.crease_angle = angle;
+            }
+            if !lines.in_range() {
+                return Err(bad(format!(
+                    "`lineThickness` is 0 to {} pixels and `creaseAngle` 0 to 180 degrees",
+                    kition_scene_model::Freestyle::MAX_THICKNESS
+                )));
+            }
+            doc.scene.render.freestyle = lines;
             let display = &mut doc.scene.render.color_management;
             if let Some(view) = params::string(params, "view")? {
                 display.view = kition_scene_model::color::ViewTransform::from_name(view)
@@ -2845,7 +2999,8 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             Ok(json!({ "objects": ids }))
         }
         "file.import" => {
-            let (bytes, format) = match (params::string(params, "path")?, params::string(params, "base64")?) {
+            let path = params::string(params, "path")?;
+            let (bytes, format) = match (path, params::string(params, "base64")?) {
                 (Some(path), _) => {
                     let extension = path.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
                     let format = crate::formats::Exchange::from_extension(&extension)
@@ -2861,10 +3016,37 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 }
                 (None, None) => return Err(bad("give `path` or `base64`")),
             };
-            let imported = format.import(&bytes)?;
-            let ids = kition_scene_exchange::place(&mut doc.scene, imported).map_err(|error| error.to_string())?;
-            select_only(doc, ids.clone());
-            Ok(json!({ "objects": ids }))
+            // A file read from a folder brings the parts it names next to it (a glTF file's .bin and
+            // textures); bytes given inline have no folder.
+            let folder = path.map(|path| path.rsplit_once(['/', '\\']).map_or("", |(folder, _)| folder).to_owned());
+            let resolve = |relative: &str| {
+                let folder = folder.as_deref()?;
+                kition_kit::host::read(&if folder.is_empty() { relative.to_owned() } else { format!("{folder}/{relative}") }).ok()
+            };
+            let imported = format.import_with(&bytes, &resolve)?;
+            let placed = kition_scene_exchange::place_imported(&mut doc.scene, imported).map_err(|error| error.to_string())?;
+            select_only(doc, placed.roots.clone());
+            let mut answer = json!({ "objects": placed.roots });
+            if !placed.actions.is_empty()
+                && let Some(map) = answer.as_object_mut()
+            {
+                // The file's animations as actions, and which the objects play.
+                let actions: Vec<Value> = placed
+                    .actions
+                    .iter()
+                    .map(|action| {
+                        json!({
+                            "name": action.name,
+                            "clip": action.clip,
+                            "object": action.object,
+                            "range": [action.range.0, action.range.1],
+                            "playing": action.playing,
+                        })
+                    })
+                    .collect();
+                map.insert("actions".into(), Value::Array(actions));
+            }
+            Ok(answer)
         }
         other => crate::commands_model::run_change(doc, other, params),
     }

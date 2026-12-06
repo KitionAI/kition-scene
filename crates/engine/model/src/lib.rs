@@ -67,8 +67,8 @@ pub use modifiers::{Modifier, ModifierKind};
 pub use node_tree::{GroupSocket, Link, Node, NodeGroup, SocketType};
 pub use primitives::{Fill, Primitive};
 pub use scene::{
-    AlphaMode, AmbientOcclusion, Camera, DepthOfField, Id, IdAllocator, Image, ImageFormat, Light, LightKind, Material, MotionBlur, Object,
-    ObjectData, RenderSettings, Scene, ShutterPosition, TextureSlot, World,
+    AlphaMode, AmbientOcclusion, Camera, DepthOfField, Freestyle, Id, IdAllocator, Image, ImageFormat, Light, LightKind, LineArtUsage, Material,
+    MotionBlur, Object, ObjectData, RenderSettings, Scene, ShutterPosition, TextureSlot, World,
 };
 pub use surface::{Surface, SurfacePrimitive};
 pub use text::{Text, TextAlign};

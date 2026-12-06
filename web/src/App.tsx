@@ -532,7 +532,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     const plainKey = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
     const deletes = plainKey && (event.key === 'Delete' || event.key === 'Backspace') && editor.enabled('edit.delete')
     if (deletes) void editor.run('edit.delete', {})
-    else if (!runPlain(event)) return false
+    // Backspace outside a text field is the editor's (a delete, or nothing in a viewer), never the
+    // browser's Back: WebKit goes back on it, and the editor's frame with it.
+    else if (!runPlain(event)) return plainKey && event.key === 'Backspace'
     return true
   }
   // A key pressed while nothing in the editor has the focus (it fell to the page): the editor's
@@ -553,7 +555,11 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         document.querySelector<HTMLElement>('.kui-app')?.focus({ preventScroll: true })
         return
       }
-      if (!latestPlain.current(event)) return
+      if (!latestPlain.current(event)) {
+        // Nor does Backspace on the page go Back (WebKit's), taking the editor away.
+        if (event.key === 'Backspace' && !event.metaKey && !event.ctrlKey && !event.altKey) event.preventDefault()
+        return
+      }
       event.preventDefault()
       document.querySelector<HTMLElement>('.kui-app')?.focus({ preventScroll: true })
     }

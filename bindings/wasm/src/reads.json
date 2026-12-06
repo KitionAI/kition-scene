@@ -156,6 +156,7 @@
   "object.drop": ["selection", "time"],
   "object.gather": ["selection", "time"],
   "object.hide": ["selection"],
+  "object.lineArt": ["selection"],
   "object.hop": ["selection", "time"],
   "object.join": ["selection"],
   "object.lookAt": ["selection"],

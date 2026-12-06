@@ -486,6 +486,9 @@ impl Curve {
         };
         let profile = profiles.first().cloned();
         let fill = flat && matches!(self.fill_mode, FillMode::Both | FillMode::Front | FillMode::Back);
+        // A 2D curve filled on both sides and extruded without a bevel is a closed prism: its
+        // walls are built from the fill's own boundary, sharing the caps' points.
+        let prism = fill && self.fill_mode == FillMode::Both && shapes.bevel.is_none() && self.bevel_depth <= 0.0 && self.extrude > 0.0;
         let mut outlines: Vec<Vec<Vec2>> = Vec::new();
         for (samples, cyclic) in &sampled {
             let frames = frames(samples, *cyclic, flat);
@@ -507,6 +510,7 @@ impl Curve {
                         mesh.loose_edges.push([first + count - 1, first]);
                     }
                 }
+                Some(_) if prism && *cyclic => {}
                 Some(_) => {
                     for profile in &profiles {
                         sweep(&mut mesh, &positions, samples, &frames, profile, *cyclic, self.fill_caps);
@@ -514,7 +518,9 @@ impl Curve {
                 }
             }
         }
-        if fill && !outlines.is_empty() {
+        if prism && !outlines.is_empty() {
+            fill_prism(&mut mesh, &outlines, self.extrude);
+        } else if fill && !outlines.is_empty() {
             fill_flat(&mut mesh, &outlines, self.extrude, self.fill_mode, profile.is_some());
         }
         // A filled 2D curve without depth draws its fill only, not its outline as a wire too.
@@ -974,6 +980,36 @@ fn fill_flat(mesh: &mut Mesh, outlines: &[Vec<Vec2>], extrude: f32, mode: FillMo
             mesh.faces.push(face);
         }
     }
+}
+
+/// A filled 2D curve extruded to ±extrude as one closed solid: the front fill (counter-clockwise,
+/// facing +Z), the back fill, and a wall under every boundary edge of the fill, all sharing
+/// points, so the walls face out of the solid whichever way the splines were drawn and holes
+/// included.
+fn fill_prism(mesh: &mut Mesh, outlines: &[Vec<Vec2>], extrude: f32) {
+    let triangles = crate::outline::fill(outlines);
+    let points: Vec<Vec2> = outlines.iter().flatten().copied().collect();
+    let Ok(count) = u32::try_from(points.len()) else { return };
+    let front = mesh.vertex_count();
+    mesh.positions.extend(points.iter().map(|point| point.extend(extrude)));
+    let back = mesh.vertex_count();
+    mesh.positions.extend(points.iter().map(|point| point.extend(-extrude)));
+    let mut directed: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
+    for [a, b, c] in &triangles {
+        if *a.max(b).max(c) >= count {
+            continue;
+        }
+        mesh.faces.push(vec![front + a, front + b, front + c]);
+        mesh.faces.push(vec![back + a, back + c, back + b]);
+        directed.extend([(*a, *b), (*b, *c), (*c, *a)]);
+    }
+    let mut boundary: Vec<(u32, u32)> = directed.iter().filter(|(a, b)| !directed.contains(&(*b, *a))).copied().collect();
+    boundary.sort_unstable();
+    for (a, b) in boundary {
+        // The front fill runs a -> b along its edge; the wall runs it back, so they agree.
+        mesh.faces.push(vec![front + b, front + a, back + a, back + b]);
+    }
+    mesh.remove_unused_vertices();
 }
 
 #[cfg(test)]

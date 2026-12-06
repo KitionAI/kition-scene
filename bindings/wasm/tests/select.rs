@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 
 use kition_kit::KitDocument;
-use kition_kit::tools::{KitTools, PointerAction, PointerButton, ToolMods, ToolPointer};
+use kition_kit::tools::{KitTools, PointerAction, PointerButton, ToolDamage, ToolMods, ToolPointer};
 use kition_scene_kit::SceneDocument;
 use kition_scene_model::glam::{Vec3, Vec4};
 use serde_json::{Value, json};
@@ -131,8 +131,9 @@ fn while_the_gpu_viewport_draws_an_event_owes_the_software_picture_nothing() {
     assert!(doc.take_damage().is_none(), "without the GPU viewport the picture repaints");
     doc.set_gl_shown(true);
     click(&mut doc, [4.0, 4.0], ToolMods::default());
-    let damage = doc.take_damage().expect("an area");
-    assert!(damage.x1 <= 0.0 && damage.y1 <= 0.0 && damage.x1 > damage.x0, "an area outside the picture: {damage:?}");
+    // No pixel at all, which the page repaints nothing for. (An area off the picture was a repaint
+    // still: a page mid-render, or with no frame yet, drew the whole picture for it.)
+    assert_eq!(doc.take_damage(), Some(ToolDamage::NONE));
     doc.set_gl_shown(false);
     click(&mut doc, cube, ToolMods::default());
     assert!(doc.take_damage().is_none());

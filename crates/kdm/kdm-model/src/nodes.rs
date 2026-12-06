@@ -140,8 +140,21 @@ fn link_record(link: &Link) -> Map<String, Value> {
     fields
 }
 
+/// A group's interface as stored: a socket without a default (an output, a geometry input) leaves
+/// `default` out (`KitModel` M28(d)); reading it back gives the engine's `null`.
 fn sockets_value(sockets: &[GroupSocket]) -> KdmResult<Value> {
-    if sockets.is_empty() { Ok(Value::Null) } else { serde_json::to_value(sockets).map_err(kdm_err) }
+    if sockets.is_empty() {
+        return Ok(Value::Null);
+    }
+    let mut value = serde_json::to_value(sockets).map_err(kdm_err)?;
+    for socket in value.as_array_mut().into_iter().flatten() {
+        if let Some(members) = socket.as_object_mut()
+            && members.get("default").is_some_and(Value::is_null)
+        {
+            members.remove("default");
+        }
+    }
+    Ok(value)
 }
 
 fn add_node(tx: &mut Tx<'_>, group_id: &ObjectId, node: &Node) -> KdmResult<ObjectId> {

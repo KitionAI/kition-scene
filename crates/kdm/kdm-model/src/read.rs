@@ -187,7 +187,7 @@ pub fn read_scene(replica: &Replica, blobs: &dyn BlobSource, meshes: &mut MeshCa
         )?;
         object.physics = match field(replica, &id, "physics") {
             Value::Null => None,
-            value => Some(parse::<kition_scene_model::physics::ObjectPhysics>(value, &format!("{name}'s physics"))?),
+            value => Some(parse::<kition_scene_model::physics::ObjectPhysics>(crate::write::engine_physics(value), &format!("{name}'s physics"))?),
         };
         if matches!(object.data, ObjectData::Mesh(_)) {
             object.particles = parse::<Vec<ParticleSystem>>(

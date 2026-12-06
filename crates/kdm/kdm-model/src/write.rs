@@ -160,7 +160,7 @@ fn object_fields(object: &Object) -> KdmResult<BTreeMap<&'static str, Value>> {
     fields.insert(
         "physics",
         match &object.physics {
-            Some(physics) if !physics.is_empty() => to_json(physics)?,
+            Some(physics) if !physics.is_empty() => stored_physics(to_json(physics)?),
             _ => Value::Null,
         },
     );
@@ -169,6 +169,47 @@ fn object_fields(object: &Object) -> KdmResult<BTreeMap<&'static str, Value>> {
     // must never take it away from the keys it goes with.
     fields.insert("tweak", object.nla.tweak.as_ref().map_or(Ok(Value::Null), to_json)?);
     Ok(fields)
+}
+
+/// A rigid body constraint's per-axis members, which the engine holds as three slots (X, Y, Z),
+/// each `null` for a free axis or no spring.
+const PER_AXIS: [&str; 4] = ["linearLimits", "angularLimits", "linearSprings", "angularSprings"];
+
+/// The axes of [`PER_AXIS`]'s slots, in order.
+const AXES: [&str; 3] = ["x", "y", "z"];
+
+/// An object's physics as the replica stores it: a rigid body constraint's per-axis limits and
+/// springs are objects by axis (`{"x": [lower, upper]}`, `{"z": 10}`) holding only the axes that
+/// have one, and are left out when no axis has, so no `null` is stored (`KitModel` M28(d)).
+pub fn stored_physics(mut value: Value) -> Value {
+    if let Some(constraint) = value.get_mut("rigidConstraint").and_then(Value::as_object_mut) {
+        for name in PER_AXIS {
+            let Some(Value::Array(slots)) = constraint.remove(name) else { continue };
+            let by_axis: Map<String, Value> =
+                AXES.iter().zip(slots).filter(|(_, slot)| !slot.is_null()).map(|(axis, slot)| ((*axis).to_owned(), slot)).collect();
+            if !by_axis.is_empty() {
+                constraint.insert(name.to_owned(), Value::Object(by_axis));
+            }
+        }
+    }
+    value
+}
+
+/// Stored physics ([`stored_physics`]) in the engine's form: each per-axis member as its three
+/// slots, `null` for an axis the stored object leaves out.
+pub fn engine_physics(mut value: Value) -> Value {
+    if let Some(constraint) = value.get_mut("rigidConstraint").and_then(Value::as_object_mut) {
+        for name in PER_AXIS {
+            let slots: Option<Vec<Value>> = constraint
+                .get(name)
+                .and_then(Value::as_object)
+                .map(|by_axis| AXES.iter().map(|axis| by_axis.get(*axis).cloned().unwrap_or(Value::Null)).collect());
+            if let Some(slots) = slots {
+                constraint.insert(name.to_owned(), Value::Array(slots));
+            }
+        }
+    }
+    value
 }
 
 /// An object's held lists, in [`OBJECT_LISTS`] order: its modifiers, constraints, particle

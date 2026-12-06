@@ -40,10 +40,11 @@ fn forget_missing(constraint: &mut Value, keys: &BTreeMap<u64, ObjectId>) {
     }
     for slot in ["target", "pole"] {
         let object = constraint.get(slot).and_then(|target| target.get("object")).and_then(Value::as_u64);
+        // A target that is not set is left out (`KitModel` M28(d)), never stored as null.
         if let (Some(object), Some(map)) = (object, constraint.as_object_mut())
             && !keys.contains_key(&object)
         {
-            map.insert(slot.into(), Value::Null);
+            map.remove(slot);
         }
     }
 }
@@ -500,7 +501,7 @@ pub fn repair(tx: &mut Tx<'_>) -> KdmResult<bool> {
             if let Some(Value::String(hash)) = data.get(slot)
                 && !images.contains(hash)
             {
-                data.insert(slot.to_owned(), Value::Null);
+                data.remove(slot);
                 changed = true;
             }
         }

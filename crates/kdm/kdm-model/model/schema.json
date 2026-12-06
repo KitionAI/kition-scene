@@ -32,32 +32,75 @@
         "materials": { "kind": "list", "of": "Material" },
         "images": { "kind": "list", "of": "Image" },
         "nodeGroups": { "kind": "list", "of": "NodeGroup" },
-        "world": { "kind": "json", "members": {
-          "strength": { "minimum": 0 },
-          "volume": { "minimum": 1, "maximum": 4294967295, "multipleOf": 1 }
-        } },
-        "render": { "kind": "json", "members": {
-          "width": { "minimum": 1, "maximum": 8192, "multipleOf": 1 },
-          "height": { "minimum": 1, "maximum": 8192, "multipleOf": 1 },
-          "compositor": { "minimum": 1, "maximum": 4294967295, "multipleOf": 1 }
-        } },
+        "world": {
+          "kind": "json",
+          "type": "World",
+          "description": "What is behind everything and the light it gives.",
+          "members": {
+            "strength": { "minimum": 0 },
+            "volume": { "minimum": 1, "maximum": 4294967295, "multipleOf": 1, "optional": true }
+          }
+        },
+        "render": {
+          "kind": "json",
+          "type": "RenderSettings",
+          "description": "The render settings.",
+          "members": {
+            "width": { "minimum": 1, "maximum": 8192, "multipleOf": 1 },
+            "height": { "minimum": 1, "maximum": 8192, "multipleOf": 1 },
+            "compositor": { "minimum": 1, "maximum": 4294967295, "multipleOf": 1, "optional": true }
+          }
+        },
         "camera": { "kind": "integer", "optional": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
-        "timeline": { "kind": "json", "members": {
-          "start": { "minimum": -1048574, "maximum": 1048574, "multipleOf": 1 },
-          "end": { "minimum": -1048574, "maximum": 1048574, "multipleOf": 1 },
-          "fps": { "minimum": 1.401298464324817e-45, "maximum": 1000 }
-        } },
-        "physics": { "kind": "json", "optional": true, "members": {
-          "substeps": { "minimum": 1, "maximum": 100, "multipleOf": 1 },
-          "iterations": { "minimum": 1, "maximum": 100, "multipleOf": 1 },
-          "timeScale": { "minimum": 0, "maximum": 100 },
-          "frameStart": { "minimum": -2147483648, "maximum": 2147483647, "multipleOf": 1 },
-          "frameEnd": { "minimum": -2147483648, "maximum": 2147483647, "multipleOf": 1 }
-        } },
+        "timeline": {
+          "kind": "json",
+          "type": "Timeline",
+          "description": "The frame range and rate (the current frame is each person's own and is not stored).",
+          "members": {
+            "start": { "minimum": -1048574, "maximum": 1048574, "multipleOf": 1 },
+            "end": { "minimum": -1048574, "maximum": 1048574, "multipleOf": 1 },
+            "fps": { "minimum": 1.401298464324817e-45, "maximum": 1000 }
+          }
+        },
+        "physics": {
+          "kind": "json",
+          "type": "PhysicsWorld",
+          "optional": true,
+          "description": "The rigid body world; left out at its defaults.",
+          "members": {
+            "substeps": { "minimum": 1, "maximum": 100, "multipleOf": 1 },
+            "iterations": { "minimum": 1, "maximum": 100, "multipleOf": 1 },
+            "timeScale": { "minimum": 0, "maximum": 100 },
+            "frameStart": { "minimum": -2147483648, "maximum": 2147483647, "multipleOf": 1 },
+            "frameEnd": { "minimum": -2147483648, "maximum": 2147483647, "multipleOf": 1 }
+          }
+        },
         "actions": { "kind": "list", "of": "Action" },
         "keyingSets": { "kind": "list", "of": "KeyingSet" },
-        "activeKeyingSet": { "kind": "json", "optional": true },
-        "keys": { "kind": "map" }
+        "activeKeyingSet": {
+          "kind": "json",
+          "optional": true,
+          "description": "The active keying set: one every scene has (`builtin`) or one of the scene's own, by name (`custom`).",
+          "variants": {
+            "builtin": {
+              "members": {
+                "builtin": { "values": ["location", "rotation", "scale", "locRot", "locScale", "locRotScale", "rotScale", "available", "wholeCharacter"] }
+              }
+            },
+            "custom": {
+              "members": {
+                "custom": { "kind": "string", "description": "A `KeyingSet.name`." }
+              }
+            }
+          }
+        },
+        "keys": {
+          "kind": "map",
+          "description": "The ids each session's range has issued, so an id is never minted twice.",
+          "entries": {
+            "*": { "kind": "integer", "description": "Keyed by the range's slot: the next id the range mints." }
+          }
+        }
       }
     },
     "Object": {
@@ -103,7 +146,10 @@
         "set.data.boxHeight": { "direct": true },
         "set.data.boxX": { "direct": true },
         "set.data.boxY": { "direct": true },
-        "delete": { "command": "edit.delete", "params": { "objects": "target" } }
+        "delete": {
+          "command": "edit.delete",
+          "params": { "objects": "target" }
+        }
       },
       "label": "name",
       "toolId": { "field": "key" },
@@ -115,54 +161,187 @@
         "key": { "kind": "integer", "optional": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
         "name": { "kind": "string" },
         "kind": { "kind": "enum", "values": ["mesh", "light", "camera", "empty", "armature", "curve", "text", "lattice", "surface"], "readOnly": true },
-        "data": { "kind": "json", "members": {
-          "power": { "minimum": 0 },
-          "radius": { "minimum": 0 },
-          "spotSize": { "minimum": 0.01745329238474369, "maximum": 3.1415927410125732 },
-          "lens": { "minimum": 1, "maximum": 5000 },
-          "sensor": { "minimum": 1, "maximum": 200 },
-          "sensorHeight": { "minimum": 1.401298464324817e-45 },
-          "clipStart": { "minimum": 0.00009999999747378752 },
-          "clipEnd": { "minimum": 0.00019999999494757503 },
-          "orthoScale": { "minimum": 0.0010000000474974513 },
-          "size": { "minimum": 1.401298464324817e-45 },
-          "extrude": { "minimum": 0, "maximum": 1000000 },
-          "bevelDepth": { "minimum": 0, "maximum": 1000000 },
-          "bevelResolution": { "minimum": 0, "maximum": 64, "multipleOf": 1 },
-          "offset": { "minimum": -1000000, "maximum": 1000000 },
-          "lineSpacing": { "minimum": -1000000, "maximum": 1000000 },
-          "characterSpacing": { "minimum": -1000000, "maximum": 1000000 },
-          "wordSpacing": { "minimum": -1000000, "maximum": 1000000 },
-          "offsetX": { "minimum": -1000000, "maximum": 1000000 },
-          "offsetY": { "minimum": -1000000, "maximum": 1000000 },
-          "shear": { "minimum": -1000000, "maximum": 1000000 },
-          "boxWidth": { "minimum": 0, "maximum": 1000000 },
-          "boxHeight": { "minimum": 0, "maximum": 1000000 },
-          "boxX": { "minimum": -1000000, "maximum": 1000000 },
-          "boxY": { "minimum": -1000000, "maximum": 1000000 }
-        } },
+        "data": {
+          "kind": "json",
+          "description": "What the object is, told apart by `type` (the same word as `kind`). A mesh's geometry is the `mesh` asset, an armature's bones are its `bones` records and a text's letters its `text` field, so their data holds only `type`.",
+          "tag": "type",
+          "variants": {
+            "mesh": { "description": "A polygon mesh: its geometry is the `mesh` asset." },
+            "light": {
+              "members": {
+                "kind": { "values": ["point", "sun", "spot", "area"] },
+                "color": { "type": "Rgb", "description": "The light's colour, linear." },
+                "power": { "kind": "number", "description": "In watts; a sun's strength in watts per square metre." },
+                "radius": { "kind": "number", "unit": "m", "description": "The soft-shadow radius (point and spot) or the side (area)." },
+                "spotSize": { "kind": "number", "description": "A spot's cone angle, in radians." }
+              }
+            },
+            "camera": {
+              "members": {
+                "lens": { "kind": "number", "description": "The focal length, in millimetres." },
+                "sensor": { "kind": "number", "description": "The sensor width, in millimetres." },
+                "sensorHeight": { "kind": "number", "description": "The sensor height, in millimetres." },
+                "sensorFit": { "values": ["auto", "horizontal", "vertical"], "description": "Which dimension of the frame holds the sensor size or the orthographic scale." },
+                "clipStart": { "kind": "number", "unit": "m" },
+                "clipEnd": { "kind": "number", "unit": "m" },
+                "orthographic": { "kind": "boolean" },
+                "orthoScale": { "kind": "number", "unit": "m", "description": "The span of an orthographic frame along the fitted dimension." },
+                "dof": {
+                  "optional": true,
+                  "description": "Depth of field for path-traced renders; left out at its defaults (off).",
+                  "members": {
+                    "enabled": { "kind": "boolean" },
+                    "fStop": { "kind": "number", "description": "The aperture as an f-number." },
+                    "focusDistance": { "kind": "number", "unit": "m", "description": "How far in front of the camera is sharp." },
+                    "focusObject": { "kind": "integer", "optional": true, "description": "An object (`Object.key`) kept in focus instead." },
+                    "blades": { "kind": "integer", "description": "The opening's blades: 0 for round, 3 to 64 for a polygon." },
+                    "rotation": { "kind": "number", "description": "The blades' turn, in radians." },
+                    "ratio": { "kind": "number", "unit": "ratio", "description": "The opening's height over its width." }
+                  }
+                }
+              }
+            },
+            "empty": {
+              "members": {
+                "size": { "kind": "number", "unit": "m", "description": "The size its axes are drawn at." }
+              }
+            },
+            "armature": { "description": "A skeleton: its bones are the object's `bones` records." },
+            "curve": {
+              "members": {
+                "splines": {
+                  "items": { "type": "Spline" }
+                },
+                "dimensions": { "values": ["2d", "3d"], "description": "`2d` keeps the curve in its own XY plane and fills closed splines." },
+                "fillMode": { "values": ["full", "half", "both", "front", "back", "none"] },
+                "bevelDepth": { "kind": "number", "unit": "m", "description": "The radius of the round profile swept along the curve." },
+                "bevelResolution": { "kind": "integer" },
+                "extrude": { "kind": "number", "unit": "m", "description": "Half the height of the ribbon the curve is extruded into." },
+                "offset": { "kind": "number", "unit": "m", "description": "Moves the curve along its normals." },
+                "fillCaps": { "kind": "boolean" },
+                "resolution": { "kind": "integer", "description": "The resolution new splines get." },
+                "bevelObject": { "kind": "integer", "optional": true, "description": "A curve object (`Object.key`) whose splines are swept along this curve." },
+                "taperObject": { "kind": "integer", "optional": true, "description": "A curve object (`Object.key`) whose height sets the thickness along this curve." },
+                "taperRadius": { "values": ["override", "multiply", "add"], "default": "override", "description": "How the taper and each point's radius combine." }
+              }
+            },
+            "text": {
+              "members": {
+                "size": { "kind": "number", "unit": "m" },
+                "extrude": { "kind": "number", "unit": "m" },
+                "bevelDepth": { "kind": "number", "unit": "m" },
+                "bevelResolution": { "kind": "integer" },
+                "align": { "values": ["left", "center", "right", "justify", "flush"] },
+                "lineSpacing": { "kind": "number", "unit": "ratio" },
+                "characterSpacing": { "kind": "number", "unit": "ratio" },
+                "wordSpacing": { "kind": "number", "unit": "ratio" },
+                "offsetX": { "kind": "number", "unit": "m" },
+                "offsetY": { "kind": "number", "unit": "m" },
+                "shear": { "kind": "number", "description": "Slants the letters: x moves by shear times y." },
+                "resolution": { "kind": "integer" },
+                "font": { "kind": "string", "description": "The font's name." },
+                "alignY": { "values": ["topBaseline", "top", "center", "bottom", "bottomBaseline"], "default": "topBaseline" },
+                "boxWidth": { "kind": "number", "unit": "m", "default": 0, "description": "The text box's width: lines wrap to fit it (0: no wrapping)." },
+                "boxHeight": { "kind": "number", "unit": "m", "default": 0 },
+                "boxX": { "kind": "number", "unit": "m", "default": 0 },
+                "boxY": { "kind": "number", "unit": "m", "default": 0 },
+                "overflow": { "values": ["none", "scale", "truncate"], "default": "none" },
+                "followCurve": { "kind": "integer", "optional": true, "description": "A curve object (`Object.key`) the letters follow." }
+              }
+            },
+            "lattice": {
+              "members": {
+                "resolution": {
+                  "tuple": [{ "kind": "integer" }, { "kind": "integer" }, { "kind": "integer" }],
+                  "description": "Points along U, V and W."
+                },
+                "points": {
+                  "items": { "type": "Vector" },
+                  "description": "In metres: where each point is now, U fastest, then V, then W, in the lattice's own axes (at rest they span -0.5 to 0.5)."
+                },
+                "interpolation": { "values": ["bspline", "linear"] }
+              }
+            },
+            "surface": {
+              "members": {
+                "patches": {
+                  "items": { "type": "Patch" }
+                },
+                "smooth": { "kind": "boolean" }
+              }
+            }
+          },
+          "members": {
+            "power": { "minimum": 0, "optional": true },
+            "radius": { "minimum": 0, "optional": true },
+            "spotSize": { "minimum": 0.01745329238474369, "maximum": 3.1415927410125732, "optional": true },
+            "lens": { "minimum": 1, "maximum": 5000, "optional": true },
+            "sensor": { "minimum": 1, "maximum": 200, "optional": true },
+            "sensorHeight": { "minimum": 1.401298464324817e-45, "optional": true },
+            "clipStart": { "minimum": 9.999999747378752e-05, "optional": true },
+            "clipEnd": { "minimum": 0.00019999999494757503, "optional": true },
+            "orthoScale": { "minimum": 0.0010000000474974513, "optional": true },
+            "size": { "minimum": 1.401298464324817e-45, "optional": true },
+            "extrude": { "minimum": 0, "maximum": 1000000, "optional": true },
+            "bevelDepth": { "minimum": 0, "maximum": 1000000, "optional": true },
+            "bevelResolution": { "minimum": 0, "maximum": 64, "multipleOf": 1, "optional": true },
+            "offset": { "minimum": -1000000, "maximum": 1000000, "optional": true },
+            "lineSpacing": { "minimum": -1000000, "maximum": 1000000, "optional": true },
+            "characterSpacing": { "minimum": -1000000, "maximum": 1000000, "optional": true },
+            "wordSpacing": { "minimum": -1000000, "maximum": 1000000, "optional": true },
+            "offsetX": { "minimum": -1000000, "maximum": 1000000, "optional": true },
+            "offsetY": { "minimum": -1000000, "maximum": 1000000, "optional": true },
+            "shear": { "minimum": -1000000, "maximum": 1000000, "optional": true },
+            "boxWidth": { "minimum": 0, "maximum": 1000000, "optional": true },
+            "boxHeight": { "minimum": 0, "maximum": 1000000, "optional": true },
+            "boxX": { "minimum": -1000000, "maximum": 1000000, "optional": true },
+            "boxY": { "minimum": -1000000, "maximum": 1000000, "optional": true }
+          }
+        },
         "mesh": { "kind": "blob", "optional": true },
-        "location": { "kind": "json", "position": true },
-        "rotation": { "kind": "json", "position": true },
-        "scale": { "kind": "json", "position": true },
+        "location": { "kind": "json", "position": true, "type": "Vector", "description": "Where the object is, in metres, in its parent's space." },
+        "rotation": { "kind": "json", "position": true, "type": "Vector", "description": "XYZ Euler angles in radians, X applied first." },
+        "scale": { "kind": "json", "position": true, "type": "Vector", "description": "The scale along each local axis, 1 being the object's own size." },
         "parent": { "kind": "integer", "optional": true, "position": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
-        "parentInverse": { "kind": "json", "optional": true, "position": true },
+        "parentInverse": {
+          "kind": "json",
+          "optional": true,
+          "position": true,
+          "type": "Matrix",
+          "description": "The inverse of the parent's world matrix when the parent was set, so parenting does not move the object; left out when it is the identity."
+        },
         "hidden": { "kind": "boolean", "label": "hidden" },
         "material": { "kind": "integer", "optional": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
         "text": { "kind": "text" },
         "bones": { "kind": "list", "of": "Bone" },
         "modifiers": { "kind": "list", "of": "Modifier" },
         "constraints": { "kind": "list", "of": "Constraint" },
-        "physics": { "kind": "json", "optional": true },
+        "physics": {
+          "kind": "json",
+          "optional": true,
+          "type": "ObjectPhysics",
+          "description": "Rigid body, cloth, soft body, collision, force field and rigid body constraint settings."
+        },
         "particles": { "kind": "list", "of": "ParticleSystem" },
         "hair": { "kind": "blob", "optional": true },
         "animation": { "kind": "list", "of": "Channel" },
         "nla": { "kind": "list", "of": "NlaTrack" },
-        "nlaAction": { "kind": "json", "optional": true },
-        "tweak": { "kind": "json", "optional": true, "members": {
-          "track": { "minimum": 0, "maximum": 255, "multipleOf": 1 },
-          "strip": { "minimum": 0, "maximum": 1023, "multipleOf": 1 }
-        } }
+        "nlaAction": {
+          "kind": "json",
+          "type": "ActionBlend",
+          "optional": true,
+          "description": "How the object's own keys go on top of its NLA tracks; left out at its defaults (replace, influence 1, hold)."
+        },
+        "tweak": {
+          "kind": "json",
+          "type": "Tweak",
+          "optional": true,
+          "description": "The NLA strip being tweaked: its action's keys are the object's own until tweaking ends.",
+          "members": {
+            "track": { "minimum": 0, "maximum": 255, "multipleOf": 1 },
+            "strip": { "minimum": 0, "maximum": 1023, "multipleOf": 1 }
+          }
+        }
       }
     },
     "Material": {
@@ -175,23 +354,31 @@
         "set.data.ior": { "direct": true },
         "set.data.normalStrength": { "direct": true },
         "set.data.emissionStrength": { "direct": true },
-        "delete": { "command": "material.delete", "params": { "material": "target" } }
+        "delete": {
+          "command": "material.delete",
+          "params": { "material": "target" }
+        }
       },
       "label": "name",
       "toolId": { "field": "key" },
       "fields": {
         "key": { "kind": "integer", "optional": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
         "name": { "kind": "string" },
-        "data": { "kind": "json", "members": {
-          "metallic": { "minimum": 0, "maximum": 1 },
-          "roughness": { "minimum": 0, "maximum": 1 },
-          "transmission": { "minimum": 0, "maximum": 1 },
-          "alphaCutoff": { "minimum": 0, "maximum": 1 },
-          "ior": { "minimum": 1, "maximum": 10 },
-          "normalStrength": { "minimum": -10, "maximum": 10 },
-          "emissionStrength": { "minimum": 0 },
-          "shader": { "minimum": 1, "maximum": 4294967295, "multipleOf": 1 }
-        } },
+        "data": {
+          "kind": "json",
+          "type": "MaterialData",
+          "description": "A metallic-roughness surface. An image slot names an `Image` of the scene by the SHA-256 its `asset` holds (without `kition-asset:`).",
+          "members": {
+            "metallic": { "minimum": 0, "maximum": 1 },
+            "roughness": { "minimum": 0, "maximum": 1 },
+            "transmission": { "minimum": 0, "maximum": 1, "optional": true },
+            "alphaCutoff": { "minimum": 0, "maximum": 1, "optional": true },
+            "ior": { "minimum": 1, "maximum": 10, "optional": true },
+            "normalStrength": { "minimum": -10, "maximum": 10, "optional": true },
+            "emissionStrength": { "minimum": 0 },
+            "shader": { "minimum": 1, "maximum": 4294967295, "multipleOf": 1, "optional": true }
+          }
+        },
         "animation": { "kind": "list", "of": "Channel" }
       }
     },
@@ -200,27 +387,37 @@
         "property": { "kind": "string" },
         "index": { "kind": "number", "minimum": 0, "maximum": 255, "multipleOf": 1 },
         "path": { "kind": "string", "optional": true },
-        "keys": { "kind": "json", "optional": true },
-        "driver": { "kind": "json", "optional": true },
-        "modifiers": { "kind": "json", "optional": true }
+        "keys": {
+          "kind": "json",
+          "optional": true,
+          "items": { "type": "Keyframe" },
+          "description": "The keyframes, by frame, one per frame; a driven channel's keys map the driver's value."
+        },
+        "driver": { "kind": "json", "optional": true, "type": "Driver", "description": "Works the value out from other values instead of the frame." },
+        "modifiers": {
+          "kind": "json",
+          "optional": true,
+          "items": { "type": "FModifier" },
+          "description": "F-curve modifiers, in stack order."
+        }
       }
     },
     "Modifier": {
       "fields": {
         "name": { "kind": "string" },
-        "data": { "kind": "json" }
+        "data": { "kind": "json", "type": "ModifierData" }
       }
     },
     "Constraint": {
       "fields": {
         "name": { "kind": "string" },
-        "data": { "kind": "json" }
+        "data": { "kind": "json", "type": "ConstraintData" }
       }
     },
     "ParticleSystem": {
       "fields": {
         "name": { "kind": "string" },
-        "data": { "kind": "json" }
+        "data": { "kind": "json", "type": "ParticleSettings" }
       }
     },
     "NlaTrack": {
@@ -234,7 +431,7 @@
     "NlaStrip": {
       "fields": {
         "name": { "kind": "string" },
-        "data": { "kind": "json" }
+        "data": { "kind": "json", "type": "NlaStripValue", "description": "The strip without its name (the record's `name`)." }
       }
     },
     "Action": {
@@ -246,20 +443,28 @@
     "KeyingSet": {
       "fields": {
         "name": { "kind": "string" },
-        "paths": { "kind": "json", "optional": true }
+        "paths": {
+          "kind": "json",
+          "optional": true,
+          "items": { "type": "KeyingPath" },
+          "description": "The properties the set keys."
+        }
       }
     },
     "Bone": {
       "fields": {
         "name": { "kind": "string" },
-        "data": { "kind": "json" },
+        "data": { "kind": "json", "type": "BoneData" },
         "constraints": { "kind": "list", "of": "Constraint" }
       }
     },
     "NodeGroup": {
       "batchOps": {
         "set.name": { "direct": true },
-        "delete": { "command": "node.removeGroup", "params": { "group": "target" } }
+        "delete": {
+          "command": "node.removeGroup",
+          "params": { "group": "target" }
+        }
       },
       "label": "name",
       "toolId": { "field": "key" },
@@ -267,8 +472,18 @@
         "key": { "kind": "integer", "optional": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
         "name": { "kind": "string" },
         "tree": { "kind": "string", "optional": true },
-        "inputs": { "kind": "json", "optional": true },
-        "outputs": { "kind": "json", "optional": true },
+        "inputs": {
+          "kind": "json",
+          "optional": true,
+          "items": { "type": "GroupSocket" },
+          "description": "The group's inputs beside the geometry, in order: a Geometry Nodes modifier's settings, a Group node's inputs."
+        },
+        "outputs": {
+          "kind": "json",
+          "optional": true,
+          "items": { "type": "GroupSocket" },
+          "description": "The group's outputs beside the geometry, in order, which a Group node using the group gives."
+        },
         "nodes": { "kind": "list", "of": "Node" },
         "links": { "kind": "list", "of": "Link" }
       }
@@ -281,8 +496,21 @@
       "fields": {
         "key": { "kind": "integer", "optional": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
         "kind": { "kind": "string" },
-        "location": { "kind": "json" },
-        "values": { "kind": "map" }
+        "location": {
+          "kind": "json",
+          "tuple": [{ "kind": "number" }, { "kind": "number" }],
+          "description": "Where the node sits in the node editor, x and y in the editor's units."
+        },
+        "values": {
+          "kind": "map",
+          "description": "The values of the node's unlinked inputs and its settings.",
+          "entries": {
+            "*": {
+              "kind": "any",
+              "description": "Keyed by the socket's or setting's id (`Vertices X`, `operation`): a number, a boolean, a string or setting word, an array of numbers (a vector, a colour), an object or material key, an image's SHA-256, or a compositing curve's, colour ramp's or zone's items."
+            }
+          }
+        }
       }
     },
     "Link": {
@@ -310,20 +538,1062 @@
       }
     },
     "CommentThread": {
-      "batchOps": { "*": { "direct": true } },
+      "batchOps": {
+        "*": { "direct": true }
+      },
       "fields": {
-        "anchor": { "kind": "json" },
+        "anchor": {
+          "kind": "json",
+          "type": "kdm.CommentAnchor",
+          "description": "On objects, `ids` (the `Object` records' ids; the pin follows the first object's origin); on the whole scene, `page` `scene`. `label` names the place."
+        },
         "resolved": { "kind": "boolean", "optional": true },
         "comments": { "kind": "list", "of": "Comment" }
       }
     },
     "Comment": {
-      "batchOps": { "*": { "direct": true } },
+      "batchOps": {
+        "*": { "direct": true }
+      },
       "fields": {
         "author": { "kind": "string" },
         "name": { "kind": "string", "optional": true },
         "body": { "kind": "text" },
         "created": { "kind": "string" }
+      }
+    }
+  },
+  "definitions": {
+    "Vector": {
+      "tuple": [{ "kind": "number" }, { "kind": "number" }, { "kind": "number" }],
+      "description": "x, y and z."
+    },
+    "Rgb": {
+      "tuple": [{ "kind": "number" }, { "kind": "number" }, { "kind": "number" }],
+      "unit": "ratio",
+      "description": "Red, green and blue, linear, 1 being full (a light's or an emission's colour may go above)."
+    },
+    "Rgba": {
+      "tuple": [{ "kind": "number" }, { "kind": "number" }, { "kind": "number" }, { "kind": "number" }],
+      "unit": "ratio",
+      "description": "Red, green, blue and alpha, linear."
+    },
+    "Axes": {
+      "tuple": [{ "kind": "boolean" }, { "kind": "boolean" }, { "kind": "boolean" }],
+      "description": "X, Y and Z."
+    },
+    "Matrix": {
+      "tuple": [
+        { "kind": "number" },
+        { "kind": "number" },
+        { "kind": "number" },
+        { "kind": "number" },
+        { "kind": "number" },
+        { "kind": "number" },
+        { "kind": "number" },
+        { "kind": "number" },
+        { "kind": "number" },
+        { "kind": "number" },
+        { "kind": "number" },
+        { "kind": "number" },
+        { "kind": "number" },
+        { "kind": "number" },
+        { "kind": "number" },
+        { "kind": "number" }
+      ],
+      "description": "A 4×4 matrix, column by column (translation in metres in the last column)."
+    },
+    "Target": {
+      "members": {
+        "object": { "kind": "integer", "description": "An object (`Object.key`)." },
+        "bone": { "kind": "string", "optional": true, "description": "A bone of that armature, by name." }
+      },
+      "description": "An object, or a bone of an armature object."
+    },
+    "Space": { "values": ["world", "local", "pose", "localWithParent"], "description": "The space a constraint reads its owner or target in." },
+    "TrackAxis": { "values": ["x", "y", "z", "negX", "negY", "negZ"] },
+    "TransformChannel": { "values": ["location", "rotation", "scale"] },
+    "AnimatedProperty": {
+      "values": ["location", "rotation", "scale", "hidden", "power", "color", "lens", "baseColor", "boneLocation", "boneRotation", "boneScale", "shapeKey"],
+      "description": "What a channel animates; a bone's and a shape key's properties name the bone or the key in `path`."
+    },
+    "BlendType": { "values": ["replace", "combine", "add", "subtract", "multiply"] },
+    "Extrapolation": { "values": ["hold", "holdForward", "nothing"] },
+    "Keyframe": {
+      "members": {
+        "frame": { "kind": "number", "description": "The frame, on the timeline's frames." },
+        "value": { "kind": "number", "description": "The property's value, in its unit (metres, radians, a fraction)." },
+        "interpolation": { "values": ["bezier", "linear", "constant"], "description": "How the curve runs to the next key." }
+      }
+    },
+    "FrameRange": {
+      "members": {
+        "start": { "kind": "number", "description": "A frame." },
+        "end": { "kind": "number", "description": "A frame." },
+        "blendIn": { "kind": "number", "description": "Frames." },
+        "blendOut": { "kind": "number", "description": "Frames." }
+      }
+    },
+    "FModifier": {
+      "tag": "type",
+      "description": "An F-curve modifier, told apart by `type`.",
+      "members": {
+        "muted": { "kind": "boolean", "default": false },
+        "influence": { "kind": "number", "unit": "ratio", "optional": true, "description": "Scales the modifier's effect; left out: full." },
+        "range": { "type": "FrameRange", "optional": true, "description": "Limits the modifier to a frame range; left out: everywhere." }
+      },
+      "variants": {
+        "generator": {
+          "members": {
+            "mode": { "values": ["expanded", "factorized"] },
+            "coefficients": {
+              "items": { "kind": "number" }
+            },
+            "additive": { "kind": "boolean" }
+          }
+        },
+        "function": {
+          "members": {
+            "function": { "values": ["sin", "cos", "tan", "sqrt", "ln", "sinc"] },
+            "amplitude": { "kind": "number" },
+            "phaseMultiplier": { "kind": "number" },
+            "phaseOffset": { "kind": "number" },
+            "valueOffset": { "kind": "number" },
+            "additive": { "kind": "boolean" }
+          }
+        },
+        "envelope": {
+          "members": {
+            "reference": { "kind": "number" },
+            "min": { "kind": "number" },
+            "max": { "kind": "number" },
+            "points": {
+              "items": {
+                "members": {
+                  "frame": { "kind": "number" },
+                  "min": { "kind": "number" },
+                  "max": { "kind": "number" }
+                }
+              }
+            }
+          }
+        },
+        "cycles": {
+          "members": {
+            "before": { "values": ["none", "repeat", "repeatOffset", "mirror"] },
+            "after": { "values": ["none", "repeat", "repeatOffset", "mirror"] },
+            "beforeCount": { "kind": "integer", "description": "Repeats before the first key; 0 repeats forever." },
+            "afterCount": { "kind": "integer" }
+          }
+        },
+        "noise": {
+          "members": {
+            "blend": { "values": ["replace", "add", "subtract", "multiply"] },
+            "scale": { "kind": "number", "description": "Frames." },
+            "strength": { "kind": "number" },
+            "phase": { "kind": "number" },
+            "offset": { "kind": "number", "description": "Frames." },
+            "depth": { "kind": "integer" },
+            "lacunarity": { "kind": "number" },
+            "roughness": { "kind": "number" }
+          }
+        },
+        "limits": {
+          "members": {
+            "minX": { "kind": "number", "optional": true, "description": "A frame." },
+            "maxX": { "kind": "number", "optional": true, "description": "A frame." },
+            "minY": { "kind": "number", "optional": true },
+            "maxY": { "kind": "number", "optional": true }
+          }
+        },
+        "stepped": {
+          "members": {
+            "step": { "kind": "number", "description": "Frames." },
+            "offset": { "kind": "number", "description": "Frames." },
+            "start": { "kind": "number", "optional": true, "description": "A frame." },
+            "end": { "kind": "number", "optional": true, "description": "A frame." }
+          }
+        }
+      }
+    },
+    "Driver": {
+      "members": {
+        "kind": { "values": ["average", "sum", "min", "max", "scripted"], "description": "How the driver combines its variables." },
+        "expression": { "kind": "string", "optional": true, "description": "A scripted driver's expression." },
+        "variables": {
+          "items": { "type": "DriverVariable" },
+          "optional": true
+        }
+      }
+    },
+    "DriverVariable": {
+      "tag": "type",
+      "description": "A driver's variable, told apart by `type`.",
+      "members": {
+        "name": { "kind": "string" }
+      },
+      "variants": {
+        "singleProperty": {
+          "members": {
+            "target": { "kind": "integer", "optional": true, "description": "An object or a material (`Object.key`, `Material.key`)." },
+            "property": { "type": "AnimatedProperty" },
+            "index": { "kind": "integer", "description": "The component." },
+            "path": { "kind": "string", "optional": true, "description": "The bone or shape key." }
+          }
+        },
+        "transform": {
+          "members": {
+            "target": { "type": "Target", "optional": true },
+            "channel": { "type": "TransformChannel" },
+            "axis": { "kind": "integer", "description": "0 to 2 (X, Y, Z); for scale, 3 is the average." },
+            "space": { "values": ["world", "transform", "local"] }
+          }
+        },
+        "rotationDifference": {
+          "description": "The angle between two world rotations, in radians.",
+          "members": {
+            "a": { "type": "Target", "optional": true },
+            "b": { "type": "Target", "optional": true }
+          }
+        },
+        "distance": {
+          "description": "The distance between two world locations, in metres.",
+          "members": {
+            "a": { "type": "Target", "optional": true },
+            "b": { "type": "Target", "optional": true }
+          }
+        }
+      }
+    },
+    "ActionChannel": {
+      "members": {
+        "property": { "type": "AnimatedProperty" },
+        "index": { "kind": "integer", "description": "The component." },
+        "path": { "kind": "string", "optional": true, "description": "The bone or shape key." },
+        "keys": {
+          "items": { "type": "Keyframe" }
+        },
+        "modifiers": {
+          "items": { "type": "FModifier" },
+          "optional": true
+        }
+      },
+      "description": "One component of a property in an action."
+    },
+    "KeyingPath": {
+      "members": {
+        "target": { "kind": "integer", "description": "An object or a material (`Object.key`, `Material.key`)." },
+        "property": { "type": "AnimatedProperty" },
+        "path": { "kind": "string", "optional": true, "description": "The bone or shape key." }
+      }
+    },
+    "NlaStripValue": {
+      "members": {
+        "name": { "kind": "string", "optional": true, "description": "A meta strip's child's name (a track's strip has its name in its record)." },
+        "kind": { "values": ["action", "transition", "meta"], "default": "action" },
+        "children": {
+          "items": { "type": "NlaStripValue" },
+          "optional": true,
+          "description": "A meta strip's strips."
+        },
+        "action": { "kind": "string", "description": "The action played (`Action.name`)." },
+        "start": { "kind": "number", "description": "The scene frame the strip starts at." },
+        "actionStart": { "kind": "number", "description": "The first of the action's frames the strip plays." },
+        "actionEnd": { "kind": "number", "description": "The last of the action's frames the strip plays." },
+        "scale": { "kind": "number", "default": 1 },
+        "repeat": { "kind": "number", "default": 1 },
+        "reversed": { "kind": "boolean", "default": false },
+        "blendIn": { "kind": "number", "default": 0, "description": "Frames." },
+        "blendOut": { "kind": "number", "default": 0, "description": "Frames." },
+        "autoBlend": { "kind": "boolean", "default": false },
+        "extrapolation": { "type": "Extrapolation", "default": "hold" },
+        "blend": { "type": "BlendType", "default": "replace" },
+        "influence": { "kind": "number", "unit": "ratio", "optional": true, "description": "A fixed influence, in place of the blends in and out." },
+        "muted": { "kind": "boolean", "default": false }
+      }
+    },
+    "ConstraintData": {
+      "tag": "type",
+      "description": "A constraint without its name (the record's `name`), told apart by `type`. Angles are in radians.",
+      "members": {
+        "enabled": { "kind": "boolean" },
+        "influence": { "kind": "number", "unit": "ratio" }
+      },
+      "variants": {
+        "trackTo": {
+          "members": {
+            "target": { "type": "Target", "optional": true },
+            "trackAxis": { "type": "TrackAxis" },
+            "upAxis": { "values": ["x", "y", "z"] }
+          }
+        },
+        "dampedTrack": {
+          "members": {
+            "target": { "type": "Target", "optional": true },
+            "trackAxis": { "type": "TrackAxis" }
+          }
+        },
+        "copyLocation": {
+          "members": {
+            "target": { "type": "Target", "optional": true },
+            "axes": { "type": "Axes" },
+            "invert": { "type": "Axes" },
+            "offset": { "kind": "boolean", "description": "Adds the target's location to the owner's." },
+            "ownerSpace": { "type": "Space", "default": "world" },
+            "targetSpace": { "type": "Space", "default": "world" }
+          }
+        },
+        "copyRotation": {
+          "members": {
+            "target": { "type": "Target", "optional": true },
+            "axes": { "type": "Axes" },
+            "invert": { "type": "Axes" },
+            "ownerSpace": { "type": "Space", "default": "world" },
+            "targetSpace": { "type": "Space", "default": "world" }
+          }
+        },
+        "limitRotation": {
+          "members": {
+            "limit": { "type": "Axes" },
+            "min": { "type": "Vector", "description": "Radians." },
+            "max": { "type": "Vector", "description": "Radians." },
+            "space": { "type": "Space" }
+          }
+        },
+        "childOf": {
+          "members": {
+            "target": { "type": "Target", "optional": true },
+            "inverse": { "type": "Matrix", "description": "The inverse of the target's world matrix when the constraint was set." },
+            "location": { "type": "Axes" },
+            "rotation": { "type": "Axes" },
+            "scale": { "type": "Axes" }
+          }
+        },
+        "ik": {
+          "members": {
+            "target": { "type": "Target", "optional": true },
+            "pole": { "type": "Target", "optional": true },
+            "poleAngle": { "kind": "number" },
+            "chain": { "kind": "integer", "description": "Bones in the chain, counting this one; 0 runs to the root." },
+            "iterations": { "kind": "integer" }
+          }
+        },
+        "stretchTo": {
+          "members": {
+            "target": { "type": "Target", "optional": true },
+            "restLength": { "kind": "number", "unit": "m" },
+            "bulge": { "kind": "number" },
+            "volume": { "values": ["xzx", "x", "z", "none"] },
+            "keepAxis": { "values": ["swingY", "planeX", "planeZ"] }
+          }
+        },
+        "floor": {
+          "members": {
+            "target": { "type": "Target", "optional": true },
+            "axis": { "type": "TrackAxis" },
+            "offset": { "kind": "number", "unit": "m" },
+            "useRotation": { "kind": "boolean" }
+          }
+        },
+        "transform": {
+          "members": {
+            "target": { "type": "Target", "optional": true },
+            "mapFrom": { "type": "TransformChannel" },
+            "mapTo": { "type": "TransformChannel" },
+            "fromMin": { "type": "Vector" },
+            "fromMax": { "type": "Vector" },
+            "toMin": { "type": "Vector" },
+            "toMax": { "type": "Vector" },
+            "mapping": {
+              "tuple": [{ "kind": "integer" }, { "kind": "integer" }, { "kind": "integer" }],
+              "description": "For each owner axis, the target axis it reads (0 to 2)."
+            },
+            "extrapolate": { "kind": "boolean" },
+            "mix": { "values": ["add", "replace", "before", "after", "multiply"], "optional": true, "description": "Left out: the channel's default." },
+            "ownerSpace": { "type": "Space", "default": "world" },
+            "targetSpace": { "type": "Space", "default": "world" }
+          }
+        },
+        "action": {
+          "members": {
+            "target": { "type": "Target", "optional": true },
+            "action": { "kind": "string", "optional": true, "description": "The action played (`Action.name`)." },
+            "channel": { "type": "TransformChannel" },
+            "axis": { "kind": "integer" },
+            "min": { "kind": "number" },
+            "max": { "kind": "number" },
+            "frameStart": { "kind": "number" },
+            "frameEnd": { "kind": "number" },
+            "mix": { "values": ["replace", "beforeFull", "before", "beforeSplit", "afterFull", "after", "afterSplit"] },
+            "targetSpace": { "type": "Space", "default": "world" }
+          }
+        },
+        "armature": {
+          "members": {
+            "targets": {
+              "items": {
+                "members": {
+                  "object": { "kind": "integer", "description": "An armature object (`Object.key`)." },
+                  "bone": { "kind": "string", "optional": true },
+                  "weight": { "kind": "number", "unit": "ratio" }
+                }
+              }
+            },
+            "preserveVolume": { "kind": "boolean" }
+          }
+        },
+        "splineIk": {
+          "members": {
+            "target": { "type": "Target", "optional": true },
+            "chain": { "kind": "integer" },
+            "evenDivisions": { "kind": "boolean" },
+            "chainOffset": { "kind": "boolean" },
+            "curveRadius": { "kind": "boolean" },
+            "yScale": { "values": ["none", "fitCurve", "boneOriginal"] },
+            "xzScale": { "values": ["none", "boneOriginal", "inversePreserve", "volumePreserve"] },
+            "bulge": { "kind": "number" }
+          }
+        }
+      }
+    },
+    "ModifierData": {
+      "tag": "type",
+      "description": "A modifier without its name (the record's `name`), told apart by `type`. Angles are in radians.",
+      "members": {
+        "enabled": { "kind": "boolean", "description": "Shown in the viewport and renders." }
+      },
+      "variants": {
+        "mirror": {
+          "members": {
+            "axes": { "type": "Axes" },
+            "merge": { "kind": "boolean" },
+            "mergeThreshold": { "kind": "number", "unit": "m" }
+          }
+        },
+        "array": {
+          "members": {
+            "count": { "kind": "integer" },
+            "relativeOffset": { "type": "Vector", "description": "The offset as a fraction of the mesh's size along each axis." },
+            "constantOffset": { "type": "Vector", "description": "An offset in metres." },
+            "merge": { "kind": "boolean" }
+          }
+        },
+        "subdivision": {
+          "members": {
+            "levels": { "kind": "integer" }
+          }
+        },
+        "solidify": {
+          "members": {
+            "thickness": { "kind": "number", "unit": "m" },
+            "offset": { "kind": "number", "description": "-1 grows the shell inwards, 1 outwards, 0 both ways." },
+            "rim": { "kind": "boolean" }
+          }
+        },
+        "triangulate": { "description": "Cuts every face into triangles." },
+        "weld": {
+          "members": {
+            "distance": { "kind": "number", "unit": "m" }
+          }
+        },
+        "smooth": {
+          "members": {
+            "factor": { "kind": "number" },
+            "iterations": { "kind": "integer" }
+          }
+        },
+        "bevel": {
+          "members": {
+            "width": { "kind": "number", "unit": "m" },
+            "segments": { "kind": "integer" },
+            "angleLimit": { "kind": "number" }
+          }
+        },
+        "boolean": {
+          "members": {
+            "operation": { "values": ["difference", "union", "intersect"] },
+            "object": { "kind": "integer", "optional": true, "description": "The other mesh object (`Object.key`)." }
+          }
+        },
+        "armature": {
+          "members": {
+            "object": { "kind": "integer", "optional": true, "description": "The armature object (`Object.key`)." },
+            "preserveVolume": { "kind": "boolean", "default": false },
+            "vertexGroups": { "kind": "boolean", "default": true },
+            "envelopes": { "kind": "boolean", "default": false },
+            "vertexGroup": { "kind": "string", "optional": true },
+            "invertVertexGroup": { "kind": "boolean", "default": false },
+            "multiModifier": { "kind": "boolean", "default": false }
+          }
+        },
+        "screw": {
+          "members": {
+            "steps": { "kind": "integer" },
+            "angle": { "kind": "number" },
+            "screwOffset": { "kind": "number", "unit": "m" },
+            "axis": { "values": ["x", "y", "z"] }
+          }
+        },
+        "displace": {
+          "members": {
+            "strength": { "kind": "number", "unit": "m" },
+            "midLevel": { "kind": "number", "unit": "ratio" },
+            "direction": { "values": ["normal", "x", "y", "z"] },
+            "noiseScale": { "kind": "number", "unit": "m" },
+            "image": { "kind": "string", "optional": true, "description": "An `Image` of the scene by its SHA-256, whose brightness is the value." },
+            "coordinates": { "values": ["local", "global", "uv"] }
+          }
+        },
+        "decimate": {
+          "members": {
+            "mode": { "values": ["collapse", "unsubdivide", "planar"] },
+            "ratio": { "kind": "number", "unit": "ratio" },
+            "iterations": { "kind": "integer" },
+            "angleLimit": { "kind": "number" }
+          }
+        },
+        "shrinkwrap": {
+          "members": {
+            "object": { "kind": "integer", "optional": true },
+            "wrapMethod": { "values": ["nearestSurface", "project", "nearestVertex"] },
+            "offset": { "kind": "number", "unit": "m" },
+            "positive": { "kind": "boolean" },
+            "negative": { "kind": "boolean" }
+          }
+        },
+        "lattice": {
+          "members": {
+            "object": { "kind": "integer", "optional": true },
+            "strength": { "kind": "number", "unit": "ratio" }
+          }
+        },
+        "wireframe": {
+          "members": {
+            "thickness": { "kind": "number", "unit": "m" },
+            "offset": { "kind": "number", "description": "-1 to 1: where the struts sit across the surface." }
+          }
+        },
+        "simpleDeform": {
+          "members": {
+            "mode": { "values": ["twist", "bend", "taper", "stretch"] },
+            "axis": { "values": ["x", "y", "z"] },
+            "angle": { "kind": "number" },
+            "factor": { "kind": "number" },
+            "limits": {
+              "tuple": [{ "kind": "number", "unit": "ratio" }, { "kind": "number", "unit": "ratio" }],
+              "description": "The part of the range that deforms, from the low end."
+            }
+          }
+        },
+        "geometryNodes": {
+          "members": {
+            "group": { "kind": "integer", "optional": true, "description": "The geometry node group (`NodeGroup.key`) run on the mesh." },
+            "inputs": {
+              "optional": true,
+              "description": "The group's inputs this modifier sets, by the input's name.",
+              "members": {
+                "*": { "kind": "any" }
+              }
+            }
+          }
+        },
+        "multires": {
+          "members": {
+            "levels": { "kind": "integer" },
+            "sculptLevels": { "kind": "integer" }
+          }
+        },
+        "cast": {
+          "members": {
+            "factor": { "kind": "number" },
+            "axes": { "type": "Axes" }
+          }
+        }
+      }
+    },
+    "ParticleSettings": {
+      "description": "A particle system without its name (the record's `name`). Velocities in metres per second, frames on the timeline's frames.",
+      "members": {
+        "kind": { "values": ["emitter", "hair"] },
+        "physics": { "values": ["newtonian", "boids"] },
+        "boids": {
+          "members": {
+            "airSpeedMax": { "kind": "number", "description": "Metres per second." },
+            "airAccMax": { "kind": "number", "unit": "ratio" },
+            "airAngularMax": { "kind": "number", "unit": "ratio" },
+            "airPersonalSpace": { "kind": "number" },
+            "rules": {
+              "items": {
+                "members": {
+                  "kind": { "values": ["goal", "avoid", "separate", "flock"] },
+                  "target": { "kind": "integer", "optional": true, "description": "An object (`Object.key`), for goal and avoid." }
+                }
+              }
+            }
+          }
+        },
+        "seed": { "kind": "integer" },
+        "count": { "kind": "integer" },
+        "frameStart": { "kind": "number" },
+        "frameEnd": { "kind": "number" },
+        "lifetime": { "kind": "number", "description": "Frames a particle lives." },
+        "lifetimeRandom": { "kind": "number", "unit": "ratio" },
+        "emitFrom": { "values": ["faces", "verts", "volume"] },
+        "distribution": { "values": ["jittered", "random"] },
+        "normalVelocity": { "kind": "number" },
+        "objectVelocity": { "type": "Vector" },
+        "randomVelocity": { "kind": "number" },
+        "gravity": { "kind": "number", "unit": "ratio", "description": "How strongly the scene's gravity pulls." },
+        "drag": { "kind": "number", "unit": "ratio", "description": "The share of speed lost per second." },
+        "timestep": { "kind": "number", "description": "Seconds of simulation per frame." },
+        "colliders": {
+          "items": { "kind": "integer" },
+          "optional": true,
+          "description": "Objects particles bounce off (`Object.key`)."
+        },
+        "bounce": { "kind": "number", "unit": "ratio" },
+        "dieOnCollision": { "kind": "boolean" },
+        "renderAs": { "values": ["halo", "object", "none"] },
+        "instanceObject": { "kind": "integer", "optional": true, "description": "The object (`Object.key`) copied at each particle." },
+        "size": { "kind": "number", "unit": "m" },
+        "sizeRandom": { "kind": "number", "unit": "ratio" },
+        "rotationRandom": { "kind": "number", "unit": "ratio" },
+        "hairLength": { "kind": "number", "unit": "m" },
+        "segments": { "kind": "integer" },
+        "children": { "values": ["none", "simple", "interpolated"] },
+        "childCount": { "kind": "integer" },
+        "childRadius": { "kind": "number", "unit": "m" },
+        "strandWidth": { "kind": "number", "unit": "m" },
+        "densityGroup": { "kind": "string", "optional": true, "description": "The vertex group whose weights set how densely particles start." },
+        "dynamics": {
+          "optional": true,
+          "description": "Hair dynamics.",
+          "members": {
+            "quality": { "kind": "integer", "description": "Steps per frame." },
+            "mass": { "kind": "number", "description": "Kilograms per point." },
+            "stiffness": { "kind": "number" },
+            "damping": { "kind": "number" },
+            "airDamping": { "kind": "number" },
+            "pinStiffness": { "kind": "number" },
+            "collision": { "kind": "boolean" },
+            "collisionDistance": { "kind": "number", "unit": "m" }
+          }
+        }
+      }
+    },
+    "EffectorWeights": {
+      "members": {
+        "all": { "kind": "number", "unit": "ratio" },
+        "gravity": { "kind": "number", "unit": "ratio" },
+        "force": { "kind": "number", "unit": "ratio" },
+        "wind": { "kind": "number", "unit": "ratio" },
+        "vortex": { "kind": "number", "unit": "ratio" },
+        "turbulence": { "kind": "number", "unit": "ratio" },
+        "drag": { "kind": "number", "unit": "ratio" }
+      },
+      "description": "How strongly each kind of force field acts; gravity does not follow `all`."
+    },
+    "AxisRanges": {
+      "members": {
+        "x": {
+          "tuple": [{ "kind": "number" }, { "kind": "number" }],
+          "optional": true
+        },
+        "y": {
+          "tuple": [{ "kind": "number" }, { "kind": "number" }],
+          "optional": true
+        },
+        "z": {
+          "tuple": [{ "kind": "number" }, { "kind": "number" }],
+          "optional": true
+        }
+      },
+      "description": "Per axis, lower and upper; an axis left out is free."
+    },
+    "AxisValues": {
+      "members": {
+        "x": { "kind": "number", "optional": true },
+        "y": { "kind": "number", "optional": true },
+        "z": { "kind": "number", "optional": true }
+      },
+      "description": "Per axis, a value; an axis left out has none."
+    },
+    "ObjectPhysics": {
+      "members": {
+        "rigidBody": {
+          "optional": true,
+          "members": {
+            "kind": { "values": ["active", "passive"] },
+            "enabled": { "kind": "boolean" },
+            "animated": { "kind": "boolean" },
+            "mass": { "kind": "number", "description": "Kilograms." },
+            "friction": { "kind": "number" },
+            "restitution": { "kind": "number", "unit": "ratio" },
+            "linearDamping": { "kind": "number", "unit": "ratio" },
+            "angularDamping": { "kind": "number", "unit": "ratio" },
+            "shape": { "values": ["box", "sphere", "capsule", "cylinder", "convexHull", "mesh"] },
+            "margin": { "kind": "number", "unit": "m" },
+            "deactivation": { "kind": "boolean" },
+            "startDeactivated": { "kind": "boolean" },
+            "deactivateLinear": { "kind": "number", "description": "Metres per second." },
+            "deactivateAngular": { "kind": "number", "description": "Radians per second." }
+          }
+        },
+        "cloth": {
+          "optional": true,
+          "members": {
+            "effectorWeights": { "type": "EffectorWeights" },
+            "quality": { "kind": "integer", "description": "Steps per frame." },
+            "mass": { "kind": "number", "description": "Kilograms per vertex." },
+            "airDamping": { "kind": "number" },
+            "tension": { "kind": "number" },
+            "compression": { "kind": "number" },
+            "shear": { "kind": "number" },
+            "bending": { "kind": "number" },
+            "pinGroup": { "kind": "string", "optional": true, "description": "A vertex group whose vertices stay where the mesh puts them." },
+            "collisionDistance": { "kind": "number", "unit": "m" },
+            "selfCollision": { "kind": "boolean" },
+            "selfDistance": { "kind": "number", "unit": "m" }
+          }
+        },
+        "softBody": {
+          "optional": true,
+          "members": {
+            "effectorWeights": { "type": "EffectorWeights" },
+            "mass": { "kind": "number", "description": "Kilograms per vertex." },
+            "friction": { "kind": "number" },
+            "speed": { "kind": "number", "unit": "ratio" },
+            "goal": { "kind": "boolean" },
+            "goalGroup": { "kind": "string", "optional": true },
+            "goalDefault": { "kind": "number", "unit": "ratio" },
+            "goalMin": { "kind": "number", "unit": "ratio" },
+            "goalMax": { "kind": "number", "unit": "ratio" },
+            "goalStiffness": { "kind": "number" },
+            "goalDamping": { "kind": "number" },
+            "edges": { "kind": "boolean" },
+            "pull": { "kind": "number" },
+            "push": { "kind": "number" },
+            "damping": { "kind": "number" },
+            "bending": { "kind": "number" },
+            "selfCollision": { "kind": "boolean" },
+            "ballSize": { "kind": "number", "unit": "ratio" },
+            "frameStart": { "kind": "integer" },
+            "frameEnd": { "kind": "integer" }
+          }
+        },
+        "collision": {
+          "optional": true,
+          "members": {
+            "thickness": { "kind": "number", "unit": "m" },
+            "friction": { "kind": "number" },
+            "damping": { "kind": "number" }
+          }
+        },
+        "field": {
+          "optional": true,
+          "description": "A force field around the object.",
+          "members": {
+            "kind": { "values": ["force", "wind", "vortex", "turbulence", "drag"] },
+            "strength": { "kind": "number", "description": "Metres per second squared on a particle at the origin." },
+            "flow": { "kind": "number" },
+            "falloffPower": { "kind": "number" },
+            "maxDistance": { "kind": "number", "unit": "m", "optional": true },
+            "minDistance": { "kind": "number", "unit": "m", "optional": true },
+            "size": { "kind": "number", "unit": "m" },
+            "seed": { "kind": "integer" },
+            "linearDrag": { "kind": "number" },
+            "quadraticDrag": { "kind": "number" }
+          }
+        },
+        "rigidConstraint": {
+          "optional": true,
+          "description": "A rigid body constraint joining two bodies at this object's origin, along its axes.",
+          "members": {
+            "kind": { "values": ["fixed", "point", "hinge", "slider", "genericSpring", "motor"] },
+            "enabled": { "kind": "boolean" },
+            "object1": { "kind": "integer", "optional": true, "description": "A body joined (`Object.key`)." },
+            "object2": { "kind": "integer", "optional": true },
+            "disableCollisions": { "kind": "boolean" },
+            "breakable": { "kind": "boolean" },
+            "breakingThreshold": { "kind": "number", "description": "An impulse in newton seconds." },
+            "angleLimit": {
+              "tuple": [{ "kind": "number" }, { "kind": "number" }],
+              "optional": true,
+              "description": "Hinge: lower and upper turn about Z, in radians."
+            },
+            "distanceLimit": {
+              "tuple": [{ "kind": "number", "unit": "m" }, { "kind": "number", "unit": "m" }],
+              "optional": true,
+              "description": "Slider: lower and upper slide along X."
+            },
+            "linearLimits": { "type": "AxisRanges", "optional": true, "description": "Generic spring: the range each axis moves in, in metres." },
+            "angularLimits": { "type": "AxisRanges", "optional": true, "description": "Generic spring: the range each axis turns in, in radians." },
+            "linearSprings": { "type": "AxisValues", "optional": true, "description": "Generic spring: a spring's stiffness along each axis, in newtons per metre." },
+            "angularSprings": { "type": "AxisValues", "optional": true, "description": "Generic spring: a spring's stiffness about each axis, in newton metres per radian." },
+            "springDamping": { "kind": "number" },
+            "linearMotor": { "kind": "boolean" },
+            "angularMotor": { "kind": "boolean" },
+            "linearTargetVelocity": { "kind": "number", "description": "Metres per second." },
+            "angularTargetVelocity": { "kind": "number", "description": "Radians per second." },
+            "linearMaxImpulse": { "kind": "number" },
+            "angularMaxImpulse": { "kind": "number" }
+          }
+        }
+      }
+    },
+    "BoneData": {
+      "description": "A bone without its name and constraints (the record's `name` and `constraints`).",
+      "members": {
+        "head": { "type": "Vector", "description": "In metres: where the bone starts, in the armature's space at rest." },
+        "tail": { "type": "Vector", "description": "In metres: where the bone ends." },
+        "roll": { "kind": "number", "description": "The turn about the bone's own axis, in radians." },
+        "parent": { "kind": "string", "optional": true, "description": "The parent bone's name." },
+        "connected": { "kind": "boolean", "default": false },
+        "deform": { "kind": "boolean" },
+        "pose": {
+          "optional": true,
+          "description": "The bone's pose in its rest space; left out at rest.",
+          "members": {
+            "location": { "type": "Vector", "description": "Metres." },
+            "rotation": { "type": "Vector", "description": "XYZ Euler angles in radians." },
+            "scale": { "type": "Vector" }
+          }
+        },
+        "headRadius": { "kind": "number", "unit": "m", "default": 0.1 },
+        "tailRadius": { "kind": "number", "unit": "m", "default": 0.05 },
+        "envelopeDistance": { "kind": "number", "unit": "m", "default": 0.25 },
+        "envelopeWeight": { "kind": "number", "default": 1 },
+        "envelopeMultiply": { "kind": "boolean", "default": false },
+        "shape": {
+          "optional": true,
+          "description": "An object whose mesh draws the bone.",
+          "members": {
+            "object": { "kind": "integer", "description": "`Object.key`." },
+            "translation": { "type": "Vector", "description": "Metres.", "default": [0, 0, 0] },
+            "rotation": { "type": "Vector", "default": [0, 0, 0], "description": "XYZ Euler angles in radians." },
+            "scale": { "type": "Vector", "default": [1, 1, 1] },
+            "boneSize": { "kind": "boolean", "default": true },
+            "wire": { "kind": "boolean", "default": false }
+          }
+        }
+      }
+    },
+    "Spline": {
+      "tag": "type",
+      "description": "One spline of a curve, told apart by `type`; points in the curve's own space, in metres.",
+      "members": {
+        "cyclic": { "kind": "boolean" }
+      },
+      "variants": {
+        "bezier": {
+          "members": {
+            "points": {
+              "items": {
+                "members": {
+                  "co": { "type": "Vector", "description": "Metres." },
+                  "left": { "type": "Vector", "description": "Metres." },
+                  "right": { "type": "Vector", "description": "Metres." },
+                  "leftType": { "type": "HandleType" },
+                  "rightType": { "type": "HandleType" },
+                  "radius": { "kind": "number", "default": 1, "description": "Scales the bevel at this point." },
+                  "tilt": { "kind": "number", "default": 0, "description": "Radians." }
+                }
+              }
+            },
+            "resolution": { "kind": "integer" }
+          }
+        },
+        "poly": {
+          "members": {
+            "points": {
+              "items": { "type": "ControlPoint" }
+            }
+          }
+        },
+        "nurbs": {
+          "members": {
+            "points": {
+              "items": { "type": "ControlPoint" }
+            },
+            "order": { "kind": "integer" },
+            "endpoint": { "kind": "boolean" },
+            "resolution": { "kind": "integer" }
+          }
+        }
+      }
+    },
+    "HandleType": { "values": ["free", "aligned", "vector", "auto"] },
+    "ControlPoint": {
+      "members": {
+        "co": { "type": "Vector", "description": "Metres." },
+        "weight": { "kind": "number", "default": 1 },
+        "radius": { "kind": "number", "default": 1 },
+        "tilt": { "kind": "number", "default": 0, "description": "Radians." }
+      }
+    },
+    "Patch": {
+      "description": "One NURBS patch of a surface.",
+      "members": {
+        "points": {
+          "items": { "type": "ControlPoint" },
+          "description": "countU × countV points, U changing fastest."
+        },
+        "countU": { "kind": "integer" },
+        "countV": { "kind": "integer" },
+        "orderU": { "kind": "integer" },
+        "orderV": { "kind": "integer" },
+        "resolutionU": { "kind": "integer" },
+        "resolutionV": { "kind": "integer" },
+        "knotsU": { "type": "Knots" },
+        "knotsV": { "type": "Knots" }
+      }
+    },
+    "Knots": {
+      "members": {
+        "cyclic": { "kind": "boolean" },
+        "endpoint": { "kind": "boolean" },
+        "bezier": { "kind": "boolean" }
+      }
+    },
+    "GroupSocket": {
+      "members": {
+        "name": { "kind": "string" },
+        "type": { "values": ["geometry", "float", "int", "bool", "vector", "rotation", "object", "material", "string", "color", "curves", "ramp", "shader", "any"] },
+        "default": {
+          "kind": "any",
+          "optional": true,
+          "description": "The value a modifier or a Group node uses when it sets none; left out for an output and a socket without one."
+        }
+      }
+    },
+    "World": {
+      "members": {
+        "color": { "type": "Rgb", "description": "The background colour, linear." },
+        "strength": { "minimum": 0, "kind": "number", "description": "How strongly the colour (or the image) lights the scene." },
+        "image": {
+          "kind": "string",
+          "optional": true,
+          "description": "An equirectangular image the world shows and lights with instead of its colour: the SHA-256 of an `Image` of the scene (its `asset` without `kition-asset:`)."
+        },
+        "rotation": { "kind": "number", "default": 0, "description": "The image's turn about the up axis, in radians." },
+        "volume": {
+          "minimum": 1,
+          "maximum": 4294967295,
+          "multipleOf": 1,
+          "kind": "integer",
+          "optional": true,
+          "description": "A shader node group (`NodeGroup.key`) whose Material Output's volume fills the space between surfaces."
+        }
+      }
+    },
+    "RenderSettings": {
+      "members": {
+        "width": { "minimum": 1, "maximum": 8192, "multipleOf": 1, "kind": "integer", "unit": "px" },
+        "height": { "minimum": 1, "maximum": 8192, "multipleOf": 1, "kind": "integer", "unit": "px" },
+        "compositor": {
+          "minimum": 1,
+          "maximum": 4294967295,
+          "multipleOf": 1,
+          "kind": "integer",
+          "optional": true,
+          "description": "The compositing node group (`NodeGroup.key`) renders pass through."
+        },
+        "compositing": { "kind": "boolean", "default": true, "description": "Renders pass through the compositing group." },
+        "sequencer": { "kind": "boolean", "default": true, "description": "Renders show the sequencer's strips." },
+        "motionBlur": {
+          "optional": true,
+          "description": "Motion blur; left out when it is off with its default shutter.",
+          "members": {
+            "enabled": { "kind": "boolean" },
+            "shutter": { "kind": "number", "description": "How long the shutter is open, in frames." },
+            "position": { "values": ["center", "start", "end"], "description": "Where the shutter's opening sits around the frame." }
+          }
+        },
+        "ambientOcclusion": {
+          "optional": true,
+          "description": "Ambient occlusion in fast renders; left out at its defaults (on, automatic distance, strength 1).",
+          "members": {
+            "enabled": { "kind": "boolean" },
+            "distance": {
+              "kind": "number",
+              "unit": "m",
+              "optional": true,
+              "description": "How far around a point other surfaces occlude it; left out: worked out from the scene's size."
+            },
+            "strength": { "kind": "number", "description": "How much of the occlusion shows: 0 none, 1 all of it, up to 4." }
+          }
+        },
+        "colorManagement": {
+          "optional": true,
+          "description": "How a final render's light becomes the picture; left out at its defaults.",
+          "members": {
+            "view": { "values": ["standard", "agx", "khronos-pbr-neutral"], "description": "The view transform." },
+            "look": { "values": ["none", "punchy", "greyscale", "high-contrast", "low-contrast"], "description": "The grade after the view transform." },
+            "exposure": { "kind": "number", "description": "Stops: light is scaled by 2 to this power." }
+          }
+        }
+      }
+    },
+    "Timeline": {
+      "members": {
+        "start": { "minimum": -1048574, "maximum": 1048574, "multipleOf": 1, "kind": "integer", "description": "The first frame." },
+        "end": { "minimum": -1048574, "maximum": 1048574, "multipleOf": 1, "kind": "integer", "description": "The last frame." },
+        "fps": { "minimum": 1.401298464324817e-45, "maximum": 1000, "kind": "number", "description": "Frames per second." }
+      }
+    },
+    "PhysicsWorld": {
+      "members": {
+        "gravity": { "type": "Vector", "description": "Gravity in metres per second squared." },
+        "substeps": { "minimum": 1, "maximum": 100, "multipleOf": 1, "kind": "integer", "description": "Solver steps per frame." },
+        "iterations": { "minimum": 1, "maximum": 100, "multipleOf": 1, "kind": "integer", "description": "Constraint solver iterations per step." },
+        "timeScale": { "minimum": 0, "maximum": 100, "kind": "number", "unit": "ratio", "description": "How fast simulated time runs against the timeline." },
+        "frameStart": { "minimum": -2147483648, "maximum": 2147483647, "multipleOf": 1, "kind": "integer", "description": "The first frame the bake covers." },
+        "frameEnd": { "minimum": -2147483648, "maximum": 2147483647, "multipleOf": 1, "kind": "integer", "description": "The last frame the bake covers." }
+      }
+    },
+    "Tweak": {
+      "members": {
+        "track": { "minimum": 0, "maximum": 255, "multipleOf": 1, "kind": "integer", "description": "The track's place in `nla`, from 0." },
+        "strip": { "minimum": 0, "maximum": 1023, "multipleOf": 1, "kind": "integer", "description": "The strip's place in the track, from 0." },
+        "action": { "kind": "string", "description": "The action the strip plays (`Action.name`)." },
+        "upperStack": { "kind": "boolean", "default": false, "description": "The tracks above are evaluated too." },
+        "stash": {
+          "items": { "type": "ActionChannel" },
+          "optional": true,
+          "description": "The object's own keys, put aside."
+        }
+      }
+    },
+    "ActionBlend": {
+      "members": {
+        "blend": { "type": "BlendType" },
+        "influence": { "kind": "number", "unit": "ratio" },
+        "extrapolation": { "type": "Extrapolation" }
+      }
+    },
+    "MaterialData": {
+      "members": {
+        "baseColor": { "type": "Rgba", "description": "The base colour, linear, with its alpha." },
+        "metallic": { "minimum": 0, "maximum": 1, "kind": "number", "unit": "ratio" },
+        "roughness": { "minimum": 0, "maximum": 1, "kind": "number", "unit": "ratio" },
+        "emission": { "type": "Rgb", "description": "The emitted colour, linear." },
+        "emissionStrength": { "minimum": 0, "kind": "number" },
+        "baseColorTexture": { "kind": "string", "optional": true, "description": "The base colour image (sRGB), multiplied by `baseColor`." },
+        "metallicRoughnessTexture": { "kind": "string", "optional": true, "description": "Roughness in the green channel and metallic in the blue one, multiplying `roughness` and `metallic`." },
+        "normalTexture": { "kind": "string", "optional": true, "description": "A tangent-space normal map." },
+        "normalStrength": { "minimum": -10, "maximum": 10, "kind": "number", "default": 1, "description": "How strongly the normal map bends the surface." },
+        "transmission": { "minimum": 0, "maximum": 1, "kind": "number", "unit": "ratio", "default": 0, "description": "How much light passes through the surface." },
+        "ior": { "minimum": 1, "maximum": 10, "kind": "number", "default": 1.5, "description": "The index of refraction." },
+        "alphaMode": { "values": ["opaque", "clip", "blend"], "default": "opaque", "description": "How the base colour's alpha is used." },
+        "alphaCutoff": { "minimum": 0, "maximum": 1, "kind": "number", "unit": "ratio", "default": 0.5, "description": "With `clip`, the alpha below which the surface is not there." },
+        "shader": {
+          "minimum": 1,
+          "maximum": 4294967295,
+          "multipleOf": 1,
+          "kind": "integer",
+          "optional": true,
+          "description": "A shader node group (`NodeGroup.key`) that gives the surface in place of the values above."
+        }
       }
     }
   }

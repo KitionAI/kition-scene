@@ -1,0 +1,1009 @@
+# The scene file format
+
+What a Kition Scene file holds. The sections outside the generated part are written by hand; see
+kition-sdk's `docs/platform/kit-format-page.md` for what each holds, and
+`docs/platform/data-architecture.md` for the layers they build on.
+
+## The file and its entries
+
+Kition Scene edits one kind of file, **`.kscene`**, media type `application/vnd.kition.scene+zip`
+(`kit.json` format `kscene`, role `edit`; a new file is "Untitled scene.kscene"). It is the Kition
+document file of `KitModel` M25 to M27, read and written by kition-sdk's `kition-container`
+(`crates/formats/kscene` holds this format's parameters). A ZIP whose entries are, in this order:
+
+| Entry | Compression | Content |
+| --- | --- | --- |
+| `mimetype` | stored, first, no extra field | `application/vnd.kition.scene+zip` |
+| `meta.json` | DEFLATE | `format` (`kition-scene`), `formatVersion` (1), `kit` (`kit.scene`), `kdm` (1), `schemaVersion` (the document's minimum schema version), `docId`, in that order |
+| `content.json` | DEFLATE, level 6 | the scene's content in the KDM content encoding: the objects below, their state and nothing else |
+
+The file holds no history, nothing of a person's session (the view, the selection, the mode, the
+current frame, the physics bake) and no asset bytes. It names bytes by asset references
+(`{"asset": "kition-asset:<sha256>", "mime": …, "size": …}`, `KitModel` M30), and the host keeps
+the bytes:
+
+| Asset | Where | Media type |
+| --- | --- | --- |
+| a mesh's geometry | `Object.mesh` | `application/vnd.kition.scene.mesh` |
+| an object's groomed hair | `Object.hair` | `application/vnd.kition.scene.hair` |
+| a geometry cut into several parts: the list of its parts' references, in order | `Object.mesh`, `Object.hair` | `application/vnd.kition.scene.parts+json` |
+| an image | `Image.asset`, with `Image.mime`, `name` and `size` | `image/png`, `image/jpeg`, `image/vnd.radiance` |
+
+A geometry small enough to be one part is named by its own reference; a larger one is cut where its
+bytes say (so an edit changes only the parts around it), and the reference names the parts list,
+`{"mime": …, "size": …, "parts": [<asset reference>, …]}`.
+
+A **package** is such a file with the bytes of the assets its content names beside it, one entry
+`assets/<sha256>` each: a copy for a process with no host to keep the assets (the conformance
+files, the case inputs, the editor's sample). Any other entry with a safe name is kept byte for
+byte and written back after these. The same content is the same bytes.
+
+A reader refuses a file, opening nothing, with one of three codes: `not-a-scene` (no stored
+`mimetype` first entry naming the scene's media type, or a `meta.json` that names another format),
+`too-new` (a newer `formatVersion`, or a minimum schema version newer than the kit's) and `damaged`
+(a missing entry, an unsafe or repeated entry name, encryption, ZIP64, a size or count over the
+limits, a `meta.json` naming another kit or no document or another document than the content, or a
+`blobs/` entry: asset bytes are the host's, never the file's).
+
+The kit reads glTF, GLB, OBJ, STL, FBX, USD (`.usd`, `.usda`, `.usdc`, `.usdz`) and `.blend` files
+into a scene and writes the interchange formats and PNG renders (under "Round trip"); none of them
+is a scene file of its own.
+
+## The kit's own value types
+
+The values that are not shared types, with an example of each. Every member is lower camel case
+and a member that is not set is left out (`KitModel` M28), apart from the departures listed under
+"Units".
+
+An object's **data** (`Object.data`) says what the object is, told apart by `type`, the same word as
+the object's `kind`. A mesh's geometry is its `mesh` asset, an armature's bones are its `bones`
+records and a text's letters its `text` field, so their data is `{"type": "mesh"}`,
+`{"type": "armature"}` or the text's settings:
+
+```json
+{ "type": "light", "kind": "spot", "color": [1, 0.9, 0.8], "power": 500, "radius": 0.25, "spotSize": 0.9 }
+{ "type": "camera", "lens": 50, "sensor": 36, "sensorHeight": 24, "sensorFit": "auto", "clipStart": 0.1, "clipEnd": 100,
+  "orthographic": false, "orthoScale": 6 }
+{ "type": "empty", "size": 1 }
+```
+
+The **stacks** of an object are records of their own, so two people adding to one stack or editing
+two of its items both keep their edits: `Object.modifiers`, `constraints`, `particles`,
+`animation` (keyframe channels), `nla` (tracks, each holding its strips) and `bones` (each holding
+its constraints), a material's `animation`, and the scene's `actions` and `keyingSets`. Each record
+holds its `name` as a field and the rest of the item in `data`, told apart by `type`:
+
+```json
+{ "$type": "Modifier", "name": "Bevel", "data": { "type": "bevel", "enabled": true, "width": 0.1, "segments": 1, "angleLimit": 0.5235987901687622 } }
+{ "$type": "Constraint", "name": "Track To", "data": { "type": "trackTo", "enabled": true, "influence": 1,
+  "target": { "object": 3 }, "trackAxis": "negZ", "upAxis": "y" } }
+```
+
+A **keyframe channel** (`Channel`) is one component of one property: `property`, `index`, `path`
+(the bone or shape key) and its `keys`, `driver` and F-curve `modifiers`:
+
+```json
+{ "$type": "Channel", "property": "location", "index": 2,
+  "keys": [{ "frame": 1, "value": 0, "interpolation": "bezier" }, { "frame": 24, "value": 1.5, "interpolation": "bezier" }] }
+```
+
+A **reference to another object, material or node group** inside a value is that record's `key`, the
+integer id the kit's tools give it (`"object": 3`, `"shader": 12`); a bone is named by its name with
+its armature's key. An **image** is named by the SHA-256 its record's `asset` holds, without
+`kition-asset:` (`Material.data.baseColorTexture`, `Scene.world.image`, a Displace modifier's
+`image`, an Image or Image Texture node's `Image`).
+
+A **node group** (`NodeGroup`) holds its nodes and links as records of their own; a node's
+`values` map holds the values of its unlinked inputs and its settings, keyed by the socket's or
+setting's id, so two people setting two values of one node both keep theirs:
+
+```json
+{ "$type": "Node", "key": 21, "kind": "math", "location": [-120, 40], "values": { "operation": "multiply", "Value_001": 2 } }
+{ "$type": "Link", "from": 20, "fromSocket": "Value", "to": 21, "toSocket": "Value" }
+```
+
+A **rigid body constraint**'s per-axis limits and springs (`Object.physics.rigidConstraint`) hold
+only the axes that have one: `"linearLimits": { "x": [0, 0.5] }`, `"angularSprings": { "z": 2.5 }`.
+
+The scene's **`keys`** map holds, for each session's range of ids, the next id the range mints, so
+an id is never minted twice even after the object that had it is deleted.
+
+## Units
+
+The scene's domain has its own units, which the stored values keep (`KitModel` M29 lets a 3-D
+scene use them):
+
+- lengths, positions and distances are in **metres** (Z up, right-handed);
+- angles are in **radians**: rotations (XYZ Euler angles, X applied first), a spot's cone, a
+  camera's blade turn, a bevel's angle limit, constraint limits;
+- times are in **frames** at the timeline's `fps`: the timeline's range (whole frames), keyframes
+  and NLA strips (fractional frames), particle frames and lifetimes, a motion blur's shutter;
+- colours are **linear** red, green, blue (and alpha) fractions, 1 being full; a light's or an
+  emission's colour may go above 1;
+- a camera's lens and sensor are in **millimetres**, a light's power in **watts** (a sun's in watts
+  per square metre), masses in **kilograms**, speeds in metres or radians per second, gravity and
+  force field strengths in metres per second squared, a rigid body constraint's springs in newtons
+  per metre or newton metres per radian and its breaking threshold in newton seconds;
+- the render size (`Scene.render.width`, `height`) is in **pixels**;
+- a node's `location` is in the node editor's own units.
+
+The kit stores no file format's internal units. Its departures from M28 and M29, each held by the
+kit's tests:
+
+- the colour management words `khronos-pbr-neutral`, `high-contrast` and `low-contrast`
+  (`Scene.render.colorManagement`) are written with hyphens;
+- some node setting words are written with underscores (`multiply_add`, `dot_product`,
+  `less_than`, `smooth_f1`), as the node kinds name them;
+- a particle system's `timestep` is in seconds of simulation per frame.
+
+## Kept members
+
+None. Every member is the scene's own, and an editor or an agent reads and writes it.
+
+## What can be linked to
+
+A link to a `.kscene` names the whole scene: the kit understands no `view` member in a link
+(`KitLinks` LR-S2) and stores no links. Inside the scene, objects, materials and node groups are
+named by their `key` (their tool id), which stays the same for an object's life and on every
+replica.
+
+## Round trip
+
+The `.kscene` file round-trips everything above. The interchange formats are read into a scene
+(placed into the scene open) and written from it; what is not under a format's row is lost on the
+way:
+
+| Format | Read | Written |
+| --- | --- | --- |
+| glTF, GLB | meshes with UVs, materials with their embedded images (base colour, metallic-roughness, normal map), alpha mode and cutoff, transmission and IOR, animation sampled per frame | the same; driven transforms are baked per frame |
+| OBJ | meshes with UVs | meshes with UVs |
+| STL | meshes | meshes |
+| FBX (binary 7.x and ASCII in, binary 7.4 out) | hierarchy, pivots and rotation orders, meshes with UVs, materials with embedded textures, cameras, lights, armatures with skin weights, shape keys, animation | the same |
+| USD (`.usda`, `.usdc`, `.usdz`) | transforms with time samples, meshes, preview-surface materials with their images, cameras, lights, skeletons with skin weights and joint animation, blend shapes with animated weights | the same, as USDA, binary USDC or USDZ with its images packaged; variants, payloads and references to other layers are not read |
+| `.blend` | objects, hierarchy, meshes, curves, texts, principled materials, cameras, lights, modifiers, object keyframes | not written |
+| PNG | images for materials and the world (with JPEG and Radiance HDR) | a render of the scene |
+
+Modifiers, constraints, physics, particles, node groups and the NLA are the scene's own: an
+interchange file carries their result (the evaluated mesh, baked animation), not the settings.
+
+<!-- kition-format:begin (generated by kition-sdk tools/format-page.mjs from the schema; edit the schema, not this text) -->
+
+## Object types
+
+Generated from the kit's `model/schema.json` (`kit.scene`, schema version 1). The root type is `Scene`. A field left out of an object is empty (KitModel M5); a value's kinds are KitModel's field kinds, and a described value has the shape given here (KitModel M31).
+
+### `Scene`
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `actions` | list | `Action` |  |
+| `activeKeyingSet` | json | object that is one of `builtin`, `custom` | optional, The active keying set: one every scene has (`builtin`) or one of the scene's own, by name (`custom`). |
+| `camera` | integer |  | optional, ≥ 1, ≤ 4294967295 |
+| `images` | list | `Image` |  |
+| `keyingSets` | list | `KeyingSet` |  |
+| `keys` | map | entries `*` | The ids each session's range has issued, so an id is never minted twice. |
+| `materials` | list | `Material` |  |
+| `nodeGroups` | list | `NodeGroup` |  |
+| `objects` | list | `Object` |  |
+| `physics` | json | [`PhysicsWorld`](#physicsworld); members `substeps`, `iterations`, `timeScale`, `frameStart`, `frameEnd` | optional, The rigid body world; left out at its defaults. |
+| `render` | json | [`RenderSettings`](#rendersettings); members `width`, `height`, `compositor` | The render settings. |
+| `timeline` | json | [`Timeline`](#timeline); members `start`, `end`, `fps` | The frame range and rate (the current frame is each person's own and is not stored). |
+| `world` | json | [`World`](#world); members `strength`, `volume` | What is behind everything and the light it gives. |
+
+`Scene.activeKeyingSet` variants:
+
+Value: object that is one of `builtin`, `custom`.
+Told apart by the one member it holds:
+- `builtin`: `builtin`: one of `location`, `rotation`, `scale`, `locRot`, `locScale`, `locRotScale`, `rotScale`, `available`, `wholeCharacter`
+- `custom`: `custom`: string
+
+`Scene.keys` entries:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `*` | integer |  | required | Keyed by the range's slot: the next id the range mints. |
+
+`Scene.physics` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `substeps` | number (≥ 1, ≤ 100, multiple of 1) |  | required |  |
+| `iterations` | number (≥ 1, ≤ 100, multiple of 1) |  | required |  |
+| `timeScale` | number (≥ 0, ≤ 100) |  | required |  |
+| `frameStart` | number (≥ -2147483648, ≤ 2147483647, multiple of 1) |  | required |  |
+| `frameEnd` | number (≥ -2147483648, ≤ 2147483647, multiple of 1) |  | required |  |
+
+`Scene.render` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `width` | number (≥ 1, ≤ 8192, multiple of 1) |  | required |  |
+| `height` | number (≥ 1, ≤ 8192, multiple of 1) |  | required |  |
+| `compositor` | number (≥ 1, ≤ 4294967295, multiple of 1) |  |  |  |
+
+`Scene.timeline` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `start` | number (≥ -1048574, ≤ 1048574, multiple of 1) |  | required |  |
+| `end` | number (≥ -1048574, ≤ 1048574, multiple of 1) |  | required |  |
+| `fps` | number (≥ 1.401298464324817e-45, ≤ 1000) |  | required |  |
+
+`Scene.world` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `strength` | number (≥ 0) |  | required |  |
+| `volume` | number (≥ 1, ≤ 4294967295, multiple of 1) |  |  |  |
+
+### `Action`
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `channels` | list | `Channel` |  |
+| `name` | string |  |  |
+
+### `Bone`
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `constraints` | list | `Constraint` |  |
+| `data` | json | [`BoneData`](#bonedata) |  |
+| `name` | string |  |  |
+
+### `Channel`
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `driver` | json | [`Driver`](#driver) | optional, Works the value out from other values instead of the frame. |
+| `index` | number |  | ≥ 0, ≤ 255 |
+| `keys` | json | array of [`Keyframe`](#keyframe) | optional, The keyframes, by frame, one per frame; a driven channel's keys map the driver's value. |
+| `modifiers` | json | array of [`FModifier`](#fmodifier) | optional, F-curve modifiers, in stack order. |
+| `path` | string |  | optional |
+| `property` | string |  |  |
+
+### `Comment`
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `author` | string |  |  |
+| `body` | text | plain text |  |
+| `created` | string |  |  |
+| `name` | string |  | optional |
+
+### `CommentThread`
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `anchor` | json | [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor) | On objects, `ids` (the `Object` records' ids; the pin follows the first object's origin); on the whole scene, `page` `scene`. `label` names the place. |
+| `comments` | list | `Comment` |  |
+| `resolved` | boolean |  | optional |
+
+### `Constraint`
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `data` | json | [`ConstraintData`](#constraintdata) |  |
+| `name` | string |  |  |
+
+### `Image`
+
+tool id `` + `asset`.
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `asset` | string |  | read-only |
+| `format` | string |  |  |
+| `mime` | string |  | read-only |
+| `name` | string |  |  |
+| `size` | integer |  | optional, read-only, ≥ 1, ≤ 4294967295 |
+
+### `KeyingSet`
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `name` | string |  |  |
+| `paths` | json | array of [`KeyingPath`](#keyingpath) | optional, The properties the set keys. |
+
+### `Link`
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `from` | integer |  | ≥ 1, ≤ 4294967295 |
+| `fromSocket` | string |  |  |
+| `to` | integer |  | ≥ 1, ≤ 4294967295 |
+| `toSocket` | string |  |  |
+
+### `Material`
+
+tool id `` + `key`.
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `animation` | list | `Channel` |  |
+| `data` | json | [`MaterialData`](#materialdata); members `metallic`, `roughness`, `transmission`, `alphaCutoff`, `ior`, `normalStrength`, `emissionStrength`, `shader` | A metallic-roughness surface. An image slot names an `Image` of the scene by the SHA-256 its `asset` holds (without `kition-asset:`). |
+| `key` | integer |  | optional, read-only, ≥ 1, ≤ 4294967295 |
+| `name` | string |  |  |
+
+`Material.data` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `metallic` | number (≥ 0, ≤ 1) |  | required |  |
+| `roughness` | number (≥ 0, ≤ 1) |  | required |  |
+| `transmission` | number (≥ 0, ≤ 1) |  |  |  |
+| `alphaCutoff` | number (≥ 0, ≤ 1) |  |  |  |
+| `ior` | number (≥ 1, ≤ 10) |  |  |  |
+| `normalStrength` | number (≥ -10, ≤ 10) |  |  |  |
+| `emissionStrength` | number (≥ 0) |  | required |  |
+| `shader` | number (≥ 1, ≤ 4294967295, multiple of 1) |  |  |  |
+
+### `Modifier`
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `data` | json | [`ModifierData`](#modifierdata) |  |
+| `name` | string |  |  |
+
+### `NlaStrip`
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `data` | json | [`NlaStripValue`](#nlastripvalue) | The strip without its name (the record's `name`). |
+| `name` | string |  |  |
+
+### `NlaTrack`
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `muted` | boolean |  | optional, "muted" |
+| `name` | string |  |  |
+| `solo` | boolean |  | optional, "solo" |
+| `strips` | list | `NlaStrip` |  |
+
+### `Node`
+
+tool id `` + `key`.
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `key` | integer |  | optional, read-only, ≥ 1, ≤ 4294967295 |
+| `kind` | string |  |  |
+| `location` | json | [number, number] | Where the node sits in the node editor, x and y in the editor's units. |
+| `values` | map | entries `*` | The values of the node's unlinked inputs and its settings. |
+
+`Node.values` entries:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `*` | any |  | required | Keyed by the socket's or setting's id (`Vertices X`, `operation`): a number, a boolean, a string or setting word, an array of numbers (a vector, a colour), an object or material key, an image's SHA-256, or a compositing curve's, colour ramp's or zone's items. |
+
+### `NodeGroup`
+
+tool id `` + `key`.
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `inputs` | json | array of [`GroupSocket`](#groupsocket) | optional, The group's inputs beside the geometry, in order: a Geometry Nodes modifier's settings, a Group node's inputs. |
+| `key` | integer |  | optional, read-only, ≥ 1, ≤ 4294967295 |
+| `links` | list | `Link` |  |
+| `name` | string |  |  |
+| `nodes` | list | `Node` |  |
+| `outputs` | json | array of [`GroupSocket`](#groupsocket) | optional, The group's outputs beside the geometry, in order, which a Group node using the group gives. |
+| `tree` | string |  | optional |
+
+### `Object`
+
+tool id `` + `key`.
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `animation` | list | `Channel` |  |
+| `bones` | list | `Bone` |  |
+| `constraints` | list | `Constraint` |  |
+| `data` | json | object tagged by `type`: `mesh`, `light`, `camera`, `empty`, `armature`, `curve`, `text`, `lattice`, `surface`; members `power`, `radius`, `spotSize`, `lens`, `sensor`, `sensorHeight`, `clipStart`, `clipEnd` and 16 more | What the object is, told apart by `type` (the same word as `kind`). A mesh's geometry is the `mesh` asset, an armature's bones are its `bones` records and a text's letters its `text` field, so their data holds only `type`. |
+| `hair` | blob | [`kdm.AssetRef`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmassetref) | optional |
+| `hidden` | boolean |  | "hidden" |
+| `key` | integer |  | optional, read-only, ≥ 1, ≤ 4294967295 |
+| `kind` | enum | one of `mesh`, `light`, `camera`, `empty`, `armature`, `curve`, `text`, `lattice`, `surface` | read-only |
+| `location` | json | [`Vector`](#vector) | position, Where the object is, in metres, in its parent's space. |
+| `material` | integer |  | optional, read-only, ≥ 1, ≤ 4294967295 |
+| `mesh` | blob | [`kdm.AssetRef`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmassetref) | optional |
+| `modifiers` | list | `Modifier` |  |
+| `name` | string |  |  |
+| `nla` | list | `NlaTrack` |  |
+| `nlaAction` | json | [`ActionBlend`](#actionblend) | optional, How the object's own keys go on top of its NLA tracks; left out at its defaults (replace, influence 1, hold). |
+| `parent` | integer |  | optional, read-only, position, ≥ 1, ≤ 4294967295 |
+| `parentInverse` | json | [`Matrix`](#matrix) | optional, position, The inverse of the parent's world matrix when the parent was set, so parenting does not move the object; left out when it is the identity. |
+| `particles` | list | `ParticleSystem` |  |
+| `physics` | json | [`ObjectPhysics`](#objectphysics) | optional, Rigid body, cloth, soft body, collision, force field and rigid body constraint settings. |
+| `rotation` | json | [`Vector`](#vector) | position, XYZ Euler angles in radians, X applied first. |
+| `scale` | json | [`Vector`](#vector) | position, The scale along each local axis, 1 being the object's own size. |
+| `text` | text | plain text |  |
+| `tweak` | json | [`Tweak`](#tweak); members `track`, `strip` | optional, The NLA strip being tweaked: its action's keys are the object's own until tweaking ends. |
+
+`Object.data` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `power` | number (≥ 0) |  |  |  |
+| `radius` | number (≥ 0) |  |  |  |
+| `spotSize` | number (≥ 0.01745329238474369, ≤ 3.1415927410125732) |  |  |  |
+| `lens` | number (≥ 1, ≤ 5000) |  |  |  |
+| `sensor` | number (≥ 1, ≤ 200) |  |  |  |
+| `sensorHeight` | number (≥ 1.401298464324817e-45) |  |  |  |
+| `clipStart` | number (≥ 0.00009999999747378752) |  |  |  |
+| `clipEnd` | number (≥ 0.00019999999494757503) |  |  |  |
+| `orthoScale` | number (≥ 0.0010000000474974513) |  |  |  |
+| `size` | number (≥ 1.401298464324817e-45) |  |  |  |
+| `extrude` | number (≥ 0, ≤ 1000000) |  |  |  |
+| `bevelDepth` | number (≥ 0, ≤ 1000000) |  |  |  |
+| `bevelResolution` | number (≥ 0, ≤ 64, multiple of 1) |  |  |  |
+| `offset` | number (≥ -1000000, ≤ 1000000) |  |  |  |
+| `lineSpacing` | number (≥ -1000000, ≤ 1000000) |  |  |  |
+| `characterSpacing` | number (≥ -1000000, ≤ 1000000) |  |  |  |
+| `wordSpacing` | number (≥ -1000000, ≤ 1000000) |  |  |  |
+| `offsetX` | number (≥ -1000000, ≤ 1000000) |  |  |  |
+| `offsetY` | number (≥ -1000000, ≤ 1000000) |  |  |  |
+| `shear` | number (≥ -1000000, ≤ 1000000) |  |  |  |
+| `boxWidth` | number (≥ 0, ≤ 1000000) |  |  |  |
+| `boxHeight` | number (≥ 0, ≤ 1000000) |  |  |  |
+| `boxX` | number (≥ -1000000, ≤ 1000000) |  |  |  |
+| `boxY` | number (≥ -1000000, ≤ 1000000) |  |  |  |
+
+`Object.data` variants:
+
+Value: object tagged by `type`: `mesh`, `light`, `camera`, `empty`, `armature`, `curve`, `text`, `lattice`, `surface`.
+Told apart by `type`:
+- `mesh`: no further members
+- `light`: `kind`: one of `point`, `sun`, `spot`, `area`; `color`: [`Rgb`](#rgb); `power`: number; `radius`: number; `spotSize`: number
+- `camera`: `lens`: number; `sensor`: number; `sensorHeight`: number; `sensorFit`: one of `auto`, `horizontal`, `vertical`; `clipStart`: number; `clipEnd`: number; `orthographic`: boolean; `orthoScale`: number; `dof`: object: `enabled`, `fStop`, `focusDistance`, `focusObject`, `blades`, `rotation`, `ratio` (optional)
+- `empty`: `size`: number
+- `armature`: no further members
+- `curve`: `splines`: array of [`Spline`](#spline); `dimensions`: one of `2d`, `3d`; `fillMode`: one of `full`, `half`, `both`, `front`, `back`, `none`; `bevelDepth`: number; `bevelResolution`: integer; `extrude`: number; `offset`: number; `fillCaps`: boolean; `resolution`: integer; `bevelObject`: integer (optional); `taperObject`: integer (optional); `taperRadius`: one of `override`, `multiply`, `add` (optional)
+- `text`: `size`: number; `extrude`: number; `bevelDepth`: number; `bevelResolution`: integer; `align`: one of `left`, `center`, `right`, `justify`, `flush`; `lineSpacing`: number; `characterSpacing`: number; `wordSpacing`: number; `offsetX`: number; `offsetY`: number; `shear`: number; `resolution`: integer; `font`: string; `alignY`: one of `topBaseline`, `top`, `center`, `bottom`, `bottomBaseline` (optional); `boxWidth`: number (optional); `boxHeight`: number (optional); `boxX`: number (optional); `boxY`: number (optional); `overflow`: one of `none`, `scale`, `truncate` (optional); `followCurve`: integer (optional)
+- `lattice`: `resolution`: [integer, integer, integer]; `points`: array of [`Vector`](#vector); `interpolation`: one of `bspline`, `linear`
+- `surface`: `patches`: array of [`Patch`](#patch); `smooth`: boolean
+
+`Object.tweak` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `track` | number (≥ 0, ≤ 255, multiple of 1) |  | required |  |
+| `strip` | number (≥ 0, ≤ 1023, multiple of 1) |  | required |  |
+
+### `ParticleSystem`
+
+| Field | Kind | Value | Notes |
+| --- | --- | --- | --- |
+| `data` | json | [`ParticleSettings`](#particlesettings) |  |
+| `name` | string |  |  |
+
+## Definitions
+
+The value shapes the schema defines once and names by `type` (KitModel M31):
+
+### `ActionBlend`
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `blend` | [`BlendType`](#blendtype) |  | required |  |
+| `influence` | number | fraction | required |  |
+| `extrapolation` | [`Extrapolation`](#extrapolation) |  | required |  |
+
+### `ActionChannel`
+
+One component of a property in an action.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `property` | [`AnimatedProperty`](#animatedproperty) |  | required |  |
+| `index` | integer |  | required | The component. |
+| `path` | string |  |  | The bone or shape key. |
+| `keys` | array of [`Keyframe`](#keyframe) |  | required |  |
+| `modifiers` | array of [`FModifier`](#fmodifier) |  |  |  |
+
+### `AnimatedProperty`
+
+What a channel animates; a bone's and a shape key's properties name the bone or the key in `path`.
+
+Value: one of `location`, `rotation`, `scale`, `hidden`, `power`, `color`, `lens`, `baseColor`, `boneLocation`, `boneRotation`, `boneScale`, `shapeKey`.
+
+### `Axes`
+
+X, Y and Z.
+
+Value: [boolean, boolean, boolean].
+
+### `AxisRanges`
+
+Per axis, lower and upper; an axis left out is free.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `x` | [number, number] |  |  |  |
+| `y` | [number, number] |  |  |  |
+| `z` | [number, number] |  |  |  |
+
+### `AxisValues`
+
+Per axis, a value; an axis left out has none.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `x` | number |  |  |  |
+| `y` | number |  |  |  |
+| `z` | number |  |  |  |
+
+### `BlendType`
+
+Value: one of `replace`, `combine`, `add`, `subtract`, `multiply`.
+
+### `BoneData`
+
+A bone without its name and constraints (the record's `name` and `constraints`).
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `head` | [`Vector`](#vector) |  | required | In metres: where the bone starts, in the armature's space at rest. |
+| `tail` | [`Vector`](#vector) |  | required | In metres: where the bone ends. |
+| `roll` | number |  | required | The turn about the bone's own axis, in radians. |
+| `parent` | string |  |  | The parent bone's name. |
+| `connected` | boolean |  | `false` |  |
+| `deform` | boolean |  | required |  |
+| `pose` | object: `location`, `rotation`, `scale` |  |  | The bone's pose in its rest space; left out at rest. |
+| `headRadius` | number | metres | `0.1` |  |
+| `tailRadius` | number | metres | `0.05` |  |
+| `envelopeDistance` | number | metres | `0.25` |  |
+| `envelopeWeight` | number |  | `1` |  |
+| `envelopeMultiply` | boolean |  | `false` |  |
+| `shape` | object: `object`, `translation`, `rotation`, `scale`, `boneSize`, `wire` |  |  | An object whose mesh draws the bone. |
+
+### `ConstraintData`
+
+A constraint without its name (the record's `name`), told apart by `type`. Angles are in radians.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `enabled` | boolean |  | required |  |
+| `influence` | number | fraction | required |  |
+
+Told apart by `type`:
+
+- `trackTo`: `target`: [`Target`](#target) (optional); `trackAxis`: [`TrackAxis`](#trackaxis); `upAxis`: one of `x`, `y`, `z`
+- `dampedTrack`: `target`: [`Target`](#target) (optional); `trackAxis`: [`TrackAxis`](#trackaxis)
+- `copyLocation`: `target`: [`Target`](#target) (optional); `axes`: [`Axes`](#axes); `invert`: [`Axes`](#axes); `offset`: boolean; `ownerSpace`: [`Space`](#space) (optional); `targetSpace`: [`Space`](#space) (optional)
+- `copyRotation`: `target`: [`Target`](#target) (optional); `axes`: [`Axes`](#axes); `invert`: [`Axes`](#axes); `ownerSpace`: [`Space`](#space) (optional); `targetSpace`: [`Space`](#space) (optional)
+- `limitRotation`: `limit`: [`Axes`](#axes); `min`: [`Vector`](#vector); `max`: [`Vector`](#vector); `space`: [`Space`](#space)
+- `childOf`: `target`: [`Target`](#target) (optional); `inverse`: [`Matrix`](#matrix); `location`: [`Axes`](#axes); `rotation`: [`Axes`](#axes); `scale`: [`Axes`](#axes)
+- `ik`: `target`: [`Target`](#target) (optional); `pole`: [`Target`](#target) (optional); `poleAngle`: number; `chain`: integer; `iterations`: integer
+- `stretchTo`: `target`: [`Target`](#target) (optional); `restLength`: number; `bulge`: number; `volume`: one of `xzx`, `x`, `z`, `none`; `keepAxis`: one of `swingY`, `planeX`, `planeZ`
+- `floor`: `target`: [`Target`](#target) (optional); `axis`: [`TrackAxis`](#trackaxis); `offset`: number; `useRotation`: boolean
+- `transform`: `target`: [`Target`](#target) (optional); `mapFrom`: [`TransformChannel`](#transformchannel); `mapTo`: [`TransformChannel`](#transformchannel); `fromMin`: [`Vector`](#vector); `fromMax`: [`Vector`](#vector); `toMin`: [`Vector`](#vector); `toMax`: [`Vector`](#vector); `mapping`: [integer, integer, integer]; `extrapolate`: boolean; `mix`: one of `add`, `replace`, `before`, `after`, `multiply` (optional); `ownerSpace`: [`Space`](#space) (optional); `targetSpace`: [`Space`](#space) (optional)
+- `action`: `target`: [`Target`](#target) (optional); `action`: string (optional); `channel`: [`TransformChannel`](#transformchannel); `axis`: integer; `min`: number; `max`: number; `frameStart`: number; `frameEnd`: number; `mix`: one of `replace`, `beforeFull`, `before`, `beforeSplit`, `afterFull`, `after`, `afterSplit`; `targetSpace`: [`Space`](#space) (optional)
+- `armature`: `targets`: array of object: `object`, `bone`, `weight`; `preserveVolume`: boolean
+- `splineIk`: `target`: [`Target`](#target) (optional); `chain`: integer; `evenDivisions`: boolean; `chainOffset`: boolean; `curveRadius`: boolean; `yScale`: one of `none`, `fitCurve`, `boneOriginal`; `xzScale`: one of `none`, `boneOriginal`, `inversePreserve`, `volumePreserve`; `bulge`: number
+
+### `ControlPoint`
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `co` | [`Vector`](#vector) |  | required | Metres. |
+| `weight` | number |  | `1` |  |
+| `radius` | number |  | `1` |  |
+| `tilt` | number |  | `0` | Radians. |
+
+### `Driver`
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `kind` | one of `average`, `sum`, `min`, `max`, `scripted` |  | required | How the driver combines its variables. |
+| `expression` | string |  |  | A scripted driver's expression. |
+| `variables` | array of [`DriverVariable`](#drivervariable) |  |  |  |
+
+### `DriverVariable`
+
+A driver's variable, told apart by `type`.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `name` | string |  | required |  |
+
+Told apart by `type`:
+
+- `singleProperty`: `target`: integer (optional); `property`: [`AnimatedProperty`](#animatedproperty); `index`: integer; `path`: string (optional)
+- `transform`: `target`: [`Target`](#target) (optional); `channel`: [`TransformChannel`](#transformchannel); `axis`: integer; `space`: one of `world`, `transform`, `local`
+- `rotationDifference`: `a`: [`Target`](#target) (optional); `b`: [`Target`](#target) (optional)
+- `distance`: `a`: [`Target`](#target) (optional); `b`: [`Target`](#target) (optional)
+
+### `EffectorWeights`
+
+How strongly each kind of force field acts; gravity does not follow `all`.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `all` | number | fraction | required |  |
+| `gravity` | number | fraction | required |  |
+| `force` | number | fraction | required |  |
+| `wind` | number | fraction | required |  |
+| `vortex` | number | fraction | required |  |
+| `turbulence` | number | fraction | required |  |
+| `drag` | number | fraction | required |  |
+
+### `Extrapolation`
+
+Value: one of `hold`, `holdForward`, `nothing`.
+
+### `FModifier`
+
+An F-curve modifier, told apart by `type`.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `muted` | boolean |  | `false` |  |
+| `influence` | number | fraction |  | Scales the modifier's effect; left out: full. |
+| `range` | [`FrameRange`](#framerange) |  |  | Limits the modifier to a frame range; left out: everywhere. |
+
+Told apart by `type`:
+
+- `generator`: `mode`: one of `expanded`, `factorized`; `coefficients`: array of number; `additive`: boolean
+- `function`: `function`: one of `sin`, `cos`, `tan`, `sqrt`, `ln`, `sinc`; `amplitude`: number; `phaseMultiplier`: number; `phaseOffset`: number; `valueOffset`: number; `additive`: boolean
+- `envelope`: `reference`: number; `min`: number; `max`: number; `points`: array of object: `frame`, `min`, `max`
+- `cycles`: `before`: one of `none`, `repeat`, `repeatOffset`, `mirror`; `after`: one of `none`, `repeat`, `repeatOffset`, `mirror`; `beforeCount`: integer; `afterCount`: integer
+- `noise`: `blend`: one of `replace`, `add`, `subtract`, `multiply`; `scale`: number; `strength`: number; `phase`: number; `offset`: number; `depth`: integer; `lacunarity`: number; `roughness`: number
+- `limits`: `minX`: number (optional); `maxX`: number (optional); `minY`: number (optional); `maxY`: number (optional)
+- `stepped`: `step`: number; `offset`: number; `start`: number (optional); `end`: number (optional)
+
+### `FrameRange`
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `start` | number |  | required | A frame. |
+| `end` | number |  | required | A frame. |
+| `blendIn` | number |  | required | Frames. |
+| `blendOut` | number |  | required | Frames. |
+
+### `GroupSocket`
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `name` | string |  | required |  |
+| `type` | one of `geometry`, `float`, `int`, `bool`, `vector`, `rotation`, `object`, `material`, `string`, `color`, `curves`, `ramp` and 2 more |  | required |  |
+| `default` | any |  |  | The value a modifier or a Group node uses when it sets none; left out for an output and a socket without one. |
+
+### `HandleType`
+
+Value: one of `free`, `aligned`, `vector`, `auto`.
+
+### `Keyframe`
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `frame` | number |  | required | The frame, on the timeline's frames. |
+| `value` | number |  | required | The property's value, in its unit (metres, radians, a fraction). |
+| `interpolation` | one of `bezier`, `linear`, `constant` |  | required | How the curve runs to the next key. |
+
+### `KeyingPath`
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `target` | integer |  | required | An object or a material (`Object.key`, `Material.key`). |
+| `property` | [`AnimatedProperty`](#animatedproperty) |  | required |  |
+| `path` | string |  |  | The bone or shape key. |
+
+### `Knots`
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `cyclic` | boolean |  | required |  |
+| `endpoint` | boolean |  | required |  |
+| `bezier` | boolean |  | required |  |
+
+### `MaterialData`
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `baseColor` | [`Rgba`](#rgba) |  | required | The base colour, linear, with its alpha. |
+| `metallic` | number (≥ 0, ≤ 1) | fraction | required |  |
+| `roughness` | number (≥ 0, ≤ 1) | fraction | required |  |
+| `emission` | [`Rgb`](#rgb) |  | required | The emitted colour, linear. |
+| `emissionStrength` | number (≥ 0) |  | required |  |
+| `baseColorTexture` | string |  |  | The base colour image (sRGB), multiplied by `baseColor`. |
+| `metallicRoughnessTexture` | string |  |  | Roughness in the green channel and metallic in the blue one, multiplying `roughness` and `metallic`. |
+| `normalTexture` | string |  |  | A tangent-space normal map. |
+| `normalStrength` | number (≥ -10, ≤ 10) |  | `1` | How strongly the normal map bends the surface. |
+| `transmission` | number (≥ 0, ≤ 1) | fraction | `0` | How much light passes through the surface. |
+| `ior` | number (≥ 1, ≤ 10) |  | `1.5` | The index of refraction. |
+| `alphaMode` | one of `opaque`, `clip`, `blend` |  | `"opaque"` | How the base colour's alpha is used. |
+| `alphaCutoff` | number (≥ 0, ≤ 1) | fraction | `0.5` | With `clip`, the alpha below which the surface is not there. |
+| `shader` | integer (≥ 1, ≤ 4294967295, multiple of 1) |  |  | A shader node group (`NodeGroup.key`) that gives the surface in place of the values above. |
+
+### `Matrix`
+
+A 4×4 matrix, column by column (translation in metres in the last column).
+
+Value: [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number].
+
+### `ModifierData`
+
+A modifier without its name (the record's `name`), told apart by `type`. Angles are in radians.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `enabled` | boolean |  | required | Shown in the viewport and renders. |
+
+Told apart by `type`:
+
+- `mirror`: `axes`: [`Axes`](#axes); `merge`: boolean; `mergeThreshold`: number
+- `array`: `count`: integer; `relativeOffset`: [`Vector`](#vector); `constantOffset`: [`Vector`](#vector); `merge`: boolean
+- `subdivision`: `levels`: integer
+- `solidify`: `thickness`: number; `offset`: number; `rim`: boolean
+- `triangulate`: no further members
+- `weld`: `distance`: number
+- `smooth`: `factor`: number; `iterations`: integer
+- `bevel`: `width`: number; `segments`: integer; `angleLimit`: number
+- `boolean`: `operation`: one of `difference`, `union`, `intersect`; `object`: integer (optional)
+- `armature`: `object`: integer (optional); `preserveVolume`: boolean (optional); `vertexGroups`: boolean (optional); `envelopes`: boolean (optional); `vertexGroup`: string (optional); `invertVertexGroup`: boolean (optional); `multiModifier`: boolean (optional)
+- `screw`: `steps`: integer; `angle`: number; `screwOffset`: number; `axis`: one of `x`, `y`, `z`
+- `displace`: `strength`: number; `midLevel`: number; `direction`: one of `normal`, `x`, `y`, `z`; `noiseScale`: number; `image`: string (optional); `coordinates`: one of `local`, `global`, `uv`
+- `decimate`: `mode`: one of `collapse`, `unsubdivide`, `planar`; `ratio`: number; `iterations`: integer; `angleLimit`: number
+- `shrinkwrap`: `object`: integer (optional); `wrapMethod`: one of `nearestSurface`, `project`, `nearestVertex`; `offset`: number; `positive`: boolean; `negative`: boolean
+- `lattice`: `object`: integer (optional); `strength`: number
+- `wireframe`: `thickness`: number; `offset`: number
+- `simpleDeform`: `mode`: one of `twist`, `bend`, `taper`, `stretch`; `axis`: one of `x`, `y`, `z`; `angle`: number; `factor`: number; `limits`: [number, number]
+- `geometryNodes`: `group`: integer (optional); `inputs`: object of any (optional)
+- `multires`: `levels`: integer; `sculptLevels`: integer
+- `cast`: `factor`: number; `axes`: [`Axes`](#axes)
+
+### `NlaStripValue`
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `name` | string |  |  | A meta strip's child's name (a track's strip has its name in its record). |
+| `kind` | one of `action`, `transition`, `meta` |  | `"action"` |  |
+| `children` | array of [`NlaStripValue`](#nlastripvalue) |  |  | A meta strip's strips. |
+| `action` | string |  | required | The action played (`Action.name`). |
+| `start` | number |  | required | The scene frame the strip starts at. |
+| `actionStart` | number |  | required | The first of the action's frames the strip plays. |
+| `actionEnd` | number |  | required | The last of the action's frames the strip plays. |
+| `scale` | number |  | `1` |  |
+| `repeat` | number |  | `1` |  |
+| `reversed` | boolean |  | `false` |  |
+| `blendIn` | number |  | `0` | Frames. |
+| `blendOut` | number |  | `0` | Frames. |
+| `autoBlend` | boolean |  | `false` |  |
+| `extrapolation` | [`Extrapolation`](#extrapolation) |  | `"hold"` |  |
+| `blend` | [`BlendType`](#blendtype) |  | `"replace"` |  |
+| `influence` | number | fraction |  | A fixed influence, in place of the blends in and out. |
+| `muted` | boolean |  | `false` |  |
+
+### `ObjectPhysics`
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `rigidBody` | object: `kind`, `enabled`, `animated`, `mass`, `friction`, `restitution`, `linearDamping`, `angularDamping` and 6 more |  |  |  |
+| `cloth` | object: `effectorWeights`, `quality`, `mass`, `airDamping`, `tension`, `compression`, `shear`, `bending` and 4 more |  |  |  |
+| `softBody` | object: `effectorWeights`, `mass`, `friction`, `speed`, `goal`, `goalGroup`, `goalDefault`, `goalMin` and 12 more |  |  |  |
+| `collision` | object: `thickness`, `friction`, `damping` |  |  |  |
+| `field` | object: `kind`, `strength`, `flow`, `falloffPower`, `maxDistance`, `minDistance`, `size`, `seed` and 2 more |  |  | A force field around the object. |
+| `rigidConstraint` | object: `kind`, `enabled`, `object1`, `object2`, `disableCollisions`, `breakable`, `breakingThreshold`, `angleLimit` and 12 more |  |  | A rigid body constraint joining two bodies at this object's origin, along its axes. |
+
+### `ParticleSettings`
+
+A particle system without its name (the record's `name`). Velocities in metres per second, frames on the timeline's frames.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `kind` | one of `emitter`, `hair` |  | required |  |
+| `physics` | one of `newtonian`, `boids` |  | required |  |
+| `boids` | object: `airSpeedMax`, `airAccMax`, `airAngularMax`, `airPersonalSpace`, `rules` |  | required |  |
+| `seed` | integer |  | required |  |
+| `count` | integer |  | required |  |
+| `frameStart` | number |  | required |  |
+| `frameEnd` | number |  | required |  |
+| `lifetime` | number |  | required | Frames a particle lives. |
+| `lifetimeRandom` | number | fraction | required |  |
+| `emitFrom` | one of `faces`, `verts`, `volume` |  | required |  |
+| `distribution` | one of `jittered`, `random` |  | required |  |
+| `normalVelocity` | number |  | required |  |
+| `objectVelocity` | [`Vector`](#vector) |  | required |  |
+| `randomVelocity` | number |  | required |  |
+| `gravity` | number | fraction | required | How strongly the scene's gravity pulls. |
+| `drag` | number | fraction | required | The share of speed lost per second. |
+| `timestep` | number |  | required | Seconds of simulation per frame. |
+| `colliders` | array of integer |  |  | Objects particles bounce off (`Object.key`). |
+| `bounce` | number | fraction | required |  |
+| `dieOnCollision` | boolean |  | required |  |
+| `renderAs` | one of `halo`, `object`, `none` |  | required |  |
+| `instanceObject` | integer |  |  | The object (`Object.key`) copied at each particle. |
+| `size` | number | metres | required |  |
+| `sizeRandom` | number | fraction | required |  |
+| `rotationRandom` | number | fraction | required |  |
+| `hairLength` | number | metres | required |  |
+| `segments` | integer |  | required |  |
+| `children` | one of `none`, `simple`, `interpolated` |  | required |  |
+| `childCount` | integer |  | required |  |
+| `childRadius` | number | metres | required |  |
+| `strandWidth` | number | metres | required |  |
+| `densityGroup` | string |  |  | The vertex group whose weights set how densely particles start. |
+| `dynamics` | object: `quality`, `mass`, `stiffness`, `damping`, `airDamping`, `pinStiffness`, `collision`, `collisionDistance` |  |  | Hair dynamics. |
+
+### `Patch`
+
+One NURBS patch of a surface.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `points` | array of [`ControlPoint`](#controlpoint) |  | required | countU × countV points, U changing fastest. |
+| `countU` | integer |  | required |  |
+| `countV` | integer |  | required |  |
+| `orderU` | integer |  | required |  |
+| `orderV` | integer |  | required |  |
+| `resolutionU` | integer |  | required |  |
+| `resolutionV` | integer |  | required |  |
+| `knotsU` | [`Knots`](#knots) |  | required |  |
+| `knotsV` | [`Knots`](#knots) |  | required |  |
+
+### `PhysicsWorld`
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `gravity` | [`Vector`](#vector) |  | required | Gravity in metres per second squared. |
+| `substeps` | integer (≥ 1, ≤ 100, multiple of 1) |  | required | Solver steps per frame. |
+| `iterations` | integer (≥ 1, ≤ 100, multiple of 1) |  | required | Constraint solver iterations per step. |
+| `timeScale` | number (≥ 0, ≤ 100) | fraction | required | How fast simulated time runs against the timeline. |
+| `frameStart` | integer (≥ -2147483648, ≤ 2147483647, multiple of 1) |  | required | The first frame the bake covers. |
+| `frameEnd` | integer (≥ -2147483648, ≤ 2147483647, multiple of 1) |  | required | The last frame the bake covers. |
+
+### `RenderSettings`
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `width` | integer (≥ 1, ≤ 8192, multiple of 1) | pixels | required |  |
+| `height` | integer (≥ 1, ≤ 8192, multiple of 1) | pixels | required |  |
+| `compositor` | integer (≥ 1, ≤ 4294967295, multiple of 1) |  |  | The compositing node group (`NodeGroup.key`) renders pass through. |
+| `compositing` | boolean |  | `true` | Renders pass through the compositing group. |
+| `sequencer` | boolean |  | `true` | Renders show the sequencer's strips. |
+| `motionBlur` | object: `enabled`, `shutter`, `position` |  |  | Motion blur; left out when it is off with its default shutter. |
+| `ambientOcclusion` | object: `enabled`, `distance`, `strength` |  |  | Ambient occlusion in fast renders; left out at its defaults (on, automatic distance, strength 1). |
+| `colorManagement` | object: `view`, `look`, `exposure` |  |  | How a final render's light becomes the picture; left out at its defaults. |
+
+### `Rgb`
+
+Red, green and blue, linear, 1 being full (a light's or an emission's colour may go above).
+
+Value: [number, number, number].
+
+### `Rgba`
+
+Red, green, blue and alpha, linear.
+
+Value: [number, number, number, number].
+
+### `Space`
+
+The space a constraint reads its owner or target in.
+
+Value: one of `world`, `local`, `pose`, `localWithParent`.
+
+### `Spline`
+
+One spline of a curve, told apart by `type`; points in the curve's own space, in metres.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `cyclic` | boolean |  | required |  |
+
+Told apart by `type`:
+
+- `bezier`: `points`: array of object: `co`, `left`, `right`, `leftType`, `rightType`, `radius`, `tilt`; `resolution`: integer
+- `poly`: `points`: array of [`ControlPoint`](#controlpoint)
+- `nurbs`: `points`: array of [`ControlPoint`](#controlpoint); `order`: integer; `endpoint`: boolean; `resolution`: integer
+
+### `Target`
+
+An object, or a bone of an armature object.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `object` | integer |  | required | An object (`Object.key`). |
+| `bone` | string |  |  | A bone of that armature, by name. |
+
+### `Timeline`
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `start` | integer (≥ -1048574, ≤ 1048574, multiple of 1) |  | required | The first frame. |
+| `end` | integer (≥ -1048574, ≤ 1048574, multiple of 1) |  | required | The last frame. |
+| `fps` | number (≥ 1.401298464324817e-45, ≤ 1000) |  | required | Frames per second. |
+
+### `TrackAxis`
+
+Value: one of `x`, `y`, `z`, `negX`, `negY`, `negZ`.
+
+### `TransformChannel`
+
+Value: one of `location`, `rotation`, `scale`.
+
+### `Tweak`
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `track` | integer (≥ 0, ≤ 255, multiple of 1) |  | required | The track's place in `nla`, from 0. |
+| `strip` | integer (≥ 0, ≤ 1023, multiple of 1) |  | required | The strip's place in the track, from 0. |
+| `action` | string |  | required | The action the strip plays (`Action.name`). |
+| `upperStack` | boolean |  | `false` | The tracks above are evaluated too. |
+| `stash` | array of [`ActionChannel`](#actionchannel) |  |  | The object's own keys, put aside. |
+
+### `Vector`
+
+x, y and z.
+
+Value: [number, number, number].
+
+### `World`
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `color` | [`Rgb`](#rgb) |  | required | The background colour, linear. |
+| `strength` | number (≥ 0) |  | required | How strongly the colour (or the image) lights the scene. |
+| `image` | string |  |  | An equirectangular image the world shows and lights with instead of its colour: the SHA-256 of an `Image` of the scene (its `asset` without `kition-asset:`). |
+| `rotation` | number |  | `0` | The image's turn about the up axis, in radians. |
+| `volume` | integer (≥ 1, ≤ 4294967295, multiple of 1) |  |  | A shader node group (`NodeGroup.key`) whose Material Output's volume fills the space between surfaces. |
+
+## Shared types
+
+The shared types this format stores, defined in kition-sdk:
+
+- [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor)
+
+## Not yet described
+
+The schema describes every value.
+
+<!-- kition-format:end -->
+## A minimal file
+
+The content of a scene holding one empty, as the kit stores it (a test checks that this is what it
+stores, its minted ids aside: the document's id and the empty's object id):
+
+```json
+{
+  "kdm": 1,
+  "kit": "kit.scene",
+  "docId": "01a24b0f-6c1e-7a3d-9e2b-4f5a6b7c8d90",
+  "schemaVersion": 1,
+  "objects": {
+    "01a24b0f-6c1e-7a3d-9e2b-4f5a6b7c8d91": {
+      "$type": "Object",
+      "data": { "size": 1, "type": "empty" },
+      "hidden": false,
+      "key": 1,
+      "kind": "empty",
+      "location": [0, 0, 0],
+      "name": "Empty",
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1]
+    },
+    "scene": {
+      "$type": "Scene",
+      "objects": ["01a24b0f-6c1e-7a3d-9e2b-4f5a6b7c8d91"],
+      "render": { "height": 1080, "width": 1920 },
+      "timeline": { "end": 250, "fps": 24, "start": 1 },
+      "world": { "color": [0.05087999999523163, 0.05087999999523163, 0.05087999999523163], "strength": 1 }
+    }
+  }
+}
+```
+
+- `kdm`, `kit`, `docId`, `schemaVersion`: the KDM version, the kit, the document's id (the one
+  `meta.json` names) and its minimum schema version.
+- `objects`: every object by its id; `scene` is the root.
+- The empty: its `data` (`type` `empty`, drawn with axes 1 m long), not hidden, its tool id
+  `key` 1, its `kind`, and its transform: at the origin in metres, not turned (radians), at its own
+  size. Its empty stacks (modifiers, constraints, animation, ...) are left out, as are its parent,
+  material and physics, which it has none of.
+- The scene: its `objects` in order; the render size in pixels; the timeline from frame 1 to 250 at
+  24 frames a second; the world's linear grey and its strength. The scene has no camera, materials,
+  images, node groups, actions or keying sets, so those are left out, and its physics world and
+  its render settings beyond the size hold their defaults, so they are left out too.

@@ -9,7 +9,8 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use kition_kit::session::{BlobRef, BlobSink, BlobSource, sha256_hex};
+use kition_kit::kdm::asset::{AssetRef, is_asset_hash};
+use kition_kit::session::{BlobSink, BlobSource, sha256_hex};
 
 /// Blob bytes by their SHA-256 (lower-case hex), shared by clones: the session holds one clone as
 /// its store and the document another, to enumerate what the store holds.
@@ -65,10 +66,10 @@ impl BlobSource for SharedBlobs {
 }
 
 impl BlobSink for SharedBlobs {
-    fn put(&mut self, bytes: &[u8], mime: &str) -> BlobRef {
+    fn put(&mut self, bytes: &[u8], mime: &str) -> AssetRef {
         let hash = sha256_hex(bytes);
         self.lock().entry(hash.clone()).or_insert_with(|| Arc::from(bytes));
-        BlobRef { hash, mime: mime.to_owned(), size: bytes.len() as u64 }
+        AssetRef::new(&hash, mime).with_size(bytes.len() as u64)
     }
 }
 
@@ -91,7 +92,7 @@ pub fn decode_bundle(bundle: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     while at < bundle.len() {
         let hash = bundle.get(at..at + 64).ok_or("damaged: the blob bundle ends inside a hash")?;
         let hash = std::str::from_utf8(hash).map_err(|_| "damaged: a blob hash is not text")?;
-        if !hash.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) {
+        if !is_asset_hash(hash) {
             return Err(format!("damaged: {hash:?} is not a lower-case SHA-256"));
         }
         let length = bundle.get(at + 64..at + 72).ok_or("damaged: the blob bundle ends inside a length")?;
@@ -139,9 +140,10 @@ mod tests {
         let store = SharedBlobs::default();
         let mut sink = store.clone();
         let blob = sink.put(b"bytes", "image/png");
-        assert!(store.contains(&blob.hash));
-        assert_eq!(store.get(&blob.hash).unwrap().as_ref(), b"bytes");
-        assert!(!store.insert(&blob.hash, b"bytes").unwrap(), "already there");
-        assert!(store.insert(&blob.hash, b"other").is_err());
+        let hash = blob.hash().unwrap();
+        assert!(store.contains(hash));
+        assert_eq!(store.get(hash).unwrap().as_ref(), b"bytes");
+        assert!(!store.insert(hash, b"bytes").unwrap(), "already there");
+        assert!(store.insert(hash, b"other").is_err());
     }
 }

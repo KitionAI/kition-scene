@@ -47,7 +47,7 @@ fn an_image_is_a_reference_and_its_bytes_travel_through_the_asset_store() {
     let listed = assets.as_array().unwrap();
     assert_eq!(listed.len(), 2, "{assets}");
     assert_eq!((listed[0]["mime"].as_str(), listed[0]["name"].as_str()), (Some("application/vnd.kition.scene.mesh"), Some("Cube mesh")));
-    assert_eq!(listed[1], json!({ "ref": reference, "mime": "image/png", "name": "Red" }));
+    assert_eq!(listed[1], json!({ "asset": reference, "mime": "image/png", "name": "Red", "size": png.len() }));
     assert_eq!(doc.asset_bytes(&reference), png, "the session keeps the bytes");
     assert!(doc.wanted_assets().is_empty());
     let snapshot = __snapshot(&doc).unwrap();
@@ -64,7 +64,7 @@ fn an_image_is_a_reference_and_its_bytes_travel_through_the_asset_store() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|asset| asset["ref"].as_str().unwrap().to_owned())
+        .map(|asset| asset["asset"].as_str().unwrap().to_owned())
         .filter(|asset| *asset != reference)
         .collect();
     let mut wanted = peer.wanted_assets();

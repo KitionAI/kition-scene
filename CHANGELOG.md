@@ -4,6 +4,11 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- One form names bytes everywhere (`KitModel` M30): an `Image` record holds its asset reference's
+  members (`asset`, `mime`, `name`, `size`) and its `format`, without a separate `hash`, and its
+  tool id is its `asset`; the `mesh` and `hair` registers hold the whole buffer's asset reference
+  with `chunks` beside it, `{asset, mime, size, chunks?}`; the engine's `assets` lists asset
+  references (`{asset, mime, name, size?}`). Files holding the earlier forms are not read.
 - Meshes and groomed hair are attachments too: their bytes are cut into parts where the content
   says (16 to 256 KiB), each a `kition-asset:<sha256>` the host's asset store keeps, and the `mesh`
   and `hair` registers hold the parts' manifest. A change carries references only (`blobs` and

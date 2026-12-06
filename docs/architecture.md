@@ -192,7 +192,7 @@ records.
 | `KeyingSet` | `name`, `paths` (json) | |
 | `NodeGroup`, `Node`, `Link` | a group's `key`, `name`, `tree`, `inputs`, `outputs`, `nodes` (list of `Node`), `links` (list of `Link`); a node's `key`, `kind`, `location`, `values` (map) | |
 | `CommentThread`, `Comment` | the shared comment types: a thread's `anchor` (on objects, `{ ids: [object record ids], label? }`, or on the scene, `{ page: "scene", label? }`), `resolved`, `comments`; a comment's `author`, `name`, `body` (text), `created` | Threads stand beside the content (nothing in the scene points at them; the engine's scene does not hold them). `comment.*` writes them, one transaction and one undo step of its caller, written as them (only a comment's author changes it); they are saved with the content. A thread is leased as `{ type: "object", page: "comments", id: <thread> }` with the comment permission; a new thread takes none. The editor shows them in the frame's comments panel and pins a thread at its first object in the viewport. |
-| `Image` | `hash` (the SHA-256 of its bytes), `name`, `format`, `asset` (`kition-asset:<sha256>`), `mime` | Images are attachments (the kit asset standard): the record names the image and never holds its bytes, so no change or blob bundle carries them. The session keeps the bytes; the editor keeps every image in the host's asset store and hands the engine those it lacks (`assets`, `assetBytes`, `wantedAssets`, `addAsset`; web/src/assets.ts); an image a panel reads is kept there first and refused with a notice where the host keeps no assets. The same picture added twice is one record. |
+| `Image` | the members of its asset reference (`KitModel` M30): `asset` (`kition-asset:<sha256>`, the tool id), `mime`, `name`, `size` (bytes, when the writer had them); and the kit's `format` beside them | Images are attachments (the kit asset standard): the record names the image and never holds its bytes, so no change or blob bundle carries them. The session keeps the bytes; the editor keeps every image in the host's asset store and hands the engine those it lacks (`assets`, `assetBytes`, `wantedAssets`, `addAsset`; web/src/assets.ts); an image a panel reads is kept there first and refused with a notice where the host keeps no assets. The same picture added twice is one record. |
 
 Choices:
 - **Geometry is attachments in parts.** A mesh's positions, faces, loose edges, UVs, seams, pins,
@@ -201,9 +201,10 @@ Choices:
   cut into parts where its content says (`geometry.rs`: a gear rolling hash over the last 64 bytes,
   parts of 16 to 256 KiB, about 80 KiB on average; a buffer of up to 16 KiB is one part), and each
   part is an attachment the host's asset store keeps, named `kition-asset:<sha256>` (the kit asset
-  standard). The `mesh` and `hair` registers hold the manifest `{hash, mime, size, chunks}` (`hash`
-  the whole buffer's SHA-256; a one-part buffer has `asset` instead of `chunks`, its one part being
-  the whole). An edit-mode operation replaces the manifest in one register, so a mesh is always one
+  standard). The `mesh` and `hair` registers (`blob` fields) hold the manifest: the whole buffer's
+  asset reference (`KitModel` M30) with the kit's own `chunks` beside it,
+  `{asset, mime, size, chunks}` (`asset` names the whole buffer's SHA-256, `chunks` the parts'
+  references in order; a one-part buffer has no `chunks`, its one part being the whole). An edit-mode operation replaces the manifest in one register, so a mesh is always one
   whole mesh, never a mix that breaks faces, and edits of different meshes are separate registers;
   a change carries the manifest and no bytes. An edit makes new only the parts around what it
   touched: one sculpt stroke on a 203,401-vertex grid (12.97 MB in 155 parts) makes 2 new parts

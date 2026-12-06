@@ -19,7 +19,7 @@ fn run(doc: &mut SceneDocument, command: &str, params: Value) -> Value {
 }
 
 fn refs(doc: &SceneDocument) -> BTreeSet<String> {
-    doc.asset_list().as_array().unwrap().iter().map(|asset| asset["ref"].as_str().unwrap().to_owned()).collect()
+    doc.asset_list().as_array().unwrap().iter().map(|asset| asset["asset"].as_str().unwrap().to_owned()).collect()
 }
 
 /// What one command sends: the change's bytes, the new parts, and their bytes.
@@ -41,7 +41,7 @@ fn measure(doc: &mut SceneDocument, object: &str, command: &str, params: Value) 
     let new_bytes = fresh.iter().map(|reference| doc.asset_bytes(reference).len()).sum();
     let listed = doc.asset_list();
     let mesh: Vec<&Value> = listed.as_array().unwrap().iter().filter(|asset| asset["name"] == format!("{object} mesh")).collect();
-    let mesh_bytes = mesh.iter().map(|asset| doc.asset_bytes(asset["ref"].as_str().unwrap()).len()).sum();
+    let mesh_bytes = mesh.iter().map(|asset| doc.asset_bytes(asset["asset"].as_str().unwrap()).len()).sum();
     // The change names the new parts and holds none of their bytes.
     for reference in &fresh {
         let bytes = doc.asset_bytes(reference);

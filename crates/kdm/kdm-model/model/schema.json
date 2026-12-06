@@ -300,13 +300,13 @@
         "set.format": { "direct": true }
       },
       "label": "name",
-      "toolId": { "field": "hash" },
+      "toolId": { "field": "asset" },
       "fields": {
-        "hash": { "kind": "string", "readOnly": true },
-        "name": { "kind": "string" },
-        "format": { "kind": "string" },
         "asset": { "kind": "string", "readOnly": true },
-        "mime": { "kind": "string", "readOnly": true }
+        "mime": { "kind": "string", "readOnly": true },
+        "name": { "kind": "string" },
+        "size": { "kind": "integer", "optional": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
+        "format": { "kind": "string" }
       }
     },
     "CommentThread": {

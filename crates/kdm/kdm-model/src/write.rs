@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use kition_kit::kdm::asset::{asset_hash_of, asset_ref};
 use kition_kit::kdm::{ObjectId, Tx};
 use kition_scene_model::animation::{self, Channel, Timeline};
 use kition_scene_model::glam::Mat4;
@@ -26,18 +27,11 @@ pub struct NewBlob {
 #[derive(Debug, Clone, Default)]
 pub struct Written {
     /// Images and the parts of meshes and groomed hair: attachments (the kit asset standard). The
-    /// replica names them `kition-asset:<sha256>` and holds no bytes; the session's store keeps
-    /// them and the host's asset store shares them, so no change carries them.
+    /// replica names them by asset references (`kition-asset:<sha256>`, `KitModel` M30) and holds
+    /// no bytes; the session's store keeps them and the host's asset store shares them, so no
+    /// change carries them.
     pub assets: Vec<NewBlob>,
 }
-
-/// The reference an image's record holds instead of its bytes (the kit asset standard, R2).
-pub fn asset_ref(hash: &str) -> String {
-    format!("{ASSET_PREFIX}{hash}")
-}
-
-/// The prefix of an attachment's reference.
-pub const ASSET_PREFIX: &str = "kition-asset:";
 
 fn to_json(value: &impl Serialize) -> KdmResult<Value> {
     serde_json::to_value(value).map_err(kdm_err)
@@ -248,17 +242,25 @@ fn material_fields(material: &Material) -> KdmResult<BTreeMap<&'static str, Valu
     Ok(fields)
 }
 
+/// An image's record: its asset reference's members (`KitModel` M30: `asset`, `mime`, `name`, and
+/// `size` when the bytes are here) and the kit's own `format` beside them.
 fn image_fields(image: &Image, written: &mut Written) -> KdmResult<Map<String, Value>> {
     let mut fields = Map::new();
-    fields.insert("hash".into(), Value::String(image.hash.clone()));
-    fields.insert("name".into(), Value::String(image.name.clone()));
-    fields.insert("format".into(), to_json(&image.format)?);
     fields.insert("asset".into(), Value::String(asset_ref(&image.hash)));
     fields.insert("mime".into(), Value::String(image.format.mime().to_owned()));
+    fields.insert("name".into(), Value::String(image.name.clone()));
     if !image.bytes.is_empty() {
+        fields.insert("size".into(), Value::from(image.bytes.len() as u64));
         written.assets.push(NewBlob { hash: image.hash.clone(), bytes: image.bytes.as_ref().clone() });
     }
+    fields.insert("format".into(), to_json(&image.format)?);
     Ok(fields)
+}
+
+/// The images' records by the hash their asset reference names.
+fn images_by_hash(tx: &Tx<'_>) -> KdmResult<BTreeMap<String, ObjectId>> {
+    let (_, by_asset) = records(tx, "images", "asset")?;
+    Ok(by_asset.into_iter().filter_map(|(asset, id)| asset_hash_of(&asset).map(|hash| (hash.to_owned(), id))).collect())
 }
 
 fn to_map(fields: BTreeMap<&'static str, Value>) -> Map<String, Value> {
@@ -507,8 +509,8 @@ pub fn write_changes_at(
     }
     held::order(tx, &root, "materials", &wanted)?;
 
-    // Images: by hash, never edited in place.
-    let (_, by_hash) = records(tx, "images", "hash")?;
+    // Images: by the hash their reference names, never edited in place.
+    let by_hash = images_by_hash(tx)?;
     let new_hashes: BTreeSet<&str> = after.images.iter().map(|image| image.hash.as_str()).collect();
     for image in &before.images {
         if !new_hashes.contains(image.hash.as_str())

@@ -1,15 +1,17 @@
 //! Meshes and groomed hair as attachments (owner decision E3, 2026-12-03; the kit asset standard):
 //! a geometry's bytes ([`crate::mesh_blob`], [`crate::hair_blob`]) are cut into parts, and each
 //! part is an asset the host keeps, named `kition-asset:<sha256>`. The replica holds only the
-//! geometry's manifest, so a change carries references, never geometry bytes:
+//! geometry's manifest, so a change carries references, never geometry bytes. The manifest is the
+//! whole geometry's asset reference (`KitModel` M30, what a `blob` field holds) with the kit's own
+//! `chunks` beside it, the parts' references in order:
 //!
 //! ```json
-//! { "hash": "<sha256 of the whole>", "mime": "...", "size": 123456,
+//! { "asset": "kition-asset:<sha256 of the whole>", "mime": "...", "size": 123456,
 //!   "chunks": ["kition-asset:<sha256>", ...] }
 //! ```
 //!
-//! A geometry of one part has no `chunks`: its one part is the whole, the asset `hash` names
-//! (`asset` writes that reference). `hash` also names the decoded mesh in [`crate::mesh_blob::MeshCache`].
+//! A geometry of one part has no `chunks`: its one part is the whole, the asset `asset` names. The
+//! whole's hash also names the decoded mesh in [`crate::mesh_blob::MeshCache`].
 //!
 //! The parts are content-defined (a gear rolling hash over the last 64 bytes, as FastCDC cuts): a
 //! cut falls where the bytes say, not at fixed offsets, so an edit moves only the cuts around it.
@@ -18,10 +20,11 @@
 
 use std::ops::Range;
 
-use kition_kit::session::{BlobRef, BlobSource, sha256_hex};
+use kition_kit::kdm::asset::{AssetRef, asset_hash_of, asset_ref};
+use kition_kit::session::{BlobSource, sha256_hex};
 use serde_json::{Value, json};
 
-use crate::write::{ASSET_PREFIX, NewBlob, Written, asset_ref};
+use crate::write::{NewBlob, Written};
 
 /// No part is shorter (but the last), so a small geometry is one part.
 pub const MIN_PART: usize = 16 * 1024;
@@ -76,9 +79,10 @@ pub fn cuts(bytes: &[u8]) -> Vec<Range<usize>> {
 pub fn write(bytes: &[u8], mime: &str, written: &mut Written) -> Value {
     let hash = sha256_hex(bytes);
     let ranges = cuts(bytes);
+    let whole = json!({ "asset": asset_ref(&hash), "mime": mime, "size": bytes.len() });
     if ranges.len() <= 1 {
-        written.assets.push(NewBlob { hash: hash.clone(), bytes: bytes.to_vec() });
-        return json!({ "hash": hash, "mime": mime, "size": bytes.len(), "asset": asset_ref(&hash) });
+        written.assets.push(NewBlob { hash, bytes: bytes.to_vec() });
+        return whole;
     }
     let mut chunks = Vec::with_capacity(ranges.len());
     for range in ranges {
@@ -87,7 +91,11 @@ pub fn write(bytes: &[u8], mime: &str, written: &mut Written) -> Value {
         chunks.push(Value::String(asset_ref(&part_hash)));
         written.assets.push(NewBlob { hash: part_hash, bytes: part.to_vec() });
     }
-    json!({ "hash": hash, "mime": mime, "size": bytes.len(), "chunks": chunks })
+    let mut manifest = whole;
+    if let Some(members) = manifest.as_object_mut() {
+        members.insert("chunks".into(), Value::Array(chunks));
+    }
+    manifest
 }
 
 /// A geometry's manifest as the replica holds it.
@@ -101,18 +109,20 @@ pub struct Manifest {
     pub parts: Vec<String>,
 }
 
-/// The manifest `value` holds, or `None` for no geometry (null) or a damaged one.
+/// The manifest `value` holds, or `None` for no geometry (null) or a damaged one (no size, or a
+/// reference or part that is not `kition-asset:<sha256>`).
 pub fn manifest(value: &Value) -> Option<Manifest> {
-    let reference: BlobRef = serde_json::from_value(value.clone()).ok()?;
+    let reference: AssetRef = serde_json::from_value(value.clone()).ok()?;
+    let hash = reference.hash()?.to_owned();
+    let size = reference.size?;
     let parts = match value.get("chunks") {
-        None => vec![reference.hash.clone()],
-        Some(Value::Array(chunks)) => chunks
-            .iter()
-            .map(|chunk| chunk.as_str().and_then(|text| text.strip_prefix(ASSET_PREFIX)).map(str::to_owned))
-            .collect::<Option<Vec<_>>>()?,
+        None => vec![hash.clone()],
+        Some(Value::Array(chunks)) => {
+            chunks.iter().map(|chunk| chunk.as_str().and_then(asset_hash_of).map(str::to_owned)).collect::<Option<Vec<_>>>()?
+        }
         Some(_) => return None,
     };
-    Some(Manifest { hash: reference.hash, mime: reference.mime, size: reference.size, parts })
+    Some(Manifest { hash, mime: reference.mime, size, parts })
 }
 
 impl Manifest {
@@ -210,6 +220,7 @@ mod tests {
         assert!(value.get("chunks").is_none());
         let one = super::manifest(&value).unwrap();
         assert_eq!(one.parts, vec![sha256_hex(&small)]);
-        assert!(super::manifest(&json!({ "hash": "x", "mime": "m", "size": 1, "chunks": ["elsewhere:x"] })).is_none());
+        assert!(value.get("hash").is_none(), "the hash is written once, in the reference: {value}");
+        assert!(super::manifest(&json!({ "asset": asset_ref(&sha256_hex(&small)), "mime": "m", "size": 1, "chunks": ["elsewhere:x"] })).is_none());
     }
 }

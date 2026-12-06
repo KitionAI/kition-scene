@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use kition_kit::kdm::asset::asset_hash_of;
 use kition_kit::kdm::{ObjectId, Tx};
 use serde_json::Value;
 
@@ -14,7 +15,7 @@ use crate::{KdmResult, root_id};
 /// [`held::repair`]'s).
 const LISTS: [(&str, &str); 4] = [("objects", "Object"), ("materials", "Material"), ("images", "Image"), ("nodeGroups", "NodeGroup")];
 
-/// The material fields that name an image by hash.
+/// The material fields that name an image by the hash its asset reference names.
 const IMAGE_SLOTS: [&str; 3] = ["baseColorTexture", "metallicRoughnessTexture", "normalTexture"];
 
 fn key_of(tx: &Tx<'_>, id: &ObjectId) -> Option<u64> {
@@ -484,8 +485,14 @@ pub fn repair(tx: &mut Tx<'_>) -> KdmResult<bool> {
     wrote |= repair_nla(tx, &keys)?;
 
     // Materials: image slots naming an image no record holds are cleared.
-    let images: BTreeSet<String> =
-        tx.list_items(&root, "images")?.iter().filter_map(|id| tx.get(id, "hash").ok()?.as_str().map(str::to_owned)).collect();
+    let images: BTreeSet<String> = tx
+        .list_items(&root, "images")?
+        .iter()
+        .filter_map(|id| {
+            let asset = tx.get(id, "asset").ok()?;
+            asset.as_str().and_then(asset_hash_of).map(str::to_owned)
+        })
+        .collect();
     for id in tx.list_items(&root, "materials")? {
         let Value::Object(mut data) = tx.get(&id, "data")? else { continue };
         let mut changed = false;

@@ -9,11 +9,12 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use kition_kit::kdm::asset::{asset_hash_of, asset_ref};
 use kition_kit::kdm::{ActorId, Origin, Replica, Schema};
 use kition_kit::session::{BlobSource, KitSession, KitSessionDocument};
 use kition_kit::{KitCommand, KitDocument};
 use kition_scene_kdm::blobs::{SharedBlobs, decode_bundle, encode_bundle};
-use kition_scene_kdm::{SceneModel, read, write};
+use kition_scene_kdm::{SceneModel, read};
 use serde_json::{Value, json};
 
 use crate::SceneDocument;
@@ -102,31 +103,26 @@ impl SceneDocument {
     }
 
     /// Every attachment the scene names (the parts of each mesh and groomed hair, then the images),
-    /// as `[{ref, mime, name}]` (`ref` is `kition-asset:<sha256>`): what the editor keeps in the
-    /// host's asset store.
+    /// as asset references (`KitModel` M30), `[{asset, mime, name, size?}]` (`asset` is
+    /// `kition-asset:<sha256>`): what the editor keeps in the host's asset store.
     pub fn asset_list(&self) -> Value {
-        Value::Array(
-            read::assets(self.replica.replica())
-                .into_iter()
-                .map(|asset| json!({ "ref": write::asset_ref(&asset.hash), "mime": asset.mime, "name": asset.name }))
-                .collect(),
-        )
+        json!(read::assets(self.replica.replica()))
     }
 
     /// An attachment's bytes, when this session holds them (else empty).
     pub fn asset_bytes(&self, reference: &str) -> Vec<u8> {
-        asset_hash(reference).and_then(|hash| self.blobs.get(hash)).map(|bytes| bytes.to_vec()).unwrap_or_default()
+        asset_hash_of(reference).and_then(|hash| self.blobs.get(hash)).map(|bytes| bytes.to_vec()).unwrap_or_default()
     }
 
     /// The references of the attachments the scene names whose bytes this session lacks.
     pub fn wanted_assets(&self) -> Vec<String> {
-        self.replica.model().missing_assets(self.replica.replica(), &self.blobs).iter().map(|hash| write::asset_ref(hash)).collect()
+        self.replica.model().missing_assets(self.replica.replica(), &self.blobs).iter().map(|hash| asset_ref(hash)).collect()
     }
 
     /// Takes an attachment's bytes from the host's asset store (not an edit: nothing is recorded and
     /// the scene stays saved). Answers whether what the scene shows changed: an image it names came.
     pub fn add_asset(&mut self, reference: &str, bytes: &[u8]) -> Result<bool, String> {
-        let hash = asset_hash(reference).ok_or_else(|| format!("invalid-params: {reference} is not an asset reference"))?;
+        let hash = asset_hash_of(reference).ok_or_else(|| format!("invalid-params: {reference} is not an asset reference"))?;
         let new = self.blobs.insert(hash, bytes)?;
         if !new || !read::asset_hashes(self.replica.replica()).contains(hash) {
             return Ok(false);
@@ -210,7 +206,7 @@ mod web {
 
     #[wasm_bindgen(js_class = "SceneDocument", wasm_bindgen = kition_kit::wasm_bindgen)]
     impl WebDocument {
-        /// Every image the scene names, as JSON `[{ref, mime, name}]`.
+        /// Every attachment the scene names, as JSON asset references `[{asset, mime, name, size?}]`.
         pub fn assets(&self) -> String {
             self.0.asset_list().to_string()
         }
@@ -300,9 +296,4 @@ mod web {
             self.0.add_blobs(bytes).map_err(error)
         }
     }
-}
-
-/// The SHA-256 a `kition-asset:` reference names.
-fn asset_hash(reference: &str) -> Option<&str> {
-    reference.strip_prefix(write::ASSET_PREFIX).filter(|hash| hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }

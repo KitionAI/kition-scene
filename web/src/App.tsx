@@ -36,7 +36,7 @@ import { engineManifest } from './engine'
 import { CATALOGS } from './strings'
 import { DEFAULT_TAB, HOST_FILE_COMMANDS, MENU_ORDER, VIEW_MENUS, describe } from './scene'
 import { useSceneLeases } from './sceneLeases'
-import { SceneAssets } from './assets'
+import { SceneAssets, type AssetRef } from './assets'
 import { hostAssetStore } from './hostAssets'
 import { PeersProvider, useScenePresence } from './Presence'
 import { SceneViewport } from './Viewport'
@@ -224,7 +224,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     () =>
       doc
         ? new SceneAssets(hostAssetStore(host), {
-            assets: async () => JSON.parse(await doc.invoke<string>('assets')) as Array<{ ref: string; mime: string; name?: string }>,
+            assets: async () => JSON.parse(await doc.invoke<string>('assets')) as AssetRef[],
             bytes: (ref) => doc.invoke<Uint8Array>('assetBytes', ref),
             wanted: async () => JSON.parse(await doc.invoke<string>('wantedAssets')) as string[],
             give: (bundle) => doc.invoke<boolean>('addAssets', bundle),

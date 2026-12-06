@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use kition_kit::kdm::asset::{AssetRef, asset_hash_of};
 use kition_kit::kdm::{ObjectId, Replica};
 use kition_kit::session::BlobSource;
 use kition_scene_model::animation::{Animation, Channel, Timeline};
@@ -49,18 +50,15 @@ fn key(value: &Value) -> Option<Id> {
     value.as_u64().and_then(|key| u32::try_from(key).ok())
 }
 
-/// One attachment the replica names: its SHA-256, MIME type, and a name to keep it under.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NamedAsset {
-    pub hash: String,
-    pub mime: String,
-    pub name: String,
+/// The SHA-256 an image's record names (its `asset`, `kition-asset:<sha256>`).
+pub fn image_hash(replica: &Replica, id: &ObjectId) -> Option<String> {
+    field(replica, id, "asset").as_str().and_then(asset_hash_of).map(str::to_owned)
 }
 
-/// Every attachment the replica names, each once: the parts of each mesh and groomed hair
-/// ([`geometry`]), then the images. The replica references them (`kition-asset:<sha256>`) and
-/// never holds their bytes.
-pub fn assets(replica: &Replica) -> Vec<NamedAsset> {
+/// Every attachment the replica names, each once, as its asset reference (`KitModel` M30) with a
+/// name to keep it under: the parts of each mesh and groomed hair ([`geometry`]), then the images.
+/// The replica never holds their bytes.
+pub fn assets(replica: &Replica) -> Vec<AssetRef> {
     let root = root_id();
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
@@ -70,16 +68,18 @@ pub fn assets(replica: &Replica) -> Vec<NamedAsset> {
             let Some(manifest) = geometry::manifest(&field(replica, &id, name)) else { continue };
             for part in manifest.parts {
                 if seen.insert(part.clone()) {
-                    out.push(NamedAsset { hash: part, mime: manifest.mime.clone(), name: format!("{object} {name}") });
+                    out.push(AssetRef::new(&part, &manifest.mime).with_name(&format!("{object} {name}")));
                 }
             }
         }
     }
     for id in replica.list(&root, "images").unwrap_or_default() {
-        let Some(hash) = field(replica, &id, "hash").as_str().map(str::to_owned) else { continue };
+        let Some(hash) = image_hash(replica, &id) else { continue };
         if seen.insert(hash.clone()) {
             let mime = field(replica, &id, "mime").as_str().unwrap_or_default().to_owned();
-            out.push(NamedAsset { hash, mime, name: field(replica, &id, "name").as_str().unwrap_or("Image").to_owned() });
+            let mut reference = AssetRef::new(&hash, &mime).with_name(field(replica, &id, "name").as_str().unwrap_or("Image"));
+            reference.size = field(replica, &id, "size").as_u64();
+            out.push(reference);
         }
     }
     out
@@ -87,7 +87,7 @@ pub fn assets(replica: &Replica) -> Vec<NamedAsset> {
 
 /// Every attachment the replica names, by the SHA-256 of its bytes ([`assets`]).
 pub fn asset_hashes(replica: &Replica) -> BTreeSet<String> {
-    assets(replica).into_iter().map(|asset| asset.hash).collect()
+    assets(replica).iter().filter_map(AssetRef::hash).map(str::to_owned).collect()
 }
 
 /// What a `.kscene` file holds besides its content: for now the bytes of every attachment the
@@ -231,7 +231,7 @@ pub fn read_scene(replica: &Replica, blobs: &dyn BlobSource, meshes: &mut MeshCa
     }
 
     for id in replica.list(&root, "images").map_err(|error| error.to_string())? {
-        let Some(hash) = field(replica, &id, "hash").as_str().map(str::to_owned) else { continue };
+        let Some(hash) = image_hash(replica, &id) else { continue };
         let name = field(replica, &id, "name").as_str().unwrap_or("Image").to_owned();
         let format: ImageFormat = parse(field(replica, &id, "format"), &format!("image {name}'s format"))?;
         // The bytes are the session's (the host's asset store hands them over); until they come the

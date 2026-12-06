@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use glam::Vec3;
+use kition_kit::kdm::asset::asset_hash_of;
 use kition_kit::kdm::{ActorId, ObjectId};
 use kition_scene_kdm::{read, root_id};
 use kition_scene_model::{Id, ObjectData, Scene};
@@ -198,13 +199,15 @@ impl SceneDocument {
                 OBJECTS => ("object", "key"),
                 "scene.materials" => ("material", "key"),
                 "scene.nodeGroups" => ("group", "key"),
-                "scene.images" => ("image", "hash"),
+                "scene.images" => ("image", "asset"),
                 "scene.actions" => ("action", "name"),
                 "scene.keyingSets" => ("keyingSet", "name"),
                 _ => ("node", "key"),
             };
             if let Ok(v) = replica.get(&owner, field) {
-                let value = v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string());
+                // An image's control is named by the hash its asset reference names.
+                let text = if field == "asset" { v.as_str().and_then(asset_hash_of) } else { v.as_str() };
+                let value = text.map(str::to_owned).unwrap_or_else(|| v.to_string());
                 tags.insert(id.to_string(), format!("{kind}.{value}"));
             }
         }
@@ -509,7 +512,8 @@ impl SceneDocument {
         if let Some(parent) = page.strip_prefix("nodes.") {
             group = key(&ObjectId::from_string(parent.to_owned()));
         }
-        let hash = replica.get(owner, "hash").ok();
+        let asset = replica.get(owner, "asset").ok();
+        let hash = asset.as_ref().and_then(Value::as_str).and_then(asset_hash_of);
         let action = replica.get(owner, "name").ok();
         self.scene
             .objects
@@ -527,7 +531,7 @@ impl SceneDocument {
                     _ => {
                         o.material.and_then(|id| self.scene.material(id).ok()).is_some_and(|m| {
                             (page == "scene.materials" && key(owner) == Some(m.id))
-                                || (page == "scene.images" && m.images().any(|h| Some(h.as_str()) == hash.as_ref().and_then(Value::as_str)))
+                                || (page == "scene.images" && m.images().any(|h| Some(h.as_str()) == hash))
                                 || (group.is_some() && m.shader == group)
                         }) || group.is_some_and(|id| {
                             o.modifiers

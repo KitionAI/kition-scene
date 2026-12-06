@@ -2,8 +2,9 @@
  * The scene's attachments in the host's asset store (Kit UI protocol section 7k, `asset.put` and
  * `asset.get`; the kit asset standard): its images, and the parts of its meshes and groomed hair
  * (owner decision E3; kition-scene-kdm `geometry.rs`, a mesh's bytes cut where their content says,
- * so a sculpt stroke makes a few new parts). The replica names each `kition-asset:<sha256>` with its
- * MIME type, and a change carries only that reference, never the bytes: the host keeps the bytes
+ * so a sculpt stroke makes a few new parts). The replica names each by its asset reference
+ * (`KitModel` M30: `{ asset: "kition-asset:<sha256>", mime, name?, size? }`), and a change carries
+ * only that reference, never the bytes: the host keeps the bytes
  * (on the person's machine in the workspace's `.kition/objects/`, on Kition One in its object store).
  *
  * - Every attachment the scene names is kept in the host's store once ([`SceneAssets.sync`]), a few
@@ -17,6 +18,10 @@
  *
  * The host and the engine come in as plain functions, so this module runs without a browser.
  */
+import { assetHashOf } from '@kition/sdk/protocol'
+
+/** A reference to bytes the host keeps (`KitModel` M30), as the engine lists them. */
+export type AssetRef = { asset: string; mime: string; name?: string; size?: number }
 
 /** The host's asset services, as the SDK offers them (`hostKeepsAssets`, `putAsset`, `getAsset`). */
 export type AssetStore = {
@@ -27,8 +32,8 @@ export type AssetStore = {
 
 /** The engine's asset members. */
 export type AssetEngine = {
-  /** `[{ref, mime}]`: every image the scene names. */
-  assets(): Promise<Array<{ ref: string; mime: string; name?: string }>>
+  /** Every attachment the scene names (images, the parts of meshes and hair), as asset references. */
+  assets(): Promise<AssetRef[]>
   /** The bytes of one, when the session holds them (else empty). */
   bytes(ref: string): Promise<Uint8Array>
   /** The references of the attachments it names and lacks. */
@@ -42,16 +47,13 @@ const AT_ONCE = 8
 /** How many attachments one hand-over to the engine carries at most. */
 const PER_BATCH = 128
 
-/** The SHA-256 a `kition-asset:` reference names. */
-const hashOf = (ref: string) => /^kition-asset:([0-9a-f]{64})$/.exec(ref)?.[1] ?? null
-
 /**
  * Attachments' bytes as the engine takes them: `(64-character hex SHA-256, u64 LE length, bytes)`
  * for each (the kits' blob encoding).
  */
 export function assetBundle(items: Array<{ ref: string; bytes: Uint8Array }>): Uint8Array {
   const kept = items.flatMap((item) => {
-    const hash = hashOf(item.ref)
+    const hash = assetHashOf(item.ref)
     return hash ? [{ hash, bytes: item.bytes }] : []
   })
   const out = new Uint8Array(kept.reduce((size, item) => size + 72 + item.bytes.byteLength, 0))
@@ -154,8 +156,8 @@ export class SceneAssets {
 
   private async once(): Promise<boolean> {
     if (!this.store.keeps()) return false
-    const fresh = (await this.engine.assets().catch(() => [])).filter(({ ref }) => !this.kept.has(ref))
-    await inTurns(fresh, AT_ONCE, async ({ ref, mime, name }) => {
+    const fresh = (await this.engine.assets().catch(() => [])).filter(({ asset }) => !this.kept.has(asset))
+    await inTurns(fresh, AT_ONCE, async ({ asset: ref, mime, name }) => {
       const bytes = await this.engine.bytes(ref).catch(() => new Uint8Array())
       if (bytes.byteLength && (await this.store.put(bytes, mime, name).catch(() => null)) === ref) this.kept.add(ref)
     })

@@ -1,7 +1,7 @@
 //! Tool ids (KitObjectModel OM9): every object, material, node group and node
 //! holds the engine's id (the id `scene_inspect` lists and commands take) in its read-only `key`
-//! field, and every image its content hash in `hash`, which the schema names as the type's tool
-//! id. The ids are stored in the `.kscene` file's replica, so they survive saving, reopening and
+//! field, and every image its asset reference in `asset` (`kition-asset:<sha256>`), which the
+//! schema names as the type's tool id. The ids are stored in the `.kscene` file's replica, so they survive saving, reopening and
 //! another program rewriting the file. Objects, materials, node groups and nodes share one id
 //! space (no prefix: the engine mints them from one counter per actor). The repair numbers a
 //! record that has no key (a batch created it: the field is read-only) and gives another key to
@@ -40,7 +40,7 @@ fn follow_and_repair(a: &mut Replica, base: &[u8]) -> Replica {
 }
 
 /// The schema names `key` as the tool id of objects, materials, node groups and nodes (read-only
-/// and optional, so a batch may create them), and `hash` as an image's; tool ids change nothing
+/// and optional, so a batch may create them), and `asset` as an image's; tool ids change nothing
 /// stored, so the schema version stays.
 #[test]
 fn the_schema_declares_tool_ids() {
@@ -54,8 +54,8 @@ fn the_schema_declares_tool_ids() {
             "{ty}"
         );
     }
-    assert_eq!(parsed["types"]["Image"]["toolId"], json!({ "field": "hash" }));
-    assert_eq!(parsed["types"]["Image"]["fields"]["hash"]["readOnly"], true);
+    assert_eq!(parsed["types"]["Image"]["toolId"], json!({ "field": "asset" }));
+    assert_eq!(parsed["types"]["Image"]["fields"]["asset"]["readOnly"], true);
     assert!(parsed["types"]["Link"].get("toolId").is_none(), "links are told under their node group");
     assert_eq!(schema().schema_version, 1, "tool ids change nothing stored");
 }

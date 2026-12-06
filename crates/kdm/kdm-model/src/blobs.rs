@@ -6,11 +6,38 @@
 //! The bundle is kition-sdk's blob encoding (`ReplicaPort::model_open_replica`):
 //! `(64-char hex SHA-256, u64 LE length, bytes) * N`.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 use kition_kit::kdm::asset::{AssetRef, is_asset_hash};
 use kition_kit::session::{BlobSink, BlobSource, sha256_hex};
+
+/// The asset bytes some session of this process holds, by hash, as long as one does: a scene file
+/// opened again in the same process (a reopened `.kscene`, a replica opened beside its file) finds
+/// them here, as it would in the host's store, before the editor hands them over.
+fn held() -> &'static Mutex<HashMap<String, Weak<[u8]>>> {
+    static HELD: OnceLock<Mutex<HashMap<String, Weak<[u8]>>>> = OnceLock::new();
+    HELD.get_or_init(Default::default)
+}
+
+/// The process's copy of the asset `hash` (`bytes`): the one some session holds, else `bytes`, then
+/// held. One lock for both, so two sessions that take the same bytes at once share one copy and
+/// either keeps it findable while it holds it.
+fn share(hash: &str, bytes: &[u8]) -> Arc<[u8]> {
+    let Ok(mut held) = held().lock() else { return Arc::from(bytes) };
+    if let Some(known) = held.get(hash).and_then(Weak::upgrade) {
+        return known;
+    }
+    held.retain(|_, known| known.strong_count() > 0);
+    let kept: Arc<[u8]> = Arc::from(bytes);
+    held.insert(hash.to_owned(), Arc::downgrade(&kept));
+    kept
+}
+
+/// The bytes of the asset `hash`, when some session of this process still holds them.
+pub fn recall(hash: &str) -> Option<Arc<[u8]>> {
+    held().lock().ok()?.get(hash)?.upgrade()
+}
 
 /// Blob bytes by their SHA-256 (lower-case hex), shared by clones: the session holds one clone as
 /// its store and the document another, to enumerate what the store holds.
@@ -37,7 +64,7 @@ impl SharedBlobs {
         if store.contains_key(hash) {
             return Ok(false);
         }
-        store.insert(hash.to_owned(), Arc::from(bytes));
+        store.insert(hash.to_owned(), share(hash, bytes));
         Ok(true)
     }
 
@@ -68,7 +95,10 @@ impl BlobSource for SharedBlobs {
 impl BlobSink for SharedBlobs {
     fn put(&mut self, bytes: &[u8], mime: &str) -> AssetRef {
         let hash = sha256_hex(bytes);
-        self.lock().entry(hash.clone()).or_insert_with(|| Arc::from(bytes));
+        let mut store = self.lock();
+        if !store.contains_key(&hash) {
+            store.insert(hash.clone(), share(&hash, bytes));
+        }
         AssetRef::new(&hash, mime).with_size(bytes.len() as u64)
     }
 }

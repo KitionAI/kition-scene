@@ -187,9 +187,9 @@ fn material_json(scene: &Scene, object: &Object) -> Value {
         "alphaCutoff": material.alpha_cutoff,
         "transmission": material.transmission,
         "ior": material.ior,
-        "baseColorTexture": material.base_color_texture,
-        "metallicRoughnessTexture": material.metallic_roughness_texture,
-        "normalTexture": material.normal_texture,
+        "baseColorTexture": crate::image_id_value(material.base_color_texture.as_deref()),
+        "metallicRoughnessTexture": crate::image_id_value(material.metallic_roughness_texture.as_deref()),
+        "normalTexture": crate::image_id_value(material.normal_texture.as_deref()),
         "normalStrength": material.normal_strength,
     })
 }

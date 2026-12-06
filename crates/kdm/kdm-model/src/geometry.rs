@@ -1,17 +1,17 @@
 //! Meshes and groomed hair as attachments (owner decision E3, 2026-12-03; the kit asset standard):
 //! a geometry's bytes ([`crate::mesh_blob`], [`crate::hair_blob`]) are cut into parts, and each
-//! part is an asset the host keeps, named `kition-asset:<sha256>`. The replica holds only the
-//! geometry's manifest, so a change carries references, never geometry bytes. The manifest is the
-//! whole geometry's asset reference (`KitModel` M30, what a `blob` field holds) with the kit's own
-//! `chunks` beside it, the parts' references in order:
+//! part is an asset the host keeps, named `kition-asset:<sha256>`. The replica holds only an asset
+//! reference (`KitModel` M30, what a `blob` field holds), so a change carries a reference, never
+//! geometry bytes, and every reference names bytes the host keeps:
 //!
-//! ```json
-//! { "asset": "kition-asset:<sha256 of the whole>", "mime": "...", "size": 123456,
-//!   "chunks": ["kition-asset:<sha256>", ...] }
-//! ```
+//! - a geometry of one part: the reference to its bytes, `{ "asset", "mime", "size" }`;
+//! - a geometry of several parts: the reference to its **parts list**, an asset of its own
+//!   ([`PARTS_MIME`]) whose bytes are the JSON `{ "mime", "size", "parts": [<asset reference>, ...] }`
+//!   (the geometry's type and size, and each part's reference in order).
 //!
-//! A geometry of one part has no `chunks`: its one part is the whole, the asset `asset` names. The
-//! whole's hash also names the decoded mesh in [`crate::mesh_blob::MeshCache`].
+//! The reference's hash also names the decoded mesh in [`crate::mesh_blob::MeshCache`] (the bytes
+//! or the parts list, both named by their content). A session that lacks the parts list asks for it
+//! first, then for the parts it names.
 //!
 //! The parts are content-defined (a gear rolling hash over the last 64 bytes, as FastCDC cuts): a
 //! cut falls where the bytes say, not at fixed offsets, so an edit moves only the cuts around it.
@@ -20,8 +20,9 @@
 
 use std::ops::Range;
 
-use kition_kit::kdm::asset::{AssetRef, asset_hash_of, asset_ref};
+use kition_kit::kdm::asset::AssetRef;
 use kition_kit::session::{BlobSource, sha256_hex};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::write::{NewBlob, Written};
@@ -74,55 +75,83 @@ pub fn cuts(bytes: &[u8]) -> Vec<Range<usize>> {
     out
 }
 
-/// The manifest of a geometry's `bytes` (of type `mime`) for the replica; its parts go to
-/// `written.assets` for the session's store and the host's asset store.
-pub fn write(bytes: &[u8], mime: &str, written: &mut Written) -> Value {
-    let hash = sha256_hex(bytes);
-    let ranges = cuts(bytes);
-    let whole = json!({ "asset": asset_ref(&hash), "mime": mime, "size": bytes.len() });
-    if ranges.len() <= 1 {
-        written.assets.push(NewBlob { hash, bytes: bytes.to_vec() });
-        return whole;
-    }
-    let mut chunks = Vec::with_capacity(ranges.len());
-    for range in ranges {
-        let part = bytes.get(range).unwrap_or_default();
-        let part_hash = sha256_hex(part);
-        chunks.push(Value::String(asset_ref(&part_hash)));
-        written.assets.push(NewBlob { hash: part_hash, bytes: part.to_vec() });
-    }
-    let mut manifest = whole;
-    if let Some(members) = manifest.as_object_mut() {
-        members.insert("chunks".into(), Value::Array(chunks));
-    }
-    manifest
+/// The media type of a geometry's parts list.
+pub const PARTS_MIME: &str = "application/vnd.kition.scene.parts+json";
+
+/// A parts list's bytes: the geometry's type and size and its parts' references, in order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct PartsList {
+    mime: String,
+    size: u64,
+    parts: Vec<AssetRef>,
 }
 
-/// A geometry's manifest as the replica holds it.
+/// The reference a geometry's register holds for its `bytes` (of type `mime`); the assets it names
+/// (the bytes, or the parts and their list) go to `written.assets` for the session's store and the
+/// host's asset store.
+pub fn write(bytes: &[u8], mime: &str, written: &mut Written) -> Value {
+    let ranges = cuts(bytes);
+    if ranges.len() <= 1 {
+        let hash = sha256_hex(bytes);
+        written.assets.push(NewBlob { hash: hash.clone(), bytes: bytes.to_vec() });
+        return json!(AssetRef::new(&hash, mime).with_size(bytes.len() as u64));
+    }
+    let mut parts = Vec::with_capacity(ranges.len());
+    for range in ranges {
+        let part = bytes.get(range).unwrap_or_default();
+        let reference = AssetRef::of_bytes(part, mime);
+        written.assets.push(NewBlob { hash: reference.hash().unwrap_or_default().to_owned(), bytes: part.to_vec() });
+        parts.push(reference);
+    }
+    let list = serde_json::to_vec(&PartsList { mime: mime.to_owned(), size: bytes.len() as u64, parts }).unwrap_or_default();
+    let reference = AssetRef::of_bytes(&list, PARTS_MIME);
+    written.assets.push(NewBlob { hash: reference.hash().unwrap_or_default().to_owned(), bytes: list });
+    json!(reference)
+}
+
+/// A geometry as its register and the session's store name it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Named {
+    /// No geometry (null), or a damaged reference or parts list.
+    None,
+    /// A parts list the session lacks: its hash.
+    List(String),
+    /// The geometry's parts.
+    Parts(Manifest),
+}
+
+/// A geometry's parts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
-    /// The SHA-256 of the whole geometry.
-    pub hash: String,
+    /// The hash the register's reference names (the bytes', or the parts list's): the decoded
+    /// geometry's key.
+    pub key: String,
+    /// The geometry's type.
     pub mime: String,
     pub size: u64,
-    /// The SHA-256 of each part, in order (the whole's own for a geometry of one part).
+    /// The SHA-256 of each part, in order (the key itself for a geometry of one part).
     pub parts: Vec<String>,
 }
 
-/// The manifest `value` holds, or `None` for no geometry (null) or a damaged one (no size, or a
-/// reference or part that is not `kition-asset:<sha256>`).
-pub fn manifest(value: &Value) -> Option<Manifest> {
-    let reference: AssetRef = serde_json::from_value(value.clone()).ok()?;
-    let hash = reference.hash()?.to_owned();
-    let size = reference.size?;
-    let parts = match value.get("chunks") {
-        None => vec![hash.clone()],
-        Some(Value::Array(chunks)) => {
-            chunks.iter().map(|chunk| chunk.as_str().and_then(asset_hash_of).map(str::to_owned)).collect::<Option<Vec<_>>>()?
-        }
-        Some(_) => return None,
-    };
-    Some(Manifest { hash, mime: reference.mime, size, parts })
+/// What the register `value` names, reading a parts list from `blobs`.
+pub fn named(value: &Value, blobs: &dyn BlobSource) -> Named {
+    let Ok(reference) = serde_json::from_value::<AssetRef>(value.clone()) else { return Named::None };
+    let (Some(hash), Some(size)) = (reference.hash().map(str::to_owned), reference.size) else { return Named::None };
+    if reference.mime != PARTS_MIME {
+        return Named::Parts(Manifest { parts: vec![hash.clone()], key: hash, mime: reference.mime, size });
+    }
+    let Some(bytes) = blobs.get(&hash) else { return Named::List(hash) };
+    let Ok(list) = serde_json::from_slice::<PartsList>(&bytes) else { return Named::None };
+    let Some(parts) = list.parts.iter().map(|part| part.hash().map(str::to_owned)).collect::<Option<Vec<_>>>() else { return Named::None };
+    Named::Parts(Manifest { key: hash, mime: list.mime, size: list.size, parts })
+}
+
+/// The geometry's parts, when they are known (see [`named`]).
+pub fn manifest(value: &Value, blobs: &dyn BlobSource) -> Option<Manifest> {
+    match named(value, blobs) {
+        Named::Parts(manifest) => Some(manifest),
+        _ => None,
+    }
 }
 
 impl Manifest {
@@ -175,6 +204,15 @@ mod tests {
         assert!(cuts(&vec![0u8; 600 * 1024]).iter().all(|range| range.len() <= MAX_PART));
     }
 
+    /// A store holding what a write put.
+    fn stored(written: &Written) -> SharedBlobs {
+        let store = SharedBlobs::default();
+        for asset in &written.assets {
+            store.insert(&asset.hash, &asset.bytes).unwrap();
+        }
+        store
+    }
+
     #[test]
     fn an_edit_in_place_makes_only_the_parts_around_it_new() {
         let before = noise(4 * 1024 * 1024, 2);
@@ -183,29 +221,39 @@ mod tests {
             *byte ^= 0x5a;
         }
         let (mut old, mut new) = (Written::default(), Written::default());
-        write(&before, "application/octet-stream", &mut old);
-        let manifest = manifest(&write(&after, "application/octet-stream", &mut new)).unwrap();
-        let known: std::collections::BTreeSet<_> = old.assets.iter().map(|part| part.hash.clone()).collect();
-        let fresh = new.assets.iter().filter(|part| !known.contains(&part.hash)).count();
+        let old_value = write(&before, "application/octet-stream", &mut old);
+        let value = write(&after, "application/octet-stream", &mut new);
+        let known: std::collections::BTreeSet<_> = manifest(&old_value, &stored(&old)).unwrap().parts.into_iter().collect();
+        let manifest = manifest(&value, &stored(&new)).unwrap();
+        let fresh = manifest.parts.iter().filter(|part| !known.contains(*part)).count();
         assert!(manifest.parts.len() > 20, "{} parts", manifest.parts.len());
         assert!(fresh <= 2, "{fresh} new parts of {}", manifest.parts.len());
         // An insertion moves the cuts only around it.
         let mut longer = before.clone();
         longer.splice(1_000_000..1_000_000, noise(5000, 3));
         let mut inserted = Written::default();
-        write(&longer, "application/octet-stream", &mut inserted);
-        let fresh = inserted.assets.iter().filter(|part| !known.contains(&part.hash)).count();
+        let value = write(&longer, "application/octet-stream", &mut inserted);
+        let fresh = super::manifest(&value, &stored(&inserted)).unwrap().parts.iter().filter(|part| !known.contains(*part)).count();
         assert!(fresh <= 3, "{fresh} new parts after an insertion");
     }
 
     #[test]
     fn the_whole_comes_back_from_its_parts_and_a_one_part_manifest_names_the_whole() {
-        let store = SharedBlobs::default();
         let bytes = noise(1024 * 1024, 4);
         let mut written = Written::default();
         let value = write(&bytes, "application/vnd.kition.scene.mesh", &mut written);
-        let manifest = manifest(&value).unwrap();
-        assert_eq!(manifest.hash, sha256_hex(&bytes));
+        // The register names the parts list, an asset the write put like the parts: every
+        // reference names bytes the host keeps.
+        let list = value["asset"].as_str().and_then(kition_kit::kdm::asset::asset_hash_of).unwrap().to_owned();
+        assert_eq!(value["mime"], PARTS_MIME);
+        assert!(written.assets.iter().any(|asset| asset.hash == list));
+        let store = SharedBlobs::default();
+        assert_eq!(named(&value, &store), Named::List(list.clone()), "the parts list comes first");
+        let list_bytes = &written.assets.iter().find(|asset| asset.hash == list).unwrap().bytes;
+        store.insert(&list, list_bytes).unwrap();
+        let manifest = manifest(&value, &store).unwrap();
+        assert_eq!(manifest.key, list);
+        assert_eq!(manifest.mime, "application/vnd.kition.scene.mesh");
         assert_eq!(manifest.missing(&store).len(), manifest.parts.len());
         assert_eq!(manifest.assemble(&store), None, "not before every part arrived");
         for part in &written.assets {
@@ -216,11 +264,16 @@ mod tests {
         let small = noise(1000, 5);
         let mut written = Written::default();
         let value = write(&small, "application/vnd.kition.scene.hair", &mut written);
-        assert_eq!(value["asset"], asset_ref(&sha256_hex(&small)));
-        assert!(value.get("chunks").is_none());
-        let one = super::manifest(&value).unwrap();
-        assert_eq!(one.parts, vec![sha256_hex(&small)]);
+        assert_eq!(
+            value,
+            json!({ "asset": kition_kit::kdm::asset::asset_ref(&sha256_hex(&small)), "mime": "application/vnd.kition.scene.hair", "size": 1000 })
+        );
         assert!(value.get("hash").is_none(), "the hash is written once, in the reference: {value}");
-        assert!(super::manifest(&json!({ "asset": asset_ref(&sha256_hex(&small)), "mime": "m", "size": 1, "chunks": ["elsewhere:x"] })).is_none());
+        let one = super::manifest(&value, &store).unwrap();
+        assert_eq!(one.parts, vec![sha256_hex(&small)]);
+        assert!(super::manifest(&json!({ "asset": "elsewhere:x", "mime": "m", "size": 1 }), &store).is_none());
+        let damaged = AssetRef::of_bytes(b"not a list", PARTS_MIME);
+        store.insert(damaged.hash().unwrap(), b"not a list").unwrap();
+        assert_eq!(named(&json!(damaged), &store), Named::None, "a damaged parts list names nothing");
     }
 }

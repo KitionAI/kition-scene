@@ -896,7 +896,7 @@ async function singleUserSteps(material: SceneMaterial, object: number, info: Sc
     const hash = material[`${slot}Texture`]
     if (!hash || !doc) continue
     const bytes = await doc.invoke<Uint8Array>('imageBytes', hash)
-    const image = info.images.find((item) => item.hash === hash)
+    const image = info.images.find((item) => item.asset === hash)
     steps.push({ command: 'material.setTexture', params: { material: name, slot, base64: encodeBytes(bytes), name: image?.name ?? `${slot}.png` } })
   }
   steps.push({ command: 'material.assign', params: { material: name, objects: [object] } })

@@ -54,7 +54,7 @@ static ENTRIES: &[Entry] = &[
             ("path", s::string("An image file (PNG, JPEG, or Radiance HDR) to read")),
             ("base64", s::string("The image file's bytes, base64")),
             ("name", s::string("The image's name, with base64")),
-            ("image", s::string("An image the scene has already, by its hash")),
+            ("image", s::string("An image the scene has already, by its id (`kition-asset:<sha256>`, from `image.list` or inspect)")),
             ("clear", s::boolean("Take the node's picture away")),
         ])
     }),
@@ -210,9 +210,10 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
             }
             let (hash, name) = if params::boolean(params, "clear")?.unwrap_or(false) {
                 (None, None)
-            } else if let Some(hash) = params::string(params, "image")? {
-                let image = doc.scene.image(hash).ok_or_else(|| format!("not-found: image {hash}"))?;
-                (Some(hash.to_owned()), Some(image.name.clone()))
+            } else if let Some(id) = params::string(params, "image")? {
+                let hash = crate::image_hash(id)?;
+                let image = doc.scene.image(&hash).ok_or_else(|| format!("not-found: image {id}"))?;
+                (Some(hash), Some(image.name.clone()))
             } else {
                 let (hash, name, _, _) = crate::commands_uv::load_image(doc, params, "name")?;
                 (Some(hash), Some(name))
@@ -223,7 +224,7 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
                 None => target.values.remove("Image"),
             };
             doc.scene.prune_images();
-            Ok(json!({ "group": group, "node": node, "image": hash, "name": name }))
+            Ok(json!({ "group": group, "node": node, "image": crate::image_id_value(hash.as_deref()), "name": name }))
         }
         "compositor.pickMatte" => {
             let group = target_group(&doc.scene, params)?;

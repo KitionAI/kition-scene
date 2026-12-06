@@ -698,10 +698,17 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
             let doc_images: Vec<String> = scene.images.iter().map(|image| image.hash.clone()).collect();
             let id = need_node(params, "node")?;
             let key = params::string(params, "id")?.ok_or_else(|| bad("`id` is required"))?.to_owned();
-            let value = params.get("value").cloned().unwrap_or(Value::Null);
+            let mut value = params.get("value").cloned().unwrap_or(Value::Null);
             let groups = scene.node_groups.clone();
             let group = group_mut(scene, params)?;
             let node = group.node(id).ok_or_else(|| format!("not-found: node {id}"))?.clone();
+            // An image node's picture is given by the image's id and kept by its hash.
+            if matches!(node.kind.as_str(), "image" | "imageTexture")
+                && key == "Image"
+                && let Some(image) = value.as_str().filter(|image| !image.is_empty())
+            {
+                value = json!(crate::image_hash(image)?);
+            }
             let kind = node_tree::node_kind(&node.kind).ok_or("failed: the node's kind is unknown")?;
             if value.is_null() && node_tree::has_dynamic_sockets(&node.kind) && matches!(key.as_str(), "items" | "output") {
                 return Err(bad("a zone's pair and items change through node.addNode, node.addZoneItem, and node.removeZoneItem"));
@@ -916,7 +923,15 @@ pub fn group_json(group: &NodeGroup, groups: &[NodeGroup]) -> Value {
         .nodes
         .iter()
         .map(|node| {
-            let mut value = json!({ "id": node.id, "kind": node.kind, "location": node.location, "values": node.values });
+            let mut values = node.values.clone();
+            // An image node's picture is shown by the image's id.
+            if matches!(node.kind.as_str(), "image" | "imageTexture")
+                && let Some(Value::String(hash)) = values.get("Image")
+            {
+                let id = crate::image_id(hash);
+                values.insert("Image".into(), Value::String(id));
+            }
+            let mut value = json!({ "id": node.id, "kind": node.kind, "location": node.location, "values": values });
             if let Some(kind) = node_tree::node_kind(&node.kind) {
                 put(&mut value, "title", json!(kind.title));
                 let shown = |sockets: &[node_tree::Socket]| -> Vec<Value> {

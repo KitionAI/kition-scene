@@ -301,7 +301,7 @@ fn set_texture(doc: &mut SceneDocument, params: &Value) -> Result<Value, String>
     let (hash, image_name, width, height) = load_image(doc, params, "name")?;
     doc.scene.material_mut(material).map_err(|error| error.to_string())?.set_texture(slot, Some(hash.clone()));
     doc.scene.prune_images();
-    Ok(json!({ "material": material, "slot": slot_name, "image": hash, "name": image_name, "width": width, "height": height }))
+    Ok(json!({ "material": material, "slot": slot_name, "image": crate::image_id(&hash), "name": image_name, "width": width, "height": height }))
 }
 
 /// Reads the image a command names by `path` or `base64` (named `name_key` then), and adds it.
@@ -333,7 +333,9 @@ fn set_displace_image(doc: &mut SceneDocument, params: &Value) -> Result<Value, 
     *slot = image.as_ref().map(|(hash, ..)| hash.clone());
     doc.scene.prune_images();
     Ok(match image {
-        Some((hash, name, width, height)) => json!({ "object": id, "index": index, "image": hash, "name": name, "width": width, "height": height }),
+        Some((hash, name, width, height)) => {
+            json!({ "object": id, "index": index, "image": crate::image_id(&hash), "name": name, "width": width, "height": height })
+        }
         None => json!({ "object": id, "index": index, "image": Value::Null }),
     })
 }
@@ -370,7 +372,9 @@ pub fn images_json(scene: &Scene) -> Value {
             .map(|image| {
                 let users: Vec<Id> =
                     scene.materials.iter().filter(|material| material.images().any(|hash| *hash == image.hash)).map(|material| material.id).collect();
-                json!({ "hash": image.hash, "name": image.name, "format": image.format.extension(), "bytes": image.bytes.len(), "materials": users })
+                // The image's asset reference (`KitModel` M30, its id), the kit's own description beside it.
+                json!({ "asset": crate::image_id(&image.hash), "mime": image.format.mime(), "name": image.name, "size": image.bytes.len(),
+                    "format": image.format.extension(), "materials": users })
             })
             .collect(),
     )

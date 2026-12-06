@@ -56,19 +56,27 @@ pub fn image_hash(replica: &Replica, id: &ObjectId) -> Option<String> {
 }
 
 /// Every attachment the replica names, each once, as its asset reference (`KitModel` M30) with a
-/// name to keep it under: the parts of each mesh and groomed hair ([`geometry`]), then the images.
-/// The replica never holds their bytes.
-pub fn assets(replica: &Replica) -> Vec<AssetRef> {
+/// name to keep it under: for each mesh and groomed hair ([`geometry`]) its bytes, or its parts
+/// list and (once `blobs` holds the list) the parts it names; then the images. The replica never
+/// holds their bytes.
+pub fn assets(replica: &Replica, blobs: &dyn BlobSource) -> Vec<AssetRef> {
     let root = root_id();
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for id in replica.list(&root, "objects").unwrap_or_default() {
         let object = field(replica, &id, "name").as_str().unwrap_or("Object").to_owned();
         for name in ["mesh", "hair"] {
-            let Some(manifest) = geometry::manifest(&field(replica, &id, name)) else { continue };
+            let value = field(replica, &id, name);
+            let label = format!("{object} {name}");
+            let Ok(reference) = serde_json::from_value::<AssetRef>(value.clone()) else { continue };
+            let Some(hash) = reference.hash().map(str::to_owned) else { continue };
+            if seen.insert(hash) {
+                out.push(reference.with_name(&label));
+            }
+            let Some(manifest) = geometry::manifest(&value, blobs) else { continue };
             for part in manifest.parts {
                 if seen.insert(part.clone()) {
-                    out.push(AssetRef::new(&part, &manifest.mime).with_name(&format!("{object} {name}")));
+                    out.push(AssetRef::new(&part, &manifest.mime).with_name(&label));
                 }
             }
         }
@@ -86,14 +94,8 @@ pub fn assets(replica: &Replica) -> Vec<AssetRef> {
 }
 
 /// Every attachment the replica names, by the SHA-256 of its bytes ([`assets`]).
-pub fn asset_hashes(replica: &Replica) -> BTreeSet<String> {
-    assets(replica).iter().filter_map(AssetRef::hash).map(str::to_owned).collect()
-}
-
-/// What a `.kscene` file holds besides its content: for now the bytes of every attachment the
-/// replica names, so that a headless session that opens the file alone can render and export it.
-pub fn file_blob_hashes(replica: &Replica) -> BTreeSet<String> {
-    asset_hashes(replica)
+pub fn asset_hashes(replica: &Replica, blobs: &dyn BlobSource) -> BTreeSet<String> {
+    assets(replica, blobs).iter().filter_map(AssetRef::hash).map(str::to_owned).collect()
 }
 
 /// Each object's KDM id by its key (presence shares selections as KDM ids).
@@ -135,10 +137,10 @@ pub fn read_scene(replica: &Replica, blobs: &dyn BlobSource, meshes: &mut MeshCa
         let name = field(replica, &id, "name").as_str().unwrap_or("Object").to_owned();
         let data = match field(replica, &id, "kind").as_str() {
             Some("mesh") => {
-                let mesh = match geometry::manifest(&field(replica, &id, "mesh")) {
+                let mesh = match geometry::manifest(&field(replica, &id, "mesh"), blobs) {
                     Some(manifest) => {
-                        named.insert(manifest.hash.clone());
-                        match meshes.get(&manifest.hash, || manifest.assemble(blobs)) {
+                        named.insert(manifest.key.clone());
+                        match meshes.get(&manifest.key, || manifest.assemble(blobs)) {
                             Some(mesh) => mesh.map_err(|error| error.to_string())?.as_ref().clone(),
                             None => Mesh::default(),
                         }
@@ -193,7 +195,7 @@ pub fn read_scene(replica: &Replica, blobs: &dyn BlobSource, meshes: &mut MeshCa
                 &format!("{name}'s particle systems"),
             )?;
             // Groomed hair whose bytes have not arrived yet shows as generated until they do.
-            if let Some(bytes) = geometry::manifest(&field(replica, &id, "hair")).and_then(|manifest| manifest.assemble(blobs)) {
+            if let Some(bytes) = geometry::manifest(&field(replica, &id, "hair"), blobs).and_then(|manifest| manifest.assemble(blobs)) {
                 hair_blob::apply(&mut object, &bytes).map_err(|error| format!("damaged: {name}'s hair: {error}"))?;
             }
         }

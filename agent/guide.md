@@ -43,6 +43,12 @@ step in `scene_run` (see Exporting, under Common tasks).
 - **Materials by name or id** ([`material.assign`](/kits/scene/commands/material.assign/)
   `{material, objects}`, [`material.set`](/kits/scene/commands/material.set/) `{material, …}`).
 - `object.add*` commands answer `{"name", "object": <id>}`.
+- **Images by id:** an image's id is its asset reference, `kition-asset:<sha256>` (`details.images`
+  lists each as `{asset, mime, name, size, format, materials}`). Material texture slots, the world's
+  `image`, a Displace modifier's `image` and an Image node's `Image` show it, commands that add a
+  picture answer it as `image`, and [`compositor.setImage`](/kits/scene/commands/compositor.setImage/)
+  `image`, a Displace modifier's `image` and [`node.setValue`](/kits/scene/commands/node.setValue/)
+  on an Image node take it.
 - **Mesh elements:** vertex and face indices of a mesh, counted from **0**, in an edit-mode
   command's `elements` or in [`mesh.select`](/kits/scene/commands/mesh.select/).
 - **Particle systems:** `system` is a system's name or its index on the object, counted from **0**.

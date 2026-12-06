@@ -184,7 +184,7 @@ fn an_image_node_lays_a_picture_over_the_render_and_keeps_it_in_the_file() {
     assert_eq!(at(width / 2 - 1, middle), [255, 0, 0, 255]);
     assert_ne!(at(width / 2, middle)[..3], [255, 0, 0]);
     let reopened = SceneDocument::open("t.kscene", &doc.save_file(None).unwrap()).unwrap();
-    assert!(reopened.inspect().unwrap()["images"].as_array().unwrap().iter().any(|item| item["hash"] == hash.as_str()));
+    assert!(reopened.inspect().unwrap()["images"].as_array().unwrap().iter().any(|item| item["asset"] == hash.as_str()));
 }
 
 #[test]

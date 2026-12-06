@@ -67,7 +67,7 @@ fn settings_and_groomed_hair_round_trip() {
     assert_eq!(back.object_named("Sphere").unwrap().particles[0].groomed.len(), 40);
     // One asset per mesh object and one for the hair (each small enough to be one part).
     let meshes = scene.objects.iter().filter(|object| matches!(object.data, ObjectData::Mesh(_))).count();
-    assert_eq!(asset_hashes(&replica).len(), meshes + 1);
+    assert_eq!(asset_hashes(&replica, &blobs).len(), meshes + 1);
     // Particles are not stored: nothing in the state names a particle's position.
     let state = replica.state_json().unwrap().to_string();
     assert!(state.contains("\"Rain\"") && !state.contains("velocity\":["), "{}", &state[..200]);

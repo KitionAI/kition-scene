@@ -864,10 +864,29 @@ impl SceneDocument {
     }
 }
 
+/// An image's id wherever an agent or the editor sees it (parameters, answers, inspect): its asset
+/// reference, `kition-asset:<sha256>`, the `Image` type's tool id. The scene's own records name an
+/// image by the hash alone.
+pub(crate) fn image_id(hash: &str) -> String {
+    kition_kit::kdm::asset::asset_ref(hash)
+}
+
+/// [`image_id`] of an image the scene may name, `null` for none.
+pub(crate) fn image_id_value(hash: Option<&str>) -> Value {
+    hash.map_or(Value::Null, |hash| Value::String(image_id(hash)))
+}
+
+/// The hash an image id names; refused unless it is `kition-asset:<sha256>`.
+pub(crate) fn image_hash(id: &str) -> Result<String, String> {
+    kition_kit::kdm::asset::asset_hash_of(id)
+        .map(str::to_owned)
+        .ok_or_else(|| format!("invalid-params: {id:?} is not an image id (`kition-asset:<sha256>`, as `image.list` and inspect give it)"))
+}
+
 /// An image of the scene as a PNG at most `side` pixels on its longer side (a high dynamic range
 /// image clipped to what a screen shows), for thumbnails; `None` when there is no such image.
-pub fn image_preview(scene: &kition_scene_model::Scene, hash: &str, side: u32) -> Option<Vec<u8>> {
-    let image = scene.image(hash)?;
+pub fn image_preview(scene: &kition_scene_model::Scene, id: &str, side: u32) -> Option<Vec<u8>> {
+    let image = scene.image(&image_hash(id).ok()?)?;
     let (width, height, rgba) = kition_scene_raster::texture::decode_rgba(image)?;
     let side = side.clamp(1, 1024) as usize;
     let step = width.max(height).div_ceil(side).max(1);
@@ -1030,26 +1049,28 @@ impl KitDocument for SceneDocument {
         self.replica_changed();
     }
 
-    /// The scene as a `.kscene` file: the document's content (no history, rule M16b) and, for now,
-    /// the bytes of the attachments its state references (`blobs/<sha256>`; a headless session
-    /// that opens the file alone needs them); nothing of the person's session (the view state is the host's), so
-    /// the same content saves to the same bytes in every session. The content is
-    /// `Replica::content_snapshot` (kition-sdk data model 7.3 and 7.4): it depends on the state
-    /// alone, so an unchanged scene saves to the same bytes.
+    /// The scene as a `.kscene` file: the document's content (no history, rule M16b), naming its
+    /// meshes, hair and images by asset references whose bytes the host keeps (`KitModel` M25, M30);
+    /// nothing of the person's session (the view state is the host's), so the same content saves
+    /// to the same bytes in every session. The content is `Replica::content_snapshot` (kition-sdk
+    /// data model 7.3 and 7.4): it depends on the state alone. Entries another program put in the
+    /// file are written back as they came; a scene opened from a package saves as a package
+    /// ([`SceneDocument::save_package`]).
     fn save(&self, _name: Option<&str>) -> Result<Vec<u8>, String> {
         let replica = self.replica.replica();
         let content = replica.content_snapshot().map_err(|error| error.to_string())?;
-        let blobs = read::file_blob_hashes(replica)
-            .into_iter()
-            .filter_map(|hash| kition_kit::session::BlobSource::get(&self.blobs, &hash).map(|bytes| (hash, bytes.to_vec())))
-            .collect();
         let meta = kition_scene_kscene::Meta {
             kdm: kition_kit::kdm::KDM_VERSION,
             schema_version: replica.schema().schema_version,
             doc_id: replica.doc_id().to_string(),
+            ..Default::default()
         };
-        // Entries another program put in the file are written back as they came.
-        kition_scene_kscene::write(&kition_scene_kscene::File { meta, content, blobs, extra: self.extra.clone() }).map_err(|error| error.to_string())
+        let mut container = kition_scene_kscene::Container { meta, content, extra: self.extra.clone() };
+        // A scene opened from a package (`save_package`) saves as one, with the assets it names now.
+        if self.extra.iter().any(|(name, _)| name.starts_with(kition_scene_kscene::PACKED)) {
+            self.pack(&mut container);
+        }
+        kition_scene_kscene::write(&container).map_err(|error| error.to_string())
     }
 
     /// Records that the file holds the last save (no edit: the scene, the revision and the undo
@@ -1169,17 +1190,34 @@ pub(crate) fn typed(error: String) -> String {
 }
 
 /// A `.kscene` file opened: its parts and its content as a replica on a new line of changes (checked against
-/// the docId `meta.json` names), its blobs put in `blobs`.
-pub(crate) fn open_file(bytes: &[u8], blobs: &SharedBlobs) -> Result<(kition_scene_kscene::File, KitSession<SceneModel>), String> {
+/// the docId `meta.json` names); the assets a package carries put in `blobs`.
+pub(crate) fn open_file(bytes: &[u8], blobs: &SharedBlobs) -> Result<(kition_scene_kscene::Container, KitSession<SceneModel>), String> {
     let file = kition_scene_kscene::read(bytes).map_err(|error| error.to_string())?;
-    for (hash, bytes) in &file.blobs {
-        blobs.insert(hash, bytes)?;
+    for (hash, bytes) in kition_scene_kscene::packed_assets(&file.extra) {
+        blobs.insert(&hash, &bytes)?;
     }
-    let replica =
-        KitSession::open_snapshot(&file.content, Box::new(blobs.clone()), ActorId::random()).map_err(|error| format!("invalid-file: {error}"))?;
+    let loaded = kition_kit::kdm::Replica::load(kition_scene_kdm::schema(), &file.content, ActorId::random()).map_err(|error| match error {
+        kition_kit::kdm::KdmError::NewerSchema { .. } => format!("too-new: {error}"),
+        other => format!("damaged: {other}"),
+    })?;
+    // Assets a session of this process still holds come as the host's store would hand them over
+    // (a geometry's parts list first, then the parts it names).
+    loop {
+        let missing: Vec<String> =
+            read::asset_hashes(&loaded, blobs).into_iter().filter(|hash| kition_kit::session::BlobSource::get(blobs, hash).is_none()).collect();
+        let found: Vec<(String, std::sync::Arc<[u8]>)> =
+            missing.into_iter().filter_map(|hash| kition_scene_kdm::blobs::recall(&hash).map(|bytes| (hash, bytes))).collect();
+        if found.is_empty() {
+            break;
+        }
+        for (hash, bytes) in found {
+            blobs.insert(&hash, &bytes)?;
+        }
+    }
+    let replica = KitSession::from_replica(loaded, Box::new(blobs.clone())).map_err(|error| format!("damaged: {error}"))?;
     let doc_id = replica.replica().doc_id().to_string();
     if file.meta.doc_id != doc_id {
-        return Err(format!("invalid-file: damaged: meta.json names document {}, the content {doc_id}", file.meta.doc_id));
+        return Err(format!("damaged: meta.json names document {}, the content {doc_id}", file.meta.doc_id));
     }
     Ok((file, replica))
 }
@@ -1326,18 +1364,20 @@ mod web {
             self.0.trace_merge(sums).map(|value| value.to_string()).map_err(|error| JsError::new(&error))
         }
 
-        /// The scene as it is now, as file bytes, for workers to open, as a save writes them
-        /// (nothing is marked saved). The file holds no current frame: the render dialog
-        /// gives the workers the frame it shows.
+        /// The scene as it is now, as a package for workers to open (`save_package`: a worker is
+        /// its own engine and holds no asset, so the file carries the meshes' and images' bytes;
+        /// nothing is marked saved). The file holds no current frame: the render dialog gives the
+        /// workers the frame it shows.
         #[wasm_bindgen(js_name = traceSnapshot)]
         pub fn trace_snapshot(&mut self) -> Result<Vec<u8>, JsError> {
-            self.0.save_file(None).map_err(|error| JsError::new(&error))
+            self.0.save_package().map_err(|error| JsError::new(&error))
         }
 
-        /// An image's encoded bytes by hash (empty when the scene has no such image).
+        /// An image's encoded bytes by its id (`kition-asset:<sha256>`; empty when the scene has no
+        /// such image).
         #[wasm_bindgen(js_name = imageBytes)]
-        pub fn image_bytes(&self, hash: &str) -> Vec<u8> {
-            self.0.scene().image(hash).map(|image| image.bytes.to_vec()).unwrap_or_default()
+        pub fn image_bytes(&self, id: &str) -> Vec<u8> {
+            crate::image_hash(id).ok().and_then(|hash| self.0.scene().image(&hash).map(|image| image.bytes.to_vec())).unwrap_or_default()
         }
 
         /// One frame of the GPU viewport as JSON: view, objects, materials, lights, overlays.
@@ -1379,8 +1419,8 @@ mod web {
         }
 
         #[wasm_bindgen(js_name = imagePreview)]
-        pub fn image_preview(&self, hash: &str, side: u32) -> Vec<u8> {
-            crate::image_preview(self.0.scene(), hash, side).unwrap_or_default()
+        pub fn image_preview(&self, id: &str, side: u32) -> Vec<u8> {
+            crate::image_preview(self.0.scene(), id, side).unwrap_or_default()
         }
     }
 }

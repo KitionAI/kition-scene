@@ -49,7 +49,7 @@ export function TextureSlot({ material, info, slot, label }: { material: SceneMa
   const { host, run, report, t } = useKitEditor()
   const readOnly = useReadOnly()
   const hash = (slot === 'baseColor' ? material.baseColorTexture : slot === 'normal' ? material.normalTexture : material.metallicRoughnessTexture) ?? null
-  const image = hash ? info.images.find((item) => item.hash === hash) : undefined
+  const image = hash ? info.images.find((item) => item.asset === hash) : undefined
   const url = useImageUrl(hash)
   const choose = async () => {
     try {

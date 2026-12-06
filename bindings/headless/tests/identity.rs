@@ -2,8 +2,8 @@
 //! through the real `kition-scene` process: a `.kscene` embeds its replica as the document's
 //! content (`content.json`, the state with no history, `docs/architecture.md` section 7.5), so a
 //! byte copy of a file is the same document. A host reads the identity a file carries without parsing the scene, and forks a file
-//! into a new document: a new docId, the same objects, ids and values, no history, only the blobs
-//! the scene references, and nothing of a person's session (a `.kscene` holds no editor state).
+//! into a new document: a new docId, the same objects, ids and values, no history, no asset bytes
+//! (the host keeps them), and nothing of a person's session (a `.kscene` holds no editor state).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -14,15 +14,11 @@ use kition_kit::KitDocument;
 use kition_kit_host::{ClientError, HeadlessKit, LaunchOptions};
 use kition_scene_kit::SceneDocument;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 const LIMIT: Duration = Duration::from_secs(30);
 
 /// The name of an object deleted before the save: in the first save, in neither file.
 const SECRET: &str = "SECRET-DELETED-BEFORE-THE-FORK";
-
-/// A blob no object references (another program left it in the file).
-const STRAY: &[u8] = b"bytes no object of the scene references";
 
 fn workspace(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("kition-scene-identity-{name}-{}", std::process::id()));
@@ -37,12 +33,8 @@ async fn launch(dir: &Path) -> HeadlessKit {
     HeadlessKit::launch(options).await.unwrap()
 }
 
-fn sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 /// A scene saved twice: first with two more cubes, one named [`SECRET`], then with that cube
-/// deleted; then a stray blob added to the file.
+/// deleted.
 fn scene() -> Vec<u8> {
     let mut doc = SceneDocument::create("Plan.kscene", 320, 180).unwrap();
     doc.execute("object.addCube", json!({ "name": "Kept", "location": [3, 0, 0] })).unwrap();
@@ -52,9 +44,7 @@ fn scene() -> Vec<u8> {
     doc.execute("edit.delete", json!({ "objects": [SECRET] })).unwrap();
     let saved = doc.save_file(None).unwrap();
     assert!(holds(&kition_scene_kscene::read(&first).unwrap().content, SECRET), "the control: the first save holds the name");
-    let mut parts = kition_scene_kscene::read(&saved).unwrap();
-    parts.blobs.push((sha256(STRAY), STRAY.to_vec()));
-    kition_scene_kscene::write(&parts).unwrap()
+    saved
 }
 
 /// Every object of the scene with its fields, by id: what must be equal in a fork.
@@ -117,24 +107,21 @@ async fn a_scene_tells_its_identity_and_forks_into_a_new_document_without_histor
     assert_ne!(draft["documentId"], state["documentId"], "{draft}");
     kit.request("file.close", json!({ "documentId": state["documentId"] }), LIMIT).await.unwrap();
 
-    // The fork's file: the referenced blobs and no others, and nothing of a person's session.
+    // The fork's file: the content and what identifies it, no asset bytes, and nothing of a
+    // person's session.
     let fork_bytes = std::fs::read(dir.join("Fork.kscene")).unwrap();
     let (source, forked) = (kition_scene_kscene::read(&source_bytes).unwrap(), kition_scene_kscene::read(&fork_bytes).unwrap());
     let entries =
         |bytes: &[u8]| zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap().file_names().map(str::to_owned).collect::<Vec<_>>();
     for name in entries(&fork_bytes) {
-        assert!(["mimetype", "meta.json", "content.json"].contains(&name.as_str()) || name.starts_with("blobs/"), "the fork's file holds {name}");
+        assert!(["mimetype", "meta.json", "content.json"].contains(&name.as_str()), "the fork's file holds {name}");
     }
     assert_eq!(forked.meta.doc_id, fork_id, "meta.json's docId is the fork's");
     assert_eq!(forked.meta.schema_version, source.meta.schema_version);
     let content = String::from_utf8(forked.content.clone()).unwrap();
     assert!(content.starts_with(&format!("{{\"kdm\":1,\"kit\":\"kit.scene\",\"docId\":\"{fork_id}\",")), "the fork's content names the fork");
     assert!(!content.contains("\"version\"") && !content.contains("\"lineage\""), "the fork's content holds no version");
-    let stray = sha256(STRAY);
-    assert!(source.blobs.iter().any(|(hash, _)| *hash == stray));
-    let referenced: Vec<_> = source.blobs.iter().filter(|(hash, _)| *hash != stray).cloned().collect();
-    assert!(!referenced.is_empty(), "the cubes' meshes are blobs");
-    assert_eq!(forked.blobs, referenced, "the blobs the scene references, and no others");
+    assert!(content.contains("kition-asset:"), "the cubes' meshes are asset references");
 
     // The fork edits, saves and opens again as any scene, under its own id.
     let mut opened = SceneDocument::open("Fork.kscene", &fork_bytes).unwrap();
@@ -176,10 +163,9 @@ async fn an_unsaved_scene_has_no_identity_and_bytes_that_are_no_scene_are_refuse
     // Bytes that are not a scene, and a scene whose replica is damaged, are refused, never
     // answered with no identity.
     std::fs::write(dir.join("Text.kscene"), b"words a person wrote elsewhere").unwrap();
-    let damaged = kition_scene_kscene::File {
-        meta: kition_scene_kscene::Meta { kdm: 1, schema_version: 1, doc_id: "damaged".into() },
+    let damaged = kition_scene_kscene::Container {
+        meta: kition_scene_kscene::Meta { kdm: 1, schema_version: 1, doc_id: "damaged".into(), ..Default::default() },
         content: b"not a replica".to_vec(),
-        blobs: Vec::new(),
         extra: Vec::new(),
     };
     std::fs::write(dir.join("Damaged.kscene"), kition_scene_kscene::write(&damaged).unwrap()).unwrap();

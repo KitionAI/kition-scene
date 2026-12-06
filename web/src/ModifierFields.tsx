@@ -124,7 +124,7 @@ export function DisplaceImageFields({ object, info, modifier, index }: Props) {
   const readOnly = useReadOnly()
   const run = useRun()
   const hash = typeof modifier.image === 'string' ? modifier.image : null
-  const image = hash ? info.images.find((item) => item.hash === hash) : undefined
+  const image = hash ? info.images.find((item) => item.asset === hash) : undefined
   const url = useImageUrl(hash)
   const choose = async () => {
     try {

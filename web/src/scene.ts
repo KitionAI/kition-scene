@@ -231,7 +231,7 @@ export type SceneMaterial = {
   metallic: number
   roughness: number
   users: number
-  /** Image hashes in the material's slots. */
+  /** The ids of the images in the material's slots (`kition-asset:<sha256>`). */
   baseColorTexture?: string | null
   metallicRoughnessTexture?: string | null
   normalTexture?: string | null
@@ -244,8 +244,11 @@ export type SceneMaterial = {
   shader?: number | null
 }
 
-/** An image the scene keeps for its materials. */
-export type SceneImage = { hash: string; name: string; format: string; bytes: number; materials: number[] }
+/**
+ * An image the scene keeps for its materials: its asset reference (`KitModel` M30; `asset` is the
+ * image's id, `kition-asset:<sha256>`) and the kit's description beside it.
+ */
+export type SceneImage = { asset: string; mime: string; name: string; size: number; format: string; materials: number[] }
 
 /** One field of Adjust Last Operation's panel: a parameter of the last operation, as its command describes it. */
 export type OperationField = {

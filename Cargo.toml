@@ -35,6 +35,8 @@ kition-kit-server = { git = "https://github.com/KitionAI/kition-sdk", rev = "108
 kition-kit-host = { git = "https://github.com/KitionAI/kition-sdk", rev = "108e3509e1566a0ea48cb5518701f72d399af4bc" }
 # The kits' MCP server's tools (the library `kition mcp` serves), for the headless kit's end-to-end tests.
 kition-kits = { git = "https://github.com/KitionAI/kition-sdk", rev = "108e3509e1566a0ea48cb5518701f72d399af4bc" }
+# The Kition document file (KitModel M25 to M27), the `.kscene` file's container.
+kition-container = { git = "https://github.com/KitionAI/kition-sdk", rev = "108e3509e1566a0ea48cb5518701f72d399af4bc" }
 
 # foundation
 glam = { version = "0.30", default-features = false, features = ["std", "serde"] }

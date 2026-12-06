@@ -153,16 +153,32 @@ fn the_scene_in_memory_is_the_scene_its_saved_file_opens_as() {
     assert!(found.is_empty(), "{} mismatches", found.len());
 }
 
-/// The same check on the released files the repository keeps (`tests/fixtures/released-*.kscene`,
-/// written by earlier versions): open, save and open again, then a move, a material change and a
-/// face extruded on each one's first mesh.
-#[test]
-fn released_files_in_memory_are_what_their_saved_files_open_as() {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+/// The `.kscene` files the repository keeps (`conformance/`, the cases' inputs and
+/// `web/public/sample/`: packages the kit wrote), sorted.
+fn committed_files() -> Vec<std::path::PathBuf> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut found = Vec::new();
-    let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().filter_map(Result::ok).map(|entry| entry.path()).collect();
-    files.retain(|path| path.extension().is_some_and(|extension| extension == "kscene"));
-    files.sort();
+    let mut stack: Vec<std::path::PathBuf> = ["conformance", "cases", "web/public/sample"].iter().map(|dir| root.join(dir)).collect();
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "kscene") {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// The same check on the files the repository keeps ([`committed_files`]): open, save and open
+/// again, then a move, a material change and a face extruded on each one's first mesh.
+#[test]
+fn committed_files_in_memory_are_what_their_saved_files_open_as() {
+    let mut found = Vec::new();
+    let files = committed_files();
     for path in &files {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let mut doc = SceneDocument::open(NAME, &std::fs::read(path).unwrap()).unwrap();
@@ -197,12 +213,12 @@ fn released_files_in_memory_are_what_their_saved_files_open_as() {
     for line in &found {
         eprintln!("MISMATCH {line}");
     }
-    eprintln!("saved: {} mismatches over {} released files", found.len(), files.len());
+    eprintln!("saved: {} mismatches over {} committed files", found.len(), files.len());
     assert!(found.is_empty(), "{} mismatches", found.len());
 }
 
 /// The derived values (`model.derived`: each mesh's `topology` and `bounds`) after each
-/// step and on each released file equal those of its saved file opened again: the premise guard
+/// step and on each committed file equal those of its saved file opened again: the premise guard
 /// keeps the values read from the document the kit holds as `before` and compares those read from
 /// a file another program saved, so a difference would read as others' change of `~topology` and
 /// refuse every write by element index on that mesh.
@@ -224,17 +240,14 @@ fn derived_values_in_memory_are_those_of_the_saved_file() {
     }
     let values = derived(&doc);
     assert!(values.as_array().unwrap().iter().any(|object| object["values"]["topology"].is_string()), "{values}");
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
-    let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().filter_map(Result::ok).map(|entry| entry.path()).collect();
-    files.retain(|path| path.extension().is_some_and(|extension| extension == "kscene"));
-    files.sort();
+    let files = committed_files();
     for path in &files {
         let mut doc = SceneDocument::open(NAME, &std::fs::read(path).unwrap()).unwrap();
-        check(&path.file_name().unwrap().to_string_lossy(), &mut doc);
+        check(&path.to_string_lossy(), &mut doc);
     }
     for line in &found {
         eprintln!("MISMATCH {line}");
     }
-    eprintln!("saved: {} derived mismatches over {} commands and {} released files", found.len(), steps().len(), files.len());
+    eprintln!("saved: {} derived mismatches over {} commands and {} committed files", found.len(), steps().len(), files.len());
     assert!(found.is_empty(), "{} mismatches", found.len());
 }

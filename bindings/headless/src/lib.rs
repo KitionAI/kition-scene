@@ -7,9 +7,10 @@ use kition_kit::kdm::{ActorId, Replica, Schema};
 use kition_kit_server::{ErrorReason, RpcError};
 
 /// Where a `.kscene` file keeps the scene's replica (`docs/architecture.md` section 7.5): `content.json`,
-/// the document's content (its state, no history). A fork's file holds
-/// the copy's content there, `meta.json`'s docId the copy's, and the blobs that copy's state
-/// references; nothing else (a `.kscene` holds no editor state).
+/// the document's content (its state, no history), naming its meshes and images by asset
+/// references (the host keeps their bytes). A fork's file holds the copy's content there and
+/// `meta.json`'s docId the copy's; entries the file had beside them stay (a package's `assets/`);
+/// nothing else (a `.kscene` holds no editor state and no asset bytes of its own).
 pub struct SceneFiles;
 
 fn unsupported(error: impl std::fmt::Display) -> RpcError {
@@ -31,12 +32,10 @@ impl kition_headless::EmbeddedReplica for SceneFiles {
     }
 
     /// `file` holding `snapshot`'s content as `content.json` (its state alone, so none of the
-    /// source's history stays), `meta.json`'s docId the snapshot's, and only the blobs the snapshot's state references, as a save writes them.
+    /// source's history stays) and `meta.json`'s docId the snapshot's, as a save writes them.
     fn replace(&self, file: &[u8], snapshot: &[u8]) -> Result<Vec<u8>, RpcError> {
         let mut parts = kition_scene_kscene::read(file).map_err(unsupported)?;
         let replica = Replica::load(kition_scene_kdm::schema(), snapshot, ActorId::random()).map_err(unsupported)?;
-        let referenced = kition_scene_kdm::read::file_blob_hashes(&replica);
-        parts.blobs.retain(|(hash, _)| referenced.contains(hash));
         parts.meta.doc_id = replica.doc_id().to_string();
         parts.meta.schema_version = replica.schema().schema_version;
         parts.content = replica.content_snapshot().map_err(unsupported)?;

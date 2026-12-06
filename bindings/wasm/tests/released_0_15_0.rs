@@ -1,7 +1,9 @@
-//! Multires recovery and physics motors share one scene: `fixtures/released-0.15.0.kscene`, the scene
-//! `create-released-0.15.0.mjs` builds as a current `.kscene` (nothing was released; the name is
-//! the fixture's history).
+//! Multires recovery and physics motors share one scene: a sculpted multiresolution cube that is a
+//! rigid body ([`scenes::sculpted_rigid_cube`], built with the kit's commands and opened from its
+//! saved package).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+
+mod scenes;
 
 use kition_kit::KitDocument;
 use kition_scene_kit::SceneDocument;
@@ -38,7 +40,7 @@ fn same_surface(a: &Mesh, b: &Mesh) {
     actual.sort();
     expected.sort();
     assert_eq!(actual, expected, "recovery preserves oriented face topology");
-    assert!(a.has_uvs() && b.has_uvs(), "the released sculpt retains per-corner UVs");
+    assert!(a.has_uvs() && b.has_uvs(), "the sculpt retains per-corner UVs");
     for (face_index, face) in a.faces.iter().enumerate() {
         let mapped: Vec<_> = face.iter().map(|vertex| mapping[*vertex as usize]).collect();
         let (other_index, other) = b.faces.iter().enumerate().find(|(_, other)| cycle(other) == cycle(&mapped)).unwrap();
@@ -56,11 +58,11 @@ fn cube_world_x(doc: &SceneDocument) -> f64 {
 }
 
 #[test]
-fn recovering_a_released_sculpt_keeps_its_motor_and_rebuilds_derived_physics() {
-    let mut doc = SceneDocument::open("Released.kscene", include_bytes!("fixtures/released-0.15.0.kscene")).unwrap();
+fn recovering_a_sculpt_keeps_its_motor_and_rebuilds_derived_physics() {
+    let mut doc = scenes::sculpted_rigid_cube();
     let original = cube_mesh(&doc);
     assert_eq!((original.positions.len(), original.faces.len(), multires::levels(&original)), (26, 24, 1));
-    assert!(original.has_uvs(), "the released fixture must exercise UV preservation");
+    assert!(original.has_uvs(), "the scene must exercise UV preservation");
     let finest = multires::evaluate(&original, 1);
     let body = doc.scene().object_named("Cube").unwrap().physics.clone();
     run(&mut doc, "object.addEmpty", json!({"name": "Motor"}));
@@ -74,7 +76,7 @@ fn recovering_a_released_sculpt_keeps_its_motor_and_rebuilds_derived_physics() {
     run(&mut doc, "physics.bake", json!({}));
     run(&mut doc, "frame.set", json!({"frame": 12}));
     let position = cube_world_x(&doc);
-    assert!(position < -0.4, "the motor must drive the released body");
+    assert!(position < -0.4, "the motor must drive the body");
 
     run(&mut doc, "multires.unsubdivide", json!({"object": "Cube"}));
     let recovered = cube_mesh(&doc);
@@ -85,7 +87,7 @@ fn recovering_a_released_sculpt_keeps_its_motor_and_rebuilds_derived_physics() {
     assert_eq!(doc.inspect().unwrap()["physics"]["state"], "baking", "geometry recovery must invalidate the old bake");
 
     run(&mut doc, "edit.undo", json!({}));
-    assert_eq!(cube_mesh(&doc), original, "one undo restores the complete released sculpt");
+    assert_eq!(cube_mesh(&doc), original, "one undo restores the complete sculpt");
     assert_eq!(doc.scene().object_named("Cube").unwrap().physics, body);
     assert_eq!(doc.scene().object_named("Motor").unwrap().physics, motor);
     run(&mut doc, "edit.redo", json!({}));

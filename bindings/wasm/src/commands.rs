@@ -116,7 +116,7 @@ fn modifier_settings() -> Vec<(&'static str, Value)> {
         ("midLevel", s::number("displace: the value that does not move (0.5)")),
         ("direction", s::choice("displace: where to push", &["normal", "x", "y", "z"])),
         ("noiseScale", s::number("displace: noise feature size in metres; 0 pushes every vertex alike")),
-        ("image", s::string("displace: an image's hash (from image.add) whose brightness pushes; null for none")),
+        ("image", s::string("displace: an image's id (`kition-asset:<sha256>`, from image.list or inspect) whose brightness pushes; null for none")),
         (
             "coordinates",
             s::choice("displace: where the image is looked up (local: -1 to 1 in object axes covers it once)", &["local", "global", "uv"]),
@@ -1674,7 +1674,11 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
             if key == "type" || key == "object" || !known.contains(key) {
                 continue;
             }
-            let setting = if DEGREE_SETTINGS.contains(&key.as_str()) {
+            let setting = if key == "image"
+                && let Some(id) = setting.as_str()
+            {
+                json!(crate::image_hash(id)?)
+            } else if DEGREE_SETTINGS.contains(&key.as_str()) {
                 let degrees =
                     setting.as_f64().filter(|value| value.is_finite()).ok_or_else(|| bad(format!("`{key}` must be a number of degrees")))?;
                 json!(degrees.to_radians())
@@ -1704,10 +1708,10 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
             }
             fields.insert("object".into(), json!(id));
         }
-        if let Some(Value::String(hash)) = given.get("image")
-            && scene.image(hash).is_none()
+        if let Some(Value::String(id)) = given.get("image")
+            && scene.image(&crate::image_hash(id)?).is_none()
         {
-            return Err(format!("not-found: no image {hash}"));
+            return Err(format!("not-found: no image {id}"));
         }
         if let Some(tag) = tag {
             fields.insert("type".into(), tag);
@@ -1727,6 +1731,10 @@ pub fn modifier_json(modifier: &Modifier) -> Value {
             if let Some(radians) = fields.get(*key).and_then(Value::as_f64) {
                 fields.insert((*key).into(), json!((radians.to_degrees() * 1000.0).round() / 1000.0));
             }
+        }
+        if let Some(Value::String(hash)) = fields.get("image") {
+            let id = crate::image_id(hash);
+            fields.insert("image".into(), Value::String(id));
         }
         if matches!(fields.get("type").and_then(Value::as_str), Some("boolean" | "shrinkwrap" | "lattice"))
             && let Some(operand) = fields.remove("object")

@@ -14,7 +14,9 @@
  *   ([`ImagesUnavailable`]): the bytes never go into the scene instead.
  * - The engine draws them itself, so it is handed the bytes of those it names and lacks (a
  *   collaborator's mesh parts and images), read from the host a few at a time and handed over in
- *   batches (`wantedAssets`, then `addAssets`; not an edit, so a viewer takes them too).
+ *   batches (`wantedAssets`, then `addAssets`; not an edit, so a viewer takes them too). A mesh of
+ *   several parts is named by its parts list, an asset whose bytes name the parts: the list
+ *   comes first, then the parts it names.
  *
  * The host and the engine come in as plain functions, so this module runs without a browser.
  */
@@ -162,15 +164,24 @@ export class SceneAssets {
       if (bytes.byteLength && (await this.store.put(bytes, mime, name).catch(() => null)) === ref) this.kept.add(ref)
     })
     let took = false
-    const wanted = await this.engine.wanted().catch(() => [] as string[])
-    for (let start = 0; start < wanted.length; start += PER_BATCH) {
-      const read = await inTurns(wanted.slice(start, start + PER_BATCH), AT_ONCE, async (ref): Promise<Array<{ ref: string; bytes: Uint8Array }>> => {
-        const asset = await this.store.get(ref).catch(() => null)
-        return asset ? [{ ref, bytes: new Uint8Array(asset.bytes) }] : []
-      })
-      const found = read.flat()
-      for (const { ref } of found) this.kept.add(ref)
-      if (found.length && (await this.engine.give(assetBundle(found)).catch(() => false))) took = true
+    // A mesh's parts list comes first and names its parts: ask again while new bytes came.
+    const asked = new Set<string>()
+    for (;;) {
+      const wanted = (await this.engine.wanted().catch(() => [] as string[])).filter((ref) => !asked.has(ref))
+      if (!wanted.length) break
+      for (const ref of wanted) asked.add(ref)
+      let came = false
+      for (let start = 0; start < wanted.length; start += PER_BATCH) {
+        const read = await inTurns(wanted.slice(start, start + PER_BATCH), AT_ONCE, async (ref): Promise<Array<{ ref: string; bytes: Uint8Array }>> => {
+          const asset = await this.store.get(ref).catch(() => null)
+          return asset ? [{ ref, bytes: new Uint8Array(asset.bytes) }] : []
+        })
+        const found = read.flat()
+        for (const { ref } of found) this.kept.add(ref)
+        if (found.length) came = true
+        if (found.length && (await this.engine.give(assetBundle(found)).catch(() => false))) took = true
+      }
+      if (!came) break
     }
     return took
   }

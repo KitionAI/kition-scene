@@ -1,7 +1,7 @@
 format: 1
 id: scene.animation.limits/reference-and-round-trip
 feature: scene.animation.limits
-intent: Independent frame and value bounds match the recording, including influence, ranges and modifier order; settings survive undo, action tweaking and saved files, also in a scene opened from a .kscene with NLA tracks (the released-0.13.0.kscene fixture, a current .kscene despite its name).
+intent: Independent frame and value bounds match the recording, including influence, ranges and modifier order; settings survive undo, action tweaking and saved files, also in a scene with NLA tracks built with the kit's commands and opened from its saved package (two_strips in bindings/wasm/tests/scenes/mod.rs).
 layer: gate
 dimension: fidelity
 source:
@@ -9,7 +9,6 @@ source:
   from: crates/engine/model/tests/fixtures/nla-groups-reference.json
   license: owned
 input:
-  - repo:bindings/wasm/tests/fixtures/released-0.13.0.kscene
   - repo:crates/engine/model/tests/fixtures/nla-groups-cases.json
 steps:
   - cargo-test: { package: kition-scene-model, test: nla_groups_reference }

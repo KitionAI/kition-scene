@@ -76,11 +76,11 @@ fn images_go_into_material_slots_and_the_file() {
 
     // Saved and reopened, the image is still there; cleared, it goes.
     let reopened = doc.reopen("t.kscene").unwrap();
-    assert_eq!(reopened.inspect().unwrap()["images"][0]["hash"], set["image"]);
+    assert_eq!(reopened.inspect().unwrap()["images"][0]["asset"], set["image"]);
     run(&mut doc, "material.setTexture", json!({ "material": "Material", "clear": true }));
     assert_eq!(doc.inspect().unwrap()["images"], json!([]));
     run(&mut doc, "edit.undo", json!({}));
-    assert_eq!(doc.inspect().unwrap()["images"][0]["hash"], set["image"]);
+    assert_eq!(doc.inspect().unwrap()["images"][0]["asset"], set["image"]);
 }
 
 #[test]

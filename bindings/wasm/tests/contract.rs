@@ -6,8 +6,8 @@ use kition_scene_kit::SceneDocument;
 use serde_json::{Value, json};
 
 fn starter() -> Vec<u8> {
-    let mut doc = SceneDocument::create("Untitled scene.kscene", 1280, 720).unwrap();
-    doc.save_file(None).unwrap()
+    // A package: the scene it opens as has its meshes with no other session holding them.
+    SceneDocument::create("Untitled scene.kscene", 1280, 720).unwrap().save_package().unwrap()
 }
 
 fn run(doc: &mut SceneDocument, command: &str, params: Value) -> Value {

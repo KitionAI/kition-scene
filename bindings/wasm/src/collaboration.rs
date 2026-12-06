@@ -205,9 +205,7 @@ impl SceneDocument {
                 _ => ("node", "key"),
             };
             if let Ok(v) = replica.get(&owner, field) {
-                // An image's control is named by the hash its asset reference names.
-                let text = if field == "asset" { v.as_str().and_then(asset_hash_of) } else { v.as_str() };
-                let value = text.map(str::to_owned).unwrap_or_else(|| v.to_string());
+                let value = v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string());
                 tags.insert(id.to_string(), format!("{kind}.{value}"));
             }
         }

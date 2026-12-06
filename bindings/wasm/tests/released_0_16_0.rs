@@ -1,7 +1,8 @@
-//! Camera framing and boid simulation share one scene: `fixtures/released-0.16.0.kscene`, the scene
-//! `create-released-0.16.0.mjs` builds as a current `.kscene` (nothing was released; the name is
-//! the fixture's history).
+//! Camera framing and boid simulation share one scene: an emitter and two cameras
+//! ([`scenes::framed_emitter`], built with the kit's commands and opened from its saved package).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+
+mod scenes;
 
 use kition_kit::KitDocument;
 use kition_scene_kit::SceneDocument;
@@ -27,9 +28,9 @@ fn flight(doc: &SceneDocument, cache: &mut particles::Cache) -> Vec<particles::P
 }
 
 #[test]
-fn framing_a_released_emitter_preserves_boid_motion_and_independent_undo() {
-    let mut doc = SceneDocument::open("Released.kscene", include_bytes!("fixtures/released-0.16.0.kscene")).unwrap();
-    // The scene was built at frame 12 (`create-released-0.16.0.mjs`); a file holds no current frame.
+fn framing_an_emitter_preserves_boid_motion_and_independent_undo() {
+    let mut doc = scenes::framed_emitter();
+    // The scene was built at frame 12 ([`scenes::framed_emitter`]); a file holds no current frame.
     run(&mut doc, "frame.set", json!({"frame": 12}));
     let old_camera = camera(&doc);
     let old_system = system(&doc);
@@ -75,7 +76,7 @@ fn framing_a_released_emitter_preserves_boid_motion_and_independent_undo() {
     assert_eq!(system(&doc), boids, "undoing camera framing keeps the boid edit");
     assert_eq!(flight(&doc, &mut cache), flying);
     run(&mut doc, "edit.undo", json!({}));
-    assert_eq!(system(&doc), old_system, "a separate undo restores released Newtonian settings");
+    assert_eq!(system(&doc), old_system, "a separate undo restores the Newtonian settings");
     assert_eq!(camera(&doc), old_camera);
     assert_eq!(flight(&doc, &mut cache), newtonian, "undo also restores the original flight in a reused cache");
     assert_eq!(flight(&doc, &mut particles::Cache::default()), newtonian);

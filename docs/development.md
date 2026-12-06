@@ -58,10 +58,13 @@ software viewport as reference and fallback (`localStorage['kition.scene.gl'] = 
 software one). Rendered shading progressively traces scene lighting in the worker, reusing the
 prepared scene between samples while keeping picking and overlays at full resolution.
 
-A `.kscene` file is a ZIP containing `mimetype`, `meta.json` (format, kit, KDM and schema versions,
-document id), `content.json` (the scene's content, no history: the history stays with the host),
-and, for now, the bytes of the mesh parts and images the scene references under `blobs/` (the
-replica names them as attachments the host's asset store keeps). The view and current frame
+A `.kscene` file is kition-sdk's Kition document file (`kition-container`): `mimetype`,
+`meta.json` (format, kit, KDM and schema versions, document id) and `content.json` (the scene's
+content, no history: the history stays with the host). It holds no asset bytes: meshes and images
+are asset references the host's store keeps. A package (`SceneDocument::save_package`) carries
+them under `assets/<sha256>`; the committed fixtures are packages, made by
+`cargo run -p kition-scene-kit --example conformance -- conformance` and
+`cargo run -p kition-scene-kit --example inputs -- .`. The view and current frame
 are the person's view state (it holds no selection), which the host keeps (Kit UI protocol section 7n), not the file's.
 The engine contract is 2: the scene is a KDM replica.
 

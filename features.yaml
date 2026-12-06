@@ -3,7 +3,6 @@ kit: scene
 updated: "2026-12-04"
 gate_budget_s: 600
 protected:
-  - bindings/wasm/tests/fixtures/released-0.17.0.kscene
   - crates/engine/physics/tests/fixtures/effector-weights-reference.json
   - crates/engine/nodes/tests/fixtures/spline-types-reference.json
   - crates/engine/nodes/tests/fixtures/spline-types-consumers-reference.json
@@ -14,16 +13,13 @@ protected:
   - crates/engine/model/tests/fixtures/sensor-fit-reference.json
   - crates/formats/blend/tests/fixtures/sensor-fit.blend
   - crates/formats/blend/tests/fixtures/sensor-fit-formats.json
-  - bindings/wasm/tests/fixtures/released-0.16.0.kscene
   - crates/engine/particles/tests/fixtures/boids-*.json
   - crates/engine/physics/tests/fixtures/motors-reference.json
-  - bindings/wasm/tests/fixtures/released-0.15.0.kscene
   - crates/engine/model/tests/fixtures/multires-recovery-reference.json
   - crates/render/trace/tests/fixtures/viewport-projections/**
   - crates/engine/model/tests/fixtures/unwrap-*.json
   - crates/engine/model/tests/fixtures/nla-groups-reference.json
   - crates/engine/model/tests/fixtures/nla-groups-move-reference.json
-  - bindings/wasm/tests/fixtures/released-0.13.0.kscene
   - crates/formats/usd/tests/fixtures/usdc/**
 features:
   - id: scene.mesh.smooth-by-angle
@@ -457,7 +453,7 @@ features:
     cases: [scene.platform.common/commands, scene.platform.common/editor]
     since: "2026-12-01"
   - id: scene.file.content-only
-    title: "A .kscene holds the scene's content, not its history: content.json (the KDM content encoding, kition-sdk data model 7.4) and the blobs the state references, no deleted content, no overwritten values, no version, no origins (kition-sdk rule M16b); it opens as the same document alone or on the host's stored replica"
+    title: "A .kscene holds the scene's content, not its history: the shared Kition document file (kition-container) with content.json (the KDM content encoding, kition-sdk data model 7.4) and asset references, no asset bytes (a package carries them under assets/), no deleted content, no overwritten values, no version, no origins (kition-sdk rule M16b); it opens as the same document alone or on the host's stored replica"
     dimension: [platform, data-safety]
     priority: P0
     status: has
@@ -475,7 +471,7 @@ features:
     cases: [scene.review.comments/threads, scene.review.comments/editor]
     since: "2026-12-03"
   - id: scene.collab.geometry-assets
-    title: "Meshes and groomed hair are attachments in parts (kition-asset references the host's asset store keeps), so a change carries references and no geometry bytes, and an edit makes new only the parts it touched: a sculpt stroke on a 200,000-vertex mesh puts a few parts, not the mesh; a peer reads the parts it lacks from the store; the .kscene keeps their bytes for now"
+    title: "Meshes and groomed hair are attachments in parts (kition-asset references the host's asset store keeps), so a change carries references and no geometry bytes, and an edit makes new only the parts it touched: a sculpt stroke on a 200,000-vertex mesh puts a few parts, not the mesh; a peer reads the parts it lacks from the store; the .kscene holds references only (a package carries the bytes)"
     dimension: [collab, performance]
     priority: P1
     status: has

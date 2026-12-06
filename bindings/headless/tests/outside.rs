@@ -659,7 +659,7 @@ async fn fifty_rounds_of_mixed_editing() {
         // delete the object the setup left selected.
         doc.execute("edit.deselectAll", json!({})).unwrap();
     }
-    let bytes = doc.save_file(None).unwrap();
+    let bytes = doc.save_package().unwrap();
     // Per their change and write: rounds, applied, refused necessary, refused false, applied
     // wrongly, failed at the kit (not refused by the guard: the step itself found nothing to act
     // on, nothing written), the refusals' reasons.
@@ -784,13 +784,12 @@ fn kition_scene_kit_pick(doc: &kition_scene_kit::SceneDocument, at: [f64; 3]) ->
 
 /// The median time of an agent's write (dev profile, ten runs each): plain (no `basis`), with
 /// `basis` and nothing changed, after an unrelated change made in the file, and refused after a
-/// change of its target made in the file, on the 8-cube scene and on the repository's largest
-/// real file (`bindings/wasm/tests/fixtures/released-0.12.0.kscene`), and on a 200-cube scene.
+/// change of its target made in the file, on the 8-cube scene, on a lab scene of several kinds of
+/// mesh ([`lab`]) and on a 200-cube scene.
 /// Printed, not asserted.
 #[tokio::test(flavor = "multi_thread")]
 async fn timings_of_a_write() {
-    let large = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../wasm/tests/fixtures/released-0.12.0.kscene")).unwrap();
-    for (name, bytes) in [("8 cubes", scene(CUBES)), ("released-0.12.0.kscene", large), ("200 cubes", scene(200))] {
+    for (name, bytes) in [("8 cubes", scene(CUBES)), ("lab", lab()), ("200 cubes", scene(200))] {
         let f = Fixture::from_bytes(&bytes, CallOptions::default());
         let (details, _) = f.inspect().await;
         let objects = details["objects"].as_array().unwrap();
@@ -912,9 +911,27 @@ async fn c8f8_receipts_in_space() {
     f.shutdown().await;
 }
 
-/// The median time (ten runs each, dev profile) of an agent's write on the 8-cube scene, the
-/// repository's largest real file (`released-0.12.0.kscene`) and a 200-cube scene: plain (no
-/// `basis`); with `basis`, nothing changed; after an unrelated change made in the file; refused
+/// The starter scene with a subdivided sheet above it, a floor that collides, and a head growing
+/// hair: meshes of several sizes, saved as a package (the kit's process has no host to keep their
+/// bytes).
+fn lab() -> Vec<u8> {
+    use kition_kit::KitDocument;
+    let mut doc = scene_doc(0);
+    for (command, params) in [
+        ("object.addGrid", json!({ "name": "Sheet", "xSubdivisions": 20, "ySubdivisions": 20, "size": 2, "location": [0, 0, 2] })),
+        ("object.addPlane", json!({ "name": "Floor", "size": 10 })),
+        ("physics.collision.add", json!({ "objects": "Floor" })),
+        ("object.addUvSphere", json!({ "name": "Head", "location": [3, 0, 2] })),
+        ("particle.add", json!({ "object": "Head", "kind": "hair" })),
+    ] {
+        doc.execute(command, params).unwrap_or_else(|error| panic!("{command}: {error}"));
+    }
+    doc.save_package().unwrap()
+}
+
+/// The median time (ten runs each, dev profile) of an agent's write on the 8-cube scene, a lab
+/// scene of several kinds of mesh ([`lab`]) and a 200-cube scene: plain (no `basis`); with
+/// `basis`, nothing changed; after an unrelated change made in the file; refused
 /// after a change of its target made in the file; by world point after an unrelated move made in
 /// the file (`context.covered` asked); by face index after a vertex move made in the file (the
 /// derived values read for the change set and the premise). And the first write a fresh server
@@ -922,8 +939,7 @@ async fn c8f8_receipts_in_space() {
 /// not asserted.
 #[tokio::test(flavor = "multi_thread")]
 async fn c8f8_timings_of_writes_that_ask_the_kit() {
-    let large = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../wasm/tests/fixtures/released-0.12.0.kscene")).unwrap();
-    for (name, bytes) in [("8 cubes", scene(CUBES)), ("released-0.12.0.kscene", large), ("200 cubes", scene(200))] {
+    for (name, bytes) in [("8 cubes", scene(CUBES)), ("lab", lab()), ("200 cubes", scene(200))] {
         let f = Fixture::from_bytes(&bytes, CallOptions::default());
         let (details, _) = f.inspect().await;
         let objects = details["objects"].as_array().unwrap();

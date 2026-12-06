@@ -4,6 +4,19 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- The `.kscene` file is kition-sdk's Kition document file (`kition-container`, `KitModel` M25 to
+  M27): `meta.json` is written in the shared order, a file is refused as `not-a-scene`, `damaged`
+  or `too-new`, and it holds no asset bytes (no `blobs/` entries; a file with one is damaged).
+  A package (`save_package`) carries the assets its content names under `assets/<sha256>`; the
+  conformance fixtures, the case inputs and the editor's sample are packages, made by the kit's
+  own examples. Files of earlier releases are not read, and the repository keeps none.
+- A mesh or groomed hair of several parts is named by its parts list, an asset whose bytes list
+  the parts' references, so every reference names bytes the host keeps; a session asks for the
+  list, then for its parts.
+- An image's id is its asset reference (`kition-asset:<sha256>`) wherever an agent or the editor
+  sees it: `details.images` lists `{asset, mime, name, size, format, materials}`, texture slots,
+  the world, a Displace modifier and an Image node show the id, and `compositor.setImage`, a
+  Displace modifier's `image` and `node.setValue` on an Image node take it.
 - One form names bytes everywhere (`KitModel` M30): an `Image` record holds its asset reference's
   members (`asset`, `mime`, `name`, `size`) and its `format`, without a separate `hash`, and its
   tool id is its `asset`; the `mesh` and `hair` registers hold the whole buffer's asset reference

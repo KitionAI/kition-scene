@@ -41,7 +41,7 @@ pub fn scene_doc(cubes: usize) -> SceneDocument {
 }
 
 pub fn scene(cubes: usize) -> Vec<u8> {
-    scene_doc(cubes).save_file(None).unwrap()
+    scene_doc(cubes).save_package().unwrap()
 }
 
 /// Sets the file's modification time an hour before its own, so that only its content tells the

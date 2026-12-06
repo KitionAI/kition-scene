@@ -1,6 +1,8 @@
 //! Writes the conformance fixtures (KHP `spec/conformance.md`): `basic.kscene`, a new scene that
 //! `scene_check` finds clean, and one scene per code of `agent/checks.json` on which the check
-//! reports that code, each made from the new scene with the kit's own commands.
+//! reports that code, each made from the new scene with the kit's own commands. Each is a package
+//! (its meshes' and images' bytes beside the content, `assets/<sha256>`): the process that opens a
+//! fixture has no host to keep the assets.
 //!
 //! `cargo run -p kition-scene-kit --example conformance -- conformance`
 
@@ -65,7 +67,7 @@ fn scene(steps: &[(&str, Value)]) -> Result<Vec<u8>, String> {
     for (command, params) in steps {
         doc.execute(command, params.clone()).map_err(|error| format!("{command}: {error}"))?;
     }
-    doc.save_file(None)
+    doc.save_package()
 }
 
 fn main() -> Result<(), String> {
@@ -79,7 +81,7 @@ fn main() -> Result<(), String> {
             let mut doc = SceneDocument::create("Scene.kscene", 1280, 720)?;
             let made = doc.execute("node.newGroup", json!({ "object": "Cube" }))?;
             doc.execute("node.removeNodes", json!({ "nodes": [made.get("output").cloned().unwrap_or_default()] }))?;
-            doc.save_file(None)?
+            doc.save_package()?
         }),
         ("check-emptyMesh.kscene", scene(&[("mesh.setGeometry", json!({ "object": "Cube", "positions": [], "faces": [] }))])?),
         (

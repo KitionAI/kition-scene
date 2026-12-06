@@ -1,7 +1,7 @@
 //! Shrinkwrap, Lattice, Decimate's un-subdivide and planar ways, and Displace with an image
 //! through commands, as the agent and the editor drive them: lattices added, resized, and their
 //! points moved by index and in lattice edit mode; the modifiers set by `operand`; and all of it
-//! kept by the file, including files the released kits wrote.
+//! kept by the file.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 use kition_kit::KitDocument;
@@ -165,32 +165,28 @@ fn shrinkwrap_decimate_and_an_image_displace_through_commands() {
     let bytes = doc.save_file(None).unwrap();
     let back = SceneDocument::open("Mods.kscene", &bytes).unwrap();
     assert_eq!(object(&back, "Ground")["modifiers"][0]["image"], set["image"]);
-    assert!(back.inspect().unwrap()["images"].as_array().is_some_and(|images| images.iter().any(|image| image["hash"] == set["image"])));
+    assert!(back.inspect().unwrap()["images"].as_array().is_some_and(|images| images.iter().any(|image| image["asset"] == set["image"])));
     run(&mut doc, "modifier.setImage", json!({ "object": "Ground", "index": 0, "clear": true }));
     assert!(object(&doc, "Ground")["modifiers"][0]["image"].is_null());
 }
 
 #[test]
-fn released_files_take_lattices_and_the_new_modifiers() {
-    for (name, bytes) in
-        [("0.7.0", &include_bytes!("fixtures/released-0.7.0.kscene")[..]), ("0.8.0", &include_bytes!("fixtures/released-0.8.0.kscene")[..])]
-    {
-        let mut doc = SceneDocument::open("Room.kscene", bytes).unwrap();
-        run(&mut doc, "object.addLattice", json!({ "name": "Cage", "resolution": [2, 3, 2], "scale": [3, 3, 3] }));
-        run(&mut doc, "lattice.movePoints", json!({ "object": "Cage", "points": [11], "offset": [0.2, 0, 0] }));
-        run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "lattice", "operand": "Cage" }));
-        run(&mut doc, "object.addUvSphere", json!({ "name": "Wrapped", "location": [4, 0, 0] }));
-        run(&mut doc, "modifier.add", json!({ "object": "Wrapped", "type": "shrinkwrap", "operand": "Cube" }));
-        run(&mut doc, "modifier.add", json!({ "object": "Wrapped", "type": "decimate", "mode": "unsubdivide", "iterations": 1 }));
-        let saved = doc.save_file(None).unwrap();
-        doc.mark_saved();
-        let back = SceneDocument::open("Room.kscene", &saved).unwrap();
-        let cage = object(&back, "Cage");
-        assert_eq!(cage["lattice"]["resolution"], json!([2, 3, 2]), "{name}");
-        assert_eq!(cage["lattice"]["moved"], json!([11]), "{name}");
-        assert_eq!(object(&back, "Cube")["modifiers"][0]["type"], "lattice", "{name}");
-        let wrapped: Vec<Value> = object(&back, "Wrapped")["modifiers"].as_array().unwrap().clone();
-        assert_eq!((wrapped[0]["type"].as_str(), wrapped[1]["mode"].as_str()), (Some("shrinkwrap"), Some("unsubdivide")), "{name}");
-        assert_eq!(object(&back, "Cube")["dimensions"], object(&doc, "Cube")["dimensions"], "{name}");
-    }
+fn lattices_and_the_new_modifiers_survive_saving() {
+    let mut doc = SceneDocument::create("Room.kscene", 1280, 720).unwrap();
+    run(&mut doc, "object.addLattice", json!({ "name": "Cage", "resolution": [2, 3, 2], "scale": [3, 3, 3] }));
+    run(&mut doc, "lattice.movePoints", json!({ "object": "Cage", "points": [11], "offset": [0.2, 0, 0] }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "lattice", "operand": "Cage" }));
+    run(&mut doc, "object.addUvSphere", json!({ "name": "Wrapped", "location": [4, 0, 0] }));
+    run(&mut doc, "modifier.add", json!({ "object": "Wrapped", "type": "shrinkwrap", "operand": "Cube" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Wrapped", "type": "decimate", "mode": "unsubdivide", "iterations": 1 }));
+    let saved = doc.save_file(None).unwrap();
+    doc.mark_saved();
+    let back = SceneDocument::open("Room.kscene", &saved).unwrap();
+    let cage = object(&back, "Cage");
+    assert_eq!(cage["lattice"]["resolution"], json!([2, 3, 2]));
+    assert_eq!(cage["lattice"]["moved"], json!([11]));
+    assert_eq!(object(&back, "Cube")["modifiers"][0]["type"], "lattice");
+    let wrapped: Vec<Value> = object(&back, "Wrapped")["modifiers"].as_array().unwrap().clone();
+    assert_eq!((wrapped[0]["type"].as_str(), wrapped[1]["mode"].as_str()), (Some("shrinkwrap"), Some("unsubdivide")));
+    assert_eq!(object(&back, "Cube")["dimensions"], object(&doc, "Cube")["dimensions"]);
 }

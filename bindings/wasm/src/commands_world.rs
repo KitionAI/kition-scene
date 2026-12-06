@@ -91,7 +91,7 @@ fn set_image(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
     };
     let Some((bytes, name)) = source else {
         if params.get("rotation").is_some() || params.get("strength").is_some() {
-            return Ok(json!({ "image": doc.scene.world.image }));
+            return Ok(json!({ "image": crate::image_id_value(doc.scene.world.image.as_deref()) }));
         }
         return Err(bad("give `path`, `base64`, `clear`, or a new `rotation` or `strength`"));
     };
@@ -102,5 +102,5 @@ fn set_image(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
     let hash = doc.scene.add_image(image);
     doc.scene.world.image = Some(hash.clone());
     doc.scene.prune_images();
-    Ok(json!({ "image": hash, "width": width, "height": height }))
+    Ok(json!({ "image": crate::image_id(&hash), "width": width, "height": height }))
 }

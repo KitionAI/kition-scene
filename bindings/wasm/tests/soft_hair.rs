@@ -1,7 +1,6 @@
 //! Soft bodies and hair dynamics through commands, as the agent and the editor drive them: the
 //! settings (one undo step each, refused when out of range, saved), a bake that moves a soft
-//! body's mesh and dynamic hair's strands, the bake following hair alone, and a released 0.12.0
-//! file taking both.
+//! body's mesh and dynamic hair's strands, and the bake following hair alone.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 use kition_kit::KitDocument;
@@ -135,21 +134,4 @@ fn hair_dynamics_bake_alone_and_droop() {
     assert!(doc.execute("particle.set", json!({ "object": "Head", "system": "Sparks", "dynamics": true })).is_err());
     run(&mut doc, "particle.set", json!({ "object": "Head", "system": 0, "kind": "emitter" }));
     assert!(doc.inspect().unwrap()["particles"][0].get("dynamics").is_none(), "an emitter drops its hair dynamics");
-}
-
-#[test]
-fn a_released_0_12_0_file_takes_soft_bodies_and_hair_dynamics() {
-    let mut doc = SceneDocument::open("Lab.kscene", include_bytes!("fixtures/released-0.12.0.kscene")).unwrap();
-    run(&mut doc, "physics.softBody.add", json!({ "objects": "Sheet", "goalGroup": "Pin", "goalDefault": 1, "bending": 0.5 }));
-    run(&mut doc, "physics.collision.add", json!({ "objects": "Floor", "damping": 0.3 }));
-    run(&mut doc, "particle.set", json!({ "object": "Head", "dynamics": { "stiffness": 2, "pinStiffness": 0.5 } }));
-    run(&mut doc, "physics.world.set", json!({ "frameEnd": 12 }));
-    assert_eq!(run(&mut doc, "physics.bake", json!({}))["state"], "baked");
-    let back = reopen(&mut doc);
-    let soft = physics_of(&back, "Sheet")["softBody"].clone();
-    assert_eq!((soft["goalGroup"].as_str(), soft["goalDefault"].as_f64(), soft["bending"].as_f64()), (Some("Pin"), Some(1.0), Some(0.5)));
-    assert_eq!(physics_of(&back, "Floor")["collision"]["damping"].as_f64().map(|value| (value * 10.0).round()), Some(3.0));
-    let dynamics = back.inspect().unwrap()["particles"][0]["dynamics"].clone();
-    assert_eq!((dynamics["stiffness"].as_f64(), dynamics["pinStiffness"].as_f64()), (Some(2.0), Some(0.5)));
-    assert_eq!(back.inspect().unwrap()["physics"]["state"], "none", "the bake is never saved");
 }

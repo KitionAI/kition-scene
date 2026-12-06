@@ -27,8 +27,13 @@ fn crowded() -> SceneDocument {
             kition_scene_kdm::write::write_scene(tx, &scene)
         })
         .unwrap();
-    let file = kition_scene_kscene::File {
-        meta: kition_scene_kscene::Meta { kdm: kition_kit::kdm::KDM_VERSION, schema_version: 1, doc_id: replica.doc_id().to_string() },
+    let file = kition_scene_kscene::Container {
+        meta: kition_scene_kscene::Meta {
+            kdm: kition_kit::kdm::KDM_VERSION,
+            schema_version: 1,
+            doc_id: replica.doc_id().to_string(),
+            ..Default::default()
+        },
         content: replica.content_snapshot().unwrap(),
         ..Default::default()
     };

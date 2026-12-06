@@ -84,7 +84,7 @@ impl SceneModel {
 
     /// The attachments the scene names whose bytes the session lacks (the host's asset store has them).
     pub fn missing_assets(&self, replica: &Replica, blobs: &dyn BlobSource) -> Vec<String> {
-        read::asset_hashes(replica).into_iter().filter(|hash| blobs.get(hash).is_none()).collect()
+        read::asset_hashes(replica, blobs).into_iter().filter(|hash| blobs.get(hash).is_none()).collect()
     }
 }
 

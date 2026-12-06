@@ -1,7 +1,9 @@
-//! Spline evaluation and independent effector weights share one scene:
-//! `fixtures/released-0.17.0.kscene`, the scene `create-released-0.17.0.mjs` builds as a current
-//! `.kscene` (nothing was released; the name is the fixture's history).
+//! Spline evaluation and independent effector weights share one scene: a curve node group, a cloth,
+//! a soft body and a wind field ([`scenes::curves_and_bodies`], built with the kit's commands and
+//! opened from its saved package).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+
+mod scenes;
 
 use glam::Vec3;
 use kition_kit::KitDocument;
@@ -40,20 +42,20 @@ fn bake(doc: &mut SceneDocument) {
 }
 
 #[test]
-fn a_released_curve_and_deformable_bodies_keep_independent_settings_and_history() {
-    let mut doc = SceneDocument::open("Released.kscene", include_bytes!("fixtures/released-0.17.0.kscene")).unwrap();
-    // The scene was built at frame 7 (`create-released-0.17.0.mjs`); a file holds no current frame.
+fn a_curve_and_deformable_bodies_keep_independent_settings_and_history() {
+    let mut doc = scenes::curves_and_bodies();
+    // The scene was built at frame 7 ([`scenes::curves_and_bodies`]); a file holds no current frame.
     run(&mut doc, "frame.set", json!({"frame": 7}));
     let curve_before = positions(&doc, "Cube");
     let cloth_rest = positions(&doc, "Cloth");
     let soft_rest = positions(&doc, "Soft");
-    let released_groups = doc.inspect().unwrap()["nodeGroups"].clone();
+    let built_groups = doc.inspect().unwrap()["nodeGroups"].clone();
     assert_eq!((curve_before.len(), cloth_rest.len(), soft_rest.len()), (9, 9, 8));
     let cloth_before = settings(&doc, "Cloth", "cloth");
     let soft_before = settings(&doc, "Soft", "softBody");
     for settings in [&cloth_before, &soft_before] {
         for key in ["all", "gravity", "force", "wind", "vortex", "turbulence", "drag"] {
-            assert_eq!(settings["effectorWeights"][key].as_f64(), Some(1.0), "released settings default {key} to one");
+            assert_eq!(settings["effectorWeights"][key].as_f64(), Some(1.0), "settings default {key} to one");
         }
     }
     bake(&mut doc);
@@ -81,7 +83,7 @@ fn a_released_curve_and_deformable_bodies_keep_independent_settings_and_history(
     run(&mut doc, "node.link", json!({"group":"ReleasedCurves", "from":source, "fromSocket":"Curve", "to":converted, "toSocket":"Curve"}));
     run(&mut doc, "node.link", json!({"group":"ReleasedCurves", "from":converted, "fromSocket":"Curve", "to":output, "toSocket":"Geometry"}));
     let converted_groups = doc.inspect().unwrap()["nodeGroups"].clone();
-    assert_ne!(converted_groups, released_groups);
+    assert_ne!(converted_groups, built_groups);
     assert_positions(&positions(&doc, "Cube"), &curve_before);
     assert_eq!(settings(&doc, "Cloth", "cloth"), cloth_weighted);
     bake(&mut doc);
@@ -91,7 +93,7 @@ fn a_released_curve_and_deformable_bodies_keep_independent_settings_and_history(
     for _ in 0..3 {
         run(&mut doc, "edit.undo", json!({}));
     }
-    assert_eq!(doc.inspect().unwrap()["nodeGroups"], released_groups);
+    assert_eq!(doc.inspect().unwrap()["nodeGroups"], built_groups);
     assert_eq!(positions(&doc, "Cube"), curve_before);
     assert_eq!(settings(&doc, "Cloth", "cloth"), cloth_weighted, "undoing the three node edits retains the weight edit");
     run(&mut doc, "edit.undo", json!({}));

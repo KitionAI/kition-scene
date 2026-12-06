@@ -1,5 +1,7 @@
-//! Sensor-fit commands, GPU projection, atomic failure and previous-release persistence.
+//! Sensor-fit commands, GPU projection, atomic failure and persistence through a saved file.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+
+mod scenes;
 use kition_kit::KitDocument;
 use kition_scene_kit::SceneDocument;
 use kition_scene_model::{Camera, ObjectData, scene::SensorFit};
@@ -17,8 +19,8 @@ fn info(doc: &SceneDocument, name: &str) -> Value {
 }
 
 #[test]
-fn released_cameras_keep_their_auto_frames_and_new_settings_round_trip() {
-    let mut doc = SceneDocument::open("Released.kscene", include_bytes!("fixtures/released-0.16.0.kscene")).unwrap();
+fn saved_cameras_keep_their_auto_frames_and_new_settings_round_trip() {
+    let mut doc = scenes::framed_emitter();
     assert_eq!(kition_scene_kdm::schema().schema_version, 1);
     assert_eq!((doc.scene().render.width, doc.scene().render.height), (200, 320));
     let before = camera(&doc, "Camera");

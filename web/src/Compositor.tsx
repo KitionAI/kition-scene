@@ -118,7 +118,7 @@ export function NodeImage({ node, group, info, disabled }: { node: NodeInfo; gro
       >
         <option value="">{t('noneChoice')}</option>
         {info.images.map((image) => (
-          <option key={image.hash} value={image.hash}>
+          <option key={image.asset} value={image.asset}>
             {image.name}
           </option>
         ))}

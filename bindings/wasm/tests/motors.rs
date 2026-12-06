@@ -1,5 +1,7 @@
 //! Motor settings use the existing physics register, transactions and derived bake lifecycle.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+mod scenes;
+
 use kition_kit::KitDocument;
 use kition_scene_kit::SceneDocument;
 use serde_json::{Value, json};
@@ -109,8 +111,8 @@ fn invalid_motor_edits_are_atomic_including_multi_object_operations() {
 }
 
 #[test]
-fn released_015_file_takes_motor_settings_without_new_kdm_fields() {
-    let mut doc = SceneDocument::open("Released.kscene", include_bytes!("fixtures/released-0.15.0.kscene")).unwrap();
+fn a_sculpted_rigid_body_takes_motor_settings_without_new_kdm_fields() {
+    let mut doc = scenes::sculpted_rigid_cube();
     let original = doc.scene().object_named("Cube").unwrap().data.clone();
     run(&mut doc, "object.addEmpty", json!({"name":"Motor"}));
     run(

@@ -1,6 +1,6 @@
 //! The NLA and F-curve modifiers through commands, as the agent and the editor drive them: push
 //! down, strips and their settings, tweak mode, modifiers on a channel; each command one undo
-//! step, everything surviving a save, and a released 0.11.0 file taking them.
+//! step, everything surviving a save.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 use kition_kit::KitDocument;
@@ -174,25 +174,4 @@ fn modifiers_reshape_a_channel_and_survive_saving() {
     assert!((at(&mut doc, 16.0)[0] - 2.0).abs() < 1e-4, "without cycles the curve holds");
     run(&mut doc, "edit.undo", json!({}));
     assert!((at(&mut doc, 16.0)[0] - 3.0).abs() < 1e-4);
-}
-
-#[test]
-fn a_released_0_11_0_file_takes_tracks_and_modifiers() {
-    let mut doc = SceneDocument::open("Room.kscene", include_bytes!("fixtures/released-0.11.0.kscene")).unwrap();
-    run(&mut doc, "nla.addStrip", json!({ "object": "Ball", "action": "Rise", "start": 31 }));
-    run(&mut doc, "nla.setStrip", json!({ "object": "Ball", "track": 0, "strip": 0, "extrapolation": "nothing", "blendIn": 5 }));
-    run(&mut doc, "nla.pushDown", json!({ "object": "Cube" }));
-    let cube = object(&doc.inspect().unwrap(), "Cube")["id"].as_u64().unwrap();
-    run(&mut doc, "nla.tweak", json!({ "object": "Cube", "track": 0, "strip": 0 }));
-    run(&mut doc, "graph.addModifier", json!({ "target": cube, "property": "location", "index": 2, "type": "noise", "strength": 0.5 }));
-    run(&mut doc, "nla.tweakExit", json!({ "object": "Cube" }));
-    let mut back = reopen(&mut doc);
-    let inspected = back.inspect().unwrap();
-    assert_eq!(object(&inspected, "Ball")["nla"]["tracks"][0]["strips"][0]["blendIn"], 5.0);
-    assert_eq!(object(&inspected, "Cube")["nla"]["tracks"][0]["strips"][0]["action"], "CubeAction");
-    assert_eq!(inspected["animation"]["actions"].as_array().unwrap().len(), 2);
-    run(&mut back, "frame.set", json!({ "frame": 36 }));
-    let inspected = back.inspect().unwrap();
-    let ball = &object(&inspected, "Ball")["location"];
-    assert!(number(&ball[2]) > 0.0 && number(&ball[2]) < 2.0, "the ball rises, blending in: {ball}");
 }

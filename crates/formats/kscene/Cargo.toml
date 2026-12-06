@@ -1,6 +1,6 @@
 [package]
 name = "kition-scene-kscene"
-description = "The .kscene file: a ZIP of the scene's content (the KDM content encoding, content.json), its blobs and its metadata."
+description = "The .kscene file: kition-sdk's Kition document file (kition-container) for the scene's format, and the assets a package carries beside it."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,5 +11,9 @@ publish = false
 workspace = true
 
 [dependencies]
+kition-container = { workspace = true }
+kition-kit = { workspace = true }
+
+[dev-dependencies]
 serde_json = { workspace = true }
 zip = { workspace = true }

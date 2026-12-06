@@ -20,7 +20,7 @@ fn scene_with(setup: &[(&str, Value)]) -> Vec<u8> {
     for (command, params) in setup {
         doc.execute(command, params.clone()).unwrap_or_else(|error| panic!("{command}: {error}"));
     }
-    doc.save_file(None).unwrap()
+    doc.save_package().unwrap()
 }
 
 fn step(command: &str, params: Value) -> Value {
@@ -433,7 +433,7 @@ async fn a_matte_pick_holds_what_is_under_the_point() {
     let made = doc.execute("compositor.new", json!({})).unwrap();
     let group = made["group"].clone();
     let crypto = doc.execute("node.addNode", json!({ "group": group, "kind": "cryptomatte" })).unwrap()["node"].clone();
-    let bytes = doc.save_file(None).unwrap();
+    let bytes = doc.save_package().unwrap();
     let (cube, c1) = (id_of(&bytes, "Cube"), id_of(&bytes, "C1"));
     let pick = step("compositor.pickMatte", json!({ "group": group, "node": crypto, "x": 0.5, "y": 0.5 }));
     let (answer, _) = after(&bytes, &[("object.translate", json!({ "objects": [cube], "offset": [0, 0, 50] }))], pick.clone(), "Cube").await;

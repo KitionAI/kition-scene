@@ -258,21 +258,3 @@ fn the_armature_modifier_blends_dual_quaternions_on_request() {
     let apart = linear.iter().zip(&kept).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
     assert!(apart > 1e-3, "bending the joint blends differently: {linear:?} and {kept:?}");
 }
-
-#[test]
-fn a_released_090_file_takes_drivers_actions_and_keying_sets() {
-    let mut doc = SceneDocument::open("Room.kscene", include_bytes!("fixtures/released-0.9.0-rig.kscene")).unwrap();
-    run(&mut doc, "keyingSet.new", json!({ "name": "Mine" }));
-    run(&mut doc, "keyingSet.addPaths", json!({ "objects": "Ball" }));
-    run(&mut doc, "animation.insertKey", json!({ "objects": "Ball", "properties": ["location"] }));
-    run(&mut doc, "action.new", json!({ "name": "Bounce", "object": "Ball" }));
-    run(&mut doc, "driver.add", json!({ "object": "Cube", "property": "scale", "index": 0, "expression": "2" }));
-    run(&mut doc, "constraint.add", json!({ "object": "Rig", "bone": "Bone", "type": "stretchTo", "target": "Ball", "volume": "none" }));
-    let back = reopen(&mut doc);
-    let inspected = back.inspect().unwrap();
-    assert_eq!(inspected["animation"]["keyingSets"]["sets"][0]["name"], "Mine");
-    assert_eq!(inspected["animation"]["actions"][0]["name"], "Bounce");
-    assert_eq!(inspected["animation"]["drivers"][0]["expression"], "2");
-    assert!((number(&object(&inspected, "Cube")["scale"][0]) - 2.0).abs() < 1e-5);
-    assert_eq!(object(&inspected, "Rig")["boneConstraints"]["Bone"][0]["type"], "stretchTo");
-}

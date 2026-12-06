@@ -1,8 +1,8 @@
 //! Images are attachments (the kit asset standard): the replica names an image
 //! `kition-asset:<sha256>` with its MIME type and never holds its bytes, so no change and no blob
 //! bundle carries them; the session keeps the bytes, the editor hands it those it lacks from the
-//! host's asset store (`wantedAssets`, `addAsset`), and the `.kscene` file keeps them for now, so a
-//! headless session that opens the file alone still renders and exports them.
+//! host's asset store (`wantedAssets`, `addAsset`). The `.kscene` file holds no bytes either; a
+//! package (`save_package`) carries them for a process that has no store.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::io::Cursor;
@@ -83,11 +83,17 @@ fn an_image_is_a_reference_and_its_bytes_travel_through_the_asset_store() {
     assert!(!peer.dirty(), "taking an attachment's bytes is not an edit");
     assert!(!peer.add_asset(&reference, &png).unwrap(), "a second time changes nothing");
 
-    // The file keeps the bytes for now (a headless session opens it alone), named by their hash.
+    // The file holds the reference and no bytes (KitModel M25): reopened in this process, the
+    // scene finds them where a session of the process keeps them, as in the host's store.
     let file = doc.save_file(Some("Asset.kscene")).unwrap();
     let archive = zip::ZipArchive::new(Cursor::new(file.as_slice())).unwrap();
-    assert!(archive.file_names().any(|name| name == format!("blobs/{hash}")));
+    assert_eq!(archive.file_names().count(), 3, "mimetype, meta.json and content.json");
+    assert!(!file.windows(png.len()).any(|window| window == png.as_slice()), "the file holds no image bytes");
     let reopened = SceneDocument::open("Asset.kscene", &file).unwrap();
     assert!(reopened.wanted_assets().is_empty());
     assert_eq!(reopened.asset_bytes(&reference), png);
+    // A package carries them (`assets/<sha256>`) for a process that has no store.
+    let package = doc.save_package().unwrap();
+    let archive = zip::ZipArchive::new(Cursor::new(package.as_slice())).unwrap();
+    assert!(archive.file_names().any(|name| name == format!("assets/{hash}")));
 }

@@ -44,7 +44,7 @@ export function WorldImageSlot({ info }: { info: SceneInfo }) {
   const { host, run, report, t } = useKitEditor()
   const readOnly = useReadOnly()
   const hash = info.world.image
-  const image = hash ? info.images.find((item) => item.hash === hash) : undefined
+  const image = hash ? info.images.find((item) => item.asset === hash) : undefined
   const url = usePreviewUrl(hash)
   const choose = async () => {
     try {

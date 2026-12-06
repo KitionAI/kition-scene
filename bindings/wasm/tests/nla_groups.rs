@@ -6,9 +6,8 @@ use serde_json::{Value, json};
 fn run(doc: &mut SceneDocument, command: &str, params: Value) -> Value {
     doc.execute(command, params).unwrap_or_else(|e| panic!("{command}: {e}"))
 }
-fn released() -> SceneDocument {
-    SceneDocument::open("Released.kscene", include_bytes!("fixtures/released-0.13.0.kscene")).unwrap()
-}
+mod scenes;
+
 fn cube(doc: &SceneDocument) -> Value {
     doc.inspect().unwrap()["objects"].as_array().unwrap().iter().find(|o| o["name"] == "Cube").unwrap().clone()
 }
@@ -21,8 +20,8 @@ fn near(actual: f64, expected: f64) {
 }
 
 #[test]
-fn released_file_takes_transition_meta_and_round_trip_undo() {
-    let mut doc = released();
+fn two_strips_take_transition_meta_and_round_trip_undo() {
+    let mut doc = scenes::two_strips();
     let before = cube(&doc)["nla"].clone();
     assert_eq!(before["tracks"][0]["strips"].as_array().unwrap().len(), 2);
     near(at(&mut doc, 16.0), 10.0);
@@ -55,7 +54,7 @@ fn released_file_takes_transition_meta_and_round_trip_undo() {
 
 #[test]
 fn limits_are_transactional_and_survive_action_tweaking_and_save() {
-    let mut doc = released();
+    let mut doc = scenes::two_strips();
     run(&mut doc, "nla.tweak", json!({"object":"Cube","track":0,"strip":0}));
     let target = cube(&doc)["id"].clone();
     let params = json!({"target":target,"property":"location","index":0,"type":"limits","minX":3,"maxX":8,"minY":4,"maxY":6});
@@ -81,7 +80,7 @@ fn limits_are_transactional_and_survive_action_tweaking_and_save() {
 
 #[test]
 fn invalid_group_edits_leave_the_document_unchanged() {
-    let mut doc = released();
+    let mut doc = scenes::two_strips();
     run(&mut doc, "nla.addTransition", json!({"object":"Cube","track":0,"strip":0}));
     let before = cube(&doc)["nla"].clone();
     for (command, params) in [
@@ -131,8 +130,13 @@ fn transition_and_group_commands_count_nested_descendants() {
             kition_scene_kdm::write::write_scene(tx, &scene)
         })
         .unwrap();
-    let file = kition_scene_kscene::File {
-        meta: kition_scene_kscene::Meta { kdm: kition_kit::kdm::KDM_VERSION, schema_version: 1, doc_id: replica.doc_id().to_string() },
+    let file = kition_scene_kscene::Container {
+        meta: kition_scene_kscene::Meta {
+            kdm: kition_kit::kdm::KDM_VERSION,
+            schema_version: 1,
+            doc_id: replica.doc_id().to_string(),
+            ..Default::default()
+        },
         content: replica.content_snapshot().unwrap(),
         ..Default::default()
     };
@@ -159,7 +163,7 @@ fn transitions_follow_moved_and_resized_neighbors() {
         )
     }
     let reference: Value = serde_json::from_str(include_str!("../../../crates/engine/model/tests/fixtures/nla-groups-move-reference.json")).unwrap();
-    let mut doc = released();
+    let mut doc = scenes::two_strips();
     run(&mut doc, "nla.setStrip", json!({"object":"Cube","track":0,"strip":1,"start":31}));
     run(&mut doc, "nla.addTransition", json!({"object":"Cube","track":0,"strip":0}));
     assert_eq!(bounds(&doc), reference["states"]["initial"]);
@@ -213,8 +217,13 @@ fn removing_an_action_takes_its_nested_strips_away() {
             kition_scene_kdm::write::write_scene(tx, &scene)
         })
         .unwrap();
-    let file = kition_scene_kscene::File {
-        meta: kition_scene_kscene::Meta { kdm: kition_kit::kdm::KDM_VERSION, schema_version: 1, doc_id: replica.doc_id().to_string() },
+    let file = kition_scene_kscene::Container {
+        meta: kition_scene_kscene::Meta {
+            kdm: kition_kit::kdm::KDM_VERSION,
+            schema_version: 1,
+            doc_id: replica.doc_id().to_string(),
+            ..Default::default()
+        },
         content: replica.content_snapshot().unwrap(),
         ..Default::default()
     };

@@ -70,22 +70,47 @@ impl SceneDocument {
     /// what a host that keeps no asset store of its own hands another session of the scene (an
     /// agent's draft session, a test's peer) through [`Self::add_blobs`] or `openWithReplica`.
     pub fn asset_bundle(&self) -> Vec<u8> {
-        encode_bundle(&self.asset_pairs(read::asset_hashes(self.replica.replica())))
+        encode_bundle(&self.asset_pairs(read::asset_hashes(self.replica.replica(), &self.blobs)))
     }
 
-    fn asset_pairs(&self, hashes: BTreeSet<String>) -> Vec<(String, Arc<[u8]>)> {
+    pub(crate) fn asset_pairs(&self, hashes: BTreeSet<String>) -> Vec<(String, Arc<[u8]>)> {
         hashes.into_iter().filter_map(|hash| self.blobs.get(&hash).map(|bytes| (hash, bytes))).collect()
+    }
+
+    /// The scene as a package: its `.kscene` file with the bytes of every attachment it names that
+    /// this session holds beside the content (`assets/<sha256>`, kition-scene-kscene's [`pack`]),
+    /// for a process with no host to keep the assets (a conformance fixture, a sample, a case
+    /// input). Opening it puts them in the session's store, and a scene opened from a package saves
+    /// as one ([`KitDocument::save`]).
+    ///
+    /// [`pack`]: kition_scene_kscene::pack
+    pub fn save_package(&self) -> Result<Vec<u8>, String> {
+        let mut container = kition_scene_kscene::read(&KitDocument::save(self, None)?).map_err(|error| error.to_string())?;
+        self.pack(&mut container);
+        kition_scene_kscene::write(&container).map_err(|error| error.to_string())
+    }
+
+    /// `container` with its packed assets those the scene names now (the bytes this session holds).
+    pub(crate) fn pack(&self, container: &mut kition_scene_kscene::Container) {
+        container.extra.retain(|(name, _)| !name.starts_with(kition_scene_kscene::PACKED));
+        let assets =
+            self.asset_pairs(read::asset_hashes(self.replica.replica(), &self.blobs)).into_iter().map(|(hash, bytes)| (hash, bytes.to_vec()));
+        kition_scene_kscene::pack(container, assets);
     }
 
     /// Takes attachments' bytes a host hands over as a bundle (an agent's draft, a checkpoint),
     /// each checked against its hash; not an edit. Answers whether the view changed: something the
     /// scene references that was missing filled in.
     pub fn add_blobs(&mut self, bundle: &[u8]) -> Result<bool, String> {
-        let wanted = read::asset_hashes(self.replica.replica());
-        let mut late = false;
+        let mut fresh = Vec::new();
         for (hash, bytes) in decode_bundle(bundle)? {
-            late |= self.blobs.insert(&hash, &bytes)? && wanted.contains(&hash);
+            if self.blobs.insert(&hash, &bytes)? {
+                fresh.push(hash);
+            }
         }
+        // Asked for after the bytes went in: a geometry's parts list names its parts.
+        let wanted = read::asset_hashes(self.replica.replica(), &self.blobs);
+        let late = fresh.iter().any(|hash| wanted.contains(hash));
         if late {
             self.reread_attachments()?;
         }
@@ -106,7 +131,7 @@ impl SceneDocument {
     /// as asset references (`KitModel` M30), `[{asset, mime, name, size?}]` (`asset` is
     /// `kition-asset:<sha256>`): what the editor keeps in the host's asset store.
     pub fn asset_list(&self) -> Value {
-        json!(read::assets(self.replica.replica()))
+        json!(read::assets(self.replica.replica(), &self.blobs))
     }
 
     /// An attachment's bytes, when this session holds them (else empty).
@@ -124,7 +149,7 @@ impl SceneDocument {
     pub fn add_asset(&mut self, reference: &str, bytes: &[u8]) -> Result<bool, String> {
         let hash = asset_hash_of(reference).ok_or_else(|| format!("invalid-params: {reference} is not an asset reference"))?;
         let new = self.blobs.insert(hash, bytes)?;
-        if !new || !read::asset_hashes(self.replica.replica()).contains(hash) {
+        if !new || !read::asset_hashes(self.replica.replica(), &self.blobs).contains(hash) {
             return Ok(false);
         }
         self.reread_attachments()?;

@@ -46,6 +46,16 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
                     .on(on(object.id)),
             );
         }
+        if let Some(error) = kition_scene_model::modifiers::boolean_error(object, scene) {
+            warnings.push(
+                Diagnostic::new(
+                    "scene.booleanError",
+                    Severity::Warning,
+                    format!("{}'s boolean cannot be made, so it leaves the mesh as it is: {error}", object.name),
+                )
+                .on(on(object.id)),
+            );
+        }
         let ObjectData::Mesh(mesh) = &object.data else { continue };
         if mesh.positions.is_empty() {
             warnings.push(Diagnostic::new("scene.emptyMesh", Severity::Warning, format!("{} has no geometry", object.name)).on(on(object.id)));

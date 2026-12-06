@@ -611,7 +611,7 @@ impl Modifier {
                 rig.and_then(|rig| crate::armature::deform_with(mesh, object, scene, rig, *preserve_volume, deform)).unwrap_or_else(|| mesh.clone())
             }
             ModifierKind::Boolean { operation, object: operand } => {
-                boolean(mesh, *operation, *operand, object, scene, depth).unwrap_or_else(|| mesh.clone())
+                boolean(mesh, *operation, *operand, object, scene, depth).unwrap_or_else(|_| mesh.clone())
             }
             ModifierKind::Screw { steps, angle, screw_offset, axis } => screw(mesh, *steps, *angle, *screw_offset, *axis),
             ModifierKind::Displace { strength, mid_level, direction, noise_scale, image, coordinates } => {
@@ -733,23 +733,80 @@ fn bevel(mesh: &Mesh, width: f32, segments: u32, angle_limit: f32) -> Mesh {
     }
 }
 
-fn boolean(mesh: &Mesh, operation: Operation, operand: Option<Id>, object: &Object, scene: &Scene, depth: u32) -> Option<Mesh> {
-    let operand_id = operand?;
-    if operand_id == object.id || depth >= MAX_DEPTH {
+/// The mesh a Boolean modifier on `object` makes from `mesh`, or why it cannot be made: no
+/// operand, an operand that is the object itself or has no surface, booleans that refer back to
+/// each other, or a boolean the meshes do not allow (see [`crate::csg::BooleanError`]), with
+/// what to do about it.
+pub fn boolean_result(mesh: &Mesh, operation: Operation, operand: Option<Id>, object: &Object, scene: &Scene) -> std::result::Result<Mesh, String> {
+    boolean(mesh, operation, operand, object, scene, 0)
+}
+
+/// The first enabled Boolean modifier of `object` that cannot be made, with why (`None` when
+/// every one can, including one that leaves the mesh as it is because its operand misses it).
+pub fn boolean_error(object: &Object, scene: &Scene) -> Option<String> {
+    if !object.modifiers.iter().any(|modifier| modifier.enabled && matches!(modifier.kind, ModifierKind::Boolean { .. })) {
         return None;
     }
-    let other = scene.object(operand_id).ok()?;
-    let mut other_mesh = other.evaluated_mesh_at(scene, depth + 1)?;
-    let relative = scene.world_matrix(object.id).ok()?.inverse() * scene.world_matrix(operand_id).ok()?;
+    let mut mesh = object.base_mesh(scene)?;
+    crate::vertex_data::apply_shape_keys(&mut mesh);
+    let mut stack = Stack::default();
+    for modifier in object.modifiers.iter().filter(|modifier| modifier.enabled) {
+        if let ModifierKind::Boolean { operation, object: operand } = &modifier.kind {
+            match boolean(&mesh, *operation, *operand, object, scene, 0) {
+                Ok(out) => mesh = out,
+                Err(error) => return Some(format!("{}: {error}", modifier.name)),
+            }
+            stack = Stack::default();
+        } else {
+            mesh = stack.apply(modifier, mesh, object, scene, 0);
+        }
+    }
+    None
+}
+
+fn boolean(mesh: &Mesh, operation: Operation, operand: Option<Id>, object: &Object, scene: &Scene, depth: u32) -> std::result::Result<Mesh, String> {
+    use crate::csg::{BooleanError, Input};
+    let operand_id = operand.ok_or("it has no operand object; set one with modifier.set {operand}")?;
+    if operand_id == object.id {
+        return Err(format!("its operand is {} itself; choose another object", object.name));
+    }
+    if depth >= MAX_DEPTH {
+        return Err("its operands' own booleans refer back to each other".to_owned());
+    }
+    let other = scene.object(operand_id).map_err(|_| "its operand object no longer exists".to_owned())?;
+    let mut other_mesh = other
+        .evaluated_mesh_at(scene, depth + 1)
+        .ok_or_else(|| format!("its operand {} has no surface (it is not a mesh, curve or text)", other.name))?;
+    let relative = scene.world_matrix(object.id).map_err(|error| error.to_string())?.inverse()
+        * scene.world_matrix(operand_id).map_err(|error| error.to_string())?;
     if !relative.is_finite() {
-        return None;
+        return Err(format!("its operand {} is scaled to zero", other.name));
     }
     other_mesh.transform(relative);
-    let closed = |candidate: &Mesh| !candidate.faces.is_empty() && boundary_edges(candidate).is_empty();
-    if !closed(mesh) || !closed(&other_mesh) {
-        return None;
-    }
-    crate::csg::boolean(mesh, &other_mesh, operation)
+    let name = |input: Input| match input {
+        Input::First => object.name.clone(),
+        Input::Second => format!("the operand {}", other.name),
+    };
+    crate::csg::try_boolean(mesh, &other_mesh, operation).map_err(|error| match error {
+        BooleanError::Empty(input) => format!("{} has no faces", name(input)),
+        BooleanError::Open { input, edges } => format!(
+            "{} is not a closed solid: {edges} of its edges are open (each must be shared by two faces); close it first (merge its seams with a weld modifier of a larger distance, or fill its holes)",
+            name(input)
+        ),
+        BooleanError::TooManyShells { input, shells } => {
+            format!("{} is in {shells} separate pieces, more than {}; split it into fewer objects", name(input), crate::csg::MAX_SHELLS)
+        }
+        BooleanError::TooLarge { triangles } => format!(
+            "{} and {} have {triangles} triangles together, more than {}; use fewer segments or a decimate modifier first",
+            object.name,
+            other.name,
+            crate::csg::MAX_TRIANGLES
+        ),
+        BooleanError::Failed => format!(
+            "the boolean of {} and {} did not come out as a closed mesh; move {} slightly so that their faces do not lie on each other",
+            object.name, other.name, other.name
+        ),
+    })
 }
 
 fn screw(mesh: &Mesh, steps: u32, angle: f32, offset: f32, axis: ScrewAxis) -> Mesh {

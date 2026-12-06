@@ -620,6 +620,10 @@ static SPECS: &[Spec] = &[
                 }),
             ),
             (
+                "includeChildren",
+                serde_json::json!({ "type": "boolean", "default": false, "description": "Formats: glb, gltf, obj, stl, fbx, usda, usdc, usdz. With `ids`: every descendant of those objects (children, their children, ...) too (false)" }),
+            ),
+            (
                 "scale",
                 serde_json::json!({ "type": "number", "minimum": 0.1, "maximum": 4, "default": 1, "description": "Formats: png. The picture's size as a multiple of the scene's render size, 0.1 to 4 (1)" }),
             ),
@@ -1433,8 +1437,9 @@ fn export(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
     let format = params::string(params, "format")?.ok_or_else(|| bad("`format` is required"))?;
     let picture = format == "png";
     let given = |key: &str| params.get(key).is_some_and(|value| !value.is_null());
-    let applies: &[&str] = if picture { &["scale", "samples", "frame", "engine", "traceSamples", "traceBounces", "denoise"] } else { &["ids"] };
-    if let Some(other) = ["ids", "scale", "samples", "frame", "engine", "traceSamples", "traceBounces", "denoise"]
+    let applies: &[&str] =
+        if picture { &["scale", "samples", "frame", "engine", "traceSamples", "traceBounces", "denoise"] } else { &["ids", "includeChildren"] };
+    if let Some(other) = ["ids", "includeChildren", "scale", "samples", "frame", "engine", "traceSamples", "traceBounces", "denoise"]
         .into_iter()
         .find(|key| given(key) && !applies.contains(key))
     {
@@ -1472,14 +1477,56 @@ fn export(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
         let exchange = crate::formats::Exchange::from_extension(format)
             .filter(|_| crate::formats::EXPORTS.contains(&format))
             .ok_or_else(|| bad(format!("`format` must be {}, or png, not {format}", crate::formats::EXPORTS.join(", "))))?;
-        let only = params::objects(&doc.scene, params, "ids")?;
+        let mut only = params::objects(&doc.scene, params, "ids")?;
         if only.as_ref().is_some_and(Vec::is_empty) {
             return Err(bad("`ids` names no object"));
+        }
+        let children = params::boolean(params, "includeChildren")?.unwrap_or(false);
+        if let Some(listed) = only.as_mut() {
+            if children {
+                *listed = with_descendants(&doc.scene, listed);
+            }
+            // Only empties (and lattices) would write a file with nothing in it.
+            let content =
+                |id: &Id| doc.scene.object(*id).is_ok_and(|object| !matches!(object.data, ObjectData::Empty { .. } | ObjectData::Lattice(_)));
+            if !listed.iter().any(content) {
+                let left = doc
+                    .scene
+                    .objects
+                    .iter()
+                    .any(|object| object.parent.is_some_and(|parent| listed.contains(&parent)) && !listed.contains(&object.id));
+                return Err(bad(if left {
+                    "the objects `ids` names hold nothing to export (empties); their children stay out unless `includeChildren` is true"
+                } else {
+                    "the objects `ids` names hold nothing to export (empties)"
+                }));
+            }
+        } else if children {
+            return Err(bad("`includeChildren` applies with `ids` only"));
         }
         let (scene, only) = crate::commands_particles::export_scene(doc, only);
         exchange.export(&scene, only.as_deref())?
     };
     Ok(json!({ "format": format, "extension": format, "mime": mime, "base64": base64(&bytes) }))
+}
+
+/// `ids` and every descendant of them, in scene order.
+fn with_descendants(scene: &Scene, ids: &[Id]) -> Vec<Id> {
+    let mut wanted: BTreeSet<Id> = ids.iter().copied().collect();
+    // Parents come before or after children in the list: repeat until nothing is added (at most
+    // one pass per level of the hierarchy).
+    for _ in 0..=scene.objects.len() {
+        let before = wanted.len();
+        for object in &scene.objects {
+            if object.parent.is_some_and(|parent| wanted.contains(&parent)) {
+                wanted.insert(object.id);
+            }
+        }
+        if wanted.len() == before {
+            break;
+        }
+    }
+    scene.objects.iter().map(|object| object.id).filter(|id| wanted.contains(id)).collect()
 }
 
 /// The session's parts of `inspect`: what the person's editor shows, not what the file holds.
@@ -1680,6 +1727,15 @@ fn factor3(params: &Value) -> Result<Vec3, String> {
         Some(Value::Number(_)) => Ok(Vec3::splat(params::need_number(params, "factor")?)),
         Some(_) => params::vec3(params, "factor")?.ok_or_else(|| bad("`factor` must be a number or [x, y, z]")),
         None => Err(bad("`factor` is required")),
+    }
+}
+
+/// Adds `warning` to a modifier command's answer when one of the object's Boolean modifiers
+/// cannot be made (it then leaves the mesh as it is; `scene_check` reports `scene.booleanError`).
+fn boolean_warning(doc: &SceneDocument, id: Id, answer: &mut Value) {
+    let Ok(object) = doc.scene.object(id) else { return };
+    if let Some(error) = kition_scene_model::modifiers::boolean_error(object, &doc.scene) {
+        answer["warning"] = json!(format!("{}'s boolean cannot be made, so it leaves the mesh as it is: {error}", object.name));
     }
 }
 
@@ -2567,7 +2623,9 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             modifier.name = kition_scene_model::scene::unique_name(&modifier.name, |name| object.modifiers.iter().any(|other| other.name == name));
             let name = modifier.name.clone();
             object.modifiers.push(modifier);
-            Ok(json!({ "object": id, "index": object.modifiers.len() - 1, "name": name }))
+            let mut answer = json!({ "object": id, "index": object.modifiers.len() - 1, "name": name });
+            boolean_warning(doc, id, &mut answer);
+            Ok(answer)
         }
         "modifier.set" => {
             let (id, index) = find_modifier(doc, params)?;
@@ -2592,7 +2650,9 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 }
                 modifier.name = name;
             }
-            Ok(json!({ "object": id, "index": index }))
+            let mut answer = json!({ "object": id, "index": index });
+            boolean_warning(doc, id, &mut answer);
+            Ok(answer)
         }
         "modifier.remove" => {
             let (id, index) = find_modifier(doc, params)?;
@@ -2613,7 +2673,14 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             for earlier in object.modifiers.iter().take(index).filter(|modifier| modifier.enabled) {
                 mesh = stack.apply(earlier, mesh, object, &snapshot, 0);
             }
-            mesh = stack.apply(modifier, mesh, object, &snapshot, 0);
+            mesh = match &modifier.kind {
+                // A boolean that cannot be made is refused, not applied as no change.
+                ModifierKind::Boolean { operation, object: operand } => {
+                    kition_scene_model::modifiers::boolean_result(&mesh, *operation, *operand, object, &snapshot)
+                        .map_err(|why| format!("failed: {} cannot be applied to {}: {why}", modifier.name, object.name))?
+                }
+                _ => stack.apply(modifier, mesh, object, &snapshot, 0),
+            };
             let object = doc.scene.object_mut(id).map_err(|error| error.to_string())?;
             object.modifiers.drain(..=index);
             if let Some(current) = object.mesh_mut() {
@@ -2949,9 +3016,29 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 kition_kit::host::read(&if folder.is_empty() { relative.to_owned() } else { format!("{folder}/{relative}") }).ok()
             };
             let imported = format.import_with(&bytes, &resolve)?;
-            let ids = kition_scene_exchange::place(&mut doc.scene, imported).map_err(|error| error.to_string())?;
-            select_only(doc, ids.clone());
-            Ok(json!({ "objects": ids }))
+            let placed = kition_scene_exchange::place_imported(&mut doc.scene, imported).map_err(|error| error.to_string())?;
+            select_only(doc, placed.roots.clone());
+            let mut answer = json!({ "objects": placed.roots });
+            if !placed.actions.is_empty()
+                && let Some(map) = answer.as_object_mut()
+            {
+                // The file's animations as actions, and which the objects play.
+                let actions: Vec<Value> = placed
+                    .actions
+                    .iter()
+                    .map(|action| {
+                        json!({
+                            "name": action.name,
+                            "clip": action.clip,
+                            "object": action.object,
+                            "range": [action.range.0, action.range.1],
+                            "playing": action.playing,
+                        })
+                    })
+                    .collect();
+                map.insert("actions".into(), Value::Array(actions));
+            }
+            Ok(answer)
         }
         other => crate::commands_model::run_change(doc, other, params),
     }

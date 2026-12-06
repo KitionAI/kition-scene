@@ -4,6 +4,32 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Boolean modifiers stay exact over chains of cuts: six window cutters cut from a drum one by one
+  each take their share (the third to sixth took nothing, or the cut failed and left the mesh as it
+  was), a cutter in overlapping parts cuts as their union, operands wound inside out or with
+  cavities are read as the solid they bound, and the result is welded back into n-gons. A 2D curve
+  filled on both sides and extruded is one closed, outward-facing solid, holes included.
+- A boolean that cannot be made says why and what to do (an open operand, too many pieces or
+  triangles, a result that does not close): `modifier.add` and `modifier.set` answer it as
+  `warning`, `scene_check` reports `scene.booleanError`, `modifier.apply` refuses it (it applied it
+  as no change), and the Mesh Boolean node's error names the reason.
+- A glTF file's animations come in as actions, one per object each animates, named after the
+  animation and stashed on the object's NLA as muted tracks; the first plays and the others wait
+  (they were mixed into one set of keys, the last animation of each node winning, and their names
+  lost). `file.import` answers them (`actions`), `action.assign` plays another (shape key keys
+  too), and a scene with no animation takes the frames of the one that plays. Bones an animation
+  leaves alone hold at rest in it; each keeps its own steps and turns.
+- glTF export writes each stashed action as an animation of its own, by name and over its own
+  frames, beside the keys that play (`Animation`); a character's five animations go out as five.
+  Linear keys go out at their own times (constant ones stepped) instead of on every frame, a
+  property that holds still as two keys or none, corners alike in vertex, normal and texture
+  coordinate share one vertex, and indices and joints take 16 and 8 bits where they fit: a 4.08 MB
+  skinned character went out at 10.36 MB, now 4.11 MB.
+- glTF import reads a smooth mesh whose seam vertices' normals differ by less than a degree as
+  smooth (it read it as flat-shaded, and wrote every face corner out as a vertex of its own).
+- `file.export` takes `includeChildren` to export the descendants of the objects `ids` names, and
+  refuses `ids` naming only empties (it answered a file with nothing in it). `object.parent` says
+  that a bone is followed with a `childOf` constraint and `targetBone`.
 - While the GPU viewport shows the picture, a tool's event answers no pixel to repaint (it
   answered an area off the picture, for which a page in the middle of a render drew the whole
   software picture again).

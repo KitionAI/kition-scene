@@ -81,6 +81,13 @@ fn main() -> Result<(), String> {
             doc.execute("node.removeNodes", json!({ "nodes": [made.get("output").cloned().unwrap_or_default()] }))?;
             doc.save_file(None)?
         }),
+        (
+            "check-booleanError.kscene",
+            scene(&[
+                ("object.addPlane", json!({ "name": "Sheet", "size": 1, "location": [0, 0, 1] })),
+                ("modifier.add", json!({ "object": "Cube", "type": "boolean", "operation": "difference", "operand": "Sheet" })),
+            ])?,
+        ),
         ("check-emptyMesh.kscene", scene(&[("mesh.setGeometry", json!({ "object": "Cube", "positions": [], "faces": [] }))])?),
         (
             "check-degenerateFaces.kscene",

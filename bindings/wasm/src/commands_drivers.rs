@@ -621,17 +621,22 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
                 return Err("not-allowed: leave tweak mode first".into());
             }
             let mut keyed = 0;
+            // Shape key keys are replaced only by an action that keys shape keys.
+            let shapes = action.channels.iter().any(|channel| channel.property == Property::ShapeKey);
             for object in objects {
                 let armature = kition_scene_model::armature::armature_of(&doc.scene, object).cloned();
                 // The object's own keys go; the action's take their place.
                 doc.scene
                     .animation
                     .channels
-                    .retain(|channel| channel.driver.is_some() || channel.target != object || channel.property == Property::ShapeKey);
+                    .retain(|channel| channel.driver.is_some() || channel.target != object || (channel.property == Property::ShapeKey && !shapes));
                 for channel in &action.channels {
                     let fits = match channel.property {
                         Property::BoneLocation | Property::BoneRotation | Property::BoneScale => {
                             armature.as_ref().is_some_and(|armature| armature.bone(&channel.path).is_some())
+                        }
+                        Property::ShapeKey => {
+                            kition_scene_model::animation::read_at(&doc.scene, object, Property::ShapeKey, 0, &channel.path).is_some()
                         }
                         property => kition_scene_model::animation::read_at(&doc.scene, object, property, channel.index, "").is_some(),
                     };

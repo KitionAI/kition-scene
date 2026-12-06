@@ -121,7 +121,9 @@ fn describe(id: &str) -> &'static str {
         }
         "object.order" => "Moves `object` to position `index` among its siblings in the outliner.",
         "object.rename" => "Renames `object` (name or id) to `name`.",
-        "object.parent" => "Parents `objects` (names or ids; the selection without it) to `parent`, keeping their world transform.",
+        "object.parent" => {
+            "Parents `objects` (names or ids; the selection without it) to `parent`, keeping their world transform. To hang an object from a bone of an armature, add a Child Of constraint instead: `constraint.add {type: \"childOf\", object, target: <armature>, targetBone: <bone>}` (glTF export bakes it into the object's motion)."
+        }
         "object.clearParent" => "Clears the parent of `objects` (names or ids; the selection without it), keeping their world transform.",
         "object.lineArt" => {
             "Sets how `objects` (names or ids; the selection without it) take part in Freestyle lines: `include`, `occlusionOnly` or `exclude`."
@@ -202,7 +204,7 @@ fn describe(id: &str) -> &'static str {
         }
         "file.render" => crate::render::DESCRIPTION,
         "file.export" => {
-            "Exports the scene (or the objects `ids` names) as glTF/GLB, OBJ, STL, FBX or USD (usda, usdc, usdz), or renders it through the scene camera as a PNG (at `scale` times the render size), and answers the file as base64. Does not change the scene."
+            "Exports the scene (or the objects `ids` names, with `includeChildren` their descendants too) as glTF/GLB, OBJ, STL, FBX or USD (usda, usdc, usdz), or renders it through the scene camera as a PNG (at `scale` times the render size), and answers the file as base64. glTF writes the keys that play as `Animation` and every action stashed on an exported object's NLA as an animation of its own. Does not change the scene."
         }
         "file.inspect" => {
             "Reads the structure of the whole scene: its objects, materials, images, node groups, camera, world, render settings and animation, without the editor's mode, selection, view or tool. Does not change the scene."
@@ -210,7 +212,9 @@ fn describe(id: &str) -> &'static str {
         "file.properties" => {
             "Reads the scene's facts (objects by kind, vertices and faces, materials, images, the frame range, the render size, the units) as `facts`; a scene has no `metadata` to change. Does not change the scene."
         }
-        "file.import" => "Imports a glTF/GLB, OBJ, STL, FBX, USD or .blend file from the workspace (`path`) or base64 into the scene.",
+        "file.import" => {
+            "Imports a glTF/GLB, OBJ, STL, FBX, USD or .blend file from the workspace (`path`) or base64 into the scene and answers the new root objects. Each glTF animation becomes an action per object it animates (named after the animation) stashed on that object's NLA as a muted track; the answer's `actions` lists them, and the first plays as the objects' own keys. Play another with `action.assign {objects, action}`."
+        }
         "view.shading" => "Sets the viewport shading to wireframe, solid, material preview or rendered.",
         "view.wireframe" => "Sets the viewport shading to wireframe.",
         "view.solid" => "Sets the viewport shading to solid.",
@@ -347,7 +351,9 @@ fn describe(id: &str) -> &'static str {
         "keyingSet.removePath" => "Removes path `index` from keying set `name`.",
         "keyingSet.setActive" => "Makes keying set `name` the one `animation.insertKey` uses by default.",
         "action.new" => "Creates an action named `name` and assigns it to `object`.",
-        "action.assign" => "Assigns action `action` to `objects` (names or ids; the selection without it).",
+        "action.assign" => {
+            "Assigns action `action` to `objects` (names or ids; the selection without it): its keys replace each object's own (bone keys go to an armature's bones of the same names, shape key keys to a mesh's shape keys of the same names), so the object plays it."
+        }
         "action.remove" => "Deletes action `name` from the file; objects using it lose their animation.",
         "action.rename" => "Renames action `name` to `to`.",
         "nla.pushDown" => "Pushes `object`'s active action down into a new NLA strip.",

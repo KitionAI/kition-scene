@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-glb-animation-clips
+feature: scene.file.import-export
+intent: >-
+  A glTF file's named animations come in as actions, one per object each animates (named after the
+  animation; an unnamed one is `Animation`, a repeated name made unique), stashed on the object's NLA
+  as muted tracks; only the first plays (no blend of every animation, as the last-wins flattening into
+  one set of keys gave), the timeline takes its frames, bones an animation leaves alone hold at rest in
+  it and stepped samplers stay stepped. glTF export writes each back as an animation of its name over
+  its own frames (no `Animation` copy of the keys that play when they are one of them), and reading
+  that file again gives the same actions keying the same values; one animation still plays on the
+  timeline and keeps its name, and a scene with no actions goes out as one `Animation`. Through the
+  kit, `file.import` answers the actions and which plays, and `action.assign` switches the rig's and a
+  face's shape keys to another.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/exchange/tests/clips.rs, bindings/wasm/tests/formats.rs (imported_clips_are_listed_and_switched_with_action_assign)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-exchange, test: clips }
+  - cargo-test: { package: kition-scene-kit, test: formats, filter: imported_clips_are_listed_and_switched_with_action_assign }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-05"
+timeout_s: 300

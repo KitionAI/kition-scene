@@ -313,7 +313,9 @@ lists the choices.
 
 `scene_export` `{path, to, options}` writes a new file in the workspace; `options` are
 [`file.export`](/kits/scene/commands/file.export/)'s parameters. It writes `glb`, `gltf`, `obj`, `stl`,
-`fbx`, `usda`, `usdc`, `usdz` or `png`: `ids` (object ids or names) exports only those objects; a
+`fbx`, `usda`, `usdc`, `usdz` or `png`: `ids` (object ids or names) exports only those objects
+(their ancestors go along as plain nodes, their children do not), and `includeChildren: true` adds
+every descendant of them; `ids` naming only empties is refused, since the file would hold nothing. A
 PNG renders through the scene camera (`frame` picks the frame, `scale` multiplies the render size).
 A PNG's `engine` is `fast` (the default: the rasteriser of the solid and material views, `samples`
 1 to 4 per pixel side) or `trace`, the path tracer rendered shading uses, for the final picture:
@@ -327,6 +329,18 @@ mode, selection and view, and [`file.properties`](/kits/scene/commands/file.prop
 (objects by kind, vertices, faces, the frame range, the render size).
 [`file.import`](/kits/scene/commands/file.import/) brings glTF, FBX, USD, OBJ, STL and `.blend`
 files into the scene.
+
+A glTF file's animations (a character's walk, run, idle, ...) come in as actions: one per object an
+animation moves (named after the animation; `<animation>_<object>` for the other objects of an
+animation that moves several), each stashed on its object's NLA as a muted track of the animation's
+name, so nothing plays two of them at once. The first animation plays as the objects' own keys, and
+the timeline of a scene that had no animation takes its frames. The import's answer lists them
+(`actions`: `name`, `clip`, `object`, `range` in frames, `playing`), as `file.inspect` does under
+`animation.actions`. To play another, [`action.assign`](/kits/scene/commands/action.assign/)
+`{objects: ["Armature"], action: "walk"}` (and [`frame.range`](/kits/scene/commands/frame.range/)
+to its `range`). glTF export writes the keys that play as `Animation` and each stashed track as an
+animation of its name over its own frames, so the file's animations go back out by name; an
+object whose own keys are exactly one of its stashed animations leaves them to that animation.
 
 ### UV editing
 
@@ -716,6 +730,10 @@ was not before. Without `elements`, the same run would be `mode.set {mode: "edit
   [`render.image`](/kits/scene/commands/render.image/).
 - **Scale or size:** `scale` multiplies an object's size; `size` and `radius`/`depth` set a new
   primitive's real size in metres.
+- **Parenting to a bone:** [`object.parent`](/kits/scene/commands/object.parent/) parents to an
+  object; to make an object follow a bone (a hat on a character's head), add
+  [`constraint.add`](/kits/scene/commands/constraint.add/) `{type: "childOf", object, target:
+  <armature>, targetBone: <bone>}`. glTF export bakes the constraint into the object's motion.
 
 ## Checks
 
@@ -724,9 +742,9 @@ was not before. Without `elements`, the same run would be `mode.set {mode: "edit
 run as it is. Act on the code, not on the message. A `fix` is a suggestion: run it only when it is
 what the person asked for. Every code the kit reports is on the [checks page](/kits/scene/checks/).
 
-It reports zero scale, broken Geometry Nodes, empty or inside-out meshes, faces with no area or
-mixed normals, image materials without UVs, no camera, no light, meshes out of the camera's view,
-and unused materials. Fixes use [`object.transform`](/kits/scene/commands/object.transform/),
+It reports zero scale, broken Geometry Nodes, booleans that cannot be made, empty or inside-out
+meshes, faces with no area or mixed normals, image materials without UVs, no camera, no light,
+meshes out of the camera's view, and unused materials. Fixes use [`object.transform`](/kits/scene/commands/object.transform/),
 [`mesh.recalculateNormals`](/kits/scene/commands/mesh.recalculateNormals/),
 [`object.addCamera`](/kits/scene/commands/object.addCamera/), [`object.addLight`](/kits/scene/commands/object.addLight/),
 [`object.lookAt`](/kits/scene/commands/object.lookAt/), [`uv.smartProject`](/kits/scene/commands/uv.smartProject/)
@@ -736,6 +754,14 @@ and [`material.delete`](/kits/scene/commands/material.delete/).
 - `scene.nodesError` (error): a Geometry Nodes group cannot run (a cycle, a missing Group Output, a
   result too large, or an unsupported NURBS-to-Bézier conversion), so the modifier leaves the mesh
   as it is.
+- `scene.booleanError` (warning): a Boolean modifier cannot be made, so it leaves the mesh as it is;
+  the message names the modifier and why (no operand, an operand that is open or in too many pieces,
+  too many triangles, or a result that does not close) and what to do. `modifier.add` and
+  `modifier.set` answer the same message as `warning`, and
+  [`modifier.apply`](/kits/scene/commands/modifier.apply/) refuses such a boolean instead of
+  applying it as no change. An operand must be a closed solid: a cutter made of separate parts may
+  overlap itself (it cuts as their union), but every edge must be shared by two faces; merge its
+  seams with a weld modifier first.
 - `scene.outOfShot` (info): deleting or moving objects can leave them outside the camera's view. Aim
   the camera with [`object.lookAt`](/kits/scene/commands/object.lookAt/)
   `{object: "Camera", target: [x, y, z]}`.

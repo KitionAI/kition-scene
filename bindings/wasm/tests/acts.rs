@@ -25,7 +25,7 @@ const SELECTION: &[&str] = &["editor.selected", "editor.active"];
 /// at the current frame), Cryptomatte's names under a point of the scene as it stands
 /// (`passes::names_at`), a particle system baked at the current frame (`particles::realize(&only`,
 /// `particle.convert`), and imported objects taking their values at the current frame
-/// (`kition_scene_exchange::place`).
+/// (`kition_scene_exchange::place_imported`).
 const TIME: &[&str] = &[
     "timeline.frame",
     "render_png(",
@@ -33,7 +33,7 @@ const TIME: &[&str] = &[
     "picture(doc)",
     "passes::names_at(",
     "particles::realize(&only",
-    "kition_scene_exchange::place(",
+    "kition_scene_exchange::place_imported(",
 ];
 /// Code that reads the mode (object, a mesh's edit mode, an armature's edit or pose mode, weight
 /// paint, a curve's, text's or lattice's edit mode, sculpt, Particle Edit) or what it selects (the

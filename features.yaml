@@ -1,6 +1,6 @@
 format: 1
 kit: scene
-updated: "2026-12-04"
+updated: "2026-12-05"
 gate_budget_s: 600
 protected:
   - bindings/wasm/tests/fixtures/released-0.17.0.kscene
@@ -394,9 +394,10 @@ features:
     priority: P1
     status: partial
     commands: [modifier.remove, modifier.apply, modifier.setImage]
-    paths: [bindings/wasm/examples/bench.rs, bindings/wasm/src/commands_uv.rs, bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs]
+    paths: [bindings/wasm/examples/bench.rs, bindings/wasm/src/commands_uv.rs, bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs, crates/engine/model/src/csg.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [regressions/issue-boolean-chained-cuts]
     since: "2026-11-17"
   - id: scene.material.manage
     title: "Materials"
@@ -425,9 +426,10 @@ features:
     priority: P1
     status: partial
     commands: [file.import]
-    paths: [bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs]
+    paths: [bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs, crates/formats/exchange/src/**]
     target: Blender
-    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. FBX takes (animation stacks) still come in as one set of keys."
+    cases: [regressions/issue-glb-animation-clips, regressions/issue-export-include-children]
     since: "2026-11-17"
   - id: scene.platform.color-scheme
     title: "The viewport's background, grid and frame shade follow the host's light or dark color scheme, live; the scene's colours, the file and renders do not"

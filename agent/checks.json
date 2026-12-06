@@ -12,6 +12,12 @@
     "fixture": "check-nodesError.kscene"
   },
   {
+    "code": "scene.booleanError",
+    "severity": "warning",
+    "summary": "A Boolean modifier cannot be made (its operand is missing, open, or too large, or the result would not close), so it leaves the mesh as it is; the message says why and what to do.",
+    "fixture": "check-booleanError.kscene"
+  },
+  {
     "code": "scene.emptyMesh",
     "severity": "warning",
     "summary": "A mesh object has no geometry.",

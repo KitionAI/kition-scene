@@ -674,22 +674,40 @@ pub fn scale_elements(mesh: &mut Mesh, elements: &[Vec<u32>], scales: &[f32], ce
 /// Mesh Boolean: the first mesh without the others (difference), or all of them as one (union)
 /// or only where all are (intersect).
 pub fn boolean(first: Option<&Mesh>, others: &[Mesh], operation: Operation) -> Result<Mesh, String> {
-    let fail = || "the boolean failed (the meshes may not be closed, or are too large)".to_owned();
+    // Why a step failed: the result so far, or the `number`th mesh in, with what is wrong.
+    let fail = |error: csg::BooleanError, number: usize| {
+        let reason = error.to_string().replace("the first mesh", "the result so far").replace("the second mesh", &format!("input mesh {number}"));
+        format!("the boolean failed: {reason}")
+    };
     match operation {
         Operation::Difference => {
             let Some(mut result) = first.cloned() else { return Ok(Mesh::default()) };
-            for other in others.iter().filter(|other| !other.faces.is_empty()) {
-                result = csg::boolean(&result, other, Operation::Difference).ok_or_else(fail)?;
+            for (step, other) in others.iter().filter(|other| !other.faces.is_empty()).enumerate() {
+                result = csg::try_boolean(&result, other, Operation::Difference).map_err(|error| fail(error, step + 2))?;
             }
             Ok(result)
         }
         _ => {
             let mut parts = others.iter().filter(|other| !other.faces.is_empty());
             let Some(mut result) = parts.next().cloned() else { return Ok(Mesh::default()) };
-            for other in parts {
-                result = csg::boolean(&result, other, operation).ok_or_else(fail)?;
+            for (step, other) in parts.enumerate() {
+                result = csg::try_boolean(&result, other, operation).map_err(|error| fail(error, step + 2))?;
             }
             Ok(result)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_boolean_that_cannot_be_made_says_why() {
+        let cube = kition_scene_model::Primitive::Cube { size: 2.0 }.build().unwrap_or_default();
+        let mut open = cube.clone();
+        open.faces.pop();
+        let error = boolean(Some(&cube), &[open], Operation::Difference).err().unwrap_or_default();
+        assert_eq!(error, "the boolean failed: input mesh 2 is not a closed solid: 4 of its edges are open");
     }
 }

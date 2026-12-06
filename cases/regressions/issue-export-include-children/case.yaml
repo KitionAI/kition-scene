@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-export-include-children
+feature: scene.file.import-export
+intent: >-
+  `file.export` with `ids` naming only an empty parent is refused, naming `includeChildren`, instead
+  of answering a file with nothing in it; with `includeChildren: true` the parent's children and
+  their children go out too (in glb and in other formats), without `ids` the flag is refused, and
+  `object.parent`'s description says that parenting to a bone is a `childOf` constraint with
+  `targetBone`.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/formats.rs (exporting_a_parent_takes_its_descendants_only_when_asked, object_parent_points_to_child_of_for_bones)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: formats, filter: exporting_a_parent_takes_its_descendants_only_when_asked }
+  - cargo-test: { package: kition-scene-kit, test: formats, filter: object_parent_points_to_child_of_for_bones }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-05"
+timeout_s: 300

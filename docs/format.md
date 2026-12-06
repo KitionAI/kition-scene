@@ -192,7 +192,6 @@ Generated from the kit's `model/schema.json` (`kit.scene`, schema version 1). Th
 
 `Scene.activeKeyingSet` variants:
 
-Value: object that is one of `builtin`, `custom`.
 Told apart by the one member it holds:
 - `builtin`: `builtin`: one of `location`, `rotation`, `scale`, `locRot`, `locScale`, `locRotScale`, `rotScale`, `available`, `wholeCharacter`
 - `custom`: `custom`: string
@@ -453,7 +452,6 @@ tool id `` + `key`.
 
 `Object.data` variants:
 
-Value: object tagged by `type`: `mesh`, `light`, `camera`, `empty`, `armature`, `curve`, `text`, `lattice`, `surface`.
 Told apart by `type`:
 - `mesh`: no further members
 - `light`: `kind`: one of `point`, `sun`, `spot`, `area`; `color`: [`Rgb`](#rgb); `power`: number; `radius`: number; `spotSize`: number
@@ -464,6 +462,18 @@ Told apart by `type`:
 - `text`: `size`: number; `extrude`: number; `bevelDepth`: number; `bevelResolution`: integer; `align`: one of `left`, `center`, `right`, `justify`, `flush`; `lineSpacing`: number; `characterSpacing`: number; `wordSpacing`: number; `offsetX`: number; `offsetY`: number; `shear`: number; `resolution`: integer; `font`: string; `alignY`: one of `topBaseline`, `top`, `center`, `bottom`, `bottomBaseline` (optional); `boxWidth`: number (optional); `boxHeight`: number (optional); `boxX`: number (optional); `boxY`: number (optional); `overflow`: one of `none`, `scale`, `truncate` (optional); `followCurve`: integer (optional)
 - `lattice`: `resolution`: [integer, integer, integer]; `points`: array of [`Vector`](#vector); `interpolation`: one of `bspline`, `linear`
 - `surface`: `patches`: array of [`Patch`](#patch); `smooth`: boolean
+
+`Object.data.dof` members (variant `camera`):
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `enabled` | boolean |  | required |  |
+| `fStop` | number |  | required | The aperture as an f-number. |
+| `focusDistance` | number | metres | required | How far in front of the camera is sharp. |
+| `focusObject` | integer |  |  | An object (`Object.key`) kept in focus instead. |
+| `blades` | integer |  | required | The opening's blades: 0 for round, 3 to 64 for a polygon. |
+| `rotation` | number |  | required | The blades' turn, in radians. |
+| `ratio` | number | fraction | required | The opening's height over its width. |
 
 `Object.tweak` members:
 
@@ -559,6 +569,25 @@ A bone without its name and constraints (the record's `name` and `constraints`).
 | `envelopeMultiply` | boolean |  | `false` |  |
 | `shape` | object: `object`, `translation`, `rotation`, `scale`, `boneSize`, `wire` |  |  | An object whose mesh draws the bone. |
 
+`BoneData.pose` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `location` | [`Vector`](#vector) |  | required | Metres. |
+| `rotation` | [`Vector`](#vector) |  | required | XYZ Euler angles in radians. |
+| `scale` | [`Vector`](#vector) |  | required |  |
+
+`BoneData.shape` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `object` | integer |  | required | `Object.key`. |
+| `translation` | [`Vector`](#vector) |  | `[0,0,0]` | Metres. |
+| `rotation` | [`Vector`](#vector) |  | `[0,0,0]` | XYZ Euler angles in radians. |
+| `scale` | [`Vector`](#vector) |  | `[1,1,1]` |  |
+| `boneSize` | boolean |  | `true` |  |
+| `wire` | boolean |  | `false` |  |
+
 ### `ConstraintData`
 
 A constraint without its name (the record's `name`), told apart by `type`. Angles are in radians.
@@ -583,6 +612,14 @@ Told apart by `type`:
 - `action`: `target`: [`Target`](#target) (optional); `action`: string (optional); `channel`: [`TransformChannel`](#transformchannel); `axis`: integer; `min`: number; `max`: number; `frameStart`: number; `frameEnd`: number; `mix`: one of `replace`, `beforeFull`, `before`, `beforeSplit`, `afterFull`, `after`, `afterSplit`; `targetSpace`: [`Space`](#space) (optional)
 - `armature`: `targets`: array of object: `object`, `bone`, `weight`; `preserveVolume`: boolean
 - `splineIk`: `target`: [`Target`](#target) (optional); `chain`: integer; `evenDivisions`: boolean; `chainOffset`: boolean; `curveRadius`: boolean; `yScale`: one of `none`, `fitCurve`, `boneOriginal`; `xzScale`: one of `none`, `boneOriginal`, `inversePreserve`, `volumePreserve`; `bulge`: number
+
+`ConstraintData.targets[]` members (variant `armature`):
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `object` | integer |  | required | An armature object (`Object.key`). |
+| `bone` | string |  |  |  |
+| `weight` | number | fraction | required |  |
 
 ### `ControlPoint`
 
@@ -653,6 +690,14 @@ Told apart by `type`:
 - `noise`: `blend`: one of `replace`, `add`, `subtract`, `multiply`; `scale`: number; `strength`: number; `phase`: number; `offset`: number; `depth`: integer; `lacunarity`: number; `roughness`: number
 - `limits`: `minX`: number (optional); `maxX`: number (optional); `minY`: number (optional); `maxY`: number (optional)
 - `stepped`: `step`: number; `offset`: number; `start`: number (optional); `end`: number (optional)
+
+`FModifier.points[]` members (variant `envelope`):
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `frame` | number |  | required |  |
+| `min` | number |  | required |  |
+| `max` | number |  | required |  |
 
 ### `FrameRange`
 
@@ -755,6 +800,12 @@ Told apart by `type`:
 - `multires`: `levels`: integer; `sculptLevels`: integer
 - `cast`: `factor`: number; `axes`: [`Axes`](#axes)
 
+`ModifierData.inputs` members (variant `geometryNodes`):
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `*` | any |  | required |  |
+
 ### `NlaStripValue`
 
 | Member | Value | Unit | Default | Meaning |
@@ -787,6 +838,115 @@ Told apart by `type`:
 | `collision` | object: `thickness`, `friction`, `damping` |  |  |  |
 | `field` | object: `kind`, `strength`, `flow`, `falloffPower`, `maxDistance`, `minDistance`, `size`, `seed` and 2 more |  |  | A force field around the object. |
 | `rigidConstraint` | object: `kind`, `enabled`, `object1`, `object2`, `disableCollisions`, `breakable`, `breakingThreshold`, `angleLimit` and 12 more |  |  | A rigid body constraint joining two bodies at this object's origin, along its axes. |
+
+`ObjectPhysics.rigidBody` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `kind` | one of `active`, `passive` |  | required |  |
+| `enabled` | boolean |  | required |  |
+| `animated` | boolean |  | required |  |
+| `mass` | number |  | required | Kilograms. |
+| `friction` | number |  | required |  |
+| `restitution` | number | fraction | required |  |
+| `linearDamping` | number | fraction | required |  |
+| `angularDamping` | number | fraction | required |  |
+| `shape` | one of `box`, `sphere`, `capsule`, `cylinder`, `convexHull`, `mesh` |  | required |  |
+| `margin` | number | metres | required |  |
+| `deactivation` | boolean |  | required |  |
+| `startDeactivated` | boolean |  | required |  |
+| `deactivateLinear` | number |  | required | Metres per second. |
+| `deactivateAngular` | number |  | required | Radians per second. |
+
+`ObjectPhysics.cloth` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `effectorWeights` | [`EffectorWeights`](#effectorweights) |  | required |  |
+| `quality` | integer |  | required | Steps per frame. |
+| `mass` | number |  | required | Kilograms per vertex. |
+| `airDamping` | number |  | required |  |
+| `tension` | number |  | required |  |
+| `compression` | number |  | required |  |
+| `shear` | number |  | required |  |
+| `bending` | number |  | required |  |
+| `pinGroup` | string |  |  | A vertex group whose vertices stay where the mesh puts them. |
+| `collisionDistance` | number | metres | required |  |
+| `selfCollision` | boolean |  | required |  |
+| `selfDistance` | number | metres | required |  |
+
+`ObjectPhysics.softBody` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `effectorWeights` | [`EffectorWeights`](#effectorweights) |  | required |  |
+| `mass` | number |  | required | Kilograms per vertex. |
+| `friction` | number |  | required |  |
+| `speed` | number | fraction | required |  |
+| `goal` | boolean |  | required |  |
+| `goalGroup` | string |  |  |  |
+| `goalDefault` | number | fraction | required |  |
+| `goalMin` | number | fraction | required |  |
+| `goalMax` | number | fraction | required |  |
+| `goalStiffness` | number |  | required |  |
+| `goalDamping` | number |  | required |  |
+| `edges` | boolean |  | required |  |
+| `pull` | number |  | required |  |
+| `push` | number |  | required |  |
+| `damping` | number |  | required |  |
+| `bending` | number |  | required |  |
+| `selfCollision` | boolean |  | required |  |
+| `ballSize` | number | fraction | required |  |
+| `frameStart` | integer |  | required |  |
+| `frameEnd` | integer |  | required |  |
+
+`ObjectPhysics.collision` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `thickness` | number | metres | required |  |
+| `friction` | number |  | required |  |
+| `damping` | number |  | required |  |
+
+`ObjectPhysics.field` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `kind` | one of `force`, `wind`, `vortex`, `turbulence`, `drag` |  | required |  |
+| `strength` | number |  | required | Metres per second squared on a particle at the origin. |
+| `flow` | number |  | required |  |
+| `falloffPower` | number |  | required |  |
+| `maxDistance` | number | metres |  |  |
+| `minDistance` | number | metres |  |  |
+| `size` | number | metres | required |  |
+| `seed` | integer |  | required |  |
+| `linearDrag` | number |  | required |  |
+| `quadraticDrag` | number |  | required |  |
+
+`ObjectPhysics.rigidConstraint` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `kind` | one of `fixed`, `point`, `hinge`, `slider`, `genericSpring`, `motor` |  | required |  |
+| `enabled` | boolean |  | required |  |
+| `object1` | integer |  |  | A body joined (`Object.key`). |
+| `object2` | integer |  |  |  |
+| `disableCollisions` | boolean |  | required |  |
+| `breakable` | boolean |  | required |  |
+| `breakingThreshold` | number |  | required | An impulse in newton seconds. |
+| `angleLimit` | [number, number] |  |  | Hinge: lower and upper turn about Z, in radians. |
+| `distanceLimit` | [number, number] |  |  | Slider: lower and upper slide along X. |
+| `linearLimits` | [`AxisRanges`](#axisranges) |  |  | Generic spring: the range each axis moves in, in metres. |
+| `angularLimits` | [`AxisRanges`](#axisranges) |  |  | Generic spring: the range each axis turns in, in radians. |
+| `linearSprings` | [`AxisValues`](#axisvalues) |  |  | Generic spring: a spring's stiffness along each axis, in newtons per metre. |
+| `angularSprings` | [`AxisValues`](#axisvalues) |  |  | Generic spring: a spring's stiffness about each axis, in newton metres per radian. |
+| `springDamping` | number |  | required |  |
+| `linearMotor` | boolean |  | required |  |
+| `angularMotor` | boolean |  | required |  |
+| `linearTargetVelocity` | number |  | required | Metres per second. |
+| `angularTargetVelocity` | number |  | required | Radians per second. |
+| `linearMaxImpulse` | number |  | required |  |
+| `angularMaxImpulse` | number |  | required |  |
 
 ### `ParticleSettings`
 
@@ -828,6 +988,29 @@ A particle system without its name (the record's `name`). Velocities in metres p
 | `densityGroup` | string |  |  | The vertex group whose weights set how densely particles start. |
 | `dynamics` | object: `quality`, `mass`, `stiffness`, `damping`, `airDamping`, `pinStiffness`, `collision`, `collisionDistance` |  |  | Hair dynamics. |
 
+`ParticleSettings.boids` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `airSpeedMax` | number |  | required | Metres per second. |
+| `airAccMax` | number | fraction | required |  |
+| `airAngularMax` | number | fraction | required |  |
+| `airPersonalSpace` | number |  | required |  |
+| `rules` | array of object: `kind`, `target` |  | required |  |
+
+`ParticleSettings.dynamics` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `quality` | integer |  | required | Steps per frame. |
+| `mass` | number |  | required | Kilograms per point. |
+| `stiffness` | number |  | required |  |
+| `damping` | number |  | required |  |
+| `airDamping` | number |  | required |  |
+| `pinStiffness` | number |  | required |  |
+| `collision` | boolean |  | required |  |
+| `collisionDistance` | number | metres | required |  |
+
 ### `Patch`
 
 One NURBS patch of a surface.
@@ -868,6 +1051,30 @@ One NURBS patch of a surface.
 | `ambientOcclusion` | object: `enabled`, `distance`, `strength` |  |  | Ambient occlusion in fast renders; left out at its defaults (on, automatic distance, strength 1). |
 | `colorManagement` | object: `view`, `look`, `exposure` |  |  | How a final render's light becomes the picture; left out at its defaults. |
 
+`RenderSettings.motionBlur` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `enabled` | boolean |  | required |  |
+| `shutter` | number |  | required | How long the shutter is open, in frames. |
+| `position` | one of `center`, `start`, `end` |  | required | Where the shutter's opening sits around the frame. |
+
+`RenderSettings.ambientOcclusion` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `enabled` | boolean |  | required |  |
+| `distance` | number | metres |  | How far around a point other surfaces occlude it; left out: worked out from the scene's size. |
+| `strength` | number |  | required | How much of the occlusion shows: 0 none, 1 all of it, up to 4. |
+
+`RenderSettings.colorManagement` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `view` | one of `standard`, `agx`, `khronos-pbr-neutral` |  | required | The view transform. |
+| `look` | one of `none`, `punchy`, `greyscale`, `high-contrast`, `low-contrast` |  | required | The grade after the view transform. |
+| `exposure` | number |  | required | Stops: light is scaled by 2 to this power. |
+
 ### `Rgb`
 
 Red, green and blue, linear, 1 being full (a light's or an emission's colour may go above).
@@ -899,6 +1106,18 @@ Told apart by `type`:
 - `bezier`: `points`: array of object: `co`, `left`, `right`, `leftType`, `rightType`, `radius`, `tilt`; `resolution`: integer
 - `poly`: `points`: array of [`ControlPoint`](#controlpoint)
 - `nurbs`: `points`: array of [`ControlPoint`](#controlpoint); `order`: integer; `endpoint`: boolean; `resolution`: integer
+
+`Spline.points[]` members (variant `bezier`):
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `co` | [`Vector`](#vector) |  | required | Metres. |
+| `left` | [`Vector`](#vector) |  | required | Metres. |
+| `right` | [`Vector`](#vector) |  | required | Metres. |
+| `leftType` | [`HandleType`](#handletype) |  | required |  |
+| `rightType` | [`HandleType`](#handletype) |  | required |  |
+| `radius` | number |  | `1` | Scales the bevel at this point. |
+| `tilt` | number |  | `0` | Radians. |
 
 ### `Target`
 

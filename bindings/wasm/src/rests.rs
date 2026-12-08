@@ -938,6 +938,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             }
         }
         "camera.set" => rests.exist(&["focusObject"]),
+        "text.set" | "object.addText" => rests.exist(&["followCurve"]),
         "world.set" => rests.exist(&["volume"]),
         _ => {}
     }

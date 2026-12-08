@@ -1,0 +1,165 @@
+//! What inspect reads goes back unchanged: a modifier, a constraint, a text object, a camera and a
+//! material's image reference, each read and written back through its command, leave the scene as
+//! it was.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+
+use kition_kit::KitDocument;
+use kition_scene_kit::SceneDocument;
+use serde_json::{Map, Value, json};
+
+fn starter() -> SceneDocument {
+    let mut doc = SceneDocument::create("Untitled.kscene", 320, 200).unwrap();
+    doc.reopen("t.kscene").unwrap()
+}
+
+fn run(doc: &mut SceneDocument, command: &str, params: Value) -> Value {
+    doc.execute(command, params).unwrap_or_else(|error| panic!("{command}: {error}"))
+}
+
+/// The parts of inspect that are the scene (not the undo state).
+fn scene_of(doc: &SceneDocument) -> Value {
+    let inspected = doc.inspect().unwrap();
+    json!({ "objects": inspected["objects"], "materials": inspected["materials"], "images": inspected["images"], "world": inspected["world"] })
+}
+
+fn object<'a>(scene: &'a Value, name: &str) -> &'a Value {
+    scene["objects"].as_array().unwrap().iter().find(|object| object["name"] == name).unwrap_or_else(|| panic!("no {name}"))
+}
+
+/// `read`'s members with `extra` added: the parameters that write the read value back.
+fn with(read: &Value, extra: Value) -> Value {
+    let mut params: Map<String, Value> = read.as_object().unwrap().clone();
+    params.extend(extra.as_object().unwrap().clone());
+    Value::Object(params)
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let triple = (u32::from(chunk[0]) << 16) | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8) | u32::from(*chunk.get(2).unwrap_or(&0));
+        for index in 0..4 {
+            out.push(if index <= chunk.len() { TABLE[((triple >> (18 - 6 * index)) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+
+fn red_png() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, 2, 2);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.write_header().unwrap().write_image_data(&[255, 0, 0, 255].repeat(4)).unwrap();
+    out
+}
+
+#[test]
+fn a_modifier_read_by_inspect_goes_back_unchanged() {
+    let mut doc = starter();
+    run(&mut doc, "object.addCube", json!({ "name": "Cutter", "size": 0.5, "location": [0.5, 0, 0] }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "mirror", "axes": [true, false, true], "mergeThreshold": 0.01 }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "bevel", "width": 0.05, "segments": 3, "angleLimit": 40 }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "boolean", "operation": "union", "operand": "Cutter" }));
+    let set = run(&mut doc, "material.setTexture", json!({ "material": "Material", "base64": base64(&red_png()), "name": "red.png" }));
+    let added = run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "displace", "strength": 0.2 }));
+    run(&mut doc, "modifier.set", json!({ "object": "Cube", "index": added["index"], "image": set["image"], "coordinates": "uv" }));
+    run(&mut doc, "modifier.set", json!({ "object": "Cube", "index": 1, "enabled": false }));
+
+    let before = scene_of(&doc);
+    let cube = object(&before, "Cube").clone();
+    let modifiers = cube["modifiers"].as_array().unwrap();
+    assert_eq!(modifiers.len(), 4);
+    assert_eq!(modifiers[3]["image"], set["image"], "the displace image reads as the reference image.list gives");
+    for modifier in modifiers {
+        run(&mut doc, "modifier.set", with(modifier, json!({ "object": cube["id"] })));
+    }
+    assert_eq!(scene_of(&doc), before, "writing the modifiers back as read changed the scene");
+    assert!(
+        doc.execute("modifier.set", with(&modifiers[0], json!({ "object": cube["id"], "kind": "array" }))).unwrap_err().contains("`kind`"),
+        "a modifier's kind does not change through modifier.set"
+    );
+}
+
+#[test]
+fn a_constraint_read_by_inspect_goes_back_unchanged() {
+    let mut doc = starter();
+    run(&mut doc, "object.addEmpty", json!({ "name": "Aim", "location": [2, 1, 0] }));
+    run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "trackTo", "target": "Aim", "trackAxis": "-z", "upAxis": "y" }));
+    run(
+        &mut doc,
+        "constraint.add",
+        json!({ "object": "Cube", "kind": "copyLocation", "target": "Aim", "axes": [true, false, true], "influence": 0.5 }),
+    );
+    run(
+        &mut doc,
+        "constraint.add",
+        json!({ "object": "Cube", "kind": "limitRotation", "limit": [true, true, false], "min": [-30, -10, 0], "max": [45, 10, 0] }),
+    );
+
+    let before = scene_of(&doc);
+    let cube = object(&before, "Cube").clone();
+    let constraints = cube["constraints"].as_array().unwrap();
+    assert_eq!(constraints.len(), 3);
+    assert_eq!(constraints[0]["target"], json!({ "object": object(&before, "Aim")["id"] }), "a target without a bone reads without `bone`");
+    for constraint in constraints {
+        run(&mut doc, "constraint.set", with(constraint, json!({ "object": cube["id"] })));
+    }
+    assert_eq!(scene_of(&doc), before, "writing the constraints back as read changed the scene");
+    assert!(
+        doc.execute("constraint.set", with(&constraints[0], json!({ "object": cube["id"], "kind": "floor" }))).unwrap_err().contains("`kind`"),
+        "a constraint's kind does not change through constraint.set"
+    );
+}
+
+#[test]
+fn a_text_object_read_by_inspect_goes_back_unchanged() {
+    let mut doc = starter();
+    run(&mut doc, "object.addCurveBezier", json!({ "name": "Path" }));
+    run(
+        &mut doc,
+        "object.addText",
+        json!({ "name": "Label", "text": "Two\nlines", "fontSize": 0.5, "extrude": 0.05, "align": "center", "lineSpacing": 1.2, "offsetX": 0.25 }),
+    );
+    run(&mut doc, "text.set", json!({ "object": "Label", "verticalAlign": "center", "boxWidth": 3, "boxHeight": 1, "overflow": "scale" }));
+    let read = object(&scene_of(&doc), "Label")["text"].clone();
+    assert_eq!((read["text"].as_str(), read["verticalAlign"].as_str(), read["boxWidth"].as_f64()), (Some("Two\nlines"), Some("center"), Some(3.0)));
+    assert!(read.get("evaluated").is_none(), "the evaluated counts are beside the stored text, not in it");
+
+    let before = scene_of(&doc);
+    run(&mut doc, "text.set", with(&read, json!({ "object": "Label" })));
+    assert_eq!(scene_of(&doc), before, "writing the text back as read changed the scene");
+
+    run(&mut doc, "text.set", json!({ "object": "Label", "followCurve": "Path", "align": "justify" }));
+    let following = scene_of(&doc);
+    let read = object(&following, "Label")["text"].clone();
+    assert_eq!(read["followCurve"], object(&following, "Path")["id"]);
+    run(&mut doc, "text.set", with(&read, json!({ "object": "Label" })));
+    assert_eq!(scene_of(&doc), following, "a text on a curve, written back as read, is unchanged");
+    run(&mut doc, "text.set", json!({ "object": "Label", "followCurve": null }));
+    assert!(object(&scene_of(&doc), "Label")["text"].get("followCurve").is_none(), "an absent curve is left out");
+}
+
+#[test]
+fn an_image_reference_read_from_a_material_goes_back_unchanged() {
+    let mut doc = starter();
+    let set = run(&mut doc, "material.setTexture", json!({ "material": "Material", "base64": base64(&red_png()), "name": "red.png" }));
+    run(&mut doc, "material.setTexture", json!({ "material": "Material", "slot": "normal", "base64": base64(&red_png()), "name": "normal.png" }));
+    let before = scene_of(&doc);
+    let material = before["materials"][0].clone();
+    assert_eq!(material["baseColorTexture"], set["image"]);
+    assert!(material.get("metallicRoughnessTexture").is_none(), "an empty slot is left out, not null");
+    run(
+        &mut doc,
+        "material.set",
+        json!({ "material": material["id"], "baseColorTexture": material["baseColorTexture"], "normalTexture": material["normalTexture"] }),
+    );
+    assert_eq!(scene_of(&doc), before, "writing the image references back as read changed the scene");
+
+    // The reference also moves an image to another slot, and null empties a slot.
+    run(&mut doc, "material.set", json!({ "material": material["id"], "metallicRoughnessTexture": set["image"], "normalTexture": null }));
+    let after = doc.inspect().unwrap()["materials"][0].clone();
+    assert_eq!(after["metallicRoughnessTexture"], set["image"]);
+    assert!(after.get("normalTexture").is_none());
+    let error = doc.execute("material.set", json!({ "material": material["id"], "baseColorTexture": "red.png" })).unwrap_err();
+    assert!(error.contains("`baseColorTexture`") && error.contains("kition-asset:"), "{error}");
+}

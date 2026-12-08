@@ -12,7 +12,7 @@ use glam::Vec3;
 use kition_kit::KitCommand;
 use kition_kit::tools::{PointerAction, ToolOverlay, ToolPointer, ToolResponse};
 use kition_scene_model::curve::{Dimensions, FillMode};
-use kition_scene_model::{BezierPoint, ControlPoint, Curve, CurvePrimitive, HandleType, Id, Mesh, ObjectData, Spline, Text, TextAlign};
+use kition_scene_model::{BezierPoint, ControlPoint, Curve, CurvePrimitive, HandleType, Id, Mesh, ObjectData, Spline, Text};
 use kition_scene_raster::{CaretOverlay, CurveOverlay, CurvePointOverlay};
 use serde_json::{Value, json};
 
@@ -123,20 +123,37 @@ fn text_settings() -> Vec<(&'static str, Value)> {
         target(),
         ("text", s::string("The text; a newline starts a new line")),
         ("fontSize", s::quantity("The font size (1: the font's full height is one metre)", "m")),
-        ("extrude", s::number("Half the thickness the letters are extruded to, metres")),
-        ("bevelDepth", s::number("The round edge's radius, metres")),
+        ("extrude", s::quantity("Half the thickness the letters are extruded to", "m")),
+        ("bevelDepth", s::quantity("The round edge's radius", "m")),
         ("bevelResolution", s::integer("Segments in the round edge (4)")),
-        ("align", s::choice("Horizontal alignment of each line", &["left", "center", "right"])),
+        ("align", s::choice("Horizontal alignment of each line (justify and flush fill a text box's width)", TEXT_ALIGNS)),
+        (
+            "verticalAlign",
+            s::choice("Where the lines sit: on the first line's baseline (topBaseline, the default) or in the text box", TEXT_VERTICAL_ALIGNS),
+        ),
         ("lineSpacing", s::number("Line distance as a multiple of the size (1)")),
         ("characterSpacing", s::number("Letter spacing as a multiple of each advance (1)")),
         ("wordSpacing", s::number("Space width as a multiple (1)")),
-        ("offsetX", s::number("Moves the text sideways, metres")),
-        ("offsetY", s::number("Moves the text up, metres")),
+        ("offsetX", s::quantity("Moves the text sideways", "m")),
+        ("offsetY", s::quantity("Moves the text up", "m")),
         ("shear", s::number("Slants the letters: x moves by shear × y")),
         ("resolution", s::integer("Points per curved segment of each letter (12)")),
         ("fontFamily", s::string("The font's name (only the bundled Inter is available)")),
+        ("boxWidth", s::quantity("The text box's width; lines wrap to it (0: no box)", "m")),
+        ("boxHeight", s::quantity("The text box's height (0: no box)", "m")),
+        ("boxX", s::quantity("Where the text box starts across, in the object's own space", "m")),
+        ("boxY", s::quantity("Where the text box starts up, in the object's own space", "m")),
+        ("overflow", s::choice("What text beyond the box's height does", TEXT_OVERFLOWS)),
+        (
+            "followCurve",
+            json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A curve object (its id or name) whose path the letters follow, or null for none" }),
+        ),
     ]
 }
+
+const TEXT_ALIGNS: &[&str] = &["left", "center", "right", "justify", "flush"];
+const TEXT_VERTICAL_ALIGNS: &[&str] = &["topBaseline", "top", "center", "bottom", "bottomBaseline"];
+const TEXT_OVERFLOWS: &[&str] = &["none", "scale", "truncate"];
 
 const ADD_CURVE: &[&str] = &["Add", "Curve"];
 const CURVE: &[&str] = &["Curve"];
@@ -455,13 +472,9 @@ pub fn curve_json(curve: &Curve, evaluated: &Mesh) -> Value {
     value
 }
 
-/// What inspect shows of a text.
-pub fn text_json(text: &Text, evaluated: &Mesh) -> Value {
-    let mut value = serde_json::to_value(text).unwrap_or(Value::Null);
-    if let Some(map) = value.as_object_mut() {
-        map.insert("evaluated".into(), json!({ "vertices": evaluated.positions.len(), "faces": evaluated.faces.len() }));
-    }
-    value
+/// What inspect shows of a text: the stored text, as text.set takes it.
+pub fn text_json(text: &Text) -> Value {
+    serde_json::to_value(text).unwrap_or(Value::Null)
 }
 
 /// The session's state for inspect.
@@ -883,6 +896,34 @@ fn apply_curve_settings(curve: &mut Curve, params: &Value) -> Result<(), String>
     curve.validate().map_err(|error| bad(error.to_string().replace("invalid-file: ", "")))
 }
 
+/// The stored enum value `value` names, one of `allowed` (the stored words); an error names the
+/// parameter, what it got and the allowed words.
+fn word<T: serde::de::DeserializeOwned>(value: &str, key: &str, allowed: &[&str]) -> Result<T, String> {
+    allowed
+        .contains(&value)
+        .then(|| serde_json::from_value(json!(value)).ok())
+        .flatten()
+        .ok_or_else(|| bad(format!("`{key}` got `{value}`: it is one of {}", allowed.join(", "))))
+}
+
+/// The curve object `followCurve` names (`Some(None)` for null), checked against the text object
+/// `text` itself.
+fn follow_curve(doc: &SceneDocument, params: &Value, text: Option<Id>) -> Result<Option<Option<Id>>, String> {
+    let Some(value) = params.get("followCurve") else { return Ok(None) };
+    if value.is_null() {
+        return Ok(Some(None));
+    }
+    let id = params::resolve(&doc.scene, value)?;
+    if Some(id) == text {
+        return Err(bad("`followCurve` names the text itself: give a curve object"));
+    }
+    let object = doc.scene.object(id).map_err(|error| error.to_string())?;
+    if !matches!(object.data, ObjectData::Curve(_)) {
+        return Err(bad(format!("`followCurve` got {}, which is not a curve object", object.name)));
+    }
+    Ok(Some(Some(id)))
+}
+
 fn apply_text_settings(text: &mut Text, params: &Value) -> Result<(), String> {
     if let Some(value) = params::string(params, "text")? {
         if value.chars().count() > kition_scene_model::text::MAX_LENGTH {
@@ -900,6 +941,10 @@ fn apply_text_settings(text: &mut Text, params: &Value) -> Result<(), String> {
         ("offsetX", &mut text.offset_x),
         ("offsetY", &mut text.offset_y),
         ("shear", &mut text.shear),
+        ("boxWidth", &mut text.box_width),
+        ("boxHeight", &mut text.box_height),
+        ("boxX", &mut text.box_x),
+        ("boxY", &mut text.box_y),
     ] {
         if let Some(value) = params::number(params, key)? {
             *slot = value;
@@ -912,12 +957,13 @@ fn apply_text_settings(text: &mut Text, params: &Value) -> Result<(), String> {
         text.resolution = value;
     }
     if let Some(value) = params::string(params, "align")? {
-        text.align = match value {
-            "left" => TextAlign::Left,
-            "center" => TextAlign::Center,
-            "right" => TextAlign::Right,
-            other => return Err(bad(format!("unknown alignment {other}"))),
-        };
+        text.align = word(value, "align", TEXT_ALIGNS)?;
+    }
+    if let Some(value) = params::string(params, "verticalAlign")? {
+        text.align_y = word(value, "verticalAlign", TEXT_VERTICAL_ALIGNS)?;
+    }
+    if let Some(value) = params::string(params, "overflow")? {
+        text.overflow = word(value, "overflow", TEXT_OVERFLOWS)?;
     }
     if let Some(value) = params::string(params, "fontFamily")? {
         text.font = value.to_string();
@@ -942,6 +988,9 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
         "object.addText" => {
             let mut text = Text::default();
             apply_text_settings(&mut text, params)?;
+            if let Some(follow) = follow_curve(doc, params, None)? {
+                text.follow_curve = follow;
+            }
             add(doc, "Text", ObjectData::Text(text), params)
         }
         "curve.set" => {
@@ -951,7 +1000,12 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
         }
         "text.set" => {
             let id = target_id(doc, params, false)?;
-            apply_text_settings(text_mut(doc, id)?, params)?;
+            let follow = follow_curve(doc, params, Some(id))?;
+            let text = text_mut(doc, id)?;
+            apply_text_settings(text, params)?;
+            if let Some(follow) = follow {
+                text.follow_curve = follow;
+            }
             tidy(doc);
             Ok(json!({ "object": id }))
         }

@@ -41,6 +41,14 @@ pub fn whole(doc: &SceneDocument) -> Value {
     inspected
 }
 
+/// `value` without its members that are null: an absent optional member is left out.
+fn without_nulls(mut value: Value) -> Value {
+    if let Some(map) = value.as_object_mut() {
+        map.retain(|_, member| !member.is_null());
+    }
+    value
+}
+
 pub fn inspect(doc: &SceneDocument) -> Value {
     let scene = &doc.scene;
     let empty = kition_scene_model::Mesh::default();
@@ -79,7 +87,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                     let size = evaluated.bounds(Mat4::from_scale(object.scale)).size();
                     map.insert(
                         "mesh".into(),
-                        json!({
+                        without_nulls(json!({
                             "vertices": mesh.positions.len(),
                             "edges": mesh.edges().len(),
                             "faces": mesh.faces.len(),
@@ -87,7 +95,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                             "smoothAngle": mesh.smooth_angle.map(short),
                             "uvs": mesh.has_uvs(),
                             "evaluated": { "vertices": evaluated.positions.len(), "faces": evaluated.faces.len() },
-                        }),
+                        })),
                     );
                     if let Some(fields) = map.get_mut("mesh").and_then(Value::as_object_mut) {
                         let levels = kition_scene_model::multires::levels(mesh);
@@ -120,7 +128,10 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                 ObjectData::Text(text) => {
                     let prepared = evaluated(doc, object);
                     let evaluated = prepared.as_deref().map_or(&empty, |prepared| &prepared.mesh);
-                    map.insert("text".into(), crate::commands_curve::text_json(text, evaluated));
+                    // The stored text, which text.set takes back as it is; the evaluated mesh's
+                    // counts are beside it.
+                    map.insert("text".into(), crate::commands_curve::text_json(text));
+                    map.insert("evaluated".into(), json!({ "vertices": evaluated.positions.len(), "faces": evaluated.faces.len() }));
                     map.insert("dimensions".into(), triple(evaluated.bounds(Mat4::from_scale(object.scale)).size()));
                     if !object.modifiers.is_empty() {
                         map.insert("modifiers".into(), Value::Array(object.modifiers.iter().map(crate::commands::modifier_json).collect()));
@@ -199,7 +210,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
         .materials
         .iter()
         .map(|material| {
-            json!({
+            without_nulls(json!({
                 "id": material.id,
                 "name": material.name,
                 "baseColor": color(material.base_color),
@@ -221,7 +232,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                 "alphaCutoff": short(material.alpha_cutoff),
                 "shader": material.shader,
                 "users": scene.objects.iter().filter(|object| object.material == Some(material.id)).count(),
-            })
+            }))
         })
         .collect();
     let view = &doc.session.editor.view;
@@ -250,13 +261,13 @@ pub fn inspect(doc: &SceneDocument) -> Value {
         "images": crate::commands_uv::images_json(scene),
         "nodeGroups": scene.node_groups.iter().map(|group| crate::commands_nodes::group_json(group, &scene.node_groups)).collect::<Vec<_>>(),
         "camera": scene.camera,
-        "world": {
+        "world": without_nulls(json!({
             "color": triple(scene.world.color),
             "strength": short(scene.world.strength),
             "image": crate::image_id_value(scene.world.image.as_deref()),
             "rotation": short(scene.world.rotation),
             "volume": scene.world.volume,
-        },
+        })),
         "render": {
             "width": scene.render.width,
             "height": scene.render.height,

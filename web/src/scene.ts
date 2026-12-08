@@ -199,14 +199,23 @@ export type SceneText = {
   fontSize: number
   extrude: number
   bevelDepth: number
-  align: 'left' | 'center' | 'right'
+  align: 'left' | 'center' | 'right' | 'justify' | 'flush'
+  verticalAlign?: 'topBaseline' | 'top' | 'center' | 'bottom' | 'bottomBaseline'
   lineSpacing: number
   characterSpacing: number
   wordSpacing: number
   offsetX: number
   offsetY: number
   shear: number
-  evaluated: { vertices: number; faces: number }
+  resolution: number
+  bevelResolution: number
+  fontFamily: string
+  boxWidth?: number
+  boxHeight?: number
+  boxX?: number
+  boxY?: number
+  overflow?: 'none' | 'scale' | 'truncate'
+  followCurve?: number
 }
 
 export type SceneBone = {

@@ -241,6 +241,8 @@ static SPECS: &[Spec] = &[
     }),
     spec("constraint.set", "Change Constraint", &[], None, true, Needs::Owner, || {
         let mut fields = reference_fields();
+        fields
+            .push(("kind", s::choice("The constraint's kind as inspect reads it; it must be the kind it has (a kind does not change)", KIND_NAMES)));
         fields.push(("enabled", s::boolean("On or off")));
         fields.push(("rename", s::string("A new name")));
         fields.extend(settings());
@@ -1084,6 +1086,15 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             let list = stack(&doc.scene, object, bone.as_deref())?;
             let index = index_of(&list, params)?;
             let mut constraint = list.get(index).cloned().ok_or("not-found: the constraint")?;
+            if let Some(given) = params::string(params, "kind")?
+                && given != constraint.kind.tag()
+            {
+                return Err(bad(format!(
+                    "`kind` got `{given}`, but {} is a {} constraint: a constraint's kind does not change (remove it and add a {given} one)",
+                    constraint.name,
+                    constraint.kind.tag()
+                )));
+            }
             configure(doc, &mut constraint, params)?;
             settle_stretch(&doc.scene, object, bone.as_deref(), &mut constraint);
             if let Some(name) = params::string(params, "rename")? {

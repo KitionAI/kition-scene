@@ -50,6 +50,11 @@ your draft of the scene and leave the file as it is; only the person merges or d
   picture answer it as `image`, and [`compositor.setImage`](/kits/scene/commands/compositor.setImage/)
   `image`, a Displace modifier's `image` and [`node.setValue`](/kits/scene/commands/node.setValue/)
   on an Image node take it.
+- **What you read, you can write back.** A modifier, a constraint, a text object's `text`, a
+  camera's `camera` and a material's image slots, as the details give them, go back as they are to
+  `modifier.set` (with `object`), `constraint.set` (with `object`), `text.set`, `camera.set` and
+  `material.set`, and change nothing. A member that is not set is left out, never `null`; give
+  `null` to clear one (`"normalTexture": null`, `"followCurve": null`).
 - **Mesh elements:** vertex and face indices of a mesh, counted from **0**, in an edit-mode
   command's `elements` or in [`mesh.select`](/kits/scene/commands/mesh.select/).
 - **Particle systems:** `system` is a system's name or its index on the object, counted from **0**.

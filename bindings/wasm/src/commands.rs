@@ -441,6 +441,10 @@ static SPECS: &[Spec] = &[
     }),
     spec("modifier.set", "Change Modifier", &[], None, true, Needs::Always, || {
         let mut fields = modifier_ref();
+        fields.push((
+            "kind",
+            s::choice("The modifier's kind as inspect reads it; it must be the kind it has (a kind does not change)", MODIFIER_KINDS),
+        ));
         fields.push(("enabled", s::boolean("Shown in the viewport and renders")));
         fields.push(("rename", s::string("A new name")));
         fields.extend(modifier_settings());
@@ -477,6 +481,9 @@ static SPECS: &[Spec] = &[
             ("ior", s::number("Index of refraction (1.5)")),
             ("alphaMode", s::choice("How the base colour's alpha is used", &["opaque", "clip", "blend"])),
             ("alphaCutoff", s::number("clip: the alpha below which the surface is not there (0.5)")),
+            ("baseColorTexture", texture_slot("The base colour image")),
+            ("metallicRoughnessTexture", texture_slot("The metallic (blue) and roughness (green) image")),
+            ("normalTexture", texture_slot("The normal map")),
             (
                 "shader",
                 json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A shader group (id or name) giving the surface and volume in path-traced renders, or null to let go of it" }),
@@ -1857,7 +1864,39 @@ pub(crate) fn material_ref_value(scene: &Scene, value: &Value) -> Result<Id, Str
     }
 }
 
+/// A material's image slot as inspect reads it and material.set takes it back.
+fn texture_slot(description: &str) -> Value {
+    json!({ "oneOf": [{ "type": "string" }, { "type": "null" }], "description": format!("{description}: an image of the scene by its id (`kition-asset:<sha256>`, as inspect and image.list give it), or null for none; material.setTexture loads a new one") })
+}
+
+/// The image slots `params` sets: each slot's image hash (`None` clears it), checked against the
+/// scene's images.
+fn texture_slots(scene: &Scene, params: &Value) -> Result<Vec<(kition_scene_model::scene::TextureSlot, Option<String>)>, String> {
+    use kition_scene_model::scene::TextureSlot;
+    let mut slots = Vec::new();
+    for (key, slot) in [
+        ("baseColorTexture", TextureSlot::BaseColor),
+        ("metallicRoughnessTexture", TextureSlot::MetallicRoughness),
+        ("normalTexture", TextureSlot::Normal),
+    ] {
+        match params.get(key) {
+            None => {}
+            Some(Value::Null) => slots.push((slot, None)),
+            Some(Value::String(id)) => {
+                let hash = crate::image_hash(id).map_err(|error| bad(format!("`{key}`: {}", error.trim_start_matches("invalid-params: "))))?;
+                if scene.image(&hash).is_none() {
+                    return Err(format!("not-found: `{key}` names no image of the scene ({id}); material.setTexture loads one"));
+                }
+                slots.push((slot, Some(hash)));
+            }
+            Some(other) => return Err(bad(format!("`{key}` got {other}: give an image id (`kition-asset:<sha256>`) or null"))),
+        }
+    }
+    Ok(slots)
+}
+
 fn set_material(scene: &mut Scene, id: Id, params: &Value) -> Result<(), String> {
+    let textures = texture_slots(scene, params)?;
     let name = params::string(params, "name")?.map(str::to_string);
     let base = params::color(params, "baseColor")?;
     let metallic = params::number(params, "metallic")?;
@@ -1919,6 +1958,13 @@ fn set_material(scene: &mut Scene, id: Id, params: &Value) -> Result<(), String>
     }
     if let Some(shader) = shader {
         material.shader = shader;
+    }
+    let cleared = textures.iter().any(|(_, image)| image.is_none());
+    for (slot, image) in textures {
+        material.set_texture(slot, image);
+    }
+    if cleared {
+        scene.prune_images();
     }
     Ok(())
 }
@@ -2626,6 +2672,16 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let rename = params::string(params, "rename")?.map(str::to_string);
             let configured = {
                 let current = doc.scene.object(id).map_err(|error| error.to_string())?.modifiers.get(index).ok_or("not-found: the modifier")?;
+                let has = serde_json::to_value(&current.kind).ok().and_then(|value| value.get("kind").and_then(Value::as_str).map(str::to_string));
+                if let Some(given) = params::string(params, "kind")?
+                    && Some(given) != has.as_deref()
+                {
+                    return Err(bad(format!(
+                        "`kind` got `{given}`, but {} is a {} modifier: a modifier's kind does not change (remove it and add a {given} one)",
+                        current.name,
+                        has.as_deref().unwrap_or("different")
+                    )));
+                }
                 configure(&doc.scene, id, &current.kind, params)?
             };
             let object = doc.scene.object_mut(id).map_err(|error| error.to_string())?;

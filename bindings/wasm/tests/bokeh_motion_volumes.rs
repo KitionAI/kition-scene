@@ -27,9 +27,9 @@ fn trace(doc: &mut SceneDocument) -> Value {
 #[test]
 fn the_opening_takes_blades_a_turn_and_a_ratio() {
     let mut doc = starter();
-    run(&mut doc, "camera.set", json!({ "object": "Camera", "depthOfField": true, "fStop": 0.5, "blades": 6, "bladeRotation": 15, "ratio": 1.4 }));
+    run(&mut doc, "camera.set", json!({ "object": "Camera", "depthOfField": true, "fStop": 0.5, "blades": 6, "rotation": 15, "ratio": 1.4 }));
     let settings = camera(&doc);
-    assert_eq!((settings["blades"].as_u64(), settings["bladeRotation"].as_f64(), settings["ratio"].as_f64()), (Some(6), Some(15.0), Some(1.4)));
+    assert_eq!((settings["blades"].as_u64(), settings["rotation"].as_f64(), settings["ratio"].as_f64()), (Some(6), Some(15.0), Some(1.4)));
     for blades in [1, 2, 65] {
         assert!(doc.execute("camera.set", json!({ "object": "Camera", "blades": blades })).is_err(), "{blades} blades");
     }

@@ -158,7 +158,7 @@ async fn references_material_channel_edits_hold_the_material_id() {
         use kition_kit::KitDocument;
         let material = doc.inspect().unwrap()["materials"].as_array().unwrap().iter().find(|m| m["name"] == "M").unwrap()["id"].clone();
         let (_, basis) = f.inspect().await;
-        f.colleague(&[("graph.moveKey", json!({"target":material,"property":"baseColor","frame":1,"value":0.4}))]);
+        f.colleague(&[("graph.moveKey", json!({"id":material,"property":"baseColor","frame":1,"value":0.4}))]);
         let before = std::fs::read(f.file()).unwrap();
         let params = if command == "graph.moveKey" {
             json!({"target":material,"property":"baseColor","frame":1,"value":0.8})

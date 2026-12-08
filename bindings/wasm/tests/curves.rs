@@ -136,7 +136,7 @@ fn the_move_tool_drags_a_curve_point_in_one_step() {
 fn texts_are_typed_into_and_converted() {
     let mut doc = SceneDocument::create("Text.kscene", 1280, 720).unwrap();
     run(&mut doc, "object.addText", json!({}));
-    assert_eq!(object(&doc, "Text")["text"]["body"], "Text");
+    assert_eq!(object(&doc, "Text")["text"]["text"], "Text");
     run(&mut doc, "text.set", json!({ "extrude": 0.1, "align": "center" }));
     let (vertices, faces) = evaluated(&doc, "Text");
     assert!(vertices > 900 && faces > 0, "{vertices} {faces}");
@@ -147,21 +147,21 @@ fn texts_are_typed_into_and_converted() {
     KitTools::text(&mut doc, "!", 1.0).unwrap();
     doc.key("Enter", ToolMods::default(), 1.0).unwrap();
     KitTools::text(&mut doc, "Hi", 1.0).unwrap();
-    assert_eq!(object(&doc, "Text")["text"]["body"], "Text!\nHi");
+    assert_eq!(object(&doc, "Text")["text"]["text"], "Text!\nHi");
     doc.key("ArrowUp", ToolMods::default(), 1.0).unwrap();
     doc.key("Backspace", ToolMods::default(), 1.0).unwrap();
-    assert_eq!(object(&doc, "Text")["text"]["body"], "Txt!\nHi");
+    assert_eq!(object(&doc, "Text")["text"]["text"], "Txt!\nHi");
     run(&mut doc, "text.caret", json!({ "place": "end" }));
     run(&mut doc, "text.delete", json!({ "count": 3 }));
-    assert_eq!(object(&doc, "Text")["text"]["body"], "Txt!");
+    assert_eq!(object(&doc, "Text")["text"]["text"], "Txt!");
     run(&mut doc, "edit.undo", json!({}));
-    assert_eq!(object(&doc, "Text")["text"]["body"], "Txt!\nHi");
+    assert_eq!(object(&doc, "Text")["text"]["text"], "Txt!\nHi");
     doc.key("Escape", ToolMods::default(), 1.0).unwrap();
     assert_eq!(doc.inspect().unwrap()["mode"]["mode"], "object");
     assert!(!doc.state(0.0, 0.0, ToolMods::default(), 1.0).wants_text);
     // An agent types without the edit mode.
     run(&mut doc, "text.insert", json!({ "object": "Text", "text": "!" }));
-    assert_eq!(object(&doc, "Text")["text"]["body"], "Txt!\nHi!");
+    assert_eq!(object(&doc, "Text")["text"]["text"], "Txt!\nHi!");
 
     let bytes = doc.save_file(None).unwrap();
     let back = SceneDocument::open("Text.kscene", &bytes).unwrap();

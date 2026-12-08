@@ -309,7 +309,7 @@ async fn a_curve_edit_session_holds_its_curve() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_text_edit_session_holds_its_text() {
     let setup = [("object.addText", json!({ "name": "Label", "location": [0, -3, 0] })), select("Label")];
-    let theirs = ("text.set", json!({ "object": "Label", "body": "Other" }));
+    let theirs = ("text.set", json!({ "object": "Label", "text": "Other" }));
     let run = vec![step("mode.shape", json!({})), step("text.delete", json!({ "count": 1 }))];
     session_holds_its_object(&setup, "Label", run, theirs).await;
 }

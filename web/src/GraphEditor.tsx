@@ -94,7 +94,7 @@ export function GraphEditor({ info, engine }: { info: SceneInfo; engine: KitEngi
   const shown = (channel: Channel, frame: number) => tweakToScene(tweakOf(channel), frame)
   const keyParams = (pick: Picked) => {
     const channel = channels[pick.channel]
-    return { target: target(channel), property: channel.property, index: channel.index, path: channel.path ?? '', frame: pick.frame }
+    return { id: target(channel), property: channel.property, index: channel.index, path: channel.path ?? '', frame: pick.frame }
   }
   const point = (event: React.PointerEvent) => {
     const box = svg.current?.getBoundingClientRect()
@@ -224,7 +224,7 @@ export function GraphEditor({ info, engine }: { info: SceneInfo; engine: KitEngi
       </svg>
       {picked && channels[picked.channel] ? (
         <FModifierPanel
-          channel={{ target: target(channels[picked.channel]), property: channels[picked.channel].property, index: channels[picked.channel].index, path: channels[picked.channel].path ?? '' }}
+          channel={{ id: target(channels[picked.channel]), property: channels[picked.channel].property, index: channels[picked.channel].index, path: channels[picked.channel].path ?? '' }}
           modifiers={channels[picked.channel].modifiers ?? []}
           frame={Math.round(sceneToTweak(tweakOf(channels[picked.channel]), Number(animation.frame ?? start)))}
           label={label(channels[picked.channel])}

@@ -57,7 +57,7 @@ fn submit(docs: &mut [SceneDocument], writer: usize, seq: &mut u64) {
 
 fn base() -> SceneDocument {
     let mut doc = SceneDocument::create(FILE, 320, 240).unwrap();
-    run(&mut doc, "object.addText", json!({"name":"Words","body":"T"}));
+    run(&mut doc, "object.addText", json!({"name":"Words","text":"T"}));
     doc
 }
 
@@ -163,7 +163,7 @@ fn live_editing_remote_during_transform_and_deletion_in_text_edit() {
 #[test]
 fn live_editing_repeated_letters_stay_at_the_authored_caret() {
     let mut source = base();
-    run(&mut source, "text.set", json!({"object":"Words","body":"aaaa"}));
+    run(&mut source, "text.set", json!({"object":"Words","text":"aaaa"}));
     let mut docs = [join(&mut source, 0), join(&mut source, 0)];
     for doc in &mut docs {
         run(doc, "select.objects", json!({"objects":"Words"}));
@@ -192,7 +192,7 @@ fn live_editing_scopes_follow_durable_owners_on_two_engines() {
     let mut b = join(&mut source, 0);
     let scope = |doc: &SceneDocument, command, params| doc.lease_scopes(command, &params).unwrap().as_array().unwrap().clone();
     let cube = scope(&a, "object.rename", json!({"object":"Cube","name":"Box"}));
-    let text = scope(&b, "text.set", json!({"object":"Words","size":2}));
+    let text = scope(&b, "text.set", json!({"object":"Words","fontSize":2}));
     assert_eq!(cube.len(), 1);
     assert_eq!(text.len(), 1);
     assert_ne!(cube, text);

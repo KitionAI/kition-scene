@@ -1166,7 +1166,7 @@ function CameraSection({ object, info }: { object: SceneObject; info: SceneInfo 
                   }}
                   testId="scene-bokeh-blades"
                 />
-                <NumberInput label={t('bladeRotation')} defaultValue={described('camera.set', 'bladeRotation')} value={camera.bladeRotation ?? 0} min={-360} max={360} step={1} unit="°" onCommit={(bladeRotation) => run('camera.set', { ...target, bladeRotation })} testId="scene-bokeh-rotation" />
+                <NumberInput label={t('bladeRotation')} defaultValue={described('camera.set', 'rotation')} value={camera.rotation ?? 0} min={-360} max={360} step={1} unit="°" onCommit={(rotation) => run('camera.set', { ...target, rotation })} testId="scene-bokeh-rotation" />
                 <NumberInput label={t('bokehRatio')} defaultValue={described('camera.set', 'ratio')} value={camera.ratio ?? 1} min={0.01} max={100} step={0.05} onCommit={(ratio) => run('camera.set', { ...target, ratio })} testId="scene-bokeh-ratio" />
               </div>
             </>

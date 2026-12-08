@@ -535,10 +535,10 @@ fn describe(id: &str) -> &'static str {
         "object.addCurvePath" => {
             "Adds a NURBS path curve at `location` (with rotation, scale and `name`) and answers its name and object id; name it to address it in the same run."
         }
-        "object.addText" => "Adds a text object with `body` and `size` at `location` and answers its name and object id.",
+        "object.addText" => "Adds a text object with `text` and `fontSize` at `location` and answers its name and object id.",
         "mode.shape" => "Toggles the active curve, text or lattice between object mode and its edit mode.",
         "curve.set" => "Changes curve `object`: dimensions, resolution, extrude, bevel depth and resolution, fill, cyclic.",
-        "text.set" => "Changes text `object`: body, font size, alignment, extrude, bevel, spacing.",
+        "text.set" => "Changes text `object`: text, font size, alignment, extrude, bevel, spacing.",
         "object.convertToMesh" => "Converts curves and texts in `objects` (names or ids; the selection without it) into meshes.",
         "curve.setSplines" => "Replaces the splines of curve `object` with `splines` (points, handles, cyclic).",
         "curve.select" => "Selects curve points by index in curve edit mode.",

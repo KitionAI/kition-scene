@@ -160,7 +160,7 @@ fn modifiers_carry_coordinates() {
         ModifierKind::default_of("bevel").unwrap(),
         ModifierKind::default_of("weld").unwrap(),
         ModifierKind::default_of("smooth").unwrap(),
-        serde_json::from_value(serde_json::json!({ "kind": "boolean", "object": cutter })).unwrap(),
+        serde_json::from_value(serde_json::json!({ "kind": "boolean", "operand": cutter })).unwrap(),
     ] {
         let name = kind.display_name();
         let object = scene.object_mut(id).unwrap();

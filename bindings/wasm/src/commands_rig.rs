@@ -258,7 +258,10 @@ static SPECS: &[Spec] = &[
 /// The fields that name one key of one channel (as inspect's `animation.channels` lists them).
 fn graph_key(mut extra: Vec<(&'static str, Value)>) -> Vec<(&'static str, Value)> {
     let mut fields = vec![
-        ("target", s::required(s::integer("The channel's object (or material) id"))),
+        (
+            "id",
+            s::required(s::integer("The channel's object (or material) id, as inspect's `animation.channels` gives it in `object` or `material`")),
+        ),
         ("property", s::required(s::string("The channel's property (location, boneRotation, shapeKey, ...)"))),
         ("index", s::integer("The component, from 0 (0)")),
         ("path", s::string("The bone or shape key, for their properties")),
@@ -1053,7 +1056,7 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
 
 /// Edits one key of one channel, then puts the scene at the current frame again.
 fn graph(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, String> {
-    let target = params::integer(params, "target")?.ok_or_else(|| bad("`target` is required"))?;
+    let target = params::integer(params, "id")?.ok_or_else(|| bad("`id` is required: the channel's object (or material) id"))?;
     let property = params::string(params, "property")?.and_then(Property::parse).ok_or_else(|| bad("`property` is not a property"))?;
     let index = u8::try_from(params::integer(params, "index")?.unwrap_or(0)).map_err(|_| bad("`index` is out of range"))?;
     let path = params::string(params, "path")?.unwrap_or("").to_string();

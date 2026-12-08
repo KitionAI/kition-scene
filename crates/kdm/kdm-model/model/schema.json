@@ -230,7 +230,7 @@
             },
             "text": {
               "members": {
-                "size": { "kind": "number", "unit": "m" },
+                "fontSize": { "kind": "number", "unit": "m", "description": "The font size (1: the font's full height is one metre)." },
                 "extrude": { "kind": "number", "unit": "m" },
                 "bevelDepth": { "kind": "number", "unit": "m" },
                 "bevelResolution": { "kind": "integer" },
@@ -242,8 +242,8 @@
                 "offsetY": { "kind": "number", "unit": "m" },
                 "shear": { "kind": "number", "description": "Slants the letters: x moves by shear times y." },
                 "resolution": { "kind": "integer" },
-                "font": { "kind": "string", "description": "The font's name." },
-                "alignY": { "values": ["topBaseline", "top", "center", "bottom", "bottomBaseline"], "default": "topBaseline" },
+                "fontFamily": { "kind": "string", "description": "The font's name." },
+                "verticalAlign": { "values": ["topBaseline", "top", "center", "bottom", "bottomBaseline"], "default": "topBaseline" },
                 "boxWidth": { "kind": "number", "unit": "m", "default": 0, "description": "The text box's width: lines wrap to fit it (0: no wrapping)." },
                 "boxHeight": { "kind": "number", "unit": "m", "default": 0 },
                 "boxX": { "kind": "number", "unit": "m", "default": 0 },
@@ -1016,12 +1016,12 @@
         "boolean": {
           "members": {
             "operation": { "values": ["difference", "union", "intersect"] },
-            "object": { "kind": "integer", "optional": true, "description": "The other mesh object (`Object.key`)." }
+            "operand": { "kind": "integer", "optional": true, "description": "The other mesh object (`Object.key`)." }
           }
         },
         "armature": {
           "members": {
-            "object": { "kind": "integer", "optional": true, "description": "The armature object (`Object.key`)." },
+            "operand": { "kind": "integer", "optional": true, "description": "The armature object (`Object.key`)." },
             "preserveVolume": { "kind": "boolean", "default": false },
             "vertexGroups": { "kind": "boolean", "default": true },
             "envelopes": { "kind": "boolean", "default": false },
@@ -1058,7 +1058,7 @@
         },
         "shrinkwrap": {
           "members": {
-            "object": { "kind": "integer", "optional": true },
+            "operand": { "kind": "integer", "optional": true },
             "wrapMethod": { "values": ["nearestSurface", "project", "nearestVertex"] },
             "offset": { "kind": "number", "unit": "m" },
             "positive": { "kind": "boolean" },
@@ -1067,7 +1067,7 @@
         },
         "lattice": {
           "members": {
-            "object": { "kind": "integer", "optional": true },
+            "operand": { "kind": "integer", "optional": true },
             "strength": { "kind": "number", "unit": "ratio" }
           }
         },

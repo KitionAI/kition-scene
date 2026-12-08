@@ -82,9 +82,9 @@ fn scene_with_history() -> SceneDocument {
 fn scene_with_history_made_at() -> (SceneDocument, Version) {
     let mut doc = SceneDocument::create(FILE, 320, 180).unwrap();
     let made_at = version(&doc);
-    doc.execute("object.addText", json!({ "name": "Words", "body": "Kept", "location": [0, 4, 0] })).unwrap();
+    doc.execute("object.addText", json!({ "name": "Words", "text": "Kept", "location": [0, 4, 0] })).unwrap();
     doc.execute("text.insert", json!({ "object": "Words", "text": TYPED_THEN_DELETED })).unwrap();
-    doc.execute("text.set", json!({ "object": "Words", "body": "Kept" })).unwrap();
+    doc.execute("text.set", json!({ "object": "Words", "text": "Kept" })).unwrap();
     doc.execute("object.addCube", json!({ "name": DELETED_OBJECT, "location": [3, 0, 0] })).unwrap();
     doc.execute("edit.delete", json!({ "objects": [DELETED_OBJECT] })).unwrap();
     doc.execute("object.addCube", json!({ "name": OVERWRITTEN, "location": [-3, 0, 0] })).unwrap();

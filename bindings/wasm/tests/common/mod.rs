@@ -85,7 +85,7 @@ fn sign(doc: &SceneDocument) -> Option<String> {
     let inspected = doc.inspect().ok()?;
     let objects = inspected["objects"].as_array()?;
     let sign = objects.iter().find(|object| object["name"] == "Sign")?;
-    sign["text"]["body"].as_str().map(str::to_owned)
+    sign["text"]["text"].as_str().map(str::to_owned)
 }
 
 /// The scene a document shows, without session state (selection, view, mode, tool).
@@ -112,7 +112,7 @@ impl KitAdapter for SceneKit {
         exec(&mut doc, "object.addCylinder", json!({ "name": "Post", "location": [-3, 0, 1], "vertices": 8 }))?;
         exec(&mut doc, "object.parent", json!({ "objects": ["Post"], "parent": "Cube" }))?;
         exec(&mut doc, "modifier.add", json!({ "object": "Ball", "kind": "subdivision" }))?;
-        exec(&mut doc, "object.addText", json!({ "name": "Sign", "body": "Sign", "location": [0, -4, 0] }))?;
+        exec(&mut doc, "object.addText", json!({ "name": "Sign", "text": "Sign", "location": [0, -4, 0] }))?;
         exec(&mut doc, "edit.deselectAll", json!({}))?;
         Ok(doc)
     }
@@ -213,7 +213,7 @@ impl KitAdapter for SceneKit {
             ),
             (15, _, _) => (
                 "add text",
-                attempt(doc, "object.addText", json!({ "body": format!("T{value}"), "location": [0, small, 0] }))
+                attempt(doc, "object.addText", json!({ "text": format!("T{value}"), "location": [0, small, 0] }))
                     && attempt(doc, "text.set", json!({ "extrude": 0.02 })),
             ),
             (16, Some(collider), Some(id)) => (
@@ -276,20 +276,20 @@ impl KitAdapter for SceneKit {
                 for (offset, typed) in text.chars().enumerate() {
                     chars.insert(at + offset, typed);
                 }
-                exec(doc, "text.set", json!({ "object": "Sign", "body": chars.into_iter().collect::<String>() }))?;
+                exec(doc, "text.set", json!({ "object": "Sign", "text": chars.into_iter().collect::<String>() }))?;
             }
             Script::DeleteText { at, len } => {
                 let Some(body) = sign(doc) else { return Ok(false) };
                 let chars: Vec<char> =
                     body.chars().enumerate().filter(|(index, _)| !(*at..*at + *len).contains(index)).map(|(_, kept)| kept).collect();
-                exec(doc, "text.set", json!({ "object": "Sign", "body": chars.into_iter().collect::<String>() }))?;
+                exec(doc, "text.set", json!({ "object": "Sign", "text": chars.into_iter().collect::<String>() }))?;
             }
             Script::SplitParagraph { at } => {
                 let Some(body) = sign(doc) else { return Ok(false) };
                 let mut chars: Vec<char> = body.chars().collect();
                 let at = (*at).min(chars.len());
                 chars.insert(at, '\n');
-                exec(doc, "text.set", json!({ "object": "Sign", "body": chars.into_iter().collect::<String>() }))?;
+                exec(doc, "text.set", json!({ "object": "Sign", "text": chars.into_iter().collect::<String>() }))?;
             }
             Script::MergeParagraph { at } => {
                 let Some(body) = sign(doc) else { return Ok(false) };
@@ -298,7 +298,7 @@ impl KitAdapter for SceneKit {
                     return Ok(false);
                 }
                 chars.remove(*at);
-                exec(doc, "text.set", json!({ "object": "Sign", "body": chars.into_iter().collect::<String>() }))?;
+                exec(doc, "text.set", json!({ "object": "Sign", "text": chars.into_iter().collect::<String>() }))?;
             }
             Script::InsertBlob { seed } => {
                 exec(

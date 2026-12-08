@@ -409,9 +409,9 @@ pub fn repair(tx: &mut Tx<'_>) -> KdmResult<bool> {
         let gone = |value: Option<&Value>| value.is_some_and(|value| value.as_u64().is_some_and(|other| !keys.contains_key(&other)));
         for (record, mut modifier) in held::entries(tx, id, "modifiers", &held::MODIFIER)? {
             if let Some(map) = modifier.as_object_mut()
-                && gone(map.get("object"))
+                && gone(map.get("operand"))
             {
-                map.remove("object");
+                map.remove("operand");
                 held::update(tx, &record, &held::MODIFIER, &modifier, Mint::Derived)?;
                 wrote = true;
             }

@@ -174,15 +174,12 @@ fn the_graph_editor_moves_retimes_and_deletes_keys() {
     run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [4, 0, 0] }));
     run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": 21 }));
     let cube = object(&doc.inspect().unwrap(), "Cube")["id"].clone();
-    run(&mut doc, "graph.moveKey", json!({ "target": cube, "property": "location", "index": 0, "frame": 21, "toFrame": 11, "value": 2 }));
-    run(&mut doc, "graph.setInterpolation", json!({ "target": cube, "property": "location", "index": 0, "frame": 1, "interpolation": "linear" }));
+    run(&mut doc, "graph.moveKey", json!({ "id": cube, "property": "location", "index": 0, "frame": 21, "toFrame": 11, "value": 2 }));
+    run(&mut doc, "graph.setInterpolation", json!({ "id": cube, "property": "location", "index": 0, "frame": 1, "interpolation": "linear" }));
     run(&mut doc, "frame.set", json!({ "frame": 6 }));
     assert_eq!(object(&doc.inspect().unwrap(), "Cube")["location"][0], 1.0);
-    assert!(
-        doc.execute("graph.moveKey", json!({ "target": cube, "property": "location", "frame": 11, "toFrame": 1 })).is_err(),
-        "frames stay distinct"
-    );
-    run(&mut doc, "graph.deleteKey", json!({ "target": cube, "property": "location", "index": 0, "frame": 11 }));
+    assert!(doc.execute("graph.moveKey", json!({ "id": cube, "property": "location", "frame": 11, "toFrame": 1 })).is_err(), "frames stay distinct");
+    run(&mut doc, "graph.deleteKey", json!({ "id": cube, "property": "location", "index": 0, "frame": 11 }));
     let channels = doc.inspect().unwrap()["animation"]["channels"].clone();
     assert_eq!(channels[0]["keys"].as_array().unwrap().len(), 1);
 }

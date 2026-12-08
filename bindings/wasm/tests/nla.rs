@@ -143,7 +143,7 @@ fn modifiers_reshape_a_channel_and_survive_saving() {
     run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"] }));
     run(&mut doc, "animation.setInterpolation", json!({ "objects": "Cube", "interpolation": "linear" }));
     let cube = object(&doc.inspect().unwrap(), "Cube")["id"].as_u64().unwrap();
-    let channel = json!({ "target": cube, "property": "location", "index": 0 });
+    let channel = json!({ "id": cube, "property": "location", "index": 0 });
     let with = |extra: Value| {
         let mut params = channel.clone();
         params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());

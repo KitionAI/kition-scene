@@ -186,12 +186,12 @@ async fn graph_modifier_destination_refuses_an_insert_before() {
     stale_family(
         &[
             ("animation.insertKey", json!({"objects":["Cube"],"properties":["location"],"frame":1})),
-            ("graph.addModifier", json!({"target":2,"property":"location","kind":"noise"})),
-            ("graph.addModifier", json!({"target":2,"property":"location","kind":"cycles"})),
+            ("graph.addModifier", json!({"id":2,"property":"location","kind":"noise"})),
+            ("graph.addModifier", json!({"id":2,"property":"location","kind":"cycles"})),
         ],
         &[
-            ("graph.addModifier", json!({"target":2,"property":"location","kind":"limits"})),
-            ("graph.setModifier", json!({"target":2,"property":"location","modifier":2,"moveTo":0})),
+            ("graph.addModifier", json!({"id":2,"property":"location","kind":"limits"})),
+            ("graph.setModifier", json!({"id":2,"property":"location","modifier":2,"moveTo":0})),
         ],
         "graph.setModifier",
         json!({"target":2,"property":"location","modifier":0,"moveTo":1}),
@@ -202,7 +202,7 @@ async fn graph_modifier_destination_refuses_an_insert_before() {
 #[tokio::test(flavor = "multi_thread")]
 async fn text_insertion_refuses_an_insert_before() {
     stale_family(
-        &[("object.addText", json!({"name":"T","body":"abc"}))],
+        &[("object.addText", json!({"name":"T","text":"abc"}))],
         &[("text.insert", json!({"object":"T","text":"before"}))],
         "text.insert",
         json!({"object":"T","text":"mine"}),

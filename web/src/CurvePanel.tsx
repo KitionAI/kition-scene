@@ -137,7 +137,7 @@ function ConvertButton({ object, info }: { object: SceneObject; info: SceneInfo 
   )
 }
 
-/** A text's body, size, depth, and layout. */
+/** A text's letters, font size, depth, and layout. */
 function TextSection({ object, info }: { object: SceneObject; info: SceneInfo }) {
   const { phrase: p, t } = useKitEditor()
   const readOnly = useReadOnly()
@@ -150,11 +150,11 @@ function TextSection({ object, info }: { object: SceneObject; info: SceneInfo })
     <PanelSection title={p('Text')} testId="scene-text">
       <ModeSwitch object={object} info={info} edit="textEdit" />
       <Row label={t('textBody')}>
-        <TextBody object={object.id} body={text.body} disabled={readOnly || editing} />
+        <TextBody object={object.id} body={text.text} disabled={readOnly || editing} />
       </Row>
       {editing ? <p className="kui-muted scene-text-hint">{t('textEditHint')}</p> : null}
       <Row label={t('textSize')}>
-        <NumberInput label={t('textSize')} value={text.size} min={0.001} max={1000} step={0.1} onCommit={(size) => set({ size })} testId="scene-text-size" />
+        <NumberInput label={t('textSize')} value={text.fontSize} min={0.001} max={1000} step={0.1} unit="m" onCommit={(fontSize) => set({ fontSize })} testId="scene-text-size" />
       </Row>
       <Row label={t('extrude')}>
         <NumberInput label={t('extrude')} value={text.extrude} min={0} max={100} step={0.01} unit="m" onCommit={(extrude) => set({ extrude })} testId="scene-text-extrude" />

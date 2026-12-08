@@ -114,8 +114,11 @@ fn inter() -> String {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Text {
+    /// The letters (`text`, as a shape's text is named everywhere).
+    #[serde(rename = "text")]
     pub body: String,
-    #[serde(default = "one")]
+    /// The font size in metres (1: the font's full height is one metre).
+    #[serde(default = "one", rename = "fontSize")]
     pub size: f32,
     #[serde(default)]
     pub extrude: f32,
@@ -141,9 +144,9 @@ pub struct Text {
     #[serde(default = "twelve")]
     pub resolution: u32,
     /// The font's name; only the bundled one is available, and any other name sets in it.
-    #[serde(default = "inter")]
+    #[serde(default = "inter", rename = "fontFamily")]
     pub font: String,
-    #[serde(default, skip_serializing_if = "TextVerticalAlign::is_default")]
+    #[serde(default, skip_serializing_if = "TextVerticalAlign::is_default", rename = "verticalAlign")]
     pub align_y: TextVerticalAlign,
     /// The text box's width: lines wrap at spaces to fit it (0: no wrapping).
     #[serde(default, skip_serializing_if = "is_zero")]

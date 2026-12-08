@@ -386,7 +386,7 @@ const RULES: &[Rule] = &[
     rule(&["nla.tweak", "nla.tweakExit"], Who::Object, &["animation", "nla", "tweak"], At::Here, &["actions"]),
     // nla.pushDown: the object's keyed channels become an action (its default name: `dynamic`).
     rule(&["nla.pushDown"], Who::Object, &["animation", "nla"], At::Here, &[]),
-    // graph.*: the exact channel of the object or material the target id names, and its modifiers
+    // graph.*: the exact channel of the object or material the `id` names, and its modifiers
     // (the re-evaluation at the current frame afterwards writes no stored value).
     rule(
         &["graph.addModifier", "graph.setModifier", "graph.removeModifier", "graph.moveKey", "graph.deleteKey", "graph.setInterpolation"],
@@ -615,7 +615,7 @@ impl<'a> Rests<'a> {
             Who::Rig => editor.rig.into_iter().collect(),
             Who::Paint => editor.paint.into_iter().collect(),
             Who::Shape => editor.shape.into_iter().collect(),
-            Who::Channel => self.params.get("target").and_then(Value::as_u64).and_then(|id| Id::try_from(id).ok()).into_iter().collect(),
+            Who::Channel => self.params.get("id").and_then(Value::as_u64).and_then(|id| Id::try_from(id).ok()).into_iter().collect(),
         }
     }
 

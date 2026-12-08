@@ -150,7 +150,8 @@ export type SceneObject = {
     focusDistance?: number
     focusObject?: number | null
     blades?: number
-    bladeRotation?: number
+    /** The bokeh blades' turn, degrees (stored as `dof.rotation`). */
+    rotation?: number
     ratio?: number
   } | null
   /** Animated properties, and those with a key on the current frame. */
@@ -194,8 +195,8 @@ export type SceneCurve = {
 }
 
 export type SceneText = {
-  body: string
-  size: number
+  text: string
+  fontSize: number
   extrude: number
   bevelDepth: number
   align: 'left' | 'center' | 'right'

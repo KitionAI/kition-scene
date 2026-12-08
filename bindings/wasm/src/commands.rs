@@ -528,7 +528,10 @@ static SPECS: &[Spec] = &[
             ("fStop", s::number("Aperture as an f-number (2.8); smaller blurs more")),
             ("focusDistance", s::number("Metres in front of the camera that are sharp (10)")),
             ("blades", s::integer("The opening's blades: 0 for round (the default), 3 to 64 for a polygon")),
-            ("bladeRotation", s::number("The blades' turn in degrees (0)")),
+            (
+                "rotation",
+                s::quantity("The bokeh blades' turn (0), stored as `dof.rotation`; the camera object's own turn is object.transform's", "deg"),
+            ),
             ("ratio", s::number("The opening's height over its width for anamorphic bokeh (1); above 1 narrows it")),
             (
                 "focusObject",
@@ -1762,7 +1765,7 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
     if let (Some(fields), Some(given)) = (value.as_object_mut(), params.as_object()) {
         let mut known: Vec<String> = fields.keys().cloned().collect();
         if other_object {
-            known.push("object".into());
+            known.push("operand".into());
         }
         if matches!(kind, ModifierKind::GeometryNodes { .. }) {
             known.extend(["group".into(), "inputs".into()]);
@@ -1774,7 +1777,7 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
             known.extend(["preserveVolume", "vertexGroups", "envelopes", "vertexGroup", "invertVertexGroup", "multiModifier"].map(String::from));
         }
         for (key, setting) in given {
-            if key == "kind" || key == "object" || !known.contains(key) {
+            if key == "kind" || key == "object" || key == "operand" || !known.contains(key) {
                 continue;
             }
             let setting = if key == "image"
@@ -1805,7 +1808,7 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
                 }
                 _ => {}
             }
-            fields.insert("object".into(), json!(id));
+            fields.insert("operand".into(), json!(id));
         }
         if let Some(Value::String(id)) = given.get("image")
             && scene.image(&crate::image_hash(id)?).is_none()
@@ -1821,19 +1824,13 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
     Ok(kind)
 }
 
-/// A modifier as inspect shows it: another object (a boolean's, a
-/// shrinkwrap's, a lattice) as `operand`.
+/// A modifier as inspect shows it (as stored, with an image named by its asset reference).
 pub fn modifier_json(modifier: &Modifier) -> Value {
     let mut value = serde_json::to_value(modifier).unwrap_or(Value::Null);
     if let Some(fields) = value.as_object_mut() {
         if let Some(Value::String(hash)) = fields.get("image") {
             let id = crate::image_id(hash);
             fields.insert("image".into(), Value::String(id));
-        }
-        if matches!(fields.get("kind").and_then(Value::as_str), Some("boolean" | "shrinkwrap" | "lattice"))
-            && let Some(operand) = fields.remove("object")
-        {
-            fields.insert("operand".into(), operand);
         }
     }
     value
@@ -2809,7 +2806,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let f_stop = params::number(params, "fStop")?;
             let focus_distance = params::number(params, "focusDistance")?;
             let blades = params::integer(params, "blades")?;
-            let blade_rotation = params::number(params, "bladeRotation")?;
+            let blade_rotation = params::number(params, "rotation")?;
             let ratio = params::number(params, "ratio")?;
             if blades.is_some_and(|blades| blades == 1 || blades == 2 || blades > kition_scene_model::scene::MAX_BLADES) {
                 return Err(bad(format!("`blades` is 0 (round) or 3 to {}", kition_scene_model::scene::MAX_BLADES)));

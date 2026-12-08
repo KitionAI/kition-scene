@@ -138,7 +138,7 @@ fn object_fields(object: &Object) -> KdmResult<BTreeMap<&'static str, Value>> {
             if let Some(members) = data.as_object_mut() {
                 match other {
                     ObjectData::Armature(_) => members.remove("bones"),
-                    ObjectData::Text(_) => members.remove("body"),
+                    ObjectData::Text(_) => members.remove("text"),
                     _ => None,
                 };
             }

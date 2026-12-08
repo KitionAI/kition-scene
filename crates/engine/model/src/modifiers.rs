@@ -99,12 +99,14 @@ pub enum ModifierKind {
     Boolean {
         #[serde(default)]
         operation: Operation,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// The other object it uses (`operand`, in storage, commands and inspect alike).
+        #[serde(default, skip_serializing_if = "Option::is_none", rename = "operand")]
         object: Option<Id>,
     },
     /// Deforms the mesh by an armature object's pose, through vertex groups named after its bones.
     Armature {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// The other object it uses (`operand`, in storage, commands and inspect alike).
+        #[serde(default, skip_serializing_if = "Option::is_none", rename = "operand")]
         object: Option<Id>,
         /// Blends the bones as dual quaternions (Preserve Volume).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -160,7 +162,8 @@ pub enum ModifierKind {
     },
     /// Moves every vertex onto another object's surface.
     Shrinkwrap {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// The other object it uses (`operand`, in storage, commands and inspect alike).
+        #[serde(default, skip_serializing_if = "Option::is_none", rename = "operand")]
         object: Option<Id>,
         #[serde(default)]
         wrap_method: crate::shrinkwrap::WrapMethod,
@@ -176,7 +179,8 @@ pub enum ModifierKind {
     },
     /// Bends the mesh by a lattice object's moved points.
     Lattice {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// The other object it uses (`operand`, in storage, commands and inspect alike).
+        #[serde(default, skip_serializing_if = "Option::is_none", rename = "operand")]
         object: Option<Id>,
         #[serde(default = "one_f")]
         strength: f32,

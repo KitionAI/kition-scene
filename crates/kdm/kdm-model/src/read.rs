@@ -159,7 +159,7 @@ pub fn read_scene(replica: &Replica, blobs: &dyn BlobSource, meshes: &mut MeshCa
                             members.insert("bones".into(), Value::Array(list(replica, &id, "bones", &held::BONE, &name)?));
                         }
                         Some("text") => {
-                            members.insert("body".into(), Value::String(replica.text(&id, "text").unwrap_or_default()));
+                            members.insert("text".into(), Value::String(replica.text(&id, "text").unwrap_or_default()));
                         }
                         _ => {}
                     }

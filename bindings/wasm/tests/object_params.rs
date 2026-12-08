@@ -195,12 +195,12 @@ fn types_follow_the_command_resolver_instead_of_the_parameter_spelling() {
     let doc = SceneDocument::create("Scene.kscene", 320, 180).unwrap();
     let commands = doc.commands();
     for (id, path, expected) in [
-        ("graph.moveKey", "target", &["Object", "Material"][..]),
-        ("graph.deleteKey", "target", &["Object", "Material"][..]),
-        ("graph.setInterpolation", "target", &["Object", "Material"][..]),
-        ("graph.addModifier", "target", &["Object", "Material"][..]),
-        ("graph.setModifier", "target", &["Object", "Material"][..]),
-        ("graph.removeModifier", "target", &["Object", "Material"][..]),
+        ("graph.moveKey", "id", &["Object", "Material"][..]),
+        ("graph.deleteKey", "id", &["Object", "Material"][..]),
+        ("graph.setInterpolation", "id", &["Object", "Material"][..]),
+        ("graph.addModifier", "id", &["Object", "Material"][..]),
+        ("graph.setModifier", "id", &["Object", "Material"][..]),
+        ("graph.removeModifier", "id", &["Object", "Material"][..]),
         ("camera.move", "to", &["Object"][..]),
         ("object.hop", "to", &["Object"][..]),
         ("shapeKey.add", "from", &["Object"][..]),

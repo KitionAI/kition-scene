@@ -347,7 +347,7 @@ const CURVE_EDIT: &[Row] = &[
 const TEXT_EDIT: &[Row] = &[
     r("text.delete", r##"{"count": 1}"##, "mode", &[("$Label", "data", "-")]),
     r("text.insert", r##"{"text": "x"}"##, "mode", &[("$Label", "data", "-")]),
-    r("text.set", r##"{"body": "Other"}"##, "mode", &[("$Label", "data", "-")]),
+    r("text.set", r##"{"text": "Other"}"##, "mode", &[("$Label", "data", "-")]),
     // delete: one letter after the caret.
     r("edit.delete", r##"{}"##, "mode", &[("$Label", "data", "-")]),
 ];
@@ -1751,27 +1751,22 @@ const ROWS: &[Row] = &[
     // graph.*: target = integer id of an object or material (no names, no selection); the exact channel
     // (target, property, index, path) — keyed or driver — and its modifier stack.
     // was: {$Cube */*}
-    r("graph.addModifier", r##"{"target": "$Cube", "property": "location", "index": 0, "kind": "noise"}"##, "", &[("$Cube", "animation", "-")]),
+    r("graph.addModifier", r##"{"id": "$Cube", "property": "location", "index": 0, "kind": "noise"}"##, "", &[("$Cube", "animation", "-")]),
     // was: {$Mat */*}
-    r("graph.addModifier", r##"{"target": "$Mat", "property": "baseColor", "index": 0, "kind": "cycles"}"##, "", &[("$Mat", "animation", "-")]),
+    r("graph.addModifier", r##"{"id": "$Mat", "property": "baseColor", "index": 0, "kind": "cycles"}"##, "", &[("$Mat", "animation", "-")]),
     // was: {$Cube */*}
     r(
         "graph.setModifier",
-        r##"{"target": "$Cube", "property": "location", "index": 0, "modifier": 0, "strength": 2}"##,
+        r##"{"id": "$Cube", "property": "location", "index": 0, "modifier": 0, "strength": 2}"##,
         "",
         &[("$Cube", "animation", "-")],
     ),
     // was: {$Mat */*}
-    r(
-        "graph.setModifier",
-        r##"{"target": "$Mat", "property": "baseColor", "index": 0, "modifier": 0, "moveTo": 1}"##,
-        "",
-        &[("$Mat", "animation", "-")],
-    ),
+    r("graph.setModifier", r##"{"id": "$Mat", "property": "baseColor", "index": 0, "modifier": 0, "moveTo": 1}"##, "", &[("$Mat", "animation", "-")]),
     // was: {$Cube */*}
-    r("graph.removeModifier", r##"{"target": "$Cube", "property": "location", "index": 0, "modifier": 0}"##, "", &[("$Cube", "animation", "-")]),
+    r("graph.removeModifier", r##"{"id": "$Cube", "property": "location", "index": 0, "modifier": 0}"##, "", &[("$Cube", "animation", "-")]),
     // was: {$Mat */*}
-    r("graph.removeModifier", r##"{"target": "$Mat", "property": "baseColor", "index": 0, "modifier": 0}"##, "", &[("$Mat", "animation", "-")]),
+    r("graph.removeModifier", r##"{"id": "$Mat", "property": "baseColor", "index": 0, "modifier": 0}"##, "", &[("$Mat", "animation", "-")]),
     // ---- reading 5: rigging, vertex groups, shape keys, graph keys, constraints, weight paint ----
     // Session-only paths (armature edit/pose session, weight paint session, mesh edit mode) cannot be set up
     // by the object-mode fixture (the session rows run on its fixture: [`FIXTURES`]). For commands that run ONLY in such a session a row is still given (every
@@ -1923,27 +1918,17 @@ const ROWS: &[Row] = &[
     r("shapeKey.insertKey", r##"{"name": "K", "frame": 5}"##, "mode,selection", &[("$Cube", "animation,mesh", "-")]),
     // graph.moveKey: target by id only (object or material); edits one key, then re-evaluates the scene at the current frame (handler-explicit go_to_frame: counted as time)
     // was: {$Cube */*}
-    r(
-        "graph.moveKey",
-        r##"{"target": "$Cube", "property": "location", "index": 0, "frame": 1, "toFrame": 5}"##,
-        "time",
-        &[("$Cube", "animation", "-")],
-    ),
+    r("graph.moveKey", r##"{"id": "$Cube", "property": "location", "index": 0, "frame": 1, "toFrame": 5}"##, "time", &[("$Cube", "animation", "-")]),
     // was: {$Mat */*}
-    r(
-        "graph.moveKey",
-        r##"{"target": "$Mat", "property": "baseColor", "index": 0, "frame": 1, "value": 0.5}"##,
-        "time",
-        &[("$Mat", "animation", "-")],
-    ),
+    r("graph.moveKey", r##"{"id": "$Mat", "property": "baseColor", "index": 0, "frame": 1, "value": 0.5}"##, "time", &[("$Mat", "animation", "-")]),
     // graph.deleteKey: shares fn graph
     // was: {$Cube */*}
-    r("graph.deleteKey", r##"{"target": "$Cube", "property": "location", "index": 0, "frame": 1}"##, "time", &[("$Cube", "animation", "-")]),
+    r("graph.deleteKey", r##"{"id": "$Cube", "property": "location", "index": 0, "frame": 1}"##, "time", &[("$Cube", "animation", "-")]),
     // graph.setInterpolation: shares fn graph
     // was: {$Cube */*}
     r(
         "graph.setInterpolation",
-        r##"{"target": "$Cube", "property": "location", "index": 0, "frame": 1, "interpolation": "linear"}"##,
+        r##"{"id": "$Cube", "property": "location", "index": 0, "frame": 1, "interpolation": "linear"}"##,
         "time",
         &[("$Cube", "animation", "-")],
     ),
@@ -2205,7 +2190,7 @@ const ROWS: &[Row] = &[
     r("object.addCurveBezier", r##"{"radius": 1, "location": [1, 0, 0]}"##, "", &[]),
     r("object.addCurveCircle", r##"{"radius": 1}"##, "", &[]),
     r("object.addCurvePath", r##"{"radius": 1}"##, "", &[]),
-    r("object.addText", r##"{"body": "Hi", "size": 1}"##, "", &[]),
+    r("object.addText", r##"{"text": "Hi", "fontSize": 1}"##, "", &[]),
     r("object.addLattice", r##"{"resolution": 3}"##, "", &[]),
     // curve.set: `object` id-or-name, else the edited curve, else the active curve; merges settings into the curve's data
     // (resolution goes to every spline, cyclic to every spline).
@@ -2217,11 +2202,11 @@ const ROWS: &[Row] = &[
     r("curve.set", r##"{"object": "Path", "resolution": 6}"##, "", &[("$Path", "data,name", "-")]),
     // text.set: `object` id-or-name, else the edited text, else the active text; merges settings into the text's data.
     // was: {$Label */*}
-    r("text.set", r##"{"object": "$Label", "size": 2}"##, "", &[("$Label", "data", "-")]),
+    r("text.set", r##"{"object": "$Label", "fontSize": 2}"##, "", &[("$Label", "data", "-")]),
     // was: {}
-    r("text.set", r##"{"size": 2}"##, "selection", &[("$Cube", "data", "-")]),
+    r("text.set", r##"{"fontSize": 2}"##, "selection", &[("$Cube", "data", "-")]),
     // was: {$Label */*}
-    r("text.set", r##"{"object": "Label", "body": "Hello"}"##, "", &[("$Label", "data,name", "-")]),
+    r("text.set", r##"{"object": "Label", "text": "Hello"}"##, "", &[("$Label", "data,name", "-")]),
     // object.convertToMesh: `objects` id-or-name, else the selection; each curve/text becomes its evaluated mesh (data with
     // modifiers, bevel/taper objects, followed curve -- none in the fixture) and loses its modifiers; others are skipped.
     // The enable gate reads the selection even when `objects` is given (only refuses: not a read).

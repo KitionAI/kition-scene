@@ -57,11 +57,11 @@ fn limits_are_transactional_and_survive_action_tweaking_and_save() {
     let mut doc = scenes::two_strips();
     run(&mut doc, "nla.tweak", json!({"object":"Cube","track":0,"strip":0}));
     let target = cube(&doc)["id"].clone();
-    let params = json!({"target":target,"property":"location","index":0,"kind":"limits","minX":3,"maxX":8,"minY":4,"maxY":6});
+    let params = json!({"id":target,"property":"location","index":0,"kind":"limits","minX":3,"maxX":8,"minY":4,"maxY":6});
     let schema = doc.commands().into_iter().find(|command| command.id == "graph.setModifier").unwrap().schema.unwrap();
     kition_kit::schema::check_params(
         &schema,
-        json!({"target":target,"property":"location","index":0,"modifier":0,"minX":null,"maxX":null,"minY":null,"maxY":null}).as_object().unwrap(),
+        json!({"id":target,"property":"location","index":0,"modifier":0,"minX":null,"maxX":null,"minY":null,"maxY":null}).as_object().unwrap(),
     )
     .unwrap();
     run(&mut doc, "graph.addModifier", params);
@@ -70,7 +70,7 @@ fn limits_are_transactional_and_survive_action_tweaking_and_save() {
     run(&mut doc, "edit.undo", json!({}));
     near(at(&mut doc, 11.0), 10.0);
     run(&mut doc, "edit.redo", json!({}));
-    run(&mut doc, "graph.setModifier", json!({"target":target,"property":"location","index":0,"modifier":0,"minY":null}));
+    run(&mut doc, "graph.setModifier", json!({"id":target,"property":"location","index":0,"modifier":0,"minY":null}));
     near(at(&mut doc, 1.0), 2.0);
     run(&mut doc, "nla.tweakExit", json!({"object":"Cube"}));
     let mut back = SceneDocument::open("Saved.kscene", &doc.save_file(None).unwrap()).unwrap();

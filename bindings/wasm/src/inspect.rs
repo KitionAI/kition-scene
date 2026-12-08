@@ -180,7 +180,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                             "focusDistance": round(camera.dof.focus_distance),
                             "focusObject": camera.dof.focus_object,
                             "blades": camera.dof.blades,
-                            "bladeRotation": round(camera.dof.rotation),
+                            "rotation": round(camera.dof.rotation),
                             "ratio": round(camera.dof.ratio),
                         }),
                     );

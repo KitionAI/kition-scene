@@ -140,7 +140,7 @@ const ID_KEYS: [&str; 16] = [
 ];
 
 /// The kinds of id a parameter of [`ID_KEYS`] names: a material's `material`, a node group's
-/// `group`, a node's `node`/`nodes`, an animation channel's `target` (an object or a material),
+/// `group`, a node's `node`/`nodes`,
 /// a node link's or a camera move's `from`/`to` (a node or an object); every other one an object.
 fn is_id_for(scene: &Scene, key: &str, id: Id) -> bool {
     let object = || scene.object(id).is_ok();
@@ -151,7 +151,6 @@ fn is_id_for(scene: &Scene, key: &str, id: Id) -> bool {
         "material" => material(),
         "group" => group(),
         "node" | "nodes" => node(),
-        "target" => object() || material(),
         "from" | "to" => object() || node(),
         _ => object(),
     }
@@ -312,7 +311,7 @@ pub fn object_types(
                 "group" | "shader" | "volume" => &["NodeGroup"],
                 "node" | "nodes" => &["Node"],
                 "from" | "to" if command.starts_with("node.") => &["Node"],
-                "target" if command.starts_with("graph.") => &["Object", "Material"],
+                "id" if command.starts_with("graph.") => &["Object", "Material"],
                 "image" => &["Image"],
                 _ => &["Object"],
             };
@@ -339,7 +338,7 @@ pub fn name_parameters(
         .iter()
         .filter(|(path, types)| {
             Some(*path) != targets
-                && !(command.starts_with("graph.") && *path == "target")
+                && !(command.starts_with("graph.") && *path == "id")
                 && types.iter().any(|ty| matches!(*ty, "Object" | "Material" | "NodeGroup"))
         })
         .map(|(path, _)| (*path, "name"))
@@ -387,6 +386,16 @@ pub mod schema {
 
     pub fn integer(description: &str) -> Value {
         json!({ "type": "integer", "description": description })
+    }
+
+    /// A number in `unit` (`m`, `deg`, `ms`, `ratio`), declared beside the description.
+    pub fn quantity(description: &str, unit: &str) -> Value {
+        json!({ "type": "number", "description": description, "unit": unit })
+    }
+
+    /// An integer in `unit` (`ms`), declared beside the description.
+    pub fn integer_quantity(description: &str, unit: &str) -> Value {
+        json!({ "type": "integer", "description": description, "unit": unit })
     }
 
     pub fn boolean(description: &str) -> Value {

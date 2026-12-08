@@ -197,9 +197,9 @@ fn every_feature() -> Scene {
         &mut scene,
         "Title",
         json!({
-            "type": "text", "body": "Hello", "size": 0.5, "extrude": 0.1, "bevelDepth": 0.01, "bevelResolution": 2, "align": "justify",
-            "lineSpacing": 1.2, "characterSpacing": 1.1, "wordSpacing": 1.3, "offsetX": 0.2, "offsetY": -0.1, "shear": 0.25, "resolution": 8, "font": "Inter",
-            "alignY": "center", "boxWidth": 3.0, "boxHeight": 1.0, "boxX": -1.5, "boxY": 0.5, "overflow": "truncate", "followCurve": path
+            "type": "text", "text": "Hello", "fontSize": 0.5, "extrude": 0.1, "bevelDepth": 0.01, "bevelResolution": 2, "align": "justify",
+            "lineSpacing": 1.2, "characterSpacing": 1.1, "wordSpacing": 1.3, "offsetX": 0.2, "offsetY": -0.1, "shear": 0.25, "resolution": 8, "fontFamily": "Inter",
+            "verticalAlign": "center", "boxWidth": 3.0, "boxHeight": 1.0, "boxX": -1.5, "boxY": 0.5, "overflow": "truncate", "followCurve": path
         }),
     );
     let cage = add(
@@ -263,14 +263,14 @@ fn every_feature() -> Scene {
             { "name": "Weld", "kind": "weld", "distance": 0.002 },
             { "name": "Smooth", "kind": "smooth", "factor": 0.25, "iterations": 3 },
             { "name": "Bevel", "kind": "bevel", "width": 0.05, "segments": 3, "angleLimit": 0.6 },
-            { "name": "Boolean", "kind": "boolean", "operation": "union", "object": sphere },
-            { "name": "Armature", "kind": "armature", "object": rig, "preserveVolume": true, "vertexGroups": false, "envelopes": true,
+            { "name": "Boolean", "kind": "boolean", "operation": "union", "operand": sphere },
+            { "name": "Armature", "kind": "armature", "operand": rig, "preserveVolume": true, "vertexGroups": false, "envelopes": true,
               "vertexGroup": "Skin", "invertVertexGroup": true, "multiModifier": true },
             { "name": "Screw", "kind": "screw", "steps": 8, "angle": 3.0, "screwOffset": 0.5, "axis": "x" },
             { "name": "Displace", "kind": "displace", "strength": 0.2, "midLevel": 0.4, "direction": "z", "noiseScale": 0.3, "image": colour, "coordinates": "uv" },
             { "name": "Decimate", "kind": "decimate", "mode": "planar", "ratio": 0.5, "iterations": 2, "angleLimit": 0.1 },
-            { "name": "Shrinkwrap", "kind": "shrinkwrap", "object": sphere, "wrapMethod": "project", "offset": 0.01, "positive": false, "negative": true },
-            { "name": "Lattice", "kind": "lattice", "object": cage, "strength": 0.75 },
+            { "name": "Shrinkwrap", "kind": "shrinkwrap", "operand": sphere, "wrapMethod": "project", "offset": 0.01, "positive": false, "negative": true },
+            { "name": "Lattice", "kind": "lattice", "operand": cage, "strength": 0.75 },
             { "name": "Wireframe", "kind": "wireframe", "thickness": 0.03, "offset": -0.5 },
             { "name": "SimpleDeform", "kind": "simpleDeform", "mode": "bend", "axis": "y", "angle": 0.5, "factor": 0.25, "limits": [0.1, 0.9] },
             { "name": "GeometryNodes", "kind": "geometryNodes", "group": geometry, "inputs": { "Height": 0.75 } },

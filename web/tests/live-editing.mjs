@@ -26,7 +26,7 @@ try {
     const mod = await import('/engine/kition_scene_kit.js')
     await mod.default()
     const starter = mod.SceneDocument.create('Together.kscene', 320, 240)
-    starter.execute('object.addText', JSON.stringify({ name: 'Words', body: 'Scene', location: [3, 0, 1] }))
+    starter.execute('object.addText', JSON.stringify({ name: 'Words', text: 'Scene', location: [3, 0, 1] }))
     starter.execute('object.parent', JSON.stringify({ objects: ['Cube'], parent: 'Camera' }))
     await window.devHost.open('Together.kscene', starter.save('Together.kscene').slice().buffer)
     starter.free()
@@ -183,7 +183,7 @@ try {
   })
   await page.waitForFunction(async () => (await window.devHost.connection().live.export()).changes.byteLength > 0)
   await page.evaluate(() => window.ack())
-  assert.equal((await info()).objects.find(o => o.name === 'Words').text.body, 'Sc字ene!+')
+  assert.equal((await info()).objects.find(o => o.name === 'Words').text.text, 'Sc字ene!+')
   await run('mode.shape')
   const sink = kit.locator('textarea.kui-text-sink')
   await sink.evaluate(el => {

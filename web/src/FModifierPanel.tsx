@@ -7,7 +7,7 @@ const KINDS = ['generator', 'function', 'envelope', 'cycles', 'noise', 'stepped'
 const CYCLES = ['none', 'repeat', 'repeatOffset', 'mirror'] as const
 
 /** The channel a modifier command names. */
-export type ChannelRef = { target: number; property: string; index: number; path: string }
+export type ChannelRef = { id: number; property: string; index: number; path: string }
 
 const num = (value: unknown, fallback = 0) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback)
 

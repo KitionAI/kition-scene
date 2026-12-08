@@ -121,8 +121,8 @@ fn curve_settings() -> Vec<(&'static str, Value)> {
 fn text_settings() -> Vec<(&'static str, Value)> {
     vec![
         target(),
-        ("body", s::string("The text; a newline starts a new line")),
-        ("size", s::number("The text's size (1: the font's full height is one metre)")),
+        ("text", s::string("The text; a newline starts a new line")),
+        ("fontSize", s::quantity("The font size (1: the font's full height is one metre)", "m")),
         ("extrude", s::number("Half the thickness the letters are extruded to, metres")),
         ("bevelDepth", s::number("The round edge's radius, metres")),
         ("bevelResolution", s::integer("Segments in the round edge (4)")),
@@ -134,7 +134,7 @@ fn text_settings() -> Vec<(&'static str, Value)> {
         ("offsetY", s::number("Moves the text up, metres")),
         ("shear", s::number("Slants the letters: x moves by shear × y")),
         ("resolution", s::integer("Points per curved segment of each letter (12)")),
-        ("font", s::string("The font's name (only the bundled Inter is available)")),
+        ("fontFamily", s::string("The font's name (only the bundled Inter is available)")),
     ]
 }
 
@@ -153,7 +153,7 @@ static SPECS: &[Spec] = &[
         placement(vec![("radius", s::number("Size: the path spans four times this (1)"))])
     }),
     spec("object.addText", "Text", &["Add"], None, true, Needs::ObjectMode, || {
-        placement(vec![("body", s::string("The text (\"Text\")")), ("size", s::number("The text's size (1)"))])
+        placement(vec![("text", s::string("The text (\"Text\")")), ("fontSize", s::quantity("The font size (1)", "m"))])
     }),
     spec("mode.shape", "Toggle Edit Mode", &["Curve"], Some("Tab"), false, Needs::Shape, none),
     spec("curve.set", "Curve Settings", &[], None, true, Needs::Curve, || s::of(curve_settings())),
@@ -884,14 +884,14 @@ fn apply_curve_settings(curve: &mut Curve, params: &Value) -> Result<(), String>
 }
 
 fn apply_text_settings(text: &mut Text, params: &Value) -> Result<(), String> {
-    if let Some(value) = params::string(params, "body")? {
+    if let Some(value) = params::string(params, "text")? {
         if value.chars().count() > kition_scene_model::text::MAX_LENGTH {
             return Err(bad("the text is too long"));
         }
         text.body = value.chars().filter(|character| *character == '\n' || !character.is_control()).collect();
     }
     for (key, slot) in [
-        ("size", &mut text.size),
+        ("fontSize", &mut text.size),
         ("extrude", &mut text.extrude),
         ("bevelDepth", &mut text.bevel_depth),
         ("lineSpacing", &mut text.line_spacing),
@@ -919,7 +919,7 @@ fn apply_text_settings(text: &mut Text, params: &Value) -> Result<(), String> {
             other => return Err(bad(format!("unknown alignment {other}"))),
         };
     }
-    if let Some(value) = params::string(params, "font")? {
+    if let Some(value) = params::string(params, "fontFamily")? {
         text.font = value.to_string();
     }
     text.validate().map_err(|error| bad(error.to_string().replace("invalid-file: ", "")))

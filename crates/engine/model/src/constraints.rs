@@ -233,7 +233,7 @@ pub struct ArmatureTarget {
 
 /// What a constraint does, and its settings. Angles are degrees.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ConstraintKind {
     /// Points `track_axis` at the target, with `up_axis` towards world +Z.
     TrackTo {
@@ -481,7 +481,8 @@ pub const KINDS: &[(&str, &str)] = &[
 impl ConstraintKind {
     /// The kind with its defaults.
     pub fn default_of(kind: &str) -> Result<Self> {
-        serde_json::from_value(serde_json::json!({ "type": kind })).map_err(|_| SceneError::params(format!("unknown constraint type `{kind}`")))
+        serde_json::from_value(serde_json::json!({ "kind": kind }))
+            .map_err(|_| SceneError::params(format!("`kind` got `{kind}`, which is not a constraint")))
     }
 
     /// The kind's tag, as commands name it.

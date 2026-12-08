@@ -25,7 +25,7 @@ fn constraints_on_objects() {
     let mut doc = SceneDocument::create("C.kscene", 1280, 720).unwrap();
     run(&mut doc, "object.addEmpty", json!({ "name": "Goal", "location": [3, 4, 0] }));
     // The camera tracks the goal.
-    let added = run(&mut doc, "constraint.add", json!({ "object": "Camera", "type": "trackTo", "target": "Goal" }));
+    let added = run(&mut doc, "constraint.add", json!({ "object": "Camera", "kind": "trackTo", "target": "Goal" }));
     assert_eq!(added["name"], "Track To");
     let camera = object(&doc.inspect().unwrap(), "Camera").clone();
     let reopened = SceneDocument::open("C.kscene", &doc.save_file(None).unwrap()).unwrap();
@@ -34,14 +34,14 @@ fn constraints_on_objects() {
     assert_eq!(camera["constraints"][0]["trackAxis"], "-z");
     // A cycle is refused, and leaves the scene as it was.
     let before = doc.save_file(None).unwrap();
-    assert!(doc.execute("constraint.add", json!({ "object": "Goal", "type": "dampedTrack", "target": "Camera" })).is_err());
-    assert!(doc.execute("constraint.add", json!({ "object": "Goal", "type": "trackTo", "target": "Goal" })).is_err());
-    assert!(doc.execute("constraint.add", json!({ "object": "Goal", "type": "ik", "target": "Camera" })).is_err());
+    assert!(doc.execute("constraint.add", json!({ "object": "Goal", "kind": "dampedTrack", "target": "Camera" })).is_err());
+    assert!(doc.execute("constraint.add", json!({ "object": "Goal", "kind": "trackTo", "target": "Goal" })).is_err());
+    assert!(doc.execute("constraint.add", json!({ "object": "Goal", "kind": "ik", "target": "Camera" })).is_err());
     assert_eq!(doc.save_file(None).unwrap(), before);
 
     // Child Of keeps the cube where it is, then carries it.
     let start = world(&doc, "Cube");
-    run(&mut doc, "constraint.add", json!({ "object": "Cube", "type": "childOf", "target": "Goal" }));
+    run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "childOf", "target": "Goal" }));
     let kept = world(&doc, "Cube");
     assert!(start.iter().zip(kept).all(|(a, b)| (a - b).abs() < 1e-4), "{start:?} {kept:?}");
     run(&mut doc, "object.transform", json!({ "objects": "Goal", "location": [3, 4, 2] }));
@@ -58,7 +58,7 @@ fn constraints_on_objects() {
     assert!(object(&doc.inspect().unwrap(), "Cube")["constraints"].is_array());
     let bytes = doc.save_file(None).unwrap();
     let back = SceneDocument::open("C.kscene", &bytes).unwrap();
-    assert_eq!(object(&back.inspect().unwrap(), "Camera")["constraints"][0]["type"], "trackTo");
+    assert_eq!(object(&back.inspect().unwrap(), "Camera")["constraints"][0]["kind"], "trackTo");
 }
 
 #[test]
@@ -72,13 +72,13 @@ fn ik_on_a_bone_through_commands() {
     run(&mut doc, "object.addEmpty", json!({ "name": "Goal", "location": [0, 0.6, 1.4] }));
     run(&mut doc, "mode.pose", json!({ "object": "Armature" }));
     run(&mut doc, "bone.select", json!({ "bones": "Bone.001" }));
-    let added = run(&mut doc, "constraint.add", json!({ "type": "ik", "target": "Goal", "chain": 2 }));
+    let added = run(&mut doc, "constraint.add", json!({ "kind": "ik", "target": "Goal", "chain": 2 }));
     assert_eq!(added["bone"], "Bone.001");
     let inspected = doc.inspect().unwrap();
     assert_eq!(object(&inspected, "Armature")["boneConstraints"]["Bone.001"][0]["type"], "ik");
     // An IK target inside its own chain is refused.
     assert!(
-        doc.execute("constraint.add", json!({ "object": "Armature", "bone": "Bone", "type": "ik", "target": "Armature", "targetBone": "Bone.001" }))
+        doc.execute("constraint.add", json!({ "object": "Armature", "bone": "Bone", "kind": "ik", "target": "Armature", "targetBone": "Bone.001" }))
             .is_err()
     );
     run(&mut doc, "mode.pose", json!({ "on": false }));

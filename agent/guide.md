@@ -738,7 +738,7 @@ was not before. Without `elements`, the same run would be `mode.set {mode: "edit
   primitive's real size in metres.
 - **Parenting to a bone:** [`object.parent`](/kits/scene/commands/object.parent/) parents to an
   object; to make an object follow a bone (a hat on a character's head), add
-  [`constraint.add`](/kits/scene/commands/constraint.add/) `{type: "childOf", object, target:
+  [`constraint.add`](/kits/scene/commands/constraint.add/) `{kind: "childOf", object, target:
   <armature>, targetBone: <bone>}`. glTF export bakes the constraint into the object's motion.
 
 ## Checks

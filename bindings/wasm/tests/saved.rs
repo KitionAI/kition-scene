@@ -99,7 +99,7 @@ fn steps() -> Vec<(&'static str, Value)> {
         ("object.addText", json!({ "name": "Title", "body": "Hello", "location": [0, 0, 2.5] })),
         ("object.addCurveBezier", json!({ "name": "Path", "location": [1, 1, 0] })),
         ("object.addArmature", json!({ "name": "Rig", "location": [0, -2, 0] })),
-        ("constraint.add", json!({ "object": "Post", "type": "copyLocation", "target": "Cube", "influence": 0.35 })),
+        ("constraint.add", json!({ "object": "Post", "kind": "copyLocation", "target": "Cube", "influence": 0.35 })),
         ("edit.duplicate", json!({ "objects": ["Post"], "offset": [0.75, 0, 0] })),
         ("edit.delete", json!({ "objects": ["Path"] })),
     ]

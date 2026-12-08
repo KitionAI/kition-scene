@@ -157,14 +157,14 @@ async fn a_constraint_by_index_holds_that_item_and_an_insert_above_refuses_it() 
         name: "constraints",
         setup: |ids| {
             vec![
-                json!({ "command": "constraint.add", "params": { "object": ids["C2"], "type": "copyLocation", "target": ids["C5"], "influence": 0.0 } }),
-                json!({ "command": "constraint.add", "params": { "object": ids["C2"], "type": "copyLocation", "target": ids["C6"], "influence": 0.0 } }),
+                json!({ "command": "constraint.add", "params": { "object": ids["C2"], "kind": "copyLocation", "target": ids["C5"], "influence": 0.0 } }),
+                json!({ "command": "constraint.add", "params": { "object": ids["C2"], "kind": "copyLocation", "target": ids["C6"], "influence": 0.0 } }),
             ]
         },
         write: |ids| json!({ "command": "constraint.set", "params": { "object": ids["C2"], "index": 1, "influence": 0.0 } }),
         inside: |ids| {
             vec![
-                ("constraint.add", json!({ "object": ids["C2"], "type": "copyLocation", "target": ids["C7"], "influence": 0.0 })),
+                ("constraint.add", json!({ "object": ids["C2"], "kind": "copyLocation", "target": ids["C7"], "influence": 0.0 })),
                 ("constraint.move", json!({ "object": ids["C2"], "index": 2, "to": 0 })),
             ]
         },

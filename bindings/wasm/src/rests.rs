@@ -1375,7 +1375,7 @@ fn constraint(rests: &mut Rests, command: &str, subjects: &[Id]) {
     }
     rests.exist(&["target", "pole", "targets[].object"]);
     match command {
-        "constraint.add" if !bone => match rests.text("type") {
+        "constraint.add" if !bone => match rests.text("kind") {
             Some("childOf") => {
                 for target in rests.named("target").unwrap_or_default() {
                     rests.world(target);

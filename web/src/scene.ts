@@ -9,7 +9,7 @@ export type Modifier = { name: string; enabled: boolean; kind: string } & Record
 /** A constraint as inspect shows it: targets carry the object's name, angles are degrees. */
 export type Constraint = {
   name: string
-  type: 'trackTo' | 'dampedTrack' | 'copyLocation' | 'copyRotation' | 'limitRotation' | 'childOf' | 'ik' | 'stretchTo' | 'floor' | 'transform' | 'action' | 'armature' | 'splineIk'
+  kind: 'trackTo' | 'dampedTrack' | 'copyLocation' | 'copyRotation' | 'limitRotation' | 'childOf' | 'ik' | 'stretchTo' | 'floor' | 'transform' | 'action' | 'armature' | 'splineIk'
   enabled: boolean
   influence: number
   target?: { object: number; name: string; bone: string | null }

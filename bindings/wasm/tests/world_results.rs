@@ -61,7 +61,7 @@ fn turned_by_a_constraint() -> SceneDocument {
     let mut doc = new_doc();
     run(&mut doc, "object.addEmpty", json!({ "name": "Turned", "location": [0, 5, 0] }));
     run(&mut doc, "object.transform", json!({ "objects": ["Turned"], "rotation": [0, 0, 90] }));
-    run(&mut doc, "constraint.add", json!({ "object": "Cube", "type": "copyRotation", "target": "Turned" }));
+    run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "copyRotation", "target": "Turned" }));
     // The constraint turns it: its X axis points along world Y.
     near(world(&doc, "Cube").transform_vector3(Vec3::X), [0.0, 1.0, 0.0], "constrained X axis");
     doc
@@ -113,7 +113,7 @@ fn parent_frame_look_at_ignores_the_own_constraints() {
 fn parent_frame_look_at_keeps_the_location_a_constraint_moves() {
     let mut doc = new_doc();
     run(&mut doc, "object.addEmpty", json!({ "name": "Spot", "location": [3, 0, 0] }));
-    run(&mut doc, "constraint.add", json!({ "object": "Cube", "type": "copyLocation", "target": "Spot", "offset": true }));
+    run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "copyLocation", "target": "Spot", "offset": true }));
     run(&mut doc, "object.lookAt", json!({ "object": "Cube", "target": [3, -5, 0] }));
     // Aimed from where it is seen ([3, 0, 0]) along -Y; its location field stays [0, 0, 0] (the
     // constraint adds the 3 m), so it is still seen at [3, 0, 0].
@@ -126,7 +126,7 @@ fn parent_frame_look_at_keeps_the_location_a_constraint_moves() {
 fn parent_frame_camera_move_ignores_the_track_constraint() {
     let mut doc = new_doc();
     run(&mut doc, "object.transform", json!({ "objects": ["Camera"], "location": [0, -10, 0], "rotation": [0, 0, 0] }));
-    run(&mut doc, "constraint.add", json!({ "object": "Camera", "type": "trackTo", "target": "Cube" }));
+    run(&mut doc, "constraint.add", json!({ "object": "Camera", "kind": "trackTo", "target": "Cube" }));
     run(&mut doc, "camera.move", json!({ "preset": "pushIn", "target": "Cube", "start": 1, "duration": 10, "amount": 0.5 }));
     // A push in from [0, -10, 0] towards the cube at the origin stays on the Y axis: every
     // location key has x = 0 and z = 0 (no parent, so the keys are world places). Through
@@ -216,7 +216,7 @@ fn reparent_to_armature_keeps_a_parented_mesh_in_place() {
 fn clear_parent_without_a_parent_changes_nothing() {
     let mut doc = new_doc();
     run(&mut doc, "object.addEmpty", json!({ "name": "Spot", "location": [3, 0, 0] }));
-    run(&mut doc, "constraint.add", json!({ "object": "Cube", "type": "copyLocation", "target": "Spot", "offset": true }));
+    run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "copyLocation", "target": "Spot", "offset": true }));
     near(world_at(&doc, "Cube"), [3.0, 0.0, 0.0], "before");
     run(&mut doc, "object.clearParent", json!({ "objects": ["Cube"] }));
     // No parent: location stays [0, 0, 0] and the constraint keeps it at [3, 0, 0]. (The
@@ -229,7 +229,7 @@ fn clear_parent_without_a_parent_changes_nothing() {
 fn clear_parent_bakes_the_parent_not_the_own_constraints() {
     let mut doc = under_a_moved_parent();
     run(&mut doc, "object.addEmpty", json!({ "name": "Spot", "location": [3, 0, 0] }));
-    run(&mut doc, "constraint.add", json!({ "object": "Cube", "type": "copyLocation", "target": "Spot", "offset": true }));
+    run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "copyLocation", "target": "Spot", "offset": true }));
     // Before its constraint Cube is at [6, 0, 0]; Copy Location with offset adds [3, 0, 0].
     near(world_at(&doc, "Cube"), [9.0, 0.0, 0.0], "before");
     run(&mut doc, "object.clearParent", json!({ "objects": ["Cube"] }));
@@ -246,11 +246,11 @@ fn apply_constraint_later_one_does_not_apply_the_earlier_again() {
     let mut doc = new_doc();
     run(&mut doc, "object.addEmpty", json!({ "name": "Spot", "location": [5, 0, 0] }));
     run(&mut doc, "object.transform", json!({ "objects": ["Cube"], "location": [1, 0, 0], "rotation": [0, 0, 30] }));
-    run(&mut doc, "constraint.add", json!({ "object": "Cube", "type": "copyLocation", "target": "Spot", "offset": true }));
+    run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "copyLocation", "target": "Spot", "offset": true }));
     run(
         &mut doc,
         "constraint.add",
-        json!({ "object": "Cube", "type": "limitRotation", "limit": [false, false, true], "min": [0, 0, 0], "max": [0, 0, 10] }),
+        json!({ "object": "Cube", "kind": "limitRotation", "limit": [false, false, true], "min": [0, 0, 0], "max": [0, 0, 10] }),
     );
     // [1, 0, 0] + Spot's [5, 0, 0] = [6, 0, 0]; the turn limited from 30 to 10 degrees.
     near(world_at(&doc, "Cube"), [6.0, 0.0, 0.0], "before");
@@ -270,7 +270,7 @@ fn apply_constraint_first_one_still_bakes() {
     let mut doc = new_doc();
     run(&mut doc, "object.addEmpty", json!({ "name": "Spot", "location": [5, 0, 0] }));
     run(&mut doc, "object.transform", json!({ "objects": ["Cube"], "location": [1, 0, 0] }));
-    run(&mut doc, "constraint.add", json!({ "object": "Cube", "type": "copyLocation", "target": "Spot", "offset": true }));
+    run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "copyLocation", "target": "Spot", "offset": true }));
     run(&mut doc, "constraint.apply", json!({ "object": "Cube", "index": 0 }));
     // [1, 0, 0] + [5, 0, 0] baked into the location; the stack is empty.
     near(location(&doc, "Cube"), [6.0, 0.0, 0.0], "location");

@@ -817,8 +817,8 @@
       }
     },
     "ConstraintData": {
-      "tag": "type",
-      "description": "A constraint without its name (the record's `name`), told apart by `type`. Angles are in degrees.",
+      "tag": "kind",
+      "description": "A constraint without its name (the record's `name`), told apart by `kind`. Angles are in degrees.",
       "members": {
         "enabled": { "kind": "boolean" },
         "influence": { "kind": "number", "unit": "ratio" }

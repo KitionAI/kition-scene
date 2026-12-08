@@ -313,7 +313,7 @@ const POSE_MODE: &[Row] = &[
     r("pose.deleteKey", r##"{}"##, "mode,time", &[("$Arm", "animation,nla,tweak", "-")]),
     r("bone.set", r##"{"roll": 10}"##, "mode", &[("$Arm", "data", "-")]),
     // A constraint on the active bone (in the armature's data); the target only has to exist.
-    r("constraint.add", r##"{"type": "copyLocation", "target": "$Ball"}"##, "mode", &[("$Arm", "data", "-"), ("$Ball", "-", "-")]),
+    r("constraint.add", r##"{"kind": "copyLocation", "target": "$Ball"}"##, "mode", &[("$Arm", "data", "-"), ("$Ball", "-", "-")]),
 ];
 
 /// Weight paint (reading 5): the session's mesh, where it is in the view, its evaluated mesh.
@@ -1951,24 +1951,24 @@ const ROWS: &[Row] = &[
     // was: {$Ball */*, $Cube constraints/*}
     r(
         "constraint.add",
-        r##"{"object": "$Cube", "type": "copyLocation", "target": "$Ball"}"##,
+        r##"{"object": "$Cube", "kind": "copyLocation", "target": "$Ball"}"##,
         "mode",
         &[("$Ball", "-", "-"), ("$Cube", "constraints", "-")],
     ),
     // was: {$Ball */*, $Cube constraints,name/*}
     r(
         "constraint.add",
-        r##"{"object": "Cube", "type": "copyLocation", "target": "Ball"}"##,
+        r##"{"object": "Cube", "kind": "copyLocation", "target": "Ball"}"##,
         "mode",
         &[("$Ball", "name", "-"), ("$Cube", "constraints,name", "-")],
     ),
     // was: {}
-    r("constraint.add", r##"{"type": "limitRotation"}"##, "mode,selection", &[("$Cube", "constraints", "-")]),
+    r("constraint.add", r##"{"kind": "limitRotation"}"##, "mode,selection", &[("$Cube", "constraints", "-")]),
     // Child Of: inverse from the target's world
     // was: {$Ball */*, $Cube constraints/*}
     r(
         "constraint.add",
-        r##"{"object": "$Cube", "type": "childOf", "target": "$Ball"}"##,
+        r##"{"object": "$Cube", "kind": "childOf", "target": "$Ball"}"##,
         "mode",
         &[("$Ball", "constraints", "*"), ("$Cube", "constraints", "-")],
     ),
@@ -1976,7 +1976,7 @@ const ROWS: &[Row] = &[
     // was: {$Child */*, $Cube constraints/*}
     r(
         "constraint.add",
-        r##"{"object": "$Cube", "type": "childOf", "target": "$Child"}"##,
+        r##"{"object": "$Cube", "kind": "childOf", "target": "$Child"}"##,
         "mode",
         &[("$Child", "constraints", "*"), ("$Cube", "constraints", "-"), ("$Rig", "constraints", "*")],
     ),
@@ -1984,7 +1984,7 @@ const ROWS: &[Row] = &[
     // was: {$Ball */*, $Cube constraints/*}
     r(
         "constraint.add",
-        r##"{"object": "$Cube", "type": "stretchTo", "target": "$Ball"}"##,
+        r##"{"object": "$Cube", "kind": "stretchTo", "target": "$Ball"}"##,
         "mode",
         &[("$Ball", "constraints", "*"), ("$Cube", "constraints", "*")],
     ),
@@ -1992,7 +1992,7 @@ const ROWS: &[Row] = &[
     // was: {$Arm */*, $Ball */*}
     r(
         "constraint.add",
-        r##"{"object": "$Arm", "bone": "Bone", "type": "ik", "target": "$Ball"}"##,
+        r##"{"object": "$Arm", "bone": "Bone", "kind": "ik", "target": "$Ball"}"##,
         "mode",
         &[("$Arm", "data", "-"), ("$Ball", "-", "-")],
     ),
@@ -2000,7 +2000,7 @@ const ROWS: &[Row] = &[
     // was: {$Cube constraints/*}
     r(
         "constraint.add",
-        r##"{"object": "$Cube", "type": "action", "action": "Act"}"##,
+        r##"{"object": "$Cube", "kind": "action", "action": "Act"}"##,
         "mode",
         &[("$Cube", "constraints", "-"), ("scene", "actions", "-")],
     ),

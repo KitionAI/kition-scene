@@ -140,7 +140,7 @@ fn actions_stash_assign_and_play_through_a_constraint() {
     run(
         &mut doc,
         "constraint.add",
-        json!({ "object": "Puppet", "type": "action", "target": "Handle", "action": "Rise", "channel": "locationZ", "min": 0, "max": 1, "frameStart": 1, "frameEnd": 11, "mix": "replace" }),
+        json!({ "object": "Puppet", "kind": "action", "target": "Handle", "action": "Rise", "channel": "locationZ", "min": 0, "max": 1, "frameStart": 1, "frameEnd": 11, "mix": "replace" }),
     );
     let puppet = object(&doc.inspect().unwrap(), "Puppet").clone();
     assert!((number(&puppet["worldLocation"][2]) - 2.0).abs() < 1e-3, "{}", puppet["worldLocation"]);
@@ -160,7 +160,7 @@ fn the_new_constraints_through_commands() {
     let mut doc = SceneDocument::create("A.kscene", 1280, 720).unwrap();
     run(&mut doc, "object.addEmpty", json!({ "name": "Goal", "location": [0, 0, 6] }));
     // Stretch To takes the distance now as its rest length, then stretches.
-    run(&mut doc, "constraint.add", json!({ "object": "Cube", "type": "stretchTo", "target": "Goal" }));
+    run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "stretchTo", "target": "Goal" }));
     let cube = object(&doc.inspect().unwrap(), "Cube").clone();
     assert!((number(&cube["constraints"][0]["restLength"]) - 6.0).abs() < 1e-4);
     run(&mut doc, "object.transform", json!({ "objects": "Goal", "location": [0, 0, 12] }));
@@ -174,7 +174,7 @@ fn the_new_constraints_through_commands() {
     run(&mut doc, "object.transform", json!({ "objects": "Cube", "rotation": [0, 0, 0], "scale": [1, 1, 1] }));
 
     // Floor keeps the cube above the goal's plane.
-    run(&mut doc, "constraint.add", json!({ "object": "Cube", "type": "floor", "target": "Goal", "offset": 0.5 }));
+    run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "floor", "target": "Goal", "offset": 0.5 }));
     assert!((number(&object(&doc.inspect().unwrap(), "Cube")["worldLocation"][2]) - 12.5).abs() < 1e-4);
     run(&mut doc, "constraint.set", json!({ "object": "Cube", "index": 0, "axis": "-z" }));
     assert!((number(&object(&doc.inspect().unwrap(), "Cube")["worldLocation"][2]) - 0.0).abs() < 1e-4);
@@ -184,22 +184,22 @@ fn the_new_constraints_through_commands() {
     run(
         &mut doc,
         "constraint.add",
-        json!({ "object": "Cube", "type": "transform", "target": "Goal", "mapTo": "rotation", "fromMax": [0, 0, 12], "toMax": [0, 0, 90], "mapping": ["x", "y", "z"], "ownerSpace": "local" }),
+        json!({ "object": "Cube", "kind": "transform", "target": "Goal", "mapTo": "rotation", "fromMax": [0, 0, 12], "toMax": [0, 0, 90], "mapping": ["x", "y", "z"], "ownerSpace": "local" }),
     );
     let transform = object(&doc.inspect().unwrap(), "Cube")["constraints"][0].clone();
     assert_eq!(transform["toMax"][2], 90.0);
     assert_eq!(transform["ownerSpace"], "local");
     run(&mut doc, "constraint.remove", json!({ "object": "Cube", "index": 0 }));
     // Bones-only spaces and chain constraints are refused on objects.
-    assert!(doc.execute("constraint.add", json!({ "object": "Cube", "type": "copyLocation", "target": "Goal", "ownerSpace": "pose" })).is_err());
-    assert!(doc.execute("constraint.add", json!({ "object": "Cube", "type": "splineIk" })).is_err());
+    assert!(doc.execute("constraint.add", json!({ "object": "Cube", "kind": "copyLocation", "target": "Goal", "ownerSpace": "pose" })).is_err());
+    assert!(doc.execute("constraint.add", json!({ "object": "Cube", "kind": "splineIk" })).is_err());
 
     // Armature: the cube follows a bone like a skinned vertex, and with dual quaternions.
     run(&mut doc, "object.addArmature", json!({ "name": "Rig", "location": [3, 0, 0] }));
     run(
         &mut doc,
         "constraint.add",
-        json!({ "object": "Cube", "type": "armature", "targets": [{ "object": "Rig", "bone": "Bone", "weight": 1 }], "preserveVolume": true }),
+        json!({ "object": "Cube", "kind": "armature", "targets": [{ "object": "Rig", "bone": "Bone", "weight": 1 }], "preserveVolume": true }),
     );
     let before = object(&doc.inspect().unwrap(), "Cube")["worldLocation"].clone();
     run(&mut doc, "mode.pose", json!({ "object": "Rig" }));
@@ -214,7 +214,7 @@ fn the_new_constraints_through_commands() {
 
     // Spline IK on a bone along a path curve.
     run(&mut doc, "object.addCurvePath", json!({ "name": "Path", "location": [0, 5, 0] }));
-    run(&mut doc, "constraint.add", json!({ "object": "Rig", "bone": "Bone", "type": "splineIk", "target": "Path", "chain": 1 }));
+    run(&mut doc, "constraint.add", json!({ "object": "Rig", "bone": "Bone", "kind": "splineIk", "target": "Path", "chain": 1 }));
     assert!(doc.execute("constraint.set", json!({ "object": "Rig", "bone": "Bone", "index": 0, "target": "Cube" })).is_err(), "a curve only");
     let bones = run(&mut doc, "file.export", json!({ "format": "glb" }));
     assert!(bones["base64"].is_string());

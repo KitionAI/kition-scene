@@ -310,7 +310,7 @@ fn delete_object_references_in_modifiers_let_go() {
 fn delete_object_references_in_constraints_let_go() {
     let mut doc = new_doc();
     run(&mut doc, "object.addEmpty", json!({ "name": "Goal", "location": [3, 4, 0] }));
-    run(&mut doc, "constraint.add", json!({ "object": "Light", "type": "trackTo", "target": "Goal" }));
+    run(&mut doc, "constraint.add", json!({ "object": "Light", "kind": "trackTo", "target": "Goal" }));
     let constraints = |doc: &SceneDocument| -> Vec<Value> {
         let inspected = doc.inspect().unwrap();
         let light = inspected["objects"].as_array().unwrap().iter().find(|object| object["name"] == "Light").unwrap().clone();

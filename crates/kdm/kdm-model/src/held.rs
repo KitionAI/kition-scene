@@ -524,12 +524,12 @@ mod tests {
 
     #[test]
     fn split_keeps_every_member() {
-        let bone = json!({ "name": "Arm", "head": [0, 0, 0], "constraints": [{ "name": "IK", "type": "ik" }] });
+        let bone = json!({ "name": "Arm", "head": [0, 0, 0], "constraints": [{ "name": "IK", "kind": "ik" }] });
         let (fields, lists) = split(&bone, &BONE).unwrap();
         assert_eq!(fields.get("name"), Some(&json!("Arm")));
         assert_eq!(fields.get("data"), Some(&json!({ "head": [0, 0, 0] })));
         assert_eq!(lists.len(), 1);
-        assert_eq!(lists[0].2, vec![json!({ "name": "IK", "type": "ik" })]);
+        assert_eq!(lists[0].2, vec![json!({ "name": "IK", "kind": "ik" })]);
     }
 
     #[test]

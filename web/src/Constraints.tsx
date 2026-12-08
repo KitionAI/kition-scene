@@ -47,7 +47,7 @@ function ConstraintCard({ info, owner, constraint, index, count }: { info: Scene
   const target = { ...owner, index }
   const set = (values: Record<string, unknown>) => run('constraint.set', { ...target, ...values })
   const testId = `scene-constraint-${index}`
-  const targets = info.objects.filter((item) => (item.id !== owner.object || owner.bone) && (constraint.type !== 'splineIk' || item.type === 'curve'))
+  const targets = info.objects.filter((item) => (item.id !== owner.object || owner.bone) && (constraint.kind !== 'splineIk' || item.type === 'curve'))
   const pick = (slot: 'target' | 'pole', label: string) => {
     const chosen = constraint[slot]
     const armature = info.objects.find((item) => item.id === chosen?.object && item.type === 'armature')
@@ -80,15 +80,15 @@ function ConstraintCard({ info, owner, constraint, index, count }: { info: Scene
     )
   }
   let fields: ReactNode = null
-  switch (constraint.type) {
+  switch (constraint.kind) {
     case 'trackTo':
     case 'dampedTrack':
       fields = (
         <>
           <Row label={t('trackAxis')}>
-            <Choice label={t('trackAxis')} quiet value={String(constraint.trackAxis ?? (constraint.type === 'trackTo' ? '-z' : 'y'))} disabled={readOnly} choices={TRACK_AXES.map((axis) => [axis, axisLabel(axis)] as const)} onChange={(trackAxis) => set({ trackAxis })} />
+            <Choice label={t('trackAxis')} quiet value={String(constraint.trackAxis ?? (constraint.kind === 'trackTo' ? '-z' : 'y'))} disabled={readOnly} choices={TRACK_AXES.map((axis) => [axis, axisLabel(axis)] as const)} onChange={(trackAxis) => set({ trackAxis })} />
           </Row>
-          {constraint.type === 'trackTo' ? (
+          {constraint.kind === 'trackTo' ? (
             <Row label={t('upAxis')}>
               <Choice label={t('upAxis')} quiet value={String(constraint.upAxis ?? 'y')} disabled={readOnly} choices={['x', 'y', 'z'].map((axis) => [axis, axisLabel(axis)] as const)} onChange={(upAxis) => set({ upAxis })} />
             </Row>
@@ -102,7 +102,7 @@ function ConstraintCard({ info, owner, constraint, index, count }: { info: Scene
         <>
           <AxesRow label={t('axes')} value={flags(constraint.axes, [true, true, true])} onChange={(axes) => set({ axes })} />
           <AxesRow label={t('invert')} value={flags(constraint.invert, [false, false, false])} onChange={(invert) => set({ invert })} />
-          {constraint.type === 'copyLocation' ? (
+          {constraint.kind === 'copyLocation' ? (
             <Row label={t('offset')}>
               <Checkbox label={t('offset')} checked={constraint.offset === true} disabled={readOnly} onChange={(offset) => set({ offset })} />
             </Row>
@@ -164,7 +164,7 @@ function ConstraintCard({ info, owner, constraint, index, count }: { info: Scene
       fields = moreConstraintFields({ info, owner, constraint, testId, set })
       break
   }
-  const targeted = !['limitRotation', 'armature'].includes(constraint.type)
+  const targeted = !['limitRotation', 'armature'].includes(constraint.kind)
   return (
     <div className="scene-modifier" data-enabled={constraint.enabled} data-testid={testId}>
       <div className="scene-modifier-header">
@@ -205,7 +205,7 @@ export function ConstraintsSection({ object, info, bone }: { object: SceneObject
           trigger={({ open, toggle }) => <IconButton icon={PlusIcon} label={p('Add Constraint')} aria-expanded={open} disabled={readOnly || info.mode === 'edit'} onClick={toggle} data-testid="scene-add-constraint" />}
         >
           {types.map(([type, label]) => (
-            <MenuItem key={type} label={p(label)} onSelect={() => run('constraint.add', { ...owner, type })} testId={`scene-add-constraint-${type}`} />
+            <MenuItem key={type} label={p(label)} onSelect={() => run('constraint.add', { ...owner, kind: type })} testId={`scene-add-constraint-${type}`} />
           ))}
         </MenuButton>
       }

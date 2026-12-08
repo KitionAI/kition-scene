@@ -112,7 +112,7 @@ fn carried_counts_active_dependencies_once_including_hidden_descendants() {
     doc.execute("object.parent", json!({"objects":[child],"parent":cube})).unwrap();
     doc.execute("object.parent", json!({"objects":[cube],"parent":target})).unwrap();
     doc.execute("object.hide", json!({"objects":[child]})).unwrap();
-    doc.execute("constraint.add", json!({"object":cube,"type":"copyLocation","target":target})).unwrap();
+    doc.execute("constraint.add", json!({"object":cube,"kind":"copyLocation","target":target})).unwrap();
     let moved = json!({"id":target,"fields":["location.2"],"edits":[{"field":"location.2","before":0,"after":1}]});
     let carried = doc.carried(&[json!(target)], std::slice::from_ref(&moved)).unwrap();
     assert_eq!(carried.len(), 1);
@@ -155,7 +155,7 @@ fn covered_rebuilds_nested_parents_and_visibility_without_editing_the_document()
     let (mut doc, cube, child, root) = scene();
     doc.execute("object.parent", json!({"objects":[child],"parent":cube})).unwrap();
     doc.execute("object.parent", json!({"objects":[cube],"parent":root})).unwrap();
-    doc.execute("constraint.add", json!({"object":cube,"type":"copyLocation","target":root,"influence":0})).unwrap();
+    doc.execute("constraint.add", json!({"object":cube,"kind":"copyLocation","target":root,"influence":0})).unwrap();
     let old_root = doc.scene().object(root as u32).unwrap().location;
     doc.execute("object.translate", json!({"objects":[root],"offset":[100,0,0]})).unwrap();
     doc.execute("object.hide", json!({"objects":[child]})).unwrap();

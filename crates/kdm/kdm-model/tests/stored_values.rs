@@ -234,8 +234,8 @@ fn every_feature() -> Scene {
                 { "name": "Arm", "head": [0.0, 0.0, 1.0], "tail": [0.0, 0.0, 2.0], "parent": "Root", "connected": true,
                   "pose": { "location": [0.0, 0.1, 0.0], "rotation": [0.2, 0.0, 0.0], "scale": [1.0, 1.1, 1.0] },
                   "constraints": [
-                      { "name": "IK", "type": "ik", "target": { "object": target }, "pole": { "object": target }, "poleAngle": 0.5, "chain": 2, "iterations": 100 },
-                      { "name": "Spline IK", "type": "splineIk", "target": { "object": path }, "chain": 2, "evenDivisions": true, "chainOffset": true,
+                      { "name": "IK", "kind": "ik", "target": { "object": target }, "pole": { "object": target }, "poleAngle": 0.5, "chain": 2, "iterations": 100 },
+                      { "name": "Spline IK", "kind": "splineIk", "target": { "object": path }, "chain": 2, "evenDivisions": true, "chainOffset": true,
                         "curveRadius": false, "yScale": "boneOriginal", "xzScale": "volumePreserve", "bulge": 0.5, "influence": 0.5, "enabled": false }
                   ] }
             ]
@@ -278,23 +278,23 @@ fn every_feature() -> Scene {
             { "name": "Cast", "kind": "cast", "factor": 0.4, "axes": [true, true, false] }
         ]));
         object.constraints = from::<Vec<Constraint>>(json!([
-            { "name": "Track To", "type": "trackTo", "target": { "object": target }, "trackAxis": "negZ", "upAxis": "y" },
-            { "name": "Damped Track", "type": "dampedTrack", "target": { "object": rig, "bone": "Arm" }, "trackAxis": "x" },
-            { "name": "Copy Location", "type": "copyLocation", "target": { "object": target }, "axes": [true, false, true], "invert": [false, true, false],
+            { "name": "Track To", "kind": "trackTo", "target": { "object": target }, "trackAxis": "negZ", "upAxis": "y" },
+            { "name": "Damped Track", "kind": "dampedTrack", "target": { "object": rig, "bone": "Arm" }, "trackAxis": "x" },
+            { "name": "Copy Location", "kind": "copyLocation", "target": { "object": target }, "axes": [true, false, true], "invert": [false, true, false],
               "offset": true, "ownerSpace": "local", "targetSpace": "pose" },
-            { "name": "Copy Rotation", "type": "copyRotation", "target": { "object": target }, "axes": [true, true, true], "invert": [false, false, true],
+            { "name": "Copy Rotation", "kind": "copyRotation", "target": { "object": target }, "axes": [true, true, true], "invert": [false, false, true],
               "ownerSpace": "localWithParent", "targetSpace": "local" },
-            { "name": "Limit Rotation", "type": "limitRotation", "limit": [true, false, false], "min": [-0.5, 0.0, 0.0], "max": [0.5, 0.0, 0.0], "space": "local" },
-            { "name": "Child Of", "type": "childOf", "target": { "object": target }, "inverse": Mat4::from_translation(Vec3::new(0.0, 1.0, 0.0)).to_cols_array(),
+            { "name": "Limit Rotation", "kind": "limitRotation", "limit": [true, false, false], "min": [-0.5, 0.0, 0.0], "max": [0.5, 0.0, 0.0], "space": "local" },
+            { "name": "Child Of", "kind": "childOf", "target": { "object": target }, "inverse": Mat4::from_translation(Vec3::new(0.0, 1.0, 0.0)).to_cols_array(),
               "location": [true, true, false], "rotation": [false, true, true], "scale": [true, false, true] },
-            { "name": "Stretch To", "type": "stretchTo", "target": { "object": target }, "restLength": 2.0, "bulge": 1.5, "volume": "none", "keepAxis": "planeZ" },
-            { "name": "Floor", "type": "floor", "target": { "object": target }, "axis": "negY", "offset": 0.1, "useRotation": true },
-            { "name": "Transformation", "type": "transform", "target": { "object": target }, "mapFrom": "rotation", "mapTo": "scale",
+            { "name": "Stretch To", "kind": "stretchTo", "target": { "object": target }, "restLength": 2.0, "bulge": 1.5, "volume": "none", "keepAxis": "planeZ" },
+            { "name": "Floor", "kind": "floor", "target": { "object": target }, "axis": "negY", "offset": 0.1, "useRotation": true },
+            { "name": "Transformation", "kind": "transform", "target": { "object": target }, "mapFrom": "rotation", "mapTo": "scale",
               "fromMin": [0.0, 0.0, 0.0], "fromMax": [1.0, 1.0, 1.0], "toMin": [1.0, 1.0, 1.0], "toMax": [2.0, 2.0, 2.0], "mapping": [2, 1, 0],
               "extrapolate": true, "mix": "multiply", "ownerSpace": "local", "targetSpace": "local" },
-            { "name": "Action", "type": "action", "target": { "object": target }, "action": "Walk", "channel": "rotation", "axis": 2, "min": -1.0, "max": 1.0,
+            { "name": "Action", "kind": "action", "target": { "object": target }, "action": "Walk", "channel": "rotation", "axis": 2, "min": -1.0, "max": 1.0,
               "frameStart": 1.0, "frameEnd": 20.0, "mix": "beforeSplit", "targetSpace": "local" },
-            { "name": "Armature", "type": "armature", "targets": [{ "object": rig, "bone": "Arm", "weight": 0.5 }, { "object": rig, "bone": "Root" }], "preserveVolume": true }
+            { "name": "Armature", "kind": "armature", "targets": [{ "object": rig, "bone": "Arm", "weight": 0.5 }, { "object": rig, "bone": "Root" }], "preserveVolume": true }
         ]));
         object.physics = Some(from::<ObjectPhysics>(json!({
             "rigidBody": { "kind": "passive", "enabled": true, "animated": true, "mass": 2.0, "friction": 0.4, "restitution": 0.3, "linearDamping": 0.1,

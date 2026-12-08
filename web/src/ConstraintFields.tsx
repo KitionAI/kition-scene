@@ -248,7 +248,7 @@ function SplineIkFields({ constraint, set, testId }: Props) {
 
 /** The settings of Stretch To, Floor, Transformation, Action, Armature, and Spline IK (`null` for other kinds). */
 export function moreConstraintFields(props: Props): ReactNode {
-  switch (props.constraint.type) {
+  switch (props.constraint.kind) {
     case 'stretchTo':
       return <StretchFields {...props} />
     case 'floor':

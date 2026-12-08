@@ -234,7 +234,7 @@ const PAINT: &[&str] = &["Weights"];
 static SPECS: &[Spec] = &[
     spec("constraint.add", "Add Constraint", CONSTRAINT, None, true, Needs::Owner, || {
         let mut fields = owner_fields();
-        fields.push(("type", s::required(s::choice("The constraint (ik and splineIk on bones)", KIND_NAMES))));
+        fields.push(("kind", s::required(s::choice("The constraint (ik and splineIk on bones)", KIND_NAMES))));
         fields.push(("rename", s::string("Its name")));
         fields.extend(settings());
         s::of(fields)
@@ -1033,8 +1033,14 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
     match command {
         "constraint.add" => {
             let (object, bone) = owner(doc, params)?;
-            let kind = params::string(params, "type")?.ok_or_else(|| bad("`type` is required"))?;
-            let kind = ConstraintKind::default_of(kind).map_err(|error| error.to_string())?;
+            let name = params::string(params, "kind")?;
+            let kind = name.filter(|name| KIND_NAMES.contains(name)).and_then(|name| ConstraintKind::default_of(name).ok()).ok_or_else(|| {
+                bad(format!(
+                    "`kind` got {}: it is one of {}",
+                    name.map_or_else(|| "nothing".to_string(), |name| format!("`{name}`")),
+                    KIND_NAMES.join(", ")
+                ))
+            })?;
             if bone.is_none() && kind.is_chain() {
                 return Err(bad(format!("{} goes on a bone: name `bone` (or pose a bone)", kind.display_name())));
             }

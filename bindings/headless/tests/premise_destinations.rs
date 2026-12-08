@@ -120,11 +120,11 @@ async fn modifier_destination_refuses_an_insert_before() {
 async fn constraint_destination_refuses_an_insert_before() {
     stale_family(
         &[
-            ("constraint.add", json!({"object":"Cube","type":"copyLocation","target":"C0","influence":0})),
-            ("constraint.add", json!({"object":"Cube","type":"copyLocation","target":"C1","influence":0})),
+            ("constraint.add", json!({"object":"Cube","kind":"copyLocation","target":"C0","influence":0})),
+            ("constraint.add", json!({"object":"Cube","kind":"copyLocation","target":"C1","influence":0})),
         ],
         &[
-            ("constraint.add", json!({"object":"Cube","type":"copyLocation","target":"C0","influence":0})),
+            ("constraint.add", json!({"object":"Cube","kind":"copyLocation","target":"C0","influence":0})),
             ("constraint.move", json!({"object":"Cube","index":2,"to":0})),
         ],
         "constraint.move",

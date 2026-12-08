@@ -389,7 +389,8 @@ pub mod schema {
         json!({ "type": "integer", "description": description })
     }
 
-    /// A number in `unit` (`m`, `deg`, `ms`, `ratio`), declared beside the description.
+    /// A number in `unit` (`m`, `deg`, `ms`, `ratio`, `frame`, `px` for viewport or render pixels,
+    /// `mPerSecond`, `degPerSecond`), declared beside the description.
     pub fn quantity(description: &str, unit: &str) -> Value {
         json!({ "type": "number", "description": description, "unit": unit })
     }
@@ -413,6 +414,11 @@ pub mod schema {
 
     pub fn vec3(description: &str) -> Value {
         json!({ "type": "array", "items": { "type": "number" }, "description": format!("{description} [x, y, z]") })
+    }
+
+    /// An `[x, y, z]` in `unit` (`m`, `deg`, `mPerSecond`), declared beside the description.
+    pub fn vec3_quantity(description: &str, unit: &str) -> Value {
+        json!({ "type": "array", "items": { "type": "number" }, "description": format!("{description} [x, y, z]"), "unit": unit })
     }
 
     pub fn number_pair(description: &str) -> Value {

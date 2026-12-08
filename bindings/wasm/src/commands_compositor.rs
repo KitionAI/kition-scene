@@ -69,7 +69,7 @@ static ENTRIES: &[Entry] = &[
     }),
     ("compositor.preview", "Preview Compositing", false, false, || {
         s::of(vec![
-            ("size", s::integer("The longer side of the preview in pixels, 16 to 2048 (480)")),
+            ("size", s::integer_quantity("The longer side of the preview in pixels, 16 to 2048 (480)", "px")),
             ("viewer", s::boolean("Answer what the Viewer node shows instead of the output (false)")),
             group_ref("A compositing group to preview other than the render's"),
         ])

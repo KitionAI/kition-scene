@@ -3,7 +3,11 @@
   "kit": "kit.scene",
   "schemaVersion": 1,
   "root": "Scene",
-  "units": { "degPerSecond": { "description": "degrees per second (an angular speed)" } },
+  "units": {
+    "degPerSecond": { "description": "degrees per second (an angular speed)" },
+    "frame": { "description": "frames of the scene's timeline: a frame number, or a count or span of frames" },
+    "mPerSecond": { "description": "metres per second (a speed)" }
+  },
   "types": {
     "Scene": {
       "batchOps": {
@@ -625,17 +629,17 @@
     "Extrapolation": { "values": ["hold", "holdForward", "nothing"] },
     "Keyframe": {
       "members": {
-        "frame": { "kind": "number", "description": "The frame, on the timeline's frames." },
+        "frame": { "kind": "number", "unit": "frame", "description": "The frame, on the timeline's frames." },
         "value": { "kind": "number", "description": "The property's value, in its unit (metres, degrees, a fraction)." },
         "interpolation": { "values": ["bezier", "linear", "constant"], "description": "How the curve runs to the next key." }
       }
     },
     "FrameRange": {
       "members": {
-        "start": { "kind": "number", "description": "A frame." },
-        "end": { "kind": "number", "description": "A frame." },
-        "blendIn": { "kind": "number", "description": "Frames." },
-        "blendOut": { "kind": "number", "description": "Frames." }
+        "start": { "kind": "number", "unit": "frame", "description": "A frame." },
+        "end": { "kind": "number", "unit": "frame", "description": "A frame." },
+        "blendIn": { "kind": "number", "unit": "frame", "description": "Frames." },
+        "blendOut": { "kind": "number", "unit": "frame", "description": "Frames." }
       }
     },
     "FModifier": {
@@ -674,7 +678,7 @@
             "points": {
               "items": {
                 "members": {
-                  "frame": { "kind": "number" },
+                  "frame": { "kind": "number", "unit": "frame" },
                   "min": { "kind": "number" },
                   "max": { "kind": "number" }
                 }
@@ -693,10 +697,10 @@
         "noise": {
           "members": {
             "blend": { "values": ["replace", "add", "subtract", "multiply"] },
-            "scale": { "kind": "number", "description": "Frames." },
+            "scale": { "kind": "number", "unit": "frame", "description": "Frames." },
             "strength": { "kind": "number" },
             "phase": { "kind": "number" },
-            "offset": { "kind": "number", "description": "Frames." },
+            "offset": { "kind": "number", "unit": "frame", "description": "Frames." },
             "depth": { "kind": "integer" },
             "lacunarity": { "kind": "number" },
             "roughness": { "kind": "number" }
@@ -704,18 +708,18 @@
         },
         "limits": {
           "members": {
-            "minX": { "kind": "number", "optional": true, "description": "A frame." },
-            "maxX": { "kind": "number", "optional": true, "description": "A frame." },
+            "minX": { "kind": "number", "unit": "frame", "optional": true, "description": "A frame." },
+            "maxX": { "kind": "number", "unit": "frame", "optional": true, "description": "A frame." },
             "minY": { "kind": "number", "optional": true },
             "maxY": { "kind": "number", "optional": true }
           }
         },
         "stepped": {
           "members": {
-            "step": { "kind": "number", "description": "Frames." },
-            "offset": { "kind": "number", "description": "Frames." },
-            "start": { "kind": "number", "optional": true, "description": "A frame." },
-            "end": { "kind": "number", "optional": true, "description": "A frame." }
+            "step": { "kind": "number", "unit": "frame", "description": "Frames." },
+            "offset": { "kind": "number", "unit": "frame", "description": "Frames." },
+            "start": { "kind": "number", "unit": "frame", "optional": true, "description": "A frame." },
+            "end": { "kind": "number", "unit": "frame", "optional": true, "description": "A frame." }
           }
         }
       }
@@ -801,14 +805,14 @@
           "description": "A meta strip's strips."
         },
         "action": { "kind": "string", "description": "The action played (`Action.name`)." },
-        "start": { "kind": "number", "description": "The scene frame the strip starts at." },
-        "actionStart": { "kind": "number", "description": "The first of the action's frames the strip plays." },
-        "actionEnd": { "kind": "number", "description": "The last of the action's frames the strip plays." },
+        "start": { "kind": "number", "unit": "frame", "description": "The scene frame the strip starts at." },
+        "actionStart": { "kind": "number", "unit": "frame", "description": "The first of the action's frames the strip plays." },
+        "actionEnd": { "kind": "number", "unit": "frame", "description": "The last of the action's frames the strip plays." },
         "scale": { "kind": "number", "default": 1 },
         "repeat": { "kind": "number", "default": 1 },
         "reversed": { "kind": "boolean", "default": false },
-        "blendIn": { "kind": "number", "default": 0, "description": "Frames." },
-        "blendOut": { "kind": "number", "default": 0, "description": "Frames." },
+        "blendIn": { "kind": "number", "unit": "frame", "default": 0, "description": "Frames." },
+        "blendOut": { "kind": "number", "unit": "frame", "default": 0, "description": "Frames." },
         "autoBlend": { "kind": "boolean", "default": false },
         "extrapolation": { "type": "Extrapolation", "default": "hold" },
         "blend": { "type": "BlendType", "default": "replace" },
@@ -926,8 +930,8 @@
             "axis": { "kind": "integer" },
             "min": { "kind": "number" },
             "max": { "kind": "number" },
-            "frameStart": { "kind": "number" },
-            "frameEnd": { "kind": "number" },
+            "frameStart": { "kind": "number", "unit": "frame" },
+            "frameEnd": { "kind": "number", "unit": "frame" },
             "mix": { "values": ["replace", "beforeFull", "before", "beforeSplit", "afterFull", "after", "afterSplit"] },
             "targetSpace": { "type": "Space", "default": "world" }
           }
@@ -1122,7 +1126,7 @@
         "physics": { "values": ["newtonian", "boids"] },
         "boids": {
           "members": {
-            "airSpeedMax": { "kind": "number", "description": "Metres per second." },
+            "airSpeedMax": { "kind": "number", "unit": "mPerSecond", "description": "Metres per second." },
             "airAccMax": { "kind": "number", "unit": "ratio" },
             "airAngularMax": { "kind": "number", "unit": "ratio" },
             "airPersonalSpace": { "kind": "number" },
@@ -1138,9 +1142,9 @@
         },
         "seed": { "kind": "integer" },
         "count": { "kind": "integer" },
-        "frameStart": { "kind": "number" },
-        "frameEnd": { "kind": "number" },
-        "lifetime": { "kind": "number", "description": "Frames a particle lives." },
+        "frameStart": { "kind": "number", "unit": "frame" },
+        "frameEnd": { "kind": "number", "unit": "frame" },
+        "lifetime": { "kind": "number", "unit": "frame", "description": "Frames a particle lives." },
         "lifetimeRandom": { "kind": "number", "unit": "ratio" },
         "emitFrom": { "values": ["faces", "verts", "volume"] },
         "distribution": { "values": ["jittered", "random"] },
@@ -1239,7 +1243,7 @@
             "margin": { "kind": "number", "unit": "m" },
             "deactivation": { "kind": "boolean" },
             "startDeactivated": { "kind": "boolean" },
-            "deactivateLinear": { "kind": "number", "description": "Metres per second." },
+            "deactivateLinear": { "kind": "number", "unit": "mPerSecond", "description": "Metres per second." },
             "deactivateAngular": { "kind": "number", "unit": "degPerSecond" }
           }
         },
@@ -1281,8 +1285,8 @@
             "bending": { "kind": "number" },
             "selfCollision": { "kind": "boolean" },
             "ballSize": { "kind": "number", "unit": "ratio" },
-            "frameStart": { "kind": "integer" },
-            "frameEnd": { "kind": "integer" }
+            "frameStart": { "kind": "integer", "unit": "frame" },
+            "frameEnd": { "kind": "integer", "unit": "frame" }
           }
         },
         "collision": {
@@ -1338,7 +1342,7 @@
             "springDamping": { "kind": "number" },
             "linearMotor": { "kind": "boolean" },
             "angularMotor": { "kind": "boolean" },
-            "linearTargetVelocity": { "kind": "number", "description": "Metres per second." },
+            "linearTargetVelocity": { "kind": "number", "unit": "mPerSecond", "description": "Metres per second." },
             "angularTargetVelocity": { "kind": "number", "unit": "degPerSecond" },
             "linearMaxImpulse": { "kind": "number" },
             "angularMaxImpulse": { "kind": "number" }
@@ -1510,7 +1514,7 @@
           "description": "Motion blur; left out when it is off with its default shutter.",
           "members": {
             "enabled": { "kind": "boolean" },
-            "shutter": { "kind": "number", "description": "How long the shutter is open, in frames." },
+            "shutter": { "kind": "number", "unit": "frame", "description": "How long the shutter is open, in frames." },
             "position": { "values": ["center", "start", "end"], "description": "Where the shutter's opening sits around the frame." }
           }
         },
@@ -1541,8 +1545,8 @@
     },
     "Timeline": {
       "members": {
-        "start": { "minimum": -1048574, "maximum": 1048574, "multipleOf": 1, "kind": "integer", "description": "The first frame." },
-        "end": { "minimum": -1048574, "maximum": 1048574, "multipleOf": 1, "kind": "integer", "description": "The last frame." },
+        "start": { "minimum": -1048574, "maximum": 1048574, "multipleOf": 1, "kind": "integer", "unit": "frame", "description": "The first frame." },
+        "end": { "minimum": -1048574, "maximum": 1048574, "multipleOf": 1, "kind": "integer", "unit": "frame", "description": "The last frame." },
         "fps": { "minimum": 1.401298464324817e-45, "maximum": 1000, "kind": "number", "description": "Frames per second." }
       }
     },
@@ -1552,8 +1556,8 @@
         "substeps": { "minimum": 1, "maximum": 100, "multipleOf": 1, "kind": "integer", "description": "Solver steps per frame." },
         "iterations": { "minimum": 1, "maximum": 100, "multipleOf": 1, "kind": "integer", "description": "Constraint solver iterations per step." },
         "timeScale": { "minimum": 0, "maximum": 100, "kind": "number", "unit": "ratio", "description": "How fast simulated time runs against the timeline." },
-        "frameStart": { "minimum": -2147483648, "maximum": 2147483647, "multipleOf": 1, "kind": "integer", "description": "The first frame the bake covers." },
-        "frameEnd": { "minimum": -2147483648, "maximum": 2147483647, "multipleOf": 1, "kind": "integer", "description": "The last frame the bake covers." }
+        "frameStart": { "minimum": -2147483648, "maximum": 2147483647, "multipleOf": 1, "kind": "integer", "unit": "frame", "description": "The first frame the bake covers." },
+        "frameEnd": { "minimum": -2147483648, "maximum": 2147483647, "multipleOf": 1, "kind": "integer", "unit": "frame", "description": "The last frame the bake covers." }
       }
     },
     "Tweak": {

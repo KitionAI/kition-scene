@@ -40,7 +40,7 @@ fn targets() -> Vec<(&'static str, Value)> {
             "properties",
             json!({ "type": "array", "items": { "type": "string", "enum": ["location", "rotation", "scale", "hidden", "power", "color", "lens", "baseColor"] }, "description": "What to key: location, rotation, scale, hidden; power and color of a light; lens of a camera; baseColor of the object's material (location, rotation, and scale when left out)" }),
         ),
-        ("frame", s::number("The frame; the current frame when left out")),
+        ("frame", s::quantity("The frame; the current frame when left out", "frame")),
         ("keyingSet", s::string("insertKey: key what this keying set names instead (the active one is used when no properties are given)")),
     ]
 }
@@ -170,7 +170,11 @@ static SPECS: &[Spec] = &[
         mutates: true,
         needs: Needs::Always,
         schema: || {
-            s::of(vec![("start", s::integer("The first frame")), ("end", s::integer("The last frame")), ("fps", s::number("Frames per second"))])
+            s::of(vec![
+                ("start", s::integer_quantity("The first frame", "frame")),
+                ("end", s::integer_quantity("The last frame", "frame")),
+                ("fps", s::number("Frames per second")),
+            ])
         },
     },
     Spec {
@@ -182,9 +186,9 @@ static SPECS: &[Spec] = &[
         needs: Needs::Camera,
         schema: || {
             s::of(vec![
-                ("start", s::integer("The first frame (the range's start when left out)")),
-                ("end", s::integer("The last frame (the range's end when left out)")),
-                ("step", s::integer("Render every nth frame (1)")),
+                ("start", s::integer_quantity("The first frame (the range's start when left out)", "frame")),
+                ("end", s::integer_quantity("The last frame (the range's end when left out)", "frame")),
+                ("step", s::integer_quantity("Render every nth frame (1)", "frame")),
                 ("samples", s::integer("Samples per pixel side, 1 to 4 (1)")),
             ])
         },

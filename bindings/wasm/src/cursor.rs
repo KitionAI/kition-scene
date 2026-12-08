@@ -338,7 +338,7 @@ pub fn catalogue(doc: &SceneDocument) -> Vec<KitCommand> {
             "Set 3D Cursor",
             &[],
             s::of(vec![
-                ("location", s::vec3("Where to put the cursor, in metres")),
+                ("location", s::vec3_quantity("Where to put the cursor, in metres", "m")),
                 (
                     "at",
                     json!({ "type": "array", "items": { "type": "number" }, "description": "A viewport pixel [x, y]: the cursor goes onto the surface there, or where there is none, onto the plane through the cursor facing the view" }),

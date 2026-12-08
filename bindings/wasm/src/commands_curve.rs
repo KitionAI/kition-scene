@@ -91,8 +91,8 @@ fn none() -> Value {
 
 fn placement(mut fields: Vec<(&'static str, Value)>) -> Value {
     fields.extend([
-        ("location", s::vec3("Where to put it, in metres (the origin when left out)")),
-        ("rotation", s::vec3("Rotation in degrees, XYZ Euler")),
+        ("location", s::vec3_quantity("Where to put it, in metres (the origin when left out)", "m")),
+        ("rotation", s::vec3_quantity("Rotation in degrees, XYZ Euler", "deg")),
         ("scale", s::vec3("Scale")),
         ("name", s::string("The object's name")),
     ]);
@@ -106,10 +106,10 @@ fn target() -> (&'static str, Value) {
 fn curve_settings() -> Vec<(&'static str, Value)> {
     vec![
         target(),
-        ("bevelDepth", s::number("The radius of the round profile swept along the curve, metres")),
+        ("bevelDepth", s::quantity("The radius of the round profile swept along the curve, metres", "m")),
         ("bevelResolution", s::integer("Segments in each quarter of the bevel's profile (4)")),
-        ("extrude", s::number("Half the height the curve is extruded to, metres")),
-        ("offset", s::number("Moves the curve along its normals, metres")),
+        ("extrude", s::quantity("Half the height the curve is extruded to, metres", "m")),
+        ("offset", s::quantity("Moves the curve along its normals, metres", "m")),
         ("fillMode", s::choice("3D: full or half profile; 2D: which faces fill a closed curve", &["full", "half", "both", "front", "back", "none"])),
         ("dimensions", s::choice("2d keeps the curve flat and fills closed splines", &["2d", "3d"])),
         ("fillCaps", s::boolean("Close the ends of an open bevelled curve")),
@@ -161,13 +161,13 @@ const TEXT: &[&str] = &["Text"];
 
 static SPECS: &[Spec] = &[
     spec("object.addCurveBezier", "Bezier", ADD_CURVE, None, true, Needs::ObjectMode, || {
-        placement(vec![("radius", s::number("Size: the curve spans twice this (1)"))])
+        placement(vec![("radius", s::quantity("Size: the curve spans twice this (1)", "m"))])
     }),
     spec("object.addCurveCircle", "Circle", ADD_CURVE, None, true, Needs::ObjectMode, || {
-        placement(vec![("radius", s::number("Radius in metres (1)"))])
+        placement(vec![("radius", s::quantity("Radius in metres (1)", "m"))])
     }),
     spec("object.addCurvePath", "Path", ADD_CURVE, None, true, Needs::ObjectMode, || {
-        placement(vec![("radius", s::number("Size: the path spans four times this (1)"))])
+        placement(vec![("radius", s::quantity("Size: the path spans four times this (1)", "m"))])
     }),
     spec("object.addText", "Text", &["Add"], None, true, Needs::ObjectMode, || {
         placement(vec![("text", s::string("The text (\"Text\")")), ("fontSize", s::quantity("The font size (1)", "m"))])
@@ -200,7 +200,7 @@ static SPECS: &[Spec] = &[
         s::of(vec![("offset", s::required(s::vec3("How far, in the curve's own axes, metres")))])
     }),
     spec("curve.extrude", "Extrude Points", CURVE, Some("E"), true, Needs::CurveSelection, || {
-        s::of(vec![("offset", s::vec3("Where the new point goes from the end point; continues the spline when left out"))])
+        s::of(vec![("offset", s::vec3_quantity("Where the new point goes from the end point; continues the spline when left out", "m"))])
     }),
     spec("curve.subdivide", "Subdivide", CURVE, None, true, Needs::CurveSelection, none),
     spec("curve.toggleCyclic", "Toggle Cyclic", CURVE, Some("Alt+C"), true, Needs::CurveEdit, none),

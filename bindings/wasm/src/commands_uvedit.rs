@@ -54,7 +54,7 @@ static SPECS: &[Spec] = &[
         mutates: true,
         schema: || {
             s::of(vec![
-                ("margin", s::number("Space between islands, as a fraction of the square (0.02)")),
+                ("margin", s::quantity("Space between islands, as a fraction of the square (0.02)", "ratio")),
                 ("method", s::choice("How islands are flattened (angleBased)", &["angleBased", "conformal", "minimumStretch"])),
                 ("iterations", s::integer("Minimum stretch iterations, 1 to 100 (30)")),
             ])

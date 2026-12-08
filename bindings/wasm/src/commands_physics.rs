@@ -62,8 +62,8 @@ fn world_schema() -> Value {
         ("substeps", s::integer("Simulation steps per frame (1 to 100)")),
         ("iterations", s::integer("Solver iterations per step (1 to 100)")),
         ("timeScale", s::number("How fast simulated time runs (0.01 to 100)")),
-        ("frameStart", s::integer("The first simulated frame")),
-        ("frameEnd", s::integer("The last simulated frame")),
+        ("frameStart", s::integer_quantity("The first simulated frame", "frame")),
+        ("frameEnd", s::integer_quantity("The last simulated frame", "frame")),
     ])
 }
 
@@ -75,15 +75,15 @@ fn rigid_schema() -> Value {
         ("animated", s::boolean("A passive body moved by its animation, pushing active ones")),
         ("mass", s::number("Mass in kg")),
         ("friction", s::number("Friction, 0 to 10")),
-        ("restitution", s::number("Bounciness, 0 to 1")),
-        ("linearDamping", s::number("Linear damping, 0 to 1")),
-        ("angularDamping", s::number("Angular damping, 0 to 1")),
+        ("restitution", s::quantity("Bounciness, 0 to 1", "ratio")),
+        ("linearDamping", s::quantity("Linear damping, 0 to 1", "ratio")),
+        ("angularDamping", s::quantity("Angular damping, 0 to 1", "ratio")),
         ("shape", s::choice("The collision shape (mesh: passive bodies only)", &["box", "sphere", "capsule", "cylinder", "convexHull", "mesh"])),
-        ("margin", s::number("Collision margin in metres")),
+        ("margin", s::quantity("Collision margin in metres", "m")),
         ("deactivation", s::boolean("The body may fall asleep when it barely moves (and wakes when something hits it)")),
         ("startDeactivated", s::boolean("The body starts asleep, hanging where it is until something hits it")),
-        ("deactivateLinear", s::number("Below this speed (m/s) the body may fall asleep")),
-        ("deactivateAngular", s::number("Below this spin (degrees per second) the body may fall asleep")),
+        ("deactivateLinear", s::quantity("Below this speed (m/s) the body may fall asleep", "mPerSecond")),
+        ("deactivateAngular", s::quantity("Below this spin (degrees per second) the body may fall asleep", "degPerSecond")),
     ])
 }
 
@@ -99,9 +99,9 @@ fn cloth_schema() -> Value {
         ("shear", s::number("Shear stiffness")),
         ("bending", s::number("Bending stiffness")),
         ("pinGroup", s::string("The vertex group that stays put (empty: none)")),
-        ("collisionDistance", s::number("How close the cloth comes to collision objects, in metres")),
+        ("collisionDistance", s::quantity("How close the cloth comes to collision objects, in metres", "m")),
         ("selfCollision", s::boolean("The cloth collides with itself")),
-        ("selfDistance", s::number("How far apart the cloth keeps from itself, in metres")),
+        ("selfDistance", s::quantity("How far apart the cloth keeps from itself, in metres", "m")),
     ])
 }
 
@@ -114,9 +114,9 @@ fn soft_schema() -> Value {
         ("speed", s::number("How fast simulated time runs (1)")),
         ("goal", s::boolean("Vertices are drawn to where the mesh puts them (on)")),
         ("goalGroup", s::string("The vertex group whose weights scale the goal (empty: every vertex alike)")),
-        ("goalDefault", s::number("The goal weight, 0 to 1; 1 follows the mesh exactly (0.7)")),
-        ("goalMin", s::number("The goal weight at group weight 0, 0 to 1 (0)")),
-        ("goalMax", s::number("The goal weight at group weight 1, 0 to 1 (1)")),
+        ("goalDefault", s::quantity("The goal weight, 0 to 1; 1 follows the mesh exactly (0.7)", "ratio")),
+        ("goalMin", s::quantity("The goal weight at group weight 0, 0 to 1 (0)", "ratio")),
+        ("goalMax", s::quantity("The goal weight at group weight 1, 0 to 1 (1)", "ratio")),
         ("goalStiffness", s::number("Goal spring stiffness, 0 to 0.999 (0.5)")),
         ("goalDamping", s::number("Goal spring damping (0)")),
         ("edges", s::boolean("Springs along the mesh's edges (on)")),
@@ -126,8 +126,8 @@ fn soft_schema() -> Value {
         ("bending", s::number("Springs between vertices two edges apart, 0 to 10 (0: none)")),
         ("selfCollision", s::boolean("Vertices keep apart from each other (off)")),
         ("ballSize", s::number("Self collision: each vertex's ball as a share of its edges' mean length (0.49)")),
-        ("frameStart", s::integer("The first simulated frame (1); before it the mesh is at rest")),
-        ("frameEnd", s::integer("The last simulated frame (250); after it the body holds")),
+        ("frameStart", s::integer_quantity("The first simulated frame (1); before it the mesh is at rest", "frame")),
+        ("frameEnd", s::integer_quantity("The last simulated frame (250); after it the body holds", "frame")),
     ])
 }
 
@@ -146,9 +146,9 @@ fn field_fields() -> Vec<(&'static str, Value)> {
         ("strength", s::number("How hard it pushes (m/s² on a particle at full strength; drag ignores it)")),
         ("flow", s::number("Things are carried along: they also slow by this share of their speed each second")),
         ("falloffPower", s::number("Strength falls off as (1 + distance)^-power (0: no falloff)")),
-        ("maxDistance", s::number("Beyond this distance it does nothing (0 or less: no limit)")),
-        ("minDistance", s::number("Within this distance it is at full strength (0 or less: none)")),
-        ("size", s::number("Turbulence: the size of its swirls in metres")),
+        ("maxDistance", s::quantity("Beyond this distance it does nothing (0 or less: no limit)", "m")),
+        ("minDistance", s::quantity("Within this distance it is at full strength (0 or less: none)", "m")),
+        ("size", s::quantity("Turbulence: the size of its swirls in metres", "m")),
         ("seed", s::integer("Turbulence: different seeds give different noise")),
         ("linearDrag", s::number("Drag: slowing in proportion to speed")),
         ("quadraticDrag", s::number("Drag: slowing in proportion to speed squared")),
@@ -163,8 +163,8 @@ fn field_schema() -> Value {
 
 fn field_new_schema() -> Value {
     let mut fields = field_fields();
-    fields.push(("location", s::vec3("Where to put it, in metres (the origin when left out)")));
-    fields.push(("rotation", s::vec3("Rotation in degrees, XYZ Euler (wind and vortex act along its Z)")));
+    fields.push(("location", s::vec3_quantity("Where to put it, in metres (the origin when left out)", "m")));
+    fields.push(("rotation", s::vec3_quantity("Rotation in degrees, XYZ Euler (wind and vortex act along its Z)", "deg")));
     fields.push(("name", s::string("The new empty's name")));
     s::of(fields)
 }
@@ -205,8 +205,11 @@ fn constraint_fields() -> Vec<(&'static str, Value)> {
         ("springDamping", s::number("Generic spring: the springs' damping")),
         ("linearMotor", s::boolean("Motor: enable translation along the constraint's X axis (default false)")),
         ("angularMotor", s::boolean("Motor: enable rotation about the constraint's X axis (default false)")),
-        ("linearTargetVelocity", s::number("Motor: body 1 relative to body 2 in m/s, -100000 to 100000 (default 1)")),
-        ("angularTargetVelocity", s::number("Motor: body 1 relative to body 2 in degrees per second, -100000 to 100000 (default 57.29578)")),
+        ("linearTargetVelocity", s::quantity("Motor: body 1 relative to body 2 in m/s, -100000 to 100000 (default 1)", "mPerSecond")),
+        (
+            "angularTargetVelocity",
+            s::quantity("Motor: body 1 relative to body 2 in degrees per second, -100000 to 100000 (default 57.29578)", "degPerSecond"),
+        ),
         ("linearMaxImpulse", s::number("Motor: maximum linear impulse control, 0 to 1000000000 (default 1); step impulse is value times seconds")),
         ("angularMaxImpulse", s::number("Motor: maximum angular impulse control, 0 to 1000000000 (default 1); step impulse is value times seconds")),
     ]
@@ -228,9 +231,9 @@ fn connect_schema() -> Value {
 fn collision_schema() -> Value {
     s::of(vec![
         objects(),
-        ("thickness", s::number("How far outside the surface cloth and soft bodies stay, in metres")),
+        ("thickness", s::quantity("How far outside the surface cloth and soft bodies stay, in metres", "m")),
         ("friction", s::number("Friction against cloth and soft bodies")),
-        ("damping", s::number("How much of a soft body's bounce it takes, 0 to 1 (0.1)")),
+        ("damping", s::quantity("How much of a soft body's bounce it takes, 0 to 1 (0.1)", "ratio")),
     ])
 }
 
@@ -243,7 +246,7 @@ fn bake_schema() -> Value {
 }
 
 fn step_schema() -> Value {
-    s::of(vec![("frames", s::integer("Frames to bake now (default 4)"))])
+    s::of(vec![("frames", s::integer_quantity("Frames to bake now (default 4)", "frame"))])
 }
 
 fn none() -> Value {

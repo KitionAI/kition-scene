@@ -785,7 +785,7 @@ pub fn catalogue(doc: &SceneDocument) -> Vec<KitCommand> {
             &[],
             s::of(vec![
                 ("position", s::required(position_schema("The circle's middle, a viewport pixel [x, y]"))),
-                ("radius", s::number("The circle's radius in viewport pixels (25)")),
+                ("radius", s::quantity("The circle's radius in viewport pixels (25)", "px")),
                 ("mode", mode()),
             ]),
         ),

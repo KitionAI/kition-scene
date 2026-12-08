@@ -16,7 +16,7 @@ fn schema() -> Value {
         ("path", s::string("An equirectangular .hdr, .png, or .jpg, relative to this scene's folder")),
         ("base64", s::string("The image's bytes, instead of a path")),
         ("name", s::string("The image's name, with base64")),
-        ("rotation", s::number("Degrees the image is turned about the up axis")),
+        ("rotation", s::quantity("Degrees the image is turned about the up axis", "deg")),
         ("strength", s::number("How strongly the world lights the scene")),
         ("clear", s::boolean("Remove the image: the world colour shows and lights again")),
     ])

@@ -49,15 +49,15 @@ fn strip_fields() -> Vec<(&'static str, Value)> {
 fn strip_settings() -> Vec<(&'static str, Value)> {
     vec![
         ("name", s::string("The strip's name")),
-        ("start", s::number("The scene frame it starts at")),
-        ("end", s::number("Meta strips: move or stretch the children together to this end frame")),
-        ("actionStart", s::number("The first action frame it plays")),
-        ("actionEnd", s::number("The last action frame it plays")),
+        ("start", s::quantity("The scene frame it starts at", "frame")),
+        ("end", s::quantity("Meta strips: move or stretch the children together to this end frame", "frame")),
+        ("actionStart", s::quantity("The first action frame it plays", "frame")),
+        ("actionEnd", s::quantity("The last action frame it plays", "frame")),
         ("scale", s::number("How many times slower it plays (0.0001 or more)")),
         ("repeat", s::number("How many times it plays (0.01 or more)")),
         ("reversed", s::boolean("Plays backwards")),
-        ("blendIn", s::number("Frames its influence rises over at its start")),
-        ("blendOut", s::number("Frames its influence falls over at its end")),
+        ("blendIn", s::quantity("Frames its influence rises over at its start", "frame")),
+        ("blendOut", s::quantity("Frames its influence falls over at its end", "frame")),
         (
             "autoBlend",
             s::boolean("Blends in and out over the strips of the tracks below and above it that overlap it (switching it off clears the blends)"),
@@ -70,7 +70,7 @@ fn strip_settings() -> Vec<(&'static str, Value)> {
             ),
         ),
         ("blend", s::choice("How it mixes onto the tracks below", BLENDS)),
-        ("influence", s::number("A fixed influence from 0 to 1 in place of the blends; null for the blends")),
+        ("influence", s::quantity("A fixed influence from 0 to 1 in place of the blends; null for the blends", "ratio")),
         ("muted", s::boolean("Does nothing")),
     ]
 }
@@ -90,7 +90,7 @@ fn channel_fields() -> Vec<(&'static str, Value)> {
 fn modifier_settings() -> Vec<(&'static str, Value)> {
     vec![
         ("muted", s::boolean("Does nothing")),
-        ("influence", s::number("Scales its effect, 0 to 1; null for full")),
+        ("influence", s::quantity("Scales its effect, 0 to 1; null for full", "ratio")),
         (
             "range",
             json!({ "type": "object", "additionalProperties": true, "description": "Limits it to { start, end, blendIn, blendOut } frames; null for everywhere" }),
@@ -121,10 +121,10 @@ fn modifier_settings() -> Vec<(&'static str, Value)> {
         ("beforeCount", s::integer("cycles: cycles before (0 forever)")),
         ("afterCount", s::integer("cycles: cycles after (0 forever)")),
         ("blend", s::choice("noise: how it mixes in", &["replace", "add", "subtract", "multiply"])),
-        ("scale", s::number("noise: frames per noise feature")),
+        ("scale", s::quantity("noise: frames per noise feature", "frame")),
         ("strength", s::number("noise")),
         ("phase", s::number("noise")),
-        ("offset", s::number("noise, stepped: frame offset")),
+        ("offset", s::quantity("noise, stepped: frame offset", "frame")),
         ("depth", s::integer("noise: octaves beyond the first (0 to 32)")),
         ("lacunarity", s::number("noise: frequency step between octaves")),
         ("roughness", s::number("noise: amplitude step between octaves")),
@@ -132,9 +132,9 @@ fn modifier_settings() -> Vec<(&'static str, Value)> {
         ("maxX", json!({ "oneOf": [{ "type": "number" }, { "type": "null" }], "description": "limits: maximum evaluated frame; null disables" })),
         ("minY", json!({ "oneOf": [{ "type": "number" }, { "type": "null" }], "description": "limits: minimum curve value; null disables" })),
         ("maxY", json!({ "oneOf": [{ "type": "number" }, { "type": "null" }], "description": "limits: maximum curve value; null disables" })),
-        ("step", s::number("stepped: frames each step holds")),
-        ("start", s::number("stepped: steps only from this frame; null for always")),
-        ("end", s::number("stepped: steps only up to this frame; null for always")),
+        ("step", s::quantity("stepped: frames each step holds", "frame")),
+        ("start", s::quantity("stepped: steps only from this frame; null for always", "frame")),
+        ("end", s::quantity("stepped: steps only up to this frame; null for always", "frame")),
     ]
 }
 
@@ -182,7 +182,7 @@ static SPECS: &[Spec] = &[
                 object_field(),
                 ("action", s::required(s::string("The action it plays"))),
                 ("track", s::integer("The track; the top one when it has room, else a new one")),
-                ("start", s::number("The frame it starts at; the current frame when left out")),
+                ("start", s::quantity("The frame it starts at; the current frame when left out", "frame")),
             ])
         },
     },
@@ -221,7 +221,7 @@ static SPECS: &[Spec] = &[
             s::of(vec![
                 object_field(),
                 ("blend", s::choice("How the object's own keys mix onto the tracks", BLENDS)),
-                ("influence", s::number("Their influence, 0 to 1")),
+                ("influence", s::quantity("Their influence, 0 to 1", "ratio")),
                 ("extrapolation", s::choice("Outside their keyed frames", EXTRAPOLATIONS)),
             ])
         },

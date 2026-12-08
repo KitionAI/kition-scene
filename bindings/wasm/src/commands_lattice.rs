@@ -70,9 +70,9 @@ static SPECS: &[Spec] = &[
         schema: || {
             s::of(vec![
                 resolution(),
-                ("location", s::vec3("Where to put it, in metres (the origin when left out)")),
-                ("rotation", s::vec3("Rotation in degrees, XYZ Euler")),
-                ("scale", s::vec3("Scale: the lattice spans this many metres along each axis (1)")),
+                ("location", s::vec3_quantity("Where to put it, in metres (the origin when left out)", "m")),
+                ("rotation", s::vec3_quantity("Rotation in degrees, XYZ Euler", "deg")),
+                ("scale", s::vec3_quantity("Scale: the lattice spans this many metres along each axis (1)", "m")),
                 ("name", s::string("The object's name")),
             ])
         },

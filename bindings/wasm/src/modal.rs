@@ -2124,7 +2124,7 @@ pub(crate) fn replay_schema(kind: Kind) -> Value {
     let orientation = ("orientation", s::choice("Whose axes the axis is (global)", &["global", "local", "normal", "view"]));
     match kind {
         Kind::Rotate => s::of(vec![
-            ("angle", s::number("Degrees, counter-clockwise looking down the axis (0)")),
+            ("angle", s::quantity("Degrees, counter-clockwise looking down the axis (0)", "deg")),
             ("axis", s::choice("The axis to turn about; view: the line of sight (view)", &["view", "x", "y", "z"])),
             orientation,
         ]),
@@ -2135,7 +2135,7 @@ pub(crate) fn replay_schema(kind: Kind) -> Value {
             orientation,
         ]),
         _ => s::of(vec![
-            ("move", s::vec3("How far along X, Y and Z, in metres; along the orientation's axes when it keeps to an axis")),
+            ("move", s::vec3_quantity("How far along X, Y and Z, in metres; along the orientation's axes when it keeps to an axis", "m")),
             ("axis", s::choice("The axis it keeps to (none)", &["none", "x", "y", "z"])),
             ("plane", s::boolean("Keep to the plane across the axis instead (false)")),
             orientation,

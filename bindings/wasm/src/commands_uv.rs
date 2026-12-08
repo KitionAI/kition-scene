@@ -23,7 +23,7 @@ const UV_MENU: &[&str] = &["Mesh", "UV"];
 
 fn size_only() -> Value {
     s::of(vec![
-        ("size", s::number("Metres one repeat of the texture covers (2)")),
+        ("size", s::quantity("Metres one repeat of the texture covers (2)", "m")),
         ("objects", s::objects("The mesh objects, in object mode; the selection when left out")),
     ])
 }
@@ -39,8 +39,8 @@ static SPECS: &[Spec] = &[
         menu: UV_MENU,
         schema: || {
             s::of(vec![
-                ("angleLimit", s::number("Faces whose normals differ by more than this many degrees go to separate islands (66)")),
-                ("margin", s::number("Space between islands, as a fraction of the texture (0.02)")),
+                ("angleLimit", s::quantity("Faces whose normals differ by more than this many degrees go to separate islands (66)", "deg")),
+                ("margin", s::quantity("Space between islands, as a fraction of the texture (0.02)", "ratio")),
                 ("objects", s::objects("The mesh objects, in object mode; the selection when left out")),
             ])
         },
@@ -55,7 +55,7 @@ static SPECS: &[Spec] = &[
         schema: || {
             s::of(vec![
                 ("axis", s::choice("The local axis to project along (z)", &["x", "y", "z"])),
-                ("size", s::number("Metres one repeat of the texture covers (2)")),
+                ("size", s::quantity("Metres one repeat of the texture covers (2)", "m")),
                 ("objects", s::objects("The mesh objects, in object mode; the selection when left out")),
             ])
         },

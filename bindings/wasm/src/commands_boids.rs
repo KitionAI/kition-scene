@@ -5,9 +5,9 @@ use serde_json::{Value, json};
 
 pub fn schema() -> Value {
     json!({"type":"object", "additionalProperties":false, "description":"Airborne boids. Enabled rules are averaged, not evaluated by priority. Up to 2048 particles, 1000 emission-plus-lifetime frames and 500000 particle-frames and 500000 birth/death-aware particle updates. Faces or vertices only; scene force fields and collisions are inert. Targets use current world-space positions.", "properties": {
-        "airSpeedMax":s::number("Maximum air speed, 0 to 100 m/s (10)"),
-        "airAccMax":s::number("Maximum acceleration as a fraction of maximum speed, 0 to 1 (0.5)"),
-        "airAngularMax":s::number("Maximum steering angle as a fraction of 180 degrees, 0 to 1 (0.5)"),
+        "airSpeedMax":s::quantity("Maximum air speed, 0 to 100 m/s (10)", "mPerSecond"),
+        "airAccMax":s::quantity("Maximum acceleration as a fraction of maximum speed, 0 to 1 (0.5)", "ratio"),
+        "airAngularMax":s::quantity("Maximum steering angle as a fraction of 180 degrees, 0 to 1 (0.5)", "ratio"),
         "airPersonalSpace":s::number("Personal space as a multiple of particle size, 0 to 10 (1)"),
         "rules":{"type":"array", "description":"Up to eight applicable rules averaged; default Separate and Flock. Replaces the complete list.", "items":{"type":"object", "additionalProperties":false, "properties":{
             "kind":s::required(s::choice("Airborne rule", &["goal","avoid","separate","flock"])),

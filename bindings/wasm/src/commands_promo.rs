@@ -69,14 +69,15 @@ static SPECS: &[Spec] = &[
                     ),
                 ),
                 ("camera", s::object("The camera; the scene's camera when left out")),
-                ("start", s::number("The first frame of the move (the current frame)")),
+                ("start", s::quantity("The first frame of the move (the current frame)", "frame")),
                 (
                     "duration",
-                    s::number(
+                    s::quantity(
                         "Frames the move takes, 1 to 10000 (pushIn 45, pushHover 90, orbit 90, craneRise 110, reveal 60, pullBack 45, whip 10, follow 90)",
+                        "frame",
                     ),
                 ),
-                ("position", s::vec3("Where the camera is, instead of where it is at `start` (implies `from: \"position\"`)")),
+                ("position", s::vec3_quantity("Where the camera is, instead of where it is at `start` (implies `from: \"position\"`)", "m")),
                 ("lens", s::number("Focal length in millimetres to reach by the end, 1 to 5000 (unchanged)")),
                 (
                     "ease",
@@ -88,18 +89,18 @@ static SPECS: &[Spec] = &[
                         "pushIn: share of the distance closed (0.3); pushHover: share closed by the push (0.22); pullBack: how many times farther it ends (1.6)",
                     ),
                 ),
-                ("yaw", s::number("pushHover: degrees the camera swings round the target during the push (34)")),
-                ("tilt", s::number("pushHover: degrees it rises during the push (8)")),
-                ("creep", s::number("pushHover: share of the distance it drifts in while hovering, 0 to 0.015 (0.015)")),
-                ("degrees", s::number("orbit: degrees round the target, counter-clockwise seen from above; negative turns clockwise (90)")),
-                ("radius", s::number("orbit: horizontal distance from the target in metres (where the camera is)")),
-                ("height", s::number("orbit: height above the target in metres (where the camera is)")),
+                ("yaw", s::quantity("pushHover: degrees the camera swings round the target during the push (34)", "deg")),
+                ("tilt", s::quantity("pushHover: degrees it rises during the push (8)", "deg")),
+                ("creep", s::quantity("pushHover: share of the distance it drifts in while hovering, 0 to 0.015 (0.015)", "ratio")),
+                ("angle", s::quantity("orbit: how far round the target, counter-clockwise seen from above; negative turns clockwise (90)", "deg")),
+                ("radius", s::quantity("orbit: horizontal distance from the target in metres (where the camera is)", "m")),
+                ("height", s::quantity("orbit: height above the target in metres (where the camera is)", "m")),
                 (
                     "easeEnds",
                     s::choice("orbit: speed up and slow down only at the ends (none: constant speed throughout)", &["none", "in", "out", "inOut"]),
                 ),
                 ("scale", s::number("craneRise and reveal: how many times larger the target looks at the start (3, 2.5)")),
-                ("rise", s::number("craneRise: degrees the camera rises over the target (25)")),
+                ("rise", s::quantity("craneRise: degrees the camera rises over the target (25)", "deg")),
                 ("to", target_schema("whip: what the camera swings to")),
                 ("motionBlur", s::boolean("whip: turn the scene's motion blur on with a 0.5-frame shutter (true); it shows in path-traced renders")),
                 (
@@ -108,18 +109,23 @@ static SPECS: &[Spec] = &[
                 ),
                 (
                     "gap",
-                    s::number(
+                    s::quantity(
                         "zoomThrough and pullOut: metres from the surface where the move ends or starts (1.5 times the camera's near clipping distance)",
+                        "m",
                     ),
                 ),
                 (
                     "distance",
-                    s::number(
+                    s::quantity(
                         "pullOut: metres from the target to the wide shot it ends on, back along the camera's line of sight (the camera's distance, or 8 times the target's half-size when it is closer than its size)",
+                        "m",
                     ),
                 ),
                 ("lead", s::number("follow: seconds ahead of the object the camera aims, 0 to 10 (0.1)")),
-                ("offset", s::vec3("follow: where the camera keeps to, from the object's centre, in metres (the camera's offset at `start`)")),
+                (
+                    "offset",
+                    s::vec3_quantity("follow: where the camera keeps to, from the object's centre, in metres (the camera's offset at `start`)", "m"),
+                ),
                 ("smoothing", s::number("follow: seconds the camera lags behind (a critically damped spring), 0 to 10; 0 sticks rigidly (0.3)")),
             ])
         },
@@ -131,9 +137,9 @@ static SPECS: &[Spec] = &[
         schema: || {
             s::of(vec![
                 ("camera", s::object("The camera; the scene's camera when left out")),
-                ("frame", s::number("The frame the shake hits, at full strength (the current frame)")),
-                ("amplitude", s::number("Metres the camera jolts sideways and up at first, 0 to 10 (0.03)")),
-                ("rotation", s::number("Degrees it jolts in pitch and yaw at first (half that in roll), 0 to 45 (0.6)")),
+                ("frame", s::quantity("The frame the shake hits, at full strength (the current frame)", "frame")),
+                ("amplitude", s::quantity("Metres the camera jolts sideways and up at first, 0 to 10 (0.03)", "m")),
+                ("rotation", s::quantity("Degrees it jolts in pitch and yaw at first (half that in roll), 0 to 45 (0.6)", "deg")),
                 ("decay", s::number("How fast it dies away, per second: the strength falls by e every 1/decay seconds, 0.1 to 1000 (9)")),
                 ("frequency", s::number("Jolts per second, 0.1 to 120 (14)")),
                 ("seed", s::integer("Picks a different, repeatable shake (0)")),
@@ -147,10 +153,10 @@ static SPECS: &[Spec] = &[
         schema: || {
             s::of(vec![
                 ("camera", s::object("The camera; the scene's camera when left out")),
-                ("start", s::number("The first frame of the float (the scene's first frame)")),
-                ("end", s::number("The last frame of the float (the scene's last frame)")),
-                ("amount", s::number("Metres the camera drifts at most along its own right and up, 0 to 10 (0.01)")),
-                ("rotation", s::number("Degrees it drifts at most in pitch and yaw (half that in roll), 0 to 45 (0.25)")),
+                ("start", s::quantity("The first frame of the float (the scene's first frame)", "frame")),
+                ("end", s::quantity("The last frame of the float (the scene's last frame)", "frame")),
+                ("amount", s::quantity("Metres the camera drifts at most along its own right and up, 0 to 10 (0.01)", "m")),
+                ("rotation", s::quantity("Degrees it drifts at most in pitch and yaw (half that in roll), 0 to 45 (0.25)", "deg")),
                 (
                     "period",
                     json!({ "oneOf": [
@@ -174,7 +180,10 @@ static SPECS: &[Spec] = &[
             s::of(vec![
                 ("target", s::required(target_schema("What the lights point at"))),
                 ("preset", s::choice("The rig's mood (product)", &["product", "dramatic", "soft"])),
-                ("distance", s::number("Metres from the target to the key and rim lights (five times half the target's largest side, at least 1)")),
+                (
+                    "distance",
+                    s::quantity("Metres from the target to the key and rim lights (five times half the target's largest side, at least 1)", "m"),
+                ),
             ])
         },
     },
@@ -185,10 +194,10 @@ static SPECS: &[Spec] = &[
         schema: || {
             s::of(vec![
                 ("objects", s::objects("The objects; the selection when left out")),
-                ("start", s::number("The frame the fall starts (the current frame)")),
-                ("duration", s::number("Frames the fall takes, 1 to 10000 (12)")),
-                ("height", s::number("Metres above where they rest that they fall from (2)")),
-                ("bounce", s::number("Height of the bounce as a share of the fall, 0 to 0.5 (0.12; 0 for none)")),
+                ("start", s::quantity("The frame the fall starts (the current frame)", "frame")),
+                ("duration", s::quantity("Frames the fall takes, 1 to 10000 (12)", "frame")),
+                ("height", s::quantity("Metres above where they rest that they fall from (2)", "m")),
+                ("bounce", s::quantity("Height of the bounce as a share of the fall, 0 to 0.5 (0.12; 0 for none)", "ratio")),
                 ("squash", s::boolean("Stretch as they land, squash and settle (scale 1.06, 0.97, 1 over 4 frames) (true)")),
             ])
         },
@@ -201,10 +210,10 @@ static SPECS: &[Spec] = &[
             s::of(vec![
                 ("objects", s::objects("The objects; the selection when left out. They hop together, keeping their places relative to one another")),
                 ("to", s::required(target_schema("Where they land: a point their centre lands on, or an object they land on top of"))),
-                ("start", s::number("The frame they take off (the current frame)")),
-                ("duration", s::number("Frames in the air, 1 to 10000 (18)")),
-                ("height", s::number("Metres the arc rises above the higher of its two ends, 0 to 10000 (0.6)")),
-                ("spin", s::vec3("Degrees they turn about X, Y and Z in the air")),
+                ("start", s::quantity("The frame they take off (the current frame)", "frame")),
+                ("duration", s::quantity("Frames in the air, 1 to 10000 (18)", "frame")),
+                ("height", s::quantity("Metres the arc rises above the higher of its two ends, 0 to 10000 (0.6)", "m")),
+                ("spin", s::vec3_quantity("Degrees they turn about X, Y and Z in the air", "deg")),
                 (
                     "impact",
                     json!({ "oneOf": [
@@ -228,21 +237,25 @@ static SPECS: &[Spec] = &[
                 ("center", s::required(target_schema("What they gather round: a point, or an object's bounding-box centre"))),
                 (
                     "radius",
-                    s::number(
+                    s::quantity(
                         "Metres from the centre to the ring they end on, 0 to 10000; 0 packs them into a cluster just touching (half their mean distance from the centre)",
+                        "m",
                     ),
                 ),
-                ("level", s::number("Height in metres of the ring (each keeps its own height)")),
-                ("start", s::number("The frame the first sets off (the current frame)")),
-                ("duration", s::number("Frames each takes, 1 to 10000 (30)")),
-                ("stagger", s::number("Frames between one setting off and the next (2; 4 with accelerate)")),
+                ("level", s::quantity("Height in metres of the ring (each keeps its own height)", "m")),
+                ("start", s::quantity("The frame the first sets off (the current frame)", "frame")),
+                ("duration", s::quantity("Frames each takes, 1 to 10000 (30)", "frame")),
+                ("stagger", s::quantity("Frames between one setting off and the next (2; 4 with accelerate)", "frame")),
                 ("accelerate", s::boolean("The gaps shrink from `stagger` to `minStagger`, so they come faster and faster (false)")),
-                ("minStagger", s::number("accelerate: the last gap in frames (0.2)")),
+                ("minStagger", s::quantity("accelerate: the last gap in frames (0.2)", "frame")),
                 (
                     "arc",
-                    s::number("Degrees each swirls round the centre on the way, counter-clockwise seen from above; negative turns clockwise (90)"),
+                    s::quantity(
+                        "Degrees each swirls round the centre on the way, counter-clockwise seen from above; negative turns clockwise (90)",
+                        "deg",
+                    ),
                 ),
-                ("spin", s::vec3("Degrees each turns about X, Y and Z on the way")),
+                ("spin", s::vec3_quantity("Degrees each turns about X, Y and Z on the way", "deg")),
             ])
         },
     },
@@ -254,7 +267,7 @@ static SPECS: &[Spec] = &[
             s::of(vec![
                 ("objects", s::objects("The objects; the selection when left out")),
                 ("origin", s::required(target_schema("Where the wave starts: a point, or an object's bounding-box centre"))),
-                ("speed", s::number("Metres a second the wave travels, 0.001 to 100000 (4)")),
+                ("speed", s::quantity("Metres a second the wave travels, 0.001 to 100000 (4)", "mPerSecond")),
                 (
                     "property",
                     s::choice(
@@ -264,8 +277,8 @@ static SPECS: &[Spec] = &[
                 ),
                 ("amount", s::number("scale: how much larger at the top of the bump, -0.9 to 100 (0.25)")),
                 ("color", s::color("color: the colour each switches to (#rrggbb or linear [r, g, b])")),
-                ("start", s::number("The frame the wave sets off from `origin` (the current frame)")),
-                ("duration", s::number("Frames each object's bump or switch takes, 1 to 10000 (10)")),
+                ("start", s::quantity("The frame the wave sets off from `origin` (the current frame)", "frame")),
+                ("duration", s::quantity("Frames each object's bump or switch takes, 1 to 10000 (10)", "frame")),
             ])
         },
     },
@@ -276,11 +289,11 @@ static SPECS: &[Spec] = &[
         schema: || {
             s::of(vec![
                 ("objects", s::objects("The objects, in the order they pop; the selection when left out")),
-                ("start", s::number("The frame the first one starts (the current frame)")),
-                ("duration", s::number("Frames each takes to grow, 1 to 10000 (12)")),
-                ("stagger", s::number("Frames between one starting and the next (3; 4 with accelerate)")),
+                ("start", s::quantity("The frame the first one starts (the current frame)", "frame")),
+                ("duration", s::quantity("Frames each takes to grow, 1 to 10000 (12)", "frame")),
+                ("stagger", s::quantity("Frames between one starting and the next (3; 4 with accelerate)", "frame")),
                 ("accelerate", s::boolean("The gaps shrink from `stagger` to `minStagger`, so they come faster and faster (false)")),
-                ("minStagger", s::number("accelerate: the last gap in frames (0.2)")),
+                ("minStagger", s::quantity("accelerate: the last gap in frames (0.2)", "frame")),
             ])
         },
     },
@@ -910,7 +923,7 @@ fn preset_pose(doc: &mut SceneDocument, params: &Value, preset: &str, input: Pos
             })
         }
         "orbit" => {
-            let degrees = bounded(params, "degrees", 90.0, -3600.0, 3600.0)?.to_radians();
+            let degrees = bounded(params, "angle", 90.0, -3600.0, 3600.0)?.to_radians();
             let offset = position - target;
             let flat = params::number(params, "radius")?.unwrap_or_else(|| offset.truncate().length());
             let height = params::number(params, "height")?.unwrap_or(offset.z);

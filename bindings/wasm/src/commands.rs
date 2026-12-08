@@ -67,8 +67,8 @@ fn targets() -> Value {
 
 fn placement() -> Vec<(&'static str, Value)> {
     vec![
-        ("location", s::vec3("Where to put it, in metres (the origin when left out)")),
-        ("rotation", s::vec3("Rotation in degrees, XYZ Euler")),
+        ("location", s::vec3_quantity("Where to put it, in metres (the origin when left out)", "m")),
+        ("rotation", s::vec3_quantity("Rotation in degrees, XYZ Euler", "deg")),
         ("scale", s::vec3("Scale")),
         ("name", s::string("The object's name")),
     ]
@@ -91,37 +91,40 @@ fn modifier_settings() -> Vec<(&'static str, Value)> {
     vec![
         ("axes", json!({ "type": "array", "items": { "type": "boolean" }, "description": "mirror: [x, y, z] axes to mirror across" })),
         ("merge", s::boolean("mirror and array: join vertices where copies meet")),
-        ("mergeThreshold", s::number("mirror: the distance that joins vertices on the plane")),
+        ("mergeThreshold", s::quantity("mirror: the distance that joins vertices on the plane", "m")),
         ("count", s::integer("array: the number of copies")),
         ("relativeOffset", s::vec3("array: the offset between copies as a fraction of the mesh size")),
-        ("constantOffset", s::vec3("array: an extra offset in metres")),
+        ("constantOffset", s::vec3_quantity("array: an extra offset in metres", "m")),
         ("levels", s::integer("subdivision: levels, 0 to 6; multires: the level shown (at most the mesh's levels)")),
         ("sculptLevels", s::integer("multires: the level sculpt mode shows and sculpts")),
-        ("thickness", s::number("solidify: the shell's thickness in metres")),
+        ("thickness", s::quantity("solidify: the shell's thickness in metres", "m")),
         ("offset", s::number("solidify: -1 grows inwards, 1 outwards; wireframe: -1 to 1; shrinkwrap: metres kept from the surface")),
         ("rim", s::boolean("solidify: close the open edges")),
-        ("distance", s::number("weld: the distance that joins vertices")),
+        ("distance", s::quantity("weld: the distance that joins vertices", "m")),
         ("factor", s::number("smooth: how far each vertex moves towards its neighbours")),
         ("iterations", s::integer("smooth: repeats")),
-        ("width", s::number("bevel: the bevel's width in metres")),
+        ("width", s::quantity("bevel: the bevel's width in metres", "m")),
         ("segments", s::integer("bevel: segments across each bevel (1 is a flat chamfer)")),
-        ("angleLimit", s::number("bevel: edges sharper than this many degrees are bevelled; decimate planar: faces flatter than this join (5)")),
+        (
+            "angleLimit",
+            s::quantity("bevel: edges sharper than this many degrees are bevelled; decimate planar: faces flatter than this join (5)", "deg"),
+        ),
         ("operation", s::choice("boolean: what to keep", &["difference", "union", "intersect"])),
         ("operand", s::object("boolean and shrinkwrap: the other mesh object; lattice: the lattice object; armature: the armature")),
         ("steps", s::integer("screw: steps around one turn")),
-        ("angle", s::number("screw: degrees to turn")),
-        ("screwOffset", s::number("screw: how far along the axis one turn moves, metres")),
+        ("angle", s::quantity("screw: degrees to turn", "deg")),
+        ("screwOffset", s::quantity("screw: how far along the axis one turn moves, metres", "m")),
         ("axis", s::choice("screw and simpleDeform: the local axis", &["x", "y", "z"])),
         ("strength", s::number("displace: how far, in metres, at full value; lattice: how much of the bend (1)")),
         ("midLevel", s::number("displace: the value that does not move (0.5)")),
         ("direction", s::choice("displace: where to push", &["normal", "x", "y", "z"])),
-        ("noiseScale", s::number("displace: noise feature size in metres; 0 pushes every vertex alike")),
+        ("noiseScale", s::quantity("displace: noise feature size in metres; 0 pushes every vertex alike", "m")),
         ("image", s::string("displace: an image's id (`kition-asset:<sha256>`, from image.list or inspect) whose brightness pushes; null for none")),
         (
             "coordinates",
             s::choice("displace: where the image is looked up (local: -1 to 1 in object axes covers it once)", &["local", "global", "uv"]),
         ),
-        ("ratio", s::number("decimate collapse: the share of triangles to keep, 0 to 1")),
+        ("ratio", s::quantity("decimate collapse: the share of triangles to keep, 0 to 1", "ratio")),
         ("iterations", s::integer("decimate unsubdivide: half steps of subdivision to undo, 0 to 16")),
         ("wrapMethod", s::choice("shrinkwrap: where vertices go", &["nearestSurface", "project", "nearestVertex"])),
         ("positive", s::boolean("shrinkwrap project: cast along the vertex normal (true)")),
@@ -166,7 +169,7 @@ static SPECS: &[Spec] = &[
     spec("edit.duplicate", "Duplicate", &["Edit"], Some("Shift+D"), true, Needs::Always, || {
         s::of(vec![
             ("objects", s::objects("In object mode, the objects to copy; the selected ones when left out")),
-            ("offset", s::vec3("Move the copies by this much, in metres")),
+            ("offset", s::vec3_quantity("Move the copies by this much, in metres", "m")),
         ])
     }),
     spec("edit.selectAll", "Select All", &["Edit", "Select"], Some("A"), false, Needs::Always, || {
@@ -181,22 +184,26 @@ static SPECS: &[Spec] = &[
         ])
     }),
     // Add.
-    spec("object.addPlane", "Plane", ADD_MESH, None, true, Needs::Always, || with_placement(vec![("size", s::number("Side length in metres (2)"))])),
+    spec("object.addPlane", "Plane", ADD_MESH, None, true, Needs::Always, || {
+        with_placement(vec![("size", s::quantity("Side length in metres (2)", "m"))])
+    }),
     spec("object.addBackdrop", "Backdrop", ADD_MESH, None, true, Needs::ObjectMode, || {
         with_placement(vec![
             ("name", s::string("The new object's name (Backdrop)")),
-            ("width", s::number("Width across X in metres (20)")),
-            ("depth", s::number("Depth of the floor in front of the curve in metres, centred on the origin (10)")),
-            ("height", s::number("Height of the wall in metres (8)")),
-            ("radius", s::number("Radius of the curve from floor to wall in metres (3)")),
+            ("width", s::quantity("Width across X in metres (20)", "m")),
+            ("depth", s::quantity("Depth of the floor in front of the curve in metres, centred on the origin (10)", "m")),
+            ("height", s::quantity("Height of the wall in metres (8)", "m")),
+            ("radius", s::quantity("Radius of the curve from floor to wall in metres (3)", "m")),
             ("segments", s::integer("Faces round the curve, 1 to 256 (16)")),
         ])
     }),
-    spec("object.addCube", "Cube", ADD_MESH, None, true, Needs::Always, || with_placement(vec![("size", s::number("Side length in metres (2)"))])),
+    spec("object.addCube", "Cube", ADD_MESH, None, true, Needs::Always, || {
+        with_placement(vec![("size", s::quantity("Side length in metres (2)", "m"))])
+    }),
     spec("object.addCircle", "Circle", ADD_MESH, None, true, Needs::Always, || {
         with_placement(vec![
             ("vertices", s::integer("Vertices (32)")),
-            ("radius", s::number("Radius in metres (1)")),
+            ("radius", s::quantity("Radius in metres (1)", "m")),
             ("fill", s::choice("How to fill it", &["nothing", "ngon", "triangleFan"])),
         ])
     }),
@@ -204,26 +211,26 @@ static SPECS: &[Spec] = &[
         with_placement(vec![
             ("segments", s::integer("Segments around (32)")),
             ("rings", s::integer("Rings from pole to pole (16)")),
-            ("radius", s::number("Radius in metres (1)")),
+            ("radius", s::quantity("Radius in metres (1)", "m")),
         ])
     }),
     spec("object.addIcoSphere", "Ico Sphere", ADD_MESH, None, true, Needs::Always, || {
-        with_placement(vec![("subdivisions", s::integer("Subdivisions, 1 to 8 (2)")), ("radius", s::number("Radius in metres (1)"))])
+        with_placement(vec![("subdivisions", s::integer("Subdivisions, 1 to 8 (2)")), ("radius", s::quantity("Radius in metres (1)", "m"))])
     }),
     spec("object.addCylinder", "Cylinder", ADD_MESH, None, true, Needs::Always, || {
         with_placement(vec![
             ("vertices", s::integer("Vertices around (32)")),
-            ("radius", s::number("Radius in metres (1)")),
-            ("depth", s::number("Height in metres (2)")),
+            ("radius", s::quantity("Radius in metres (1)", "m")),
+            ("depth", s::quantity("Height in metres (2)", "m")),
             ("fill", s::choice("How the ends are closed", &["nothing", "ngon", "triangleFan"])),
         ])
     }),
     spec("object.addCone", "Cone", ADD_MESH, None, true, Needs::Always, || {
         with_placement(vec![
             ("vertices", s::integer("Vertices around (32)")),
-            ("radius1", s::number("Bottom radius in metres (1)")),
-            ("radius2", s::number("Top radius in metres (0)")),
-            ("depth", s::number("Height in metres (2)")),
+            ("radius1", s::quantity("Bottom radius in metres (1)", "m")),
+            ("radius2", s::quantity("Top radius in metres (0)", "m")),
+            ("depth", s::quantity("Height in metres (2)", "m")),
             ("fill", s::choice("How the ends are closed", &["nothing", "ngon", "triangleFan"])),
         ])
     }),
@@ -231,15 +238,15 @@ static SPECS: &[Spec] = &[
         with_placement(vec![
             ("majorSegments", s::integer("Segments around the ring (48)")),
             ("minorSegments", s::integer("Segments around the tube (12)")),
-            ("majorRadius", s::number("Ring radius in metres (1)")),
-            ("minorRadius", s::number("Tube radius in metres (0.25)")),
+            ("majorRadius", s::quantity("Ring radius in metres (1)", "m")),
+            ("minorRadius", s::quantity("Tube radius in metres (0.25)", "m")),
         ])
     }),
     spec("object.addGrid", "Grid", ADD_MESH, None, true, Needs::Always, || {
         with_placement(vec![
             ("xSubdivisions", s::integer("Faces along X (10)")),
             ("ySubdivisions", s::integer("Faces along Y (10)")),
-            ("size", s::number("Side length in metres (2)")),
+            ("size", s::quantity("Side length in metres (2)", "m")),
         ])
     }),
     spec("object.addLight", "Light", &["Add"], None, true, Needs::ObjectMode, || {
@@ -253,22 +260,22 @@ static SPECS: &[Spec] = &[
         with_placement(vec![("lens", s::number("Focal length in millimetres (50)"))])
     }),
     spec("object.addEmpty", "Empty", &["Add"], None, true, Needs::ObjectMode, || {
-        with_placement(vec![("size", s::number("Axis length in metres (1)"))])
+        with_placement(vec![("size", s::quantity("Axis length in metres (1)", "m"))])
     }),
     // Object.
     spec("object.transform", "Set Transform", &["Object", "Transform"], None, true, Needs::Always, || {
         s::of(vec![
             ("objects", s::objects("The objects; the selection when left out")),
-            ("location", s::vec3("Location in metres")),
-            ("rotation", s::vec3("Rotation in degrees, XYZ Euler")),
+            ("location", s::vec3_quantity("Location in metres", "m")),
+            ("rotation", s::vec3_quantity("Rotation in degrees, XYZ Euler", "deg")),
             ("scale", s::vec3("Scale")),
         ])
     }),
     spec("object.previewTransform", "Preview Transform", &[], None, false, Needs::Always, || {
         s::of(vec![
             ("objects", s::objects("The objects; the selection when left out")),
-            ("location", s::vec3("Location in metres")),
-            ("rotation", s::vec3("Rotation in degrees, XYZ Euler")),
+            ("location", s::vec3_quantity("Location in metres", "m")),
+            ("rotation", s::vec3_quantity("Rotation in degrees, XYZ Euler", "deg")),
             ("scale", s::vec3("Scale")),
             ("end", s::boolean("End the preview, putting the objects back as they were")),
         ])
@@ -334,7 +341,7 @@ static SPECS: &[Spec] = &[
     spec("object.shadeSmoothByAngle", "Shade Smooth by Angle", &["Object"], None, true, Needs::Mesh, || {
         s::of(vec![
             ("objects", s::objects("The objects; the selection when left out")),
-            ("angle", s::number("Edges whose faces meet at more than this many degrees stay sharp, 0 to 180 (30)")),
+            ("angle", s::quantity("Edges whose faces meet at more than this many degrees stay sharp, 0 to 180 (30)", "deg")),
         ])
     }),
     spec("object.shadeFlat", "Shade Flat", &["Object"], None, true, Needs::Mesh, targets),
@@ -371,23 +378,26 @@ static SPECS: &[Spec] = &[
         ])
     }),
     spec("mesh.extrude", "Extrude Faces", &["Mesh"], Some("E"), true, Needs::EditSelection, || {
-        s::of(vec![("distance", s::number("How far along the faces' mean normal, in metres (1)")), ("offset", s::vec3("An extra offset in metres"))])
+        s::of(vec![
+            ("distance", s::quantity("How far along the faces' mean normal, in metres (1)", "m")),
+            ("offset", s::vec3_quantity("An extra offset in metres", "m")),
+        ])
     }),
     spec("mesh.inset", "Inset Faces", &["Mesh"], Some("I"), true, Needs::EditSelection, || {
         s::of(vec![
-            ("thickness", s::number("How far in, in metres (0.1)")),
-            ("depth", s::number("How far the inset faces then move along their normals, in metres; negative is inwards (0)")),
+            ("thickness", s::quantity("How far in, in metres (0.1)", "m")),
+            ("depth", s::quantity("How far the inset faces then move along their normals, in metres; negative is inwards (0)", "m")),
         ])
     }),
     spec("mesh.bevel", "Bevel Edges", &["Mesh"], Some("Cmd+B"), true, Needs::EditSelection, || {
-        s::of(vec![("width", s::number("The bevel's width in metres (0.1)")), ("segments", s::integer("Segments across the bevel (1)"))])
+        s::of(vec![("width", s::quantity("The bevel's width in metres (0.1)", "m")), ("segments", s::integer("Segments across the bevel (1)"))])
     }),
     spec("mesh.subdivide", "Subdivide", &["Mesh"], None, true, Needs::EditSelection, none),
     spec("mesh.loopCut", "Loop Cut", &["Mesh"], None, true, Needs::EditMode, || {
         s::of(vec![
             ("edge", s::required(s::indices("The edge the cut crosses, as [vertex, vertex]"))),
             ("cuts", s::integer("Number of loops (1)")),
-            ("factor", s::number("Where a single loop goes between the sides, 0 to 1 (0.5)")),
+            ("factor", s::quantity("Where a single loop goes between the sides, 0 to 1 (0.5)", "ratio")),
         ])
     }),
     spec("mesh.merge", "Merge at Center", &["Mesh"], Some("M"), true, Needs::EditSelection, none),
@@ -409,7 +419,7 @@ static SPECS: &[Spec] = &[
     spec("mesh.scale", "Scale Elements", &["Mesh", "Transform"], None, true, Needs::EditSelection, || {
         s::of(vec![
             ("factor", s::required(json!({ "type": "json", "description": "A number, or [x, y, z]" }))),
-            ("pivot", s::vec3("The point to scale about; the selection's centre when left out")),
+            ("pivot", s::vec3_quantity("The point to scale about; the selection's centre when left out", "m")),
         ])
     }),
     spec("mesh.setGeometry", "Set Geometry", &[], None, true, Needs::Always, || {
@@ -462,8 +472,8 @@ static SPECS: &[Spec] = &[
         s::of(vec![
             ("name", s::string("The material's name")),
             ("baseColor", s::color("Base colour")),
-            ("metallic", s::number("0 to 1")),
-            ("roughness", s::number("0 to 1")),
+            ("metallic", s::quantity("0 to 1", "ratio")),
+            ("roughness", s::quantity("0 to 1", "ratio")),
             ("assign", s::boolean("Give it to the selected objects: true unless false")),
         ])
     }),
@@ -472,12 +482,12 @@ static SPECS: &[Spec] = &[
             ("material", s::required(json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }], "description": "The material's id or name" }))),
             ("name", s::string("A new name")),
             ("baseColor", s::color("Base colour")),
-            ("metallic", s::number("0 to 1")),
-            ("roughness", s::number("0 to 1")),
+            ("metallic", s::quantity("0 to 1", "ratio")),
+            ("roughness", s::quantity("0 to 1", "ratio")),
             ("emission", s::color("Emission colour")),
             ("emissionStrength", s::number("Emission strength")),
             ("normalStrength", s::number("How strongly the normal map bends the surface (1)")),
-            ("transmission", s::number("How much light passes through, 0 to 1 (glass at 1)")),
+            ("transmission", s::quantity("How much light passes through, 0 to 1 (glass at 1)", "ratio")),
             ("ior", s::number("Index of refraction (1.5)")),
             ("alphaMode", s::choice("How the base colour's alpha is used", &["opaque", "clip", "blend"])),
             ("alphaCutoff", s::number("clip: the alpha below which the surface is not there (0.5)")),
@@ -510,8 +520,8 @@ static SPECS: &[Spec] = &[
             ("kind", s::choice("The kind of light", &["point", "sun", "spot", "area"])),
             ("color", s::color("Colour")),
             ("power", s::number("Watts (W/m² for a sun)")),
-            ("radius", s::number("Soft shadow radius in metres")),
-            ("spotSize", s::number("Spot cone angle in degrees")),
+            ("radius", s::quantity("Soft shadow radius in metres", "m")),
+            ("spotSize", s::quantity("Spot cone angle in degrees", "deg")),
         ])
     }),
     spec("camera.set", "Camera Settings", &[], None, true, Needs::Always, || {
@@ -527,10 +537,10 @@ static SPECS: &[Spec] = &[
                     &["auto", "horizontal", "vertical"],
                 ),
             ),
-            ("clipStart", s::number("Nearest distance drawn, metres")),
-            ("clipEnd", s::number("Farthest distance drawn, metres")),
+            ("clipStart", s::quantity("Nearest distance drawn, metres", "m")),
+            ("clipEnd", s::quantity("Farthest distance drawn, metres", "m")),
             ("orthographic", s::boolean("Orthographic instead of perspective")),
-            ("orthoScale", s::number("Span along the fitted frame dimension, metres")),
+            ("orthoScale", s::quantity("Span along the fitted frame dimension, metres", "m")),
             (
                 "dof",
                 json!({
@@ -553,7 +563,7 @@ static SPECS: &[Spec] = &[
         s::of(vec![
             ("color", s::color("Background colour")),
             ("strength", s::number("How strongly it (or its image) lights the scene")),
-            ("rotation", s::number("Degrees the world image is turned about the up axis")),
+            ("rotation", s::quantity("Degrees the world image is turned about the up axis", "deg")),
             (
                 "volume",
                 json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A shader group (id or name) whose Volume fills the world in path-traced renders, or null for none" }),
@@ -562,10 +572,10 @@ static SPECS: &[Spec] = &[
     }),
     spec("render.set", "Render Settings", &["Render"], None, true, Needs::Always, || {
         s::of(vec![
-            ("width", s::integer("Pixels")),
-            ("height", s::integer("Pixels")),
+            ("width", s::integer_quantity("Pixels", "px")),
+            ("height", s::integer_quantity("Pixels", "px")),
             ("motionBlur", s::boolean("Blur what moves while the shutter is open, in path-traced renders")),
-            ("shutter", s::number("How long the shutter is open, in frames (0.5)")),
+            ("shutter", s::quantity("How long the shutter is open, in frames (0.5)", "frame")),
             ("shutterPosition", s::choice("Where the shutter opens around the frame (center)", &["center", "start", "end"])),
             (
                 "view",
@@ -583,15 +593,15 @@ static SPECS: &[Spec] = &[
             ("aoStrength", s::number("How much of the occlusion shows, 0 to 4 (1)")),
             ("exposure", s::number("Stops of exposure before the view transform, -32 to 32 (0)")),
             ("freestyle", s::boolean("Freestyle: draw lines over path-traced renders at silhouettes, borders and creases (off)")),
-            ("lineThickness", s::number("Freestyle lines' width in pixels at the render size, 0 to 64 (1)")),
+            ("lineThickness", s::quantity("Freestyle lines' width in pixels at the render size, 0 to 64 (1)", "px")),
             ("lineColor", s::color("Freestyle lines' colour (black)")),
-            ("creaseAngle", s::number("Folds with a dihedral angle below this many degrees are creases and get a line, 0 to 180 (134.43)")),
+            ("creaseAngle", s::quantity("Folds with a dihedral angle below this many degrees are creases and get a line, 0 to 180 (134.43)", "deg")),
         ])
     }),
     spec("render.image", "Render Image", &["Render"], Some("F12"), false, Needs::Camera, || {
         s::of(vec![
             ("samples", s::integer("Samples per pixel side, 1 to 4 (2)")),
-            ("frame", s::number("The frame to render (the current frame when left out)")),
+            ("frame", s::quantity("The frame to render (the current frame when left out)", "frame")),
         ])
     }),
     // Files.
@@ -639,7 +649,7 @@ static SPECS: &[Spec] = &[
                 "traceBounces",
                 serde_json::json!({ "type": "integer", "minimum": 1, "maximum": kition_scene_trace::MAX_BOUNCES, "default": 8, "description": "Formats: png. With the trace engine: the longest light path, in bounces; glass in glass needs 6 or more (8)" }),
             ),
-            ("frame", s::number("Formats: png. The frame to render (the current frame when left out)")),
+            ("frame", s::quantity("Formats: png. The frame to render (the current frame when left out)", "frame")),
         ])
     }),
     spec("file.import", "Import", &["File"], None, true, Needs::ObjectMode, || {
@@ -666,7 +676,10 @@ static SPECS: &[Spec] = &[
             ("wait", s::boolean("Finish the preview before answering, for headless callers (false)")),
             (
                 "maxSide",
-                s::integer("The preview's longest side in pixels, 64 to 4096 (512, so a live view stays quick); the viewport's size at most"),
+                s::integer_quantity(
+                    "The preview's longest side in pixels, 64 to 4096 (512, so a live view stays quick); the viewport's size at most",
+                    "px",
+                ),
             ),
             ("denoise", s::boolean("Smooth the remaining noise away once the preview is done (false)")),
         ])
@@ -688,7 +701,7 @@ static SPECS: &[Spec] = &[
         s::of(vec![("on", s::boolean("Show the overlays; toggles when left out"))])
     }),
     spec("view.orbit", "Orbit", &[], None, false, Needs::Always, || {
-        s::of(vec![("turn", s::number("Degrees about the up axis")), ("tilt", s::number("Degrees up or down"))])
+        s::of(vec![("turn", s::quantity("Degrees about the up axis", "deg")), ("tilt", s::quantity("Degrees up or down", "deg"))])
     }),
     spec("view.pan", "Pan", &[], None, false, Needs::Always, || {
         s::of(vec![("right", s::number("Fraction of the view's height")), ("up", s::number("Fraction of the view's height"))])
@@ -698,10 +711,10 @@ static SPECS: &[Spec] = &[
     }),
     spec("view.set", "Set View", &[], None, false, Needs::Always, || {
         s::of(vec![
-            ("target", s::vec3("The point the view turns around")),
-            ("distance", s::number("Metres from the target")),
-            ("tilt", s::number("Degrees: 0 looks down, 90 level")),
-            ("turn", s::number("Degrees about the up axis")),
+            ("target", s::vec3_quantity("The point the view turns around", "m")),
+            ("distance", s::quantity("Metres from the target", "m")),
+            ("tilt", s::quantity("Degrees: 0 looks down, 90 level", "deg")),
+            ("turn", s::quantity("Degrees about the up axis", "deg")),
             ("perspective", s::boolean("Perspective or orthographic")),
             ("cameraZoom", s::number("Looking through a camera: how large its frame shows, 0.1 to 16 (1 fits the viewport)")),
             ("cameraOffset", s::number_pair("Looking through a camera: its frame's centre, in half viewports right and up of the centre")),

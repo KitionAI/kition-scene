@@ -150,32 +150,32 @@ fn settings_fields() -> Vec<(&'static str, Value)> {
         ("boids", crate::commands_boids::schema()),
         ("seed", s::integer("Different seeds give different, each repeatable, particles (0)")),
         ("count", s::integer("Particles or parent strands (1000, at most 100000)")),
-        ("frameStart", s::number("Emitter: the first frame particles are born (1)")),
-        ("frameEnd", s::number("Emitter: the last frame particles are born (200)")),
-        ("lifetime", s::number("Emitter: frames a particle lives (50)")),
-        ("lifetimeRandom", s::number("Emitter: how much of the lifetime may randomly be cut, 0 to 1")),
+        ("frameStart", s::quantity("Emitter: the first frame particles are born (1)", "frame")),
+        ("frameEnd", s::quantity("Emitter: the last frame particles are born (200)", "frame")),
+        ("lifetime", s::quantity("Emitter: frames a particle lives (50)", "frame")),
+        ("lifetimeRandom", s::quantity("Emitter: how much of the lifetime may randomly be cut, 0 to 1", "ratio")),
         ("emitFrom", s::choice("Where particles start", &["faces", "verts", "volume"])),
         ("distribution", s::choice("How start points spread", &["jittered", "random"])),
-        ("normalVelocity", s::number("Start speed along the surface normal, m/s (1)")),
-        ("objectVelocity", s::vec3("Start velocity along the emitter's axes, m/s")),
-        ("randomVelocity", s::number("Start speed in a random direction, m/s")),
+        ("normalVelocity", s::quantity("Start speed along the surface normal, m/s (1)", "mPerSecond")),
+        ("objectVelocity", s::vec3_quantity("Start velocity along the emitter's axes, m/s", "mPerSecond")),
+        ("randomVelocity", s::quantity("Start speed in a random direction, m/s", "mPerSecond")),
         ("gravity", s::number("How strongly the scene's gravity pulls (1)")),
         ("drag", s::number("Air drag: the share of speed lost per second")),
         ("timestep", s::number("Seconds simulated per frame (0.04)")),
         ("colliders", s::objects("Objects particles bounce off (ids or names; an empty list for none)")),
-        ("bounce", s::number("The share of speed kept on a bounce, 0 to 1 (0.5)")),
+        ("bounce", s::quantity("The share of speed kept on a bounce, 0 to 1 (0.5)", "ratio")),
         ("dieOnCollision", s::boolean("Particles die where they hit a collider")),
         ("renderAs", s::choice("How particles show", &["halo", "object", "none"])),
         ("instanceObject", s::object("With renderAs object: the object copied at each particle (null for none)")),
-        ("size", s::number("Particle size (halo diameter, instance scale), metres (0.05)")),
-        ("sizeRandom", s::number("How much of the size may randomly be taken off, 0 to 1")),
-        ("rotationRandom", s::number("How far instances turn at random, 0 to 1")),
-        ("hairLength", s::number("Hair: strand length, metres (4)")),
+        ("size", s::quantity("Particle size (halo diameter, instance scale), metres (0.05)", "m")),
+        ("sizeRandom", s::quantity("How much of the size may randomly be taken off, 0 to 1", "ratio")),
+        ("rotationRandom", s::quantity("How far instances turn at random, 0 to 1", "ratio")),
+        ("hairLength", s::quantity("Hair: strand length, metres (4)", "m")),
         ("segments", s::integer("Hair: segments per strand (5)")),
         ("children", s::choice("Hair: child strands", &["none", "simple", "interpolated"])),
         ("childCount", s::integer("Hair: children per parent strand (10)")),
-        ("childRadius", s::number("Hair: how far simple children spread round their parent, metres (0.2)")),
-        ("strandWidth", s::number("Hair: strand width at the root, metres (0.01)")),
+        ("childRadius", s::quantity("Hair: how far simple children spread round their parent, metres (0.2)", "m")),
+        ("strandWidth", s::quantity("Hair: strand width at the root, metres (0.01)", "m")),
         ("densityGroup", s::string("The vertex group whose weights set how densely particles and strands start (empty: everywhere alike)")),
         ("dynamics", dynamics_schema()),
     ]
@@ -193,7 +193,7 @@ fn dynamics_schema() -> Value {
         "airDamping": s::number("Air damping, 0 to 10 (1)"),
         "pinStiffness": s::number("How strongly points are drawn to their rest place (0)"),
         "collision": s::boolean("Strands collide with collision objects (on)"),
-        "collisionDistance": s::number("How close strands come to collision objects, metres (0.015)"),
+        "collisionDistance": s::quantity("How close strands come to collision objects, metres (0.015)", "m"),
     });
     json!({
         "oneOf": [{ "type": "boolean" }, { "type": "object", "properties": properties, "additionalProperties": false }],
@@ -244,8 +244,8 @@ fn which_fields() -> Vec<(&'static str, Value)> {
 fn groom_fields() -> Vec<(&'static str, Value)> {
     vec![
         ("kind", s::choice("The grooming brush", GROOM_BRUSHES)),
-        ("radius", s::number("Radius in viewport pixels (50)")),
-        ("strength", s::number("Strength, 0 to 1 (0.5)")),
+        ("radius", s::quantity("Radius in viewport pixels (50)", "px")),
+        ("strength", s::quantity("Strength, 0 to 1 (0.5)", "ratio")),
         ("subtract", s::boolean("Length and puff the other way: shorten, flatten")),
     ]
 }
@@ -267,7 +267,7 @@ static SPECS: &[Spec] = &[
     spec("particle.convert", "Convert Particles to Mesh", PARTICLES, true, Needs::System, || s::of(which_fields())),
     spec("particle.stats", "Particle Statistics", &[], false, Needs::System, || {
         let mut fields = which_fields();
-        fields.push(("frame", s::number("The frame (the current one when left out)")));
+        fields.push(("frame", s::quantity("The frame (the current one when left out)", "frame")));
         s::of(fields)
     }),
     spec("mode.particleEdit", "Particle Edit Mode", &["Object"], false, Needs::Groomable, || {

@@ -164,11 +164,11 @@ const SCULPT: &[&str] = &["Sculpt"];
 fn brush_fields() -> Vec<(&'static str, Value)> {
     vec![
         ("kind", s::choice("The brush", BRUSHES)),
-        ("radius", s::number("Radius in viewport pixels (50)")),
-        ("strength", s::number("Strength at the centre, 0 to 1 (0.5; 1 for grab, snake hook, crease, mask, draw face sets)")),
+        ("radius", s::quantity("Radius in viewport pixels (50)", "px")),
+        ("strength", s::quantity("Strength at the centre, 0 to 1 (0.5; 1 for grab, snake hook, crease, mask, draw face sets)", "ratio")),
         ("falloff", s::choice("How the brush fades to its edge", FALLOFFS)),
         ("frontFacesOnly", s::boolean("Only vertices facing the view")),
-        ("autoSmooth", s::number("Smoothing after each dab, 0 to 1")),
+        ("autoSmooth", s::quantity("Smoothing after each dab, 0 to 1", "ratio")),
         ("spacing", s::number("Distance between dabs as a share of the radius (0.1)")),
         ("subtract", s::boolean("The other direction: in instead of out, unmask instead of mask")),
         (
@@ -195,8 +195,8 @@ static SPECS: &[Spec] = &[
             })),
         ));
         fields.push(("pressures", json!({ "type": "array", "items": { "type": "number" }, "description": "Pen pressure at each point, 0 to 1" })));
-        fields.push(("worldRadius", s::number("With world points: the radius in metres (0.25)")));
-        fields.push(("drag", s::vec3("Grab and snake hook with world points: how far the last point drags, in metres")));
+        fields.push(("worldRadius", s::quantity("With world points: the radius in metres (0.25)", "m")));
+        fields.push(("drag", s::vec3_quantity("Grab and snake hook with world points: how far the last point drags, in metres", "m")));
         s::of(fields)
     }),
     spec("sculpt.maskInvert", "Invert Mask", SCULPT, None, true, Needs::Sculpt, || s::of(vec![])),
@@ -210,7 +210,7 @@ static SPECS: &[Spec] = &[
         s::of(vec![
             ("enabled", s::boolean("Dynamic topology on (cuts the mesh into triangles) or off")),
             ("mode", s::choice("How the detail size is measured", &["relative", "constant", "brush"])),
-            ("detailSize", s::number("Relative: the longest edge in screen pixels (12)")),
+            ("detailSize", s::quantity("Relative: the longest edge in screen pixels (12)", "px")),
             ("resolution", s::number("Constant: edges per metre (12)")),
             ("percent", s::number("Brush: the longest edge as a percentage of the brush radius (25)")),
             ("refine", s::choice("What a dab does to the edges under it", &["subdivideCollapse", "subdivide", "collapse"])),
@@ -229,7 +229,7 @@ static SPECS: &[Spec] = &[
             ),
             ("outside", s::boolean("Work on what lies outside the shape instead")),
             ("frontFacesOnly", s::boolean("Only what is seen, not what is behind it")),
-            ("value", s::number("mask: the mask value, 0 to 1 (1)")),
+            ("value", s::quantity("mask: the mask value, 0 to 1 (1)", "ratio")),
         ])
     }),
     spec("sculpt.faceSetsFromMask", "Face Set from Masked", SCULPT, None, true, Needs::Sculpt, || s::of(vec![])),
@@ -240,7 +240,7 @@ static SPECS: &[Spec] = &[
         s::of(vec![
             ("action", s::choice("Hide the set, show only it, show every face, or toggle", &["hide", "isolate", "showAll", "toggle"])),
             ("faceSet", s::integer("The face set's id (0 for faces in none)")),
-            ("x", s::number("Or the face set under this viewport pixel: x (the pointer's when left out)")),
+            ("x", s::quantity("Or the face set under this viewport pixel: x (the pointer's when left out)", "px")),
             ("y", s::number("and y")),
         ])
     }),
@@ -249,7 +249,7 @@ static SPECS: &[Spec] = &[
     spec("sculpt.showAllFaces", "Show All Faces", SCULPT, Some("Alt+H"), true, Needs::Sculpt, || s::of(vec![])),
     spec("sculpt.remesh", "Voxel Remesh", SCULPT, None, true, Needs::Sculptable, || {
         s::of(vec![
-            ("voxelSize", s::number("The size of the voxels the surface is rebuilt from, metres (0.1)")),
+            ("voxelSize", s::quantity("The size of the voxels the surface is rebuilt from, metres (0.1)", "m")),
             ("object", s::object("The mesh; the sculpted or active one when left out")),
         ])
     }),

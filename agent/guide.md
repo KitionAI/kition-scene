@@ -507,7 +507,7 @@ and [`object.lookAt`](/kits/scene/commands/object.lookAt/) on the camera), then:
   camera, aimed at `target` (an object, meaning its bounding box's centre, or a point) on every
   frame. Presets: `pushIn` (`amount` 0.3 of the distance, ease cubic-bezier(0.33, 0, 0.15, 1)),
   `pushHover` (hold 4 frames, push in 18 with `yaw` 34° and `tilt` 8°, hover creeping in by at most
-  `creep` 1.5 %, settle back; 90 frames), `orbit` (`degrees`, constant speed; `radius` and `height`
+  `creep` 1.5 %, settle back; 90 frames), `orbit` (`angle` in degrees, constant speed; `radius` and `height`
   place it, `easeEnds: "in" | "out" | "inOut"` ramps only the ends), `craneRise` (from close and
   low, the target 3 times larger, a 1.5 % push first, then rise `rise` 25° and pull back to where
   the camera is with cubic-bezier(0.2, 0, 0.25, 1); 110 frames), `reveal` (from a close-up `scale`

@@ -20,7 +20,7 @@ fn none() -> Value {
 
 pub static SPECS: &[Spec] = &[
     spec("mesh.extrudeIndividual", "Extrude Individual Faces", &["Mesh", "Extrude"], None, true, Needs::EditSelection, || {
-        s::of(vec![("distance", s::number("How far each face moves along its own normal, metres (1)"))])
+        s::of(vec![("distance", s::quantity("How far each face moves along its own normal, metres (1)", "m"))])
     }),
     spec("mesh.dissolveVertices", "Dissolve Vertices", &["Mesh", "Dissolve"], None, true, Needs::EditSelection, none),
     spec("mesh.dissolveEdges", "Dissolve Edges", &["Mesh", "Dissolve"], None, true, Needs::EditSelection, none),
@@ -28,7 +28,7 @@ pub static SPECS: &[Spec] = &[
     spec("mesh.bridge", "Bridge Edge Loops", &["Mesh"], None, true, Needs::EditSelection, none),
     spec("mesh.bisect", "Bisect", &["Mesh"], None, true, Needs::EditMode, || {
         s::of(vec![
-            ("point", s::vec3("A point on the cutting plane, in the object's own axes (the selection's centre)")),
+            ("point", s::vec3_quantity("A point on the cutting plane, in the object's own axes (the selection's centre)", "m")),
             ("normal", s::vec3("The plane's normal, in the object's own axes ([0, 0, 1])")),
             ("clearInner", s::boolean("Delete what lies behind the plane")),
             ("clearOuter", s::boolean("Delete what lies in front of the plane")),
@@ -47,25 +47,25 @@ pub static SPECS: &[Spec] = &[
     spec("mesh.spin", "Spin", &["Mesh"], None, true, Needs::EditSelection, || {
         s::of(vec![
             ("steps", s::integer("Steps (12)")),
-            ("angle", s::number("Degrees to sweep (90); 360 closes the sweep")),
+            ("angle", s::quantity("Degrees to sweep (90); 360 closes the sweep", "deg")),
             ("axis", s::vec3("The axis to sweep round ([0, 0, 1])")),
-            ("center", s::vec3("A point on the axis, in the object's own axes (the origin)")),
+            ("center", s::vec3_quantity("A point on the axis, in the object's own axes (the origin)", "m")),
         ])
     }),
     spec("mesh.bevelVertices", "Bevel Vertices", &["Mesh"], Some("Cmd+Shift+B"), true, Needs::EditSelection, || {
-        s::of(vec![("width", s::number("How far along each edge the cut is, metres (0.1)"))])
+        s::of(vec![("width", s::quantity("How far along each edge the cut is, metres (0.1)", "m"))])
     }),
     spec("mesh.rotate", "Rotate Elements", &["Mesh", "Transform"], None, true, Needs::EditSelection, || {
         s::of(vec![
             ("axis", s::required(s::choice("The object's axis to turn round", &["x", "y", "z"]))),
             ("angle", s::required(s::number("Degrees, counter-clockwise looking down the axis"))),
-            ("pivot", s::vec3("The point to turn about; the selection's centre when left out")),
+            ("pivot", s::vec3_quantity("The point to turn about; the selection's centre when left out", "m")),
         ])
     }),
     spec("mesh.proportional", "Proportional Editing", &["Mesh"], Some("O"), false, Needs::Always, || {
         s::of(vec![
             ("on", s::boolean("On or off; toggles when left out")),
-            ("radius", s::number("How far, in metres, unselected vertices follow (1)")),
+            ("radius", s::quantity("How far, in metres, unselected vertices follow (1)", "m")),
             ("falloff", s::choice("How the pull fades with distance", &["smooth", "sphere", "root", "linear", "sharp", "constant"])),
             ("connected", s::boolean("Only vertices joined to the selection by edges follow, by their distance along the edges")),
         ])

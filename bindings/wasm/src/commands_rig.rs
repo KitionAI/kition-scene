@@ -93,7 +93,7 @@ const SHAPES: &[&str] = &["Object", "Shape Keys"];
 
 static SPECS: &[Spec] = &[
     spec("object.addArmature", "Armature", &["Add"], None, true, Needs::ObjectMode, || {
-        s::of(vec![("location", s::vec3("Where to put it, in metres")), ("name", s::string("The object's name"))])
+        s::of(vec![("location", s::vec3_quantity("Where to put it, in metres", "m")), ("name", s::string("The object's name"))])
     }),
     spec("mode.armature", "Toggle Edit Mode", &["Armature"], Some("Tab"), false, Needs::Armature, || {
         s::of(vec![("object", s::object("The armature; the active one when left out"))])
@@ -107,16 +107,16 @@ static SPECS: &[Spec] = &[
     spec("bone.add", "Add Bone", ARMATURE, None, true, Needs::RigEdit, || {
         s::of(vec![
             ("name", s::string("The bone's name (Bone)")),
-            ("head", s::vec3("Where it starts, in the armature's space (the origin)")),
-            ("tail", s::vec3("Where it ends (a metre above the head)")),
+            ("head", s::vec3_quantity("Where it starts, in the armature's space (the origin)", "m")),
+            ("tail", s::vec3_quantity("Where it ends (a metre above the head)", "m")),
             ("parent", s::string("The parent bone")),
             ("connected", s::boolean("The head sits on the parent's tail")),
         ])
     }),
     spec("bone.extrude", "Extrude Bone", ARMATURE, Some("E"), true, Needs::RigEditSelection, || {
         s::of(vec![
-            ("tail", s::vec3("Where the new bone ends, in the armature's space")),
-            ("length", s::number("Its length along the bone it grows from (the same length)")),
+            ("tail", s::vec3_quantity("Where the new bone ends, in the armature's space", "m")),
+            ("length", s::quantity("Its length along the bone it grows from (the same length)", "m")),
         ])
     }),
     spec("bone.set", "Bone Settings", &[], None, true, Needs::Armature, || {
@@ -124,20 +124,20 @@ static SPECS: &[Spec] = &[
             ("object", s::object("The armature; the active one when left out")),
             ("bone", s::string("The bone; the active one when left out")),
             ("name", s::string("A new name")),
-            ("head", s::vec3("Where it starts, armature space")),
-            ("tail", s::vec3("Where it ends, armature space")),
-            ("roll", s::number("Turn about its own axis, degrees")),
+            ("head", s::vec3_quantity("Where it starts, armature space", "m")),
+            ("tail", s::vec3_quantity("Where it ends, armature space", "m")),
+            ("roll", s::quantity("Turn about its own axis, degrees", "deg")),
             ("parent", s::string("The parent bone; an empty string clears it")),
             ("connected", s::boolean("The head sits on the parent's tail")),
             ("deform", s::boolean("The bone deforms meshes")),
-            ("headRadius", s::number("Envelope: the radius at the head, metres (0.1)")),
-            ("tailRadius", s::number("Envelope: the radius at the tail, metres (0.05)")),
-            ("envelopeDistance", s::number("Envelope: how far past the radii it fades out, metres (0.25)")),
+            ("headRadius", s::quantity("Envelope: the radius at the head, metres (0.1)", "m")),
+            ("tailRadius", s::quantity("Envelope: the radius at the tail, metres (0.05)", "m")),
+            ("envelopeDistance", s::quantity("Envelope: how far past the radii it fades out, metres (0.25)", "m")),
             ("envelopeWeight", s::number("Envelope: its strength where full (1)")),
             ("envelopeMultiply", s::boolean("Multiply the bone's vertex group weights by its envelope")),
             ("shape", s::object("Custom shape: the object whose mesh draws the bone; null for the octahedron")),
-            ("shapeTranslation", s::vec3("Custom shape: its offset in the bone's axes, metres")),
-            ("shapeRotation", s::vec3("Custom shape: its turn in the bone's axes, degrees")),
+            ("shapeTranslation", s::vec3_quantity("Custom shape: its offset in the bone's axes, metres", "m")),
+            ("shapeRotation", s::vec3_quantity("Custom shape: its turn in the bone's axes, degrees", "deg")),
             ("shapeScale", s::vec3("Custom shape: its scale")),
             ("shapeBoneSize", s::boolean("Custom shape: scaled by the bone's length too (true)")),
             ("shapeWire", s::boolean("Custom shape: drawn as its edges only")),
@@ -153,8 +153,8 @@ static SPECS: &[Spec] = &[
     spec("pose.set", "Pose Bones", &[], None, true, Needs::Pose, || {
         s::of(vec![
             ("bones", bones_param("The bones; the selected ones when left out")),
-            ("location", s::vec3("Location in the bone's rest space, metres")),
-            ("rotation", s::vec3("Rotation in degrees, XYZ Euler, in the bone's rest space")),
+            ("location", s::vec3_quantity("Location in the bone's rest space, metres", "m")),
+            ("rotation", s::vec3_quantity("Rotation in degrees, XYZ Euler, in the bone's rest space", "deg")),
             ("scale", s::vec3("Scale")),
         ])
     }),
@@ -168,7 +168,7 @@ static SPECS: &[Spec] = &[
                 "properties",
                 json!({ "type": "array", "items": { "type": "string", "enum": ["location", "rotation", "scale"] }, "description": "What to key (all three when left out)" }),
             ),
-            ("frame", s::number("The frame; the current frame when left out")),
+            ("frame", s::quantity("The frame; the current frame when left out", "frame")),
             ("keyingSet", s::string("Key what this keying set names instead (the active one is used when no properties are given)")),
         ])
     }),
@@ -179,7 +179,7 @@ static SPECS: &[Spec] = &[
                 "properties",
                 json!({ "type": "array", "items": { "type": "string", "enum": ["location", "rotation", "scale"] }, "description": "Whose keys to delete (all three when left out)" }),
             ),
-            ("frame", s::number("The frame; the current frame when left out")),
+            ("frame", s::quantity("The frame; the current frame when left out", "frame")),
         ])
     }),
     spec("object.parentArmature", "Parent to Armature", &["Object", "Parent"], None, true, Needs::Parenting, || {
@@ -199,7 +199,7 @@ static SPECS: &[Spec] = &[
         s::of(vec![
             mesh_param(),
             ("name", s::required(s::string("The group (made when missing)"))),
-            ("weight", s::number("0 to 1 (1)")),
+            ("weight", s::quantity("0 to 1 (1)", "ratio")),
             ("vertices", s::indices("The vertices; the edit-mode selection when left out")),
         ])
     }),
@@ -244,10 +244,17 @@ static SPECS: &[Spec] = &[
         ])
     }),
     spec("shapeKey.insertKey", "Key Shape Value", SHAPES, None, true, Needs::Mesh, || {
-        s::of(vec![mesh_param(), ("name", s::required(s::string("The key"))), ("frame", s::number("The frame; the current frame when left out"))])
+        s::of(vec![
+            mesh_param(),
+            ("name", s::required(s::string("The key"))),
+            ("frame", s::quantity("The frame; the current frame when left out", "frame")),
+        ])
     }),
     spec("graph.moveKey", "Move Keyframe", &[], None, true, Needs::Keys, || {
-        s::of(graph_key(vec![("toFrame", s::number("The key's new frame")), ("value", s::number("The key's new value (degrees for rotations)"))]))
+        s::of(graph_key(vec![
+            ("toFrame", s::quantity("The key's new frame", "frame")),
+            ("value", s::number("The key's new value (degrees for rotations)")),
+        ]))
     }),
     spec("graph.deleteKey", "Delete Keyframe", &[], None, true, Needs::Keys, || s::of(graph_key(vec![]))),
     spec("graph.setInterpolation", "Keyframe Interpolation", &[], None, true, Needs::Keys, || {

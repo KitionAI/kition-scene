@@ -140,7 +140,7 @@ fn settings() -> Vec<(&'static str, Value)> {
     vec![
         ("target", s::target("The target: an object (its id or name), or `{object, bone?}` as inspect reads it")),
         ("targetBone", s::string("A bone of the target (an armature) to use instead of the object")),
-        ("influence", s::number("How much of the result is used, 0 to 1 (1)")),
+        ("influence", s::quantity("How much of the result is used, 0 to 1 (1)", "ratio")),
         ("trackAxis", s::choice("trackTo and dampedTrack: the axis pointed at the target", &["x", "y", "z", "-x", "-y", "-z"])),
         ("upAxis", s::choice("trackTo: the axis kept up", &["x", "y", "z"])),
         ("axes", json!({ "type": "array", "items": { "type": "boolean" }, "description": "copyLocation and copyRotation: [x, y, z] axes copied" })),
@@ -169,7 +169,7 @@ fn settings() -> Vec<(&'static str, Value)> {
         ("volume", s::choice("stretchTo: the axes that thin", &["xzx", "x", "z", "none"])),
         ("keepAxis", s::choice("stretchTo: how Y turns to the target", &["swingY", "planeX", "planeZ"])),
         ("axis", s::choice("floor: the plane's side the owner stays on", &["x", "y", "z", "-x", "-y", "-z"])),
-        ("offset", s::number("copyLocation: true adds to the owner's location; floor: metres beyond the plane")),
+        ("offset", s::quantity("copyLocation: true adds to the owner's location; floor: metres beyond the plane", "m")),
         ("useRotation", s::boolean("floor: the plane turns with the target")),
         ("mapFrom", s::choice("transform: the target's channel read", &["location", "rotation", "scale"])),
         ("mapTo", s::choice("transform: the owner's channel set", &["location", "rotation", "scale"])),
@@ -191,8 +191,8 @@ fn settings() -> Vec<(&'static str, Value)> {
         ),
         ("action", s::string("action: the action's name")),
         ("channel", s::choice("action: the target's channel that picks the frame", ACTION_CHANNELS)),
-        ("frameStart", s::number("action: the frame the channel's minimum plays")),
-        ("frameEnd", s::number("action: the frame the channel's maximum plays")),
+        ("frameStart", s::quantity("action: the frame the channel's minimum plays", "frame")),
+        ("frameEnd", s::quantity("action: the frame the channel's maximum plays", "frame")),
         (
             "targets",
             json!({ "type": "array", "items": { "type": "object", "additionalProperties": true, "properties": { "object": s::object("The armature object by id or name"), "bone": s::string("The bone name"), "weight": s::number("The bone weight") } }, "description": "armature: the bones that move the owner, as { object, bone, weight }" }),
@@ -205,7 +205,7 @@ fn settings() -> Vec<(&'static str, Value)> {
         ("xzScale", s::choice("splineIk: the bones' thickness", &["none", "boneOriginal", "inversePreserve", "volumePreserve"])),
         ("pole", s::target("ik: the pole target: an object (its id or name), or `{object, bone?}` as inspect reads it")),
         ("poleBone", s::string("ik: a bone of the pole target")),
-        ("poleAngle", s::number("ik: degrees the chain turns from the pole")),
+        ("poleAngle", s::quantity("ik: degrees the chain turns from the pole", "deg")),
         ("chain", s::integer("ik: bones in the chain counting this one, 0 runs to the root; splineIk: bones fitted to the curve (1)")),
         ("iterations", s::integer("ik: solver iterations (500)")),
     ]
@@ -269,9 +269,9 @@ static SPECS: &[Spec] = &[
     spec("paint.brush", "Brush Settings", &[], None, false, Needs::Paint, || {
         s::of(vec![
             ("mode", s::choice("What a stroke does", &["draw", "add", "subtract", "blur"])),
-            ("weight", s::number("The weight painted, 0 to 1 (1)")),
-            ("strength", s::number("How much one dab changes, 0 to 1 (1)")),
-            ("radius", s::number("Radius in pixels (50)")),
+            ("weight", s::quantity("The weight painted, 0 to 1 (1)", "ratio")),
+            ("strength", s::quantity("How much one dab changes, 0 to 1 (1)", "ratio")),
+            ("radius", s::quantity("Radius in pixels (50)", "px")),
             ("falloff", s::choice("How the brush fades to its edge", &["smooth", "sphere", "root", "sharp", "linear", "constant"])),
             ("frontFacesOnly", s::boolean("Only vertices facing the view")),
             ("xMirror", s::boolean("Paint the vertex across X = 0 too (false)")),

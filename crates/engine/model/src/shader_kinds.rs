@@ -23,24 +23,24 @@ const GENERATED: Socket = implicit(vector("Vector", [0.0, 0.0, 0.0]), Implicit::
 const BOOL: &[&str] = &["false", "true"];
 
 /// Microfacet distributions.
-pub const DISTRIBUTIONS: &[&str] = &["ggx", "multi_ggx"];
+pub const DISTRIBUTIONS: &[&str] = &["ggx", "multiGgx"];
 /// The Gradient Texture's kinds.
-pub const GRADIENT_TYPES: &[&str] = &["linear", "quadratic", "easing", "diagonal", "spherical", "quadratic_sphere", "radial"];
+pub const GRADIENT_TYPES: &[&str] = &["linear", "quadratic", "easing", "diagonal", "spherical", "quadraticSphere", "radial"];
 /// The Noise Texture's fractal kinds.
-pub const NOISE_TYPES: &[&str] = &["fbm", "multifractal", "ridged_multifractal", "hybrid_multifractal", "hetero_terrain"];
+pub const NOISE_TYPES: &[&str] = &["fbm", "multifractal", "ridgedMultifractal", "hybridMultifractal", "heteroTerrain"];
 /// The dimensions procedural textures work in.
 pub const DIMENSIONS: &[&str] = &["1d", "2d", "3d"];
 /// Voronoi distance metrics.
 pub const DISTANCES: &[&str] = &["euclidean", "manhattan", "chebychev", "minkowski"];
 /// Voronoi features.
-pub const FEATURES: &[&str] = &["f1", "f2", "smooth_f1", "distance_to_edge", "n_sphere_radius"];
-const NOT_EDGE: &[&str] = &["f1", "f2", "smooth_f1"];
-const MUSGRAVE_OFFSET: &[&str] = &["ridged_multifractal", "hybrid_multifractal", "hetero_terrain"];
-const MUSGRAVE_GAIN: &[&str] = &["ridged_multifractal", "hybrid_multifractal"];
+pub const FEATURES: &[&str] = &["f1", "f2", "smoothF1", "distanceToEdge", "nSphereRadius"];
+const NOT_EDGE: &[&str] = &["f1", "f2", "smoothF1"];
+const MUSGRAVE_OFFSET: &[&str] = &["ridgedMultifractal", "hybridMultifractal", "heteroTerrain"];
+const MUSGRAVE_GAIN: &[&str] = &["ridgedMultifractal", "hybridMultifractal"];
 /// How Color Ramp blends between its stops.
 pub const RAMP_INTERPOLATIONS: &[&str] = &["linear", "constant", "ease"];
 /// Volume Scatter's phase functions: how scattered light spreads around its direction.
-pub const PHASES: &[&str] = &["henyey_greenstein", "rayleigh"];
+pub const PHASES: &[&str] = &["henyeyGreenstein", "rayleigh"];
 /// Colour models of Separate and Combine Color.
 pub const COLOR_MODES: &[&str] = &["rgb", "hsv", "hsl"];
 
@@ -131,7 +131,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
             float("Emission Strength", 0.0),
         ],
         outputs: &[out("BSDF", SocketType::Shader)],
-        settings: &[Setting { id: "distribution", choices: DISTRIBUTIONS, default: "multi_ggx" }],
+        settings: &[Setting { id: "distribution", choices: DISTRIBUTIONS, default: "multiGgx" }],
     },
     NodeKind {
         id: "diffuseBsdf",
@@ -154,7 +154,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
             vector("Tangent", [0.0, 0.0, 0.0]),
         ],
         outputs: &[out("BSDF", SocketType::Shader)],
-        settings: &[Setting { id: "distribution", choices: DISTRIBUTIONS, default: "multi_ggx" }],
+        settings: &[Setting { id: "distribution", choices: DISTRIBUTIONS, default: "multiGgx" }],
     },
     NodeKind {
         id: "glassBsdf",
@@ -162,7 +162,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         category: "Shader",
         inputs: &[color("Color", WHITE), float("Roughness", 0.0), float("IOR", 1.5), NORMAL],
         outputs: &[out("BSDF", SocketType::Shader)],
-        settings: &[Setting { id: "distribution", choices: DISTRIBUTIONS, default: "multi_ggx" }],
+        settings: &[Setting { id: "distribution", choices: DISTRIBUTIONS, default: "multiGgx" }],
     },
     NodeKind {
         id: "transparentBsdf",
@@ -194,7 +194,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         category: "Shader",
         inputs: &[color("Color", GREY), float("Density", 1.0), float("Anisotropy", 0.0)],
         outputs: &[out("Volume", SocketType::Shader)],
-        settings: &[Setting { id: "phase", choices: PHASES, default: "henyey_greenstein" }],
+        settings: &[Setting { id: "phase", choices: PHASES, default: "henyeyGreenstein" }],
     },
     NodeKind {
         id: "principledVolume",
@@ -236,7 +236,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         settings: &[
             Setting { id: "interpolation", choices: &["linear", "closest"], default: "linear" },
             Setting { id: "extension", choices: &["repeat", "extend", "clip", "mirror"], default: "repeat" },
-            Setting { id: "colorSpace", choices: &["srgb", "non_color"], default: "srgb" },
+            Setting { id: "colorSpace", choices: &["srgb", "nonColor"], default: "srgb" },
         ],
     },
     NodeKind {
@@ -270,15 +270,15 @@ pub static SHADER_KINDS: &[NodeKind] = &[
             when(float("Detail", 0.0), "feature", NOT_EDGE),
             when(float("Roughness", 0.5), "feature", NOT_EDGE),
             when(float("Lacunarity", 2.0), "feature", NOT_EDGE),
-            when(float("Smoothness", 1.0), "feature", &["smooth_f1"]),
+            when(float("Smoothness", 1.0), "feature", &["smoothF1"]),
             when(float("Exponent", 0.5), "distance", &["minkowski"]),
             float("Randomness", 1.0),
         ],
         outputs: &[
-            when(out("Distance", SocketType::Float), "feature", &["f1", "f2", "smooth_f1", "distance_to_edge"]),
+            when(out("Distance", SocketType::Float), "feature", &["f1", "f2", "smoothF1", "distanceToEdge"]),
             when(out("Color", SocketType::Color), "feature", NOT_EDGE),
             when(out("Position", SocketType::Vector), "feature", NOT_EDGE),
-            when(out("Radius", SocketType::Float), "feature", &["n_sphere_radius"]),
+            when(out("Radius", SocketType::Float), "feature", &["nSphereRadius"]),
         ],
         settings: &[
             Setting { id: "voronoiDimensions", choices: DIMENSIONS, default: "3d" },

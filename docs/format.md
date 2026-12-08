@@ -133,8 +133,6 @@ scene use them):
 The kit stores no file format's internal units. Its departures from M28 and M29, each held by the
 kit's tests:
 
-- some node setting words are written with underscores (`multiply_add`, `dot_product`,
-  `less_than`, `smooth_f1`), as the node kinds name them;
 - a particle system's `timestep` is in seconds of simulation per frame.
 
 ## Kept members

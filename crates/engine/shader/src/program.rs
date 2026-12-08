@@ -273,7 +273,7 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
         "mixShader" => Op::MixShader,
         "addShader" => Op::AddShader,
         "imageTexture" => {
-            let srgb = setting("colorSpace") != "non_color";
+            let srgb = setting("colorSpace") != "nonColor";
             let picture =
                 node.values.get("Image").and_then(Value::as_str).filter(|hash| !hash.is_empty()).and_then(|hash| pictures.get(scene, hash, srgb));
             Op::Image { picture, extension: Extension::parse(&setting("extension")), closest: setting("interpolation") == "closest" }
@@ -719,10 +719,10 @@ impl Program {
                     normalize: *normalize,
                 };
                 match feature.as_str() {
-                    "distance_to_edge" => {
+                    "distanceToEdge" => {
                         outputs.extend([Val::F(voronoi::edge_distance(*dims, p, settings.randomness)), Val::None, Val::None, Val::F(0.0)])
                     }
-                    "n_sphere_radius" => {
+                    "nSphereRadius" => {
                         outputs.extend([Val::F(0.0), Val::None, Val::None, Val::F(voronoi::sphere_radius(*dims, p, settings.randomness))])
                     }
                     _ => {

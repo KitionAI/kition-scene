@@ -19,7 +19,7 @@ pub fn gradient(kind: &str, p: Vec3) -> f32 {
         }
         "diagonal" => (p.x + p.y) * 0.5,
         "radial" => p.y.atan2(p.x) / (2.0 * PI) + 0.5,
-        "quadratic_sphere" => (0.999_999 - p.length()).max(0.0).powi(2),
+        "quadraticSphere" => (0.999_999 - p.length()).max(0.0).powi(2),
         "spherical" => (0.999_999 - p.length()).max(0.0),
         _ => p.x,
     }

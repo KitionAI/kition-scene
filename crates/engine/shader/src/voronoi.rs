@@ -225,7 +225,7 @@ pub struct Settings {
 pub fn texture(feature: &str, p: Vec3, s: &Settings) -> Feature {
     let one = |q: Vec3| match feature {
         "f2" => nearest(s.dims, q, s.metric, s.randomness, true),
-        "smooth_f1" => smooth(s.dims, q, s.metric, s.randomness, s.smoothness),
+        "smoothF1" => smooth(s.dims, q, s.metric, s.randomness, s.smoothness),
         _ => nearest(s.dims, q, s.metric, s.randomness, false),
     };
     let detail = s.detail.clamp(0.0, 15.0);

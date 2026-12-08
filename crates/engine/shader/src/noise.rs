@@ -256,9 +256,9 @@ pub fn ridged_multifractal(p: Domain, f: &Fractal) -> f32 {
 pub fn fractal(kind: &str, p: Domain, f: &Fractal, normalize: bool) -> f32 {
     match kind {
         "multifractal" => multifractal(p, f),
-        "ridged_multifractal" => ridged_multifractal(p, f),
-        "hybrid_multifractal" => hybrid_multifractal(p, f),
-        "hetero_terrain" => hetero_terrain(p, f),
+        "ridgedMultifractal" => ridged_multifractal(p, f),
+        "hybridMultifractal" => hybrid_multifractal(p, f),
+        "heteroTerrain" => hetero_terrain(p, f),
         _ => fbm(p, f, normalize),
     }
 }

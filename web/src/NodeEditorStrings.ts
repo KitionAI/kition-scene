@@ -69,7 +69,7 @@ export const NODE_PHRASES: Record<string, string> = {
   Anisotropy: '各向异性',
   'Absorption Color': '吸收颜色',
   Volume: '体积',
-  henyey_greenstein: 'Henyey-Greenstein',
+  'henyey Greenstein': 'Henyey-Greenstein',
   rayleigh: '瑞利',
   'New Node Group': '新建节点组',
   'Remove Node Group': '移除节点组',

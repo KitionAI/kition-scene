@@ -170,10 +170,15 @@ export type SceneObject = {
   /** The object's constraint stack, and its bones' (by bone name). */
   constraints: Constraint[]
   boneConstraints: Record<string, Constraint[]>
-  /** A curve's or a text's data, as inspect shows it. */
+  /** A curve's or a text's data, as inspect shows it: the stored data, which curve.set and
+   *  text.set take back. */
   curve: SceneCurve | null
   text: SceneText | null
   lattice: SceneLattice | null
+  /** A curve's splines in brief, derived from the stored curve and only read. */
+  summary: { kind: 'bezier' | 'poly' | 'nurbs'; points: number; cyclic: boolean }[]
+  /** A curve's or a text's evaluated mesh, its counts only read. */
+  evaluated: { vertices: number; edges?: number; faces: number } | null
 }
 
 export type SceneLattice = {
@@ -193,8 +198,6 @@ export type SceneCurve = {
   offset: number
   fillCaps: boolean
   resolution: number
-  summary: { kind: 'bezier' | 'poly' | 'nurbs'; points: number; cyclic: boolean }[]
-  evaluated: { vertices: number; faces: number }
 }
 
 export type SceneText = {
@@ -453,6 +456,8 @@ function objectOf(raw: Raw): SceneObject {
     curve: raw.curve && typeof raw.curve === 'object' ? (raw.curve as SceneCurve) : null,
     text: raw.text && typeof raw.text === 'object' ? (raw.text as SceneText) : null,
     lattice: raw.lattice && typeof raw.lattice === 'object' ? (raw.lattice as SceneLattice) : null,
+    summary: Array.isArray(raw.summary) ? raw.summary : [],
+    evaluated: raw.evaluated && typeof raw.evaluated === 'object' ? raw.evaluated : null,
   }
 }
 

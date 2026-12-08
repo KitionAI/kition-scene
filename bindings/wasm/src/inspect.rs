@@ -119,7 +119,14 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                 ObjectData::Curve(curve) => {
                     let prepared = evaluated(doc, object);
                     let evaluated = prepared.as_deref().map_or(&empty, |prepared| &prepared.mesh);
-                    map.insert("curve".into(), crate::commands_curve::curve_json(curve, evaluated));
+                    // The stored curve, which curve.set takes back as it is; what is derived from
+                    // it (each spline's summary, the evaluated mesh's counts) is beside it.
+                    map.insert("curve".into(), crate::commands_curve::curve_json(curve));
+                    map.insert("summary".into(), crate::commands_curve::curve_summary(curve));
+                    map.insert(
+                        "evaluated".into(),
+                        json!({ "vertices": evaluated.positions.len(), "edges": evaluated.edges().len(), "faces": evaluated.faces.len() }),
+                    );
                     map.insert("dimensions".into(), triple(evaluated.bounds(Mat4::from_scale(object.scale)).size()));
                     if !object.modifiers.is_empty() {
                         map.insert("modifiers".into(), Value::Array(object.modifiers.iter().map(crate::commands::modifier_json).collect()));

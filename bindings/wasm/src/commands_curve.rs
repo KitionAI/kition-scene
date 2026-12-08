@@ -113,9 +113,32 @@ fn curve_settings() -> Vec<(&'static str, Value)> {
         ("fillMode", s::choice("3D: full or half profile; 2D: which faces fill a closed curve", &["full", "half", "both", "front", "back", "none"])),
         ("dimensions", s::choice("2d keeps the curve flat and fills closed splines", &["2d", "3d"])),
         ("fillCaps", s::boolean("Close the ends of an open bevelled curve")),
-        ("resolution", s::integer("Samples per segment, for every spline (12)")),
+        (
+            "resolution",
+            s::integer(
+                "Samples per segment, for every spline (12); given with `splines`, it is only what new splines get and the splines keep their own",
+            ),
+        ),
         ("cyclic", s::boolean("Close every spline on itself")),
+        ("splines", splines_param()),
+        (
+            "bevelObject",
+            json!({ "type": ["integer", "string", "null"], "description": "A curve object whose profile is swept along this curve in place of the round bevel (its id or name; null for none)" }),
+        ),
+        (
+            "taperObject",
+            json!({ "type": ["integer", "string", "null"], "description": "A curve object whose height sets the thickness along this curve (its id or name; null for none)" }),
+        ),
+        ("taperRadius", s::choice("How the taper and each point's radius combine", TAPER_RADII)),
     ]
+}
+
+/// The words of a taper's radius mode.
+const TAPER_RADII: &[&str] = &["override", "multiply", "add"];
+
+/// The splines parameter: the stored splines, as inspect reads them.
+fn splines_param() -> Value {
+    json!({ "type": "array", "items": { "type": "json" }, "description": "Splines as {kind: bezier|poly|nurbs, points: [{co: [x,y,z], left?, right?, leftKind?, rightKind?: auto|vector|aligned|free, radius?, tilt?, weight?}], cyclic?, resolution?, order?, endpoint?}; Bézier handles left out are automatic" })
 }
 
 fn text_settings() -> Vec<(&'static str, Value)> {
@@ -178,17 +201,7 @@ static SPECS: &[Spec] = &[
     spec("object.convertToMesh", "Convert to Mesh", &["Object", "Convert"], None, true, Needs::Convertible, || {
         s::of(vec![("objects", s::objects("The curves and texts; the selected ones when left out"))])
     }),
-    spec("curve.setSplines", "Set Splines", &[], None, true, Needs::Curve, || {
-        s::of(vec![
-            target(),
-            (
-                "splines",
-                s::required(
-                    json!({ "type": "array", "items": { "type": "json" }, "description": "Splines as {kind: bezier|poly|nurbs, points: [{co: [x,y,z], left?, right?, leftKind?, rightKind?: auto|vector|aligned|free, radius?, tilt?, weight?}], cyclic?, resolution?, order?, endpoint?}; Bézier handles left out are automatic" }),
-                ),
-            ),
-        ])
-    }),
+    spec("curve.setSplines", "Set Splines", &[], None, true, Needs::Curve, || s::of(vec![target(), ("splines", s::required(splines_param()))])),
     spec("curve.select", "Select Points", &[], None, false, Needs::CurveEdit, || {
         s::of(vec![
             ("points", s::indices("Control points, counted through the splines in order (handles go with their point)")),
@@ -448,7 +461,14 @@ pub fn caret_overlay(doc: &SceneDocument) -> Option<CaretOverlay> {
 }
 
 /// What inspect shows of a curve.
-pub fn curve_json(curve: &Curve, evaluated: &Mesh) -> Value {
+/// What inspect shows of a curve: the stored curve, as curve.set takes it back.
+pub fn curve_json(curve: &Curve) -> Value {
+    serde_json::to_value(curve).unwrap_or(Value::Null)
+}
+
+/// Derived facts of a curve, read beside it and never written: each spline's kind, point count
+/// and whether it is closed.
+pub fn curve_summary(curve: &Curve) -> Value {
     let splines: Vec<Value> = curve
         .splines
         .iter()
@@ -461,15 +481,7 @@ pub fn curve_json(curve: &Curve, evaluated: &Mesh) -> Value {
             json!({ "kind": kind, "points": spline.len(), "cyclic": spline.cyclic() })
         })
         .collect();
-    let mut value = serde_json::to_value(curve).unwrap_or(Value::Null);
-    if let Some(map) = value.as_object_mut() {
-        map.insert("summary".into(), Value::Array(splines));
-        map.insert(
-            "evaluated".into(),
-            json!({ "vertices": evaluated.positions.len(), "edges": evaluated.edges().len(), "faces": evaluated.faces.len() }),
-        );
-    }
-    value
+    Value::Array(splines)
 }
 
 /// What inspect shows of a text: the stored text, as text.set takes it.
@@ -836,6 +848,8 @@ fn delete_characters(doc: &mut SceneDocument, count: usize, forward: bool) -> Re
 }
 
 fn apply_curve_settings(curve: &mut Curve, params: &Value) -> Result<(), String> {
+    // Splines given in the same call keep their own resolutions (a curve read and written back).
+    let splines_given = params.get("splines").is_some();
     if let Some(value) = params::number(params, "bevelDepth")? {
         curve.bevel_depth = value.max(0.0);
     }
@@ -882,7 +896,7 @@ fn apply_curve_settings(curve: &mut Curve, params: &Value) -> Result<(), String>
             return Err(bad("`resolution` must be between 1 and 1024"));
         }
         curve.resolution = value;
-        for spline in &mut curve.splines {
+        for spline in curve.splines.iter_mut().filter(|_| !splines_given) {
             if let Spline::Bezier { resolution, .. } | Spline::Nurbs { resolution, .. } = spline {
                 *resolution = value;
             }
@@ -892,6 +906,9 @@ fn apply_curve_settings(curve: &mut Curve, params: &Value) -> Result<(), String>
         for spline in &mut curve.splines {
             spline.set_cyclic(value);
         }
+    }
+    if let Some(value) = params::string(params, "taperRadius")? {
+        curve.taper_radius = word(value, "taperRadius", TAPER_RADII)?;
     }
     curve.validate().map_err(|error| bad(error.to_string().replace("invalid-file: ", "")))
 }
@@ -904,6 +921,24 @@ fn word<T: serde::de::DeserializeOwned>(value: &str, key: &str, allowed: &[&str]
         .then(|| serde_json::from_value(json!(value)).ok())
         .flatten()
         .ok_or_else(|| bad(format!("`{key}` got `{value}`: it is one of {}", allowed.join(", "))))
+}
+
+/// The curve object a curve's `key` (`bevelObject`, `taperObject`) names (`Some(None)` for null),
+/// checked against the curve `curve` itself.
+fn shape_curve(doc: &SceneDocument, params: &Value, key: &str, curve: Id) -> Result<Option<Option<Id>>, String> {
+    let Some(value) = params.get(key) else { return Ok(None) };
+    if value.is_null() {
+        return Ok(Some(None));
+    }
+    let id = params::resolve(&doc.scene, value)?;
+    if id == curve {
+        return Err(bad(format!("`{key}` names the curve itself: give another curve object")));
+    }
+    let object = doc.scene.object(id).map_err(|error| error.to_string())?;
+    if !matches!(object.data, ObjectData::Curve(_)) {
+        return Err(bad(format!("`{key}` got {}, which is not a curve object", object.name)));
+    }
+    Ok(Some(Some(id)))
 }
 
 /// The curve object `followCurve` names (`Some(None)` for null), checked against the text object
@@ -995,7 +1030,21 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
         }
         "curve.set" => {
             let id = target_id(doc, params, true)?;
-            apply_curve_settings(curve_mut(doc, id)?, params)?;
+            let bevel = shape_curve(doc, params, "bevelObject", id)?;
+            let taper = shape_curve(doc, params, "taperObject", id)?;
+            let splines = params.get("splines").map(parse_splines).transpose()?;
+            let curve = curve_mut(doc, id)?;
+            if let Some(splines) = splines {
+                curve.splines = splines;
+                curve.recalculate_handles();
+            }
+            if let Some(bevel) = bevel {
+                curve.bevel_object = bevel;
+            }
+            if let Some(taper) = taper {
+                curve.taper_object = taper;
+            }
+            apply_curve_settings(curve, params)?;
             Ok(json!({ "object": id }))
         }
         "text.set" => {

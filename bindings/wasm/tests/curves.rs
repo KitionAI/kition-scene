@@ -19,8 +19,7 @@ fn object(doc: &SceneDocument, name: &str) -> Value {
 
 fn evaluated(doc: &SceneDocument, name: &str) -> (u64, u64) {
     let found = object(doc, name);
-    let data = if found["curve"].is_object() { &found["curve"] } else { &found };
-    (data["evaluated"]["vertices"].as_u64().unwrap(), data["evaluated"]["faces"].as_u64().unwrap())
+    (found["evaluated"]["vertices"].as_u64().unwrap(), found["evaluated"]["faces"].as_u64().unwrap())
 }
 
 #[test]

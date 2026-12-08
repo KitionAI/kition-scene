@@ -1,5 +1,5 @@
-//! What inspect reads goes back unchanged: a modifier, a constraint, a text object, a camera and a
-//! material's image reference, each read and written back through its command, leave the scene as
+//! What inspect reads goes back unchanged: a modifier, a constraint, a curve object, a text object,
+//! a camera and a material's image reference, each read and written back through its command, leave the scene as
 //! it was.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
@@ -137,6 +137,54 @@ fn a_text_object_read_by_inspect_goes_back_unchanged() {
     assert_eq!(scene_of(&doc), following, "a text on a curve, written back as read, is unchanged");
     run(&mut doc, "text.set", json!({ "object": "Label", "followCurve": null }));
     assert!(object(&scene_of(&doc), "Label")["text"].get("followCurve").is_none(), "an absent curve is left out");
+}
+
+#[test]
+fn a_curve_object_read_by_inspect_goes_back_unchanged() {
+    let mut doc = starter();
+    run(&mut doc, "object.addCurveBezier", json!({ "name": "Path" }));
+    run(&mut doc, "object.addCurveCircle", json!({ "name": "Profile", "radius": 0.1 }));
+    run(&mut doc, "object.addCurveBezier", json!({ "name": "Taper" }));
+    run(
+        &mut doc,
+        "curve.setSplines",
+        json!({ "object": "Path", "splines": [
+            { "kind": "bezier", "points": [{ "co": [0, 0, 0], "tilt": 30 }, { "co": [1, 1, 0], "leftKind": "vector", "radius": 0.5 }, { "co": [2, 0, 0] }], "resolution": 6 },
+            { "kind": "nurbs", "points": [{ "co": [0, 2, 0] }, { "co": [1, 3, 0], "weight": 2 }, { "co": [2, 2, 0] }, { "co": [3, 3, 0] }], "order": 3, "endpoint": false, "cyclic": true },
+            { "kind": "poly", "points": [{ "co": [0, -1, 0] }, { "co": [1, -1, 0] }] }
+        ] }),
+    );
+    run(
+        &mut doc,
+        "curve.set",
+        json!({ "object": "Path", "bevelObject": "Profile", "taperObject": "Taper", "taperRadius": "multiply", "extrude": 0.2, "fillMode": "half", "resolution": 8 }),
+    );
+    run(&mut doc, "curve.set", json!({ "object": "Path", "resolution": 10, "splines": object(&scene_of(&doc), "Path")["curve"]["splines"] }));
+    let scene = scene_of(&doc);
+    let path = object(&scene, "Path");
+    let read = path["curve"].clone();
+    assert_eq!(read["bevelObject"], object(&scene, "Profile")["id"]);
+    assert_eq!(read["taperRadius"], "multiply");
+    assert_eq!(read["resolution"], 10);
+    assert_eq!(read["splines"][0]["resolution"], 8, "splines given with a resolution keep their own");
+    assert!(read.get("summary").is_none() && read.get("evaluated").is_none(), "what is derived is beside the stored curve, not in it");
+    assert_eq!(path["summary"].as_array().unwrap().len(), 3);
+    assert_eq!(path["summary"][1], json!({ "kind": "nurbs", "points": 4, "cyclic": true }));
+    assert!(path["evaluated"]["vertices"].as_u64().unwrap() > 0);
+
+    let before = scene_of(&doc);
+    run(&mut doc, "curve.set", with(&read, json!({ "object": "Path" })));
+    assert_eq!(scene_of(&doc), before, "writing the curve back as read changed the scene");
+
+    run(&mut doc, "curve.set", json!({ "object": "Path", "bevelObject": null, "taperObject": null, "taperRadius": "override" }));
+    let cleared = object(&scene_of(&doc), "Path")["curve"].clone();
+    assert!(
+        cleared.get("bevelObject").is_none() && cleared.get("taperObject").is_none() && cleared.get("taperRadius").is_none(),
+        "absent members are left out"
+    );
+    assert!(doc.execute("curve.set", json!({ "object": "Path", "bevelObject": "Path" })).is_err(), "a curve is not its own bevel");
+    let refused = doc.execute("curve.set", json!({ "object": "Path", "taperRadius": "times" })).unwrap_err();
+    assert!(refused.contains("taperRadius") && refused.contains("times") && refused.contains("multiply"), "{refused}");
 }
 
 #[test]

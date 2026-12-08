@@ -37,14 +37,15 @@ function CurveSection({ object, info }: { object: SceneObject; info: SceneInfo }
   const set = (params: Record<string, unknown>) => run('curve.set', { object: object.id, ...params })
   const flat = curve.dimensions === '2d'
   const editing = info.mode === 'curveEdit' && info.editing === object.id
-  const points = curve.summary.reduce((sum, spline) => sum + spline.points, 0)
-  const cyclic = curve.summary.length > 0 && curve.summary.every((spline) => spline.cyclic)
+  const summary = object.summary
+  const points = summary.reduce((sum, spline) => sum + spline.points, 0)
+  const cyclic = summary.length > 0 && summary.every((spline) => spline.cyclic)
   return (
     <PanelSection title={p('Curve')} testId="scene-curve">
       <ModeSwitch object={object} info={info} edit="curveEdit" />
       <Row label={t('curveShape')}>
         <span className="scene-readout tabular-nums" data-testid="scene-curve-stats">
-          {t('curveStats', { splines: curve.summary.length, points, vertices: curve.evaluated.vertices })}
+          {t('curveStats', { splines: summary.length, points, vertices: object.evaluated?.vertices ?? 0 })}
         </span>
       </Row>
       <Row label={t('curveDimensions')}>

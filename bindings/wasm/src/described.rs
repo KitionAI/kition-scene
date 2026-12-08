@@ -537,7 +537,9 @@ fn describe(id: &str) -> &'static str {
         }
         "object.addText" => "Adds a text object with `text` and `fontSize` at `location` and answers its name and object id.",
         "mode.shape" => "Toggles the active curve, text or lattice between object mode and its edit mode.",
-        "curve.set" => "Changes curve `object`: dimensions, resolution, extrude, bevel depth and resolution, fill, cyclic.",
+        "curve.set" => {
+            "Changes curve `object`: dimensions, resolution, extrude, bevel depth and resolution, fill, cyclic, its splines, its bevel and taper objects; takes back the `curve` inspect reads."
+        }
         "text.set" => "Changes text `object`: text, font size, alignment, extrude, bevel, spacing.",
         "object.convertToMesh" => "Converts curves and texts in `objects` (names or ids; the selection without it) into meshes.",
         "curve.setSplines" => "Replaces the splines of curve `object` with `splines` (points, handles, cyclic).",

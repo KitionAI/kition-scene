@@ -640,7 +640,7 @@ try {
   await bevel.fill('0.1')
   await bevel.press('Enter')
   await until(async () => (await object('BezierCurve'))?.curve?.bevelDepth === 0.1)
-  step('the Curve panel bevels the curve', (await object('BezierCurve'))?.curve?.evaluated?.faces === 144, JSON.stringify((await object('BezierCurve'))?.curve?.evaluated))
+  step('the Curve panel bevels the curve', (await object('BezierCurve'))?.evaluated?.faces === 144, JSON.stringify((await object('BezierCurve'))?.evaluated))
   await kit.locator('.kui-app').focus()
   await page.keyboard.press('Tab')
   await until(async () => (await details()).mode.mode === 'curveEdit')

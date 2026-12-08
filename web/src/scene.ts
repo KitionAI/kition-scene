@@ -189,7 +189,7 @@ export type SceneCurve = {
   offset: number
   fillCaps: boolean
   resolution: number
-  summary: { type: 'bezier' | 'poly' | 'nurbs'; points: number; cyclic: boolean }[]
+  summary: { kind: 'bezier' | 'poly' | 'nurbs'; points: number; cyclic: boolean }[]
   evaluated: { vertices: number; faces: number }
 }
 

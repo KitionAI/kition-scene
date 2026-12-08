@@ -167,7 +167,7 @@ static SPECS: &[Spec] = &[
             (
                 "splines",
                 s::required(
-                    json!({ "type": "array", "items": { "type": "json" }, "description": "Splines as {type: bezier|poly|nurbs, points: [{co: [x,y,z], left?, right?, leftType?, rightType?: auto|vector|aligned|free, radius?, tilt?, weight?}], cyclic?, resolution?, order?, endpoint?}; Bézier handles left out are automatic" }),
+                    json!({ "type": "array", "items": { "type": "json" }, "description": "Splines as {kind: bezier|poly|nurbs, points: [{co: [x,y,z], left?, right?, leftType?, rightType?: auto|vector|aligned|free, radius?, tilt?, weight?}], cyclic?, resolution?, order?, endpoint?}; Bézier handles left out are automatic" }),
                 ),
             ),
         ])
@@ -441,7 +441,7 @@ pub fn curve_json(curve: &Curve, evaluated: &Mesh) -> Value {
                 Spline::Poly { .. } => "poly",
                 Spline::Nurbs { .. } => "nurbs",
             };
-            json!({ "type": kind, "points": spline.len(), "cyclic": spline.cyclic() })
+            json!({ "kind": kind, "points": spline.len(), "cyclic": spline.cyclic() })
         })
         .collect();
     let mut value = serde_json::to_value(curve).unwrap_or(Value::Null);
@@ -598,7 +598,7 @@ fn parse_splines(value: &Value) -> Result<Vec<Spline>, String> {
     }
     let mut out = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() {
-        let kind = item.get("type").and_then(Value::as_str).unwrap_or("bezier");
+        let kind = item.get("kind").and_then(Value::as_str).unwrap_or("bezier");
         let points = item.get("points").and_then(Value::as_array).ok_or_else(|| bad(format!("spline {index} has no points")))?;
         if points.is_empty() || points.len() > 100_000 {
             return Err(bad(format!("spline {index} needs between 1 and 100000 points")));
@@ -654,7 +654,7 @@ fn parse_splines(value: &Value) -> Result<Vec<Spline>, String> {
                     }
                 }
             }
-            other => return Err(bad(format!("unknown spline type {other}"))),
+            other => return Err(bad(format!("spline {index}'s `kind` got `{other}`: it is one of bezier, poly, nurbs"))),
         };
         out.push(spline);
     }

@@ -169,12 +169,12 @@ fn every_feature() -> Scene {
     let profile = add(
         &mut scene,
         "Profile",
-        json!({ "type": "curve", "splines": [{ "type": "poly", "points": [{ "co": [0.0, 0.0, 0.0] }, { "co": [0.1, 0.1, 0.0] }], "cyclic": true }], "dimensions": "2d", "fillMode": "both" }),
+        json!({ "type": "curve", "splines": [{ "kind": "poly", "points": [{ "co": [0.0, 0.0, 0.0] }, { "co": [0.1, 0.1, 0.0] }], "cyclic": true }], "dimensions": "2d", "fillMode": "both" }),
     );
     let taper = add(
         &mut scene,
         "Taper",
-        json!({ "type": "curve", "splines": [{ "type": "poly", "points": [{ "co": [0.0, 0.5, 0.0] }, { "co": [1.0, 0.1, 0.0] }] }] }),
+        json!({ "type": "curve", "splines": [{ "kind": "poly", "points": [{ "co": [0.0, 0.5, 0.0] }, { "co": [1.0, 0.1, 0.0] }] }] }),
     );
     let path = add(
         &mut scene,
@@ -182,12 +182,12 @@ fn every_feature() -> Scene {
         json!({
             "type": "curve",
             "splines": [
-                { "type": "bezier", "points": [
+                { "kind": "bezier", "points": [
                     { "co": [0.0, 0.0, 0.0], "left": [-1.0, 0.0, 0.0], "right": [1.0, 0.0, 0.0], "leftType": "aligned", "rightType": "free", "radius": 1.5, "tilt": 0.3 },
                     { "co": [4.0, 0.0, 0.0], "left": [3.0, 0.0, 0.0], "right": [5.0, 0.0, 0.0], "leftType": "vector", "rightType": "auto" }
                 ], "cyclic": false, "resolution": 16 },
-                { "type": "poly", "points": [{ "co": [0.0, 1.0, 0.0], "weight": 0.5, "radius": 2.0, "tilt": 0.1 }, { "co": [1.0, 1.0, 0.0] }], "cyclic": true },
-                { "type": "nurbs", "points": [{ "co": [0.0, 2.0, 0.0] }, { "co": [1.0, 3.0, 0.0] }, { "co": [2.0, 2.0, 0.0] }, { "co": [3.0, 3.0, 0.0] }], "order": 3, "endpoint": true, "resolution": 8 }
+                { "kind": "poly", "points": [{ "co": [0.0, 1.0, 0.0], "weight": 0.5, "radius": 2.0, "tilt": 0.1 }, { "co": [1.0, 1.0, 0.0] }], "cyclic": true },
+                { "kind": "nurbs", "points": [{ "co": [0.0, 2.0, 0.0] }, { "co": [1.0, 3.0, 0.0] }, { "co": [2.0, 2.0, 0.0] }, { "co": [3.0, 3.0, 0.0] }], "order": 3, "endpoint": true, "resolution": 8 }
             ],
             "dimensions": "3d", "fillMode": "half", "bevelDepth": 0.1, "bevelResolution": 2, "extrude": 0.05, "offset": 0.01, "fillCaps": true, "resolution": 12,
             "bevelObject": profile, "taperObject": taper, "taperRadius": "multiply"

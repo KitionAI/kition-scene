@@ -2237,21 +2237,21 @@ const ROWS: &[Row] = &[
     // was: {$Path */*}
     r(
         "curve.setSplines",
-        r##"{"object": "$Path", "splines": [{"type": "poly", "points": [{"co": [0, 0, 0]}, {"co": [1, 0, 0]}]}]}"##,
+        r##"{"object": "$Path", "splines": [{"kind": "poly", "points": [{"co": [0, 0, 0]}, {"co": [1, 0, 0]}]}]}"##,
         "",
         &[("$Path", "data", "-")],
     ),
     // was: {}
     r(
         "curve.setSplines",
-        r##"{"splines": [{"type": "bezier", "points": [{"co": [0, 0, 0]}, {"co": [1, 0, 0]}]}]}"##,
+        r##"{"splines": [{"kind": "bezier", "points": [{"co": [0, 0, 0]}, {"co": [1, 0, 0]}]}]}"##,
         "selection",
         &[("$Cube", "data", "-")],
     ),
     // was: {$Path */*}
     r(
         "curve.setSplines",
-        r##"{"object": "Path", "splines": [{"type": "poly", "points": [{"co": [0, 0, 0]}]}]}"##,
+        r##"{"object": "Path", "splines": [{"kind": "poly", "points": [{"co": [0, 0, 0]}]}]}"##,
         "",
         &[("$Path", "data,name", "-")],
     ),

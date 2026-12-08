@@ -43,7 +43,7 @@ fn curves_are_added_set_and_kept_by_the_file() {
     run(
         &mut doc,
         "curve.setSplines",
-        json!({ "object": "NurbsPath", "splines": [{ "type": "poly", "points": [{ "co": [0, 0, 0] }, { "co": [1, 0, 0] }, { "co": [1, 1, 0] }] }] }),
+        json!({ "object": "NurbsPath", "splines": [{ "kind": "poly", "points": [{ "co": [0, 0, 0] }, { "co": [1, 0, 0] }, { "co": [1, 1, 0] }] }] }),
     );
     assert_eq!(evaluated(&doc, "NurbsPath"), (3, 0));
 

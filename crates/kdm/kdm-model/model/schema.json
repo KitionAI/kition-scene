@@ -1384,8 +1384,8 @@
       }
     },
     "Spline": {
-      "tag": "type",
-      "description": "One spline of a curve, told apart by `type`; points in the curve's own space, in metres.",
+      "tag": "kind",
+      "description": "One spline of a curve, told apart by `kind`; points in the curve's own space, in metres.",
       "members": {
         "cyclic": { "kind": "boolean" }
       },

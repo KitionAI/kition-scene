@@ -88,7 +88,7 @@ static ENTRIES: &[Entry] = &[
             ("id", s::required(s::string("An input socket's or a setting's id"))),
             (
                 "value",
-                json!({ "type": "json", "description": "The value: a number, [x, y, z], a boolean, a setting's choice, an object or material id, a text; null clears it" }),
+                json!({ "type": "json", "description": "The value: a number, [x, y, z], a boolean, a setting's choice, an object or material id, a text; null clears it. An angle socket (`unit: deg` in the node's sockets; a rotation's XYZ Euler angles too) takes degrees" }),
             ),
         ])
     }),
@@ -899,6 +899,10 @@ fn socket_json(node: Option<&Node>, kind: &NodeKind, socket: &node_tree::Socket)
     }
     if let Some(node) = node {
         put(&mut value, "kind", json!(node_tree::socket_type(node, kind, socket)));
+    }
+    // An angle (a rotation's XYZ Euler angles too) is stored and read in degrees.
+    if node.map_or(socket.is_angle(), |node| node_tree::angle_input(node, kind, socket)) {
+        put(&mut value, "unit", json!("deg"));
     }
     value
 }

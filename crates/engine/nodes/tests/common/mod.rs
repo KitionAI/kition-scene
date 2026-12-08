@@ -131,7 +131,8 @@ const RECORDED_WORDS: &[(&str, &str)] = &[
 ];
 
 /// A recorded reference file as the kit reads it: the file stays as it was recorded, and the
-/// node groups it holds (every `nodes[].values`) are converted to the kit's setting words here.
+/// node groups it holds (every `nodes[].values`) are converted here to the kit's setting words and
+/// to the kit's angles (the recordings write angle inputs in radians, the scene stores degrees).
 /// Nothing else in the file (the recorded results) is touched.
 pub fn recorded(text: &str) -> Value {
     let mut value: Value = serde_json::from_str(text).expect("a recorded reference is JSON");
@@ -144,6 +145,12 @@ fn to_kit_words(value: &mut Value) {
         Value::Object(map) => {
             if let Some(Value::Array(nodes)) = map.get_mut("nodes") {
                 for node in nodes.iter_mut() {
+                    if let Ok(mut parsed) = serde_json::from_value::<Node>(node.clone())
+                        && !parsed.values.is_empty()
+                    {
+                        kition_scene_model::node_tree::angles_to_degrees(&mut parsed);
+                        node["values"] = serde_json::to_value(&parsed.values).expect("node values are JSON");
+                    }
                     if let Some(Value::Object(values)) = node.get_mut("values") {
                         for setting in values.values_mut() {
                             let word = setting.as_str().and_then(|word| RECORDED_WORDS.iter().find(|(old, _)| *old == word));
@@ -159,4 +166,14 @@ fn to_kit_words(value: &mut Value) {
         Value::Array(items) => items.iter_mut().for_each(to_kit_words),
         _ => {}
     }
+}
+
+/// An angle in degrees, the scene's unit, given in radians: the exact degrees of a recorded case.
+pub fn degrees(radians: f64) -> f64 {
+    radians.to_degrees()
+}
+
+/// XYZ Euler angles in degrees, given in radians.
+pub fn euler_degrees(radians: [f64; 3]) -> [f64; 3] {
+    radians.map(f64::to_degrees)
 }

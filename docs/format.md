@@ -117,8 +117,8 @@ scene use them):
 - angles are in **degrees**: rotations (XYZ Euler angles, X applied first; right-handed, so a
   positive angle turns the next axis toward the one after it: +X toward +Y about Z), a spot's
   cone, a camera's blade turn, a bone's roll, a curve point's tilt, a bevel's angle limit,
-  constraint limits, a keyframe of a rotation (a node's rotation sockets keep radians, as the
-  node graph computes in them);
+  constraint limits, a keyframe of a rotation, a node's angle and rotation socket values (and a
+  rotation group input's default), which the node graph converts to radians where it computes;
 - times are in **frames** at the timeline's `fps`: the timeline's range (whole frames), keyframes
   and NLA strips (fractional frames), particle frames and lifetimes, a motion blur's shutter;
 - colours are **linear** red, green, blue (and alpha) fractions, 1 being full; a light's or an

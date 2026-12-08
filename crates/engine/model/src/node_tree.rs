@@ -118,7 +118,8 @@ pub enum SocketType {
     Int,
     Bool,
     Vector,
-    /// Euler angles in radians (XYZ), as rotation sockets take them.
+    /// Euler angles (XYZ): stored and read in degrees, evaluated in radians (see
+    /// [`evaluated_angle`]).
     Rotation,
     Object,
     Material,
@@ -190,6 +191,17 @@ pub struct Socket {
     pub when: Option<(&'static str, &'static [&'static str])>,
     /// For `SocketType::Any`: the setting whose value gives the type.
     pub follows: Option<&'static str>,
+    /// A float or vector socket that holds an angle (or XYZ Euler angles): its value is stored
+    /// and read in degrees, like a rotation socket's.
+    pub angle: bool,
+}
+
+impl Socket {
+    /// Whether the socket's value is an angle (degrees stored, radians evaluated): a rotation
+    /// socket, or a float or vector socket marked as an angle.
+    pub fn is_angle(&self) -> bool {
+        self.angle || self.kind == SocketType::Rotation
+    }
 }
 
 /// One setting of a node kind: a choice from `choices` (a boolean setting's choices are
@@ -213,7 +225,13 @@ pub struct NodeKind {
 }
 
 pub(crate) const fn s(id: &'static str, kind: SocketType, default: SocketDefault) -> Socket {
-    Socket { id, name: id, kind, default, implicit: None, multi: false, when: None, follows: None }
+    Socket { id, name: id, kind, default, implicit: None, multi: false, when: None, follows: None, angle: false }
+}
+
+/// `socket` holding an angle (a float) or XYZ Euler angles (a vector), in degrees.
+pub(crate) const fn angle(mut socket: Socket) -> Socket {
+    socket.angle = true;
+    socket
 }
 
 pub(crate) const fn geo(id: &'static str) -> Socket {
@@ -608,7 +626,7 @@ pub static NODE_KINDS: &[NodeKind] = &[
         id: "curveStar",
         title: "Star",
         category: "Curve Primitives",
-        inputs: &[int("Points", 8), float("Inner Radius", 1.0), float("Outer Radius", 2.0), float("Twist", 0.0)],
+        inputs: &[int("Points", 8), float("Inner Radius", 1.0), float("Outer Radius", 2.0), angle(float("Twist", 0.0))],
         outputs: &[out("Curve", SocketType::Geometry), out("Outer Points", SocketType::Bool)],
         settings: &[],
     },
@@ -690,7 +708,7 @@ pub static NODE_KINDS: &[NodeKind] = &[
         id: "setCurveTilt",
         title: "Set Curve Tilt",
         category: "Curve",
-        inputs: &[geo("Curve"), SELECTION, float("Tilt", 0.0)],
+        inputs: &[geo("Curve"), SELECTION, angle(float("Tilt", 0.0))],
         outputs: &[out("Curve", SocketType::Geometry)],
         settings: &[],
     },
@@ -1324,10 +1342,10 @@ pub static NODE_KINDS: &[NodeKind] = &[
         title: "Rotate Euler",
         category: "Rotation",
         inputs: &[
-            vector("Rotation", [0.0, 0.0, 0.0]),
-            when(vector("Rotate By", [0.0, 0.0, 0.0]), "rotationType", &["euler"]),
+            angle(vector("Rotation", [0.0, 0.0, 0.0])),
+            when(angle(vector("Rotate By", [0.0, 0.0, 0.0])), "rotationType", &["euler"]),
             when(vector("Axis", [0.0, 0.0, 1.0]), "rotationType", &["axisAngle"]),
-            when(float("Angle", 0.0), "rotationType", &["axisAngle"]),
+            when(angle(float("Angle", 0.0)), "rotationType", &["axisAngle"]),
         ],
         outputs: &[out("Rotation", SocketType::Vector)],
         settings: &[
@@ -1355,7 +1373,7 @@ pub static NODE_KINDS: &[NodeKind] = &[
         id: "eulerToRotation",
         title: "Euler to Rotation",
         category: "Rotation",
-        inputs: &[vector("Euler", [0.0, 0.0, 0.0])],
+        inputs: &[angle(vector("Euler", [0.0, 0.0, 0.0]))],
         outputs: &[out("Rotation", SocketType::Rotation)],
         settings: &[],
     },
@@ -1371,7 +1389,7 @@ pub static NODE_KINDS: &[NodeKind] = &[
         id: "axisAngleToRotation",
         title: "Axis Angle to Rotation",
         category: "Rotation",
-        inputs: &[vector("Axis", [0.0, 0.0, 1.0]), float("Angle", 0.0)],
+        inputs: &[vector("Axis", [0.0, 0.0, 1.0]), angle(float("Angle", 0.0))],
         outputs: &[out("Rotation", SocketType::Rotation)],
         settings: &[],
     },
@@ -1486,6 +1504,50 @@ pub fn socket_shown(node: &Node, kind: &NodeKind, socket: &Socket) -> bool {
 }
 
 /// The type a socket has for a node's settings (an `Any` socket follows its setting).
+/// Whether input `socket` of `node` holds an angle: the socket is one ([`Socket::is_angle`]), or
+/// it follows a setting that makes it a rotation (a Switch or a Random Value of rotations).
+pub fn angle_input(node: &Node, kind: &NodeKind, socket: &Socket) -> bool {
+    socket.is_angle() || socket_type(node, kind, socket) == SocketType::Rotation
+}
+
+/// Angles in node groups. The rule: an angle a node group stores (an angle socket's value, a
+/// rotation group input's default, a Geometry Nodes modifier's rotation input) is in degrees, as
+/// every angle of the scene is stored and read; evaluating the group (geometry, shader and
+/// compositing nodes) works in radians. This is the one place a stored angle becomes an
+/// evaluated one: a number, or each number of a list (XYZ Euler angles), from degrees to radians;
+/// anything else is left as it is.
+pub fn evaluated_angle(value: &Value) -> Value {
+    map_numbers(value, f64::to_radians)
+}
+
+/// The other way, for values that come in radians (an evaluated angle, a file format that writes
+/// radians): a number, or each number of a list, from radians to degrees.
+pub fn stored_angle(value: &Value) -> Value {
+    map_numbers(value, f64::to_degrees)
+}
+
+/// A node whose values were written with angles in radians (a file format or a recording that
+/// writes them) as the scene stores it: each angle input's value ([`angle_input`]) in degrees.
+/// A node of a kind the catalogue does not know is left as it is.
+pub fn angles_to_degrees(node: &mut Node) {
+    let Some(kind) = node_kind(&node.kind) else { return };
+    let angles: Vec<&str> =
+        kind.inputs.iter().filter(|socket| node.values.contains_key(socket.id) && angle_input(node, kind, socket)).map(|socket| socket.id).collect();
+    for id in angles {
+        if let Some(value) = node.values.get_mut(id) {
+            *value = stored_angle(value);
+        }
+    }
+}
+
+fn map_numbers(value: &Value, convert: fn(f64) -> f64) -> Value {
+    match value {
+        Value::Number(number) => number.as_f64().map_or_else(|| value.clone(), |number| serde_json::json!(convert(number))),
+        Value::Array(items) => Value::Array(items.iter().map(|item| map_numbers(item, convert)).collect()),
+        other => other.clone(),
+    }
+}
+
 pub fn socket_type(node: &Node, kind: &NodeKind, socket: &Socket) -> SocketType {
     match (socket.kind, socket.follows) {
         (SocketType::Any, Some(id)) => match setting(node, kind, id) {

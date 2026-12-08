@@ -85,6 +85,12 @@ pub(crate) fn default_data(default: SocketDefault, kind: SocketType) -> Data {
     json_data(&value, kind)
 }
 
+/// A value the group stores, as `kind`: an angle (`angle`) from its stored degrees to the radians
+/// evaluation works in, through `node_tree::evaluated_angle`.
+pub(crate) fn stored_data(value: &Value, kind: SocketType, angle: bool) -> Data {
+    if angle { json_data(&node_tree::evaluated_angle(value), kind) } else { json_data(value, kind) }
+}
+
 /// `data` as type `kind` (a number becomes a vector, a field asked for as geometry is empty).
 pub(crate) fn convert(data: Data, kind: SocketType) -> Data {
     match (data, kind) {
@@ -206,10 +212,12 @@ impl<'a> Evaluator<'a> {
             let outputs = self.outputs(link.from)?;
             return Ok(convert(outputs.get(&link.from_socket).cloned().unwrap_or_else(|| default_data(SocketDefault::None, kind)), kind));
         }
+        // A rotation's stored degrees are evaluated in radians (`node_tree::evaluated_angle`).
+        let angle = kind == SocketType::Rotation;
         if let Some(value) = node.values.get(socket) {
-            return Ok(json_data(value, kind));
+            return Ok(stored_data(value, kind, angle));
         }
-        if default.is_null() { Ok(default_data(SocketDefault::None, kind)) } else { Ok(json_data(default, kind)) }
+        if default.is_null() { Ok(default_data(SocketDefault::None, kind)) } else { Ok(stored_data(default, kind, angle)) }
     }
 
     pub(crate) fn outputs(&mut self, id: Id) -> Result<Arc<Outputs>, String> {
@@ -292,7 +300,7 @@ impl<'a> Evaluator<'a> {
                 out.insert("Geometry".into(), Data::Geometry(self.input.clone()));
                 for input in &self.group.inputs {
                     let value = self.call.inputs.get(&input.name).unwrap_or(&input.default);
-                    out.insert(input.name.clone(), json_data(value, input.kind));
+                    out.insert(input.name.clone(), stored_data(value, input.kind, input.kind == SocketType::Rotation));
                 }
             }
             "groupOutput" => {}
@@ -1224,8 +1232,9 @@ impl<'a> Evaluator<'a> {
 }
 
 pub(crate) fn unlinked(node: &Node, spec: &Socket, wanted: SocketType) -> Data {
+    let angle = spec.is_angle() || wanted == SocketType::Rotation;
     if let Some(value) = node.values.get(spec.id) {
-        return json_data(value, wanted);
+        return stored_data(value, wanted, angle);
     }
     if let Some(implicit) = spec.implicit {
         return Data::Field(match implicit {
@@ -1235,6 +1244,9 @@ pub(crate) fn unlinked(node: &Node, spec: &Socket, wanted: SocketType) -> Data {
             // Shader-only: no geometry node has these.
             Implicit::Generated | Implicit::Uv => Field::Position,
         });
+    }
+    if angle {
+        return stored_data(&spec.default.json(), wanted, true);
     }
     default_data(spec.default, wanted)
 }

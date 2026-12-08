@@ -154,7 +154,7 @@ fn ring(tree: &mut Tree) -> Id {
 }
 
 fn star(tree: &mut Tree) -> Id {
-    tree.add("curveStar", json!({ "Points": 5, "Inner Radius": 0.6, "Outer Radius": 1.4, "Twist": 0.2 }))
+    tree.add("curveStar", json!({ "Points": 5, "Inner Radius": 0.6, "Outer Radius": 1.4, "Twist": common::degrees(0.2) }))
 }
 
 fn line(tree: &mut Tree) -> Id {
@@ -263,7 +263,7 @@ fn cases() -> Vec<Case> {
             let mut tree = Tree::new();
             let curve = spiral(&mut tree);
             let radius = then(&mut tree, (curve, "Curve"), "setCurveRadius", json!({ "Radius": 0.5 }), "Curve");
-            let tilt = then(&mut tree, (radius, "Curve"), "setCurveTilt", json!({ "Tilt": 0.7 }), "Curve");
+            let tilt = then(&mut tree, (radius, "Curve"), "setCurveTilt", json!({ "Tilt": common::degrees(0.7) }), "Curve");
             let mesh = then(&mut tree, (tilt, "Curve"), "curveToMesh", json!({ "Scale": 0.3, "Fill Caps": true }), "Curve");
             let profile = tree.add("curveCircle", json!({ "Resolution": 4 }));
             tree.link(profile, "Curve", mesh, "Profile Curve");
@@ -425,7 +425,7 @@ fn cases() -> Vec<Case> {
         case("tiltEnds", {
             let mut tree = Tree::new();
             let curve = spiral(&mut tree);
-            let set = then(&mut tree, (curve, "Curve"), "setCurveTilt", json!({ "Tilt": 0.5 }), "Curve");
+            let set = then(&mut tree, (curve, "Curve"), "setCurveTilt", json!({ "Tilt": common::degrees(0.5) }), "Curve");
             let ends = tree.add("endpointSelection", json!({ "Start Size": 2 }));
             tree.link(ends, "Selection", set, "Selection");
             tree.output(set, "Curve");
@@ -492,7 +492,7 @@ fn cases() -> Vec<Case> {
                 &mut tree,
                 (b, "Curve"),
                 "transform",
-                json!({ "Translation": [1.0, 2.0, 3.0], "Rotation": [0.3, 0.0, 0.5], "Scale": [2.0, 1.0, 1.0] }),
+                json!({ "Translation": [1.0, 2.0, 3.0], "Rotation": common::euler_degrees([0.3, 0.0, 0.5]), "Scale": [2.0, 1.0, 1.0] }),
                 "Geometry",
             );
             let both = join(&mut tree, &[(moved, "Geometry"), (a, "Curve")]);
@@ -510,7 +510,8 @@ fn cases() -> Vec<Case> {
             let mut tree = Tree::new();
             let points = tree.add("meshLine", json!({ "Count": 3, "Offset": [1.0, 0.0, 0.5] }));
             let curve = bezier(&mut tree, 4);
-            let instances = then(&mut tree, (points, "Mesh"), "instanceOnPoints", json!({ "Rotation": [0.0, 0.0, 0.4] }), "Points");
+            let instances =
+                then(&mut tree, (points, "Mesh"), "instanceOnPoints", json!({ "Rotation": common::euler_degrees([0.0, 0.0, 0.4]) }), "Points");
             tree.link(curve, "Curve", instances, "Instance");
             let realized = then(&mut tree, (instances, "Instances"), "realizeInstances", json!({}), "Geometry");
             tree.output(realized, "Geometry");

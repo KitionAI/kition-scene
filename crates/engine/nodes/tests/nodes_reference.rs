@@ -663,7 +663,7 @@ fn cases() -> Vec<Case> {
                 &mut tree,
                 (target, target_socket),
                 "transform",
-                json!({ "Rotation": [0.3, 0.2, 0.1], "Translation": [0.1, 0.0, 0.0] }),
+                json!({ "Rotation": common::euler_degrees([0.3, 0.2, 0.1]), "Translation": [0.1, 0.0, 0.0] }),
                 "Geometry",
             );
             let ray = tree.add("raycast", json!({ "dataType": "floatVector", "interpolation": interpolation, "Ray Length": 10.0 }));
@@ -726,8 +726,12 @@ fn cases() -> Vec<Case> {
     for (name, kind, values) in [
         ("translateLocal", "translateInstances", json!({ "Translation": [0.2, 0.3, 0.4] })),
         ("translateGlobal", "translateInstances", json!({ "Translation": [0.2, 0.3, 0.4], "Local Space": false })),
-        ("rotateLocal", "rotateInstances", json!({ "Rotation": [0.3, 0.5, 0.7], "Pivot Point": [0.1, 0.2, 0.0] })),
-        ("rotateGlobal", "rotateInstances", json!({ "Rotation": [0.3, 0.5, 0.7], "Pivot Point": [0.1, 0.2, 0.0], "Local Space": false })),
+        ("rotateLocal", "rotateInstances", json!({ "Rotation": common::euler_degrees([0.3, 0.5, 0.7]), "Pivot Point": [0.1, 0.2, 0.0] })),
+        (
+            "rotateGlobal",
+            "rotateInstances",
+            json!({ "Rotation": common::euler_degrees([0.3, 0.5, 0.7]), "Pivot Point": [0.1, 0.2, 0.0], "Local Space": false }),
+        ),
         ("scaleLocal", "scaleInstances", json!({ "Scale": [1.5, 0.5, 2.0], "Center": [0.2, 0.0, 0.1] })),
         ("scaleGlobal", "scaleInstances", json!({ "Scale": [1.5, 0.5, 2.0], "Center": [0.2, 0.0, 0.1], "Local Space": false })),
     ] {
@@ -735,7 +739,7 @@ fn cases() -> Vec<Case> {
             let mut tree = Tree::new();
             let line = tree.add("meshLine", json!({ "Count": 3, "Offset": [2.0, 0.5, 0.0] }));
             let cube = tree.add("meshCube", json!({ "Size": [0.5, 0.8, 0.3] }));
-            let on = tree.add("instanceOnPoints", json!({ "Rotation": [0.2, 0.0, 0.4], "Scale": [1.0, 2.0, 1.0] }));
+            let on = tree.add("instanceOnPoints", json!({ "Rotation": common::euler_degrees([0.2, 0.0, 0.4]), "Scale": [1.0, 2.0, 1.0] }));
             tree.link(line, "Mesh", on, "Points");
             tree.link(cube, "Mesh", on, "Instance");
             let moved = then(&mut tree, (on, "Instances"), kind, values, "Instances");
@@ -758,17 +762,17 @@ fn cases() -> Vec<Case> {
         let points = then(&mut tree, (line, "Mesh"), "meshToPoints", json!({}), "Mesh");
         let position = tree.add("position", json!({}));
         let euler = then(&mut tree, (position, "Position"), "eulerToRotation", json!({}), "Euler");
-        let by = tree.add("eulerToRotation", json!({ "Euler": [0.4, -0.3, 1.1] }));
+        let by = tree.add("eulerToRotation", json!({ "Euler": common::euler_degrees([0.4, -0.3, 1.1]) }));
         let mut last = (points, "Points");
         let mut add = |tree: &mut Tree, name: &str, node: Id, socket: &str, rotation: bool| {
             let value = if rotation { (euler_of(tree, (node, socket)), "Euler") } else { (node, socket) };
             last = (store(tree, last, value, name, "floatVector", "point"), "Geometry");
         };
         for (name, values) in [
-            ("rotationEulerObject", json!({ "Rotate By": [0.4, -0.3, 1.1] })),
-            ("rotationEulerLocal", json!({ "Rotate By": [0.4, -0.3, 1.1], "space": "local" })),
-            ("rotationAxisObject", json!({ "rotationType": "axisAngle", "Axis": [1.0, 2.0, 0.5], "Angle": 0.8 })),
-            ("rotationAxisLocal", json!({ "rotationType": "axisAngle", "Axis": [1.0, 2.0, 0.5], "Angle": 0.8, "space": "local" })),
+            ("rotationEulerObject", json!({ "Rotate By": common::euler_degrees([0.4, -0.3, 1.1]) })),
+            ("rotationEulerLocal", json!({ "Rotate By": common::euler_degrees([0.4, -0.3, 1.1]), "space": "local" })),
+            ("rotationAxisObject", json!({ "rotationType": "axisAngle", "Axis": [1.0, 2.0, 0.5], "Angle": common::degrees(0.8) })),
+            ("rotationAxisLocal", json!({ "rotationType": "axisAngle", "Axis": [1.0, 2.0, 0.5], "Angle": common::degrees(0.8), "space": "local" })),
         ] {
             let node = tree.add("rotateEuler", values);
             tree.link(position, "Position", node, "Rotation");

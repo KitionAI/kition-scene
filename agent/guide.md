@@ -619,7 +619,7 @@ There is no Shader to RGB node; build flat tones from the normal instead, in a s
 [`node.addNode`](/kits/scene/commands/node.addNode/) and [`node.link`](/kits/scene/commands/node.link/)):
 
 - Geometry `Normal` → Mapping (`vectorType: "point"`, `Scale` 0.5, `Location` 0.5, `Rotation` the
-  Euler angles in radians that turn the key light's direction onto +Z) → Separate Color `Blue`
+  Euler angles in degrees that turn the key light's direction onto +Z) → Separate Color `Blue`
   → Color Ramp (`interpolation: "constant"`; shadow at 0, lit at 0.5) → Emission → Surface.
 - Ink rims on smooth shapes: Layer Weight `Facing` → a constant Color Ramp (black to white at about
   0.75) → a Mix Shader's `Fac`, between the tones' Emission and a dark Emission. Flat-faced boxes

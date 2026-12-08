@@ -386,14 +386,20 @@ impl Program {
                         varying |= varying_slots.get(slot).copied().unwrap_or(false);
                         return Src::Slot(slot);
                     }
+                    // An angle's stored degrees are evaluated in radians (`node_tree::evaluated_angle`).
                     if let Some(value) = node.values.get(socket.id) {
-                        return Src::Const(json_val(value, socket.kind));
+                        return Src::Const(if socket.is_angle() {
+                            json_val(&node_tree::evaluated_angle(value), socket.kind)
+                        } else {
+                            json_val(value, socket.kind)
+                        });
                     }
                     match socket.implicit {
                         Some(implicit) => {
                             varying |= !(implicit == Implicit::Normal && makes_surface(&op));
                             Src::Implicit(implicit)
                         }
+                        None if socket.is_angle() => Src::Const(json_val(&node_tree::evaluated_angle(&socket.default.json()), socket.kind)),
                         None => Src::Const(default_val(socket.default)),
                     }
                 })

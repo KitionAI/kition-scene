@@ -4,7 +4,7 @@
 //! input is the surface's own normal, and an unlinked texture Vector the generated coordinates (UV
 //! for Image Texture).
 
-use crate::node_tree::{Implicit, NodeKind, Setting, Socket, SocketDefault, SocketType, float, implicit, named, out, s, vector, when};
+use crate::node_tree::{Implicit, NodeKind, Setting, Socket, SocketDefault, SocketType, angle, float, implicit, named, out, s, vector, when};
 
 const fn color(id: &'static str, value: [f32; 4]) -> Socket {
     s(id, SocketType::Color, SocketDefault::Color(value))
@@ -355,7 +355,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         inputs: &[
             vector("Vector", [0.0, 0.0, 0.0]),
             when(vector("Location", [0.0, 0.0, 0.0]), "vectorType", &["point", "texture"]),
-            vector("Rotation", [0.0, 0.0, 0.0]),
+            angle(vector("Rotation", [0.0, 0.0, 0.0])),
             vector("Scale", [1.0, 1.0, 1.0]),
         ],
         outputs: &[out("Vector", SocketType::Vector)],

@@ -289,7 +289,7 @@ pub fn value_objects(scene: &Scene, command: &str, params: &Value) -> Vec<Id> {
                 },
             );
         let group = match (command, existing.map(|modifier| &modifier.kind)) {
-            ("modifier.add", _) if params.get("type").and_then(Value::as_str) == Some("geometryNodes") => params.get("group").and_then(id),
+            ("modifier.add", _) if params.get("kind").and_then(Value::as_str) == Some("geometryNodes") => params.get("group").and_then(id),
             ("modifier.set", Some(ModifierKind::GeometryNodes { group, .. })) => params.get("group").and_then(id).or(*group),
             _ => None,
         }

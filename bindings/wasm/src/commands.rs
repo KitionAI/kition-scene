@@ -434,33 +434,7 @@ static SPECS: &[Spec] = &[
     spec("modifier.add", "Add Modifier", &["Modifier"], None, true, Needs::Mesh, || {
         let mut fields = vec![
             ("object", s::object("The mesh object; the active one when left out")),
-            (
-                "type",
-                s::required(s::choice(
-                    "The modifier",
-                    &[
-                        "mirror",
-                        "array",
-                        "subdivision",
-                        "solidify",
-                        "triangulate",
-                        "weld",
-                        "smooth",
-                        "bevel",
-                        "boolean",
-                        "screw",
-                        "displace",
-                        "decimate",
-                        "wireframe",
-                        "simpleDeform",
-                        "cast",
-                        "multires",
-                        "shrinkwrap",
-                        "lattice",
-                        "geometryNodes",
-                    ],
-                )),
-            ),
+            ("kind", s::required(s::choice("The modifier", MODIFIER_KINDS))),
         ];
         fields.extend(modifier_settings());
         s::of(fields)
@@ -1753,13 +1727,36 @@ pub(crate) fn find_modifier(doc: &SceneDocument, params: &Value) -> Result<(Id, 
     Ok((id, index))
 }
 
+/// The modifiers modifier.add makes.
+const MODIFIER_KINDS: &[&str] = &[
+    "mirror",
+    "array",
+    "subdivision",
+    "solidify",
+    "triangulate",
+    "weld",
+    "smooth",
+    "bevel",
+    "boolean",
+    "screw",
+    "displace",
+    "decimate",
+    "wireframe",
+    "simpleDeform",
+    "cast",
+    "multires",
+    "shrinkwrap",
+    "lattice",
+    "geometryNodes",
+];
+
 /// Applies the settings present in `params` to a modifier kind on object `target` (other
 /// settings stay). Angles are in degrees, as stored; a boolean's, shrinkwrap's, lattice or armature
 /// modifier's other object is `operand` (an id or a name), since `object` names the modified
 /// object itself.
 fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> Result<ModifierKind, String> {
     let mut value = serde_json::to_value(kind).map_err(|error| error.to_string())?;
-    let tag = value.get("type").cloned();
+    let tag = value.get("kind").cloned();
     let other_object =
         matches!(kind, ModifierKind::Boolean { .. } | ModifierKind::Shrinkwrap { .. } | ModifierKind::Lattice { .. } | ModifierKind::Armature { .. });
     if let (Some(fields), Some(given)) = (value.as_object_mut(), params.as_object()) {
@@ -1777,7 +1774,7 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
             known.extend(["preserveVolume", "vertexGroups", "envelopes", "vertexGroup", "invertVertexGroup", "multiModifier"].map(String::from));
         }
         for (key, setting) in given {
-            if key == "type" || key == "object" || !known.contains(key) {
+            if key == "kind" || key == "object" || !known.contains(key) {
                 continue;
             }
             let setting = if key == "image"
@@ -1816,7 +1813,7 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
             return Err(format!("not-found: no image {id}"));
         }
         if let Some(tag) = tag {
-            fields.insert("type".into(), tag);
+            fields.insert("kind".into(), tag);
         }
     }
     let kind: ModifierKind = serde_json::from_value(value).map_err(bad)?;
@@ -1833,7 +1830,7 @@ pub fn modifier_json(modifier: &Modifier) -> Value {
             let id = crate::image_id(hash);
             fields.insert("image".into(), Value::String(id));
         }
-        if matches!(fields.get("type").and_then(Value::as_str), Some("boolean" | "shrinkwrap" | "lattice"))
+        if matches!(fields.get("kind").and_then(Value::as_str), Some("boolean" | "shrinkwrap" | "lattice"))
             && let Some(operand) = fields.remove("object")
         {
             fields.insert("operand".into(), operand);
@@ -2599,8 +2596,15 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 (Mode::Edit(id), None) => id,
                 (Mode::Object, None) => active_mesh(doc).ok_or("not-allowed: the active object must be a mesh")?,
             };
-            let kind_name = params::string(params, "type")?.ok_or_else(|| bad("`type` is required"))?;
-            let kind = ModifierKind::default_of(kind_name).map_err(|error| error.to_string())?;
+            let kind_name = params::string(params, "kind")?;
+            let kind =
+                kind_name.filter(|name| MODIFIER_KINDS.contains(name)).and_then(|name| ModifierKind::default_of(name).ok()).ok_or_else(|| {
+                    bad(format!(
+                        "`kind` got {}: it is one of {}",
+                        kind_name.map_or_else(|| "nothing".to_string(), |name| format!("`{name}`")),
+                        MODIFIER_KINDS.join(", ")
+                    ))
+                })?;
             let kind = configure(&doc.scene, id, &kind, params)?;
             let object = doc.scene.object_mut(id).map_err(|error| error.to_string())?;
             if object.mesh().is_none() {

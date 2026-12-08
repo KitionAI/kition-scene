@@ -108,8 +108,8 @@ async fn stale_family(setup: &[(&str, Value)], other: &[(&str, Value)], command:
 #[tokio::test(flavor = "multi_thread")]
 async fn modifier_destination_refuses_an_insert_before() {
     stale_family(
-        &[("modifier.add", json!({"object":"Cube","type":"bevel"})), ("modifier.add", json!({"object":"Cube","type":"mirror"}))],
-        &[("modifier.add", json!({"object":"Cube","type":"solidify"})), ("modifier.move", json!({"object":"Cube","index":2,"to":0}))],
+        &[("modifier.add", json!({"object":"Cube","kind":"bevel"})), ("modifier.add", json!({"object":"Cube","kind":"mirror"}))],
+        &[("modifier.add", json!({"object":"Cube","kind":"solidify"})), ("modifier.move", json!({"object":"Cube","index":2,"to":0}))],
         "modifier.move",
         json!({"object":"Cube","index":0,"to":1}),
     )

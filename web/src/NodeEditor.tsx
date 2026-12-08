@@ -116,7 +116,7 @@ function curve(from: Point, to: Point) {
 /** The group the active object's first Geometry Nodes modifier uses, else the first group. */
 function defaultGroup(info: SceneInfo): number | null {
   const active = info.objects.find((object) => object.id === info.active)
-  const used = active?.modifiers.find((modifier) => modifier.type === 'geometryNodes' && typeof modifier.group === 'number')
+  const used = active?.modifiers.find((modifier) => modifier.kind === 'geometryNodes' && typeof modifier.group === 'number')
   if (used && info.nodeGroups.some((group) => group.id === used.group)) return Number(used.group)
   return info.nodeGroups[0]?.id ?? null
 }

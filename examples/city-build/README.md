@@ -72,7 +72,7 @@ that `scene_run` takes from an agent over MCP, and that the editor runs from its
       "at": [5.0, 1.0, 0.65],
       "steps": [
         { "command": "object.addCube", "params": { "name": "T041 Floor 2", "size": 1, "location": [5.0, 1.0, 0.85], "scale": [0.8, 0.8, 0.4] } },
-        { "command": "modifier.add", "params": { "object": "T041 Floor 2", "type": "bevel", "width": 0.02, "segments": 2 } },
+        { "command": "modifier.add", "params": { "object": "T041 Floor 2", "kind": "bevel", "width": 0.02, "segments": 2 } },
         { "command": "material.assign", "params": { "material": "Purple", "objects": ["T041 Floor 2"] } }
       ]
     }

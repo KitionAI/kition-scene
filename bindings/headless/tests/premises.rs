@@ -126,14 +126,14 @@ async fn a_modifier_by_index_holds_that_item_and_an_insert_above_refuses_it() {
         name: "modifiers",
         setup: |ids| {
             vec![
-                json!({ "command": "modifier.add", "params": { "object": ids["C2"], "type": "bevel", "width": 0.1 } }),
-                json!({ "command": "modifier.add", "params": { "object": ids["C2"], "type": "subdivision", "levels": 1 } }),
+                json!({ "command": "modifier.add", "params": { "object": ids["C2"], "kind": "bevel", "width": 0.1 } }),
+                json!({ "command": "modifier.add", "params": { "object": ids["C2"], "kind": "subdivision", "levels": 1 } }),
             ]
         },
         write: |ids| json!({ "command": "modifier.set", "params": { "object": ids["C2"], "index": 1, "levels": 2 } }),
         inside: |ids| {
             vec![
-                ("modifier.add", json!({ "object": ids["C2"], "type": "solidify", "thickness": 0.1 })),
+                ("modifier.add", json!({ "object": ids["C2"], "kind": "solidify", "thickness": 0.1 })),
                 ("modifier.move", json!({ "object": ids["C2"], "index": 2, "to": 0 })),
             ]
         },
@@ -267,7 +267,7 @@ async fn a_write_by_name_holds_the_name() {
         let (details, _) = f.inspect().await;
         let ids = ids_by_name(&details);
         let (c2, c3) = (ids["C2"], ids["C3"]);
-        let bevel = |id: u64| json!({ "command": "modifier.add", "params": { "object": id, "type": "bevel" } });
+        let bevel = |id: u64| json!({ "command": "modifier.add", "params": { "object": id, "kind": "bevel" } });
         f.ok("run", json!({ "steps": [bevel(c2), bevel(c3)] })).await;
         let (_, basis) = f.inspect().await;
         let rename = |id: u64, name: &str| json!({ "command": "object.rename", "params": { "object": id, "name": name } });

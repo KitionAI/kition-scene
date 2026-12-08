@@ -162,7 +162,7 @@ fn modifiers_reshape_a_channel_and_survive_saving() {
     assert!((at(&mut doc, 3.0)[0] - 0.9).abs() < 1e-4);
     let inspected = doc.inspect().unwrap();
     let listed = &inspected["animation"]["channels"][0];
-    assert_eq!(listed["modifiers"][0]["type"], "cycles");
+    assert_eq!(listed["modifiers"][0]["kind"], "cycles");
     assert_eq!(listed["modifiers"][1]["influence"], 0.5);
     assert!(listed["samples"].as_array().unwrap().len() > 100);
     let error = doc.execute("graph.setModifier", with(json!({ "modifier": 1, "coefficients": [] }))).unwrap_err();

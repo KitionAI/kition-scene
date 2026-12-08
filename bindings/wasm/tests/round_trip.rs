@@ -91,10 +91,10 @@ fn materials_survive_save_and_reopen() {
 #[test]
 fn modifier_stacks_survive_save_and_reopen() {
     let mut doc = table();
-    run(&mut doc, "modifier.add", json!({ "object": "Ball", "type": "subdivision", "levels": 2 }));
-    run(&mut doc, "modifier.add", json!({ "object": "Top", "type": "bevel", "width": 0.02, "segments": 3 }));
+    run(&mut doc, "modifier.add", json!({ "object": "Ball", "kind": "subdivision", "levels": 2 }));
+    run(&mut doc, "modifier.add", json!({ "object": "Top", "kind": "bevel", "width": 0.02, "segments": 3 }));
     run(&mut doc, "modifier.set", json!({ "object": "Ball", "name": "Subdivision", "levels": 3 }));
-    run(&mut doc, "modifier.add", json!({ "object": "Ball", "type": "mirror" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Ball", "kind": "mirror" }));
     run(&mut doc, "modifier.move", json!({ "object": "Ball", "name": "Mirror", "to": 0 }));
     let reopened = saves_and_reopens(doc);
     let scene = described(&reopened);

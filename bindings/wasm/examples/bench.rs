@@ -7,7 +7,7 @@ use serde_json::json;
 
 fn main() -> Result<(), String> {
     let mut doc = SceneDocument::create("Bench.kscene", 1280, 720)?;
-    doc.execute("modifier.add", json!({ "objects": "Cube", "type": "subdivision", "levels": 3 }))?;
+    doc.execute("modifier.add", json!({ "objects": "Cube", "kind": "subdivision", "levels": 3 }))?;
     for index in 0..20 {
         doc.execute(
             "object.addUvSphere",

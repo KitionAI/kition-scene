@@ -293,10 +293,10 @@ fn delete_object_references_in_modifiers_let_go() {
     run(&mut doc, "object.addCube", json!({ "name": "Tool", "location": [0.5, 0, 0] }));
     run(&mut doc, "object.addLattice", json!({ "resolution": 2, "scale": [3, 3, 3] }));
     run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
-    run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "boolean", "operand": "Tool" }));
-    run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "shrinkwrap", "operand": "Tool" }));
-    run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "lattice", "operand": "Lattice" }));
-    run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "armature", "operand": "Rig" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "boolean", "operand": "Tool" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "shrinkwrap", "operand": "Tool" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "lattice", "operand": "Lattice" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "armature", "operand": "Rig" }));
     assert!(modifier_objects(&doc, "Cube").iter().all(Option::is_some));
     run(&mut doc, "edit.delete", json!({ "objects": ["Tool", "Lattice", "Rig"] }));
     assert_eq!(modifier_objects(&doc, "Cube"), [None, None, None, None], "the modifiers name no object, as after clearing their field");

@@ -34,7 +34,7 @@ fn a_scatter_tree_is_built_saved_and_undone() {
     let mut doc = SceneDocument::create("Nodes.kscene", 1280, 720).unwrap();
     let made = run(&mut doc, "node.newGroup", json!({ "object": "Cube" }));
     let (input, output) = (made["input"].as_u64().unwrap(), made["output"].as_u64().unwrap());
-    assert_eq!(cube(&doc)["modifiers"][0]["type"], "geometryNodes");
+    assert_eq!(cube(&doc)["modifiers"][0]["kind"], "geometryNodes");
     assert_eq!(evaluated(&doc), (8, 6), "a new group passes the mesh through");
     // Grid → Distribute Points → Instance on Points (a small cube) → Realize, joined with the input.
     let grid = add(&mut doc, "meshGrid", json!({ "Size X": 4.0, "Size Y": 4.0 }));

@@ -52,7 +52,7 @@ fn a_lattice_bends_a_mesh_and_the_file_keeps_it() {
     let lattice = object(&doc, "Lattice");
     assert_eq!(lattice["type"], "lattice");
     assert_eq!(lattice["lattice"]["pointCount"], 27);
-    run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "lattice", "operand": "Lattice" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "lattice", "operand": "Lattice" }));
     assert_eq!(object(&doc, "Cube")["modifiers"][0]["operand"], lattice["id"]);
     assert_eq!(dimensions(&doc, "Cube"), [2.0, 2.0, 2.0], "a lattice at rest changes nothing");
     // The top layer up by a quarter of the lattice: the cube's top moves up.
@@ -60,7 +60,7 @@ fn a_lattice_bends_a_mesh_and_the_file_keeps_it() {
     run(&mut doc, "lattice.movePoints", json!({ "object": "Lattice", "points": top, "offset": [0, 0, 0.25] }));
     let size = dimensions(&doc, "Cube");
     assert!(size[2] > 2.2, "{size:?}");
-    assert!(doc.execute("modifier.add", json!({ "object": "Cube", "type": "lattice", "operand": "Camera" })).is_err(), "only lattices");
+    assert!(doc.execute("modifier.add", json!({ "object": "Cube", "kind": "lattice", "operand": "Camera" })).is_err(), "only lattices");
     // Resizing keeps the shape; linear blending reaches the cube's top fully.
     run(&mut doc, "lattice.set", json!({ "object": "Lattice", "resolution": [2, 2, 2], "interpolation": "linear" }));
     assert_eq!(object(&doc, "Lattice")["lattice"]["pointCount"], 8);
@@ -132,7 +132,7 @@ fn lattice_edit_mode_selects_and_drags_points() {
 fn shrinkwrap_decimate_and_an_image_displace_through_commands() {
     let mut doc = SceneDocument::create("Mods.kscene", 1280, 720).unwrap();
     run(&mut doc, "object.addUvSphere", json!({ "name": "Ball", "radius": 1.5 }));
-    run(&mut doc, "modifier.add", json!({ "object": "Ball", "type": "shrinkwrap", "operand": "Cube" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Ball", "kind": "shrinkwrap", "operand": "Cube" }));
     let size = dimensions(&doc, "Ball");
     assert!(size.iter().all(|side| (side - 2.0).abs() < 1e-3), "onto the cube: {size:?}");
     run(&mut doc, "modifier.set", json!({ "object": "Ball", "index": 0, "wrapMethod": "project", "negative": true, "offset": 0.1 }));
@@ -143,9 +143,9 @@ fn shrinkwrap_decimate_and_an_image_displace_through_commands() {
     assert!(doc.execute("modifier.set", json!({ "object": "Ball", "index": 0, "operand": "Ball" })).is_err());
 
     // Decimate: planar joins a subdivided cube's faces back into six.
-    run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "subdivision", "levels": 2 }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "subdivision", "levels": 2 }));
     run(&mut doc, "modifier.apply", json!({ "object": "Cube", "index": 0 }));
-    run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "decimate", "mode": "planar", "angleLimit": 20 }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "decimate", "mode": "planar", "angleLimit": 20 }));
     let evaluated = object(&doc, "Cube")["mesh"]["evaluated"].clone();
     assert!(evaluated["faces"].as_u64().unwrap() < 96, "a smoothed cube is curved, so planar keeps some: {evaluated}");
     assert_eq!(object(&doc, "Cube")["modifiers"][0]["angleLimit"], 20.0);
@@ -155,7 +155,7 @@ fn shrinkwrap_decimate_and_an_image_displace_through_commands() {
 
     // Displace by an image: white pushes out by strength × (1 − mid level).
     run(&mut doc, "object.addPlane", json!({ "name": "Ground", "size": 2, "location": [5, 0, 0] }));
-    run(&mut doc, "modifier.add", json!({ "object": "Ground", "type": "displace", "strength": 1 }));
+    run(&mut doc, "modifier.add", json!({ "object": "Ground", "kind": "displace", "strength": 1 }));
     let set = run(&mut doc, "modifier.setImage", json!({ "object": "Ground", "index": 0, "base64": png_base64(255), "imageName": "White.png" }));
     assert_eq!((set["width"].as_u64(), set["height"].as_u64()), (Some(2), Some(2)));
     let size = dimensions(&doc, "Ground");
@@ -175,17 +175,17 @@ fn lattices_and_the_new_modifiers_survive_saving() {
     let mut doc = SceneDocument::create("Room.kscene", 1280, 720).unwrap();
     run(&mut doc, "object.addLattice", json!({ "name": "Cage", "resolution": [2, 3, 2], "scale": [3, 3, 3] }));
     run(&mut doc, "lattice.movePoints", json!({ "object": "Cage", "points": [11], "offset": [0.2, 0, 0] }));
-    run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "lattice", "operand": "Cage" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "lattice", "operand": "Cage" }));
     run(&mut doc, "object.addUvSphere", json!({ "name": "Wrapped", "location": [4, 0, 0] }));
-    run(&mut doc, "modifier.add", json!({ "object": "Wrapped", "type": "shrinkwrap", "operand": "Cube" }));
-    run(&mut doc, "modifier.add", json!({ "object": "Wrapped", "type": "decimate", "mode": "unsubdivide", "iterations": 1 }));
+    run(&mut doc, "modifier.add", json!({ "object": "Wrapped", "kind": "shrinkwrap", "operand": "Cube" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Wrapped", "kind": "decimate", "mode": "unsubdivide", "iterations": 1 }));
     let saved = doc.save_file(None).unwrap();
     doc.mark_saved();
     let back = SceneDocument::open("Room.kscene", &saved).unwrap();
     let cage = object(&back, "Cage");
     assert_eq!(cage["lattice"]["resolution"], json!([2, 3, 2]));
     assert_eq!(cage["lattice"]["moved"], json!([11]));
-    assert_eq!(object(&back, "Cube")["modifiers"][0]["type"], "lattice");
+    assert_eq!(object(&back, "Cube")["modifiers"][0]["kind"], "lattice");
     let wrapped: Vec<Value> = object(&back, "Wrapped")["modifiers"].as_array().unwrap().clone();
     assert_eq!((wrapped[0]["type"].as_str(), wrapped[1]["mode"].as_str()), (Some("shrinkwrap"), Some("unsubdivide")));
     assert_eq!(object(&back, "Cube")["dimensions"], object(&doc, "Cube")["dimensions"]);

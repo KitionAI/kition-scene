@@ -257,7 +257,7 @@ def place(kind, cell, rot, prefix):
             steps.append({"command": "object.addCube", "params": {"name": name, "size": 1, "location": world(centre),
                                                                   "scale": [sx, sy, sz], "rotation": [0, 0, yaw]}})
             if extra.get("bevel"):
-                steps.append({"command": "modifier.add", "params": {"object": name, "type": "bevel", "width": extra["bevel"],
+                steps.append({"command": "modifier.add", "params": {"object": name, "kind": "bevel", "width": extra["bevel"],
                                                                     "segments": 2}})
         elif shape == "cyl":
             steps.append({"command": "object.addCylinder", "params": {"name": name, "radius": sx / 2, "depth": sz,
@@ -276,7 +276,7 @@ def place(kind, cell, rot, prefix):
 
             def cut_with(target, cutter_steps, operation):
                 return cutter_steps + [
-                    {"command": "modifier.add", "params": {"object": target, "type": "boolean", "operation": operation, "operand": cut}},
+                    {"command": "modifier.add", "params": {"object": target, "kind": "boolean", "operation": operation, "operand": cut}},
                     {"command": "modifier.apply", "params": {"object": target, "index": 0}},
                     {"command": "edit.delete", "params": {"objects": [cut]}},
                 ]

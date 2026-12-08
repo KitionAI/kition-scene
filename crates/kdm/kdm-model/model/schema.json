@@ -640,7 +640,7 @@
     },
     "FModifier": {
       "tag": "kind",
-      "description": "An F-curve modifier, told apart by `type`.",
+      "description": "An F-curve modifier, told apart by `kind`. Angles are stored in degrees; animation evaluation computes in radians, so on a rotation channel a modifier's values (coefficients, amplitude, offsets, limits, strength) are radians.",
       "members": {
         "muted": { "kind": "boolean", "default": false },
         "influence": { "kind": "number", "unit": "ratio", "optional": true, "description": "Scales the modifier's effect; left out: full." },
@@ -961,8 +961,8 @@
       }
     },
     "ModifierData": {
-      "tag": "type",
-      "description": "A modifier without its name (the record's `name`), told apart by `type`. Angles are in degrees.",
+      "tag": "kind",
+      "description": "A modifier without its name (the record's `name`), told apart by `kind`. Angles are in degrees.",
       "members": {
         "enabled": { "kind": "boolean", "description": "Shown in the viewport and renders." }
       },

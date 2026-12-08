@@ -271,7 +271,7 @@ try {
   await kit.getByTestId('scene-header-modifiers').hover()
   await kit.getByTestId('scene-header-modifiers-modifier.add').hover()
   await kit.getByTestId('scene-header-modifier.add-subdivision').click()
-  await until(async () => (await named('Cube')).modifiers.some((item) => item.type === 'subdivision'), 'the cube has a Subdivision modifier')
+  await until(async () => (await named('Cube')).modifiers.some((item) => item.kind === 'subdivision'), 'the cube has a Subdivision modifier')
   assert.equal(await kit.locator('.kui-dialog').count(), 0, 'no form opened')
   // The frame's Object menu: Add Modifier opens the kinds at the pointer.
   if (!classic) {
@@ -279,7 +279,7 @@ try {
     await kit.getByTestId('scene-cmd-modifier.add').click()
     await kit.getByTestId('scene-kind-menu').waitFor()
     await kit.getByTestId('scene-popup-modifier.add-array').click()
-    await until(async () => (await named('Cube')).modifiers.some((item) => item.type === 'array'), 'the cube has an Array modifier')
+    await until(async () => (await named('Cube')).modifiers.some((item) => item.kind === 'array'), 'the cube has an Array modifier')
     assert.equal(await kit.locator('.kui-dialog').count(), 0, 'no form opened')
   }
   passed('a kind from the menu, not from a form')

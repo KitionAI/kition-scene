@@ -111,7 +111,7 @@ impl KitAdapter for SceneKit {
         exec(&mut doc, "material.new", json!({ "name": "Red", "baseColor": "#cc3322" }))?;
         exec(&mut doc, "object.addCylinder", json!({ "name": "Post", "location": [-3, 0, 1], "vertices": 8 }))?;
         exec(&mut doc, "object.parent", json!({ "objects": ["Post"], "parent": "Cube" }))?;
-        exec(&mut doc, "modifier.add", json!({ "object": "Ball", "type": "subdivision" }))?;
+        exec(&mut doc, "modifier.add", json!({ "object": "Ball", "kind": "subdivision" }))?;
         exec(&mut doc, "object.addText", json!({ "name": "Sign", "body": "Sign", "location": [0, -4, 0] }))?;
         exec(&mut doc, "edit.deselectAll", json!({}))?;
         Ok(doc)
@@ -185,7 +185,7 @@ impl KitAdapter for SceneKit {
             ),
             (7, Some(id), _) if all.len() > 3 => ("delete", attempt(doc, "edit.delete", json!({ "objects": [id] }))),
             (8, Some(id), _) => ("rename", attempt(doc, "object.rename", json!({ "object": id, "name": format!("Thing {value}") }))),
-            (9, _, Some(id)) => ("modifier", attempt(doc, "modifier.add", json!({ "object": id, "type": "bevel" }))),
+            (9, _, Some(id)) => ("modifier", attempt(doc, "modifier.add", json!({ "object": id, "kind": "bevel" }))),
             (10, _, _) => {
                 ("material", attempt(doc, "material.set", json!({ "material": "Red", "baseColor": [((value % 7) as f64) / 7.0, 0.2, 0.3] })))
             }

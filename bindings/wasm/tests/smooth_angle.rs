@@ -81,7 +81,7 @@ fn sharp_rims_split_the_normals_the_viewport_draws() {
     assert_eq!(leaning(&normals), 0, "sides horizontal, caps straight up or down");
     assert!(normals.iter().any(|normal| normal[2] > 0.999) && normals.iter().any(|normal| normal[2].abs() < 1e-4));
     // A modifier and applying it keep the angle.
-    run(&mut doc, "modifier.add", json!({ "object": "Can", "type": "array" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Can", "kind": "array" }));
     assert_eq!(leaning(&drawn_normals(&doc, "Can")), 0, "through a modifier");
     run(&mut doc, "modifier.apply", json!({ "object": "Can", "index": 0 }));
     assert_eq!(mesh(&doc, "Can")["smoothAngle"].as_f64(), Some(30.0));

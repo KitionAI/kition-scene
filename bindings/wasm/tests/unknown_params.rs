@@ -15,7 +15,7 @@ fn doc() -> SceneDocument {
 #[test]
 fn a_misspelled_parameter_names_the_one_it_resembles() {
     let mut doc = doc();
-    let error = doc.execute("modifier.add", json!({ "objects": ["Cube"], "type": "subdivision" })).unwrap_err();
+    let error = doc.execute("modifier.add", json!({ "objects": ["Cube"], "kind": "subdivision" })).unwrap_err();
     assert!(error.starts_with("invalid-params: "), "{error}");
     assert!(error.contains("`objects`") && error.contains("did you mean `object`"), "{error}");
     let inspected = doc.inspect().unwrap();

@@ -192,8 +192,8 @@ try {
   step('the properties move the sphere', (await object('Sphere'))?.location[0] === 2.5)
   await kit.getByTestId('scene-add-modifier').click()
   await kit.getByTestId('scene-add-modifier-bevel').click()
-  await until(async () => (await object('Sphere'))?.modifiers?.[0]?.type === 'bevel')
-  step('the modifier panel adds a bevel', (await object('Sphere'))?.modifiers?.[0]?.type === 'bevel')
+  await until(async () => (await object('Sphere'))?.modifiers?.[0]?.kind === 'bevel')
+  step('the modifier panel adds a bevel', (await object('Sphere'))?.modifiers?.[0]?.kind === 'bevel')
   if (process.env.KITION_SCENE_SNAPSHOT && which === 'chromium') {
     await page.waitForTimeout(600)
     await page.screenshot({ path: process.env.KITION_SCENE_SNAPSHOT })
@@ -772,7 +772,7 @@ try {
   await until(async () => (await object('Lump'))?.type === 'mesh')
   await kit.getByTestId('scene-add-modifier').click()
   await kit.getByTestId('scene-add-modifier-multires').click()
-  await until(async () => (await object('Lump'))?.modifiers?.[0]?.type === 'multires')
+  await until(async () => (await object('Lump'))?.modifiers?.[0]?.kind === 'multires')
   await kit.getByTestId('scene-multires-subdivide').click()
   await until(async () => (await object('Lump'))?.mesh?.multiresLevels === 1)
   await kit.getByTestId('scene-multires-subdivide').click()
@@ -947,7 +947,7 @@ try {
   await until(async () => (await details()).nodeGroups?.length === 1)
   const nodeGroup = async () => (await details()).nodeGroups?.[0]
   const nodesMesh = async () => (await object('Nodes'))?.mesh?.evaluated
-  step('the node editor makes a group on the active cube', (await object('Nodes'))?.modifiers?.[0]?.type === 'geometryNodes' && (await nodeGroup())?.nodes?.length === 2 && (await kit.locator('.scene-node').count()) === 2, JSON.stringify([(await object('Nodes'))?.modifiers, (await nodeGroup())?.nodes?.length, await kit.locator('.scene-node').count(), (await details()).selection]))
+  step('the node editor makes a group on the active cube', (await object('Nodes'))?.modifiers?.[0]?.kind === 'geometryNodes' && (await nodeGroup())?.nodes?.length === 2 && (await kit.locator('.scene-node').count()) === 2, JSON.stringify([(await object('Nodes'))?.modifiers, (await nodeGroup())?.nodes?.length, await kit.locator('.scene-node').count(), (await details()).selection]))
   await kit.getByTestId('scene-nodes-add').click()
   await kit.getByTestId('scene-nodes-search').fill('grid')
   await until(async () => (await kit.getByTestId('scene-nodes-add-meshGrid').count()) === 1)
@@ -1190,7 +1190,7 @@ try {
   )
   await kit.getByTestId('scene-add-modifier').click()
   await kit.getByTestId('scene-add-modifier-lattice').click()
-  await until(async () => (await object('Caged'))?.modifiers?.[0]?.type === 'lattice')
+  await until(async () => (await object('Caged'))?.modifiers?.[0]?.kind === 'lattice')
   await kit.getByTestId('scene-modifier-0-operand').selectOption(String((await object('Lattice')).id))
   await until(async () => (await object('Caged'))?.modifiers?.[0]?.operand === (await object('Lattice')).id)
   step('the modifier panel adds a lattice modifier and picks the lattice', (await object('Caged'))?.modifiers?.[0]?.operand === (await object('Lattice')).id)
@@ -1230,7 +1230,7 @@ try {
   await until(async () => (await object('Wrapped'))?.type === 'mesh')
   await kit.getByTestId('scene-add-modifier').click()
   await kit.getByTestId('scene-add-modifier-shrinkwrap').click()
-  await until(async () => (await object('Wrapped'))?.modifiers?.[0]?.type === 'shrinkwrap')
+  await until(async () => (await object('Wrapped'))?.modifiers?.[0]?.kind === 'shrinkwrap')
   await kit.getByTestId('scene-modifier-0-operand').selectOption(String((await object('Caged')).id))
   await until(async () => (await object('Wrapped'))?.dimensions?.[2] < 3)
   step('a shrinkwrap pulls the sphere onto the caged cube', (await object('Wrapped'))?.dimensions?.[2] < 3, JSON.stringify((await object('Wrapped'))?.dimensions))
@@ -1239,7 +1239,7 @@ try {
   step('the shrinkwrap panel switches to projecting', (await kit.getByText('Against normal').count()) === 1)
   await kit.getByTestId('scene-add-modifier').click()
   await kit.getByTestId('scene-add-modifier-decimate').click()
-  await until(async () => (await object('Wrapped'))?.modifiers?.[1]?.type === 'decimate')
+  await until(async () => (await object('Wrapped'))?.modifiers?.[1]?.kind === 'decimate')
   await kit.getByTestId('scene-modifier-1-mode').selectOption('unsubdivide')
   await until(async () => (await kit.getByTestId('scene-modifier-1-iterations').count()) === 1)
   await kit.getByTestId('scene-modifier-1-iterations').locator('input').fill('1')
@@ -1297,7 +1297,7 @@ try {
   await kit.getByTestId('scene-fmod-add').click()
   await kit.getByTestId('scene-fmod-add-cycles').click()
   const caged = (await object('Caged')).id
-  const cycled = async () => (await details()).animation.channels.some((channel) => channel.object === caged && channel.modifiers?.[0]?.type === 'cycles')
+  const cycled = async () => (await details()).animation.channels.some((channel) => channel.object === caged && channel.modifiers?.[0]?.kind === 'cycles')
   await until(cycled)
   step('the graph editor adds a Cycles modifier', await cycled())
   await kit.getByTestId('scene-fmod-add').click()
@@ -1307,7 +1307,7 @@ try {
   const maxValue = kit.getByTestId('scene-fmod-maxY').locator('input')
   await maxValue.fill('12')
   await maxValue.press('Enter')
-  const limited = async () => (await details()).animation.channels.some((channel) => channel.object === caged && channel.modifiers?.some((modifier) => modifier.type === 'limits' && modifier.maxY === 12))
+  const limited = async () => (await details()).animation.channels.some((channel) => channel.object === caged && channel.modifiers?.some((modifier) => modifier.kind === 'limits' && modifier.maxY === 12))
   await until(limited)
   step('the graph editor edits an independent Limits value bound', await limited())
   await kit.getByTestId('scene-nla-tweak-exit').click()
@@ -1401,7 +1401,7 @@ try {
     await gpuDraws('a multiresolution level', [
       { command: 'mode.sculpt', params: { on: false } },
       { command: 'select.objects', params: { objects: ['Block'] } },
-      { command: 'modifier.add', params: { type: 'multires' } },
+      { command: 'modifier.add', params: { kind: 'multires' } },
       { command: 'multires.subdivide', params: {} },
       { command: 'multires.subdivide', params: {} },
       { command: 'view.frameSelected', params: {} },

@@ -15,7 +15,7 @@ fn setup() -> SceneDocument {
     let mut doc = SceneDocument::create("Recovery.kscene", 400, 300).unwrap();
     run(&mut doc, "select.objects", json!({"objects":"Cube"}));
     run(&mut doc, "mesh.setGeometry", json!({"object":"Cube", "positions":input["positions"], "faces":input["faces"]}));
-    run(&mut doc, "modifier.add", json!({"object":"Cube", "type":"multires"}));
+    run(&mut doc, "modifier.add", json!({"object":"Cube", "kind":"multires"}));
     doc
 }
 fn mesh(doc: &SceneDocument) -> &Mesh {

@@ -30,7 +30,7 @@ try {
   await run('mesh.setGeometry', { object: 'Cube', positions: fixture.positions, faces: fixture.faces })
   await kit.getByTestId('scene-add-modifier').click()
   await kit.getByTestId('scene-add-modifier-multires').click()
-  await until(async () => (await cube()).modifiers?.[0]?.type === 'multires')
+  await until(async () => (await cube()).modifiers?.[0]?.kind === 'multires')
   await kit.getByTestId('scene-multires-unsubdivide').click()
   await until(async () => (await cube()).mesh.multiresLevels === 1)
   assert.equal((await cube()).mesh.vertices, 26)

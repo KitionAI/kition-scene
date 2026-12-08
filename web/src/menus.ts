@@ -93,7 +93,7 @@ const kinds = (command: string, key: string, list: Array<[string, string]>): Men
 
 /** Commands that ask for a kind first, as submenus of the kinds (the frame's form asked for it raw). */
 export const KIND_SUBMENUS: Record<string, { label: string; items: MenuSpec[] }> = {
-  'modifier.add': { label: 'Add Modifier', items: kinds('modifier.add', 'type', MODIFIER_KINDS) },
+  'modifier.add': { label: 'Add Modifier', items: kinds('modifier.add', 'kind', MODIFIER_KINDS) },
   'constraint.add': { label: 'Add Constraint', items: kinds('constraint.add', 'type', CONSTRAINT_KINDS) },
   'animation.setInterpolation': { label: 'Interpolation Mode', items: kinds('animation.setInterpolation', 'interpolation', INTERPOLATIONS) },
   'curve.setHandleType': { label: 'Set Handle Type', items: kinds('curve.setHandleType', 'type', HANDLE_TYPES) },

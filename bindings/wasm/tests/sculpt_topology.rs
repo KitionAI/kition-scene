@@ -43,7 +43,7 @@ fn multires_levels_subdivide_sculpt_and_save() {
     let cube = object(&doc, "Cube");
     assert_eq!(cube["mesh"]["multiresLevels"], 2);
     assert_eq!(cube["mesh"]["evaluated"]["vertices"], 98, "{cube}");
-    assert_eq!(cube["modifiers"][0]["type"], "multires");
+    assert_eq!(cube["modifiers"][0]["kind"], "multires");
     assert_eq!(cube["modifiers"][0]["sculptLevels"], 2);
     // Sculpting works on level 2: the base mesh keeps its 8 vertices.
     run(&mut doc, "mode.sculpt", json!({}));
@@ -77,7 +77,7 @@ fn multires_levels_subdivide_sculpt_and_save() {
     assert_eq!(cube["modifiers"][0]["levels"], 1);
     assert_eq!(cube["mesh"]["evaluated"]["vertices"], 26);
     // A second Multires modifier is refused.
-    assert!(doc.execute("modifier.add", json!({ "object": "Cube", "type": "multires" })).is_err());
+    assert!(doc.execute("modifier.add", json!({ "object": "Cube", "kind": "multires" })).is_err());
 }
 
 #[test]

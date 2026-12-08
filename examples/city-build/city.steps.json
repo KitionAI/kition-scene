@@ -9832,7 +9832,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T049 Asphalt 0 Base",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "difference",
       "operand": "T049 Asphalt 0 Cut"
      }
@@ -9892,7 +9892,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T049 Asphalt 0",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "intersect",
       "operand": "T049 Asphalt 0 Cut"
      }
@@ -9958,7 +9958,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T049 Asphalt 0 Line",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "intersect",
       "operand": "T049 Asphalt 0 Cut"
      }
@@ -10095,7 +10095,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T050 Asphalt 0 Base",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "difference",
       "operand": "T050 Asphalt 0 Cut"
      }
@@ -10155,7 +10155,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T050 Asphalt 0",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "intersect",
       "operand": "T050 Asphalt 0 Cut"
      }
@@ -10221,7 +10221,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T050 Asphalt 0 Line",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "intersect",
       "operand": "T050 Asphalt 0 Cut"
      }
@@ -10892,7 +10892,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T048 Asphalt 0 Base",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "difference",
       "operand": "T048 Asphalt 0 Cut"
      }
@@ -10952,7 +10952,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T048 Asphalt 0",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "intersect",
       "operand": "T048 Asphalt 0 Cut"
      }
@@ -11018,7 +11018,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T048 Asphalt 0 Line",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "intersect",
       "operand": "T048 Asphalt 0 Cut"
      }
@@ -11627,7 +11627,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T093 Asphalt 0 Base",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "difference",
       "operand": "T093 Asphalt 0 Cut"
      }
@@ -11687,7 +11687,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T093 Asphalt 0",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "intersect",
       "operand": "T093 Asphalt 0 Cut"
      }
@@ -11753,7 +11753,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T093 Asphalt 0 Line",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "intersect",
       "operand": "T093 Asphalt 0 Cut"
      }
@@ -15740,7 +15740,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T026 Asphalt 0 Base",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "difference",
       "operand": "T026 Asphalt 0 Cut"
      }
@@ -15800,7 +15800,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T026 Asphalt 0",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "intersect",
       "operand": "T026 Asphalt 0 Cut"
      }
@@ -15866,7 +15866,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T026 Asphalt 0 Line",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "intersect",
       "operand": "T026 Asphalt 0 Cut"
      }
@@ -16475,7 +16475,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T034 Asphalt 0 Base",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "difference",
       "operand": "T034 Asphalt 0 Cut"
      }
@@ -16535,7 +16535,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T034 Asphalt 0",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "intersect",
       "operand": "T034 Asphalt 0 Cut"
      }
@@ -16601,7 +16601,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T034 Asphalt 0 Line",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "intersect",
       "operand": "T034 Asphalt 0 Cut"
      }
@@ -18154,7 +18154,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T038 Asphalt 0 Base",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "difference",
       "operand": "T038 Asphalt 0 Cut"
      }
@@ -18214,7 +18214,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T038 Asphalt 0",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "intersect",
       "operand": "T038 Asphalt 0 Cut"
      }
@@ -18280,7 +18280,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T038 Asphalt 0 Line",
-      "type": "boolean",
+      "kind": "boolean",
       "operation": "intersect",
       "operand": "T038 Asphalt 0 Cut"
      }
@@ -23011,7 +23011,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T063 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -23070,7 +23070,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -23129,7 +23129,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T063 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -23188,7 +23188,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -23247,7 +23247,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Floor 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -23306,7 +23306,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T072 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -23365,7 +23365,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T063 Ledge 14",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -23405,7 +23405,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T063 Roof 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -23445,7 +23445,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T063 Roof Inner 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -23504,7 +23504,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Ledge 21",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -23544,7 +23544,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Roof 22",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -23584,7 +23584,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Roof Inner 23",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -23643,7 +23643,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T072 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -23702,7 +23702,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T063 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -23773,7 +23773,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T063 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -23813,7 +23813,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T063 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -23884,7 +23884,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T063 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -23924,7 +23924,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T063 Door Frame 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -23995,7 +23995,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T063 Window Frame 11",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -24066,7 +24066,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T063 Window Sill 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -24106,7 +24106,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T063 Awning 18",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -24165,7 +24165,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -24236,7 +24236,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -24276,7 +24276,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -24347,7 +24347,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -24387,7 +24387,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Window Frame 10",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -24458,7 +24458,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Window Sill 12",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -24498,7 +24498,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Window Frame 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -24569,7 +24569,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Window Sill 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -24609,7 +24609,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Door Frame 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -24680,7 +24680,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Window Frame 18",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -24751,7 +24751,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T077 Window Sill 20",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -25112,7 +25112,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T072 Ledge 14",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -25152,7 +25152,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T072 Roof 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -25192,7 +25192,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T072 Roof Inner 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -25251,7 +25251,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T064 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -25310,7 +25310,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T072 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -25381,7 +25381,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T072 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -25421,7 +25421,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T072 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -25492,7 +25492,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T072 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -25532,7 +25532,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T072 Door Frame 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -25603,7 +25603,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T072 Window Frame 11",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -25674,7 +25674,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T072 Window Sill 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -25733,7 +25733,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T064 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -25820,7 +25820,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T072 AC Unit 18",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -25941,7 +25941,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -26000,7 +26000,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T081 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -26059,7 +26059,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -26118,7 +26118,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T081 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -26177,7 +26177,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Floor 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -26236,7 +26236,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T064 Ledge 14",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -26276,7 +26276,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T064 Roof 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -26316,7 +26316,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T064 Roof Inner 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -26375,7 +26375,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T064 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -26446,7 +26446,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T064 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -26486,7 +26486,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T064 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -26557,7 +26557,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T064 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -26597,7 +26597,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T064 Door Frame 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -26668,7 +26668,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T064 Window Frame 11",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -26739,7 +26739,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T064 Window Sill 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -26826,7 +26826,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T064 AC Unit 18",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -26947,7 +26947,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Ledge 21",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -26987,7 +26987,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Roof 22",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -27027,7 +27027,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Roof Inner 23",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -27086,7 +27086,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T081 Ledge 14",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -27126,7 +27126,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T081 Roof 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -27166,7 +27166,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T081 Roof Inner 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -27225,7 +27225,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -27296,7 +27296,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -27336,7 +27336,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -27407,7 +27407,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -27447,7 +27447,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Window Frame 10",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -27518,7 +27518,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Window Sill 12",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -27558,7 +27558,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Window Frame 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -27629,7 +27629,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Window Sill 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -27669,7 +27669,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Door Frame 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -27740,7 +27740,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Window Frame 18",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -27811,7 +27811,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T068 Window Sill 20",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -27870,7 +27870,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T081 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -27941,7 +27941,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T081 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -27981,7 +27981,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T081 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -28052,7 +28052,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T081 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -28092,7 +28092,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T081 Door Frame 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -28163,7 +28163,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T081 Window Frame 11",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -28234,7 +28234,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T081 Window Sill 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -28274,7 +28274,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T081 Awning 18",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -28635,7 +28635,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T060 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -28694,7 +28694,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T069 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -28753,7 +28753,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T060 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -28812,7 +28812,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T069 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -28871,7 +28871,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -28930,7 +28930,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T060 Ledge 14",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -28970,7 +28970,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T060 Roof 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -29010,7 +29010,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T060 Roof Inner 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -29069,7 +29069,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T069 Ledge 14",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -29109,7 +29109,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T069 Roof 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -29149,7 +29149,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T069 Roof Inner 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -29208,7 +29208,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -29267,7 +29267,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T060 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -29338,7 +29338,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T060 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -29378,7 +29378,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T060 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -29449,7 +29449,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T060 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -29489,7 +29489,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T060 Door Frame 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -29560,7 +29560,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T060 Window Frame 11",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -29631,7 +29631,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T060 Window Sill 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -29671,7 +29671,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T060 Awning 18",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -29730,7 +29730,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T069 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -29801,7 +29801,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T069 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -29841,7 +29841,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T069 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -29912,7 +29912,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T069 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -29952,7 +29952,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T069 Door Frame 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -30023,7 +30023,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T069 Window Frame 11",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -30094,7 +30094,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T069 Window Sill 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -30153,7 +30153,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Floor 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -30405,7 +30405,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T069 AC Unit 18",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -30526,7 +30526,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T085 Garage 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -30585,7 +30585,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Ledge 21",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -30625,7 +30625,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Roof 22",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -30665,7 +30665,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Roof Inner 23",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -30724,7 +30724,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -30783,7 +30783,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -30842,7 +30842,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T086 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -30901,7 +30901,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -30972,7 +30972,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -31012,7 +31012,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -31083,7 +31083,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -31123,7 +31123,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Window Frame 10",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -31194,7 +31194,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Window Sill 12",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -31234,7 +31234,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Window Frame 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -31305,7 +31305,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Window Sill 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -31345,7 +31345,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Door Frame 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -31416,7 +31416,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Window Frame 18",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -31487,7 +31487,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T087 Window Sill 20",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -31546,7 +31546,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -31605,7 +31605,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -31664,7 +31664,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T086 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -31860,7 +31860,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Floor 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -31919,7 +31919,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Floor 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -31978,7 +31978,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Floor 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -32037,7 +32037,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Floor 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -32096,7 +32096,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T088 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -32155,7 +32155,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T085 Roof 4",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -32195,7 +32195,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T085 Roof Inner 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -32254,7 +32254,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T088 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -32313,7 +32313,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T085 Garage Frame 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -32403,7 +32403,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Ledge 28",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -32443,7 +32443,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Roof 29",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -32483,7 +32483,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Roof Inner 30",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -32542,7 +32542,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Ledge 28",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -32582,7 +32582,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Roof 29",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -32622,7 +32622,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Roof Inner 30",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -32681,7 +32681,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T086 Ledge 14",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -32721,7 +32721,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T086 Roof 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -32761,7 +32761,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T086 Roof Inner 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -32901,7 +32901,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -32972,7 +32972,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -33012,7 +33012,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -33083,7 +33083,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -33123,7 +33123,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Window Frame 10",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -33194,7 +33194,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Window Sill 12",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -33234,7 +33234,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Window Frame 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -33305,7 +33305,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Window Sill 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -33345,7 +33345,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Window Frame 17",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -33416,7 +33416,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Window Sill 19",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -33456,7 +33456,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Window Frame 20",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -33527,7 +33527,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Window Sill 22",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -33567,7 +33567,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Door Frame 23",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -33638,7 +33638,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Window Frame 25",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -33709,7 +33709,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T059 Window Sill 27",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -33768,7 +33768,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -33839,7 +33839,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -33879,7 +33879,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -33950,7 +33950,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -33990,7 +33990,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Window Frame 10",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -34061,7 +34061,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Window Sill 12",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -34101,7 +34101,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Window Frame 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -34172,7 +34172,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Window Sill 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -34212,7 +34212,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Window Frame 17",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -34283,7 +34283,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Window Sill 19",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -34323,7 +34323,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Window Frame 20",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -34394,7 +34394,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Window Sill 22",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -34434,7 +34434,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Door Frame 23",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -34505,7 +34505,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Window Frame 25",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -34576,7 +34576,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T079 Window Sill 27",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -34635,7 +34635,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T086 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -34706,7 +34706,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T086 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -34746,7 +34746,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T086 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -34817,7 +34817,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T086 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -34857,7 +34857,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T086 Door Frame 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -34928,7 +34928,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T086 Window Frame 11",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -34999,7 +34999,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T086 Window Sill 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -35039,7 +35039,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T086 Awning 18",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -35543,7 +35543,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T088 Ledge 14",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -35583,7 +35583,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T088 Roof 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -35623,7 +35623,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T088 Roof Inner 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -35682,7 +35682,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T084 Garage 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -35741,7 +35741,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T088 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -35812,7 +35812,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T088 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -35852,7 +35852,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T088 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -35923,7 +35923,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T088 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -35963,7 +35963,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T088 Door Frame 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -36034,7 +36034,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T088 Window Frame 11",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -36105,7 +36105,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T088 Window Sill 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -36164,7 +36164,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -36223,7 +36223,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T083 Garage 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -36310,7 +36310,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T088 AC Unit 18",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -36431,7 +36431,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -36490,7 +36490,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Floor 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -36549,7 +36549,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T082 Garage 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -36608,7 +36608,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -36667,7 +36667,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -36726,7 +36726,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T084 Roof 4",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -36766,7 +36766,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T084 Roof Inner 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -36825,7 +36825,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Floor 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -36884,7 +36884,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Ledge 21",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -36924,7 +36924,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Roof 22",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -36964,7 +36964,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Roof Inner 23",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -37023,7 +37023,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T083 Roof 4",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -37063,7 +37063,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T083 Roof Inner 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -37122,7 +37122,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T084 Garage Frame 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -37212,7 +37212,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Floor 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -37271,7 +37271,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -37342,7 +37342,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -37382,7 +37382,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -37453,7 +37453,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -37493,7 +37493,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Window Frame 10",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -37564,7 +37564,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Window Sill 12",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -37604,7 +37604,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Window Frame 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -37675,7 +37675,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Window Sill 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -37715,7 +37715,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Door Frame 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -37786,7 +37786,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Window Frame 18",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -37857,7 +37857,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T056 Window Sill 20",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -37916,7 +37916,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T083 Garage Frame 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -38305,7 +38305,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T082 Roof 4",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -38345,7 +38345,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T082 Roof Inner 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -38404,7 +38404,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Ledge 28",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -38444,7 +38444,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Roof 29",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -38484,7 +38484,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Roof Inner 30",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -38543,7 +38543,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T082 Garage Frame 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -38633,7 +38633,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -38704,7 +38704,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -38744,7 +38744,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -38815,7 +38815,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -38855,7 +38855,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Window Frame 10",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -38926,7 +38926,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Window Sill 12",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -38966,7 +38966,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Window Frame 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -39037,7 +39037,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Window Sill 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -39077,7 +39077,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Window Frame 17",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -39148,7 +39148,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Window Sill 19",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -39188,7 +39188,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Window Frame 20",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -39259,7 +39259,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Window Sill 22",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -39299,7 +39299,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Door Frame 23",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -39370,7 +39370,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Window Frame 25",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -39441,7 +39441,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T089 Window Sill 27",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -39500,7 +39500,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T090 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -39780,7 +39780,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T090 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -39839,7 +39839,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T090 Ledge 14",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -39879,7 +39879,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T090 Roof 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -39919,7 +39919,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T090 Roof Inner 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -39978,7 +39978,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T090 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -40049,7 +40049,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T090 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -40089,7 +40089,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T090 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -40160,7 +40160,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T090 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -40200,7 +40200,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T090 Door Frame 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -40271,7 +40271,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T090 Window Frame 11",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -40342,7 +40342,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T090 Window Sill 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -40401,7 +40401,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T092 Garage 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -40488,7 +40488,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T090 AC Unit 18",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -40609,7 +40609,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Ground Floor 1",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -40668,7 +40668,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Floor 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -40727,7 +40727,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T092 Roof 4",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -40767,7 +40767,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T092 Roof Inner 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -40826,7 +40826,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Floor 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.02,
       "segments": 2
      }
@@ -40885,7 +40885,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T092 Garage Frame 2",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -41056,7 +41056,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Ledge 21",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.03,
       "segments": 2
      }
@@ -41096,7 +41096,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Roof 22",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.045,
       "segments": 2
      }
@@ -41136,7 +41136,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Roof Inner 23",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -41195,7 +41195,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Window Frame 3",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -41266,7 +41266,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Window Sill 5",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -41306,7 +41306,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Window Frame 6",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -41377,7 +41377,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Window Sill 8",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -41417,7 +41417,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Window Frame 10",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -41488,7 +41488,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Window Sill 12",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -41528,7 +41528,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Window Frame 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -41599,7 +41599,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Window Sill 15",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -41639,7 +41639,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Door Frame 16",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -41710,7 +41710,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Window Frame 18",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.008,
       "segments": 2
      }
@@ -41781,7 +41781,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T091 Window Sill 20",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.006,
       "segments": 2
      }
@@ -46511,7 +46511,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T003 Post Foot 7",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.015,
       "segments": 2
      }
@@ -46579,7 +46579,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T003 Post Arm 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -46619,7 +46619,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T003 Lamp 10",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.015,
       "segments": 2
      }
@@ -46659,7 +46659,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T003 Post Foot 11",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.015,
       "segments": 2
      }
@@ -46727,7 +46727,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T003 Post Arm 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -46767,7 +46767,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T003 Lamp 14",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.015,
       "segments": 2
      }
@@ -46826,7 +46826,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T011 Post Foot 7",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.015,
       "segments": 2
      }
@@ -46894,7 +46894,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T011 Post Arm 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -46934,7 +46934,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T011 Lamp 10",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.015,
       "segments": 2
      }
@@ -46974,7 +46974,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T011 Post Foot 11",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.015,
       "segments": 2
      }
@@ -47042,7 +47042,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T011 Post Arm 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -47082,7 +47082,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T011 Lamp 14",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.015,
       "segments": 2
      }
@@ -47141,7 +47141,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T051 Post Foot 7",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.015,
       "segments": 2
      }
@@ -47209,7 +47209,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T051 Post Arm 9",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -47249,7 +47249,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T051 Lamp 10",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.015,
       "segments": 2
      }
@@ -47289,7 +47289,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T051 Post Foot 11",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.015,
       "segments": 2
      }
@@ -47357,7 +47357,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T051 Post Arm 13",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.01,
       "segments": 2
      }
@@ -47397,7 +47397,7 @@
      "command": "modifier.add",
      "params": {
       "object": "T051 Lamp 14",
-      "type": "bevel",
+      "kind": "bevel",
       "width": 0.015,
       "segments": 2
      }

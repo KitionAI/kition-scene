@@ -87,7 +87,7 @@ fn main() -> Result<(), String> {
             "check-booleanError.kscene",
             scene(&[
                 ("object.addPlane", json!({ "name": "Sheet", "size": 1, "location": [0, 0, 1] })),
-                ("modifier.add", json!({ "object": "Cube", "type": "boolean", "operation": "difference", "operand": "Sheet" })),
+                ("modifier.add", json!({ "object": "Cube", "kind": "boolean", "operation": "difference", "operand": "Sheet" })),
             ])?,
         ),
         ("check-emptyMesh.kscene", scene(&[("mesh.setGeometry", json!({ "object": "Cube", "positions": [], "faces": [] }))])?),

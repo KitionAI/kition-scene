@@ -30,7 +30,7 @@ fn yes() -> bool {
 
 /// What a modifier does, and its settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ModifierKind {
     /// Mirrors the mesh across the object's local axes.
     Mirror {
@@ -398,8 +398,8 @@ const MAX_FACES: usize = 2_000_000;
 impl ModifierKind {
     /// The kind's default settings.
     pub fn default_of(kind: &str) -> Result<Self> {
-        let value = serde_json::json!({ "type": kind });
-        serde_json::from_value(value).map_err(|_| SceneError::params(format!("unknown modifier type `{kind}`")))
+        let value = serde_json::json!({ "kind": kind });
+        serde_json::from_value(value).map_err(|_| SceneError::params(format!("`kind` got `{kind}`, which is not a modifier")))
     }
 
     /// The display name, as a new modifier of this kind is called.

@@ -24,9 +24,9 @@ expected:
     compare: values
     value:
       details.objects.0.modifiers: { count: 2 }
-      details.objects.0.modifiers.0.type: bevel
+      details.objects.0.modifiers.0.kind: bevel
       details.objects.0.modifiers.0.width: { approx: 0.1, tol: 0.001 }
-      details.objects.0.modifiers.1.type: subdivision
+      details.objects.0.modifiers.1.kind: subdivision
       details.objects.0.modifiers.1.levels: 2
   - actual: out:after
     compare: values
@@ -41,12 +41,12 @@ expected:
       details.objects.2.location.0: { approx: 7.3589, tol: 0.001 }
 solution:
   - tool: scene_run
-    args: { path: scene.kscene, steps: [{ command: modifier.add, params: { object: Cube, type: subdivision, levels: 2 } }] }
+    args: { path: scene.kscene, steps: [{ command: modifier.add, params: { object: Cube, kind: subdivision, levels: 2 } }] }
   - tool: scene_run
     args:
       path: scene.kscene
       steps:
-        - { command: modifier.add, params: { object: Cube, type: bevel, width: 0.1 } }
+        - { command: modifier.add, params: { object: Cube, kind: bevel, width: 0.1 } }
         - { command: modifier.move, params: { object: Cube, index: 1, to: 0 } }
 since: "2026-11-17"
 timeout_s: 600

@@ -68,7 +68,7 @@ fn a_scene_takes_physics_particles_and_node_groups() {
     assert!(physics["objects"].as_array().is_some_and(|list| list.len() == 2), "{physics}");
     let systems = inspected["particles"].as_array().unwrap();
     assert!(systems.len() == 1 && systems[0]["object"] == named("Floor")["id"], "{systems:?}");
-    assert_eq!(named("Floor")["modifiers"][0]["type"], "geometryNodes");
+    assert_eq!(named("Floor")["modifiers"][0]["kind"], "geometryNodes");
     assert!(inspected["nodeGroups"].as_array().is_some_and(|groups| groups.iter().any(|group| group["name"] == "Lift")));
     assert!(named("Cube")["id"].is_u64());
 }
@@ -90,7 +90,7 @@ fn a_scene_takes_multiresolution_levels_face_sets_and_hiding() {
     assert_eq!(cube["mesh"]["multiresLevels"], 1, "{cube}");
     assert_eq!(cube["mesh"]["faceSets"], 1);
     assert_eq!(cube["dimensions"], before["dimensions"]);
-    assert_eq!(cube["modifiers"][0]["type"], "multires");
+    assert_eq!(cube["modifiers"][0]["kind"], "multires");
 }
 
 #[test]

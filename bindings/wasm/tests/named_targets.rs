@@ -75,7 +75,7 @@ fn edit_mode_set_geometry_writes_the_named_mesh() {
 #[test]
 fn edit_mode_modifier_add_goes_on_the_named_object() {
     let mut doc = editing_cube_with_sphere();
-    run(&mut doc, "modifier.add", json!({ "object": "Sphere", "type": "subdivision" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Sphere", "kind": "subdivision" }));
     assert_eq!(doc.scene().object_named("Sphere").unwrap().modifiers.len(), 1, "the named object gets the modifier");
     assert!(doc.scene().object_named("Cube").unwrap().modifiers.is_empty(), "the edited mesh gets none");
 }
@@ -126,7 +126,7 @@ fn edit_mode_recalculate_normals_acts_on_the_named_mesh() {
 #[test]
 fn edit_mode_naming_the_edited_mesh_acts_as_before() {
     let mut doc = editing_cube_with_sphere();
-    run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "subdivision" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "subdivision" }));
     assert_eq!(doc.scene().object_named("Cube").unwrap().modifiers.len(), 1);
     let triangle = json!({ "object": "Cube", "positions": [[0, 0, 0], [1, 0, 0], [0, 1, 0]], "faces": [[0, 1, 2]] });
     run(&mut doc, "mesh.setGeometry", triangle);
@@ -294,7 +294,7 @@ fn modifier_set_changes_an_armature_modifiers_armature() {
     let mut doc = new_doc();
     run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
     run(&mut doc, "object.addArmature", json!({ "name": "Rig2", "location": [3, 0, 0] }));
-    run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "armature", "operand": "Rig" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "armature", "operand": "Rig" }));
     let armature_of = |doc: &SceneDocument| match &doc.scene().object_named("Cube").unwrap().modifiers[0].kind {
         ModifierKind::Armature { object, .. } => *object,
         other => panic!("{other:?}"),

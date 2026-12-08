@@ -1019,7 +1019,7 @@ try {
   await run([
     ...[0, 1, 2, 3].flatMap((index) => [
       { command: 'object.addUvSphere', params: { name: `Heavy${index}`, location: [index * 2.5 - 4, 6, 1] } },
-      { command: 'modifier.add', params: { type: 'subdivision', levels: 3 } },
+      { command: 'modifier.add', params: { kind: 'subdivision', levels: 3 } },
     ]),
     { command: 'select.objects', params: { objects: ['Cube'] } },
   ])

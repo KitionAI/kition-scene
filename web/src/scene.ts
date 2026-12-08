@@ -4,7 +4,7 @@ import { physicsOf, type PhysicsInfo } from './PhysicsInfo'
 
 export type Vec3 = [number, number, number]
 
-export type Modifier = { name: string; enabled: boolean; type: string } & Record<string, unknown>
+export type Modifier = { name: string; enabled: boolean; kind: string } & Record<string, unknown>
 
 /** A constraint as inspect shows it: targets carry the object's name, angles are degrees. */
 export type Constraint = {

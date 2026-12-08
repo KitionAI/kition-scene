@@ -21,7 +21,7 @@ pub fn sculpted_rigid_cube() -> SceneDocument {
         "Sculpted.kscene",
         &[
             ("select.objects", json!({ "objects": "Cube" })),
-            ("modifier.add", json!({ "object": "Cube", "type": "subdivision", "levels": 1 })),
+            ("modifier.add", json!({ "object": "Cube", "kind": "subdivision", "levels": 1 })),
             ("modifier.apply", json!({ "object": "Cube", "index": 0 })),
             ("multires.subdivide", json!({})),
             ("mode.sculpt", json!({})),

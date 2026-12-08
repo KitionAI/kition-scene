@@ -33,7 +33,7 @@ fn scene() -> SceneDocument {
     for (name, x) in [("Left", -3), ("Right", 3)] {
         doc.execute("object.addCube", json!({ "name": name, "location": [x, 0, 0] })).unwrap();
     }
-    doc.execute("modifier.add", json!({ "object": "Cube", "type": "simpleDeform", "mode": "bend" })).unwrap();
+    doc.execute("modifier.add", json!({ "object": "Cube", "kind": "simpleDeform", "mode": "bend" })).unwrap();
     doc.execute("frame.range", json!({ "start": 1, "end": 120, "fps": 24 })).unwrap();
     doc.execute("animation.insertKey", json!({ "objects": "Light", "properties": ["power"], "frame": 1 })).unwrap();
     doc.execute("animation.insertKey", json!({ "objects": "Light", "properties": ["power"], "frame": 25 })).unwrap();

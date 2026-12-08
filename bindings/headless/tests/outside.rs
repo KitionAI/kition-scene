@@ -355,7 +355,7 @@ async fn s7a_a_write_by_a_name_another_object_took_is_refused() {
         let names = ids_by_name(&details);
         let (c2, c3) = (names["C2"], names["C3"]);
         if how == "the file, cubes told apart" {
-            f.ok("run", json!({ "steps": [{ "command": "modifier.add", "params": { "object": c2, "type": "bevel" } }] })).await;
+            f.ok("run", json!({ "steps": [{ "command": "modifier.add", "params": { "object": c2, "kind": "bevel" } }] })).await;
         }
         let (_, basis) = f.inspect().await;
         if how == "another agent" {
@@ -388,8 +388,8 @@ async fn s7b_a_write_by_a_modifier_index_after_a_reorder_is_refused() {
     f.ok(
         "run",
         json!({ "steps": [
-            { "command": "modifier.add", "params": { "object": mine, "type": "bevel", "width": 0.1 } },
-            { "command": "modifier.add", "params": { "object": mine, "type": "subdivision", "levels": 1 } },
+            { "command": "modifier.add", "params": { "object": mine, "kind": "bevel", "width": 0.1 } },
+            { "command": "modifier.add", "params": { "object": mine, "kind": "subdivision", "levels": 1 } },
         ] }),
     )
     .await;
@@ -653,7 +653,7 @@ async fn fifty_rounds_of_mixed_editing() {
         doc.execute("material.assign", json!({ "material": "Shared", "objects": all })).unwrap();
         // The target is C11's child (its world place unchanged), for `MoveParent`.
         doc.execute("object.parent", json!({ "objects": [format!("C{MINE}")], "parent": format!("C{}", N - 1) })).unwrap();
-        doc.execute("modifier.add", json!({ "object": format!("C{MINE}"), "type": "bevel", "width": 0.1 })).unwrap();
+        doc.execute("modifier.add", json!({ "object": format!("C{MINE}"), "kind": "bevel", "width": 0.1 })).unwrap();
         // The session selects nothing: a reread that deletes a selected object is refused by name
         // (kition-sdk call-context.md, "Session Continuity On Reread"), and `DeleteOther` may
         // delete the object the setup left selected.
@@ -702,7 +702,7 @@ async fn fifty_rounds_of_mixed_editing() {
             }
             Theirs::RotateTarget => vec![("object.rotate", json!({ "objects": [mine], "axis": "z", "angle": 30 }))],
             Theirs::InsertModifierAbove => vec![
-                ("modifier.add", json!({ "object": mine, "type": "solidify", "thickness": 0.05 })),
+                ("modifier.add", json!({ "object": mine, "kind": "solidify", "thickness": 0.05 })),
                 ("modifier.move", json!({ "object": mine, "index": 1, "to": 0 })),
             ],
         };

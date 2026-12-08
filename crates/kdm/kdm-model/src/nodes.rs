@@ -522,7 +522,7 @@ pub fn repair(tx: &mut Tx<'_>) -> KdmResult<bool> {
     // Modifiers naming a group that is gone (or a compositing group) let go of it.
     for id in tx.list_items(&root, "objects")? {
         for (record, mut modifier) in held::entries(tx, &id, "modifiers", &held::MODIFIER)? {
-            if modifier.get("type").and_then(Value::as_str) == Some("geometryNodes")
+            if modifier.get("kind").and_then(Value::as_str) == Some("geometryNodes")
                 && let Some(group) = modifier.get("group").and_then(Value::as_u64)
                 && !geometry_keys.contains(&group)
                 && let Some(map) = modifier.as_object_mut()

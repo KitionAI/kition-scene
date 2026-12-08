@@ -87,8 +87,8 @@ pub fn fixture() -> (SceneDocument, Vec<(&'static str, u64)>) {
     let glass = id(&ex("material.new", json!({ "name": "Glass", "assign": false })), "material");
     ex("material.assign", json!({ "material": mat, "objects": [cube] }));
     ex("material.assign", json!({ "material": glass, "objects": [ball] }));
-    ex("modifier.add", json!({ "object": cube, "type": "bevel" }));
-    ex("modifier.add", json!({ "object": cube, "type": "solidify" }));
+    ex("modifier.add", json!({ "object": cube, "kind": "bevel" }));
+    ex("modifier.add", json!({ "object": cube, "kind": "solidify" }));
     let made = ex("node.newGroup", json!({ "name": "G" }));
     let (g, g_in, g_out) = (id(&made, "group"), id(&made, "input"), id(&made, "output"));
     let made = ex("compositor.new", json!({}));
@@ -274,7 +274,7 @@ const EDIT_MODE: &[Row] = &[
     r("mesh.recalculateNormals", r##"{}"##, "mode", &[("$Cube", "mesh", "-")]),
     r("mesh.setGeometry", r##"{"positions": [[0, 0, 0], [1, 0, 0], [0, 1, 0]], "faces": [[0, 1, 2]]}"##, "mode", &[("$Cube", "mesh", "-")]),
     // modifier.add: the edited mesh (`object` ignored); its modifiers' names only made unique.
-    r("modifier.add", r##"{"type": "bevel"}"##, "mode", &[("$Cube", "-", "-")]),
+    r("modifier.add", r##"{"kind": "bevel"}"##, "mode", &[("$Cube", "-", "-")]),
     // The edit selection's vertices by index.
     r("vertexGroup.assign", r##"{"name": "G1", "weight": 0.5}"##, "mode", &[("$Cube", "~topology", "-")]),
     r("vertexGroup.unassign", r##"{"name": "G1"}"##, "mode", &[("$Cube", "~topology", "-")]),
@@ -2295,17 +2295,17 @@ const ROWS: &[Row] = &[
     // ---- reading 7 ----
     // modifier.add: object = id-or-name else the active mesh (the edit-mode path, which ignores `object`, cannot be set up: no row); appends a modifier; operand/group stored by id, kind checks only refuse (the session rows run on its fixture: [`FIXTURES`].)
     // was: {$Cube kind,modifiers/-}
-    r("modifier.add", r##"{"object": "$Cube", "type": "subdivision"}"##, "", &[("$Cube", "-", "-")]),
+    r("modifier.add", r##"{"object": "$Cube", "kind": "subdivision"}"##, "", &[("$Cube", "-", "-")]),
     // was: {$Cube kind,modifiers,name/-}
-    r("modifier.add", r##"{"object": "Cube", "type": "subdivision"}"##, "", &[("$Cube", "name", "-")]),
+    r("modifier.add", r##"{"object": "Cube", "kind": "subdivision"}"##, "", &[("$Cube", "name", "-")]),
     // was: {}
-    r("modifier.add", r##"{"type": "subdivision"}"##, "selection", &[("$Cube", "-", "-")]),
+    r("modifier.add", r##"{"kind": "subdivision"}"##, "selection", &[("$Cube", "-", "-")]),
     // was: {$Ball */*, $Cube kind,modifiers/-}
-    r("modifier.add", r##"{"object": "$Cube", "type": "boolean", "operand": "$Ball"}"##, "", &[("$Cube", "-", "-"), ("$Ball", "-", "-")]),
+    r("modifier.add", r##"{"object": "$Cube", "kind": "boolean", "operand": "$Ball"}"##, "", &[("$Cube", "-", "-"), ("$Ball", "-", "-")]),
     // was: {$Ball */*, $Cube kind,modifiers/-}
-    r("modifier.add", r##"{"object": "$Cube", "type": "boolean", "operand": "Ball"}"##, "", &[("$Cube", "-", "-"), ("$Ball", "name", "-")]),
+    r("modifier.add", r##"{"object": "$Cube", "kind": "boolean", "operand": "Ball"}"##, "", &[("$Cube", "-", "-"), ("$Ball", "name", "-")]),
     // was: {$Cube kind,modifiers/-, $G */*}
-    r("modifier.add", r##"{"object": "$Cube", "type": "geometryNodes", "group": "$G"}"##, "", &[("$Cube", "-", "-"), ("$G", "-", "-")]),
+    r("modifier.add", r##"{"object": "$Cube", "kind": "geometryNodes", "group": "$G"}"##, "", &[("$Cube", "-", "-"), ("$G", "-", "-")]),
     // modifier.set: object = id-or-name else the active object; modifier = index into modifiers or the first with that name; settings merge into that modifier's kind
     r("modifier.set", r##"{"object": "$Cube", "index": 0, "width": 0.2}"##, "", &[("$Cube", "modifiers.0", "-")]),
     r("modifier.set", r##"{"object": "Cube", "index": 0, "width": 0.2}"##, "", &[("$Cube", "modifiers.0,name", "-")]),

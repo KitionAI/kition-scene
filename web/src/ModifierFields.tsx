@@ -210,7 +210,7 @@ function ArmatureFields({ object, modifier, index }: Props) {
 /** The fields of the Armature, Shrinkwrap, Lattice, and Decimate modifiers (`null` for other
  * kinds). */
 export function moreModifierFields(props: Props): ReactNode {
-  switch (props.modifier.type) {
+  switch (props.modifier.kind) {
     case 'armature':
       return <ArmatureFields {...props} />
     case 'shrinkwrap':

@@ -95,7 +95,7 @@ fn edit_mode_extrudes_insets_and_cuts() {
     run(&mut doc, "mesh.loopCut", json!({ "edge": [0, 1] }));
     assert!(doc.check().is_empty(), "{:?}", doc.check());
     run(&mut doc, "mode.set", json!({ "mode": "object" }));
-    run(&mut doc, "modifier.add", json!({ "type": "subdivision", "levels": 2 }));
+    run(&mut doc, "modifier.add", json!({ "kind": "subdivision", "levels": 2 }));
     let cube = &doc.inspect().unwrap()["objects"][0];
     assert!(cube["mesh"]["evaluated"]["faces"].as_u64().unwrap() > cube["mesh"]["faces"].as_u64().unwrap() * 10);
     run(&mut doc, "modifier.apply", json!({ "index": 0 }));
@@ -112,7 +112,7 @@ fn bad_input_is_refused_and_changes_nothing() {
         ("object.transform", json!({ "objects": "Nope", "location": [0, 0, 0] })),
         ("object.parent", json!({ "objects": ["Cube"], "parent": "Cube" })),
         ("mesh.extrude", json!({})),
-        ("modifier.add", json!({ "objects": "Cube", "type": "explode" })),
+        ("modifier.add", json!({ "objects": "Cube", "kind": "explode" })),
         ("mesh.setGeometry", json!({ "object": "Cube", "positions": [[0, 0, 0]], "faces": [[0, 1, 2]] })),
         ("file.import", json!({ "base64": "AAAA", "format": "glb" })),
         ("render.set", json!({ "width": 0 })),
@@ -154,14 +154,14 @@ fn bevel_boolean_and_screw_through_commands() {
     run(&mut doc, "mode.set", json!({ "mode": "object" }));
 
     run(&mut doc, "object.addCube", json!({ "name": "Cutter", "location": [1, 1, 1] }));
-    let added = run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "boolean", "operand": "Cutter" }));
+    let added = run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "boolean", "operand": "Cutter" }));
     assert_eq!(added["object"], doc.inspect().unwrap()["objects"][0]["id"]);
     let cube = doc.inspect().unwrap()["objects"][0].clone();
     assert_eq!(cube["modifiers"][0]["operand"], doc.inspect().unwrap()["objects"][3]["id"]);
     assert_eq!(cube["mesh"]["evaluated"]["vertices"], 14, "{cube}");
-    assert!(doc.execute("modifier.add", json!({ "object": "Cube", "type": "boolean", "operand": "Cube" })).is_err());
+    assert!(doc.execute("modifier.add", json!({ "object": "Cube", "kind": "boolean", "operand": "Cube" })).is_err());
 
-    run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "bevel", "angleLimit": 45, "segments": 2 }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "bevel", "angleLimit": 45, "segments": 2 }));
     assert_eq!(doc.inspect().unwrap()["objects"][0]["modifiers"][1]["angleLimit"], 45.0);
     run(&mut doc, "modifier.set", json!({ "object": "Cube", "index": 1, "angleLimit": 60 }));
     assert_eq!(doc.inspect().unwrap()["objects"][0]["modifiers"][1]["angleLimit"], 60.0);
@@ -172,7 +172,7 @@ fn a_boolean_that_cannot_be_made_warns_is_reported_and_is_not_applied() {
     let mut doc = SceneDocument::open("t.kscene", &starter()).unwrap();
     // A plane bounds no solid: the boolean cannot be made and leaves the cube as it is.
     run(&mut doc, "object.addPlane", json!({ "name": "Sheet", "size": 1, "location": [0, 0, 1] }));
-    let added = run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "boolean", "operand": "Sheet" }));
+    let added = run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "boolean", "operand": "Sheet" }));
     let warning = added["warning"].as_str().unwrap_or_else(|| panic!("no warning: {added}"));
     assert!(warning.contains("Cube's boolean cannot be made") && warning.contains("the operand Sheet is not a closed solid"), "{warning}");
     let cube = doc.inspect().unwrap()["objects"][0].clone();

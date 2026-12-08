@@ -54,7 +54,7 @@ fn keys_change_with_geometry_but_not_with_moves_or_views() {
     assert_eq!(object(&moved, cube)["key"], key, "a move keeps the geometry");
     assert_ne!(object(&moved, cube)["world"], object(&first, cube)["world"]);
     assert_ne!(moved["viewMatrix"], first["viewMatrix"]);
-    run(&mut doc, "modifier.add", json!({ "type": "subdivision" }));
+    run(&mut doc, "modifier.add", json!({ "kind": "subdivision" }));
     assert_ne!(object(&doc.gl_scene(), cube)["key"], key, "a modifier changes the geometry");
 }
 
@@ -178,7 +178,7 @@ fn sculpt_mode_paints_clay_masks_face_sets_and_hides_faces_on_the_gpu() {
 fn a_multiresolution_level_is_drawn_in_place_of_the_mesh() {
     let mut doc = doc();
     run(&mut doc, "select.objects", json!({ "objects": "Cube" }));
-    run(&mut doc, "modifier.add", json!({ "type": "multires" }));
+    run(&mut doc, "modifier.add", json!({ "kind": "multires" }));
     run(&mut doc, "mode.sculpt", json!({ "on": true }));
     let base = doc.gl_scene();
     let cube = base["objects"][0]["id"].as_u64().unwrap() as u32;

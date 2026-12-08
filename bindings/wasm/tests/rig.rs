@@ -42,7 +42,7 @@ fn an_armature_is_built_bound_and_posed() {
     assert_eq!(bones[1]["tail"], json!([0.0, 0.0, 2.0]));
     let column = object(&inspected, "Column");
     assert_eq!(column["parent"], object(&inspected, "Armature")["id"]);
-    assert_eq!(column["modifiers"][0]["type"], "armature");
+    assert_eq!(column["modifiers"][0]["kind"], "armature");
     assert_eq!(column["vertexGroups"].as_array().unwrap().len(), 2);
 
     // Pose the upper bone and key it on two frames.

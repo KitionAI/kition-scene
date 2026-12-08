@@ -656,7 +656,7 @@ function ModifierCard({ object, info, modifier, index, count }: { object: SceneO
     </Row>
   )
   let fields: ReactNode = null
-  switch (modifier.type) {
+  switch (modifier.kind) {
     case 'mirror': {
       const axes = (modifier.axes as boolean[] | undefined) ?? [true, false, false]
       fields = (
@@ -859,7 +859,7 @@ function ModifiersSection({ object, info }: { object: SceneObject; info: SceneIn
           trigger={({ open, toggle }) => <IconButton icon={PlusIcon} label={p('Add Modifier')} aria-expanded={open} disabled={readOnly || info.mode === 'edit'} onClick={toggle} data-testid="scene-add-modifier" />}
         >
           {MODIFIER_TYPES.map(([type, label]) => (
-            <MenuItem key={type} label={p(label)} onSelect={() => run('modifier.add', { object: object.id, type })} testId={`scene-add-modifier-${type}`} />
+            <MenuItem key={type} label={p(label)} onSelect={() => run('modifier.add', { object: object.id, kind: type })} testId={`scene-add-modifier-${type}`} />
           ))}
         </MenuButton>
       }

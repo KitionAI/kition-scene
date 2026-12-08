@@ -121,15 +121,15 @@ fn proportional_editing_pulls_neighbours() {
 #[test]
 fn the_new_modifiers_take_degrees_and_check_ranges() {
     let mut doc = doc();
-    run(&mut doc, "modifier.add", json!({ "object": "Cube", "type": "simpleDeform", "mode": "bend", "axis": "z", "angle": 60 }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "simpleDeform", "mode": "bend", "axis": "z", "angle": 60 }));
     let cube = &doc.inspect().unwrap()["objects"][0];
     assert_eq!(cube["modifiers"][0]["angle"], 60.0);
     for kind in ["displace", "decimate", "wireframe", "cast"] {
-        run(&mut doc, "modifier.add", json!({ "type": kind }));
+        run(&mut doc, "modifier.add", json!({ "kind": kind }));
     }
     assert_eq!(doc.inspect().unwrap()["objects"][0]["modifiers"].as_array().unwrap().len(), 5);
-    assert!(doc.execute("modifier.add", json!({ "type": "decimate", "ratio": 3 })).is_err());
-    assert!(doc.execute("modifier.add", json!({ "type": "simpleDeform", "limits": [0.9, 0.1] })).is_err());
+    assert!(doc.execute("modifier.add", json!({ "kind": "decimate", "ratio": 3 })).is_err());
+    assert!(doc.execute("modifier.add", json!({ "kind": "simpleDeform", "limits": [0.9, 0.1] })).is_err());
 }
 
 #[test]

@@ -582,8 +582,8 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
             "start": timeline.start,
             "end": timeline.end,
             "fps": short(timeline.fps),
-            "selectedKeyFrames": scene.key_frames(&keyed).into_iter().map(round).collect::<Vec<_>>(),
-            "keyFrames": scene.key_frames(&[]).into_iter().map(round).collect::<Vec<_>>(),
+            "selectedKeyFrames": scene.key_frames(&keyed).into_iter().map(short).collect::<Vec<_>>(),
+            "keyFrames": scene.key_frames(&[]).into_iter().map(short).collect::<Vec<_>>(),
             "channels": channels,
         }),
     );

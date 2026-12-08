@@ -1471,7 +1471,7 @@ pub fn cancel(doc: &mut SceneDocument) -> bool {
     true
 }
 
-fn constraint_json(scene: &kition_scene_model::Scene, constraint: &Constraint) -> Value {
+fn constraint_json(constraint: &Constraint) -> Value {
     let mut value = serde_json::to_value(constraint).unwrap_or(Value::Null);
     if let Some(fields) = value.as_object_mut() {
         for key in ["target", "pole"] {
@@ -1559,19 +1559,14 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
             let Ok(object) = doc.scene.object(id) else { continue };
             let Some(map) = entry.as_object_mut() else { continue };
             if !object.constraints.is_empty() {
-                map.insert(
-                    "constraints".into(),
-                    Value::Array(object.constraints.iter().map(|constraint| constraint_json(&doc.scene, constraint)).collect()),
-                );
+                map.insert("constraints".into(), Value::Array(object.constraints.iter().map(constraint_json).collect()));
             }
             if let ObjectData::Armature(armature) = &object.data {
                 let constrained: serde_json::Map<String, Value> = armature
                     .bones
                     .iter()
                     .filter(|bone| !bone.constraints.is_empty())
-                    .map(|bone| {
-                        (bone.name.clone(), Value::Array(bone.constraints.iter().map(|constraint| constraint_json(&doc.scene, constraint)).collect()))
-                    })
+                    .map(|bone| (bone.name.clone(), Value::Array(bone.constraints.iter().map(constraint_json).collect())))
                     .collect();
                 if !constrained.is_empty() {
                     map.insert("boneConstraints".into(), Value::Object(constrained));

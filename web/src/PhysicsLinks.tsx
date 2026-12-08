@@ -134,7 +134,7 @@ export function ConstraintBlock({ object, constraint, info }: { object: SceneObj
                 {constraint[enabled] ? (
                   <>
                     <Row label={t('physicsTargetVelocity')}>
-                      <NumberInput label={t('physicsTargetVelocity')} value={constraint[velocity]} min={-1e5} max={1e5} step={0.1} unit={drive === 'linear' ? 'm/s' : '°/s'} onCommit={(value) => set({ [velocity]: value })} testId={`scene-constraint-${velocity}`} />
+                      <NumberInput label={t('physicsTargetVelocity')} value={constraint[velocity]} min={drive === 'linear' ? -1e5 : -5729578} max={drive === 'linear' ? 1e5 : 5729578} step={0.1} unit={drive === 'linear' ? 'm/s' : '°/s'} onCommit={(value) => set({ [velocity]: value })} testId={`scene-constraint-${velocity}`} />
                     </Row>
                     <Row label={t('physicsMaxImpulse')}>
                       <NumberInput label={t('physicsMaxImpulse')} value={constraint[impulse]} min={0} max={1e9} step={0.1} onCommit={(value) => set({ [impulse]: value })} testId={`scene-constraint-${impulse}`} />

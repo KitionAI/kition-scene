@@ -90,7 +90,7 @@ function RigidBodyBlock({ object, body }: { object: SceneObject; body: RigidBody
                 <Checkbox label={t('physicsStartAsleep')} checked={body.startDeactivated} disabled={readOnly} onChange={(startDeactivated) => set({ startDeactivated })} testId="scene-rigid-asleep" />
               </Row>
               {number(t('physicsSleepSpeed'), 'deactivateLinear', body.deactivateLinear, 0, 1000, 0.05, 'm/s')}
-              {number(t('physicsSleepSpin'), 'deactivateAngular', body.deactivateAngular, 0, 1000, 1, '°/s')}
+              {number(t('physicsSleepSpin'), 'deactivateAngular', body.deactivateAngular, 0, 57295.78, 1, '°/s')}
             </>
           ) : null}
         </>

@@ -432,9 +432,9 @@ create an empty for their constraint, and use
 [`physics.constraint.add`](/kits/scene/commands/physics.constraint.add/)
 `{objects, kind: "motor", object1, object2}`. The Physics panel shows the same settings. Turn on
 `linearMotor` and/or `angularMotor` with [`physics.constraint.set`](/kits/scene/commands/physics.constraint.set/);
-both drives start off. Set `linearTargetVelocity` in m/s and `angularTargetVelocity` in rad/s, plus
-their `linearMaxImpulse` and `angularMaxImpulse`. Both target velocities and both impulses default
-to 1. A positive velocity drives the first body relative to the second along or about the
+both drives start off. Set `linearTargetVelocity` in m/s and `angularTargetVelocity` in degrees per
+second, plus their `linearMaxImpulse` and `angularMaxImpulse`. The linear target velocity and both
+impulses default to 1, the angular target velocity to 57.29578 (one radian a second). A positive velocity drives the first body relative to the second along or about the
 constraint's X axis. A motor leaves the other axes free; another constraint can guide the motion.
 
 Use [`physics.bake`](/kits/scene/commands/physics.bake/) to simulate, then

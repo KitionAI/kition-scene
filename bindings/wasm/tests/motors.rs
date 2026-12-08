@@ -39,7 +39,7 @@ fn motor_commands_are_described_typed_and_mutating() {
         assert!(command.mutates);
         assert!(!command.description.is_empty());
         let schema = command.schema.unwrap();
-        let params = json!({"kind":"motor", "linearMotor":true,"angularMotor":false,"linearTargetVelocity":-2,"angularTargetVelocity":3,"linearMaxImpulse":4,"angularMaxImpulse":5});
+        let params = json!({"kind":"motor", "linearMotor":true,"angularMotor":false,"linearTargetVelocity":-2,"angularTargetVelocity":171.88734,"linearMaxImpulse":4,"angularMaxImpulse":5});
         kition_kit::schema::check_params(&schema, params.as_object().unwrap()).unwrap();
         for key in ["linearMotor", "angularMotor", "linearTargetVelocity", "angularTargetVelocity", "linearMaxImpulse", "angularMaxImpulse"] {
             assert!(schema[key].is_object(), "{key}");
@@ -56,7 +56,7 @@ fn motor_settings_undo_redo_and_reopen_then_rebake() {
     run(
         &mut doc,
         "physics.constraint.set",
-        json!({"objects":"Motor", "linearMotor":true,"angularMotor":true,"linearTargetVelocity":-2,"angularTargetVelocity":-1,"linearMaxImpulse":100,"angularMaxImpulse":10}),
+        json!({"objects":"Motor", "linearMotor":true,"angularMotor":true,"linearTargetVelocity":-2,"angularTargetVelocity":-57.29578,"linearMaxImpulse":100,"angularMaxImpulse":10}),
     );
     let driven = settings(&doc);
     run(&mut doc, "edit.undo", json!({}));
@@ -118,7 +118,7 @@ fn a_sculpted_rigid_body_takes_motor_settings_without_new_kdm_fields() {
     run(
         &mut doc,
         "physics.constraint.add",
-        json!({"kind":"motor","object1":"Anchor","object2":"Cube","linearMotor":true,"angularMotor":true,"linearTargetVelocity":-3,"angularTargetVelocity":2,"linearMaxImpulse":1,"angularMaxImpulse":0.5}),
+        json!({"kind":"motor","object1":"Anchor","object2":"Cube","linearMotor":true,"angularMotor":true,"linearTargetVelocity":-3,"angularTargetVelocity":114.59156,"linearMaxImpulse":1,"angularMaxImpulse":0.5}),
     );
     let driven = settings(&doc);
     run(&mut doc, "edit.undo", json!({}));

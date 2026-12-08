@@ -398,10 +398,12 @@ impl RigidConstraint {
         if !(self.spring_damping.is_finite() && (0.0..=1.0e6).contains(&self.spring_damping)) {
             return Err(SceneError::params("spring damping must be between 0 and 1000000"));
         }
-        for velocity in [self.linear_target_velocity, self.angular_target_velocity] {
-            if !velocity.is_finite() || velocity.abs() > 1.0e5 {
-                return Err(SceneError::params("motor target velocity must be finite and between -100000 and 100000"));
-            }
+        if !self.linear_target_velocity.is_finite() || self.linear_target_velocity.abs() > 1.0e5 {
+            return Err(SceneError::params("the motor's linear target velocity must be finite and between -100000 and 100000 m/s"));
+        }
+        // 100000 radians per second, in the degrees per second it is stored in.
+        if !self.angular_target_velocity.is_finite() || self.angular_target_velocity.abs() > 5_729_578.0 {
+            return Err(SceneError::params("the motor's angular target velocity must be finite and between -5729578 and 5729578 degrees per second"));
         }
         for impulse in [self.linear_max_impulse, self.angular_max_impulse] {
             if !impulse.is_finite() || !(0.0..=1.0e9).contains(&impulse) {
@@ -476,7 +478,8 @@ impl ObjectPhysics {
             finite_in("angular damping", body.angular_damping, 0.0, 1.0)?;
             finite_in("margin", body.margin, 0.0, 1.0)?;
             finite_in("deactivation linear velocity", body.deactivate_linear, 0.0, 1000.0)?;
-            finite_in("deactivation angular velocity", body.deactivate_angular, 0.0, 1000.0)?;
+            // 1000 radians per second, in the degrees per second it is stored in.
+            finite_in("deactivation angular velocity", body.deactivate_angular, 0.0, 57_295.78)?;
         }
         if let Some(cloth) = &self.cloth {
             cloth.effector_weights.check()?;

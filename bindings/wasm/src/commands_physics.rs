@@ -208,7 +208,7 @@ fn constraint_fields() -> Vec<(&'static str, Value)> {
         ("linearTargetVelocity", s::quantity("Motor: body 1 relative to body 2 in m/s, -100000 to 100000 (default 1)", "mPerSecond")),
         (
             "angularTargetVelocity",
-            s::quantity("Motor: body 1 relative to body 2 in degrees per second, -100000 to 100000 (default 57.29578)", "degPerSecond"),
+            s::quantity("Motor: body 1 relative to body 2 in degrees per second, -5729578 to 5729578 (default 57.29578)", "degPerSecond"),
         ),
         ("linearMaxImpulse", s::number("Motor: maximum linear impulse control, 0 to 1000000000 (default 1); step impulse is value times seconds")),
         ("angularMaxImpulse", s::number("Motor: maximum angular impulse control, 0 to 1000000000 (default 1); step impulse is value times seconds")),

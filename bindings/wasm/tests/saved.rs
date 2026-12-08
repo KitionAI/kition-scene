@@ -95,7 +95,7 @@ fn steps() -> Vec<(&'static str, Value)> {
         ("object.translate", json!({ "objects": ["Ball"], "offset": [0.5, 0.0, 0.25] })),
         ("animation.insertKey", json!({ "objects": ["Ball"], "properties": ["location"], "frame": 30 })),
         ("light.set", json!({ "object": "Light", "power": 750.5, "color": [1.0, 0.9, 0.8] })),
-        ("camera.set", json!({ "object": "Camera", "lens": 35.5, "fStop": 1.8, "depthOfField": true })),
+        ("camera.set", json!({ "object": "Camera", "lens": 35.5, "dof": { "fStop": 1.8, "enabled": true } })),
         ("object.addText", json!({ "name": "Title", "text": "Hello", "location": [0, 0, 2.5] })),
         ("object.addCurveBezier", json!({ "name": "Path", "location": [1, 1, 0] })),
         ("object.addArmature", json!({ "name": "Rig", "location": [0, -2, 0] })),

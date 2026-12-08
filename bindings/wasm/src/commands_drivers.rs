@@ -46,8 +46,6 @@ const ACTIONS: &[&str] = &["Object", "Animation", "Actions"];
 
 const PROPERTIES: &[&str] =
     &["location", "rotation", "scale", "hidden", "power", "color", "lens", "baseColor", "boneLocation", "boneRotation", "boneScale", "shapeKey"];
-const CHANNELS: &[&str] =
-    &["locationX", "locationY", "locationZ", "rotationX", "rotationY", "rotationZ", "scaleX", "scaleY", "scaleZ", "scaleAverage"];
 
 fn driven_fields() -> Vec<(&'static str, Value)> {
     vec![
@@ -79,11 +77,32 @@ fn driver_fields() -> Vec<(&'static str, Value)> {
         ),
         (
             "variables",
-            json!({ "type": "array", "items": { "type": "object", "additionalProperties": true, "properties": {
-                "object": s::object("The source object by id or name"),
-                "a": s::object("The first source object by id or name"),
-                "b": s::object("The second source object by id or name")
-            } }, "description": "The variables, replacing any: { name, kind: singleProperty, object, property, index, bone?, shapeKey? } | { name, kind: transform, object, bone?, channel: locationX..scaleZ or scaleAverage, space: world, transform, or local } | { name, kind: distance or rotationDifference, a, aBone?, b, bBone? }" }),
+            json!({ "type": "array", "items": { "type": "object", "properties": {
+                "name": s::string("The variable's name, as the expression uses it"),
+                "kind": s::choice("What the variable reads", &["singleProperty", "transform", "distance", "rotationDifference"]),
+                "target": { "oneOf": [
+                    { "type": "integer", "description": "singleProperty: the object's id (a material's id for a material's property)" },
+                    { "type": "string", "description": "singleProperty: the object's (or material's) name" },
+                    { "type": "object", "description": "transform: the object (its id or name) and, for an armature, a bone", "properties": {
+                        "object": s::object("The source object by id or name"),
+                        "bone": s::string("A bone's name")
+                    } }
+                ], "description": "singleProperty: the object (or, for a material's property, the material) by id or name; transform: {object, bone?}" },
+                "property": s::string("singleProperty: the property read (location, rotation, scale, baseColor, ...)"),
+                "index": s::integer("singleProperty: the component, from 0"),
+                "path": s::string("singleProperty: the bone or the shape key whose property it reads"),
+                "channel": s::choice("transform: the channel read", &["location", "rotation", "scale"]),
+                "axis": s::integer("transform: 0 (x), 1 (y), 2 (z), or for scale 3, the average of the three"),
+                "space": s::choice("transform: the space it is read in", &["world", "transform", "local"]),
+                "a": { "type": "object", "description": "distance and rotationDifference: the first object and, for an armature, a bone", "properties": {
+                    "object": s::object("The first source object by id or name"),
+                    "bone": s::string("A bone's name")
+                } },
+                "b": { "type": "object", "description": "distance and rotationDifference: the second object and, for an armature, a bone", "properties": {
+                    "object": s::object("The second source object by id or name"),
+                    "bone": s::string("A bone's name")
+                } }
+            } }, "description": "The variables, replacing any, as inspect reads them: { name, kind: singleProperty, target?, property, index, path? } | { name, kind: transform, target?: {object, bone?}, channel, axis, space } | { name, kind: distance or rotationDifference, a?: {object, bone?}, b?: {object, bone?} }" }),
         ),
     ]
 }
@@ -320,53 +339,79 @@ fn driven(doc: &SceneDocument, params: &Value) -> Result<Vec<(Id, Property, u8, 
     Ok(indices.into_iter().map(|index| (target, property, index, path.clone())).collect())
 }
 
-fn target_from(doc: &SceneDocument, item: &Value, object_key: &str, bone_key: &str) -> Result<Option<Target>, String> {
-    let Some(value) = item.get(object_key).filter(|value| !value.is_null()) else { return Ok(None) };
-    let object = params::resolve(&doc.scene, value)?;
-    let bone = item.get(bone_key).and_then(Value::as_str).map(str::to_string);
+/// A variable's `key` as stored, `{object, bone?}` (the object by id or name).
+fn target_from(doc: &SceneDocument, item: &Value, key: &str) -> Result<Option<Target>, String> {
+    let Some(value) = item.get(key).filter(|value| !value.is_null()) else { return Ok(None) };
+    let shape = || format!("give {{\"object\": <id or name>, \"bone\"?: <name>}}");
+    let Value::Object(fields) = value else { return Err(bad(format!("a variable's `{key}` got {value}: {}", shape()))) };
+    if let Some(other) = fields.keys().find(|member| !matches!(member.as_str(), "object" | "bone")) {
+        return Err(bad(format!("a variable's `{key}` has no member `{other}`: {}", shape())));
+    }
+    let object = params::resolve(&doc.scene, fields.get("object").ok_or_else(|| bad(format!("a variable's `{key}` needs `object`: {}", shape())))?)?;
+    let bone = match fields.get("bone") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(name)) => Some(name.clone()),
+        Some(other) => return Err(bad(format!("a variable's `{key}.bone` got {other}: give a bone's name"))),
+    };
     if let Some(name) = &bone {
-        let armature = kition_scene_model::armature::armature_of(&doc.scene, object).ok_or_else(|| bad(format!("`{bone_key}` needs an armature")))?;
+        let armature = kition_scene_model::armature::armature_of(&doc.scene, object).ok_or_else(|| bad(format!("`{key}.bone` needs an armature")))?;
         armature.bone(name).ok_or_else(|| format!("not-found: no bone {name}"))?;
     }
     Ok(Some(Target { object, bone }))
 }
 
+/// A variable as stored and as inspect reads it, with its objects by id or name.
 fn variable_from(doc: &SceneDocument, item: &Value) -> Result<Variable, String> {
     let name = item.get("name").and_then(Value::as_str).unwrap_or("var").to_string();
-    let source = match item.get("kind").and_then(Value::as_str).unwrap_or("singleProperty") {
+    let kind = item.get("kind").and_then(Value::as_str).unwrap_or("singleProperty");
+    let members: &[&str] = match kind {
+        "singleProperty" => &["name", "kind", "target", "property", "index", "path"],
+        "transform" => &["name", "kind", "target", "channel", "axis", "space"],
+        "distance" | "rotationDifference" => &["name", "kind", "a", "b"],
+        other => return Err(bad(format!("a variable's `kind` got `{other}`: it is one of singleProperty, transform, distance, rotationDifference"))),
+    };
+    if let Some(other) = item.as_object().and_then(|fields| fields.keys().find(|member| !members.contains(&member.as_str()))) {
+        return Err(bad(format!("a {kind} variable has no member `{other}`: its members are {}", members.join(", "))));
+    }
+    let source = match kind {
         "singleProperty" => {
             let property = property_of(item.get("property").and_then(Value::as_str).unwrap_or("location"))?;
-            let path = item.get("bone").or_else(|| item.get("shapeKey")).and_then(Value::as_str).unwrap_or_default().to_string();
-            let mut target = item.get("object").filter(|value| !value.is_null()).map(|value| params::resolve(&doc.scene, value)).transpose()?;
-            if property.on_material() {
-                target = target.and_then(|object| doc.scene.object(object).ok()).and_then(|object| object.material);
-            }
+            let path = item.get("path").and_then(Value::as_str).unwrap_or_default().to_string();
+            let target = match item.get("target").filter(|value| !value.is_null()) {
+                None => None,
+                Some(value) if property.on_material() => Some(crate::commands::material_ref_value(&doc.scene, value)?),
+                Some(value) => Some(params::resolve(&doc.scene, value)?),
+            };
             let index = item.get("index").and_then(Value::as_u64).unwrap_or(0).min(3) as u8;
             Source::SingleProperty { target, property, index, path }
         }
         "transform" => {
-            let channel = item.get("channel").and_then(Value::as_str).unwrap_or("locationX");
-            let position = CHANNELS.iter().position(|known| *known == channel).ok_or_else(|| bad(format!("unknown channel {channel}")))?;
-            let (channel, axis) = match position {
-                9 => (TransformChannel::Scale, 3),
-                _ => (
-                    [TransformChannel::Location, TransformChannel::Rotation, TransformChannel::Scale].get(position / 3).copied().unwrap_or_default(),
-                    (position % 3) as u8,
-                ),
+            let channel = match item.get("channel").and_then(Value::as_str).unwrap_or("location") {
+                "location" => TransformChannel::Location,
+                "rotation" => TransformChannel::Rotation,
+                "scale" => TransformChannel::Scale,
+                other => return Err(bad(format!("a variable's `channel` got `{other}`: it is one of location, rotation, scale"))),
+            };
+            let axis = match item.get("axis") {
+                None | Some(Value::Null) => 0,
+                Some(value) => value
+                    .as_u64()
+                    .filter(|axis| *axis < 3 || (*axis == 3 && channel == TransformChannel::Scale))
+                    .and_then(|axis| u8::try_from(axis).ok())
+                    .ok_or_else(|| bad(format!("a variable's `axis` got {value}: it is 0 (x), 1 (y), 2 (z), or 3 (the average) for scale")))?,
             };
             let space = match item.get("space").and_then(Value::as_str).unwrap_or("world") {
                 "world" => VariableSpace::World,
                 "transform" => VariableSpace::Transform,
                 "local" => VariableSpace::Local,
-                other => return Err(bad(format!("unknown space {other}"))),
+                other => return Err(bad(format!("a variable's `space` got `{other}`: it is one of world, transform, local"))),
             };
-            Source::Transform { target: target_from(doc, item, "object", "bone")?, channel, axis, space }
+            Source::Transform { target: target_from(doc, item, "target")?, channel, axis, space }
         }
-        kind @ ("distance" | "rotationDifference") => {
-            let (a, b) = (target_from(doc, item, "a", "aBone")?, target_from(doc, item, "b", "bBone")?);
+        _ => {
+            let (a, b) = (target_from(doc, item, "a")?, target_from(doc, item, "b")?);
             if kind == "distance" { Source::Distance { a, b } } else { Source::RotationDifference { a, b } }
         }
-        other => return Err(bad(format!("a variable's `kind` got `{other}`: it is one of singleProperty, transform, distance, rotationDifference"))),
     };
     Ok(Variable { name, source })
 }
@@ -736,40 +781,9 @@ fn keying_name(set: &KeyingSetRef) -> String {
     }
 }
 
-fn target_json(scene: &Scene, target: &Option<Target>) -> Value {
-    match target {
-        Some(target) => {
-            json!({ "object": target.object, "name": scene.object(target.object).map(|object| object.name.clone()).unwrap_or_default(), "bone": target.bone })
-        }
-        None => Value::Null,
-    }
-}
-
-fn variable_json(scene: &Scene, variable: &Variable) -> Value {
-    let mut value = match &variable.source {
-        Source::SingleProperty { target, property, index, path } => {
-            json!({ "kind": "singleProperty", "object": target, "property": property.name(), "index": index, "path": path })
-        }
-        Source::Transform { target, channel, axis, space } => {
-            let index = match channel {
-                TransformChannel::Location => 0,
-                TransformChannel::Rotation => 3,
-                TransformChannel::Scale => 6,
-            } + usize::from(*axis);
-            let space = match space {
-                VariableSpace::World => "world",
-                VariableSpace::Transform => "transform",
-                VariableSpace::Local => "local",
-            };
-            json!({ "kind": "transform", "target": target_json(scene, target), "channel": CHANNELS.get(index).copied().unwrap_or("locationX"), "space": space })
-        }
-        Source::Distance { a, b } => json!({ "kind": "distance", "a": target_json(scene, a), "b": target_json(scene, b) }),
-        Source::RotationDifference { a, b } => json!({ "kind": "rotationDifference", "a": target_json(scene, a), "b": target_json(scene, b) }),
-    };
-    if let Some(fields) = value.as_object_mut() {
-        fields.insert("name".into(), json!(variable.name));
-    }
-    value
+/// A variable as stored, which driver.add and driver.set take back as it is.
+fn variable_json(variable: &Variable) -> Value {
+    serde_json::to_value(variable).unwrap_or(Value::Null)
 }
 
 /// Drivers on the animation channels, actions, and keying sets in `inspect()`.
@@ -804,12 +818,14 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
                 "index": channel.index,
                 "kind": kind,
                 "expression": driver.expression,
-                "variables": driver.variables.iter().map(|variable| variable_json(scene, variable)).collect::<Vec<_>>(),
+                "variables": driver.variables.iter().map(variable_json).collect::<Vec<_>>(),
                 "value": value,
                 "error": error,
                 "mapped": !channel.keys.is_empty(),
             });
             if let Some(fields) = entry.as_object_mut() {
+                // A driver that evaluates has no `error`, one that fails no `value`.
+                fields.retain(|_, member| !member.is_null());
                 fields.insert(owner.into(), json!(channel.target));
                 if !channel.path.is_empty() {
                     fields.insert("path".into(), json!(channel.path));

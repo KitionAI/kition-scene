@@ -214,7 +214,7 @@ fn types_follow_the_command_resolver_instead_of_the_parameter_spelling() {
 fn driver_variable_references_are_marked_without_their_component_indexes() {
     let doc = SceneDocument::create("Scene.kscene", 320, 180).unwrap();
     for command in doc.commands().into_iter().filter(|command| matches!(command.id.as_str(), "driver.add" | "driver.set")) {
-        for path in ["variables[].object", "variables[].a", "variables[].b"] {
+        for path in ["variables[].target", "variables[].a.object", "variables[].b.object"] {
             assert!(command.objects.contains(&path), "{} misses {path}", command.id);
         }
         assert!(!command.objects.contains(&"variables"));

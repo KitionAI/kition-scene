@@ -531,18 +531,21 @@ static SPECS: &[Spec] = &[
             ("clipEnd", s::number("Farthest distance drawn, metres")),
             ("orthographic", s::boolean("Orthographic instead of perspective")),
             ("orthoScale", s::number("Span along the fitted frame dimension, metres")),
-            ("depthOfField", s::boolean("Blur what is out of focus in path-traced renders")),
-            ("fStop", s::number("Aperture as an f-number (2.8); smaller blurs more")),
-            ("focusDistance", s::number("Metres in front of the camera that are sharp (10)")),
-            ("blades", s::integer("The opening's blades: 0 for round (the default), 3 to 64 for a polygon")),
             (
-                "rotation",
-                s::quantity("The bokeh blades' turn (0), stored as `dof.rotation`; the camera object's own turn is object.transform's", "deg"),
-            ),
-            ("ratio", s::number("The opening's height over its width for anamorphic bokeh (1); above 1 narrows it")),
-            (
-                "focusObject",
-                json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "An object to keep in focus (an id or a name), or null for the distance" }),
+                "dof",
+                json!({
+                    "type": "object",
+                    "description": "Depth of field, as stored and as inspect reads it; the members given change, the others stay",
+                    "properties": {
+                        "enabled": s::boolean("Blur what is out of focus in path-traced renders"),
+                        "fStop": s::number("Aperture as an f-number (2.8); smaller blurs more"),
+                        "focusDistance": s::quantity("How far in front of the camera is sharp (10)", "m"),
+                        "focusObject": { "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "An object to keep in focus (its id or name), or null for the distance" },
+                        "blades": s::integer("The opening's blades: 0 for round (the default), 3 to 64 for a polygon"),
+                        "rotation": s::quantity("The blades' turn (0); the camera object's own turn is object.transform's", "deg"),
+                        "ratio": s::number("The opening's height over its width for anamorphic bokeh (1); above 1 narrows it"),
+                    },
+                }),
             ),
         ])
     }),
@@ -2858,22 +2861,35 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let clip_end = params::number(params, "clipEnd")?;
             let orthographic = params::boolean(params, "orthographic")?;
             let ortho_scale = params::number(params, "orthoScale")?;
-            let depth_of_field = params::boolean(params, "depthOfField")?;
-            let f_stop = params::number(params, "fStop")?;
-            let focus_distance = params::number(params, "focusDistance")?;
-            let blades = params::integer(params, "blades")?;
-            let blade_rotation = params::number(params, "rotation")?;
-            let ratio = params::number(params, "ratio")?;
+            let dof = match params.get("dof") {
+                None => &Value::Null,
+                Some(dof @ Value::Object(members)) => {
+                    const MEMBERS: [&str; 7] = ["enabled", "fStop", "focusDistance", "focusObject", "blades", "rotation", "ratio"];
+                    if let Some(other) = members.keys().find(|key| !MEMBERS.contains(&key.as_str())) {
+                        return Err(bad(format!("`dof` has no member `{other}`: its members are {}", MEMBERS.join(", "))));
+                    }
+                    dof
+                }
+                Some(other) => return Err(bad(format!("`dof` got {other}: give an object such as {{\"enabled\": true, \"fStop\": 2.8}}"))),
+            };
+            // An error names the member by its path (`dof.fStop`).
+            let member = |error: String| error.replacen('`', "`dof.", 1);
+            let depth_of_field = params::boolean(dof, "enabled").map_err(member)?;
+            let f_stop = params::number(dof, "fStop").map_err(member)?;
+            let focus_distance = params::number(dof, "focusDistance").map_err(member)?;
+            let blades = params::integer(dof, "blades").map_err(member)?;
+            let blade_rotation = params::number(dof, "rotation").map_err(member)?;
+            let ratio = params::number(dof, "ratio").map_err(member)?;
             if blades.is_some_and(|blades| blades == 1 || blades == 2 || blades > kition_scene_model::scene::MAX_BLADES) {
-                return Err(bad(format!("`blades` is 0 (round) or 3 to {}", kition_scene_model::scene::MAX_BLADES)));
+                return Err(bad(format!("`dof.blades` is 0 (round) or 3 to {}", kition_scene_model::scene::MAX_BLADES)));
             }
-            let focus_object = match params.get("focusObject") {
+            let focus_object = match dof.get("focusObject") {
                 None => None,
                 Some(Value::Null) => Some(None),
                 Some(value) => Some(Some(params::resolve(&doc.scene, value)?)),
             };
             if focus_object == Some(Some(id)) {
-                return Err(bad("a camera cannot focus on itself"));
+                return Err(bad("`dof.focusObject` names the camera itself: a camera cannot focus on itself"));
             }
             let object = doc.scene.object_mut(id).map_err(|error| error.to_string())?;
             let ObjectData::Camera(camera) = &mut object.data else { return Err(bad(format!("{} is not a camera", object.name))) };

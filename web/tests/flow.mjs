@@ -508,8 +508,8 @@ try {
   await kit.locator('[data-testid="scene-outliner-item"][data-name="Camera"]').click()
   await kit.getByTestId('scene-dof').click()
   const cameraOf = async () => (await object('Camera'))?.camera
-  await until(async () => (await cameraOf())?.depthOfField === true)
-  step('the camera panel turns depth of field on', (await cameraOf())?.depthOfField === true)
+  await until(async () => (await cameraOf())?.dof?.enabled === true)
+  step('the camera panel turns depth of field on', (await cameraOf())?.dof?.enabled === true)
   // Rigging: an armature from the Add menu, a bone extruded in its edit mode, the sphere bound
   // with automatic weights, a bone posed and keyed, and its curve in the graph editor.
   await frame.evaluate(() => window.kitScene.run([{ command: 'view.shading', params: { mode: 'solid' } }, { command: 'frame.set', params: { frame: 1 } }]))
@@ -1259,7 +1259,7 @@ try {
   await kit.getByTestId('scene-driver-0-variable-0-type').selectOption('transform')
   await until(async () => (await details()).animation.drivers[0]?.variables?.[0]?.kind === 'transform')
   await kit.getByTestId('scene-driver-0-variable-0-object').selectOption(String((await object('Knob')).id))
-  await until(async () => (await details()).animation.drivers[0]?.variables?.[0]?.target?.name === 'Knob')
+  await until(async () => (await details()).animation.drivers[0]?.variables?.[0]?.target?.object === (await object('Knob')).id)
   const expression = kit.getByTestId('scene-driver-0-expression')
   await expression.fill('var * 2')
   await expression.press('Enter')

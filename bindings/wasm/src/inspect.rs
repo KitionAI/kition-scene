@@ -184,13 +184,16 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                             "clipEnd": short(camera.clip_end),
                             "orthographic": camera.orthographic,
                             "orthoScale": short(camera.ortho_scale),
-                            "depthOfField": camera.dof.enabled,
-                            "fStop": short(camera.dof.f_stop),
-                            "focusDistance": short(camera.dof.focus_distance),
-                            "focusObject": camera.dof.focus_object,
-                            "blades": camera.dof.blades,
-                            "rotation": short(camera.dof.rotation),
-                            "ratio": short(camera.dof.ratio),
+                            // As stored, and as camera.set takes it back.
+                            "dof": without_nulls(json!({
+                                "enabled": camera.dof.enabled,
+                                "fStop": short(camera.dof.f_stop),
+                                "focusDistance": short(camera.dof.focus_distance),
+                                "focusObject": camera.dof.focus_object,
+                                "blades": camera.dof.blades,
+                                "rotation": short(camera.dof.rotation),
+                                "ratio": short(camera.dof.ratio),
+                            })),
                         }),
                     );
                 }

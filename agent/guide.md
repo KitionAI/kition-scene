@@ -51,9 +51,13 @@ your draft of the scene and leave the file as it is; only the person merges or d
   `image`, a Displace modifier's `image` and [`node.setValue`](/kits/scene/commands/node.setValue/)
   on an Image node take it.
 - **What you read, you can write back.** A modifier, a constraint, a text object's `text`, a
-  camera's `camera` and a material's image slots, as the details give them, go back as they are to
-  `modifier.set` (with `object`), `constraint.set` (with `object`), `text.set`, `camera.set` and
-  `material.set`, and change nothing. A member that is not set is left out, never `null`; give
+  camera's `camera` (its depth of field is the member `dof`), a driver's `variables` and a
+  material's image slots, as the details give them, go back as they are to `modifier.set` (with
+  `object`), `constraint.set` (with `object`), `text.set`, `camera.set`, `driver.set` and
+  `material.set`, and change nothing. A driver variable names its source as stored: a single
+  property's `target` is the object's id (the material's for a material's property), a transform's
+  `target` and a distance's `a` and `b` are `{object, bone?}`, and a transform reads `channel`
+  (`location`, `rotation`, `scale`) with `axis` (0 to 2; 3 is a scale's average). A member that is not set is left out, never `null`; give
   `null` to clear one (`"normalTexture": null`, `"followCurve": null`).
 - **Mesh elements:** vertex and face indices of a mesh, counted from **0**, in an edit-mode
   command's `elements` or in [`mesh.select`](/kits/scene/commands/mesh.select/).

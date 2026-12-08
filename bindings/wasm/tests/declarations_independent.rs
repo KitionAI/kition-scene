@@ -126,12 +126,12 @@ fn driven() -> (SceneDocument, Vec<(&'static str, u64)>) {
         (
             "driver.add",
             json!({ "object": "Child", "property": "location", "index": 2, "expression": "b",
-                    "variables": [{ "name": "b", "kind": "transform", "object": ball, "channel": "locationX", "space": "world" }] }),
+                    "variables": [{ "name": "b", "kind": "transform", "target": { "object": ball }, "channel": "location", "axis": 0, "space": "world" }] }),
         ),
         (
             "driver.add",
             json!({ "object": "Light", "property": "power", "expression": "b * 100",
-                    "variables": [{ "name": "b", "kind": "singleProperty", "object": ball, "property": "location" }] }),
+                    "variables": [{ "name": "b", "kind": "singleProperty", "target": ball, "property": "location" }] }),
         ),
     ] {
         doc.execute(command, params.clone()).unwrap_or_else(|e| panic!("{command} {params}: {e}"));
@@ -1103,15 +1103,15 @@ const ROWS: &[Row] = &[
     r("light.set", r##"{"object": "Light", "power": 500}"##, "", &[("$Light", "data,name", "-")]),
     // was: {}
     r("light.set", r##"{"power": 500}"##, "selection", &[("$Cube", "data", "-")]),
-    // camera.set: `object` (id-or-name) else the active object (camera: a kind check); the named settings into its data (clipEnd clamped by its clipStart); `focusObject` = another object (id-or-name, any kind) stored by id.
+    // camera.set: `object` (id-or-name) else the active object (camera: a kind check); the named settings into its data (clipEnd clamped by its clipStart); `dof.focusObject` = another object (id-or-name, any kind) stored by id.
     r("camera.set", r##"{"object": "$Camera", "lens": 35}"##, "", &[("$Camera", "data", "-")]),
     r("camera.set", r##"{"object": "Camera", "lens": 35}"##, "", &[("$Camera", "data,name", "-")]),
     // was: {}
     r("camera.set", r##"{"lens": 35}"##, "selection", &[("$Cube", "data", "-")]),
     // was: {$Ball */*, $Camera data/-}
-    r("camera.set", r##"{"object": "$Camera", "focusObject": "$Ball"}"##, "", &[("$Camera", "data", "-"), ("$Ball", "-", "-")]),
+    r("camera.set", r##"{"object": "$Camera", "dof": {"focusObject": "$Ball"}}"##, "", &[("$Camera", "data", "-"), ("$Ball", "-", "-")]),
     // was: {$Ball */*, $Camera data/-}
-    r("camera.set", r##"{"object": "$Camera", "focusObject": "Ball"}"##, "", &[("$Camera", "data", "-"), ("$Ball", "name", "-")]),
+    r("camera.set", r##"{"object": "$Camera", "dof": {"focusObject": "Ball"}}"##, "", &[("$Camera", "data", "-"), ("$Ball", "name", "-")]),
     // world.set: the named settings into scene.world; `volume` = node-group id or name (Shader tree only: a kind check).
     // was: {}
     r("world.set", r##"{"strength": 0.5}"##, "", &[("scene", "world", "-")]),
@@ -1570,14 +1570,14 @@ const ROWS: &[Row] = &[
     // was: {$Ball */*, $Cube */*}
     r(
         "driver.add",
-        r##"{"object": "$Cube", "property": "location", "index": 2, "variables": [{"name": "var", "kind": "transform", "object": "$Ball", "channel": "locationX", "space": "world"}]}"##,
+        r##"{"object": "$Cube", "property": "location", "index": 2, "variables": [{"name": "var", "kind": "transform", "target": {"object": "$Ball"}, "channel": "location", "axis": 0, "space": "world"}]}"##,
         "",
         &[("$Cube", "animation", "-"), ("$Ball", "-", "-")],
     ),
     // was: {$Ball */*, $Cube */*}
     r(
         "driver.add",
-        r##"{"object": "$Cube", "property": "location", "index": 2, "variables": [{"name": "var", "kind": "singleProperty", "object": "Ball", "property": "location"}]}"##,
+        r##"{"object": "$Cube", "property": "location", "index": 2, "variables": [{"name": "var", "kind": "singleProperty", "target": "Ball", "property": "location"}]}"##,
         "",
         &[("$Cube", "animation", "-"), ("$Ball", "name", "-")],
     ),
@@ -1591,7 +1591,7 @@ const ROWS: &[Row] = &[
     // was: {$Ball */*, $Cube */*, $Light */*}
     r(
         "driver.set",
-        r##"{"object": "$Cube", "property": "location", "index": 0, "variables": [{"name": "d", "kind": "distance", "a": "$Ball", "b": "$Light"}]}"##,
+        r##"{"object": "$Cube", "property": "location", "index": 0, "variables": [{"name": "d", "kind": "distance", "a": {"object": "$Ball"}, "b": {"object": "$Light"}}]}"##,
         "",
         &[("$Cube", "animation", "-"), ("$Ball", "-", "-"), ("$Light", "-", "-")],
     ),

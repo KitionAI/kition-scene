@@ -43,19 +43,19 @@ fn glass_and_alpha_are_material_settings() {
 #[test]
 fn depth_of_field_focuses_on_an_object_until_it_is_gone() {
     let mut doc = starter();
-    run(&mut doc, "camera.set", json!({ "object": "Camera", "depthOfField": true, "fStop": 1.4, "focusObject": "Cube" }));
+    run(&mut doc, "camera.set", json!({ "object": "Camera", "dof": { "enabled": true, "fStop": 1.4, "focusObject": "Cube" } }));
     let camera = |doc: &SceneDocument| {
         doc.inspect().unwrap()["objects"].as_array().unwrap().iter().find(|object| object["name"] == "Camera").unwrap()["camera"].clone()
     };
     let cube = doc.inspect().unwrap()["objects"][0]["id"].clone();
-    assert_eq!(camera(&doc)["depthOfField"], true);
-    assert_eq!(camera(&doc)["fStop"].as_f64(), Some(1.4));
-    assert_eq!(camera(&doc)["focusObject"], cube);
-    assert!(doc.execute("camera.set", json!({ "object": "Camera", "focusObject": "Camera" })).is_err());
+    assert_eq!(camera(&doc)["dof"]["enabled"], true);
+    assert_eq!(camera(&doc)["dof"]["fStop"].as_f64(), Some(1.4));
+    assert_eq!(camera(&doc)["dof"]["focusObject"], cube);
+    assert!(doc.execute("camera.set", json!({ "object": "Camera", "dof": { "focusObject": "Camera" } })).is_err());
     run(&mut doc, "edit.delete", json!({ "objects": "Cube" }));
-    assert_eq!(camera(&doc)["focusObject"], Value::Null);
+    assert_eq!(camera(&doc)["dof"]["focusObject"], Value::Null);
     run(&mut doc, "edit.undo", json!({}));
-    assert_eq!(camera(&doc)["focusObject"], cube);
+    assert_eq!(camera(&doc)["dof"]["focusObject"], cube);
 }
 
 #[test]

@@ -46,18 +46,20 @@ function drivable(object: SceneObject): [string, number][] {
 }
 
 const COMPONENT = ['X', 'Y', 'Z', 'W']
-const CHANNELS = ['locationX', 'locationY', 'locationZ', 'rotationX', 'rotationY', 'rotationZ', 'scaleX', 'scaleY', 'scaleZ', 'scaleAverage']
+/** A transform variable's channel and axis, as the one list the panel offers. */
+const CHANNELS: [string, 'location' | 'rotation' | 'scale', number][] = [
+  ...(['location', 'rotation', 'scale'] as const).flatMap((channel) => [0, 1, 2].map((axis) => [`${channel}:${axis}`, channel, axis] as [string, 'location' | 'rotation' | 'scale', number])),
+  ['scale:3', 'scale', 3],
+]
 
-/** A variable as `driver.set` takes it back. */
+/** A variable as `driver.set` takes it back: the stored form inspect reads. */
 function variableParam(variable: DriverVariable): Record<string, unknown> {
-  switch (variable.kind) {
-    case 'singleProperty':
-      return { name: variable.name, kind: variable.kind, object: variable.object ?? null, property: variable.property ?? 'location', index: variable.index ?? 0, ...(variable.path ? { bone: variable.path } : {}) }
-    case 'transform':
-      return { name: variable.name, kind: variable.kind, object: variable.target?.object ?? null, bone: variable.target?.bone ?? undefined, channel: variable.channel ?? 'locationX', space: variable.space ?? 'world' }
-    default:
-      return { name: variable.name, kind: variable.kind, a: variable.a?.object ?? null, aBone: variable.a?.bone ?? undefined, b: variable.b?.object ?? null, bBone: variable.b?.bone ?? undefined }
-  }
+  return { ...variable }
+}
+
+/** The object of a variable's stored `{object, bone?}`, or of a single property's id. */
+function targetObject(target: DriverVariable['target']): number | undefined {
+  return typeof target === 'number' ? target : target?.object
 }
 
 function VariableRow({ info, variable, index, onChange, onRemove, testId }: { info: SceneInfo; variable: DriverVariable; index: number; onChange: (next: Record<string, unknown>) => void; onRemove: () => void; testId: string }) {
@@ -65,15 +67,27 @@ function VariableRow({ info, variable, index, onChange, onRemove, testId }: { in
   const readOnly = useReadOnly()
   const base = variableParam(variable)
   const objects: [string, string][] = [['', t('noTarget')], ...info.objects.map((object) => [String(object.id), object.name] as [string, string])]
-  const objectChoice = (label: string, value: number | null | undefined, field: string) => (
-    <Choice label={label} quiet value={value != null ? String(value) : ''} disabled={readOnly} choices={objects} onChange={(next) => onChange({ ...base, [field]: next ? Number(next) : null })} testId={`${testId}-${field}`} />
+  // An object chosen for `field`: a single property's id, or `{object}` (an absent one is left out).
+  const objectChoice = (label: string, value: number | null | undefined, field: string, plain: boolean, test: string) => (
+    <Choice
+      label={label}
+      quiet
+      value={value != null ? String(value) : ''}
+      disabled={readOnly}
+      choices={objects}
+      onChange={(next) => {
+        const { [field]: _old, ...rest } = base
+        onChange(next ? { ...rest, [field]: plain ? Number(next) : { object: Number(next) } } : rest)
+      }}
+      testId={`${testId}-${test}`}
+    />
   )
   let fields = null
   switch (variable.kind) {
     case 'singleProperty':
       fields = (
         <>
-          {objectChoice(t('variableObject'), variable.object, 'object')}
+          {objectChoice(t('variableObject'), targetObject(variable.target), 'target', true, 'object')}
           <Choice
             label={t('driverProperty')}
             quiet
@@ -91,14 +105,17 @@ function VariableRow({ info, variable, index, onChange, onRemove, testId }: { in
     case 'transform':
       fields = (
         <>
-          {objectChoice(t('variableObject'), variable.target?.object, 'object')}
+          {objectChoice(t('variableObject'), targetObject(variable.target), 'target', false, 'object')}
           <Choice
             label={t('variableChannel')}
             quiet
-            value={variable.channel ?? 'locationX'}
+            value={`${variable.channel ?? 'location'}:${variable.axis ?? 0}`}
             disabled={readOnly}
-            choices={CHANNELS.map((channel) => [channel, channel === 'scaleAverage' ? `${t('prop_scale')} ⌀` : `${t(`prop_${channel.slice(0, -1)}`)} ${channel.slice(-1)}`] as const)}
-            onChange={(channel) => onChange({ ...base, channel })}
+            choices={CHANNELS.map(([key, channel, axis]) => [key, axis === 3 ? `${t('prop_scale')} ⌀` : `${t(`prop_${channel}`)} ${COMPONENT[axis]}`] as const)}
+            onChange={(key) => {
+              const [, channel, axis] = CHANNELS.find(([known]) => known === key) ?? CHANNELS[0]
+              onChange({ ...base, channel, axis })
+            }}
             testId={`${testId}-channel`}
           />
           <Choice label={t('variableSpace')} quiet value={variable.space ?? 'world'} disabled={readOnly} choices={(['world', 'transform', 'local'] as const).map((space) => [space, t(`vspace_${space}`)] as const)} onChange={(space) => onChange({ ...base, space })} />
@@ -108,8 +125,8 @@ function VariableRow({ info, variable, index, onChange, onRemove, testId }: { in
     default:
       fields = (
         <>
-          {objectChoice(t('variableFirst'), variable.a?.object, 'a')}
-          {objectChoice(t('variableSecond'), variable.b?.object, 'b')}
+          {objectChoice(t('variableFirst'), variable.a?.object, 'a', false, 'a')}
+          {objectChoice(t('variableSecond'), variable.b?.object, 'b', false, 'b')}
         </>
       )
   }
@@ -180,7 +197,7 @@ function DriverCard({ info, driver, owner, index }: { info: SceneInfo; driver: D
               const taken = new Set(driver.variables.map((variable) => variable.name))
               let name = 'var'
               for (let n = 1; taken.has(name); n += 1) name = `var${n}`
-              set({ variables: [...variables, { name, kind: 'singleProperty', object: null, property: 'location', index: 0 }] })
+              set({ variables: [...variables, { name, kind: 'singleProperty', property: 'location', index: 0 }] })
             }}
             data-testid={`${testId}-add-variable`}
           >

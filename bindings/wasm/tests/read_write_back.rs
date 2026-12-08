@@ -140,6 +140,33 @@ fn a_text_object_read_by_inspect_goes_back_unchanged() {
 }
 
 #[test]
+fn a_camera_read_by_inspect_goes_back_unchanged() {
+    let mut doc = starter();
+    run(
+        &mut doc,
+        "camera.set",
+        json!({ "object": "Camera", "lens": 35, "sensorFit": "vertical", "sensorHeight": 20,
+                "dof": { "enabled": true, "fStop": 1.8, "focusObject": "Cube", "blades": 6, "rotation": 15, "ratio": 1.25 } }),
+    );
+    let before = scene_of(&doc);
+    let camera = object(&before, "Camera")["camera"].clone();
+    assert_eq!(camera["dof"]["enabled"], true);
+    assert_eq!(camera["dof"]["focusObject"], object(&before, "Cube")["id"]);
+    assert_eq!((camera["dof"]["rotation"].as_f64(), camera["dof"]["ratio"].as_f64()), (Some(15.0), Some(1.25)));
+    run(&mut doc, "camera.set", with(&camera, json!({ "object": "Camera" })));
+    assert_eq!(scene_of(&doc), before, "writing the camera back as read changed the scene");
+
+    // With depth of field off and no object in focus, the read leaves `focusObject` out and still
+    // goes back as it is.
+    run(&mut doc, "camera.set", json!({ "object": "Camera", "dof": { "enabled": false, "focusObject": null } }));
+    let off = scene_of(&doc);
+    let camera = object(&off, "Camera")["camera"].clone();
+    assert!(camera["dof"].get("focusObject").is_none(), "{camera}");
+    run(&mut doc, "camera.set", with(&camera, json!({ "object": "Camera" })));
+    assert_eq!(scene_of(&doc), off);
+}
+
+#[test]
 fn an_image_reference_read_from_a_material_goes_back_unchanged() {
     let mut doc = starter();
     let set = run(&mut doc, "material.setTexture", json!({ "material": "Material", "base64": base64(&red_png()), "name": "red.png" }));
@@ -162,4 +189,34 @@ fn an_image_reference_read_from_a_material_goes_back_unchanged() {
     assert!(after.get("normalTexture").is_none());
     let error = doc.execute("material.set", json!({ "material": material["id"], "baseColorTexture": "red.png" })).unwrap_err();
     assert!(error.contains("`baseColorTexture`") && error.contains("kition-asset:"), "{error}");
+}
+
+#[test]
+fn a_drivers_variables_read_by_inspect_go_back_unchanged() {
+    let mut doc = starter();
+    run(&mut doc, "object.addEmpty", json!({ "name": "Handle", "location": [1, 2, 0] }));
+    run(
+        &mut doc,
+        "driver.add",
+        json!({ "object": "Cube", "property": "location", "index": 2, "kind": "scripted", "expression": "h + gap + base",
+                "variables": [
+                    { "name": "h", "kind": "transform", "target": { "object": "Handle" }, "channel": "rotation", "axis": 2, "space": "local" },
+                    { "name": "gap", "kind": "distance", "a": { "object": "Handle" }, "b": { "object": "Light" } },
+                    { "name": "base", "kind": "singleProperty", "target": "Handle", "property": "location", "index": 1 }
+                ] }),
+    );
+    let read = doc.inspect().unwrap()["animation"]["drivers"][0]["variables"].clone();
+    let handle = object(&scene_of(&doc), "Handle")["id"].clone();
+    assert_eq!(
+        read[0],
+        json!({ "name": "h", "kind": "transform", "target": { "object": handle }, "channel": "rotation", "axis": 2, "space": "local" })
+    );
+    assert_eq!(read[2]["target"], handle, "a single property names its object by id");
+    let before = doc.inspect().unwrap()["animation"].clone();
+    run(&mut doc, "driver.set", json!({ "object": "Cube", "property": "location", "index": 2, "variables": read }));
+    assert_eq!(doc.inspect().unwrap()["animation"], before, "writing the variables back as read changed the drivers");
+    let error = doc
+        .execute("driver.set", json!({ "object": "Cube", "property": "location", "index": 2, "variables": [{ "name": "d", "kind": "distance", "a": "Handle", "aBone": "Bone" }] }))
+        .unwrap_err();
+    assert!(error.contains("`aBone`") && error.contains("a, b"), "{error}");
 }

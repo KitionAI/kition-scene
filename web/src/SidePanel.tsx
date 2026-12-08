@@ -141,9 +141,17 @@ export function NumberInput({ label, value, onCommit, onPreview, min = -1e6, max
 export function useDescribedDefaults() {
   const { commands } = useKitEditor()
   return (command: string, key: string): number | null => {
-    // The engine's schemas are the parameters by name (a JSON schema's `properties` too).
-    const schema = commands.find((item) => item.id === command)?.schema as Record<string, { description?: string }> & { properties?: Record<string, { description?: string }> } | undefined
-    const description = (schema?.properties ?? schema)?.[key]?.description ?? ''
+    // The engine's schemas are the parameters by name (a JSON schema's `properties` too); a
+    // dotted key (`dof.fStop`) names a member of an object parameter.
+    type Node = { description?: string; properties?: Record<string, Node> }
+    const schema = commands.find((item) => item.id === command)?.schema as (Record<string, Node> & { properties?: Record<string, Node> }) | undefined
+    let fields: Record<string, Node> | undefined = schema?.properties ?? schema
+    let node: Node | undefined
+    for (const part of key.split('.')) {
+      node = fields?.[part]
+      fields = node?.properties
+    }
+    const description = node?.description ?? ''
     const found = /\((-?\d+(?:\.\d+)?)\)/.exec(description)
     return found ? Number(found[1]) : null
   }
@@ -1131,43 +1139,43 @@ function CameraSection({ object, info }: { object: SceneObject; info: SceneInfo 
       {!camera.orthographic ? (
         <>
           <Row label={t('depthOfField')}>
-            <Checkbox label={t('depthOfFieldOn')} checked={camera.depthOfField === true} disabled={readOnly} onChange={(depthOfField) => run('camera.set', { ...target, depthOfField })} testId="scene-dof" />
+            <Checkbox label={t('depthOfFieldOn')} checked={camera.dof?.enabled === true} disabled={readOnly} onChange={(enabled) => run('camera.set', { ...target, dof: { enabled } })} testId="scene-dof" />
           </Row>
-          {camera.depthOfField ? (
+          {camera.dof?.enabled ? (
             <>
               <Row label={t('focusObject')}>
                 <Choice
                   label={t('focusObject')}
                   quiet
-                  value={camera.focusObject != null ? String(camera.focusObject) : 'none'}
+                  value={camera.dof.focusObject != null ? String(camera.dof.focusObject) : 'none'}
                   disabled={readOnly}
                   choices={[['none', t('focusDistanceOnly')], ...info.objects.filter((other) => other.id !== object.id).map((other) => [String(other.id), other.name] as const)]}
                   testId="scene-focus-object"
-                  onChange={(value) => run('camera.set', { ...target, focusObject: value === 'none' ? null : Number(value) })}
+                  onChange={(value) => run('camera.set', { ...target, dof: { focusObject: value === 'none' ? null : Number(value) } })}
                 />
               </Row>
               <div className="scene-track">
-                <NumberInput label={t('fStop')} defaultValue={described('camera.set', 'fStop')} value={camera.fStop ?? 2.8} min={0.01} max={1000} step={0.1} onCommit={(fStop) => run('camera.set', { ...target, fStop })} testId="scene-fstop" />
-                {camera.focusObject == null ? (
-                  <NumberInput label={t('focusDistance')} defaultValue={described('camera.set', 'focusDistance')} value={camera.focusDistance ?? 10} min={0.001} max={1e6} step={0.1} unit="m" onCommit={(focusDistance) => run('camera.set', { ...target, focusDistance })} testId="scene-focus-distance" />
+                <NumberInput label={t('fStop')} defaultValue={described('camera.set', 'dof.fStop')} value={camera.dof.fStop} min={0.01} max={1000} step={0.1} onCommit={(fStop) => run('camera.set', { ...target, dof: { fStop } })} testId="scene-fstop" />
+                {camera.dof.focusObject == null ? (
+                  <NumberInput label={t('focusDistance')} defaultValue={described('camera.set', 'dof.focusDistance')} value={camera.dof.focusDistance} min={0.001} max={1e6} step={0.1} unit="m" onCommit={(focusDistance) => run('camera.set', { ...target, dof: { focusDistance } })} testId="scene-focus-distance" />
                 ) : null}
               </div>
               <div className="scene-track">
                 <NumberInput
                   label={t('bokehBlades')}
-                  value={camera.blades ?? 0}
+                  value={camera.dof.blades}
                   min={0}
                   max={64}
                   step={1}
                   onCommit={(value) => {
                     // 0 is a round opening; a polygon has at least three blades.
                     const blades = Math.round(value)
-                    run('camera.set', { ...target, blades: blades < 3 ? (blades > (camera.blades ?? 0) ? 3 : 0) : blades })
+                    run('camera.set', { ...target, dof: { blades: blades < 3 ? (blades > (camera.dof?.blades ?? 0) ? 3 : 0) : blades } })
                   }}
                   testId="scene-bokeh-blades"
                 />
-                <NumberInput label={t('bladeRotation')} defaultValue={described('camera.set', 'rotation')} value={camera.rotation ?? 0} min={-360} max={360} step={1} unit="°" onCommit={(rotation) => run('camera.set', { ...target, rotation })} testId="scene-bokeh-rotation" />
-                <NumberInput label={t('bokehRatio')} defaultValue={described('camera.set', 'ratio')} value={camera.ratio ?? 1} min={0.01} max={100} step={0.05} onCommit={(ratio) => run('camera.set', { ...target, ratio })} testId="scene-bokeh-ratio" />
+                <NumberInput label={t('bladeRotation')} defaultValue={described('camera.set', 'dof.rotation')} value={camera.dof.rotation} min={-360} max={360} step={1} unit="°" onCommit={(rotation) => run('camera.set', { ...target, dof: { rotation } })} testId="scene-bokeh-rotation" />
+                <NumberInput label={t('bokehRatio')} defaultValue={described('camera.set', 'dof.ratio')} value={camera.dof.ratio} min={0.01} max={100} step={0.05} onCommit={(ratio) => run('camera.set', { ...target, dof: { ratio } })} testId="scene-bokeh-ratio" />
               </div>
             </>
           ) : null}

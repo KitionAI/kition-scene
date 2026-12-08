@@ -34,7 +34,7 @@ fn drivers_follow_their_sources_and_survive_saving() {
             "property": "location",
             "index": 2,
             "expression": "h * 2 + 0.5",
-            "variables": [{ "name": "h", "kind": "transform", "object": "Handle", "channel": "locationX" }]
+            "variables": [{ "name": "h", "kind": "transform", "target": { "object": "Handle" }, "channel": "location", "axis": 0 }]
         }),
     );
     let z = |doc: &SceneDocument| number(&object(&doc.inspect().unwrap(), "Cube")["location"][2]);
@@ -44,7 +44,7 @@ fn drivers_follow_their_sources_and_survive_saving() {
     assert!((z(&doc) - 6.5).abs() < 1e-4);
     let drivers = doc.inspect().unwrap()["animation"]["drivers"].clone();
     assert_eq!(drivers[0]["expression"], "h * 2 + 0.5");
-    assert_eq!(drivers[0]["variables"][0]["channel"], "locationX");
+    assert_eq!((drivers[0]["variables"][0]["channel"].as_str(), drivers[0]["variables"][0]["axis"].as_u64()), (Some("location"), Some(0)));
     assert!((number(&drivers[0]["value"]) - 6.5).abs() < 1e-4);
     // A driven property takes no keys, and a keyed one is not driven over its keys.
     assert!(doc.execute("animation.insertKey", json!({ "objects": "Cube", "properties": ["location"] })).is_err());
@@ -61,8 +61,8 @@ fn drivers_follow_their_sources_and_survive_saving() {
         &mut doc,
         "driver.set",
         json!({ "object": "Cube", "property": "location", "index": 2, "kind": "max", "variables": [
-            { "name": "gap", "kind": "distance", "a": "Handle", "b": "Light" },
-            { "name": "base", "kind": "singleProperty", "object": "Handle", "property": "location", "index": 0 }
+            { "name": "gap", "kind": "distance", "a": { "object": "Handle" }, "b": { "object": "Light" } },
+            { "name": "base", "kind": "singleProperty", "target": "Handle", "property": "location", "index": 0 }
         ] }),
     );
     let inspected = doc.inspect().unwrap();

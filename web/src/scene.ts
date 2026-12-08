@@ -145,14 +145,17 @@ export type SceneObject = {
     clipEnd: number
     orthographic: boolean
     orthoScale: number
-    depthOfField?: boolean
-    fStop?: number
-    focusDistance?: number
-    focusObject?: number | null
-    blades?: number
-    /** The bokeh blades' turn, degrees (stored as `dof.rotation`). */
-    rotation?: number
-    ratio?: number
+    /** Depth of field, as stored and as camera.set takes it. */
+    dof?: {
+      enabled: boolean
+      fStop: number
+      focusDistance: number
+      focusObject?: number
+      blades: number
+      /** The bokeh blades' turn, degrees. */
+      rotation: number
+      ratio: number
+    }
   } | null
   /** Animated properties, and those with a key on the current frame. */
   animated: string[]

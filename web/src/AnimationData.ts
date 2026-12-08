@@ -2,18 +2,22 @@
 export type DriverVariable = {
   name: string
   kind: 'singleProperty' | 'transform' | 'distance' | 'rotationDifference'
-  /** singleProperty: the object's (or material's) id. */
-  object?: number | null
+  /** singleProperty: the object's id (the material's for a material's property); transform: the object (and bone) read. */
+  target?: number | VariableTarget
   property?: string
   index?: number
+  /** singleProperty: the bone or shape key whose property it reads. */
   path?: string
-  /** transform: the object (and bone) read. */
-  target?: { object: number; name: string; bone: string | null } | null
-  channel?: string
+  channel?: 'location' | 'rotation' | 'scale'
+  /** transform: 0 (x), 1 (y), 2 (z); 3 for scale is the average of the three. */
+  axis?: number
   space?: 'world' | 'transform' | 'local'
-  a?: { object: number; name: string; bone: string | null } | null
-  b?: { object: number; name: string; bone: string | null } | null
+  a?: VariableTarget
+  b?: VariableTarget
 }
+
+/** A variable's object and, for an armature, a bone, as stored. */
+export type VariableTarget = { object: number; bone?: string }
 
 /** A driver on a property of an object (or its material), as inspect shows it. */
 export type DriverInfo = {

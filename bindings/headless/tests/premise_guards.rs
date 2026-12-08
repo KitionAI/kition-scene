@@ -175,7 +175,7 @@ async fn references_material_channel_edits_hold_the_material_id() {
 #[tokio::test(flavor = "multi_thread")]
 async fn references_driver_variable_object_ids_are_premises() {
     use kition_kit::KitDocument;
-    for (kind, member) in [("singleProperty", "object"), ("transform", "object"), ("distance", "a"), ("distance", "b"), ("rotationDifference", "a")] {
+    for (kind, member) in [("singleProperty", "target"), ("transform", "target"), ("distance", "a"), ("distance", "b"), ("rotationDifference", "a")] {
         // The session selects nothing: a reread that deletes a selected object is refused by name
         // (kition-sdk call-context.md, "Session Continuity On Reread"), and C1, the last cube
         // added, would be selected.
@@ -187,7 +187,8 @@ async fn references_driver_variable_object_ids_are_premises() {
         // A variable's source is only referenced: it has to exist (declarations_independent).
         f.colleague(&[("edit.delete", json!({"objects":[ids["C1"]]}))]);
         let mut variable = json!({"name":"v","kind":kind});
-        variable[member] = json!(ids["C1"]);
+        // A single property names its object by id; the others as stored, `{object, bone?}`.
+        variable[member] = if kind == "singleProperty" { json!(ids["C1"]) } else { json!({ "object": ids["C1"] }) };
         let before = std::fs::read(f.file()).unwrap();
         let refused = f
             .refused(

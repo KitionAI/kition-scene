@@ -937,7 +937,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                 rests.add(On::Id(*id), Need::all());
             }
         }
-        "camera.set" => rests.exist(&["focusObject"]),
+        "camera.set" => rests.exist(&["dof.focusObject"]),
         "text.set" | "object.addText" => rests.exist(&["followCurve"]),
         "world.set" => rests.exist(&["volume"]),
         _ => {}
@@ -989,7 +989,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                     _ => rests.of(*id, &["animation"]),
                 }
             }
-            rests.exist(&["variables[].object", "variables[].a", "variables[].b"]);
+            rests.exist(&["variables[].target", "variables[].target.object", "variables[].a.object", "variables[].b.object"]);
         }
         // addPaths: the objects only referenced; baseColor stores the object's material.
         "keyingSet.addPaths" => {

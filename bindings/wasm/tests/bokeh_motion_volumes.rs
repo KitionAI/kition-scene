@@ -27,19 +27,19 @@ fn trace(doc: &mut SceneDocument) -> Value {
 #[test]
 fn the_opening_takes_blades_a_turn_and_a_ratio() {
     let mut doc = starter();
-    run(&mut doc, "camera.set", json!({ "object": "Camera", "depthOfField": true, "fStop": 0.5, "blades": 6, "rotation": 15, "ratio": 1.4 }));
-    let settings = camera(&doc);
+    run(&mut doc, "camera.set", json!({ "object": "Camera", "dof": { "enabled": true, "fStop": 0.5, "blades": 6, "rotation": 15, "ratio": 1.4 } }));
+    let settings = camera(&doc)["dof"].clone();
     assert_eq!((settings["blades"].as_u64(), settings["rotation"].as_f64(), settings["ratio"].as_f64()), (Some(6), Some(15.0), Some(1.4)));
     for blades in [1, 2, 65] {
-        assert!(doc.execute("camera.set", json!({ "object": "Camera", "blades": blades })).is_err(), "{blades} blades");
+        assert!(doc.execute("camera.set", json!({ "object": "Camera", "dof": { "blades": blades } })).is_err(), "{blades} blades");
     }
-    assert_eq!(camera(&doc)["blades"].as_u64(), Some(6), "a refused change changes nothing");
+    assert_eq!(camera(&doc)["dof"]["blades"].as_u64(), Some(6), "a refused change changes nothing");
     let reopened = SceneDocument::open("t.kscene", &doc.save_file(None).unwrap()).unwrap();
-    assert_eq!(camera(&reopened)["ratio"].as_f64(), Some(1.4));
+    assert_eq!(camera(&reopened)["dof"]["ratio"].as_f64(), Some(1.4));
     assert_eq!(trace(&mut doc)["done"], true);
     run(&mut doc, "edit.undo", json!({}));
     run(&mut doc, "edit.undo", json!({}));
-    assert_eq!(camera(&doc)["blades"].as_u64(), Some(0));
+    assert_eq!(camera(&doc)["dof"]["blades"].as_u64(), Some(0));
 }
 
 #[test]

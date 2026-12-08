@@ -174,13 +174,15 @@ impl Driver {
         Ok(())
     }
 
-    /// The driver's value in `scene` at `frame`.
+    /// The driver's value in `scene` at `frame`, in the evaluation domain: an angle a variable
+    /// reads enters in radians (see [`evaluation_value`]), so a driver of a rotation channel
+    /// answers radians; [`written_value`] turns it into what the channel stores.
     pub fn evaluate(&self, scene: &Scene, frame: f32) -> std::result::Result<f32, String> {
         let mut values = BTreeMap::new();
         for variable in &self.variables {
             values.insert(
                 variable.name.clone(),
-                f64::from(variable_value(scene, &variable.source).ok_or_else(|| format!("`{}` reads nothing", variable.name))?),
+                f64::from(evaluation_value(scene, &variable.source).ok_or_else(|| format!("`{}` reads nothing", variable.name))?),
             );
         }
         let numbers: Vec<f64> = self.variables.iter().filter_map(|variable| values.get(&variable.name).copied()).collect();
@@ -207,6 +209,38 @@ fn world_of(scene: &Scene, target: &Target) -> Option<Mat4> {
     crate::constraints::target_world(scene, target)
 }
 
+/// Whether a variable reads an angle (a rotation channel or property, or a rotation difference).
+fn reads_angle(source: &Source) -> bool {
+    match source {
+        Source::SingleProperty { property, .. } => is_angle(*property),
+        Source::Transform { channel, .. } => *channel == TransformChannel::Rotation,
+        Source::RotationDifference { .. } => true,
+        Source::Distance { .. } => false,
+    }
+}
+
+/// Whether a channel's property is an angle (stored in degrees).
+fn is_angle(property: Property) -> bool {
+    matches!(property, Property::Rotation | Property::BoneRotation)
+}
+
+/// A variable's value as driver evaluation sees it. The rule: angles are stored and read in
+/// degrees; driver evaluation (the kinds and expressions) computes in radians, so an angle a
+/// variable reads turns into radians on the way in.
+fn evaluation_value(scene: &Scene, source: &Source) -> Option<f32> {
+    let value = variable_value(scene, source)?;
+    Some(if reads_angle(source) { value.to_radians() } else { value })
+}
+
+/// The value a driver writes to a channel without keys, from the driver's value: the same rule
+/// on the way out, so a rotation channel's driven value turns from radians back into the
+/// degrees it stores. (A channel with keys maps the driver's value through its keys, whose
+/// values are already in the channel's unit.)
+pub fn written_value(property: Property, value: f32) -> f32 {
+    if is_angle(property) { value.to_degrees() } else { value }
+}
+
+/// A variable's value as stored and read (angles in degrees).
 fn variable_value(scene: &Scene, source: &Source) -> Option<f32> {
     match source {
         Source::SingleProperty { target, property, index, path } => read_at(scene, (*target)?, *property, *index, path),
@@ -276,7 +310,7 @@ impl Scene {
                 let Some(driver) = &channel.driver else { continue };
                 let (target, property, index, path) = (channel.target, channel.property, channel.index, channel.path.clone());
                 let value = match driver.evaluate(self, frame) {
-                    Ok(value) if channel.keys.is_empty() => value,
+                    Ok(value) if channel.keys.is_empty() => written_value(property, value),
                     Ok(value) => channel.evaluate(value).unwrap_or(value),
                     Err(error) => {
                         failed.push((*slot, error));

@@ -733,10 +733,10 @@ fn drivers_match_the_reference() {
         let recorded: Vec<f32> =
             reference[&format!("drivers-{frame}")].as_array().unwrap().iter().map(|value| value.as_f64().unwrap() as f32).collect();
         for (index, (got, recorded)) in ours.iter().zip(&recorded).enumerate() {
-            // The recording keeps angles in radians: the rotation Y and Z values (a turn and a
-            // rotation difference) are read in degrees, with the tolerance turned into degrees
-            // too. Rotation X is the sum of two locations, a plain number in both.
-            let (want, tolerance) = if index == 4 || index == 5 { (recorded.to_degrees(), 1e-4f32.to_degrees()) } else { (*recorded, 1e-4) };
+            // The recording keeps angles in radians: the rotation values (3 to 5) are read in
+            // degrees, with the tolerance turned into degrees too. Driver evaluation computes in
+            // radians, so rotation X, the sum of two locations, is that many radians.
+            let (want, tolerance) = if (3..6).contains(&index) { (recorded.to_degrees(), 1e-4f32.to_degrees()) } else { (*recorded, 1e-4) };
             assert!((got - want).abs() < tolerance, "drivers at frame {frame}, value {index}: {got} against {want}");
         }
     }

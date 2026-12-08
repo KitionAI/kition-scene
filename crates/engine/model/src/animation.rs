@@ -461,7 +461,19 @@ pub fn evaluate_keys(keys: &[Keyframe], modifiers: &[FModifier], property: Prope
     let span = fmodifier::Span { first_frame: first.frame, last_frame: last.frame, first_value: first.value, last_value: last.value };
     let (time, offset) = fmodifier::time(modifiers, Some(span), frame);
     let value = curve_value(keys, property, time, fmodifier::cyclic(modifiers))? + offset;
-    Some(fmodifier::value(modifiers, time, value))
+    Some(modified_value(modifiers, property, time, value))
+}
+
+/// The curve's value with its modifiers applied. The rule: angles are stored in degrees, and
+/// F-curve modifiers compute in radians (a modifier's values on a rotation channel are radians),
+/// so a rotation channel's value turns into radians on the way in and back into degrees on the
+/// way out.
+fn modified_value(modifiers: &[FModifier], property: Property, time: f32, value: f32) -> f32 {
+    if matches!(property, Property::Rotation | Property::BoneRotation) {
+        fmodifier::value(modifiers, time, value.to_radians()).to_degrees()
+    } else {
+        fmodifier::value(modifiers, time, value)
+    }
 }
 
 impl Channel {

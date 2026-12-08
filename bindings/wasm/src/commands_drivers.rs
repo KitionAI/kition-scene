@@ -789,8 +789,13 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
                 DriverKind::Max => "max",
                 DriverKind::Scripted => "scripted",
             };
+            // A driver without keys reads out the value it writes (degrees on a rotation
+            // channel); a mapped driver the value its keys map (the evaluation domain's).
             let (value, error) = match driver.evaluate(scene, frame) {
-                Ok(value) => (json!((f64::from(value) * 10_000.0).round() / 10_000.0), Value::Null),
+                Ok(value) => {
+                    let value = if channel.keys.is_empty() { kition_scene_model::drivers::written_value(channel.property, value) } else { value };
+                    (json!((f64::from(value) * 10_000.0).round() / 10_000.0), Value::Null)
+                }
                 Err(error) => (Value::Null, json!(error)),
             };
             let owner = if channel.property.on_material() { "material" } else { "object" };

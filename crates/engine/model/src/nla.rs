@@ -357,7 +357,26 @@ pub fn default_value(property: Property) -> f32 {
 }
 
 /// `value` blended onto `lower` with `weight`.
+///
+/// Blending runs in the evaluation domain, where an angle is in radians: a rotation channel
+/// stores degrees, so its values turn into radians on the way in and back into degrees on the
+/// way out (see [`blend_angle`]).
 pub fn blend(blend: BlendType, property: Property, lower: f32, value: f32, weight: f32) -> f32 {
+    if matches!(property, Property::Rotation | Property::BoneRotation) {
+        return blend_angle(blend, property, lower, value, weight);
+    }
+    blend_values(blend, property, lower, value, weight)
+}
+
+/// Blends two angles given in degrees (as rotation channels store them) the way the evaluation
+/// domain does: in radians. The rule: an angle enters blending in radians and leaves it in
+/// degrees. Replace, add, subtract and combine give the same either way; multiply does not
+/// (it multiplies one angle by another), so it has to see radians.
+fn blend_angle(blend: BlendType, property: Property, lower: f32, value: f32, weight: f32) -> f32 {
+    blend_values(blend, property, lower.to_radians(), value.to_radians(), weight).to_degrees()
+}
+
+fn blend_values(blend: BlendType, property: Property, lower: f32, value: f32, weight: f32) -> f32 {
     match blend {
         BlendType::Replace => lower + (value - lower) * weight,
         BlendType::Add => lower + value * weight,

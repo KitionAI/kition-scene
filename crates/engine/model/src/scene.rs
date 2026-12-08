@@ -27,6 +27,8 @@ pub enum LightKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Light {
+    /// Stored and read as `lightKind`: the object data's own `kind` is `light`.
+    #[serde(rename = "lightKind")]
     pub kind: LightKind,
     pub color: Vec3,
     pub power: f32,
@@ -166,7 +168,7 @@ impl Default for Camera {
 
 /// What an object is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ObjectData {
     Mesh(Mesh),
     Light(Light),

@@ -412,7 +412,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   })], [byId, commands, host, onCommand, phrase, t])
   // The frame's menus the mode has a use for (the header changes with the mode): Mesh in edit
   // mode, Object in object mode, and so on.
-  const activeType = state?.objects.find((object) => object.id === state.active)?.type ?? null
+  const activeType = state?.objects.find((object) => object.id === state.active)?.kind ?? null
   const shownKey = `${state?.mode ?? 'object'}|${activeType}`
   const latestShown = useRef(state)
   latestShown.current = state

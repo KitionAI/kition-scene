@@ -191,7 +191,7 @@ fn describe(id: &str) -> &'static str {
         "material.assign" => "Assigns material `material` to `objects` (names or ids; the selection without it).",
         "material.clear" => "Removes the materials from `objects` (names or ids; the selection without it).",
         "material.delete" => "Deletes material `material`; refused while objects use it unless `force`.",
-        "light.set" => "Changes light `object` (else the selected light): kind, color, power, radius, spot size.",
+        "light.set" => "Changes light `object` (else the selected light): lightKind, color, power, radius, spot size.",
         "camera.set" => {
             "Changes camera `object`: lens, clipping, sensor width (`sensor`), `sensorHeight` (1–200 mm), `sensorFit` (auto, horizontal, vertical), depth of field and aperture blades. Auto fits sensor width to the longer render dimension; Horizontal holds width; Vertical holds sensor height. Orthographic scale follows the same fitted dimension. Square render pixels only."
         }

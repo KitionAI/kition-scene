@@ -19,7 +19,7 @@ fn object(doc: &SceneDocument, name: &str) -> Value {
 
 fn evaluated(doc: &SceneDocument, name: &str) -> (u64, u64) {
     let found = object(doc, name);
-    let data = if found["curve"].is_object() { &found["curve"] } else { &found["text"] };
+    let data = if found["curve"].is_object() { &found["curve"] } else { &found };
     (data["evaluated"]["vertices"].as_u64().unwrap(), data["evaluated"]["faces"].as_u64().unwrap())
 }
 
@@ -29,7 +29,7 @@ fn curves_are_added_set_and_kept_by_the_file() {
     run(&mut doc, "object.addCurveBezier", json!({ "location": [0, 0, 1] }));
     run(&mut doc, "object.addCurveCircle", json!({ "radius": 2 }));
     run(&mut doc, "object.addCurvePath", json!({}));
-    assert_eq!(object(&doc, "BezierCurve")["type"], "curve");
+    assert_eq!(object(&doc, "BezierCurve")["kind"], "curve");
     assert_eq!(evaluated(&doc, "BezierCurve"), (13, 0));
     // The bevelled circle: 576 vertices and faces.
     run(&mut doc, "curve.set", json!({ "object": "BezierCircle", "bevelDepth": 0.1 }));
@@ -172,8 +172,8 @@ fn texts_are_typed_into_and_converted() {
     run(&mut doc, "select.objects", json!({ "objects": "Text" }));
     run(&mut doc, "object.convertToMesh", json!({}));
     let converted = object(&doc, "Text");
-    assert_eq!(converted["type"], "mesh");
+    assert_eq!(converted["kind"], "mesh");
     assert_eq!(converted["mesh"]["vertices"].as_u64().unwrap(), before.0);
     run(&mut doc, "edit.undo", json!({}));
-    assert_eq!(object(&doc, "Text")["type"], "text");
+    assert_eq!(object(&doc, "Text")["kind"], "text");
 }

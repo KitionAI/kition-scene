@@ -764,7 +764,7 @@ const ROWS: &[Row] = &[
     // object.addGrid: shares the primitive branch with object.addPlane.
     r("object.addGrid", r##"{"xSubdivisions": 4, "ySubdivisions": 4}"##, "mode", &[]),
     // object.addLight: object mode only (gate); light data from params.
-    r("object.addLight", r##"{"kind": "sun", "power": 3}"##, "", &[]),
+    r("object.addLight", r##"{"lightKind": "sun", "power": 3}"##, "", &[]),
     // object.addEmpty: object mode only (gate); size from params.
     r("object.addEmpty", r##"{"size": 1, "location": [0, 0, 1]}"##, "", &[]),
     // object.addCamera: object mode only; reads scene.camera (none -> the new camera becomes the scene camera).

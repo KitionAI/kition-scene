@@ -41,7 +41,7 @@ function ShrinkwrapFields(props: Props) {
   const method = String(modifier.wrapMethod ?? 'nearestSurface')
   return (
     <>
-      <OperandRow {...props} label={t('wrapTarget')} fits={(other) => other.type === 'mesh' || other.type === 'curve' || other.type === 'text'} />
+      <OperandRow {...props} label={t('wrapTarget')} fits={(other) => other.kind === 'mesh' || other.kind === 'curve' || other.kind === 'text'} />
       <Row label={t('wrapMethod')}>
         <Choice
           label={t('wrapMethod')}
@@ -74,7 +74,7 @@ function LatticeFields(props: Props) {
   const run = useRun()
   return (
     <>
-      <OperandRow {...props} label={t('latticeObject')} fits={(other) => other.type === 'lattice'} />
+      <OperandRow {...props} label={t('latticeObject')} fits={(other) => other.kind === 'lattice'} />
       <Row label={t('strength')}>
         <NumberInput label={t('strength')} value={Number(modifier.strength ?? 1)} min={-10} max={10} step={0.05} onCommit={(strength) => run('modifier.set', { object: object.id, index, strength })} testId={`scene-modifier-${index}-strength`} />
       </Row>

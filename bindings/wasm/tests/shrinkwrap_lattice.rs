@@ -50,7 +50,7 @@ fn a_lattice_bends_a_mesh_and_the_file_keeps_it() {
     let mut doc = SceneDocument::create("Lattice.kscene", 1280, 720).unwrap();
     run(&mut doc, "object.addLattice", json!({ "resolution": 3, "scale": [2, 2, 2] }));
     let lattice = object(&doc, "Lattice");
-    assert_eq!(lattice["type"], "lattice");
+    assert_eq!(lattice["kind"], "lattice");
     assert_eq!(lattice["lattice"]["pointCount"], 27);
     run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "lattice", "operand": "Lattice" }));
     assert_eq!(object(&doc, "Cube")["modifiers"][0]["operand"], lattice["id"]);

@@ -53,7 +53,7 @@ fn the_agent_builds_a_table() {
 
     let inspected = doc.inspect().unwrap();
     let objects = inspected["objects"].as_array().unwrap();
-    assert_eq!(objects.iter().filter(|object| object["type"] == "mesh").count(), 5);
+    assert_eq!(objects.iter().filter(|object| object["kind"] == "mesh").count(), 5);
     let leg = objects.iter().find(|object| object["name"] == "Leg 1").unwrap();
     assert_eq!(leg["parent"], top["object"]);
     assert_eq!(leg["material"], wood["material"]);

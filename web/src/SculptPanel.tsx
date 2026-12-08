@@ -82,7 +82,7 @@ export function MultiresFields({ object, info, modifier, index }: { object: Scen
   const readOnly = useReadOnly()
   const run = useRun()
   const total = object.mesh?.multiresLevels ?? 0
-  const others = info.objects.filter((other) => other.id !== object.id && other.type === 'mesh')
+  const others = info.objects.filter((other) => other.id !== object.id && other.kind === 'mesh')
   const [from, setFrom] = useState<string>('')
   const set = (values: Record<string, unknown>) => run('modifier.set', { object: object.id, index, ...values })
   const busy = readOnly || (info.mode !== 'object' && info.mode !== 'sculpt')

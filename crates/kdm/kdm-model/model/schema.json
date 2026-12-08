@@ -170,13 +170,13 @@
         "kind": { "kind": "enum", "values": ["mesh", "light", "camera", "empty", "armature", "curve", "text", "lattice", "surface"], "readOnly": true },
         "data": {
           "kind": "json",
-          "description": "What the object is, told apart by `type` (the same word as `kind`). A mesh's geometry is the `mesh` asset, an armature's bones are its `bones` records and a text's letters its `text` field, so their data holds only `type`.",
-          "tag": "type",
+          "description": "What the object is, told apart by `kind` (the same word as the object's `kind`). A mesh's geometry is the `mesh` asset, an armature's bones are its `bones` records and a text's letters its `text` field, so their data holds only `kind`.",
+          "tag": "kind",
           "variants": {
             "mesh": { "description": "A polygon mesh: its geometry is the `mesh` asset." },
             "light": {
               "members": {
-                "kind": { "values": ["point", "sun", "spot", "area"] },
+                "lightKind": { "values": ["point", "sun", "spot", "area"], "description": "Which light it is." },
                 "color": { "type": "Rgb", "description": "The light's colour, linear." },
                 "power": { "kind": "number", "description": "In watts; a sun's strength in watts per square metre." },
                 "radius": { "kind": "number", "unit": "m", "description": "The soft-shadow radius (point and spot) or the side (area)." },

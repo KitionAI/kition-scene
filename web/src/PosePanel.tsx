@@ -142,7 +142,7 @@ function ShapeRows({ bone, object, info }: { bone: SceneBone; object: SceneObjec
   const readOnly = useReadOnly()
   const run = useRun()
   const set = (values: Record<string, unknown>) => run('bone.set', { bone: bone.name, ...values })
-  const shapes = info.objects.filter((other) => other.id !== object.id && (other.type === 'mesh' || other.type === 'curve' || other.type === 'text'))
+  const shapes = info.objects.filter((other) => other.id !== object.id && (other.kind === 'mesh' || other.kind === 'curve' || other.kind === 'text'))
   const shape = bone.shape
   return (
     <>
@@ -304,14 +304,14 @@ function ShapeNudge({ object, info }: { object: SceneObject; info: SceneInfo }) 
 
 /** The rigging sections the active object has. */
 export function RigSections({ object, info }: { object: SceneObject; info: SceneInfo }) {
-  if (object.type === 'armature')
+  if (object.kind === 'armature')
     return (
       <>
         <BonesSection object={object} info={info} />
         {info.mode === 'pose' && info.activeBone ? <ConstraintsSection key={`bone-${info.activeBone}`} object={object} info={info} bone={info.activeBone} /> : null}
       </>
     )
-  if (object.type !== 'mesh') return null
+  if (object.kind !== 'mesh') return null
   return (
     <>
       <GroupsSection object={object} info={info} />

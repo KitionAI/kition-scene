@@ -299,7 +299,7 @@
    "command": "object.addLight",
    "params": {
     "name": "Sun",
-    "kind": "sun",
+    "lightKind": "sun",
     "power": 3.0,
     "color": "#fff6ea",
     "location": [

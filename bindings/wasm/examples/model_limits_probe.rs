@@ -7,7 +7,7 @@ fn main() -> Result<(), String> {
     // `members` addresses literal immediate keys. It cannot constrain numeric leaves in
     // arrays/nested objects, or a numeric branch of a heterogeneous member.
     for (members, value) in [
-        (json!({"resolution":{"minimum":1,"maximum":1024}}), json!({"type":"lattice","resolution":[2,2,2]})),
+        (json!({"resolution":{"minimum":1,"maximum":1024}}), json!({"kind":"lattice","resolution":[2,2,2]})),
         (json!({"motionBlur.shutter":{"minimum":0,"maximum":100}}), json!({"motionBlur":{"shutter":-1}})),
         (json!({"baseColor.0":{"minimum":0,"maximum":1}}), json!({"baseColor":[2,0,0,1]})),
     ] {

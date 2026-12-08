@@ -42,7 +42,7 @@ import { GeometryNodesFields } from './NodeEditor'
 import { CompositingRows } from './Compositor'
 import { childrenOf, linearHex, type Modifier, type SceneInfo, type SceneMaterial, type SceneObject, type Vec3 } from './scene'
 
-const TYPE_ICONS: Record<SceneObject['type'], IconComponent> = { mesh: BoxIcon, light: LightbulbIcon, camera: CameraIcon, empty: Move3dIcon, armature: WaypointsIcon, curve: SplineIcon, text: TypeIcon, lattice: Grid2x2Icon }
+const TYPE_ICONS: Record<SceneObject['kind'], IconComponent> = { mesh: BoxIcon, light: LightbulbIcon, camera: CameraIcon, empty: Move3dIcon, armature: WaypointsIcon, curve: SplineIcon, text: TypeIcon, lattice: Grid2x2Icon }
 const round = (value: number, digits = 4) => Math.round(value * 10 ** digits) / 10 ** digits
 /**
  * What Reset to Default puts an object's transform back to: what Alt+G, Alt+R and Alt+S clear it
@@ -356,7 +356,7 @@ function Outliner({ info }: { info: SceneInfo }) {
     if (at !== dragged.id && !hierarchy(shown.objects, dragged.id).includes(at) && dragged.parent !== at) void runNow('object.parent', { objects: [dragged.id], parent: at })
   }
   const rows: ListRow[] = outlinerRows(info.objects).map(({ object, depth }) => {
-    const Icon = TYPE_ICONS[object.type] ?? Move3dIcon
+    const Icon = TYPE_ICONS[object.kind] ?? Move3dIcon
     const parent = childrenOf(info.objects, object.id).length > 0
     return {
       key: String(object.id),
@@ -368,7 +368,7 @@ function Outliner({ info }: { info: SceneInfo }) {
           <PresenceBadges object={object.id} label={(name, editing) => t(editing ? 'peerEditing' : 'peerSelected', { name })} />
         </>
       ),
-      lead: <Icon size={14} strokeWidth={1.75} aria-hidden="true" className="scene-outliner-icon" data-type={object.type} />,
+      lead: <Icon size={14} strokeWidth={1.75} aria-hidden="true" className="scene-outliner-icon" data-type={object.kind} />,
       labelClassName: 'scene-outliner-name',
       className: 'scene-outliner-row',
       depth,
@@ -725,7 +725,7 @@ function ModifierCard({ object, info, modifier, index, count }: { object: SceneO
       )
       break
     case 'boolean': {
-      const others = info.objects.filter((other) => other.type === 'mesh' && other.id !== object.id)
+      const others = info.objects.filter((other) => other.kind === 'mesh' && other.id !== object.id)
       fields = (
         <>
           <Row label={t('operation')}>
@@ -1058,7 +1058,7 @@ function LightSection({ object }: { object: SceneObject }) {
         <Choice
           label={t('kind')}
           quiet
-          value={light.kind}
+          value={light.lightKind}
           disabled={readOnly}
           choices={[
             ['point', p('Point')],
@@ -1066,14 +1066,14 @@ function LightSection({ object }: { object: SceneObject }) {
             ['spot', p('Spot')],
             ['area', p('Area')],
           ]}
-          onChange={(kind) => run('light.set', { ...target, kind })}
+          onChange={(lightKind) => run('light.set', { ...target, lightKind })}
         />
       </Row>
       <ColorRow label={t('color')} value={light.color} onCommit={(color) => run('light.set', { ...target, color })} testId="scene-light-color" />
-      <Row label={t(light.kind === 'sun' ? 'strength' : 'power')}>
-        <NumberInput label={t('power')} value={light.power} min={0} max={1e6} step={light.kind === 'sun' ? 0.1 : 10} unit={light.kind === 'sun' ? 'W/m²' : 'W'} onCommit={(power) => run('light.set', { ...target, power })} onInsertKey={readOnly ? undefined : () => run('animation.insertKey', { objects: [object.id], properties: ['power'] })} testId="scene-light-power" />
+      <Row label={t(light.lightKind === 'sun' ? 'strength' : 'power')}>
+        <NumberInput label={t('power')} value={light.power} min={0} max={1e6} step={light.lightKind === 'sun' ? 0.1 : 10} unit={light.lightKind === 'sun' ? 'W/m²' : 'W'} onCommit={(power) => run('light.set', { ...target, power })} onInsertKey={readOnly ? undefined : () => run('animation.insertKey', { objects: [object.id], properties: ['power'] })} testId="scene-light-power" />
       </Row>
-      {light.kind === 'spot' ? (
+      {light.lightKind === 'spot' ? (
         <Row label={t('spotSize')}>
           <NumberInput label={t('spotSize')} value={light.spotSize} min={1} max={180} step={1} unit="°" onCommit={(spotSize) => run('light.set', { ...target, spotSize })} />
         </Row>
@@ -1197,7 +1197,7 @@ function SceneSection({ info }: { info: SceneInfo }) {
   const readOnly = useReadOnly()
   const run = useRun()
   const described = useDescribedDefaults()
-  const cameras = info.objects.filter((object) => object.type === 'camera')
+  const cameras = info.objects.filter((object) => object.kind === 'camera')
   const shaderGroups = info.nodeGroups.filter((group) => group.tree === 'shader')
   return (
     <PanelSection title={p('Scene')} defaultOpen={false} testId="scene-settings">
@@ -1339,13 +1339,13 @@ export function SidePanel({ info }: { info: SceneInfo }) {
           <ItemSection key={`item-${active.id}-${info.mode}`} object={active} info={info} />
           <ObjectSection key={`object-${active.id}`} object={active} info={info} />
           <SculptSections info={info} />
-          {active.type === 'mesh' ? <ModifiersSection object={active} info={info} /> : null}
-          {active.type === 'mesh' ? <ParticlesSection object={active} info={info} /> : null}
+          {active.kind === 'mesh' ? <ModifiersSection object={active} info={info} /> : null}
+          {active.kind === 'mesh' ? <ParticlesSection object={active} info={info} /> : null}
           <ShapeSections object={active} info={info} />
-          {active.type === 'lattice' ? <LatticeSection key={`lattice-${active.id}`} object={active} info={info} /> : null}
-          {active.type === 'mesh' || active.type === 'curve' || active.type === 'text' ? <LeaseFields command={active.material == null ? 'object.rename' : 'material.set'} params={active.material == null ? {object: active.id} : {material: active.material}}><MaterialSection object={active} info={info} /></LeaseFields> : null}
-          {active.type === 'light' ? <LightSection object={active} /> : null}
-          {active.type === 'camera' ? <CameraSection object={active} info={info} /> : null}
+          {active.kind === 'lattice' ? <LatticeSection key={`lattice-${active.id}`} object={active} info={info} /> : null}
+          {active.kind === 'mesh' || active.kind === 'curve' || active.kind === 'text' ? <LeaseFields command={active.material == null ? 'object.rename' : 'material.set'} params={active.material == null ? {object: active.id} : {material: active.material}}><MaterialSection object={active} info={info} /></LeaseFields> : null}
+          {active.kind === 'light' ? <LightSection object={active} /> : null}
+          {active.kind === 'camera' ? <CameraSection object={active} info={info} /> : null}
           <RigSections object={active} info={info} />
           <ConstraintsSection key={`constraints-${active.id}`} object={active} info={info} />
           <DriversSection key={`drivers-${active.id}`} object={active} info={info} />

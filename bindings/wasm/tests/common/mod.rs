@@ -48,7 +48,7 @@ fn objects(doc: &SceneDocument) -> Vec<(u64, String)> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|object| Some((object["id"].as_u64()?, object["type"].as_str()?.to_owned())))
+        .filter_map(|object| Some((object["id"].as_u64()?, object["kind"].as_str()?.to_owned())))
         .collect()
 }
 

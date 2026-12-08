@@ -123,10 +123,10 @@ export const ADD_MENU: MenuSpec[] = [
     submenu: 'light',
     label: 'Light',
     items: [
-      { command: 'object.addLight', label: 'Point', params: { kind: 'point' }, id: 'object.addLight-point' },
-      { command: 'object.addLight', label: 'Sun', params: { kind: 'sun' }, id: 'object.addLight-sun' },
-      { command: 'object.addLight', label: 'Spot', params: { kind: 'spot' }, id: 'object.addLight-spot' },
-      { command: 'object.addLight', label: 'Area', params: { kind: 'area' }, id: 'object.addLight-area' },
+      { command: 'object.addLight', label: 'Point', params: { lightKind: 'point' }, id: 'object.addLight-point' },
+      { command: 'object.addLight', label: 'Sun', params: { lightKind: 'sun' }, id: 'object.addLight-sun' },
+      { command: 'object.addLight', label: 'Spot', params: { lightKind: 'spot' }, id: 'object.addLight-spot' },
+      { command: 'object.addLight', label: 'Area', params: { lightKind: 'area' }, id: 'object.addLight-area' },
     ],
   },
   '|',
@@ -478,7 +478,7 @@ export function contextMenu(info: SceneInfo): { title: string; kind: string; ite
 export function modesFor(info: SceneInfo): SceneMode[] {
   const target = info.objects.find((object) => object.id === (info.editing ?? info.active))
   if (!target) return ['object']
-  switch (target.type) {
+  switch (target.kind) {
     case 'mesh': {
       const hair = info.particles.some((system) => system.object === target.id && system.kind === 'hair')
       return hair ? ['object', 'edit', 'sculpt', 'weightPaint', 'particleEdit'] : ['object', 'edit', 'sculpt', 'weightPaint']
@@ -563,7 +563,7 @@ export function frameMenuShown(id: string, info: SceneInfo | null) {
   const modes = MODE_MENUS[id]
   if (!modes || !info) return true
   if (!modes.includes(info.mode)) return false
-  if (id === 'Armature' && info.mode === 'object') return info.objects.find((object) => object.id === info.active)?.type === 'armature'
+  if (id === 'Armature' && info.mode === 'object') return info.objects.find((object) => object.id === info.active)?.kind === 'armature'
   return true
 }
 

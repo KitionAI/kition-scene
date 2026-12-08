@@ -128,7 +128,7 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
     if !lights && !visible_meshes.is_empty() && scene.world.strength * scene.world.color.max_element() < 0.2 {
         warnings.push(
             Diagnostic::new("scene.noLight", Severity::Warning, "Nothing lights the scene, so renders come out dark")
-                .fix("object.addLight", Some(json!({ "kind": "sun", "rotation": [40, 0, 30] }))),
+                .fix("object.addLight", Some(json!({ "lightKind": "sun", "rotation": [40, 0, 30] }))),
         );
     }
     for object in &scene.objects {

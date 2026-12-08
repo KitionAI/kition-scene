@@ -14,7 +14,7 @@ export function SculptToggle({ info }: { info: SceneInfo }) {
   const readOnly = useReadOnly()
   const run = useRun()
   const active = info.objects.find((object) => object.id === info.active)
-  if (info.mode !== 'sculpt' && (info.mode !== 'object' || active?.type !== 'mesh')) return null
+  if (info.mode !== 'sculpt' && (info.mode !== 'object' || active?.kind !== 'mesh')) return null
   return <Checkbox label={t('sculptMode')} checked={info.mode === 'sculpt'} disabled={readOnly} onChange={(on) => run('mode.sculpt', { on })} testId="scene-sculpt" />
 }
 

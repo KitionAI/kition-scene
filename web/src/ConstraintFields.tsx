@@ -168,7 +168,7 @@ function ArmatureFields({ info, constraint, set, testId }: Props) {
   const entries: ArmatureEntry[] = Array.isArray(constraint.targets)
     ? constraint.targets.map((entry: Record<string, unknown>) => ({ object: Number(entry.object), bone: String(entry.bone ?? ''), weight: Number(entry.weight ?? 1) }))
     : []
-  const rigs = info.objects.filter((object) => object.type === 'armature' && object.bones.length > 0)
+  const rigs = info.objects.filter((object) => object.kind === 'armature' && object.bones.length > 0)
   const write = (next: ArmatureEntry[]) => set({ targets: next })
   return (
     <>

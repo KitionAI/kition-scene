@@ -125,7 +125,7 @@ const PAINT_TOOLS: PaintTool[] = ['brush', 'linearGradient', 'radialGradient', '
 export type SceneObject = {
   id: number
   name: string
-  type: 'mesh' | 'light' | 'camera' | 'empty' | 'armature' | 'curve' | 'text' | 'lattice'
+  kind: 'mesh' | 'light' | 'camera' | 'empty' | 'armature' | 'curve' | 'text' | 'lattice'
   location: Vec3
   rotation: Vec3
   scale: Vec3
@@ -135,7 +135,7 @@ export type SceneObject = {
   mesh: { vertices: number; edges: number; faces: number; smooth: boolean; smoothAngle?: number | null; evaluated: { vertices: number; faces: number }; multiresLevels?: number; faceSets?: number; hiddenFaces?: number } | null
   dimensions: Vec3 | null
   modifiers: Modifier[]
-  light: { kind: string; color: Vec3; power: number; radius: number; spotSize: number } | null
+  light: { lightKind: string; color: Vec3; power: number; radius: number; spotSize: number } | null
   camera: {
     lens: number
     sensor: number
@@ -400,7 +400,7 @@ function objectOf(raw: Raw): SceneObject {
   return {
     id: Number(raw.id),
     name: String(raw.name ?? ''),
-    type: raw.type ?? 'empty',
+    kind: raw.kind ?? 'empty',
     location: vec(raw.location),
     rotation: vec(raw.rotation),
     scale: vec(raw.scale),

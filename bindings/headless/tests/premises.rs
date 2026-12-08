@@ -334,7 +334,7 @@ async fn a_batch_runs_only_what_its_premise_contract_declares() {
     let before = std::fs::read(f.file()).unwrap();
     // A valid value (a mesh object's data names its kind), so the model's scratch check passes and
     // the refusal is the missing contract's.
-    let refused = f.refused("batch", json!({ "ops": [{ "op": "set", "target": ids["C2"], "field": "data", "value": { "type": "mesh" } }] })).await;
+    let refused = f.refused("batch", json!({ "ops": [{ "op": "set", "target": ids["C2"], "field": "data", "value": { "kind": "mesh" } }] })).await;
     // Refused before it runs: kition-kits first lets the model check the raw operation on a scratch
     // copy and answers that check's error when there is one, else that no contract is declared.
     println!("premises batchOps: data refused: {}", refused["error"]);

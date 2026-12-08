@@ -77,7 +77,7 @@ fn curves_and_texts_go_out_to_fbx_and_usda_as_meshes() {
         // The text always makes faces; the circle has none until it is bevelled or filled, so it
         // may come back with no geometry.
         assert!(!back.is_empty(), "{format}: nothing imported");
-        assert!(back.iter().all(|object| object["type"] == "mesh"), "{format}: {back:?}");
+        assert!(back.iter().all(|object| object["kind"] == "mesh"), "{format}: {back:?}");
         assert!(back.iter().any(|object| object["mesh"]["faces"].as_u64().unwrap_or(0) > 0), "{format}: the text's faces came back");
     }
 }

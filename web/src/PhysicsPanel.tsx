@@ -229,7 +229,7 @@ export function PhysicsSection({ object, info }: { object: SceneObject; info: Sc
   const run = useRun()
   const physics = info.physics.objects.find((item) => item.id === object.id)
   const add = (command: string) => run(command, { objects: [object.id] })
-  const mesh = object.type === 'mesh'
+  const mesh = object.kind === 'mesh'
   return (
     <PanelSection title={p('Physics')} defaultOpen={physics != null} testId="scene-physics">
       <div className="scene-physics-add">

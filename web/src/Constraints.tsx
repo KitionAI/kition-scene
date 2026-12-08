@@ -47,10 +47,10 @@ function ConstraintCard({ info, owner, constraint, index, count }: { info: Scene
   const target = { ...owner, index }
   const set = (values: Record<string, unknown>) => run('constraint.set', { ...target, ...values })
   const testId = `scene-constraint-${index}`
-  const targets = info.objects.filter((item) => (item.id !== owner.object || owner.bone) && (constraint.kind !== 'splineIk' || item.type === 'curve'))
+  const targets = info.objects.filter((item) => (item.id !== owner.object || owner.bone) && (constraint.kind !== 'splineIk' || item.kind === 'curve'))
   const pick = (slot: 'target' | 'pole', label: string) => {
     const chosen = constraint[slot]
-    const armature = info.objects.find((item) => item.id === chosen?.object && item.type === 'armature')
+    const armature = info.objects.find((item) => item.id === chosen?.object && item.kind === 'armature')
     return (
       <>
         <Row label={label}>

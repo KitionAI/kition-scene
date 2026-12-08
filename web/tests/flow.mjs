@@ -635,7 +635,7 @@ try {
   await kit.locator('[role="menuitem"][data-kit-ui-id="menu:Add/Curve"]').hover()
   await kit.getByTestId('scene-cmd-object.addCurveBezier').click()
   await until(async () => (await kit.locator('[data-testid="scene-outliner-item"][data-name="BezierCurve"]').count()) === 1)
-  step('Add ▸ Curve ▸ Bezier adds a curve', (await object('BezierCurve'))?.type === 'curve')
+  step('Add ▸ Curve ▸ Bezier adds a curve', (await object('BezierCurve'))?.kind === 'curve')
   const bevel = kit.getByTestId('scene-curve-bevel').locator('input')
   await bevel.fill('0.1')
   await bevel.press('Enter')
@@ -656,7 +656,7 @@ try {
   step('Tab leaves the curve', (await details()).mode.mode === 'object')
   await kit.getByTestId('scene-menu-Add').click()
   await kit.getByTestId('scene-cmd-object.addText').click()
-  await until(async () => (await object('Text'))?.type === 'text')
+  await until(async () => (await object('Text'))?.kind === 'text')
   step('Add ▸ Text adds a text', (await object('Text'))?.text?.text === 'Text')
   await kit.getByTestId('scene-text').waitFor()
   await kit.locator('.kui-app').focus()
@@ -675,8 +675,8 @@ try {
   step('Esc leaves the text', (await details()).mode.mode === 'object' && (await object('Text'))?.text?.text === 'Texte')
   if (process.env.KITION_SCENE_SNAPSHOT && which === 'chromium') await page.screenshot({ path: process.env.KITION_SCENE_SNAPSHOT.replace(/\.png$/, '-curves.png') })
   await kit.getByTestId('scene-convert-mesh').click()
-  await until(async () => (await object('Text'))?.type === 'mesh')
-  step('Convert to Mesh makes the text a mesh', (await object('Text'))?.type === 'mesh' && (await object('Text'))?.mesh?.faces > 0)
+  await until(async () => (await object('Text'))?.kind === 'mesh')
+  step('Convert to Mesh makes the text a mesh', (await object('Text'))?.kind === 'mesh' && (await object('Text'))?.mesh?.faces > 0)
 
   // Sculpt: the status bar's switch, a pointer stroke raising a grid (one undo step), undo, and
   // the mask protecting it.
@@ -687,7 +687,7 @@ try {
       { command: 'view.frameSelected', params: {} },
     ]),
   )
-  await until(async () => (await object('Clay'))?.type === 'mesh')
+  await until(async () => (await object('Clay'))?.kind === 'mesh')
   await kit.getByTestId('scene-sculpt').click()
   await until(async () => (await details()).mode.mode === 'sculpt')
   step('the status bar switches to sculpt', /Sculpt/.test(await kit.getByTestId('scene-status').first().textContent()) && (await kit.getByTestId('scene-sculpt-toolbar').count()) === 1)
@@ -769,7 +769,7 @@ try {
       { command: 'view.frameSelected', params: {} },
     ]),
   )
-  await until(async () => (await object('Lump'))?.type === 'mesh')
+  await until(async () => (await object('Lump'))?.kind === 'mesh')
   await kit.getByTestId('scene-add-modifier').click()
   await kit.getByTestId('scene-add-modifier-multires').click()
   await until(async () => (await object('Lump'))?.modifiers?.[0]?.kind === 'multires')
@@ -903,7 +903,7 @@ try {
       { command: 'view.frameSelected', params: {} },
     ]),
   )
-  await until(async () => (await object('Furball'))?.type === 'mesh')
+  await until(async () => (await object('Furball'))?.kind === 'mesh')
   await page.waitForTimeout(300)
   const bare = (await sample()).digest
   await kit.getByTestId('scene-add-particles').click()
@@ -940,7 +940,7 @@ try {
       { command: 'select.objects', params: { objects: ['Nodes'] } },
     ]),
   )
-  await until(async () => (await object('Nodes'))?.type === 'mesh')
+  await until(async () => (await object('Nodes'))?.kind === 'mesh')
   await kit.getByTestId('scene-nodes-toggle').click()
   await kit.getByTestId('scene-nodes').waitFor()
   await kit.getByTestId('scene-nodes-new').click()
@@ -1173,10 +1173,10 @@ try {
       { command: 'select.objects', params: { objects: ['Caged'] } },
     ]),
   )
-  await until(async () => (await object('Caged'))?.type === 'mesh')
+  await until(async () => (await object('Caged'))?.kind === 'mesh')
   await kit.getByTestId('scene-menu-Add').click()
   await kit.getByTestId('scene-cmd-object.addLattice').click()
-  await until(async () => (await object('Lattice'))?.type === 'lattice')
+  await until(async () => (await object('Lattice'))?.kind === 'lattice')
   step('the Add menu adds a lattice', (await object('Lattice'))?.lattice?.pointCount === 8 && (await kit.getByTestId('scene-lattice').count()) === 1)
   await kit.getByTestId('scene-lattice-u').locator('input').fill('3')
   await kit.getByTestId('scene-lattice-u').locator('input').press('Enter')
@@ -1227,7 +1227,7 @@ try {
       { command: 'select.objects', params: { objects: ['Wrapped'] } },
     ]),
   )
-  await until(async () => (await object('Wrapped'))?.type === 'mesh')
+  await until(async () => (await object('Wrapped'))?.kind === 'mesh')
   await kit.getByTestId('scene-add-modifier').click()
   await kit.getByTestId('scene-add-modifier-shrinkwrap').click()
   await until(async () => (await object('Wrapped'))?.modifiers?.[0]?.kind === 'shrinkwrap')
@@ -1368,15 +1368,15 @@ try {
       { command: 'object.addPlane', params: { name: 'Stage', size: 12, location: [40, 0, 0] } },
       { command: 'object.addCube', params: { name: 'Block', location: [40, 0, 1] } },
       { command: 'object.addUvSphere', params: { name: 'Ball', location: [42.5, 1, 0.8], radius: 0.8 } },
-      { command: 'object.addLight', params: { name: 'Bulb', kind: 'point', power: 300, location: [37, -3, 5] } },
+      { command: 'object.addLight', params: { name: 'Bulb', lightKind: 'point', power: 300, location: [37, -3, 5] } },
       { command: 'select.objects', params: { objects: ['Stage'] } },
       { command: 'view.frameSelected', params: {} },
       { command: 'view.orbit', params: { tilt: -15 } },
       { command: 'view.shading', params: { mode: 'material' } },
     ])
     await gpuDraws('a spot light’s and a sun’s shadows', [
-      { command: 'object.addLight', params: { name: 'Spot', kind: 'spot', power: 500, location: [44, -4, 6], rotation: [35, 0, 45] } },
-      { command: 'object.addLight', params: { name: 'Sun', kind: 'sun', power: 1, location: [40, 0, 8], rotation: [30, 15, -40] } },
+      { command: 'object.addLight', params: { name: 'Spot', lightKind: 'spot', power: 500, location: [44, -4, 6], rotation: [35, 0, 45] } },
+      { command: 'object.addLight', params: { name: 'Sun', lightKind: 'sun', power: 1, location: [40, 0, 8], rotation: [30, 15, -40] } },
     ])
     await gpuDraws('a world image', [
       { command: 'object.hide', params: { objects: ['Bulb', 'Spot', 'Sun'] } },

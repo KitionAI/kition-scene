@@ -422,7 +422,7 @@ export function NodeEditor({ info }: { info: SceneInfo }) {
     setPath(entered.slice(0, depth))
     setSelected([])
   }
-  const active = info.objects.find((object) => object.id === info.active && object.type === 'mesh') ?? null
+  const active = info.objects.find((object) => object.id === info.active && object.kind === 'mesh') ?? null
 
   const toCanvas = (point: Point): Point => ({ x: (point.x - view.x) / view.zoom, y: (point.y - view.y) / view.zoom })
   const local = (event: { clientX: number; clientY: number }): Point => {

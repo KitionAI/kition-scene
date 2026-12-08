@@ -59,7 +59,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
             let mut entry = json!({
                 "id": object.id,
                 "name": object.name,
-                "type": object.data.kind(),
+                "kind": object.data.kind(),
                 "location": triple(object.location),
                 "rotation": triple(object.rotation),
                 "scale": triple(object.scale),
@@ -169,7 +169,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                     };
                     map.insert(
                         "light".into(),
-                        json!({ "kind": kind, "color": triple(light.color), "power": short(light.power), "radius": short(light.radius), "spotSize": short(light.spot_size) }),
+                        json!({ "lightKind": kind, "color": triple(light.color), "power": short(light.power), "radius": short(light.radius), "spotSize": short(light.spot_size) }),
                     );
                 }
                 ObjectData::Camera(camera) => {

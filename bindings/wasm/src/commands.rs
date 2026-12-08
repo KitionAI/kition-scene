@@ -251,7 +251,7 @@ static SPECS: &[Spec] = &[
     }),
     spec("object.addLight", "Light", &["Add"], None, true, Needs::ObjectMode, || {
         with_placement(vec![
-            ("kind", s::choice("The kind of light", &["point", "sun", "spot", "area"])),
+            ("lightKind", s::choice("Which light it is (the object's own kind is `light`)", &["point", "sun", "spot", "area"])),
             ("power", s::number("Watts (W/m² for a sun)")),
             ("color", s::color("Colour")),
         ])
@@ -517,7 +517,7 @@ static SPECS: &[Spec] = &[
     spec("light.set", "Light Settings", &[], None, true, Needs::Always, || {
         s::of(vec![
             ("object", s::object("The light; the active object when left out")),
-            ("kind", s::choice("The kind of light", &["point", "sun", "spot", "area"])),
+            ("lightKind", s::choice("Which light it is (the object's own kind is `light`)", &["point", "sun", "spot", "area"])),
             ("color", s::color("Colour")),
             ("power", s::number("Watts (W/m² for a sun)")),
             ("radius", s::quantity("Soft shadow radius in metres", "m")),
@@ -2160,12 +2160,12 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             add_object(doc, "Backdrop", ObjectData::Mesh(mesh), params)
         }
         "object.addLight" => {
-            let kind = match params::string(params, "kind")?.unwrap_or("point") {
+            let kind = match params::string(params, "lightKind")?.unwrap_or("point") {
                 "point" => LightKind::Point,
                 "sun" => LightKind::Sun,
                 "spot" => LightKind::Spot,
                 "area" => LightKind::Area,
-                other => return Err(bad(format!("unknown light kind {other}"))),
+                other => return Err(bad(format!("`lightKind` got `{other}`: it is one of point, sun, spot, area"))),
             };
             let mut light = Light::new(kind);
             if let Some(power) = params::number(params, "power")? {
@@ -2837,7 +2837,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
         }
         "light.set" => {
             let id = one(doc, params, "object")?;
-            let kind = params::string(params, "kind")?;
+            let kind = params::string(params, "lightKind")?;
             let color = params::color(params, "color")?;
             let power = params::number(params, "power")?;
             let radius = params::number(params, "radius")?;
@@ -2850,7 +2850,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                     "sun" => LightKind::Sun,
                     "spot" => LightKind::Spot,
                     "area" => LightKind::Area,
-                    other => return Err(bad(format!("unknown light kind {other}"))),
+                    other => return Err(bad(format!("`lightKind` got `{other}`: it is one of point, sun, spot, area"))),
                 };
             }
             if let Some([r, g, b, _]) = color {

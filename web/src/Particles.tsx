@@ -89,7 +89,7 @@ function SystemSettings({ object, info, system, disabled }: { object: SceneObjec
   const { t } = useKitEditor()
   const run = useRun()
   const set = (values: Record<string, unknown>) => run('particle.set', { object: object.id, system: system.index, ...values })
-  const meshes = info.objects.filter((other) => other.type === 'mesh' && other.id !== object.id)
+  const meshes = info.objects.filter((other) => other.kind === 'mesh' && other.id !== object.id)
   const colliders = system.colliders ?? []
   const number = (key: keyof ParticleSystemInfo, label: string, options: { min?: number; max?: number; step?: number; unit?: string } = {}) => (
     <div className="scene-particles-field">

@@ -89,7 +89,7 @@ fn separate_makes_a_new_object_and_bridge_joins_loops() {
     run(&mut doc, "mode.set", json!({ "mode": "edit" }));
     // Select both loops: the cube's open top ring (z = 1) and the square (z = 2).
     let inspected = doc.inspect().unwrap();
-    assert_eq!(inspected["objects"].as_array().unwrap().iter().filter(|object| object["type"] == "mesh").count(), 1);
+    assert_eq!(inspected["objects"].as_array().unwrap().iter().filter(|object| object["kind"] == "mesh").count(), 1);
     run(&mut doc, "mesh.select", json!({ "vertices": [1, 3, 5, 7, 8, 9, 10, 11] }));
     let bridged = run(&mut doc, "mesh.bridge", json!({}));
     assert_eq!(bridged["faces"], 4);

@@ -28,7 +28,7 @@ setup = [
     {"command": "material.delete", "params": {"material": "Material"}},
 ] + [{"command": "material.new", "params": {"name": n, "baseColor": c, "roughness": 0.75, "assign": False}} for n, c in MATERIALS.items()] + [
     {"command": "render.set", "params": {"width": 1920, "height": 1080, "view": "standard"}},
-    {"command": "object.addLight", "params": {"name": "Sun", "kind": "sun", "power": 3.0, "color": "#fff6ea", "location": [s * 20 for s in sun]}},
+    {"command": "object.addLight", "params": {"name": "Sun", "lightKind": "sun", "power": 3.0, "color": "#fff6ea", "location": [s * 20 for s in sun]}},
     {"command": "object.lookAt", "params": {"object": "Sun", "target": [0, 0, 0]}},
     {"command": "world.set", "params": {"color": "#b4bbcd", "strength": 1.25}},
     {"command": "object.transform", "params": {"objects": ["Camera"], "location": camera}},

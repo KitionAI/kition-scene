@@ -193,7 +193,7 @@ function TextSection({ object, info }: { object: SceneObject; info: SceneInfo })
 
 /** The active object's curve or text sections (nothing for other objects). */
 export function ShapeSections({ object, info }: { object: SceneObject; info: SceneInfo }) {
-  if (object.type === 'curve') return <CurveSection key={`curve-${object.id}`} object={object} info={info} />
-  if (object.type === 'text') return <TextSection key={`text-${object.id}`} object={object} info={info} />
+  if (object.kind === 'curve') return <CurveSection key={`curve-${object.id}`} object={object} info={info} />
+  if (object.kind === 'text') return <TextSection key={`text-${object.id}`} object={object} info={info} />
   return null
 }

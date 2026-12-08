@@ -132,7 +132,7 @@ fn channel_items(channels: &[&Channel]) -> KdmResult<Vec<Value>> {
 fn object_fields(object: &Object) -> KdmResult<BTreeMap<&'static str, Value>> {
     count_fields_built();
     let data = match &object.data {
-        ObjectData::Mesh(_) => json!({ "type": "mesh" }),
+        ObjectData::Mesh(_) => json!({ "kind": "mesh" }),
         other => {
             let mut data = to_json(other)?;
             if let Some(members) = data.as_object_mut() {

@@ -11,7 +11,7 @@ export function WeightPaintToggle({ info }: { info: SceneInfo }) {
   const readOnly = useReadOnly()
   const run = useRun()
   const active = info.objects.find((object) => object.id === info.active)
-  if (info.mode !== 'weightPaint' && (info.mode !== 'object' || active?.type !== 'mesh')) return null
+  if (info.mode !== 'weightPaint' && (info.mode !== 'object' || active?.kind !== 'mesh')) return null
   return <Checkbox label={t('weightPaint')} checked={info.mode === 'weightPaint'} disabled={readOnly} onChange={(on) => run('mode.weightPaint', { on })} testId="scene-weight-paint" />
 }
 

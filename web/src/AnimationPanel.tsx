@@ -39,8 +39,8 @@ function drivable(object: SceneObject): [string, number][] {
     ['scale', 3],
     ['hidden', 1],
   ]
-  if (object.type === 'light') out.push(['power', 1], ['color', 3])
-  if (object.type === 'camera') out.push(['lens', 1])
+  if (object.kind === 'light') out.push(['power', 1], ['color', 3])
+  if (object.kind === 'camera') out.push(['lens', 1])
   if (object.material != null) out.push(['baseColor', 4])
   return out
 }

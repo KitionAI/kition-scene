@@ -15,7 +15,7 @@ The kit's prefix is `scene`. Its tools are:
 
 | Tool | Does |
 |---|---|
-| `scene_inspect` | The scene as JSON (every object with its `id`, `name`, `type`, location, rotation, scale, dimensions and material; materials, images, the camera, the world, the render size); with `preview: true`, a picture of the views and the time you name |
+| `scene_inspect` | The scene as JSON (every object with its `id`, `name`, `kind`, location, rotation, scale, dimensions and material; materials, images, the camera, the world, the render size); with `preview: true`, a picture of the views and the time you name |
 | `scene_query` | Reads objects of the scene's object model by id, or by following fields from the root |
 | `scene_commands` | Finds commands by keywords (`cube`, `cylinder`, `material`, `modifier`, `extrude`, `light`, `camera`, `render`), each with its parameter schema; at most 12 answers |
 | `scene_run` | Runs a list of 1 to 50 command steps `{command, params?, on?, at?}`, in order |

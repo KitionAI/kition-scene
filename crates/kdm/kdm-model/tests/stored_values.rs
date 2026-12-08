@@ -147,15 +147,19 @@ fn every_feature() -> Scene {
     scene.animation.timeline = from(json!({ "start": 1, "end": 120, "fps": 30.0, "frame": 1 }));
 
     // Objects of every kind.
-    let target = add(&mut scene, "Target", json!({ "type": "empty", "size": 0.5 }));
-    add(&mut scene, "Spot", json!({ "type": "light", "kind": "spot", "color": [1.0, 0.9, 0.8], "power": 500.0, "radius": 0.25, "spotSize": 0.9 }));
-    add(&mut scene, "Sun", json!({ "type": "light", "kind": "sun", "color": [1.0, 1.0, 1.0], "power": 3.0 }));
-    add(&mut scene, "Panel", json!({ "type": "light", "kind": "area", "color": [1.0, 1.0, 1.0], "power": 50.0, "radius": 2.0 }));
+    let target = add(&mut scene, "Target", json!({ "kind": "empty", "size": 0.5 }));
+    add(
+        &mut scene,
+        "Spot",
+        json!({ "kind": "light", "lightKind": "spot", "color": [1.0, 0.9, 0.8], "power": 500.0, "radius": 0.25, "spotSize": 0.9 }),
+    );
+    add(&mut scene, "Sun", json!({ "kind": "light", "lightKind": "sun", "color": [1.0, 1.0, 1.0], "power": 3.0 }));
+    add(&mut scene, "Panel", json!({ "kind": "light", "lightKind": "area", "color": [1.0, 1.0, 1.0], "power": 50.0, "radius": 2.0 }));
     add(
         &mut scene,
         "Close-up",
         json!({
-            "type": "camera", "lens": 85.0, "sensor": 36.0, "sensorHeight": 24.0, "sensorFit": "vertical", "clipStart": 0.05, "clipEnd": 500.0,
+            "kind": "camera", "lens": 85.0, "sensor": 36.0, "sensorHeight": 24.0, "sensorFit": "vertical", "clipStart": 0.05, "clipEnd": 500.0,
             "orthographic": false, "orthoScale": 4.0,
             "dof": { "enabled": true, "fStop": 1.8, "focusDistance": 3.0, "focusObject": target, "blades": 6, "rotation": 0.2, "ratio": 1.5 }
         }),
@@ -163,24 +167,24 @@ fn every_feature() -> Scene {
     add(
         &mut scene,
         "Top",
-        json!({ "type": "camera", "lens": 50.0, "sensor": 36.0, "clipStart": 0.1, "clipEnd": 100.0, "orthographic": true, "orthoScale": 12.0 }),
+        json!({ "kind": "camera", "lens": 50.0, "sensor": 36.0, "clipStart": 0.1, "clipEnd": 100.0, "orthographic": true, "orthoScale": 12.0 }),
     );
-    let shape = add(&mut scene, "Widget", json!({ "type": "empty", "size": 1.0 }));
+    let shape = add(&mut scene, "Widget", json!({ "kind": "empty", "size": 1.0 }));
     let profile = add(
         &mut scene,
         "Profile",
-        json!({ "type": "curve", "splines": [{ "kind": "poly", "points": [{ "co": [0.0, 0.0, 0.0] }, { "co": [0.1, 0.1, 0.0] }], "cyclic": true }], "dimensions": "2d", "fillMode": "both" }),
+        json!({ "kind": "curve", "splines": [{ "kind": "poly", "points": [{ "co": [0.0, 0.0, 0.0] }, { "co": [0.1, 0.1, 0.0] }], "cyclic": true }], "dimensions": "2d", "fillMode": "both" }),
     );
     let taper = add(
         &mut scene,
         "Taper",
-        json!({ "type": "curve", "splines": [{ "kind": "poly", "points": [{ "co": [0.0, 0.5, 0.0] }, { "co": [1.0, 0.1, 0.0] }] }] }),
+        json!({ "kind": "curve", "splines": [{ "kind": "poly", "points": [{ "co": [0.0, 0.5, 0.0] }, { "co": [1.0, 0.1, 0.0] }] }] }),
     );
     let path = add(
         &mut scene,
         "Path",
         json!({
-            "type": "curve",
+            "kind": "curve",
             "splines": [
                 { "kind": "bezier", "points": [
                     { "co": [0.0, 0.0, 0.0], "left": [-1.0, 0.0, 0.0], "right": [1.0, 0.0, 0.0], "leftKind": "aligned", "rightKind": "free", "radius": 1.5, "tilt": 0.3 },
@@ -197,7 +201,7 @@ fn every_feature() -> Scene {
         &mut scene,
         "Title",
         json!({
-            "type": "text", "text": "Hello", "fontSize": 0.5, "extrude": 0.1, "bevelDepth": 0.01, "bevelResolution": 2, "align": "justify",
+            "kind": "text", "text": "Hello", "fontSize": 0.5, "extrude": 0.1, "bevelDepth": 0.01, "bevelResolution": 2, "align": "justify",
             "lineSpacing": 1.2, "characterSpacing": 1.1, "wordSpacing": 1.3, "offsetX": 0.2, "offsetY": -0.1, "shear": 0.25, "resolution": 8, "fontFamily": "Inter",
             "verticalAlign": "center", "boxWidth": 3.0, "boxHeight": 1.0, "boxX": -1.5, "boxY": 0.5, "overflow": "truncate", "followCurve": path
         }),
@@ -206,7 +210,7 @@ fn every_feature() -> Scene {
         &mut scene,
         "Cage",
         json!({
-            "type": "lattice", "resolution": [2, 2, 1],
+            "kind": "lattice", "resolution": [2, 2, 1],
             "points": [[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [-0.5, 0.5, 0.0], [0.6, 0.5, 0.1]], "interpolation": "linear"
         }),
     );
@@ -215,7 +219,7 @@ fn every_feature() -> Scene {
         &mut scene,
         "Patch",
         json!({
-            "type": "surface", "smooth": false,
+            "kind": "surface", "smooth": false,
             "patches": [{
                 "points": [{ "co": [0.0, 0.0, 0.0] }, { "co": [1.0, 0.0, 0.0] }, { "co": [0.0, 1.0, 0.0] }, { "co": [1.0, 1.0, 0.5], "weight": 2.0 }],
                 "countU": 2, "countV": 2, "orderU": 2, "orderV": 2, "resolutionU": 4, "resolutionV": 4, "knotsU": knots, "knotsV": { "cyclic": true, "endpoint": false, "bezier": true }
@@ -226,7 +230,7 @@ fn every_feature() -> Scene {
         &mut scene,
         "Rig",
         json!({
-            "type": "armature",
+            "kind": "armature",
             "bones": [
                 { "name": "Root", "head": [0.0, 0.0, 0.0], "tail": [0.0, 0.0, 1.0], "roll": 0.1, "deform": false,
                   "headRadius": 0.2, "tailRadius": 0.1, "envelopeDistance": 0.5, "envelopeWeight": 2.0, "envelopeMultiply": true,

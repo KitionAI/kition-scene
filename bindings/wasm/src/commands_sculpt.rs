@@ -212,7 +212,7 @@ static SPECS: &[Spec] = &[
             ("mode", s::choice("How the detail size is measured", &["relative", "constant", "brush"])),
             ("detailSize", s::quantity("Relative: the longest edge in screen pixels (12)", "px")),
             ("resolution", s::number("Constant: edges per metre (12)")),
-            ("percent", s::number("Brush: the longest edge as a percentage of the brush radius (25)")),
+            ("brushDetail", s::quantity("Brush: the longest edge as a share of the brush radius (0.25)", "ratio")),
             ("refine", s::choice("What a dab does to the edges under it", &["subdivideCollapse", "subdivide", "collapse"])),
         ])
     }),

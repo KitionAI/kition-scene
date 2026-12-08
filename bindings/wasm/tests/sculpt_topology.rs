@@ -116,7 +116,7 @@ fn dynamic_topology_refines_under_strokes() {
     let mut doc = scene();
     run(&mut doc, "select.objects", json!({ "objects": "Cube" }));
     run(&mut doc, "mode.sculpt", json!({}));
-    let on = run(&mut doc, "sculpt.dyntopo", json!({ "enabled": true, "mode": "brush", "percent": 10 }));
+    let on = run(&mut doc, "sculpt.dyntopo", json!({ "enabled": true, "mode": "brush", "brushDetail": 0.1 }));
     assert_eq!(on["triangulated"], true);
     assert_eq!(object(&doc, "Cube")["mesh"]["faces"], 12);
     assert_eq!(sculpt_state(&doc)["dyntopo"]["enabled"], true);

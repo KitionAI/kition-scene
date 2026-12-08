@@ -37,7 +37,7 @@ export function SculptSections({ info }: { info: SceneInfo }) {
           </Row>
         ) : (
           <Row label={t('detailPercent')}>
-            <NumberInput label={t('detailPercent')} value={dyntopo.percent} min={0.5} max={100} step={1} unit="%" onCommit={(percent) => set({ percent })} testId="scene-sculpt-detail-percent" />
+            <NumberInput label={t('detailPercent')} value={dyntopo.brushDetail * 100} min={0.5} max={100} step={1} unit="%" onCommit={(percent) => set({ brushDetail: percent / 100 })} testId="scene-sculpt-detail-percent" />
           </Row>
         )}
         <Row label={t('refine')}>

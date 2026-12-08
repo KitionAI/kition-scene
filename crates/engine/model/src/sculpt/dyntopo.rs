@@ -53,9 +53,9 @@ pub struct Dyntopo {
     /// Constant detail: edges per metre (12).
     #[serde(default = "twelve")]
     pub resolution: f32,
-    /// Brush detail: the longest edge as a percentage of the brush radius (25).
+    /// Brush detail: the longest edge as a share of the brush radius, a ratio (0.25).
     #[serde(default = "quarter")]
-    pub percent: f32,
+    pub brush_detail: f32,
     #[serde(default)]
     pub refine: Refine,
 }
@@ -64,12 +64,19 @@ fn twelve() -> f32 {
     12.0
 }
 fn quarter() -> f32 {
-    25.0
+    0.25
 }
 
 impl Default for Dyntopo {
     fn default() -> Self {
-        Self { enabled: false, mode: DetailMode::Relative, detail_size: 12.0, resolution: 12.0, percent: 25.0, refine: Refine::SubdivideCollapse }
+        Self {
+            enabled: false,
+            mode: DetailMode::Relative,
+            detail_size: 12.0,
+            resolution: 12.0,
+            brush_detail: 0.25,
+            refine: Refine::SubdivideCollapse,
+        }
     }
 }
 
@@ -77,13 +84,16 @@ impl Dyntopo {
     /// Checks the numbers.
     pub fn check(&self) -> Result<()> {
         if !(self.detail_size.is_finite() && (0.5..=40.0).contains(&self.detail_size)) {
-            return Err(SceneError::params("the detail size goes from 0.5 to 40 pixels"));
+            return Err(SceneError::params(format!("detailSize: got {}; the detail size goes from 0.5 to 40 pixels", self.detail_size)));
         }
         if !(self.resolution.is_finite() && (1.0..=10_000.0).contains(&self.resolution)) {
-            return Err(SceneError::params("the resolution goes from 1 to 10000"));
+            return Err(SceneError::params(format!("resolution: got {}; the resolution goes from 1 to 10000 edges per metre", self.resolution)));
         }
-        if !(self.percent.is_finite() && (0.5..=100.0).contains(&self.percent)) {
-            return Err(SceneError::params("the brush detail goes from 0.5 to 100 percent"));
+        if !(self.brush_detail.is_finite() && (0.005..=1.0).contains(&self.brush_detail)) {
+            return Err(SceneError::params(format!(
+                "brushDetail: got {}; the brush detail is a ratio of the brush radius from 0.005 to 1 (0.25 is a quarter)",
+                self.brush_detail
+            )));
         }
         Ok(())
     }
@@ -94,7 +104,7 @@ impl Dyntopo {
         match self.mode {
             DetailMode::Relative => radius / radius_px.max(1.0) * self.detail_size,
             DetailMode::Constant => 1.0 / self.resolution,
-            DetailMode::Brush => radius * self.percent / 100.0,
+            DetailMode::Brush => radius * self.brush_detail,
         }
     }
 }

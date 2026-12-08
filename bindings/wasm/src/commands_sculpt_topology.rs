@@ -290,8 +290,8 @@ fn dyntopo_command(doc: &mut SceneDocument, object: Id, params: &Value) -> Resul
     if let Some(resolution) = params::number(params, "resolution")? {
         settings.resolution = resolution;
     }
-    if let Some(percent) = params::number(params, "percent")? {
-        settings.percent = percent;
+    if let Some(detail) = params::number(params, "brushDetail")? {
+        settings.brush_detail = detail;
     }
     settings.check().map_err(|error| error.to_string())?;
     let mut triangulated = false;
@@ -317,7 +317,7 @@ fn flood_length(doc: &SceneDocument, object: Id, settings: &Dyntopo, brush_radiu
     Ok(match settings.mode {
         DetailMode::Constant => 1.0 / settings.resolution,
         DetailMode::Relative => pixel * settings.detail_size,
-        DetailMode::Brush => pixel * brush_radius * settings.percent / 100.0,
+        DetailMode::Brush => pixel * brush_radius * settings.brush_detail,
     })
 }
 

@@ -36,7 +36,7 @@ export type Dyntopo = {
   mode: 'relative' | 'constant' | 'brush'
   detailSize: number
   resolution: number
-  percent: number
+  brushDetail: number
   refine: 'subdivideCollapse' | 'subdivide' | 'collapse'
 }
 

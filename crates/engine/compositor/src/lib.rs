@@ -429,6 +429,8 @@ impl<'a> Run<'a> {
             }
         }
         let value = node.values.get(id).cloned().unwrap_or_else(|| socket.default.json());
+        // An angle's stored degrees are evaluated in radians (`node_tree::evaluated_angle`).
+        let value = if socket.is_angle() { node_tree::evaluated_angle(&value) } else { value };
         Ok(Val { kind: wanted, plane: Plane::Single(json_pixel(&value, wanted)) })
     }
 

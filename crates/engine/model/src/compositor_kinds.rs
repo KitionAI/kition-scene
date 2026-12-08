@@ -4,7 +4,7 @@
 //! picture flows through `Color` sockets, and a number or a colour with nothing linked stands for
 //! a picture of that value everywhere.
 
-use crate::node_tree::{NodeKind, Setting, Socket, SocketDefault, SocketType, boolean, float, int, named, out, s, vector, when};
+use crate::node_tree::{NodeKind, Setting, Socket, SocketDefault, SocketType, angle, boolean, float, int, named, out, s, vector, when};
 
 const fn color(id: &'static str, value: [f32; 4]) -> Socket {
     s(id, SocketType::Color, SocketDefault::Color(value))
@@ -242,7 +242,7 @@ pub static COMPOSITOR_KINDS: &[NodeKind] = &[
             color("Tint", WHITE),
             float("Size", 0.5),
             when(int("Streaks", 4), "Type", STREAKS),
-            when(float("Streaks Angle", 0.0), "Type", STREAKS),
+            when(angle(float("Streaks Angle", 0.0)), "Type", STREAKS),
             when(int("Iterations", 3), "Type", STREAKS_GHOSTS),
             when(float("Fade", 0.9), "Type", STREAKS),
             when(float("Color Modulation", 0.25), "Type", STREAKS_GHOSTS),
@@ -270,7 +270,7 @@ pub static COMPOSITOR_KINDS: &[NodeKind] = &[
             float("Max Blur", 16.0),
             boolean("Use Z-Buffer", false),
             float("Z Scale", 1.0),
-            float("Angle", 0.0),
+            angle(float("Angle", 0.0)),
         ],
         outputs: &[out("Image", SocketType::Color)],
         settings: &[Setting { id: "Bokeh", choices: BOKEH, default: "circle" }],
@@ -379,7 +379,7 @@ pub static COMPOSITOR_KINDS: &[NodeKind] = &[
             float("Value", 1.0),
             vector("Position", [0.5, 0.5, 0.0]),
             vector("Size", [0.2, 0.1, 0.0]),
-            float("Rotation", 0.0),
+            angle(float("Rotation", 0.0)),
         ],
         outputs: &[out("Mask", SocketType::Float)],
         settings: &[Setting { id: "Operation", choices: &["add", "subtract", "multiply", "not"], default: "add" }],
@@ -418,7 +418,7 @@ pub static COMPOSITOR_KINDS: &[NodeKind] = &[
         id: "rotate",
         title: "Rotate",
         category: "Transform",
-        inputs: &[IMAGE, float("Angle", 0.0)],
+        inputs: &[IMAGE, angle(float("Angle", 0.0))],
         outputs: &[out("Image", SocketType::Color)],
         settings: &SAMPLING,
     },
@@ -440,7 +440,7 @@ pub static COMPOSITOR_KINDS: &[NodeKind] = &[
         id: "imageTransform",
         title: "Transform",
         category: "Transform",
-        inputs: &[color("Image", [0.8, 0.8, 0.8, 1.0]), float("X", 0.0), float("Y", 0.0), float("Angle", 0.0), float("Scale", 1.0)],
+        inputs: &[color("Image", [0.8, 0.8, 0.8, 1.0]), float("X", 0.0), float("Y", 0.0), angle(float("Angle", 0.0)), float("Scale", 1.0)],
         outputs: &[out("Image", SocketType::Color)],
         settings: &SAMPLING,
     },

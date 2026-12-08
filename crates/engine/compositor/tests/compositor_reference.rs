@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use kition_scene_compositor::{Image, Passes, composite};
-use kition_scene_model::node_tree::{Link, Node, NodeGroup, Tree};
+use kition_scene_model::node_tree::{self, Link, Node, NodeGroup, Tree};
 use serde_json::{Value, json};
 
 const CASES: &str = include_str!("fixtures/compositor-cases.json");
@@ -56,7 +56,10 @@ fn run(case: &Value, a: &Image, b: &Image) -> Image {
     let mut nodes = Vec::new();
     let mut links = Vec::new();
     let values: BTreeMap<String, Value> = case["values"].as_object().unwrap().iter().map(|(key, value)| (key.clone(), value.clone())).collect();
-    nodes.push(Node { id: 1, kind: case["kind"].as_str().unwrap().to_owned(), location: [0.0, 0.0], values });
+    // The cases are recorded with angles in radians; the scene stores degrees.
+    let mut node = Node { id: 1, kind: case["kind"].as_str().unwrap().to_owned(), location: [0.0, 0.0], values };
+    node_tree::angles_to_degrees(&mut node);
+    nodes.push(node);
     nodes.push(Node { id: 2, kind: "compositorOutput".into(), location: [0.0, 0.0], values: BTreeMap::new() });
     links.push(Link { from: 1, from_socket: case["output"].as_str().unwrap().to_owned(), to: 2, to_socket: "Image".into() });
     for (index, (socket, source)) in case["inputs"].as_object().unwrap().iter().enumerate() {

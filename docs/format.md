@@ -89,9 +89,9 @@ A **keyframe channel** (`Channel`) is one component of one property: `property`,
 
 A **reference to another object, material or node group** inside a value is that record's `key`, the
 integer id the kit's tools give it (`"object": 3`, `"shader": 12`); a bone is named by its name with
-its armature's key. An **image** is named by the SHA-256 its record's `asset` holds, without
-`kition-asset:` (`Material.data.baseColorTexture`, `Scene.world.image`, a Displace modifier's
-`image`, an Image or Image Texture node's `Image`).
+its armature's key. An **image** is named by the asset reference its record's `asset` holds,
+`kition-asset:<sha256>` (`Material.data.baseColorTexture`, `Scene.world.image`, a Displace
+modifier's `image`, an Image or Image Texture node's `Image`): the same id the tools give and take.
 
 A **node group** (`NodeGroup`) holds its nodes and links as records of their own; a node's
 `values` map holds the values of its unlinked inputs and its settings, keyed by the socket's or

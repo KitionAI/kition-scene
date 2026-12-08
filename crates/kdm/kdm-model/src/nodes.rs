@@ -52,7 +52,12 @@ pub fn read_groups(replica: &Replica) -> Result<Vec<NodeGroup>, String> {
             }
             let location: [f32; 2] = serde_json::from_value(field(&node_id, "location")).unwrap_or([0.0, 0.0]);
             let location = if location.iter().all(|value| value.is_finite()) { location } else { [0.0, 0.0] };
-            let values = replica.map_entries(&node_id, "values").map_err(|error| error.to_string())?.into_iter().collect();
+            let values = replica
+                .map_entries(&node_id, "values")
+                .map_err(|error| error.to_string())?
+                .into_iter()
+                .map(|(name, value)| crate::images::engine_node_value(&kind, &name, value, &node_key.to_string()).map(|value| (name, value)))
+                .collect::<Result<_, String>>()?;
             group.nodes.push(Node { id: node_key, kind, location, values });
         }
         for link_id in replica.list(&id, "links").map_err(|error| error.to_string())? {
@@ -160,7 +165,7 @@ fn sockets_value(sockets: &[GroupSocket]) -> KdmResult<Value> {
 fn add_node(tx: &mut Tx<'_>, group_id: &ObjectId, node: &Node) -> KdmResult<ObjectId> {
     let id = tx.create("Node", node_record(node)?)?;
     for (name, value) in &node.values {
-        tx.map_set(&id, "values", name, value.clone())?;
+        tx.map_set(&id, "values", name, crate::images::stored_node_value(&node.kind, name, value.clone()))?;
     }
     let length = tx.list_items(group_id, "nodes")?.len();
     tx.list_insert(group_id, "nodes", length, &id)?;
@@ -334,7 +339,7 @@ fn write_group(tx: &mut Tx<'_>, id: &ObjectId, before: &NodeGroup, after: &NodeG
                 }
                 for (name, value) in &node.values {
                     if previous.values.get(name) != Some(value) {
-                        tx.map_set(record, "values", name, value.clone())?;
+                        tx.map_set(record, "values", name, crate::images::stored_node_value(&node.kind, name, value.clone()))?;
                     }
                 }
                 for name in previous.values.keys().filter(|name| !node.values.contains_key(*name)) {

@@ -371,7 +371,7 @@
         "data": {
           "kind": "json",
           "type": "MaterialData",
-          "description": "A metallic-roughness surface. An image slot names an `Image` of the scene by the SHA-256 its `asset` holds (without `kition-asset:`).",
+          "description": "A metallic-roughness surface. An image slot names an `Image` of the scene by the asset reference its `asset` holds (`kition-asset:<sha256>`).",
           "members": {
             "metallic": { "minimum": 0, "maximum": 1 },
             "roughness": { "minimum": 0, "maximum": 1 },
@@ -511,7 +511,7 @@
           "entries": {
             "*": {
               "kind": "any",
-              "description": "Keyed by the socket's or setting's id (`Vertices X`, `operation`): a number, a boolean, a string or setting word, an array of numbers (a vector, a colour), an object or material key, an image's SHA-256, or a compositing curve's, colour ramp's or zone's items."
+              "description": "Keyed by the socket's or setting's id (`Vertices X`, `operation`): a number, a boolean, a string or setting word, an array of numbers (a vector, a colour), an object or material key, an image's asset reference (`kition-asset:<sha256>`, an Image or Image Texture node's `Image`), or a compositing curve's, colour ramp's or zone's items."
             }
           }
         }
@@ -1044,7 +1044,7 @@
             "midLevel": { "kind": "number", "unit": "ratio" },
             "direction": { "values": ["normal", "x", "y", "z"] },
             "noiseScale": { "kind": "number", "unit": "m" },
-            "image": { "kind": "string", "optional": true, "description": "An `Image` of the scene by its SHA-256, whose brightness is the value." },
+            "image": { "kind": "string", "optional": true, "description": "An `Image` of the scene by its asset reference (`kition-asset:<sha256>`), whose brightness is the value." },
             "coordinates": { "values": ["local", "global", "uv"] }
           }
         },
@@ -1478,7 +1478,7 @@
         "image": {
           "kind": "string",
           "optional": true,
-          "description": "An equirectangular image the world shows and lights with instead of its colour: the SHA-256 of an `Image` of the scene (its `asset` without `kition-asset:`)."
+          "description": "An equirectangular image the world shows and lights with instead of its colour: an `Image` of the scene by its asset reference (`kition-asset:<sha256>`, its `asset`)."
         },
         "rotation": { "kind": "number", "default": 0, "unit": "deg", "description": "The image's turn about the up axis." },
         "volume": {
@@ -1583,9 +1583,9 @@
         "roughness": { "minimum": 0, "maximum": 1, "kind": "number", "unit": "ratio" },
         "emission": { "type": "Rgb", "description": "The emitted colour, linear." },
         "emissionStrength": { "minimum": 0, "kind": "number" },
-        "baseColorTexture": { "kind": "string", "optional": true, "description": "The base colour image (sRGB), multiplied by `baseColor`." },
-        "metallicRoughnessTexture": { "kind": "string", "optional": true, "description": "Roughness in the green channel and metallic in the blue one, multiplying `roughness` and `metallic`." },
-        "normalTexture": { "kind": "string", "optional": true, "description": "A tangent-space normal map." },
+        "baseColorTexture": { "kind": "string", "optional": true, "description": "The base colour image (sRGB), multiplied by `baseColor`: an `Image` of the scene by its asset reference (`kition-asset:<sha256>`)." },
+        "metallicRoughnessTexture": { "kind": "string", "optional": true, "description": "Roughness in the green channel and metallic in the blue one, multiplying `roughness` and `metallic`: an `Image` of the scene by its asset reference." },
+        "normalTexture": { "kind": "string", "optional": true, "description": "A tangent-space normal map: an `Image` of the scene by its asset reference." },
         "normalStrength": { "minimum": -10, "maximum": 10, "kind": "number", "default": 1, "description": "How strongly the normal map bends the surface." },
         "transmission": { "minimum": 0, "maximum": 1, "kind": "number", "unit": "ratio", "default": 0, "description": "How much light passes through the surface." },
         "ior": { "minimum": 1, "maximum": 10, "kind": "number", "default": 1.5, "description": "The index of refraction." },

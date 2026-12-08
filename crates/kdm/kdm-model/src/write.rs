@@ -221,7 +221,11 @@ fn object_lists(object: &Object, channels: &[&Channel]) -> KdmResult<[Vec<Value>
         _ => Vec::new(),
     };
     Ok([
-        items(&object.modifiers)?,
+        {
+            let mut modifiers = items(&object.modifiers)?;
+            modifiers.iter_mut().for_each(crate::images::stored_modifier);
+            modifiers
+        },
         items(&object.constraints)?,
         items(&object.particles)?,
         channel_items(channels)?,
@@ -277,6 +281,7 @@ fn material_fields(material: &Material) -> KdmResult<BTreeMap<&'static str, Valu
         map.remove("id");
         map.remove("name");
     }
+    crate::images::stored_material(&mut data);
     let mut fields = BTreeMap::new();
     fields.insert("key", Value::from(material.id));
     fields.insert("name", Value::String(material.name.clone()));
@@ -356,7 +361,11 @@ fn add_material(tx: &mut Tx<'_>, material: &Material, channels: &[&Channel]) -> 
 /// world, and the active keying set.
 fn root_fields(scene: &Scene) -> KdmResult<[(&'static str, Value); 6]> {
     Ok([
-        ("world", to_json(&scene.world)?),
+        ("world", {
+            let mut world = to_json(&scene.world)?;
+            crate::images::stored_world(&mut world);
+            world
+        }),
         ("render", to_json(&scene.render)?),
         ("timeline", timeline_json(&scene.animation.timeline)?),
         ("camera", scene.camera.map_or(Value::Null, Value::from)),

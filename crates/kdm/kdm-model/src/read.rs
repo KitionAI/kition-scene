@@ -117,7 +117,9 @@ pub fn read_scene(replica: &Replica, blobs: &dyn BlobSource, meshes: &mut MeshCa
         return Err("damaged: the replica has no scene".into());
     }
     let mut scene = Scene::empty();
-    scene.world = parse_or::<World>(field(replica, &root, "world"), "the world")?;
+    let mut world = field(replica, &root, "world");
+    crate::images::engine_world(&mut world)?;
+    scene.world = parse_or::<World>(world, "the world")?;
     scene.render = parse_or::<RenderSettings>(field(replica, &root, "render"), "the render settings")?;
     scene.camera = key(&field(replica, &root, "camera"));
     scene.physics = parse_or::<kition_scene_model::physics::PhysicsWorld>(field(replica, &root, "physics"), "the physics world")?;
@@ -186,8 +188,9 @@ pub fn read_scene(replica: &Replica, blobs: &dyn BlobSource, meshes: &mut MeshCa
             _ => return Err(format!("damaged: {name}'s line art usage is not a name")),
         };
         object.material = key(&field(replica, &id, "material"));
-        object.modifiers =
-            parse::<Vec<Modifier>>(Value::Array(list(replica, &id, "modifiers", &held::MODIFIER, &name)?), &format!("{name}'s modifiers"))?;
+        let mut modifiers = list(replica, &id, "modifiers", &held::MODIFIER, &name)?;
+        crate::images::engine_modifiers(&mut modifiers, &name)?;
+        object.modifiers = parse::<Vec<Modifier>>(Value::Array(modifiers), &format!("{name}'s modifiers"))?;
         object.constraints = parse::<Vec<kition_scene_model::Constraint>>(
             Value::Array(list(replica, &id, "constraints", &held::CONSTRAINT, &name)?),
             &format!("{name}'s constraints"),
@@ -230,7 +233,9 @@ pub fn read_scene(replica: &Replica, blobs: &dyn BlobSource, meshes: &mut MeshCa
             Value::Object(mut fields) => {
                 fields.insert("id".into(), Value::from(material_key));
                 fields.insert("name".into(), Value::String(name.clone()));
-                parse(Value::Object(fields), &format!("material {name}"))?
+                let mut data = Value::Object(fields);
+                crate::images::engine_material(&mut data, &name)?;
+                parse(data, &format!("material {name}"))?
             }
             _ => Material::new(material_key, name.clone()),
         };

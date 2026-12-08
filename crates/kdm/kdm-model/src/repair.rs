@@ -15,9 +15,6 @@ use crate::{KdmResult, root_id};
 /// [`held::repair`]'s).
 const LISTS: [(&str, &str); 4] = [("objects", "Object"), ("materials", "Material"), ("images", "Image"), ("nodeGroups", "NodeGroup")];
 
-/// The material fields that name an image by the hash its asset reference names.
-const IMAGE_SLOTS: [&str; 3] = ["baseColorTexture", "metallicRoughnessTexture", "normalTexture"];
-
 fn key_of(tx: &Tx<'_>, id: &ObjectId) -> Option<u64> {
     tx.get(id, "key").ok().and_then(|value| value.as_u64())
 }
@@ -485,21 +482,22 @@ pub fn repair(tx: &mut Tx<'_>) -> KdmResult<bool> {
     // on such a strip ends, the keys put aside coming back as the object's own.
     wrote |= repair_nla(tx, &keys)?;
 
-    // Materials: image slots naming an image no record holds are cleared.
+    // Materials: image slots naming an image no record holds are cleared. A slot, like the world's
+    // image, names the image by the asset reference its record's `asset` holds.
     let images: BTreeSet<String> = tx
         .list_items(&root, "images")?
         .iter()
         .filter_map(|id| {
             let asset = tx.get(id, "asset").ok()?;
-            asset.as_str().and_then(asset_hash_of).map(str::to_owned)
+            asset.as_str().filter(|reference| asset_hash_of(reference).is_some()).map(str::to_owned)
         })
         .collect();
     for id in tx.list_items(&root, "materials")? {
         let Value::Object(mut data) = tx.get(&id, "data")? else { continue };
         let mut changed = false;
-        for slot in IMAGE_SLOTS {
-            if let Some(Value::String(hash)) = data.get(slot)
-                && !images.contains(hash)
+        for slot in crate::images::MATERIAL_SLOTS {
+            if let Some(Value::String(reference)) = data.get(slot)
+                && !images.contains(reference)
             {
                 data.remove(slot);
                 changed = true;
@@ -512,8 +510,8 @@ pub fn repair(tx: &mut Tx<'_>) -> KdmResult<bool> {
     }
     // The world: an image no record holds is let go (the world colour shows again).
     if let Value::Object(mut world) = tx.get(&root, "world")?
-        && let Some(Value::String(hash)) = world.get("image")
-        && !images.contains(hash)
+        && let Some(Value::String(reference)) = world.get("image")
+        && !images.contains(reference)
     {
         world.remove("image");
         tx.set(&root, "world", Value::Object(world))?;

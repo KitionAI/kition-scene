@@ -15,6 +15,7 @@ pub mod geometry;
 pub mod hair_blob;
 pub mod held;
 pub mod ids;
+pub mod images;
 pub mod mesh_blob;
 pub mod nodes;
 pub mod read;

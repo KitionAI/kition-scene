@@ -478,7 +478,7 @@ fn layout_mesh(doc: &SceneDocument, id: u32, mesh: &Mesh, params: &Value) -> Res
         "selectedVertices": doc.session.vertices,
         "seams": mesh.seams,
         "pinned": mesh.pinned,
-        "image": image,
+        "image": crate::image_id_value(image.as_deref()),
         "liveUnwrap": doc.session.editor.uv_live_unwrap,
         "method": doc.session.editor.uv_unwrap_method,
         "iterations": doc.session.editor.uv_unwrap_iterations,

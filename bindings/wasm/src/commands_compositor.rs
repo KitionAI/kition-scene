@@ -570,7 +570,10 @@ fn matte_covered(doc: &SceneDocument, params: &Value, objects: &[kition_kit::Cov
         }
         if let Some(modifiers) = was.get("modifiers") {
             match kition_scene_kdm::held::engine_items(modifiers, &kition_scene_kdm::held::MODIFIER) {
-                Some(items) => object.modifiers = serde_json::from_value(Value::Array(items)).map_err(|error| bad(format!("modifiers: {error}")))?,
+                Some(mut items) => {
+                    kition_scene_kdm::images::engine_modifiers(&mut items, &object.name).map_err(bad)?;
+                    object.modifiers = serde_json::from_value(Value::Array(items)).map_err(|error| bad(format!("modifiers: {error}")))?;
+                }
                 // The stack as it was is not told item by item: the object cannot be put back.
                 None => unknown.push(id),
             }

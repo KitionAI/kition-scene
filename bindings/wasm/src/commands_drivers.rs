@@ -83,7 +83,7 @@ fn driver_fields() -> Vec<(&'static str, Value)> {
                 "object": s::object("The source object by id or name"),
                 "a": s::object("The first source object by id or name"),
                 "b": s::object("The second source object by id or name")
-            } }, "description": "The variables, replacing any: { name, type: singleProperty, object, property, index, bone?, shapeKey? } | { name, type: transform, object, bone?, channel: locationX..scaleZ or scaleAverage, space: world, transform, or local } | { name, type: distance or rotationDifference, a, aBone?, b, bBone? }" }),
+            } }, "description": "The variables, replacing any: { name, kind: singleProperty, object, property, index, bone?, shapeKey? } | { name, kind: transform, object, bone?, channel: locationX..scaleZ or scaleAverage, space: world, transform, or local } | { name, kind: distance or rotationDifference, a, aBone?, b, bBone? }" }),
         ),
     ]
 }
@@ -333,7 +333,7 @@ fn target_from(doc: &SceneDocument, item: &Value, object_key: &str, bone_key: &s
 
 fn variable_from(doc: &SceneDocument, item: &Value) -> Result<Variable, String> {
     let name = item.get("name").and_then(Value::as_str).unwrap_or("var").to_string();
-    let source = match item.get("type").and_then(Value::as_str).unwrap_or("singleProperty") {
+    let source = match item.get("kind").and_then(Value::as_str).unwrap_or("singleProperty") {
         "singleProperty" => {
             let property = property_of(item.get("property").and_then(Value::as_str).unwrap_or("location"))?;
             let path = item.get("bone").or_else(|| item.get("shapeKey")).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -366,7 +366,7 @@ fn variable_from(doc: &SceneDocument, item: &Value) -> Result<Variable, String> 
             let (a, b) = (target_from(doc, item, "a", "aBone")?, target_from(doc, item, "b", "bBone")?);
             if kind == "distance" { Source::Distance { a, b } } else { Source::RotationDifference { a, b } }
         }
-        other => return Err(bad(format!("unknown variable type {other}"))),
+        other => return Err(bad(format!("a variable's `kind` got `{other}`: it is one of singleProperty, transform, distance, rotationDifference"))),
     };
     Ok(Variable { name, source })
 }
@@ -748,7 +748,7 @@ fn target_json(scene: &Scene, target: &Option<Target>) -> Value {
 fn variable_json(scene: &Scene, variable: &Variable) -> Value {
     let mut value = match &variable.source {
         Source::SingleProperty { target, property, index, path } => {
-            json!({ "type": "singleProperty", "object": target, "property": property.name(), "index": index, "path": path })
+            json!({ "kind": "singleProperty", "object": target, "property": property.name(), "index": index, "path": path })
         }
         Source::Transform { target, channel, axis, space } => {
             let index = match channel {
@@ -761,10 +761,10 @@ fn variable_json(scene: &Scene, variable: &Variable) -> Value {
                 VariableSpace::Transform => "transform",
                 VariableSpace::Local => "local",
             };
-            json!({ "type": "transform", "target": target_json(scene, target), "channel": CHANNELS.get(index).copied().unwrap_or("locationX"), "space": space })
+            json!({ "kind": "transform", "target": target_json(scene, target), "channel": CHANNELS.get(index).copied().unwrap_or("locationX"), "space": space })
         }
-        Source::Distance { a, b } => json!({ "type": "distance", "a": target_json(scene, a), "b": target_json(scene, b) }),
-        Source::RotationDifference { a, b } => json!({ "type": "rotationDifference", "a": target_json(scene, a), "b": target_json(scene, b) }),
+        Source::Distance { a, b } => json!({ "kind": "distance", "a": target_json(scene, a), "b": target_json(scene, b) }),
+        Source::RotationDifference { a, b } => json!({ "kind": "rotationDifference", "a": target_json(scene, a), "b": target_json(scene, b) }),
     };
     if let Some(fields) = value.as_object_mut() {
         fields.insert("name".into(), json!(variable.name));

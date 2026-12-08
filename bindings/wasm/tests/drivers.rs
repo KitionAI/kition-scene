@@ -34,7 +34,7 @@ fn drivers_follow_their_sources_and_survive_saving() {
             "property": "location",
             "index": 2,
             "expression": "h * 2 + 0.5",
-            "variables": [{ "name": "h", "type": "transform", "object": "Handle", "channel": "locationX" }]
+            "variables": [{ "name": "h", "kind": "transform", "object": "Handle", "channel": "locationX" }]
         }),
     );
     let z = |doc: &SceneDocument| number(&object(&doc.inspect().unwrap(), "Cube")["location"][2]);
@@ -61,8 +61,8 @@ fn drivers_follow_their_sources_and_survive_saving() {
         &mut doc,
         "driver.set",
         json!({ "object": "Cube", "property": "location", "index": 2, "kind": "max", "variables": [
-            { "name": "gap", "type": "distance", "a": "Handle", "b": "Light" },
-            { "name": "base", "type": "singleProperty", "object": "Handle", "property": "location", "index": 0 }
+            { "name": "gap", "kind": "distance", "a": "Handle", "b": "Light" },
+            { "name": "base", "kind": "singleProperty", "object": "Handle", "property": "location", "index": 0 }
         ] }),
     );
     let inspected = doc.inspect().unwrap();

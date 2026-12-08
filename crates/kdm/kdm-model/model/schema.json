@@ -731,8 +731,8 @@
       }
     },
     "DriverVariable": {
-      "tag": "type",
-      "description": "A driver's variable, told apart by `type`.",
+      "tag": "kind",
+      "description": "A driver's variable, told apart by `kind`.",
       "members": {
         "name": { "kind": "string" }
       },

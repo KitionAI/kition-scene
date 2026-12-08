@@ -1257,7 +1257,7 @@ try {
   await until(async () => (await details()).animation.drivers.length === 1)
   step('the Drivers panel adds a driver', (await details()).animation.drivers[0]?.property === 'location')
   await kit.getByTestId('scene-driver-0-variable-0-type').selectOption('transform')
-  await until(async () => (await details()).animation.drivers[0]?.variables?.[0]?.type === 'transform')
+  await until(async () => (await details()).animation.drivers[0]?.variables?.[0]?.kind === 'transform')
   await kit.getByTestId('scene-driver-0-variable-0-object').selectOption(String((await object('Knob')).id))
   await until(async () => (await details()).animation.drivers[0]?.variables?.[0]?.target?.name === 'Knob')
   const expression = kit.getByTestId('scene-driver-0-expression')

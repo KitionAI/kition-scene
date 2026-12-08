@@ -217,7 +217,7 @@ async fn a_driven_value_rests_on_the_drivers_sources() {
         (
             "driver.add",
             json!({ "object": "C0", "property": "location", "index": 2, "expression": "h",
-                    "variables": [{ "name": "h", "type": "transform", "object": "Handle", "channel": "locationX" }] }),
+                    "variables": [{ "name": "h", "kind": "transform", "object": "Handle", "channel": "locationX" }] }),
         ),
     ]);
     let (c0, c1, c2, handle) = (id_of(&bytes, "C0"), id_of(&bytes, "C1"), id_of(&bytes, "C2"), id_of(&bytes, "Handle"));

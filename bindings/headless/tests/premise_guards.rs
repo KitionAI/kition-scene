@@ -186,7 +186,7 @@ async fn references_driver_variable_object_ids_are_premises() {
         let ids = ids_by_name(&details);
         // A variable's source is only referenced: it has to exist (declarations_independent).
         f.colleague(&[("edit.delete", json!({"objects":[ids["C1"]]}))]);
-        let mut variable = json!({"name":"v","type":kind});
+        let mut variable = json!({"name":"v","kind":kind});
         variable[member] = json!(ids["C1"]);
         let before = std::fs::read(f.file()).unwrap();
         let refused = f

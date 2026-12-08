@@ -332,15 +332,15 @@ fn every_feature() -> Scene {
         { "target": cube, "property": "scale", "index": 2, "keys": [],
           "driver": { "kind": "scripted", "expression": "a + b * 0.5",
                       "variables": [
-                          { "name": "a", "type": "singleProperty", "target": light, "property": "power", "index": 0 },
-                          { "name": "b", "type": "transform", "target": { "object": rig, "bone": "Arm" }, "channel": "rotation", "axis": 1, "space": "local" },
-                          { "name": "c", "type": "rotationDifference", "a": { "object": cube }, "b": { "object": target } },
-                          { "name": "d", "type": "distance", "a": { "object": cube } }
+                          { "name": "a", "kind": "singleProperty", "target": light, "property": "power", "index": 0 },
+                          { "name": "b", "kind": "transform", "target": { "object": rig, "bone": "Arm" }, "channel": "rotation", "axis": 1, "space": "local" },
+                          { "name": "c", "kind": "rotationDifference", "a": { "object": cube }, "b": { "object": target } },
+                          { "name": "d", "kind": "distance", "a": { "object": cube } }
                       ] } },
         { "target": rig, "property": "boneRotation", "index": 1, "path": "Arm", "keys": keys },
         { "target": light, "property": "power", "index": 0, "keys": [{ "frame": 1.0, "value": 1000.0 }] },
         { "target": 1, "property": "baseColor", "index": 3, "keys": [{ "frame": 1.0, "value": 1.0 }],
-          "driver": { "kind": "average", "variables": [{ "name": "x", "type": "singleProperty", "property": "lens", "index": 0, "path": "" }] } }
+          "driver": { "kind": "average", "variables": [{ "name": "x", "kind": "singleProperty", "property": "lens", "index": 0, "path": "" }] } }
     ]));
     scene.animation.actions = from::<Vec<Action>>(json!([
         { "name": "Walk", "channels": [

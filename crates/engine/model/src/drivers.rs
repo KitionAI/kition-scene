@@ -43,7 +43,7 @@ pub enum VariableSpace {
 
 /// Where a variable's value comes from.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Source {
     /// A property of an object, bone, shape key, or material (as channels name them).
     SingleProperty {

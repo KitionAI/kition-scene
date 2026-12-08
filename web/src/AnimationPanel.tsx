@@ -50,13 +50,13 @@ const CHANNELS = ['locationX', 'locationY', 'locationZ', 'rotationX', 'rotationY
 
 /** A variable as `driver.set` takes it back. */
 function variableParam(variable: DriverVariable): Record<string, unknown> {
-  switch (variable.type) {
+  switch (variable.kind) {
     case 'singleProperty':
-      return { name: variable.name, type: variable.type, object: variable.object ?? null, property: variable.property ?? 'location', index: variable.index ?? 0, ...(variable.path ? { bone: variable.path } : {}) }
+      return { name: variable.name, kind: variable.kind, object: variable.object ?? null, property: variable.property ?? 'location', index: variable.index ?? 0, ...(variable.path ? { bone: variable.path } : {}) }
     case 'transform':
-      return { name: variable.name, type: variable.type, object: variable.target?.object ?? null, bone: variable.target?.bone ?? undefined, channel: variable.channel ?? 'locationX', space: variable.space ?? 'world' }
+      return { name: variable.name, kind: variable.kind, object: variable.target?.object ?? null, bone: variable.target?.bone ?? undefined, channel: variable.channel ?? 'locationX', space: variable.space ?? 'world' }
     default:
-      return { name: variable.name, type: variable.type, a: variable.a?.object ?? null, aBone: variable.a?.bone ?? undefined, b: variable.b?.object ?? null, bBone: variable.b?.bone ?? undefined }
+      return { name: variable.name, kind: variable.kind, a: variable.a?.object ?? null, aBone: variable.a?.bone ?? undefined, b: variable.b?.object ?? null, bBone: variable.b?.bone ?? undefined }
   }
 }
 
@@ -69,7 +69,7 @@ function VariableRow({ info, variable, index, onChange, onRemove, testId }: { in
     <Choice label={label} quiet value={value != null ? String(value) : ''} disabled={readOnly} choices={objects} onChange={(next) => onChange({ ...base, [field]: next ? Number(next) : null })} testId={`${testId}-${field}`} />
   )
   let fields = null
-  switch (variable.type) {
+  switch (variable.kind) {
     case 'singleProperty':
       fields = (
         <>
@@ -120,10 +120,10 @@ function VariableRow({ info, variable, index, onChange, onRemove, testId }: { in
         <Choice
           label={t('variableType')}
           quiet
-          value={variable.type}
+          value={variable.kind}
           disabled={readOnly}
           choices={(['singleProperty', 'transform', 'distance', 'rotationDifference'] as const).map((type) => [type, t(`var_${type}`)] as const)}
-          onChange={(type) => onChange({ name: variable.name, type })}
+          onChange={(type) => onChange({ name: variable.name, kind: type })}
           testId={`${testId}-type`}
         />
         <IconButton icon={TrashIcon} label={t('removeVariable')} disabled={readOnly} onClick={onRemove} data-testid={`${testId}-remove`} />
@@ -180,7 +180,7 @@ function DriverCard({ info, driver, owner, index }: { info: SceneInfo; driver: D
               const taken = new Set(driver.variables.map((variable) => variable.name))
               let name = 'var'
               for (let n = 1; taken.has(name); n += 1) name = `var${n}`
-              set({ variables: [...variables, { name, type: 'singleProperty', object: null, property: 'location', index: 0 }] })
+              set({ variables: [...variables, { name, kind: 'singleProperty', object: null, property: 'location', index: 0 }] })
             }}
             data-testid={`${testId}-add-variable`}
           >

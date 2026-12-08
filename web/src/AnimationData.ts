@@ -1,7 +1,7 @@
 /** A driver variable as inspect shows it. */
 export type DriverVariable = {
   name: string
-  type: 'singleProperty' | 'transform' | 'distance' | 'rotationDifference'
+  kind: 'singleProperty' | 'transform' | 'distance' | 'rotationDifference'
   /** singleProperty: the object's (or material's) id. */
   object?: number | null
   property?: string

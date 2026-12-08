@@ -126,12 +126,12 @@ fn driven() -> (SceneDocument, Vec<(&'static str, u64)>) {
         (
             "driver.add",
             json!({ "object": "Child", "property": "location", "index": 2, "expression": "b",
-                    "variables": [{ "name": "b", "type": "transform", "object": ball, "channel": "locationX", "space": "world" }] }),
+                    "variables": [{ "name": "b", "kind": "transform", "object": ball, "channel": "locationX", "space": "world" }] }),
         ),
         (
             "driver.add",
             json!({ "object": "Light", "property": "power", "expression": "b * 100",
-                    "variables": [{ "name": "b", "type": "singleProperty", "object": ball, "property": "location" }] }),
+                    "variables": [{ "name": "b", "kind": "singleProperty", "object": ball, "property": "location" }] }),
         ),
     ] {
         doc.execute(command, params.clone()).unwrap_or_else(|e| panic!("{command} {params}: {e}"));
@@ -1570,14 +1570,14 @@ const ROWS: &[Row] = &[
     // was: {$Ball */*, $Cube */*}
     r(
         "driver.add",
-        r##"{"object": "$Cube", "property": "location", "index": 2, "variables": [{"name": "var", "type": "transform", "object": "$Ball", "channel": "locationX", "space": "world"}]}"##,
+        r##"{"object": "$Cube", "property": "location", "index": 2, "variables": [{"name": "var", "kind": "transform", "object": "$Ball", "channel": "locationX", "space": "world"}]}"##,
         "",
         &[("$Cube", "animation", "-"), ("$Ball", "-", "-")],
     ),
     // was: {$Ball */*, $Cube */*}
     r(
         "driver.add",
-        r##"{"object": "$Cube", "property": "location", "index": 2, "variables": [{"name": "var", "type": "singleProperty", "object": "Ball", "property": "location"}]}"##,
+        r##"{"object": "$Cube", "property": "location", "index": 2, "variables": [{"name": "var", "kind": "singleProperty", "object": "Ball", "property": "location"}]}"##,
         "",
         &[("$Cube", "animation", "-"), ("$Ball", "name", "-")],
     ),
@@ -1591,7 +1591,7 @@ const ROWS: &[Row] = &[
     // was: {$Ball */*, $Cube */*, $Light */*}
     r(
         "driver.set",
-        r##"{"object": "$Cube", "property": "location", "index": 0, "variables": [{"name": "d", "type": "distance", "a": "$Ball", "b": "$Light"}]}"##,
+        r##"{"object": "$Cube", "property": "location", "index": 0, "variables": [{"name": "d", "kind": "distance", "a": "$Ball", "b": "$Light"}]}"##,
         "",
         &[("$Cube", "animation", "-"), ("$Ball", "-", "-"), ("$Light", "-", "-")],
     ),

@@ -707,7 +707,13 @@ static SPECS: &[Spec] = &[
         s::of(vec![("right", s::number("Fraction of the view's height")), ("up", s::number("Fraction of the view's height"))])
     }),
     spec("view.zoom", "Zoom", &[], None, false, Needs::Always, || {
-        s::of(vec![("factor", s::required(s::number("Below 1 moves closer, above 1 farther")))])
+        s::of(vec![(
+            "zoom",
+            s::required(s::quantity(
+                "How much larger the view shows the scene: 2 moves the view twice as close to its target, 0.5 twice as far, 1 leaves it",
+                "ratio",
+            )),
+        )])
     }),
     spec("view.set", "Set View", &[], None, false, Needs::Always, || {
         s::of(vec![
@@ -1290,7 +1296,13 @@ fn run_view(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Va
             view.orbit(params::number(params, "turn")?.unwrap_or(0.0).to_radians(), params::number(params, "tilt")?.unwrap_or(0.0).to_radians())
         }
         "view.pan" => view.pan(params::number(params, "right")?.unwrap_or(0.0), params::number(params, "up")?.unwrap_or(0.0)),
-        "view.zoom" => view.zoom(params::need_number(params, "factor")?),
+        "view.zoom" => {
+            let zoom = params::need_number(params, "zoom")?;
+            if zoom <= 0.0 {
+                return Err(bad(format!("`zoom` got {zoom}: give a ratio above 0 (2 moves twice as close, 0.5 twice as far)")));
+            }
+            view.zoom(1.0 / zoom);
+        }
         "view.set" => {
             let mut orbits = false;
             if let Some(target) = params::vec3(params, "target")? {

@@ -120,7 +120,7 @@ fn rendering_reads_no_viewport_frame_mode_or_selection_and_changes_nothing() {
 
     // Orbit the viewport, look through the camera, go to another frame, select, and edit the cube.
     run(&mut doc, "view.orbit", json!({ "turn": 70, "tilt": -20 }));
-    run(&mut doc, "view.zoom", json!({ "factor": 0.4 }));
+    run(&mut doc, "view.zoom", json!({ "zoom": 2.5 }));
     run(&mut doc, "view.wireframe", json!({}));
     run(&mut doc, "frame.set", json!({ "frame": 40 }));
     run(&mut doc, "select.objects", json!({ "objects": "Cube" }));

@@ -239,7 +239,7 @@ fn describe(id: &str) -> &'static str {
         }
         "view.orbit" => "Orbits the viewport by `turn` and `tilt` degrees.",
         "view.pan" => "Pans the viewport by `right` and `up`.",
-        "view.zoom" => "Zooms the viewport by `factor` (above 1 zooms in).",
+        "view.zoom" => "Zooms the viewport by the ratio `zoom` (above 1 zooms in, 1 leaves it).",
         "view.set" => {
             "Sets the viewport's target, distance, turn, tilt and projection at once; looking through a camera, `cameraZoom` and `cameraOffset` alone zoom and move its frame and keep the camera view."
         }

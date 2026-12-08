@@ -23,7 +23,7 @@ fn sample_params(id: &str) -> Value {
         "select.objects" => json!({ "objects": [2] }),
         "mode.set" => json!({ "mode": "edit" }),
         "view.shading" => json!({ "mode": "solid" }),
-        "view.zoom" => json!({ "factor": 1.5 }),
+        "view.zoom" => json!({ "zoom": 1.5 }),
         "view.resize" => json!({ "width": 640, "height": 480 }),
         "view.scheme" => json!({ "scheme": "dark" }),
         "frame.set" => json!({ "frame": 10 }),

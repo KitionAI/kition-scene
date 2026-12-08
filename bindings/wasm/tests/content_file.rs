@@ -218,7 +218,7 @@ fn two_sessions_that_open_the_same_file_and_save_without_editing_write_the_same_
     let kept = id(&first, "Kept");
     for (command, params) in [
         ("view.orbit", json!({ "turn": 70, "tilt": -20 })),
-        ("view.zoom", json!({ "factor": 0.4 })),
+        ("view.zoom", json!({ "zoom": 2.5 })),
         ("view.wireframe", json!({})),
         ("view.grid", json!({ "on": false })),
         ("frame.set", json!({ "frame": 40 })),

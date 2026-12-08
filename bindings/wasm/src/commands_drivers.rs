@@ -79,13 +79,13 @@ fn driver_fields() -> Vec<(&'static str, Value)> {
         ),
         (
             "variables",
-            json!({ "type": "array", "items": { "type": "object", "properties": {
+            json!({ "type": "array", "items": { "type": "object", "additionalProperties": false, "properties": {
                 "name": s::string("The variable's name, as the expression uses it"),
                 "kind": s::choice("What the variable reads", &["singleProperty", "transform", "distance", "rotationDifference"]),
                 "target": { "oneOf": [
                     { "type": "integer", "description": "singleProperty: the object's id (a material's id for a material's property)" },
                     { "type": "string", "description": "singleProperty: the object's (or material's) name" },
-                    { "type": "object", "description": "transform: the object (its id or name) and, for an armature, a bone", "properties": {
+                    { "type": "object", "additionalProperties": false, "description": "transform: the object (its id or name) and, for an armature, a bone", "properties": {
                         "object": s::object("The source object by id or name"),
                         "bone": s::string("A bone's name")
                     } }
@@ -96,11 +96,11 @@ fn driver_fields() -> Vec<(&'static str, Value)> {
                 "channel": s::choice("transform: the channel read", &["location", "rotation", "scale"]),
                 "axis": s::integer("transform: 0 (x), 1 (y), 2 (z), or for scale 3, the average of the three"),
                 "space": s::choice("transform: the space it is read in", &["world", "transform", "local"]),
-                "a": { "type": "object", "description": "distance and rotationDifference: the first object and, for an armature, a bone", "properties": {
+                "a": { "type": "object", "additionalProperties": false, "description": "distance and rotationDifference: the first object and, for an armature, a bone", "properties": {
                     "object": s::object("The first source object by id or name"),
                     "bone": s::string("A bone's name")
                 } },
-                "b": { "type": "object", "description": "distance and rotationDifference: the second object and, for an armature, a bone", "properties": {
+                "b": { "type": "object", "additionalProperties": false, "description": "distance and rotationDifference: the second object and, for an armature, a bone", "properties": {
                     "object": s::object("The second source object by id or name"),
                     "bone": s::string("A bone's name")
                 } }
@@ -344,7 +344,7 @@ fn driven(doc: &SceneDocument, params: &Value) -> Result<Vec<(Id, Property, u8, 
 /// A variable's `key` as stored, `{object, bone?}` (the object by id or name).
 fn target_from(doc: &SceneDocument, item: &Value, key: &str) -> Result<Option<Target>, String> {
     let Some(value) = item.get(key).filter(|value| !value.is_null()) else { return Ok(None) };
-    let shape = || format!("give {{\"object\": <id or name>, \"bone\"?: <name>}}");
+    let shape = || "give {\"object\": <id or name>, \"bone\"?: <name>}".to_string();
     let Value::Object(fields) = value else { return Err(bad(format!("a variable's `{key}` got {value}: {}", shape()))) };
     if let Some(other) = fields.keys().find(|member| !matches!(member.as_str(), "object" | "bone")) {
         return Err(bad(format!("a variable's `{key}` has no member `{other}`: {}", shape())));

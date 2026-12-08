@@ -1493,11 +1493,12 @@ fn constraint_json(constraint: &Constraint) -> Value {
             };
             if let Some(target) = target {
                 // The stored form, which the commands take back as it is; no bone, no `bone`.
-                let mut value = json!({ "object": target.object });
+                let mut value = serde_json::Map::new();
+                value.insert("object".into(), json!(target.object));
                 if let Some(bone) = &target.bone {
-                    value["bone"] = json!(bone);
+                    value.insert("bone".into(), json!(bone));
                 }
-                fields.insert(key.into(), value);
+                fields.insert(key.into(), Value::Object(value));
             }
         }
         fields.remove("inverse");
@@ -1518,11 +1519,13 @@ fn constraint_json(constraint: &Constraint) -> Value {
                 let entries: Vec<Value> = targets
                     .iter()
                     .map(|entry| {
-                        let mut value = json!({ "object": entry.target.object, "weight": entry.weight });
+                        let mut value = serde_json::Map::new();
+                        value.insert("object".into(), json!(entry.target.object));
+                        value.insert("weight".into(), json!(entry.weight));
                         if let Some(bone) = &entry.target.bone {
-                            value["bone"] = json!(bone);
+                            value.insert("bone".into(), json!(bone));
                         }
-                        value
+                        Value::Object(value)
                     })
                     .collect();
                 fields.insert("targets".into(), json!(entries));

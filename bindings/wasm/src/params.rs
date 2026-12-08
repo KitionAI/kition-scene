@@ -446,7 +446,7 @@ pub mod schema {
         json!({ "oneOf": [
             { "type": "integer", "description": "the object's id" },
             { "type": "string", "description": "the object's name" },
-            { "type": "object", "description": "the stored form: the object's id and, for an armature, a bone's name",
+            { "type": "object", "additionalProperties": false, "description": "the stored form: the object's id and, for an armature, a bone's name",
               "properties": { "object": { "type": "integer", "description": "the object's id" }, "bone": { "type": "string", "description": "a bone's name" } } }
         ], "description": description })
     }

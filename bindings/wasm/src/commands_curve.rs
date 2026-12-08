@@ -123,11 +123,11 @@ fn curve_settings() -> Vec<(&'static str, Value)> {
         ("splines", splines_param()),
         (
             "bevelObject",
-            json!({ "type": ["integer", "string", "null"], "description": "A curve object whose profile is swept along this curve in place of the round bevel (its id or name; null for none)" }),
+            json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A curve object whose profile is swept along this curve in place of the round bevel (its id or name; null for none)" }),
         ),
         (
             "taperObject",
-            json!({ "type": ["integer", "string", "null"], "description": "A curve object whose height sets the thickness along this curve (its id or name; null for none)" }),
+            json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A curve object whose height sets the thickness along this curve (its id or name; null for none)" }),
         ),
         ("taperRadius", s::choice("How the taper and each point's radius combine", TAPER_RADII)),
     ]
@@ -193,7 +193,8 @@ static SPECS: &[Spec] = &[
         placement(vec![("radius", s::quantity("Size: the path spans four times this (1)", "m"))])
     }),
     spec("object.addText", "Text", &["Add"], None, true, Needs::ObjectMode, || {
-        placement(vec![("text", s::string("The text (\"Text\")")), ("fontSize", s::quantity("The font size (1)", "m"))])
+        // Every stored member of a text, as text.set takes it, except the object it changes.
+        placement(text_settings().into_iter().filter(|(name, _)| *name != "object").collect())
     }),
     spec("mode.shape", "Toggle Edit Mode", &["Curve"], Some("Tab"), false, Needs::Shape, none),
     spec("curve.set", "Curve Settings", &[], None, true, Needs::Curve, || s::of(curve_settings())),

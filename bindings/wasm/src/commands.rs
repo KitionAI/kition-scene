@@ -545,6 +545,7 @@ static SPECS: &[Spec] = &[
                 "dof",
                 json!({
                     "type": "object",
+                    "additionalProperties": false,
                     "description": "Depth of field, as stored and as inspect reads it; the members given change, the others stay",
                     "properties": {
                         "enabled": s::boolean("Blur what is out of focus in path-traced renders"),
@@ -1776,6 +1777,7 @@ const MODIFIER_KINDS: &[&str] = &[
     "smooth",
     "bevel",
     "boolean",
+    "armature",
     "screw",
     "displace",
     "decimate",
@@ -1862,11 +1864,11 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
 /// A modifier as inspect shows it (as stored, with an image named by its asset reference).
 pub fn modifier_json(modifier: &Modifier) -> Value {
     let mut value = serde_json::to_value(modifier).unwrap_or(Value::Null);
-    if let Some(fields) = value.as_object_mut() {
-        if let Some(Value::String(hash)) = fields.get("image") {
-            let id = crate::image_id(hash);
-            fields.insert("image".into(), Value::String(id));
-        }
+    if let Some(fields) = value.as_object_mut()
+        && let Some(Value::String(hash)) = fields.get("image")
+    {
+        let id = crate::image_id(hash);
+        fields.insert("image".into(), Value::String(id));
     }
     value
 }

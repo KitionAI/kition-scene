@@ -167,8 +167,8 @@ static SPECS: &[Spec] = &[
                     "period",
                     json!({ "oneOf": [
                         { "type": "number", "unit": "s", "description": "seconds of the slower sway; the other is 1.52 times it" },
-                        { "type": "array", "items": { "type": "number", "unit": "s" }, "description": "[a, b]: seconds of the two sways added together" }
-                    ], "unit": "s", "description": "How slowly it sways: two sine waves added together ([2.7, 4.1] seconds)" }),
+                        { "type": "array", "items": { "type": "number" }, "unit": "s", "description": "[a, b]: seconds of the two sways added together" }
+                    ], "description": "How slowly it sways: two sine waves added together ([2.7, 4.1] seconds)" }),
                 ),
                 (
                     "holds",

@@ -194,7 +194,7 @@ async fn graph_modifier_destination_refuses_an_insert_before() {
             ("graph.setModifier", json!({"id":2,"property":"location","modifier":2,"moveTo":0})),
         ],
         "graph.setModifier",
-        json!({"target":2,"property":"location","modifier":0,"moveTo":1}),
+        json!({"id":2,"property":"location","modifier":0,"moveTo":1}),
     )
     .await;
 }

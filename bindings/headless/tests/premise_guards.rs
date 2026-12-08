@@ -161,9 +161,9 @@ async fn references_material_channel_edits_hold_the_material_id() {
         f.colleague(&[("graph.moveKey", json!({"id":material,"property":"baseColor","frame":1,"value":0.4}))]);
         let before = std::fs::read(f.file()).unwrap();
         let params = if command == "graph.moveKey" {
-            json!({"target":material,"property":"baseColor","frame":1,"value":0.8})
+            json!({"id":material,"property":"baseColor","frame":1,"value":0.8})
         } else {
-            json!({"target":material,"property":"baseColor","kind":"noise"})
+            json!({"id":material,"property":"baseColor","kind":"noise"})
         };
         let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":command,"params":params}]})).await;
         assert_conflict(&refused, &material.to_string(), "changed");

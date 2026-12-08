@@ -135,7 +135,7 @@ fn every_feature() -> Scene {
     scene.node_groups.push(tree);
 
     // The scene's settings.
-    scene.world = from(json!({ "color": [0.1, 0.2, 0.3], "strength": 1.5, "image": sky, "rotation": 0.75, "volume": fog }));
+    scene.world = from(json!({ "color": [0.1, 0.2, 0.3], "strength": 1.5, "image": sky, "rotation": 42.971836, "volume": fog }));
     scene.render = from(json!({
         "width": 1280, "height": 720, "compositor": compositor, "compositing": false, "sequencer": false,
         "motionBlur": { "enabled": true, "shutter": 0.75, "position": "start" },
@@ -151,7 +151,7 @@ fn every_feature() -> Scene {
     add(
         &mut scene,
         "Spot",
-        json!({ "kind": "light", "lightKind": "spot", "color": [1.0, 0.9, 0.8], "power": 500.0, "radius": 0.25, "spotSize": 0.9 }),
+        json!({ "kind": "light", "lightKind": "spot", "color": [1.0, 0.9, 0.8], "power": 500.0, "radius": 0.25, "spotSize": 51.5662 }),
     );
     add(&mut scene, "Sun", json!({ "kind": "light", "lightKind": "sun", "color": [1.0, 1.0, 1.0], "power": 3.0 }));
     add(&mut scene, "Panel", json!({ "kind": "light", "lightKind": "area", "color": [1.0, 1.0, 1.0], "power": 50.0, "radius": 2.0 }));
@@ -161,7 +161,7 @@ fn every_feature() -> Scene {
         json!({
             "kind": "camera", "lens": 85.0, "sensor": 36.0, "sensorHeight": 24.0, "sensorFit": "vertical", "clipStart": 0.05, "clipEnd": 500.0,
             "orthographic": false, "orthoScale": 4.0,
-            "dof": { "enabled": true, "fStop": 1.8, "focusDistance": 3.0, "focusObject": target, "blades": 6, "rotation": 0.2, "ratio": 1.5 }
+            "dof": { "enabled": true, "fStop": 1.8, "focusDistance": 3.0, "focusObject": target, "blades": 6, "rotation": 11.459156, "ratio": 1.5 }
         }),
     );
     add(
@@ -187,10 +187,10 @@ fn every_feature() -> Scene {
             "kind": "curve",
             "splines": [
                 { "kind": "bezier", "points": [
-                    { "co": [0.0, 0.0, 0.0], "left": [-1.0, 0.0, 0.0], "right": [1.0, 0.0, 0.0], "leftKind": "aligned", "rightKind": "free", "radius": 1.5, "tilt": 0.3 },
+                    { "co": [0.0, 0.0, 0.0], "left": [-1.0, 0.0, 0.0], "right": [1.0, 0.0, 0.0], "leftKind": "aligned", "rightKind": "free", "radius": 1.5, "tilt": 17.188734 },
                     { "co": [4.0, 0.0, 0.0], "left": [3.0, 0.0, 0.0], "right": [5.0, 0.0, 0.0], "leftKind": "vector", "rightKind": "auto" }
                 ], "cyclic": false, "resolution": 16 },
-                { "kind": "poly", "points": [{ "co": [0.0, 1.0, 0.0], "weight": 0.5, "radius": 2.0, "tilt": 0.1 }, { "co": [1.0, 1.0, 0.0] }], "cyclic": true },
+                { "kind": "poly", "points": [{ "co": [0.0, 1.0, 0.0], "weight": 0.5, "radius": 2.0, "tilt": 5.729578 }, { "co": [1.0, 1.0, 0.0] }], "cyclic": true },
                 { "kind": "nurbs", "points": [{ "co": [0.0, 2.0, 0.0] }, { "co": [1.0, 3.0, 0.0] }, { "co": [2.0, 2.0, 0.0] }, { "co": [3.0, 3.0, 0.0] }], "order": 3, "endpoint": true, "resolution": 8 }
             ],
             "dimensions": "3d", "fillMode": "half", "bevelDepth": 0.1, "bevelResolution": 2, "extrude": 0.05, "offset": 0.01, "fillCaps": true, "resolution": 12,
@@ -232,13 +232,13 @@ fn every_feature() -> Scene {
         json!({
             "kind": "armature",
             "bones": [
-                { "name": "Root", "head": [0.0, 0.0, 0.0], "tail": [0.0, 0.0, 1.0], "roll": 0.1, "deform": false,
+                { "name": "Root", "head": [0.0, 0.0, 0.0], "tail": [0.0, 0.0, 1.0], "roll": 5.729578, "deform": false,
                   "headRadius": 0.2, "tailRadius": 0.1, "envelopeDistance": 0.5, "envelopeWeight": 2.0, "envelopeMultiply": true,
-                  "shape": { "object": shape, "translation": [0.0, 0.1, 0.0], "rotation": [0.0, 0.0, 1.5], "scale": [2.0, 2.0, 2.0], "boneSize": false, "wire": true } },
+                  "shape": { "object": shape, "translation": [0.0, 0.1, 0.0], "rotation": [0.0, 0.0, 85.94367], "scale": [2.0, 2.0, 2.0], "boneSize": false, "wire": true } },
                 { "name": "Arm", "head": [0.0, 0.0, 1.0], "tail": [0.0, 0.0, 2.0], "parent": "Root", "connected": true,
-                  "pose": { "location": [0.0, 0.1, 0.0], "rotation": [0.2, 0.0, 0.0], "scale": [1.0, 1.1, 1.0] },
+                  "pose": { "location": [0.0, 0.1, 0.0], "rotation": [11.459156, 0.0, 0.0], "scale": [1.0, 1.1, 1.0] },
                   "constraints": [
-                      { "name": "IK", "kind": "ik", "target": { "object": target }, "pole": { "object": target }, "poleAngle": 0.5, "chain": 2, "iterations": 100 },
+                      { "name": "IK", "kind": "ik", "target": { "object": target }, "pole": { "object": target }, "poleAngle": 28.64789, "chain": 2, "iterations": 100 },
                       { "name": "Spline IK", "kind": "splineIk", "target": { "object": path }, "chain": 2, "evenDivisions": true, "chainOffset": true,
                         "curveRadius": false, "yScale": "boneOriginal", "xzScale": "volumePreserve", "bulge": 0.5, "influence": 0.5, "enabled": false }
                   ] }
@@ -266,17 +266,17 @@ fn every_feature() -> Scene {
             { "name": "Triangulate", "kind": "triangulate" },
             { "name": "Weld", "kind": "weld", "distance": 0.002 },
             { "name": "Smooth", "kind": "smooth", "factor": 0.25, "iterations": 3 },
-            { "name": "Bevel", "kind": "bevel", "width": 0.05, "segments": 3, "angleLimit": 0.6 },
+            { "name": "Bevel", "kind": "bevel", "width": 0.05, "segments": 3, "angleLimit": 34.37747 },
             { "name": "Boolean", "kind": "boolean", "operation": "union", "operand": sphere },
             { "name": "Armature", "kind": "armature", "operand": rig, "preserveVolume": true, "vertexGroups": false, "envelopes": true,
               "vertexGroup": "Skin", "invertVertexGroup": true, "multiModifier": true },
-            { "name": "Screw", "kind": "screw", "steps": 8, "angle": 3.0, "screwOffset": 0.5, "axis": "x" },
+            { "name": "Screw", "kind": "screw", "steps": 8, "angle": 171.88734, "screwOffset": 0.5, "axis": "x" },
             { "name": "Displace", "kind": "displace", "strength": 0.2, "midLevel": 0.4, "direction": "z", "noiseScale": 0.3, "image": colour, "coordinates": "uv" },
-            { "name": "Decimate", "kind": "decimate", "mode": "planar", "ratio": 0.5, "iterations": 2, "angleLimit": 0.1 },
+            { "name": "Decimate", "kind": "decimate", "mode": "planar", "ratio": 0.5, "iterations": 2, "angleLimit": 5.729578 },
             { "name": "Shrinkwrap", "kind": "shrinkwrap", "operand": sphere, "wrapMethod": "project", "offset": 0.01, "positive": false, "negative": true },
             { "name": "Lattice", "kind": "lattice", "operand": cage, "strength": 0.75 },
             { "name": "Wireframe", "kind": "wireframe", "thickness": 0.03, "offset": -0.5 },
-            { "name": "SimpleDeform", "kind": "simpleDeform", "mode": "bend", "axis": "y", "angle": 0.5, "factor": 0.25, "limits": [0.1, 0.9] },
+            { "name": "SimpleDeform", "kind": "simpleDeform", "mode": "bend", "axis": "y", "angle": 28.64789, "factor": 0.25, "limits": [0.1, 0.9] },
             { "name": "GeometryNodes", "kind": "geometryNodes", "group": geometry, "inputs": { "Height": 0.75 } },
             { "name": "Multires", "kind": "multires", "levels": 1, "sculptLevels": 1 },
             { "name": "Cast", "kind": "cast", "factor": 0.4, "axes": [true, true, false] }
@@ -288,21 +288,21 @@ fn every_feature() -> Scene {
               "offset": true, "ownerSpace": "local", "targetSpace": "pose" },
             { "name": "Copy Rotation", "kind": "copyRotation", "target": { "object": target }, "axes": [true, true, true], "invert": [false, false, true],
               "ownerSpace": "localWithParent", "targetSpace": "local" },
-            { "name": "Limit Rotation", "kind": "limitRotation", "limit": [true, false, false], "min": [-0.5, 0.0, 0.0], "max": [0.5, 0.0, 0.0], "space": "local" },
+            { "name": "Limit Rotation", "kind": "limitRotation", "limit": [true, false, false], "min": [-28.64789, 0.0, 0.0], "max": [28.64789, 0.0, 0.0], "space": "local" },
             { "name": "Child Of", "kind": "childOf", "target": { "object": target }, "inverse": Mat4::from_translation(Vec3::new(0.0, 1.0, 0.0)).to_cols_array(),
               "location": [true, true, false], "rotation": [false, true, true], "scale": [true, false, true] },
             { "name": "Stretch To", "kind": "stretchTo", "target": { "object": target }, "restLength": 2.0, "bulge": 1.5, "volume": "none", "keepAxis": "planeZ" },
             { "name": "Floor", "kind": "floor", "target": { "object": target }, "axis": "negY", "offset": 0.1, "useRotation": true },
             { "name": "Transformation", "kind": "transform", "target": { "object": target }, "mapFrom": "rotation", "mapTo": "scale",
-              "fromMin": [0.0, 0.0, 0.0], "fromMax": [1.0, 1.0, 1.0], "toMin": [1.0, 1.0, 1.0], "toMax": [2.0, 2.0, 2.0], "mapping": [2, 1, 0],
+              "fromMin": [0.0, 0.0, 0.0], "fromMax": [57.29578, 57.29578, 57.29578], "toMin": [1.0, 1.0, 1.0], "toMax": [2.0, 2.0, 2.0], "mapping": [2, 1, 0],
               "extrapolate": true, "mix": "multiply", "ownerSpace": "local", "targetSpace": "local" },
-            { "name": "Action", "kind": "action", "target": { "object": target }, "action": "Walk", "channel": "rotation", "axis": 2, "min": -1.0, "max": 1.0,
+            { "name": "Action", "kind": "action", "target": { "object": target }, "action": "Walk", "channel": "rotation", "axis": 2, "min": -57.29578, "max": 57.29578,
               "frameStart": 1.0, "frameEnd": 20.0, "mix": "beforeSplit", "targetSpace": "local" },
             { "name": "Armature", "kind": "armature", "targets": [{ "object": rig, "bone": "Arm", "weight": 0.5 }, { "object": rig, "bone": "Root" }], "preserveVolume": true }
         ]));
         object.physics = Some(from::<ObjectPhysics>(json!({
             "rigidBody": { "kind": "passive", "enabled": true, "animated": true, "mass": 2.0, "friction": 0.4, "restitution": 0.3, "linearDamping": 0.1,
-                           "angularDamping": 0.2, "shape": "box", "margin": 0.02, "deactivation": true, "startDeactivated": true, "deactivateLinear": 0.3, "deactivateAngular": 0.4 },
+                           "angularDamping": 0.2, "shape": "box", "margin": 0.02, "deactivation": true, "startDeactivated": true, "deactivateLinear": 0.3, "deactivateAngular": 22.918312 },
             "collision": { "thickness": 0.02, "friction": 0.6, "damping": 0.1 }
         })));
         object.particles = vec![from::<ParticleSystem>(json!({
@@ -380,10 +380,10 @@ fn every_feature() -> Scene {
     scene.object_mut(target).unwrap().physics = Some(from::<ObjectPhysics>(json!({
         "rigidConstraint": {
             "kind": "genericSpring", "enabled": true, "object1": cube, "object2": sphere, "disableCollisions": false, "breakable": true, "breakingThreshold": 25.0,
-            "angleLimit": [-0.5, 0.5], "distanceLimit": [-1.0, 1.0],
-            "linearLimits": [[0.0, 0.5], null, [-0.25, 0.25]], "angularLimits": [null, [-0.1, 0.1], null],
+            "angleLimit": [-28.64789, 28.64789], "distanceLimit": [-1.0, 1.0],
+            "linearLimits": [[0.0, 0.5], null, [-0.25, 0.25]], "angularLimits": [null, [-5.729578, 5.729578], null],
             "linearSprings": [10.0, null, null], "angularSprings": [null, null, 2.5], "springDamping": 0.3,
-            "linearMotor": true, "angularMotor": true, "linearTargetVelocity": 2.0, "angularTargetVelocity": 3.0, "linearMaxImpulse": 4.0, "angularMaxImpulse": 5.0
+            "linearMotor": true, "angularMotor": true, "linearTargetVelocity": 2.0, "angularTargetVelocity": 171.88734, "linearMaxImpulse": 4.0, "angularMaxImpulse": 5.0
         },
         "field": { "kind": "turbulence", "strength": 2.0, "flow": 0.5, "falloffPower": 2.0, "maxDistance": 10.0, "minDistance": 1.0, "size": 0.5, "seed": 7,
                    "linearDrag": 0.1, "quadraticDrag": 0.2 }

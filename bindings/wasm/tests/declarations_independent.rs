@@ -1751,9 +1751,9 @@ const ROWS: &[Row] = &[
     // graph.*: target = integer id of an object or material (no names, no selection); the exact channel
     // (target, property, index, path) — keyed or driver — and its modifier stack.
     // was: {$Cube */*}
-    r("graph.addModifier", r##"{"target": "$Cube", "property": "location", "index": 0, "type": "noise"}"##, "", &[("$Cube", "animation", "-")]),
+    r("graph.addModifier", r##"{"target": "$Cube", "property": "location", "index": 0, "kind": "noise"}"##, "", &[("$Cube", "animation", "-")]),
     // was: {$Mat */*}
-    r("graph.addModifier", r##"{"target": "$Mat", "property": "baseColor", "index": 0, "type": "cycles"}"##, "", &[("$Mat", "animation", "-")]),
+    r("graph.addModifier", r##"{"target": "$Mat", "property": "baseColor", "index": 0, "kind": "cycles"}"##, "", &[("$Mat", "animation", "-")]),
     // was: {$Cube */*}
     r(
         "graph.setModifier",

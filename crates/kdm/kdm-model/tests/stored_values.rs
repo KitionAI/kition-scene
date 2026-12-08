@@ -313,14 +313,14 @@ fn every_feature() -> Scene {
     }
     // The cube's animation: keys, a driver of every variable, every F-curve modifier, NLA, tweak.
     let fmodifiers = json!([
-        { "type": "generator", "mode": "factorized", "coefficients": [1.0, 0.5, 0.25], "additive": true, "muted": true },
-        { "type": "function", "function": "sinc", "amplitude": 2.0, "phaseMultiplier": 0.5, "phaseOffset": 1.0, "valueOffset": 0.1, "additive": false, "influence": 0.5 },
-        { "type": "envelope", "reference": 0.0, "min": -1.0, "max": 1.0, "points": [{ "frame": 10.0, "min": -2.0, "max": 2.0 }],
+        { "kind": "generator", "mode": "factorized", "coefficients": [1.0, 0.5, 0.25], "additive": true, "muted": true },
+        { "kind": "function", "function": "sinc", "amplitude": 2.0, "phaseMultiplier": 0.5, "phaseOffset": 1.0, "valueOffset": 0.1, "additive": false, "influence": 0.5 },
+        { "kind": "envelope", "reference": 0.0, "min": -1.0, "max": 1.0, "points": [{ "frame": 10.0, "min": -2.0, "max": 2.0 }],
           "range": { "start": 1.0, "end": 50.0, "blendIn": 2.0, "blendOut": 3.0 } },
-        { "type": "cycles", "before": "mirror", "after": "repeatOffset", "beforeCount": 2, "afterCount": 0 },
-        { "type": "noise", "blend": "add", "scale": 5.0, "strength": 0.5, "phase": 1.0, "offset": 2.0, "depth": 2, "lacunarity": 2.0, "roughness": 0.5 },
-        { "type": "limits", "minX": 1.0, "maxY": 4.0 },
-        { "type": "stepped", "step": 2.0, "offset": 1.0, "start": 5.0, "end": 30.0 }
+        { "kind": "cycles", "before": "mirror", "after": "repeatOffset", "beforeCount": 2, "afterCount": 0 },
+        { "kind": "noise", "blend": "add", "scale": 5.0, "strength": 0.5, "phase": 1.0, "offset": 2.0, "depth": 2, "lacunarity": 2.0, "roughness": 0.5 },
+        { "kind": "limits", "minX": 1.0, "maxY": 4.0 },
+        { "kind": "stepped", "step": 2.0, "offset": 1.0, "start": 5.0, "end": 30.0 }
     ]);
     let keys = json!([
         { "frame": 1.0, "value": 0.0, "interpolation": "linear" },
@@ -344,7 +344,7 @@ fn every_feature() -> Scene {
     ]));
     scene.animation.actions = from::<Vec<Action>>(json!([
         { "name": "Walk", "channels": [
-            { "property": "location", "index": 1, "keys": keys, "modifiers": [{ "type": "cycles", "before": "none", "after": "repeat" }] },
+            { "property": "location", "index": 1, "keys": keys, "modifiers": [{ "kind": "cycles", "before": "none", "after": "repeat" }] },
             { "property": "shapeKey", "index": 0, "path": "Smile", "keys": keys }
         ] },
         { "name": "Run", "channels": [{ "property": "rotation", "index": 2, "keys": keys }] }
@@ -369,7 +369,7 @@ fn every_feature() -> Scene {
         ],
         "action": { "blend": "add", "influence": 0.75, "extrapolation": "nothing" },
         "tweak": { "track": 0, "strip": 0, "action": "Walk", "upperStack": true,
-                   "stash": [{ "property": "location", "index": 0, "keys": keys, "modifiers": [{ "type": "limits", "maxX": 10.0 }] }] }
+                   "stash": [{ "property": "location", "index": 0, "keys": keys, "modifiers": [{ "kind": "limits", "maxX": 10.0 }] }] }
     }));
 
     // Physics on the other objects: a generic spring and a force field on the target, cloth, a soft body.

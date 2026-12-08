@@ -186,11 +186,11 @@ async fn graph_modifier_destination_refuses_an_insert_before() {
     stale_family(
         &[
             ("animation.insertKey", json!({"objects":["Cube"],"properties":["location"],"frame":1})),
-            ("graph.addModifier", json!({"target":2,"property":"location","type":"noise"})),
-            ("graph.addModifier", json!({"target":2,"property":"location","type":"cycles"})),
+            ("graph.addModifier", json!({"target":2,"property":"location","kind":"noise"})),
+            ("graph.addModifier", json!({"target":2,"property":"location","kind":"cycles"})),
         ],
         &[
-            ("graph.addModifier", json!({"target":2,"property":"location","type":"limits"})),
+            ("graph.addModifier", json!({"target":2,"property":"location","kind":"limits"})),
             ("graph.setModifier", json!({"target":2,"property":"location","modifier":2,"moveTo":0})),
         ],
         "graph.setModifier",

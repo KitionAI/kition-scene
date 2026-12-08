@@ -114,7 +114,7 @@ export function sceneToTweak(tweak: NlaTweakInfo | null, frame: number): number 
 
 /** An F-curve modifier, as inspect shows it (and the modifier commands take it). */
 export type FModifierInfo = {
-  type: 'generator' | 'function' | 'envelope' | 'cycles' | 'noise' | 'stepped' | 'limits'
+  kind: 'generator' | 'function' | 'envelope' | 'cycles' | 'noise' | 'stepped' | 'limits'
   muted?: boolean
   influence?: number | null
   range?: { start: number; end: number; blendIn: number; blendOut: number } | null

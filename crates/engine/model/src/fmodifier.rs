@@ -92,7 +92,7 @@ pub struct EnvelopePoint {
 
 /// What a modifier does.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum FModifierKind {
     /// A polynomial of the frame, replacing the curve or added to it.
     Generator {

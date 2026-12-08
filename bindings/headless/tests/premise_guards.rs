@@ -163,7 +163,7 @@ async fn references_material_channel_edits_hold_the_material_id() {
         let params = if command == "graph.moveKey" {
             json!({"target":material,"property":"baseColor","frame":1,"value":0.8})
         } else {
-            json!({"target":material,"property":"baseColor","type":"noise"})
+            json!({"target":material,"property":"baseColor","kind":"noise"})
         };
         let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":command,"params":params}]})).await;
         assert_conflict(&refused, &material.to_string(), "changed");

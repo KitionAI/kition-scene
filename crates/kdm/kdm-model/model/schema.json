@@ -639,7 +639,7 @@
       }
     },
     "FModifier": {
-      "tag": "type",
+      "tag": "kind",
       "description": "An F-curve modifier, told apart by `type`.",
       "members": {
         "muted": { "kind": "boolean", "default": false },

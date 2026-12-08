@@ -57,7 +57,7 @@ fn limits_are_transactional_and_survive_action_tweaking_and_save() {
     let mut doc = scenes::two_strips();
     run(&mut doc, "nla.tweak", json!({"object":"Cube","track":0,"strip":0}));
     let target = cube(&doc)["id"].clone();
-    let params = json!({"target":target,"property":"location","index":0,"type":"limits","minX":3,"maxX":8,"minY":4,"maxY":6});
+    let params = json!({"target":target,"property":"location","index":0,"kind":"limits","minX":3,"maxX":8,"minY":4,"maxY":6});
     let schema = doc.commands().into_iter().find(|command| command.id == "graph.setModifier").unwrap().schema.unwrap();
     kition_kit::schema::check_params(
         &schema,

@@ -149,12 +149,12 @@ fn modifiers_reshape_a_channel_and_survive_saving() {
         params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         params
     };
-    run(&mut doc, "graph.addModifier", with(json!({ "type": "cycles", "after": "repeatOffset" })));
+    run(&mut doc, "graph.addModifier", with(json!({ "kind": "cycles", "after": "repeatOffset" })));
     assert!((at(&mut doc, 16.0)[0] - 3.0).abs() < 1e-4, "the next cycle starts at 2");
     run(
         &mut doc,
         "graph.addModifier",
-        with(json!({ "type": "generator", "coefficients": [1.0], "additive": true, "range": { "start": 0, "end": 5 } })),
+        with(json!({ "kind": "generator", "coefficients": [1.0], "additive": true, "range": { "start": 0, "end": 5 } })),
     );
     assert!((at(&mut doc, 3.0)[0] - 1.4).abs() < 1e-4);
     assert!((at(&mut doc, 6.0)[0] - 1.0).abs() < 1e-4, "outside its range");

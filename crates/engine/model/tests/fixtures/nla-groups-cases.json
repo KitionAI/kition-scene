@@ -1749,7 +1749,7 @@
       },
       "modifiers": [
         {
-          "type": "limits"
+          "kind": "limits"
         }
       ],
       "frames": [
@@ -1823,7 +1823,7 @@
       },
       "modifiers": [
         {
-          "type": "limits",
+          "kind": "limits",
           "minX": 3,
           "maxX": 8
         }
@@ -1899,7 +1899,7 @@
       },
       "modifiers": [
         {
-          "type": "limits",
+          "kind": "limits",
           "minY": 2,
           "maxY": 7
         }
@@ -1975,7 +1975,7 @@
       },
       "modifiers": [
         {
-          "type": "limits",
+          "kind": "limits",
           "minX": 3,
           "maxX": 8,
           "minY": 4,
@@ -2053,7 +2053,7 @@
       },
       "modifiers": [
         {
-          "type": "limits",
+          "kind": "limits",
           "minX": 3,
           "maxX": 8,
           "minY": 4,
@@ -2132,7 +2132,7 @@
       },
       "modifiers": [
         {
-          "type": "limits",
+          "kind": "limits",
           "minX": 3,
           "maxX": 8,
           "minY": 4,
@@ -2216,14 +2216,14 @@
       },
       "modifiers": [
         {
-          "type": "limits",
+          "kind": "limits",
           "minX": 3,
           "maxX": 8,
           "minY": 2,
           "maxY": 7
         },
         {
-          "type": "generator",
+          "kind": "generator",
           "coefficients": [
             0,
             2
@@ -2301,14 +2301,14 @@
       },
       "modifiers": [
         {
-          "type": "generator",
+          "kind": "generator",
           "coefficients": [
             0,
             2
           ]
         },
         {
-          "type": "limits",
+          "kind": "limits",
           "minX": 3,
           "maxX": 8,
           "minY": 2,
@@ -2386,14 +2386,14 @@
       },
       "modifiers": [
         {
-          "type": "limits",
+          "kind": "limits",
           "minX": 3,
           "maxX": 8,
           "minY": 2,
           "maxY": 7
         },
         {
-          "type": "stepped",
+          "kind": "stepped",
           "step": 4,
           "offset": 0
         }
@@ -2469,7 +2469,7 @@
       },
       "modifiers": [
         {
-          "type": "limits",
+          "kind": "limits",
           "minX": 8,
           "maxX": 3,
           "minY": 7,
@@ -2547,7 +2547,7 @@
       },
       "modifiers": [
         {
-          "type": "limits",
+          "kind": "limits",
           "minX": 3,
           "maxX": 8,
           "minY": 2,

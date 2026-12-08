@@ -3740,7 +3740,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "generator",
+       "kind": "generator",
        "coefficients": [
         1.0,
         0.5,
@@ -3794,7 +3794,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "generator",
+       "kind": "generator",
        "coefficients": [
         1.0,
         0.5,
@@ -3849,7 +3849,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "generator",
+       "kind": "generator",
        "mode": "factorized",
        "coefficients": [
         2.0,
@@ -3894,7 +3894,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "function",
+       "kind": "function",
        "function": "sin",
        "amplitude": 2.0,
        "phaseMultiplier": 0.5,
@@ -3937,7 +3937,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "function",
+       "kind": "function",
        "function": "sin",
        "amplitude": 2.0,
        "phaseMultiplier": 0.5,
@@ -3981,7 +3981,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "function",
+       "kind": "function",
        "function": "cos",
        "amplitude": 2.0,
        "phaseMultiplier": 0.5,
@@ -4024,7 +4024,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "function",
+       "kind": "function",
        "function": "cos",
        "amplitude": 2.0,
        "phaseMultiplier": 0.5,
@@ -4068,7 +4068,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "function",
+       "kind": "function",
        "function": "tan",
        "amplitude": 2.0,
        "phaseMultiplier": 0.5,
@@ -4111,7 +4111,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "function",
+       "kind": "function",
        "function": "tan",
        "amplitude": 2.0,
        "phaseMultiplier": 0.5,
@@ -4155,7 +4155,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "function",
+       "kind": "function",
        "function": "sqrt",
        "amplitude": 2.0,
        "phaseMultiplier": 0.5,
@@ -4198,7 +4198,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "function",
+       "kind": "function",
        "function": "sqrt",
        "amplitude": 2.0,
        "phaseMultiplier": 0.5,
@@ -4242,7 +4242,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "function",
+       "kind": "function",
        "function": "ln",
        "amplitude": 2.0,
        "phaseMultiplier": 0.5,
@@ -4285,7 +4285,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "function",
+       "kind": "function",
        "function": "ln",
        "amplitude": 2.0,
        "phaseMultiplier": 0.5,
@@ -4329,7 +4329,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "function",
+       "kind": "function",
        "function": "sinc",
        "amplitude": 2.0,
        "phaseMultiplier": 0.5,
@@ -4372,7 +4372,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "function",
+       "kind": "function",
        "function": "sinc",
        "amplitude": 2.0,
        "phaseMultiplier": 0.5,
@@ -4427,7 +4427,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "envelope",
+       "kind": "envelope",
        "reference": 2.0,
        "min": 0.0,
        "max": 4.0,
@@ -4491,7 +4491,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "envelope",
+       "kind": "envelope",
        "reference": 0.0,
        "min": -1.0,
        "max": 1.0,
@@ -4550,7 +4550,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "cycles",
+       "kind": "cycles",
        "before": "repeat",
        "after": "repeat"
       }
@@ -4601,7 +4601,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "cycles",
+       "kind": "cycles",
        "before": "repeatOffset",
        "after": "repeatOffset"
       }
@@ -4652,7 +4652,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "cycles",
+       "kind": "cycles",
        "before": "mirror",
        "after": "mirror"
       }
@@ -4703,7 +4703,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "cycles",
+       "kind": "cycles",
        "before": "none",
        "after": "repeatOffset"
       }
@@ -4754,7 +4754,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "cycles",
+       "kind": "cycles",
        "before": "repeatOffset",
        "after": "mirror",
        "beforeCount": 1,
@@ -4808,7 +4808,7 @@
      "interpolation": "bezier",
      "modifiers": [
       {
-       "type": "cycles",
+       "kind": "cycles",
        "before": "repeat",
        "after": "repeat"
       }
@@ -4860,7 +4860,7 @@
      "interpolation": "bezier",
      "modifiers": [
       {
-       "type": "cycles",
+       "kind": "cycles",
        "before": "repeatOffset",
        "after": "repeatOffset"
       }
@@ -4912,7 +4912,7 @@
      "interpolation": "bezier",
      "modifiers": [
       {
-       "type": "cycles",
+       "kind": "cycles",
        "before": "mirror",
        "after": "repeat"
       }
@@ -4964,7 +4964,7 @@
      "interpolation": "bezier",
      "modifiers": [
       {
-       "type": "cycles",
+       "kind": "cycles",
        "before": "repeatOffset",
        "after": "repeatOffset",
        "influence": 0.5
@@ -5016,7 +5016,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "cycles",
+       "kind": "cycles",
        "before": "repeat",
        "after": "repeat",
        "range": {
@@ -5073,7 +5073,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "generator",
+       "kind": "generator",
        "coefficients": [
         0.0,
         1.0
@@ -5081,7 +5081,7 @@
        "additive": true
       },
       {
-       "type": "cycles",
+       "kind": "cycles",
        "before": "repeat",
        "after": "repeat"
       }
@@ -5132,12 +5132,12 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "cycles",
+       "kind": "cycles",
        "before": "repeat",
        "after": "repeat"
       },
       {
-       "type": "generator",
+       "kind": "generator",
        "coefficients": [
         0.0,
         1.0
@@ -5191,12 +5191,12 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "cycles",
+       "kind": "cycles",
        "before": "repeat",
        "after": "repeat"
       },
       {
-       "type": "stepped",
+       "kind": "stepped",
        "step": 3.0,
        "offset": 0.0
       }
@@ -5247,7 +5247,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "stepped",
+       "kind": "stepped",
        "step": 2.5,
        "offset": 0.5
       }
@@ -5285,7 +5285,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "stepped",
+       "kind": "stepped",
        "step": 2.0,
        "offset": 0.0,
        "start": 4.0,
@@ -5338,7 +5338,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "stepped",
+       "kind": "stepped",
        "step": 4.0,
        "offset": 0.0,
        "influence": 0.5
@@ -5390,7 +5390,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "stepped",
+       "kind": "stepped",
        "step": 4.0,
        "offset": 0.0,
        "range": {
@@ -5447,12 +5447,12 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "stepped",
+       "kind": "stepped",
        "step": 4.0,
        "offset": 0.0
       },
       {
-       "type": "stepped",
+       "kind": "stepped",
        "step": 3.0,
        "offset": 0.0,
        "range": {
@@ -5509,12 +5509,12 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "stepped",
+       "kind": "stepped",
        "step": 3.0,
        "offset": 0.0
       },
       {
-       "type": "generator",
+       "kind": "generator",
        "coefficients": [
         0.0,
         1.0
@@ -5556,7 +5556,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "generator",
+       "kind": "generator",
        "coefficients": [
         20.0
        ],
@@ -5602,12 +5602,12 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "cycles",
+       "kind": "cycles",
        "before": "repeat",
        "after": "repeat"
       },
       {
-       "type": "generator",
+       "kind": "generator",
        "coefficients": [
         20.0
        ],
@@ -5665,14 +5665,14 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "generator",
+       "kind": "generator",
        "coefficients": [
         20.0
        ],
        "muted": true
       },
       {
-       "type": "function",
+       "kind": "function",
        "function": "sin",
        "amplitude": 1.0,
        "phaseMultiplier": 1.0,
@@ -5712,7 +5712,7 @@
       "interpolation": "linear",
       "modifiers": [
        {
-        "type": "cycles",
+        "kind": "cycles",
         "before": "repeat",
         "after": "repeatOffset"
        }
@@ -5996,7 +5996,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "noise",
+       "kind": "noise",
        "blend": "replace",
        "scale": 1.0,
        "strength": 1.0,
@@ -6274,7 +6274,7 @@
      "interpolation": "linear",
      "modifiers": [
       {
-       "type": "noise",
+       "kind": "noise",
        "blend": "replace",
        "scale": 4.0,
        "strength": 2.0,

@@ -240,7 +240,7 @@ static SPECS: &[Spec] = &[
         menu: MODIFIERS,
         schema: || {
             let mut fields = channel_fields();
-            fields.push(("type", s::required(s::choice("The modifier", KINDS))));
+            fields.push(("kind", s::required(s::choice("The modifier", KINDS))));
             fields.extend(modifier_settings());
             s::of(fields)
         },
@@ -654,9 +654,13 @@ fn modifiers(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<V
     let stack = &mut channel.modifiers;
     let slot = match command {
         "graph.addModifier" => {
-            let kind = params::string(params, "type")?
-                .and_then(FModifierKind::new)
-                .ok_or_else(|| bad("`type` is generator, function, envelope, cycles, noise, stepped, or limits"))?;
+            let name = params::string(params, "kind")?;
+            let kind = name.and_then(FModifierKind::new).ok_or_else(|| {
+                bad(format!(
+                    "`kind` got {}: it is one of generator, function, envelope, cycles, noise, stepped, limits",
+                    name.map_or_else(|| "nothing".to_string(), |name| format!("`{name}`"))
+                ))
+            })?;
             if stack.len() >= kition_scene_model::animation::MAX_MODIFIERS {
                 return Err(bad("a channel takes at most 64 modifiers"));
             }

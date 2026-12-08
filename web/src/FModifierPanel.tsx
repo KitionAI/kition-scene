@@ -22,7 +22,7 @@ function Fields({ modifier, set, frame }: { modifier: FModifierInfo; set: (value
   const toggle = (field: string, label: string) => (
     <Checkbox key={field} label={label} checked={modifier[field] === true} disabled={readOnly} onChange={(on) => set({ [field]: on })} testId={`scene-fmod-${field}`} />
   )
-  switch (modifier.type) {
+  switch (modifier.kind) {
     case 'generator': {
       const coefficients = Array.isArray(modifier.coefficients) ? (modifier.coefficients as number[]) : []
       const factorized = modifier.mode === 'factorized'
@@ -179,7 +179,7 @@ export function FModifierPanel({ channel, modifiers, frame, label }: { channel: 
           )}
         >
           {KINDS.map((kind) => (
-            <MenuItem key={kind} label={t(`fmod_${kind}`)} onSelect={() => run('graph.addModifier', { ...channel, type: kind })} testId={`scene-fmod-add-${kind}`} />
+            <MenuItem key={kind} label={t(`fmod_${kind}`)} onSelect={() => run('graph.addModifier', { ...channel, kind })} testId={`scene-fmod-add-${kind}`} />
           ))}
         </MenuButton>
       </div>
@@ -187,9 +187,9 @@ export function FModifierPanel({ channel, modifiers, frame, label }: { channel: 
         const set = (values: Record<string, unknown>) => run('graph.setModifier', { ...channel, modifier: at, ...values })
         const range = modifier.range ?? null
         return (
-          <div className="scene-fmod" key={`${at}-${modifier.type}`} data-muted={modifier.muted || undefined} data-testid={`scene-fmod-${at}`}>
+          <div className="scene-fmod" key={`${at}-${modifier.kind}`} data-muted={modifier.muted || undefined} data-testid={`scene-fmod-${at}`}>
             <div className="scene-fmod-head">
-              <strong>{t(`fmod_${modifier.type}`)}</strong>
+              <strong>{t(`fmod_${modifier.kind}`)}</strong>
               <span style={{ flex: 1 }} />
               <Checkbox label={t('fmodMute')} checked={modifier.muted === true} disabled={readOnly} onChange={(muted) => set({ muted })} />
               <IconButton icon={TrashIcon} label={t('fmodRemove')} disabled={readOnly} onClick={() => run('graph.removeModifier', { ...channel, modifier: at })} data-testid={`scene-fmod-${at}-remove`} />

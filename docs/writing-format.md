@@ -31,7 +31,7 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `action` | `hide`, `isolate`, `showAll`, `toggle` | `sculpt.faceSetVisibility` |
 | `action` | `mask`, `unmask`, `hide`, `show`, `faceSet` | `sculpt.gesture` |
 | `after` | `none`, `repeat`, `repeatOffset`, `mirror` | `graph.addModifier`, `graph.setModifier` |
-| `align` | `left`, `center`, `right`, `justify`, `flush` | `text.set` |
+| `align` | `left`, `center`, `right`, `justify`, `flush` | `object.addText`, `text.set` |
 | `alphaMode` | `opaque`, `clip`, `blend` | `material.set` |
 | `axis` | `x`, `y`, `z`, `-x`, `-y`, `-z` | `constraint.add`, `constraint.set` |
 | `axis` | `x`, `y`, `z` | `object.rotate`, `modifier.add`, `modifier.set`, `mesh.symmetrize`, `mesh.rotate`, `uv.planarProject`, `modal.begin` |
@@ -65,7 +65,7 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `kind` | `average`, `sum`, `min`, `max`, `scripted` | `driver.add`, `driver.set` |
 | `kind` | `generator`, `function`, `envelope`, `cycles`, `noise`, `stepped`, `limits` | `graph.addModifier` |
 | `kind` | `move`, `rotate`, `scale`, `extrude`, `inset`, `bevel`, `loopCut` | `modal.begin` |
-| `kind` | `mirror`, `array`, `subdivision`, `solidify`, `triangulate`, `weld`, `smooth`, `bevel`, `boolean`, `screw`, `displace`, `decimate`, `wireframe`, `simpleDeform`, `cast`, `multires`, `shrinkwrap`, `lattice`, `geometryNodes` | `modifier.add`, `modifier.set` |
+| `kind` | `mirror`, `array`, `subdivision`, `solidify`, `triangulate`, `weld`, `smooth`, `bevel`, `boolean`, `armature`, `screw`, `displace`, `decimate`, `wireframe`, `simpleDeform`, `cast`, `multires`, `shrinkwrap`, `lattice`, `geometryNodes` | `modifier.add`, `modifier.set` |
 | `kind` | `geometry`, `float`, `int`, `bool`, `vector`, `rotation`, `object`, `material`, `string` | `node.addInput` |
 | `kind` | `groupInput`, `groupOutput`, `group`, `repeatInput`, `repeatOutput`, `simulationInput`, `simulationOutput`, `meshCube`, `meshGrid`, `meshUvSphere`, `meshIcoSphere`, `meshCylinder`, `meshCone`, `meshLine`, `meshCircle`, `curveLine`, `curveCircle`, `curveBezierSegment`, `curveQuadrilateral`, `curveSpiral`, `curveStar`, `curveToMesh`, `curveToPoints`, `fillCurve`, `resampleCurve`, `trimCurve`, `reverseCurve`, `setCurveRadius`, `setCurveTilt`, `setSplineType`, `setNurbsOrder`, `setNurbsWeight`, `setSplineCyclic`, `setSplineResolution`, `splineParameter`, `curveLength`, `endpointSelection`, `transform`, `joinGeometry`, `setPosition`, `deleteGeometry`, `mergeByDistance`, `subdivideMesh`, `subdivisionSurface`, `extrudeMesh`, `meshToPoints`, `meshToCurve`, `distributePointsOnFaces`, `pointsToVertices`, `instanceOnPoints`, `realizeInstances`, `setMaterial`, `storeNamedAttribute`, `captureAttribute`, `position`, `normal`, `index`, `value`, `vector`, `objectInfo`, `separateXyz`, `combineXyz`, `math`, `vectorMath`, `randomValue`, `compare`, `switch`, `mapRange`, `sceneTime`, `namedAttribute`, `domainSize`, `attributeStatistic`, `accumulateField`, `meshBoolean`, `dualMesh`, `flipFaces`, `splitEdges`, `triangulate`, `scaleElements`, `meshIsland`, `edgeAngle`, `faceArea`, `edgeNeighbors`, `sampleIndex`, `sampleNearest`, `raycast`, `geometryProximity`, `translateInstances`, `rotateInstances`, `scaleInstances`, `instanceRotation`, `instanceScale`, `rotateEuler`, `rotateRotation`, `rotateVector`, `eulerToRotation`, `rotationToEuler`, `axisAngleToRotation`, `invertRotation`, `renderLayers`, `image`, `rgb`, `compositorOutput`, `viewer`, `alphaOver`, `brightContrast`, `colorBalance`, `exposure`, `hueSaturation`, `invert`, `mixColor`, `rgbCurves`, `blur`, `denoise`, `glare`, `defocus`, `vectorBlur`, `kuwahara`, `cryptomatte`, `chromaKey`, `colorKey`, `differenceKey`, `distanceKey`, `keying`, `luminanceKey`, `ellipseMask`, `lensDistortion`, `crop`, `flip`, `rotate`, `scale`, `imageTransform`, `translate`, `materialOutput`, `textureCoordinate`, `geometryInfo`, `fresnel`, `layerWeight`, `principledBsdf`, `diffuseBsdf`, `glossyBsdf`, `glassBsdf`, `transparentBsdf`, `emission`, `volumeAbsorption`, `volumeScatter`, `principledVolume`, `mixShader`, `addShader`, `imageTexture`, `noiseTexture`, `voronoiTexture`, `gradientTexture`, `checkerTexture`, `waveTexture`, `colorRamp`, `separateColor`, `combineColor`, `mapping`, `bump`, `normalMap` | `node.addNode` |
 | `kind` | `geometry`, `float`, `int`, `bool`, `vector`, `rotation` | `node.addOutput`, `node.addZoneItem` |
@@ -93,7 +93,7 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `mode` | `wireframe`, `solid`, `material`, `rendered` | `view.shading` |
 | `operation` | `difference`, `union`, `intersect` | `modifier.add`, `modifier.set` |
 | `orientation` | `global`, `local`, `normal`, `view` | `modal.begin`, `transform.set` |
-| `overflow` | `none`, `scale`, `truncate` | `text.set` |
+| `overflow` | `none`, `scale`, `truncate` | `object.addText`, `text.set` |
 | `ownerSpace` | `world`, `local`, `pose`, `localWithParent` | `constraint.add`, `constraint.set` |
 | `physics` | `newtonian`, `boids` | `particle.add`, `particle.set` |
 | `pivot` | `median`, `boundingBox`, `individual`, `cursor`, `active` | `transform.set` |
@@ -122,7 +122,7 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `tree` | `geometry`, `shader` | `node.newGroup` |
 | `upAxis` | `x`, `y`, `z` | `constraint.add`, `constraint.set` |
 | `usage` | `include`, `occlusionOnly`, `exclude` | `object.lineArt` |
-| `verticalAlign` | `topBaseline`, `top`, `center`, `bottom`, `bottomBaseline` | `text.set` |
+| `verticalAlign` | `topBaseline`, `top`, `center`, `bottom`, `bottomBaseline` | `object.addText`, `text.set` |
 | `view` | `standard`, `agx`, `khronosPbrNeutral` | `render.set` |
 | `volume` | `xzx`, `x`, `z`, `none` | `constraint.add`, `constraint.set` |
 | `weights` | `automatic`, `empty`, `none` | `object.parentArmature` |
@@ -233,7 +233,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `inputs` object, geometryNodes: the group's inputs by name
   - `invertVertexGroup` boolean, armature: use one minus that group's weights
   - `iterations` integer, decimate unsubdivide: half steps of subdivision to undo, 0 to 16
-  - `kind` string, one of `mirror` | `array` | `subdivision` | `solidify` | `triangulate` | `weld` | `smooth` | `bevel` | `boolean` | `screw` | `displace` | `decimate` | `wireframe` | `simpleDeform` | `cast` | `multires` | `shrinkwrap` | `lattice` | `geometryNodes`, The modifier's kind as inspect reads it; it must be the kind it has (a kind does not change)
+  - `kind` string, one of `mirror` | `array` | `subdivision` | `solidify` | `triangulate` | `weld` | `smooth` | `bevel` | `boolean` | `armature` | `screw` | `displace` | `decimate` | `wireframe` | `simpleDeform` | `cast` | `multires` | `shrinkwrap` | `lattice` | `geometryNodes`, The modifier's kind as inspect reads it; it must be the kind it has (a kind does not change)
   - `levels` integer, subdivision: levels, 0 to 6; multires: the level shown (at most the mesh's levels)
   - `limits` number[], simpleDeform: [low, high], the share of the range that deforms, 0 to 1
   - `merge` boolean, mirror and array: join vertices where copies meet
@@ -865,7 +865,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `name` string, required, The name the agent's cursor shows, 1 to 40 characters (Agent)
 - `curve.set` (writes): Changes curve `object`: dimensions, resolution, extrude, bevel depth and resolution, fill, cyclic, its splines, its bevel and taper objects; takes back the `curve` inspect reads.
   - `bevelDepth` number, The radius of the round profile swept along the curve, metres
-  - `bevelObject` integer,string,null, A curve object whose profile is swept along this curve in place of the round bevel (its id or name; null for none)
+  - `bevelObject` integer or string or null, A curve object whose profile is swept along this curve in place of the round bevel (its id or name; null for none)
   - `bevelResolution` integer, Segments in each quarter of the bevel's profile (4)
   - `cyclic` boolean, Close every spline on itself
   - `dimensions` string, one of `2d` | `3d`, 2d keeps the curve flat and fills closed splines
@@ -877,7 +877,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `pick` number[], Instead of `object`/`objects`: a world point [x, y, z] in metres; the command acts on the object there now (the smallest whose mesh's bounds hold the point, else the nearest light, camera, empty, curve, text, lattice or armature whose origin is within 0.25 m). A place: with `basis`, a write by it is refused when what is at the point is no longer what was there (moved away, another moved in, its parent moved)
   - `resolution` integer, Samples per segment, for every spline (12); given with `splines`, it is only what new splines get and the splines keep their own
   - `splines` json[], Splines as {kind: bezier|poly|nurbs, points: [{co: [x,y,z], left?, right?, leftKind?, rightKind?: auto|vector|aligned|free, radius?, tilt?, weight?}], cyclic?, resolution?, order?, endpoint?}; Bézier handles left out are automatic
-  - `taperObject` integer,string,null, A curve object whose height sets the thickness along this curve (its id or name; null for none)
+  - `taperObject` integer or string or null, A curve object whose height sets the thickness along this curve (its id or name; null for none)
   - `taperRadius` string, one of `override` | `multiply` | `add`, How the taper and each point's radius combine
 - `text.set` (writes): Changes text `object`: text, font size, alignment, extrude, bevel, spacing.
   - `align` string, one of `left` | `center` | `right` | `justify` | `flush`, Horizontal alignment of each line (justify and flush fill a text box's width)
@@ -1252,12 +1252,31 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `location` number[], Where to put it, in metres [x, y, z]
   - `name` string, The object's name
 - `object.addText` (writes): Adds a text object with `text` and `fontSize` at `location` and answers its name and object id.
-  - `fontSize` number, The font size (1)
+  - `align` string, one of `left` | `center` | `right` | `justify` | `flush`, Horizontal alignment of each line (justify and flush fill a text box's width)
+  - `bevelDepth` number, The round edge's radius
+  - `bevelResolution` integer, Segments in the round edge (4)
+  - `boxHeight` number, The text box's height (0: no box)
+  - `boxWidth` number, The text box's width; lines wrap to it (0: no box)
+  - `boxX` number, Where the text box starts across, in the object's own space
+  - `boxY` number, Where the text box starts up, in the object's own space
+  - `characterSpacing` number, Letter spacing as a multiple of each advance (1)
+  - `extrude` number, Half the thickness the letters are extruded to
+  - `followCurve` integer or string or null, A curve object (its id or name) whose path the letters follow, or null for none
+  - `fontFamily` string, The font's name (only the bundled Inter is available)
+  - `fontSize` number, The font size (1: the font's full height is one metre)
+  - `lineSpacing` number, Line distance as a multiple of the size (1)
   - `location` number[], Where to put it, in metres (the origin when left out) [x, y, z]
   - `name` string, The object's name
+  - `offsetX` number, Moves the text sideways
+  - `offsetY` number, Moves the text up
+  - `overflow` string, one of `none` | `scale` | `truncate`, What text beyond the box's height does
+  - `resolution` integer, Points per curved segment of each letter (12)
   - `rotation` number[], Rotation in degrees, XYZ Euler [x, y, z]
   - `scale` number[], Scale [x, y, z]
-  - `text` string, The text ("Text")
+  - `shear` number, Slants the letters: x moves by shear × y
+  - `text` string, The text; a newline starts a new line
+  - `verticalAlign` string, one of `topBaseline` | `top` | `center` | `bottom` | `bottomBaseline`, Where the lines sit: on the first line's baseline (topBaseline, the default) or in the text box
+  - `wordSpacing` number, Space width as a multiple (1)
 - `object.addLattice` (writes): Adds a lattice of `resolution` at `location` and answers its name and object id.
   - `location` number[], Where to put it, in metres (the origin when left out) [x, y, z]
   - `name` string, The object's name
@@ -1484,7 +1503,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `inputs` object, geometryNodes: the group's inputs by name
   - `invertVertexGroup` boolean, armature: use one minus that group's weights
   - `iterations` integer, decimate unsubdivide: half steps of subdivision to undo, 0 to 16
-  - `kind` string, required, one of `mirror` | `array` | `subdivision` | `solidify` | `triangulate` | `weld` | `smooth` | `bevel` | `boolean` | `screw` | `displace` | `decimate` | `wireframe` | `simpleDeform` | `cast` | `multires` | `shrinkwrap` | `lattice` | `geometryNodes`, The modifier
+  - `kind` string, required, one of `mirror` | `array` | `subdivision` | `solidify` | `triangulate` | `weld` | `smooth` | `bevel` | `boolean` | `armature` | `screw` | `displace` | `decimate` | `wireframe` | `simpleDeform` | `cast` | `multires` | `shrinkwrap` | `lattice` | `geometryNodes`, The modifier
   - `levels` integer, subdivision: levels, 0 to 6; multires: the level shown (at most the mesh's levels)
   - `limits` number[], simpleDeform: [low, high], the share of the range that deforms, 0 to 1
   - `merge` boolean, mirror and array: join vertices where copies meet

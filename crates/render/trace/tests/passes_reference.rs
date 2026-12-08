@@ -55,11 +55,11 @@ fn base() -> Scene {
     sun.power = 3.0;
     sun.radius = 0.1;
     let id = scene.add_object("Sun", ObjectData::Light(sun));
-    scene.object_mut(id).unwrap().rotation = Vec3::new(40.0, 0.0, 30.0) * (std::f32::consts::PI / 180.0);
+    scene.object_mut(id).unwrap().rotation = Vec3::new(40.0, 0.0, 30.0);
     let camera = scene.add_object("Camera", ObjectData::Camera(Default::default()));
     let object = scene.object_mut(camera).unwrap();
     object.location = Vec3::new(7.0, -7.0, 4.5);
-    object.rotation = Vec3::new(66.0, 0.0, 45.0) * (std::f32::consts::PI / 180.0);
+    object.rotation = Vec3::new(66.0, 0.0, 45.0);
     scene.camera = Some(camera);
     scene
 }
@@ -101,7 +101,7 @@ fn moving(blur: bool) -> Scene {
     let blue = material(&mut scene, "Blue", [0.1, 0.2, 0.8], 0.5, 0.0);
     let spinner = mesh(&mut scene, "Spinner", Primitive::Cube { size: 1.4 }, Vec3::new(0.0, 2.5, 0.7), blue, false);
     key(&mut scene, spinner, Property::Rotation, 1.0, Vec3::ZERO);
-    key(&mut scene, spinner, Property::Rotation, 11.0, Vec3::new(0.0, 0.0, std::f32::consts::PI));
+    key(&mut scene, spinner, Property::Rotation, 11.0, Vec3::new(0.0, 0.0, 180.0));
     scene.render.motion_blur.enabled = blur;
     scene.render.motion_blur.shutter = 1.0;
     scene.go_to_frame(6.0);

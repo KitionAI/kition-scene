@@ -23,12 +23,12 @@ fn wall() -> Scene {
     let wall = scene.add_object("Wall", ObjectData::Mesh(Primitive::Plane { size: 20.0 }.build().unwrap()));
     let object = scene.object_mut(wall).unwrap();
     object.location = Vec3::new(0.0, 4.0, 0.0);
-    object.rotation = Vec3::new(std::f32::consts::FRAC_PI_2, 0.0, 0.0);
+    object.rotation = Vec3::new(90.0, 0.0, 0.0);
     object.material = Some(glow);
     let camera = scene.add_object("Camera", ObjectData::Camera(Default::default()));
     let object = scene.object_mut(camera).unwrap();
     object.location = Vec3::new(0.0, -6.0, 0.0);
-    object.rotation = Vec3::new(std::f32::consts::FRAC_PI_2, 0.0, 0.0);
+    object.rotation = Vec3::new(90.0, 0.0, 0.0);
     if let ObjectData::Camera(camera) = &mut object.data {
         camera.orthographic = true;
         camera.ortho_scale = 4.0;

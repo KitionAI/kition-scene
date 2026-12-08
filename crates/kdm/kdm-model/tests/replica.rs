@@ -134,7 +134,7 @@ fn rendered_scene() -> Scene {
     }
     let hash = scene.add_image(kition_scene_model::Image::new("Sky.hdr", sky()).unwrap());
     scene.world.image = Some(hash);
-    scene.world.rotation = 1.25;
+    scene.world.rotation = 71.61973;
     scene
 }
 

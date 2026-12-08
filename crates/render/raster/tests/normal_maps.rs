@@ -33,7 +33,7 @@ fn brightness(map: Option<[u8; 3]>, flip_u: bool) -> f32 {
     scene.object_mut(plane).unwrap().material = Some(material);
     let sun = scene.add_object("Sun", ObjectData::Light(Light { power: 3.0, ..Light::new(LightKind::Sun) }));
     // The sun's -Z turned 60° about Y towards -X: light arrives from +X, high up.
-    scene.object_mut(sun).unwrap().rotation = Vec3::new(0.0, 60f32.to_radians(), 0.0);
+    scene.object_mut(sun).unwrap().rotation = Vec3::new(0.0, 60.0, 0.0);
     let camera = scene.add_object("Camera", ObjectData::Camera(Camera { orthographic: true, ortho_scale: 2.0, ..Camera::default() }));
     scene.object_mut(camera).unwrap().location = Vec3::new(0.0, 0.0, 5.0);
     scene.camera = Some(camera);

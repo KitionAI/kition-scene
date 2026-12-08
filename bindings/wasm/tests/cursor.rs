@@ -119,7 +119,7 @@ fn rotations_turn_about_the_pivot_point() {
     run(&mut doc, "transform.set", json!({ "pivot": "individual" }));
     rotate(&mut doc);
     assert!(near(object(&doc, "Cube").location, Vec3::ZERO) && near(object(&doc, "Right").location, Vec3::new(3.0, 0.0, 0.0)));
-    assert!((object(&doc, "Cube").rotation.y.abs() - 90f32.to_radians()).abs() < 1e-3);
+    assert!((object(&doc, "Cube").rotation.y.abs() - 90.0).abs() < 1e-3f32.to_degrees());
     run(&mut doc, "edit.undo", json!({}));
     // The bounding box's middle (1.5, 0, 0) against the median of the origins (1.5, 0, 0) is the
     // same here; the active object's origin is Right's.

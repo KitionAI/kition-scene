@@ -5,8 +5,6 @@
 //! knocked awake), rigid bodies in a Force field and a Wind, and cloth in both.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::approx_constant)]
 
-use std::f32::consts::FRAC_PI_2;
-
 use kition_scene_model::glam::Vec3;
 use kition_scene_model::physics::{BodyKind, Cloth, FieldKind, ForceField, JointKind, ObjectPhysics, RigidBody, RigidConstraint};
 use kition_scene_model::{Id, ObjectData, Primitive, Scene};
@@ -100,7 +98,7 @@ fn pendulum(kind: JointKind, settings: impl FnOnce(&mut RigidConstraint)) -> Val
     let mut scene = scene(100);
     let anchor = cube(&mut scene, 0.2, Vec3::ZERO, BodyKind::Passive);
     let bob = cube(&mut scene, 0.5, Vec3::new(2.0, 0.0, 0.0), BodyKind::Active);
-    joint(&mut scene, kind, Vec3::ZERO, Vec3::new(FRAC_PI_2, 0.0, 0.0), anchor, bob, settings);
+    joint(&mut scene, kind, Vec3::ZERO, Vec3::new(90.0, 0.0, 0.0), anchor, bob, settings);
     at(scene, &[bob], &[10, 20, 30, 40, 60, 80, 100])
 }
 
@@ -108,7 +106,7 @@ fn slider(settings: impl FnOnce(&mut RigidConstraint)) -> Value {
     let mut scene = scene(60);
     let anchor = cube(&mut scene, 0.2, Vec3::ZERO, BodyKind::Passive);
     let bob = cube(&mut scene, 0.5, Vec3::new(0.0, 0.0, -1.0), BodyKind::Active);
-    joint(&mut scene, JointKind::Slider, Vec3::ZERO, Vec3::new(0.0, 45f32.to_radians(), 0.0), anchor, bob, settings);
+    joint(&mut scene, JointKind::Slider, Vec3::ZERO, Vec3::new(0.0, 45.0, 0.0), anchor, bob, settings);
     at(scene, &[bob], &[30, 60])
 }
 
@@ -172,7 +170,7 @@ fn pushed(kind: FieldKind, mass: f32, flow: Option<f32>) -> Value {
     let id = add(&mut scene, Primitive::Cube { size: 1.0 }, Vec3::ZERO, body(BodyKind::Active, |b| b.mass = mass));
     match kind {
         FieldKind::Force => field(&mut scene, kind, Vec3::new(3.0, 0.0, 0.0), Vec3::ZERO, flow),
-        _ => field(&mut scene, kind, Vec3::new(-3.0, 0.0, 0.0), Vec3::new(0.0, FRAC_PI_2, 0.0), flow),
+        _ => field(&mut scene, kind, Vec3::new(-3.0, 0.0, 0.0), Vec3::new(0.0, 90.0, 0.0), flow),
     }
     at(scene, &[id], &[47])
 }
@@ -183,11 +181,11 @@ fn cloth(kind: FieldKind, facing: bool, mass: f32) -> Value {
     let physics = ObjectPhysics { cloth: Some(Cloth { mass, ..Cloth::default() }), ..ObjectPhysics::default() };
     let id = add(&mut scene, Primitive::Grid { x_subdivisions: 10, y_subdivisions: 10, size: 1.0 }, Vec3::ZERO, physics);
     if facing {
-        scene.object_mut(id).unwrap().rotation = Vec3::new(0.0, FRAC_PI_2, 0.0);
+        scene.object_mut(id).unwrap().rotation = Vec3::new(0.0, 90.0, 0.0);
     }
     match kind {
         FieldKind::Force => field(&mut scene, kind, Vec3::new(3.0, 0.0, 0.0), Vec3::ZERO, None),
-        _ => field(&mut scene, kind, Vec3::new(-3.0, 0.0, 0.0), Vec3::new(0.0, FRAC_PI_2, 0.0), None),
+        _ => field(&mut scene, kind, Vec3::new(-3.0, 0.0, 0.0), Vec3::new(0.0, 90.0, 0.0), None),
     }
     let baked = kition_scene_physics::bake(&scene).unwrap();
     let world = scene.world_matrix(id).unwrap();

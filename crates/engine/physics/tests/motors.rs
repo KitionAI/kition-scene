@@ -11,6 +11,11 @@ fn recording() -> Value {
 fn vector(value: &Value, fallback: Vec3) -> Vec3 {
     value.as_array().map_or(fallback, |a| Vec3::new(a[0].as_f64().unwrap() as f32, a[1].as_f64().unwrap() as f32, a[2].as_f64().unwrap() as f32))
 }
+/// A turn the recording keeps in radians (XYZ Euler angles), in degrees as the kit stores it.
+fn turn(value: &Value) -> Vec3 {
+    let radians = vector(value, Vec3::ZERO);
+    Vec3::new(radians.x.to_degrees(), radians.y.to_degrees(), radians.z.to_degrees())
+}
 fn number(value: &Value, fallback: f32) -> f32 {
     value.as_f64().map_or(fallback, |v| v as f32)
 }
@@ -27,7 +32,7 @@ fn scene(case: &Value) -> (Scene, [kition_scene_model::Id; 2]) {
         let id = scene.add_object("Body", ObjectData::Mesh(Primitive::Cube { size: 1.0 }.build().unwrap()));
         let object = scene.object_mut(id).unwrap();
         object.location = location;
-        object.rotation = vector(&options["bodyRotation"], Vec3::ZERO);
+        object.rotation = turn(&options["bodyRotation"]);
         object.physics = Some(ObjectPhysics {
             rigid_body: Some(RigidBody {
                 kind: if index == 0 && options["twoBodies"] != true { BodyKind::Passive } else { BodyKind::Active },
@@ -46,7 +51,7 @@ fn scene(case: &Value) -> (Scene, [kition_scene_model::Id; 2]) {
     let id = scene.add_object("Motor", ObjectData::Empty { size: 1.0 });
     let motor = scene.object_mut(id).unwrap();
     motor.location = vector(&options["pivot"], Vec3::ZERO);
-    motor.rotation = vector(&options["rotation"], Vec3::ZERO);
+    motor.rotation = turn(&options["rotation"]);
     motor.physics = Some(ObjectPhysics {
         rigid_constraint: Some(RigidConstraint {
             kind: JointKind::Motor,

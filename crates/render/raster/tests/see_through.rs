@@ -22,7 +22,7 @@ fn scene(edit: impl FnOnce(&mut kition_scene_model::Material)) -> Scene {
     object.material = Some(red);
     // Behind the cube, facing the camera (which looks from +X −Y +Z towards the origin).
     object.location = Vec3::new(-6.0, 6.0, 0.0);
-    object.rotation = Vec3::new(std::f32::consts::FRAC_PI_2, 0.0, 0.814_93);
+    object.rotation = Vec3::new(90.0, 0.0, 46.69205);
     scene
 }
 

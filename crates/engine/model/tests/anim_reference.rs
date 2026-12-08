@@ -125,7 +125,7 @@ fn stretch_to_and_floor_match_the_reference() {
         {
             for bulge in [1.0f32, 0.5] {
                 let mut scene = Scene::empty();
-                let owner = empty(&mut scene, "O", v(1.0, 2.0, 0.5), v(0.1, 0.2, 0.3), v(1.0, 1.5, 2.0));
+                let owner = empty(&mut scene, "O", v(1.0, 2.0, 0.5), v(5.729578, 11.459156, 17.188734), v(1.0, 1.5, 2.0));
                 let target = empty(&mut scene, "T", v(4.0, -1.0, 2.0), Vec3::ZERO, Vec3::ONE);
                 constrain(&mut scene, owner, ConstraintKind::StretchTo { target: on(target), rest_length: 2.0, bulge, volume, keep_axis: keep });
                 let label = format!("stretch-{keep_name}-{volume_name}-{bulge:?}");
@@ -145,8 +145,8 @@ fn stretch_to_and_floor_match_the_reference() {
         for use_rotation in [false, true] {
             for (index, at) in [v(1.0, 2.0, 0.5), v(5.0, -3.0, 4.0), v(2.5, 0.2, 1.4)].into_iter().enumerate() {
                 let mut scene = Scene::empty();
-                let owner = empty(&mut scene, "O", at, v(0.1, 0.2, 0.3), Vec3::ONE);
-                let target = empty(&mut scene, "T", v(2.0, 0.0, 1.5), v(0.3, -0.2, 0.5), Vec3::ONE);
+                let owner = empty(&mut scene, "O", at, v(5.729578, 11.459156, 17.188734), Vec3::ONE);
+                let target = empty(&mut scene, "T", v(2.0, 0.0, 1.5), v(17.188734, -11.459156, 28.64789), Vec3::ONE);
                 constrain(&mut scene, owner, ConstraintKind::Floor { target: on(target), axis, offset: 0.25, use_rotation });
                 let label = format!("floor-{axis_name}-{}-{index}", if use_rotation { "True" } else { "False" });
                 close(&label, scene.world_matrix(owner).unwrap(), row_major(&reference[&label]), 1e-4);
@@ -156,11 +156,32 @@ fn stretch_to_and_floor_match_the_reference() {
 }
 
 fn transform_kind(target: Option<Target>, from: TransformChannel, to: TransformChannel, mix: TransformMix, extrapolate: bool) -> ConstraintKind {
-    let ranges = |channel: TransformChannel, low: Vec3, high: Vec3, scale_low: Vec3, scale_high: Vec3| {
-        if channel == TransformChannel::Scale { (scale_low, scale_high) } else { (low, high) }
+    // Location ranges in metres, rotation ranges in degrees (the same turns as the location
+    // numbers read as radians), scale ranges as factors.
+    let ranges = |channel: TransformChannel, low: Vec3, high: Vec3, turn_low: Vec3, turn_high: Vec3, scale_low: Vec3, scale_high: Vec3| match channel
+    {
+        TransformChannel::Location => (low, high),
+        TransformChannel::Rotation => (turn_low, turn_high),
+        TransformChannel::Scale => (scale_low, scale_high),
     };
-    let (from_min, from_max) = ranges(from, v(0.0, -1.0, 0.5), v(2.0, 1.0, 1.5), v(0.5, 1.0, 0.8), v(1.5, 3.0, 2.0));
-    let (to_min, to_max) = ranges(to, v(0.0, 1.0, -1.0), v(1.0, 3.0, 0.5), v(1.0, 0.5, 1.0), v(2.0, 1.5, 3.0));
+    let (from_min, from_max) = ranges(
+        from,
+        v(0.0, -1.0, 0.5),
+        v(2.0, 1.0, 1.5),
+        v(0.0, -57.29578, 28.64789),
+        v(114.59156, 57.29578, 85.94367),
+        v(0.5, 1.0, 0.8),
+        v(1.5, 3.0, 2.0),
+    );
+    let (to_min, to_max) = ranges(
+        to,
+        v(0.0, 1.0, -1.0),
+        v(1.0, 3.0, 0.5),
+        v(0.0, 57.29578, -57.29578),
+        v(57.29578, 171.88734, 28.64789),
+        v(1.0, 0.5, 1.0),
+        v(2.0, 1.5, 3.0),
+    );
     ConstraintKind::Transform {
         target,
         map_from: from,
@@ -196,8 +217,8 @@ fn transformation_matches_the_reference() {
             for (mix, mix_name) in mixes {
                 for extrapolate in [false, true] {
                     let mut scene = Scene::empty();
-                    let owner = empty(&mut scene, "O", v(1.0, 2.0, 0.5), v(0.1, 0.2, 0.3), v(1.0, 1.2, 0.9));
-                    let target = empty(&mut scene, "T", v(3.0, 0.3, 2.2), v(0.4, -0.6, 1.1), v(0.7, 2.5, 1.3));
+                    let owner = empty(&mut scene, "O", v(1.0, 2.0, 0.5), v(5.729578, 11.459156, 17.188734), v(1.0, 1.2, 0.9));
+                    let target = empty(&mut scene, "T", v(3.0, 0.3, 2.2), v(22.918312, -34.37747, 63.02536), v(0.7, 2.5, 1.3));
                     constrain(&mut scene, owner, transform_kind(on(target), from, to, *mix, extrapolate));
                     let label = format!("transform-{from_name}-{to_name}-{mix_name}-{}", if extrapolate { "True" } else { "False" });
                     close(&label, scene.world_matrix(owner).unwrap(), row_major(&reference[&label]), 1e-4);
@@ -221,10 +242,10 @@ fn spaces_match_the_reference() {
     let reference = reference();
     let scene_for = |parented: bool, kind: &dyn Fn(Option<Target>) -> ConstraintKind| {
         let mut scene = Scene::empty();
-        let p = empty(&mut scene, "P", v(0.3, -0.2, 0.4), v(0.2, 0.1, -0.3), v(1.1, 0.9, 1.3));
-        let owner = empty(&mut scene, "O", v(1.0, 2.0, 0.5), v(0.1, 0.2, 0.3), v(1.0, 1.2, 0.9));
-        let q = empty(&mut scene, "Q", v(-1.0, 0.5, 0.2), v(0.0, 0.3, 0.6), Vec3::ONE);
-        let target = empty(&mut scene, "T", v(3.0, 0.3, 2.2), v(0.4, -0.6, 1.1), v(0.7, 2.5, 1.3));
+        let p = empty(&mut scene, "P", v(0.3, -0.2, 0.4), v(11.459156, 5.729578, -17.188734), v(1.1, 0.9, 1.3));
+        let owner = empty(&mut scene, "O", v(1.0, 2.0, 0.5), v(5.729578, 11.459156, 17.188734), v(1.0, 1.2, 0.9));
+        let q = empty(&mut scene, "Q", v(-1.0, 0.5, 0.2), v(0.0, 17.188734, 34.37747), Vec3::ONE);
+        let target = empty(&mut scene, "T", v(3.0, 0.3, 2.2), v(22.918312, -34.37747, 63.02536), v(0.7, 2.5, 1.3));
         if parented {
             parent(&mut scene, owner, p);
             parent(&mut scene, target, q);
@@ -249,7 +270,7 @@ fn spaces_match_the_reference() {
                     from_min: Vec3::ZERO,
                     from_max: v(4.0, 2.0, 0.0),
                     to_min: Vec3::ZERO,
-                    to_max: v(0.5, 0.0, 1.0),
+                    to_max: v(28.64789, 0.0, 57.29578),
                     mapping: [0, 1, 2],
                     extrapolate: false,
                     mix: None,
@@ -271,7 +292,8 @@ fn spaces_match_the_reference() {
                 continue;
             }
             let label = format!("limitRotation-{}-{tag_parented}", space_name(space));
-            let limit = |_| ConstraintKind::LimitRotation { limit: [true, false, true], min: v(-0.05, 0.0, 0.0), max: v(0.05, 0.0, 0.1), space };
+            let limit =
+                |_| ConstraintKind::LimitRotation { limit: [true, false, true], min: v(-2.864789, 0.0, 0.0), max: v(2.864789, 0.0, 5.729578), space };
             close(&label, scene_for(parented, &limit), row_major(&reference[&label]), 1e-4);
         }
     }
@@ -286,12 +308,12 @@ fn spaces_match_the_reference() {
                 let other = rig(
                     &mut scene,
                     "Other",
-                    &[("B", Vec3::ZERO, Vec3::Z, 0.3, None, false), ("D", Vec3::Z, v(0.2, 0.4, 1.8), 0.0, Some("B"), true)],
+                    &[("B", Vec3::ZERO, Vec3::Z, 17.188734, None, false), ("D", Vec3::Z, v(0.2, 0.4, 1.8), 0.0, Some("B"), true)],
                     v(-1.0, 1.0, 0.3),
-                    v(0.0, 0.3, 0.2),
+                    v(0.0, 17.188734, 11.459156),
                 );
-                pose(&mut scene, other, "B", v(0.2, 0.0, 0.1), v(0.1, 0.2, 0.3), Vec3::ONE);
-                pose(&mut scene, other, "D", Vec3::ZERO, v(0.4, -0.1, 0.2), v(1.2, 1.0, 1.0));
+                pose(&mut scene, other, "B", v(0.2, 0.0, 0.1), v(5.729578, 11.459156, 17.188734), Vec3::ONE);
+                pose(&mut scene, other, "D", Vec3::ZERO, v(22.918312, -5.729578, 11.459156), v(1.2, 1.0, 1.0));
                 let target = on_bone(other, "D");
                 let kind = if location {
                     ConstraintKind::CopyLocation { target, axes: [true; 3], invert: [false; 3], offset: false, owner_space, target_space }
@@ -310,12 +332,12 @@ fn posed_rig(scene: &mut Scene) -> Id {
     let id = rig(
         scene,
         "Rig",
-        &[("P", Vec3::ZERO, v(0.0, 0.3, 1.0), 0.2, None, false), ("C", v(0.1, 0.3, 1.2), v(0.5, 0.5, 2.0), -0.4, Some("P"), false)],
+        &[("P", Vec3::ZERO, v(0.0, 0.3, 1.0), 11.459156, None, false), ("C", v(0.1, 0.3, 1.2), v(0.5, 0.5, 2.0), -22.918312, Some("P"), false)],
         v(0.5, 0.2, 0.1),
-        v(0.2, 0.0, 0.4),
+        v(11.459156, 0.0, 22.918312),
     );
-    pose(scene, id, "P", v(0.1, 0.2, 0.0), v(0.3, 0.1, -0.2), v(1.0, 1.1, 1.0));
-    pose(scene, id, "C", v(0.0, 0.1, 0.2), v(-0.2, 0.4, 0.1), v(0.9, 1.0, 1.2));
+    pose(scene, id, "P", v(0.1, 0.2, 0.0), v(17.188734, 5.729578, -11.459156), v(1.0, 1.1, 1.0));
+    pose(scene, id, "C", v(0.0, 0.1, 0.2), v(-11.459156, 22.918312, 5.729578), v(0.9, 1.0, 1.2));
     id
 }
 
@@ -354,15 +376,27 @@ fn actions_match_the_reference() {
                 }
                 let mut scene = Scene::empty();
                 let mut channels = keyed(Property::Location, "", Vec3::ZERO, v(1.0, 0.5, -0.4), 21.0);
-                channels.extend(keyed(Property::Rotation, "", Vec3::ZERO, v(0.5, -0.3, 0.8), 21.0));
+                channels.extend(keyed(Property::Rotation, "", Vec3::ZERO, v(28.64789, -17.188734, 45.836624), 21.0));
                 channels.extend(keyed(Property::Scale, "", Vec3::ONE, v(1.5, 0.8, 1.2), 21.0));
                 scene.animation.actions.push(Action { name: "Action".into(), channels });
-                let p = empty(&mut scene, "P", v(0.3, -0.2, 0.4), v(0.2, 0.1, -0.3), if uniform { Vec3::splat(1.2) } else { v(1.1, 0.9, 1.3) });
-                let owner = empty(&mut scene, "O", v(1.0, 2.0, 0.5), v(0.1, 0.2, 0.3), if uniform { Vec3::splat(1.1) } else { v(1.0, 1.2, 0.9) });
+                let p = empty(
+                    &mut scene,
+                    "P",
+                    v(0.3, -0.2, 0.4),
+                    v(11.459156, 5.729578, -17.188734),
+                    if uniform { Vec3::splat(1.2) } else { v(1.1, 0.9, 1.3) },
+                );
+                let owner = empty(
+                    &mut scene,
+                    "O",
+                    v(1.0, 2.0, 0.5),
+                    v(5.729578, 11.459156, 17.188734),
+                    if uniform { Vec3::splat(1.1) } else { v(1.0, 1.2, 0.9) },
+                );
                 if parented {
                     parent(&mut scene, owner, p);
                 }
-                let target = empty(&mut scene, "T", Vec3::ZERO, v(0.0, 0.0, 30f32.to_radians()), Vec3::ONE);
+                let target = empty(&mut scene, "T", Vec3::ZERO, v(0.0, 0.0, 30.0), Vec3::ONE);
                 constrain(
                     &mut scene,
                     owner,
@@ -372,7 +406,7 @@ fn actions_match_the_reference() {
                         channel: TransformChannel::Rotation,
                         axis: 2,
                         min: 0.0,
-                        max: 60f32.to_radians(),
+                        max: 60.0,
                         frame_start: 1.0,
                         frame_end: 21.0,
                         mix,
@@ -388,18 +422,18 @@ fn actions_match_the_reference() {
     for (mix, mix_name) in [(ActionMix::After, "AFTER"), (ActionMix::BeforeFull, "BEFORE_FULL"), (ActionMix::Replace, "REPLACE")] {
         let mut scene = Scene::empty();
         let mut channels = keyed(Property::BoneLocation, "B", Vec3::ZERO, v(0.2, 0.1, 0.0), 11.0);
-        channels.extend(keyed(Property::BoneRotation, "B", Vec3::ZERO, v(0.6, 0.0, -0.4), 11.0));
+        channels.extend(keyed(Property::BoneRotation, "B", Vec3::ZERO, v(34.37747, 0.0, -22.918312), 11.0));
         scene.animation.actions.push(Action { name: "Wave".into(), channels });
         let rig_id = rig(
             &mut scene,
             "Rig",
-            &[("Root", Vec3::ZERO, Vec3::Z, 0.0, None, false), ("B", Vec3::Z, v(0.0, 0.3, 2.0), 0.2, Some("Root"), true)],
+            &[("Root", Vec3::ZERO, Vec3::Z, 0.0, None, false), ("B", Vec3::Z, v(0.0, 0.3, 2.0), 11.459156, Some("Root"), true)],
             v(0.2, 0.0, 0.0),
-            v(0.0, 0.0, 0.3),
+            v(0.0, 0.0, 17.188734),
         );
-        pose(&mut scene, rig_id, "B", Vec3::ZERO, v(0.0, 0.2, 0.0), Vec3::ONE);
-        pose(&mut scene, rig_id, "Root", Vec3::ZERO, v(0.1, 0.0, 0.0), Vec3::ONE);
-        let q = empty(&mut scene, "Q", v(1.0, 0.0, 0.0), v(0.0, 0.0, 0.5), Vec3::ONE);
+        pose(&mut scene, rig_id, "B", Vec3::ZERO, v(0.0, 11.459156, 0.0), Vec3::ONE);
+        pose(&mut scene, rig_id, "Root", Vec3::ZERO, v(5.729578, 0.0, 0.0), Vec3::ONE);
+        let q = empty(&mut scene, "Q", v(1.0, 0.0, 0.0), v(0.0, 0.0, 28.64789), Vec3::ONE);
         let target = empty(&mut scene, "T", v(0.6, 0.25, 0.0), Vec3::ZERO, Vec3::ONE);
         parent(&mut scene, target, q);
         bone_mut(&mut scene, rig_id, "B").constraints.push(Constraint::new(ConstraintKind::Action {
@@ -423,12 +457,12 @@ fn deform_rig(scene: &mut Scene, scaled: bool) -> Id {
     let id = rig(
         scene,
         "Rig",
-        &[("B1", Vec3::ZERO, Vec3::Z, 0.3, None, false), ("B2", Vec3::Z, v(0.0, 0.2, 2.0), 0.0, Some("B1"), true)],
+        &[("B1", Vec3::ZERO, Vec3::Z, 17.188734, None, false), ("B2", Vec3::Z, v(0.0, 0.2, 2.0), 0.0, Some("B1"), true)],
         v(0.5, 0.2, 0.1),
-        v(0.2, 0.0, 0.4),
+        v(11.459156, 0.0, 22.918312),
     );
-    pose(scene, id, "B1", Vec3::ZERO, v(0.5, 0.0, 0.2), Vec3::ONE);
-    pose(scene, id, "B2", Vec3::ZERO, v(0.0, 0.3, -1.9), if scaled { v(1.0, 1.4, 0.8) } else { Vec3::ONE });
+    pose(scene, id, "B1", Vec3::ZERO, v(28.64789, 0.0, 11.459156), Vec3::ONE);
+    pose(scene, id, "B2", Vec3::ZERO, v(0.0, 17.188734, -108.86198), if scaled { v(1.0, 1.4, 0.8) } else { Vec3::ONE });
     id
 }
 
@@ -440,7 +474,7 @@ fn armature_deformation_matches_the_reference() {
             for scaled in [false, true] {
                 let mut scene = Scene::empty();
                 let rig_id = deform_rig(&mut scene, scaled);
-                let owner = empty(&mut scene, "O", v(0.3, 0.4, 1.4), v(0.1, 0.2, 0.3), Vec3::ONE);
+                let owner = empty(&mut scene, "O", v(0.3, 0.4, 1.4), v(5.729578, 11.459156, 17.188734), Vec3::ONE);
                 let targets = weights
                     .iter()
                     .zip(["B1", "B2"])
@@ -478,7 +512,7 @@ fn armature_deformation_matches_the_reference() {
         let id = scene.add_object("Cylinder", ObjectData::Mesh(mesh.clone()));
         let object = scene.object_mut(id).unwrap();
         object.location = v(0.5, 0.2, 0.1);
-        object.rotation = v(0.2, 0.0, 0.4);
+        object.rotation = v(11.459156, 0.0, 22.918312);
         let object = scene.object(id).unwrap().clone();
         let deformed = kition_scene_model::armature::deform(&mesh, &object, &scene, rig_id, true).unwrap();
         // A bone both turned and scaled splits into turn and scale differently from the
@@ -565,7 +599,9 @@ fn spline_ik_matches_the_reference() {
         let curve = scene.add_object("Curve", ObjectData::Curve(Curve { splines: vec![spline], ..Curve::default() }));
         let object = scene.object_mut(curve).unwrap();
         object.location = vec3(&curve_value["loc"]);
-        object.rotation = vec3(&curve_value["rot"]);
+        // The recording keeps the curve's turn in radians.
+        let turn = vec3(&curve_value["rot"]);
+        object.rotation = v(turn.x.to_degrees(), turn.y.to_degrees(), turn.z.to_degrees());
         let specs: Vec<(String, Vec3, Vec3, Option<String>)> = (0..case.bones)
             .map(|i| (format!("B{i}"), v(0.0, 0.0, i as f32), v(0.0, 0.0, i as f32 + 1.0), i.checked_sub(1).map(|p| format!("B{p}"))))
             .collect();
@@ -603,7 +639,9 @@ fn drivers_match_the_reference() {
     let reference = reference();
     let mut scene = Scene::empty();
     let a = empty(&mut scene, "A", Vec3::ZERO, Vec3::ZERO, Vec3::ONE);
-    for (property, from, to) in [(Property::Location, Vec3::ZERO, v(2.0, 1.0, -1.0)), (Property::Rotation, v(0.2, 0.0, 0.0), v(0.2, 0.5, 1.0))] {
+    for (property, from, to) in
+        [(Property::Location, Vec3::ZERO, v(2.0, 1.0, -1.0)), (Property::Rotation, v(11.459156, 0.0, 0.0), v(11.459156, 28.64789, 57.29578))]
+    {
         for index in 0..3u8 {
             scene.animation.channels.push(Channel {
                 target: a,
@@ -616,8 +654,8 @@ fn drivers_match_the_reference() {
             });
         }
     }
-    let b = empty(&mut scene, "B", v(1.0, -1.0, 0.5), v(0.1, 0.2, 0.7), v(1.3, 0.8, 1.0));
-    let p = empty(&mut scene, "P", v(0.5, 0.5, 0.0), v(0.0, 0.0, 0.6), Vec3::splat(1.5));
+    let b = empty(&mut scene, "B", v(1.0, -1.0, 0.5), v(5.729578, 11.459156, 40.107044), v(1.3, 0.8, 1.0));
+    let p = empty(&mut scene, "P", v(0.5, 0.5, 0.0), v(0.0, 0.0, 34.37747), Vec3::splat(1.5));
     let c = empty(&mut scene, "C", v(1.0, 0.0, 0.0), Vec3::ZERO, Vec3::ONE);
     parent(&mut scene, c, p);
     let d = empty(&mut scene, "D", Vec3::ZERO, Vec3::ZERO, Vec3::ONE);
@@ -692,9 +730,14 @@ fn drivers_match_the_reference() {
         scene.go_to_frame(frame);
         let object = scene.object(d).unwrap();
         let ours: Vec<f32> = [object.location, object.rotation, object.scale].iter().flat_map(|value| value.to_array()).collect();
-        let want: Vec<f32> = reference[&format!("drivers-{frame}")].as_array().unwrap().iter().map(|value| value.as_f64().unwrap() as f32).collect();
-        for (index, (got, want)) in ours.iter().zip(&want).enumerate() {
-            assert!((got - want).abs() < 1e-4, "drivers at frame {frame}, value {index}: {got} against {want}");
+        let recorded: Vec<f32> =
+            reference[&format!("drivers-{frame}")].as_array().unwrap().iter().map(|value| value.as_f64().unwrap() as f32).collect();
+        for (index, (got, recorded)) in ours.iter().zip(&recorded).enumerate() {
+            // The recording keeps angles in radians: the rotation Y and Z values (a turn and a
+            // rotation difference) are read in degrees, with the tolerance turned into degrees
+            // too. Rotation X is the sum of two locations, a plain number in both.
+            let (want, tolerance) = if index == 4 || index == 5 { (recorded.to_degrees(), 1e-4f32.to_degrees()) } else { (*recorded, 1e-4) };
+            assert!((got - want).abs() < tolerance, "drivers at frame {frame}, value {index}: {got} against {want}");
         }
     }
 }

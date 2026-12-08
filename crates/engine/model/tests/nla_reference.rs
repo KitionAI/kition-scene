@@ -49,6 +49,11 @@ fn path(text: &str) -> (Property, u8, String) {
     (property, index, bone.unwrap_or_default())
 }
 
+/// Whether a property is an angle (the recording's radians, the kit's degrees).
+fn is_turn(property: Property) -> bool {
+    matches!(property, Property::Rotation | Property::BoneRotation)
+}
+
 fn channels(spec: &Value) -> Vec<ActionChannel> {
     spec.as_object()
         .unwrap()
@@ -60,11 +65,13 @@ fn channels(spec: &Value) -> Vec<ActionChannel> {
                 "constant" => Interpolation::Constant,
                 _ => Interpolation::Bezier,
             };
+            // The recording keeps rotation keys in radians; the kit keys degrees.
+            let unit = if is_turn(property) { 180.0 / std::f32::consts::PI } else { 1.0 };
             let keys = channel["keys"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|key| Keyframe { frame: key[0].as_f64().unwrap() as f32, value: key[1].as_f64().unwrap() as f32, interpolation })
+                .map(|key| Keyframe { frame: key[0].as_f64().unwrap() as f32, value: key[1].as_f64().unwrap() as f32 * unit, interpolation })
                 .collect();
             let modifiers: Vec<FModifier> = serde_json::from_value(channel.get("modifiers").cloned().unwrap_or(json!([]))).unwrap();
             ActionChannel { property, index, path, keys, modifiers }
@@ -180,8 +187,10 @@ fn nla_and_modifiers_match_the_reference() {
         let mut worst = 0.0f64;
         for (row, (frame, want)) in case["frames"].as_array().unwrap().iter().zip(expected["values"].as_array().unwrap()).enumerate() {
             for (column, want) in want.as_array().unwrap().iter().enumerate() {
-                let (want, have) = (want.as_f64().unwrap(), got[row][column]);
-                let error = (want - have).abs();
+                // A rotation is recorded in radians and read in degrees, its tolerance too.
+                let unit = if is_turn(path(case["paths"][column].as_str().unwrap()).0) { 180.0 / std::f64::consts::PI } else { 1.0 };
+                let (want, have) = (want.as_f64().unwrap() * unit, got[row][column]);
+                let error = (want - have).abs() / unit;
                 worst = worst.max(error);
                 checked += 1;
                 if error > TOLERANCE {

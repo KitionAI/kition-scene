@@ -28,6 +28,12 @@ fn vec3_or(value: &Value, default: Vec3) -> Vec3 {
     if value.is_null() { default } else { vec3(value) }
 }
 
+/// A turn the recording keeps in radians (XYZ Euler angles), in degrees as the kit stores it.
+fn turn_or(value: &Value) -> Vec3 {
+    let radians = vec3_or(value, Vec3::ZERO);
+    Vec3::new(radians.x.to_degrees(), radians.y.to_degrees(), radians.z.to_degrees())
+}
+
 fn number_or(value: &Value, default: f32) -> f32 {
     value.as_f64().map_or(default, |value| value as f32)
 }
@@ -49,7 +55,7 @@ fn make_rig(scene: &mut Scene, spec: &Value) -> Id {
         .iter()
         .map(|bone| {
             let mut made = Bone::new(bone["name"].as_str().unwrap(), vec3(&bone["head"]), vec3(&bone["tail"]));
-            made.roll = number_or(&bone["roll"], 0.0);
+            made.roll = number_or(&bone["roll"], 0.0).to_degrees();
             made.parent = bone["parent"].as_str().map(str::to_string);
             made.connected = flag(&bone["connected"], false);
             made.deform = flag(&bone["deform"], true);
@@ -60,7 +66,7 @@ fn make_rig(scene: &mut Scene, spec: &Value) -> Id {
             made.envelope_multiply = flag(&bone["multiply"], false);
             if let Some(pose) = spec["pose"].get(bone["name"].as_str().unwrap()) {
                 made.pose.location = vec3_or(&pose["location"], Vec3::ZERO);
-                made.pose.rotation = vec3_or(&pose["rotation"], Vec3::ZERO);
+                made.pose.rotation = turn_or(&pose["rotation"]);
                 made.pose.scale = vec3_or(&pose["scale"], Vec3::ONE);
             }
             made
@@ -69,7 +75,7 @@ fn make_rig(scene: &mut Scene, spec: &Value) -> Id {
     let id = scene.add_object(spec["name"].as_str().unwrap(), ObjectData::Armature(Armature { bones }));
     let object = scene.object_mut(id).unwrap();
     object.location = vec3_or(&spec["location"], Vec3::ZERO);
-    object.rotation = vec3_or(&spec["rotation"], Vec3::ZERO);
+    object.rotation = turn_or(&spec["rotation"]);
     id
 }
 
@@ -110,7 +116,7 @@ fn envelopes_groups_and_stacks_match_the_reference() {
         let id = scene.add_object("Points", ObjectData::Mesh(mesh));
         let object = scene.object_mut(id).unwrap();
         object.location = vec3_or(&case["meshLocation"], Vec3::ZERO);
-        object.rotation = vec3_or(&case["meshRotation"], Vec3::ZERO);
+        object.rotation = turn_or(&case["meshRotation"]);
         object.modifiers = case["modifiers"].as_array().unwrap().iter().map(|spec| modifier(spec, &rigs)).collect();
         scene.validate().unwrap();
         let evaluated = scene.object(id).unwrap().evaluated_mesh(&scene).unwrap();
@@ -141,17 +147,17 @@ fn dual_quaternions_on_turned_and_scaled_bones_match_the_reference() {
     let anim: Value = serde_json::from_str(include_str!("fixtures/anim-reference.json")).unwrap();
     let deform_rig = |scene: &mut Scene| {
         let mut b1 = Bone::new("B1", Vec3::ZERO, Vec3::Z);
-        b1.roll = 0.3;
-        b1.pose.rotation = Vec3::new(0.5, 0.0, 0.2);
+        b1.roll = 17.188734;
+        b1.pose.rotation = Vec3::new(28.64789, 0.0, 11.459156);
         let mut b2 = Bone::new("B2", Vec3::Z, Vec3::new(0.0, 0.2, 2.0));
         b2.parent = Some("B1".into());
         b2.connected = true;
-        b2.pose.rotation = Vec3::new(0.0, 0.3, -1.9);
+        b2.pose.rotation = Vec3::new(0.0, 17.188734, -108.86198);
         b2.pose.scale = Vec3::new(1.0, 1.4, 0.8);
         let id = scene.add_object("Rig", ObjectData::Armature(Armature { bones: vec![b1, b2] }));
         let object = scene.object_mut(id).unwrap();
         object.location = Vec3::new(0.5, 0.2, 0.1);
-        object.rotation = Vec3::new(0.2, 0.0, 0.4);
+        object.rotation = Vec3::new(11.459156, 0.0, 22.918312);
         id
     };
     let mut worst = 0.0f32;
@@ -161,7 +167,7 @@ fn dual_quaternions_on_turned_and_scaled_bones_match_the_reference() {
         let owner = scene.add_object("O", ObjectData::Empty { size: 1.0 });
         let object = scene.object_mut(owner).unwrap();
         object.location = Vec3::new(0.3, 0.4, 1.4);
-        object.rotation = Vec3::new(0.1, 0.2, 0.3);
+        object.rotation = Vec3::new(5.729578, 11.459156, 17.188734);
         let targets = weights
             .iter()
             .zip(["B1", "B2"])
@@ -191,7 +197,7 @@ fn dual_quaternions_on_turned_and_scaled_bones_match_the_reference() {
     let id = scene.add_object("Tube", ObjectData::Mesh(mesh.clone()));
     let object = scene.object_mut(id).unwrap();
     object.location = Vec3::new(0.5, 0.2, 0.1);
-    object.rotation = Vec3::new(0.2, 0.0, 0.4);
+    object.rotation = Vec3::new(11.459156, 0.0, 22.918312);
     let object = scene.object(id).unwrap().clone();
     let deformed = kition_scene_model::armature::deform(&mesh, &object, &scene, rig, true).unwrap();
     for (index, (got, want)) in deformed.positions.iter().zip(case["deformed"].as_array().unwrap()).enumerate() {
@@ -328,7 +334,7 @@ fn custom_shapes_sit_where_the_reference_draws_them() {
             let bone = armature.bone_mut(name).unwrap();
             bone.shape = Some(BoneShape {
                 translation: vec3_or(&settings["translation"], Vec3::ZERO),
-                rotation: vec3_or(&settings["rotation"], Vec3::ZERO),
+                rotation: turn_or(&settings["rotation"]),
                 scale: vec3_or(&settings["scale"], Vec3::ONE),
                 bone_size: flag(&settings["boneSize"], true),
                 ..BoneShape::new(shape_id)

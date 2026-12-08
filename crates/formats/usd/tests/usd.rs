@@ -253,7 +253,7 @@ fn skeletons_skins_and_blend_shapes_read_back() {
     scene.insert_key_at(body, Property::ShapeKey, "Wide", 1.0).unwrap();
     scene.insert_key_at(rig, Property::BoneRotation, "Upper", 1.0).unwrap();
     scene.insert_key_at(flag, Property::ShapeKey, "Lift", 1.0).unwrap();
-    for (key, value) in kition_scene_model::armature::armature_mut(&mut scene, rig).unwrap().bones.iter_mut().zip([0.0, 0.7]) {
+    for (key, value) in kition_scene_model::armature::armature_mut(&mut scene, rig).unwrap().bones.iter_mut().zip([0.0, 40.107044]) {
         key.pose.rotation.x = value;
     }
     if let ObjectData::Mesh(mesh) = &mut scene.object_mut(body).unwrap().data {

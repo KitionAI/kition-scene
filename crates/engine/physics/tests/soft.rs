@@ -5,8 +5,6 @@
 //! frames 10 to 30. The reference values are in `fixtures/soft-reference.json`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
-use std::f32::consts::FRAC_PI_2;
-
 use kition_scene_model::glam::Vec3;
 use kition_scene_model::physics::{Collision, FieldKind, ForceField, ObjectPhysics, SoftBody};
 use kition_scene_model::vertex_data::VertexGroup;
@@ -149,7 +147,7 @@ fn field(kind: FieldKind, mass: f32) -> Value {
         object.location = Vec3::new(3.0, 0.0, 0.0);
     } else {
         object.location = Vec3::new(-3.0, 0.0, 0.0);
-        object.rotation = Vec3::new(0.0, FRAC_PI_2, 0.0);
+        object.rotation = Vec3::new(0.0, 90.0, 0.0);
     }
     object.physics = Some(ObjectPhysics { field: Some(ForceField::new(kind)), ..ObjectPhysics::default() });
     summary(scene, id, &[])

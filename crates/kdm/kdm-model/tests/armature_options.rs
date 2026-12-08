@@ -32,7 +32,8 @@ fn rigged() -> Scene {
     bone.envelope_distance = 0.6;
     bone.envelope_weight = 0.8;
     bone.envelope_multiply = true;
-    bone.shape = Some(BoneShape { translation: Vec3::new(0.0, 0.5, 0.0), rotation: Vec3::new(0.2, 0.0, 0.0), wire: true, ..BoneShape::new(cube) });
+    bone.shape =
+        Some(BoneShape { translation: Vec3::new(0.0, 0.5, 0.0), rotation: Vec3::new(11.459156, 0.0, 0.0), wire: true, ..BoneShape::new(cube) });
     let rig = scene.add_object("Armature", ObjectData::Armature(Armature { bones: vec![bone] }));
     let deform = ArmatureDeform { envelopes: true, vertex_group: Some("Mask".into()), invert_vertex_group: true, ..ArmatureDeform::default() };
     scene.object_mut(cube).unwrap().modifiers.push(Modifier::new(ModifierKind::Armature { object: Some(rig), preserve_volume: true, deform }));

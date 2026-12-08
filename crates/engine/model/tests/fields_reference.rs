@@ -5,8 +5,6 @@
 //! start.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
-use std::f32::consts::FRAC_PI_2;
-
 use kition_scene_model::glam::Vec3;
 use kition_scene_model::particles::{self, Cache, EmitFrom, Kind, ParticleSystem};
 use kition_scene_model::physics::{FieldKind, ForceField, ObjectPhysics};
@@ -111,7 +109,7 @@ fn density(weight: fn(f32) -> f32, from: EmitFrom) -> Value {
 }
 
 fn ours() -> Value {
-    let along_x = Vec3::new(0.0, FRAC_PI_2, 0.0);
+    let along_x = Vec3::new(0.0, 90.0, 0.0);
     json!({
         "force": single(FieldKind::Force, Vec3::new(2.0, 0.0, 0.0), Vec3::ZERO, 0.0, |_| {}),
         "forceFalloff": single(FieldKind::Force, Vec3::new(2.0, 0.0, 0.0), Vec3::ZERO, 0.0, |f| f.falloff_power = 2.0),

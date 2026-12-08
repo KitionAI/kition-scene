@@ -13,7 +13,7 @@ fn rigged() -> Scene {
     let mut scene = Scene::empty();
     let lower = Bone::new("Lower", Vec3::ZERO, Vec3::Z);
     let mut upper = Bone::new("Upper", Vec3::Z, Vec3::new(0.0, 0.2, 2.0));
-    upper.roll = 0.4;
+    upper.roll = 22.918312;
     upper.parent = Some("Lower".into());
     upper.connected = true;
     let rig = scene.add_object("Rig", ObjectData::Armature(Armature { bones: vec![lower, upper] }));
@@ -33,7 +33,7 @@ fn rigged() -> Scene {
     for id in [rig, mesh] {
         let object = scene.object_mut(id).unwrap();
         object.location = Vec3::new(1.0, 0.0, 0.0);
-        object.rotation = Vec3::new(0.0, 0.0, 0.3);
+        object.rotation = Vec3::new(0.0, 0.0, 17.188734);
     }
     scene.object_mut(mesh).unwrap().modifiers.push(Modifier::new(ModifierKind::Armature {
         object: Some(rig),
@@ -50,8 +50,8 @@ fn rigged() -> Scene {
         let ObjectData::Armature(armature) = &mut scene.object_mut(rig).unwrap().data else { panic!() };
         let lower = armature.bone_mut("Lower").unwrap();
         lower.pose.location = Vec3::new(0.1, 0.0, 0.05);
-        lower.pose.rotation = Vec3::new(0.0, 0.4, 0.0);
-        armature.bone_mut("Upper").unwrap().pose.rotation = Vec3::new(0.5, 0.2, -0.3);
+        lower.pose.rotation = Vec3::new(0.0, 22.918312, 0.0);
+        armature.bone_mut("Upper").unwrap().pose.rotation = Vec3::new(28.64789, 11.459156, -17.188734);
     }
     scene.object_mut(mesh).unwrap().mesh_mut().unwrap().shape_keys[0].value = 1.0;
     for bone in ["Lower", "Upper"] {

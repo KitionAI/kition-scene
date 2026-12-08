@@ -60,7 +60,7 @@ fn a_hinge_swings_the_bob_and_lets_go_of_deleted_bodies() {
     run(&mut doc, "physics.constraint.set", json!({ "objects": "Hinge", "angleLimit": [-30, 30] }));
     let reopened = SceneDocument::open("t.kscene", &doc.save_file(None).unwrap()).unwrap();
     let limit = physics_of(&reopened, "Hinge")["rigidConstraint"]["angleLimit"].clone();
-    assert!((limit[0].as_f64().unwrap() + 30f64.to_radians()).abs() < 1e-5, "{limit}");
+    assert!((limit[0].as_f64().unwrap() + 30.0).abs() < 1e-5f64.to_degrees(), "{limit}");
     // Deleting a body lets go of it; undo brings it back.
     run(&mut doc, "select.objects", json!({ "objects": ["Bob"] }));
     run(&mut doc, "edit.delete", json!({}));

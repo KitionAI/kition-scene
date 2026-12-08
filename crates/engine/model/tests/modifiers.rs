@@ -59,7 +59,7 @@ fn a_boolean_follows_its_operand_in_the_object_s_own_space() {
     let (mut scene, a, b) = two_cubes(Operation::Difference);
     // A is turned and moved; B is placed in the world: the cut follows B's world place.
     scene.object_mut(a).unwrap().location = Vec3::new(5.0, 0.0, 0.0);
-    scene.object_mut(a).unwrap().rotation = Vec3::new(0.0, 0.0, std::f32::consts::FRAC_PI_2);
+    scene.object_mut(a).unwrap().rotation = Vec3::new(0.0, 0.0, 90.0);
     scene.object_mut(b).unwrap().location = Vec3::new(6.0, 1.0, 1.0);
     let mesh = scene.object(a).unwrap().evaluated_mesh(&scene).unwrap();
     assert_eq!(mesh.faces.len(), 9);

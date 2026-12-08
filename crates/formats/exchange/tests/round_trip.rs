@@ -16,16 +16,16 @@ fn sample() -> Scene {
     {
         let object = scene.object_mut(sphere).unwrap();
         object.location = Vec3::new(3.0, 1.0, 0.5);
-        object.rotation = Vec3::new(0.3, 0.2, 1.1);
+        object.rotation = Vec3::new(17.188734, 11.459156, 63.02536);
         object.scale = Vec3::new(1.0, 2.0, 1.0);
         object.modifiers.push(Modifier::new(ModifierKind::Subdivision { levels: 1 }));
     }
     scene.object_mut(cylinder).unwrap().location = Vec3::new(-2.0, 0.5, 1.0);
-    scene.object_mut(cylinder).unwrap().rotation = Vec3::new(0.0, 0.7, 0.0);
+    scene.object_mut(cylinder).unwrap().rotation = Vec3::new(0.0, 40.107044, 0.0);
     scene.set_parent(cylinder, Some(sphere)).unwrap();
     scene.object_mut(ring).unwrap().location = Vec3::new(0.0, -3.0, 0.0);
     scene.object_mut(hidden).unwrap().hidden = true;
-    scene.object_mut(sun).unwrap().rotation = Vec3::new(0.5, 0.1, 0.2);
+    scene.object_mut(sun).unwrap().rotation = Vec3::new(28.64789, 5.729578, 11.459156);
     let red = scene.add_material("Red");
     scene.material_mut(red).unwrap().base_color = [0.8, 0.1, 0.1, 1.0];
     scene.material_mut(red).unwrap().metallic = 0.25;

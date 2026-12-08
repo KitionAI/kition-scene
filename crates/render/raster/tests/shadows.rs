@@ -29,7 +29,7 @@ fn cube_on_a_floor() -> (Scene, Vec3) {
     scene.remove_objects(&[light]).unwrap();
     let sun = scene.add_object("Sun", ObjectData::Light(Light { power: 1.0, ..Light::new(LightKind::Sun) }));
     // Tilted -45° about X: it shines down and towards -Y, towards the camera's side.
-    scene.object_mut(sun).unwrap().rotation = Vec3::new(-45f32.to_radians(), 0.0, 0.0);
+    scene.object_mut(sun).unwrap().rotation = Vec3::new(-45.0, 0.0, 0.0);
     scene.render.width = 480;
     scene.render.height = 270;
     scene.world.strength = 1.0;

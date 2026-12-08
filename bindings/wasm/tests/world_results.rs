@@ -45,8 +45,7 @@ fn location(doc: &SceneDocument, name: &str) -> Vec3 {
 }
 
 fn rotation_degrees(doc: &SceneDocument, name: &str) -> Vec3 {
-    let rotation = doc.scene().object_named(name).unwrap().rotation;
-    Vec3::new(rotation.x.to_degrees(), rotation.y.to_degrees(), rotation.z.to_degrees())
+    doc.scene().object_named(name).unwrap().rotation
 }
 
 #[track_caller]

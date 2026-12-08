@@ -7,8 +7,6 @@
 //! root) is compared. The reference values are in `fixtures/hair-reference.json`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
-use std::f32::consts::FRAC_PI_2;
-
 use kition_scene_model::animation::{Interpolation, Property};
 use kition_scene_model::glam::Vec3;
 use kition_scene_model::particles::{HairDynamics, Kind, ParticleSystem};
@@ -51,7 +49,7 @@ fn strands(case: Case, settings: impl FnOnce(&mut HairDynamics)) -> Value {
             object.location = Vec3::new(3.0, 0.0, 0.0);
         } else {
             object.location = Vec3::new(-3.0, 0.0, 0.0);
-            object.rotation = Vec3::new(0.0, FRAC_PI_2, 0.0);
+            object.rotation = Vec3::new(0.0, 90.0, 0.0);
         }
         object.physics = Some(ObjectPhysics { field: Some(ForceField::new(kind)), ..ObjectPhysics::default() });
     }
@@ -66,7 +64,7 @@ fn strands(case: Case, settings: impl FnOnce(&mut HairDynamics)) -> Value {
     let object = scene.object_mut(id).unwrap();
     object.particles.push(system);
     if !case.upright {
-        object.rotation = Vec3::new(FRAC_PI_2, 0.0, 0.0);
+        object.rotation = Vec3::new(90.0, 0.0, 0.0);
     }
     if case.moving {
         scene.insert_key(id, Property::Location, 1.0).unwrap();

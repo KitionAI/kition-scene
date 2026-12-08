@@ -66,7 +66,7 @@ fn scene() -> Scene {
         object.material = Some(material);
     }
     let sun = scene.add_object("Sun", ObjectData::Light(Light { power: 3.0, radius: 0.0, ..Light::new(LightKind::Sun) }));
-    scene.object_mut(sun).unwrap().rotation = Vec3::new(45f32.to_radians(), 0.0, 0.0);
+    scene.object_mut(sun).unwrap().rotation = Vec3::new(45.0, 0.0, 0.0);
     let camera = scene.add_object("Camera", ObjectData::Camera(Default::default()));
     {
         let object = scene.object_mut(camera).unwrap();

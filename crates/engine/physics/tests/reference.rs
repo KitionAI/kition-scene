@@ -80,7 +80,7 @@ fn domino() -> Vec<(f32, f32)> {
     ground(&mut scene, 40.0);
     let pieces: Vec<Id> = (0..8)
         .map(|index| {
-            let tilt = if index == 0 { 15f32.to_radians() } else { 0.0 };
+            let tilt = if index == 0 { 15.0 } else { 0.0 };
             let location = Vec3::new(index as f32, 0.0, 1.0);
             add(
                 &mut scene,

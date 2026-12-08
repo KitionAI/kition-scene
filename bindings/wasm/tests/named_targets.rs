@@ -43,7 +43,7 @@ fn has(doc: &SceneDocument, name: &str) -> bool {
 /// The roll of `bone` in armature `name`, degrees.
 fn roll(doc: &SceneDocument, name: &str, bone: &str) -> f32 {
     let ObjectData::Armature(armature) = &doc.scene().object_named(name).unwrap().data else { panic!("{name} is no armature") };
-    armature.bone(bone).unwrap().roll.to_degrees()
+    armature.bone(bone).unwrap().roll
 }
 
 fn group_names(doc: &SceneDocument, name: &str) -> Vec<String> {

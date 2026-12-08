@@ -63,12 +63,7 @@ fn ik_lands_where_the_reference_does() {
     close(&ik_heads(&two, [1.5, 0.5, 0.5], None), &[[0.0, 0.0, 0.0], [0.6553, -0.0111, 0.7553]], 0.04, "sideways");
     // The pole turns the chain about the root–goal line.
     close(&ik_heads(&two, [0.0, 0.6, 1.4], Some(([2.0, 0.0, 1.0], 0.0))), &[[0.0, 0.0, 0.0], [-0.1281, -0.3032, 0.9443]], 1e-3, "pole 0°");
-    close(
-        &ik_heads(&two, [0.0, 0.6, 1.4], Some(([2.0, 0.0, 1.0], -std::f32::consts::FRAC_PI_2))),
-        &[[0.0, 0.0, 0.0], [-0.6506, 0.4126, 0.6375]],
-        1e-3,
-        "pole −90°",
-    );
+    close(&ik_heads(&two, [0.0, 0.6, 1.4], Some(([2.0, 0.0, 1.0], -90.0))), &[[0.0, 0.0, 0.0], [-0.6506, 0.4126, 0.6375]], 1e-3, "pole −90°");
     // Out of reach: straight at the goal.
     close(&ik_heads(&two, [0.0, 3.0, 3.0], None), &[[0.0, 0.0, 0.0], [0.0, 0.705, 0.7092]], 0.01, "unreachable");
     // Three bones share the bend as the reference poses do.

@@ -20,9 +20,8 @@ fn volume(mesh: &Mesh) -> f64 {
         .sum()
 }
 
-fn placed(mut mesh: Mesh, location: [f32; 3], rotation_degrees: [f32; 3]) -> Mesh {
-    let rotation = Vec3::from(rotation_degrees.map(f32::to_radians));
-    mesh.transform(Mat4::from_translation(Vec3::from(location)) * Mat4::from_mat3(euler_matrix(rotation)));
+fn placed(mut mesh: Mesh, location: [f32; 3], rotation: [f32; 3]) -> Mesh {
+    mesh.transform(Mat4::from_translation(Vec3::from(location)) * Mat4::from_mat3(euler_matrix(Vec3::from(rotation))));
     mesh
 }
 

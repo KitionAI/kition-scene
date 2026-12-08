@@ -410,7 +410,7 @@ fn one_animation_plays_on_the_timeline_and_keeps_its_name() {
     assert!(scene.animation.channels.iter().any(|channel| channel.target == prop && channel.property == Property::Rotation));
     let turned = scene.at_frame(24.0);
     let turned = turned.object(prop).unwrap().rotation;
-    assert!((turned.z - std::f32::consts::FRAC_PI_2).abs() < 1e-4, "{turned}");
+    assert!((turned.z - 90.0).abs() < 1e-4f32.to_degrees(), "{turned}");
     assert_eq!(placed.actions.len(), 1);
     assert_eq!((placed.actions[0].name.as_str(), placed.actions[0].playing), ("Spin", true));
     let clips = clips_of(&gltf_json(&export(&scene, Format::Glb, None).unwrap()));

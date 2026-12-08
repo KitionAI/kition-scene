@@ -40,23 +40,23 @@ fn mesh(scene: &mut Scene, name: &str, primitive: Primitive, location: Vec3, mat
     id
 }
 
-fn camera(scene: &mut Scene, location: Vec3, rotation_degrees: Vec3) -> Id {
+fn camera(scene: &mut Scene, location: Vec3, rotation: Vec3) -> Id {
     let id = scene.add_object("Camera", ObjectData::Camera(Default::default()));
     let object = scene.object_mut(id).unwrap();
     object.location = location;
-    object.rotation = rotation_degrees * (std::f32::consts::PI / 180.0);
+    object.rotation = rotation;
     scene.camera = Some(id);
     id
 }
 
-fn light(scene: &mut Scene, kind: LightKind, power: f32, radius: f32, location: Vec3, rotation_degrees: Vec3) -> Id {
+fn light(scene: &mut Scene, kind: LightKind, power: f32, radius: f32, location: Vec3, rotation: Vec3) -> Id {
     let mut data = Light::new(kind);
     data.power = power;
     data.radius = radius;
     let id = scene.add_object("Light", ObjectData::Light(data));
     let object = scene.object_mut(id).unwrap();
     object.location = location;
-    object.rotation = rotation_degrees * (std::f32::consts::PI / 180.0);
+    object.rotation = rotation;
     id
 }
 
@@ -143,7 +143,7 @@ fn bokeh() -> Scene {
         camera.dof.focus_object = Some(target);
         camera.dof.f_stop = 0.08;
         camera.dof.blades = 6;
-        camera.dof.rotation = 15f32.to_radians();
+        camera.dof.rotation = 15.0;
         camera.dof.ratio = 1.4;
     }
     scene
@@ -169,7 +169,7 @@ fn motion(deform: bool) -> Scene {
     let blue = material(&mut scene, "Blue", [0.1, 0.2, 0.8], 0.5);
     let spinner = mesh(&mut scene, "Spinner", Primitive::Cube { size: 1.4 }, Vec3::new(0.0, 2.5, 0.7), blue, false);
     key(&mut scene, spinner, Property::Rotation, 1.0, Vec3::ZERO);
-    key(&mut scene, spinner, Property::Rotation, 11.0, Vec3::new(0.0, 0.0, std::f32::consts::PI));
+    key(&mut scene, spinner, Property::Rotation, 11.0, Vec3::new(0.0, 0.0, 180.0));
     if deform {
         let yellow = material(&mut scene, "Yellow", [0.8, 0.7, 0.1], 0.5);
         let morph = mesh(&mut scene, "Morph", Primitive::Cube { size: 1.0 }, Vec3::new(2.5, 1.5, 0.5), yellow, false);
@@ -210,7 +210,7 @@ fn volume_world() -> Scene {
     mesh(&mut scene, "Red", Primitive::Cube { size: 1.0 }, Vec3::new(-1.5, -1.0, 0.5), red, false);
     let spot = light(&mut scene, LightKind::Spot, 3000.0, 0.05, Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO);
     if let ObjectData::Light(light) = &mut scene.object_mut(spot).unwrap().data {
-        light.spot_size = 50f32.to_radians();
+        light.spot_size = 50.0;
     }
     camera(&mut scene, Vec3::new(7.0, -7.0, 4.5), Vec3::new(66.0, 0.0, 45.0));
     scene

@@ -25,7 +25,7 @@ fn layered() -> Scene {
     scene.object_mut(cube).unwrap().nla.tracks[1].strips[0].blend = BlendType::Add;
     scene.object_mut(cube).unwrap().nla.tracks[1].strips[0].influence = Some(0.5);
     scene.insert_key(cube, Property::Rotation, 1.0).unwrap();
-    scene.object_mut(cube).unwrap().rotation.z = 1.0;
+    scene.object_mut(cube).unwrap().rotation.z = 57.29578;
     scene.insert_key(cube, Property::Rotation, 9.0).unwrap();
     for channel in scene.animation.channels.iter_mut().filter(|channel| channel.target == cube) {
         channel.modifiers.push(FModifier::new(FModifierKind::new("cycles").unwrap()));

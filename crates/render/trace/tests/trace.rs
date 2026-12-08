@@ -55,7 +55,7 @@ fn a_white_furnace_stays_uniform() {
     scene.object_mut(sphere).unwrap().material = Some(material);
     let camera = scene.add_object("Camera", ObjectData::Camera(Default::default()));
     scene.object_mut(camera).unwrap().location = Vec3::new(0.0, -6.0, 0.0);
-    scene.object_mut(camera).unwrap().rotation = Vec3::new(std::f32::consts::FRAC_PI_2, 0.0, 0.0);
+    scene.object_mut(camera).unwrap().rotation = Vec3::new(90.0, 0.0, 0.0);
     scene.camera = Some(camera);
     scene.world.color = Vec3::splat(0.5);
     scene.world.strength = 1.0;

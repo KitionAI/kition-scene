@@ -252,7 +252,7 @@ fn every_feature() -> Scene {
         object.parent_inverse = Mat4::from_translation(Vec3::new(0.5, -0.25, 1.0));
         object.hidden = true;
         object.location = Vec3::new(1.0, 2.0, 3.0);
-        object.rotation = Vec3::new(0.1, 0.2, 0.3);
+        object.rotation = Vec3::new(5.729578, 11.459156, 17.188734);
         object.scale = Vec3::new(1.0, 2.0, 0.5);
         object.modifiers = from::<Vec<Modifier>>(json!([
             { "name": "Mirror", "type": "mirror", "axes": [true, false, true], "merge": false, "mergeThreshold": 0.01 },

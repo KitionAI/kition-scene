@@ -186,8 +186,8 @@ fn clip_file() -> String {
         modifiers: Vec::new(),
     };
     for (name, object, channels) in [
-        ("Wave", rig, vec![channel(Property::BoneRotation, 2, "Arm", vec![key(0.0, 0.0), key(24.0, 1.0)])]),
-        ("Nod", rig, vec![channel(Property::BoneRotation, 0, "Arm", vec![key(0.0, 0.0), key(12.0, 0.5)])]),
+        ("Wave", rig, vec![channel(Property::BoneRotation, 2, "Arm", vec![key(0.0, 0.0), key(24.0, 57.29578)])]),
+        ("Nod", rig, vec![channel(Property::BoneRotation, 0, "Arm", vec![key(0.0, 0.0), key(12.0, 28.64789)])]),
         ("Grin", face, vec![channel(Property::ShapeKey, 0, "Smile", vec![key(0.0, 0.0), key(10.0, 1.0)])]),
     ] {
         scene.animation.actions.push(kition_scene_model::animation::Action { name: name.into(), channels });
@@ -219,11 +219,11 @@ fn imported_clips_are_listed_and_switched_with_action_assign() {
         armature.bones[0].pose.rotation
     };
     run(&mut doc, "frame.set", json!({ "frame": 12 }));
-    assert!((pose(&doc).z - 0.5).abs() < 1e-3, "{}", pose(&doc));
+    assert!((pose(&doc).z - 28.64789).abs() < 1e-3f32.to_degrees(), "{}", pose(&doc));
     // Nod plays instead: its keys replace the rig's own.
     run(&mut doc, "action.assign", json!({ "objects": ["Rig"], "action": "Nod" }));
     run(&mut doc, "frame.set", json!({ "frame": 12 }));
-    assert!((pose(&doc).x - 0.5).abs() < 1e-3 && pose(&doc).z.abs() < 1e-3, "{}", pose(&doc));
+    assert!((pose(&doc).x - 28.64789).abs() < 1e-3f32.to_degrees() && pose(&doc).z.abs() < 1e-3f32.to_degrees(), "{}", pose(&doc));
     // A shape key clip goes onto the face's shape keys.
     let assigned = run(&mut doc, "action.assign", json!({ "objects": ["Face"], "action": "Grin" }));
     assert_eq!(assigned["channels"], 1);

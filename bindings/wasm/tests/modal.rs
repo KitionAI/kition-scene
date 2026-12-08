@@ -78,7 +78,7 @@ fn typed_values_move_rotate_and_scale_exactly_in_one_step() {
     keys(&mut doc, &["z", "9", "0"]);
     run(&mut doc, "modal.confirm", json!({}));
     assert_eq!(undo_label(&doc), "Rotate");
-    assert!((cube(&doc).rotation.z.to_degrees() - 90.0).abs() < 1e-3, "{:?}", cube(&doc).rotation);
+    assert!((cube(&doc).rotation.z - 90.0).abs() < 1e-3, "{:?}", cube(&doc).rotation);
     run(&mut doc, "edit.undo", json!({}));
     // S X 2 and S Z 0.05.
     run(&mut doc, "modal.begin", json!({ "kind": "scale", "at": [at.0, at.1] }));
@@ -282,7 +282,7 @@ fn a_tool_press_runs_the_transform_until_the_release() {
     doc.pointer(&event(PointerAction::Down, (origin.0 + 80.0, origin.1 - 80.0))).unwrap();
     doc.pointer(&event(PointerAction::Up, (origin.0 + 80.0, origin.1 - 80.0))).unwrap();
     assert_eq!(undo_label(&doc), "Rotate");
-    let turned = cube(&doc).rotation.y.to_degrees();
+    let turned = cube(&doc).rotation.y;
     assert!((turned.abs() - 45.0).abs() < 1.0, "a quarter of the way round the pivot turns 45° about the view's axis ({turned})");
     assert_eq!(doc.inspect().unwrap()["selection"]["objects"].as_array().unwrap().len(), 1, "the release selected nothing");
 }

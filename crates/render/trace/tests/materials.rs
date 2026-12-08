@@ -35,7 +35,7 @@ fn with_wall(edit: impl FnOnce(&mut kition_scene_model::Material)) -> Scene {
     let object = scene.object_mut(wall).unwrap();
     object.material = Some(red);
     object.location = Vec3::new(-6.0, 6.0, 0.0);
-    object.rotation = Vec3::new(std::f32::consts::FRAC_PI_2, 0.0, 0.814_93);
+    object.rotation = Vec3::new(90.0, 0.0, 46.69205);
     scene
 }
 

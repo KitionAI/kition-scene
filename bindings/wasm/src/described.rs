@@ -44,7 +44,7 @@ fn describe(id: &str) -> &'static str {
             "Adds a backdrop (a cyclorama): a floor curving up into a wall, smooth, so renders show no horizon. `width`, `depth` (floor in front of the curve, centred on the origin), `height`, and `radius` in metres, `segments` round the curve."
         }
         "camera.move" => {
-            "Keys a preset camera move round `target` (an object or a point) from frame `start` for `duration` frames, turning to aim at the target, as one undo step: pushIn (dolly in by `amount`), pushHover (push in 18 frames swinging `yaw` and `tilt`, hover creeping in, settle back), orbit (`degrees` round at constant speed, `easeEnds` only at the ends), craneRise (from close and low, `scale` 3 to 1, rise and pull back to where the camera is), reveal (from a close-up out to where the camera is), pullBack (out by `amount`), whip (a fast pan to `to`, turning motion blur on), follow (keeps an `offset` from a moving object, aimed `lead` seconds ahead, lagging by `smoothing` seconds), zoomThrough (straight in to the target's surface, the distance shrinking in log space so the approach looks steady; `through` arrives at full speed with the surface's colour filling the frame), pullOut (the reverse: from filling the frame with the surface back out to a wide shot). Moves start where the camera is and as it looks at `start` (`from: \"current\"`), so they chain into one continuous take; `position` builds the move round that place instead. Optional `lens` to reach and `ease` [x1, y1, x2, y2]. Eases are baked as one linear key per frame."
+            "Keys a preset camera move round `target` (an object or a point) from frame `start` for `duration` frames, turning to aim at the target, as one undo step: pushIn (dolly in by `amount`), pushHover (push in 18 frames swinging `yaw` and `tilt`, hover creeping in, settle back), orbit (`angle` degrees round at constant speed, `easeEnds` only at the ends), craneRise (from close and low, `scale` 3 to 1, rise and pull back to where the camera is), reveal (from a close-up out to where the camera is), pullBack (out by `amount`), whip (a fast pan to `to`, turning motion blur on), follow (keeps an `offset` from a moving object, aimed `lead` seconds ahead, lagging by `smoothing` seconds), zoomThrough (straight in to the target's surface, the distance shrinking in log space so the approach looks steady; `through` arrives at full speed with the surface's colour filling the frame), pullOut (the reverse: from filling the frame with the surface back out to a wide shot). Moves start where the camera is and as it looks at `start` (`from: \"current\"`), so they chain into one continuous take; `position` builds the move round that place instead. Optional `lens` to reach and `ease` [x1, y1, x2, y2]. Eases are baked as one linear key per frame."
         }
         "camera.shake" => {
             "Adds a decaying shake on top of the camera's keys from `frame` on (nothing before), as one undo step: jolts of `amplitude` metres and `rotation` degrees at `frequency` per second, dying away at `decay` per second; seeded noise, so the same `seed` gives the same shake. Run it after the camera moves it rides on."
@@ -122,7 +122,7 @@ fn describe(id: &str) -> &'static str {
         "object.order" => "Moves `object` to position `index` among its siblings in the outliner.",
         "object.rename" => "Renames `object` (name or id) to `name`.",
         "object.parent" => {
-            "Parents `objects` (names or ids; the selection without it) to `parent`, keeping their world transform. To hang an object from a bone of an armature, add a Child Of constraint instead: `constraint.add {type: \"childOf\", object, target: <armature>, targetBone: <bone>}` (glTF export bakes it into the object's motion)."
+            "Parents `objects` (names or ids; the selection without it) to `parent`, keeping their world transform. To hang an object from a bone of an armature, add a Child Of constraint instead: `constraint.add {kind: \"childOf\", object, target: <armature>, targetBone: <bone>}` (glTF export bakes it into the object's motion)."
         }
         "object.clearParent" => "Clears the parent of `objects` (names or ids; the selection without it), keeping their world transform.",
         "object.lineArt" => {
@@ -607,9 +607,9 @@ fn describe(id: &str) -> &'static str {
         "node.setValue" => "Sets input or property `id` of node `node` in `group` to `value`.",
         "node.link" => "Links output socket `fromSocket` of node `from` to input socket `toSocket` of node `to` in `group`.",
         "node.unlink" => "Removes the link between two sockets in `group`.",
-        "node.addInput" => "Adds an input socket of `type` to node group `group`'s interface.",
+        "node.addInput" => "Adds an input socket of `kind` to node group `group`'s interface.",
         "node.removeInput" => "Removes input `name` from node group `group`'s interface.",
-        "node.addOutput" => "Adds an output socket of `type` to node group `group`'s interface.",
+        "node.addOutput" => "Adds an output socket of `kind` to node group `group`'s interface.",
         "node.removeOutput" => "Removes output `name` from node group `group`'s interface.",
         "node.addZoneItem" => "Adds an item to a repeat or simulation zone node's state.",
         "node.removeZoneItem" => "Removes an item from a repeat or simulation zone node's state.",
@@ -721,7 +721,7 @@ fn output(id: &str) -> Option<Value> {
             r#"{"type":"object","additionalProperties":true,"properties":{"active":{"type":"boolean"},"confirmed":{"type":"boolean"},"kind":{"type":"string"}}}"#
         }
         "operation.get" | "operation.set" => {
-            r#"{"type":"object","additionalProperties":true,"properties":{"operation":{"type":"object","description":"null when there is none","additionalProperties":true,"properties":{"title":{"type":"string"},"command":{"type":"string","description":"null for a transform"},"params":{"type":"object","additionalProperties":true,"properties":{}},"fields":{"type":"array","items":{"type":"object","additionalProperties":true,"properties":{"key":{"type":"string"},"type":{"type":"string"}}}}}}}}"#
+            r#"{"type":"object","additionalProperties":true,"properties":{"operation":{"type":"object","description":"null when there is none","additionalProperties":true,"properties":{"title":{"type":"string"},"command":{"type":"string","description":"null for a transform"},"params":{"type":"object","additionalProperties":true,"properties":{}},"fields":{"type":"array","items":{"type":"object","additionalProperties":true,"properties":{"key":{"type":"string"},"kind":{"type":"string"}}}}}}}}"#
         }
         "modal.cancel" => {
             r#"{"type":"object","additionalProperties":true,"properties":{"active":{"type":"boolean"},"cancelled":{"type":"boolean"}}}"#

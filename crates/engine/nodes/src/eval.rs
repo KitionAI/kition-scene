@@ -365,7 +365,7 @@ impl<'a> Evaluator<'a> {
                     self.single(node, kind, "Count")?.int(),
                     self.single(node, kind, "Start Location")?.vector(),
                     self.single(node, kind, "Offset")?.vector(),
-                    setting("mode") == "end_points",
+                    setting("mode") == "endPoints",
                 )?;
                 out.insert("Mesh".into(), mesh_out(mesh));
             }
@@ -519,7 +519,7 @@ impl<'a> Evaluator<'a> {
                         .iter()
                         .map(|value| value.int())
                         .collect();
-                    let rule = if setting("fillRule") == "non_zero" { FillRule::NonZero } else { FillRule::EvenOdd };
+                    let rule = if setting("fillRule") == "nonZero" { FillRule::NonZero } else { FillRule::EvenOdd };
                     result.mesh = Some(MeshComponent::new(curve_ops::fill_curve(curves, &groups, rule, setting("mode") == "ngons")?));
                 }
                 out.insert("Mesh".into(), geometry(result));
@@ -751,7 +751,7 @@ impl<'a> Evaluator<'a> {
                 {
                     let selected: Vec<bool> =
                         field::evaluate(&selection, &Context { component: Component::Mesh(mesh), domain }).iter().map(|value| value.bool()).collect();
-                    let mut removal = Removal { remove_orphans: mode == "all", keep_face_edges: mode == "only_face", ..Removal::default() };
+                    let mut removal = Removal { remove_orphans: mode == "all", keep_face_edges: mode == "onlyFace", ..Removal::default() };
                     match (domain, mode.as_str()) {
                         (Domain::Point, "all") => removal.points = selected,
                         (Domain::Point, _) => {
@@ -761,7 +761,7 @@ impl<'a> Evaluator<'a> {
                                 .iter()
                                 .map(|face| face.iter().all(|vertex| selected.get(*vertex as usize).copied().unwrap_or(false)))
                                 .collect();
-                            if mode == "edge_face" {
+                            if mode == "edgeFace" {
                                 removal.edges = mesh
                                     .mesh
                                     .edges()
@@ -781,7 +781,7 @@ impl<'a> Evaluator<'a> {
                                 .filter(|(_, selected)| **selected)
                                 .map(|([a, b], _)| ((*a).min(*b), (*a).max(*b)))
                                 .collect();
-                            if mode == "only_face" {
+                            if mode == "onlyFace" {
                                 let chosen: BTreeSet<(u32, u32)> = chosen.into_iter().collect();
                                 removal.faces = mesh
                                     .mesh
@@ -1115,7 +1115,7 @@ impl<'a> Evaluator<'a> {
             }
             "randomValue" => {
                 let (kind_out, low, high) = match setting("dataType").as_str() {
-                    "float_vector" => (Kind::Vector, "Min_001", "Max_001"),
+                    "floatVector" => (Kind::Vector, "Min_001", "Max_001"),
                     "int" => (Kind::Int, "Min_002", "Max_002"),
                     "boolean" => (Kind::Bool, "Probability", "Probability"),
                     _ => (Kind::Float, "Min", "Max"),
@@ -1127,7 +1127,7 @@ impl<'a> Evaluator<'a> {
             "compare" => {
                 let (kind_in, a, b) = match setting("dataType").as_str() {
                     "int" => (Kind::Int, "A_INT", "B_INT"),
-                    "float_vector" => (Kind::Vector, "A_VEC3", "B_VEC3"),
+                    "floatVector" => (Kind::Vector, "A_VEC3", "B_VEC3"),
                     _ => (Kind::Float, "A", "B"),
                 };
                 let arguments = vec![self.field(node, kind, a)?, self.field(node, kind, b)?, self.field(node, kind, "Epsilon")?];
@@ -1150,7 +1150,7 @@ impl<'a> Evaluator<'a> {
                 out.insert("Output".into(), chosen);
             }
             "mapRange" => {
-                let vector = setting("dataType") == "float_vector";
+                let vector = setting("dataType") == "floatVector";
                 let sockets: [&str; 5] = if vector {
                     ["Vector", "From_Min_FLOAT3", "From_Max_FLOAT3", "To_Min_FLOAT3", "To_Max_FLOAT3"]
                 } else {

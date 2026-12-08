@@ -126,7 +126,7 @@ fn wavy(tree: &mut Tree) -> Id {
     set
 }
 
-/// A selection of elements whose index is `op` (`less_than`, `equal`, ...) `value`.
+/// A selection of elements whose index is `op` (`lessThan`, `equal`, ...) `value`.
 fn index_is(tree: &mut Tree, op: &str, value: i32) -> Id {
     let at = tree.add("index", json!({}));
     let compare = tree.add("compare", json!({ "dataType": "int", "operation": op, "B_INT": value }));
@@ -134,7 +134,7 @@ fn index_is(tree: &mut Tree, op: &str, value: i32) -> Id {
     compare
 }
 
-/// A selection of elements whose position's `axis` is `op` (`less_than`, ...) `value` (by
+/// A selection of elements whose position's `axis` is `op` (`lessThan`, ...) `value` (by
 /// place, as edge order differs from the reference's).
 fn place_is(tree: &mut Tree, axis: &str, op: &str, value: f32) -> Id {
     let position = tree.add("position", json!({}));
@@ -176,7 +176,7 @@ fn star_ngon(tree: &mut Tree) -> (Id, &'static str) {
     let circle = tree.add("meshCircle", json!({ "Vertices": 10, "fillType": "ngon" }));
     let odd = tree.add("index", json!({}));
     let parity = then(tree, (odd, "Index"), "math", json!({ "operation": "modulo", "Value_001": 2.0 }), "Value");
-    let pull = then(tree, (parity, "Value"), "math", json!({ "operation": "multiply_add", "Value_001": -0.55, "Value_002": 1.0 }), "Value");
+    let pull = then(tree, (parity, "Value"), "math", json!({ "operation": "multiplyAdd", "Value_001": -0.55, "Value_002": 1.0 }), "Value");
     let position = tree.add("position", json!({}));
     let scaled = tree.add("vectorMath", json!({ "operation": "scale" }));
     tree.link(position, "Position", scaled, "Vector");
@@ -405,7 +405,7 @@ fn cases() -> Vec<Case> {
             let (input, output) = zone(&mut tree, "simulation", &[("Geometry", "geometry")], json!({}));
             tree.link(line, "Mesh", input, "Geometry");
             let time = tree.add("sceneTime", json!({}));
-            let late = then(&mut tree, (time, "Frame"), "compare", json!({ "operation": "greater_than", "B": 3.5 }), "A");
+            let late = then(&mut tree, (time, "Frame"), "compare", json!({ "operation": "greaterThan", "B": 3.5 }), "A");
             tree.link(late, "Result", output, "Skip");
             let set = then(&mut tree, (input, "Geometry"), "setPosition", json!({ "Offset": [0.0, 0.0, 0.5] }), "Geometry");
             tree.link(set, "Geometry", output, "Geometry");
@@ -453,7 +453,7 @@ fn cases() -> Vec<Case> {
         let mut tree = Tree::new();
         let (grid, socket) = grid33(&mut tree);
         let flip = then(&mut tree, (grid, socket), "flipFaces", json!({}), "Mesh");
-        let odd = index_is(&mut tree, "not_equal", 2);
+        let odd = index_is(&mut tree, "notEqual", 2);
         tree.link(odd, "Result", flip, "Selection");
         let corner = tree.add("index", json!({}));
         let stored = store(&mut tree, (grid, socket), (corner, "Index"), "corner", "int", "corner");
@@ -467,7 +467,7 @@ fn cases() -> Vec<Case> {
         let mut tree = Tree::new();
         let (grid, socket) = wavy_mesh(&mut tree);
         let split = then(&mut tree, (grid, socket), "splitEdges", json!({}), "Mesh");
-        let some = place_is(&mut tree, "X", "less_than", 0.0);
+        let some = place_is(&mut tree, "X", "lessThan", 0.0);
         tree.link(some, "Result", split, "Selection");
         let at = tree.add("index", json!({}));
         let stored = store(&mut tree, (split, "Mesh"), (at, "Index"), "face", "int", "face");
@@ -476,10 +476,10 @@ fn cases() -> Vec<Case> {
     }));
     out.push(case("splitEdgesCube", after(cube, "splitEdges", json!({}), "Mesh", "Mesh")));
     for (name, method) in [
-        ("triangulateShortest", "shortest_diagonal"),
-        ("triangulateLongest", "longest_diagonal"),
+        ("triangulateShortest", "shortestDiagonal"),
+        ("triangulateLongest", "longestDiagonal"),
         ("triangulateFixed", "fixed"),
-        ("triangulateAlternate", "fixed_alternate"),
+        ("triangulateAlternate", "fixedAlternate"),
         ("triangulateBeauty", "beauty"),
     ] {
         out.push(case(name, after(wavy_mesh, "triangulate", json!({ "quadMethod": method }), "Mesh", "Mesh")));
@@ -488,7 +488,7 @@ fn cases() -> Vec<Case> {
         let mut tree = Tree::new();
         let (grid, socket) = wavy_mesh(&mut tree);
         let tri = then(&mut tree, (grid, socket), "triangulate", json!({}), "Mesh");
-        let some = index_is(&mut tree, "greater_than", 2);
+        let some = index_is(&mut tree, "greaterThan", 2);
         tree.link(some, "Result", tri, "Selection");
         let at = tree.add("index", json!({}));
         let stored = store(&mut tree, (grid, socket), (at, "Index"), "face", "int", "face");
@@ -508,7 +508,7 @@ fn cases() -> Vec<Case> {
         let mut tree = Tree::new();
         let (grid, socket) = wavy_mesh(&mut tree);
         let scale = then(&mut tree, (grid, socket), "scaleElements", json!({ "Scale": 0.5 }), "Geometry");
-        let some = tree.add("compare", json!({ "dataType": "int", "operation": "not_equal", "B_INT": 4 }));
+        let some = tree.add("compare", json!({ "dataType": "int", "operation": "notEqual", "B_INT": 4 }));
         let at = tree.add("index", json!({}));
         tree.link(at, "Index", some, "A_INT");
         tree.link(some, "Result", scale, "Selection");
@@ -534,7 +534,7 @@ fn cases() -> Vec<Case> {
             &mut tree,
             (split, "Mesh"),
             "scaleElements",
-            json!({ "Scale": 1.5, "scaleMode": "single_axis", "Axis": [1.0, 1.0, 0.0] }),
+            json!({ "Scale": 1.5, "scaleMode": "singleAxis", "Axis": [1.0, 1.0, 0.0] }),
             "Geometry",
         );
         tree.output(scale, "Geometry");
@@ -544,7 +544,7 @@ fn cases() -> Vec<Case> {
         let mut tree = Tree::new();
         let (grid, socket) = wavy_mesh(&mut tree);
         let scale = then(&mut tree, (grid, socket), "scaleElements", json!({ "Scale": 0.5, "domain": "edge" }), "Geometry");
-        let some = place_is(&mut tree, "X", "greater_than", 0.5);
+        let some = place_is(&mut tree, "X", "greaterThan", 0.5);
         tree.link(some, "Result", scale, "Selection");
         tree.output(scale, "Geometry");
         tree
@@ -608,14 +608,14 @@ fn cases() -> Vec<Case> {
         let mut tree = Tree::new();
         let (grid, socket) = wavy_mesh(&mut tree);
         let other = tree.add("meshLine", json!({ "Count": 5, "Offset": [0.1, 0.3, 0.2] }));
-        let sample = tree.add("sampleIndex", json!({ "dataType": "float_vector" }));
+        let sample = tree.add("sampleIndex", json!({ "dataType": "floatVector" }));
         let position = tree.add("position", json!({}));
         tree.link(other, "Mesh", sample, "Geometry");
         tree.link(position, "Position", sample, "Value");
         let at = tree.add("index", json!({}));
         let less = then(&mut tree, (at, "Index"), "math", json!({ "operation": "subtract", "Value_001": 4.0 }), "Value");
         tree.link(less, "Value", sample, "Index");
-        let clamped = tree.add("sampleIndex", json!({ "dataType": "float_vector", "clamp": "true" }));
+        let clamped = tree.add("sampleIndex", json!({ "dataType": "floatVector", "clamp": "true" }));
         tree.link(other, "Mesh", clamped, "Geometry");
         tree.link(position, "Position", clamped, "Value");
         tree.link(less, "Value", clamped, "Index");
@@ -624,8 +624,8 @@ fn cases() -> Vec<Case> {
         tree.link(grid, socket, faces, "Geometry");
         tree.link(area, "Area", faces, "Value");
         tree.link(at, "Index", faces, "Index");
-        let first = store(&mut tree, (grid, socket), (sample, "Value"), "sampled", "float_vector", "point");
-        let second = store(&mut tree, (first, "Geometry"), (clamped, "Value"), "clamped", "float_vector", "point");
+        let first = store(&mut tree, (grid, socket), (sample, "Value"), "sampled", "floatVector", "point");
+        let second = store(&mut tree, (first, "Geometry"), (clamped, "Value"), "clamped", "floatVector", "point");
         let third = store(&mut tree, (second, "Geometry"), (faces, "Value"), "area", "float", "point");
         tree.output(third, "Geometry");
         tree
@@ -643,12 +643,12 @@ fn cases() -> Vec<Case> {
                 (store(&mut tree, (grid, socket), (nearest, "Index"), "nearest", "int", "point"), "Geometry")
             };
             // Where the nearest element is (edge indices differ from the reference's).
-            let place = tree.add("sampleIndex", json!({ "dataType": "float_vector", "domain": domain }));
+            let place = tree.add("sampleIndex", json!({ "dataType": "floatVector", "domain": domain }));
             let position = tree.add("position", json!({}));
             tree.link(sphere, sphere_socket, place, "Geometry");
             tree.link(position, "Position", place, "Value");
             tree.link(nearest, "Index", place, "Index");
-            let placed = store(&mut tree, stored, (place, "Value"), "place", "float_vector", "point");
+            let placed = store(&mut tree, stored, (place, "Value"), "place", "floatVector", "point");
             tree.output(placed, "Geometry");
             tree
         }));
@@ -666,17 +666,17 @@ fn cases() -> Vec<Case> {
                 json!({ "Rotation": [0.3, 0.2, 0.1], "Translation": [0.1, 0.0, 0.0] }),
                 "Geometry",
             );
-            let ray = tree.add("raycast", json!({ "dataType": "float_vector", "interpolation": interpolation, "Ray Length": 10.0 }));
+            let ray = tree.add("raycast", json!({ "dataType": "floatVector", "interpolation": interpolation, "Ray Length": 10.0 }));
             let position = tree.add("position", json!({}));
             tree.link(tilted, "Geometry", ray, "Target Geometry");
             tree.link(position, "Position", ray, "Attribute");
             let mut last = (lifted, "Geometry");
             for (name, socket, data_type) in [
                 ("hit", "Is Hit", "boolean"),
-                ("place", "Hit Position", "float_vector"),
-                ("normal", "Hit Normal", "float_vector"),
+                ("place", "Hit Position", "floatVector"),
+                ("normal", "Hit Normal", "floatVector"),
                 ("distance", "Hit Distance", "float"),
-                ("attribute", "Attribute", "float_vector"),
+                ("attribute", "Attribute", "floatVector"),
             ] {
                 last = (store(&mut tree, last, (ray, socket), name, data_type, "point"), "Geometry");
             }
@@ -694,7 +694,7 @@ fn cases() -> Vec<Case> {
             tree.link(target, target_socket, near, "Target");
             let mut last = (lifted, "Geometry");
             for (name, socket, data_type) in
-                [("place", "Position", "float_vector"), ("distance", "Distance", "float"), ("valid", "Is Valid", "boolean")]
+                [("place", "Position", "floatVector"), ("distance", "Distance", "float"), ("valid", "Is Valid", "boolean")]
             {
                 last = (store(&mut tree, last, (near, socket), name, data_type, "point"), "Geometry");
             }
@@ -716,7 +716,7 @@ fn cases() -> Vec<Case> {
         let wanted = then(&mut tree, (point, "Index"), "math", json!({ "operation": "modulo", "Value_001": 4.0 }), "Value");
         tree.link(wanted, "Value", near, "Sample Group ID");
         let mut last = (lifted, "Geometry");
-        for (name, socket, data_type) in [("place", "Position", "float_vector"), ("valid", "Is Valid", "boolean")] {
+        for (name, socket, data_type) in [("place", "Position", "floatVector"), ("valid", "Is Valid", "boolean")] {
             last = (store(&mut tree, last, (near, socket), name, data_type, "point"), "Geometry");
         }
         tree.output(last.0, last.1);
@@ -739,13 +739,13 @@ fn cases() -> Vec<Case> {
             tree.link(line, "Mesh", on, "Points");
             tree.link(cube, "Mesh", on, "Instance");
             let moved = then(&mut tree, (on, "Instances"), kind, values, "Instances");
-            let odd = index_is(&mut tree, "not_equal", 1);
+            let odd = index_is(&mut tree, "notEqual", 1);
             tree.link(odd, "Result", moved, "Selection");
             let rotation = tree.add("instanceRotation", json!({}));
             let euler = euler_of(&mut tree, (rotation, "Rotation"));
             let scale = tree.add("instanceScale", json!({}));
-            let first = store(&mut tree, (moved, "Instances"), (euler, "Euler"), "rotation", "float_vector", "instance");
-            let second = store(&mut tree, (first, "Geometry"), (scale, "Scale"), "scale", "float_vector", "instance");
+            let first = store(&mut tree, (moved, "Instances"), (euler, "Euler"), "rotation", "floatVector", "instance");
+            let second = store(&mut tree, (first, "Geometry"), (scale, "Scale"), "scale", "floatVector", "instance");
             let real = then(&mut tree, (second, "Geometry"), "realizeInstances", json!({}), "Geometry");
             tree.output(real, "Geometry");
             tree
@@ -762,13 +762,13 @@ fn cases() -> Vec<Case> {
         let mut last = (points, "Points");
         let mut add = |tree: &mut Tree, name: &str, node: Id, socket: &str, rotation: bool| {
             let value = if rotation { (euler_of(tree, (node, socket)), "Euler") } else { (node, socket) };
-            last = (store(tree, last, value, name, "float_vector", "point"), "Geometry");
+            last = (store(tree, last, value, name, "floatVector", "point"), "Geometry");
         };
         for (name, values) in [
             ("rotationEulerObject", json!({ "Rotate By": [0.4, -0.3, 1.1] })),
             ("rotationEulerLocal", json!({ "Rotate By": [0.4, -0.3, 1.1], "space": "local" })),
-            ("rotationAxisObject", json!({ "rotationType": "axis_angle", "Axis": [1.0, 2.0, 0.5], "Angle": 0.8 })),
-            ("rotationAxisLocal", json!({ "rotationType": "axis_angle", "Axis": [1.0, 2.0, 0.5], "Angle": 0.8, "space": "local" })),
+            ("rotationAxisObject", json!({ "rotationType": "axisAngle", "Axis": [1.0, 2.0, 0.5], "Angle": 0.8 })),
+            ("rotationAxisLocal", json!({ "rotationType": "axisAngle", "Axis": [1.0, 2.0, 0.5], "Angle": 0.8, "space": "local" })),
         ] {
             let node = tree.add("rotateEuler", values);
             tree.link(position, "Position", node, "Rotation");
@@ -830,10 +830,10 @@ fn cases() -> Vec<Case> {
         let floats = tree.add("attributeStatistic", json!({}));
         tree.link(grid, socket, floats, "Geometry");
         tree.link(split, "Z", floats, "Attribute");
-        let vectors = tree.add("attributeStatistic", json!({ "dataType": "float_vector", "domain": "face" }));
+        let vectors = tree.add("attributeStatistic", json!({ "dataType": "floatVector", "domain": "face" }));
         tree.link(grid, socket, vectors, "Geometry");
         tree.link(position, "Position", vectors, "Attribute");
-        let some = index_is(&mut tree, "less_than", 4);
+        let some = index_is(&mut tree, "lessThan", 4);
         tree.link(some, "Result", vectors, "Selection");
         let mut last = (grid, socket);
         for (statistic, socket) in [
@@ -848,7 +848,7 @@ fn cases() -> Vec<Case> {
         ] {
             last = (store(&mut tree, last, (floats, socket), statistic, "float", "point"), "Geometry");
             let name = Box::leak(format!("{statistic}Vector").into_boxed_str());
-            last = (store(&mut tree, last, (vectors, socket), name, "float_vector", "point"), "Geometry");
+            last = (store(&mut tree, last, (vectors, socket), name, "floatVector", "point"), "Geometry");
         }
         tree.output(last.0, last.1);
         tree
@@ -865,7 +865,7 @@ fn cases() -> Vec<Case> {
         tree.link(group, "Value", floats, "Group Index");
         let ints = tree.add("accumulateField", json!({ "dataType": "int" }));
         tree.link(at, "Index", ints, "Value");
-        let faces = tree.add("accumulateField", json!({ "dataType": "float_vector", "domain": "face" }));
+        let faces = tree.add("accumulateField", json!({ "dataType": "floatVector", "domain": "face" }));
         tree.link(position, "Position", faces, "Value");
         let mut last = (grid, socket);
         for (name, value, data_type, domain) in [
@@ -874,8 +874,8 @@ fn cases() -> Vec<Case> {
             ("total", (floats, "Total"), "float", "point"),
             ("count", (ints, "Leading"), "int", "point"),
             ("countTotal", (ints, "Total"), "int", "point"),
-            ("faceLeading", (faces, "Leading"), "float_vector", "face"),
-            ("faceOnPoints", (faces, "Trailing"), "float_vector", "point"),
+            ("faceLeading", (faces, "Leading"), "floatVector", "face"),
+            ("faceOnPoints", (faces, "Trailing"), "floatVector", "point"),
         ] {
             last = (store(&mut tree, last, value, name, data_type, domain), "Geometry");
         }
@@ -890,14 +890,14 @@ fn cases() -> Vec<Case> {
         let stored = store(&mut tree, (grid, socket), (half, "Value"), "height", "float", "face");
         let read = tree.add("namedAttribute", json!({ "Name": "height" }));
         let missing = tree.add("namedAttribute", json!({ "Name": "nothing", "dataType": "int" }));
-        let place = tree.add("namedAttribute", json!({ "Name": "position", "dataType": "float_vector" }));
+        let place = tree.add("namedAttribute", json!({ "Name": "position", "dataType": "floatVector" }));
         let mut last = (stored, "Geometry");
         for (name, value, data_type) in [
             ("read", (read, "Attribute"), "float"),
             ("exists", (read, "Exists"), "boolean"),
             ("missing", (missing, "Attribute"), "int"),
             ("missingExists", (missing, "Exists"), "boolean"),
-            ("place", (place, "Attribute"), "float_vector"),
+            ("place", (place, "Attribute"), "floatVector"),
         ] {
             last = (store(&mut tree, last, value, name, data_type, "point"), "Geometry");
         }
@@ -1155,7 +1155,7 @@ fn base() -> Mesh {
 }
 
 fn fixture() -> Value {
-    serde_json::from_str(&std::fs::read_to_string(FIXTURE).expect("the recorded reference is missing")).unwrap()
+    common::recorded(&std::fs::read_to_string(FIXTURE).expect("the recorded reference is missing"))
 }
 
 #[test]

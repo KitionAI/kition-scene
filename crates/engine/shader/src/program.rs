@@ -255,7 +255,7 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
         "separateXyz" => Op::SeparateXyz,
         "combineXyz" => Op::CombineXyz,
         "mapRange" => {
-            Op::MapRange { vector: setting("dataType") == "float_vector", interpolation: setting("interpolationType"), clamp: flag("clamp") }
+            Op::MapRange { vector: setting("dataType") == "floatVector", interpolation: setting("interpolationType"), clamp: flag("clamp") }
         }
         "textureCoordinate" => Op::TextureCoordinate,
         "geometryInfo" => Op::GeometryInfo,

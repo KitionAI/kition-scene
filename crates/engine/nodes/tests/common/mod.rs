@@ -110,3 +110,53 @@ impl Tree {
 pub fn modifier() -> Modifier {
     Modifier { name: "GeometryNodes".into(), enabled: true, kind: ModifierKind::GeometryNodes { group: Some(GROUP), inputs: BTreeMap::new() } }
 }
+
+/// Setting words as the recorded reference files spell them, and as the kit spells them: the
+/// recordings write some words with underscores, the kit writes every setting word in camelCase.
+const RECORDED_WORDS: &[(&str, &str)] = &[
+    ("float_vector", "floatVector"),
+    ("multiply_add", "multiplyAdd"),
+    ("greater_than", "greaterThan"),
+    ("greater_equal", "greaterEqual"),
+    ("less_than", "lessThan"),
+    ("less_equal", "lessEqual"),
+    ("not_equal", "notEqual"),
+    ("axis_angle", "axisAngle"),
+    ("single_axis", "singleAxis"),
+    ("shortest_diagonal", "shortestDiagonal"),
+    ("longest_diagonal", "longestDiagonal"),
+    ("fixed_alternate", "fixedAlternate"),
+    ("non_zero", "nonZero"),
+    ("even_odd", "evenOdd"),
+];
+
+/// A recorded reference file as the kit reads it: the file stays as it was recorded, and the
+/// node groups it holds (every `nodes[].values`) are converted to the kit's setting words here.
+/// Nothing else in the file (the recorded results) is touched.
+pub fn recorded(text: &str) -> Value {
+    let mut value: Value = serde_json::from_str(text).expect("a recorded reference is JSON");
+    to_kit_words(&mut value);
+    value
+}
+
+fn to_kit_words(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            if let Some(Value::Array(nodes)) = map.get_mut("nodes") {
+                for node in nodes.iter_mut() {
+                    if let Some(Value::Object(values)) = node.get_mut("values") {
+                        for setting in values.values_mut() {
+                            let word = setting.as_str().and_then(|word| RECORDED_WORDS.iter().find(|(old, _)| *old == word));
+                            if let Some((_, new)) = word {
+                                *setting = Value::String((*new).to_owned());
+                            }
+                        }
+                    }
+                }
+            }
+            map.values_mut().for_each(to_kit_words);
+        }
+        Value::Array(items) => items.iter_mut().for_each(to_kit_words),
+        _ => {}
+    }
+}

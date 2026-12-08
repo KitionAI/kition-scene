@@ -422,17 +422,17 @@ pub fn math(op: &str, a: f32, b: f32, c: f32) -> f32 {
         "subtract" => a - b,
         "multiply" => a * b,
         "divide" => safe_divide(a, b),
-        "multiply_add" => a * b + c,
+        "multiplyAdd" => a * b + c,
         "power" if a >= 0.0 || b.fract() == 0.0 => a.powf(b),
         "logarithm" if a > 0.0 && b > 0.0 && b != 1.0 => a.ln() / b.ln(),
         "sqrt" if a > 0.0 => a.sqrt(),
-        "inverse_sqrt" if a > 0.0 => 1.0 / a.sqrt(),
+        "inverseSqrt" if a > 0.0 => 1.0 / a.sqrt(),
         "absolute" => a.abs(),
         "exponent" => a.exp(),
         "minimum" => a.min(b),
         "maximum" => a.max(b),
-        "less_than" => f32::from(u8::from(a < b)),
-        "greater_than" => f32::from(u8::from(a > b)),
+        "lessThan" => f32::from(u8::from(a < b)),
+        "greaterThan" => f32::from(u8::from(a > b)),
         "sign" => {
             if a > 0.0 {
                 1.0
@@ -443,15 +443,15 @@ pub fn math(op: &str, a: f32, b: f32, c: f32) -> f32 {
             }
         }
         "compare" => f32::from(u8::from((a - b).abs() <= c.max(1e-5))),
-        "smooth_min" => smooth_min(a, b, c),
-        "smooth_max" => -smooth_min(-a, -b, c),
+        "smoothMin" => smooth_min(a, b, c),
+        "smoothMax" => -smooth_min(-a, -b, c),
         "round" => (a + 0.5).floor(),
         "floor" => a.floor(),
         "ceil" => a.ceil(),
         "trunc" => a.trunc(),
         "fract" => a - a.floor(),
         "modulo" if b != 0.0 => a % b,
-        "floored_modulo" if b != 0.0 => a - (a / b).floor() * b,
+        "flooredModulo" if b != 0.0 => a - (a / b).floor() * b,
         "wrap" => wrap(a, b, c),
         "snap" if b != 0.0 => (a / b).floor() * b,
         "pingpong" if b != 0.0 => (wrap(a, b * 2.0, 0.0) - b).abs(),
@@ -482,8 +482,8 @@ pub fn vector_math(op: &str, a: Vec3, b: Vec3, c: Vec3, scale: f32) -> Vec3 {
         "subtract" => a - b,
         "multiply" => a * b,
         "divide" => per_axis(a, b, safe_divide),
-        "multiply_add" => a * b + c,
-        "cross_product" => a.cross(b),
+        "multiplyAdd" => a * b + c,
+        "crossProduct" => a.cross(b),
         "project" => {
             let length = b.length_squared();
             if length > 0.0 { b * (a.dot(b) / length) } else { Vec3::ZERO }
@@ -505,7 +505,7 @@ pub fn vector_math(op: &str, a: Vec3, b: Vec3, c: Vec3, scale: f32) -> Vec3 {
                 -a
             }
         }
-        "dot_product" => Vec3::splat(a.dot(b)),
+        "dotProduct" => Vec3::splat(a.dot(b)),
         "distance" => Vec3::splat(a.distance(b)),
         "length" => Vec3::splat(a.length()),
         "scale" => a * scale,
@@ -536,7 +536,7 @@ fn compare(op: &str, kind: Kind, mode: &str, a: Scalar, b: Scalar, epsilon: f32)
             match mode {
                 "length" => (u.length(), v.length()),
                 "average" => ((u.x + u.y + u.z) / 3.0, (v.x + v.y + v.z) / 3.0),
-                "dot_product" => (u.dot(v), epsilon),
+                "dotProduct" => (u.dot(v), epsilon),
                 "direction" => (u.normalize_or_zero().dot(v.normalize_or_zero()).clamp(-1.0, 1.0).acos(), epsilon),
                 _ => {
                     let check = |x: f32, y: f32| compare(op, Kind::Float, "element", Scalar::Float(x), Scalar::Float(y), epsilon);
@@ -548,12 +548,12 @@ fn compare(op: &str, kind: Kind, mode: &str, a: Scalar, b: Scalar, epsilon: f32)
         _ => (a.float(), b.float()),
     };
     match op {
-        "less_than" => x < y,
-        "less_equal" => x <= y,
-        "greater_than" => x > y,
-        "greater_equal" => x >= y,
+        "lessThan" => x < y,
+        "lessEqual" => x <= y,
+        "greaterThan" => x > y,
+        "greaterEqual" => x >= y,
         "equal" => (x - y).abs() <= epsilon,
-        "not_equal" => (x - y).abs() > epsilon,
+        "notEqual" => (x - y).abs() > epsilon,
         _ => false,
     }
 }
@@ -745,10 +745,10 @@ mod tests {
     fn math_covers_the_edges() {
         assert_eq!(math("divide", 1.0, 0.0, 0.0), 0.0);
         assert_eq!(math("sqrt", -4.0, 0.0, 0.0), 0.0);
-        assert_eq!(math("floored_modulo", -1.0, 3.0, 0.0), 2.0);
+        assert_eq!(math("flooredModulo", -1.0, 3.0, 0.0), 2.0);
         assert_eq!(math("wrap", 5.0, 3.0, 1.0), 1.0);
         assert!((math("pingpong", 3.0, 2.0, 0.0) - 1.0).abs() < 1e-6);
-        assert_eq!(math("multiply_add", 2.0, 3.0, 4.0), 10.0);
+        assert_eq!(math("multiplyAdd", 2.0, 3.0, 4.0), 10.0);
     }
 
     #[test]

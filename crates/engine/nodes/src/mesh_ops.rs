@@ -323,8 +323,8 @@ impl QuadMethod {
         match text {
             "beauty" => Self::Beauty,
             "fixed" => Self::Fixed,
-            "fixed_alternate" => Self::FixedAlternate,
-            "longest_diagonal" => Self::LongestDiagonal,
+            "fixedAlternate" => Self::FixedAlternate,
+            "longestDiagonal" => Self::LongestDiagonal,
             _ => Self::ShortestDiagonal,
         }
     }

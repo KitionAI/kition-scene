@@ -91,7 +91,7 @@ function dataOnly(node: NodeInfo, socket: SocketInfo) {
   return socket.kind === 'curves' || ((node.kind === 'image' || node.kind === 'cryptomatte') && socket.kind === 'string')
 }
 
-/** A setting's choice as a label: `fogGlow` and `multiply_add` read as words. */
+/** A setting's choice as a label: `fogGlow` and `multiplyAdd` read as words. */
 function choiceLabel(choice: string) {
   if (choice === 'nurbs') return 'NURBS'
   if (choice === 'catmullRom') return 'Catmull Rom'

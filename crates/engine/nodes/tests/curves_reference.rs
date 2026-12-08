@@ -132,7 +132,7 @@ fn to_points(source: fn(&mut Tree) -> Id, values: Value) -> Tree {
     let points = then(&mut tree, (curve, socket), "curveToPoints", values, "Curve");
     let mut last = (points, "Points");
     for (name, socket) in [("tangent", "Tangent"), ("normal", "Normal"), ("rotation", "Rotation")] {
-        last = (store(&mut tree, last, (points, socket), name, "float_vector", "point"), "Geometry");
+        last = (store(&mut tree, last, (points, socket), name, "floatVector", "point"), "Geometry");
     }
     tree.output(last.0, last.1);
     tree
@@ -224,7 +224,7 @@ fn cases() -> Vec<Case> {
                 "curveCircle",
                 json!({ "mode": "points", "Resolution": 6, "Point 1": [0.0, 0.0, 0.0], "Point 2": [2.0, 0.5, 1.0], "Point 3": [1.0, 2.0, 0.0] }),
             );
-            let stored = store(&mut tree, (circle, "Curve"), (circle, "Center"), "center", "float_vector", "point");
+            let stored = store(&mut tree, (circle, "Curve"), (circle, "Center"), "center", "floatVector", "point");
             tree.output(stored, "Geometry");
             tree
         }),
@@ -342,7 +342,7 @@ fn cases() -> Vec<Case> {
         // Fill Curve.
         Case { name: "fillStar", ..fill(star, json!({})) },
         Case { name: "fillRing", ..fill(ring, json!({})) },
-        Case { name: "fillRingNonZero", ..fill(ring, json!({ "fillRule": "non_zero" })) },
+        Case { name: "fillRingNonZero", ..fill(ring, json!({ "fillRule": "nonZero" })) },
         // An open curve fills as if closed (this one does not cross itself where it closes: the
         // reference adds a vertex at such a crossing, and this fill does not).
         Case { name: "fillBezier", ..fill(|tree| tree.add("curveBezierSegment", json!({ "Resolution": 6 })), json!({})) },
@@ -717,7 +717,7 @@ fn base() -> Mesh {
 }
 
 fn fixture() -> Value {
-    serde_json::from_str(&std::fs::read_to_string(FIXTURE).expect("the recorded reference is missing")).unwrap()
+    common::recorded(&std::fs::read_to_string(FIXTURE).expect("the recorded reference is missing"))
 }
 
 #[test]

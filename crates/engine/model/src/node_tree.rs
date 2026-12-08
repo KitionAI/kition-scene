@@ -276,7 +276,7 @@ const fn multi(mut socket: Socket) -> Socket {
 }
 
 const SELECTION: Socket = boolean("Selection", true);
-const FILL: &[&str] = &["none", "ngon", "triangle_fan"];
+const FILL: &[&str] = &["none", "ngon", "triangleFan"];
 
 /// The math operations of the Math node.
 pub const MATH: &[&str] = &[
@@ -284,28 +284,28 @@ pub const MATH: &[&str] = &[
     "subtract",
     "multiply",
     "divide",
-    "multiply_add",
+    "multiplyAdd",
     "power",
     "logarithm",
     "sqrt",
-    "inverse_sqrt",
+    "inverseSqrt",
     "absolute",
     "exponent",
     "minimum",
     "maximum",
-    "less_than",
-    "greater_than",
+    "lessThan",
+    "greaterThan",
     "sign",
     "compare",
-    "smooth_min",
-    "smooth_max",
+    "smoothMin",
+    "smoothMax",
     "round",
     "floor",
     "ceil",
     "trunc",
     "fract",
     "modulo",
-    "floored_modulo",
+    "flooredModulo",
     "wrap",
     "snap",
     "pingpong",
@@ -325,7 +325,7 @@ pub const MATH: &[&str] = &[
 /// Math operations that take one value.
 pub const MATH_UNARY: &[&str] = &[
     "sqrt",
-    "inverse_sqrt",
+    "inverseSqrt",
     "absolute",
     "exponent",
     "sign",
@@ -347,7 +347,7 @@ pub const MATH_UNARY: &[&str] = &[
     "degrees",
 ];
 /// Math operations that take three values.
-pub const MATH_TERNARY: &[&str] = &["multiply_add", "compare", "smooth_min", "smooth_max", "wrap"];
+pub const MATH_TERNARY: &[&str] = &["multiplyAdd", "compare", "smoothMin", "smoothMax", "wrap"];
 
 /// The vector math operations of the Vector Math node.
 pub const VECTOR_MATH: &[&str] = &[
@@ -355,13 +355,13 @@ pub const VECTOR_MATH: &[&str] = &[
     "subtract",
     "multiply",
     "divide",
-    "multiply_add",
-    "cross_product",
+    "multiplyAdd",
+    "crossProduct",
     "project",
     "reflect",
     "refract",
     "faceforward",
-    "dot_product",
+    "dotProduct",
     "distance",
     "length",
     "scale",
@@ -383,20 +383,20 @@ pub const VECTOR_MATH: &[&str] = &[
     "tangent",
 ];
 /// Vector math operations whose result is a number (the Value output).
-pub const VECTOR_MATH_VALUE: &[&str] = &["dot_product", "distance", "length"];
-const VECTOR_THREE: &[&str] = &["multiply_add", "faceforward", "wrap"];
+pub const VECTOR_MATH_VALUE: &[&str] = &["dotProduct", "distance", "length"];
+const VECTOR_THREE: &[&str] = &["multiplyAdd", "faceforward", "wrap"];
 const VECTOR_TWO_PLUS: &[&str] = &[
     "add",
     "subtract",
     "multiply",
     "divide",
-    "multiply_add",
-    "cross_product",
+    "multiplyAdd",
+    "crossProduct",
     "project",
     "reflect",
     "refract",
     "faceforward",
-    "dot_product",
+    "dotProduct",
     "distance",
     "power",
     "minimum",
@@ -407,13 +407,13 @@ const VECTOR_TWO_PLUS: &[&str] = &[
 ];
 
 /// The comparisons of the Compare node.
-pub const COMPARE: &[&str] = &["less_than", "less_equal", "greater_than", "greater_equal", "equal", "not_equal"];
+pub const COMPARE: &[&str] = &["lessThan", "lessEqual", "greaterThan", "greaterEqual", "equal", "notEqual"];
 const SWITCH_TYPES: &[&str] = &["float", "int", "boolean", "vector", "rotation", "geometry", "object", "material"];
-const FIELD_TYPES: &[&str] = &["float", "int", "boolean", "float_vector"];
+const FIELD_TYPES: &[&str] = &["float", "int", "boolean", "floatVector"];
 const DOMAINS: &[&str] = &["point", "edge", "face", "corner", "curve", "instance"];
 const MESH_DOMAINS: &[&str] = &["point", "edge", "face", "corner"];
-const NUMBER_TYPES: &[&str] = &["float", "float_vector"];
-const ACCUMULATE_TYPES: &[&str] = &["float", "int", "float_vector"];
+const NUMBER_TYPES: &[&str] = &["float", "floatVector"];
+const ACCUMULATE_TYPES: &[&str] = &["float", "int", "floatVector"];
 const CURVE_MODES: &[&str] = &["evaluated", "count", "length"];
 
 /// Every node kind, in the add menu's order.
@@ -518,7 +518,7 @@ pub static NODE_KINDS: &[NodeKind] = &[
         category: "Mesh Primitives",
         inputs: &[int("Count", 10), vector("Start Location", [0.0, 0.0, 0.0]), vector("Offset", [0.0, 0.0, 1.0])],
         outputs: &[out("Mesh", SocketType::Geometry)],
-        settings: &[Setting { id: "mode", choices: &["offset", "end_points"], default: "offset" }],
+        settings: &[Setting { id: "mode", choices: &["offset", "endPoints"], default: "offset" }],
     },
     NodeKind {
         id: "meshCircle",
@@ -641,7 +641,7 @@ pub static NODE_KINDS: &[NodeKind] = &[
         outputs: &[out("Mesh", SocketType::Geometry)],
         settings: &[
             Setting { id: "mode", choices: &["triangles", "ngons"], default: "triangles" },
-            Setting { id: "fillRule", choices: &["even_odd", "non_zero"], default: "even_odd" },
+            Setting { id: "fillRule", choices: &["evenOdd", "nonZero"], default: "evenOdd" },
         ],
     },
     NodeKind {
@@ -795,7 +795,7 @@ pub static NODE_KINDS: &[NodeKind] = &[
         outputs: &[out("Geometry", SocketType::Geometry)],
         settings: &[
             Setting { id: "domain", choices: &["point", "edge", "face", "instance"], default: "point" },
-            Setting { id: "mode", choices: &["all", "edge_face", "only_face"], default: "all" },
+            Setting { id: "mode", choices: &["all", "edgeFace", "onlyFace"], default: "all" },
         ],
     },
     NodeKind {
@@ -1000,8 +1000,8 @@ pub static NODE_KINDS: &[NodeKind] = &[
         inputs: &[
             when(float("Min", 0.0), "dataType", &["float"]),
             when(float("Max", 1.0), "dataType", &["float"]),
-            when(vector("Min_001", [0.0, 0.0, 0.0]), "dataType", &["float_vector"]),
-            when(vector("Max_001", [1.0, 1.0, 1.0]), "dataType", &["float_vector"]),
+            when(vector("Min_001", [0.0, 0.0, 0.0]), "dataType", &["floatVector"]),
+            when(vector("Max_001", [1.0, 1.0, 1.0]), "dataType", &["floatVector"]),
             when(int("Min_002", 0), "dataType", &["int"]),
             when(int("Max_002", 100), "dataType", &["int"]),
             when(float("Probability", 0.5), "dataType", &["boolean"]),
@@ -1020,15 +1020,15 @@ pub static NODE_KINDS: &[NodeKind] = &[
             when(float("B", 0.0), "dataType", &["float"]),
             when(int("A_INT", 0), "dataType", &["int"]),
             when(int("B_INT", 0), "dataType", &["int"]),
-            when(vector("A_VEC3", [0.0, 0.0, 0.0]), "dataType", &["float_vector"]),
-            when(vector("B_VEC3", [0.0, 0.0, 0.0]), "dataType", &["float_vector"]),
-            when(float("Epsilon", 0.001), "operation", &["equal", "not_equal"]),
+            when(vector("A_VEC3", [0.0, 0.0, 0.0]), "dataType", &["floatVector"]),
+            when(vector("B_VEC3", [0.0, 0.0, 0.0]), "dataType", &["floatVector"]),
+            when(float("Epsilon", 0.001), "operation", &["equal", "notEqual"]),
         ],
         outputs: &[out("Result", SocketType::Bool)],
         settings: &[
-            Setting { id: "operation", choices: COMPARE, default: "greater_than" },
-            Setting { id: "dataType", choices: &["float", "int", "float_vector"], default: "float" },
-            Setting { id: "mode", choices: &["element", "length", "average", "dot_product", "direction"], default: "element" },
+            Setting { id: "operation", choices: COMPARE, default: "greaterThan" },
+            Setting { id: "dataType", choices: &["float", "int", "floatVector"], default: "float" },
+            Setting { id: "mode", choices: &["element", "length", "average", "dotProduct", "direction"], default: "element" },
         ],
     },
     NodeKind {
@@ -1050,18 +1050,18 @@ pub static NODE_KINDS: &[NodeKind] = &[
             when(float("To Min", 0.0), "dataType", &["float"]),
             when(float("To Max", 1.0), "dataType", &["float"]),
             when(float("Steps", 4.0), "interpolationType", &["stepped"]),
-            when(vector("Vector", [0.0, 0.0, 0.0]), "dataType", &["float_vector"]),
-            when(vector("From_Min_FLOAT3", [0.0, 0.0, 0.0]), "dataType", &["float_vector"]),
-            when(vector("From_Max_FLOAT3", [1.0, 1.0, 1.0]), "dataType", &["float_vector"]),
-            when(vector("To_Min_FLOAT3", [0.0, 0.0, 0.0]), "dataType", &["float_vector"]),
-            when(vector("To_Max_FLOAT3", [1.0, 1.0, 1.0]), "dataType", &["float_vector"]),
+            when(vector("Vector", [0.0, 0.0, 0.0]), "dataType", &["floatVector"]),
+            when(vector("From_Min_FLOAT3", [0.0, 0.0, 0.0]), "dataType", &["floatVector"]),
+            when(vector("From_Max_FLOAT3", [1.0, 1.0, 1.0]), "dataType", &["floatVector"]),
+            when(vector("To_Min_FLOAT3", [0.0, 0.0, 0.0]), "dataType", &["floatVector"]),
+            when(vector("To_Max_FLOAT3", [1.0, 1.0, 1.0]), "dataType", &["floatVector"]),
         ],
         outputs: &[
             when(out("Result", SocketType::Float), "dataType", &["float"]),
-            when(out("Vector", SocketType::Vector), "dataType", &["float_vector"]),
+            when(out("Vector", SocketType::Vector), "dataType", &["floatVector"]),
         ],
         settings: &[
-            Setting { id: "dataType", choices: &["float", "float_vector"], default: "float" },
+            Setting { id: "dataType", choices: &["float", "floatVector"], default: "float" },
             Setting { id: "interpolationType", choices: &["linear", "stepped", "smoothstep", "smootherstep"], default: "linear" },
             Setting { id: "clamp", choices: &["false", "true"], default: "true" },
         ],
@@ -1169,8 +1169,8 @@ pub static NODE_KINDS: &[NodeKind] = &[
         settings: &[
             Setting {
                 id: "quadMethod",
-                choices: &["beauty", "fixed", "fixed_alternate", "shortest_diagonal", "longest_diagonal"],
-                default: "shortest_diagonal",
+                choices: &["beauty", "fixed", "fixedAlternate", "shortestDiagonal", "longestDiagonal"],
+                default: "shortestDiagonal",
             },
             Setting { id: "ngonMethod", choices: &["beauty", "clip"], default: "beauty" },
         ],
@@ -1184,12 +1184,12 @@ pub static NODE_KINDS: &[NodeKind] = &[
             SELECTION,
             float("Scale", 1.0),
             implicit(vector("Center", [0.0, 0.0, 0.0]), Implicit::Position),
-            when(vector("Axis", [1.0, 0.0, 0.0]), "scaleMode", &["single_axis"]),
+            when(vector("Axis", [1.0, 0.0, 0.0]), "scaleMode", &["singleAxis"]),
         ],
         outputs: &[out("Geometry", SocketType::Geometry)],
         settings: &[
             Setting { id: "domain", choices: &["face", "edge"], default: "face" },
-            Setting { id: "scaleMode", choices: &["uniform", "single_axis"], default: "uniform" },
+            Setting { id: "scaleMode", choices: &["uniform", "singleAxis"], default: "uniform" },
         ],
     },
     NodeKind {
@@ -1326,12 +1326,12 @@ pub static NODE_KINDS: &[NodeKind] = &[
         inputs: &[
             vector("Rotation", [0.0, 0.0, 0.0]),
             when(vector("Rotate By", [0.0, 0.0, 0.0]), "rotationType", &["euler"]),
-            when(vector("Axis", [0.0, 0.0, 1.0]), "rotationType", &["axis_angle"]),
-            when(float("Angle", 0.0), "rotationType", &["axis_angle"]),
+            when(vector("Axis", [0.0, 0.0, 1.0]), "rotationType", &["axisAngle"]),
+            when(float("Angle", 0.0), "rotationType", &["axisAngle"]),
         ],
         outputs: &[out("Rotation", SocketType::Vector)],
         settings: &[
-            Setting { id: "rotationType", choices: &["axis_angle", "euler"], default: "euler" },
+            Setting { id: "rotationType", choices: &["axisAngle", "euler"], default: "euler" },
             Setting { id: "space", choices: &["object", "local"], default: "object" },
         ],
     },
@@ -1390,18 +1390,18 @@ const NOT_UNARY: &[&str] = &[
     "subtract",
     "multiply",
     "divide",
-    "multiply_add",
+    "multiplyAdd",
     "power",
     "logarithm",
     "minimum",
     "maximum",
-    "less_than",
-    "greater_than",
+    "lessThan",
+    "greaterThan",
     "compare",
-    "smooth_min",
-    "smooth_max",
+    "smoothMin",
+    "smoothMax",
     "modulo",
-    "floored_modulo",
+    "flooredModulo",
     "wrap",
     "snap",
     "pingpong",
@@ -1412,8 +1412,8 @@ const VECTOR_RESULT: &[&str] = &[
     "subtract",
     "multiply",
     "divide",
-    "multiply_add",
-    "cross_product",
+    "multiplyAdd",
+    "crossProduct",
     "project",
     "reflect",
     "refract",
@@ -1491,7 +1491,7 @@ pub fn socket_type(node: &Node, kind: &NodeKind, socket: &Socket) -> SocketType 
         (SocketType::Any, Some(id)) => match setting(node, kind, id) {
             "int" => SocketType::Int,
             "boolean" => SocketType::Bool,
-            "float_vector" | "vector" => SocketType::Vector,
+            "floatVector" | "vector" => SocketType::Vector,
             "rotation" => SocketType::Rotation,
             "geometry" => SocketType::Geometry,
             "object" => SocketType::Object,

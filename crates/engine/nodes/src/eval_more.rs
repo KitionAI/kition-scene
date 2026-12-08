@@ -19,7 +19,7 @@ fn data_kind(text: &str) -> Kind {
     match text {
         "int" => Kind::Int,
         "boolean" => Kind::Bool,
-        "float_vector" => Kind::Vector,
+        "floatVector" => Kind::Vector,
         _ => Kind::Float,
     }
 }
@@ -122,7 +122,7 @@ impl<'a> Evaluator<'a> {
                 let selection = self.field(node, kind, "Selection")?;
                 let attribute = self.field(node, kind, "Attribute")?;
                 let domain = Domain::parse(&setting("domain"));
-                let vector = setting("dataType") == "float_vector";
+                let vector = setting("dataType") == "floatVector";
                 let mut values = Vec::new();
                 let components: Vec<Component<'_>> = source
                     .mesh
@@ -219,7 +219,7 @@ impl<'a> Evaluator<'a> {
                 let centre = self.field(node, kind, "Center")?;
                 let axis = self.field(node, kind, "Axis")?;
                 let domain = if setting("domain") == "edge" { Domain::Edge } else { Domain::Face };
-                let single_axis = setting("scaleMode") == "single_axis";
+                let single_axis = setting("scaleMode") == "singleAxis";
                 if let Some(mesh) = &mut target.mesh {
                     let context = Context { component: Component::Mesh(mesh), domain };
                     let selected: Vec<bool> = field::evaluate(&selection, &context).iter().map(|value| value.bool()).collect();
@@ -362,7 +362,7 @@ impl<'a> Evaluator<'a> {
                 out.insert("Scale".into(), Data::Field(Field::InstanceScale));
             }
             "rotateEuler" => {
-                let axis_angle = setting("rotationType") == "axis_angle";
+                let axis_angle = setting("rotationType") == "axisAngle";
                 let arguments = vec![
                     self.field(node, kind, "Rotation")?,
                     self.field(node, kind, "Rotate By")?,

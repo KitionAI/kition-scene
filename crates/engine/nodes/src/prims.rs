@@ -23,7 +23,7 @@ impl Fill {
     pub fn parse(name: &str) -> Self {
         match name {
             "none" => Self::None,
-            "triangle_fan" => Self::TriangleFan,
+            "triangleFan" => Self::TriangleFan,
             _ => Self::Ngon,
         }
     }

@@ -2,6 +2,8 @@
 //! there are both immutable.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
+mod common;
+
 use kition_scene_model::modifiers::NodesCall;
 use kition_scene_model::{HandleType, Mesh, NodeGroup, ObjectData, Scene};
 use kition_scene_nodes::curves::CurveType;
@@ -148,7 +150,7 @@ fn normalized(mut expected: Value) -> Value {
 
 #[test]
 fn spline_types_match_the_reference() {
-    let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
+    let fixture: Value = common::recorded(FIXTURE);
     let mut failures = Vec::new();
     for (name, case) in fixture["cases"].as_object().unwrap() {
         let group: NodeGroup = serde_json::from_value(case["group"].clone()).unwrap();
@@ -163,7 +165,7 @@ fn spline_types_match_the_reference() {
 
 #[test]
 fn unsupported_nurbs_fitting_is_explicit_and_evaluation_is_bounded() {
-    let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
+    let fixture: Value = common::recorded(FIXTURE);
     let mut group: NodeGroup = serde_json::from_value(fixture["cases"]["convert-nurbs-nurbs-open-controls"]["group"].clone()).unwrap();
     group.nodes.iter_mut().rev().find(|node| node.kind == "setSplineType").unwrap().values.insert("splineType".into(), json!("bezier"));
     assert!(evaluate(&group).unwrap_err().contains("NURBS to Bezier requires"));
@@ -177,7 +179,7 @@ fn unsupported_nurbs_fitting_is_explicit_and_evaluation_is_bounded() {
 
 #[test]
 fn spline_consumers_match_additional_public_recordings() {
-    let fixture: Value = serde_json::from_str(include_str!("fixtures/spline-types-consumers-reference.json")).unwrap();
+    let fixture: Value = common::recorded(include_str!("fixtures/spline-types-consumers-reference.json"));
     let mut failures = Vec::new();
     for (name, case) in fixture["cases"].as_object().unwrap() {
         let group: NodeGroup = serde_json::from_value(case["group"].clone()).unwrap();
@@ -211,7 +213,7 @@ fn rational_nurbs_cannot_silently_drop_weights_when_converted_to_bezier() {
 
 #[test]
 fn spline_boundaries_match_additional_public_recordings() {
-    let fixture: Value = serde_json::from_str(include_str!("fixtures/spline-types-boundary-reference.json")).unwrap();
+    let fixture: Value = common::recorded(include_str!("fixtures/spline-types-boundary-reference.json"));
     let mut failures = Vec::new();
     for (name, case) in fixture["cases"].as_object().unwrap() {
         let group: NodeGroup = serde_json::from_value(case["group"].clone()).unwrap();
@@ -224,7 +226,7 @@ fn spline_boundaries_match_additional_public_recordings() {
 }
 
 fn bounded_group(kind: &str) -> Value {
-    let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
+    let fixture: Value = common::recorded(FIXTURE);
     fixture["cases"][format!("{kind}-open-4-controls")]["group"].clone()
 }
 
@@ -274,7 +276,7 @@ fn spline_coordinates_and_consumer_products_reject_nonfinite_geometry() {
 
 #[test]
 fn vector_handle_conversion_trim_matches_public_recordings() {
-    let fixture: Value = serde_json::from_str(include_str!("fixtures/spline-types-vector-reference.json")).unwrap();
+    let fixture: Value = common::recorded(include_str!("fixtures/spline-types-vector-reference.json"));
     let mut failures = Vec::new();
     for (name, case) in fixture["cases"].as_object().unwrap() {
         let group: NodeGroup = serde_json::from_value(case["group"].clone()).unwrap();

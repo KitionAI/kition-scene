@@ -72,7 +72,7 @@ fn random_offsets_spread_evenly() {
     let mut tree = Tree::new();
     let cube = tree.add("meshCube", json!({}));
     let subdivide = tree.add("subdivideMesh", json!({ "Level": 2 }));
-    let random = tree.add("randomValue", json!({ "dataType": "float_vector", "Min_001": [-0.1, -0.1, -0.1], "Max_001": [0.1, 0.1, 0.1] }));
+    let random = tree.add("randomValue", json!({ "dataType": "floatVector", "Min_001": [-0.1, -0.1, -0.1], "Max_001": [0.1, 0.1, 0.1] }));
     let set = tree.add("setPosition", json!({}));
     tree.link(cube, "Mesh", subdivide, "Mesh");
     tree.link(subdivide, "Mesh", set, "Geometry");
@@ -100,7 +100,7 @@ fn extrusion_moves_the_top_faces() {
     // Only the top face, by comparing its normal: a column rises from it.
     let normal = tree.add("normal", json!({}));
     let separate = tree.add("separateXyz", json!({}));
-    let compare = tree.add("compare", json!({ "operation": "greater_than", "B": 0.5 }));
+    let compare = tree.add("compare", json!({ "operation": "greaterThan", "B": 0.5 }));
     tree.link(normal, "Normal", separate, "Vector");
     tree.link(separate, "Z", compare, "A");
     tree.link(compare, "Result", extrude, "Selection");
@@ -134,7 +134,7 @@ fn fields_follow_their_domain() {
     let grid = tree.add("meshGrid", json!({ "Vertices X": 5, "Vertices Y": 2 }));
     let position = tree.add("position", json!({}));
     let separate = tree.add("separateXyz", json!({}));
-    let compare = tree.add("compare", json!({ "operation": "greater_than" }));
+    let compare = tree.add("compare", json!({ "operation": "greaterThan" }));
     let index = tree.add("index", json!({}));
     let map = tree.add("mapRange", json!({ "From Max": 9.0, "To Max": 1.0 }));
     let combine = tree.add("combineXyz", json!({}));
@@ -160,7 +160,7 @@ fn delete_merge_and_points() {
     let mut tree = Tree::new();
     let normal = tree.add("normal", json!({}));
     let separate = tree.add("separateXyz", json!({}));
-    let compare = tree.add("compare", json!({ "operation": "greater_than", "B": 0.5 }));
+    let compare = tree.add("compare", json!({ "operation": "greaterThan", "B": 0.5 }));
     let delete = tree.add("deleteGeometry", json!({ "domain": "face" }));
     tree.link(INPUT, "Geometry", delete, "Geometry");
     tree.link(normal, "Normal", separate, "Vector");

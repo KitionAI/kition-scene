@@ -80,7 +80,6 @@ impl Tree {
 #[serde(rename_all = "camelCase")]
 pub struct GroupSocket {
     pub name: String,
-    #[serde(rename = "type")]
     pub kind: SocketType,
     /// The value a modifier (or a Group node) uses when it sets none; outputs have none.
     #[serde(default)]
@@ -1527,7 +1526,6 @@ pub const INTERFACE_TYPES: &[SocketType] =
 #[serde(rename_all = "camelCase")]
 pub struct ZoneItem {
     pub name: String,
-    #[serde(rename = "type")]
     pub kind: SocketType,
 }
 

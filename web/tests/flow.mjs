@@ -1002,8 +1002,8 @@ try {
   await frame.evaluate(
     ([inner, outer]) =>
       window.kitScene.run([
-        { command: 'node.addInput', params: { group: inner, name: 'Height', type: 'float', default: 1 } },
-        { command: 'node.addOutput', params: { group: inner, name: 'Lift', type: 'float' } },
+        { command: 'node.addInput', params: { group: inner, name: 'Height', kind: 'float', default: 1 } },
+        { command: 'node.addOutput', params: { group: inner, name: 'Lift', kind: 'float' } },
         { command: 'node.addNode', params: { group: outer, kind: 'group', location: [0, 260], values: { group: inner } } },
       ]),
     [innerGroup.id, outerId],

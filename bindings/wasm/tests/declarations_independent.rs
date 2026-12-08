@@ -2420,11 +2420,11 @@ const ROWS: &[Row] = &[
     r("node.unlink", r##"{"group": "$G", "to": "$GOut", "toSocket": "Geometry"}"##, "", &[("$G", "links", "-"), ("$GOut", "*", "-")]), // node roles put in after review (the reading used a placeholder id and held the group's `nodes` for it): the node named by id
     // node.addInput / addOutput: append an interface socket (the duplicate check only refuses); the default is stored as given
     // was: {$G */*}
-    r("node.addInput", r##"{"group": "$G", "name": "Size", "type": "float", "default": 1}"##, "", &[("$G", "-", "-")]),
+    r("node.addInput", r##"{"group": "$G", "name": "Size", "kind": "float", "default": 1}"##, "", &[("$G", "-", "-")]),
     // was: {$Ball */*, $G */*}
-    r("node.addInput", r##"{"group": "$G", "name": "Target", "type": "object", "default": "$Ball"}"##, "", &[("$G", "-", "-"), ("$Ball", "-", "-")]),
+    r("node.addInput", r##"{"group": "$G", "name": "Target", "kind": "object", "default": "$Ball"}"##, "", &[("$G", "-", "-"), ("$Ball", "-", "-")]),
     // was: {$G */*}
-    r("node.addOutput", r##"{"group": "$G", "name": "Mask", "type": "float"}"##, "", &[("$G", "-", "-")]),
+    r("node.addOutput", r##"{"group": "$G", "name": "Mask", "kind": "float"}"##, "", &[("$G", "-", "-")]),
     // node.removeInput / removeOutput: remove the socket by name; the links that no longer fit go (as they are at write time)
     // was: {$G */*}
     r("node.removeInput", r##"{"group": "$G", "name": "Size"}"##, "", &[("$G", "inputs", "-")]),
@@ -2432,7 +2432,7 @@ const ROWS: &[Row] = &[
     r("node.removeOutput", r##"{"group": "$G", "name": "Mask"}"##, "", &[("$G", "outputs", "-")]),
     // node.addZoneItem / removeZoneItem: the zone's output node (from either zone node) gets or loses an item
     // was: {$G */*, $GOut */*}
-    r("node.addZoneItem", r##"{"group": "$G", "node": "$GOut", "name": "V", "type": "float"}"##, "", &[("$G", "nodes", "-"), ("$GOut", "*", "-")]), // node roles put in after review (the reading used a placeholder id and held the group's `nodes` for it): the node named by id
+    r("node.addZoneItem", r##"{"group": "$G", "node": "$GOut", "name": "V", "kind": "float"}"##, "", &[("$G", "nodes", "-"), ("$GOut", "*", "-")]), // node roles put in after review (the reading used a placeholder id and held the group's `nodes` for it): the node named by id
     // was: {$G */*, $GOut */*}
     r("node.removeZoneItem", r##"{"group": "$G", "node": "$GOut", "name": "V"}"##, "", &[("$G", "nodes", "-"), ("$GOut", "*", "-")]), // node roles put in after review (the reading used a placeholder id and held the group's `nodes` for it): the node named by id
     // compositor.new: appends a compositing group; with use (default), sets render.compositor and compositing

@@ -1463,7 +1463,7 @@
     "GroupSocket": {
       "members": {
         "name": { "kind": "string" },
-        "type": { "values": ["geometry", "float", "int", "bool", "vector", "rotation", "object", "material", "string", "color", "curves", "ramp", "shader", "any"] },
+        "kind": { "values": ["geometry", "float", "int", "bool", "vector", "rotation", "object", "material", "string", "color", "curves", "ramp", "shader", "any"] },
         "default": {
           "kind": "any",
           "optional": true,

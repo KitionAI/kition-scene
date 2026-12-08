@@ -235,7 +235,7 @@ async fn references_typed_node_values_hold_ids_without_treating_numbers_as_ids()
         let mut doc = scene_doc(2);
         let ids = ids_by_name(&doc.inspect().unwrap());
         let group = doc.execute("node.newGroup", json!({"name":"G","object":ids["C0"]})).unwrap()["group"].clone();
-        doc.execute("node.addInput", json!({"group":group,"name":"Source","type":"object"})).unwrap();
+        doc.execute("node.addInput", json!({"group":group,"name":"Source","kind":"object"})).unwrap();
         let node = doc.execute("node.addNode", json!({"group":group,"kind":"objectInfo"})).unwrap()["node"].clone();
         // The session selects nothing: a reread that deletes a selected object is refused by name
         // (kition-sdk call-context.md, "Session Continuity On Reread"), and C1 would be selected.
@@ -247,9 +247,9 @@ async fn references_typed_node_values_hold_ids_without_treating_numbers_as_ids()
         let params = match command {
             "node.setValue" => json!({"group":group,"node":node,"id":"Object","value":ids["C1"]}),
             "node.addNode" => json!({"group":group,"kind":"objectInfo","values":{"Object":ids["C1"]}}),
-            "node.addInput" => json!({"group":group,"name":"Other","type":"object","default":ids["C1"]}),
+            "node.addInput" => json!({"group":group,"name":"Other","kind":"object","default":ids["C1"]}),
             "modifier.set" => json!({"object":ids["C0"],"index":0,"inputs":{"Source":ids["C1"]}}),
-            _ => json!({"object":ids["C0"],"type":"geometryNodes","group":group,"inputs":{"Source":ids["C1"]}}),
+            _ => json!({"object":ids["C0"],"kind":"geometryNodes","group":group,"inputs":{"Source":ids["C1"]}}),
         };
         let before = std::fs::read(f.file()).unwrap();
         let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":command,"params":params}]})).await;
@@ -259,7 +259,7 @@ async fn references_typed_node_values_hold_ids_without_treating_numbers_as_ids()
         f.ok(
             "run",
             json!({"basis":basis,"steps":[{"command":"node.addInput","params":{
-                "group":group,"name":"Number","type":"float","default":ids["C1"]
+                "group":group,"name":"Number","kind":"float","default":ids["C1"]
             }}]}),
         )
         .await;

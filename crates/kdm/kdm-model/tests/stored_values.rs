@@ -481,8 +481,8 @@ fn a_scene_using_every_feature_conforms_to_the_schema() {
     assert_eq!(target["physics"]["rigidConstraint"]["linearLimits"], json!({ "x": [0, 0.5], "z": [-0.25, 0.25] }));
     assert_eq!(target["physics"]["rigidConstraint"]["angularSprings"], json!({ "z": 2.5 }));
     let lift = &stored["objects"][record(&stored, "NodeGroup", "Lift").as_str()];
-    assert_eq!(lift["outputs"], json!([{ "name": "Lift", "type": "float" }]));
-    assert_eq!(lift["inputs"][1], json!({ "name": "Instance", "type": "geometry" }));
+    assert_eq!(lift["outputs"], json!([{ "name": "Lift", "kind": "float" }]));
+    assert_eq!(lift["inputs"][1], json!({ "name": "Instance", "kind": "geometry" }));
     // And they read back as the engine holds them.
     let back = read(&replica, &blobs);
     assert_eq!(back.object_named("Target").unwrap().physics, scene.object_named("Target").unwrap().physics);

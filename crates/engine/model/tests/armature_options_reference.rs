@@ -82,7 +82,7 @@ fn make_rig(scene: &mut Scene, spec: &Value) -> Id {
 fn modifier(spec: &Value, rigs: &[Id]) -> Modifier {
     if spec["type"] == "displace" {
         let kind: ModifierKind = serde_json::from_value(
-            json!({ "type": "displace", "strength": spec["strength"], "midLevel": spec["midLevel"], "direction": spec["direction"] }),
+            json!({ "kind": "displace", "strength": spec["strength"], "midLevel": spec["midLevel"], "direction": spec["direction"] }),
         )
         .unwrap();
         return Modifier::new(kind);

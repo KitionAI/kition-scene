@@ -105,7 +105,7 @@ fn compositing_and_geometry_groups_keep_to_their_own_nodes() {
     let mut doc = starter();
     let group = run(&mut doc, "compositor.new", json!({}))["group"].clone();
     assert!(doc.execute("node.addNode", json!({ "group": group, "kind": "meshCube" })).is_err());
-    assert!(doc.execute("node.addInput", json!({ "group": group, "name": "Size", "type": "float" })).is_err());
+    assert!(doc.execute("node.addInput", json!({ "group": group, "name": "Size", "kind": "float" })).is_err());
     let geometry = run(&mut doc, "node.newGroup", json!({ "object": "Cube" }))["group"].clone();
     assert!(doc.execute("node.addNode", json!({ "group": geometry, "kind": "glare" })).is_err());
     // A Geometry Nodes modifier cannot run a compositing group, nor renders a geometry group.

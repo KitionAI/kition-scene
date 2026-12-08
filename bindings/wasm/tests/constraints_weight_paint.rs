@@ -75,7 +75,7 @@ fn ik_on_a_bone_through_commands() {
     let added = run(&mut doc, "constraint.add", json!({ "kind": "ik", "target": "Goal", "chain": 2 }));
     assert_eq!(added["bone"], "Bone.001");
     let inspected = doc.inspect().unwrap();
-    assert_eq!(object(&inspected, "Armature")["boneConstraints"]["Bone.001"][0]["type"], "ik");
+    assert_eq!(object(&inspected, "Armature")["boneConstraints"]["Bone.001"][0]["kind"], "ik");
     // An IK target inside its own chain is refused.
     assert!(
         doc.execute("constraint.add", json!({ "object": "Armature", "bone": "Bone", "kind": "ik", "target": "Armature", "targetBone": "Bone.001" }))

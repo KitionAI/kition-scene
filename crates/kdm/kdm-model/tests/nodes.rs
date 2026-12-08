@@ -130,7 +130,7 @@ fn group_outputs_group_nodes_and_zones_round_trip() {
         id: zone_out,
         kind: "repeatOutput".into(),
         location: [0.0, 0.0],
-        values: [("items".to_owned(), json!([{ "name": "Geometry", "type": "geometry" }, { "name": "Count", "type": "int" }]))].into(),
+        values: [("items".to_owned(), json!([{ "name": "Geometry", "kind": "geometry" }, { "name": "Count", "kind": "int" }]))].into(),
     });
     tree.nodes.push(Node {
         id: zone_in,

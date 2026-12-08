@@ -82,13 +82,13 @@ function zonesOf(group: NodeGroupInfo): { input: number; output: number; kind: s
 const CURVES_EXTRA = 140
 
 function heightOf(node: NodeInfo) {
-  return HEADER + rowsOf(node) * ROW + 4 + (node.inputs.some((socket) => socket.type === 'curves') ? CURVES_EXTRA : 0)
+  return HEADER + rowsOf(node) * ROW + 4 + (node.inputs.some((socket) => socket.kind === 'curves') ? CURVES_EXTRA : 0)
 }
 
 /** Inputs set on the node, never linked: RGB Curves' curves, an Image node's picture, a
  *  Cryptomatte node's matte. */
 function dataOnly(node: NodeInfo, socket: SocketInfo) {
-  return socket.type === 'curves' || ((node.kind === 'image' || node.kind === 'cryptomatte') && socket.type === 'string')
+  return socket.kind === 'curves' || ((node.kind === 'image' || node.kind === 'cryptomatte') && socket.kind === 'string')
 }
 
 /** A setting's choice as a label: `fogGlow` and `multiply_add` read as words. */
@@ -145,7 +145,7 @@ function SocketValue({ node, group, socket, info, onSet, disabled }: { node: Nod
       size="3xs"
       className="scene-node-input"
       type="number"
-      step={socket.type === 'int' ? 1 : 0.1}
+      step={socket.kind === 'int' ? 1 : 0.1}
       defaultValue={Number(current ?? 0)}
       disabled={disabled}
       onKeyDown={(event) => {
@@ -154,13 +154,13 @@ function SocketValue({ node, group, socket, info, onSet, disabled }: { node: Nod
       }}
       onBlur={(event) => {
         const next = Number(event.target.value)
-        if (Number.isFinite(next) && next !== Number(current ?? 0)) commit(socket.type === 'int' ? Math.round(next) : next)
+        if (Number.isFinite(next) && next !== Number(current ?? 0)) commit(socket.kind === 'int' ? Math.round(next) : next)
       }}
       data-testid={`scene-node-${node.id}-${socket.id}-${key}`}
     />
   )
   if (socket.implicit && node.values[socket.id] == null) return null
-  switch (socket.type) {
+  switch (socket.kind) {
     case 'float':
     case 'int':
       return number(value, onSet, `${value}`)
@@ -191,7 +191,7 @@ function SocketValue({ node, group, socket, info, onSet, disabled }: { node: Nod
       return <Checkbox size="3xs" aria-label={name} checked={value === true} disabled={disabled} onChange={onSet} testId={`scene-node-${node.id}-${socket.id}`} />
     case 'object':
     case 'material': {
-      const items = socket.type === 'object' ? info.objects.map((object) => [object.id, object.name] as const) : info.materials.map((material) => [material.id, material.name] as const)
+      const items = socket.kind === 'object' ? info.objects.map((object) => [object.id, object.name] as const) : info.materials.map((material) => [material.id, material.name] as const)
       return (
         <Select size="3xs" className="scene-node-select" aria-label={name} value={typeof value === 'number' ? String(value) : ''} disabled={disabled} onChange={(event) => onSet(event.target.value === '' ? null : Number(event.target.value))} onKeyDown={stop}>
           <option value="">{t('noneChoice')}</option>
@@ -266,19 +266,19 @@ function NodeBox({
   const addSocket = () => {
     if (isZoneOutput(node)) {
       const taken = node.zone?.items.map((item) => item.name) ?? []
-      void run('node.addZoneItem', { group: group.id, node: node.id, name: unusedName(choiceLabel(itemType).replace(/^./, (c) => c.toUpperCase()), taken), type: itemType })
+      void run('node.addZoneItem', { group: group.id, node: node.id, name: unusedName(choiceLabel(itemType).replace(/^./, (c) => c.toUpperCase()), taken), kind: itemType })
     } else if (node.kind === 'groupInput') {
       const taken = group.inputs.map((input) => input.name)
-      void run('node.addInput', { group: group.id, name: unusedName(t('groupInputName', { count: taken.length + 1 }), taken), type: itemType })
+      void run('node.addInput', { group: group.id, name: unusedName(t('groupInputName', { count: taken.length + 1 }), taken), kind: itemType })
     } else {
       const taken = group.outputs.map((output) => output.name)
-      void run('node.addOutput', { group: group.id, name: unusedName(t('groupOutputName', { count: taken.length + 1 }), taken), type: itemType })
+      void run('node.addOutput', { group: group.id, name: unusedName(t('groupOutputName', { count: taken.length + 1 }), taken), kind: itemType })
     }
   }
   const left = node.location[0] + (offset?.x ?? 0)
   const top = node.location[1] + (offset?.y ?? 0)
   return (
-    <div className="scene-node" data-scene-record={`node.${node.id}`} style={{ left, top }} data-selected={selected || undefined} data-tall={node.inputs.some((socket) => socket.type === 'curves') || undefined} data-testid={`scene-node-${node.id}`} data-kind={node.kind} onPointerDown={(event) => event.stopPropagation()}>
+    <div className="scene-node" data-scene-record={`node.${node.id}`} style={{ left, top }} data-selected={selected || undefined} data-tall={node.inputs.some((socket) => socket.kind === 'curves') || undefined} data-testid={`scene-node-${node.id}`} data-kind={node.kind} onPointerDown={(event) => event.stopPropagation()}>
       <div
         className="scene-node-header"
         data-category={node.category}
@@ -299,7 +299,7 @@ function NodeBox({
             <IconButton icon={XIcon} label={t('removeSocket')} size="3xs" className="scene-node-remove" onClick={() => remove(socket)} data-testid={`scene-node-${node.id}-remove-${socket.id}`} />
           ) : null}
           <span className="scene-node-row-label">{socket.dynamic ? socket.name : p(socket.name)}</span>
-          <span className="scene-node-socket" data-side="output" data-type={socket.type} data-node={node.id} data-socket={socket.id} onPointerDown={(event) => onSocket(event, node, 'output', socket)} data-testid={`scene-socket-${node.id}-out-${socket.id}`} />
+          <span className="scene-node-socket" data-side="output" data-type={socket.kind} data-node={node.id} data-socket={socket.id} onPointerDown={(event) => onSocket(event, node, 'output', socket)} data-testid={`scene-socket-${node.id}-out-${socket.id}`} />
         </div>
       ))}
       {node.settings.map((setting) => (
@@ -359,13 +359,13 @@ function NodeBox({
       {node.inputs.map((socket) => (
         <div key={`i-${socket.id}`} className="scene-node-row" data-side="input" data-data={dataOnly(node, socket) || undefined}>
           {dataOnly(node, socket) ? null : (
-            <span className="scene-node-socket" data-side="input" data-type={socket.type} data-node={node.id} data-socket={socket.id} onPointerDown={(event) => onSocket(event, node, 'input', socket)} data-testid={`scene-socket-${node.id}-in-${socket.id}`} />
+            <span className="scene-node-socket" data-side="input" data-type={socket.kind} data-node={node.id} data-socket={socket.id} onPointerDown={(event) => onSocket(event, node, 'input', socket)} data-testid={`scene-socket-${node.id}-in-${socket.id}`} />
           )}
-          {socket.type === 'curves' ? null : <span className="scene-node-row-label">{socket.dynamic ? socket.name : p(socket.name)}</span>}
+          {socket.kind === 'curves' ? null : <span className="scene-node-row-label">{socket.dynamic ? socket.name : p(socket.name)}</span>}
           {removable(socket, 'input') ? (
             <IconButton icon={XIcon} label={t('removeSocket')} size="3xs" className="scene-node-remove" onClick={() => remove(socket)} data-testid={`scene-node-${node.id}-remove-${socket.id}`} />
           ) : null}
-          {linked(socket.id) || socket.type === 'geometry' ? null : (
+          {linked(socket.id) || socket.kind === 'geometry' ? null : (
             <span className="scene-node-row-value">
               <SocketValue node={node} group={group} socket={socket} info={info} disabled={readOnly} onSet={(value) => set(socket.id, value)} />
             </span>
@@ -504,7 +504,7 @@ export function NodeEditor({ info }: { info: SceneInfo }) {
     const at = toCanvas(local(event))
     if (side === 'output') {
       void lease.begin('node.link', {group:group.id, from:node.id}).then(granted => {
-        if (granted) setDrag({ kind: 'link', from: node.id, fromSocket: socket.id, type: socket.type, at, detach: null })
+        if (granted) setDrag({ kind: 'link', from: node.id, fromSocket: socket.id, type: socket.kind, at, detach: null })
       })
       return
     }
@@ -512,7 +512,7 @@ export function NodeEditor({ info }: { info: SceneInfo }) {
     const existing = group.links.find((link) => link.to === node.id && link.toSocket === socket.id)
     if (existing) {
       const source = group.nodes.find((item) => item.id === existing.from)
-      const type = source?.outputs.find((item) => item.id === existing.fromSocket)?.type ?? socket.type
+      const type = source?.outputs.find((item) => item.id === existing.fromSocket)?.kind ?? socket.kind
       void lease.begin('node.unlink', {group:group.id, from:existing.from, to:node.id}).then(granted => {
         if (granted) setDrag({ kind: 'link', from: existing.from, fromSocket: existing.fromSocket, type, at, detach: existing })
       })
@@ -671,7 +671,7 @@ export function NodeEditor({ info }: { info: SceneInfo }) {
                 const start = socketAt(moved(from), 'output', link.fromSocket)
                 const end = socketAt(moved(to), 'input', link.toSocket)
                 if (!start || !end) return null
-                const type = from.outputs.find((item) => item.id === link.fromSocket)?.type
+                const type = from.outputs.find((item) => item.id === link.fromSocket)?.kind
                 return <path key={`${link.from}-${link.fromSocket}-${link.to}-${link.toSocket}`} className="scene-nodes-link" data-type={type} d={curve(start, end)} />
               })}
               {drag?.kind === 'link'
@@ -758,10 +758,10 @@ export function GeometryNodesFields({ object, info, modifier, index }: { object:
       </Row>
       {group?.inputs.map((input) => {
         const value = inputs[input.name] ?? input.default
-        switch (input.type) {
+        switch (input.kind) {
           case 'float':
           case 'int':
-            return <NumberInput key={input.name} label={input.name} value={Number(value ?? 0)} step={input.type === 'int' ? 1 : 0.1} onCommit={(next) => setInput(input.name, input.type === 'int' ? Math.round(next) : next)} testId={`scene-modifier-${index}-input-${input.name}`} />
+            return <NumberInput key={input.name} label={input.name} value={Number(value ?? 0)} step={input.kind === 'int' ? 1 : 0.1} onCommit={(next) => setInput(input.name, input.kind === 'int' ? Math.round(next) : next)} testId={`scene-modifier-${index}-input-${input.name}`} />
           case 'vector':
           case 'rotation':
             return <VectorRow key={input.name} label={input.name} value={(Array.isArray(value) ? value : [0, 0, 0]) as Vec3} step={0.1} onCommit={(next) => setInput(input.name, next)} testId={`scene-modifier-${index}-input-${input.name}`} />

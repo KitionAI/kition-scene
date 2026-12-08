@@ -46,8 +46,8 @@ fn two_groups(doc: &mut SceneDocument) -> ((u64, u64, u64), (u64, u64, u64)) {
     let inner = run(doc, "node.newGroup", json!({ "name": "Inner" }));
     let part = |made: &Value| (made["group"].as_u64().unwrap(), made["input"].as_u64().unwrap(), made["output"].as_u64().unwrap());
     let (outer, inner) = (part(&outer), part(&inner));
-    run(doc, "node.addInput", json!({ "group": inner.0, "name": "Height", "type": "float", "default": 1.0 }));
-    run(doc, "node.addOutput", json!({ "group": inner.0, "name": "Lift", "type": "float" }));
+    run(doc, "node.addInput", json!({ "group": inner.0, "name": "Height", "kind": "float", "default": 1.0 }));
+    run(doc, "node.addOutput", json!({ "group": inner.0, "name": "Lift", "kind": "float" }));
     let combine = add(doc, inner.0, "combineXyz", json!({ "X": 1.0, "Y": 1.0 }))["node"].as_u64().unwrap();
     let transform = add(doc, inner.0, "transform", json!({}))["node"].as_u64().unwrap();
     run(doc, "node.unlink", json!({ "group": inner.0, "to": inner.2, "toSocket": "Geometry" }));
@@ -140,10 +140,10 @@ fn zones_come_in_pairs_with_their_items() {
     link(&mut doc, group, end, "Geometry", output, "Geometry");
     assert!((height(&doc) - 16.0).abs() < 1e-3, "{}", height(&doc));
     // Items: added on either node, shown on both; a repeated or reserved name is refused.
-    run(&mut doc, "node.addZoneItem", json!({ "group": group, "node": start, "name": "Count", "type": "int" }));
+    run(&mut doc, "node.addZoneItem", json!({ "group": group, "node": start, "name": "Count", "kind": "int" }));
     assert_eq!(ids(&node_of(&doc, group, end)["inputs"]), ["Geometry", "Count"]);
-    assert!(doc.execute("node.addZoneItem", json!({ "group": group, "node": end, "name": "Count", "type": "float" })).is_err());
-    assert!(doc.execute("node.addZoneItem", json!({ "group": group, "node": end, "name": "Iterations", "type": "float" })).is_err());
+    assert!(doc.execute("node.addZoneItem", json!({ "group": group, "node": end, "name": "Count", "kind": "float" })).is_err());
+    assert!(doc.execute("node.addZoneItem", json!({ "group": group, "node": end, "name": "Iterations", "kind": "float" })).is_err());
     assert!(doc.execute("node.setValue", json!({ "group": group, "node": end, "id": "items", "value": [] })).is_err());
     let more = add(&mut doc, group, "math", json!({ "Value_001": 1.0 }))["node"].as_u64().unwrap();
     link(&mut doc, group, start, "Count", more, "Value");

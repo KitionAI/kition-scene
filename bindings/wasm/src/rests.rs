@@ -1440,7 +1440,7 @@ fn nodes(rests: &mut Rests, command: &str) {
         rests.of(group, fields);
     }
     rests.nodes(&["node", "nodes", "from", "to"]);
-    if command == "node.addInput" && matches!(rests.text("type"), Some("object" | "material")) {
+    if command == "node.addInput" && matches!(rests.text("kind"), Some("object" | "material")) {
         rests.exist(&["default"]);
     }
 }

@@ -187,6 +187,6 @@ fn lattices_and_the_new_modifiers_survive_saving() {
     assert_eq!(cage["lattice"]["moved"], json!([11]));
     assert_eq!(object(&back, "Cube")["modifiers"][0]["kind"], "lattice");
     let wrapped: Vec<Value> = object(&back, "Wrapped")["modifiers"].as_array().unwrap().clone();
-    assert_eq!((wrapped[0]["type"].as_str(), wrapped[1]["mode"].as_str()), (Some("shrinkwrap"), Some("unsubdivide")));
+    assert_eq!((wrapped[0]["kind"].as_str(), wrapped[1]["mode"].as_str()), (Some("shrinkwrap"), Some("unsubdivide")));
     assert_eq!(object(&back, "Cube")["dimensions"], object(&doc, "Cube")["dimensions"]);
 }

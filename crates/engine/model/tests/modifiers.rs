@@ -165,10 +165,10 @@ fn the_evaluation_key_follows_what_the_mesh_depends_on() {
 #[test]
 fn new_kinds_check_their_ranges() {
     for (kind, bad) in [
-        ("bevel", serde_json::json!({ "type": "bevel", "width": -1.0 })),
-        ("bevel", serde_json::json!({ "type": "bevel", "segments": 0 })),
-        ("screw", serde_json::json!({ "type": "screw", "steps": 0 })),
-        ("screw", serde_json::json!({ "type": "screw", "angle": 1e9 })),
+        ("bevel", serde_json::json!({ "kind": "bevel", "width": -1.0 })),
+        ("bevel", serde_json::json!({ "kind": "bevel", "segments": 0 })),
+        ("screw", serde_json::json!({ "kind": "screw", "steps": 0 })),
+        ("screw", serde_json::json!({ "kind": "screw", "angle": 1e9 })),
     ] {
         let parsed: ModifierKind = serde_json::from_value(bad.clone()).unwrap();
         assert!(parsed.check().is_err(), "{kind}: {bad}");

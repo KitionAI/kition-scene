@@ -207,7 +207,7 @@ fn lift_group() -> Tree {
 
 /// A zone of `kind` (`repeat` or `simulation`) with `items`: its input and output nodes.
 fn zone(tree: &mut Tree, kind: &str, items: &[(&str, &str)], values: Value) -> (Id, Id) {
-    let items: Vec<Value> = items.iter().map(|(name, kind)| json!({ "name": name, "type": kind })).collect();
+    let items: Vec<Value> = items.iter().map(|(name, kind)| json!({ "name": name, "kind": kind })).collect();
     let output = tree.add(&format!("{kind}Output"), json!({ "items": items }));
     let mut values = values;
     values["output"] = json!(output);

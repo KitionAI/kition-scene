@@ -114,7 +114,7 @@ static ENTRIES: &[Entry] = &[
         s::of(vec![
             group_ref(),
             ("name", s::required(s::string("The input's name, unique in the group"))),
-            ("type", s::required(s::choice("What the input carries", &types()))),
+            ("kind", s::required(s::choice("What the input carries", &types()))),
             ("default", json!({ "type": "json", "description": "The value a modifier uses when it sets none" })),
         ])
     }),
@@ -123,7 +123,7 @@ static ENTRIES: &[Entry] = &[
         s::of(vec![
             group_ref(),
             ("name", s::required(s::string("The output's name, unique in the group (a Group node using the group gives it)"))),
-            ("type", s::required(s::choice("What the output carries", &item_types()))),
+            ("kind", s::required(s::choice("What the output carries", &item_types()))),
         ])
     }),
     ("node.removeOutput", "Remove Group Output", false, true, || s::of(vec![group_ref(), ("name", s::required(s::string("The output's name")))])),
@@ -132,7 +132,7 @@ static ENTRIES: &[Entry] = &[
             group_ref(),
             ("node", s::required(node_ref("Either node of the zone"))),
             ("name", s::required(s::string("The item's name, unique in the zone: a socket on both of its nodes"))),
-            ("type", s::required(s::choice("What the item carries", &item_types()))),
+            ("kind", s::required(s::choice("What the item carries", &item_types()))),
         ])
     }),
     ("node.removeZoneItem", "Remove Zone Item", false, true, || {
@@ -270,7 +270,7 @@ pub fn value_objects(scene: &Scene, command: &str, params: &Value) -> Vec<Id> {
         return params
             .get("default")
             .and_then(id)
-            .filter(|_| matches!(params.get("type").and_then(Value::as_str), Some("object" | "material")))
+            .filter(|_| matches!(params.get("kind").and_then(Value::as_str), Some("object" | "material")))
             .into_iter()
             .collect();
     }
@@ -802,11 +802,11 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
             let outputs = command == "node.addOutput";
             let name = params::string(params, "name")?.filter(|name| !name.trim().is_empty()).ok_or_else(|| bad("`name` is required"))?.to_owned();
             let allowed = if outputs { item_types() } else { types() };
-            let text = params::string(params, "type")?.ok_or_else(|| bad("`type` is required"))?;
-            let kind: SocketType = serde_json::from_value(json!(text))
-                .ok()
-                .filter(|_| allowed.contains(&text))
-                .ok_or_else(|| bad(format!("`type` takes one of {}", allowed.join(", "))))?;
+            let text = params::string(params, "kind")?;
+            let kind: SocketType = text
+                .filter(|text| allowed.contains(text))
+                .and_then(|text| serde_json::from_value(json!(text)).ok())
+                .ok_or_else(|| bad(format!("`kind` got {}: it is one of {}", got(text), allowed.join(", "))))?;
             let default = if outputs { Value::Null } else { params.get("default").cloned().unwrap_or(Value::Null) };
             let group = group_mut(scene, params)?;
             let what = if outputs { "outputs" } else { "inputs" };
@@ -841,11 +841,11 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
         "node.addZoneItem" => {
             let node = need_node(params, "node")?;
             let name = params::string(params, "name")?.filter(|name| !name.trim().is_empty()).ok_or_else(|| bad("`name` is required"))?.to_owned();
-            let text = params::string(params, "type")?.ok_or_else(|| bad("`type` is required"))?;
-            let kind: SocketType = serde_json::from_value(json!(text))
-                .ok()
-                .filter(|_| item_types().contains(&text))
-                .ok_or_else(|| bad(format!("`type` takes one of {}", item_types().join(", "))))?;
+            let text = params::string(params, "kind")?;
+            let kind: SocketType = text
+                .filter(|text| item_types().contains(text))
+                .and_then(|text| serde_json::from_value(json!(text)).ok())
+                .ok_or_else(|| bad(format!("`kind` got {}: it is one of {}", got(text), item_types().join(", "))))?;
             let group = group_mut(scene, params)?;
             let output = zone_output(group, node)?;
             let target = group.node_mut(output).ok_or("not-found: the zone's output")?;
@@ -881,8 +881,13 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
     }
 }
 
+/// A parameter's value as an error names it: `text`, or nothing.
+fn got(text: Option<&str>) -> String {
+    text.map_or_else(|| "nothing".to_string(), |text| format!("`{text}`"))
+}
+
 fn socket_json(node: Option<&Node>, kind: &NodeKind, socket: &node_tree::Socket) -> Value {
-    let mut value = json!({ "id": socket.id, "name": socket.name, "type": socket.kind, "default": socket.default.json() });
+    let mut value = json!({ "id": socket.id, "name": socket.name, "kind": socket.kind, "default": socket.default.json() });
     if let Some(implicit) = socket.implicit {
         put(&mut value, "implicit", json!(implicit));
     }
@@ -893,7 +898,7 @@ fn socket_json(node: Option<&Node>, kind: &NodeKind, socket: &node_tree::Socket)
         put(&mut value, "when", json!({ setting: values }));
     }
     if let Some(node) = node {
-        put(&mut value, "type", json!(node_tree::socket_type(node, kind, socket)));
+        put(&mut value, "kind", json!(node_tree::socket_type(node, kind, socket)));
     }
     value
 }
@@ -947,7 +952,7 @@ pub fn group_json(group: &NodeGroup, groups: &[NodeGroup]) -> Value {
                     let known_in: Vec<String> = kind.inputs.iter().map(|socket| socket.id.to_owned()).collect();
                     let known_out: Vec<String> = kind.outputs.iter().map(|socket| socket.id.to_owned()).collect();
                     let entry = |id: &str, kind: SocketType| {
-                        json!({ "id": id, "name": id, "type": kind, "default": defaults.get(id).cloned().unwrap_or(Value::Null), "dynamic": true })
+                        json!({ "id": id, "name": id, "kind": kind, "default": defaults.get(id).cloned().unwrap_or(Value::Null), "dynamic": true })
                     };
                     inputs.extend(group.inputs_of(node, groups).into_iter().filter(|(id, _, _)| !known_in.contains(id)).map(|(id, kind, _)| entry(&id, kind)));
                     outputs = if node.kind == "groupInput" { Vec::new() } else { outputs };

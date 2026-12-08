@@ -2,7 +2,7 @@
 export type SocketInfo = {
   id: string
   name: string
-  type: string
+  kind: string
   default?: unknown
   implicit?: string
   multi?: boolean
@@ -11,7 +11,7 @@ export type SocketInfo = {
 }
 
 /** A zone node's pair (the other node of its zone) and the items the zone carries. */
-export type ZoneInfo = { pair: number | null; items: { name: string; type: string }[] }
+export type ZoneInfo = { pair: number | null; items: { name: string; kind: string }[] }
 
 export type NodeInfo = {
   id: number
@@ -35,9 +35,9 @@ export type NodeGroupInfo = {
   name: string
   /** What the group works on: geometry (Geometry Nodes modifiers) or a render (compositing). */
   tree: 'geometry' | 'compositor' | 'shader'
-  inputs: { name: string; type: string; default: unknown }[]
+  inputs: { name: string; kind: string; default: unknown }[]
   /** The outputs beside the geometry a Group node using the group gives. */
-  outputs: { name: string; type: string }[]
+  outputs: { name: string; kind: string }[]
   nodes: NodeInfo[]
   links: LinkInfo[]
 }

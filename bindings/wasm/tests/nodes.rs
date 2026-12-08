@@ -78,7 +78,7 @@ fn group_inputs_are_the_modifiers_settings() {
     let mut doc = SceneDocument::create("Nodes.kscene", 1280, 720).unwrap();
     let made = run(&mut doc, "node.newGroup", json!({ "object": "Cube", "name": "Lift" }));
     let (input, output) = (made["input"].as_u64().unwrap(), made["output"].as_u64().unwrap());
-    run(&mut doc, "node.addInput", json!({ "group": "Lift", "name": "Height", "type": "float", "default": 1.0 }));
+    run(&mut doc, "node.addInput", json!({ "group": "Lift", "name": "Height", "kind": "float", "default": 1.0 }));
     let combine = add(&mut doc, "combineXyz", json!({}));
     let transform = add(&mut doc, "transform", json!({}));
     link(&mut doc, input, "Height", combine, "Z");

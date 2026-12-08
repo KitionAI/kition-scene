@@ -189,15 +189,20 @@ fn sample_times(prims: &[&Prim]) -> Vec<f64> {
     times
 }
 
+/// The matrix's parts, worked out in the file's double precision: the Euler angles are turned into
+/// degrees before they are rounded to the scene's `f32`, so the radians' rounding is not scaled up
+/// into the stored degrees.
 fn decompose(matrix: DMat4) -> Option<(Vec3, Vec3, Vec3)> {
-    let matrix = matrix.as_mat4();
     let (scale, rotation, translation) = matrix.to_scale_rotation_translation();
-    let rebuilt = Mat4::from_scale_rotation_translation(scale, rotation, translation);
-    let tolerance = 1e-3 * matrix.to_cols_array().iter().fold(1.0f32, |most, value| most.max(value.abs()));
+    let rebuilt = DMat4::from_scale_rotation_translation(scale, rotation, translation);
+    let tolerance = 1e-3 * matrix.to_cols_array().iter().fold(1.0f64, |most, value| most.max(value.abs()));
     if !rebuilt.abs_diff_eq(matrix, tolerance) || !scale.is_finite() || !translation.is_finite() {
         return None;
     }
-    Some((translation, kition_scene_model::scene::matrix_euler(kition_scene_model::glam::Mat3::from_quat(rotation)), scale))
+    let rotation = DQuat::from_mat3(&kition_scene_model::glam::DMat3::from_quat(rotation));
+    let (z, y, x) = rotation.to_euler(kition_scene_model::glam::EulerRot::ZYX);
+    let euler = DVec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees());
+    Some((translation.as_vec3(), euler.as_vec3(), scale.as_vec3()))
 }
 
 /// The object's display name: an exporter's saved original, else the prim's.

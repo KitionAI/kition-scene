@@ -60,8 +60,10 @@ pub fn report(scene: &Scene) -> Value {
                 }
                 ObjectData::Light(light) => {
                     entry["type"] = json!("LIGHT");
+                    // The reference reports give a spot's cone in radians; the scene stores degrees.
+                    let spot_size = f64::from(light.spot_size).to_radians();
                     entry["light"] =
-                        json!([format!("{:?}", light.kind).to_uppercase(), light.power, light.radius, light.spot_size, light.color.to_array()]);
+                        json!([format!("{:?}", light.kind).to_uppercase(), light.power, light.radius, spot_size, light.color.to_array()]);
                 }
                 ObjectData::Camera(camera) => {
                     entry["type"] = json!("CAMERA");

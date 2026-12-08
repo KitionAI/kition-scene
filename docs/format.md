@@ -320,7 +320,7 @@ tool id `` + `key`.
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
 | `animation` | list | `Channel` |  |
-| `data` | json | [`MaterialData`](#materialdata); members `metallic`, `roughness`, `transmission`, `alphaCutoff`, `ior`, `normalStrength`, `emissionStrength`, `shader` | A metallic-roughness surface. An image slot names an `Image` of the scene by the SHA-256 its `asset` holds (without `kition-asset:`). |
+| `data` | json | [`MaterialData`](#materialdata); members `metallic`, `roughness`, `transmission`, `alphaCutoff`, `ior`, `normalStrength`, `emissionStrength`, `shader` | A metallic-roughness surface. An image slot names an `Image` of the scene by the asset reference its `asset` holds (`kition-asset:<sha256>`). |
 | `key` | integer |  | optional, read-only, ≥ 1, ≤ 4294967295 |
 | `name` | string |  |  |
 
@@ -375,7 +375,7 @@ tool id `` + `key`.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `*` | any |  | required | Keyed by the socket's or setting's id (`Vertices X`, `operation`): a number, a boolean, a string or setting word, an array of numbers (a vector, a colour), an object or material key, an image's SHA-256, or a compositing curve's, colour ramp's or zone's items. |
+| `*` | any |  | required | Keyed by the socket's or setting's id (`Vertices X`, `operation`): a number, a boolean, a string or setting word, an array of numbers (a vector, a colour), an object or material key, an image's asset reference (`kition-asset:<sha256>`, an Image or Image Texture node's `Image`), or a compositing curve's, colour ramp's or zone's items. |
 
 ### `NodeGroup`
 
@@ -400,11 +400,12 @@ tool id `` + `key`.
 | `animation` | list | `Channel` |  |
 | `bones` | list | `Bone` |  |
 | `constraints` | list | `Constraint` |  |
-| `data` | json | object tagged by `type`: `mesh`, `light`, `camera`, `empty`, `armature`, `curve`, `text`, `lattice`, `surface`; members `power`, `radius`, `spotSize`, `lens`, `sensor`, `sensorHeight`, `clipStart`, `clipEnd` and 16 more | What the object is, told apart by `type` (the same word as `kind`). A mesh's geometry is the `mesh` asset, an armature's bones are its `bones` records and a text's letters its `text` field, so their data holds only `type`. |
+| `data` | json | object tagged by `kind`: `mesh`, `light`, `camera`, `empty`, `armature`, `curve`, `text`, `lattice`, `surface`; members `power`, `radius`, `spotSize`, `lens`, `sensor`, `sensorHeight`, `clipStart`, `clipEnd` and 16 more | What the object is, told apart by `kind` (the same word as the object's `kind`). A mesh's geometry is the `mesh` asset, an armature's bones are its `bones` records and a text's letters its `text` field, so their data holds only `kind`. |
 | `hair` | blob | [`kdm.AssetRef`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmassetref) | optional |
 | `hidden` | boolean |  | "hidden" |
 | `key` | integer |  | optional, read-only, ≥ 1, ≤ 4294967295 |
 | `kind` | enum | one of `mesh`, `light`, `camera`, `empty`, `armature`, `curve`, `text`, `lattice`, `surface` | read-only |
+| `lineArt` | string |  | optional |
 | `location` | json | [`Vector`](#vector) | position, Where the object is, in metres, in its parent's space. |
 | `material` | integer |  | optional, read-only, ≥ 1, ≤ 4294967295 |
 | `mesh` | blob | [`kdm.AssetRef`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmassetref) | optional |
@@ -416,7 +417,7 @@ tool id `` + `key`.
 | `parentInverse` | json | [`Matrix`](#matrix) | optional, position, The inverse of the parent's world matrix when the parent was set, so parenting does not move the object; left out when it is the identity. |
 | `particles` | list | `ParticleSystem` |  |
 | `physics` | json | [`ObjectPhysics`](#objectphysics) | optional, Rigid body, cloth, soft body, collision, force field and rigid body constraint settings. |
-| `rotation` | json | [`Vector`](#vector) | position, XYZ Euler angles in radians, X applied first. |
+| `rotation` | json | [`Vector`](#vector); in degrees | position, XYZ Euler angles, X applied first; right-handed (a positive angle turns the next axis toward the one after it). |
 | `scale` | json | [`Vector`](#vector) | position, The scale along each local axis, 1 being the object's own size. |
 | `text` | text | plain text |  |
 | `tweak` | json | [`Tweak`](#tweak); members `track`, `strip` | optional, The NLA strip being tweaked: its action's keys are the object's own until tweaking ends. |
@@ -427,7 +428,7 @@ tool id `` + `key`.
 | --- | --- | --- | --- | --- |
 | `power` | number (≥ 0) |  |  |  |
 | `radius` | number (≥ 0) |  |  |  |
-| `spotSize` | number (≥ 0.01745329238474369, ≤ 3.1415927410125732) |  |  |  |
+| `spotSize` | number (≥ 1, ≤ 180) |  |  |  |
 | `lens` | number (≥ 1, ≤ 5000) |  |  |  |
 | `sensor` | number (≥ 1, ≤ 200) |  |  |  |
 | `sensorHeight` | number (≥ 1.401298464324817e-45) |  |  |  |
@@ -452,14 +453,14 @@ tool id `` + `key`.
 
 `Object.data` variants:
 
-Told apart by `type`:
+Told apart by `kind`:
 - `mesh`: no further members
-- `light`: `kind`: one of `point`, `sun`, `spot`, `area`; `color`: [`Rgb`](#rgb); `power`: number; `radius`: number; `spotSize`: number
+- `light`: `lightKind`: one of `point`, `sun`, `spot`, `area`; `color`: [`Rgb`](#rgb); `power`: number; `radius`: number; `spotSize`: number
 - `camera`: `lens`: number; `sensor`: number; `sensorHeight`: number; `sensorFit`: one of `auto`, `horizontal`, `vertical`; `clipStart`: number; `clipEnd`: number; `orthographic`: boolean; `orthoScale`: number; `dof`: object: `enabled`, `fStop`, `focusDistance`, `focusObject`, `blades`, `rotation`, `ratio` (optional)
 - `empty`: `size`: number
 - `armature`: no further members
 - `curve`: `splines`: array of [`Spline`](#spline); `dimensions`: one of `2d`, `3d`; `fillMode`: one of `full`, `half`, `both`, `front`, `back`, `none`; `bevelDepth`: number; `bevelResolution`: integer; `extrude`: number; `offset`: number; `fillCaps`: boolean; `resolution`: integer; `bevelObject`: integer (optional); `taperObject`: integer (optional); `taperRadius`: one of `override`, `multiply`, `add` (optional)
-- `text`: `size`: number; `extrude`: number; `bevelDepth`: number; `bevelResolution`: integer; `align`: one of `left`, `center`, `right`, `justify`, `flush`; `lineSpacing`: number; `characterSpacing`: number; `wordSpacing`: number; `offsetX`: number; `offsetY`: number; `shear`: number; `resolution`: integer; `font`: string; `alignY`: one of `topBaseline`, `top`, `center`, `bottom`, `bottomBaseline` (optional); `boxWidth`: number (optional); `boxHeight`: number (optional); `boxX`: number (optional); `boxY`: number (optional); `overflow`: one of `none`, `scale`, `truncate` (optional); `followCurve`: integer (optional)
+- `text`: `fontSize`: number; `extrude`: number; `bevelDepth`: number; `bevelResolution`: integer; `align`: one of `left`, `center`, `right`, `justify`, `flush`; `lineSpacing`: number; `characterSpacing`: number; `wordSpacing`: number; `offsetX`: number; `offsetY`: number; `shear`: number; `resolution`: integer; `fontFamily`: string; `verticalAlign`: one of `topBaseline`, `top`, `center`, `bottom`, `bottomBaseline` (optional); `boxWidth`: number (optional); `boxHeight`: number (optional); `boxX`: number (optional); `boxY`: number (optional); `overflow`: one of `none`, `scale`, `truncate` (optional); `followCurve`: integer (optional)
 - `lattice`: `resolution`: [integer, integer, integer]; `points`: array of [`Vector`](#vector); `interpolation`: one of `bspline`, `linear`
 - `surface`: `patches`: array of [`Patch`](#patch); `smooth`: boolean
 
@@ -472,7 +473,7 @@ Told apart by `type`:
 | `focusDistance` | number | metres | required | How far in front of the camera is sharp. |
 | `focusObject` | integer |  |  | An object (`Object.key`) kept in focus instead. |
 | `blades` | integer |  | required | The opening's blades: 0 for round, 3 to 64 for a polygon. |
-| `rotation` | number |  | required | The blades' turn, in radians. |
+| `rotation` | number | degrees | required | The blades' turn. |
 | `ratio` | number | fraction | required | The opening's height over its width. |
 
 `Object.tweak` members:
@@ -557,7 +558,7 @@ A bone without its name and constraints (the record's `name` and `constraints`).
 | --- | --- | --- | --- | --- |
 | `head` | [`Vector`](#vector) |  | required | In metres: where the bone starts, in the armature's space at rest. |
 | `tail` | [`Vector`](#vector) |  | required | In metres: where the bone ends. |
-| `roll` | number |  | required | The turn about the bone's own axis, in radians. |
+| `roll` | number | degrees | required | The turn about the bone's own axis. |
 | `parent` | string |  |  | The parent bone's name. |
 | `connected` | boolean |  | `false` |  |
 | `deform` | boolean |  | required |  |
@@ -574,7 +575,7 @@ A bone without its name and constraints (the record's `name` and `constraints`).
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `location` | [`Vector`](#vector) |  | required | Metres. |
-| `rotation` | [`Vector`](#vector) |  | required | XYZ Euler angles in radians. |
+| `rotation` | [`Vector`](#vector) | degrees | required | XYZ Euler angles. |
 | `scale` | [`Vector`](#vector) |  | required |  |
 
 `BoneData.shape` members:
@@ -583,21 +584,21 @@ A bone without its name and constraints (the record's `name` and `constraints`).
 | --- | --- | --- | --- | --- |
 | `object` | integer |  | required | `Object.key`. |
 | `translation` | [`Vector`](#vector) |  | `[0,0,0]` | Metres. |
-| `rotation` | [`Vector`](#vector) |  | `[0,0,0]` | XYZ Euler angles in radians. |
+| `rotation` | [`Vector`](#vector) | degrees | `[0,0,0]` | XYZ Euler angles. |
 | `scale` | [`Vector`](#vector) |  | `[1,1,1]` |  |
 | `boneSize` | boolean |  | `true` |  |
 | `wire` | boolean |  | `false` |  |
 
 ### `ConstraintData`
 
-A constraint without its name (the record's `name`), told apart by `type`. Angles are in radians.
+A constraint without its name (the record's `name`), told apart by `kind`. Angles are in degrees.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `enabled` | boolean |  | required |  |
 | `influence` | number | fraction | required |  |
 
-Told apart by `type`:
+Told apart by `kind`:
 
 - `trackTo`: `target`: [`Target`](#target) (optional); `trackAxis`: [`TrackAxis`](#trackaxis); `upAxis`: one of `x`, `y`, `z`
 - `dampedTrack`: `target`: [`Target`](#target) (optional); `trackAxis`: [`TrackAxis`](#trackaxis)
@@ -628,7 +629,7 @@ Told apart by `type`:
 | `co` | [`Vector`](#vector) |  | required | Metres. |
 | `weight` | number |  | `1` |  |
 | `radius` | number |  | `1` |  |
-| `tilt` | number |  | `0` | Radians. |
+| `tilt` | number | degrees | `0` |  |
 
 ### `Driver`
 
@@ -640,13 +641,13 @@ Told apart by `type`:
 
 ### `DriverVariable`
 
-A driver's variable, told apart by `type`.
+A driver's variable, told apart by `kind`.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `name` | string |  | required |  |
 
-Told apart by `type`:
+Told apart by `kind`:
 
 - `singleProperty`: `target`: integer (optional); `property`: [`AnimatedProperty`](#animatedproperty); `index`: integer; `path`: string (optional)
 - `transform`: `target`: [`Target`](#target) (optional); `channel`: [`TransformChannel`](#transformchannel); `axis`: integer; `space`: one of `world`, `transform`, `local`
@@ -673,7 +674,7 @@ Value: one of `hold`, `holdForward`, `nothing`.
 
 ### `FModifier`
 
-An F-curve modifier, told apart by `type`.
+An F-curve modifier, told apart by `kind`. Angles are stored in degrees; animation evaluation computes in radians, so on a rotation channel a modifier's values (coefficients, amplitude, offsets, limits, strength) are radians.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -681,7 +682,7 @@ An F-curve modifier, told apart by `type`.
 | `influence` | number | fraction |  | Scales the modifier's effect; left out: full. |
 | `range` | [`FrameRange`](#framerange) |  |  | Limits the modifier to a frame range; left out: everywhere. |
 
-Told apart by `type`:
+Told apart by `kind`:
 
 - `generator`: `mode`: one of `expanded`, `factorized`; `coefficients`: array of number; `additive`: boolean
 - `function`: `function`: one of `sin`, `cos`, `tan`, `sqrt`, `ln`, `sinc`; `amplitude`: number; `phaseMultiplier`: number; `phaseOffset`: number; `valueOffset`: number; `additive`: boolean
@@ -695,7 +696,7 @@ Told apart by `type`:
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `frame` | number |  | required |  |
+| `frame` | number | [`frame`](#domain-units) | required |  |
 | `min` | number |  | required |  |
 | `max` | number |  | required |  |
 
@@ -703,17 +704,17 @@ Told apart by `type`:
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `start` | number |  | required | A frame. |
-| `end` | number |  | required | A frame. |
-| `blendIn` | number |  | required | Frames. |
-| `blendOut` | number |  | required | Frames. |
+| `start` | number | [`frame`](#domain-units) | required | A frame. |
+| `end` | number | [`frame`](#domain-units) | required | A frame. |
+| `blendIn` | number | [`frame`](#domain-units) | required | Frames. |
+| `blendOut` | number | [`frame`](#domain-units) | required | Frames. |
 
 ### `GroupSocket`
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `name` | string |  | required |  |
-| `type` | one of `geometry`, `float`, `int`, `bool`, `vector`, `rotation`, `object`, `material`, `string`, `color`, `curves`, `ramp` and 2 more |  | required |  |
+| `kind` | one of `geometry`, `float`, `int`, `bool`, `vector`, `rotation`, `object`, `material`, `string`, `color`, `curves`, `ramp` and 2 more |  | required |  |
 | `default` | any |  |  | The value a modifier or a Group node uses when it sets none; left out for an output and a socket without one. |
 
 ### `HandleType`
@@ -724,8 +725,8 @@ Value: one of `free`, `aligned`, `vector`, `auto`.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `frame` | number |  | required | The frame, on the timeline's frames. |
-| `value` | number |  | required | The property's value, in its unit (metres, radians, a fraction). |
+| `frame` | number | [`frame`](#domain-units) | required | The frame, on the timeline's frames. |
+| `value` | number |  | required | The property's value, in its unit (metres, degrees, a fraction). |
 | `interpolation` | one of `bezier`, `linear`, `constant` |  | required | How the curve runs to the next key. |
 
 ### `KeyingPath`
@@ -753,9 +754,9 @@ Value: one of `free`, `aligned`, `vector`, `auto`.
 | `roughness` | number (≥ 0, ≤ 1) | fraction | required |  |
 | `emission` | [`Rgb`](#rgb) |  | required | The emitted colour, linear. |
 | `emissionStrength` | number (≥ 0) |  | required |  |
-| `baseColorTexture` | string |  |  | The base colour image (sRGB), multiplied by `baseColor`. |
-| `metallicRoughnessTexture` | string |  |  | Roughness in the green channel and metallic in the blue one, multiplying `roughness` and `metallic`. |
-| `normalTexture` | string |  |  | A tangent-space normal map. |
+| `baseColorTexture` | string |  |  | The base colour image (sRGB), multiplied by `baseColor`: an `Image` of the scene by its asset reference (`kition-asset:<sha256>`). |
+| `metallicRoughnessTexture` | string |  |  | Roughness in the green channel and metallic in the blue one, multiplying `roughness` and `metallic`: an `Image` of the scene by its asset reference. |
+| `normalTexture` | string |  |  | A tangent-space normal map: an `Image` of the scene by its asset reference. |
 | `normalStrength` | number (≥ -10, ≤ 10) |  | `1` | How strongly the normal map bends the surface. |
 | `transmission` | number (≥ 0, ≤ 1) | fraction | `0` | How much light passes through the surface. |
 | `ior` | number (≥ 1, ≤ 10) |  | `1.5` | The index of refraction. |
@@ -771,13 +772,13 @@ Value: [number, number, number, number, number, number, number, number, number, 
 
 ### `ModifierData`
 
-A modifier without its name (the record's `name`), told apart by `type`. Angles are in radians.
+A modifier without its name (the record's `name`), told apart by `kind`. Angles are in degrees.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `enabled` | boolean |  | required | Shown in the viewport and renders. |
 
-Told apart by `type`:
+Told apart by `kind`:
 
 - `mirror`: `axes`: [`Axes`](#axes); `merge`: boolean; `mergeThreshold`: number
 - `array`: `count`: integer; `relativeOffset`: [`Vector`](#vector); `constantOffset`: [`Vector`](#vector); `merge`: boolean
@@ -787,13 +788,13 @@ Told apart by `type`:
 - `weld`: `distance`: number
 - `smooth`: `factor`: number; `iterations`: integer
 - `bevel`: `width`: number; `segments`: integer; `angleLimit`: number
-- `boolean`: `operation`: one of `difference`, `union`, `intersect`; `object`: integer (optional)
-- `armature`: `object`: integer (optional); `preserveVolume`: boolean (optional); `vertexGroups`: boolean (optional); `envelopes`: boolean (optional); `vertexGroup`: string (optional); `invertVertexGroup`: boolean (optional); `multiModifier`: boolean (optional)
+- `boolean`: `operation`: one of `difference`, `union`, `intersect`; `operand`: integer (optional)
+- `armature`: `operand`: integer (optional); `preserveVolume`: boolean (optional); `vertexGroups`: boolean (optional); `envelopes`: boolean (optional); `vertexGroup`: string (optional); `invertVertexGroup`: boolean (optional); `multiModifier`: boolean (optional)
 - `screw`: `steps`: integer; `angle`: number; `screwOffset`: number; `axis`: one of `x`, `y`, `z`
 - `displace`: `strength`: number; `midLevel`: number; `direction`: one of `normal`, `x`, `y`, `z`; `noiseScale`: number; `image`: string (optional); `coordinates`: one of `local`, `global`, `uv`
 - `decimate`: `mode`: one of `collapse`, `unsubdivide`, `planar`; `ratio`: number; `iterations`: integer; `angleLimit`: number
-- `shrinkwrap`: `object`: integer (optional); `wrapMethod`: one of `nearestSurface`, `project`, `nearestVertex`; `offset`: number; `positive`: boolean; `negative`: boolean
-- `lattice`: `object`: integer (optional); `strength`: number
+- `shrinkwrap`: `operand`: integer (optional); `wrapMethod`: one of `nearestSurface`, `project`, `nearestVertex`; `offset`: number; `positive`: boolean; `negative`: boolean
+- `lattice`: `operand`: integer (optional); `strength`: number
 - `wireframe`: `thickness`: number; `offset`: number
 - `simpleDeform`: `mode`: one of `twist`, `bend`, `taper`, `stretch`; `axis`: one of `x`, `y`, `z`; `angle`: number; `factor`: number; `limits`: [number, number]
 - `geometryNodes`: `group`: integer (optional); `inputs`: object of any (optional)
@@ -814,14 +815,14 @@ Told apart by `type`:
 | `kind` | one of `action`, `transition`, `meta` |  | `"action"` |  |
 | `children` | array of [`NlaStripValue`](#nlastripvalue) |  |  | A meta strip's strips. |
 | `action` | string |  | required | The action played (`Action.name`). |
-| `start` | number |  | required | The scene frame the strip starts at. |
-| `actionStart` | number |  | required | The first of the action's frames the strip plays. |
-| `actionEnd` | number |  | required | The last of the action's frames the strip plays. |
+| `start` | number | [`frame`](#domain-units) | required | The scene frame the strip starts at. |
+| `actionStart` | number | [`frame`](#domain-units) | required | The first of the action's frames the strip plays. |
+| `actionEnd` | number | [`frame`](#domain-units) | required | The last of the action's frames the strip plays. |
 | `scale` | number |  | `1` |  |
 | `repeat` | number |  | `1` |  |
 | `reversed` | boolean |  | `false` |  |
-| `blendIn` | number |  | `0` | Frames. |
-| `blendOut` | number |  | `0` | Frames. |
+| `blendIn` | number | [`frame`](#domain-units) | `0` | Frames. |
+| `blendOut` | number | [`frame`](#domain-units) | `0` | Frames. |
 | `autoBlend` | boolean |  | `false` |  |
 | `extrapolation` | [`Extrapolation`](#extrapolation) |  | `"hold"` |  |
 | `blend` | [`BlendType`](#blendtype) |  | `"replace"` |  |
@@ -855,8 +856,8 @@ Told apart by `type`:
 | `margin` | number | metres | required |  |
 | `deactivation` | boolean |  | required |  |
 | `startDeactivated` | boolean |  | required |  |
-| `deactivateLinear` | number |  | required | Metres per second. |
-| `deactivateAngular` | number |  | required | Radians per second. |
+| `deactivateLinear` | number | [`mPerSecond`](#domain-units) | required | Metres per second. |
+| `deactivateAngular` | number | [`degPerSecond`](#domain-units) | required |  |
 
 `ObjectPhysics.cloth` members:
 
@@ -897,8 +898,8 @@ Told apart by `type`:
 | `bending` | number |  | required |  |
 | `selfCollision` | boolean |  | required |  |
 | `ballSize` | number | fraction | required |  |
-| `frameStart` | integer |  | required |  |
-| `frameEnd` | integer |  | required |  |
+| `frameStart` | integer | [`frame`](#domain-units) | required |  |
+| `frameEnd` | integer | [`frame`](#domain-units) | required |  |
 
 `ObjectPhysics.collision` members:
 
@@ -934,17 +935,17 @@ Told apart by `type`:
 | `disableCollisions` | boolean |  | required |  |
 | `breakable` | boolean |  | required |  |
 | `breakingThreshold` | number |  | required | An impulse in newton seconds. |
-| `angleLimit` | [number, number] |  |  | Hinge: lower and upper turn about Z, in radians. |
+| `angleLimit` | [number, number] | degrees |  | Hinge: lower and upper turn about Z. |
 | `distanceLimit` | [number, number] |  |  | Slider: lower and upper slide along X. |
 | `linearLimits` | [`AxisRanges`](#axisranges) |  |  | Generic spring: the range each axis moves in, in metres. |
-| `angularLimits` | [`AxisRanges`](#axisranges) |  |  | Generic spring: the range each axis turns in, in radians. |
+| `angularLimits` | [`AxisRanges`](#axisranges) | degrees |  | Generic spring: the range each axis turns in. |
 | `linearSprings` | [`AxisValues`](#axisvalues) |  |  | Generic spring: a spring's stiffness along each axis, in newtons per metre. |
 | `angularSprings` | [`AxisValues`](#axisvalues) |  |  | Generic spring: a spring's stiffness about each axis, in newton metres per radian. |
 | `springDamping` | number |  | required |  |
 | `linearMotor` | boolean |  | required |  |
 | `angularMotor` | boolean |  | required |  |
-| `linearTargetVelocity` | number |  | required | Metres per second. |
-| `angularTargetVelocity` | number |  | required | Radians per second. |
+| `linearTargetVelocity` | number | [`mPerSecond`](#domain-units) | required | Metres per second. |
+| `angularTargetVelocity` | number | [`degPerSecond`](#domain-units) | required |  |
 | `linearMaxImpulse` | number |  | required |  |
 | `angularMaxImpulse` | number |  | required |  |
 
@@ -959,9 +960,9 @@ A particle system without its name (the record's `name`). Velocities in metres p
 | `boids` | object: `airSpeedMax`, `airAccMax`, `airAngularMax`, `airPersonalSpace`, `rules` |  | required |  |
 | `seed` | integer |  | required |  |
 | `count` | integer |  | required |  |
-| `frameStart` | number |  | required |  |
-| `frameEnd` | number |  | required |  |
-| `lifetime` | number |  | required | Frames a particle lives. |
+| `frameStart` | number | [`frame`](#domain-units) | required |  |
+| `frameEnd` | number | [`frame`](#domain-units) | required |  |
+| `lifetime` | number | [`frame`](#domain-units) | required | Frames a particle lives. |
 | `lifetimeRandom` | number | fraction | required |  |
 | `emitFrom` | one of `faces`, `verts`, `volume` |  | required |  |
 | `distribution` | one of `jittered`, `random` |  | required |  |
@@ -970,7 +971,7 @@ A particle system without its name (the record's `name`). Velocities in metres p
 | `randomVelocity` | number |  | required |  |
 | `gravity` | number | fraction | required | How strongly the scene's gravity pulls. |
 | `drag` | number | fraction | required | The share of speed lost per second. |
-| `timestep` | number |  | required | Seconds of simulation per frame. |
+| `timestep` | number | [`s`](#domain-units) | required | Simulated time per frame. |
 | `colliders` | array of integer |  |  | Objects particles bounce off (`Object.key`). |
 | `bounce` | number | fraction | required |  |
 | `dieOnCollision` | boolean |  | required |  |
@@ -992,7 +993,7 @@ A particle system without its name (the record's `name`). Velocities in metres p
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `airSpeedMax` | number |  | required | Metres per second. |
+| `airSpeedMax` | number | [`mPerSecond`](#domain-units) | required | Metres per second. |
 | `airAccMax` | number | fraction | required |  |
 | `airAngularMax` | number | fraction | required |  |
 | `airPersonalSpace` | number |  | required |  |
@@ -1035,8 +1036,8 @@ One NURBS patch of a surface.
 | `substeps` | integer (≥ 1, ≤ 100, multiple of 1) |  | required | Solver steps per frame. |
 | `iterations` | integer (≥ 1, ≤ 100, multiple of 1) |  | required | Constraint solver iterations per step. |
 | `timeScale` | number (≥ 0, ≤ 100) | fraction | required | How fast simulated time runs against the timeline. |
-| `frameStart` | integer (≥ -2147483648, ≤ 2147483647, multiple of 1) |  | required | The first frame the bake covers. |
-| `frameEnd` | integer (≥ -2147483648, ≤ 2147483647, multiple of 1) |  | required | The last frame the bake covers. |
+| `frameStart` | integer (≥ -2147483648, ≤ 2147483647, multiple of 1) | [`frame`](#domain-units) | required | The first frame the bake covers. |
+| `frameEnd` | integer (≥ -2147483648, ≤ 2147483647, multiple of 1) | [`frame`](#domain-units) | required | The last frame the bake covers. |
 
 ### `RenderSettings`
 
@@ -1056,7 +1057,7 @@ One NURBS patch of a surface.
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `enabled` | boolean |  | required |  |
-| `shutter` | number |  | required | How long the shutter is open, in frames. |
+| `shutter` | number | [`frame`](#domain-units) | required | How long the shutter is open, in frames. |
 | `position` | one of `center`, `start`, `end` |  | required | Where the shutter's opening sits around the frame. |
 
 `RenderSettings.ambientOcclusion` members:
@@ -1071,8 +1072,8 @@ One NURBS patch of a surface.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `view` | one of `standard`, `agx`, `khronos-pbr-neutral` |  | required | The view transform. |
-| `look` | one of `none`, `punchy`, `greyscale`, `high-contrast`, `low-contrast` |  | required | The grade after the view transform. |
+| `view` | one of `standard`, `agx`, `khronosPbrNeutral` |  | required | The view transform. |
+| `look` | one of `none`, `punchy`, `greyscale`, `highContrast`, `lowContrast` |  | required | The grade after the view transform. |
 | `exposure` | number |  | required | Stops: light is scaled by 2 to this power. |
 
 ### `Rgb`
@@ -1095,15 +1096,15 @@ Value: one of `world`, `local`, `pose`, `localWithParent`.
 
 ### `Spline`
 
-One spline of a curve, told apart by `type`; points in the curve's own space, in metres.
+One spline of a curve, told apart by `kind`; points in the curve's own space, in metres.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `cyclic` | boolean |  | required |  |
 
-Told apart by `type`:
+Told apart by `kind`:
 
-- `bezier`: `points`: array of object: `co`, `left`, `right`, `leftType`, `rightType`, `radius`, `tilt`; `resolution`: integer
+- `bezier`: `points`: array of object: `co`, `left`, `right`, `leftKind`, `rightKind`, `radius`, `tilt`; `resolution`: integer
 - `poly`: `points`: array of [`ControlPoint`](#controlpoint)
 - `nurbs`: `points`: array of [`ControlPoint`](#controlpoint); `order`: integer; `endpoint`: boolean; `resolution`: integer
 
@@ -1114,10 +1115,10 @@ Told apart by `type`:
 | `co` | [`Vector`](#vector) |  | required | Metres. |
 | `left` | [`Vector`](#vector) |  | required | Metres. |
 | `right` | [`Vector`](#vector) |  | required | Metres. |
-| `leftType` | [`HandleType`](#handletype) |  | required |  |
-| `rightType` | [`HandleType`](#handletype) |  | required |  |
+| `leftKind` | [`HandleType`](#handletype) |  | required |  |
+| `rightKind` | [`HandleType`](#handletype) |  | required |  |
 | `radius` | number |  | `1` | Scales the bevel at this point. |
-| `tilt` | number |  | `0` | Radians. |
+| `tilt` | number | degrees | `0` |  |
 
 ### `Target`
 
@@ -1132,8 +1133,8 @@ An object, or a bone of an armature object.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `start` | integer (≥ -1048574, ≤ 1048574, multiple of 1) |  | required | The first frame. |
-| `end` | integer (≥ -1048574, ≤ 1048574, multiple of 1) |  | required | The last frame. |
+| `start` | integer (≥ -1048574, ≤ 1048574, multiple of 1) | [`frame`](#domain-units) | required | The first frame. |
+| `end` | integer (≥ -1048574, ≤ 1048574, multiple of 1) | [`frame`](#domain-units) | required | The last frame. |
 | `fps` | number (≥ 1.401298464324817e-45, ≤ 1000) |  | required | Frames per second. |
 
 ### `TrackAxis`
@@ -1166,9 +1167,22 @@ Value: [number, number, number].
 | --- | --- | --- | --- | --- |
 | `color` | [`Rgb`](#rgb) |  | required | The background colour, linear. |
 | `strength` | number (≥ 0) |  | required | How strongly the colour (or the image) lights the scene. |
-| `image` | string |  |  | An equirectangular image the world shows and lights with instead of its colour: the SHA-256 of an `Image` of the scene (its `asset` without `kition-asset:`). |
-| `rotation` | number |  | `0` | The image's turn about the up axis, in radians. |
+| `image` | string |  |  | An equirectangular image the world shows and lights with instead of its colour: an `Image` of the scene by its asset reference (`kition-asset:<sha256>`, its `asset`). |
+| `rotation` | number | degrees | `0` | The image's turn about the up axis. |
 | `volume` | integer (≥ 1, ≤ 4294967295, multiple of 1) |  |  | A shader node group (`NodeGroup.key`) whose Material Output's volume fills the space between surfaces. |
+
+## Domain units
+
+The units of the kit's domain the schema declares (`units`), beside KitModel M29's; a `unit` names one of them:
+
+| Unit | What it is |
+| --- | --- |
+| `degPerSecond` | degrees per second (an angular speed) |
+| `frame` | frames of the scene's timeline: a frame number, or a count or span of frames |
+| `hz` | per second (a frequency or a rate) |
+| `mPerSecond` | metres per second (a speed) |
+| `mm` | millimetres (a camera's focal length and sensor size) |
+| `s` | seconds (simulation and motion times, as physics and camera motion state them) |
 
 ## Shared types
 

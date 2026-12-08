@@ -37,7 +37,7 @@ export function FieldBlock({ object, field }: { object: SceneObject; field: Fiel
   return (
     <Card title={t('physicsField')} testId="scene-field" onRemove={() => run('physics.field.remove', { objects: [object.id] })}>
       <Row label={t('physicsType')}>
-        <Choice label={t('physicsType')} quiet value={field.kind} disabled={readOnly} choices={FIELD_KINDS.map((kind) => [kind, t(`field_${kind}`)] as const)} onChange={(type) => set({ type })} testId="scene-field-type" />
+        <Choice label={t('physicsType')} quiet value={field.kind} disabled={readOnly} choices={FIELD_KINDS.map((kind) => [kind, t(`field_${kind}`)] as const)} onChange={(kind) => set({ kind })} testId="scene-field-type" />
       </Row>
       {field.kind === 'drag' ? (
         <>
@@ -104,7 +104,7 @@ export function ConstraintBlock({ object, constraint, info }: { object: SceneObj
   return (
     <Card title={t('physicsConstraint')} testId="scene-constraint" onRemove={() => run('physics.constraint.remove', { objects: [object.id] })}>
       <Row label={t('physicsType')}>
-        <Choice label={t('physicsType')} quiet value={constraint.kind} disabled={readOnly} choices={JOINT_KINDS.map((kind) => [kind, t(`joint_${kind}`)] as const)} onChange={(type) => set({ type })} testId="scene-constraint-type" />
+        <Choice label={t('physicsType')} quiet value={constraint.kind} disabled={readOnly} choices={JOINT_KINDS.map((kind) => [kind, t(`joint_${kind}`)] as const)} onChange={(kind) => set({ kind })} testId="scene-constraint-type" />
       </Row>
       {pick('object1', t('physicsFirst'))}
       {pick('object2', t('physicsSecond'))}

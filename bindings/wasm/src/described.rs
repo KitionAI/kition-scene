@@ -546,7 +546,7 @@ fn describe(id: &str) -> &'static str {
         "curve.extrude" => "Extrudes new points from the selected curve end points by `offset`.",
         "curve.subdivide" => "Subdivides the segments between selected curve points.",
         "curve.toggleCyclic" => "Opens or closes the selected splines.",
-        "curve.setHandleType" => "Sets the selected points' handle type (auto, vector, aligned, free).",
+        "curve.setHandleType" => "Sets the selected points' handles' `kind` (auto, vector, aligned, free).",
         "curve.deletePoints" => "Deletes the selected curve points.",
         "text.insert" => "Types `text` at the caret of text object `object` in text edit mode.",
         "text.delete" => "Deletes `count` characters backward (or forward) from the caret in text edit mode.",
@@ -588,7 +588,7 @@ fn describe(id: &str) -> &'static str {
         }
         "physics.constraint.set" => "Changes a rigid body constraint's settings.",
         "physics.constraint.remove" => "Removes rigid body constraints from `objects` (names or ids; the selection without it).",
-        "physics.constraint.connect" => "Connects `objects` (names or ids; the selection without it) pairwise with rigid body constraints of `type`.",
+        "physics.constraint.connect" => "Connects `objects` (names or ids; the selection without it) pairwise with rigid body constraints of `kind`.",
         "physics.bake" => {
             "Bakes the physics simulation over the frame range; answers the cache state. Without anything simulated it fails. Nonfinite cloth/soft-body motion fails explicitly, discards the derived cache and stops automatic baking until Bake is requested again."
         }

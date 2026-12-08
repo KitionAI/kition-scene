@@ -387,7 +387,7 @@ The solver bounds each drive's accumulated impulse per substep by the maximum im
 multiplied by the substep duration. Solver iterations cannot multiply
 that bound. The settings extend the existing object physics JSON register (no new KDM
 field), survive undo and saved files, and invalidate a derived bake when edited. Commands
-`physics.constraint.add`, `.set`, and `.connect` accept `type: "motor"`; `.add` and `.set` also
+`physics.constraint.add`, `.set`, and `.connect` accept `kind: "motor"`; `.add` and `.set` also
 accept `linearMotor`, `angularMotor`, `linearTargetVelocity`, `angularTargetVelocity`,
 `linearMaxImpulse`, and `angularMaxImpulse`. The English and Chinese Physics panels expose
 these settings with the shared controls.

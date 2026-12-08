@@ -1398,8 +1398,8 @@
                   "co": { "type": "Vector", "description": "Metres." },
                   "left": { "type": "Vector", "description": "Metres." },
                   "right": { "type": "Vector", "description": "Metres." },
-                  "leftType": { "type": "HandleType" },
-                  "rightType": { "type": "HandleType" },
+                  "leftKind": { "type": "HandleType" },
+                  "rightKind": { "type": "HandleType" },
                   "radius": { "kind": "number", "default": 1, "description": "Scales the bevel at this point." },
                   "tilt": { "kind": "number", "default": 0, "unit": "deg" }
                 }

@@ -335,7 +335,7 @@ const CURVE_EDIT: &[Row] = &[
     r("curve.extrude", r##"{}"##, "mode", &[("$Path", "data", "-")]),
     r("curve.subdivide", r##"{}"##, "mode", &[("$Path", "data", "-")]),
     r("curve.toggleCyclic", r##"{}"##, "mode", &[("$Path", "data", "-")]),
-    r("curve.setHandleType", r##"{"type": "vector"}"##, "mode", &[("$Path", "data", "-")]),
+    r("curve.setHandleType", r##"{"kind": "vector"}"##, "mode", &[("$Path", "data", "-")]),
     r("curve.deletePoints", r##"{}"##, "mode", &[("$Path", "data", "-")]),
     r("curve.set", r##"{"resolution": 6}"##, "mode", &[("$Path", "data", "-")]),
     r("curve.setSplines", r##"{"splines": [{"kind": "poly", "points": [[0, 0, 0], [1, 0, 0]]}]}"##, "mode", &[("$Path", "data", "-")]),
@@ -2262,7 +2262,7 @@ const ROWS: &[Row] = &[
     r("curve.extrude", r##"{"offset": [1, 0, 0]}"##, "mode", &[]),
     r("curve.subdivide", r##"{}"##, "mode", &[]),
     r("curve.toggleCyclic", r##"{}"##, "mode", &[]),
-    r("curve.setHandleType", r##"{"type": "vector"}"##, "mode", &[]),
+    r("curve.setHandleType", r##"{"kind": "vector"}"##, "mode", &[]),
     r("curve.deletePoints", r##"{}"##, "mode", &[]),
     // text.insert: `object` id-or-name, else the edited text, else the active text; types at the session's caret when the text
     // edit session is on that same text, else appends at the end of the body.
@@ -2677,11 +2677,11 @@ const ROWS: &[Row] = &[
     r("physics.world.set", r##"{"gravity": [0, 0, -5], "substeps": 20}"##, "", &[("scene", "physics", "-")]),
     // physics.rigidBody.add: objects = id-or-name, else the selection; creates or merges into target.physics.rigidBody (mesh-only kind check refuses only); reads only target.physics; position-free
     // was: {$Cube */*}
-    r("physics.rigidBody.add", r##"{"objects": ["$Cube"], "type": "active", "mass": 2}"##, "", &[("$Cube", "physics", "-")]),
+    r("physics.rigidBody.add", r##"{"objects": ["$Cube"], "kind": "active", "mass": 2}"##, "", &[("$Cube", "physics", "-")]),
     // was: {}
-    r("physics.rigidBody.add", r##"{"type": "active", "mass": 2}"##, "selection", &[("$Cube", "physics", "-")]),
+    r("physics.rigidBody.add", r##"{"kind": "active", "mass": 2}"##, "selection", &[("$Cube", "physics", "-")]),
     // was: {$Cube */*}
-    r("physics.rigidBody.add", r##"{"objects": ["Cube"], "type": "active", "mass": 2}"##, "", &[("$Cube", "name,physics", "-")]),
+    r("physics.rigidBody.add", r##"{"objects": ["Cube"], "kind": "active", "mass": 2}"##, "", &[("$Cube", "name,physics", "-")]),
     // physics.rigidBody.set: objects = id-or-name, else the selection; merges into the existing target.physics.rigidBody (missing -> not-found); reads only target.physics; position-free
     // was: {$Cube */*}
     r("physics.rigidBody.set", r##"{"objects": ["$Cube"], "mass": 2}"##, "", &[("$Cube", "physics", "-")]),
@@ -2754,11 +2754,11 @@ const ROWS: &[Row] = &[
     r("physics.collision.remove", r##"{"objects": ["Cube"]}"##, "", &[("$Cube", "name,physics", "-")]),
     // physics.field.add: objects = id-or-name, else the selection; creates or merges target.physics.field; any object kind; reads only target.physics; position-free
     // was: {$Cube */*}
-    r("physics.field.add", r##"{"objects": ["$Cube"], "type": "wind", "strength": 2}"##, "", &[("$Cube", "physics", "-")]),
+    r("physics.field.add", r##"{"objects": ["$Cube"], "kind": "wind", "strength": 2}"##, "", &[("$Cube", "physics", "-")]),
     // was: {}
-    r("physics.field.add", r##"{"type": "wind", "strength": 2}"##, "selection", &[("$Cube", "physics", "-")]),
+    r("physics.field.add", r##"{"kind": "wind", "strength": 2}"##, "selection", &[("$Cube", "physics", "-")]),
     // was: {$Cube */*}
-    r("physics.field.add", r##"{"objects": ["Cube"], "type": "wind", "strength": 2}"##, "", &[("$Cube", "name,physics", "-")]),
+    r("physics.field.add", r##"{"objects": ["Cube"], "kind": "wind", "strength": 2}"##, "", &[("$Cube", "name,physics", "-")]),
     // physics.field.set: objects = id-or-name, else the selection; merges into the existing target.physics.field; reads only target.physics; position-free
     // was: {$Cube */*}
     r("physics.field.set", r##"{"objects": ["$Cube"], "strength": 2}"##, "", &[("$Cube", "physics", "-")]),
@@ -2784,26 +2784,26 @@ const ROWS: &[Row] = &[
     // was: {$Ball */*, $Cube */*, $Rig */*}
     r(
         "physics.constraint.add",
-        r##"{"objects": ["$Rig"], "type": "hinge", "object1": "$Cube", "object2": "$Ball"}"##,
+        r##"{"objects": ["$Rig"], "kind": "hinge", "object1": "$Cube", "object2": "$Ball"}"##,
         "",
         &[("$Rig", "physics", "-"), ("$Cube", "-", "-"), ("$Ball", "-", "-")],
     ),
     // was: {$Ball */*, $Child */*}
     r(
         "physics.constraint.add",
-        r##"{"type": "hinge", "object1": "$Ball", "object2": "$Child"}"##,
+        r##"{"kind": "hinge", "object1": "$Ball", "object2": "$Child"}"##,
         "selection",
         &[("$Cube", "physics", "-"), ("$Ball", "-", "-"), ("$Child", "-", "-")],
     ),
     // was: {$Ball */*, $Cube */*, $Rig */*}
     r(
         "physics.constraint.add",
-        r##"{"objects": ["Rig"], "type": "hinge", "object1": "Cube", "object2": "Ball"}"##,
+        r##"{"objects": ["Rig"], "kind": "hinge", "object1": "Cube", "object2": "Ball"}"##,
         "",
         &[("$Rig", "name,physics", "-"), ("$Cube", "name", "-"), ("$Ball", "name", "-")],
     ),
     // was: {$Rig */*}
-    r("physics.constraint.add", r##"{"objects": ["$Rig"], "type": "hinge"}"##, "", &[("$Rig", "physics", "-")]),
+    r("physics.constraint.add", r##"{"objects": ["$Rig"], "kind": "hinge"}"##, "", &[("$Rig", "physics", "-")]),
     // physics.constraint.set: objects = id-or-name, else the selection (the constraint's owner; merges into target.physics.rigidConstraint); object1/object2 = other objects by id or name, any kind, existence only (they are not checked for a rigid body); position-free
     // was: {$Ball */*, $Cube */*, $Rig */*}
     r(
@@ -2829,13 +2829,13 @@ const ROWS: &[Row] = &[
     // was: {$Rig */*}
     r("physics.constraint.set", r##"{"objects": ["$Rig"], "enabled": false}"##, "", &[("$Rig", "physics", "-")]),
     // physics.field.new: appends a new Empty with a field; location defaults to the origin (not the 3D cursor); the name is made unique (not held); reads no stored fact; sets the selection (write, not read)
-    r("physics.field.new", r##"{"type": "wind", "strength": 2, "location": [0, 0, 1], "name": "Wind"}"##, "", &[]),
+    r("physics.field.new", r##"{"kind": "wind", "strength": 2, "location": [0, 0, 1], "name": "Wind"}"##, "", &[]),
     r("physics.field.new", r##"{}"##, "", &[]),
     // physics.constraint.connect: objects = id-or-name list in order, else the selection in stored order; keeps those with physics.rigidBody (silently drops others); each new Empty sits at the midpoint of the two bodies' WORLD origins (world_matrix: ancestors and constraints; with a current bake, the baked pose at the current frame - no bake in the fixture, so no `time`)
     // was: {$Ball */*, $Cube */*}
     r(
         "physics.constraint.connect",
-        r##"{"objects": ["$Cube", "$Ball"], "type": "fixed"}"##,
+        r##"{"objects": ["$Cube", "$Ball"], "kind": "fixed"}"##,
         "",
         &[("$Cube", "constraints,physics", "*"), ("$Ball", "constraints,physics", "*")],
     ),

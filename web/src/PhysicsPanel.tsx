@@ -47,7 +47,7 @@ function RigidBodyBlock({ object, body }: { object: SceneObject; body: RigidBody
             ['active', t('physicsActive')],
             ['passive', t('physicsPassive')],
           ]}
-          onChange={(kind) => set({ type: kind })}
+          onChange={(kind) => set({ kind })}
           testId="scene-rigid-type"
         />
       </Row>

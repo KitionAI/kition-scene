@@ -83,8 +83,8 @@ fn curve_edit_mode_extrudes_subdivides_and_deletes_points() {
     run(&mut doc, "curve.toggleCyclic", json!({}));
     assert_eq!(object(&doc, "BezierCurve")["curve"]["splines"][0]["cyclic"], true);
     run(&mut doc, "curve.select", json!({ "points": [0, 1] }));
-    run(&mut doc, "curve.setHandleType", json!({ "type": "vector" }));
-    assert_eq!(object(&doc, "BezierCurve")["curve"]["splines"][0]["points"][0]["leftType"], "vector");
+    run(&mut doc, "curve.setHandleType", json!({ "kind": "vector" }));
+    assert_eq!(object(&doc, "BezierCurve")["curve"]["splines"][0]["points"][0]["leftKind"], "vector");
     // Delete takes points in edit mode, not the object.
     run(&mut doc, "edit.delete", json!({}));
     assert_eq!(object(&doc, "BezierCurve")["curve"]["splines"][0]["points"].as_array().unwrap().len(), 3);

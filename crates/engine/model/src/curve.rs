@@ -46,9 +46,11 @@ pub struct BezierPoint {
     pub co: Vec3,
     pub left: Vec3,
     pub right: Vec3,
-    #[serde(default)]
+    /// The left handle's kind (stored as `leftKind`).
+    #[serde(default, rename = "leftKind")]
     pub left_type: HandleType,
-    #[serde(default)]
+    /// The right handle's kind (stored as `rightKind`).
+    #[serde(default, rename = "rightKind")]
     pub right_type: HandleType,
     /// Scales the bevel at this point.
     #[serde(default = "one", skip_serializing_if = "is_one")]

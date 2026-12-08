@@ -20,7 +20,14 @@ fn our_key(point: Vec3) -> [i64; 3] {
 fn primitives_lay_out_coordinates_like_the_reference() {
     let fixture: Value = serde_json::from_str(include_str!("fixtures/reference-uvs.json")).unwrap();
     for (name, case) in fixture["cases"].as_object().unwrap() {
-        let primitive: Primitive = serde_json::from_value(case["params"].clone()).unwrap();
+        // The recording names the primitive by `type`; the kit's primitives tell their variety by `kind`.
+        let mut params = case["params"].clone();
+        if let Some(map) = params.as_object_mut()
+            && let Some(kind) = map.remove("type")
+        {
+            map.insert("kind".into(), kind);
+        }
+        let primitive: Primitive = serde_json::from_value(params).unwrap();
         let mesh = primitive.build().unwrap();
         mesh.validate().unwrap();
         let faces = case["faces"].as_array().unwrap();

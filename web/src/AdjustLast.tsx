@@ -33,7 +33,7 @@ export function AdjustLast({ operation, hidden, t }: { operation: LastOperation 
   const field = (item: OperationField) => {
     const label = p(item.label)
     const testId = `scene-adjust-${item.key}`
-    switch (item.type) {
+    switch (item.kind) {
       case 'boolean':
         return <Checkbox key={item.key} label={label} checked={item.value === true} onChange={(checked) => set(item.key, checked)} testId={testId} />
       case 'choice': {
@@ -79,7 +79,7 @@ export function AdjustLast({ operation, hidden, t }: { operation: LastOperation 
         )
       }
       default: {
-        const whole = item.type === 'integer'
+        const whole = item.kind === 'integer'
         return (
           <NumberBox
             key={item.key}

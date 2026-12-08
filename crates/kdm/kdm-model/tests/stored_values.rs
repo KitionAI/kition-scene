@@ -183,8 +183,8 @@ fn every_feature() -> Scene {
             "type": "curve",
             "splines": [
                 { "kind": "bezier", "points": [
-                    { "co": [0.0, 0.0, 0.0], "left": [-1.0, 0.0, 0.0], "right": [1.0, 0.0, 0.0], "leftType": "aligned", "rightType": "free", "radius": 1.5, "tilt": 0.3 },
-                    { "co": [4.0, 0.0, 0.0], "left": [3.0, 0.0, 0.0], "right": [5.0, 0.0, 0.0], "leftType": "vector", "rightType": "auto" }
+                    { "co": [0.0, 0.0, 0.0], "left": [-1.0, 0.0, 0.0], "right": [1.0, 0.0, 0.0], "leftKind": "aligned", "rightKind": "free", "radius": 1.5, "tilt": 0.3 },
+                    { "co": [4.0, 0.0, 0.0], "left": [3.0, 0.0, 0.0], "right": [5.0, 0.0, 0.0], "leftKind": "vector", "rightKind": "auto" }
                 ], "cyclic": false, "resolution": 16 },
                 { "kind": "poly", "points": [{ "co": [0.0, 1.0, 0.0], "weight": 0.5, "radius": 2.0, "tilt": 0.1 }, { "co": [1.0, 1.0, 0.0] }], "cyclic": true },
                 { "kind": "nurbs", "points": [{ "co": [0.0, 2.0, 0.0] }, { "co": [1.0, 3.0, 0.0] }, { "co": [2.0, 2.0, 0.0] }, { "co": [3.0, 3.0, 0.0] }], "order": 3, "endpoint": true, "resolution": 8 }

@@ -70,7 +70,7 @@ fn world_schema() -> Value {
 fn rigid_schema() -> Value {
     s::of(vec![
         objects(),
-        ("type", s::choice("Active bodies move; passive ones only collide", &["active", "passive"])),
+        ("kind", s::choice("Active bodies move; passive ones only collide", &["active", "passive"])),
         ("enabled", s::boolean("Simulated (an active body that is not stays put)")),
         ("animated", s::boolean("A passive body moved by its animation, pushing active ones")),
         ("mass", s::number("Mass in kg")),
@@ -137,7 +137,7 @@ const JOINT_KINDS: &[&str] = &["fixed", "point", "hinge", "slider", "genericSpri
 fn field_fields() -> Vec<(&'static str, Value)> {
     vec![
         (
-            "type",
+            "kind",
             s::choice(
                 "force: away from the origin (towards it when negative); wind: along the object's Z; vortex: round its Z; turbulence: noise; drag: slows things",
                 FIELD_KINDS,
@@ -172,7 +172,7 @@ fn field_new_schema() -> Value {
 fn constraint_fields() -> Vec<(&'static str, Value)> {
     vec![
         (
-            "type",
+            "kind",
             s::choice(
                 "fixed: one piece; point: a ball joint; hinge: turns about Z; slider: slides along X; genericSpring: per axis limits and springs; motor: drives along/about X",
                 JOINT_KINDS,
@@ -221,7 +221,7 @@ fn constraint_schema() -> Value {
 fn connect_schema() -> Value {
     s::of(vec![
         ("objects", s::objects("Rigid bodies to join one to the next, in order; the selection when left out")),
-        ("type", s::choice("The kind of constraint (default fixed)", JOINT_KINDS)),
+        ("kind", s::choice("The kind of constraint (default fixed)", JOINT_KINDS)),
     ])
 }
 
@@ -515,10 +515,10 @@ fn set_world(world: &mut PhysicsWorld, params: &Value) -> Result<(), String> {
 }
 
 fn set_rigid(body: &mut RigidBody, params: &Value) -> Result<(), String> {
-    match params::string(params, "type")? {
+    match params::string(params, "kind")? {
         Some("active") => body.kind = BodyKind::Active,
         Some("passive") => body.kind = BodyKind::Passive,
-        Some(other) => return Err(bad(format!("`type` is active or passive, not {other}"))),
+        Some(other) => return Err(bad(format!("`kind` is {other:?}; a rigid body is active or passive"))),
         None => {}
     }
     if let Some(shape) = params::string(params, "shape")? {
@@ -622,9 +622,13 @@ fn set_soft(soft: &mut SoftBody, params: &Value) -> Result<(), String> {
 }
 
 fn field_kind(params: &Value) -> Result<Option<FieldKind>, String> {
-    match params::string(params, "type")? {
+    match params::string(params, "kind")? {
         None => Ok(None),
-        Some(name) => FieldKind::ALL.into_iter().find(|kind| kind.name() == name).map(Some).ok_or_else(|| bad(format!("no force field type {name}"))),
+        Some(name) => FieldKind::ALL
+            .into_iter()
+            .find(|kind| kind.name() == name)
+            .map(Some)
+            .ok_or_else(|| bad(format!("`kind` is {name:?}; a force field is one of {}", FIELD_KINDS.join(", ")))),
     }
 }
 
@@ -705,8 +709,8 @@ fn set_constraint(constraint: &mut RigidConstraint, params: &Value, ends: Ends, 
             return Err(bad(format!("`{key}` cannot be null")));
         }
     }
-    if let Some(name) = params::string(params, "type")? {
-        constraint.kind = JointKind::ALL.into_iter().find(|kind| kind.name() == name).ok_or_else(|| bad(format!("no constraint type {name}")))?;
+    if let Some(name) = params::string(params, "kind")? {
+        constraint.kind = joint_kind(name)?;
     }
     let [first, second] = ends;
     if let Some(first) = first {
@@ -804,12 +808,20 @@ fn new_field(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
     Ok(json!({ "object": id, "objects": [object_json(&doc.scene, id)] }))
 }
 
+/// The joint `kind` names; an unknown word names what it got and the allowed ones.
+fn joint_kind(name: &str) -> Result<JointKind, String> {
+    JointKind::ALL
+        .into_iter()
+        .find(|kind| kind.name() == name)
+        .ok_or_else(|| bad(format!("`kind` is {name:?}; a rigid body constraint is one of {}", JOINT_KINDS.join(", "))))
+}
+
 /// Joins rigid bodies one to the next with constraints on new empties halfway between them.
 fn connect(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
     let ids = chosen(doc, params)?;
-    let kind = match params::string(params, "type")? {
+    let kind = match params::string(params, "kind")? {
         None => JointKind::Fixed,
-        Some(name) => JointKind::ALL.into_iter().find(|kind| kind.name() == name).ok_or_else(|| bad(format!("no constraint type {name}")))?,
+        Some(name) => joint_kind(name)?,
     };
     let bodies: Vec<Id> = ids
         .into_iter()

@@ -167,7 +167,7 @@ static SPECS: &[Spec] = &[
             (
                 "splines",
                 s::required(
-                    json!({ "type": "array", "items": { "type": "json" }, "description": "Splines as {kind: bezier|poly|nurbs, points: [{co: [x,y,z], left?, right?, leftType?, rightType?: auto|vector|aligned|free, radius?, tilt?, weight?}], cyclic?, resolution?, order?, endpoint?}; Bézier handles left out are automatic" }),
+                    json!({ "type": "array", "items": { "type": "json" }, "description": "Splines as {kind: bezier|poly|nurbs, points: [{co: [x,y,z], left?, right?, leftKind?, rightKind?: auto|vector|aligned|free, radius?, tilt?, weight?}], cyclic?, resolution?, order?, endpoint?}; Bézier handles left out are automatic" }),
                 ),
             ),
         ])
@@ -188,7 +188,7 @@ static SPECS: &[Spec] = &[
     spec("curve.subdivide", "Subdivide", CURVE, None, true, Needs::CurveSelection, none),
     spec("curve.toggleCyclic", "Toggle Cyclic", CURVE, Some("Alt+C"), true, Needs::CurveEdit, none),
     spec("curve.setHandleType", "Set Handle Type", CURVE, None, true, Needs::CurveSelection, || {
-        s::of(vec![("type", s::required(s::choice("The handles' type", &["auto", "vector", "aligned", "free"])))])
+        s::of(vec![("kind", s::required(s::choice("The handles' kind", &["auto", "vector", "aligned", "free"])))])
     }),
     spec("curve.deletePoints", "Delete Points", CURVE, None, true, Needs::CurveSelection, none),
     spec("text.insert", "Type Text", TEXT, None, true, Needs::Text, || {
@@ -586,7 +586,7 @@ fn handle_type(name: &str) -> Result<HandleType, String> {
         "vector" => Ok(HandleType::Vector),
         "aligned" => Ok(HandleType::Aligned),
         "free" => Ok(HandleType::Free),
-        other => Err(bad(format!("unknown handle type {other}"))),
+        other => Err(bad(format!("a handle's kind is {other:?}; one of auto, vector, aligned, free"))),
     }
 }
 
@@ -620,10 +620,10 @@ fn parse_splines(value: &Value) -> Result<Vec<Spline>, String> {
                         made.right = right;
                         made.right_type = HandleType::Free;
                     }
-                    if let Some(name) = params::string(point, "leftType")? {
+                    if let Some(name) = params::string(point, "leftKind")? {
                         made.left_type = handle_type(name)?;
                     }
-                    if let Some(name) = params::string(point, "rightType")? {
+                    if let Some(name) = params::string(point, "rightKind")? {
                         made.right_type = handle_type(name)?;
                     }
                     made.radius = params::number(point, "radius")?.unwrap_or(1.0);
@@ -1025,7 +1025,7 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             Ok(json!({ "changed": true }))
         }
         "curve.setHandleType" => {
-            let kind = handle_type(params::string(params, "type")?.ok_or_else(|| bad("`type` is required"))?)?;
+            let kind = handle_type(params::string(params, "kind")?.ok_or_else(|| bad("`kind` is required: one of auto, vector, aligned, free"))?)?;
             let edit = edited_curve(doc)?;
             let curve = curve_mut(doc, edit.object)?;
             for part in &edit.selected {

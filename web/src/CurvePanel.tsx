@@ -99,7 +99,7 @@ function CurveSection({ object, info }: { object: SceneObject; info: SceneInfo }
               value=""
               disabled={readOnly || info.points.length === 0}
               choices={[['', t('handleTypeChoose')], ...(['auto', 'vector', 'aligned', 'free'] as const).map((kind) => [kind, t(`handle_${kind}`)] as const)]}
-              onChange={(type) => type && run('curve.setHandleType', { type })}
+              onChange={(kind) => kind && run('curve.setHandleType', { kind })}
             />
           </Row>
           <div className="scene-bone-actions">

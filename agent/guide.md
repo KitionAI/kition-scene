@@ -419,7 +419,7 @@ an unsupported mesh is refused without changing it.
 Give two meshes rigid bodies with [`physics.rigidBody.add`](/kits/scene/commands/physics.rigidBody.add/),
 create an empty for their constraint, and use
 [`physics.constraint.add`](/kits/scene/commands/physics.constraint.add/)
-`{objects, type: "motor", object1, object2}`. The Physics panel shows the same settings. Turn on
+`{objects, kind: "motor", object1, object2}`. The Physics panel shows the same settings. Turn on
 `linearMotor` and/or `angularMotor` with [`physics.constraint.set`](/kits/scene/commands/physics.constraint.set/);
 both drives start off. Set `linearTargetVelocity` in m/s and `angularTargetVelocity` in rad/s, plus
 their `linearMaxImpulse` and `angularMaxImpulse`. Both target velocities and both impulses default

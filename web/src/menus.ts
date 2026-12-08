@@ -96,7 +96,7 @@ export const KIND_SUBMENUS: Record<string, { label: string; items: MenuSpec[] }>
   'modifier.add': { label: 'Add Modifier', items: kinds('modifier.add', 'kind', MODIFIER_KINDS) },
   'constraint.add': { label: 'Add Constraint', items: kinds('constraint.add', 'kind', CONSTRAINT_KINDS) },
   'animation.setInterpolation': { label: 'Interpolation Mode', items: kinds('animation.setInterpolation', 'interpolation', INTERPOLATIONS) },
-  'curve.setHandleType': { label: 'Set Handle Type', items: kinds('curve.setHandleType', 'type', HANDLE_TYPES) },
+  'curve.setHandleType': { label: 'Set Handle Type', items: kinds('curve.setHandleType', 'kind', HANDLE_TYPES) },
 }
 const kindMenu = (command: string): MenuSpec => ({ submenu: command, ...KIND_SUBMENUS[command] })
 

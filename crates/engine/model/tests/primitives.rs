@@ -6,7 +6,7 @@ use kition_scene_model::modifiers::boundary_edges;
 use kition_scene_model::{Mesh, Primitive};
 
 fn defaults(kind: &str) -> Mesh {
-    let primitive: Primitive = serde_json::from_value(serde_json::json!({ "type": kind })).unwrap();
+    let primitive: Primitive = serde_json::from_value(serde_json::json!({ "kind": kind })).unwrap();
     primitive.build().unwrap()
 }
 
@@ -49,11 +49,11 @@ fn closed_primitives_are_closed_and_face_outwards() {
 #[test]
 fn hostile_parameters_are_refused() {
     for params in [
-        serde_json::json!({ "type": "cube", "size": -1.0 }),
-        serde_json::json!({ "type": "uvSphere", "segments": 2 }),
-        serde_json::json!({ "type": "icoSphere", "subdivisions": 40 }),
-        serde_json::json!({ "type": "cone", "radius1": 0.0, "radius2": 0.0 }),
-        serde_json::json!({ "type": "torus", "majorSegments": 1000, "minorSegments": 1000, "minorRadius": 0.1 }),
+        serde_json::json!({ "kind": "cube", "size": -1.0 }),
+        serde_json::json!({ "kind": "uvSphere", "segments": 2 }),
+        serde_json::json!({ "kind": "icoSphere", "subdivisions": 40 }),
+        serde_json::json!({ "kind": "cone", "radius1": 0.0, "radius2": 0.0 }),
+        serde_json::json!({ "kind": "torus", "majorSegments": 1000, "minorSegments": 1000, "minorRadius": 0.1 }),
     ] {
         let primitive: Primitive = serde_json::from_value(params.clone()).unwrap();
         assert!(primitive.build().is_err(), "{params} was accepted");

@@ -584,10 +584,10 @@ try {
   await kit.getByTestId('scene-bone-constraints').getByTestId('scene-add-constraint').click()
   await kit.getByTestId('scene-add-constraint-ik').click()
   const ik = async () => (await object('Armature'))?.boneConstraints?.['Bone.001']?.[0]
-  await until(async () => (await ik())?.type === 'ik')
+  await until(async () => (await ik())?.kind === 'ik')
   await kit.getByTestId('scene-bone-constraints').getByTestId('scene-constraint-0-target').selectOption(String((await object('Cube')).id))
   await until(async () => (await ik())?.target?.name === 'Cube')
-  step('a pose bone gets IK aimed at a target', (await ik())?.type === 'ik' && (await ik())?.target?.name === 'Cube', JSON.stringify((await object('Armature'))?.boneConstraints))
+  step('a pose bone gets IK aimed at a target', (await ik())?.kind === 'ik' && (await ik())?.target?.name === 'Cube', JSON.stringify((await object('Armature'))?.boneConstraints))
   await kit.getByTestId('scene-bone-constraints').getByTestId('scene-constraint-0-remove').click()
   await until(async () => (await ik()) === undefined)
   step('the remove button takes the IK away', (await ik()) === undefined)

@@ -109,7 +109,7 @@ fn boid_targets_use_parented_world_positions_and_scene_effects_are_explicitly_in
     assert_eq!(run(&mut doc, "particle.stats", json!({"object":"Cube","frame":31})), before);
     run(&mut doc, "object.addPlane", json!({"name":"Floor"}));
     run(&mut doc, "physics.collision.add", json!({}));
-    run(&mut doc, "physics.field.add", json!({"type":"wind"}));
+    run(&mut doc, "physics.field.add", json!({"kind":"wind"}));
     assert_eq!(run(&mut doc, "particle.stats", json!({"object":"Cube","frame":31})), before);
 }
 

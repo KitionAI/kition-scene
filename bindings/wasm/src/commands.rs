@@ -1558,7 +1558,7 @@ fn primitive(command: &str, params: &Value) -> Result<Primitive, String> {
         other => return Err(format!("unknown-command: {other}")),
     };
     let mut fields = serde_json::Map::new();
-    fields.insert("type".into(), Value::String(kind.into()));
+    fields.insert("kind".into(), Value::String(kind.into()));
     let names = [
         "size",
         "vertices",

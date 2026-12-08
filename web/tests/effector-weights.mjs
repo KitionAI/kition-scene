@@ -65,7 +65,7 @@ try {
     await page.screenshot({ path: process.env.KITION_WEIGHTS_SCREENSHOT })
   }
   await run('physics.softBody.set', { objects: 'Soft', effectorWeights: { all: 0 } })
-  await run('physics.field.new', { name: 'Vortex', type: 'vortex', strength: 10000, location: [6, 0, 0] })
+  await run('physics.field.new', { name: 'Vortex', kind: 'vortex', strength: 10000, location: [6, 0, 0] })
   await run('select.objects', { objects: 'Cloth' })
   await open('scene-physics')
   await number('cloth', 'all', 200, async () => (await weights('Cloth', 'cloth')).all === 200)

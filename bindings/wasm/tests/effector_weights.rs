@@ -15,7 +15,7 @@ fn setup() -> SceneDocument {
     run(&mut doc, "physics.cloth.add", json!({"airDamping":0}));
     run(&mut doc, "object.addPlane", json!({"name":"Soft","size":1,"location":[3,0,0]}));
     run(&mut doc, "physics.softBody.add", json!({"goal":false,"edges":false,"friction":0}));
-    run(&mut doc, "physics.field.new", json!({"name":"Wind","type":"wind","strength":2,"flow":0}));
+    run(&mut doc, "physics.field.new", json!({"name":"Wind","kind":"wind","strength":2,"flow":0}));
     run(&mut doc, "physics.world.set", json!({"frameEnd":12}));
     doc
 }
@@ -129,7 +129,7 @@ fn failed_bakes_clear_partial_results_stop_following_and_allow_explicit_recovery
             let mut doc = setup();
             run(&mut doc, "physics.bake", json!({}));
             run(&mut doc, "physics.world.set", json!({"gravity":[0,0,0]}));
-            run(&mut doc, "physics.field.set", json!({"objects":"Wind","type":"vortex","strength":10000}));
+            run(&mut doc, "physics.field.set", json!({"objects":"Wind","kind":"vortex","strength":10000}));
             run(&mut doc, "object.transform", json!({"objects":"Wind","location":[6,0,0]}));
             let name = if system == "cloth" { "Cloth" } else { "Soft" };
             let (other_name, other_system) = if system == "cloth" { ("Soft", "softBody") } else { ("Cloth", "cloth") };

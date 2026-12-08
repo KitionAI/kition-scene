@@ -29,7 +29,7 @@ pub fn sculpted_rigid_cube() -> SceneDocument {
             ("mode.set", json!({ "mode": "object" })),
             ("physics.rigidBody.add", json!({ "objects": "Cube", "mass": 2 })),
             ("object.addCube", json!({ "name": "Anchor", "size": 1, "location": [5, 0, 0] })),
-            ("physics.rigidBody.add", json!({ "objects": "Anchor", "type": "passive" })),
+            ("physics.rigidBody.add", json!({ "objects": "Anchor", "kind": "passive" })),
             ("physics.world.set", json!({ "gravity": [0, 0, 0], "frameEnd": 12 })),
             ("select.objects", json!({ "objects": "Cube" })),
         ],
@@ -81,7 +81,7 @@ pub fn curves_and_bodies() -> SceneDocument {
     run("physics.cloth.add", json!({ "objects": "Cloth", "mass": 0.3, "airDamping": 1, "quality": 5 }));
     run("object.addCube", json!({ "name": "Soft", "size": 1, "location": [0, 3, 3] }));
     run("physics.softBody.add", json!({ "objects": "Soft", "mass": 0.5, "friction": 0.2, "goal": false, "frameStart": 1, "frameEnd": 12 }));
-    run("physics.field.new", json!({ "name": "Wind", "type": "wind", "strength": 2, "flow": 0 }));
+    run("physics.field.new", json!({ "name": "Wind", "kind": "wind", "strength": 2, "flow": 0 }));
     run("select.objects", json!({ "objects": "Cube" }));
     run("frame.set", json!({ "frame": 7 }));
     SceneDocument::open("Bodies.kscene", &doc.save_package().unwrap()).unwrap()

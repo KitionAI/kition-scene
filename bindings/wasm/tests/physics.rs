@@ -27,7 +27,7 @@ fn z_of(doc: &SceneDocument, name: &str) -> f64 {
 fn drop_scene() -> SceneDocument {
     let mut doc = empty();
     run(&mut doc, "object.addPlane", json!({ "size": 10, "name": "Ground" }));
-    run(&mut doc, "physics.rigidBody.add", json!({ "type": "passive" }));
+    run(&mut doc, "physics.rigidBody.add", json!({ "kind": "passive" }));
     run(&mut doc, "object.addCube", json!({ "size": 1, "location": [0, 0, 3], "name": "Box" }));
     run(&mut doc, "physics.rigidBody.add", json!({ "objects": "Box", "mass": 2 }));
     run(&mut doc, "physics.world.set", json!({ "frameEnd": 60 }));

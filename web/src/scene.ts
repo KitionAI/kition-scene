@@ -254,7 +254,7 @@ export type SceneImage = { asset: string; mime: string; name: string; size: numb
 export type OperationField = {
   key: string
   label: string
-  type: 'number' | 'integer' | 'boolean' | 'choice' | 'vector'
+  kind: 'number' | 'integer' | 'boolean' | 'choice' | 'vector'
   value: unknown
   description: string
   choices?: string[]

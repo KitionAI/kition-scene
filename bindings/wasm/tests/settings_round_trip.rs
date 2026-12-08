@@ -21,8 +21,8 @@ fn a_scene_takes_fields_constraints_and_density_groups() {
     run(&mut doc, "physics.rigidBody.add", json!({ "objects": "Cube", "deactivation": true, "startDeactivated": true }));
     run(&mut doc, "object.addCube", json!({ "name": "Second", "size": 1, "location": [3, 0, 0] }));
     run(&mut doc, "physics.rigidBody.add", json!({ "objects": "Second" }));
-    run(&mut doc, "physics.constraint.connect", json!({ "objects": ["Cube", "Second"], "type": "hinge" }));
-    run(&mut doc, "physics.field.new", json!({ "type": "turbulence", "strength": 2, "name": "Gust" }));
+    run(&mut doc, "physics.constraint.connect", json!({ "objects": ["Cube", "Second"], "kind": "hinge" }));
+    run(&mut doc, "physics.field.new", json!({ "kind": "turbulence", "strength": 2, "name": "Gust" }));
     run(&mut doc, "object.addGrid", json!({ "name": "Sheet", "size": 2 }));
     run(&mut doc, "physics.cloth.add", json!({ "objects": "Sheet", "selfCollision": true }));
     run(&mut doc, "vertexGroup.add", json!({ "object": "Sheet", "name": "Dense" }));

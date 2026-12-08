@@ -14,11 +14,11 @@ fn setup() -> SceneDocument {
     run(&mut doc, "edit.selectAll", json!({}));
     run(&mut doc, "edit.delete", json!({}));
     run(&mut doc, "object.addCube", json!({"name":"Anchor", "size":1, "location":[-2,0,0]}));
-    run(&mut doc, "physics.rigidBody.add", json!({"type":"passive"}));
+    run(&mut doc, "physics.rigidBody.add", json!({"kind":"passive"}));
     run(&mut doc, "object.addCube", json!({"name":"Body", "size":1, "location":[2,0,0]}));
     run(&mut doc, "physics.rigidBody.add", json!({"linearDamping":0, "angularDamping":0}));
     run(&mut doc, "object.addEmpty", json!({"name":"Motor"}));
-    run(&mut doc, "physics.constraint.add", json!({"type":"motor", "object1":"Anchor", "object2":"Body"}));
+    run(&mut doc, "physics.constraint.add", json!({"kind":"motor", "object1":"Anchor", "object2":"Body"}));
     run(&mut doc, "physics.world.set", json!({"gravity":[0,0,0], "frameEnd":25}));
     doc
 }
@@ -39,7 +39,7 @@ fn motor_commands_are_described_typed_and_mutating() {
         assert!(command.mutates);
         assert!(!command.description.is_empty());
         let schema = command.schema.unwrap();
-        let params = json!({"type":"motor", "linearMotor":true,"angularMotor":false,"linearTargetVelocity":-2,"angularTargetVelocity":3,"linearMaxImpulse":4,"angularMaxImpulse":5});
+        let params = json!({"kind":"motor", "linearMotor":true,"angularMotor":false,"linearTargetVelocity":-2,"angularTargetVelocity":3,"linearMaxImpulse":4,"angularMaxImpulse":5});
         kition_kit::schema::check_params(&schema, params.as_object().unwrap()).unwrap();
         for key in ["linearMotor", "angularMotor", "linearTargetVelocity", "angularTargetVelocity", "linearMaxImpulse", "angularMaxImpulse"] {
             assert!(schema[key].is_object(), "{key}");
@@ -118,7 +118,7 @@ fn a_sculpted_rigid_body_takes_motor_settings_without_new_kdm_fields() {
     run(
         &mut doc,
         "physics.constraint.add",
-        json!({"type":"motor","object1":"Anchor","object2":"Cube","linearMotor":true,"angularMotor":true,"linearTargetVelocity":-3,"angularTargetVelocity":2,"linearMaxImpulse":1,"angularMaxImpulse":0.5}),
+        json!({"kind":"motor","object1":"Anchor","object2":"Cube","linearMotor":true,"angularMotor":true,"linearTargetVelocity":-3,"angularTargetVelocity":2,"linearMaxImpulse":1,"angularMaxImpulse":0.5}),
     );
     let driven = settings(&doc);
     run(&mut doc, "edit.undo", json!({}));

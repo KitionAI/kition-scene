@@ -69,7 +69,7 @@ fn recovering_a_sculpt_keeps_its_motor_and_rebuilds_derived_physics() {
     run(
         &mut doc,
         "physics.constraint.add",
-        json!({"objects": "Motor", "type": "motor", "object1": "Anchor", "object2": "Cube", "linearMotor": true,
+        json!({"objects": "Motor", "kind": "motor", "object1": "Anchor", "object2": "Cube", "linearMotor": true,
             "linearTargetVelocity": 1, "linearMaxImpulse": 1000}),
     );
     let motor = doc.scene().object_named("Motor").unwrap().physics.clone();

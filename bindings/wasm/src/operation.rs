@@ -249,7 +249,7 @@ fn fields(schema: &Value, params: &Value) -> Vec<Value> {
         let mut entry = Map::new();
         entry.insert("key".into(), Value::from(key.as_str()));
         entry.insert("label".into(), Value::from(label(key)));
-        entry.insert("type".into(), Value::from(field));
+        entry.insert("kind".into(), Value::from(field));
         entry.insert("value".into(), value);
         entry.insert("description".into(), Value::from(description));
         if let Some(choices) = node.get("enum") {

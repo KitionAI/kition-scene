@@ -202,7 +202,7 @@ pub enum WipeDirection {
 
 /// What a transition does with its two inputs.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "type")]
+#[serde(rename_all = "camelCase", tag = "kind")]
 pub enum Transition {
     /// The first fades into the second.
     Cross,
@@ -288,7 +288,7 @@ impl Default for StripText {
 
 /// What a strip shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "type")]
+#[serde(rename_all = "camelCase", tag = "kind")]
 pub enum StripKind {
     /// The scene through a camera (the scene's own when `camera` is none), its frames from the
     /// timeline's start on.
@@ -317,7 +317,7 @@ pub enum StripKind {
     },
     /// A transition from `inputs[0]` to `inputs[1]` where they overlap.
     Transition {
-        #[serde(flatten)]
+        /// Its own variety (`{"kind": "wipe", ...}`), a member of its own beside the strip's `kind`.
         transition: Transition,
         inputs: [Id; 2],
     },

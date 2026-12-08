@@ -255,7 +255,7 @@ fn an_added_object_shows_its_size_and_segments() {
     let field = |key: &str| operation["fields"].as_array().unwrap().iter().find(|field| field["key"] == key).cloned().unwrap();
     assert_eq!(field("vertices")["value"], 32, "the default its description states");
     assert_eq!(field("radius")["value"], 1.0);
-    assert_eq!(field("location")["type"], "vector");
+    assert_eq!(field("location")["kind"], "vector");
     let keys: Vec<String> = operation["fields"].as_array().unwrap().iter().map(|field| field["key"].as_str().unwrap().to_owned()).collect();
     assert_eq!(keys.last().map(String::as_str), Some("scale"), "placement last: {keys:?}");
     let count = doc.scene().objects.len();

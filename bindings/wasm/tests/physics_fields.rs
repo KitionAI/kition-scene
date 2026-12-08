@@ -35,11 +35,11 @@ fn physics_of(doc: &SceneDocument, name: &str) -> Value {
 fn pendulum() -> SceneDocument {
     let mut doc = empty();
     run(&mut doc, "object.addCube", json!({ "size": 0.2, "name": "Anchor" }));
-    run(&mut doc, "physics.rigidBody.add", json!({ "type": "passive" }));
+    run(&mut doc, "physics.rigidBody.add", json!({ "kind": "passive" }));
     run(&mut doc, "object.addCube", json!({ "size": 0.5, "location": [2, 0, 0], "name": "Bob" }));
     run(&mut doc, "physics.rigidBody.add", json!({}));
     run(&mut doc, "object.addEmpty", json!({ "name": "Hinge", "rotation": [90, 0, 0] }));
-    run(&mut doc, "physics.constraint.add", json!({ "type": "hinge", "object1": "Anchor", "object2": "Bob" }));
+    run(&mut doc, "physics.constraint.add", json!({ "kind": "hinge", "object1": "Anchor", "object2": "Bob" }));
     run(&mut doc, "physics.world.set", json!({ "frameEnd": 40 }));
     doc
 }
@@ -76,7 +76,7 @@ fn connect_joins_bodies_one_to_the_next() {
         run(&mut doc, "object.addCube", json!({ "size": 1, "location": [index as f64 * 1.0, 0, 3], "name": name }));
         run(&mut doc, "physics.rigidBody.add", json!({}));
     }
-    let made = run(&mut doc, "physics.constraint.connect", json!({ "objects": ["A", "B", "C"], "type": "fixed" }));
+    let made = run(&mut doc, "physics.constraint.connect", json!({ "objects": ["A", "B", "C"], "kind": "fixed" }));
     let constraints = made["objects"].as_array().unwrap();
     assert_eq!(constraints.len(), 2);
     assert_eq!(location(&doc, "Constraint"), [0.5, 0.0, 3.0]);
@@ -95,7 +95,7 @@ fn a_force_field_pushes_particles_and_bodies() {
     run(&mut doc, "particle.add", json!({ "count": 100, "frameEnd": 1, "lifetime": 100, "normalVelocity": 0, "gravity": 0 }));
     let still = run(&mut doc, "particle.stats", json!({ "frame": 30 }))["meanPosition"].clone();
     let field =
-        run(&mut doc, "physics.field.new", json!({ "type": "wind", "location": [-3, 0, 0], "rotation": [0, 90, 0], "strength": 5, "flow": 0 }));
+        run(&mut doc, "physics.field.new", json!({ "kind": "wind", "location": [-3, 0, 0], "rotation": [0, 90, 0], "strength": 5, "flow": 0 }));
     assert_eq!(field["objects"][0]["field"]["kind"], "wind");
     let blown = run(&mut doc, "particle.stats", json!({ "object": "Emitter", "frame": 30 }))["meanPosition"].clone();
     // 5 m/s² for 1.16 s: 3.36 m along X.
@@ -105,7 +105,7 @@ fn a_force_field_pushes_particles_and_bodies() {
     run(&mut doc, "edit.undo", json!({}));
     assert_eq!(run(&mut doc, "particle.stats", json!({ "object": "Emitter", "frame": 30 }))["meanPosition"], still);
     assert!(doc.execute("physics.field.set", json!({ "objects": "Emitter", "strength": 1 })).is_err(), "no field to set");
-    run(&mut doc, "physics.field.add", json!({ "objects": "Emitter", "type": "force" }));
+    run(&mut doc, "physics.field.add", json!({ "objects": "Emitter", "kind": "force" }));
     assert!(doc.execute("physics.field.set", json!({ "objects": "Emitter", "falloffPower": -1 })).is_err(), "out of range");
     // The emitter's own field leaves its own particles alone.
     assert_eq!(run(&mut doc, "particle.stats", json!({ "object": "Emitter", "frame": 30 }))["meanPosition"], still);
@@ -115,7 +115,7 @@ fn a_force_field_pushes_particles_and_bodies() {
 fn a_body_that_starts_asleep_hangs_until_it_is_hit() {
     let mut doc = empty();
     run(&mut doc, "object.addPlane", json!({ "size": 20, "name": "Ground" }));
-    run(&mut doc, "physics.rigidBody.add", json!({ "type": "passive" }));
+    run(&mut doc, "physics.rigidBody.add", json!({ "kind": "passive" }));
     run(&mut doc, "object.addCube", json!({ "size": 1, "location": [0, 0, 3], "name": "Sleeper" }));
     run(&mut doc, "physics.rigidBody.add", json!({ "deactivation": true, "startDeactivated": true }));
     run(&mut doc, "physics.world.set", json!({ "frameEnd": 60 }));

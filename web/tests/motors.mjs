@@ -36,7 +36,7 @@ try {
   await run('edit.selectAll')
   await run('edit.delete')
   await run('object.addCube', { name: 'Anchor', size: 1, location: [-2, 0, 0] })
-  await run('physics.rigidBody.add', { type: 'passive' })
+  await run('physics.rigidBody.add', { kind: 'passive' })
   await run('object.addCube', { name: 'Body', size: 1, location: [2, 0, 0] })
   await run('physics.rigidBody.add', { linearDamping: 0, angularDamping: 0 })
   await run('object.addEmpty', { name: 'Motor' })

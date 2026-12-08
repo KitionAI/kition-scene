@@ -138,7 +138,7 @@ fn reference_fields() -> Vec<(&'static str, Value)> {
 
 fn settings() -> Vec<(&'static str, Value)> {
     vec![
-        ("target", s::object("The target object")),
+        ("target", s::target("The target: an object (its id or name), or `{object, bone?}` as inspect reads it")),
         ("targetBone", s::string("A bone of the target (an armature) to use instead of the object")),
         ("influence", s::number("How much of the result is used, 0 to 1 (1)")),
         ("trackAxis", s::choice("trackTo and dampedTrack: the axis pointed at the target", &["x", "y", "z", "-x", "-y", "-z"])),
@@ -203,7 +203,7 @@ fn settings() -> Vec<(&'static str, Value)> {
         ("curveRadius", s::boolean("splineIk: the curve's radius scales the bones' thickness (true)")),
         ("yScale", s::choice("splineIk: the bones' lengths", &["none", "fitCurve", "boneOriginal"])),
         ("xzScale", s::choice("splineIk: the bones' thickness", &["none", "boneOriginal", "inversePreserve", "volumePreserve"])),
-        ("pole", s::object("ik: the pole target object")),
+        ("pole", s::target("ik: the pole target: an object (its id or name), or `{object, bone?}` as inspect reads it")),
         ("poleBone", s::string("ik: a bone of the pole target")),
         ("poleAngle", s::number("ik: degrees the chain turns from the pole")),
         ("chain", s::integer("ik: bones in the chain counting this one, 0 runs to the root; splineIk: bones fitted to the curve (1)")),
@@ -618,8 +618,26 @@ fn target_param(doc: &SceneDocument, params: &Value, object_key: &str, bone_key:
     if value.is_null() {
         return Ok(Some(None));
     }
-    let object = params::resolve(&doc.scene, value)?;
-    let bone = params::string(params, bone_key)?.map(str::to_string);
+    // A target as inspect reads it (`{object, bone?}`, the stored form) goes back as it is; an id
+    // or a name names the object, and `bone_key` its bone.
+    let (object, bone) = match value {
+        Value::Object(members) => {
+            if let Some(unknown) = members.keys().find(|key| !matches!(key.as_str(), "object" | "bone")) {
+                return Err(bad(format!("`{object_key}` has no member `{unknown}`: write {{object, bone?}}, an object id, or a name")));
+            }
+            if params.get(bone_key).is_some_and(|bone| !bone.is_null()) {
+                return Err(bad(format!("`{object_key}.bone` and `{bone_key}` name the bone twice: give one")));
+            }
+            let object = params::resolve(&doc.scene, members.get("object").unwrap_or(&Value::Null))?;
+            let bone = match members.get("bone") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(bone)) => Some(bone.clone()),
+                Some(other) => return Err(bad(format!("`{object_key}.bone` is {other}: a bone's name"))),
+            };
+            (object, bone)
+        }
+        _ => (params::resolve(&doc.scene, value)?, params::string(params, bone_key)?.map(str::to_string)),
+    };
     if let Some(name) = &bone {
         let armature =
             kition_scene_model::armature::armature_of(&doc.scene, object).ok_or_else(|| bad(format!("`{bone_key}` needs an armature target")))?;
@@ -1455,7 +1473,6 @@ pub fn cancel(doc: &mut SceneDocument) -> bool {
 
 fn constraint_json(scene: &kition_scene_model::Scene, constraint: &Constraint) -> Value {
     let mut value = serde_json::to_value(constraint).unwrap_or(Value::Null);
-    let name_of = |target: &Target| scene.object(target.object).map(|object| object.name.clone()).unwrap_or_default();
     if let Some(fields) = value.as_object_mut() {
         for key in ["target", "pole"] {
             let target = match (key, &constraint.kind) {
@@ -1464,7 +1481,12 @@ fn constraint_json(scene: &kition_scene_model::Scene, constraint: &Constraint) -
                 _ => None,
             };
             if let Some(target) = target {
-                fields.insert(key.into(), json!({ "object": target.object, "name": name_of(target), "bone": target.bone }));
+                // The stored form, which the commands take back as it is; no bone, no `bone`.
+                let mut value = json!({ "object": target.object });
+                if let Some(bone) = &target.bone {
+                    value["bone"] = json!(bone);
+                }
+                fields.insert(key.into(), value);
             }
         }
         fields.remove("inverse");
@@ -1484,7 +1506,13 @@ fn constraint_json(scene: &kition_scene_model::Scene, constraint: &Constraint) -
             ConstraintKind::Armature { targets, .. } => {
                 let entries: Vec<Value> = targets
                     .iter()
-                    .map(|entry| json!({ "object": entry.target.object, "name": name_of(&entry.target), "bone": entry.target.bone, "weight": entry.weight }))
+                    .map(|entry| {
+                        let mut value = json!({ "object": entry.target.object, "weight": entry.weight });
+                        if let Some(bone) = &entry.target.bone {
+                            value["bone"] = json!(bone);
+                        }
+                        value
+                    })
                     .collect();
                 fields.insert("targets".into(), json!(entries));
             }

@@ -205,7 +205,7 @@ fn path_traced_renders_run_in_steps_and_change_nothing() {
     assert_eq!((started["width"].as_u64(), started["target"].as_u64(), started["done"].as_bool()), (Some(64), Some(3), Some(false)));
     let mut steps = 0;
     loop {
-        let progress = run(&mut doc, "render.trace.step", json!({ "budgetMs": 1, "preview": steps == 0 }));
+        let progress = run(&mut doc, "render.trace.step", json!({ "budget": 1, "preview": steps == 0 }));
         if steps == 0 {
             assert!(progress["base64"].as_str().unwrap().len() > 100);
         }

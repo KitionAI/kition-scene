@@ -296,7 +296,7 @@ fn describe(id: &str) -> &'static str {
         "render.trace.start" => {
             "Starts a path-traced render (bounces, samples, denoise) in steps; answers its progress. Continue with `render.trace.step`."
         }
-        "render.trace.step" => "Continues the path-traced render for `budgetMs` and answers its progress, with the picture so far when `preview`.",
+        "render.trace.step" => "Continues the path-traced render for `budget` (ms) and answers its progress, with the picture so far when `preview`.",
         "render.trace.image" => "Answers the path-traced picture so far as a base64 PNG.",
         "render.trace.cancel" => "Cancels the path-traced render under way.",
         "mesh.markSeam" => {

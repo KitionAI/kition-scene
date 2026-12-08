@@ -433,6 +433,17 @@ pub mod schema {
         json!({ "oneOf": [{ "type": "integer", "description": "the object's id" }, { "type": "string", "description": "the object's name" }], "description": description })
     }
 
+    /// An object, or a bone of an armature object, as a constraint's target is stored and read:
+    /// the object's id or name, or `{object, bone?}`.
+    pub fn target(description: &str) -> Value {
+        json!({ "oneOf": [
+            { "type": "integer", "description": "the object's id" },
+            { "type": "string", "description": "the object's name" },
+            { "type": "object", "description": "the stored form: the object's id and, for an armature, a bone's name",
+              "properties": { "object": { "type": "integer", "description": "the object's id" }, "bone": { "type": "string", "description": "a bone's name" } } }
+        ], "description": description })
+    }
+
     pub fn objects(description: &str) -> Value {
         json!({ "oneOf": [
             { "type": "integer", "description": "an object's id" },

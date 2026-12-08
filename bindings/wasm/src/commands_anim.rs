@@ -538,9 +538,7 @@ impl SceneDocument {
     }
 }
 
-fn round(value: f32) -> f64 {
-    (f64::from(value) * 10_000.0).round() / 10_000.0
-}
+use crate::short;
 
 /// Adds the timeline, the channels, and each object's animated properties to inspect.
 pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
@@ -555,7 +553,7 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
                 .keys
                 .iter()
                 .map(|key| {
-                    json!({ "frame": round(key.frame), "value": round(key.value), "interpolation": match key.interpolation { Interpolation::Bezier => "bezier", Interpolation::Linear => "linear", Interpolation::Constant => "constant" } })
+                    json!({ "frame": short(key.frame), "value": short(key.value), "interpolation": match key.interpolation { Interpolation::Bezier => "bezier", Interpolation::Linear => "linear", Interpolation::Constant => "constant" } })
                 })
                 .collect();
             let owner = if channel.property.on_material() { "material" } else { "object" };
@@ -583,7 +581,7 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
             "frame": timeline.frame,
             "start": timeline.start,
             "end": timeline.end,
-            "fps": round(timeline.fps),
+            "fps": short(timeline.fps),
             "selectedKeyFrames": scene.key_frames(&keyed).into_iter().map(round).collect::<Vec<_>>(),
             "keyFrames": scene.key_frames(&[]).into_iter().map(round).collect::<Vec<_>>(),
             "channels": channels,

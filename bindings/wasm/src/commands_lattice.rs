@@ -406,7 +406,7 @@ pub fn lattice_json(lattice: &Lattice) -> Value {
     if lattice.point_count() <= 512
         && let Some(map) = value.as_object_mut()
     {
-        let round = |value: f32| (f64::from(value) * 10_000.0).round() / 10_000.0;
+        let round = crate::short;
         map.insert("points".into(), json!(lattice.points.iter().map(|point| [round(point.x), round(point.y), round(point.z)]).collect::<Vec<_>>()));
     }
     value

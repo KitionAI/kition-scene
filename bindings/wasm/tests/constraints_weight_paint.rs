@@ -30,7 +30,7 @@ fn constraints_on_objects() {
     let camera = object(&doc.inspect().unwrap(), "Camera").clone();
     let reopened = SceneDocument::open("C.kscene", &doc.save_file(None).unwrap()).unwrap();
     assert_eq!(object(&reopened.inspect().unwrap(), "Camera")["constraints"], camera["constraints"], "constraints survive saving");
-    assert_eq!(camera["constraints"][0]["target"]["name"], "Goal");
+    assert_eq!(camera["constraints"][0]["target"], json!({ "object": object(&doc.inspect().unwrap(), "Goal")["id"] }));
     assert_eq!(camera["constraints"][0]["trackAxis"], "-z");
     // A cycle is refused, and leaves the scene as it was.
     let before = doc.save_file(None).unwrap();

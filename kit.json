@@ -145,10 +145,10 @@
   "extras": {
     "traceStep": {
       "params": [
-        "budgetMs: f64"
+        "budget: f64"
       ],
       "returns": "string",
-      "description": "Advances the path-traced render started with render.trace.start by about budgetMs milliseconds: { samples, target, fraction, done, width, height }."
+      "description": "Advances the path-traced render started with render.trace.start by about `budget` milliseconds: { samples, target, fraction, done, width, height }."
     },
     "traceShard": {
       "params": [

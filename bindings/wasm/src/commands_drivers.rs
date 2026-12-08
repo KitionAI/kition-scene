@@ -794,7 +794,7 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
             let (value, error) = match driver.evaluate(scene, frame) {
                 Ok(value) => {
                     let value = if channel.keys.is_empty() { kition_scene_model::drivers::written_value(channel.property, value) } else { value };
-                    (json!((f64::from(value) * 10_000.0).round() / 10_000.0), Value::Null)
+                    (json!(crate::short(value)), Value::Null)
                 }
                 Err(error) => (Value::Null, json!(error)),
             };

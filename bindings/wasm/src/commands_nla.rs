@@ -710,9 +710,7 @@ fn modifiers(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<V
 /// How many steps the graph editor's preview of a modified curve takes.
 const SAMPLES: usize = 240;
 
-fn round(value: f32) -> f64 {
-    (f64::from(value) * 10_000.0).round() / 10_000.0
-}
+use crate::short;
 
 fn strip_json(strip: &NlaStrip) -> Value {
     let mut value = serde_json::to_value(strip).unwrap_or(Value::Null);
@@ -792,7 +790,7 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
                 .filter_map(|step| {
                     let frame = start + (end - start) * step as f32 / SAMPLES as f32;
                     let value = channel.evaluate(frame)?;
-                    value.is_finite().then(|| json!([round(frame), round(value)]))
+                    value.is_finite().then(|| json!([short(frame), short(value)]))
                 })
                 .collect();
             if let Some(fields) = entry.as_object_mut() {

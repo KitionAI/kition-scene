@@ -209,7 +209,7 @@ fn the_new_constraints_through_commands() {
     let after = object(&doc.inspect().unwrap(), "Cube")["worldLocation"].clone();
     assert!((number(&after[0]) - number(&before[0])).abs() > 1.0, "{before} -> {after}");
     let armature = object(&doc.inspect().unwrap(), "Cube")["constraints"][0].clone();
-    assert_eq!(armature["targets"][0]["name"], "Rig");
+    assert_eq!(armature["targets"][0]["object"], object(&doc.inspect().unwrap(), "Rig")["id"]);
     assert_eq!(armature["targets"][0]["bone"], "Bone");
 
     // Spline IK on a bone along a path curve.

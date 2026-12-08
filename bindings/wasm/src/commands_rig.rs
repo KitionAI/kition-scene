@@ -1210,7 +1210,7 @@ fn duplicate_bones(doc: &mut SceneDocument) -> Result<Value, String> {
 /// The armature mode's part of `inspect()`: every armature's bones, the mode and its selection,
 /// and every mesh's vertex groups and shape keys.
 pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
-    let round = |value: f32| (f64::from(value) * 10_000.0).round() / 10_000.0;
+    let round = crate::short;
     let triple = |value: Vec3| json!([round(value.x), round(value.y), round(value.z)]);
     let Some(map) = inspected.as_object_mut() else { return };
     if let Some(objects) = map.get_mut("objects").and_then(Value::as_array_mut) {

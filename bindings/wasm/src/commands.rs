@@ -651,7 +651,7 @@ static SPECS: &[Spec] = &[
     spec("view.rendered", "Rendered", &["View", "Shading"], None, false, Needs::Always, none),
     spec("view.renderedStep", "Continue Rendered Viewport", &[], None, false, Needs::Rendered, || {
         s::of(vec![
-            ("budgetMs", s::number("Worker time budget in milliseconds, clamped to 1 to 32 (8)")),
+            ("budget", s::integer_quantity("Worker time budget, clamped to 1 to 32 (8)", "ms")),
             ("samples", s::integer("Samples per preview pixel, 1 to 256 (32); changing this retains the compiled scene")),
             ("wait", s::boolean("Finish the preview before answering, for headless callers (false)")),
             (

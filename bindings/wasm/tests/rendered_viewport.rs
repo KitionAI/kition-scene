@@ -40,7 +40,7 @@ fn sampling_keeps_one_compiled_scene_without_dirtying_or_undo() {
     assert_eq!(reopened.inspect().unwrap()["view"]["shading"], "rendered");
     assert_eq!(reopened.inspect().unwrap()["view"]["rendered"]["samples"], 0);
     assert_eq!(doc.render_area(0, 0, 96, 64, 48, 32).unwrap(), doc.render(0.0, 0.0, 0.5, 48, 32).unwrap());
-    for bad in [json!({"samples":0}), json!({"samples":257}), json!({"budgetMs":"bad"}), json!({"wait":"bad"})] {
+    for bad in [json!({"samples":0}), json!({"samples":257}), json!({"budget":"bad"}), json!({"wait":"bad"})] {
         assert!(doc.execute("view.renderedStep", bad).is_err());
     }
     assert_eq!(rgba(&doc), initial);

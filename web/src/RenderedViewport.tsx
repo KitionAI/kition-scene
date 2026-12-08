@@ -36,7 +36,7 @@ export function RenderedViewport({ active }: { active: boolean }) {
       await flight.current?.catch(() => undefined)
       if (!current()) return
       try {
-        const params = refining ? { budgetMs: 8, maxSide: REFINED_SIDE, denoise: true } : { budgetMs: 8 }
+        const params = refining ? { budget: 8, maxSide: REFINED_SIDE, denoise: true } : { budget: 8 }
         const request = latest.current.session.run('view.renderedStep', params, null, { refresh: 'repaint' })
         flight.current = request
         const answer = await request

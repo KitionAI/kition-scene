@@ -316,7 +316,8 @@ fn delete_object_references_in_constraints_let_go() {
         let light = inspected["objects"].as_array().unwrap().iter().find(|object| object["name"] == "Light").unwrap().clone();
         light["constraints"].as_array().cloned().unwrap_or_default()
     };
-    assert_eq!(constraints(&doc)[0]["target"]["name"], "Goal", "the control: the light tracks the goal");
+    let goal = doc.inspect().unwrap()["objects"].as_array().unwrap().iter().find(|object| object["name"] == "Goal").unwrap()["id"].clone();
+    assert_eq!(constraints(&doc)[0]["target"], json!({ "object": goal }), "the control: the light tracks the goal");
     run(&mut doc, "edit.delete", json!({ "objects": ["Goal"] }));
     let again = reopened(&mut doc);
     for doc in [&doc, &again] {

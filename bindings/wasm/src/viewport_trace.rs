@@ -57,7 +57,7 @@ impl SceneDocument {
         if samples.is_some_and(|samples| !(1..=256).contains(&samples)) {
             return Err(params::bad("`samples` must be between 1 and 256"));
         }
-        let budget = f64::from(params::number(params, "budgetMs")?.unwrap_or(8.0)).clamp(1.0, 32.0);
+        let budget = params::integer(params, "budget")?.map_or(8.0, f64::from).clamp(1.0, 32.0);
         let wait = params::boolean(params, "wait")?.unwrap_or(false);
         let asked_side = params::integer(params, "maxSide")?;
         if asked_side.is_some_and(|side| !MAX_SIDE_RANGE.contains(&side)) {

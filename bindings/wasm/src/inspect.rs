@@ -8,16 +8,14 @@ use serde_json::{Map, Value, json};
 
 use crate::{Mode, SceneDocument, SelectMode};
 
-fn round(value: f32) -> f64 {
-    (f64::from(value) * 10_000.0).round() / 10_000.0
-}
+use crate::short;
 
 fn triple(value: glam::Vec3) -> Value {
-    json!([round(value.x), round(value.y), round(value.z)])
+    json!([short(value.x), short(value.y), short(value.z)])
 }
 
 fn color(value: [f32; 4]) -> Value {
-    json!([round(value[0]), round(value[1]), round(value[2]), round(value[3])])
+    json!([short(value[0]), short(value[1]), short(value[2]), short(value[3])])
 }
 
 /// The document as JSON.
@@ -160,33 +158,33 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                     };
                     map.insert(
                         "light".into(),
-                        json!({ "kind": kind, "color": triple(light.color), "power": round(light.power), "radius": round(light.radius), "spotSize": round(light.spot_size) }),
+                        json!({ "kind": kind, "color": triple(light.color), "power": short(light.power), "radius": short(light.radius), "spotSize": short(light.spot_size) }),
                     );
                 }
                 ObjectData::Camera(camera) => {
                     map.insert(
                         "camera".into(),
                         json!({
-                            "lens": round(camera.lens),
-                            "sensor": round(camera.sensor),
-                            "sensorHeight": round(camera.sensor_height),
+                            "lens": short(camera.lens),
+                            "sensor": short(camera.sensor),
+                            "sensorHeight": short(camera.sensor_height),
                             "sensorFit": camera.sensor_fit,
-                            "clipStart": round(camera.clip_start),
-                            "clipEnd": round(camera.clip_end),
+                            "clipStart": short(camera.clip_start),
+                            "clipEnd": short(camera.clip_end),
                             "orthographic": camera.orthographic,
-                            "orthoScale": round(camera.ortho_scale),
+                            "orthoScale": short(camera.ortho_scale),
                             "depthOfField": camera.dof.enabled,
-                            "fStop": round(camera.dof.f_stop),
-                            "focusDistance": round(camera.dof.focus_distance),
+                            "fStop": short(camera.dof.f_stop),
+                            "focusDistance": short(camera.dof.focus_distance),
                             "focusObject": camera.dof.focus_object,
                             "blades": camera.dof.blades,
-                            "rotation": round(camera.dof.rotation),
-                            "ratio": round(camera.dof.ratio),
+                            "rotation": short(camera.dof.rotation),
+                            "ratio": short(camera.dof.ratio),
                         }),
                     );
                 }
                 ObjectData::Empty { size } => {
-                    map.insert("size".into(), json!(round(*size)));
+                    map.insert("size".into(), json!(short(*size)));
                 }
                 ObjectData::Lattice(lattice) => {
                     map.insert("lattice".into(), crate::commands_lattice::lattice_json(lattice));
@@ -205,22 +203,22 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                 "id": material.id,
                 "name": material.name,
                 "baseColor": color(material.base_color),
-                "metallic": round(material.metallic),
-                "roughness": round(material.roughness),
+                "metallic": short(material.metallic),
+                "roughness": short(material.roughness),
                 "emission": triple(material.emission),
-                "emissionStrength": round(material.emission_strength),
+                "emissionStrength": short(material.emission_strength),
                 "baseColorTexture": crate::image_id_value(material.base_color_texture.as_deref()),
                 "metallicRoughnessTexture": crate::image_id_value(material.metallic_roughness_texture.as_deref()),
                 "normalTexture": crate::image_id_value(material.normal_texture.as_deref()),
                 "normalStrength": material.normal_strength,
-                "transmission": round(material.transmission),
-                "ior": round(material.ior),
+                "transmission": short(material.transmission),
+                "ior": short(material.ior),
                 "alphaMode": match material.alpha_mode {
                     kition_scene_model::AlphaMode::Opaque => "opaque",
                     kition_scene_model::AlphaMode::Clip => "clip",
                     kition_scene_model::AlphaMode::Blend => "blend",
                 },
-                "alphaCutoff": round(material.alpha_cutoff),
+                "alphaCutoff": short(material.alpha_cutoff),
                 "shader": material.shader,
                 "users": scene.objects.iter().filter(|object| object.material == Some(material.id)).count(),
             })
@@ -254,9 +252,9 @@ pub fn inspect(doc: &SceneDocument) -> Value {
         "camera": scene.camera,
         "world": {
             "color": triple(scene.world.color),
-            "strength": round(scene.world.strength),
+            "strength": short(scene.world.strength),
             "image": crate::image_id_value(scene.world.image.as_deref()),
-            "rotation": round(scene.world.rotation),
+            "rotation": short(scene.world.rotation),
             "volume": scene.world.volume,
         },
         "render": {
@@ -265,7 +263,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
             "compositor": scene.render.compositor,
             "compositing": scene.render.compositing,
             "motionBlur": scene.render.motion_blur.enabled,
-            "shutter": round(scene.render.motion_blur.shutter),
+            "shutter": short(scene.render.motion_blur.shutter),
             "shutterPosition": match scene.render.motion_blur.position {
                 kition_scene_model::ShutterPosition::Center => "center",
                 kition_scene_model::ShutterPosition::Start => "start",
@@ -273,28 +271,28 @@ pub fn inspect(doc: &SceneDocument) -> Value {
             },
             "ao": scene.render.ambient_occlusion.enabled,
             "aoDistance": scene.render.ambient_occlusion.distance.map(round),
-            "aoStrength": round(scene.render.ambient_occlusion.strength),
+            "aoStrength": short(scene.render.ambient_occlusion.strength),
             "view": scene.render.color_management.view.name(),
             "look": scene.render.color_management.look.name(),
-            "exposure": round(scene.render.color_management.exposure),
+            "exposure": short(scene.render.color_management.exposure),
             "freestyle": scene.render.freestyle.enabled,
-            "lineThickness": round(scene.render.freestyle.thickness),
+            "lineThickness": short(scene.render.freestyle.thickness),
             "lineColor": triple(glam::Vec3::from(scene.render.freestyle.color)),
-            "creaseAngle": round(scene.render.freestyle.crease_angle),
+            "creaseAngle": short(scene.render.freestyle.crease_angle),
         },
         "units": "metres, Z up, rotations in degrees (XYZ Euler)",
         "mode": { "mode": mode, "object": editing, "proportional": doc.session.proportional.map(crate::commands_model::proportional_json), "select": match doc.session.select_mode { SelectMode::Vertex => "vertex", SelectMode::Edge => "edge", SelectMode::Face => "face" } },
         "selection": selection,
         "view": {
             "target": triple(view.target),
-            "distance": round(view.distance),
-            "tilt": round(view.tilt.to_degrees()),
-            "turn": round(view.turn.to_degrees()),
+            "distance": short(view.distance),
+            "tilt": short(view.tilt.to_degrees()),
+            "turn": short(view.turn.to_degrees()),
             "perspective": view.perspective,
-            "lens": round(view.lens),
+            "lens": short(view.lens),
             "camera": view.camera,
-            "cameraZoom": round(view.camera_zoom),
-            "cameraOffset": [round(view.camera_offset[0]), round(view.camera_offset[1])],
+            "cameraZoom": short(view.camera_zoom),
+            "cameraOffset": [short(view.camera_offset[0]), short(view.camera_offset[1])],
             "rendered": (doc.session.editor.shading == Shading::Rendered).then(|| doc.viewport_trace.borrow().status(doc.revision)),
             "shading": match doc.session.editor.shading { Shading::Wireframe => "wireframe", Shading::Solid => "solid", Shading::Material => "material", Shading::Rendered => "rendered" },
             "grid": doc.session.editor.grid,

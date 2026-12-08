@@ -496,7 +496,7 @@ fn stats(doc: &SceneDocument, object: Id, index: usize, frame: Option<f32>) -> R
         None => doc.scene.clone(),
     };
     let system = scene.object(object).ok().and_then(|found| found.particles.get(index)).ok_or("not-found: no such particle system")?;
-    let round = |value: f32| (f64::from(value) * 10_000.0).round() / 10_000.0;
+    let round = crate::short;
     let vector = |value: Vec3| json!([round(value.x), round(value.y), round(value.z)]);
     match system.kind {
         Kind::Emitter => {

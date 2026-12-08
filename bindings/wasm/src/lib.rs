@@ -886,6 +886,14 @@ impl SceneDocument {
 /// An image's id wherever an agent or the editor sees it (parameters, answers, inspect): its asset
 /// reference, `kition-asset:<sha256>`, the `Image` type's tool id. The scene's own records name an
 /// image by the hash alone.
+/// A stored `f32` as the `f64` of the shortest decimal that gives it back (`0.4`, not
+/// `0.4000000059604645`), as reads give numbers: a value read and written back is the stored one.
+/// Not finite: 0.
+pub(crate) fn short(value: f32) -> f64 {
+    let value = if value.is_finite() { value } else { 0.0 };
+    value.to_string().parse().unwrap_or(f64::from(value))
+}
+
 pub(crate) fn image_id(hash: &str) -> String {
     kition_kit::kdm::asset::asset_ref(hash)
 }
@@ -1350,11 +1358,11 @@ mod web {
             self.0.render_png(samples).map_err(|error| JsError::new(&error))
         }
 
-        /// Advances the path-traced render by about `budget_ms` milliseconds; answers its progress
+        /// Advances the path-traced render by about `budget` milliseconds; answers its progress
         /// as JSON.
         #[wasm_bindgen(js_name = traceStep)]
-        pub fn trace_step(&mut self, budget_ms: f64) -> Result<String, JsError> {
-            self.0.trace_step(budget_ms).map(|value| value.to_string()).map_err(|error| JsError::new(&error))
+        pub fn trace_step(&mut self, budget: f64) -> Result<String, JsError> {
+            self.0.trace_step(budget).map(|value| value.to_string()).map_err(|error| JsError::new(&error))
         }
 
         /// The path-traced picture so far, as PNG bytes.

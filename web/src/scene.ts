@@ -6,14 +6,14 @@ export type Vec3 = [number, number, number]
 
 export type Modifier = { name: string; enabled: boolean; kind: string } & Record<string, unknown>
 
-/** A constraint as inspect shows it: targets carry the object's name, angles are degrees. */
+/** A constraint as inspect shows it: a target is its stored `{object, bone?}`, angles are degrees. */
 export type Constraint = {
   name: string
   kind: 'trackTo' | 'dampedTrack' | 'copyLocation' | 'copyRotation' | 'limitRotation' | 'childOf' | 'ik' | 'stretchTo' | 'floor' | 'transform' | 'action' | 'armature' | 'splineIk'
   enabled: boolean
   influence: number
-  target?: { object: number; name: string; bone: string | null }
-  pole?: { object: number; name: string; bone: string | null }
+  target?: { object: number; bone?: string }
+  pole?: { object: number; bone?: string }
 } & Record<string, unknown>
 
 /** The sculpt brush. */

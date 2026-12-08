@@ -45,7 +45,7 @@ static SPECS: &[Spec] = &[
         title: "Continue Path Trace",
         schema: || {
             s::of(vec![
-                ("budgetMs", s::number("About how long to render, in milliseconds (50)")),
+                ("budget", s::integer_quantity("About how long to render (50)", "ms")),
                 ("preview", s::boolean("Answer the picture so far as a PNG (false)")),
             ])
         },
@@ -152,10 +152,10 @@ fn progress_json(tracer: &Tracer, progress: Progress) -> Value {
 }
 
 impl SceneDocument {
-    /// Advances the path-traced render by about `budget_ms` milliseconds.
-    pub fn trace_step(&mut self, budget_ms: f64) -> Result<Value, String> {
+    /// Advances the path-traced render by about `budget` milliseconds.
+    pub fn trace_step(&mut self, budget: f64) -> Result<Value, String> {
         let tracer = self.trace.as_mut().ok_or("not-allowed: no path-traced render is under way")?;
-        let budget = if budget_ms.is_finite() { budget_ms.clamp(1.0, 5000.0) } else { 50.0 };
+        let budget = if budget.is_finite() { budget.clamp(1.0, 5000.0) } else { 50.0 };
         let progress = tracer.step(budget, &now);
         Ok(progress_json(tracer, progress))
     }
@@ -261,7 +261,7 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
             Ok(answer)
         }
         "render.trace.step" => {
-            let budget = f64::from(params::number(params, "budgetMs")?.unwrap_or(50.0));
+            let budget = params::integer(params, "budget")?.map_or(50.0, f64::from);
             let mut answer = doc.trace_step(budget)?;
             if params::boolean(params, "preview")?.unwrap_or(false) {
                 let png = doc.trace_png()?;

@@ -11,7 +11,7 @@ const STEP_MS = 40
 
 type ShardDocument = {
   traceShard(json: string): string
-  traceStep(budgetMs: number): string
+  traceStep(budget: number): string
   traceSums(): Uint8Array
   free(): void
 }

@@ -379,7 +379,12 @@ impl Armature {
         self.bones
             .iter()
             .filter(|bone| bone.deform)
-            .filter_map(|bone| Some((bone.name.clone(), *poses.get(&bone.name)? * bone.rest_matrix().inverse())))
+            .filter_map(|bone| {
+                let posed = *poses.get(&bone.name)?;
+                let skin = posed * bone.rest_matrix().inverse();
+                // A bone at rest moves nothing: exactly, not by the rounding of a matrix times its inverse.
+                Some((bone.name.clone(), if crate::scene::identity_but_rounding(skin, posed) { Mat4::IDENTITY } else { skin }))
+            })
             .collect()
     }
 

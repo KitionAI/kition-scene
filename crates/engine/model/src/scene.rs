@@ -317,6 +317,17 @@ pub fn matrix_euler_radians(rotation: Mat3) -> Vec3 {
     Vec3::new(x, y, z)
 }
 
+/// Whether `frame`, a product of `world` and an inverse taken of it, differs from the identity by no
+/// more than the rounding of that product: a few units in the last place of 1 in the turn and
+/// scale, and of `world`'s offset in the offset.
+pub(crate) fn identity_but_rounding(frame: Mat4, world: Mat4) -> bool {
+    let linear = 8.0 * f32::EPSILON;
+    let offset = linear * (1.0 + world.w_axis.truncate().abs().max_element());
+    let difference = frame - Mat4::IDENTITY;
+    [difference.x_axis, difference.y_axis, difference.z_axis].iter().all(|column| column.abs().max_element() <= linear)
+        && difference.w_axis.abs().max_element() <= offset
+}
+
 /// Each component of `angles` (degrees) in radians.
 pub fn radians(angles: Vec3) -> Vec3 {
     Vec3::new(angles.x.to_radians(), angles.y.to_radians(), angles.z.to_radians())
@@ -1287,10 +1298,17 @@ impl Scene {
 
     /// The frame an object's own fields are in: its parent's world matrix times its parent
     /// inverse, or the identity without a parent. Never its own constraints or a baked pose.
+    /// While the parent has not moved since the parent inverse was taken, the product is the
+    /// identity but for the rounding of a matrix times its stored inverse; it is then the identity
+    /// exactly, so a change made through the frame (a move of 3 along X) lands exactly.
     pub fn parent_frame(&self, id: Id) -> Result<Mat4> {
         let object = self.object(id)?;
         match object.parent {
-            Some(parent) => Ok(self.world_matrix(parent)? * object.parent_inverse),
+            Some(parent) => {
+                let world = self.world_matrix(parent)?;
+                let frame = world * object.parent_inverse;
+                Ok(if identity_but_rounding(frame, world) { Mat4::IDENTITY } else { frame })
+            }
             None => Ok(Mat4::IDENTITY),
         }
     }

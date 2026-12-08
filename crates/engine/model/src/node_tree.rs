@@ -1503,7 +1503,6 @@ pub fn socket_shown(node: &Node, kind: &NodeKind, socket: &Socket) -> bool {
     }
 }
 
-/// The type a socket has for a node's settings (an `Any` socket follows its setting).
 /// Whether input `socket` of `node` holds an angle: the socket is one ([`Socket::is_angle`]), or
 /// it follows a setting that makes it a rotation (a Switch or a Random Value of rotations).
 pub fn angle_input(node: &Node, kind: &NodeKind, socket: &Socket) -> bool {
@@ -1548,6 +1547,7 @@ fn map_numbers(value: &Value, convert: fn(f64) -> f64) -> Value {
     }
 }
 
+/// The type a socket has for a node's settings (an `Any` socket follows its setting).
 pub fn socket_type(node: &Node, kind: &NodeKind, socket: &Socket) -> SocketType {
     match (socket.kind, socket.follows) {
         (SocketType::Any, Some(id)) => match setting(node, kind, id) {

@@ -310,7 +310,7 @@ pub static COMPOSITOR_KINDS: &[NodeKind] = &[
         id: "chromaKey",
         title: "Chroma Key",
         category: "Keying",
-        inputs: &[IMAGE, KEY_COLOR, float("Minimum", 0.174_532_92), float("Maximum", std::f32::consts::FRAC_PI_6), float("Falloff", 1.0)],
+        inputs: &[IMAGE, KEY_COLOR, angle(float("Minimum", 10.0)), angle(float("Maximum", 30.0)), float("Falloff", 1.0)],
         outputs: MATTE_OUTPUTS,
         settings: &[],
     },

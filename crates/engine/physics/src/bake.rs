@@ -759,7 +759,7 @@ mod tests {
         system.hair_length = 1.0;
         system.dynamics = Some(kition_scene_model::particles::HairDynamics::default());
         let object = scene.object_mut(id).unwrap();
-        object.rotation = Vec3::new(std::f32::consts::FRAC_PI_2, 0.0, 0.0);
+        object.rotation = Vec3::new(90.0, 0.0, 0.0);
         object.particles.push(system);
         assert!(scene.physics_objects().next().is_none() && scene.simulated_objects().next().is_some());
         let at_rest = kition_scene_model::particles::strands(&scene, id, 0, true);

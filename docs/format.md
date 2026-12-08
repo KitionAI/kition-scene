@@ -55,27 +55,27 @@ The values that are not shared types, with an example of each. Every member is l
 and a member that is not set is left out (`KitModel` M28), apart from the departures listed under
 "Units".
 
-An object's **data** (`Object.data`) says what the object is, told apart by `type`, the same word as
+An object's **data** (`Object.data`) says what the object is, told apart by `kind`, the same word as
 the object's `kind`. A mesh's geometry is its `mesh` asset, an armature's bones are its `bones`
-records and a text's letters its `text` field, so their data is `{"type": "mesh"}`,
-`{"type": "armature"}` or the text's settings:
+records and a text's letters its `text` field, so their data is `{"kind": "mesh"}`,
+`{"kind": "armature"}` or the text's settings. A light tells which light it is by `lightKind`:
 
 ```json
-{ "type": "light", "kind": "spot", "color": [1, 0.9, 0.8], "power": 500, "radius": 0.25, "spotSize": 0.9 }
-{ "type": "camera", "lens": 50, "sensor": 36, "sensorHeight": 24, "sensorFit": "auto", "clipStart": 0.1, "clipEnd": 100,
+{ "kind": "light", "lightKind": "spot", "color": [1, 0.9, 0.8], "power": 500, "radius": 0.25, "spotSize": 45 }
+{ "kind": "camera", "lens": 50, "sensor": 36, "sensorHeight": 24, "sensorFit": "auto", "clipStart": 0.1, "clipEnd": 100,
   "orthographic": false, "orthoScale": 6 }
-{ "type": "empty", "size": 1 }
+{ "kind": "empty", "size": 1 }
 ```
 
 The **stacks** of an object are records of their own, so two people adding to one stack or editing
 two of its items both keep their edits: `Object.modifiers`, `constraints`, `particles`,
 `animation` (keyframe channels), `nla` (tracks, each holding its strips) and `bones` (each holding
 its constraints), a material's `animation`, and the scene's `actions` and `keyingSets`. Each record
-holds its `name` as a field and the rest of the item in `data`, told apart by `type`:
+holds its `name` as a field and the rest of the item in `data`, told apart by `kind`:
 
 ```json
-{ "$type": "Modifier", "name": "Bevel", "data": { "type": "bevel", "enabled": true, "width": 0.1, "segments": 1, "angleLimit": 0.5235987901687622 } }
-{ "$type": "Constraint", "name": "Track To", "data": { "type": "trackTo", "enabled": true, "influence": 1,
+{ "$type": "Modifier", "name": "Bevel", "data": { "kind": "bevel", "enabled": true, "width": 0.1, "segments": 1, "angleLimit": 30 } }
+{ "$type": "Constraint", "name": "Track To", "data": { "kind": "trackTo", "enabled": true, "influence": 1,
   "target": { "object": 3 }, "trackAxis": "negZ", "upAxis": "y" } }
 ```
 
@@ -1195,7 +1195,7 @@ stores, its minted ids aside: the document's id and the empty's object id):
   "objects": {
     "01a24b0f-6c1e-7a3d-9e2b-4f5a6b7c8d91": {
       "$type": "Object",
-      "data": { "size": 1, "type": "empty" },
+      "data": { "kind": "empty", "size": 1 },
       "hidden": false,
       "key": 1,
       "kind": "empty",
@@ -1218,7 +1218,7 @@ stores, its minted ids aside: the document's id and the empty's object id):
 - `kdm`, `kit`, `docId`, `schemaVersion`: the KDM version, the kit, the document's id (the one
   `meta.json` names) and its minimum schema version.
 - `objects`: every object by its id; `scene` is the root.
-- The empty: its `data` (`type` `empty`, drawn with axes 1 m long), not hidden, its tool id
+- The empty: its `data` (`kind` `empty`, drawn with axes 1 m long), not hidden, its tool id
   `key` 1, its `kind`, and its transform: at the origin in metres, not turned (degrees), at its own
   size. Its empty stacks (modifiers, constraints, animation, ...) are left out, as are its parent,
   material and physics, which it has none of.

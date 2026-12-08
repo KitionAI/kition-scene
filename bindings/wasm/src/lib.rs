@@ -883,9 +883,6 @@ impl SceneDocument {
     }
 }
 
-/// An image's id wherever an agent or the editor sees it (parameters, answers, inspect): its asset
-/// reference, `kition-asset:<sha256>`, the `Image` type's tool id. The scene's own records name an
-/// image by the hash alone.
 /// A stored `f32` as the `f64` of the shortest decimal that gives it back (`0.4`, not
 /// `0.4000000059604645`), as reads give numbers: a value read and written back is the stored one.
 /// Not finite: 0.
@@ -894,6 +891,9 @@ pub(crate) fn short(value: f32) -> f64 {
     value.to_string().parse().unwrap_or(f64::from(value))
 }
 
+/// An image's id wherever an agent or the editor sees it (parameters, answers, inspect): its asset
+/// reference, `kition-asset:<sha256>`, the `Image` type's tool id. The scene's own records name an
+/// image by the hash alone.
 pub(crate) fn image_id(hash: &str) -> String {
     kition_kit::kdm::asset::asset_ref(hash)
 }

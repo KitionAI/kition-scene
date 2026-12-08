@@ -69,7 +69,7 @@ function RangeRow({ label, value, scale, unit, testId, onChange }: { label: stri
   const ends = value ?? null
   return (
     <div className="scene-physics-range" data-testid={testId}>
-      <Checkbox label={label} checked={ends != null} disabled={readOnly} onChange={(on) => onChange(on ? (unit === '°' ? [-Math.PI / 4, Math.PI / 4] : [-1, 1]) : null)} testId={`${testId}-on`} />
+      <Checkbox label={label} checked={ends != null} disabled={readOnly} onChange={(on) => onChange(on ? (unit === '°' ? [-45, 45] : [-1, 1]) : null)} testId={`${testId}-on`} />
       {ends ? (
         <div className="scene-vector scene-vector-2">
           <NumberInput label={t('physicsLower')} value={ends[0] * scale} step={1} unit={unit} max={ends[1] * scale} onCommit={(low) => onChange([low / scale, ends[1]])} testId={`${testId}-lower`} />

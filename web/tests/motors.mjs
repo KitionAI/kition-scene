@@ -59,7 +59,7 @@ try {
   await until(async () => (await motor()).angularMotor)
   await setNumber('linearTargetVelocity', -2)
   await setNumber('linearMaxImpulse', 100)
-  await setNumber('angularTargetVelocity', -1)
+  await setNumber('angularTargetVelocity', -57.29578)
   await setNumber('angularMaxImpulse', 10)
   await kit.locator('.kui-app').focus()
   await page.keyboard.press('Meta+z')

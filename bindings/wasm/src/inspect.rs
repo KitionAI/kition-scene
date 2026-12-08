@@ -55,7 +55,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                 "name": object.name,
                 "type": object.data.kind(),
                 "location": triple(object.location),
-                "rotation": triple(glam::Vec3::new(object.rotation.x.to_degrees(), object.rotation.y.to_degrees(), object.rotation.z.to_degrees())),
+                "rotation": triple(object.rotation),
                 "scale": triple(object.scale),
             });
             let Some(map) = entry.as_object_mut() else { return entry };
@@ -86,7 +86,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                             "edges": mesh.edges().len(),
                             "faces": mesh.faces.len(),
                             "smooth": mesh.smooth,
-                            "smoothAngle": mesh.smooth_angle.map(|angle| round(angle.to_degrees())),
+                            "smoothAngle": mesh.smooth_angle.map(round),
                             "uvs": mesh.has_uvs(),
                             "evaluated": { "vertices": evaluated.positions.len(), "faces": evaluated.faces.len() },
                         }),
@@ -160,7 +160,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                     };
                     map.insert(
                         "light".into(),
-                        json!({ "kind": kind, "color": triple(light.color), "power": round(light.power), "radius": round(light.radius), "spotSize": round(light.spot_size.to_degrees()) }),
+                        json!({ "kind": kind, "color": triple(light.color), "power": round(light.power), "radius": round(light.radius), "spotSize": round(light.spot_size) }),
                     );
                 }
                 ObjectData::Camera(camera) => {
@@ -180,7 +180,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                             "focusDistance": round(camera.dof.focus_distance),
                             "focusObject": camera.dof.focus_object,
                             "blades": camera.dof.blades,
-                            "bladeRotation": round(camera.dof.rotation.to_degrees()),
+                            "bladeRotation": round(camera.dof.rotation),
                             "ratio": round(camera.dof.ratio),
                         }),
                     );
@@ -256,7 +256,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
             "color": triple(scene.world.color),
             "strength": round(scene.world.strength),
             "image": crate::image_id_value(scene.world.image.as_deref()),
-            "rotation": round(scene.world.rotation.to_degrees()),
+            "rotation": round(scene.world.rotation),
             "volume": scene.world.volume,
         },
         "render": {

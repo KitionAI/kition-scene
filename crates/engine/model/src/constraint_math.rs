@@ -22,19 +22,20 @@ pub fn split(matrix: Mat4) -> (Vec3, Mat3, Vec3) {
     (matrix.w_axis.truncate(), rotation, scale)
 }
 
-/// XYZ Euler angles of a matrix whose columns are unit length but perhaps not square to each
-/// other (a sheared transform's), read from the first
+/// XYZ Euler angles, in degrees, of a matrix whose columns are unit length but perhaps not
+/// square to each other (a sheared transform's), read from the first
 /// column and the last row, choosing the smaller of the two solutions.
 pub fn euler_of(m: Mat3) -> Vec3 {
     let (c0, c1, c2) = (m.x_axis, m.y_axis, m.z_axis);
     let cy = c0.x.hypot(c0.y);
-    if cy > 16.0 * f32::EPSILON {
+    let radians = if cy > 16.0 * f32::EPSILON {
         let first = Vec3::new(c1.z.atan2(c2.z), (-c0.z).atan2(cy), c0.y.atan2(c0.x));
         let second = Vec3::new((-c1.z).atan2(-c2.z), (-c0.z).atan2(-cy), (-c0.y).atan2(-c0.x));
         if first.abs().element_sum() > second.abs().element_sum() { second } else { first }
     } else {
         Vec3::new((-c2.y).atan2(c1.y), (-c0.z).atan2(cy), 0.0)
-    }
+    };
+    crate::scene::degrees(radians)
 }
 
 /// The columns of a matrix's 3 × 3 part made unit length (a rotation when it has no shear).
@@ -48,7 +49,7 @@ pub fn compose(location: Vec3, rotation: Mat3, scale: Vec3) -> Mat4 {
     Mat4::from_translation(location) * Mat4::from_mat3(rotation) * Mat4::from_scale(scale)
 }
 
-/// The three components of a channel of `matrix`: location, XYZ Euler angles, or scale.
+/// The three components of a channel of `matrix`: location, XYZ Euler angles (degrees), or scale.
 pub fn channel_values(matrix: Mat4, channel: TransformChannel) -> Vec3 {
     let (location, _, scale) = split(matrix);
     match channel {

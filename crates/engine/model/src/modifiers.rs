@@ -91,7 +91,7 @@ pub enum ModifierKind {
         width: f32,
         #[serde(default = "one_level")]
         segments: u32,
-        /// Edges whose faces meet at more than this angle (radians) are bevelled.
+        /// Edges whose faces meet at more than this angle (degrees) are bevelled.
         #[serde(default = "thirty_degrees")]
         angle_limit: f32,
     },
@@ -117,7 +117,7 @@ pub enum ModifierKind {
     Screw {
         #[serde(default = "sixteen")]
         steps: u32,
-        /// Radians.
+        /// Degrees.
         #[serde(default = "full_turn")]
         angle: f32,
         #[serde(default)]
@@ -154,7 +154,7 @@ pub enum ModifierKind {
         ratio: f32,
         #[serde(default)]
         iterations: u32,
-        /// Radians.
+        /// Degrees.
         #[serde(default = "five_degrees")]
         angle_limit: f32,
     },
@@ -195,7 +195,7 @@ pub enum ModifierKind {
         mode: crate::modifiers_reshape::DeformMode,
         #[serde(default)]
         axis: ScrewAxis,
-        /// Twist and bend: radians over the whole range.
+        /// Twist and bend: degrees over the whole range.
         #[serde(default = "quarter_turn")]
         angle: f32,
         /// Taper and stretch: the amount over the whole range.
@@ -234,7 +234,7 @@ fn one_f() -> f32 {
     1.0
 }
 fn five_degrees() -> f32 {
-    5f32.to_radians()
+    5.0
 }
 
 /// How a Decimate modifier takes faces away.
@@ -250,7 +250,7 @@ fn wire_thickness() -> f32 {
     0.02
 }
 fn quarter_turn() -> f32 {
-    std::f32::consts::FRAC_PI_4
+    45.0
 }
 fn full_range() -> [f32; 2] {
     [0.0, 1.0]
@@ -310,13 +310,13 @@ fn bevel_width() -> f32 {
     0.1
 }
 fn thirty_degrees() -> f32 {
-    30f32.to_radians()
+    30.0
 }
 fn sixteen() -> u32 {
     16
 }
 fn full_turn() -> f32 {
-    std::f32::consts::TAU
+    360.0
 }
 
 /// The kinds `modifier.add` accepts, with their display names.
@@ -469,8 +469,8 @@ impl ModifierKind {
                 if !(1..=64).contains(segments) {
                     return Err(SceneError::params("segments must be between 1 and 64"));
                 }
-                if !(angle_limit.is_finite() && (0.0..=std::f32::consts::PI).contains(angle_limit)) {
-                    return Err(SceneError::params("angleLimit must be between 0 and pi"));
+                if !(angle_limit.is_finite() && (0.0..=180.0).contains(angle_limit)) {
+                    return Err(SceneError::params("angleLimit must be between 0 and 180 degrees"));
                 }
                 Ok(())
             }
@@ -480,7 +480,7 @@ impl ModifierKind {
                     return Err(SceneError::params("steps must be between 1 and 1024"));
                 }
                 finite("angle", *angle)?;
-                if angle.abs() > 100.0 * std::f32::consts::TAU {
+                if angle.abs() > 100.0 * 360.0 {
                     return Err(SceneError::params("angle is too large"));
                 }
                 finite("screwOffset", *screw_offset)
@@ -503,8 +503,8 @@ impl ModifierKind {
                 if *iterations > 16 {
                     return Err(SceneError::params("iterations must be between 0 and 16"));
                 }
-                if !(angle_limit.is_finite() && (0.0..=std::f32::consts::PI).contains(angle_limit)) {
-                    return Err(SceneError::params("angleLimit must be between 0 and pi"));
+                if !(angle_limit.is_finite() && (0.0..=180.0).contains(angle_limit)) {
+                    return Err(SceneError::params("angleLimit must be between 0 and 180 degrees"));
                 }
                 Ok(())
             }
@@ -525,7 +525,7 @@ impl ModifierKind {
             Self::SimpleDeform { angle, factor, limits, .. } => {
                 finite("angle", *angle)?;
                 finite("factor", *factor)?;
-                if angle.abs() > 100.0 * std::f32::consts::TAU || factor.abs() > 1000.0 {
+                if angle.abs() > 100.0 * 360.0 || factor.abs() > 1000.0 {
                     return Err(SceneError::params("the deformation is too large"));
                 }
                 let [low, high] = *limits;
@@ -606,14 +606,14 @@ impl Modifier {
                 out
             }
             ModifierKind::Smooth { factor, iterations } => smooth(mesh, *factor, *iterations),
-            ModifierKind::Bevel { width, segments, angle_limit } => bevel(mesh, *width, *segments, *angle_limit),
+            ModifierKind::Bevel { width, segments, angle_limit } => bevel(mesh, *width, *segments, angle_limit.to_radians()),
             ModifierKind::Armature { object: rig, preserve_volume, deform } => {
                 rig.and_then(|rig| crate::armature::deform_with(mesh, object, scene, rig, *preserve_volume, deform)).unwrap_or_else(|| mesh.clone())
             }
             ModifierKind::Boolean { operation, object: operand } => {
                 boolean(mesh, *operation, *operand, object, scene, depth).unwrap_or_else(|_| mesh.clone())
             }
-            ModifierKind::Screw { steps, angle, screw_offset, axis } => screw(mesh, *steps, *angle, *screw_offset, *axis),
+            ModifierKind::Screw { steps, angle, screw_offset, axis } => screw(mesh, *steps, angle.to_radians(), *screw_offset, *axis),
             ModifierKind::Displace { strength, mid_level, direction, noise_scale, image, coordinates } => {
                 let values = image.as_ref().and_then(|hash| {
                     let to_world = scene.world_matrix(object.id).unwrap_or(glam::Mat4::IDENTITY);
@@ -629,7 +629,7 @@ impl Modifier {
             ModifierKind::Decimate { mode, ratio, iterations, angle_limit } => match mode {
                 DecimateMode::Collapse => crate::modifiers_reshape::decimate(mesh, *ratio),
                 DecimateMode::Unsubdivide => crate::dissolve::unsubdivide(mesh, *iterations),
-                DecimateMode::Planar => crate::dissolve::planar(mesh, *angle_limit),
+                DecimateMode::Planar => crate::dissolve::planar(mesh, angle_limit.to_radians()),
             },
             ModifierKind::Shrinkwrap { object: target, wrap_method, offset, positive, negative } => target
                 .and_then(|target| {
@@ -642,7 +642,7 @@ impl Modifier {
             }
             ModifierKind::Wireframe { thickness, offset } => crate::modifiers_reshape::wireframe(mesh, *thickness, *offset),
             ModifierKind::SimpleDeform { mode, axis, angle, factor, limits } => {
-                crate::modifiers_reshape::simple_deform(mesh, *mode, *axis, *angle, *factor, *limits)
+                crate::modifiers_reshape::simple_deform(mesh, *mode, *axis, angle.to_radians(), *factor, *limits)
             }
             ModifierKind::Cast { factor, axes } => crate::modifiers_reshape::cast(mesh, *factor, *axes),
             ModifierKind::Multires { levels, .. } => crate::multires::evaluate(mesh, *levels),

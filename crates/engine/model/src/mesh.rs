@@ -23,7 +23,7 @@ pub struct Mesh {
     #[serde(default)]
     pub smooth: bool,
     /// Smooth by angle: with smooth shading, edges whose faces meet at more than this angle
-    /// (radians) stay sharp (Shade Smooth by Angle); `None` smooths every edge.
+    /// (degrees) stay sharp (Shade Smooth by Angle); `None` smooths every edge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smooth_angle: Option<f32>,
     /// Texture coordinates per face corner, parallel to `faces` (each list as long as its face);
@@ -172,7 +172,7 @@ impl Mesh {
         if !self.smooth {
             return self.faces.iter().map(|face| vec![self.face_normal(face); face.len()]).collect();
         }
-        let Some(angle) = self.smooth_angle.filter(|angle| angle.is_finite()) else {
+        let Some(angle) = self.smooth_angle.filter(|angle| angle.is_finite()).map(f32::to_radians) else {
             let normals = self.vertex_normals();
             return self
                 .faces
@@ -355,7 +355,7 @@ impl Mesh {
         if self.positions.iter().any(|point| !point.is_finite()) {
             return Err(SceneError::InvalidFile("a vertex position is not a finite number".into()));
         }
-        if self.smooth_angle.is_some_and(|angle| !(angle.is_finite() && (0.0..=std::f32::consts::PI).contains(&angle))) {
+        if self.smooth_angle.is_some_and(|angle| !(angle.is_finite() && (0.0..=180.0).contains(&angle))) {
             return Err(SceneError::InvalidFile("the smoothing angle is not between 0° and 180°".into()));
         }
         if self.seams.iter().any(|[a, b]| a >= b || *b as usize >= count) {
@@ -834,7 +834,7 @@ mod tests {
         // Plain smooth shading bends the side's normals towards the caps at the rims.
         let smooth = can.corner_normals();
         assert!(smooth.iter().flatten().any(|normal| normal.z.abs() > 0.3 && normal.z.abs() < 0.95));
-        can.smooth_angle = Some(30f32.to_radians());
+        can.smooth_angle = Some(30.0);
         for (face, normals) in can.faces.iter().zip(can.corner_normals()) {
             let flat = can.face_normal(face);
             for normal in normals {
@@ -847,7 +847,7 @@ mod tests {
             }
         }
         // Past the rims' 90°, every edge is smooth again: the plain smooth normals.
-        can.smooth_angle = Some(std::f32::consts::PI);
+        can.smooth_angle = Some(180.0);
         assert_eq!(can.corner_normals(), smooth);
     }
 
@@ -864,10 +864,10 @@ mod tests {
         let mut cube = crate::Primitive::Cube { size: 2.0 }.build().unwrap();
         let flat: Vec<Vec<Vec3>> = cube.faces.iter().map(|face| vec![cube.face_normal(face); face.len()]).collect();
         cube.smooth = true;
-        cube.smooth_angle = Some(30f32.to_radians());
+        cube.smooth_angle = Some(30.0);
         assert_eq!(cube.corner_normals(), flat);
         assert!(cube.validate().is_ok());
-        cube.smooth_angle = Some(4.0);
+        cube.smooth_angle = Some(229.183_12);
         assert!(cube.validate().is_err());
     }
 }

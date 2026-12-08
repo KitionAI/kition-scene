@@ -55,7 +55,7 @@ fn scene(case: &Value) -> (Scene, [kition_scene_model::Id; 2]) {
             linear_motor: settings["use_motor_lin"] == true,
             angular_motor: settings["use_motor_ang"] == true,
             linear_target_velocity: number(&settings["motor_lin_target_velocity"], 1.0),
-            angular_target_velocity: number(&settings["motor_ang_target_velocity"], 1.0),
+            angular_target_velocity: number(&settings["motor_ang_target_velocity"], 1.0).to_degrees(),
             linear_max_impulse: number(&settings["motor_lin_max_impulse"], 1.0),
             angular_max_impulse: number(&settings["motor_ang_max_impulse"], 1.0),
             enabled: settings["enabled"] != false,
@@ -75,7 +75,7 @@ fn motor_defaults_match_the_recorded_application() {
     assert_eq!(settings.linear_motor, defaults["use_motor_lin"].as_bool().unwrap());
     assert_eq!(settings.angular_motor, defaults["use_motor_ang"].as_bool().unwrap());
     assert_eq!(settings.linear_target_velocity, number(&defaults["motor_lin_target_velocity"], 0.0));
-    assert_eq!(settings.angular_target_velocity, number(&defaults["motor_ang_target_velocity"], 0.0));
+    assert_eq!(settings.angular_target_velocity, number(&defaults["motor_ang_target_velocity"], 0.0).to_degrees());
     assert_eq!(settings.linear_max_impulse, number(&defaults["motor_lin_max_impulse"], 0.0));
     assert_eq!(settings.angular_max_impulse, number(&defaults["motor_ang_max_impulse"], 0.0));
 }
@@ -133,7 +133,7 @@ fn accumulated_impulse_caps_do_not_multiply_with_iterations_and_conserve_momentu
             linear_motor: true,
             angular_motor: true,
             linear_target_velocity: 10.0,
-            angular_target_velocity: -10.0,
+            angular_target_velocity: -572.957_8,
             linear_max_impulse: 2.0,
             angular_max_impulse: 3.0,
             ..RigidConstraint::default()

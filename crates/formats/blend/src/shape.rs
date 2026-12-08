@@ -78,7 +78,7 @@ fn splines(file: &File, curve: &View<'_>, default_resolution: u32) -> Result<Vec
                         left_type: handle(point.int("h1")),
                         right_type: handle(point.int("h2")),
                         radius: float(&point, "radius", 1.0),
-                        tilt: float(&point, "alfa", 0.0),
+                        tilt: float(&point, "alfa", 0.0).to_degrees(),
                     });
                 }
                 Spline::Bezier { points, cyclic, resolution: spline_resolution }
@@ -94,7 +94,7 @@ fn splines(file: &File, curve: &View<'_>, default_resolution: u32) -> Result<Vec
                         co: Vec3::new(value(0, 0.0), value(1, 0.0), value(2, 0.0)),
                         weight: value(3, 1.0),
                         radius: float(&point, "radius", 1.0),
-                        tilt: float(&point, "alfa", 0.0),
+                        tilt: float(&point, "alfa", 0.0).to_degrees(),
                     });
                 }
                 if kind == 4 {

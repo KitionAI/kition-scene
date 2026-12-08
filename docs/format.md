@@ -114,14 +114,17 @@ The scene's domain has its own units, which the stored values keep (`KitModel` M
 scene use them):
 
 - lengths, positions and distances are in **metres** (Z up, right-handed);
-- angles are in **radians**: rotations (XYZ Euler angles, X applied first), a spot's cone, a
-  camera's blade turn, a bevel's angle limit, constraint limits;
+- angles are in **degrees**: rotations (XYZ Euler angles, X applied first; right-handed, so a
+  positive angle turns the next axis toward the one after it: +X toward +Y about Z), a spot's
+  cone, a camera's blade turn, a bone's roll, a curve point's tilt, a bevel's angle limit,
+  constraint limits, a keyframe of a rotation (a node's rotation sockets keep radians, as the
+  node graph computes in them);
 - times are in **frames** at the timeline's `fps`: the timeline's range (whole frames), keyframes
   and NLA strips (fractional frames), particle frames and lifetimes, a motion blur's shutter;
 - colours are **linear** red, green, blue (and alpha) fractions, 1 being full; a light's or an
   emission's colour may go above 1;
 - a camera's lens and sensor are in **millimetres**, a light's power in **watts** (a sun's in watts
-  per square metre), masses in **kilograms**, speeds in metres or radians per second, gravity and
+  per square metre), masses in **kilograms**, speeds in metres or degrees per second, gravity and
   force field strengths in metres per second squared, a rigid body constraint's springs in newtons
   per metre or newton metres per radian and its breaking threshold in newton seconds;
 - the render size (`Scene.render.width`, `height`) is in **pixels**;
@@ -1219,7 +1222,7 @@ stores, its minted ids aside: the document's id and the empty's object id):
   `meta.json` names) and its minimum schema version.
 - `objects`: every object by its id; `scene` is the root.
 - The empty: its `data` (`type` `empty`, drawn with axes 1 m long), not hidden, its tool id
-  `key` 1, its `kind`, and its transform: at the origin in metres, not turned (radians), at its own
+  `key` 1, its `kind`, and its transform: at the origin in metres, not turned (degrees), at its own
   size. Its empty stacks (modifiers, constraints, animation, ...) are left out, as are its parent,
   material and physics, which it has none of.
 - The scene: its `objects` in order; the render size in pixels; the timeline from frame 1 to 250 at

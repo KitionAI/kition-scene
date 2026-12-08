@@ -75,7 +75,7 @@ impl Interpolation {
 pub enum Property {
     /// An object's location, X Y Z.
     Location,
-    /// An object's rotation, XYZ Euler, radians.
+    /// An object's rotation, XYZ Euler, degrees.
     Rotation,
     /// An object's scale.
     Scale,
@@ -91,7 +91,7 @@ pub enum Property {
     BaseColor,
     /// A pose bone's location in its rest space, X Y Z (the channel's `path` names the bone).
     BoneLocation,
-    /// A pose bone's rotation, XYZ Euler, radians.
+    /// A pose bone's rotation, XYZ Euler, degrees.
     BoneRotation,
     /// A pose bone's scale.
     BoneScale,

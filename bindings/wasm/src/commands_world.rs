@@ -71,7 +71,7 @@ pub fn execute(doc: &mut SceneDocument, command: &str, params: &Value) -> Option
 
 fn set_image(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
     if let Some(rotation) = params::number(params, "rotation")? {
-        doc.scene.world.rotation = rotation.to_radians().rem_euclid(std::f32::consts::TAU);
+        doc.scene.world.rotation = rotation.rem_euclid(360.0);
     }
     if let Some(strength) = params::number(params, "strength")? {
         doc.scene.world.strength = strength.max(0.0);

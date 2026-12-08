@@ -287,11 +287,11 @@ fn unwrap_angles(keys: &mut [(f32, f32)]) {
     for index in 1..keys.len() {
         let Some(previous) = keys.get(index - 1).map(|key| key.1) else { continue };
         if let Some(key) = keys.get_mut(index) {
-            while key.1 - previous > std::f32::consts::PI {
-                key.1 -= std::f32::consts::TAU;
+            while key.1 - previous > 180.0 {
+                key.1 -= 360.0;
             }
-            while previous - key.1 > std::f32::consts::PI {
-                key.1 += std::f32::consts::TAU;
+            while previous - key.1 > 180.0 {
+                key.1 += 360.0;
             }
         }
     }

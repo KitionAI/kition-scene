@@ -3,7 +3,8 @@
 //! A driver works a property out from other values ([`kition_scene_model::drivers`]): `driver.add`
 //! puts one on a property of an object, a bone (`bone`), a shape key (`shapeKey`), or the
 //! object's material (`baseColor`), and `driver.set` changes its kind, expression, and
-//! variables. Angles in drivers' expressions are radians.
+//! variables. Angles are degrees, as the scene stores them: a rotation variable reads degrees and an
+//! expression driving a rotation gives degrees (`sin` and `cos` take radians; `radians()` converts).
 //!
 //! Keying sets name what Insert Keyframe keys: the built-in ones (location, rotation, scale, and
 //! their mixes, every property already keyed, a whole character) or the scene's own, which list
@@ -73,7 +74,7 @@ fn driver_fields() -> Vec<(&'static str, Value)> {
         (
             "expression",
             s::string(
-                "scripted: Python-style arithmetic over the variables and `frame` (+ - * / // % **, comparisons, and, or, not, a if c else b, sin, cos, min, max, clamp, lerp, radians, ...); angles in radians",
+                "scripted: Python-style arithmetic over the variables and `frame` (+ - * / // % **, comparisons, and, or, not, a if c else b, sin, cos, min, max, clamp, lerp, radians, ...); angles in degrees (sin and cos take radians)",
             ),
         ),
         (

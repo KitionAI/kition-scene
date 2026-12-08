@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 
 use common::Tree;
 use kition_scene_model::glam::Vec3;
-use kition_scene_model::scene::euler_matrix;
+use kition_scene_model::scene::euler_matrix_radians;
 use kition_scene_model::{GroupSocket, Id, Mesh, NodeGroup, SocketType};
 use kition_scene_nodes::field::Scalar;
 use kition_scene_nodes::geometry::{Attributes, Domain, Geometry};
@@ -950,7 +950,7 @@ fn edge_key(a: u64, b: u64) -> (u64, u64) {
 fn scalar_difference(what: &str, name: &str, mine: &Scalar, theirs: &Value) -> f32 {
     match (mine, theirs) {
         (Scalar::Vector(mine), Value::Array(_)) if name.starts_with("rotation") => {
-            let (a, b) = (euler_matrix(*mine), euler_matrix(vec3(theirs)));
+            let (a, b) = (euler_matrix_radians(*mine), euler_matrix_radians(vec3(theirs)));
             (a - b).to_cols_array().iter().fold(0.0f32, |most, value| most.max(value.abs()))
         }
         (Scalar::Vector(mine), Value::Array(_)) => mine.distance(vec3(theirs)),

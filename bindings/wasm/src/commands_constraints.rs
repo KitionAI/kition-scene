@@ -659,10 +659,6 @@ fn flags(params: &Value, key: &str) -> Result<Option<[bool; 3]>, String> {
     Ok(Some(out))
 }
 
-fn radians(value: Vec3) -> Vec3 {
-    Vec3::new(value.x.to_radians(), value.y.to_radians(), value.z.to_radians())
-}
-
 /// Applies the settings in `params` to a constraint.
 fn configure(doc: &SceneDocument, constraint: &mut Constraint, params: &Value) -> Result<(), String> {
     if let Some(influence) = params::number(params, "influence")? {
@@ -724,10 +720,10 @@ fn configure(doc: &SceneDocument, constraint: &mut Constraint, params: &Value) -
                 *limit = value;
             }
             if let Some(value) = params::vec3(params, "min")? {
-                *min = radians(value);
+                *min = value;
             }
             if let Some(value) = params::vec3(params, "max")? {
-                *max = radians(value);
+                *max = value;
             }
             if let Some(text) = params::string(params, "space")? {
                 *space = space_of(text)?;
@@ -746,7 +742,7 @@ fn configure(doc: &SceneDocument, constraint: &mut Constraint, params: &Value) -
                 *pole = value;
             }
             if let Some(value) = params::number(params, "poleAngle")? {
-                *pole_angle = value.to_radians();
+                *pole_angle = value;
             }
             if let Some(value) = params::integer(params, "chain")? {
                 *chain = value;
@@ -824,15 +820,9 @@ fn configure(doc: &SceneDocument, constraint: &mut Constraint, params: &Value) -
                 }
                 *map_to = channel;
             }
-            let angle = |channel: TransformChannel, value: Vec3| if channel == TransformChannel::Rotation { radians(value) } else { value };
-            for (key, slot, channel) in [
-                ("fromMin", &mut *from_min, *map_from),
-                ("fromMax", &mut *from_max, *map_from),
-                ("toMin", &mut *to_min, *map_to),
-                ("toMax", &mut *to_max, *map_to),
-            ] {
+            for (key, slot) in [("fromMin", &mut *from_min), ("fromMax", &mut *from_max), ("toMin", &mut *to_min), ("toMax", &mut *to_max)] {
                 if let Some(value) = params::vec3(params, key)? {
-                    *slot = angle(channel, value);
+                    *slot = value;
                 }
             }
             if let Some(value) = params.get("mapping").filter(|value| !value.is_null()) {
@@ -882,12 +872,11 @@ fn configure(doc: &SceneDocument, constraint: &mut Constraint, params: &Value) -
             if let Some(text) = params::string(params, "channel")? {
                 (*channel, *axis) = action_channel(text)?;
             }
-            let angle = |value: f32| if *channel == TransformChannel::Rotation { value.to_radians() } else { value };
             if let Some(value) = params.get("min").and_then(Value::as_f64) {
-                *min = angle(value as f32);
+                *min = value as f32;
             }
             if let Some(value) = params.get("max").and_then(Value::as_f64) {
-                *max = angle(value as f32);
+                *max = value as f32;
             }
             if let Some(value) = params::number(params, "frameStart")? {
                 *frame_start = value;
@@ -1472,32 +1461,12 @@ fn constraint_json(scene: &kition_scene_model::Scene, constraint: &Constraint) -
                 fields.insert(key.into(), json!({ "object": target.object, "name": name_of(target), "bone": target.bone }));
             }
         }
-        let degrees = |radians: f64| (radians.to_degrees() * 1000.0).round() / 1000.0;
-        if let Some(angle) = fields.get("poleAngle").and_then(Value::as_f64) {
-            fields.insert("poleAngle".into(), json!(degrees(angle)));
-        }
-        for key in ["min", "max"] {
-            if let (true, Some(list)) = (matches!(constraint.kind, ConstraintKind::LimitRotation { .. }), fields.get(key).and_then(Value::as_array)) {
-                let converted: Vec<f64> = list.iter().filter_map(Value::as_f64).map(degrees).collect();
-                fields.insert(key.into(), json!(converted));
-            }
-        }
         fields.remove("inverse");
-        let degrees3 = |value: &Value| value.as_array().map(|list| json!(list.iter().filter_map(Value::as_f64).map(degrees).collect::<Vec<_>>()));
         match &constraint.kind {
-            ConstraintKind::Transform { map_from, map_to, mapping, .. } => {
-                for (keys, channel) in [(["fromMin", "fromMax"], map_from), (["toMin", "toMax"], map_to)] {
-                    if *channel == TransformChannel::Rotation {
-                        for key in keys {
-                            if let Some(converted) = fields.get(key).and_then(degrees3) {
-                                fields.insert(key.into(), converted);
-                            }
-                        }
-                    }
-                }
+            ConstraintKind::Transform { mapping, .. } => {
                 fields.insert("mapping".into(), json!(mapping.map(|axis| ["x", "y", "z"].get(usize::from(axis)).copied().unwrap_or("x"))));
             }
-            ConstraintKind::Action { channel, axis, min, max, .. } => {
+            ConstraintKind::Action { channel, axis, .. } => {
                 let index = match channel {
                     TransformChannel::Location => 0,
                     TransformChannel::Rotation => 3,
@@ -1505,9 +1474,6 @@ fn constraint_json(scene: &kition_scene_model::Scene, constraint: &Constraint) -
                 } + usize::from(*axis);
                 fields.insert("channel".into(), json!(ACTION_CHANNELS.get(index).copied().unwrap_or("locationX")));
                 fields.remove("axis");
-                let shown = |value: f32| if *channel == TransformChannel::Rotation { degrees(f64::from(value)) } else { f64::from(value) };
-                fields.insert("min".into(), json!(shown(*min)));
-                fields.insert("max".into(), json!(shown(*max)));
             }
             ConstraintKind::Armature { targets, .. } => {
                 let entries: Vec<Value> = targets

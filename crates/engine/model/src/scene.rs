@@ -1,6 +1,6 @@
 //! The scene: objects (meshes, lights, cameras, empties) in a parent hierarchy, their
 //! materials, the world, and the render settings. Z is up, units are metres, and rotations
-//! are XYZ Euler angles in radians (X applied first).
+//! are XYZ Euler angles in degrees (X applied first).
 
 use glam::{Mat3, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
@@ -33,7 +33,7 @@ pub struct Light {
     /// The soft-shadow radius (point and spot) or the side (area), in metres.
     #[serde(default = "Light::default_radius")]
     pub radius: f32,
-    /// A spot's cone angle, in radians.
+    /// A spot's cone angle, in degrees.
     #[serde(default = "Light::default_spot_size")]
     pub spot_size: f32,
 }
@@ -44,7 +44,7 @@ impl Light {
     }
 
     fn default_spot_size() -> f32 {
-        45f32.to_radians()
+        45.0
     }
 
     /// A light of `kind` with the power a new one gets.
@@ -104,7 +104,7 @@ pub struct DepthOfField {
     pub focus_object: Option<Id>,
     /// The opening's blades: 0 for a round opening, 3 or more for a polygon (bokeh shapes).
     pub blades: u32,
-    /// The blades' turn, in radians.
+    /// The blades' turn, in degrees.
     pub rotation: f32,
     /// The opening's height over its width (anamorphic bokeh): above 1 narrows it, below 1
     /// widens it.
@@ -251,7 +251,7 @@ pub struct Object {
     pub name: String,
     pub data: ObjectData,
     pub location: Vec3,
-    /// XYZ Euler angles in radians.
+    /// XYZ Euler angles in degrees.
     pub rotation: Vec3,
     pub scale: Vec3,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -291,15 +291,38 @@ fn is_identity(matrix: &Mat4) -> bool {
     *matrix == Mat4::IDENTITY
 }
 
-/// The rotation matrix of XYZ Euler angles: X first, then Y, then Z (all about fixed axes).
+/// The rotation matrix of XYZ Euler angles in degrees, as the scene stores them: X first, then
+/// Y, then Z (all about fixed axes; right-handed, so a positive angle turns the next axis toward
+/// the one after it).
 pub fn euler_matrix(rotation: Vec3) -> Mat3 {
+    euler_matrix_radians(radians(rotation))
+}
+
+/// The XYZ Euler angles, in degrees, of a rotation (the inverse of [`euler_matrix`]).
+pub fn matrix_euler(rotation: Mat3) -> Vec3 {
+    degrees(matrix_euler_radians(rotation))
+}
+
+/// [`euler_matrix`] of angles in radians: for computations that keep radians (node fields, the
+/// viewport's orbit), never for a stored value.
+pub fn euler_matrix_radians(rotation: Vec3) -> Mat3 {
     Mat3::from_rotation_z(rotation.z) * Mat3::from_rotation_y(rotation.y) * Mat3::from_rotation_x(rotation.x)
 }
 
-/// The XYZ Euler angles of a rotation (the inverse of [`euler_matrix`]).
-pub fn matrix_euler(rotation: Mat3) -> Vec3 {
+/// [`matrix_euler`] in radians: the inverse of [`euler_matrix_radians`].
+pub fn matrix_euler_radians(rotation: Mat3) -> Vec3 {
     let (z, y, x) = Quat::from_mat3(&rotation).to_euler(glam::EulerRot::ZYX);
     Vec3::new(x, y, z)
+}
+
+/// Each component of `angles` (degrees) in radians.
+pub fn radians(angles: Vec3) -> Vec3 {
+    Vec3::new(angles.x.to_radians(), angles.y.to_radians(), angles.z.to_radians())
+}
+
+/// Each component of `angles` (radians) in degrees.
+pub fn degrees(angles: Vec3) -> Vec3 {
+    Vec3::new(angles.x.to_degrees(), angles.y.to_degrees(), angles.z.to_degrees())
 }
 
 impl Object {
@@ -812,7 +835,7 @@ pub struct World {
     /// instead of its colour.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
-    /// The image's turn about the up axis, in radians.
+    /// The image's turn about the up axis, in degrees.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rotation: f32,
     /// A shader group (`Tree::Shader`) whose Material Output's Volume fills the space between
@@ -1133,12 +1156,12 @@ impl Scene {
         let light = scene.add_object("Light", ObjectData::Light(Light::new(LightKind::Point)));
         if let Ok(object) = scene.object_mut(light) {
             object.location = Vec3::new(4.076_25, 1.005_45, 5.903_86);
-            object.rotation = Vec3::new(0.650_33, 0.055_22, 1.866_39);
+            object.rotation = Vec3::new(37.261_16, 3.163_873, 106.936_27);
         }
         let camera = scene.add_object("Camera", ObjectData::Camera(Camera::default()));
         if let Ok(object) = scene.object_mut(camera) {
             object.location = Vec3::new(7.358_89, -6.925_79, 4.958_31);
-            object.rotation = Vec3::new(1.109_32, 0.0, 0.814_93);
+            object.rotation = Vec3::new(63.559_354, 0.0, 46.692_05);
         }
         scene.camera = Some(camera);
         scene
@@ -1636,7 +1659,7 @@ mod tests {
 
     #[test]
     fn euler_angles_round_trip() {
-        let rotation = Vec3::new(0.3, -0.7, 2.1);
+        let rotation = Vec3::new(17.188_734, -40.107_044, 120.320_57);
         let back = matrix_euler(euler_matrix(rotation));
         assert!((euler_matrix(back) - euler_matrix(rotation)).abs_diff_eq(Mat3::ZERO, 1e-5));
     }
@@ -1644,7 +1667,7 @@ mod tests {
     #[test]
     fn x_rotation_applies_first() {
         // X by 90° takes +Y to +Z; then Z by 90° leaves +Z alone.
-        let matrix = euler_matrix(Vec3::new(std::f32::consts::FRAC_PI_2, 0.0, std::f32::consts::FRAC_PI_2));
+        let matrix = euler_matrix(Vec3::new(90.0, 0.0, 90.0));
         assert!((matrix * Vec3::Y).abs_diff_eq(Vec3::Z, 1e-6));
     }
 
@@ -1662,7 +1685,7 @@ mod tests {
         let parent = scene.add_object("Parent", ObjectData::Empty { size: 1.0 });
         let child = scene.add_object("Child", ObjectData::Empty { size: 1.0 });
         scene.object_mut(parent).unwrap().location = Vec3::new(1.0, 2.0, 3.0);
-        scene.object_mut(parent).unwrap().rotation = Vec3::new(0.0, 0.0, 1.0);
+        scene.object_mut(parent).unwrap().rotation = Vec3::new(0.0, 0.0, 57.295_78);
         scene.object_mut(child).unwrap().location = Vec3::new(5.0, 0.0, 0.0);
         let before = scene.world_matrix(child).unwrap();
         scene.set_parent(child, Some(parent)).unwrap();

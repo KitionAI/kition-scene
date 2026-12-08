@@ -86,7 +86,7 @@ fn channel_fields() -> Vec<(&'static str, Value)> {
 
 fn modifier_settings() -> Vec<(&'static str, Value)> {
     vec![
-        ("muted", s::boolean("Does nothing (values of rotation channels are radians)")),
+        ("muted", s::boolean("Does nothing")),
         ("influence", s::number("Scales its effect, 0 to 1; null for full")),
         (
             "range",
@@ -778,15 +778,13 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
             if channel.modifiers.is_empty() {
                 continue;
             }
-            // The modified curve, sampled over the timeline (rotations in degrees, as keys are).
+            // The modified curve, sampled over the timeline.
             let timeline = scene.animation.timeline;
             let (start, end) = (timeline.start as f32, timeline.end.max(timeline.start + 1) as f32);
-            let degrees = matches!(channel.property, Property::Rotation | Property::BoneRotation);
             let samples: Vec<Value> = (0..=SAMPLES)
                 .filter_map(|step| {
                     let frame = start + (end - start) * step as f32 / SAMPLES as f32;
                     let value = channel.evaluate(frame)?;
-                    let value = if degrees { value.to_degrees() } else { value };
                     value.is_finite().then(|| json!([round(frame), round(value)]))
                 })
                 .collect();

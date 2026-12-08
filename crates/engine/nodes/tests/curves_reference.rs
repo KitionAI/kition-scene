@@ -10,7 +10,7 @@ mod common;
 
 use common::Tree;
 use kition_scene_model::glam::{Mat3, Vec3};
-use kition_scene_model::scene::euler_matrix;
+use kition_scene_model::scene::euler_matrix_radians;
 use kition_scene_model::{HandleType, Id, Mesh};
 use kition_scene_nodes::curves::{CurveType, CurvesComponent};
 use kition_scene_nodes::field::Scalar;
@@ -566,7 +566,7 @@ fn compare_attributes(what: &str, ours: &Attributes, theirs: &Value, rotation: b
             let difference = match (mine, theirs) {
                 (Scalar::Vector(mine), Value::Array(_)) if rotation && name == "rotation" => {
                     // Rotations as matrices: Euler angles near ±π may differ by a turn.
-                    let (a, b) = (euler_matrix(*mine), euler_matrix(vec3(theirs)));
+                    let (a, b) = (euler_matrix_radians(*mine), euler_matrix_radians(vec3(theirs)));
                     (a - b).to_cols_array().iter().fold(0.0f32, |most, value| most.max(value.abs()))
                 }
                 (Scalar::Vector(mine), Value::Array(_)) => mine.distance(vec3(theirs)),
@@ -742,8 +742,8 @@ fn curve_nodes_match_the_reference() {
 
 #[test]
 fn rotations_compare_as_matrices() {
-    let turned = euler_matrix(Vec3::new(-std::f32::consts::FRAC_PI_2, 0.0, std::f32::consts::PI));
-    let other = euler_matrix(Vec3::new(-std::f32::consts::FRAC_PI_2, 0.0, -std::f32::consts::PI));
+    let turned = euler_matrix_radians(Vec3::new(-std::f32::consts::FRAC_PI_2, 0.0, std::f32::consts::PI));
+    let other = euler_matrix_radians(Vec3::new(-std::f32::consts::FRAC_PI_2, 0.0, -std::f32::consts::PI));
     assert!((turned - other).to_cols_array().iter().all(|value| value.abs() < 1e-5));
-    assert_eq!(Mat3::IDENTITY, euler_matrix(Vec3::ZERO));
+    assert_eq!(Mat3::IDENTITY, euler_matrix_radians(Vec3::ZERO));
 }

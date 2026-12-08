@@ -47,7 +47,7 @@ impl Environment {
         let image = scene.image(scene.world.image.as_deref()?)?;
         let (width, height, texels) = decode_linear(image, true)?;
         let texels: Vec<Vec3> = texels.into_iter().map(|texel| texel.truncate().max(Vec3::ZERO)).collect();
-        Some(Self::new(width, height, texels, scene.world.strength.max(0.0), scene.world.rotation))
+        Some(Self::new(width, height, texels, scene.world.strength.max(0.0), scene.world.rotation.to_radians()))
     }
 
     /// An environment from linear texels (top row first).

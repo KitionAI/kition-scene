@@ -1123,7 +1123,7 @@ fn lens_of(scene: &Scene, camera_id: Id, projector: &Projector) -> Option<Lens> 
         radius,
         focus,
         blades,
-        rotation: if camera.dof.rotation.is_finite() { camera.dof.rotation } else { 0.0 },
+        rotation: if camera.dof.rotation.is_finite() { camera.dof.rotation.to_radians() } else { 0.0 },
         ratio: camera.dof.ratio,
     })
 }

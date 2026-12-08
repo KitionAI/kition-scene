@@ -1,6 +1,6 @@
 //! Animation commands: keyframes (insert, delete, clear, interpolation), the current frame and
-//! frame range, jumping between keys, and rendering a frame range. Rotations are keyed in
-//! radians and shown in degrees.
+//! frame range, jumping between keys, and rendering a frame range. Rotations are keyed and
+//! shown in degrees.
 //!
 //! Objects hold their values at the current frame. Changing the frame writes every animated
 //! value; editing an animated value without keying it lasts until the frame changes. Changing the frame is not an undo step and does not dirty the file.
@@ -551,13 +551,11 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
         .channels
         .iter()
         .map(|channel| {
-            let degrees = matches!(channel.property, Property::Rotation | Property::BoneRotation);
             let keys: Vec<Value> = channel
                 .keys
                 .iter()
                 .map(|key| {
-                    let value = if degrees { key.value.to_degrees() } else { key.value };
-                    json!({ "frame": round(key.frame), "value": round(value), "interpolation": match key.interpolation { Interpolation::Bezier => "bezier", Interpolation::Linear => "linear", Interpolation::Constant => "constant" } })
+                    json!({ "frame": round(key.frame), "value": round(key.value), "interpolation": match key.interpolation { Interpolation::Bezier => "bezier", Interpolation::Linear => "linear", Interpolation::Constant => "constant" } })
                 })
                 .collect();
             let owner = if channel.property.on_material() { "material" } else { "object" };

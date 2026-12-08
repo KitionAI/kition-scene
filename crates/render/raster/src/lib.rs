@@ -1210,7 +1210,7 @@ impl Lights {
                 position: world.transform_point3(Vec3::ZERO),
                 direction: world.transform_vector3(Vec3::NEG_Z).normalize_or_zero(),
                 power: light.color * light.power,
-                spot_size: light.spot_size,
+                spot_size: light.spot_size.to_radians(),
                 radius: light.radius,
                 shadow: None,
             });

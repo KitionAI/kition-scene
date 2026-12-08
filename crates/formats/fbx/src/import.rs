@@ -730,7 +730,7 @@ fn read_light(attribute: Option<&Node>) -> Light {
     light.color = vec3_of(&props, "Color", DVec3::ONE).as_vec3();
     light.power = (number_of(&props, "Intensity", 100_000.0) / 100.0).max(0.0) as f32;
     if kind == LightKind::Spot {
-        light.spot_size = number_of(&props, "OuterAngle", 45.0).clamp(1.0, 180.0).to_radians() as f32;
+        light.spot_size = number_of(&props, "OuterAngle", 45.0).clamp(1.0, 180.0) as f32;
     }
     light
 }
@@ -1116,11 +1116,11 @@ fn unwrap_rotations(values: &mut [[f32; 9]], start: usize) {
                 continue;
             };
             let mut value = current;
-            while value - previous > std::f32::consts::PI {
-                value -= std::f32::consts::TAU;
+            while value - previous > 180.0 {
+                value -= 360.0;
             }
-            while previous - value > std::f32::consts::PI {
-                value += std::f32::consts::TAU;
+            while previous - value > 180.0 {
+                value += 360.0;
             }
             if let Some(slot) = values.get_mut(index).and_then(|row| row.get_mut(component)) {
                 *slot = value;

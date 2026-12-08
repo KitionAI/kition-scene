@@ -545,7 +545,7 @@ fn finish(scene: &mut Scene, end: f32) {
 
 /// `angles` with each component moved by whole turns to lie within half a turn of `previous`.
 fn unwrap(angles: Vec3, previous: Vec3) -> Vec3 {
-    let near = |angle: f32, previous: f32| angle - TAU * ((angle - previous) / TAU).round();
+    let near = |angle: f32, previous: f32| angle - 360.0 * ((angle - previous) / 360.0).round();
     Vec3::new(near(angles.x, previous.x), near(angles.y, previous.y), near(angles.z, previous.z))
 }
 
@@ -1350,7 +1350,7 @@ fn studio(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
         object.rotation = rotation;
         object.scale = Vec3::ONE;
         object.hidden = false;
-        object.data = ObjectData::Light(Light { kind, color, power, radius, spot_size: cone.to_radians() });
+        object.data = ObjectData::Light(Light { kind, color, power, radius, spot_size: cone });
         made.push(json!({ "name": object.name, "object": id }));
     }
     doc.scene.world.strength = rig.world;
@@ -1447,7 +1447,7 @@ fn hop(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
     let start = start_frame(doc, params)?;
     let duration = frames(params, "duration", 18.0)?;
     let height = bounded(params, "height", 0.6, 0.0, 10_000.0)?;
-    let spin = params::vec3(params, "spin")?.map(|degrees| degrees * (PI / 180.0));
+    let spin = params::vec3(params, "spin")?;
     let (squash, ring) = match params.get("impact").filter(|value| !value.is_null()) {
         None | Some(Value::Bool(true)) => (0.12, 8.0),
         Some(Value::Bool(false)) => (0.0, 0.0),
@@ -1576,7 +1576,7 @@ fn gather(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
     let duration = frames(params, "duration", 30.0)?;
     let starts = staggered(params, start, ids.len(), 2.0)?;
     let arc = bounded(params, "arc", 90.0, -3600.0, 3600.0)?.to_radians();
-    let spin = params::vec3(params, "spin")?.map(|degrees| degrees * (PI / 180.0));
+    let spin = params::vec3(params, "spin")?;
     let level = params::number(params, "level")?;
     if level.is_some_and(|level| !level.is_finite() || level.abs() > 1e6) {
         return Err(bad("`level` must be a finite height"));

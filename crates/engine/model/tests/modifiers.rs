@@ -107,18 +107,15 @@ fn screwed(angle: f32, screw_offset: f32) -> Mesh {
 
 #[test]
 fn screw_matches_the_reference() {
-    assert_eq!(
-        ModifierKind::default_of("screw").unwrap(),
-        ModifierKind::Screw { steps: 16, angle: std::f32::consts::TAU, screw_offset: 0.0, axis: ScrewAxis::Z }
-    );
-    let torus = screwed(std::f32::consts::TAU, 0.0);
+    assert_eq!(ModifierKind::default_of("screw").unwrap(), ModifierKind::Screw { steps: 16, angle: 360.0, screw_offset: 0.0, axis: ScrewAxis::Z });
+    let torus = screwed(360.0, 0.0);
     assert_eq!(counts(&torus), (128, 256, 128));
     assert!(boundary_edges(&torus).is_empty());
     let bounds = torus.bounds(Mat4::IDENTITY);
     assert!(bounds.min.abs_diff_eq(Vec3::new(-2.5, -2.5, -0.5), 1e-4) && bounds.max.abs_diff_eq(Vec3::new(2.5, 2.5, 0.5), 1e-4), "{bounds:?}");
-    let (v, _, f) = counts(&screwed(std::f32::consts::PI, 0.0));
+    let (v, _, f) = counts(&screwed(180.0, 0.0));
     assert_eq!((v, f), (136, 128));
-    let (v, _, f) = counts(&screwed(std::f32::consts::TAU, 1.0));
+    let (v, _, f) = counts(&screwed(360.0, 1.0));
     assert_eq!((v, f), (136, 128));
 }
 
@@ -177,5 +174,5 @@ fn new_kinds_check_their_ranges() {
         assert!(parsed.check().is_err(), "{kind}: {bad}");
     }
     assert!(ModifierKind::default_of("boolean").unwrap().check().is_ok());
-    assert_eq!(ModifierKind::default_of("bevel").unwrap(), ModifierKind::Bevel { width: 0.1, segments: 1, angle_limit: 30f32.to_radians() });
+    assert_eq!(ModifierKind::default_of("bevel").unwrap(), ModifierKind::Bevel { width: 0.1, segments: 1, angle_limit: 30.0 });
 }

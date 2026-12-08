@@ -17,7 +17,7 @@ pub use kition_scene_particles::{
 
 use crate::error::{Result, SceneError};
 use crate::mesh::Mesh;
-use crate::scene::{Id, Object, ObjectData, Scene, euler_matrix};
+use crate::scene::{Id, Object, ObjectData, Scene, euler_matrix_radians};
 
 /// Whether any object has a particle system.
 pub fn any(scene: &Scene) -> bool {
@@ -246,7 +246,7 @@ fn system_mesh(scene: &Scene, object: &Object, index: usize, view: View, cache: 
                     let shape = source.evaluated_mesh(scene)?;
                     for particle in live.iter() {
                         let mut copy = shape.clone();
-                        let turn = Quat::from_mat3(&euler_matrix(particle.rotation));
+                        let turn = Quat::from_mat3(&euler_matrix_radians(particle.rotation));
                         copy.transform(Mat4::from_scale_rotation_translation(Vec3::splat(particle.size), turn, particle.position));
                         mesh.append(&copy);
                     }

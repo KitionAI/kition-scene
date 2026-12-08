@@ -231,7 +231,7 @@ pub struct ArmatureTarget {
     pub weight: f32,
 }
 
-/// What a constraint does, and its settings. Angles are radians.
+/// What a constraint does, and its settings. Angles are degrees.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ConstraintKind {
@@ -1204,7 +1204,14 @@ impl Bones<'_> {
                     let worlds: Vec<Mat4> =
                         names.iter().map(|name| self.rig_world * self.done.get(name).copied().unwrap_or(Mat4::IDENTITY)).collect();
                     let length = self.armature.bone(&tip).map_or(0.0, |bone| bone.length());
-                    let after = crate::ik::solve_chain(&worlds, length, goal.w_axis.truncate(), pole, *pole_angle, (*iterations).clamp(1, 10_000));
+                    let after = crate::ik::solve_chain(
+                        &worlds,
+                        length,
+                        goal.w_axis.truncate(),
+                        pole,
+                        pole_angle.to_radians(),
+                        (*iterations).clamp(1, 10_000),
+                    );
                     (names, worlds, after)
                 }
                 ConstraintKind::SplineIk { target: Some(target), chain, even_divisions, chain_offset, curve_radius, y_scale, xz_scale, bulge } => {

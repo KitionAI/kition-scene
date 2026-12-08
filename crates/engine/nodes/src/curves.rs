@@ -1002,7 +1002,7 @@ impl CurvesComponent {
     /// The rotation (XYZ Euler, radians) that turns Z to `tangent` and X to `normal`.
     pub fn rotation(tangent: Vec3, normal: Vec3) -> Vec3 {
         let binormal = tangent.cross(normal);
-        kition_scene_model::scene::matrix_euler(Mat3::from_cols(normal, binormal, tangent))
+        kition_scene_model::scene::matrix_euler_radians(Mat3::from_cols(normal, binormal, tangent))
     }
 }
 

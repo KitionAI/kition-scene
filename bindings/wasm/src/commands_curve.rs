@@ -558,10 +558,6 @@ fn select_all(doc: &mut SceneDocument, edit: &CurveEdit, action: &str) -> Result
     Ok(json!({ "changed": true }))
 }
 
-fn degrees(value: Vec3) -> Vec3 {
-    Vec3::new(value.x.to_radians(), value.y.to_radians(), value.z.to_radians())
-}
-
 pub(crate) fn add(doc: &mut SceneDocument, name: &str, data: ObjectData, params: &Value) -> Result<Value, String> {
     let location = params::vec3(params, "location")?;
     let rotation = params::vec3(params, "rotation")?;
@@ -573,7 +569,7 @@ pub(crate) fn add(doc: &mut SceneDocument, name: &str, data: ObjectData, params:
         object.location = location;
     }
     if let Some(rotation) = rotation {
-        object.rotation = degrees(rotation);
+        object.rotation = rotation;
     }
     if let Some(scale) = scale {
         object.scale = scale;
@@ -631,7 +627,7 @@ fn parse_splines(value: &Value) -> Result<Vec<Spline>, String> {
                         made.right_type = handle_type(name)?;
                     }
                     made.radius = params::number(point, "radius")?.unwrap_or(1.0);
-                    made.tilt = params::number(point, "tilt")?.unwrap_or(0.0).to_radians();
+                    made.tilt = params::number(point, "tilt")?.unwrap_or(0.0);
                     list.push(made);
                 }
                 Spline::Bezier { points: list, cyclic, resolution }
@@ -643,7 +639,7 @@ fn parse_splines(value: &Value) -> Result<Vec<Spline>, String> {
                     let mut made = ControlPoint::at(position);
                     made.weight = params::number(point, "weight")?.unwrap_or(1.0);
                     made.radius = params::number(point, "radius")?.unwrap_or(1.0);
-                    made.tilt = params::number(point, "tilt")?.unwrap_or(0.0).to_radians();
+                    made.tilt = params::number(point, "tilt")?.unwrap_or(0.0);
                     list.push(made);
                 }
                 if kind == "poly" {

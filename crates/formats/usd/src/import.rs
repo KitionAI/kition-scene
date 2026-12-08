@@ -415,11 +415,11 @@ fn read_animation(
                 continue;
             };
             let mut value = current;
-            while value - previous > std::f32::consts::PI {
-                value -= std::f32::consts::TAU;
+            while value - previous > 180.0 {
+                value -= 360.0;
             }
-            while previous - value > std::f32::consts::PI {
-                value += std::f32::consts::TAU;
+            while previous - value > 180.0 {
+                value += 360.0;
             }
             if let Some(slot) = rows.get_mut(index).and_then(|row| row.get_mut(component)) {
                 *slot = value;
@@ -803,7 +803,7 @@ fn read_light(prim: &Prim, meters: f64) -> Light {
     if kind == LightKind::Spot
         && let Some(angle) = input("shaping:cone:angle")
     {
-        light.spot_size = (2.0 * angle).clamp(1.0, 180.0).to_radians() as f32;
+        light.spot_size = (2.0 * angle).clamp(1.0, 180.0) as f32;
     }
     light
 }

@@ -34,7 +34,7 @@ fn main() {
                 "camera lens{} sensor{} clip{}..{} ortho{} {}",
                 camera.lens, camera.sensor, camera.clip_start, camera.clip_end, camera.orthographic, camera.ortho_scale
             ),
-            ObjectData::Light(light) => format!("light {:?} {}W spot{}", light.kind, light.power, light.spot_size.to_degrees()),
+            ObjectData::Light(light) => format!("light {:?} {}W spot{}", light.kind, light.power, light.spot_size),
             ObjectData::Empty { .. } => "empty".into(),
         };
         let euler = kition_scene_model::scene::matrix_euler(kition_scene_model::glam::Mat3::from_quat(rotation));

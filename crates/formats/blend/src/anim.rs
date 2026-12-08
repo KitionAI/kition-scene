@@ -110,7 +110,8 @@ pub fn read(file: &File, object: &View<'_>, index: usize, fps: f32) -> Vec<Impor
                 1 => Interpolation::Linear,
                 _ => Interpolation::Bezier,
             });
-            keys.push((frame / fps, value));
+            // Blender keeps rotations in radians; the scene keeps degrees.
+            keys.push((frame / fps, if property == Property::Rotation { value.to_degrees() } else { value }));
         }
         keys.sort_by(|a, b| a.0.total_cmp(&b.0));
         if keys.is_empty() {

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use glam::{Mat3, Mat4, Vec3};
 use kition_scene_model::modifiers::{NodesCall, catmull_clark};
 use kition_scene_model::node_tree::{self, Implicit, Node, NodeKind, Socket, SocketDefault};
-use kition_scene_model::scene::euler_matrix;
+use kition_scene_model::scene::euler_matrix_radians;
 use kition_scene_model::{Id, NodeGroup, SocketType};
 use serde_json::Value;
 
@@ -679,7 +679,7 @@ impl<'a> Evaluator<'a> {
             "transform" => {
                 let mut target = self.owned(node, kind, "Geometry")?;
                 let matrix = Mat4::from_translation(self.single(node, kind, "Translation")?.vector())
-                    * Mat4::from_mat3(euler_matrix(self.single(node, kind, "Rotation")?.vector()))
+                    * Mat4::from_mat3(euler_matrix_radians(self.single(node, kind, "Rotation")?.vector()))
                     * Mat4::from_scale(self.single(node, kind, "Scale")?.vector());
                 target.transform(matrix);
                 out.insert("Geometry".into(), geometry(target));
@@ -980,7 +980,7 @@ impl<'a> Evaluator<'a> {
                         }
                         let rotation = rotations.get(at).map_or(Vec3::ZERO, |value| value.vector());
                         let scale = scales.get(at).map_or(Vec3::ONE, |value| value.vector());
-                        let transform = Mat4::from_translation(*position) * Mat4::from_mat3(euler_matrix(rotation)) * Mat4::from_scale(scale);
+                        let transform = Mat4::from_translation(*position) * Mat4::from_mat3(euler_matrix_radians(rotation)) * Mat4::from_scale(scale);
                         part.items.push(Instance { geometry: instance.clone(), transform });
                     }
                     let carried: Vec<(String, Column)> = match component {
@@ -1195,7 +1195,7 @@ impl<'a> Evaluator<'a> {
         out.insert("Location".into(), Data::Field(Field::Constant(Scalar::Vector(location))));
         out.insert(
             "Rotation".into(),
-            Data::Field(Field::Constant(Scalar::Vector(kition_scene_model::scene::matrix_euler(Mat3::from_quat(rotation))))),
+            Data::Field(Field::Constant(Scalar::Vector(kition_scene_model::scene::matrix_euler_radians(Mat3::from_quat(rotation))))),
         );
         out.insert("Scale".into(), Data::Field(Field::Constant(Scalar::Vector(scale))));
         // An object reading itself, or a chain of objects too deep, gives no geometry.

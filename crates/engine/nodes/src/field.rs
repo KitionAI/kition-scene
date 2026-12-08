@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glam::{Mat3, Vec3};
-use kition_scene_model::scene::{euler_matrix, matrix_euler};
+use kition_scene_model::scene::{euler_matrix_radians, matrix_euler_radians};
 
 use crate::geometry::{Component, Domain};
 use crate::random;
@@ -359,7 +359,7 @@ pub fn evaluate(field: &Field, context: &Context<'_>) -> Column {
                     if matches!(field, Field::InstanceScale) {
                         Scalar::Vector(Vec3::new(matrix.x_axis.length(), matrix.y_axis.length(), matrix.z_axis.length()))
                     } else {
-                        Scalar::Vector(matrix_euler(rotation_part(matrix)))
+                        Scalar::Vector(matrix_euler_radians(rotation_part(matrix)))
                     }
                 })
                 .collect(),
@@ -660,18 +660,19 @@ fn apply(function: &Function, row: &[Scalar]) -> Scalar {
         }
         Function::Convert(kind) => arg(row, 0).to(*kind),
         Function::RotateEuler { axis_angle, local } => {
-            let rotation = euler_matrix(arg(row, 0).vector());
-            let by = if *axis_angle { axis_angle_matrix(arg(row, 2).vector(), arg(row, 3).float()) } else { euler_matrix(arg(row, 1).vector()) };
-            Scalar::Vector(matrix_euler(if *local { rotation * by } else { by * rotation }))
+            let rotation = euler_matrix_radians(arg(row, 0).vector());
+            let by =
+                if *axis_angle { axis_angle_matrix(arg(row, 2).vector(), arg(row, 3).float()) } else { euler_matrix_radians(arg(row, 1).vector()) };
+            Scalar::Vector(matrix_euler_radians(if *local { rotation * by } else { by * rotation }))
         }
         Function::RotateRotation { local } => {
-            let (rotation, by) = (euler_matrix(arg(row, 0).vector()), euler_matrix(arg(row, 1).vector()));
-            Scalar::Vector(matrix_euler(if *local { rotation * by } else { by * rotation }))
+            let (rotation, by) = (euler_matrix_radians(arg(row, 0).vector()), euler_matrix_radians(arg(row, 1).vector()));
+            Scalar::Vector(matrix_euler_radians(if *local { rotation * by } else { by * rotation }))
         }
-        Function::RotateVector => Scalar::Vector(euler_matrix(arg(row, 1).vector()) * arg(row, 0).vector()),
-        Function::AxisAngle => Scalar::Vector(matrix_euler(axis_angle_matrix(arg(row, 0).vector(), arg(row, 1).float()))),
-        Function::InvertRotation => Scalar::Vector(matrix_euler(euler_matrix(arg(row, 0).vector()).transpose())),
-        Function::Euler => Scalar::Vector(matrix_euler(euler_matrix(arg(row, 0).vector()))),
+        Function::RotateVector => Scalar::Vector(euler_matrix_radians(arg(row, 1).vector()) * arg(row, 0).vector()),
+        Function::AxisAngle => Scalar::Vector(matrix_euler_radians(axis_angle_matrix(arg(row, 0).vector(), arg(row, 1).float()))),
+        Function::InvertRotation => Scalar::Vector(matrix_euler_radians(euler_matrix_radians(arg(row, 0).vector()).transpose())),
+        Function::Euler => Scalar::Vector(matrix_euler_radians(euler_matrix_radians(arg(row, 0).vector()))),
     }
 }
 

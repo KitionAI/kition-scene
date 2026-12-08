@@ -25,7 +25,7 @@ fn invalid(message: impl Into<String>) -> SceneError {
 struct Tail {
     #[serde(default)]
     smooth: bool,
-    /// Smooth by angle, in radians.
+    /// Smooth by angle, in degrees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     smooth_angle: Option<f32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -238,7 +238,7 @@ pub fn decode(bytes: &[u8]) -> Result<Mesh, SceneError> {
     let length = reader.count(1)?;
     let tail: Tail = serde_json::from_slice(reader.take(length)?).map_err(|error| invalid(format!("a mesh blob's tail: {error}")))?;
     mesh.smooth = tail.smooth;
-    if tail.smooth_angle.is_some_and(|angle| !(angle.is_finite() && (0.0..=std::f32::consts::PI).contains(&angle))) {
+    if tail.smooth_angle.is_some_and(|angle| !(angle.is_finite() && (0.0..=180.0).contains(&angle))) {
         return Err(invalid("a mesh blob's smoothing angle is out of range"));
     }
     mesh.smooth_angle = tail.smooth_angle;
@@ -322,11 +322,11 @@ mod tests {
     fn a_smoothing_angle_round_trips_and_a_wild_one_is_refused() {
         let mut can = Primitive::Cylinder { vertices: 12, radius: 1.0, depth: 2.0, fill: Default::default() }.build().unwrap();
         can.smooth = true;
-        can.smooth_angle = Some(30f32.to_radians());
+        can.smooth_angle = Some(30.0);
         assert_eq!(decode(&encode(&can)).unwrap(), can);
         can.smooth_angle = None;
         assert_eq!(decode(&encode(&can)).unwrap().smooth_angle, None);
-        can.smooth_angle = Some(9.0);
+        can.smooth_angle = Some(515.662_04);
         assert!(decode(&encode(&can)).is_err());
     }
 }

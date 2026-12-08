@@ -55,7 +55,7 @@ pub enum Source {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         path: String,
     },
-    /// A location, rotation (XYZ Euler, radians), or scale component of an object or a bone;
+    /// A location, rotation (XYZ Euler, degrees), or scale component of an object or a bone;
     /// axis 3 of scale is the average (the cube root of the three multiplied).
     Transform {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -67,7 +67,7 @@ pub enum Source {
         #[serde(default)]
         space: VariableSpace,
     },
-    /// The angle, in radians, between two objects' or bones' world rotations.
+    /// The angle, in degrees, between two objects' or bones' world rotations.
     RotationDifference {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         a: Option<Target>,
@@ -248,7 +248,7 @@ fn variable_value(scene: &Scene, source: &Source) -> Option<f32> {
                 Some(Quat::from_mat3(&rotation).normalize())
             };
             let (a, b) = (turn(a)?, turn(b)?);
-            Some(2.0 * a.dot(b).abs().min(1.0).acos())
+            Some((2.0 * a.dot(b).abs().min(1.0).acos()).to_degrees())
         }
         Source::Distance { a, b } => {
             let at = |target: &Option<Target>| -> Option<Vec3> { Some(world_of(scene, target.as_ref()?)?.w_axis.truncate()) };

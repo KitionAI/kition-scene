@@ -6,7 +6,6 @@ import { FIELD_KINDS, JOINT_KINDS, type ConstraintInfo, type FieldInfo } from '.
 import type { SceneInfo, SceneObject } from './scene'
 import './PhysicsLinks.css'
 
-const DEGREES = 180 / Math.PI
 const AXES = ['x', 'y', 'z'] as const
 
 /** A titled card with its remove button (the Physics panel's cards look alike). */
@@ -102,8 +101,6 @@ export function ConstraintBlock({ object, constraint, info }: { object: SceneObj
       />
     </Row>
   )
-  // Degrees on screen for angles, the engine's radians in the commands' degrees.
-  const toDegrees = (range: [number, number] | null | undefined) => (range ? [range[0] * DEGREES, range[1] * DEGREES] : null)
   return (
     <Card title={t('physicsConstraint')} testId="scene-constraint" onRemove={() => run('physics.constraint.remove', { objects: [object.id] })}>
       <Row label={t('physicsType')}>
@@ -137,7 +134,7 @@ export function ConstraintBlock({ object, constraint, info }: { object: SceneObj
                 {constraint[enabled] ? (
                   <>
                     <Row label={t('physicsTargetVelocity')}>
-                      <NumberInput label={t('physicsTargetVelocity')} value={constraint[velocity]} min={-1e5} max={1e5} step={0.1} unit={drive === 'linear' ? 'm/s' : 'rad/s'} onCommit={(value) => set({ [velocity]: value })} testId={`scene-constraint-${velocity}`} />
+                      <NumberInput label={t('physicsTargetVelocity')} value={constraint[velocity]} min={-1e5} max={1e5} step={0.1} unit={drive === 'linear' ? 'm/s' : '°/s'} onCommit={(value) => set({ [velocity]: value })} testId={`scene-constraint-${velocity}`} />
                     </Row>
                     <Row label={t('physicsMaxImpulse')}>
                       <NumberInput label={t('physicsMaxImpulse')} value={constraint[impulse]} min={0} max={1e9} step={0.1} onCommit={(value) => set({ [impulse]: value })} testId={`scene-constraint-${impulse}`} />
@@ -150,7 +147,7 @@ export function ConstraintBlock({ object, constraint, info }: { object: SceneObj
         </>
       ) : null}
       {constraint.kind === 'hinge' ? (
-        <RangeRow label={t('physicsAngleLimit')} value={constraint.angleLimit} scale={DEGREES} unit="°" testId="scene-constraint-angle" onChange={(range) => set({ angleLimit: toDegrees(range) })} />
+        <RangeRow label={t('physicsAngleLimit')} value={constraint.angleLimit} scale={1} unit="°" testId="scene-constraint-angle" onChange={(angleLimit) => set({ angleLimit })} />
       ) : null}
       {constraint.kind === 'slider' ? (
         <RangeRow label={t('physicsDistanceLimit')} value={constraint.distanceLimit} scale={1} unit="m" testId="scene-constraint-distance" onChange={(distanceLimit) => set({ distanceLimit })} />
@@ -170,10 +167,10 @@ export function ConstraintBlock({ object, constraint, info }: { object: SceneObj
               <RangeRow
                 label={`${t('physicsTurn')} ${axis.toUpperCase()}`}
                 value={constraint.angularLimits[slot]}
-                scale={DEGREES}
+                scale={1}
                 unit="°"
                 testId={`scene-constraint-angular-${axis}`}
-                onChange={(range) => set({ angularLimits: constraint.angularLimits.map((old, index) => toDegrees(index === slot ? range : old)) })}
+                onChange={(range) => set({ angularLimits: constraint.angularLimits.map((old, index) => (index === slot ? range : old)) })}
               />
               <div className="scene-physics-range">
                 <Checkbox

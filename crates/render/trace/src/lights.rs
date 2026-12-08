@@ -67,7 +67,8 @@ pub fn collect(scene: &Scene) -> Vec<Shape> {
         let axis = world.transform_vector3(Vec3::NEG_Z).normalize_or_zero();
         match light.kind {
             LightKind::Point | LightKind::Spot => {
-                let spot = (light.kind == LightKind::Spot).then(|| Spot { axis, cos_half: (light.spot_size.clamp(1e-3, PI) / 2.0).cos() });
+                let spot =
+                    (light.kind == LightKind::Spot).then(|| Spot { axis, cos_half: (light.spot_size.to_radians().clamp(1e-3, PI) / 2.0).cos() });
                 out.push(Shape::Sphere { centre, radius: light.radius.max(0.0), intensity: colour * (light.power / (4.0 * PI)), spot });
             }
             LightKind::Sun => out.push(Shape::Sun { direction: axis, irradiance: colour * light.power }),

@@ -83,7 +83,7 @@ export type JointKind = (typeof JOINT_KINDS)[number]
 
 type Range = [number, number] | null
 
-/** A rigid body constraint's settings (angles in radians, as the engine keeps them). */
+/** A rigid body constraint's settings (angles in degrees, as the engine keeps them). */
 export type ConstraintInfo = {
   kind: JointKind
   enabled: boolean

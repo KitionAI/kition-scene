@@ -348,7 +348,7 @@ fn light_json(light: &Light, name: &str) -> Value {
     match light.kind {
         LightKind::Sun => json!({ "name": name, "type": "directional", "color": color, "intensity": light.power * SUN_LUX_PER_WATT }),
         LightKind::Spot => {
-            let outer = light.spot_size / 2.0;
+            let outer = light.spot_size.to_radians() / 2.0;
             json!({ "name": name, "type": "spot", "color": color, "intensity": light.power * POINT_CANDELA_PER_WATT, "spot": { "outerConeAngle": outer, "innerConeAngle": outer * (1.0 - SPOT_BLEND) } })
         }
         // An area light has no glTF counterpart; it goes out as a point light of its power.
@@ -977,7 +977,7 @@ fn import_light(light: &Value) -> Light {
     };
     if kind == LightKind::Spot {
         let outer = light.get("spot").and_then(|spot| f32_of(spot, "outerConeAngle")).unwrap_or(std::f32::consts::FRAC_PI_4);
-        out.spot_size = (outer * 2.0).clamp(0.01, std::f32::consts::PI);
+        out.spot_size = (outer * 2.0).clamp(0.01, std::f32::consts::PI).to_degrees();
     }
     out
 }

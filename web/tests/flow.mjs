@@ -880,7 +880,7 @@ try {
   await kit.getByTestId('scene-constraint-angle-on').click()
   await until(async () => (await physicsOf('Joint'))?.rigidConstraint?.angleLimit != null)
   const hinge = (await physicsOf('Joint'))?.rigidConstraint
-  step('the constraint card joins the floor and the box with a limited hinge', hinge?.kind === 'hinge' && String(hinge?.object1) === floorId && String(hinge?.object2) === fallerId && Math.abs(hinge?.angleLimit?.[1] - Math.PI / 4) < 1e-4, JSON.stringify(hinge))
+  step('the constraint card joins the floor and the box with a limited hinge', hinge?.kind === 'hinge' && String(hinge?.object1) === floorId && String(hinge?.object2) === fallerId && Math.abs(hinge?.angleLimit?.[1] - 45) < (1e-4 * 180) / Math.PI, JSON.stringify(hinge))
   await openSection('scene-physics-world')
   await kit.getByTestId('scene-physics-bake').click()
   await until(async () => (await physics())?.state === 'baked', 300)

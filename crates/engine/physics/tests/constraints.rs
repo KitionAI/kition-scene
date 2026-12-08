@@ -203,7 +203,7 @@ fn ours() -> Value {
     json!({
         "hinge": pendulum(JointKind::Hinge, |_| {}),
         "point": pendulum(JointKind::Point, |_| {}),
-        "hingeLimit": pendulum(JointKind::Hinge, |c| c.angle_limit = Some([-30f32.to_radians(), 30f32.to_radians()])),
+        "hingeLimit": pendulum(JointKind::Hinge, |c| c.angle_limit = Some([-30.0, 30.0])),
         "slider": slider(|_| {}),
         "sliderLimit": slider(|c| c.distance_limit = Some([-1.0, 1.0])),
         "spring": spring(),

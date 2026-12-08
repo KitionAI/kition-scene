@@ -508,7 +508,7 @@ pub fn distribute(component: &MeshComponent, selected: &[bool], density: &[f32],
 /// The XYZ Euler angles of the shortest rotation taking +Z onto `normal`.
 pub fn rotation_to(normal: Vec3) -> Vec3 {
     let rotation = glam::Quat::from_rotation_arc(Vec3::Z, normal.normalize_or(Vec3::Z));
-    kition_scene_model::scene::matrix_euler(glam::Mat3::from_quat(rotation))
+    kition_scene_model::scene::matrix_euler_radians(glam::Mat3::from_quat(rotation))
 }
 
 fn blend(values: &[Scalar], weights: &[f32; 3]) -> Scalar {

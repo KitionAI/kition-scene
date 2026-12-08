@@ -64,7 +64,7 @@ fn class_name(name: &str, class: &str) -> Prop {
 fn trs(matrix: DMat4) -> (DVec3, DVec3, DVec3) {
     let (scale, rotation, translation) = matrix.to_scale_rotation_translation();
     let euler = kition_scene_model::scene::matrix_euler(kition_scene_model::glam::DMat3::from_quat(rotation).as_mat3()).as_dvec3();
-    (translation, DVec3::new(euler.x.to_degrees(), euler.y.to_degrees(), euler.z.to_degrees()), scale)
+    (translation, euler, scale)
 }
 
 /// The right factor from an object's frame to its FBX node frame (cameras look down +X, lights
@@ -323,7 +323,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
                     p("CastShadows", "bool", "", "", vec![Prop::I32(1)]),
                 ];
                 if light.kind == LightKind::Spot {
-                    let angle = f64::from(light.spot_size).to_degrees();
+                    let angle = f64::from(light.spot_size);
                     entries.push(p_double("OuterAngle", angle));
                     entries.push(p_double("InnerAngle", angle * 0.85));
                 }

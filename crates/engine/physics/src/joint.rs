@@ -200,7 +200,7 @@ fn rows_of(world: &mut World, index: usize, dt: f32, out: &mut Vec<Row>) {
             pinned(world, &mut add, &[0, 1, 2]);
             held(world, &mut add, &[0, 1]);
             if let Some(range) = settings.angle_limit {
-                limit(world, &mut add, turn(2), now.twist, range);
+                limit(world, &mut add, turn(2), now.twist, range.map(f32::to_radians));
             }
         }
         JointKind::Slider => {
@@ -224,7 +224,7 @@ fn rows_of(world: &mut World, index: usize, dt: f32, out: &mut Vec<Row>) {
             }
             if settings.angular_motor {
                 let impulse = cap(settings.angular_max_impulse);
-                add(world, turn(0), -settings.angular_target_velocity, -impulse, impulse);
+                add(world, turn(0), -settings.angular_target_velocity.to_radians(), -impulse, impulse);
             }
         }
         JointKind::GenericSpring => {
@@ -233,7 +233,7 @@ fn rows_of(world: &mut World, index: usize, dt: f32, out: &mut Vec<Row>) {
                     limit(world, &mut add, slide(axis), offset.get(axis).copied().unwrap_or(0.0), *range);
                 }
                 if let Some(Some(range)) = settings.angular_limits.get(axis) {
-                    limit(world, &mut add, turn(axis), turned.get(axis).copied().unwrap_or(0.0), *range);
+                    limit(world, &mut add, turn(axis), turned.get(axis).copied().unwrap_or(0.0), range.map(f32::to_radians));
                 }
             }
             // Springs: a force back towards the start and a damper, applied now.
@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn a_hinge_limit_stops_the_swing() {
-        let limit = 30f32.to_radians();
+        let limit = 30.0;
         let mut world = world_with(JointKind::Hinge, Vec3::new(2.0, 0.0, 0.0), Quat::from_rotation_x(std::f32::consts::FRAC_PI_2), |c| {
             c.angle_limit = Some([-limit, limit]);
         });

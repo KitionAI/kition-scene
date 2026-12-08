@@ -84,7 +84,7 @@ fn rigid_schema() -> Value {
         ("deactivation", s::boolean("The body may fall asleep when it barely moves (and wakes when something hits it)")),
         ("startDeactivated", s::boolean("The body starts asleep, hanging where it is until something hits it")),
         ("deactivateLinear", s::number("Below this speed (m/s) the body may fall asleep")),
-        ("deactivateAngular", s::number("Below this spin (rad/s) the body may fall asleep")),
+        ("deactivateAngular", s::number("Below this spin (degrees per second) the body may fall asleep")),
     ])
 }
 
@@ -207,7 +207,7 @@ fn constraint_fields() -> Vec<(&'static str, Value)> {
         ("linearMotor", s::boolean("Motor: enable translation along the constraint's X axis (default false)")),
         ("angularMotor", s::boolean("Motor: enable rotation about the constraint's X axis (default false)")),
         ("linearTargetVelocity", s::number("Motor: body 1 relative to body 2 in m/s, -100000 to 100000 (default 1)")),
-        ("angularTargetVelocity", s::number("Motor: body 1 relative to body 2 in rad/s, -100000 to 100000 (default 1)")),
+        ("angularTargetVelocity", s::number("Motor: body 1 relative to body 2 in degrees per second, -100000 to 100000 (default 57.29578)")),
         ("linearMaxImpulse", s::number("Motor: maximum linear impulse control, 0 to 1000000000 (default 1); step impulse is value times seconds")),
         ("angularMaxImpulse", s::number("Motor: maximum angular impulse control, 0 to 1000000000 (default 1); step impulse is value times seconds")),
     ]
@@ -671,11 +671,11 @@ fn constraint_ends(scene: &Scene, params: &Value) -> Result<Ends, String> {
 }
 
 /// `[lower, upper]` (or null) as given under `key`, scaled by `unit`.
-fn range(value: &Value, key: &str, unit: f32) -> Result<Option<[f32; 2]>, String> {
+fn range(value: &Value, key: &str) -> Result<Option<[f32; 2]>, String> {
     match value {
         Value::Null => Ok(None),
         Value::Array(ends) if ends.len() == 2 => {
-            let end = |slot: usize| ends.get(slot).and_then(Value::as_f64).filter(|end| end.is_finite()).map(|end| end as f32 * unit);
+            let end = |slot: usize| ends.get(slot).and_then(Value::as_f64).filter(|end| end.is_finite()).map(|end| end as f32);
             match (end(0), end(1)) {
                 (Some(low), Some(high)) if low <= high => Ok(Some([low, high])),
                 _ => Err(bad(format!("`{key}` must be [lower, upper] with lower at most upper"))),
@@ -745,17 +745,16 @@ fn set_constraint(constraint: &mut RigidConstraint, params: &Value, ends: Ends, 
             *slot = value;
         }
     }
-    let degrees = 1f32.to_radians();
     if let Some(value) = params.get("angleLimit") {
-        constraint.angle_limit = range(value, "angleLimit", degrees)?;
+        constraint.angle_limit = range(value, "angleLimit")?;
     }
     if let Some(value) = params.get("distanceLimit") {
-        constraint.distance_limit = range(value, "distanceLimit", 1.0)?;
+        constraint.distance_limit = range(value, "distanceLimit")?;
     }
-    if let Some(limits) = per_axis(params, "linearLimits", |item| range(item, "linearLimits", 1.0))? {
+    if let Some(limits) = per_axis(params, "linearLimits", |item| range(item, "linearLimits"))? {
         constraint.linear_limits = limits;
     }
-    if let Some(limits) = per_axis(params, "angularLimits", |item| range(item, "angularLimits", degrees))? {
+    if let Some(limits) = per_axis(params, "angularLimits", |item| range(item, "angularLimits"))? {
         constraint.angular_limits = limits;
     }
     let stiffness = |item: &Value| -> Result<Option<f32>, String> {
@@ -798,7 +797,7 @@ fn new_field(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
         object.location = location;
     }
     if let Some(rotation) = rotation {
-        object.rotation = Vec3::new(rotation.x.to_radians(), rotation.y.to_radians(), rotation.z.to_radians());
+        object.rotation = rotation;
     }
     object.physics = Some(ObjectPhysics { field: Some(field), ..ObjectPhysics::default() });
     doc.session.editor.selected = vec![id];

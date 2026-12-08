@@ -71,7 +71,7 @@ fn wireframe_matches_the_reference_frame() {
 #[test]
 fn decimate_halves_a_sphere_like_the_reference() {
     let sphere = Primitive::UvSphere { segments: 32, rings: 16, radius: 1.0 }.build().unwrap();
-    let out = apply(sphere, ModifierKind::Decimate { mode: DecimateMode::Collapse, ratio: 0.5, iterations: 0, angle_limit: 0.1 });
+    let out = apply(sphere, ModifierKind::Decimate { mode: DecimateMode::Collapse, ratio: 0.5, iterations: 0, angle_limit: 5.729_578 });
     out.validate().unwrap();
     // The expected result keeps 242 of 482 vertices.
     assert!((232..=252).contains(&out.positions.len()), "{} vertices", out.positions.len());
@@ -82,12 +82,8 @@ fn decimate_halves_a_sphere_like_the_reference() {
 
 #[test]
 fn simple_deform_twists_bends_tapers_and_stretches() {
-    let case = |mode, axis| {
-        apply(
-            cube(),
-            ModifierKind::SimpleDeform { mode, axis, angle: std::f32::consts::FRAC_PI_4, factor: std::f32::consts::FRAC_PI_4, limits: [0.0, 1.0] },
-        )
-    };
+    let case =
+        |mode, axis| apply(cube(), ModifierKind::SimpleDeform { mode, axis, angle: 45.0, factor: std::f32::consts::FRAC_PI_4, limits: [0.0, 1.0] });
     let cases = [
         (DeformMode::Twist, ScrewAxis::X, [-1.0, -1.3066, -1.3066], [1.0, 1.3066, 1.3066], [-1.0, -1.3066, -0.5412]),
         (DeformMode::Twist, ScrewAxis::Z, [-1.3066, -1.3066, -1.0], [1.3066, 1.3066, 1.0], [-1.3066, -0.5412, -1.0]),
@@ -107,16 +103,7 @@ fn simple_deform_twists_bends_tapers_and_stretches() {
     let points = [[0.5, 0.25, 0.1], [-0.3, 0.6, -0.4], [0.2, -0.7, 0.9], [-0.9, -0.1, 0.3]];
     let expected = [[0.5021, 0.25, 0.0697], [-0.2432, 0.6, -0.4679], [0.4099, -0.7, 0.7528], [-0.8581, -0.1, 0.4606]];
     let mesh = Mesh { positions: points.iter().map(|point| Vec3::from(*point)).collect(), ..Default::default() };
-    let out = apply(
-        mesh,
-        ModifierKind::SimpleDeform {
-            mode: DeformMode::Bend,
-            axis: ScrewAxis::Y,
-            angle: std::f32::consts::FRAC_PI_4,
-            factor: 0.0,
-            limits: [0.0, 1.0],
-        },
-    );
+    let out = apply(mesh, ModifierKind::SimpleDeform { mode: DeformMode::Bend, axis: ScrewAxis::Y, angle: 45.0, factor: 0.0, limits: [0.0, 1.0] });
     for (got, want) in out.positions.iter().zip(expected) {
         assert!(got.abs_diff_eq(Vec3::from(want), 1e-3), "{got} vs {want:?}");
     }
@@ -136,9 +123,9 @@ fn cast_pulls_towards_a_sphere_round_the_origin() {
 #[test]
 fn hostile_settings_are_refused() {
     for kind in [
-        ModifierKind::Decimate { mode: DecimateMode::Collapse, ratio: 2.0, iterations: 0, angle_limit: 0.1 },
+        ModifierKind::Decimate { mode: DecimateMode::Collapse, ratio: 2.0, iterations: 0, angle_limit: 5.729_578 },
         ModifierKind::Wireframe { thickness: f32::NAN, offset: 0.0 },
-        ModifierKind::SimpleDeform { mode: DeformMode::Twist, axis: ScrewAxis::Z, angle: 1.0, factor: 1.0, limits: [0.8, 0.2] },
+        ModifierKind::SimpleDeform { mode: DeformMode::Twist, axis: ScrewAxis::Z, angle: 57.295_78, factor: 1.0, limits: [0.8, 0.2] },
         ModifierKind::Displace {
             strength: 1.0,
             mid_level: 0.5,

@@ -53,7 +53,7 @@ pub struct BezierPoint {
     /// Scales the bevel at this point.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub radius: f32,
-    /// Turns the bevel around the curve at this point, in radians.
+    /// Turns the bevel around the curve at this point, in degrees.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub tilt: f32,
 }
@@ -74,6 +74,7 @@ pub struct ControlPoint {
     pub weight: f32,
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub radius: f32,
+    /// Turns the bevel around the curve at this point, in degrees.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub tilt: f32,
 }
@@ -790,7 +791,7 @@ fn frames(samples: &[Sample], cyclic: bool, flat: bool) -> Vec<(Vec3, Vec3)> {
                 normal = Vec3::Z.cross(*tangent).normalize_or_zero();
             }
         }
-        let tilt = samples.get(index).map_or(0.0, |sample| sample.tilt);
+        let tilt = samples.get(index).map_or(0.0, |sample| sample.tilt.to_radians());
         let binormal = tangent.cross(normal).normalize_or_zero();
         let (n, b) =
             if tilt != 0.0 { (normal * tilt.cos() + binormal * tilt.sin(), binormal * tilt.cos() - normal * tilt.sin()) } else { (normal, binormal) };

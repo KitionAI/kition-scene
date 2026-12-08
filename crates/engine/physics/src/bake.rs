@@ -275,7 +275,7 @@ impl Bake {
                 made.can_sleep = body.deactivation;
                 made.sleeping = body.deactivation && body.start_deactivated && motion == Motion::Dynamic;
                 made.sleep_linear = body.deactivate_linear;
-                made.sleep_angular = body.deactivate_angular;
+                made.sleep_angular = body.deactivate_angular.to_radians();
                 bodies.push(BodyRun { id: object.id, index: world.bodies.len(), scale, kinematic });
                 world.bodies.push(made);
             }

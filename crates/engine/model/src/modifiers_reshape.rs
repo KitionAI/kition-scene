@@ -604,7 +604,7 @@ pub fn from_blend(struct_name: &str, get: &dyn Fn(&str, usize) -> Option<f64>) -
             },
             ratio: number("percent").unwrap_or(1.0).clamp(0.0, 1.0),
             iterations: int("iter").unwrap_or(0).clamp(0, 16) as u32,
-            angle_limit: number("angle").unwrap_or(5f32.to_radians()).clamp(0.0, std::f32::consts::PI),
+            angle_limit: number("angle").unwrap_or(5f32.to_radians()).clamp(0.0, std::f32::consts::PI).to_degrees(),
         }),
         "WireframeModifierData" => Some(ModifierKind::Wireframe {
             thickness: number("offset").unwrap_or(0.02),
@@ -622,7 +622,7 @@ pub fn from_blend(struct_name: &str, get: &dyn Fn(&str, usize) -> Option<f64>) -
                     _ => DeformMode::Twist,
                 },
                 axis: axis(int("deform_axis").unwrap_or(0)),
-                angle: factor,
+                angle: factor.to_degrees(),
                 factor,
                 limits: [low, high],
             })

@@ -186,7 +186,7 @@ impl Plan {
         self.keys.extend(keys.iter().map(|key| key.frame));
         let held = keys.len() < 2 || keys.iter().rev().skip(1).all(|key| key.interpolation == Interpolation::Constant);
         let linear = keys.iter().rev().skip(1).all(|key| matches!(key.interpolation, Interpolation::Linear | Interpolation::Constant));
-        let turning = rotation && keys.windows(2).any(|pair| matches!(pair, [a, b] if (b.value - a.value).abs() > std::f32::consts::PI));
+        let turning = rotation && keys.windows(2).any(|pair| matches!(pair, [a, b] if (b.value - a.value).abs() > 180.0));
         self.mode = match self.mode {
             Mode::Dense => Mode::Dense,
             _ if modified || !linear || turning => Mode::Dense,
@@ -535,9 +535,9 @@ fn scene_local(local: Mat4, oriented: bool, parent_oriented: Option<bool>) -> Ma
     }
 }
 
-/// Unwraps `angle` to the turn nearest `previous`.
+/// Unwraps `angle` (degrees) to the turn nearest `previous`.
 fn unwrap(angle: f32, previous: f32) -> f32 {
-    let turn = std::f32::consts::TAU;
+    let turn = 360.0;
     angle + ((previous - angle) / turn).round() * turn
 }
 

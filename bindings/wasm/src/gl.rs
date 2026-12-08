@@ -448,7 +448,7 @@ impl SceneDocument {
                     "position": triple(world.transform_point3(Vec3::ZERO)),
                     "direction": triple(world.transform_vector3(Vec3::NEG_Z).normalize_or_zero()),
                     "power": triple(light.color * light.power),
-                    "spotSize": light.spot_size,
+                    "spotSize": light.spot_size.to_radians(),
                 }))
             })
             .collect();

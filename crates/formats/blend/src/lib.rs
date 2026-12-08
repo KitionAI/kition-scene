@@ -218,7 +218,7 @@ fn transform(object: &View<'_>) -> (Vec3, Vec3, Vec3) {
             };
             matrix_euler(combined)
         }
-        _ => euler,
+        _ => kition_scene_model::scene::degrees(euler),
     };
     (location, rotation, scale)
 }
@@ -259,7 +259,7 @@ fn read_light(lamp: &View<'_>) -> Light {
         light.radius = radius.max(0.0);
     }
     if let Some(spot) = lamp.f32("spotsize").filter(|spot| spot.is_finite() && *spot > 0.0) {
-        light.spot_size = spot;
+        light.spot_size = spot.to_degrees();
     }
     light
 }
@@ -431,7 +431,7 @@ fn read_modifiers(file: &File, object: &View<'_>, index_of: &HashMap<usize, usiz
             }
             "BevelModifierData" => {
                 // Limited by angle (limit bit 8), else every edge.
-                let angle = if int("lim_flags").unwrap_or(8) & 8 != 0 { number("bevel_angle").unwrap_or(30f32.to_radians()) } else { 0.0 };
+                let angle = if int("lim_flags").unwrap_or(8) & 8 != 0 { number("bevel_angle").map_or(30.0, f32::to_degrees) } else { 0.0 };
                 Some(ModifierKind::Bevel {
                     width: number("value").unwrap_or(0.1),
                     segments: int("res").unwrap_or(1).clamp(1, 64) as u32,
@@ -451,7 +451,7 @@ fn read_modifiers(file: &File, object: &View<'_>, index_of: &HashMap<usize, usiz
             }
             "ScrewModifierData" => Some(ModifierKind::Screw {
                 steps: int("steps").unwrap_or(16).clamp(1, 1000) as u32,
-                angle: number("angle").unwrap_or(std::f32::consts::TAU),
+                angle: number("angle").map_or(360.0, f32::to_degrees),
                 screw_offset: number("screw_ofs").unwrap_or(0.0),
                 axis: match int("axis").unwrap_or(2) {
                     0 => ScrewAxis::X,

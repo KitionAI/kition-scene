@@ -3,6 +3,7 @@
   "kit": "kit.scene",
   "schemaVersion": 1,
   "root": "Scene",
+  "units": { "degPerSecond": { "description": "degrees per second (an angular speed)" } },
   "types": {
     "Scene": {
       "batchOps": {
@@ -175,7 +176,7 @@
                 "color": { "type": "Rgb", "description": "The light's colour, linear." },
                 "power": { "kind": "number", "description": "In watts; a sun's strength in watts per square metre." },
                 "radius": { "kind": "number", "unit": "m", "description": "The soft-shadow radius (point and spot) or the side (area)." },
-                "spotSize": { "kind": "number", "description": "A spot's cone angle, in radians." }
+                "spotSize": { "kind": "number", "unit": "deg", "description": "A spot's cone angle." }
               }
             },
             "camera": {
@@ -197,7 +198,7 @@
                     "focusDistance": { "kind": "number", "unit": "m", "description": "How far in front of the camera is sharp." },
                     "focusObject": { "kind": "integer", "optional": true, "description": "An object (`Object.key`) kept in focus instead." },
                     "blades": { "kind": "integer", "description": "The opening's blades: 0 for round, 3 to 64 for a polygon." },
-                    "rotation": { "kind": "number", "description": "The blades' turn, in radians." },
+                    "rotation": { "kind": "number", "unit": "deg", "description": "The blades' turn." },
                     "ratio": { "kind": "number", "unit": "ratio", "description": "The opening's height over its width." }
                   }
                 }
@@ -302,7 +303,7 @@
         },
         "mesh": { "kind": "blob", "optional": true },
         "location": { "kind": "json", "position": true, "type": "Vector", "description": "Where the object is, in metres, in its parent's space." },
-        "rotation": { "kind": "json", "position": true, "type": "Vector", "description": "XYZ Euler angles in radians, X applied first." },
+        "rotation": { "kind": "json", "position": true, "type": "Vector", "unit": "deg", "description": "XYZ Euler angles, X applied first; right-handed (a positive angle turns the next axis toward the one after it)." },
         "scale": { "kind": "json", "position": true, "type": "Vector", "description": "The scale along each local axis, 1 being the object's own size." },
         "parent": { "kind": "integer", "optional": true, "position": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
         "parentInverse": {
@@ -625,7 +626,7 @@
     "Keyframe": {
       "members": {
         "frame": { "kind": "number", "description": "The frame, on the timeline's frames." },
-        "value": { "kind": "number", "description": "The property's value, in its unit (metres, radians, a fraction)." },
+        "value": { "kind": "number", "description": "The property's value, in its unit (metres, degrees, a fraction)." },
         "interpolation": { "values": ["bezier", "linear", "constant"], "description": "How the curve runs to the next key." }
       }
     },
@@ -753,7 +754,7 @@
           }
         },
         "rotationDifference": {
-          "description": "The angle between two world rotations, in radians.",
+          "description": "The angle between two world rotations, in degrees.",
           "members": {
             "a": { "type": "Target", "optional": true },
             "b": { "type": "Target", "optional": true }
@@ -817,7 +818,7 @@
     },
     "ConstraintData": {
       "tag": "type",
-      "description": "A constraint without its name (the record's `name`), told apart by `type`. Angles are in radians.",
+      "description": "A constraint without its name (the record's `name`), told apart by `type`. Angles are in degrees.",
       "members": {
         "enabled": { "kind": "boolean" },
         "influence": { "kind": "number", "unit": "ratio" }
@@ -858,8 +859,8 @@
         "limitRotation": {
           "members": {
             "limit": { "type": "Axes" },
-            "min": { "type": "Vector", "description": "Radians." },
-            "max": { "type": "Vector", "description": "Radians." },
+            "min": { "type": "Vector", "unit": "deg" },
+            "max": { "type": "Vector", "unit": "deg" },
             "space": { "type": "Space" }
           }
         },
@@ -876,7 +877,7 @@
           "members": {
             "target": { "type": "Target", "optional": true },
             "pole": { "type": "Target", "optional": true },
-            "poleAngle": { "kind": "number" },
+            "poleAngle": { "kind": "number", "unit": "deg" },
             "chain": { "kind": "integer", "description": "Bones in the chain, counting this one; 0 runs to the root." },
             "iterations": { "kind": "integer" }
           }
@@ -961,7 +962,7 @@
     },
     "ModifierData": {
       "tag": "type",
-      "description": "A modifier without its name (the record's `name`), told apart by `type`. Angles are in radians.",
+      "description": "A modifier without its name (the record's `name`), told apart by `type`. Angles are in degrees.",
       "members": {
         "enabled": { "kind": "boolean", "description": "Shown in the viewport and renders." }
       },
@@ -1009,7 +1010,7 @@
           "members": {
             "width": { "kind": "number", "unit": "m" },
             "segments": { "kind": "integer" },
-            "angleLimit": { "kind": "number" }
+            "angleLimit": { "kind": "number", "unit": "deg" }
           }
         },
         "boolean": {
@@ -1032,7 +1033,7 @@
         "screw": {
           "members": {
             "steps": { "kind": "integer" },
-            "angle": { "kind": "number" },
+            "angle": { "kind": "number", "unit": "deg" },
             "screwOffset": { "kind": "number", "unit": "m" },
             "axis": { "values": ["x", "y", "z"] }
           }
@@ -1052,7 +1053,7 @@
             "mode": { "values": ["collapse", "unsubdivide", "planar"] },
             "ratio": { "kind": "number", "unit": "ratio" },
             "iterations": { "kind": "integer" },
-            "angleLimit": { "kind": "number" }
+            "angleLimit": { "kind": "number", "unit": "deg" }
           }
         },
         "shrinkwrap": {
@@ -1080,7 +1081,7 @@
           "members": {
             "mode": { "values": ["twist", "bend", "taper", "stretch"] },
             "axis": { "values": ["x", "y", "z"] },
-            "angle": { "kind": "number" },
+            "angle": { "kind": "number", "unit": "deg" },
             "factor": { "kind": "number" },
             "limits": {
               "tuple": [{ "kind": "number", "unit": "ratio" }, { "kind": "number", "unit": "ratio" }],
@@ -1239,7 +1240,7 @@
             "deactivation": { "kind": "boolean" },
             "startDeactivated": { "kind": "boolean" },
             "deactivateLinear": { "kind": "number", "description": "Metres per second." },
-            "deactivateAngular": { "kind": "number", "description": "Radians per second." }
+            "deactivateAngular": { "kind": "number", "unit": "degPerSecond" }
           }
         },
         "cloth": {
@@ -1322,7 +1323,8 @@
             "angleLimit": {
               "tuple": [{ "kind": "number" }, { "kind": "number" }],
               "optional": true,
-              "description": "Hinge: lower and upper turn about Z, in radians."
+              "unit": "deg",
+              "description": "Hinge: lower and upper turn about Z."
             },
             "distanceLimit": {
               "tuple": [{ "kind": "number", "unit": "m" }, { "kind": "number", "unit": "m" }],
@@ -1330,14 +1332,14 @@
               "description": "Slider: lower and upper slide along X."
             },
             "linearLimits": { "type": "AxisRanges", "optional": true, "description": "Generic spring: the range each axis moves in, in metres." },
-            "angularLimits": { "type": "AxisRanges", "optional": true, "description": "Generic spring: the range each axis turns in, in radians." },
+            "angularLimits": { "type": "AxisRanges", "optional": true, "unit": "deg", "description": "Generic spring: the range each axis turns in." },
             "linearSprings": { "type": "AxisValues", "optional": true, "description": "Generic spring: a spring's stiffness along each axis, in newtons per metre." },
             "angularSprings": { "type": "AxisValues", "optional": true, "description": "Generic spring: a spring's stiffness about each axis, in newton metres per radian." },
             "springDamping": { "kind": "number" },
             "linearMotor": { "kind": "boolean" },
             "angularMotor": { "kind": "boolean" },
             "linearTargetVelocity": { "kind": "number", "description": "Metres per second." },
-            "angularTargetVelocity": { "kind": "number", "description": "Radians per second." },
+            "angularTargetVelocity": { "kind": "number", "unit": "degPerSecond" },
             "linearMaxImpulse": { "kind": "number" },
             "angularMaxImpulse": { "kind": "number" }
           }
@@ -1349,7 +1351,7 @@
       "members": {
         "head": { "type": "Vector", "description": "In metres: where the bone starts, in the armature's space at rest." },
         "tail": { "type": "Vector", "description": "In metres: where the bone ends." },
-        "roll": { "kind": "number", "description": "The turn about the bone's own axis, in radians." },
+        "roll": { "kind": "number", "unit": "deg", "description": "The turn about the bone's own axis." },
         "parent": { "kind": "string", "optional": true, "description": "The parent bone's name." },
         "connected": { "kind": "boolean", "default": false },
         "deform": { "kind": "boolean" },
@@ -1358,7 +1360,7 @@
           "description": "The bone's pose in its rest space; left out at rest.",
           "members": {
             "location": { "type": "Vector", "description": "Metres." },
-            "rotation": { "type": "Vector", "description": "XYZ Euler angles in radians." },
+            "rotation": { "type": "Vector", "unit": "deg", "description": "XYZ Euler angles." },
             "scale": { "type": "Vector" }
           }
         },
@@ -1373,7 +1375,7 @@
           "members": {
             "object": { "kind": "integer", "description": "`Object.key`." },
             "translation": { "type": "Vector", "description": "Metres.", "default": [0, 0, 0] },
-            "rotation": { "type": "Vector", "default": [0, 0, 0], "description": "XYZ Euler angles in radians." },
+            "rotation": { "type": "Vector", "default": [0, 0, 0], "unit": "deg", "description": "XYZ Euler angles." },
             "scale": { "type": "Vector", "default": [1, 1, 1] },
             "boneSize": { "kind": "boolean", "default": true },
             "wire": { "kind": "boolean", "default": false }
@@ -1399,7 +1401,7 @@
                   "leftType": { "type": "HandleType" },
                   "rightType": { "type": "HandleType" },
                   "radius": { "kind": "number", "default": 1, "description": "Scales the bevel at this point." },
-                  "tilt": { "kind": "number", "default": 0, "description": "Radians." }
+                  "tilt": { "kind": "number", "default": 0, "unit": "deg" }
                 }
               }
             },
@@ -1431,7 +1433,7 @@
         "co": { "type": "Vector", "description": "Metres." },
         "weight": { "kind": "number", "default": 1 },
         "radius": { "kind": "number", "default": 1 },
-        "tilt": { "kind": "number", "default": 0, "description": "Radians." }
+        "tilt": { "kind": "number", "default": 0, "unit": "deg" }
       }
     },
     "Patch": {
@@ -1478,7 +1480,7 @@
           "optional": true,
           "description": "An equirectangular image the world shows and lights with instead of its colour: the SHA-256 of an `Image` of the scene (its `asset` without `kition-asset:`)."
         },
-        "rotation": { "kind": "number", "default": 0, "description": "The image's turn about the up axis, in radians." },
+        "rotation": { "kind": "number", "default": 0, "unit": "deg", "description": "The image's turn about the up axis." },
         "volume": {
           "minimum": 1,
           "maximum": 4294967295,

@@ -848,7 +848,7 @@ pub(super) fn import_animation(
                         pose_of(rest, parent_frames, now).unwrap_or((bone.pose.location, bone.pose.rotation, bone.pose.scale));
                     // Unwrapped within the clip, so it does not jump by whole turns.
                     if let Some(last) = previous {
-                        let unwrap = |angle: f32, last: f32| angle + ((last - angle) / std::f32::consts::TAU).round() * std::f32::consts::TAU;
+                        let unwrap = |angle: f32, last: f32| angle + ((last - angle) / 360.0).round() * 360.0;
                         euler = Vec3::new(unwrap(euler.x, last.x), unwrap(euler.y, last.y), unwrap(euler.z, last.z));
                     }
                     previous = Some(euler);

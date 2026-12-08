@@ -5,7 +5,7 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::{Mat3, Mat4, Vec3};
-use kition_scene_model::scene::euler_matrix;
+use kition_scene_model::scene::euler_matrix_radians;
 use kition_scene_model::{Camera, Id, ObjectData, Scene};
 use serde::{Deserialize, Serialize};
 
@@ -89,7 +89,7 @@ pub enum Axis {
 impl ViewState {
     /// The rotation of the eye (the camera-object convention: it looks down its own -Z).
     pub fn rotation(&self) -> Mat3 {
-        euler_matrix(Vec3::new(self.tilt, 0.0, self.turn))
+        euler_matrix_radians(Vec3::new(self.tilt, 0.0, self.turn))
     }
 
     /// Where the eye is.

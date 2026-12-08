@@ -1116,10 +1116,6 @@ fn redo(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
     Ok(json!({ "redone": label }))
 }
 
-fn degrees(value: Vec3) -> Vec3 {
-    Vec3::new(value.x.to_radians(), value.y.to_radians(), value.z.to_radians())
-}
-
 /// The objects a command acts on: `objects` when given, else the selection.
 fn chosen(doc: &SceneDocument, params: &Value) -> Result<Vec<Id>, String> {
     match params::objects(&doc.scene, params, "objects")? {
@@ -1625,7 +1621,7 @@ fn place(doc: &mut SceneDocument, id: Id, params: &Value) -> Result<(), String> 
         object.location = location;
     }
     if let Some(rotation) = rotation {
-        object.rotation = degrees(rotation);
+        object.rotation = rotation;
     }
     if let Some(scale) = scale {
         object.scale = scale;
@@ -1757,11 +1753,8 @@ pub(crate) fn find_modifier(doc: &SceneDocument, params: &Value) -> Result<(Id, 
     Ok((id, index))
 }
 
-/// Modifier settings people and agents give in degrees; the model keeps radians.
-const DEGREE_SETTINGS: &[&str] = &["angleLimit", "angle"];
-
 /// Applies the settings present in `params` to a modifier kind on object `target` (other
-/// settings stay). Angles come in degrees; a boolean's, shrinkwrap's, lattice or armature
+/// settings stay). Angles are in degrees, as stored; a boolean's, shrinkwrap's, lattice or armature
 /// modifier's other object is `operand` (an id or a name), since `object` names the modified
 /// object itself.
 fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> Result<ModifierKind, String> {
@@ -1791,10 +1784,6 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
                 && let Some(id) = setting.as_str()
             {
                 json!(crate::image_hash(id)?)
-            } else if DEGREE_SETTINGS.contains(&key.as_str()) {
-                let degrees =
-                    setting.as_f64().filter(|value| value.is_finite()).ok_or_else(|| bad(format!("`{key}` must be a number of degrees")))?;
-                json!(degrees.to_radians())
             } else {
                 setting.clone()
             };
@@ -1835,16 +1824,11 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
     Ok(kind)
 }
 
-/// A modifier as inspect shows it: angles in degrees, another object (a boolean's, a
+/// A modifier as inspect shows it: another object (a boolean's, a
 /// shrinkwrap's, a lattice) as `operand`.
 pub fn modifier_json(modifier: &Modifier) -> Value {
     let mut value = serde_json::to_value(modifier).unwrap_or(Value::Null);
     if let Some(fields) = value.as_object_mut() {
-        for key in DEGREE_SETTINGS {
-            if let Some(radians) = fields.get(*key).and_then(Value::as_f64) {
-                fields.insert((*key).into(), json!((radians.to_degrees() * 1000.0).round() / 1000.0));
-            }
-        }
         if let Some(Value::String(hash)) = fields.get("image") {
             let id = crate::image_id(hash);
             fields.insert("image".into(), Value::String(id));
@@ -2079,7 +2063,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 // In edit mode a primitive joins the mesh being edited, where the placement says.
                 let placement = Mat4::from_scale_rotation_translation(
                     params::vec3(params, "scale")?.unwrap_or(Vec3::ONE),
-                    glam::Quat::from_mat3(&euler_matrix(degrees(params::vec3(params, "rotation")?.unwrap_or(Vec3::ZERO)))),
+                    glam::Quat::from_mat3(&euler_matrix(params::vec3(params, "rotation")?.unwrap_or(Vec3::ZERO))),
                     params::vec3(params, "location")?.unwrap_or(Vec3::ZERO),
                 );
                 let inverse = doc.scene.world_matrix(id).map_err(|error| error.to_string())?.inverse();
@@ -2159,7 +2143,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                     object.location = location;
                 }
                 if let Some(rotation) = rotation {
-                    object.rotation = degrees(rotation);
+                    object.rotation = rotation;
                 }
                 if let Some(scale) = scale {
                     object.scale = scale;
@@ -2326,7 +2310,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 if !(degrees.is_finite() && (0.0..=180.0).contains(&degrees)) {
                     return Err(bad("`angle` must be between 0 and 180 degrees"));
                 }
-                Some(degrees.to_radians().min(std::f32::consts::PI))
+                Some(degrees)
             } else {
                 None
             };
@@ -2405,7 +2389,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             object.set_local_matrix(local);
             object.scale = scale;
             object.location = location;
-            Ok(json!({ "object": id, "rotation": rotation.to_array().map(f32::to_degrees) }))
+            Ok(json!({ "object": id, "rotation": rotation.to_array() }))
         }
         "mesh.extrude" if crate::commands_model::extrudes_loose(doc) => crate::commands_model::extrude_loose(doc, params),
         "mesh.extrude" => {
@@ -2794,7 +2778,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 light.radius = radius.max(0.0);
             }
             if let Some(spot) = spot {
-                light.spot_size = spot.clamp(1.0, 180.0).to_radians();
+                light.spot_size = spot.clamp(1.0, 180.0);
             }
             Ok(json!({ "object": id }))
         }
@@ -2876,7 +2860,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 camera.dof.blades = blades;
             }
             if let Some(rotation) = blade_rotation {
-                camera.dof.rotation = rotation.to_radians().rem_euclid(std::f32::consts::TAU);
+                camera.dof.rotation = rotation.rem_euclid(360.0);
             }
             if let Some(ratio) = ratio {
                 camera.dof.ratio = ratio.clamp(0.01, 100.0);
@@ -2891,7 +2875,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 doc.scene.world.strength = strength.max(0.0);
             }
             if let Some(rotation) = params::number(params, "rotation")? {
-                doc.scene.world.rotation = rotation.to_radians().rem_euclid(std::f32::consts::TAU);
+                doc.scene.world.rotation = rotation.rem_euclid(360.0);
             }
             if let Some(value) = params.get("volume") {
                 doc.scene.world.volume = crate::commands_nodes::shader_ref(&doc.scene, value)?;

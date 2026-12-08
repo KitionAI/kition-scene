@@ -74,7 +74,7 @@ fn decompose(matrix: Mat4) -> Option<Parts> {
         return None;
     }
     let euler = kition_scene_model::scene::matrix_euler(kition_scene_model::glam::Mat3::from_quat(rotation));
-    Some((translation, Vec3::new(euler.x.to_degrees(), euler.y.to_degrees(), euler.z.to_degrees()), scale))
+    Some((translation, euler, scale))
 }
 
 fn matrix4d(matrix: Mat4) -> String {
@@ -249,7 +249,7 @@ impl Writer<'_> {
                     self.line(depth + 2, &format!("float inputs:radius = {}", number(light.radius)));
                 }
                 if light.kind == LightKind::Spot {
-                    self.line(depth + 2, &format!("float inputs:shaping:cone:angle = {}", number(light.spot_size.to_degrees() / 2.0)));
+                    self.line(depth + 2, &format!("float inputs:shaping:cone:angle = {}", number(light.spot_size / 2.0)));
                 }
                 if light.kind == LightKind::Area {
                     self.line(depth + 2, &format!("float inputs:width = {}", number(light.radius)));

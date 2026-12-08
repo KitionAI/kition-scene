@@ -113,7 +113,7 @@ pub struct RigidBody {
     pub deactivation: bool,
     /// The body starts asleep (it hangs where it is until something knocks into it).
     pub start_deactivated: bool,
-    /// Below these speeds (m/s and rad/s) a body may fall asleep.
+    /// Below these speeds (m/s and degrees per second) a body may fall asleep.
     pub deactivate_linear: f32,
     pub deactivate_angular: f32,
 }
@@ -134,7 +134,7 @@ impl Default for RigidBody {
             deactivation: false,
             start_deactivated: false,
             deactivate_linear: 0.4,
-            deactivate_angular: 0.5,
+            deactivate_angular: 28.647_89,
         }
     }
 }
@@ -336,14 +336,14 @@ pub struct RigidConstraint {
     /// (an impulse in newton seconds).
     pub breakable: bool,
     pub breaking_threshold: f32,
-    /// Hinge: how far it turns about Z, lower and upper in radians (none: freely).
+    /// Hinge: how far it turns about Z, lower and upper in degrees (none: freely).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub angle_limit: Option<[f32; 2]>,
     /// Slider: how far it slides along X, lower and upper in metres (none: freely).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub distance_limit: Option<[f32; 2]>,
     /// Generic spring: per axis (X, Y, Z) the range it may move or turn in (none: free; equal
-    /// ends lock the axis).
+    /// ends lock the axis): metres, and degrees for the turns.
     pub linear_limits: [Option<[f32; 2]>; 3],
     pub angular_limits: [Option<[f32; 2]>; 3],
     /// Generic spring: per axis a spring's stiffness (N/m, N·m/rad) pulling back to the start
@@ -354,7 +354,7 @@ pub struct RigidConstraint {
     /// Motor: independent drives along/about local X, disabled by default.
     pub linear_motor: bool,
     pub angular_motor: bool,
-    /// Relative target velocity of body 1 minus body 2 (m/s and rad/s).
+    /// Relative target velocity of body 1 minus body 2 (m/s and degrees per second).
     pub linear_target_velocity: f32,
     pub angular_target_velocity: f32,
     /// The Max Impulse controls: the solver bounds each step by this value times dt.
@@ -382,7 +382,7 @@ impl Default for RigidConstraint {
             linear_motor: false,
             angular_motor: false,
             linear_target_velocity: 1.0,
-            angular_target_velocity: 1.0,
+            angular_target_velocity: 57.295_78,
             linear_max_impulse: 1.0,
             angular_max_impulse: 1.0,
         }

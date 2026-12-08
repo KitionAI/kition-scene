@@ -129,7 +129,7 @@ fn decimation_matches_the_reference() {
             mode: if unsubdivide { DecimateMode::Unsubdivide } else { DecimateMode::Planar },
             ratio: 1.0,
             iterations: settings["iterations"].as_u64().unwrap_or(0) as u32,
-            angle_limit: settings["angle_limit"].as_f64().unwrap_or(0.0) as f32,
+            angle_limit: (settings["angle_limit"].as_f64().unwrap_or(0.0) as f32).to_degrees(),
         };
         let mut scene = Scene::empty();
         let id = scene.add_object("Mesh", ObjectData::Mesh(mesh(&case["mesh"])));

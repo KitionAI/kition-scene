@@ -27,7 +27,7 @@ use crate::scene::{Id, Object, ObjectData, Scene, euler_matrix};
 #[serde(rename_all = "camelCase")]
 pub struct BonePose {
     pub location: Vec3,
-    /// XYZ Euler angles in radians.
+    /// XYZ Euler angles in degrees.
     pub rotation: Vec3,
     pub scale: Vec3,
 }
@@ -59,7 +59,7 @@ pub struct Bone {
     /// Where the bone starts and ends, in the armature's space (at rest).
     pub head: Vec3,
     pub tail: Vec3,
-    /// The turn about the bone's own axis, radians.
+    /// The turn about the bone's own axis, degrees.
     #[serde(default)]
     pub roll: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -147,7 +147,7 @@ pub struct BoneShape {
     pub object: Id,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub translation: Vec3,
-    /// XYZ Euler angles in radians.
+    /// XYZ Euler angles in degrees.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rotation: Vec3,
     #[serde(default = "unit_scale", skip_serializing_if = "is_unit_scale")]
@@ -253,11 +253,11 @@ impl WithTranslation for Mat4 {
     }
 }
 
-/// The rotation whose Y axis points along `direction`, turned by `roll` about it.
+/// The rotation whose Y axis points along `direction`, turned by `roll` (degrees) about it.
 pub fn bone_rotation(direction: Vec3, roll: f32) -> Mat3 {
     let y = direction.normalize_or(Vec3::Y);
     let arc = if y.dot(Vec3::Y) < -0.999_999 { Quat::from_rotation_z(std::f32::consts::PI) } else { Quat::from_rotation_arc(Vec3::Y, y) };
-    Mat3::from_quat(arc) * Mat3::from_rotation_y(roll)
+    Mat3::from_quat(arc) * Mat3::from_rotation_y(roll.to_radians())
 }
 
 /// The roll that makes a bone's Z axis point as close as can be to `up` (in the armature's space).
@@ -265,7 +265,7 @@ pub fn roll_towards(direction: Vec3, up: Vec3) -> f32 {
     let base = bone_rotation(direction, 0.0);
     let local = base.transpose() * up;
     // Turning by roll about Y takes the Z axis to (sin roll, 0, cos roll).
-    local.x.atan2(local.z)
+    local.x.atan2(local.z).to_degrees()
 }
 
 /// An armature's bones.
@@ -756,7 +756,7 @@ mod tests {
         let rotation = bone.rest_rotation();
         assert!((rotation * Vec3::Y).abs_diff_eq(Vec3::Z, 1e-6));
         assert!((rotation * Vec3::Z).abs_diff_eq(Vec3::NEG_Y, 1e-6));
-        let rolled = bone_rotation(Vec3::Z, std::f32::consts::FRAC_PI_2);
+        let rolled = bone_rotation(Vec3::Z, 90.0);
         assert!((rolled * Vec3::Y).abs_diff_eq(Vec3::Z, 1e-6));
         let roll = roll_towards(Vec3::Z, Vec3::X);
         assert!((bone_rotation(Vec3::Z, roll) * Vec3::Z).abs_diff_eq(Vec3::X, 1e-5));
@@ -766,7 +766,7 @@ mod tests {
     fn a_child_follows_its_parent() {
         let mut armature = two_bones();
         armature.validate().unwrap();
-        armature.bone_mut("Lower").unwrap().pose.rotation = Vec3::new(std::f32::consts::FRAC_PI_2, 0.0, 0.0);
+        armature.bone_mut("Lower").unwrap().pose.rotation = Vec3::new(90.0, 0.0, 0.0);
         // Turning the lower bone 90° about its X axis lays the chain down.
         let (head, tail) = armature.posed_segment("Upper").unwrap();
         assert!(head.abs_diff_eq(armature.posed_segment("Lower").unwrap().1, 1e-5));
@@ -797,7 +797,7 @@ mod tests {
         }
         let rest = scene.object(mesh).unwrap().evaluated_mesh(&scene).unwrap();
         assert!(rest.positions.iter().zip(&scene.object(mesh).unwrap().mesh().unwrap().positions).all(|(a, b)| a.abs_diff_eq(*b, 1e-5)));
-        armature_mut(&mut scene, rig).unwrap().bone_mut("Upper").unwrap().pose.rotation = Vec3::new(std::f32::consts::FRAC_PI_2, 0.0, 0.0);
+        armature_mut(&mut scene, rig).unwrap().bone_mut("Upper").unwrap().pose.rotation = Vec3::new(90.0, 0.0, 0.0);
         let bent = scene.object(mesh).unwrap().evaluated_mesh(&scene).unwrap();
         let top = bent.positions.iter().copied().max_by(|a, b| a.y.abs().total_cmp(&b.y.abs())).unwrap();
         assert!(top.y.abs() > 0.8, "the top swings over: {top}");

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use glam::{Mat4, Vec3};
 use kition_scene_model::csg::Operation;
 use kition_scene_model::node_tree::{self, Node, NodeKind};
-use kition_scene_model::scene::euler_matrix;
+use kition_scene_model::scene::euler_matrix_radians;
 
 use crate::eval::{Data, Evaluator, Outputs, apply, bools, check_size};
 use crate::field::{self, Accumulate, Column, Context, Field, Function, Kind, MeshInput, Scalar};
@@ -416,10 +416,10 @@ fn moved_instance(kind: &str, transform: Mat4, local: bool, value: Vec3, point: 
             let linear = glam::Mat3::from_mat4(transform);
             let rotation = crate::field::rotation_part(linear);
             let scale = Vec3::new(linear.x_axis.length(), linear.y_axis.length(), linear.z_axis.length());
-            let turn = about(scale * point, Mat4::from_mat3(euler_matrix(value)));
+            let turn = about(scale * point, Mat4::from_mat3(euler_matrix_radians(value)));
             Mat4::from_translation(transform.w_axis.truncate()) * Mat4::from_mat3(rotation) * turn * Mat4::from_scale(scale)
         }
-        ("rotateInstances", false) => about(point, Mat4::from_mat3(euler_matrix(value))) * transform,
+        ("rotateInstances", false) => about(point, Mat4::from_mat3(euler_matrix_radians(value))) * transform,
         (_, true) => transform * about(point, Mat4::from_scale(value)),
         (_, false) => about(point, Mat4::from_scale(value)) * transform,
     }

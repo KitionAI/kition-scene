@@ -588,10 +588,6 @@ fn run_view(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Va
     Ok(json!({ "changed": true }))
 }
 
-fn degrees(value: Vec3) -> Vec3 {
-    Vec3::new(value.x.to_radians(), value.y.to_radians(), value.z.to_radians())
-}
-
 fn mesh_target(doc: &SceneDocument, params: &Value) -> Result<Id, String> {
     let id = match params.get("object").filter(|value| !value.is_null()) {
         Some(value) => params::resolve(&doc.scene, value)?,
@@ -752,7 +748,7 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
                 bone.tail = tail;
             }
             if let Some(roll) = roll {
-                bone.roll = roll.to_radians();
+                bone.roll = roll;
             }
             if let Some(parent) = parent {
                 bone.parent = (!parent.is_empty()).then_some(parent);
@@ -782,7 +778,7 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             if shaped {
                 let shape = bone.shape.as_mut().ok_or_else(|| bad("the bone has no custom shape; give `shape` first"))?;
                 shape.translation = shape_translation.unwrap_or(shape.translation);
-                shape.rotation = shape_rotation.map_or(shape.rotation, |degrees| degrees * std::f32::consts::PI / 180.0);
+                shape.rotation = shape_rotation.unwrap_or(shape.rotation);
                 shape.scale = shape_scale.unwrap_or(shape.scale);
                 shape.bone_size = shape_bone_size.unwrap_or(shape.bone_size);
                 shape.wire = shape_wire.unwrap_or(shape.wire);
@@ -813,7 +809,7 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
                     bone.pose.location = location;
                 }
                 if let Some(rotation) = rotation {
-                    bone.pose.rotation = degrees(rotation);
+                    bone.pose.rotation = rotation;
                 }
                 if let Some(scale) = scale {
                     bone.pose.scale = scale;
@@ -1062,7 +1058,6 @@ fn graph(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value
     let index = u8::try_from(params::integer(params, "index")?.unwrap_or(0)).map_err(|_| bad("`index` is out of range"))?;
     let path = params::string(params, "path")?.unwrap_or("").to_string();
     let frame = params::number(params, "frame")?.ok_or_else(|| bad("`frame` is required"))?;
-    let degrees = matches!(property, Property::Rotation | Property::BoneRotation);
     let channels = &mut doc.scene.animation.channels;
     let slot = channels
         .iter()
@@ -1088,7 +1083,7 @@ fn graph(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value
         _ => {
             let old = channel.keys.get(key).copied().ok_or("not-found: the key")?;
             let to_frame = params::number(params, "toFrame")?.map(|frame| (frame * 1000.0).round() / 1000.0).unwrap_or(old.frame);
-            let value = params::number(params, "value")?.map(|value| if degrees { value.to_radians() } else { value }).unwrap_or(old.value);
+            let value = params::number(params, "value")?.unwrap_or(old.value);
             if channel.keys.iter().enumerate().any(|(other, found)| other != key && (found.frame - to_frame).abs() < 1e-3) {
                 return Err(bad("another key is on that frame"));
             }
@@ -1230,13 +1225,13 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
                                 "name": bone.name,
                                 "head": triple(bone.head),
                                 "tail": triple(bone.tail),
-                                "roll": round(bone.roll.to_degrees()),
+                                "roll": round(bone.roll),
                                 "parent": bone.parent,
                                 "connected": bone.connected,
                                 "deform": bone.deform,
                                 "pose": {
                                     "location": triple(bone.pose.location),
-                                    "rotation": triple(Vec3::new(bone.pose.rotation.x.to_degrees(), bone.pose.rotation.y.to_degrees(), bone.pose.rotation.z.to_degrees())),
+                                    "rotation": triple(bone.pose.rotation),
                                     "scale": triple(bone.pose.scale),
                                 },
                                 "envelope": {
@@ -1250,7 +1245,7 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
                                     "object": shape.object,
                                     "name": doc.scene.object(shape.object).map(|other| other.name.clone()).ok(),
                                     "translation": triple(shape.translation),
-                                    "rotation": triple(shape.rotation * (180.0 / std::f32::consts::PI)),
+                                    "rotation": triple(shape.rotation),
                                     "scale": triple(shape.scale),
                                     "boneSize": shape.bone_size,
                                     "wire": shape.wire,

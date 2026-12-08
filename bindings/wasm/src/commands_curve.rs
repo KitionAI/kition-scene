@@ -12,7 +12,7 @@ use glam::Vec3;
 use kition_kit::KitCommand;
 use kition_kit::tools::{PointerAction, ToolOverlay, ToolPointer, ToolResponse};
 use kition_scene_model::curve::{Dimensions, FillMode};
-use kition_scene_model::{BezierPoint, ControlPoint, Curve, CurvePrimitive, HandleType, Id, Mesh, ObjectData, Spline, Text};
+use kition_scene_model::{BezierPoint, ControlPoint, Curve, CurvePrimitive, HandleType, Id, ObjectData, Spline, Text};
 use kition_scene_raster::{CaretOverlay, CurveOverlay, CurvePointOverlay};
 use serde_json::{Value, json};
 

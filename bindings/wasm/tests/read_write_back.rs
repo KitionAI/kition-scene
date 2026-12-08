@@ -159,7 +159,8 @@ fn a_curve_object_read_by_inspect_goes_back_unchanged() {
         "curve.set",
         json!({ "object": "Path", "bevelObject": "Profile", "taperObject": "Taper", "taperRadius": "multiply", "extrude": 0.2, "fillMode": "half", "resolution": 8 }),
     );
-    run(&mut doc, "curve.set", json!({ "object": "Path", "resolution": 10, "splines": object(&scene_of(&doc), "Path")["curve"]["splines"] }));
+    let splines = object(&scene_of(&doc), "Path")["curve"]["splines"].clone();
+    run(&mut doc, "curve.set", json!({ "object": "Path", "resolution": 10, "splines": splines }));
     let scene = scene_of(&doc);
     let path = object(&scene, "Path");
     let read = path["curve"].clone();

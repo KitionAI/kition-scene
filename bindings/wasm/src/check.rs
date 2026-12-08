@@ -7,7 +7,7 @@ use kition_scene_model::{Mesh, ObjectData, Scene, ops};
 use serde_json::json;
 
 fn on(id: u32) -> Target {
-    Target { object_id: Some(id.to_string()), ..Default::default() }
+    Target { object_id: Some(id.into()), ..Default::default() }
 }
 
 /// The signed volume of a mesh (positive when its faces point outwards).

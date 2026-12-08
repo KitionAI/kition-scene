@@ -7,7 +7,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use glam::Vec3;
 use kition_kit::KitCommand;
 use kition_scene_model::physics::{
     BodyKind, Cloth, Collision, CollisionShape, FieldKind, ForceField, JointKind, ObjectPhysics, PhysicsWorld, RigidBody, RigidConstraint, SoftBody,

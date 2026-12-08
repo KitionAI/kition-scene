@@ -1227,7 +1227,7 @@ function SceneSection({ info }: { info: SceneInfo }) {
           choices={[
             ['standard', t('viewStandard')],
             ['agx', t('viewAgx')],
-            ['khronos-pbr-neutral', t('viewKhronos')],
+            ['khronosPbrNeutral', t('viewKhronos')],
           ]}
           testId="scene-view-transform"
           onChange={(view) => run('render.set', { view })}
@@ -1243,8 +1243,8 @@ function SceneSection({ info }: { info: SceneInfo }) {
             ['none', t('lookNone')],
             ['punchy', t('lookPunchy')],
             ['greyscale', t('lookGreyscale')],
-            ['high-contrast', t('lookHighContrast')],
-            ['low-contrast', t('lookLowContrast')],
+            ['highContrast', t('lookHighContrast')],
+            ['lowContrast', t('lookLowContrast')],
           ]}
           testId="scene-look"
           onChange={(look) => run('render.set', { look })}

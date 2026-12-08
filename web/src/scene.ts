@@ -288,8 +288,8 @@ export type SceneInfo = {
     aoDistance: number | null
     aoStrength: number
     /** Colour management: view transform, look, and exposure in stops. */
-    view: 'standard' | 'agx' | 'khronos-pbr-neutral'
-    look: 'none' | 'punchy' | 'greyscale' | 'high-contrast' | 'low-contrast'
+    view: 'standard' | 'agx' | 'khronosPbrNeutral'
+    look: 'none' | 'punchy' | 'greyscale' | 'highContrast' | 'lowContrast'
     exposure: number
   }
   /** Object mode, a mesh's edit mode, or an armature's edit or pose mode. */
@@ -472,8 +472,8 @@ export function describe(info: KitEngineInfo): SceneInfo {
       ao: raw.render?.ao !== false,
       aoDistance: typeof raw.render?.aoDistance === 'number' ? raw.render.aoDistance : null,
       aoStrength: Number(raw.render?.aoStrength ?? 1),
-      view: raw.render?.view === 'agx' || raw.render?.view === 'khronos-pbr-neutral' ? raw.render.view : 'standard',
-      look: ['punchy', 'greyscale', 'high-contrast', 'low-contrast'].includes(raw.render?.look) ? raw.render.look : 'none',
+      view: raw.render?.view === 'agx' || raw.render?.view === 'khronosPbrNeutral' ? raw.render.view : 'standard',
+      look: ['punchy', 'greyscale', 'highContrast', 'lowContrast'].includes(raw.render?.look) ? raw.render.look : 'none',
       exposure: Number(raw.render?.exposure ?? 0),
     },
     mode: ['edit', 'armatureEdit', 'pose', 'weightPaint', 'curveEdit', 'textEdit', 'latticeEdit', 'sculpt', 'particleEdit'].includes(mode.mode) ? mode.mode : 'object',

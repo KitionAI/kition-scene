@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 /// How scene light becomes display light.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "camelCase")]
 pub enum ViewTransform {
     /// Clipped at white.
     #[default]
@@ -36,13 +36,13 @@ pub enum ViewTransform {
 }
 
 impl ViewTransform {
-    pub const NAMES: [&'static str; 3] = ["standard", "agx", "khronos-pbr-neutral"];
+    pub const NAMES: [&'static str; 3] = ["standard", "agx", "khronosPbrNeutral"];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Standard => "standard",
             Self::Agx => "agx",
-            Self::KhronosPbrNeutral => "khronos-pbr-neutral",
+            Self::KhronosPbrNeutral => "khronosPbrNeutral",
         }
     }
 
@@ -50,7 +50,7 @@ impl ViewTransform {
         match name {
             "standard" => Some(Self::Standard),
             "agx" => Some(Self::Agx),
-            "khronos-pbr-neutral" => Some(Self::KhronosPbrNeutral),
+            "khronosPbrNeutral" => Some(Self::KhronosPbrNeutral),
             _ => None,
         }
     }
@@ -58,7 +58,7 @@ impl ViewTransform {
 
 /// A grade after the view transform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "camelCase")]
 pub enum Look {
     #[default]
     None,
@@ -69,15 +69,15 @@ pub enum Look {
 }
 
 impl Look {
-    pub const NAMES: [&'static str; 5] = ["none", "punchy", "greyscale", "high-contrast", "low-contrast"];
+    pub const NAMES: [&'static str; 5] = ["none", "punchy", "greyscale", "highContrast", "lowContrast"];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::None => "none",
             Self::Punchy => "punchy",
             Self::Greyscale => "greyscale",
-            Self::HighContrast => "high-contrast",
-            Self::LowContrast => "low-contrast",
+            Self::HighContrast => "highContrast",
+            Self::LowContrast => "lowContrast",
         }
     }
 
@@ -86,8 +86,8 @@ impl Look {
             "none" => Some(Self::None),
             "punchy" => Some(Self::Punchy),
             "greyscale" => Some(Self::Greyscale),
-            "high-contrast" => Some(Self::HighContrast),
-            "low-contrast" => Some(Self::LowContrast),
+            "highContrast" => Some(Self::HighContrast),
+            "lowContrast" => Some(Self::LowContrast),
             _ => None,
         }
     }
@@ -295,7 +295,7 @@ mod tests {
     fn settings_save_by_name() {
         let settings = ColorManagement { view: ViewTransform::KhronosPbrNeutral, look: Look::HighContrast, exposure: 0.5 };
         let text = serde_json::to_string(&settings).unwrap_or_default();
-        assert_eq!(text, r#"{"view":"khronos-pbr-neutral","look":"high-contrast","exposure":0.5}"#);
+        assert_eq!(text, r#"{"view":"khronosPbrNeutral","look":"highContrast","exposure":0.5}"#);
         for name in ViewTransform::NAMES {
             assert_eq!(ViewTransform::from_name(name).map(ViewTransform::name), Some(name));
         }

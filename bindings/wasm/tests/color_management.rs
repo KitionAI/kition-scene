@@ -102,7 +102,7 @@ fn agx_rolls_off_the_highlights_standard_clips() {
     let agx = render(&mut doc);
     assert!(clipped(&standard) > 50, "the bright cube clips in Standard: {}", clipped(&standard));
     assert!(clipped(&agx) * 10 < clipped(&standard), "AgX keeps highlights below white: {} against {}", clipped(&agx), clipped(&standard));
-    run(&mut doc, "render.set", json!({ "view": "khronos-pbr-neutral" }));
+    run(&mut doc, "render.set", json!({ "view": "khronosPbrNeutral" }));
     let neutral = render(&mut doc);
     assert!(clipped(&neutral) < clipped(&standard), "{} against {}", clipped(&neutral), clipped(&standard));
     // Exposure is in stops: one stop down is darker, in any view.

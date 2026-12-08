@@ -583,7 +583,7 @@ static SPECS: &[Spec] = &[
             (
                 "view",
                 s::choice(
-                    "Colour management's view transform (standard): standard clips at white, agx and khronos-pbr-neutral roll highlights off",
+                    "Colour management's view transform (standard): standard clips at white, agx and khronosPbrNeutral roll highlights off",
                     &kition_scene_model::color::ViewTransform::NAMES,
                 ),
             ),

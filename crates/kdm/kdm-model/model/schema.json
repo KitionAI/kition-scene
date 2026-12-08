@@ -1532,8 +1532,8 @@
           "optional": true,
           "description": "How a final render's light becomes the picture; left out at its defaults.",
           "members": {
-            "view": { "values": ["standard", "agx", "khronos-pbr-neutral"], "description": "The view transform." },
-            "look": { "values": ["none", "punchy", "greyscale", "high-contrast", "low-contrast"], "description": "The grade after the view transform." },
+            "view": { "values": ["standard", "agx", "khronosPbrNeutral"], "description": "The view transform." },
+            "look": { "values": ["none", "punchy", "greyscale", "highContrast", "lowContrast"], "description": "The grade after the view transform." },
             "exposure": { "kind": "number", "description": "Stops: light is scaled by 2 to this power." }
           }
         }

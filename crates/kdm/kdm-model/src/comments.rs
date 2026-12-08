@@ -128,9 +128,14 @@ pub fn list(replica: &Replica) -> Result<Value> {
                 "resolved": thread.resolved,
                 "orphaned": orphaned,
                 "comments": thread.comments.iter().map(|c| {
-                    let mut comment = json!({ "id": c.id.as_str(), "author": c.author, "body": c.body, "created": c.created });
-                    if let (Some(name), Some(fields)) = (&c.name, comment.as_object_mut()) {
-                        fields.insert("name".into(), json!(name));
+                    let mut comment = json!({ "id": c.id.as_str(), "author": c.author, "body": c.body });
+                    if let Some(fields) = comment.as_object_mut() {
+                        if let Some(name) = &c.name {
+                            fields.insert("name".into(), json!(name));
+                        }
+                        if let Some(created) = &c.created {
+                            fields.insert("created".into(), json!(created));
+                        }
                     }
                     comment
                 }).collect::<Vec<_>>(),
@@ -188,7 +193,7 @@ fn new_comment(params: &Value, caller: &Caller<'_>) -> Result<NewComment> {
         Some(name) if !name.trim().is_empty() => Some(name.to_owned()),
         _ => None,
     };
-    let created = opt_str(params, "created")?.unwrap_or(caller.now).to_owned();
+    let created = Some(opt_str(params, "created")?.unwrap_or(caller.now).to_owned());
     Ok(NewComment { author, name, body, created })
 }
 

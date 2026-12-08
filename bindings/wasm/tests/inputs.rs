@@ -1,7 +1,7 @@
 //! The scenes the repository keeps besides the conformance fixtures are the ones
 //! `examples/inputs.rs` makes with the kit's own commands, saved as packages that carry their
-//! meshes: the editor's sample is the starter scene, and the `three-objects-one-run` case's input is
-//! the starter scene with `Left` and `Right` beside the cube.
+//! meshes: the editor's sample and the city replay's blank scene are the starter scene, and the
+//! `three-objects-one-run` case's input is the starter scene with `Left` and `Right` beside the cube.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::path::Path;
@@ -28,6 +28,8 @@ fn committed_inputs_are_the_scenes_their_generator_makes() {
     let starter = objects(&SceneDocument::create("Starter.kscene", 1280, 720).unwrap().inspect().unwrap());
     let (_, sample) = open("web/public/sample/Sample.kscene");
     assert_eq!(objects(&sample), starter, "the sample is the starter scene");
+    let (_, blank) = open("examples/city-build/blank.kscene");
+    assert_eq!(objects(&blank), starter, "the city replay starts from the starter scene");
 
     let (_, three) = open("cases/scene.agent.context/three-objects-one-run/input/scene.kscene");
     let mut expected = starter.clone();

@@ -257,7 +257,7 @@ static SPECS: &[Spec] = &[
         ])
     }),
     spec("object.addCamera", "Camera", &["Add"], None, true, Needs::ObjectMode, || {
-        with_placement(vec![("lens", s::number("Focal length in millimetres (50)"))])
+        with_placement(vec![("lens", s::quantity("Focal length in millimetres (50)", "mm"))])
     }),
     spec("object.addEmpty", "Empty", &["Add"], None, true, Needs::ObjectMode, || {
         with_placement(vec![("size", s::quantity("Axis length in metres (1)", "m"))])
@@ -527,9 +527,9 @@ static SPECS: &[Spec] = &[
     spec("camera.set", "Camera Settings", &[], None, true, Needs::Always, || {
         s::of(vec![
             ("object", s::object("The camera; the active object when left out")),
-            ("lens", s::number("Focal length in millimetres")),
-            ("sensor", s::number("Sensor width in millimetres, used by Auto and Horizontal")),
-            ("sensorHeight", s::number("Sensor height in millimetres, 1 to 200; used by Vertical")),
+            ("lens", s::quantity("Focal length in millimetres", "mm")),
+            ("sensor", s::quantity("Sensor width in millimetres, used by Auto and Horizontal", "mm")),
+            ("sensorHeight", s::quantity("Sensor height in millimetres, 1 to 200; used by Vertical", "mm")),
             (
                 "sensorFit",
                 s::choice(

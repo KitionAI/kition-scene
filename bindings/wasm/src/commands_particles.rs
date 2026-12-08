@@ -161,7 +161,7 @@ fn settings_fields() -> Vec<(&'static str, Value)> {
         ("randomVelocity", s::quantity("Start speed in a random direction, m/s", "mPerSecond")),
         ("gravity", s::number("How strongly the scene's gravity pulls (1)")),
         ("drag", s::number("Air drag: the share of speed lost per second")),
-        ("timestep", s::number("Seconds simulated per frame (0.04)")),
+        ("timestep", s::quantity("Seconds simulated per frame (0.04)", "s")),
         ("colliders", s::objects("Objects particles bounce off (ids or names; an empty list for none)")),
         ("bounce", s::quantity("The share of speed kept on a bounce, 0 to 1 (0.5)", "ratio")),
         ("dieOnCollision", s::boolean("Particles die where they hit a collider")),

@@ -6,7 +6,10 @@
   "units": {
     "degPerSecond": { "description": "degrees per second (an angular speed)" },
     "frame": { "description": "frames of the scene's timeline: a frame number, or a count or span of frames" },
-    "mPerSecond": { "description": "metres per second (a speed)" }
+    "hz": { "description": "per second (a frequency or a rate)" },
+    "mm": { "description": "millimetres (a camera's focal length and sensor size)" },
+    "mPerSecond": { "description": "metres per second (a speed)" },
+    "s": { "description": "seconds (simulation and motion times, as physics and camera motion state them)" }
   },
   "types": {
     "Scene": {
@@ -185,9 +188,9 @@
             },
             "camera": {
               "members": {
-                "lens": { "kind": "number", "description": "The focal length, in millimetres." },
-                "sensor": { "kind": "number", "description": "The sensor width, in millimetres." },
-                "sensorHeight": { "kind": "number", "description": "The sensor height, in millimetres." },
+                "lens": { "kind": "number", "unit": "mm", "description": "The focal length." },
+                "sensor": { "kind": "number", "unit": "mm", "description": "The sensor width." },
+                "sensorHeight": { "kind": "number", "unit": "mm", "description": "The sensor height." },
                 "sensorFit": { "values": ["auto", "horizontal", "vertical"], "description": "Which dimension of the frame holds the sensor size or the orthographic scale." },
                 "clipStart": { "kind": "number", "unit": "m" },
                 "clipEnd": { "kind": "number", "unit": "m" },
@@ -281,7 +284,7 @@
           "members": {
             "power": { "minimum": 0, "optional": true },
             "radius": { "minimum": 0, "optional": true },
-            "spotSize": { "minimum": 0.01745329238474369, "maximum": 3.1415927410125732, "optional": true },
+            "spotSize": { "minimum": 1, "maximum": 180, "optional": true },
             "lens": { "minimum": 1, "maximum": 5000, "optional": true },
             "sensor": { "minimum": 1, "maximum": 200, "optional": true },
             "sensorHeight": { "minimum": 1.401298464324817e-45, "optional": true },
@@ -1153,7 +1156,7 @@
         "randomVelocity": { "kind": "number" },
         "gravity": { "kind": "number", "unit": "ratio", "description": "How strongly the scene's gravity pulls." },
         "drag": { "kind": "number", "unit": "ratio", "description": "The share of speed lost per second." },
-        "timestep": { "kind": "number", "description": "Seconds of simulation per frame." },
+        "timestep": { "kind": "number", "unit": "s", "description": "Simulated time per frame." },
         "colliders": {
           "items": { "kind": "integer" },
           "optional": true,

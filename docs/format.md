@@ -133,7 +133,8 @@ scene use them):
 The kit stores no file format's internal units. Its departures from M28 and M29, each held by the
 kit's tests:
 
-- a particle system's `timestep` is in seconds of simulation per frame.
+- a particle system's `timestep` is in seconds of simulation per frame (`unit: s`), and a camera's
+  `lens`, `sensor` and `sensorHeight` are in millimetres (`unit: mm`), as cameras state them.
 
 ## Kept members
 

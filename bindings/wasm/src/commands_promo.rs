@@ -78,7 +78,7 @@ static SPECS: &[Spec] = &[
                     ),
                 ),
                 ("position", s::vec3_quantity("Where the camera is, instead of where it is at `start` (implies `from: \"position\"`)", "m")),
-                ("lens", s::number("Focal length in millimetres to reach by the end, 1 to 5000 (unchanged)")),
+                ("lens", s::quantity("Focal length in millimetres to reach by the end, 1 to 5000 (unchanged)", "mm")),
                 (
                     "ease",
                     json!({ "type": "array", "items": { "type": "number" }, "description": "A cubic-bezier [x1, y1, x2, y2] instead of the preset's main ease (x1 and x2 from 0 to 1)" }),
@@ -121,12 +121,15 @@ static SPECS: &[Spec] = &[
                         "m",
                     ),
                 ),
-                ("lead", s::number("follow: seconds ahead of the object the camera aims, 0 to 10 (0.1)")),
+                ("lead", s::quantity("follow: seconds ahead of the object the camera aims, 0 to 10 (0.1)", "s")),
                 (
                     "offset",
                     s::vec3_quantity("follow: where the camera keeps to, from the object's centre, in metres (the camera's offset at `start`)", "m"),
                 ),
-                ("smoothing", s::number("follow: seconds the camera lags behind (a critically damped spring), 0 to 10; 0 sticks rigidly (0.3)")),
+                (
+                    "smoothing",
+                    s::quantity("follow: seconds the camera lags behind (a critically damped spring), 0 to 10; 0 sticks rigidly (0.3)", "s"),
+                ),
             ])
         },
     },
@@ -140,8 +143,11 @@ static SPECS: &[Spec] = &[
                 ("frame", s::quantity("The frame the shake hits, at full strength (the current frame)", "frame")),
                 ("amplitude", s::quantity("Metres the camera jolts sideways and up at first, 0 to 10 (0.03)", "m")),
                 ("rotation", s::quantity("Degrees it jolts in pitch and yaw at first (half that in roll), 0 to 45 (0.6)", "deg")),
-                ("decay", s::number("How fast it dies away, per second: the strength falls by e every 1/decay seconds, 0.1 to 1000 (9)")),
-                ("frequency", s::number("Jolts per second, 0.1 to 120 (14)")),
+                (
+                    "decay",
+                    s::quantity("How fast it dies away, a rate per second: the strength falls by e every 1/decay seconds, 0.1 to 1000 (9)", "hz"),
+                ),
+                ("frequency", s::quantity("Jolts per second, 0.1 to 120 (14)", "hz")),
                 ("seed", s::integer("Picks a different, repeatable shake (0)")),
             ])
         },
@@ -160,9 +166,9 @@ static SPECS: &[Spec] = &[
                 (
                     "period",
                     json!({ "oneOf": [
-                        { "type": "number", "description": "seconds of the slower sway; the other is 1.52 times it" },
-                        { "type": "array", "items": { "type": "number" }, "description": "[a, b]: seconds of the two sways added together" }
-                    ], "description": "How slowly it sways: two sine waves added together ([2.7, 4.1] seconds)" }),
+                        { "type": "number", "unit": "s", "description": "seconds of the slower sway; the other is 1.52 times it" },
+                        { "type": "array", "items": { "type": "number", "unit": "s" }, "description": "[a, b]: seconds of the two sways added together" }
+                    ], "unit": "s", "description": "How slowly it sways: two sine waves added together ([2.7, 4.1] seconds)" }),
                 ),
                 (
                     "holds",

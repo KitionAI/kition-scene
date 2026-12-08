@@ -200,7 +200,7 @@ fn constraint_fields() -> Vec<(&'static str, Value)> {
         ),
         (
             "angularSprings",
-            serde_json::json!({"type": "array", "description": "Generic spring: per axis X, Y, Z a stiffness in N·m/rad, or null for none"}),
+            serde_json::json!({"type": "array", "description": "Generic spring: per axis X, Y, Z a stiffness in newton metres per radian (the physics works in radians; the constraint's limits are degrees), or null for none"}),
         ),
         ("springDamping", s::number("Generic spring: the springs' damping")),
         ("linearMotor", s::boolean("Motor: enable translation along the constraint's X axis (default false)")),

@@ -32,9 +32,9 @@ fn main() -> Result<(), String> {
     time(&mut doc, "no grid")?;
     doc.execute("edit.deselectAll", json!({}))?;
     time(&mut doc, "no grid, no selection")?;
-    doc.execute("view.zoom", json!({ "factor": 20 }))?;
+    doc.execute("view.zoom", json!({ "zoom": 0.05 }))?;
     time(&mut doc, "far away (few pixels)")?;
-    doc.execute("view.zoom", json!({ "factor": 0.05 }))?;
+    doc.execute("view.zoom", json!({ "zoom": 20 }))?;
     let mut empty = SceneDocument::create("Empty.kscene", 1280, 720)?;
     empty.execute("edit.selectAll", json!({}))?;
     empty.execute("edit.delete", json!({}))?;

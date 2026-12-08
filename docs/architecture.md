@@ -377,9 +377,10 @@ package's `assets/`), and nothing else.
 ### Rigid body motors
 
 The Physics constraint type **Motor** independently enables linear and angular drives along
-and about the constraint object's X axis. Both toggles default off, both target velocities and
-maximum impulse controls to 1. Positive target velocity drives the first body relative to the
-second; angular target velocity is in rad/s. Other degrees of freedom stay free, so a separate
+and about the constraint object's X axis. Both toggles default off, the linear target velocity and
+both maximum impulse controls to 1, the angular target velocity to 57.29578 degrees per second (one
+radian a second). Positive target velocity drives the first body relative to the second; angular
+target velocity is in degrees per second. Other degrees of freedom stay free, so a separate
 hinge or slider can guide the motor. The linear impulse acts at the constraint pivot and can
 produce torque when that pivot is offset.
 

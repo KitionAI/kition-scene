@@ -92,7 +92,7 @@ const rpc = (method, params) =>
   })
 await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'city-replay', version: '1' } })
 mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
-// Scene before 0.1.2 has no presence.agent (the agents' names for their cursors): the build goes on
+// An older Scene has no presence.agent (the agents' names for their cursors): the build goes on
 // without it, and without cursors.
 let named = true
 const build = async (steps, what) => {
@@ -101,7 +101,7 @@ const build = async (steps, what) => {
   const refusal = JSON.stringify(answer.error ?? answer.result?.structuredContent ?? answer.result ?? '')
   if (named && (answer.error || answer.result?.isError) && refusal.includes('presence.agent')) {
     named = false
-    console.log('\n(This Scene names no agents: the build goes on without their cursors. Scene 0.1.2 shows them.)')
+    console.log('\n(This Scene names no agents: the build goes on without their cursors. Scene 0.2.0 shows them.)')
     return build(steps, what)
   }
   if (answer.error || answer.result?.isError) fail(`${what} failed: ${refusal.slice(0, 600)}`)

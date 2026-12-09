@@ -555,7 +555,7 @@ dependencies = [
 
 [[package]]
 name = "kition-scene"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-headless",
  "kition-kit",
@@ -572,7 +572,7 @@ dependencies = [
 
 [[package]]
 name = "kition-scene-blend"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-scene-exchange",
  "kition-scene-model",
@@ -582,7 +582,7 @@ dependencies = [
 
 [[package]]
 name = "kition-scene-compositor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-scene-model",
  "serde_json",
@@ -590,7 +590,7 @@ dependencies = [
 
 [[package]]
 name = "kition-scene-exchange"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-scene-model",
  "png 0.17.16",
@@ -600,7 +600,7 @@ dependencies = [
 
 [[package]]
 name = "kition-scene-fbx"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-scene-exchange",
  "kition-scene-model",
@@ -610,7 +610,7 @@ dependencies = [
 
 [[package]]
 name = "kition-scene-kdm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "kition-kit",
@@ -621,7 +621,7 @@ dependencies = [
 
 [[package]]
 name = "kition-scene-kit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "image",
@@ -648,7 +648,7 @@ dependencies = [
 
 [[package]]
 name = "kition-scene-kscene"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-container",
  "kition-kit",
@@ -658,7 +658,7 @@ dependencies = [
 
 [[package]]
 name = "kition-scene-model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "kition-scene-particles",
@@ -673,7 +673,7 @@ dependencies = [
 
 [[package]]
 name = "kition-scene-nodes"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "kition-scene-model",
@@ -682,7 +682,7 @@ dependencies = [
 
 [[package]]
 name = "kition-scene-particles"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "serde",
@@ -691,7 +691,7 @@ dependencies = [
 
 [[package]]
 name = "kition-scene-physics"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "kition-scene-exchange",
@@ -702,7 +702,7 @@ dependencies = [
 
 [[package]]
 name = "kition-scene-raster"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "kition-scene-model",
@@ -713,7 +713,7 @@ dependencies = [
 
 [[package]]
 name = "kition-scene-shader"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "kition-scene-compositor",
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "kition-scene-trace"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "kition-scene-compositor",
@@ -738,7 +738,7 @@ dependencies = [
 
 [[package]]
 name = "kition-scene-usd"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-scene-exchange",
  "kition-scene-model",
@@ -1387,7 +1387,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "yoke"

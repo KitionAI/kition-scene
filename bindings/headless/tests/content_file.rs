@@ -6,6 +6,8 @@
 mod common;
 
 use common::*;
+use kition_kit::KitDocument;
+use kition_scene_kit::SceneDocument;
 use serde_json::json;
 
 /// Written once, overwritten at once: in no file.
@@ -35,5 +37,33 @@ async fn an_agents_batches_save_content_without_history() {
     assert!(!content.windows(OVERWRITTEN.len()).any(|window| window == OVERWRITTEN.as_bytes()), "the overwritten name is in no file");
     let named = on_disk(&f.file()).scene().object(u32::try_from(cube).unwrap()).unwrap().name.clone();
     assert_eq!(named, "Final");
+    f.shutdown().await;
+}
+
+/// The hashes of the assets a file's content names (`kition-asset:<sha256>`).
+fn named_assets(file: &[u8]) -> std::collections::BTreeSet<String> {
+    let content = String::from_utf8(kition_scene_kscene::read(file).unwrap().content).unwrap();
+    content.split("kition-asset:").skip(1).map(|rest| rest.chars().take(64).collect()).collect()
+}
+
+/// A mesh the agent adds to a plain `.kscene` (no `assets/` entries) is in the file the headless
+/// `kition-scene` saves: the file is a package, every asset its content names beside it, so the
+/// editor opens it with the mesh although the process that made it is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mesh_the_agent_adds_is_saved_in_the_file() {
+    let mut doc = SceneDocument::create(FILE, 320, 180).unwrap();
+    doc.execute("edit.delete", json!({ "objects": ["Cube"] })).unwrap();
+    let plain = doc.save_file(Some(FILE)).unwrap();
+    assert!(kition_scene_kscene::packed_assets(&kition_scene_kscene::read(&plain).unwrap().extra).is_empty(), "the input is no package");
+    let f = Fixture::from_bytes(&plain, Default::default());
+    let ran = f.ok("run", json!({ "steps": [{ "command": "object.addUvSphere", "params": { "name": "Ball", "location": [0, 0, 1] } }] })).await;
+    assert!(ran.get("error").is_none(), "{ran}");
+    let file = std::fs::read(f.file()).unwrap();
+    let named = named_assets(&file);
+    assert!(!named.is_empty(), "the sphere's mesh is named by an asset reference");
+    let packed: std::collections::BTreeSet<String> =
+        kition_scene_kscene::packed_assets(&kition_scene_kscene::read(&file).unwrap().extra).into_iter().map(|(hash, _)| hash).collect();
+    let missing: Vec<&String> = named.difference(&packed).collect();
+    assert!(missing.is_empty(), "every asset the content names is in the file: {missing:?} are not");
     f.shutdown().await;
 }

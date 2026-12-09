@@ -62,7 +62,9 @@ A `.kscene` file is kition-sdk's Kition document file (`kition-container`): `mim
 `meta.json` (format, kit, KDM and schema versions, document id) and `content.json` (the scene's
 content, no history: the history stays with the host). It holds no asset bytes: meshes and images
 are asset references the host's store keeps. A package (`SceneDocument::save_package`) carries
-them under `assets/<sha256>`; the committed fixtures are packages, made by
+them under `assets/<sha256>`; so does every file the headless `kition-scene` saves
+(`kition_scene_kit::saves_packages`: no host keeps that process's assets, and a mesh an agent made
+would otherwise open in the editor with no geometry). The committed fixtures are packages, made by
 `cargo run -p kition-scene-kit --example conformance -- conformance` and
 `cargo run -p kition-scene-kit --example inputs -- .`. The view and current frame
 are the person's view state (it holds no selection), which the host keeps (Kit UI protocol section 7n), not the file's.

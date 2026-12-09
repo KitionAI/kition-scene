@@ -18,9 +18,9 @@ document file of `KitModel` M25 to M27, read and written by kition-sdk's `kition
 | `content.json` | DEFLATE, level 6 | the scene's content in the KDM content encoding: the objects below, their state and nothing else |
 
 The file holds no history, nothing of a person's session (the view, the selection, the mode, the
-current frame, the physics bake) and no asset bytes. It names bytes by asset references
+current frame, the physics bake) and, unless it is a package, no asset bytes. It names bytes by asset references
 (`{"asset": "kition-asset:<sha256>", "mime": …, "size": …}`, `KitModel` M30), and the host keeps
-the bytes:
+the bytes (a package, below, carries them too).
 
 | Asset | Where | Media type |
 | --- | --- | --- |
@@ -35,7 +35,9 @@ bytes say (so an edit changes only the parts around it), and the reference names
 
 A **package** is such a file with the bytes of the assets its content names beside it, one entry
 `assets/<sha256>` each: a copy for a process with no host to keep the assets (the conformance
-files, the case inputs, the editor's sample). Any other entry with a safe name is kept byte for
+files, the case inputs, the editor's sample, and every file the headless `kition-scene` that
+`kition mcp` runs saves). A scene opened from a package saves as one, and the editor puts its
+assets in the host's store when it opens it. Any other entry with a safe name is kept byte for
 byte and written back after these. The same content is the same bytes.
 
 A reader refuses a file, opening nothing, with one of three codes: `not-a-scene` (no stored

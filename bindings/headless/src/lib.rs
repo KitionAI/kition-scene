@@ -10,7 +10,8 @@ use kition_kit_server::{ErrorReason, RpcError};
 /// the document's content (its state, no history), naming its meshes and images by asset
 /// references (the host keeps their bytes). A fork's file holds the copy's content there and
 /// `meta.json`'s docId the copy's; entries the file had beside them stay (a package's `assets/`);
-/// nothing else (a `.kscene` holds no editor state and no asset bytes of its own).
+/// nothing else (a `.kscene` holds no editor state; the assets a package carries are written by the
+/// save, `kition_scene_kit::saves_packages`).
 pub struct SceneFiles;
 
 fn unsupported(error: impl std::fmt::Display) -> RpcError {

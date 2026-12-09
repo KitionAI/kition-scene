@@ -71,6 +71,17 @@ use serde_json::Value;
 
 pub use tools::ToolState;
 
+/// Whether every save of this process is a package ([`saves_packages`]).
+static SAVES_PACKAGES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Makes every save of this process a package ([`SceneDocument::save_package`]): for a process
+/// that no host with an asset store serves, as the headless `kition-scene` that `kition mcp` runs.
+/// Its saves otherwise name meshes, hair and images whose bytes leave with the process, and the
+/// editor opens the file with none of them.
+pub fn saves_packages(on: bool) {
+    SAVES_PACKAGES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Commands whose parameters name files the engine reads through lent files.
 pub const SANDBOXED: &[&str] = &["compositor.setImage", "file.import", "material.setTexture", "modifier.setImage", "world.setImage"];
 /// The places in [`KitDocument::inspect`] that are the editor's state, not the scene's, as JSON
@@ -1082,7 +1093,8 @@ impl KitDocument for SceneDocument {
     /// to the same bytes in every session. The content is `Replica::content_snapshot` (kition-sdk
     /// data model 7.3 and 7.4): it depends on the state alone. Entries another program put in the
     /// file are written back as they came; a scene opened from a package saves as a package
-    /// ([`SceneDocument::save_package`]).
+    /// ([`SceneDocument::save_package`]), and so does every scene of a process with no host to keep
+    /// its assets ([`saves_packages`]).
     fn save(&self, _name: Option<&str>) -> Result<Vec<u8>, String> {
         let replica = self.replica.replica();
         let content = replica.content_snapshot().map_err(|error| error.to_string())?;
@@ -1093,8 +1105,11 @@ impl KitDocument for SceneDocument {
             ..Default::default()
         };
         let mut container = kition_scene_kscene::Container { meta, content, extra: self.extra.clone() };
-        // A scene opened from a package (`save_package`) saves as one, with the assets it names now.
-        if self.extra.iter().any(|(name, _)| name.starts_with(kition_scene_kscene::PACKED)) {
+        // A scene opened from a package (`save_package`) saves as one, with the assets it names now;
+        // in a process with no host to keep them, every scene does.
+        if SAVES_PACKAGES.load(std::sync::atomic::Ordering::Relaxed)
+            || self.extra.iter().any(|(name, _)| name.starts_with(kition_scene_kscene::PACKED))
+        {
             self.pack(&mut container);
         }
         kition_scene_kscene::write(&container).map_err(|error| error.to_string())

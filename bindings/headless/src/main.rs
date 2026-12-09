@@ -3,7 +3,8 @@
 //! `kit.json` declares it, with the object model (`model.describe`, `model.batch`) and the replica
 //! methods over the document's change exchange (engine contract 2), and the identity a file
 //! carries (`file.identity`, `file.fork`: a `.kscene` embeds its replica,
-//! `kition_scene::SceneFiles`).
+//! `kition_scene::SceneFiles`). Every file it saves is a package, the bytes of its meshes, hair and
+//! images beside the content.
 
 use std::sync::Arc;
 
@@ -20,6 +21,9 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::from(2);
         }
     };
+    // No host keeps this process's assets: its files carry them (`assets/<sha256>`), so a mesh
+    // made here opens in the editor too.
+    kition_scene_kit::saves_packages(true);
     let backend = Headless::<kition_scene_kit::SceneDocument>::with_replica_port(kit.clone())
         .with_file_identity(FileIdentity::Embedded(Arc::new(kition_scene::SceneFiles)));
     kition_headless::serve_backend(&kit, backend)

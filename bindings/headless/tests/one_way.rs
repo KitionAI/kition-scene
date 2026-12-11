@@ -2,7 +2,7 @@
 //! `kition-scene` executable and the kits' MCP server's tools, as an agent drives them:
 //!
 //! - The guide's start section stays within 3,500 characters, and every example in the guide runs
-//!   as written from a new scene.
+//!   as written from a new scene; the start example also runs with `basis` on every write.
 //! - Each command offered lists the members it takes in one form: written so they are taken; an
 //!   editor's spelling (a name, a number, digits, a point, `{x, y, z}`, `#rrggbb`, `[r, g, b]`, a
 //!   step's `on` or `at.time`, `objects`, `pick`) is refused, saying the one form, and nothing runs.
@@ -225,6 +225,32 @@ async fn every_example_in_the_guide_runs_as_written() {
         }
         ws.close().await;
     }
+}
+
+/// The start section's example with `basis` on every write, as its step 2 says (each `scene_run`
+/// given the `revision` the call before it answered): no step is refused, the makes included.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_start_example_runs_with_basis() {
+    let calls = examples().remove(0);
+    let ws = Workspace::new("example-basis");
+    let mut revision: Option<String> = None;
+    for (tool, input) in calls {
+        let mut input = input;
+        if tool == "scene_run" {
+            let basis = match &revision {
+                Some(revision) => revision.clone(),
+                None => ws.inspect(input["path"].as_str().unwrap()).await.1,
+            };
+            input["basis"] = json!(basis);
+        }
+        let got = ws.ok(&tool, input.clone()).await;
+        if tool == "scene_run" {
+            let steps = input["steps"].as_array().unwrap();
+            assert_eq!(got["completed"].as_array().map(Vec::len), Some(steps.len()), "every step ran with basis: {got}");
+        }
+        revision = got["revision"].as_str().map(str::to_owned).or(revision);
+    }
+    ws.close().await;
 }
 
 // The commands offered and their written forms.

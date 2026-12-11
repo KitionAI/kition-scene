@@ -105,6 +105,7 @@
         },
         "keys": {
           "kind": "map",
+          "perWriter": true,
           "description": "The ids each session's range has issued, so an id is never minted twice.",
           "entries": {
             "*": { "kind": "integer", "description": "Keyed by the range's slot: the next id the range mints." }

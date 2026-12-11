@@ -220,7 +220,7 @@ impl SceneDocument {
             ));
         }
         if context.time.is_some() {
-            return Err("invalid-params: `at.time` names nothing in a scene: a command that keys or moves over time takes its own `frame` (a whole frame), and a preview its `target.frame`".into());
+            return Err("invalid-params: `at.time` names nothing in a scene: a command that keys or moves over time takes its own `frame` (a whole frame), and a preview its `target.time` (seconds)".into());
         }
         Ok(())
     }

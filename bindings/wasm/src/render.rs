@@ -7,7 +7,7 @@
 //! Views: `camera` is the scene's active camera (a property of the scene, not the viewport);
 //! `target.camera` names another; `front`, `back`, `left`, `right`, `top` and `bottom` look
 //! orthographically along an axis, and `persp` from a fixed three-quarter angle, each framed to fit
-//! the scene's visible meshes (or the object `objectId` names) by [`ViewState::fit`]. Pictures are
+//! the scene's visible meshes (or the object `id` names) by [`ViewState::fit`]. Pictures are
 //! drawn by the software rasteriser the viewport uses (material shading, no overlays), which has
 //! no sampling noise and no threads, never by the path tracer, so every machine answers the same
 //! bytes.
@@ -27,7 +27,7 @@ use crate::SceneDocument;
 pub const RENDER: &str = "file.render";
 
 /// What the command does, for the catalogue.
-pub const DESCRIPTION: &str = "Renders a preview of the scene as a PNG without changing anything: from `target.view` (`camera`, the scene's active camera; `front`, `back`, `left`, `right`, `top`, `bottom` or `persp`, framed to fit the scene or `objectId`) or `target.camera` (another camera, by its id \"object:<n>\"), at `target.frame` (a whole frame; an agent's one way to say when) or `target.time` (seconds from the first frame; the first frame without either), in `target.pass` (`color`, `id` with a legend of object colours, `depth` or `wireframe`). `target.views` (2 to 6) draws one labelled sheet of views; `target.range` [from, to] with `target.frames` (2 to 12) one labelled sheet of times from one view. Without a target it answers four views (the camera or `persp`, then front, right and top). It never reads or moves the viewport, the current frame, the mode or the selection.";
+pub const DESCRIPTION: &str = "Renders a preview of the scene as a PNG without changing anything: from `target.view` (`camera`, the scene's active camera; `front`, `back`, `left`, `right`, `top`, `bottom` or `persp`, framed to fit the scene or the object `target.id`, \"object:<n>\") or `target.camera` (another camera, by its id \"object:<n>\"), at `target.time` (seconds from the first frame; the frame showing then; the first frame without it), in `target.pass` (`color`, `id` with a legend of object colours, `depth` or `wireframe`). `target.views` (2 to 6) draws one labelled sheet of views; `target.range` {start, duration} (seconds) with `target.frames` (2 to 12) one labelled sheet of times from one view. Without a target it answers four views (the camera or `persp`, then front, right and top). It never reads or moves the viewport, the current frame, the mode or the selection.";
 
 /// The largest `scale` (picture pixels per render pixel), and `maxSize`'s range and default.
 const MAX_SCALE: f64 = 2.0;
@@ -56,7 +56,7 @@ const VIEWS: [&str; 8] = ["camera", "front", "back", "left", "right", "top", "bo
 /// The passes `target.pass` takes.
 const PASSES: [&str; 4] = ["color", "id", "depth", "wireframe"];
 /// The keys `target` takes.
-const KEYS: [&str; 10] = ["view", "views", "camera", "frame", "time", "range", "frames", "pass", "objectId", "path"];
+const KEYS: [&str; 8] = ["view", "views", "camera", "id", "time", "range", "frames", "pass"];
 
 /// The command as the catalogue lists it.
 pub fn command() -> KitCommand {
@@ -67,7 +67,7 @@ pub fn command() -> KitCommand {
         menu: None,
         shortcut: None,
         params: Some(
-            "{target?: {view?: camera|front|back|left|right|top|bottom|persp, views?: [2-6 views or {camera}], camera?: \"object:<n>\", frame?: whole frame, time?: seconds, range?: [from, to] seconds, frames?: 2-12, pass?: color|id|depth|wireframe, objectId?: id or name, path?: \"object:<id>\"}, scale?: >0-2 (default 1), maxSize?: 16-4096 (default 1024)} → {png (base64), mimeType, width, height, scale, frames: [{time, frame, label, view, camera?}], columns, rows, legend?: [{id, name, color}]}".to_owned(),
+            "{target?: {view?: camera|front|back|left|right|top|bottom|persp, views?: [2-6 views or {camera}], camera?: \"object:<n>\", id?: \"object:<n>\", time?: seconds, range?: {start, duration} seconds, frames?: 2-12, pass?: color|id|depth|wireframe}, scale?: >0-2 (default 1), maxSize?: 16-4096 (default 1024)} → {png (base64), mimeType, width, height, scale, frames: [{time, frame, label, view, camera?}], columns, rows, legend?: [{id, name, color}]}".to_owned(),
         ),
         schema: Some(json!({
             "target": {
@@ -75,16 +75,14 @@ pub fn command() -> KitCommand {
                 "additionalProperties": false,
                 "description": "What to show. One view (`view` or `camera`) at one `time`; a sheet of `views`; or a sheet over `range` from one view. Without a target, four views at the first frame.",
                 "properties": {
-                    "view": { "type": "string", "enum": VIEWS, "description": format!("{view}. `camera` is the scene's active camera; the others are framed to fit the scene's visible meshes (or `objectId`): the six along the axes orthographically, `persp` from front right, above.") },
+                    "view": { "type": "string", "enum": VIEWS, "description": format!("{view}. `camera` is the scene's active camera; the others are framed to fit the scene's visible meshes (or the object `id`): the six along the axes orthographically, `persp` from front right, above.") },
                     "views": { "type": "array", "items": { "type": "json" }, "description": "2 to 6 views for one sheet, each a view name or {\"camera\": id or name}; each cell is labelled with its view." },
                     "camera": { "oneOf": [{ "type": "integer" }, { "type": "string" }], "description": "A camera object's id or name, to look through it instead of the scene's active camera. Not with `view`." },
-                    "frame": { "type": "integer", "unit": "frame", "description": "A whole frame of the scene's timeline to draw, from its first to its last frame. An agent says when with this alone (not `time` or `range`)." },
+                    "id": { "oneOf": [{ "type": "integer" }, { "type": "string" }], "description": "The object a named view frames instead of the whole scene, by its id \"object:<n>\" as scene_inspect reads it. Not with the camera's view: a camera's framing is its own." },
                     "time": { "type": "number", "description": "Seconds from the first frame of the animation (the scene's start frame at 0 s, at its fps), from 0 to before its end. The frame that starts at or before that time is drawn. 0 when left out." },
-                    "range": { "type": "array", "items": { "type": "number" }, "description": "[from, to]: seconds from the first frame, from < to, within the animation. A sheet of `frames` frames spread evenly from `from` to `to`, both included, each labelled with its time and frame. Not with `views` or `time`." },
+                    "range": { "type": "object", "additionalProperties": false, "required": ["start", "duration"], "properties": { "start": { "type": "number", "minimum": 0 }, "duration": { "type": "number", "exclusiveMinimum": 0 } }, "description": "{start, duration}: a span in seconds from the first frame, within the animation. A sheet of `frames` frames spread evenly from `start` to `start + duration`, both included, each labelled with its time and frame. Not with `views` or `time`." },
                     "frames": { "type": "integer", "description": "How many frames the sheet of `range` shows, 2 to 12 (default 6)." },
                     "pass": { "type": "string", "enum": PASSES, "description": "color (default): the materials lit by the scene's lights. id: each object in a flat colour of its own on black, named in `legend`. depth: grey, nearer is lighter, nothing is black. wireframe: the edges." },
-                    "objectId": { "oneOf": [{ "type": "integer" }, { "type": "string" }], "description": "An object (id, a diagnostic's string id, or name) a named view frames instead of the whole scene. Not with the camera's view: a camera's framing is its own." },
-                    "path": { "type": "string", "description": "`object:<id or name>`, the same as `objectId`." },
                 },
             },
             "scale": { "type": "number", "description": "Picture pixels per render pixel (the scene's render size), above 0 and at most 2 (default 1). Each cell of a sheet is drawn at it. Reduced so the picture fits `maxSize`." },
@@ -274,22 +272,13 @@ fn request(scene: &Scene, params: &Value, agent: bool) -> Result<Request, String
         None | Some(Value::Null) => Map::new(),
         Some(Value::Object(target)) => target.clone(),
         Some(other) => {
-            return Err(wrong("/target", format!("`target` is {other}: an object such as {{\"view\": \"front\", \"frame\": 24}}"), "an object"));
+            return Err(wrong("/target", format!("`target` is {other}: an object such as {{\"view\": \"front\", \"time\": 1}}"), "an object"));
         }
     };
-    // An agent names a camera or an object by its typed id and a moment by its frame.
+    // An agent names a camera or an object by its typed id.
     if agent {
-        for key in ["time", "range"] {
-            if target.contains_key(key) {
-                return Err(wrong(
-                    &format!("/target/{key}"),
-                    format!("`target.{key}` is seconds: give `target.frame`, a whole frame (a sheet over time is several previews, one per frame)"),
-                    "frame",
-                ));
-            }
-        }
         let mut named: Vec<(String, &Value)> = Vec::new();
-        for key in ["camera", "objectId"] {
+        for key in ["camera", "id"] {
             if let Some(value) = target.get(key) {
                 named.push((format!("/target/{key}"), value));
             }
@@ -314,43 +303,34 @@ fn request(scene: &Scene, params: &Value, agent: bool) -> Result<Request, String
         return Err(wrong(
             &format!("/target/{key}"),
             format!("this kit shows a 3D scene and takes no `target.{key}`: it takes {}", KEYS.map(|key| format!("`{key}`")).join(", ")),
-            "view, views, camera, time, range, frames, pass, objectId or path",
+            "view, views, camera, id, time, range, frames or pass",
         ));
     }
     let given = |key: &str| target.get(key).filter(|value| !value.is_null());
     let timeline = Timeline::of(scene);
-    // Which objects a named view frames.
-    let by_id = given("objectId").map(|value| (value.clone(), "/target/objectId"));
-    let by_path = match given("path") {
-        Some(Value::String(path)) => match path.strip_prefix("object:") {
-            Some(object) => Some((json!(object), "/target/path")),
+    // Which object a named view frames.
+    let fit_path = "/target/id";
+    let fit = match given("id") {
+        None => None,
+        Some(Value::String(text)) if text.contains(':') && !text.starts_with("object:") => {
+            return Err(wrong(
+                fit_path,
+                format!("`target.id` is {text:?}: this kit frames objects, by their id \"object:<n>\" as scene_inspect reads it"),
+                "\"object:<n>\"",
+            ));
+        }
+        Some(value) => match object_named(scene, value) {
+            Some(id) => Some(id),
             None => {
+                let listed: Vec<String> = scene.objects.iter().take(20).map(|object| format!("object:{} \"{}\"", object.id, object.name)).collect();
                 return Err(wrong(
-                    "/target/path",
-                    format!("`target.path` is {path:?}: this kit frames objects, named `object:<id or name>` (or pass `target.objectId`)"),
-                    "object:<id or name>",
+                    fit_path,
+                    format!("`target.id` is {value}, which names no object: the scene's objects are {}", listed.join(", ")),
+                    "an object's id",
                 ));
             }
         },
-        Some(other) => return Err(wrong("/target/path", format!("`target.path` is {other}: a string such as \"object:2\""), "object:<id or name>")),
-        None => None,
     };
-    let mut fit = None;
-    for (value, path) in by_id.iter().chain(by_path.iter()) {
-        let Some(id) = object_named(scene, value) else {
-            let listed: Vec<String> = scene.objects.iter().take(20).map(|object| format!("{} \"{}\"", object.id, object.name)).collect();
-            return Err(wrong(
-                path,
-                format!("`{}` is {value}, which names no object: the scene's objects are {}", dotted(path), listed.join(", ")),
-                "an object's id or name",
-            ));
-        };
-        if fit.is_some_and(|other| other != id) {
-            return Err(wrong(path, "`target.objectId` and `target.path` name different objects".to_owned(), "one object"));
-        }
-        fit = Some(id);
-    }
-    let fit_path = if by_id.is_some() { "/target/objectId" } else { "/target/path" };
     // Where to look from.
     let (view, views, camera) = (given("view"), given("views"), given("camera"));
     if view.is_some() && camera.is_some() {
@@ -368,10 +348,6 @@ fn request(scene: &Scene, params: &Value, agent: bool) -> Result<Request, String
         ));
     }
     let (time, range, frames) = (given("time"), given("range"), given("frames"));
-    let at_frame = given("frame");
-    if at_frame.is_some() && (time.is_some() || range.is_some()) {
-        return Err(wrong("/target/frame", "give `frame` for one moment, not with `time` or `range`".to_owned(), "frame"));
-    }
     if views.is_some() && range.is_some() {
         return Err(wrong(
             "/target/range",
@@ -387,7 +363,7 @@ fn request(scene: &Scene, params: &Value, agent: bool) -> Result<Request, String
         ));
     }
     if frames.is_some() && range.is_none() {
-        return Err(wrong("/target/frames", "`frames` counts the frames of a `range`: give `range` [from, to] too".to_owned(), "range"));
+        return Err(wrong("/target/frames", "`frames` counts the frames of a `range`: give `range` {start, duration} too".to_owned(), "range"));
     }
     let looks = match (view, views, camera) {
         (Some(view), _, _) => vec![view_named(scene, view, "/target/view")?],
@@ -434,12 +410,7 @@ fn request(scene: &Scene, params: &Value, agent: bool) -> Result<Request, String
         ));
     }
     // When.
-    let frames = if let Some(frame) = at_frame {
-        let frame = frame.as_i64().filter(|frame| (i64::from(timeline.start)..=i64::from(timeline.end)).contains(frame)).ok_or_else(|| {
-            wrong("/target/frame", format!("`target.frame` is {frame}: a whole frame from {} to {}", timeline.start, timeline.end), "a whole frame")
-        })?;
-        vec![frame as i32]
-    } else if let Some(time) = time {
+    let frames = if let Some(time) = time {
         let t = number(time, "/target/time", "seconds from the first frame")?;
         if !(0.0..timeline.duration()).contains(&t) {
             let last = timeline.time(timeline.end);
@@ -457,24 +428,25 @@ fn request(scene: &Scene, params: &Value, agent: bool) -> Result<Request, String
         }
         vec![timeline.frame(t)]
     } else if let Some(range) = range {
-        let ends = range
-            .as_array()
-            .filter(|ends| ends.len() == 2)
-            .ok_or_else(|| wrong("/target/range", format!("`target.range` is {range}: [from, to] in seconds from the first frame"), "[from, to]"))?;
-        let from = number(ends.first().unwrap_or(&Value::Null), "/target/range", "[from, to] in seconds")?;
-        let to = number(ends.get(1).unwrap_or(&Value::Null), "/target/range", "[from, to] in seconds")?;
+        let span =
+            range.as_object().filter(|span| span.len() == 2 && span.contains_key("start") && span.contains_key("duration")).ok_or_else(|| {
+                wrong("/target/range", format!("`target.range` is {range}: {{start, duration}} in seconds from the first frame"), "{start, duration}")
+            })?;
+        let from = number(&span["start"], "/target/range/start", "seconds from the first frame")?;
+        let length = number(&span["duration"], "/target/range/duration", "seconds")?;
+        let to = from + length;
         let duration = timeline.duration();
-        if !(from >= 0.0 && from < to && to <= duration + 1e-9) {
+        if !(from >= 0.0 && length > 0.0 && to <= duration + 1e-9) {
             return Err(wrong(
                 "/target/range",
                 format!(
-                    "`target.range` [{}, {}] is not a span of the animation: {}; pass 0 <= from < to <= {}",
+                    "`target.range` {{start: {}, duration: {}}} is not a span of the animation: {}; pass start >= 0, duration > 0 and start + duration <= {}",
                     seconds(from),
-                    seconds(to),
+                    seconds(length),
                     timeline.describe(),
                     seconds(duration)
                 ),
-                "[from, to] within the animation",
+                "{start, duration} within the animation",
             ));
         }
         let n = match frames {

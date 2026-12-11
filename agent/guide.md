@@ -13,7 +13,8 @@ One rule: name everything by the typed id `scene_inspect` reads (`object:3`, `ma
 `modifier:12`), in the command's own `id` (one) or `ids` (a list). A name, a number, a point and
 the person's selection name nothing. Each value has one form: points and vectors `[x, y, z]`
 (metres, Z up), rotations in degrees (XYZ Euler), colours `{"rgbFloat": [r, g, b]}` (linear, with
-`"alpha"` when not opaque), times whole frames (`frame`).
+`"alpha"` when not opaque), times whole frames (`frame`) but a preview's, which is seconds
+(`target.time`).
 
 1. `scene_create` for a new scene (a cube, a light and a camera), or `scene_inspect` for one that
    exists: `details.objects` lists each object's `id`, `location`, `rotation`, `scale`,
@@ -21,7 +22,7 @@ the person's selection name nothing. Each value has one form: points and vectors
    count, from 0).
 2. One `scene_run` with your steps, `basis` the last `revision` you read. A step that makes
    something answers its `id`; give that step `as` and later steps write `"$name"` for it.
-3. Look with `scene_inspect` `{"preview": true, "target": {"view": "camera", "frame": 24}}`, fix
+3. Look with `scene_inspect` `{"preview": true, "target": {"view": "camera", "time": 1}}`, fix
    what `scene_check` reports, and render with `scene_export`.
 
 `location`, `rotation` and `scale` are an object's own values: with a parent they are relative to
@@ -39,7 +40,7 @@ scene_run {"path": "Shelf.kscene", "steps": [
   {"command": "animation.setKey", "params": {"id": "$ball", "property": "location", "frame": 1, "value": [0, 0, 1.5]}},
   {"command": "animation.setKey", "params": {"id": "$ball", "property": "location", "frame": 24, "value": [0, 0, 2.5]}}
 ]}
-scene_inspect {"path": "Shelf.kscene", "preview": true, "target": {"view": "camera", "frame": 24}}
+scene_inspect {"path": "Shelf.kscene", "preview": true, "target": {"view": "camera", "time": 1}}
 scene_export {"path": "Shelf.kscene", "to": "Shelf.png", "options": {"frame": 24}}
 ```
 
@@ -83,7 +84,8 @@ draft of the scene and leave the file as it is.
 - **Points and vectors** are `[x, y, z]`; a mesh's vertices are in the object's own axes.
 - **Colours** are `{"rgbFloat": [r, g, b]}`, linear and not clamped (a light or an emission may go
   above 1), with `"alpha"` 0 to 1 when not opaque; reads give the same.
-- **Times** are whole frames: a key's `frame`, a preview's `target.frame`, an export's `frame`.
+- **Times** are whole frames (a key's `frame`, an export's `frame`), but a preview's: seconds from
+  the first frame (`target.time`, `target.range: {start, duration}`), the frame showing then.
 - **What you read, you write back.** An object's `location`, `rotation`, `scale` go back to
   `object.transform`; a mesh's `mesh.positions` and `mesh.faces` to `mesh.setGeometry`; a modifier
   (with its `id`) to `modifier.set`; a light's `light` to `light.set`, a camera's `camera` to
@@ -123,9 +125,12 @@ naming one is refused with the command to use.
 - `{"view": "camera"}` is the scene's active camera (`details.camera`; `object.setCamera` changes
   it); `{"camera": "object:<n>"}` looks through another camera. `front`, `back`, `left`, `right`,
   `top` and `bottom` look along an axis without perspective, `persp` from the front right, above;
-  each is framed to fit the visible meshes, or the object `objectId` names (`"object:<n>"`).
+  each is framed to fit the visible meshes, or the object `id` names (`"object:<n>"`).
 - `{"views": [...]}` draws 2 to 6 views in one picture.
-- `"frame"`: the whole frame drawn (the first frame without it).
+- `"time"`: seconds from the first frame; the frame showing then is drawn (the first frame
+  without it).
+- `"range": {"start", "duration"}` (seconds) with `"frames"` (2 to 12, 6 without it): one picture
+  of that many times from one view.
 - `"pass"`: `color` (the default), `id` (a flat colour per object, with a `legend`), `depth` or
   `wireframe`.
 - `scale` (up to 2) and `maxSize` (16 to 4096) size the picture.

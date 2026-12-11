@@ -112,7 +112,7 @@ fn rendering_reads_no_viewport_frame_mode_or_selection_and_changes_nothing() {
         json!({ "target": { "view": "front", "time": 0.5 } }),
         json!({ "target": { "view": "camera", "time": 0.5 } }),
         json!({ "target": { "views": ["persp", "top"], "time": 0.25, "pass": "id" } }),
-        json!({ "target": { "range": [0, 1], "frames": 3, "view": "persp" } }),
+        json!({ "target": { "range": { "start": 0, "duration": 1 }, "frames": 3, "view": "persp" } }),
     ];
     let before = editor_state(&mut doc);
     let first: Vec<Value> = calls.iter().map(|call| render(&mut doc, call.clone())).collect();
@@ -176,15 +176,15 @@ fn a_fitted_view_shows_the_whole_scene_and_an_object_fills_it() {
     let covered = |img: &image::RgbaImage| img.pixels().filter(|p| p.0 != [0, 0, 0, 255]).count();
     let scene_cover = covered(&front);
     assert!(scene_cover > 1000, "the scene is in view: {scene_cover} pixels");
-    // Framing the cube alone fills more of the picture; `objectId` takes an id or a diagnostic's
-    // string id, `path` an object path.
+    // Framing the cube alone fills more of the picture; `id` takes an id, a diagnostic's string id
+    // or the typed id "object:<n>".
     let cube = id_of(&doc, "Cube");
-    let fitted = render(&mut doc, json!({ "target": { "view": "front", "pass": "id", "objectId": cube } }));
+    let fitted = render(&mut doc, json!({ "target": { "view": "front", "pass": "id", "id": cube } }));
     assert!(covered(&picture(&fitted)) > scene_cover, "the cube fills more of the picture when it is framed alone");
-    let by_string = render(&mut doc, json!({ "target": { "view": "front", "pass": "id", "objectId": cube.to_string() } }));
-    let by_path = render(&mut doc, json!({ "target": { "view": "front", "pass": "id", "path": format!("object:{cube}") } }));
+    let by_string = render(&mut doc, json!({ "target": { "view": "front", "pass": "id", "id": cube.to_string() } }));
+    let by_typed = render(&mut doc, json!({ "target": { "view": "front", "pass": "id", "id": format!("object:{cube}") } }));
     assert_eq!(by_string["png"], fitted["png"]);
-    assert_eq!(by_path["png"], fitted["png"]);
+    assert_eq!(by_typed["png"], fitted["png"]);
 }
 
 #[test]
@@ -229,7 +229,7 @@ fn the_same_call_answers_the_same_bytes() {
     for params in [
         json!({}),
         json!({ "target": { "view": "persp", "time": 0.75 } }),
-        json!({ "target": { "range": [0, 2], "frames": 5 }, "scale": 0.5 }),
+        json!({ "target": { "range": { "start": 0, "duration": 2 }, "frames": 5 }, "scale": 0.5 }),
         json!({ "target": { "views": ["front", { "camera": "Side" }], "pass": "depth" } }),
         json!({ "target": { "view": "top", "pass": "wireframe" } }),
     ] {
@@ -304,7 +304,7 @@ fn a_sheet_of_views_is_one_labelled_picture() {
 #[test]
 fn a_sheet_over_time_is_one_labelled_picture() {
     let mut doc = scene();
-    let sheet = render(&mut doc, json!({ "target": { "view": "top", "range": [0, 1], "frames": 4 } }));
+    let sheet = render(&mut doc, json!({ "target": { "view": "top", "range": { "start": 0, "duration": 1 }, "frames": 4 } }));
     let frames = sheet["frames"].as_array().unwrap();
     assert_eq!(frames.len(), 4);
     let numbers: Vec<i64> = frames.iter().map(|frame| frame["frame"].as_i64().unwrap()).collect();
@@ -327,12 +327,12 @@ fn a_sheet_over_time_is_one_labelled_picture() {
     assert_ne!(first, last);
     // Without a view, a sheet over time looks through the scene's camera; the range's end is the
     // last frame.
-    let whole = render(&mut doc, json!({ "target": { "range": [0, 250.0 / 24.0] } }));
+    let whole = render(&mut doc, json!({ "target": { "range": { "start": 0, "duration": 250.0 / 24.0 } } }));
     let frames = whole["frames"].as_array().unwrap();
     assert_eq!(frames.len(), 6, "six frames by default");
     assert_eq!(frames[5]["frame"], json!(250));
     assert_eq!(frames[0]["view"], json!("camera"));
-    let twelve = render(&mut doc, json!({ "target": { "range": [0, 1], "frames": 12, "view": "front" } }));
+    let twelve = render(&mut doc, json!({ "target": { "range": { "start": 0, "duration": 1 }, "frames": 12, "view": "front" } }));
     assert_eq!((twelve["columns"].as_u64(), twelve["rows"].as_u64()), (Some(4), Some(3)));
 }
 
@@ -417,7 +417,7 @@ fn every_wrong_target_is_a_typed_refusal_that_says_what_to_do() {
         (json!({ "camera": "Nope" }), "/target/camera", "\"Side\""),
         (json!({ "camera": "Cube" }), "/target/camera", "\"Camera\""),
         (json!({ "view": "front", "camera": "Side" }), "/target/camera", "not both"),
-        (json!({ "views": ["front", "top"], "range": [0, 1] }), "/target/range", "one axis"),
+        (json!({ "views": ["front", "top"], "range": { "start": 0, "duration": 1 } }), "/target/range", "one axis"),
         (json!({ "views": ["front", "top"], "view": "top" }), "/target/views", "not both"),
         (json!({ "views": ["front"] }), "/target/views", "2 to 6"),
         (json!({ "views": ["front", "top", "left", "right", "back", "bottom", "persp"] }), "/target/views", "2 to 6"),
@@ -426,18 +426,18 @@ fn every_wrong_target_is_a_typed_refusal_that_says_what_to_do() {
         (json!({ "time": 11 }), "/target/time", "10.417 s"),
         (json!({ "time": -1 }), "/target/time", "10.417 s"),
         (json!({ "time": "soon" }), "/target/time", "seconds"),
-        (json!({ "time": 1, "range": [0, 1] }), "/target/time", "not both"),
-        (json!({ "range": [0, 1], "frames": 13 }), "/target/frames", "2 to 12"),
-        (json!({ "range": [0, 1], "frames": 1 }), "/target/frames", "2 to 12"),
+        (json!({ "time": 1, "range": { "start": 0, "duration": 1 } }), "/target/time", "not both"),
+        (json!({ "range": { "start": 0, "duration": 1 }, "frames": 13 }), "/target/frames", "2 to 12"),
+        (json!({ "range": { "start": 0, "duration": 1 }, "frames": 1 }), "/target/frames", "2 to 12"),
         (json!({ "frames": 3 }), "/target/frames", "range"),
-        (json!({ "range": [1, 0.5] }), "/target/range", "10.417"),
-        (json!({ "range": [0, 20] }), "/target/range", "10.417"),
-        (json!({ "range": [0] }), "/target/range", "[from, to]"),
-        (json!({ "view": "camera", "objectId": 2 }), "/target/objectId", "named view"),
-        (json!({ "camera": "Side", "objectId": 2 }), "/target/objectId", "named view"),
-        (json!({ "views": ["front", "camera"], "objectId": 2 }), "/target/objectId", "named view"),
-        (json!({ "objectId": 999 }), "/target/objectId", "\"Cube\""),
-        (json!({ "path": "layer:3" }), "/target/path", "object:"),
+        (json!({ "range": { "start": 1, "duration": -0.5 } }), "/target/range", "10.417"),
+        (json!({ "range": { "start": 0, "duration": 20 } }), "/target/range", "10.417"),
+        (json!({ "range": { "start": 0 } }), "/target/range", "{start, duration}"),
+        (json!({ "view": "camera", "id": 2 }), "/target/id", "named view"),
+        (json!({ "camera": "Side", "id": 2 }), "/target/id", "named view"),
+        (json!({ "views": ["front", "camera"], "id": 2 }), "/target/id", "named view"),
+        (json!({ "id": 999 }), "/target/id", "\"Cube\""),
+        (json!({ "id": "layer:3" }), "/target/id", "object:"),
         (json!({ "pass": "normal" }), "/target/pass", "wireframe"),
         (json!({ "sequence": 1 }), "/target/sequence", "view"),
     ];

@@ -475,6 +475,50 @@ async fn two_runs_of_two_steps_with_basis_are_not_refused_on_the_corpus() {
     }
 }
 
+/// Each kept write that names no object (a make, the world, the render settings, the frame range,
+/// a new thread, an import) runs as one step with `basis` on every scene of the corpus: Kition's
+/// guard never refuses it as a write that holds nothing. (A make mints its new id in its writer's
+/// own entry of the scene root's register of issued ids, `keys.<slot>`, which no other writer
+/// writes.)
+#[tokio::test(flavor = "multi_thread")]
+async fn each_kept_write_that_names_no_object_runs_with_basis_on_the_corpus() {
+    const OBJ: &str = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+    let steps = [
+        ("mesh.add", json!({ "shape": "cube", "location": [0, 0, 9] })),
+        ("light.add", json!({ "lightKind": "point", "location": [0, 0, 5] })),
+        ("camera.add", json!({ "location": [0, -9, 2] })),
+        ("empty.add", json!({})),
+        ("curve.add", json!({ "shape": "bezier" })),
+        ("text.add", json!({})),
+        ("lattice.add", json!({})),
+        ("material.new", json!({ "name": "Oak" })),
+        ("light.studio", json!({ "target": [0, 0, 0] })),
+        ("world.set", json!({ "strength": 0.5 })),
+        ("render.set", json!({ "width": 640 })),
+        ("frame.range", json!({ "start": 1, "end": 48, "fps": 24 })),
+        ("comment.add", json!({ "anchor": { "page": "scene" }, "body": "Look here" })),
+        ("file.import", json!({ "path": "Tri.obj" })),
+    ];
+    let mut refused = Vec::new();
+    for file in corpus() {
+        let ws = Workspace::new("names-nothing");
+        ws.put("Scene.kscene", &std::fs::read(&file).unwrap());
+        ws.put("Tri.obj", OBJ.as_bytes());
+        for (command, params) in &steps {
+            let (_, revision) = ws.inspect("Scene.kscene").await;
+            let ran = ws
+                .call("scene_run", &json!({ "path": "Scene.kscene", "basis": revision, "steps": [{ "command": command, "params": params }] }))
+                .await;
+            if let Err(error) = ran {
+                let name = file.file_name().unwrap().to_string_lossy().into_owned();
+                refused.push(format!("{name} {command}: {}", error.structured()["error"]["message"]));
+            }
+        }
+        ws.close().await;
+    }
+    assert!(refused.is_empty(), "{} refused:\n{}", refused.len(), refused.join("\n"));
+}
+
 /// Two steps with `basis` that edit faces of a mesh: one an earlier run made, and one of a scene of
 /// the corpus. Kition plans the steps' premises on a copy of the scene, which holds the meshes'
 /// faces as the scene does.

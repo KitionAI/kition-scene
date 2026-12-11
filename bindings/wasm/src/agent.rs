@@ -1016,6 +1016,24 @@ pub(crate) fn offered(command: &str) -> bool {
     kept_of(command).is_some()
 }
 
+/// The commands Kition's tools run on an agent's connection and close to the agent's own steps
+/// (`kition_kit::schema::AGENT_CLOSED` without its parameters): the inspect tool's read and
+/// preview, the export tool's file.
+pub fn shared_commands() -> impl Iterator<Item = &'static str> {
+    kition_kit::schema::AGENT_CLOSED.iter().copied().filter(|command| !command.contains('#'))
+}
+
+/// Refuses an agent's `command` of the catalogue unless it is offered to agents
+/// ([`kept_commands`]) or one of [`shared_commands`]: the kit's own check is an allow-list, so a
+/// command new to the kit is a person's until it is offered. A name that is no command is left to
+/// fail as unknown.
+pub(crate) fn refuse_unoffered(doc: &SceneDocument, command: &str) -> Result<(), String> {
+    if offered(command) || shared_commands().any(|shared| shared == command) || !crate::commands::is_command(doc, command) {
+        return Ok(());
+    }
+    Err(format!("invalid-params: `{command}` is not offered to agents; scene_commands lists the commands an agent runs"))
+}
+
 /// Whether a call of a person's names its objects in the agent's form (`id`, `ids`, `delta`):
 /// the one form every caller may write (a diagnostic's `fix` is written so).
 pub(crate) fn in_agent_form(doc: &SceneDocument, command: &str, params: &Value) -> bool {

@@ -919,6 +919,12 @@ pub(crate) fn schema_of(doc: &SceneDocument, command: &str) -> Option<&'static V
     schemas.get(command)
 }
 
+/// Whether `command` is a command of the catalogue.
+pub(crate) fn is_command(doc: &SceneDocument, command: &str) -> bool {
+    static IDS: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
+    IDS.get_or_init(|| catalogue(doc).into_iter().map(|command| command.id).collect()).contains(command)
+}
+
 /// Runs a command.
 /// A number field's drag shown in the viewport without an undo step (`object.previewTransform`).
 const PREVIEW_TRANSFORM: &str = "object.previewTransform";

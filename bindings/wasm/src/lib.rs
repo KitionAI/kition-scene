@@ -70,7 +70,7 @@ use kition_scene_raster::{Canvas, EditOverlay, Overlays, Shading, ViewState};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use agent::{agent_reads, kept_commands};
+pub use agent::{agent_reads, kept_commands, shared_commands};
 pub use tools::ToolState;
 
 /// Whether every save of this process is a package ([`saves_packages`]).
@@ -1340,8 +1340,14 @@ impl KitSessionDocument for SceneDocument {
     /// a command whose work is moving them (`select.*`, `mode.*`, `frame.*`, `view.*`, …) keeps its
     /// effect. A person's commands keep the editor's own behaviour (a duplicate selects the copies).
     fn execute_as(&mut self, command: &str, params: Value, origin: &Origin) -> Result<Value, String> {
-        let previous = std::mem::replace(&mut self.origin, origin.clone());
         let by_agent = origin.kind == kition_kit::kdm::OriginKind::Agent;
+        // The kit's own check is an allow-list: in the process that serves agents (the headless
+        // `kition-scene`), an agent runs the commands offered to it and the ones Kition's tools run
+        // on its connection; a command new to the kit is a person's until it is offered.
+        if by_agent && agent::reads_for_agent() {
+            agent::refuse_unoffered(self, command).map_err(typed)?;
+        }
+        let previous = std::mem::replace(&mut self.origin, origin.clone());
         let kept = (origin.kind != kition_kit::kdm::OriginKind::Person
             && ((by_agent && agent::offered(command)) || acts::names_what_or_when(&params))
             && !acts::moves_the_editor(command))

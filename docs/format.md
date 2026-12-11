@@ -265,6 +265,8 @@ Told apart by the one member it holds:
 
 ### `Comment`
 
+tool id `comment:` + `$id`.
+
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
 | `author` | string |  |  |
@@ -273,6 +275,8 @@ Told apart by the one member it holds:
 | `name` | string |  | optional |
 
 ### `CommentThread`
+
+tool id `thread:` + `$id`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
@@ -317,7 +321,7 @@ tool id `` + `asset`.
 
 ### `Material`
 
-tool id `` + `key`.
+tool id `material:` + `key`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
@@ -341,9 +345,12 @@ tool id `` + `key`.
 
 ### `Modifier`
 
+tool id `modifier:` + `key`.
+
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
 | `data` | json | [`ModifierData`](#modifierdata) |  |
+| `key` | integer |  | optional, read-only, ≥ 1, ≤ 4294967295 |
 | `name` | string |  |  |
 
 ### `NlaStrip`
@@ -364,7 +371,7 @@ tool id `` + `key`.
 
 ### `Node`
 
-tool id `` + `key`.
+tool id `node:` + `key`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
@@ -381,7 +388,7 @@ tool id `` + `key`.
 
 ### `NodeGroup`
 
-tool id `` + `key`.
+tool id `nodeGroup:` + `key`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
@@ -395,7 +402,7 @@ tool id `` + `key`.
 
 ### `Object`
 
-tool id `` + `key`.
+tool id `object:` + `key`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |

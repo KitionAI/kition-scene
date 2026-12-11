@@ -554,6 +554,7 @@
       "batchOps": {
         "*": { "direct": true }
       },
+      "toolId": { "field": "$id", "prefix": "thread:" },
       "fields": {
         "anchor": {
           "kind": "json",
@@ -568,6 +569,7 @@
       "batchOps": {
         "*": { "direct": true }
       },
+      "toolId": { "field": "$id", "prefix": "comment:" },
       "fields": {
         "author": { "kind": "string" },
         "name": { "kind": "string", "optional": true },

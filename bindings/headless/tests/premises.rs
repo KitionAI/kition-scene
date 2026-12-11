@@ -387,3 +387,75 @@ async fn a_batch_runs_only_what_its_premise_contract_declares() {
     assert!(typed_object_on_disk(&f.file(), &ids["C3"]).is_none());
     f.shutdown().await;
 }
+
+// ---- Comment threads ----
+
+/// A run of one step of `command`.
+fn step(command: &str, params: Value) -> Value {
+    json!({ "steps": [{ "command": command, "params": params }] })
+}
+
+/// Thread `id` as comment.list reads it.
+async fn thread(f: &Fixture, id: &str) -> Value {
+    let listed = f.ok("run", step("comment.list", json!({}))).await;
+    listed["completed"][0]["result"]["threads"]
+        .as_array()
+        .and_then(|threads| threads.iter().find(|thread| thread["id"] == id))
+        .cloned()
+        .unwrap_or_else(|| panic!("no thread {id} in {listed}"))
+}
+
+/// The bodies of thread `id`'s comments, in order.
+async fn bodies(f: &Fixture, id: &str) -> Vec<String> {
+    thread(f, id).await["comments"].as_array().unwrap().iter().map(|comment| comment["body"].as_str().unwrap().to_owned()).collect()
+}
+
+/// The ids a conflict refusal names.
+fn conflicts(refused: &Value) -> Vec<String> {
+    refused["conflicts"].as_array().into_iter().flatten().filter_map(|conflict| id_text(&conflict["id"])).collect()
+}
+
+/// Two writers on the comment threads, through the real tools with `basis`: `comment.reply` and
+/// `comment.resolve` on a thread another writer resolved or reopened since the basis are refused as
+/// a conflict naming the thread by its `thread:` id, and the thread is as the other writer left
+/// it; after another writer's change of another thread they apply, and both changes are kept.
+/// `comment.edit` of the agent's own comment applies beside another writer's resolve of another
+/// thread. Without a premise on the thread, a write by its id held nothing and another writer's
+/// resolve was overwritten without a word.
+#[tokio::test(flavor = "multi_thread")]
+async fn comment_writes_hold_the_thread_they_name_against_another_writer() {
+    let f = Fixture::new(2);
+    let add = |body: &str| step("comment.add", json!({ "anchor": { "page": "scene" }, "body": body }));
+    let mine = f.ok("run", add("Mine")).await["completed"][0]["result"]["id"].as_str().unwrap().to_owned();
+    let theirs = f.call_by("other", "run", add("Theirs")).await["completed"][0]["result"]["id"].as_str().unwrap().to_owned();
+    assert!(mine.starts_with("thread:") && theirs.starts_with("thread:"), "{mine} {theirs}");
+    for (command, params, their_resolved) in
+        [("comment.reply", json!({ "id": mine, "body": "Done." }), true), ("comment.resolve", json!({ "id": mine, "resolved": true }), false)]
+    {
+        let (_, basis) = f.inspect().await;
+        f.call_by("other", "run", step("comment.resolve", json!({ "id": mine, "resolved": their_resolved }))).await;
+        let before = thread(&f, &mine).await;
+        let mut write = step(command, params.clone());
+        write["basis"] = json!(basis);
+        let refused = f.call("run", write.clone()).await.err().unwrap_or_else(|| panic!("{command} on a thread another writer changed ran"));
+        assert_eq!(refused["error"]["code"], "conflict", "{command}: {refused}");
+        assert!(conflicts(&refused).contains(&mine), "{command}: the thread by its typed id {mine}: {refused}");
+        assert_eq!(thread(&f, &mine).await, before, "{command}: nothing written");
+        let (_, basis) = f.inspect().await;
+        f.call_by("other", "run", step("comment.reply", json!({ "id": theirs, "body": command }))).await;
+        write["basis"] = json!(basis);
+        f.ok("run", write).await;
+        assert_eq!(bodies(&f, &theirs).await.last().map(String::as_str), Some(command), "{command}: theirs is kept");
+    }
+    let now = thread(&f, &mine).await;
+    assert_eq!(now["resolved"], true, "{now}");
+    assert!(bodies(&f, &mine).await.iter().any(|body| body == "Done."), "{now}");
+    let comment = now["comments"][0]["id"].as_str().unwrap().to_owned();
+    assert!(comment.starts_with("comment:"), "{now}");
+    let (_, basis) = f.inspect().await;
+    f.call_by("other", "run", step("comment.resolve", json!({ "id": theirs }))).await;
+    f.ok("run", json!({ "basis": basis, "steps": [{ "command": "comment.edit", "params": { "id": comment, "body": "Mine, edited" } }] })).await;
+    assert_eq!(bodies(&f, &mine).await[0], "Mine, edited");
+    assert_eq!(thread(&f, &theirs).await["resolved"], true, "theirs is kept");
+    f.shutdown().await;
+}

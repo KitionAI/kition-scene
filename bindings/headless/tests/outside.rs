@@ -1024,3 +1024,143 @@ async fn c8f8_timings_of_writes_that_ask_the_kit_and_of_refusing_a_write_by_poin
         f.shutdown().await;
     }
 }
+
+// ---- 12. Every kept write family holds what it reads, by the typed id the guard sees ----
+
+/// One kept write family: the person's `setup`, the agent's write (built from the typed ids an
+/// agent reads), another writer's change of the member that write reads on the same object, and
+/// the typed id the refusal names.
+struct Held {
+    family: &'static str,
+    setup: Vec<(&'static str, Value)>,
+    write: fn(&Value) -> Value,
+    same: Vec<(&'static str, Value)>,
+    names: fn(&Value) -> String,
+}
+
+/// The typed id of what an agent reads by name: an object, a material, or `<object>/0` for an
+/// object's first modifier.
+fn read_id(details: &Value, name: &str) -> String {
+    if let Some((object, _)) = name.split_once('/') {
+        let object = details["objects"].as_array().unwrap().iter().find(|entry| entry["name"] == object).unwrap();
+        return object["modifiers"][0]["id"].as_str().unwrap().to_owned();
+    }
+    for list in ["objects", "materials"] {
+        if let Some(entry) = details[list].as_array().into_iter().flatten().find(|entry| entry["name"] == name) {
+            return entry["id"].as_str().unwrap().to_owned();
+        }
+    }
+    panic!("no {name}");
+}
+
+/// For each kept write family, through the real tools with `basis`: (a) another writer's change of
+/// the member the write reads on the same object refuses the agent's write as a conflict naming
+/// that object by the typed id the agent reads, and the file is unchanged; (b) another writer's
+/// change of an unrelated object leaves the write applying, and the file holds both. Guards against
+/// premises that name bare numbers while the guard reads changes by typed ids.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_kept_write_family_holds_what_it_reads_by_the_typed_id() {
+    let families = vec![
+        Held {
+            family: "object.set name",
+            setup: vec![],
+            write: |d| json!({ "command": "object.set", "params": { "ids": [read_id(d, "C2")], "name": "Mine" } }),
+            same: vec![("object.rename", json!({ "object": "C2", "name": "Theirs" }))],
+            names: |d| read_id(d, "C2"),
+        },
+        Held {
+            family: "object.transform location",
+            setup: vec![],
+            write: |d| json!({ "command": "object.transform", "params": { "ids": [read_id(d, "C2")], "location": [9, 1, 0] } }),
+            same: vec![("object.transform", json!({ "objects": ["C2"], "location": [9, 9, 0] }))],
+            names: |d| read_id(d, "C2"),
+        },
+        Held {
+            family: "object.parent",
+            setup: vec![],
+            write: |d| json!({ "command": "object.parent", "params": { "ids": [read_id(d, "C2")], "parent": read_id(d, "C3") } }),
+            same: vec![("object.parent", json!({ "objects": ["C2"], "parent": "C4" }))],
+            names: |d| read_id(d, "C2"),
+        },
+        Held {
+            family: "light.set",
+            setup: vec![],
+            write: |d| json!({ "command": "light.set", "params": { "id": read_id(d, "Light"), "power": 500 } }),
+            same: vec![("light.set", json!({ "object": "Light", "power": 50 }))],
+            names: |d| read_id(d, "Light"),
+        },
+        Held {
+            family: "camera.set",
+            setup: vec![],
+            write: |d| json!({ "command": "camera.set", "params": { "id": read_id(d, "Camera"), "lens": 35 } }),
+            same: vec![("camera.set", json!({ "object": "Camera", "lens": 85 }))],
+            names: |d| read_id(d, "Camera"),
+        },
+        Held {
+            family: "material.set",
+            setup: vec![("material.new", json!({ "name": "M", "assign": false }))],
+            write: |d| json!({ "command": "material.set", "params": { "id": read_id(d, "M"), "roughness": 0.9 } }),
+            same: vec![("material.set", json!({ "material": "M", "roughness": 0.1 }))],
+            names: |d| read_id(d, "M"),
+        },
+        Held {
+            family: "modifier.set",
+            setup: vec![("modifier.add", json!({ "object": "C2", "kind": "bevel", "width": 0.1 }))],
+            write: |d| json!({ "command": "modifier.set", "params": { "id": read_id(d, "C2/0"), "width": 0.3 } }),
+            same: vec![("modifier.set", json!({ "object": "C2", "index": 0, "width": 0.2 }))],
+            names: |d| read_id(d, "C2"),
+        },
+        Held {
+            family: "mesh.extrude",
+            setup: vec![],
+            write: |d| json!({ "command": "mesh.extrude", "params": { "id": read_id(d, "C2"), "faces": [0], "distance": 0.5 } }),
+            same: vec![("mesh.subdivide", json!({ "elements": { "object": "C2" } }))],
+            names: |d| read_id(d, "C2"),
+        },
+        Held {
+            family: "text.set",
+            setup: vec![("object.addText", json!({ "name": "T", "text": "abc", "location": [0, -9, 0] }))],
+            write: |d| json!({ "command": "text.set", "params": { "id": read_id(d, "T"), "text": "mine" } }),
+            same: vec![("text.set", json!({ "object": "T", "text": "theirs" }))],
+            names: |d| read_id(d, "T"),
+        },
+        Held {
+            family: "animation.setKey",
+            setup: vec![],
+            write: |d| json!({ "command": "animation.setKey", "params": { "id": read_id(d, "C2"), "property": "location", "frame": 10, "value": [9, 0, 1] } }),
+            same: vec![("animation.insertKey", json!({ "objects": ["C2"], "properties": ["location"], "frame": 10 }))],
+            names: |d| read_id(d, "C2"),
+        },
+    ];
+    for held in families {
+        for same in [true, false] {
+            let f = Fixture::new(CUBES);
+            if !held.setup.is_empty() {
+                f.colleague(&held.setup);
+            }
+            let (details, basis) = f.inspect().await;
+            let write = (held.write)(&details);
+            let c5 = read_id(&details, "C5");
+            if same {
+                f.colleague(&held.same);
+                let before = std::fs::read(f.file()).unwrap();
+                let refused = f.refused("run", json!({ "basis": basis, "steps": [write] })).await;
+                assert_eq!(refused["error"]["code"], "conflict", "{}: {refused}", held.family);
+                let named = (held.names)(&details);
+                assert!(
+                    refused["conflicts"].as_array().unwrap().iter().any(|conflict| id_text(&conflict["id"]).as_deref() == Some(named.as_str())),
+                    "{}: the conflict names {named}: {refused}",
+                    held.family
+                );
+                assert_eq!(std::fs::read(f.file()).unwrap(), before, "{}: nothing written", held.family);
+            } else {
+                f.colleague(&[("object.rename", json!({ "object": "C5", "name": "Unrelated" }))]);
+                let before = std::fs::read(f.file()).unwrap();
+                f.ok("run", json!({ "basis": basis, "steps": [write] })).await;
+                assert_ne!(std::fs::read(f.file()).unwrap(), before, "{}: the agent's write saved", held.family);
+                assert_eq!(name_on_disk_id(&f.file(), &c5), "Unrelated", "{}: the colleague's change kept", held.family);
+            }
+            f.shutdown().await;
+        }
+    }
+}

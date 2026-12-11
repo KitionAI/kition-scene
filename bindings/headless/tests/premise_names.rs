@@ -15,7 +15,7 @@ async fn an_agents_hide_by_a_name_a_material_took_is_refused_naming_object_set()
     let f = Fixture::from_bytes(&doc.save_package().unwrap(), Default::default());
     let (details, basis) = f.inspect().await;
     let cube = ids_by_name(&details)["C0"];
-    let other = f.call_by("other", "batch", json!({"ops":[{"op":"set","target":format!("material:{material}"),"field":"name","value":"C0"}]})).await;
+    let other = f.batch_by("other", json!({"ops":[{"op":"set","target":format!("material:{material}"),"field":"name","value":"C0"}]})).await;
     assert!(other.get("error").is_none(), "{other}");
     let before = std::fs::read(f.file()).unwrap();
     let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":"object.hide","params":{"objects":["C0"]}}]})).await;
@@ -39,7 +39,7 @@ async fn an_agents_material_write_by_a_name_is_refused(deleted: bool) {
     } else {
         json!({"op":"set","target":typed_material,"field":"name","value":"Away"})
     };
-    let other = f.call_by("other", "batch", json!({"ops":[op]})).await;
+    let other = f.batch_by("other", json!({"ops":[op]})).await;
     assert!(other.get("error").is_none(), "{other}");
     let before = std::fs::read(f.file()).unwrap();
     let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":"material.set","params":{"material":"M","roughness":0.9}}]})).await;

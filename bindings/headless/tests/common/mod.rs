@@ -196,6 +196,40 @@ impl Fixture {
         }
     }
 
+    /// `scene_batch`, which the kit does not offer an agent: on the environment's route
+    /// (`tools::call_as_environment`, as kition-env replays object-model operations), by `agent`.
+    pub async fn batch_as(&self, agent: &str, mut input: Value) -> Result<Value, Value> {
+        input["path"] = json!(FILE);
+        match tools::call_as_environment(&self.kits, "scene_batch", &input, self.options, agent).await {
+            Some(Ok(output)) => Ok(output.output),
+            Some(Err(error)) => Err(error.structured()),
+            None => panic!("scene_batch is no tool"),
+        }
+    }
+
+    /// [`Self::batch_as`] by this fixture's agent.
+    pub async fn batch(&self, input: Value) -> Result<Value, Value> {
+        self.batch_as(ME, input).await
+    }
+
+    /// [`Self::batch`] that must run: its answer.
+    pub async fn batch_ok(&self, input: Value) -> Value {
+        self.batch(input).await.unwrap_or_else(|error| panic!("scene_batch: {error}"))
+    }
+
+    /// [`Self::batch_as`] by another writer (`other`) that must run: its answer.
+    pub async fn batch_by(&self, other: &str, input: Value) -> Value {
+        self.batch_as(other, input).await.unwrap_or_else(|error| panic!("{other}'s scene_batch: {error}"))
+    }
+
+    /// [`Self::batch`] that must be refused: the refusal.
+    pub async fn batch_refused(&self, input: Value) -> Value {
+        match self.batch(input).await {
+            Err(error) => error,
+            Ok(answer) => panic!("scene_batch was expected to be refused: {answer}"),
+        }
+    }
+
     /// A call by another agent that must be refused: the refusal.
     pub async fn refused_by(&self, other: &str, action: &str, mut input: Value) -> Value {
         input["path"] = json!(FILE);

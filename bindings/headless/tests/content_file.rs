@@ -1,6 +1,7 @@
 //! The headless `kition-scene` saves on the direct path (feature `scene.file.content-only`): the
-//! file an agent's batch writes holds the scene's content (`content.json`) and nothing of its
-//! history: no version, lineage, actor or origin, and no overwritten value.
+//! file a batch writes (on the environment's route: the kit offers agents no `scene_batch`) holds
+//! the scene's content (`content.json`) and nothing of its history: no version, lineage, actor or
+//! origin, and no overwritten value.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
@@ -27,9 +28,9 @@ async fn an_agents_batches_save_content_without_history() {
     assert!(holds_no_history(&std::fs::read(f.file()).unwrap()), "the fixture's file");
     let (details, _) = f.inspect().await;
     let cube = typed_ids_by_name(&details)["C0"].clone();
-    let first = f.ok("batch", json!({ "ops": [{ "op": "set", "target": cube, "field": "name", "value": OVERWRITTEN }] })).await;
+    let first = f.batch_ok(json!({ "ops": [{ "op": "set", "target": cube, "field": "name", "value": OVERWRITTEN }] })).await;
     assert!(first.get("error").is_none(), "{first}");
-    let second = f.ok("batch", json!({ "ops": [{ "op": "set", "target": cube, "field": "name", "value": "Final" }] })).await;
+    let second = f.batch_ok(json!({ "ops": [{ "op": "set", "target": cube, "field": "name", "value": "Final" }] })).await;
     assert!(second.get("error").is_none(), "{second}");
     let file = std::fs::read(f.file()).unwrap();
     assert!(holds_no_history(&file), "the file holds no history");

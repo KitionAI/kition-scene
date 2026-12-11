@@ -353,7 +353,7 @@ async fn a_batch_cannot_set_an_objects_kind_parent_or_material() {
     let (details, _) = f.inspect().await;
     let ids = typed_ids_by_name(&details);
     for (field, value) in [("parent", json!(2)), ("material", json!(1)), ("kind", json!("light"))] {
-        let answer = f.call("batch", json!({ "ops": [{ "op": "set", "target": ids["C2"], "field": field, "value": value }] })).await;
+        let answer = f.batch(json!({ "ops": [{ "op": "set", "target": ids["C2"], "field": field, "value": value }] })).await;
         let refused = answer.err().unwrap_or_else(|| panic!("a batch set {field}"));
         println!("premises read-only: batch set {field}: {}", refused["error"]["message"]);
     }
@@ -375,15 +375,15 @@ async fn a_batch_runs_only_what_its_premise_contract_declares() {
     let before = std::fs::read(f.file()).unwrap();
     // A valid value (a mesh object's data names its kind), so the model's scratch check passes and
     // the refusal is the missing contract's.
-    let refused = f.refused("batch", json!({ "ops": [{ "op": "set", "target": ids["C2"], "field": "data", "value": { "kind": "mesh" } }] })).await;
+    let refused = f.batch_refused(json!({ "ops": [{ "op": "set", "target": ids["C2"], "field": "data", "value": { "kind": "mesh" } }] })).await;
     // Refused before it runs: kition-kits first lets the model check the raw operation on a scratch
     // copy and answers that check's error when there is one, else that no contract is declared.
     println!("premises batchOps: data refused: {}", refused["error"]);
     assert!(matches!(refused["error"]["code"].as_str(), Some("conflict" | "invalid-op")), "{refused}");
     assert_eq!(std::fs::read(f.file()).unwrap(), before, "a refused batch writes nothing");
-    f.ok("batch", json!({ "basis": basis, "ops": [{ "op": "set", "target": ids["C2"], "field": "name", "value": "Renamed" }] })).await;
+    f.batch_ok(json!({ "basis": basis, "ops": [{ "op": "set", "target": ids["C2"], "field": "name", "value": "Renamed" }] })).await;
     assert_eq!(typed_object_on_disk(&f.file(), &ids["C2"]).unwrap()["name"], "Renamed");
-    f.ok("batch", json!({ "ops": [{ "op": "delete", "target": ids["C3"] }] })).await;
+    f.batch_ok(json!({ "ops": [{ "op": "delete", "target": ids["C3"] }] })).await;
     assert!(typed_object_on_disk(&f.file(), &ids["C3"]).is_none());
     f.shutdown().await;
 }

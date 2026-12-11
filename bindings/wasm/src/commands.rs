@@ -79,6 +79,29 @@ fn with_placement(mut fields: Vec<(&'static str, Value)>) -> Value {
     s::of(fields)
 }
 
+/// A material's members, as material.set changes them and material.new takes them.
+fn material_fields() -> Vec<(&'static str, Value)> {
+    vec![
+        ("baseColor", s::color("Base colour")),
+        ("metallic", s::quantity("0 to 1", "ratio")),
+        ("roughness", s::quantity("0 to 1", "ratio")),
+        ("emission", s::color("Emission colour")),
+        ("emissionStrength", s::number("Emission strength")),
+        ("normalStrength", s::number("How strongly the normal map bends the surface (1)")),
+        ("transmission", s::quantity("How much light passes through, 0 to 1 (glass at 1)", "ratio")),
+        ("ior", s::number("Index of refraction (1.5)")),
+        ("alphaMode", s::choice("How the base colour's alpha is used", &["opaque", "clip", "blend"])),
+        ("alphaCutoff", s::number("clip: the alpha below which the surface is not there (0.5)")),
+        ("baseColorTexture", texture_slot("The base colour image")),
+        ("metallicRoughnessTexture", texture_slot("The metallic (blue) and roughness (green) image")),
+        ("normalTexture", texture_slot("The normal map")),
+        (
+            "shader",
+            json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A shader group (id or name) giving the surface and volume in path-traced renders, or null to let go of it" }),
+        ),
+    ]
+}
+
 fn modifier_ref() -> Vec<(&'static str, Value)> {
     vec![
         ("object", s::object("The mesh object; the active one when left out")),
@@ -469,36 +492,25 @@ static SPECS: &[Spec] = &[
     }),
     // Materials.
     spec("material.new", "New Material", &["Material"], None, true, Needs::Always, || {
-        s::of(vec![
-            ("name", s::string("The material's name")),
-            ("baseColor", s::color("Base colour")),
-            ("metallic", s::quantity("0 to 1", "ratio")),
-            ("roughness", s::quantity("0 to 1", "ratio")),
-            ("assign", s::boolean("Give it to the selected objects: true unless false")),
-        ])
+        // Every member material.set changes, given when the material is made.
+        let mut fields = vec![("name", s::string("The material's name"))];
+        fields.extend(material_fields());
+        fields.push(("assign", s::boolean("Give it to the selected objects: true unless false")));
+        s::of(fields)
     }),
     spec("material.set", "Change Material", &[], None, true, Needs::Always, || {
-        s::of(vec![
-            ("material", s::required(json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }], "description": "The material's id or name" }))),
-            ("name", s::string("A new name")),
-            ("baseColor", s::color("Base colour")),
-            ("metallic", s::quantity("0 to 1", "ratio")),
-            ("roughness", s::quantity("0 to 1", "ratio")),
-            ("emission", s::color("Emission colour")),
-            ("emissionStrength", s::number("Emission strength")),
-            ("normalStrength", s::number("How strongly the normal map bends the surface (1)")),
-            ("transmission", s::quantity("How much light passes through, 0 to 1 (glass at 1)", "ratio")),
-            ("ior", s::number("Index of refraction (1.5)")),
-            ("alphaMode", s::choice("How the base colour's alpha is used", &["opaque", "clip", "blend"])),
-            ("alphaCutoff", s::number("clip: the alpha below which the surface is not there (0.5)")),
-            ("baseColorTexture", texture_slot("The base colour image")),
-            ("metallicRoughnessTexture", texture_slot("The metallic (blue) and roughness (green) image")),
-            ("normalTexture", texture_slot("The normal map")),
-            (
-                "shader",
-                json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A shader group (id or name) giving the surface and volume in path-traced renders, or null to let go of it" }),
-            ),
-        ])
+        s::of(
+            vec![
+                (
+                    "material",
+                    s::required(json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }], "description": "The material's id or name" })),
+                ),
+                ("name", s::string("A new name")),
+            ]
+            .into_iter()
+            .chain(material_fields())
+            .collect(),
+        )
     }),
     spec("material.assign", "Assign Material", &[], None, true, Needs::Always, || {
         s::of(vec![
@@ -616,6 +628,10 @@ static SPECS: &[Spec] = &[
                     "items": { "type": "string" },
                     "description": "Formats: glb, gltf, obj, stl, fbx, usda, usdc, usdz. Only these objects, by id (as inspect lists them) or name; the whole scene when left out",
                 }),
+            ),
+            (
+                "camera",
+                serde_json::json!({ "type": "string", "description": "Formats: png. The camera the picture is taken through, by its id (\"object:<n>\"); the scene's active camera when left out" }),
             ),
             (
                 "includeChildren",
@@ -754,7 +770,7 @@ fn blend_import(params: &Value) -> Result<bool, String> {
 
 /// Every command spec: these, then the Edit Mode and proportional editing ones (`commands_model.rs`).
 fn all_specs() -> impl Iterator<Item = &'static Spec> {
-    SPECS.iter().chain(crate::commands_model::SPECS.iter())
+    SPECS.iter().chain(crate::commands_model::SPECS.iter()).chain(crate::agent::SPECS.iter())
 }
 
 fn spec_of(id: &str) -> Option<&'static Spec> {
@@ -1446,13 +1462,21 @@ fn export(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
     let format = params::string(params, "format")?.ok_or_else(|| bad("`format` is required"))?;
     let picture = format == "png";
     let given = |key: &str| params.get(key).is_some_and(|value| !value.is_null());
-    let applies: &[&str] =
-        if picture { &["scale", "samples", "frame", "engine", "traceSamples", "traceBounces", "denoise"] } else { &["ids", "includeChildren"] };
-    if let Some(other) = ["ids", "includeChildren", "scale", "samples", "frame", "engine", "traceSamples", "traceBounces", "denoise"]
+    let applies: &[&str] = if picture {
+        &["scale", "samples", "frame", "camera", "engine", "traceSamples", "traceBounces", "denoise"]
+    } else {
+        &["ids", "includeChildren"]
+    };
+    if let Some(other) = ["ids", "includeChildren", "scale", "samples", "frame", "camera", "engine", "traceSamples", "traceBounces", "denoise"]
         .into_iter()
         .find(|key| given(key) && !applies.contains(key))
     {
         return Err(bad(format!("`{other}` does not apply to {format}")));
+    }
+    if crate::agent::is_agent(doc) {
+        for value in params.get("ids").and_then(Value::as_array).into_iter().flatten() {
+            crate::agent::parse(&doc.scene, value, crate::agent::Kind::Object, "ids")?;
+        }
     }
     let (bytes, mime) = if picture {
         let scale = params::number(params, "scale")?.unwrap_or(1.0);
@@ -1460,6 +1484,21 @@ fn export(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
             return Err(bad("`scale` must be between 0.1 and 4"));
         }
         let frame = params::number(params, "frame")?;
+        // Through another camera than the scene's active one; an agent names it by its typed id.
+        let camera = match params.get("camera").filter(|value| !value.is_null()) {
+            Some(value) => {
+                let id = if crate::agent::is_agent(doc) {
+                    crate::agent::parse(&doc.scene, value, crate::agent::Kind::Object, "camera")?
+                } else {
+                    params::resolve(&doc.scene, value)?
+                };
+                if !matches!(doc.scene.object(id).map(|object| &object.data), Ok(ObjectData::Camera(_))) {
+                    return Err(bad(format!("`camera` is {value}, which is not a camera")));
+                }
+                Some(id)
+            }
+            None => None,
+        };
         let traced = match params::string(params, "engine")?.unwrap_or("fast") {
             "fast" => false,
             "trace" => true,
@@ -1473,13 +1512,13 @@ fn export(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
         let png = if traced {
             let samples = params::integer(params, "traceSamples")?.unwrap_or(64);
             let bounces = params::integer(params, "traceBounces")?.unwrap_or(8);
-            doc.render_png_traced(samples, bounces, params::boolean(params, "denoise")?.unwrap_or(true), frame, scale)?
+            doc.render_png_traced(samples, bounces, params::boolean(params, "denoise")?.unwrap_or(true), frame, scale, camera)?
         } else {
             let samples = params::integer(params, "samples")?.unwrap_or(2);
             if !(1..=4).contains(&samples) {
                 return Err(bad("`samples` must be between 1 and 4"));
             }
-            doc.render_png_scaled(samples, frame, scale)?
+            doc.render_png_scaled(samples, frame, scale, camera)?
         };
         (png, "image/png")
     } else {
@@ -1583,7 +1622,7 @@ fn properties(doc: &SceneDocument) -> Result<Value, String> {
     }))
 }
 
-fn primitive(command: &str, params: &Value) -> Result<Primitive, String> {
+pub(crate) fn primitive(command: &str, params: &Value) -> Result<Primitive, String> {
     let kind = match command {
         "object.addPlane" => "plane",
         "object.addCube" => "cube",
@@ -1642,7 +1681,7 @@ fn place(doc: &mut SceneDocument, id: Id, params: &Value) -> Result<(), String> 
     Ok(())
 }
 
-fn add_object(doc: &mut SceneDocument, default_name: &str, data: ObjectData, params: &Value) -> Result<Value, String> {
+pub(crate) fn add_object(doc: &mut SceneDocument, default_name: &str, data: ObjectData, params: &Value) -> Result<Value, String> {
     let name = params::string(params, "name")?.unwrap_or(default_name);
     let id = doc.scene.add_object(name, data);
     place(doc, id, params)?;
@@ -1864,6 +1903,11 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
 /// A modifier as inspect shows it (as stored, with an image named by its asset reference).
 pub fn modifier_json(modifier: &Modifier) -> Value {
     let mut value = serde_json::to_value(modifier).unwrap_or(Value::Null);
+    // Its key names it for an agent (`modifier:<key>`, `id` in an agent's read); the editor's
+    // read and `modifier.set` name it by its place.
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("key");
+    }
     if let Some(fields) = value.as_object_mut()
         && let Some(Value::String(hash)) = fields.get("image")
     {
@@ -1883,6 +1927,11 @@ pub(crate) fn material_ref_value(scene: &Scene, value: &Value) -> Result<Id, Str
         Value::Number(number) => {
             let id = number.as_u64().and_then(|id| u32::try_from(id).ok()).ok_or_else(|| bad("`material` must be an id or a name"))?;
             scene.material(id).map(|material| material.id).map_err(|_| format!("not-found: no material {id}"))
+        }
+        // A material's typed id, as an agent's reads give it (`material:7`).
+        Value::String(text) if text.strip_prefix("material:").and_then(|digits| crate::agent::untyped(&format!("m:{digits}"))).is_some() => {
+            let id = crate::agent::untyped(text).unwrap_or_default();
+            scene.material(id).map(|material| material.id).map_err(|_| format!("not-found: no material {text}"))
         }
         Value::String(name) => scene
             .materials
@@ -2049,6 +2098,9 @@ fn preview_transform(doc: &mut SceneDocument, params: &Value) -> Result<Value, S
 }
 
 pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, String> {
+    if let Some(result) = crate::agent::run_change(doc, command, params) {
+        return result;
+    }
     match command {
         "edit.delete" if params.get("objects").is_some_and(|value| !value.is_null()) => {
             let ids = chosen(doc, params)?;
@@ -2655,7 +2707,16 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let current = object.mesh_mut().ok_or_else(|| bad("that object is not a mesh"))?;
             mesh.smooth = params::boolean(params, "smooth")?.unwrap_or(current.smooth);
             mesh.smooth_angle = current.smooth_angle.filter(|_| mesh.smooth);
-            *current = mesh;
+            if mesh.faces == current.faces && mesh.positions.len() == current.positions.len() {
+                // The same faces: only the vertices move, and what the faces carry (texture
+                // coordinates, seams, shape keys, vertex groups) stays, so a mesh read and written
+                // back is the mesh it was.
+                current.positions = mesh.positions;
+                current.smooth = mesh.smooth;
+                current.smooth_angle = mesh.smooth_angle;
+            } else {
+                *current = mesh;
+            }
             // The edit selection indexes the edited mesh's old vertices.
             if doc.session.mode == Mode::Edit(id) {
                 doc.session.vertices.clear();

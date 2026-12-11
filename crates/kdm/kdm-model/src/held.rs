@@ -43,7 +43,7 @@ pub static CHANNEL: Shape = Shape {
     key: &["property", "index", "path"],
 };
 
-pub static MODIFIER: Shape = Shape { ty: "Modifier", registers: &["name"], rest: Some("data"), lists: &[], key: &["name"] };
+pub static MODIFIER: Shape = Shape { ty: "Modifier", registers: &["key", "name"], rest: Some("data"), lists: &[], key: &["key"] };
 
 pub static CONSTRAINT: Shape = Shape { ty: "Constraint", registers: &["name"], rest: Some("data"), lists: &[], key: &["name"] };
 

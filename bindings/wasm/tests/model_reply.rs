@@ -64,7 +64,7 @@ fn a_reply_naming_one_object_gets_the_ids_of_the_whole_read() {
     });
     let whole = ToolIds::of_replica(KitSessionDocument::session(&doc).replica()).show_json(&value);
     assert_eq!(reply(&doc, &value), whole, "the same names as the whole document's table");
-    assert_eq!(whole["object"], json!(key.as_u64().unwrap().to_string()), "the object is named by its key");
+    assert_eq!(whole["object"], json!(format!("object:{}", key.as_u64().unwrap())), "the object is named by its typed key");
     assert_eq!(whole["note"], value["note"]);
     // Right after a change too (the table read before it no longer holds).
     doc.execute_as("object.rename", json!({ "object": key, "name": "Renamed" }), &kition_scene_kit::person()).unwrap();

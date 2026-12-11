@@ -21,8 +21,9 @@ fn held(doc: &SceneDocument, command: &str, params: Value) -> Vec<(Value, bool, 
         .unwrap_or_default()
 }
 
+/// The object `name` by its typed id, the id an agent names it by and Kition's guard reads.
 fn named(doc: &SceneDocument, name: &str) -> Value {
-    json!(doc.scene().object_named(name).unwrap().id)
+    json!(format!("object:{}", doc.scene().object_named(name).unwrap().id))
 }
 
 #[test]
@@ -41,7 +42,7 @@ fn an_undo_holds_the_objects_of_the_steps_it_takes_back() {
     assert_eq!(held(&fresh, "edit.undo", json!({ "scope": "person" })), vec![]);
     assert_eq!(held(&fresh, "edit.redo", json!({})), vec![], "nothing to redo");
     fresh.execute_as("object.addCamera", json!({ "name": "Side", "location": [9, 0, 1] }), &agent).unwrap();
-    fresh.execute_as("object.setCamera", json!({ "object": named(&fresh, "Side") }), &agent).unwrap();
+    fresh.execute_as("object.setCamera", json!({ "id": named(&fresh, "Side") }), &agent).unwrap();
     let undo = held(&fresh, "edit.undo", json!({}));
     assert!(
         undo.contains(&(a.clone(), true, true)) && undo.contains(&(json!("scene"), false, false)) && !undo.contains(&(cube.clone(), true, true)),
@@ -74,7 +75,7 @@ fn an_undo_that_passes_over_a_step_takes_the_one_below_with_it() {
     let moved = label(&doc, "undo");
     let (a, cube) = (named(&doc, "A"), named(&doc, "Cube"));
     doc.execute("object.rename", json!({ "object": cube.clone(), "name": "Gone" })).unwrap();
-    doc.execute_as("edit.delete", json!({ "objects": "Gone" }), &agent).unwrap();
+    doc.execute_as("edit.delete", json!({ "ids": [named(&doc, "Gone")] }), &agent).unwrap();
     assert_eq!(x(&doc), Some(4.0));
 
     doc.execute("edit.undo", json!({ "scope": "person" })).unwrap();
@@ -256,7 +257,7 @@ fn a_drafts_preview_is_the_repaired_merge() {
     let agent = Origin::agent("agent:test");
     let base = KitSessionDocument::session(&doc).version();
     let mut draft = SceneDocument::open_with_replica("Preview.kscene", &[], &__snapshot(&doc).unwrap(), &doc.asset_bundle()).unwrap();
-    draft.execute_as("object.parent", json!({ "objects": ["Cube"], "parent": "Light" }), &agent).unwrap();
+    draft.execute_as("object.parent", json!({ "ids": [named(&draft, "Cube")], "parent": named(&draft, "Light") }), &agent).unwrap();
     draft.execute_as("object.translate", json!({ "objects": "Cube", "offset": [1, 0, 0] }), &agent).unwrap();
     assert!(draft.scene().object_named("Cube").unwrap().parent.is_some(), "the control: the draft parents the cube");
     let changes = __export_changes(&draft, &base.encode()).unwrap();
@@ -303,7 +304,7 @@ fn a_merge_the_repair_cancels_names_no_step() {
     let label = |doc: &SceneDocument, key: &str| doc.inspect().unwrap()[key].clone();
     let base = KitSessionDocument::session(&doc).version();
     let mut draft = SceneDocument::open_with_replica("Cancelled.kscene", &[], &__snapshot(&doc).unwrap(), &doc.asset_bundle()).unwrap();
-    draft.execute_as("object.parent", json!({ "objects": ["Cube"], "parent": "Light" }), &agent).unwrap();
+    draft.execute_as("object.parent", json!({ "ids": [named(&draft, "Cube")], "parent": named(&draft, "Light") }), &agent).unwrap();
     let changes = __export_changes(&draft, &base.encode()).unwrap();
     let start = exact(&doc);
     doc.execute("edit.delete", json!({ "objects": "Light" })).unwrap();

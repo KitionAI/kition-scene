@@ -24,6 +24,9 @@ fn main() -> std::process::ExitCode {
     // No host keeps this process's assets: its files carry them (`assets/<sha256>`), so a mesh
     // made here opens in the editor too.
     kition_scene_kit::saves_packages(true);
+    // Every call here is Kition's agent's: `inspect` answers the agent's reads (typed ids, one
+    // form per value).
+    kition_scene_kit::agent_reads(true);
     let backend = Headless::<kition_scene_kit::SceneDocument>::with_replica_port(kit.clone())
         .with_file_identity(FileIdentity::Embedded(Arc::new(kition_scene::SceneFiles)));
     kition_headless::serve_backend(&kit, backend)

@@ -1,7 +1,9 @@
-//! Comment threads on a scene (KitCommon CM-C): on objects (their records' ids) or on the whole
-//! scene; each write is one transaction and one undo step of its caller, written as them; only a
+//! Comment threads on a scene (KitCommon CM-C, through the SDK's `kition_kit::comments`): on
+//! objects or on the whole scene; threads `thread:…` and comments `comment:…`, a new one answering
+//! its `id`; each write is one transaction and one undo step of its caller, written as them; only a
 //! comment's author changes it; threads are saved with the content and leave the scene alone; a
-//! thread is leased by its own id, a new one by none.
+//! thread is leased by its own record, a new one by none. An agent names an anchor's objects by
+//! their typed ids and reads them so; the editor names them by their records' ids.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use kition_kit::KitDocument;
@@ -23,11 +25,14 @@ fn threads_on_objects_and_on_the_scene() {
     let cube = cube_record(&doc);
     let before = doc.execute("view.state", json!({})).unwrap();
     let added = doc.execute("comment.add", json!({ "anchor": { "ids": [cube], "label": "On Cube" }, "body": "Bevel these edges" })).unwrap();
-    let thread = added["thread"].as_str().unwrap().to_owned();
+    let thread = added["id"].as_str().unwrap().to_owned();
+    assert!(thread.starts_with("thread:"), "{added}");
+    let record = thread.trim_start_matches("thread:").to_owned();
     doc.execute("comment.add", json!({ "anchor": { "page": "scene" }, "body": "Warmer light overall" })).unwrap();
     assert!(doc.execute("comment.add", json!({ "anchor": { "ids": ["no-such-object"] }, "body": "x" })).unwrap_err().starts_with("not-found"));
     assert!(doc.execute("comment.add", json!({ "anchor": { "page": "elsewhere" }, "body": "x" })).is_err());
-    doc.execute("comment.reply", json!({ "id": thread, "body": "Done" })).unwrap();
+    let reply = doc.execute("comment.reply", json!({ "id": thread, "body": "Done" })).unwrap();
+    assert!(reply["id"].as_str().unwrap().starts_with("comment:"), "{reply}");
     let list = doc.execute("comment.list", json!({})).unwrap();
     let threads = list["threads"].as_array().unwrap();
     assert_eq!(threads.len(), 2);
@@ -38,20 +43,25 @@ fn threads_on_objects_and_on_the_scene() {
     assert_eq!(threads[1]["orphaned"], false);
     assert_eq!(doc.execute("view.state", json!({})).unwrap(), before, "comments leave the scene and the view alone");
 
-    // Leases: a thread by its own id, with nothing of the scene; a new thread takes none.
+    // Leases: a thread by its own record, with nothing of the scene; a new thread takes none.
     assert_eq!(
         doc.lease_scopes("comment.reply", &json!({ "id": thread, "body": "x" })).unwrap(),
-        json!([{ "type": "object", "page": "comments", "id": thread }])
+        json!([{ "type": "object", "page": "comments", "id": record }])
     );
     assert_eq!(doc.lease_scopes("comment.add", &json!({ "anchor": { "page": "scene" }, "body": "x" })).unwrap(), json!([]));
 
-    // Only the author edits a comment; another caller writes as themselves.
+    // Only the author edits a comment; another caller writes as themselves. An agent names the
+    // anchor's objects by their typed ids and reads them so.
     let first = threads[0]["comments"][0]["id"].as_str().unwrap().to_owned();
     let agent = Origin::agent("agent:helper");
-    assert!(doc.execute_as("comment.edit", json!({ "id": thread, "comment": first, "body": "Mine now" }), &agent).is_err());
+    assert!(doc.execute_as("comment.edit", json!({ "id": first, "body": "Mine now" }), &agent).is_err());
     doc.execute_as("comment.reply", json!({ "id": thread, "body": "Checked" }), &agent).unwrap();
     let list = doc.execute("comment.list", json!({})).unwrap();
     assert_eq!(list["threads"][0]["comments"][2]["author"], "agent:helper");
+    let typed = format!("object:{}", doc.scene().object_named("Cube").unwrap().id);
+    let read = doc.execute_as("comment.list", json!({}), &agent).unwrap();
+    assert_eq!(read["threads"][0]["anchor"]["ids"], json!([typed]), "{read}");
+    assert!(doc.execute_as("comment.add", json!({ "anchor": { "ids": [cube] }, "body": "x" }), &agent).is_err(), "an agent's anchor is typed");
 
     // One undo step each: the person's undo takes back their reply, not the agent's.
     doc.execute("edit.undo", json!({})).unwrap();

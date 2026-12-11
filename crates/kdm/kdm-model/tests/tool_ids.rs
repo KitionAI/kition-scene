@@ -2,8 +2,10 @@
 //! holds the engine's id (the id `scene_inspect` lists and commands take) in its read-only `key`
 //! field, and every image its asset reference in `asset` (`kition-asset:<sha256>`), which the
 //! schema names as the type's tool id. The ids are stored in the `.kscene` file's replica, so they survive saving, reopening and
-//! another program rewriting the file. Objects, materials, node groups and nodes share one id
-//! space (no prefix: the engine mints them from one counter per actor). The repair numbers a
+//! another program rewriting the file. Objects, materials, node groups, nodes and modifiers share one
+//! id space (the engine mints them from one counter per actor); each type's tool id names its kind
+//! (`object:12`, `material:7`, `nodeGroup:3`, `node:4`, `modifier:9`), the one form an agent reads
+//! and writes. The repair numbers a
 //! record that has no key (a batch created it: the field is read-only) and gives another key to
 //! an object or material whose key another object or material holds, the same on every replica
 //! that takes the same changes.
@@ -45,8 +47,9 @@ fn follow_and_repair(a: &mut Replica, base: &[u8]) -> Replica {
 #[test]
 fn the_schema_declares_tool_ids() {
     let parsed: Value = serde_json::from_str(kition_scene_kdm::SCHEMA).unwrap();
-    for ty in ["Object", "Material", "NodeGroup", "Node"] {
-        assert_eq!(parsed["types"][ty]["toolId"], json!({ "field": "key" }), "{ty}");
+    for (ty, prefix) in [("Object", "object:"), ("Material", "material:"), ("NodeGroup", "nodeGroup:"), ("Node", "node:"), ("Modifier", "modifier:")]
+    {
+        assert_eq!(parsed["types"][ty]["toolId"], json!({ "field": "key", "prefix": prefix }), "{ty}");
         assert_eq!(
             parsed["types"][ty]["fields"]["key"],
             json!({ "kind": "integer", "optional": true, "readOnly": true,

@@ -141,7 +141,7 @@ fn splines_param() -> Value {
     json!({ "type": "array", "items": { "type": "json" }, "description": "Splines as {kind: bezier|poly|nurbs, points: [{co: [x,y,z], left?, right?, leftKind?, rightKind?: auto|vector|aligned|free, radius?, tilt?, weight?}], cyclic?, resolution?, order?, endpoint?}; Bézier handles left out are automatic" })
 }
 
-fn text_settings() -> Vec<(&'static str, Value)> {
+pub(crate) fn text_settings() -> Vec<(&'static str, Value)> {
     vec![
         target(),
         ("text", s::string("The text; a newline starts a new line")),
@@ -1007,7 +1007,7 @@ fn apply_text_settings(text: &mut Text, params: &Value) -> Result<(), String> {
     text.validate().map_err(|error| bad(error.to_string().replace("invalid-file: ", "")))
 }
 
-fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, String> {
+pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, String> {
     match command {
         "object.addCurveBezier" | "object.addCurveCircle" | "object.addCurvePath" => {
             let primitive = match command {

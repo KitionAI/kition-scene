@@ -72,19 +72,18 @@ async fn pick_applies_when_a_parent_moves_or_is_deleted_but_the_target_stays_und
 async fn another_writers_parent_move_reports_what_it_carries() {
     let f = Fixture::new(6);
     let (details, _) = f.inspect().await;
-    let ids = ids_by_name(&details);
-    let kids: Vec<_> = (0..5).map(|i| ids[&format!("C{i}")]).collect();
-    f.ok("run", json!({"steps":[{"command":"object.parent","params":{"objects":kids,"parent":ids["C5"]}}]})).await;
+    let ids = typed_ids_by_name(&details);
+    let kids: Vec<String> = (0..5).map(|i| ids[&format!("C{i}")].clone()).collect();
+    f.ok("run", json!({"steps":[{"command":"object.parent","params":{"ids":kids,"parent":ids["C5"]}}]})).await;
     let (_, basis) = f.inspect().await;
     f.colleague(&[("object.translate", json!({"objects":[ids["C5"]],"offset":[0,0,1]}))]);
-    let ran = f.ok("run", json!({"basis":basis,"steps":[{"command":"object.rename","on":[ids["Cube"]],"params":{"name":"Seen"}}]})).await;
-    assert_eq!(entry(&ran["others"]["changed"], &ids["C5"].to_string())["carries"], json!({"count":5,"what":"world transform"}));
+    let ran = f.ok("run", json!({"basis":basis,"steps":[{"command":"object.set","params":{"ids":[ids["Cube"]],"name":"Seen"}}]})).await;
+    assert_eq!(entry(&ran["others"]["changed"], &ids["C5"])["carries"], json!({"count":5,"what":"world transform"}));
     println!("premise_guards carries: {} bytes {}", ran["others"].to_string().len(), ran["others"]);
     f.colleague(&[("object.rename", json!({"object":ids["C5"],"name":"RenamedParent"}))]);
     let renamed =
-        f.ok("run", json!({"basis":revision(&ran),"steps":[{"command":"object.rename","on":[ids["Cube"]],"params":{"name":"SeenAgain"}}]})).await;
+        f.ok("run", json!({"basis":revision(&ran),"steps":[{"command":"object.set","params":{"ids":[ids["Cube"]],"name":"SeenAgain"}}]})).await;
     println!("premise_guards parent rename receipt: {}", renamed["others"]);
-
     f.shutdown().await;
 }
 
@@ -92,14 +91,20 @@ async fn another_writers_parent_move_reports_what_it_carries() {
 async fn two_hundred_equal_offsets_have_one_complete_footprint() {
     let f = Fixture::new(200);
     let (details, _) = f.inspect().await;
-    let ids = ids_by_name(&details);
-    let all: Vec<_> = (0..200).map(|i| ids[&format!("C{i}")]).collect();
-    let ran = f.ok("run", json!({"steps":[{"command":"object.translate","params":{"objects":all,"offset":[0,0,1]}}]})).await;
+    let ids = typed_ids_by_name(&details);
+    let all: Vec<String> = (0..200).map(|i| ids[&format!("C{i}")].clone()).collect();
+    // Every cube stands at its spot: each placed one metre up, in one write.
+    let steps: Vec<serde_json::Value> = all
+        .iter()
+        .enumerate()
+        .map(|(i, id)| json!({"command":"object.transform","params":{"ids":[id],"location":[spot(i)[0], spot(i)[1], 1.0]}}))
+        .collect();
+    let ran = f.ok("run", json!({"steps":steps})).await;
     let changes = &ran["changes"];
     let footprint = &changes["footprint"][0];
     assert_eq!(footprint["ids"].as_array().unwrap().len(), 200, "{changes}");
-    let actual: std::collections::BTreeSet<_> = footprint["ids"].as_array().unwrap().iter().map(|id| id.as_u64().unwrap()).collect();
-    assert_eq!(actual, all.iter().copied().collect(), "every moved id, exactly once");
+    let actual: std::collections::BTreeSet<String> = footprint["ids"].as_array().unwrap().iter().filter_map(id_text).collect();
+    assert_eq!(actual, all.iter().cloned().collect(), "every moved id, exactly once");
     assert_eq!(footprint["edits"], json!([{"field":"location.2","by":1}]));
     assert!(changes.get("truncated").is_none(), "{changes}");
     println!("premise_guards offset 200: {} bytes {}", changes.to_string().len(), changes);
@@ -204,25 +209,30 @@ async fn references_driver_variable_object_ids_are_premises() {
     }
 }
 
+/// light.studio aims at a point (no object premise) or at an object by its typed id (a premise: a
+/// colleague's move refuses it as `relocated`, a delete as `deleted`).
 #[tokio::test(flavor = "multi_thread")]
 async fn references_points_do_not_name_objects_but_scalar_references_do() {
     for form in ["point", "id", "deleted"] {
-        let f = Fixture::new(1);
+        // Cube last in the scene's list: removing it relocates no other object.
+        let mut doc = scene_doc(1);
+        kition_kit::KitDocument::execute(&mut doc, "object.order", json!({"object":"Cube","index":100})).unwrap();
+        let f = Fixture::from_bytes(&doc.save_package().unwrap(), Default::default());
         let (details, basis) = f.inspect().await;
-        let cube = ids_by_name(&details)["Cube"];
+        let cube = typed_ids_by_name(&details)["Cube"].clone();
         if form == "deleted" {
             f.colleague(&[("edit.delete", json!({"objects":[cube]}))]);
         } else {
             f.colleague(&[("object.translate", json!({"objects":[cube],"offset":[0,0,1]}))]);
         }
-        let target = if form == "point" { json!([cube, 0, 0]) } else { json!(cube) };
+        let target = if form == "point" { json!([number(&cube), 0, 0]) } else { json!(cube) };
         let call = json!({"basis":basis,"steps":[{"command":"light.studio","params":{"target":target}}]});
         if form == "point" {
             f.ok("run", call).await;
         } else {
             let before = std::fs::read(f.file()).unwrap();
             let refused = f.refused("run", call).await;
-            assert_conflict(&refused, &cube.to_string(), if form == "deleted" { "deleted" } else { "relocated" });
+            assert_conflict(&refused, &cube, if form == "deleted" { "deleted" } else { "relocated" });
             assert_eq!(std::fs::read(f.file()).unwrap(), before);
         }
         f.shutdown().await;

@@ -32,6 +32,11 @@ fn id_of(doc: &SceneDocument, name: &str) -> u64 {
     doc.inspect().unwrap()["objects"].as_array().unwrap().iter().find(|object| object["name"] == name).unwrap()["id"].as_u64().unwrap()
 }
 
+/// The object `name` by its typed id, as an agent names it.
+fn typed(doc: &SceneDocument, name: &str) -> String {
+    format!("object:{}", id_of(doc, name))
+}
+
 fn object<'a>(inspected: &'a Value, name: &str) -> &'a Value {
     inspected["objects"].as_array().unwrap().iter().find(|object| object["name"] == name).unwrap()
 }
@@ -126,35 +131,36 @@ fn a_frame_command_driven_by_at_time_keys_there_and_leaves_the_current_frame() {
 fn an_agents_command_given_its_objects_leaves_the_editor() {
     let mut doc = scene();
     let before = editor(&doc);
-    let copied = doc.execute_as("edit.duplicate", json!({ "objects": ["Left", "Right"], "offset": [0, 4, 0] }), &agent()).unwrap();
-    assert_eq!(copied["objects"].as_array().unwrap().len(), 2);
+    let copied =
+        doc.execute_as("edit.duplicate", json!({ "ids": [typed(&doc, "Left"), typed(&doc, "Right")], "delta": [0, 4, 0] }), &agent()).unwrap();
+    assert_eq!(copied["ids"].as_array().unwrap().len(), 2);
     assert_eq!(editor(&doc), before, "the agent's duplicate moved the selection");
-    assert!(doc.execute_as("edit.duplicate", json!({ "objects": ["Left", "Nowhere"] }), &agent()).is_err());
+    assert!(doc.execute_as("edit.duplicate", json!({ "ids": [typed(&doc, "Left"), "object:999999"] }), &agent()).is_err());
     assert_eq!(editor(&doc), before);
     // A person's duplicate selects the copies.
     let mine = doc.execute("edit.duplicate", json!({ "objects": "Left" })).unwrap();
     assert_eq!(doc.inspect().unwrap()["selection"]["objects"], mine["objects"]);
-    // Navigation keeps its effect for the agent too.
+    // Navigation keeps its effect (the editor's command, which Kition's tools keep from agents).
     doc.execute_as("select.objects", json!({ "objects": "Right" }), &agent()).unwrap();
     assert_eq!(doc.inspect().unwrap()["selection"]["active"], json!(id_of(&doc, "Right")));
 }
 
-/// An agent extrudes a face of `Left` in one step, naming the mesh and the face in `elements`, from
-/// object mode: the mesh gains the faces, and the mode, the selection and the edited elements are
-/// as they were.
+/// An agent extrudes a face of `Left` in one step, naming the mesh in `id` and the face in `faces`,
+/// from object mode: the mesh gains the faces, and the mode, the selection and the edited elements
+/// are as they were.
 #[test]
 fn an_edit_mode_operation_named_with_elements_runs_in_one_step() {
     let mut doc = scene();
     let before = editor(&doc);
     let faces = object(&doc.inspect().unwrap(), "Left")["mesh"]["faces"].as_u64().unwrap();
-    doc.execute_as("mesh.extrude", json!({ "elements": { "object": "Left", "faces": [0] }, "distance": 0.5 }), &agent()).unwrap();
+    doc.execute_as("mesh.extrude", json!({ "id": typed(&doc, "Left"), "faces": [0], "distance": 0.5 }), &agent()).unwrap();
     assert_eq!(editor(&doc), before);
     assert_eq!(object(&doc.inspect().unwrap(), "Left")["mesh"]["faces"].as_u64().unwrap(), faces + 4);
     // In the editor's own edit mode on another mesh, too.
     doc.execute("mode.set", json!({ "mode": "edit", "object": "Cube" })).unwrap();
     doc.execute("mesh.select", json!({ "vertices": [0, 1] })).unwrap();
     let editing = editor(&doc);
-    doc.execute_as("mesh.extrude", json!({ "elements": { "object": "Right", "faces": [2] } }), &agent()).unwrap();
+    doc.execute_as("mesh.extrude", json!({ "id": typed(&doc, "Right"), "faces": [2] }), &agent()).unwrap();
     assert_eq!(editor(&doc), editing);
     assert_eq!(object(&doc.inspect().unwrap(), "Right")["mesh"]["faces"].as_u64().unwrap(), faces + 4);
 }
@@ -165,32 +171,31 @@ fn an_edit_mode_operation_named_with_elements_runs_in_one_step() {
 fn elements_the_mesh_lacks_are_refused() {
     let mut doc = scene();
     let (before, scene_before) = (editor(&doc), doc.inspect().unwrap());
-    for (elements, says) in [
-        (json!({ "object": "Left", "faces": [99] }), "faces 0 to 5"),
-        (json!({ "object": "Left", "vertices": [8] }), "vertices 0 to 7"),
-        (json!({ "object": "Light", "faces": [0] }), "not a mesh"),
-        (json!({ "object": "Nowhere" }), "no object named Nowhere"),
-        (json!({ "faces": [0] }), "`elements.object`"),
+    let (left, light) = (typed(&doc, "Left"), typed(&doc, "Light"));
+    for (params, says) in [
+        (json!({ "id": left, "faces": [99] }), "faces 0 to 5"),
+        (json!({ "id": left, "vertices": [8] }), "vertices 0 to 7"),
+        (json!({ "id": light, "faces": [0] }), "not a mesh"),
+        (json!({ "id": "object:999999" }), "no object"),
+        (json!({ "faces": [0] }), "`id` is required"),
     ] {
-        let error = doc.execute_as("mesh.extrude", json!({ "elements": elements }), &agent()).unwrap_err();
-        assert!(error.contains(says), "{elements}: {error}");
+        let error = doc.execute_as("mesh.extrude", params.clone(), &agent()).unwrap_err();
+        assert!(error.contains(says), "{params}: {error}");
         assert_eq!(editor(&doc), before);
     }
     assert_eq!(doc.inspect().unwrap(), scene_before, "a refused step changed the scene");
 }
 
-/// The run an agent makes of a mode command (enter edit mode, select, extrude) is put back by the
-/// host after the run, also when a later step fails: mode, element selection and object selection
-/// are as they were.
+/// A run of an agent's (an extrude, then a step that fails) is put back by the host: mode, element
+/// selection and object selection are as they were.
 #[test]
 fn an_edit_mode_run_is_put_back_when_a_later_step_fails() {
     let mut doc = scene();
     let before = editor(&doc);
     let saved = doc.editor_state();
-    doc.execute_as("mode.set", json!({ "mode": "edit", "object": "Left" }), &agent()).unwrap();
-    doc.execute_as("mesh.select", json!({ "faces": [1] }), &agent()).unwrap();
-    doc.execute_as("mesh.extrude", json!({ "distance": 0.25 }), &agent()).unwrap();
-    assert!(doc.execute_as("mesh.select", json!({ "vertices": [9_999] }), &agent()).is_err());
+    let left = typed(&doc, "Left");
+    doc.execute_as("mesh.extrude", json!({ "id": left, "faces": [1], "distance": 0.25 }), &agent()).unwrap();
+    assert!(doc.execute_as("mesh.extrude", json!({ "id": left, "vertices": [9_999] }), &agent()).is_err());
     doc.restore_editor_state(&saved).unwrap();
     assert_eq!(editor(&doc), before);
     assert_eq!(doc.editor_state(), saved);
@@ -203,7 +208,7 @@ fn restoring_drops_what_the_run_deleted() {
     doc.execute("select.objects", json!({ "objects": ["Left", "Right"] })).unwrap();
     let right = id_of(&doc, "Right");
     let saved = doc.editor_state();
-    doc.execute_as("edit.delete", json!({ "objects": "Left" }), &agent()).unwrap();
+    doc.execute_as("edit.delete", json!({ "ids": [typed(&doc, "Left")] }), &agent()).unwrap();
     doc.restore_editor_state(&saved).unwrap();
     let inspected = doc.inspect().unwrap();
     assert_eq!(inspected["selection"]["objects"], json!([right]));

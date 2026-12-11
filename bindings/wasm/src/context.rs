@@ -208,32 +208,20 @@ impl SceneDocument {
     pub(crate) fn set_call_context(&mut self, context: &CallContext) -> Result<(), String> {
         if let Some(part) = &context.part {
             return Err(format!(
-                "invalid-params: `part` is {part}: a 3D scene has no parts (no slides, pages or sequences); name the objects a step acts on with `on` and its time with `at.time`"
+                "invalid-params: `part` is {part}: a 3D scene has no parts (no slides, pages or sequences); a command names its objects in its own `id` or `ids`"
             ));
         }
-        let mut on: Vec<Id> = Vec::new();
-        for given in &context.on {
-            let id = params::resolve(&self.scene, given).map_err(|reason| {
-                let reason = reason.split_once(": ").map_or(reason.as_str(), |(_, reason)| reason).to_owned();
-                format!(
-                    "invalid-params: `on` holds {given}: {reason}; give an object's `id` or `name` as scene_inspect lists them ({})",
-                    object_list(&self.scene)
-                )
-            })?;
-            on.retain(|other| *other != id);
-            on.push(id);
+        // An agent names what a command acts on in the command (`id`, `ids`, as scene_inspect
+        // reads them) and when in its `frame`: a step's `on` and `at.time` name nothing here.
+        if !context.on.is_empty() {
+            return Err(format!(
+                "invalid-params: `on` names nothing in a scene: give the command the objects in its own `ids` (or `id`), as scene_inspect reads them ({})",
+                object_list(&self.scene)
+            ));
         }
-        let frame = context.time.map(|time| crate::render::frame_at_time(&self.scene, time, "at.time")).transpose()?;
-        if !on.is_empty() {
-            self.session.editor.active = on.last().copied();
-            self.session.editor.selected = on;
+        if context.time.is_some() {
+            return Err("invalid-params: `at.time` names nothing in a scene: a command that keys or moves over time takes its own `frame` (a whole frame), and a preview its `target.frame`".into());
         }
-        if let Some(frame) = frame
-            && frame != self.scene.animation.timeline.frame
-        {
-            self.scene.go_to_frame(frame as f32);
-        }
-        self.repaint();
         Ok(())
     }
 }
@@ -274,7 +262,7 @@ pub(crate) fn unresolved(scene: &Scene, state: &CallState) -> Option<String> {
 
 /// The scene's objects as `Name (id)`, the first twelve.
 fn object_list(scene: &Scene) -> String {
-    let mut names: Vec<String> = scene.objects.iter().take(12).map(|object| format!("{} ({})", object.name, object.id)).collect();
+    let mut names: Vec<String> = scene.objects.iter().take(12).map(|object| format!("{} (object:{})", object.name, object.id)).collect();
     if scene.objects.len() > 12 {
         names.push(format!("and {} more", scene.objects.len() - 12));
     }

@@ -509,23 +509,27 @@ impl SceneDocument {
 
     /// [`render_png_at`](Self::render_png_at) at `scale` times the scene's render size (`file.export`'s
     /// `scale`); refused when a side would pass the largest render size.
-    pub fn render_png_scaled(&self, samples: u32, frame: Option<f32>, scale: f32) -> Result<Vec<u8>, String> {
-        if (scale - 1.0).abs() < f32::EPSILON {
+    pub fn render_png_scaled(&self, samples: u32, frame: Option<f32>, scale: f32, camera: Option<Id>) -> Result<Vec<u8>, String> {
+        if (scale - 1.0).abs() < f32::EPSILON && camera.is_none() {
             return self.render_png_at(samples, frame);
         }
-        let scene = self.render_scene_at(frame, scale)?;
+        let scene = self.render_scene_at(frame, scale, camera)?;
         crate::commands_compositor::camera_png(self, &scene, samples)
     }
 
     /// The scene as a render draws it: posed at `frame` (the current frame when `None`), with its
     /// particles' instances, at `scale` times the render size; refused when a side would pass the
     /// largest render size.
-    pub fn render_scene_at(&self, frame: Option<f32>, scale: f32) -> Result<kition_scene_model::Scene, String> {
-        let posed = match frame {
+    pub fn render_scene_at(&self, frame: Option<f32>, scale: f32, camera: Option<Id>) -> Result<kition_scene_model::Scene, String> {
+        let mut posed = match frame {
             Some(frame) if frame.is_finite() => self.scene.at_frame(frame),
             Some(_) => return Err(bad("the frame is not a number")),
             None => self.scene.clone(),
         };
+        // Another camera than the scene's active one, for this picture only.
+        if let Some(camera) = camera {
+            posed.camera = Some(camera);
+        }
         let mut scene = crate::commands_particles::render_scene(self, posed);
         if (scale - 1.0).abs() < f32::EPSILON {
             return Ok(scene);

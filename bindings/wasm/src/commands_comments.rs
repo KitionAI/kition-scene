@@ -1,56 +1,124 @@
-//! Comment threads (KitCommon CM-C; `kition_scene_kdm::comments`): `comment.list`, `comment.add`,
-//! `comment.reply`, `comment.edit`, `comment.resolve`, `comment.move` and `comment.delete`. A thread
-//! is on objects (their records' ids) or on the scene itself. Each write is one transaction of its
-//! caller, written as them and dated by the clock unless `created` says otherwise, and one undo
-//! step of their scope; it writes only threads, so the scene the view shows stays as it is.
+//! Comment threads (KitCommon CM-C) through the SDK's one implementation (`kition_kit::comments`):
+//! `comment.list`, `comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`,
+//! `comment.move` and `comment.delete`, with the ids, answers, author and time the SDK gives every
+//! kit. The scene gives only its anchor ([`SceneAnchors`]): a thread is on objects or on the scene
+//! itself. Each write is one transaction of its caller and one undo step of their scope; it writes
+//! only threads, so the scene the view shows stays as it is.
+
+use std::collections::BTreeMap;
 
 use kition_kit::KitCommand;
-use kition_kit::kdm::{OriginKind, UndoScope};
-use kition_scene_kdm::comments;
+use kition_kit::comments::{self, Anchors, Caller};
+use kition_kit::kdm::comment::CommentAnchor;
+use kition_kit::kdm::{ObjectId, OriginKind, Tx, UndoScope};
+use kition_kit::session::{KitError, Result};
+use kition_scene_model::Id;
 use serde_json::{Value, json};
 
 use crate::SceneDocument;
-use crate::params::schema as s;
 
-const ANCHOR: &str = "Where the thread is: { ids: [object id, ...], label? } on objects (the ids of their records, as presence and comment.list give them), or { page: \"scene\", label? } on the whole scene";
+/// The most objects one anchor names.
+const MAX_ANCHOR_IDS: usize = 100;
+/// The longest anchor label, in characters.
+const MAX_LABEL: usize = 200;
 
-fn schema(id: &str) -> Value {
-    let thread = || ("id", s::required(s::string("The thread's id (comment.list)")));
-    let body = || ("body", s::required(s::string("The comment's text")));
-    let anchor = |required: bool| {
-        let anchor = json!({ "type": "json", "description": ANCHOR });
-        ("anchor", if required { s::required(anchor) } else { anchor })
-    };
-    let written = || {
-        vec![
-            ("author", s::string("Who writes it: the caller (only the page's own person names themselves)")),
-            ("name", s::string("The author's display name")),
-            ("created", s::string("When, ISO 8601 UTC; now when left out")),
-        ]
-    };
-    s::of(match id {
-        "comment.list" => vec![
-            ("resolved", s::boolean("Only resolved (true) or open (false) threads")),
-            ("author", s::string("Only threads with a comment by this principal")),
-        ],
-        "comment.add" => [vec![anchor(true), body()], written()].concat(),
-        "comment.reply" => [vec![thread(), body()], written()].concat(),
-        "comment.edit" => {
-            vec![thread(), ("comment", s::required(s::string("The comment's id"))), body(), ("author", s::string("Who edits it: its author"))]
-        }
-        "comment.resolve" => vec![thread(), ("resolved", s::boolean("Resolved (true, when left out) or open again"))],
-        "comment.move" => vec![thread(), anchor(true)],
-        "comment.delete" => vec![
-            thread(),
-            ("comment", s::string("One comment of the thread; the whole thread when left out")),
-            ("author", s::string("Who deletes the comment: its author")),
-        ],
-        _ => vec![],
-    })
+/// Where a thread may be on a scene: on objects, `{ ids: ["object:<n>", ...], label? }`, pinned
+/// at the first object's origin so it follows it; or on the whole scene, `{ page: "scene", label? }`.
+/// Stored as the shared `kdm.CommentAnchor`, its `ids` the objects' records. An agent names the
+/// objects by their typed ids; the editor (the person) may also give the records' ids, as its
+/// presence reads them.
+pub(crate) struct SceneAnchors {
+    /// Each object's record, by the object's id.
+    objects: BTreeMap<Id, ObjectId>,
+    agent: bool,
 }
 
+impl SceneAnchors {
+    pub(crate) fn of(doc: &SceneDocument) -> Self {
+        Self { objects: kition_scene_kdm::read::object_ids(doc.replica.replica()), agent: crate::agent::is_agent(doc) }
+    }
+
+    /// The object id (`object:<n>`) of a record, as an agent reads it.
+    fn typed(&self, record: &str) -> Option<String> {
+        self.objects.iter().find(|(_, id)| id.as_str() == record).map(|(key, _)| format!("object:{key}"))
+    }
+}
+
+fn invalid(message: impl std::fmt::Display) -> KitError {
+    KitError::new(format!("invalid-params: {message}"))
+}
+
+const FORM: &str = "{ ids: [\"object:<n>\", ...], label? } on objects, or { page: \"scene\", label? } on the whole scene";
+
+impl Anchors for SceneAnchors {
+    fn schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "additionalProperties": false,
+            "description": format!("Where the thread is: {FORM}"),
+            "properties": {
+                "ids": { "type": "array", "items": { "type": "string" }, "description": "The objects it is about, by id (\"object:<n>\"); it is pinned at the first one" },
+                "page": { "type": "string", "enum": ["scene"], "description": "\"scene\": about the whole scene" },
+                "label": { "type": "string", "description": "A short label for the place" }
+            }
+        })
+    }
+
+    fn notation(&self) -> String {
+        "{ ids?: [\"object:<n>\", ...], page?: \"scene\", label?: string }".to_owned()
+    }
+
+    fn check(&self, tx: &Tx<'_>, value: &Value) -> Result<CommentAnchor> {
+        let Value::Object(fields) = value else { return Err(invalid(format!("`anchor` is {value}: {FORM}"))) };
+        if let Some(key) = fields.keys().find(|key| !matches!(key.as_str(), "ids" | "page" | "label")) {
+            return Err(invalid(format!("`anchor.{key}` is no part of a scene's anchor: {FORM}")));
+        }
+        let is_object = |id: &ObjectId| tx.exists(id) && tx.object_type(id).ok().as_deref() == Some("Object");
+        let mut ids: Vec<String> = Vec::new();
+        match fields.get("ids") {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(items)) if items.len() <= MAX_ANCHOR_IDS => {
+                for item in items {
+                    let text = item.as_str().unwrap_or_default();
+                    let record = match crate::agent::untyped(text).filter(|_| text.starts_with("object:")) {
+                        Some(key) => {
+                            self.objects.get(&key).cloned().ok_or_else(|| KitError::new(format!("not-found: the scene has no object {text}")))?
+                        }
+                        None if !self.agent && is_object(&ObjectId::from_string(text)) => ObjectId::from_string(text),
+                        None if !self.agent => return Err(KitError::new(format!("not-found: the scene has no object {text}"))),
+                        None => {
+                            return Err(invalid(format!(
+                                "`anchor.ids` holds {item}: an object's id as scene_inspect reads it, \"object:<n>\"; {FORM}"
+                            )));
+                        }
+                    };
+                    if !ids.iter().any(|known| known == record.as_str()) {
+                        ids.push(record.as_str().to_owned());
+                    }
+                }
+            }
+            Some(_) => return Err(invalid(format!("`anchor.ids` is a list of at most {MAX_ANCHOR_IDS} object ids: {FORM}"))),
+        }
+        let root = kition_scene_kdm::root_id();
+        let page = match fields.get("page") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(page)) if page == root.as_str() => Some(page.clone()),
+            Some(other) => return Err(invalid(format!("`anchor.page` is {other}: the scene is \"{}\"; {FORM}", root.as_str()))),
+        };
+        if ids.is_empty() && page.is_none() {
+            return Err(invalid(format!("`anchor` names no object and not the scene: {FORM}")));
+        }
+        let label = match fields.get("label") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(label)) if label.chars().count() <= MAX_LABEL => Some(label.clone()).filter(|label| !label.trim().is_empty()),
+            Some(other) => return Err(invalid(format!("`anchor.label` is {other}: text of at most {MAX_LABEL} characters"))),
+        };
+        Ok(CommentAnchor { ids, page, label, ..CommentAnchor::default() })
+    }
+}
+
+/// The undo step each write makes, by its title.
 const TITLES: &[(&str, &str)] = &[
-    ("comment.list", "List Comments"),
     ("comment.add", "Add Comment"),
     ("comment.reply", "Reply to Comment"),
     ("comment.edit", "Edit Comment"),
@@ -59,67 +127,84 @@ const TITLES: &[(&str, &str)] = &[
     ("comment.delete", "Delete Comment"),
 ];
 
-pub fn catalogue(_doc: &SceneDocument) -> Vec<KitCommand> {
-    TITLES
-        .iter()
-        .map(|(id, title)| KitCommand {
-            id: (*id).into(),
-            title: (*title).into(),
-            schema: Some(schema(id)),
-            mutates: *id != "comment.list",
-            enabled: true,
-            ..Default::default()
-        })
-        .collect()
+pub fn catalogue(doc: &SceneDocument) -> Vec<KitCommand> {
+    let mut commands = comments::commands(&SceneAnchors::of(doc));
+    // A thread whose objects are gone says so (KitCommon CM-C4).
+    for command in commands.iter_mut().filter(|command| command.id == "comment.list") {
+        if let Some(members) = command
+            .output_schema
+            .as_mut()
+            .and_then(|schema| schema.pointer_mut("/properties/threads/items/properties"))
+            .and_then(Value::as_object_mut)
+        {
+            members.insert(
+                "orphaned".into(),
+                json!({ "type": "boolean", "description": "True when every object the thread is on is gone from the scene (a thread on the scene never is)." }),
+            );
+        }
+        command.description.push_str(" A thread whose objects are all gone is `orphaned`.");
+    }
+    commands
 }
 
 pub fn execute(doc: &mut SceneDocument, command: &str, params: &Value) -> Option<Result<Value, String>> {
-    if !TITLES.iter().any(|(id, _)| *id == command) {
+    if !comments::COMMANDS.contains(&command) {
         return None;
     }
     Some(if command == "comment.list" { list(doc, params) } else { write(doc, command, params) })
 }
 
-/// `comment.list { resolved?, author? }` → `{ threads }`, oldest first.
-fn list(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
-    let resolved = match params.get("resolved") {
-        None | Some(Value::Null) => None,
-        Some(Value::Bool(flag)) => Some(*flag),
-        Some(_) => return Err("invalid-params: `resolved` must be true or false".into()),
-    };
-    let author = match params.get("author") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(author)) => Some(author.as_str()),
-        Some(_) => return Err("invalid-params: `author` must be a string".into()),
-    };
-    let mut all = comments::list(doc.replica.replica())?;
-    if let Some(Value::Array(threads)) = all.get_mut("threads") {
-        threads.retain(|thread| {
-            resolved.is_none_or(|wanted| thread["resolved"].as_bool().unwrap_or(false) == wanted)
-                && author.is_none_or(|author| thread["comments"].as_array().is_some_and(|list| list.iter().any(|c| c["author"] == author)))
-        });
+/// `comment.list { resolved?, author? }` → `{ threads }`, oldest first; an agent reads an anchor's
+/// objects by their typed ids, as it wrote them.
+fn list(doc: &SceneDocument, params: &Value) -> std::result::Result<Value, String> {
+    let mut answer = comments::list(doc.replica.replica(), params).map_err(|error| error.to_string())?;
+    // A thread whose objects are all gone (and that is not on the scene) is `orphaned`.
+    let replica = doc.replica.replica();
+    let alive = |id: &str| replica.exists(&ObjectId::from_string(id));
+    for thread in answer.get_mut("threads").and_then(Value::as_array_mut).into_iter().flatten() {
+        let anchor = thread.get("anchor");
+        let on_objects =
+            anchor.and_then(|anchor| anchor.get("ids")).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).any(alive);
+        let on_scene = anchor.and_then(|anchor| anchor.get("page")).and_then(Value::as_str).is_some_and(alive);
+        if let Some(fields) = thread.as_object_mut() {
+            fields.insert("orphaned".into(), Value::Bool(!on_objects && !on_scene));
+        }
     }
-    Ok(all)
+    if crate::agent::is_agent(doc) {
+        let anchors = SceneAnchors::of(doc);
+        for thread in answer.get_mut("threads").and_then(Value::as_array_mut).into_iter().flatten() {
+            if let Some(ids) = thread.get_mut("anchor").and_then(|anchor| anchor.get_mut("ids")).and_then(Value::as_array_mut) {
+                for id in ids.iter_mut() {
+                    if let Some(typed) = id.as_str().and_then(|record| anchors.typed(record)) {
+                        *id = Value::String(typed);
+                    }
+                }
+            }
+        }
+    }
+    Ok(answer)
 }
 
 /// A comment write: one transaction of the caller, and one undo step of their scope.
-fn write(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, String> {
-    let now = crate::clock::now();
+fn write(doc: &mut SceneDocument, command: &str, params: &Value) -> std::result::Result<Value, String> {
     let origin = doc.origin.clone();
-    // The page's own person (the host passes who they are as `author`).
-    let local = origin.kind == OriginKind::Person && origin.principal == crate::person().principal;
-    let caller = comments::Caller { principal: &origin.principal, local, now: &now };
-    let title = TITLES.iter().find(|(id, _)| *id == command).map_or(command, |(_, title)| *title);
-    let labelled = origin.clone().with_label(title);
+    let mut caller = Caller::of(&origin);
+    caller.now = crate::clock::now();
+    // The page's own person names themselves (`author`); every other person is written as who
+    // they are.
+    caller.person = origin.kind == OriginKind::Person && origin.principal == crate::person().principal;
+    let anchors = SceneAnchors::of(doc);
+    let title = TITLES.iter().find(|(id, _)| *id == command).map_or(command, |(_, title)| *title).to_owned();
+    let labelled = origin.clone().with_label(title.clone());
     let version = doc.replica.version();
-    let answer = doc.replica.record(&labelled, |tx| Ok(comments::write(tx, command, params, &caller)?)).map_err(|error| {
+    let answer = doc.replica.record(&labelled, |tx| comments::write(tx, command, params, &caller, &anchors)).map_err(|error| {
         let text = error.to_string();
-        if text.starts_with("not-found") { text } else { format!("invalid-params: {text}") }
+        if text.starts_with("not-found") || text.starts_with("invalid-params") { text } else { format!("invalid-params: {text}") }
     })?;
     if doc.replica.version() != version {
         if let Some(scope) = UndoScope::of(origin.kind) {
             let (depth, grouped) = (doc.replica.undo_depth(scope), doc.replica.in_undo_group());
-            doc.history.record(scope, title, crate::rests::Touched::default(), depth, grouped);
+            doc.history.record(scope, &title, crate::rests::Touched::default(), depth, grouped);
         }
         doc.content += 1;
         doc.revision += 1;

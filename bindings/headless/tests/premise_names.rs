@@ -67,20 +67,19 @@ async fn scalar_names_in_point_or_object_unions_are_guarded() {
 async fn a_parent_rename_carries_no_world_transforms() {
     for outside in [false, true] {
         let mut doc = scene_doc(3);
-        let names = ids_by_name(&doc.inspect().unwrap());
-        let parent = names["C1"];
+        let names = typed_ids_by_name(&doc.inspect().unwrap());
+        let parent = names["C1"].clone();
         doc.execute("object.parent", json!({"objects":[names["C0"]],"parent":parent})).unwrap();
         let f = Fixture::from_bytes(&doc.save_package().unwrap(), Default::default());
         let (_, basis) = f.inspect().await;
-        let params = json!({"object":parent,"name":"Renamed"});
         if outside {
-            f.colleague(&[("object.rename", params)]);
+            f.colleague(&[("object.rename", json!({"object":parent,"name":"Renamed"}))]);
         } else {
-            let renamed = f.call_by("other", "run", json!({"steps":[{"command":"object.rename","params":params}]})).await;
-            assert!(entry(&renamed["changes"]["changed"], &parent.to_string()).get("carries").is_none(), "{renamed}");
+            let renamed = f.call_by("other", "run", json!({"steps":[{"command":"object.set","params":{"ids":[parent],"name":"Renamed"}}]})).await;
+            assert!(entry(&renamed["changes"]["changed"], &parent).get("carries").is_none(), "{renamed}");
         }
-        let ran = f.ok("run", json!({"basis":basis,"steps":[{"command":"object.hide","on":[names["C2"]]}]})).await;
-        assert!(entry(&ran["others"]["changed"], &parent.to_string()).get("carries").is_none(), "{ran}");
+        let ran = f.ok("run", json!({"basis":basis,"steps":[{"command":"object.set","params":{"ids":[names["C2"]],"hidden":true}}]})).await;
+        assert!(entry(&ran["others"]["changed"], &parent).get("carries").is_none(), "{ran}");
         f.shutdown().await;
     }
 }

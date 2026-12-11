@@ -6,8 +6,13 @@ use kition_kit::diagnostics::{Diagnostic, Severity, Target};
 use kition_scene_model::{Mesh, ObjectData, Scene, ops};
 use serde_json::json;
 
+/// A diagnostic about object `id`, named by its typed id as every read gives it.
 fn on(id: u32) -> Target {
-    Target { object_id: Some(id.into()), ..Default::default() }
+    Target { object_id: Some(format!("object:{id}").into()), ..Default::default() }
+}
+
+fn id(id: u32) -> serde_json::Value {
+    crate::agent::typed_as(crate::agent::Kind::Object, id)
 }
 
 /// The signed volume of a mesh (positive when its faces point outwards).
@@ -37,7 +42,7 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
                     format!("{} has a scale of zero on an axis, so it is flat or invisible", object.name),
                 )
                 .on(on(object.id))
-                .fix("object.transform", Some(json!({ "objects": object.id, "scale": [1, 1, 1] }))),
+                .fix("object.transform", Some(json!({ "ids": [id(object.id)], "scale": [1, 1, 1] }))),
             );
         }
         if let Some(error) = kition_scene_model::modifiers::nodes_error(object, scene) {
@@ -78,7 +83,7 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
                     format!("{}'s faces point inwards, so it shades and exports inside out", object.name),
                 )
                 .on(on(object.id))
-                .fix("mesh.recalculateNormals", Some(json!({ "objects": object.id }))),
+                .fix("mesh.recalculateNormals", Some(json!({ "ids": [id(object.id)] }))),
             );
         } else if closed {
             let mut oriented = mesh.clone();
@@ -91,7 +96,7 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
                         format!("Some of {}'s faces point the other way from their neighbours", object.name),
                     )
                     .on(on(object.id))
-                    .fix("mesh.recalculateNormals", Some(json!({ "objects": object.id }))),
+                    .fix("mesh.recalculateNormals", Some(json!({ "ids": [id(object.id)] }))),
                 );
             }
         }
@@ -100,7 +105,7 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
     match scene.camera {
         None if !visible_meshes.is_empty() => warnings.push(
             Diagnostic::new("scene.noCamera", Severity::Warning, "The scene has no camera, so it cannot be rendered")
-                .fix("object.addCamera", Some(json!({ "location": [7.36, -6.93, 4.96], "rotation": [63.6, 0, 46.7] }))),
+                .fix("camera.add", Some(json!({ "location": [7.36, -6.93, 4.96], "rotation": [63.6, 0, 46.7] }))),
         ),
         Some(camera) => {
             if let Some(view) = kition_scene_raster::view::camera_view(scene, camera) {
@@ -116,7 +121,7 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
                                 format!("{} is outside the camera's view, so renders will not show it", object.name),
                             )
                             .on(on(object.id))
-                            .fix("object.lookAt", Some(json!({ "object": camera, "target": world.transform_point3(Vec3::ZERO).to_array() }))),
+                            .fix("object.lookAt", Some(json!({ "id": id(camera), "target": world.transform_point3(Vec3::ZERO).to_array() }))),
                         );
                     }
                 }
@@ -128,7 +133,7 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
     if !lights && !visible_meshes.is_empty() && scene.world.strength * scene.world.color.max_element() < 0.2 {
         warnings.push(
             Diagnostic::new("scene.noLight", Severity::Warning, "Nothing lights the scene, so renders come out dark")
-                .fix("object.addLight", Some(json!({ "lightKind": "sun", "rotation": [40, 0, 30] }))),
+                .fix("light.add", Some(json!({ "lightKind": "sun", "rotation": [40, 0, 30] }))),
         );
     }
     for object in &scene.objects {
@@ -141,7 +146,7 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
                     format!("{} has an image material but no texture coordinates, so the image shows as one colour", object.name),
                 )
                 .on(on(object.id))
-                .fix("uv.smartProject", Some(json!({ "objects": object.id }))),
+                .fix("uv.smartProject", Some(json!({ "ids": [id(object.id)] }))),
             );
         }
     }
@@ -149,7 +154,7 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
         if !scene.objects.iter().any(|object| object.material == Some(material.id)) {
             notes.push(
                 Diagnostic::new("scene.unusedMaterial", Severity::Info, format!("Material {} is not used by any object", material.name))
-                    .fix("material.delete", Some(json!({ "material": material.id }))),
+                    .fix("material.delete", Some(json!({ "id": crate::agent::typed_as(crate::agent::Kind::Material, material.id) }))),
             );
         }
     }

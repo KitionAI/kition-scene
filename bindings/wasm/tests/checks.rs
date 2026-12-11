@@ -84,8 +84,8 @@ fn edit_delete_offers_its_objects() {
     let doc = SceneDocument::create("Scene.kscene", 64, 64).unwrap();
     let delete = doc.commands().into_iter().find(|command| command.id == "edit.delete").unwrap();
     let schema = delete.schema.unwrap();
-    assert!(schema.get("objects").is_some(), "{schema}");
+    assert!(schema.get("ids").is_some(), "{schema}");
     let material_delete = doc.commands().into_iter().find(|command| command.id == "material.delete").unwrap();
     let schema = material_delete.schema.unwrap();
-    assert!(schema.get("material").is_some() && schema.get("force").is_some(), "{schema}");
+    assert!(schema.get("id").is_some() && schema.get("force").is_some(), "{schema}");
 }

@@ -162,7 +162,7 @@
         }
       },
       "label": "name",
-      "toolId": { "field": "key" },
+      "toolId": { "field": "key", "prefix": "object:" },
       "derived": {
         "topology": { "description": "the mesh's vertex and face counts and a hash of its faces: element indexes stay valid while it is unchanged" },
         "bounds": { "description": "the mesh's local bounds, [[min x, y, z], [max x, y, z]]" }
@@ -371,7 +371,7 @@
         }
       },
       "label": "name",
-      "toolId": { "field": "key" },
+      "toolId": { "field": "key", "prefix": "material:" },
       "fields": {
         "key": { "kind": "integer", "optional": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
         "name": { "kind": "string" },
@@ -414,7 +414,9 @@
       }
     },
     "Modifier": {
+      "toolId": { "field": "key", "prefix": "modifier:" },
       "fields": {
+        "key": { "kind": "integer", "optional": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
         "name": { "kind": "string" },
         "data": { "kind": "json", "type": "ModifierData" }
       }
@@ -478,7 +480,7 @@
         }
       },
       "label": "name",
-      "toolId": { "field": "key" },
+      "toolId": { "field": "key", "prefix": "nodeGroup:" },
       "fields": {
         "key": { "kind": "integer", "optional": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
         "name": { "kind": "string" },
@@ -503,7 +505,7 @@
       "batchOps": {
         "set.location": { "direct": true }
       },
-      "toolId": { "field": "key" },
+      "toolId": { "field": "key", "prefix": "node:" },
       "fields": {
         "key": { "kind": "integer", "optional": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
         "kind": { "kind": "string" },

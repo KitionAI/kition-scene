@@ -239,9 +239,25 @@ impl SceneDocument {
         // A comment thread is its own object, leased with the comment permission; a new thread
         // takes no lease (a fresh record), and the list reads.
         if command.starts_with("comment.") {
-            return Ok(match params.get("id").and_then(Value::as_str) {
-                Some(thread) if command != "comment.add" && command != "comment.list" => json!([{"type":"object","page":COMMENTS,"id":thread}]),
-                _ => json!([]),
+            // `thread:<record>` names the thread; `comment:<record>` one of its comments, leased by
+            // its thread.
+            let id = params.get("id").and_then(Value::as_str).filter(|_| command != "comment.add" && command != "comment.list");
+            let thread = id.and_then(|id| match id.split_once(':') {
+                Some(("thread", record)) => Some(record.to_owned()),
+                Some(("comment", record)) => {
+                    let replica = self.replica.replica();
+                    let comment = kition_kit::kdm::ObjectId::from_string(record);
+                    replica
+                        .objects_of_type(kition_kit::kdm::comment::COMMENT_THREAD_TYPE)
+                        .into_iter()
+                        .find(|thread| replica.list(thread, "comments").unwrap_or_default().contains(&comment))
+                        .map(|thread| thread.as_str().to_owned())
+                }
+                _ => None,
+            });
+            return Ok(match thread {
+                Some(thread) => json!([{"type":"object","page":COMMENTS,"id":thread}]),
+                None => json!([]),
             });
         }
         // Moving in the outliner and parenting name their objects themselves, whatever the mode:

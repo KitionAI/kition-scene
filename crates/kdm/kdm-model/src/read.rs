@@ -291,6 +291,8 @@ pub fn read_scene(replica: &Replica, blobs: &dyn BlobSource, meshes: &mut MeshCa
         .map(|object| object.id)
         .chain(scene.materials.iter().map(|material| material.id))
         .chain(crate::nodes::ids(&scene))
+        // Modifiers' keys are in the same id space.
+        .chain(scene.objects.iter().flat_map(|object| object.modifiers.iter().filter_map(|modifier| modifier.key)))
         .max()
         .unwrap_or(0);
     scene.next_id = highest.saturating_add(1).max(1);

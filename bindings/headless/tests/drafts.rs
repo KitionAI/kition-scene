@@ -47,8 +47,21 @@ impl Drafts {
     }
 
     /// Moves object `id` up by `dz` metres in the agent's draft.
-    async fn raise_in_draft(&self, id: u64, dz: f64) -> Value {
-        self.ok("run", json!({ "draft": true, "steps": [{ "command": "object.translate", "on": [id], "params": { "offset": [0, 0, dz] } }] })).await
+    /// Raises object `id` by `dz` in the draft: object.transform to where the draft has it, `dz`
+    /// higher.
+    async fn raise_in_draft(&self, id: &str, dz: f64) -> Value {
+        // The draft as it is, or the file when there is no draft yet.
+        let mut input = json!({ "draft": true, "path": FILE });
+        let seen = match tools::call_as(&self.kits, "scene_inspect", &input, CallOptions::default(), ME).await {
+            Some(Ok(output)) => output.output,
+            _ => {
+                input["draft"] = json!(false);
+                self.ok("inspect", input).await
+            }
+        };
+        let at = seen["details"]["objects"].as_array().unwrap().iter().find(|object| object["id"] == id).unwrap()["location"].clone();
+        let location = json!([at[0].as_f64().unwrap(), at[1].as_f64().unwrap(), at[2].as_f64().unwrap() + dz]);
+        self.ok("run", json!({ "draft": true, "steps": [{ "command": "object.transform", "params": { "ids": [id], "location": location } }] })).await
     }
 
     async fn compare(&self) -> Value {
@@ -76,11 +89,11 @@ fn the_kit_offers_the_draft_tools() {
 async fn a_draft_forks_compares_merges_and_discards_through_the_headless_kit() {
     let f = Drafts::new(2);
     let seen = f.ok("inspect", json!({})).await;
-    let c0 = ids_by_name(&seen["details"])["C0"];
+    let c0 = typed_ids_by_name(&seen["details"])["C0"].clone();
     let original = std::fs::read(f.file()).unwrap();
 
     // The agent's edit goes to its draft, a replica the headless kit forked; the file is as it was.
-    let ran = f.raise_in_draft(c0, 1.0).await;
+    let ran = f.raise_in_draft(&c0, 1.0).await;
     assert_eq!(ran["draft"], true, "{ran}");
     assert_eq!(std::fs::read(f.file()).unwrap(), original, "a draft leaves the file as it is");
     let listed = drafts::list(&f.workspace);
@@ -96,7 +109,7 @@ async fn a_draft_forks_compares_merges_and_discards_through_the_headless_kit() {
     assert_eq!(compared["mode"], "replica", "{compared}");
     assert_eq!(compared["stale"], false, "{compared}");
     assert!(compared.get("diffUnavailable").is_none(), "{compared}");
-    assert_eq!(ids(&compared["diff"]["changed"]), [c0.to_string()], "{compared}");
+    assert_eq!(ids(&compared["diff"]["changed"]), std::slice::from_ref(&c0), "{compared}");
     for list in ["created", "deleted"] {
         assert!(compared["diff"][list].as_array().is_none_or(Vec::is_empty), "{list}: {compared}");
     }
@@ -112,20 +125,20 @@ async fn a_draft_forks_compares_merges_and_discards_through_the_headless_kit() {
     assert_eq!(f.compare().await["state"], "ready");
     let merged = drafts::merge(&f.kits, FILE, false).await.unwrap_or_else(|error| panic!("merge: {}", error.message));
     assert_eq!(merged["merged"], true, "{merged}");
-    assert_eq!(height(&object_on_disk(&f.file(), c0).unwrap()), 1.0, "the merged file holds the draft's move");
+    assert_eq!(height(&typed_object_on_disk(&f.file(), &c0).unwrap()), 1.0, "the merged file holds the draft's move");
     assert!(drafts::list(&f.workspace).is_empty());
     assert_eq!(height(object_named(&f.ok("inspect", json!({})).await["details"], "C0")), 1.0, "the kit reads the merged file");
 
     // A discarded draft leaves the file as it is.
     let merged_bytes = std::fs::read(f.file()).unwrap();
-    f.raise_in_draft(c0, 2.0).await;
+    f.raise_in_draft(&c0, 2.0).await;
     let discarded = drafts::discard(&f.kits, FILE).await.unwrap_or_else(|error| panic!("discard: {}", error.message));
     assert_eq!(discarded["discarded"], true, "{discarded}");
     assert_eq!(std::fs::read(f.file()).unwrap(), merged_bytes, "discarding changes nothing in the file");
     assert!(drafts::list(&f.workspace).is_empty());
 
     // A draft whose file another program changed since it forked is not merged over that change.
-    f.raise_in_draft(c0, 3.0).await;
+    f.raise_in_draft(&c0, 3.0).await;
     colleague(&f.file(), &[("object.rename", json!({ "object": c0, "name": "Renamed" }))]);
     let changed = std::fs::read(f.file()).unwrap();
     let refused = drafts::merge(&f.kits, FILE, false).await.expect_err("a stale draft is not merged");

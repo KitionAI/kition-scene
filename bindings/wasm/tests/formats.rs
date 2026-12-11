@@ -150,7 +150,12 @@ fn exporting_a_parent_takes_its_descendants_only_when_asked() {
 fn object_parent_points_to_child_of_for_bones() {
     let doc = doc();
     let parent = doc.commands().into_iter().find(|command| command.id == "object.parent").unwrap();
-    assert!(parent.description.contains("childOf") && parent.description.contains("targetBone"), "{}", parent.description);
+    // The catalogue is an agent's, whose set has no constraints this round: object.parent says its
+    // one form, `null` taking the objects off their parent, each staying where it is. The editor's
+    // description points to a bone's Child Of constraint.
+    assert!(parent.description.contains("`parent: null`") && parent.description.contains("stays where it is"), "{}", parent.description);
+    let editor = kition_scene_kit::described::editor_description("object.parent");
+    assert!(editor.contains("childOf") && editor.contains("targetBone"), "{editor}");
     let export = doc.commands().into_iter().find(|command| command.id == "file.export").unwrap();
     assert!(export.schema.unwrap()["includeChildren"]["type"] == "boolean");
 }

@@ -55,6 +55,7 @@ pub fn next(replica: &Replica, actor: ActorId, scene: &Scene) -> Id {
         .map(|object| object.id)
         .chain(scene.materials.iter().map(|material| material.id))
         .chain(crate::nodes::ids(scene))
+        .chain(scene.objects.iter().flat_map(|object| object.modifiers.iter().filter_map(|modifier| modifier.key)))
         .filter(|id| (start..end).contains(id))
         .max();
     issued.max(used.map_or(start, |id| id.saturating_add(1))).clamp(start, end)
@@ -71,6 +72,8 @@ pub fn allocate(replica: &Replica, actor: ActorId, scene: &mut Scene) {
         .map(|object| object.id)
         .chain(scene.materials.iter().map(|material| material.id))
         .chain(crate::nodes::ids(scene))
+        // Modifiers' keys are in the same id space.
+        .chain(scene.objects.iter().flat_map(|object| object.modifiers.iter().filter_map(|modifier| modifier.key)))
         .max()
         .unwrap_or(0);
     scene.next_id = scene.next_id.max(highest.saturating_add(1)).max(1);

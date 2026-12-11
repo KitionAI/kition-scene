@@ -60,7 +60,7 @@ fn the_agent_renders_a_view_at_a_time_and_changes_nothing() {
     let id = kit.open(OpenRequest { file: &folder.file("Scene.kscene").unwrap(), read_only: false, create: None }).unwrap().id;
     let described = kit.describe(&id).unwrap().state;
     let done = kit
-        .execute(&id, "file.render", params(json!({ "target": { "view": "front", "time": 0.5 }, "scale": 1, "maxSize": 1024 })), Origin::Agent)
+        .execute(&id, "file.render", params(json!({ "target": { "view": "front", "frame": 13 }, "scale": 1, "maxSize": 1024 })), Origin::Agent)
         .unwrap();
     assert!(!done.changed, "rendering is no edit");
     let answer = done.result.unwrap();
@@ -69,11 +69,14 @@ fn the_agent_renders_a_view_at_a_time_and_changes_nothing() {
     assert_eq!(answer["frames"][0]["frame"], json!(13));
     assert!(!kit.document(&id).unwrap().dirty, "rendering leaves the document clean");
     assert_eq!(kit.describe(&id).unwrap().state, described);
-    // Out of range, the agent is told the range, as invalid parameters at a JSON pointer.
-    let error = kit.execute(&id, "file.render", params(json!({ "target": { "time": 99 } })), Origin::Agent).unwrap_err();
+    // Out of range, the agent is told the range, as invalid parameters at a JSON pointer; seconds
+    // are no agent's time (it says when by the frame).
+    let error = kit.execute(&id, "file.render", params(json!({ "target": { "frame": 9_999 } })), Origin::Agent).unwrap_err();
     let shown = format!("{error:?}");
     assert!(shown.contains("InvalidParams") || shown.contains("invalid_params"), "{shown}");
-    assert!(shown.contains("/target/time") && shown.contains("10.417 s"), "{shown}");
+    assert!(shown.contains("/target/frame") && shown.contains("a whole frame from 1 to"), "{shown}");
+    let error = kit.execute(&id, "file.render", params(json!({ "target": { "time": 0.5 } })), Origin::Agent).unwrap_err();
+    assert!(format!("{error:?}").contains("`target.frame`"), "{error:?}");
     let _ = std::fs::remove_dir_all(root);
 }
 

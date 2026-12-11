@@ -86,6 +86,14 @@ const ROUTES: &[(&str, &str, &str)] = &[
     ("uv.planarProject", "commands_uv", "uv_targets"),
     ("uv.reset", "commands_uv", "uv_targets"),
     ("file.render", "render", "render"),
+    // The comment writes go to the SDK's one implementation (`kition_kit::comments::write`)
+    // through the kit's `write`.
+    ("comment.add", "commands_comments", "write"),
+    ("comment.reply", "commands_comments", "write"),
+    ("comment.edit", "commands_comments", "write"),
+    ("comment.resolve", "commands_comments", "write"),
+    ("comment.move", "commands_comments", "write"),
+    ("comment.delete", "commands_comments", "write"),
 ];
 /// The kit's modules: a call qualified by one of them (`crate::commands_model::f`, `params::f`) is to
 /// the kit's own code.
@@ -750,7 +758,9 @@ fn every_command_declares_the_editor_state_its_code_reads() {
     }
     let mut wrong = Vec::new();
     for command in &commands {
-        let mut declared: BTreeSet<&'static str> = command.reads.iter().map(|state| state.as_str()).collect();
+        // The editor state the kit records for the command (`reads.json`, its editor forms); an
+        // agent's command in the catalogue reads none, naming everything in `ids`/`id`.
+        let mut declared: BTreeSet<&'static str> = kition_scene_kit::acts::reads(&command.id).iter().map(|state| state.as_str()).collect();
         if kition_scene_kit::acts::reads_mode(&command.id) {
             declared.insert("mode");
         }

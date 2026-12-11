@@ -253,7 +253,7 @@ fn target_id(doc: &SceneDocument, params: &Value) -> Result<Id, String> {
     active_lattice(doc).ok_or_else(|| "not-allowed: there is no active lattice".into())
 }
 
-fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, String> {
+pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, String> {
     match command {
         "object.addLattice" => {
             let lattice = Lattice::new(parse_resolution(params)?.unwrap_or([2, 2, 2]));

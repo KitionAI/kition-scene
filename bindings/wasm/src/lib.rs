@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod acts;
+mod agent;
 mod check;
 mod clock;
 mod collab;
@@ -69,6 +70,7 @@ use kition_scene_raster::{Canvas, EditOverlay, Overlays, Shading, ViewState};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use agent::{agent_reads, kept_commands};
 pub use tools::ToolState;
 
 /// Whether every save of this process is a package ([`saves_packages`]).
@@ -636,6 +638,8 @@ impl SceneDocument {
         // Driven values follow what the command changed.
         let frame = self.scene.animation.timeline.frame as f32;
         self.scene.apply_drivers(frame);
+        // A new, imported or copied modifier gets a key of its own: what names it (`modifier:<key>`).
+        self.scene.key_modifiers();
         // Multiresolution offsets that no longer fit their mesh (its topology changed) are none:
         // the file stores none for them, and the scene in memory is the scene its file opens as.
         for object in &mut self.scene.objects {
@@ -1039,11 +1043,15 @@ impl KitDocument for SceneDocument {
     }
 
     fn execute(&mut self, command: &str, params: Value) -> Result<Value, String> {
+        if agent::in_agent_form(self, command, &params) {
+            return agent::execute(self, command, &params).map_err(typed);
+        }
         commands::execute(self, command, &params).map_err(typed)
     }
 
     fn inspect(&self) -> Result<Value, String> {
-        Ok(inspect::whole(self))
+        let inspected = inspect::whole(self);
+        Ok(if agent::reads_for_agent() { agent::reads(self, inspected) } else { inspected })
     }
 
     fn commands(&self) -> Vec<KitCommand> {
@@ -1066,6 +1074,8 @@ impl KitDocument for SceneDocument {
             command.name_params = params::name_parameters(&command.id, command.object_types, command.targets);
             command.position_independent = place::POSITION_INDEPENDENT.contains(&command.id.as_str());
         }
+        // The commands an agent runs, in the forms it writes.
+        agent::describe(self, &mut commands);
         commands
     }
 
@@ -1129,6 +1139,17 @@ impl KitDocument for SceneDocument {
         self.reread_file(fresh)
     }
 
+    /// The copy a premise plan runs a step on: this replica's state with the bytes of every mesh,
+    /// hair and image it names. Without it Kition opens the replica's snapshot alone, whose meshes
+    /// have no bytes (a mesh's faces are an attachment), so a step naming faces of a mesh was
+    /// refused on the copy ("has faces 0 to 0").
+    fn fork_for_premises(&self) -> Result<Self, String> {
+        let snapshot = self.replica.snapshot().map_err(|error| error.to_string())?;
+        let mut copy = Self::open_with_replica("", &[], &snapshot, &self.asset_bundle())?;
+        copy.extra = self.extra.clone();
+        Ok(copy)
+    }
+
     fn check(&self) -> Vec<kition_kit::diagnostics::Diagnostic> {
         check::check(&self.scene)
     }
@@ -1160,10 +1181,18 @@ impl KitDocument for SceneDocument {
     /// What a call depends on ([`place::under`]): a world point's object and `covers`, and the
     /// premises the kit states for the commands whose code was read for them; no edit.
     fn under(&self, command: &str, params: &Value) -> Result<Option<kition_kit::Under>, String> {
+        // An agent's step in its own form: the editor's form it runs as (a step in no agent form is
+        // read as the editor's; an agent's such step is refused when it runs).
+        let translated = agent::step_for_guard(self, command, params);
+        let (command, params) = match &translated {
+            Some((command, params)) => (*command, params),
+            None => (command, params),
+        };
         let schema = commands::schema_of(self, command);
         let objects = schema.map_or(&[][..], |schema| params::object_parameters(command, Some(schema), acts::targets(Some(schema))));
         let under = place::under(&self.scene, self.rests_editor(), command, schema, objects, params).map_err(typed)?;
-        commands_compositor::under(self, command, under, params).map_err(typed)
+        let under = commands_compositor::under(self, command, under, params).map_err(typed)?;
+        Ok(under.map(|under| agent::typed_under(&self.scene, under)))
     }
 
     /// [`KitDocument::under`] for one step of a run, also on the copy a premise plan reads after
@@ -1190,14 +1219,14 @@ impl KitDocument for SceneDocument {
         Ok(ids
             .iter()
             .filter_map(|value| {
-                let id = value.as_u64().or_else(|| value.as_str().and_then(|text| text.parse().ok())).and_then(|id| u32::try_from(id).ok())?;
+                let id = agent::tool_id(value)?;
                 if !place::carries_transform(id, changes) {
                     return None;
                 }
                 self.scene.object(id).ok()?;
                 let count = place::carried(&self.scene, &[id]);
                 (count > 0).then(|| kition_kit::Carried {
-                    id: Value::from(id),
+                    id: agent::typed_as(agent::Kind::Object, id),
                     carries: kition_kit::Carries { count: count as u64, what: "world transform".into() },
                 })
             })
@@ -1285,9 +1314,17 @@ impl KitSessionDocument for SceneDocument {
     /// effect. A person's commands keep the editor's own behaviour (a duplicate selects the copies).
     fn execute_as(&mut self, command: &str, params: Value, origin: &Origin) -> Result<Value, String> {
         let previous = std::mem::replace(&mut self.origin, origin.clone());
-        let kept = (origin.kind != kition_kit::kdm::OriginKind::Person && acts::names_what_or_when(&params) && !acts::moves_the_editor(command))
-            .then(|| self.snapshot());
-        let result = commands::execute(self, command, &params);
+        let by_agent = origin.kind == kition_kit::kdm::OriginKind::Agent;
+        let kept = (origin.kind != kition_kit::kdm::OriginKind::Person
+            && ((by_agent && agent::offered(command)) || acts::names_what_or_when(&params))
+            && !acts::moves_the_editor(command))
+        .then(|| self.snapshot());
+        // An agent's call is in the agent's forms (typed ids, one form per value).
+        let result = if by_agent || agent::in_agent_form(self, command, &params) {
+            agent::execute(self, command, &params)
+        } else {
+            commands::execute(self, command, &params)
+        };
         if let Some(kept) = kept {
             self.put_back(&kept);
         }

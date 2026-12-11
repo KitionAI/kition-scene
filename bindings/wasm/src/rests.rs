@@ -279,6 +279,15 @@ const RULES: &[Rule] = &[
     ),
     // object.addCamera: the new camera becomes the scene's when it has none.
     rule(&["object.addCamera"], Who::Nobody, &[], At::Here, &["camera"]),
+    // An agent's one make per kind: a new object, placed under `parent` and wearing `material`
+    // (`dynamic`); camera.add makes the scene's camera when it has none.
+    rule(&["mesh.add", "light.add", "empty.add", "curve.add", "text.add", "lattice.add"], Who::Nobody, &[], At::Here, &[]),
+    rule(&["camera.add"], Who::Nobody, &[], At::Here, &["camera"]),
+    // object.set replaces the members it is given (`dynamic`).
+    rule(&["object.set"], Who::Objects, &[], At::Here, &[]),
+    // animation.setKey writes the given value into the keyed object's or material's channels
+    // (`dynamic`).
+    rule(&["animation.setKey"], Who::Nobody, &[], At::Here, &[]),
     // Undo and redo invert or replay a scope's last transaction (`dynamic`: what its steps wrote).
     rule(&["edit.undo", "edit.redo"], Who::Nobody, &[], At::Here, &[]),
     // object.transform sets the given local values; object.scale multiplies the local scale.
@@ -738,6 +747,38 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
     let scene = rests.scene;
     let params = rests.params;
     match command {
+        // A new object under `parent` keeps its world place: the parent's world gives its parent
+        // inverse. Its material must be there.
+        "mesh.add" | "light.add" | "camera.add" | "empty.add" | "curve.add" | "text.add" | "lattice.add" => {
+            if let Some(parent) = params.get("parent").and_then(|value| params::resolve(scene, value).ok()) {
+                rests.world(parent);
+            }
+            rests.exist(&["material"]);
+        }
+        "object.set" => {
+            let fields: Vec<&str> = [
+                ("name", "name"),
+                ("hidden", "hidden"),
+                ("lineArt", "lineArt"),
+                ("material", "material"),
+                ("smooth", "mesh"),
+                ("smoothAngle", "mesh"),
+            ]
+            .into_iter()
+            .filter(|(key, _)| params.get(*key).is_some())
+            .map(|(_, field)| field)
+            .collect();
+            for id in subjects {
+                rests.of(*id, &fields);
+            }
+            rests.exist(&["material"]);
+        }
+        // A key with its value: the channels of the object or the material it keys.
+        "animation.setKey" => {
+            if let Some(id) = params.get("object").and_then(Value::as_u64).and_then(|id| Id::try_from(id).ok()) {
+                rests.of(id, &["animation"]);
+            }
+        }
         // Undo and redo: the objects and the scene's fields the steps they may
         // take back (or replay) wrote, every field and position; an object such a step created
         // and that is gone now (or deleted and not back) is not there to hold. Not known (the

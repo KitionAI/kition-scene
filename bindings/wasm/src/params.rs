@@ -201,6 +201,10 @@ fn digits_id(text: &str) -> Option<Id> {
 
 /// An object named by id (a number, or its digits as receipts print it) or by name (a string).
 pub fn resolve(scene: &Scene, value: &Value) -> Result<Id, String> {
+    // An object's typed id, as an agent's reads give it (`object:12`).
+    if let Some(id) = value.as_str().and_then(|text| text.strip_prefix("object:")).and_then(digits_id).filter(|id| scene.object(*id).is_ok()) {
+        return Ok(id);
+    }
     if let Some(id) = value.as_str().and_then(digits_id).filter(|id| scene.object(*id).is_ok()) {
         return Ok(id);
     }

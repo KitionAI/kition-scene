@@ -23,6 +23,12 @@ pub fn fill(commands: &mut [KitCommand]) {
     }
 }
 
+/// What command `id` does as the editor (the person) runs it: the description before an agent's
+/// command is described in the agent's forms (`agent::describe`).
+pub fn editor_description(id: &str) -> &'static str {
+    describe(id)
+}
+
 fn describe(id: &str) -> &'static str {
     match id {
         "edit.undo" => {

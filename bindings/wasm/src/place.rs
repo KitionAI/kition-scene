@@ -49,8 +49,8 @@ pub const ORIGIN_REACH: f32 = 0.25;
 /// The commands whose effect on the objects they name does not depend on where those objects are
 /// (their location, rotation, scale or parent), read in their code: a name, visibility, a
 /// material slot, a light's and a camera's settings.
-pub const POSITION_INDEPENDENT: [&str; 7] =
-    ["object.rename", "object.hide", "object.reveal", "material.assign", "material.clear", "light.set", "camera.set"];
+pub const POSITION_INDEPENDENT: [&str; 8] =
+    ["object.rename", "object.hide", "object.reveal", "material.assign", "material.clear", "light.set", "camera.set", "object.set"];
 
 /// What besides the `position` fields may move an object into or out of a world point: whether it
 /// is hidden, its mesh's local bounds (`~bounds`, a derived value), and its constraints (a Child
@@ -318,7 +318,7 @@ pub fn covered(scene: &Scene, params: &Value, objects: &[CoveredAsk]) -> Result<
     let Some(at) = params::vec3(params, PICK)? else { return Ok(None) };
     let mut before = scene.clone();
     let mut told = Told::new();
-    let id_of = |value: &Value| value.as_u64().or_else(|| value.as_str().and_then(|text| text.parse().ok())).and_then(|id| u32::try_from(id).ok());
+    let id_of = |value: &Value| crate::agent::tool_id(value).filter(|_| held_record(value).is_none());
     for asked in objects {
         // A record an object holds (a modifier, a constraint: `<object>.<list>.<index>`) that
         // others moved or changed: its object's own values say where the object was.
@@ -362,7 +362,7 @@ pub fn covered(scene: &Scene, params: &Value, objects: &[CoveredAsk]) -> Result<
             Covered { id: asked.id.clone(), covered, ..Default::default() }
         })
         .collect();
-    Ok(Some(CoveredAt { under: picked.map(|id| vec![json!(id)]).unwrap_or_default(), covered }))
+    Ok(Some(CoveredAt { under: picked.map(|id| vec![crate::agent::typed_as(crate::agent::Kind::Object, id)]).unwrap_or_default(), covered }))
 }
 
 /// The object holding a record a change set names by its path (`<object>.<list>.<index>`: a
@@ -370,7 +370,7 @@ pub fn covered(scene: &Scene, params: &Value, objects: &[CoveredAsk]) -> Result<
 pub(crate) fn held_record(value: &Value) -> Option<(Id, String)> {
     let (holder, path) = value.as_str()?.split_once('.')?;
     let list = path.split('.').next()?.to_owned();
-    Some((holder.parse().ok()?, list))
+    Some((crate::agent::tool_id(&Value::String(holder.to_owned()))?, list))
 }
 
 /// Puts `was`'s values of what places an object back into it: location, rotation, scale, parent,
@@ -453,7 +453,7 @@ pub fn derived(scene: &Scene, ids: &[Value], names: &[String]) -> Result<Vec<Der
                 });
                 values.insert("bounds".into(), bounds.unwrap_or(Value::Null));
             }
-            DerivedValues { id: json!(object.id), values }
+            DerivedValues { id: crate::agent::typed_as(crate::agent::Kind::Object, object.id), values }
         })
         .collect())
 }
@@ -469,8 +469,7 @@ pub fn carried(scene: &Scene, ids: &[Id]) -> usize {
 /// its name, visibility, geometry and shading do not move its descendants.
 pub fn carries_transform(id: Id, changes: &[Value]) -> bool {
     changes.iter().any(|change| {
-        let same =
-            change.get("id").is_some_and(|value| value.as_u64().or_else(|| value.as_str().and_then(|text| text.parse().ok())) == Some(u64::from(id)));
+        let same = change.get("id").is_some_and(|value| crate::agent::tool_id(value) == Some(id));
         if !same {
             return false;
         }

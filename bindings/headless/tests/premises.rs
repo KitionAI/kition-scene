@@ -29,24 +29,41 @@ struct Family {
     outside: fn(&Ids) -> Vec<(&'static str, Value)>,
 }
 
-type Ids = std::collections::BTreeMap<String, u64>;
+/// The scene's typed ids by name: objects, then materials by their names and each object's
+/// modifiers as `<object>/<n>` (counted from 0, as the agent read them before the change).
+type Ids = std::collections::BTreeMap<String, String>;
+
+/// The typed ids an agent reads: objects by name, materials by name, modifiers by `<object>/<n>`.
+fn typed_ids(details: &Value) -> Ids {
+    let mut ids = typed_ids_by_name(details);
+    for material in details["materials"].as_array().into_iter().flatten() {
+        ids.insert(material["name"].as_str().unwrap().to_owned(), material["id"].as_str().unwrap().to_owned());
+    }
+    for object in details["objects"].as_array().into_iter().flatten() {
+        for (n, modifier) in object["modifiers"].as_array().into_iter().flatten().enumerate() {
+            ids.insert(format!("{}/{n}", object["name"].as_str().unwrap()), modifier["id"].as_str().unwrap().to_owned());
+        }
+    }
+    ids
+}
 
 async fn check(family: Family) {
     for inside in [true, false] {
         let f = Fixture::new(CUBES);
         let (details, _) = f.inspect().await;
-        let ids = ids_by_name(&details);
+        let ids = typed_ids(&details);
         let setup = (family.setup)(&ids);
         if !setup.is_empty() {
             f.ok("run", json!({ "steps": setup })).await;
         }
-        let (_, basis) = f.inspect().await;
+        let (details, basis) = f.inspect().await;
+        let ids = typed_ids(&details);
         let change = if inside { (family.inside)(&ids) } else { (family.outside)(&ids) };
         f.colleague(&change);
         let answer = f.call("run", json!({ "basis": basis, "steps": [(family.write)(&ids)] })).await;
         if inside {
             let refused = answer.err().unwrap_or_else(|| panic!("{}: refused after {change:?}", family.name));
-            let id = ids.get(family.on).map_or_else(|| family.on.to_owned(), u64::to_string);
+            let id = ids.get(family.on).cloned().unwrap_or_else(|| family.on.to_owned());
             assert_conflict(&refused, &id, family.reason);
             println!("premises {}: inside refused: {}", family.name, refused["conflicts"]);
         } else {
@@ -66,7 +83,8 @@ async fn transform_holds_the_targets_place_not_its_content() {
     check(Family {
         name: "transform",
         setup: none,
-        write: |ids| json!({ "command": "object.translate", "params": { "objects": [ids["C2"]], "offset": [1, 0, 0] } }),
+        // C2 stands at [9, 0, 0]: placed 1 m along x.
+        write: |ids| json!({ "command": "object.transform", "params": { "ids": [ids["C2"]], "location": [10, 0, 0] } }),
         inside: |ids| vec![("object.translate", json!({ "objects": [ids["C2"]], "offset": [0, 5, 0] }))],
         on: "C2",
         reason: "relocated",
@@ -82,7 +100,7 @@ async fn object_properties_hold_the_field_they_write() {
     check(Family {
         name: "object properties",
         setup: none,
-        write: |ids| json!({ "command": "object.hide", "params": { "objects": [ids["C2"]] } }),
+        write: |ids| json!({ "command": "object.set", "params": { "ids": [ids["C2"]], "hidden": true } }),
         inside: |ids| vec![("object.hide", json!({ "objects": [ids["C2"]] }))],
         on: "C2",
         reason: "changed",
@@ -101,12 +119,9 @@ async fn a_material_assignment_holds_the_slot_and_that_the_material_exists() {
     check(Family {
         name: "materials",
         setup: |_| {
-            vec![
-                json!({ "command": "material.new", "params": { "name": "M", "assign": false } }),
-                json!({ "command": "material.new", "params": { "name": "N", "assign": false } }),
-            ]
+            vec![json!({ "command": "material.new", "params": { "name": "M" } }), json!({ "command": "material.new", "params": { "name": "N" } })]
         },
-        write: |ids| json!({ "command": "material.assign", "params": { "material": "M", "objects": [ids["C2"]] } }),
+        write: |ids| json!({ "command": "object.set", "params": { "ids": [ids["C2"]], "material": ids.get("M").cloned().unwrap_or_default() } }),
         inside: |ids| vec![("material.assign", json!({ "material": "N", "objects": [ids["C2"]] }))],
         on: "C2",
         reason: "changed",
@@ -221,7 +236,7 @@ async fn light_settings_hold_the_lights_data() {
     check(Family {
         name: "lights and cameras",
         setup: none,
-        write: |ids| json!({ "command": "light.set", "params": { "object": ids["Light"], "power": 500 } }),
+        write: |ids| json!({ "command": "light.set", "params": { "id": ids["Light"], "power": 500 } }),
         inside: |ids| vec![("light.set", json!({ "object": ids["Light"], "color": [1, 0, 0] }))],
         on: "Light",
         reason: "changed",
@@ -242,7 +257,7 @@ async fn parenting_holds_the_childs_and_the_parents_places() {
     check(Family {
         name: "hierarchy",
         setup: none,
-        write: |ids| json!({ "command": "object.parent", "params": { "objects": [ids["C2"]], "parent": ids["C5"] } }),
+        write: |ids| json!({ "command": "object.parent", "params": { "ids": [ids["C2"]], "parent": ids["C5"] } }),
         inside: |ids| vec![("object.translate", json!({ "objects": [ids["C5"]], "offset": [0, 5, 0] }))],
         on: "C5",
         reason: "relocated",
@@ -310,13 +325,13 @@ async fn a_write_by_name_holds_the_name() {
 async fn a_batch_cannot_set_an_objects_kind_parent_or_material() {
     let f = Fixture::new(CUBES);
     let (details, _) = f.inspect().await;
-    let ids = ids_by_name(&details);
+    let ids = typed_ids_by_name(&details);
     for (field, value) in [("parent", json!(2)), ("material", json!(1)), ("kind", json!("light"))] {
         let answer = f.call("batch", json!({ "ops": [{ "op": "set", "target": ids["C2"], "field": field, "value": value }] })).await;
         let refused = answer.err().unwrap_or_else(|| panic!("a batch set {field}"));
         println!("premises read-only: batch set {field}: {}", refused["error"]["message"]);
     }
-    f.ok("run", json!({ "steps": [{ "command": "object.parent", "params": { "objects": [ids["C2"]], "parent": ids["C3"] } }] })).await;
+    f.ok("run", json!({ "steps": [{ "command": "object.parent", "params": { "ids": [ids["C2"]], "parent": ids["C3"] } }] })).await;
     f.shutdown().await;
 }
 
@@ -330,7 +345,7 @@ async fn a_batch_cannot_set_an_objects_kind_parent_or_material() {
 async fn a_batch_runs_only_what_its_premise_contract_declares() {
     let f = Fixture::new(CUBES);
     let (details, basis) = f.inspect().await;
-    let ids = ids_by_name(&details);
+    let ids = typed_ids_by_name(&details);
     let before = std::fs::read(f.file()).unwrap();
     // A valid value (a mesh object's data names its kind), so the model's scratch check passes and
     // the refusal is the missing contract's.
@@ -341,8 +356,8 @@ async fn a_batch_runs_only_what_its_premise_contract_declares() {
     assert!(matches!(refused["error"]["code"].as_str(), Some("conflict" | "invalid-op")), "{refused}");
     assert_eq!(std::fs::read(f.file()).unwrap(), before, "a refused batch writes nothing");
     f.ok("batch", json!({ "basis": basis, "ops": [{ "op": "set", "target": ids["C2"], "field": "name", "value": "Renamed" }] })).await;
-    assert_eq!(object_on_disk(&f.file(), ids["C2"]).unwrap()["name"], "Renamed");
+    assert_eq!(typed_object_on_disk(&f.file(), &ids["C2"]).unwrap()["name"], "Renamed");
     f.ok("batch", json!({ "ops": [{ "op": "delete", "target": ids["C3"] }] })).await;
-    assert!(object_on_disk(&f.file(), ids["C3"]).is_none());
+    assert!(typed_object_on_disk(&f.file(), &ids["C3"]).is_none());
     f.shutdown().await;
 }

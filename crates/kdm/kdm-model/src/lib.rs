@@ -10,7 +10,6 @@
 #![forbid(unsafe_code)]
 
 pub mod blobs;
-pub mod comments;
 pub mod geometry;
 pub mod hair_blob;
 pub mod held;

@@ -1,0 +1,23 @@
+format: 1
+id: scene.agent.one-way/start-example
+feature: scene.agent.one-way
+intent: >-
+  The guide's start section stays within 3,500 characters and says the one rule (typed ids in `id`/`ids`, one form per value); every example in the guide runs as written from a new scene through the kits' MCP server's tools, and makes what it says: a parent, a modifier, a material in `rgbFloat`, two keys, a preview and a PNG export.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/headless/tests/one_way.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene
+      test: one_way
+      filter: every_example_in_the_guide_runs_as_written
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-11"
+timeout_s: 60

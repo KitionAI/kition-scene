@@ -165,7 +165,7 @@ fn nested_object_members_are_marked_at_the_member() {
     let doc = SceneDocument::create("Scene.kscene", 320, 180).unwrap();
     let commands = doc.commands();
     for (id, path) in [
-        ("mesh.extrude", "elements.object"),
+        ("mesh.extrude", "id"),
         ("particle.set", "boids.rules[].target"),
         ("constraint.add", "targets[].object"),
         ("node.link", "from"),
@@ -236,10 +236,11 @@ fn point_or_object_parameters_use_conditional_premises_instead_of_marking_coordi
     ] {
         let command = commands.iter().find(|command| command.id == id).unwrap();
         assert!(!command.objects.contains(&path), "{id} {path} would mark coordinates as ids");
-        assert!(command.name_params.contains(&(path, "name")), "{id} {path} guards scalar names");
+        // An agent names the object by its typed id, never by a name.
+        assert!(command.name_params.is_empty(), "{id} {path} takes no names");
         assert!(command.schema.as_ref().unwrap()[path].get("x-khp-name").is_none(), "{id} {path} needs no inline workaround");
         let scalar = serde_json::json!({path: 1});
-        assert!(doc.under(id, &scalar).unwrap().unwrap().premises.iter().any(|p| p.id == 1), "{id} {path}");
+        assert!(doc.under(id, &scalar).unwrap().unwrap().premises.iter().any(|p| p.id.as_str().is_some_and(|id| id.ends_with(":1"))), "{id} {path}");
         let point = doc.under(id, &serde_json::json!({path: [1, 0, 0]})).unwrap().unwrap();
         // A point names no object: no premise on an id its coordinates spell (the call still rests
         // on the scene camera, the selection or the timeline: declarations_independent).
@@ -260,7 +261,7 @@ fn name_declaration_gaps(commands: &[kition_kit::KitCommand]) -> Vec<String> {
         let names = !LOCAL_NAMES.contains(&(command.id.as_str(), path))
             && ((takes_integer(node) && takes_string(node))
                 || (node["type"] == "json" && description.contains("id or name"))
-                || CONDITIONAL_OBJECTS.contains(&(command.id.as_str(), path)));
+                || (CONDITIONAL_OBJECTS.contains(&(command.id.as_str(), path)) && !command.name_params.is_empty()));
         if names {
             let declared =
                 if command.targets == Some(path) { command.name_field == Some("name") } else { command.name_params.contains(&(path, "name")) };
@@ -302,10 +303,16 @@ fn every_parameter_that_takes_a_name_is_declared() {
         assert!(!command.object_types.iter().any(|(parameter, _)| *parameter == path), "{id} {path} names no model record");
     }
 
+    // The scanner catches a removed declaration: material.assign is the editor's and takes a name.
     let mut missing = commands.clone();
-    missing.iter_mut().find(|command| command.id == "material.set").unwrap().name_params = &[("shader", "name")];
-    assert_eq!(name_declaration_gaps(&missing), ["material.set material"], "the scanner must catch a removed declaration");
-    let mut missing = commands;
-    missing.iter_mut().find(|command| command.id == "light.studio").unwrap().name_params = &[];
-    assert_eq!(name_declaration_gaps(&missing), ["light.studio target"], "the scanner must also catch a removed union declaration");
+    missing.iter_mut().find(|command| command.id == "material.assign").unwrap().name_params = &[];
+    assert!(name_declaration_gaps(&missing).iter().any(|gap| gap == "material.assign material"), "the scanner must catch a removed declaration");
+    // An agent's union names no object by name: none to declare.
+    for (id, path) in CONDITIONAL_OBJECTS {
+        let command = commands.iter().find(|command| command.id == id).unwrap();
+        assert!(
+            command.name_params.is_empty() && !name_declaration_gaps(std::slice::from_ref(command)).iter().any(|gap| gap.ends_with(path)),
+            "{id} {path}"
+        );
+    }
 }

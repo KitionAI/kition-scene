@@ -535,7 +535,7 @@ fn matte_under(doc: &SceneDocument, base: Option<kition_kit::Under>, params: &Va
 /// document no longer holds): it answers `null`, and the guard refuses the write.
 fn matte_covered(doc: &SceneDocument, params: &Value, objects: &[kition_kit::CoveredAsk]) -> Result<Option<kition_kit::CoveredAt>, String> {
     let mut before = doc.scene.clone();
-    let id_of = |value: &Value| value.as_u64().or_else(|| value.as_str().and_then(|text| text.parse().ok())).and_then(|id| u32::try_from(id).ok());
+    let id_of = |value: &Value| crate::agent::tool_id(value).filter(|_| crate::place::held_record(value).is_none());
     let mut unknown: Vec<Id> = Vec::new();
     for asked in objects {
         // A record an object holds (a modifier, a constraint) that others moved or changed: the

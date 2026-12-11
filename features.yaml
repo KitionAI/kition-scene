@@ -191,6 +191,15 @@ features:
     requirements: [AX13]
     cases: [scene.agent.context/explicit-call-context, scene.agent.context/reads-declared, scene.agent.context/three-objects-one-run, regressions/issue-inspect-editor-state]
     since: "2026-11-17"
+  - id: scene.agent.one-way
+    title: One way per thing for an agent - typed ids in `id`/`ids`, one written form per value, one make per kind, the editor's commands refused naming the agent's way
+    dimension: [ai]
+    priority: P0
+    status: has
+    commands: [mesh.add, light.add, camera.add, empty.add, curve.add, text.add, lattice.add, object.set, object.transform, object.parent, animation.setKey, modifier.add, modifier.set, material.new, material.set]
+    paths: [kit.json, agent/guide.md, bindings/wasm/src/agent.rs, bindings/wasm/src/commands_comments.rs, bindings/wasm/src/context.rs, bindings/wasm/src/render.rs, bindings/headless/src/main.rs, bindings/headless/tests/one_way.rs, crates/kdm/kdm-model/model/schema.json]
+    cases: [scene.agent.one-way/start-example, scene.agent.one-way/written-forms, scene.agent.one-way/closed-commands, scene.agent.one-way/read-write, scene.agent.one-way/basis-corpus, scene.agent.one-way/save-unchanged]
+    since: "2026-12-11"
   - id: scene.agent.ids
     title: One id space at the agent's tools; the scene in memory is the scene its saved file opens as
     dimension: [ai]
@@ -468,7 +477,7 @@ features:
     priority: P1
     status: has
     commands: [comment.list, comment.add, comment.reply, comment.edit, comment.resolve, comment.move, comment.delete]
-    paths: [crates/kdm/kdm-model/src/comments.rs, bindings/wasm/src/commands_comments.rs, bindings/wasm/tests/comments.rs, web/src/CommentPins.tsx, web/src/App.tsx, web/tests/comments.mjs, kit.json]
+    paths: [bindings/wasm/src/commands_comments.rs, bindings/wasm/tests/comments.rs, web/src/CommentPins.tsx, web/src/App.tsx, web/tests/comments.mjs, kit.json]
     gap: "A thread is on objects or on the scene, not on a point in space (KitCommon's anchor point is two-dimensional); a person who may only comment cannot comment on a read-only scene yet."
     cases: [scene.review.comments/threads, scene.review.comments/editor]
     since: "2026-12-03"

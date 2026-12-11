@@ -16,6 +16,11 @@ use crate::scene::{Id, Object, Scene};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Modifier {
+    /// The modifier's own key, unique in the scene (it shares the objects' id space): what names
+    /// it for an agent (`modifier:<key>`) and what a save keeps. `None` only until the scene's
+    /// next change gives it one ([`Scene::key_modifiers`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<Id>,
     pub name: String,
     /// Shown in the viewport and renders.
     #[serde(default = "yes")]
@@ -578,7 +583,7 @@ impl ModifierKind {
 impl Modifier {
     /// A modifier of `kind` with its defaults.
     pub fn new(kind: ModifierKind) -> Self {
-        Self { name: kind.display_name().to_string(), enabled: true, kind }
+        Self { key: None, name: kind.display_name().to_string(), enabled: true, kind }
     }
 
     /// The mesh after this modifier. A result that would be too large, or that the modifier

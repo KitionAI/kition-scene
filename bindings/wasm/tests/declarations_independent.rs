@@ -446,6 +446,13 @@ const SCANNED: &[(&str, &str)] = &[
     ("object.addCurvePath", "mode"),
     ("object.addText", "mode"),
     ("object.addLattice", "mode"),
+    // The agent's adds and keys run the editor's (text.add, lattice.add through object.addText and
+    // object.addLattice; light.add's light settings through light.set; animation.setKey evaluates
+    // the scene at the current frame again after writing its key).
+    ("text.add", "mode"),
+    ("lattice.add", "mode"),
+    ("light.add", "selection"),
+    ("animation.setKey", "time"),
     ("object.convertToMesh", "mode"),
     ("sculpt.stroke", "selection"),
     ("sculpt.gesture", "selection"),
@@ -517,7 +524,9 @@ fn spelled(set: Option<&Vec<String>>) -> String {
 /// What a write with `basis` of `command` with `params` holds, as the guard computes it: the editor
 /// state the command declares, and for each object its fields and positions.
 fn held(doc: &SceneDocument, command: &KitCommand, params: &Value, names: &BTreeMap<u64, &str>) -> (String, BTreeMap<String, (String, String)>) {
-    let mut editor: Vec<&str> = command.reads.iter().map(|state| state.as_str()).collect();
+    // The editor state the kit records for the command's editor forms (`acts::reads`); the
+    // catalogue's is the agent's.
+    let mut editor: Vec<&str> = kition_scene_kit::acts::reads(&command.id).iter().map(|state| state.as_str()).collect();
     if kition_scene_kit::acts::reads_mode(&command.id) {
         editor.push("mode");
     }
@@ -550,14 +559,18 @@ fn held(doc: &SceneDocument, command: &KitCommand, params: &Value, names: &BTree
             }
         }
     }
+    // The kit answers the guard by typed ids (`object:12`, the tool ids): the number in one is the
+    // role's id.
+    let typed =
+        |value: &Value| value.as_u64().or_else(|| value.as_str().and_then(|text| text.split_once(':')).and_then(|(_, digits)| digits.parse().ok()));
     if let Some(under) = doc.under(&command.id, params).unwrap_or_else(|e| panic!("{}: {e}", command.id)) {
         for object in &under.objects {
-            if let Some(id) = object.as_u64() {
+            if let Some(id) = typed(object) {
                 holds.entry(name(id)).or_insert_with(|| ("*".to_owned(), "*".to_owned()));
             }
         }
         for premise in &under.premises {
-            let object = premise.id.as_u64().map_or_else(|| premise.id.as_str().unwrap_or_default().to_owned(), name);
+            let object = typed(&premise.id).map_or_else(|| premise.id.as_str().unwrap_or_default().to_owned(), name);
             holds.insert(object, (spelled(premise.fields.as_ref()), spelled(premise.positions.as_ref())));
         }
     }
@@ -699,11 +712,30 @@ fn every_write_rests_on_what_its_handler_reads() {
     );
     println!("LESS {less:?}");
     println!("MORE {more:?}");
-    assert_eq!(writes.len(), 264, "the write commands read");
+    // 264, and the agent's nine: one make per kind (mesh, light, camera, empty, curve, text,
+    // lattice), object.set and animation.setKey.
+    assert_eq!(writes.len(), 273, "the write commands read");
     assert!(wrong.is_empty(), "{} rows differ from the readings", wrong.len());
 }
 
 const ROWS: &[Row] = &[
+    // ---- The agent's commands: a new object of each kind (under a parent, whose world gives its
+    // parent inverse, wearing a material that must be there); object.set replaces the members it
+    // is given; animation.setKey the keyed object's channels.
+    r(
+        "mesh.add",
+        r##"{"shape": "cube", "size": 1, "parent": "$Cube", "material": "$Glass"}"##,
+        "",
+        &[("$Cube", "constraints", "*"), ("$Glass", "-", "-")],
+    ),
+    r("light.add", r##"{"lightKind": "sun", "power": 3}"##, "", &[]),
+    r("camera.add", r##"{"lens": 35}"##, "", &[("scene", "camera", "-")]),
+    r("empty.add", r##"{"size": 1}"##, "", &[]),
+    r("curve.add", r##"{"shape": "circle"}"##, "", &[]),
+    r("text.add", r##"{"text": "Hi"}"##, "", &[]),
+    r("lattice.add", r##"{"resolution": 2}"##, "", &[]),
+    r("object.set", r##"{"objects": ["$Cube"], "name": "Box", "hidden": true}"##, "", &[("$Cube", "hidden,name", "-")]),
+    r("animation.setKey", r##"{"object": "$Cube", "property": "location", "frame": 1, "value": [0, 0, 0]}"##, "", &[("$Cube", "animation", "-")]),
     // ---- Comments: threads beside the content; a comment command writes only threads and holds
     // nothing of the scene's objects (the thread itself is the replica's, checked by its own lease).
     r("comment.add", r##"{"anchor": {"page": "scene"}, "body": "Look"}"##, "", &[]),

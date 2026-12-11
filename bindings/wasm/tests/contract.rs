@@ -36,27 +36,37 @@ fn keeps_the_kit_sdk_contract() {
 #[test]
 fn the_agent_builds_a_table() {
     let mut doc = SceneDocument::open("t.kscene", &starter()).unwrap();
-    agent(&mut doc, "edit.delete", json!({ "objects": "Cube" }));
-    let top = agent(&mut doc, "object.addCube", json!({ "name": "Top", "location": [0, 0, 0.75], "scale": [1, 0.6, 0.04] }));
-    assert_eq!(top["name"], "Top");
+    // The agent names every object by the typed id inspect gives it and each answer returns.
+    let id = |doc: &SceneDocument, name: &str| {
+        let found = doc.inspect().unwrap()["objects"].as_array().unwrap().iter().find(|object| object["name"] == name).unwrap()["id"].clone();
+        json!(format!("object:{found}"))
+    };
+    let cube = id(&doc, "Cube");
+    agent(&mut doc, "edit.delete", json!({ "ids": [cube] }));
+    let top = agent(&mut doc, "mesh.add", json!({ "shape": "cube", "name": "Top", "location": [0, 0, 0.75], "scale": [1, 0.6, 0.04] }));
+    assert!(top["id"].as_str().unwrap().starts_with("object:"), "{top}");
+    let mut legs = Vec::new();
     for (index, [x, y]) in [[0.9, 0.5], [-0.9, 0.5], [0.9, -0.5], [-0.9, -0.5]].into_iter().enumerate() {
-        agent(
+        let leg = agent(
             &mut doc,
-            "object.addCylinder",
-            json!({ "name": format!("Leg {}", index + 1), "radius": 0.04, "depth": 0.72, "vertices": 16, "location": [x, y, 0.36] }),
+            "mesh.add",
+            json!({ "shape": "cylinder", "name": format!("Leg {}", index + 1), "radius": 0.04, "depth": 0.72, "vertices": 16, "location": [x, y, 0.36] }),
         );
+        legs.push(leg["id"].clone());
     }
-    let wood = agent(&mut doc, "material.new", json!({ "name": "Wood", "baseColor": "#8b5a2b", "roughness": 0.6, "assign": false }));
-    agent(&mut doc, "material.assign", json!({ "material": "Wood", "objects": ["Top", "Leg 1", "Leg 2", "Leg 3", "Leg 4"] }));
-    agent(&mut doc, "object.parent", json!({ "objects": ["Leg 1", "Leg 2", "Leg 3", "Leg 4"], "parent": "Top" }));
-    agent(&mut doc, "object.lookAt", json!({ "object": "Camera", "target": [0, 0, 0.5] }));
+    let wood = agent(&mut doc, "material.new", json!({ "name": "Wood", "baseColor": { "rgbFloat": [0.26, 0.1, 0.024] }, "roughness": 0.6 }));
+    let all: Vec<Value> = std::iter::once(top["id"].clone()).chain(legs.iter().cloned()).collect();
+    agent(&mut doc, "object.set", json!({ "ids": all, "material": wood["id"] }));
+    agent(&mut doc, "object.parent", json!({ "ids": legs, "parent": top["id"] }));
+    let camera = id(&doc, "Camera");
+    agent(&mut doc, "object.lookAt", json!({ "id": camera, "target": [0, 0, 0.5] }));
 
     let inspected = doc.inspect().unwrap();
     let objects = inspected["objects"].as_array().unwrap();
     assert_eq!(objects.iter().filter(|object| object["kind"] == "mesh").count(), 5);
     let leg = objects.iter().find(|object| object["name"] == "Leg 1").unwrap();
-    assert_eq!(leg["parent"], top["object"]);
-    assert_eq!(leg["material"], wood["material"]);
+    assert_eq!(format!("object:{}", leg["parent"]), top["id"].as_str().unwrap());
+    assert_eq!(format!("material:{}", leg["material"]), wood["id"].as_str().unwrap());
     // Parenting kept the leg where it was.
     let world = leg["worldLocation"].as_array().unwrap();
     assert!((world[0].as_f64().unwrap() - 0.9).abs() < 1e-3 && (world[2].as_f64().unwrap() - 0.36).abs() < 1e-3, "{world:?}");
@@ -73,7 +83,7 @@ fn the_agent_builds_a_table() {
 
     // Everything undoes back to the starter scene.
     while doc.inspect().unwrap()["canUndo"] == true {
-        agent(&mut doc, "edit.undo", json!({ "scope": "agent" }));
+        agent(&mut doc, "edit.undo", json!({}));
     }
     let names: Vec<String> =
         doc.inspect().unwrap()["objects"].as_array().unwrap().iter().map(|object| object["name"].as_str().unwrap().to_string()).collect();

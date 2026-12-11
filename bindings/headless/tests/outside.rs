@@ -43,12 +43,31 @@ fn faces_on_disk(file: &std::path::Path, id: u64) -> Vec<Vec<u32>> {
     doc.scene().object(u32::try_from(id).unwrap()).unwrap().mesh().unwrap().faces.iter().map(|face| face.to_vec()).collect()
 }
 
-fn location_on_disk(file: &std::path::Path, id: u64) -> Value {
-    object_on_disk(file, id).unwrap()["location"].clone()
-}
-
 fn name_on_disk(file: &std::path::Path, id: u64) -> String {
     object_on_disk(file, id).unwrap()["name"].as_str().unwrap().to_owned()
+}
+
+/// A rename by the object's typed id (`object.set`); a name names nothing for an agent.
+fn rename_id(object: &str, name: &str) -> Value {
+    json!({ "command": "object.set", "params": { "ids": [object], "name": name } })
+}
+
+fn extrude_id(object: &str, face: u64) -> Value {
+    json!({ "command": "mesh.extrude", "params": { "id": object, "faces": [face], "distance": 0.5 } })
+}
+
+/// The faces of mesh `id` in the file, as a new engine reads it (vertex indexes per face).
+fn faces_on_disk_id(file: &std::path::Path, id: &str) -> Vec<Vec<u32>> {
+    let doc = on_disk(file);
+    doc.scene().object(u32::try_from(number(id)).unwrap()).unwrap().mesh().unwrap().faces.iter().map(|face| face.to_vec()).collect()
+}
+
+fn location_on_disk_id(file: &std::path::Path, id: &str) -> Value {
+    typed_object_on_disk(file, id).unwrap()["location"].clone()
+}
+
+fn name_on_disk_id(file: &std::path::Path, id: &str) -> String {
+    typed_object_on_disk(file, id).unwrap()["name"].as_str().unwrap().to_owned()
 }
 
 /// The conflicts' reasons, joined.
@@ -64,10 +83,10 @@ fn reasons(refused: &Value) -> String {
 async fn a_colleagues_change_of_another_object_applies_and_others_names_it() {
     let f = Fixture::new(CUBES);
     let (details, basis) = f.inspect().await;
-    let names = ids_by_name(&details);
-    let (mine, renamed, moved) = (names["C2"], names["C5"], names["C6"]);
+    let names = typed_ids_by_name(&details);
+    let (mine, renamed, moved) = (names["C2"].clone(), names["C5"].clone(), names["C6"].clone());
     f.colleague(&[("object.rename", json!({ "object": renamed, "name": "Theirs" }))]);
-    let ran = f.ok("run", json!({ "basis": basis, "steps": [rename(mine, "Mine")] })).await;
+    let ran = f.ok("run", json!({ "basis": basis, "steps": [rename_id(&mine, "Mine")] })).await;
     let others = &ran["others"];
     assert_eq!(others["by"], json!(["outside"]), "{ran}");
     assert_eq!(ids(&others["changed"]), [renamed.to_string()], "{others}");
@@ -75,12 +94,15 @@ async fn a_colleagues_change_of_another_object_applies_and_others_names_it() {
     println!("s1: others for one unrelated rename: {} bytes: {others}", others.to_string().len());
     f.colleague(&[("object.translate", json!({ "objects": [moved], "offset": [0, 0, 2] }))]);
     let ran = f
-        .ok("run", json!({ "basis": revision(&ran), "steps": [{ "command": "object.translate", "on": [mine], "params": { "offset": [1, 0, 0] } }] }))
+        .ok(
+            "run",
+            json!({ "basis": revision(&ran), "steps": [{ "command": "object.transform", "params": { "ids": [mine], "location": [10, 0, 0] } }] }),
+        )
         .await;
     assert_eq!(ids(&ran["others"]["changed"]), [moved.to_string()], "{ran}");
     println!("s1: others for one unrelated move: {} bytes: {}", ran["others"].to_string().len(), ran["others"]);
-    assert_eq!(name_on_disk(&f.file(), mine), "Mine");
-    assert_eq!(location_on_disk(&f.file(), mine), json!([10.0, 0.0, 0.0]));
+    assert_eq!(name_on_disk_id(&f.file(), &mine), "Mine");
+    assert_eq!(location_on_disk_id(&f.file(), &mine), json!([10.0, 0.0, 0.0]));
     f.shutdown().await;
 }
 
@@ -94,25 +116,25 @@ async fn a_colleagues_change_of_another_object_applies_and_others_names_it() {
 async fn a_colleagues_change_of_the_targets_field_is_refused_and_the_retry_applies() {
     let f = Fixture::new(CUBES);
     let (details, basis) = f.inspect().await;
-    let mine = ids_by_name(&details)["C2"];
+    let mine = typed_ids_by_name(&details)["C2"].clone();
     f.colleague(&[("object.rename", json!({ "object": mine, "name": "Theirs" }))]);
     let before = std::fs::read(f.file()).unwrap();
-    let refused = f.refused("run", json!({ "basis": basis, "steps": [rename(mine, "Mine")] })).await;
+    let refused = f.refused("run", json!({ "basis": basis, "steps": [rename_id(&mine, "Mine")] })).await;
     assert_conflict(&refused, &mine.to_string(), "changed");
     assert_eq!(std::fs::read(f.file()).unwrap(), before, "nothing written");
     println!("s2: refused changed: {} bytes: {refused}", refused.to_string().len());
     let (_, basis) = f.inspect().await;
-    f.ok("run", json!({ "basis": basis, "steps": [rename(mine, "Mine")] })).await;
-    assert_eq!(name_on_disk(&f.file(), mine), "Mine");
+    f.ok("run", json!({ "basis": basis, "steps": [rename_id(&mine, "Mine")] })).await;
+    assert_eq!(name_on_disk_id(&f.file(), &mine), "Mine");
 
     let (_, basis) = f.inspect().await;
     f.colleague(&[("object.transform", json!({ "objects": [mine], "location": [9, 9, 0] }))]);
     // C2 stood at [9, 0, 0]: one coordinate changes.
-    let step = json!({ "command": "object.transform", "on": [mine], "params": { "location": [1, 1, 0] } });
+    let step = json!({ "command": "object.transform", "params": { "ids": [mine], "location": [1, 1, 0] } });
     let refused = f.refused("run", json!({ "basis": basis, "steps": [step] })).await;
     assert_conflict(&refused, &mine.to_string(), "relocated");
     println!("s2: location: refused {}", refused["conflicts"]);
-    assert_eq!(location_on_disk(&f.file(), mine), json!([9.0, 9.0, 0.0]), "the colleague's location kept");
+    assert_eq!(location_on_disk_id(&f.file(), &mine), json!([9.0, 9.0, 0.0]), "the colleague's location kept");
     f.shutdown().await;
 }
 
@@ -153,10 +175,10 @@ async fn s2b_an_id_as_a_number_in_objects_is_a_premise() {
 async fn a_colleague_deleting_the_target_is_refused_as_deleted() {
     let f = Fixture::new(CUBES);
     let (details, basis) = f.inspect().await;
-    let mine = ids_by_name(&details)["C2"];
+    let mine = typed_ids_by_name(&details)["C2"].clone();
     f.colleague(&[("edit.delete", json!({ "objects": [mine] }))]);
     let before = std::fs::read(f.file()).unwrap();
-    let refused = f.refused("run", json!({ "basis": basis, "steps": [rename(mine, "Mine")] })).await;
+    let refused = f.refused("run", json!({ "basis": basis, "steps": [rename_id(&mine, "Mine")] })).await;
     assert_conflict(&refused, &mine.to_string(), "deleted");
     assert_eq!(std::fs::read(f.file()).unwrap(), before, "nothing written");
     println!("s3: refused deleted: {}", refused["conflicts"]);
@@ -175,32 +197,31 @@ async fn a_colleague_deleting_the_target_is_refused_as_deleted() {
 async fn s4a_a_rename_by_id_after_a_move_of_the_target_applies() {
     let f = Fixture::new(CUBES);
     let (details, basis) = f.inspect().await;
-    let mine = ids_by_name(&details)["C2"];
+    let mine = typed_ids_by_name(&details)["C2"].clone();
     f.colleague(&[("object.translate", json!({ "objects": [mine], "offset": [30, 0, 0] }))]);
-    let ran = f.ok("run", json!({ "basis": basis, "steps": [rename(mine, "Mine")] })).await;
+    let ran = f.ok("run", json!({ "basis": basis, "steps": [rename_id(&mine, "Mine")] })).await;
     assert_eq!(ids(&ran["others"]["changed"]), [mine.to_string()], "{ran}");
     println!("s4a: rename by id after a move along x: applied; others {}", ran["others"]);
     // Moved along all three axes, the move is told whole and is a move: the rename applies.
     let (_, basis) = f.inspect().await;
     f.colleague(&[("object.translate", json!({ "objects": [mine], "offset": [1, 1, 1] }))]);
-    let ran = f.ok("run", json!({ "basis": basis, "steps": [rename(mine, "Mine")] })).await;
+    let ran = f.ok("run", json!({ "basis": basis, "steps": [rename_id(&mine, "Mine")] })).await;
     println!("s4a: rename by id after a move along x, y and z: applied; others {}", ran["others"]);
     f.shutdown().await;
 }
 
-/// The same move; a move by id relative to where the target was (`object.translate` through
-/// `on`) is refused as `relocated` (it was `changed`).
+/// The same move; a move by id (`object.transform`) is refused as `relocated` (it was `changed`).
 #[tokio::test(flavor = "multi_thread")]
 async fn s4b_a_move_by_id_after_a_move_of_the_target_is_refused() {
     let f = Fixture::new(CUBES);
     let (details, basis) = f.inspect().await;
-    let mine = ids_by_name(&details)["C2"];
+    let mine = typed_ids_by_name(&details)["C2"].clone();
     f.colleague(&[("object.translate", json!({ "objects": [mine], "offset": [30, 0, 0] }))]);
     let refused = f
-        .refused("run", json!({ "basis": basis, "steps": [{ "command": "object.translate", "on": [mine], "params": { "offset": [1, 0, 0] } }] }))
+        .refused("run", json!({ "basis": basis, "steps": [{ "command": "object.transform", "params": { "ids": [mine], "location": [10, 0, 0] } }] }))
         .await;
     assert_conflict(&refused, &mine.to_string(), "relocated");
-    assert_eq!(location_on_disk(&f.file(), mine), json!([39.0, 0.0, 0.0]), "nothing written");
+    assert_eq!(location_on_disk_id(&f.file(), &mine), json!([39.0, 0.0, 0.0]), "nothing written");
     println!("s4b: translate by id refused: {}", refused["conflicts"]);
     f.shutdown().await;
 }
@@ -265,7 +286,7 @@ async fn a_topology_change_refuses_a_write_by_element_index() {
     for theirs in [json!({ "command": "mesh.subdivide" }), json!({ "command": "mesh.deleteFaces", "faces": [3] })] {
         let f = Fixture::new(CUBES);
         let (details, basis) = f.inspect().await;
-        let mine = ids_by_name(&details)["C2"];
+        let mine = typed_ids_by_name(&details)["C2"].clone();
         let command = theirs["command"].as_str().unwrap();
         let mut elements = json!({ "object": mine });
         if let Some(faces) = theirs.get("faces") {
@@ -273,14 +294,14 @@ async fn a_topology_change_refuses_a_write_by_element_index() {
         }
         f.colleague(&[(command, json!({ "elements": elements }))]);
         let before = std::fs::read(f.file()).unwrap();
-        let faces = faces_on_disk(&f.file(), mine);
-        let refused = f.refused("run", json!({ "basis": basis, "steps": [extrude(mine, 0)] })).await;
+        let faces = faces_on_disk_id(&f.file(), &mine);
+        let refused = f.refused("run", json!({ "basis": basis, "steps": [extrude_id(&mine, 0)] })).await;
         let conflict = assert_conflict(&refused, &mine.to_string(), "changed");
         assert!(refused["others"]["changed"][0]["fields"].as_array().unwrap().contains(&json!("~topology")), "{refused}");
         assert_eq!(std::fs::read(f.file()).unwrap(), before, "{command}: nothing written");
-        assert_eq!(faces_on_disk(&f.file(), mine), faces);
+        assert_eq!(faces_on_disk_id(&f.file(), &mine), faces);
         println!("s5 {command}: extrude by face index refused relocated: {conflict}");
-        let ran = f.ok("run", json!({ "basis": basis, "steps": [rename(mine, "Mine")] })).await;
+        let ran = f.ok("run", json!({ "basis": basis, "steps": [rename_id(&mine, "Mine")] })).await;
         println!("s5 {command}: rename by id applied; others {} bytes", ran["others"].to_string().len());
         f.shutdown().await;
     }
@@ -293,9 +314,9 @@ async fn a_topology_change_refuses_a_write_by_element_index() {
 async fn s5b_a_vertex_move_keeps_a_write_by_element_index() {
     let f = Fixture::new(CUBES);
     let (details, basis) = f.inspect().await;
-    let mine = ids_by_name(&details)["C2"];
+    let mine = typed_ids_by_name(&details)["C2"].clone();
     f.colleague(&[("mesh.translate", json!({ "elements": { "object": mine, "vertices": [7] }, "offset": [0, 0, 0.25] }))]);
-    let ran = f.ok("run", json!({ "basis": basis, "steps": [extrude(mine, 0)] })).await;
+    let ran = f.ok("run", json!({ "basis": basis, "steps": [extrude_id(&mine, 0)] })).await;
     println!("s5b: extrude after a vertex move: applied; others {}", ran["others"]);
     f.shutdown().await;
 }
@@ -409,20 +430,20 @@ async fn s7b_a_write_by_a_modifier_index_after_a_reorder_is_refused() {
 async fn epoch_refuses_an_unrelated_change_and_off_overwrites_the_target() {
     let f = Fixture::with(CUBES, CallOptions { guard: Guard::Epoch, ..CallOptions::default() });
     let (details, basis) = f.inspect().await;
-    let names = ids_by_name(&details);
+    let names = typed_ids_by_name(&details);
     f.colleague(&[("object.rename", json!({ "object": names["C5"], "name": "Theirs" }))]);
-    let refused = f.refused("run", json!({ "basis": basis, "steps": [rename(names["C2"], "Mine")] })).await;
+    let refused = f.refused("run", json!({ "basis": basis, "steps": [rename_id(&names["C2"], "Mine")] })).await;
     assert_eq!(refused["error"]["code"], "conflict", "{refused}");
-    assert_eq!(name_on_disk(&f.file(), names["C2"]), "C2", "nothing written");
+    assert_eq!(name_on_disk_id(&f.file(), &names["C2"]), "C2", "nothing written");
     f.shutdown().await;
 
     let f = Fixture::with(CUBES, CallOptions { guard: Guard::Off, ..CallOptions::default() });
     let (details, basis) = f.inspect().await;
-    let mine = ids_by_name(&details)["C2"];
+    let mine = typed_ids_by_name(&details)["C2"].clone();
     f.colleague(&[("object.rename", json!({ "object": mine, "name": "Theirs" }))]);
-    let ran = f.ok("run", json!({ "basis": basis, "steps": [rename(mine, "Mine")] })).await;
+    let ran = f.ok("run", json!({ "basis": basis, "steps": [rename_id(&mine, "Mine")] })).await;
     assert_eq!(ids(&ran["others"]["changed"]), [mine.to_string()], "{ran}");
-    assert_eq!(name_on_disk(&f.file(), mine), "Mine", "the colleague's name overwritten");
+    assert_eq!(name_on_disk_id(&f.file(), &mine), "Mine", "the colleague's name overwritten");
     f.shutdown().await;
 }
 
@@ -435,17 +456,17 @@ async fn a_file_saved_again_unchanged_is_no_change() {
     for how in ["engine", "rewrite"] {
         let f = Fixture::new(CUBES);
         let (details, basis) = f.inspect().await;
-        let mine = ids_by_name(&details)["C2"];
+        let mine = typed_ids_by_name(&details)["C2"].clone();
         let bytes = std::fs::read(f.file()).unwrap();
         let resave = || if how == "engine" { drop(f.colleague(&[])) } else { rewrite(&f.file()) };
         resave();
         println!("s9 {how}: same bytes {}", std::fs::read(f.file()).unwrap() == bytes);
-        let ran = f.ok("run", json!({ "basis": basis, "steps": [rename(mine, "Mine")] })).await;
+        let ran = f.ok("run", json!({ "basis": basis, "steps": [rename_id(&mine, "Mine")] })).await;
         assert!(ran.get("others").is_none_or(Value::is_null), "{how}: {ran}");
         resave();
         let seen = f.ok("inspect", json!({})).await;
         assert!(seen.get("changedOutside").is_none_or(|told| told.is_null() || told == false), "{how}: {seen}");
-        let ran = f.ok("run", json!({ "basis": revision(&seen), "steps": [rename_at(spot(2), "Again")] })).await;
+        let ran = f.ok("run", json!({ "basis": revision(&seen), "steps": [rename_id(&mine, "Again")] })).await;
         assert!(ran.get("others").is_none_or(Value::is_null), "{how}: {ran}");
         f.shutdown().await;
     }
@@ -794,23 +815,23 @@ async fn timings_of_a_write() {
         let (details, _) = f.inspect().await;
         let objects = details["objects"].as_array().unwrap();
         let vertices: u64 = objects.iter().filter_map(|object| object["mesh"]["vertices"].as_u64()).sum();
-        let (mine, theirs) = (objects[0]["id"].as_u64().unwrap(), objects[1]["id"].as_u64().unwrap());
+        let (mine, theirs) = (objects[0]["id"].as_str().unwrap().to_owned(), objects[1]["id"].as_str().unwrap().to_owned());
         let [mut plain, mut based, mut unrelated, mut refused] = std::array::from_fn::<Vec<f64>, 4, _>(|_| Vec::new());
         for round in 0..10u32 {
             let start = Instant::now();
-            f.ok("run", json!({ "steps": [rename(mine, &format!("P{round}"))] })).await;
+            f.ok("run", json!({ "steps": [rename_id(&mine, &format!("P{round}"))] })).await;
             plain.push(start.elapsed().as_secs_f64() * 1000.0);
             let (_, basis) = f.inspect().await;
             let start = Instant::now();
-            let ran = f.ok("run", json!({ "basis": basis, "steps": [rename(mine, &format!("B{round}"))] })).await;
+            let ran = f.ok("run", json!({ "basis": basis, "steps": [rename_id(&mine, &format!("B{round}"))] })).await;
             based.push(start.elapsed().as_secs_f64() * 1000.0);
             f.colleague(&[("object.rename", json!({ "object": theirs, "name": format!("T{round}") }))]);
             let start = Instant::now();
-            let ran = f.ok("run", json!({ "basis": revision(&ran), "steps": [rename(mine, &format!("U{round}"))] })).await;
+            let ran = f.ok("run", json!({ "basis": revision(&ran), "steps": [rename_id(&mine, &format!("U{round}"))] })).await;
             unrelated.push(start.elapsed().as_secs_f64() * 1000.0);
             f.colleague(&[("object.rename", json!({ "object": mine, "name": format!("C{round}") }))]);
             let start = Instant::now();
-            let answer = f.call("run", json!({ "basis": revision(&ran), "steps": [rename(mine, &format!("R{round}"))] })).await;
+            let answer = f.call("run", json!({ "basis": revision(&ran), "steps": [rename_id(&mine, &format!("R{round}"))] })).await;
             refused.push(start.elapsed().as_secs_f64() * 1000.0);
             assert_eq!(answer.as_ref().err().map(|error| error["error"]["code"].clone()), Some(json!("conflict")), "{name}: {answer:?}");
         }
@@ -845,15 +866,16 @@ async fn c8f8_receipts_in_space() {
     };
     let f = Fixture::new(CUBES);
     let (details, _) = f.inspect().await;
-    let mine = ids_by_name(&details)["C2"];
-    let ran = f.ok("run", json!({ "steps": [{ "command": "mesh.subdivide", "params": { "elements": { "object": mine } } }] })).await;
+    let mine = typed_ids_by_name(&details)["C2"].clone();
+    let ran = f.ok("run", json!({ "steps": [{ "command": "mesh.subdivide", "params": { "id": mine } }] })).await;
     show("subdivide a cube", &ran["changes"]);
-    let ran = f.ok("run", json!({ "steps": [{ "command": "mesh.translate", "params": { "elements": { "object": mine, "vertices": [7] }, "offset": [0, 0, 0.25] } }] })).await;
+    let ran =
+        f.ok("run", json!({ "steps": [{ "command": "mesh.translate", "params": { "id": mine, "vertices": [7], "offset": [0, 0, 0.25] } }] })).await;
     show("move 1 vertex", &ran["changes"]);
     // A dense mesh: subdivided until it has at least 2,000 vertices.
     let mut count = 0u64;
     while count < 2000 {
-        f.ok("run", json!({ "steps": [{ "command": "mesh.subdivide", "params": { "elements": { "object": mine } } }] })).await;
+        f.ok("run", json!({ "steps": [{ "command": "mesh.subdivide", "params": { "id": mine } }] })).await;
         let (details, _) = f.inspect().await;
         count = details["objects"]
             .as_array()
@@ -864,49 +886,57 @@ async fn c8f8_receipts_in_space() {
             .unwrap();
     }
     let vertices: Vec<u64> = (0..2000).collect();
-    let ran = f.ok("run", json!({ "steps": [{ "command": "mesh.translate", "params": { "elements": { "object": mine, "vertices": vertices }, "offset": [0, 0, 0.1] } }] })).await;
+    let ran = f
+        .ok("run", json!({ "steps": [{ "command": "mesh.translate", "params": { "id": mine, "vertices": vertices, "offset": [0, 0, 0.1] } }] }))
+        .await;
     show(&format!("move 2,000 vertices (of {count})"), &ran["changes"]);
     f.shutdown().await;
     for children in [5usize, 200] {
         let f = Fixture::with(children + 1, CallOptions::default());
         let (details, _) = f.inspect().await;
-        let names = ids_by_name(&details);
-        let parent = names[&format!("C{children}")];
-        let kids: Vec<u64> = (0..children).map(|n| names[&format!("C{n}")]).collect();
-        f.ok("run", json!({ "steps": [{ "command": "object.parent", "params": { "objects": kids, "parent": parent } }] })).await;
-        let ran = f.ok("run", json!({ "steps": [{ "command": "object.translate", "params": { "objects": [parent], "offset": [0, 0, 1] } }] })).await;
+        let names = typed_ids_by_name(&details);
+        let parent = names[&format!("C{children}")].clone();
+        let kids: Vec<String> = (0..children).map(|n| names[&format!("C{n}")].clone()).collect();
+        f.ok("run", json!({ "steps": [{ "command": "object.parent", "params": { "ids": kids, "parent": parent } }] })).await;
+        // The parent stands at its spot: placed 1 m up.
+        let [x, y, _] = spot(children);
+        let ran = f.ok("run", json!({ "steps": [{ "command": "object.transform", "params": { "ids": [parent], "location": [x, y, 1.0] } }] })).await;
         show(&format!("move a parent of {children} children"), &ran["changes"]);
         println!("c8f8 receipt: move a parent of {children} children: result {}", ran["completed"][0]["result"]);
         assert_eq!(ran["completed"][0]["result"]["carried"]["count"], children, "{ran}");
         f.colleague(&[("object.translate", json!({ "objects": [parent], "offset": [0, 0, 1] }))]);
-        let ran = f.ok("run", json!({ "basis": revision(&ran), "steps": [rename(names["C0"], "Seen")] })).await;
+        let ran = f.ok("run", json!({ "basis": revision(&ran), "steps": [rename_id(&names["C0"], "Seen")] })).await;
         show(&format!("others: a colleague moved a parent of {children} children"), &ran["others"]);
         assert_eq!(entry(&ran["others"]["changed"], &parent.to_string())["carries"], json!({ "count": children, "what": "world transform" }));
         f.shutdown().await;
     }
     let f = Fixture::with(200, CallOptions::default());
     let (details, _) = f.inspect().await;
-    let names = ids_by_name(&details);
-    let all: Vec<u64> = (0..200).map(|n| names[&format!("C{n}")]).collect();
-    let ran = f.ok("run", json!({ "steps": [{ "command": "object.translate", "params": { "objects": all, "offset": [0, 0, 1] } }] })).await;
+    let names = typed_ids_by_name(&details);
+    let all: Vec<String> = (0..200).map(|n| names[&format!("C{n}")].clone()).collect();
+    // Every cube stands at its spot: each placed 1 m up, in one run.
+    let steps: Vec<Value> = all
+        .iter()
+        .enumerate()
+        .map(|(n, id)| json!({ "command": "object.transform", "params": { "ids": [id], "location": [spot(n)[0], spot(n)[1], 1.0] } }))
+        .collect();
+    let ran = f.ok("run", json!({ "steps": steps })).await;
     show("move 200 objects by one offset", &ran["changes"]);
     f.shutdown().await;
     let f = Fixture::with(50, CallOptions::default());
-    let all: Vec<String> = (0..50).map(|n| format!("C{n}")).collect();
-    f.ok(
-        "run",
-        json!({ "steps": [
-            { "command": "material.new", "params": { "name": "Shared", "assign": false } },
-            { "command": "material.assign", "params": { "material": "Shared", "objects": all } },
-        ] }),
-    )
-    .await;
-    let ran = f.ok("run", json!({ "steps": [{ "command": "material.set", "params": { "material": "Shared", "roughness": 0.9 } }] })).await;
+    let (details, _) = f.inspect().await;
+    let names = typed_ids_by_name(&details);
+    let all: Vec<String> = (0..50).map(|n| names[&format!("C{n}")].clone()).collect();
+    f.ok("run", json!({ "steps": [{ "command": "material.new", "params": { "name": "Shared" } }] })).await;
+    let (details, _) = f.inspect().await;
+    let shared = details["materials"].as_array().unwrap().iter().find(|material| material["name"] == "Shared").unwrap()["id"].clone();
+    f.ok("run", json!({ "steps": [{ "command": "object.set", "params": { "ids": all, "material": shared } }] })).await;
+    let ran = f.ok("run", json!({ "steps": [{ "command": "material.set", "params": { "id": shared, "roughness": 0.9 } }] })).await;
     show("change a material 50 cubes share", &ran["changes"]);
     f.colleague(&[("material.set", json!({ "material": "Shared", "roughness": 0.2 }))]);
     let (details, _) = f.inspect().await;
-    let c0 = ids_by_name(&details)["C0"];
-    let ran = f.ok("run", json!({ "basis": revision(&ran), "steps": [rename(c0, "Seen")] })).await;
+    let c0 = typed_ids_by_name(&details)["C0"].clone();
+    let ran = f.ok("run", json!({ "basis": revision(&ran), "steps": [rename_id(&c0, "Seen")] })).await;
     show("others: a colleague changed a material 50 cubes share", &ran["others"]);
     f.shutdown().await;
 }

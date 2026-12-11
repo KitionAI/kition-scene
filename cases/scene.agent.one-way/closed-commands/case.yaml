@@ -1,0 +1,23 @@
+format: 1
+id: scene.agent.one-way/closed-commands
+feature: scene.agent.one-way
+intent: >-
+  Each command kept for a person (`agent.editorOnly`, by family) is refused for an agent with a message naming the agent's way, and nothing is written.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/headless/tests/one_way.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene
+      test: one_way
+      filter: each_command_kept_for_a_person_is_refused_naming_the_kept_way
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-11"
+timeout_s: 60

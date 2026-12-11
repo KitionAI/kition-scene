@@ -76,6 +76,7 @@ fn with_group() -> (Scene, Id, [Id; 3]) {
     scene.node_groups.push(tree);
     let cube = scene.object_named("Cube").unwrap().id;
     scene.object_mut(cube).unwrap().modifiers.push(Modifier {
+        key: None,
         name: "GeometryNodes".into(),
         enabled: true,
         kind: ModifierKind::GeometryNodes { group: Some(group), inputs: Default::default() },

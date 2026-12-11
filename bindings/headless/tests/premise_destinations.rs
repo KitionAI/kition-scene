@@ -107,13 +107,36 @@ async fn stale_family(setup: &[(&str, Value)], other: &[(&str, Value)], command:
 
 #[tokio::test(flavor = "multi_thread")]
 async fn modifier_destination_refuses_an_insert_before() {
-    stale_family(
-        &[("modifier.add", json!({"object":"Cube","kind":"bevel"})), ("modifier.add", json!({"object":"Cube","kind":"mirror"}))],
-        &[("modifier.add", json!({"object":"Cube","kind":"solidify"})), ("modifier.move", json!({"object":"Cube","index":2,"to":0}))],
-        "modifier.move",
-        json!({"object":"Cube","index":0,"to":1}),
-    )
-    .await;
+    for outside in [false, true] {
+        let mut doc = scene_doc(2);
+        for (command, params) in
+            [("modifier.add", json!({"object":"Cube","kind":"bevel"})), ("modifier.add", json!({"object":"Cube","kind":"mirror"}))]
+        {
+            doc.execute(command, params).unwrap();
+        }
+        let f = Fixture::from_bytes(&doc.save_package().unwrap(), Default::default());
+        let (details, basis) = f.inspect().await;
+        let cube = details["objects"].as_array().unwrap().iter().find(|object| object["name"] == "Cube").unwrap().clone();
+        // The modifier the agent read first, by its id.
+        let first = cube["modifiers"][0]["id"].clone();
+        if outside {
+            f.colleague(&[
+                ("modifier.add", json!({"object":"Cube","kind":"solidify"})),
+                ("modifier.move", json!({"object":"Cube","index":2,"to":0})),
+            ]);
+        } else {
+            let added = f.call_by("other", "run", json!({"steps":[{"command":"modifier.add","params":{"id":cube["id"],"kind":"solidify"}}]})).await;
+            assert!(added.get("error").is_none(), "{added}");
+            let solidify = added["completed"][0]["result"]["id"].clone();
+            let moved = f.call_by("other", "run", json!({"steps":[{"command":"modifier.move","params":{"id":solidify,"to":1}}]})).await;
+            assert!(moved.get("error").is_none(), "{moved}");
+        }
+        let before = std::fs::read(f.file()).unwrap();
+        let answer = f.refused("run", json!({"basis":basis,"steps":[{"command":"modifier.move","params":{"id":first,"to":2}}]})).await;
+        assert!(answer.to_string().contains("changed") || answer.to_string().contains("relocated"), "{answer}");
+        assert_eq!(std::fs::read(f.file()).unwrap(), before);
+        f.shutdown().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

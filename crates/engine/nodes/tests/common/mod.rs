@@ -108,7 +108,12 @@ impl Tree {
 
 /// A Geometry Nodes modifier using the test group.
 pub fn modifier() -> Modifier {
-    Modifier { name: "GeometryNodes".into(), enabled: true, kind: ModifierKind::GeometryNodes { group: Some(GROUP), inputs: BTreeMap::new() } }
+    Modifier {
+        key: None,
+        name: "GeometryNodes".into(),
+        enabled: true,
+        kind: ModifierKind::GeometryNodes { group: Some(GROUP), inputs: BTreeMap::new() },
+    }
 }
 
 /// Setting words as the recorded reference files spell them, and as the kit spells them: the

@@ -90,7 +90,8 @@ fn point_or_object_unions_declare_ordinary_typed_names() {
         ("object.wave", "origin"),
     ] {
         let command = commands.iter().find(|command| command.id == id).unwrap();
-        assert!(command.name_params.contains(&(path, "name")), "{id} {path}");
+        // An agent names the object by its typed id, never by its name.
+        assert!(command.name_params.is_empty(), "{id} {path}");
         assert!(command.object_types.contains(&(path, &["Object"])), "{id} {path}");
         assert!(command.schema.as_ref().unwrap()[path].get("x-khp-name").is_none(), "{id} {path}");
     }

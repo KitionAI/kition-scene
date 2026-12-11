@@ -26,7 +26,7 @@ async fn an_agents_batches_save_content_without_history() {
     let f = Fixture::new(2);
     assert!(holds_no_history(&std::fs::read(f.file()).unwrap()), "the fixture's file");
     let (details, _) = f.inspect().await;
-    let cube = ids_by_name(&details)["C0"];
+    let cube = typed_ids_by_name(&details)["C0"].clone();
     let first = f.ok("batch", json!({ "ops": [{ "op": "set", "target": cube, "field": "name", "value": OVERWRITTEN }] })).await;
     assert!(first.get("error").is_none(), "{first}");
     let second = f.ok("batch", json!({ "ops": [{ "op": "set", "target": cube, "field": "name", "value": "Final" }] })).await;
@@ -35,7 +35,7 @@ async fn an_agents_batches_save_content_without_history() {
     assert!(holds_no_history(&file), "the file holds no history");
     let content = kition_scene_kscene::read(&file).unwrap().content;
     assert!(!content.windows(OVERWRITTEN.len()).any(|window| window == OVERWRITTEN.as_bytes()), "the overwritten name is in no file");
-    let named = on_disk(&f.file()).scene().object(u32::try_from(cube).unwrap()).unwrap().name.clone();
+    let named = on_disk(&f.file()).scene().object(u32::try_from(number(&cube)).unwrap()).unwrap().name.clone();
     assert_eq!(named, "Final");
     f.shutdown().await;
 }
@@ -56,7 +56,8 @@ async fn a_mesh_the_agent_adds_is_saved_in_the_file() {
     let plain = doc.save_file(Some(FILE)).unwrap();
     assert!(kition_scene_kscene::packed_assets(&kition_scene_kscene::read(&plain).unwrap().extra).is_empty(), "the input is no package");
     let f = Fixture::from_bytes(&plain, Default::default());
-    let ran = f.ok("run", json!({ "steps": [{ "command": "object.addUvSphere", "params": { "name": "Ball", "location": [0, 0, 1] } }] })).await;
+    let ran =
+        f.ok("run", json!({ "steps": [{ "command": "mesh.add", "params": { "shape": "uvSphere", "name": "Ball", "location": [0, 0, 1] } }] })).await;
     assert!(ran.get("error").is_none(), "{ran}");
     let file = std::fs::read(f.file()).unwrap();
     let named = named_assets(&file);

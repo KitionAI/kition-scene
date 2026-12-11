@@ -242,6 +242,7 @@ fn skeletons_skins_and_blend_shapes_read_back() {
     let body = scene.add_object("Column", ObjectData::Mesh(column));
     bind(&mut scene, body, rig, false).unwrap();
     scene.object_mut(body).unwrap().modifiers.push(Modifier {
+        key: None,
         name: "Armature".into(),
         enabled: true,
         kind: ModifierKind::Armature { object: Some(rig), preserve_volume: false, deform: Default::default() },

@@ -1,0 +1,23 @@
+format: 1
+id: scene.agent.one-way/written-forms
+feature: scene.agent.one-way
+intent: >-
+  The commands an agent is offered are exactly the kept ones; each lists its members in one form, none of the editor's (`object`, `objects`, `pick`, `elements`, `index`, `rename`, `scope`); every member written in that form is taken, and each other spelling (a name, a number, digits, `{x, y, z}`, `#rrggbb`, `[r, g, b]`, a step's `on` or `at.time`, a missing `start`, a fractional frame) is refused saying the one form, with nothing written.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/headless/tests/one_way.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene
+      test: one_way
+      filter: each_command_offered_lists_its_members_in_one_form_and_takes_them
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-11"
+timeout_s: 60

@@ -1,0 +1,23 @@
+format: 1
+id: scene.agent.one-way/save-unchanged
+feature: scene.agent.one-way
+intent: >-
+  Every scene of the corpus opened and saved keeps its entries and its content (its object ids among it) byte for byte, and reopens with the same ids.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/headless/tests/one_way.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene
+      test: one_way
+      filter: a_scene_of_the_corpus_opened_and_saved_keeps_its_entries_and_ids
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-11"
+timeout_s: 60

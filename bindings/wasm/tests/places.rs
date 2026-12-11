@@ -24,14 +24,20 @@ fn scene() -> (SceneDocument, u64, u64, u64) {
     (doc, ids["Cube"], small, ids["Light"])
 }
 
+/// An object's typed id, as the kit answers Kition's guard.
+fn typed(id: u64) -> Value {
+    json!(format!("object:{id}"))
+}
+
 #[test]
 fn pick_names_the_smallest_mesh_holding_the_point_else_the_nearest_origin() {
     let (mut doc, cube, small, light) = scene();
     let objects = |doc: &SceneDocument, at: Value| doc.under("object.rename", &json!({ "pick": at })).unwrap().unwrap().objects;
-    assert_eq!(objects(&doc, json!([0.3, 0, 0])), [json!(small)], "inside both cubes: the smaller");
-    assert_eq!(objects(&doc, json!([-0.8, 0, 0])), [json!(cube)]);
+    // Answered by their typed ids, the tool ids Kition's guard reads.
+    assert_eq!(objects(&doc, json!([0.3, 0, 0])), [typed(small)], "inside both cubes: the smaller");
+    assert_eq!(objects(&doc, json!([-0.8, 0, 0])), [typed(cube)]);
     let at = doc.inspect().unwrap()["objects"].as_array().unwrap().iter().find(|o| o["id"] == light).unwrap()["worldLocation"].clone();
-    assert_eq!(objects(&doc, at.clone()), [json!(light)], "a light by its origin");
+    assert_eq!(objects(&doc, at.clone()), [typed(light)], "a light by its origin");
     assert!(objects(&doc, json!([50, 50, 50])).is_empty(), "nothing there");
     doc.execute("object.rename", json!({ "pick": [0.3, 0, 0], "name": "Picked" })).unwrap();
     assert_eq!(doc.inspect().unwrap()["objects"].as_array().unwrap().iter().find(|o| o["id"] == small).unwrap()["name"], "Picked");
@@ -45,11 +51,11 @@ fn pick_names_the_smallest_mesh_holding_the_point_else_the_nearest_origin() {
 fn under_answers_a_pick_with_covers_and_premises_and_elements_and_names_with_their_premises() {
     let (doc, cube, small, _) = scene();
     let covers = Some(Covers { fields: vec!["hidden".into(), "~bounds".into(), "constraints".into()] });
-    let premise = |id: u64, fields: &[&str]| Premise::on(json!(id)).fields(fields.iter().copied()).positions(Vec::<String>::new());
+    let premise = |id: u64, fields: &[&str]| Premise::on(typed(id)).fields(fields.iter().copied()).positions(Vec::<String>::new());
     // A world point: the object there now, `covers`, and what the call needs of that object.
     assert_eq!(
         doc.under("object.hide", &json!({ "pick": [0.3, 0, 0] })).unwrap(),
-        Some(Under { objects: vec![json!(small)], covers: covers.clone(), premises: vec![premise(small, &["hidden"])], ..Default::default() })
+        Some(Under { objects: vec![typed(small)], covers: covers.clone(), premises: vec![premise(small, &["hidden"])], ..Default::default() })
     );
     // A point where nothing is: no object, still `covers`.
     assert_eq!(doc.under("object.hide", &json!({ "pick": [50, 50, 50] })).unwrap(), Some(Under { covers, ..Default::default() }));
@@ -166,7 +172,7 @@ fn covered_rebuilds_nested_parents_and_visibility_without_editing_the_document()
         CoveredAsk { id: json!(child), before: serde_json::from_value(json!({"hidden":false})).unwrap(), ..Default::default() },
     ];
     let covered = doc.covered("object.rename", &json!({"pick":[0.3,0,0]}), &asked).unwrap().unwrap();
-    assert_eq!(covered.under, vec![json!(child)]);
+    assert_eq!(covered.under, vec![typed(child)]);
     assert!(covered.covered.iter().all(|entry| entry.covered == Some(true)));
     assert_eq!(doc.inspect().unwrap(), before);
     assert_eq!(doc.revision(), revision);

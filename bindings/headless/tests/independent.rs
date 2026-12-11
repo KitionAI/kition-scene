@@ -32,12 +32,12 @@ fn step(command: &str, params: Value) -> Value {
 async fn after(bytes: &[u8], theirs: &[(&str, Value)], write: Value, id: &str) -> (Result<Value, Value>, Value) {
     let f = Fixture::from_bytes(bytes, CallOptions::default());
     let (details, basis) = f.inspect().await;
-    let id = ids_by_name(&details)[id];
+    let id = typed_ids_by_name(&details)[id].clone();
     f.colleague(theirs);
     // `write` is one step, or the steps of the run.
     let steps = if write.is_array() { write } else { json!([write]) };
     let answer = f.call("run", json!({ "basis": basis, "steps": steps })).await;
-    let object = object_on_disk(&f.file(), id).unwrap_or(Value::Null);
+    let object = typed_object_on_disk(&f.file(), &id).unwrap_or(Value::Null);
     f.shutdown().await;
     (answer, object)
 }
@@ -50,7 +50,7 @@ fn id_of(bytes: &[u8], name: &str) -> u64 {
 fn refused_for(answer: &Result<Value, Value>, id: u64, reason: &str) {
     match answer {
         Err(refused) => {
-            assert_conflict(refused, &id.to_string(), reason);
+            assert_conflict(refused, &typed(id), reason);
         }
         Ok(applied) => panic!("expected a refusal ({reason} on {id}), it applied: {applied}"),
     }
@@ -191,7 +191,7 @@ async fn waiting_for_sdk_an_elements_edit_holds_the_positions_of_the_vertices_it
         doc.scene().object(u32::try_from(c0).unwrap()).unwrap().mesh().unwrap().faces.clone()
     };
     assert!(faces[0].contains(&0) && !faces[0].contains(&7), "face 0 is {:?}", faces[0]);
-    let extrude = step("mesh.extrude", json!({ "elements": { "object": c0, "faces": [0] }, "distance": 0.5 }));
+    let extrude = step("mesh.extrude", json!({ "id": typed(c0), "faces": [0], "distance": 0.5 }));
     let mv = |vertex: u32| ("mesh.translate", json!({ "elements": { "object": c0, "vertices": [vertex] }, "offset": [0, 0, 0.25] }));
     let (answer, _) = after(&bytes, &[mv(7)], extrude.clone(), "C0").await;
     answer.unwrap_or_else(|error| panic!("a move of vertex 7, outside face 0, refused the extrude: {error}"));
@@ -221,7 +221,7 @@ async fn a_driven_value_rests_on_the_drivers_sources() {
         ),
     ]);
     let (c0, c1, c2, handle) = (id_of(&bytes, "C0"), id_of(&bytes, "C1"), id_of(&bytes, "C2"), id_of(&bytes, "Handle"));
-    let hop = step("object.hop", json!({ "objects": [c1], "to": c0, "start": 1, "duration": 18 }));
+    let hop = step("object.hop", json!({ "ids": [typed(c1)], "to": typed(c0), "start": 1, "duration": 18 }));
     let (answer, _) = after(&bytes, &[("animation.clear", json!({ "objects": [handle] }))], hop.clone(), "C1").await;
     refused_for(&answer, handle, "changed");
     let (answer, _) = after(&bytes, &[("object.translate", json!({ "objects": [c2], "offset": [0, 0, 1] }))], hop, "C1").await;
@@ -377,7 +377,7 @@ async fn waiting_for_sdk_a_step_in_a_session_holds_only_what_it_reads() {
 async fn an_undo_holds_the_objects_its_step_wrote() {
     let bytes = scene_with(&[]);
     let (c0, c1) = (id_of(&bytes, "C0"), id_of(&bytes, "C1"));
-    let run = vec![step("object.rename", json!({ "object": c0, "name": "Mine" })), step("edit.undo", json!({}))];
+    let run = vec![step("object.set", json!({ "ids": [typed(c0)], "name": "Mine" })), step("edit.undo", json!({}))];
     let undo = |theirs: (&'static str, Value)| {
         let (bytes, run) = (bytes.clone(), run.clone());
         async move {
@@ -385,7 +385,7 @@ async fn an_undo_holds_the_objects_its_step_wrote() {
             let (_, basis) = f.inspect().await;
             f.colleague(&[theirs]);
             let answer = f.call("run", json!({ "basis": basis, "steps": run })).await;
-            let name = object_on_disk(&f.file(), c0).unwrap()["name"].clone();
+            let name = typed_object_on_disk(&f.file(), &typed(c0)).unwrap()["name"].clone();
             f.shutdown().await;
             (answer, name)
         }
@@ -412,10 +412,10 @@ async fn waiting_for_sdk_an_undo_after_a_colleagues_change_takes_back_the_agents
     let bytes = scene_with(&[]);
     let (c0, c1) = (id_of(&bytes, "C0"), id_of(&bytes, "C1"));
     let f = Fixture::from_bytes(&bytes, CallOptions::default());
-    let ran = f.ok("run", json!({ "steps": [step("object.rename", json!({ "object": c0, "name": "Mine" }))] })).await;
+    let ran = f.ok("run", json!({ "steps": [step("object.set", json!({ "ids": [typed(c0)], "name": "Mine" }))] })).await;
     f.colleague(&[("object.translate", json!({ "objects": [c1], "offset": [0, 0, 1] }))]);
     let answer = f.call("run", json!({ "basis": revision(&ran), "steps": [step("edit.undo", json!({}))] })).await;
-    let name = object_on_disk(&f.file(), c0).unwrap()["name"].clone();
+    let name = typed_object_on_disk(&f.file(), &typed(c0)).unwrap()["name"].clone();
     f.shutdown().await;
     answer.unwrap_or_else(|error| panic!("an unrelated move refused the undo: {error}"));
     assert_eq!(name, "C0", "the undo took the rename back");

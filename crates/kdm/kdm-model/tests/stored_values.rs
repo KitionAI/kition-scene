@@ -8,9 +8,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use kition_kit::kdm::comment::{self, CommentAnchor, NewComment};
 use kition_kit::kdm::{ActorId, DocId, ObjectId, Origin, Replica};
 use kition_kit::session::{BlobSink, MemoryBlobs};
-use kition_scene_kdm::comments::{self, Caller};
 use kition_scene_kdm::mesh_blob::MeshCache;
 use kition_scene_kdm::read::read_scene;
 use kition_scene_kdm::write::{Written, stored_form, write_changes, write_scene};
@@ -457,21 +457,21 @@ fn a_scene_using_every_feature_conforms_to_the_schema() {
     // Comment threads: one on two objects, one on the whole scene, with a reply and resolved.
     let stored = content(&replica);
     let (cube, light) = (record(&stored, "Object", "Cube"), record(&stored, "Object", "Light"));
-    let caller = Caller { principal: "person:ann", local: true, now: "2026-12-05T10:00:00Z" };
+    let said = |body: &str, name: Option<&str>, created: &str| NewComment {
+        author: "person:ann".into(),
+        name: name.map(str::to_owned),
+        body: body.into(),
+        created: Some(created.into()),
+    };
     replica
         .transact(&Origin::person("person:ann"), |tx| {
-            let run = |tx: &mut kition_kit::kdm::Tx<'_>, id: &str, params: Value| {
-                comments::write(tx, id, &params, &caller).map_err(kition_kit::kdm::KdmError::Engine)
-            };
-            run(
-                tx,
-                "comment.add",
-                json!({ "anchor": { "ids": [cube.as_str(), light.as_str()], "label": "Cube" }, "body": "Brighter?", "name": "Ann" }),
-            )?;
-            let thread = run(tx, "comment.add", json!({ "anchor": { "page": "scene", "label": "Scene" }, "body": "Looks good." }))?;
-            let id = thread["thread"].as_str().unwrap_or_default().to_owned();
-            run(tx, "comment.reply", json!({ "id": id, "body": "Agreed.", "created": "2026-12-05T11:00:00Z" }))?;
-            run(tx, "comment.resolve", json!({ "id": id, "resolved": true }))?;
+            let on_objects =
+                CommentAnchor { ids: vec![cube.as_str().into(), light.as_str().into()], label: Some("Cube".into()), ..CommentAnchor::default() };
+            comment::add_thread(tx, &on_objects, &said("Brighter?", Some("Ann"), "2026-12-05T10:00:00Z"))?;
+            let on_scene = CommentAnchor { page: Some(root_id().as_str().to_owned()), label: Some("Scene".into()), ..CommentAnchor::default() };
+            let (thread, _) = comment::add_thread(tx, &on_scene, &said("Looks good.", None, "2026-12-05T10:00:00Z"))?;
+            comment::reply(tx, &thread, &said("Agreed.", None, "2026-12-05T11:00:00Z"))?;
+            comment::set_resolved(tx, &thread, true)?;
             Ok(())
         })
         .unwrap();

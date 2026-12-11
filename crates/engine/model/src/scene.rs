@@ -1204,6 +1204,33 @@ impl Scene {
         id
     }
 
+    /// Gives every modifier that has no key (a new one, an imported one) or shares its key with
+    /// one before it (a copy) a key of its own, in the order the objects and their stacks list
+    /// them. Answers whether it gave any.
+    pub fn key_modifiers(&mut self) -> bool {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut missing = Vec::new();
+        for (at, object) in self.objects.iter().enumerate() {
+            for (index, modifier) in object.modifiers.iter().enumerate() {
+                if !modifier.key.is_some_and(|key| seen.insert(key)) {
+                    missing.push((at, index));
+                }
+            }
+        }
+        for (at, index) in &missing {
+            let key = self.take_id();
+            if let Some(modifier) = self.objects.get_mut(*at).and_then(|object| object.modifiers.get_mut(*index)) {
+                modifier.key = Some(key);
+            }
+        }
+        !missing.is_empty()
+    }
+
+    /// The object holding the modifier with `key`, and the modifier's place in its stack.
+    pub fn modifier_by_key(&self, key: Id) -> Option<(Id, usize)> {
+        self.objects.iter().find_map(|object| object.modifiers.iter().position(|modifier| modifier.key == Some(key)).map(|index| (object.id, index)))
+    }
+
     /// Adds an object with a name not yet used ("Cube", then "Cube.001", ...).
     pub fn add_object(&mut self, name: &str, data: ObjectData) -> Id {
         let id = self.take_id();

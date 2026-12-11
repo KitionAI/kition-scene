@@ -96,18 +96,44 @@ pub fn on_disk(file: &Path) -> SceneDocument {
     SceneDocument::open(FILE, &std::fs::read(file).unwrap()).unwrap()
 }
 
+/// The number a typed id (`object:12`) holds, as the editor's reads give it.
+pub fn number(id: &str) -> u64 {
+    id.rsplit(':').next().and_then(|digits| digits.parse().ok()).unwrap_or_else(|| panic!("{id} is no typed id"))
+}
+
+/// An object's typed id, as an agent reads and writes it.
+pub fn typed(id: u64) -> String {
+    format!("object:{id}")
+}
+
 /// Object `id` as a new engine's inspect of the file lists it (`None` when the file has none).
 pub fn object_on_disk(file: &Path, id: u64) -> Option<Value> {
     on_disk(file).inspect().unwrap()["objects"].as_array().unwrap().iter().find(|object| object["id"] == id).cloned()
 }
 
-/// The ids of the objects an inspect lists, by name.
+/// Object `id` (its typed id) as a new engine's inspect of the file lists it (`None` when the
+/// file has none).
+pub fn typed_object_on_disk(file: &Path, id: &str) -> Option<Value> {
+    object_on_disk(file, number(id))
+}
+
+/// The ids of the objects an inspect lists, by name, as numbers (an agent's typed `object:<n>`
+/// read as its number).
 pub fn ids_by_name(inspected: &Value) -> std::collections::BTreeMap<String, u64> {
+    typed_ids_by_name(inspected).into_iter().map(|(name, id)| (name, number(&id))).collect()
+}
+
+/// The typed ids of the objects an inspect lists (an agent's read, or the editor's numbers), by
+/// name.
+pub fn typed_ids_by_name(inspected: &Value) -> std::collections::BTreeMap<String, String> {
     inspected["objects"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|object| (object["name"].as_str().unwrap().to_owned(), object["id"].as_u64().unwrap()))
+        .map(|object| {
+            let id = object["id"].as_str().map(str::to_owned).unwrap_or_else(|| typed(object["id"].as_u64().unwrap()));
+            (object["name"].as_str().unwrap().to_owned(), id)
+        })
         .collect()
 }
 
@@ -166,6 +192,16 @@ impl Fixture {
         match tools::call_as(&self.kits, &format!("scene_{action}"), &input, self.options, other).await {
             Some(Ok(output)) => output.output,
             Some(Err(error)) => panic!("{other}'s scene_{action}: {}", error.structured()),
+            None => panic!("scene_{action} is no tool"),
+        }
+    }
+
+    /// A call by another agent that must be refused: the refusal.
+    pub async fn refused_by(&self, other: &str, action: &str, mut input: Value) -> Value {
+        input["path"] = json!(FILE);
+        match tools::call_as(&self.kits, &format!("scene_{action}"), &input, self.options, other).await {
+            Some(Ok(output)) => panic!("{other}'s scene_{action} ran: {}", output.output),
+            Some(Err(error)) => error.structured(),
             None => panic!("scene_{action} is no tool"),
         }
     }
@@ -231,4 +267,11 @@ pub fn assert_conflict<'a>(refused: &'a Value, id: &str, reason: &str) -> &'a Va
 pub fn median(mut samples: Vec<f64>) -> f64 {
     samples.sort_by(f64::total_cmp);
     samples.get(samples.len() / 2).copied().unwrap_or(f64::NAN)
+}
+
+/// An agent's call in a form closed to agents is refused, and the refusal names `kept`, the one
+/// way an agent takes instead (kit.json `agent.editorOnly`, or the parameter's one form).
+pub fn assert_names_the_kept_way(refused: &Value, kept: &str) {
+    let message = refused["error"]["message"].as_str().unwrap_or_default();
+    assert!(message.contains(kept), "the refusal names {kept}: {refused}");
 }

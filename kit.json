@@ -251,11 +251,11 @@
   "agent": {
     "prefix": "scene",
     "tools": "document",
-    "exclude": [
-      "view.scheme",
-      "view.state",
-      "view.restore"
-    ],
+    "editorOnly": {
+      "view.scheme": "nothing: the person's viewport; a picture of the scene is scene_inspect {preview: true, target: {camera}}",
+      "view.state": "nothing: the person's viewport; a picture of the scene is scene_inspect {preview: true, target: {camera}}",
+      "view.restore": "nothing: the person's viewport; a picture of the scene is scene_inspect {preview: true, target: {camera}}"
+    },
     "drafts": true,
     "objectModel": true,
     "layout": false,

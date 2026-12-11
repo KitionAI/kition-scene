@@ -78,6 +78,32 @@ fn none(_: &Ids) -> Vec<Value> {
     Vec::new()
 }
 
+/// A family closed to agents: its setup is the person's (run on the file as the editor does),
+/// and after the colleague's change inside or outside what the write rests on, the agent's write
+/// is refused alike, naming `kept`, with the file unchanged. (What the write rests on: wasm
+/// `declarations_independent::every_write_rests_on_what_its_handler_reads`.)
+async fn refused_family(family: Family, kept: &str) {
+    for inside in [true, false] {
+        let f = Fixture::new(CUBES);
+        let (details, _) = f.inspect().await;
+        let ids = typed_ids(&details);
+        let steps = (family.setup)(&ids);
+        let setup: Vec<(&str, Value)> = steps.iter().map(|step| (step["command"].as_str().unwrap(), step["params"].clone())).collect();
+        if !setup.is_empty() {
+            f.colleague(&setup);
+        }
+        let (details, basis) = f.inspect().await;
+        let ids = typed_ids(&details);
+        let change = if inside { (family.inside)(&ids) } else { (family.outside)(&ids) };
+        f.colleague(&change);
+        let before = std::fs::read(f.file()).unwrap();
+        let refused = f.refused("run", json!({ "basis": basis, "steps": [(family.write)(&ids)] })).await;
+        assert_names_the_kept_way(&refused, kept);
+        assert_eq!(std::fs::read(f.file()).unwrap(), before, "{}: nothing written", family.name);
+        f.shutdown().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn transform_holds_the_targets_place_not_its_content() {
     check(Family {
@@ -136,39 +162,42 @@ async fn a_material_assignment_holds_the_slot_and_that_the_material_exists() {
 /// index. A modifier added and moved above it shifts it (the stack told whole): refused. The
 /// bevel's width changed (`modifiers.0`): applied.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_modifier_by_index_holds_that_item_and_an_insert_above_refuses_it() {
-    check(Family {
-        name: "modifiers",
-        setup: |ids| {
-            vec![
-                json!({ "command": "modifier.add", "params": { "object": ids["C2"], "kind": "bevel", "width": 0.1 } }),
-                json!({ "command": "modifier.add", "params": { "object": ids["C2"], "kind": "subdivision", "levels": 1 } }),
-            ]
+async fn an_agents_modifier_write_by_index_is_refused_naming_id() {
+    refused_family(
+        Family {
+            name: "modifiers",
+            setup: |ids| {
+                vec![
+                    json!({ "command": "modifier.add", "params": { "object": ids["C2"], "kind": "bevel", "width": 0.1 } }),
+                    json!({ "command": "modifier.add", "params": { "object": ids["C2"], "kind": "subdivision", "levels": 1 } }),
+                ]
+            },
+            write: |ids| json!({ "command": "modifier.set", "params": { "object": ids["C2"], "index": 1, "levels": 2 } }),
+            inside: |ids| {
+                vec![
+                    ("modifier.add", json!({ "object": ids["C2"], "kind": "solidify", "thickness": 0.1 })),
+                    ("modifier.move", json!({ "object": ids["C2"], "index": 2, "to": 0 })),
+                ]
+            },
+            on: "C2",
+            reason: "changed",
+            outside: |ids| {
+                vec![
+                    ("modifier.set", json!({ "object": ids["C2"], "index": 0, "width": 0.3 })),
+                    ("object.rename", json!({ "object": ids["C2"], "name": "Theirs" })),
+                ]
+            },
         },
-        write: |ids| json!({ "command": "modifier.set", "params": { "object": ids["C2"], "index": 1, "levels": 2 } }),
-        inside: |ids| {
-            vec![
-                ("modifier.add", json!({ "object": ids["C2"], "kind": "solidify", "thickness": 0.1 })),
-                ("modifier.move", json!({ "object": ids["C2"], "index": 2, "to": 0 })),
-            ]
-        },
-        on: "C2",
-        reason: "changed",
-        outside: |ids| {
-            vec![
-                ("modifier.set", json!({ "object": ids["C2"], "index": 0, "width": 0.3 })),
-                ("object.rename", json!({ "object": ids["C2"], "name": "Theirs" })),
-            ]
-        },
-    })
+        "`id`",
+    )
     .await;
 }
 
 /// Two Copy Location constraints on C2 (targets C5 and C6): the agent sets the second's influence
 /// by index. One added and moved above it: refused. The first's influence changed: applied.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_constraint_by_index_holds_that_item_and_an_insert_above_refuses_it() {
-    check(Family {
+async fn an_agents_constraint_write_is_refused_as_not_in_this_round() {
+    refused_family(Family {
         name: "constraints",
         setup: |ids| {
             vec![
@@ -188,46 +217,53 @@ async fn a_constraint_by_index_holds_that_item_and_an_insert_above_refuses_it() 
         outside: |ids| {
             vec![("constraint.set", json!({ "object": ids["C2"], "index": 0, "influence": 0.0, "rename": "Theirs" })), ("object.rename", json!({ "object": ids["C2"], "name": "Theirs" }))]
         },
-    })
+    }, "(constraints)")
     .await;
 }
 
-/// A vertex group lives in the mesh: the agent assigns vertex 0 to group G. A face subdivided:
-/// the vertex indexes' topology changed, refused. The object renamed and moved: applied.
+/// Vertex groups are not part of an agent's set this round: the agent's assignment of vertex 0 to
+/// group G is refused, saying so, after a subdivision or a rename and move alike.
 #[tokio::test(flavor = "multi_thread")]
-async fn vertex_groups_hold_the_mesh() {
-    check(Family {
-        name: "vertex groups",
-        setup: |ids| vec![json!({ "command": "vertexGroup.add", "params": { "object": ids["C2"], "name": "G" } })],
-        write: |ids| json!({ "command": "vertexGroup.assign", "params": { "object": ids["C2"], "name": "G", "vertices": [0] } }),
-        // An assignment names vertices by index: their topology, not where they are
-        // (declarations_independent).
-        inside: |ids| vec![("mesh.subdivide", json!({ "elements": { "object": ids["C2"], "faces": [0] } }))],
-        on: "C2",
-        reason: "changed",
-        outside: |ids| {
-            vec![
-                ("object.rename", json!({ "object": ids["C2"], "name": "Theirs" })),
-                ("object.translate", json!({ "objects": [ids["C2"]], "offset": [0, 5, 0] })),
-            ]
+async fn an_agents_vertex_group_assignment_is_refused_as_not_in_this_round() {
+    refused_family(
+        Family {
+            name: "vertex groups",
+            setup: |ids| vec![json!({ "command": "vertexGroup.add", "params": { "object": ids["C2"], "name": "G" } })],
+            write: |ids| json!({ "command": "vertexGroup.assign", "params": { "object": ids["C2"], "name": "G", "vertices": [0] } }),
+            // An assignment names vertices by index: their topology, not where they are
+            // (declarations_independent).
+            inside: |ids| vec![("mesh.subdivide", json!({ "elements": { "object": ids["C2"], "faces": [0] } }))],
+            on: "C2",
+            reason: "changed",
+            outside: |ids| {
+                vec![
+                    ("object.rename", json!({ "object": ids["C2"], "name": "Theirs" })),
+                    ("object.translate", json!({ "objects": [ids["C2"]], "offset": [0, 5, 0] })),
+                ]
+            },
         },
-    })
+        "(vertex groups)",
+    )
     .await;
 }
 
-/// A transform key at frame 10 reads the object's channels and transform: another key inserted at
-/// frame 20: refused. The object renamed: applied.
+/// `animation.insertKey` (a key of the current transform) is the editor's: the agent's key at
+/// frame 10 is refused, naming animation.setKey, after another key at frame 20 or a rename alike.
+/// (Effect: wasm `animation.rs`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn a_transform_key_holds_the_channels_and_the_transform() {
-    check(Family {
-        name: "keyframes",
-        setup: none,
-        write: |ids| json!({ "command": "animation.insertKey", "params": { "objects": [ids["C2"]], "frame": 10 } }),
-        inside: |ids| vec![("animation.insertKey", json!({ "objects": [ids["C2"]], "frame": 20 }))],
-        on: "C2",
-        reason: "changed",
-        outside: |ids| vec![("object.rename", json!({ "object": ids["C2"], "name": "Theirs" }))],
-    })
+async fn an_agents_transform_insert_key_is_refused_naming_set_key() {
+    refused_family(
+        Family {
+            name: "keyframes",
+            setup: none,
+            write: |ids| json!({ "command": "animation.insertKey", "params": { "objects": [ids["C2"]], "frame": 10 } }),
+            inside: |ids| vec![("animation.insertKey", json!({ "objects": [ids["C2"]], "frame": 20 }))],
+            on: "C2",
+            reason: "changed",
+            outside: |ids| vec![("object.rename", json!({ "object": ids["C2"], "name": "Theirs" }))],
+        },
+        "animation.setKey",
+    )
     .await;
 }
 
@@ -273,17 +309,19 @@ async fn parenting_holds_the_childs_and_the_parents_places() {
 
 // ---- Names ----
 
-/// A name holds the object it named at basis: swapping it or renaming it away is refused
-/// as `relocated` before execution. Renaming a different object still permits the write.
+/// A name names nothing for an agent: its `modifier.set` of `object: "C2"`, `index: 0` is
+/// refused, naming the modifier's `id`, after another agent's swap, rename of another object or
+/// rename away alike (those renames, by `object.rename`, are refused too), and the file is
+/// unchanged. (Names on the editor's path: wasm `object_params`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn a_write_by_name_holds_the_name() {
+async fn an_agents_modifier_write_by_a_name_is_refused_naming_id() {
     for how in ["swap", "other", "away"] {
         let f = Fixture::new(CUBES);
         let (details, _) = f.inspect().await;
         let ids = ids_by_name(&details);
         let (c2, c3) = (ids["C2"], ids["C3"]);
-        let bevel = |id: u64| json!({ "command": "modifier.add", "params": { "object": id, "kind": "bevel" } });
-        f.ok("run", json!({ "steps": [bevel(c2), bevel(c3)] })).await;
+        // The bevels are the person's.
+        f.colleague(&[("modifier.add", json!({ "object": c2, "kind": "bevel" })), ("modifier.add", json!({ "object": c3, "kind": "bevel" }))]);
         let (_, basis) = f.inspect().await;
         let rename = |id: u64, name: &str| json!({ "command": "object.rename", "params": { "object": id, "name": name } });
         let steps = match how {
@@ -291,25 +329,13 @@ async fn a_write_by_name_holds_the_name() {
             "other" => vec![rename(ids["C4"], "Theirs")],
             _ => vec![rename(c2, "Theirs")],
         };
-        f.call_by("agent-other", "run", json!({ "steps": steps })).await;
+        let other = f.refused_by("agent-other", "run", json!({ "steps": steps })).await;
+        assert_names_the_kept_way(&other, "object.set");
         let step = json!({ "command": "modifier.set", "params": { "object": "C2", "index": 0, "width": 0.3 } });
-        let answer = f.call("run", json!({ "basis": basis, "steps": [step] })).await;
-        match how {
-            "swap" => {
-                let refused = answer.unwrap_err();
-                assert_conflict(&refused, &c3.to_string(), "relocated");
-                println!("premises names: swapped by another agent: refused {}", refused["conflicts"]);
-            }
-            "other" => {
-                let ran = answer.unwrap();
-                println!("premises names: C4 renamed: applied; others {}", ran["others"]);
-            }
-            _ => {
-                let refused = answer.unwrap_err();
-                assert_conflict(&refused, &c2.to_string(), "relocated");
-                println!("premises names: C2 renamed away: refused {}", refused["conflicts"]);
-            }
-        }
+        let before = std::fs::read(f.file()).unwrap();
+        let refused = f.refused("run", json!({ "basis": basis, "steps": [step] })).await;
+        assert_names_the_kept_way(&refused, "`id`");
+        assert_eq!(std::fs::read(f.file()).unwrap(), before);
         f.shutdown().await;
     }
 }

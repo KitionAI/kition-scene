@@ -2,10 +2,9 @@ format: 1
 id: regressions/issue-matte-pick-place
 feature: scene.compositor.nodes
 intent: >-
-  A Cryptomatte pick at a point of the render rests on what the scene camera sees there, not on
-  every object: after a colleague moved the cube under the point away, or moved another cube in
-  front of it, the agent's pick is refused; after a colleague moved a cube elsewhere it applies and
-  picks the same name.
+  A Cryptomatte pick at a point of the render is the editor's this round: what it rests on (what
+  the scene camera sees there, not every object) is declared on the editor's path, and an agent's
+  pick is refused, saying compositing is not part of an agent's set, whatever a colleague moved.
 layer: gate
 source:
   kind: synthetic
@@ -19,7 +18,7 @@ steps:
   - cargo-test:
       package: kition-scene
       test: independent
-      filter: a_matte_pick_holds_what_is_under_the_point
+      filter: an_agents_matte_pick_is_refused_as_not_in_this_round
 expected:
   - actual: out:exit
     compare: exit

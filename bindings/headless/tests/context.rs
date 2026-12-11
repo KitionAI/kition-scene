@@ -108,76 +108,55 @@ fn the_editors_state_changes_nothing_an_agent_reads() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Through `context.set` and `context.restore`, an agent's `material.assign` acts on the three
-/// objects `on` names (by name and by id), and afterwards the selection and the active object are
-/// what the person left; neither request is an edit nor changes what the agent reads.
+/// A step's `on` names nothing in a scene (decision E8): `context.set` with `on` (by name and by
+/// id) is refused, naming the command's own `ids`, is no edit and changes neither what the agent
+/// reads nor the selection the person left. (The effect of material.assign on the selection:
+/// the editor's own tests, wasm `material_new.rs`.)
 #[test]
-fn a_step_on_named_objects_through_the_context_requests() {
+fn a_steps_on_is_refused_through_the_context_requests_naming_ids() {
     let (mut kit, id, root) = open("on");
     let described = kit.describe(&id).unwrap().state;
     let right = object_id(&described, "Right");
-    run(&mut kit, &id, "material.new", json!({ "name": "Blue", "baseColor": [0, 0, 1], "assign": false }), Origin::Agent);
+    run(&mut kit, &id, "material.new", json!({ "name": "Blue", "baseColor": { "rgbFloat": [0, 0, 1] } }), Origin::Agent);
     let described = kit.describe(&id).unwrap().state;
     let before = kit.context_get(&id).unwrap();
     let dirty = kit.document(&id).unwrap().dirty;
-    kit.context_set(&id, &params(json!({ "on": ["Cube", "Left", right] }))).unwrap();
-    assert_eq!(kit.document(&id).unwrap().dirty, dirty, "setting the context is no edit");
-    assert_eq!(kit.describe(&id).unwrap().state, described, "setting the context changed what the agent reads");
-    run(&mut kit, &id, "material.assign", json!({ "material": "Blue" }), Origin::Agent);
-    kit.context_restore(&id, &before).unwrap();
+    let error = format!("{:?}", kit.context_set(&id, &params(json!({ "on": ["Cube", "Left", format!("object:{right}")] }))).unwrap_err());
+    assert!(error.contains("`ids`"), "{error}");
+    assert_eq!(kit.document(&id).unwrap().dirty, dirty, "a refused context is no edit");
+    assert_eq!(kit.describe(&id).unwrap().state, described, "a refused context changed what the agent reads");
     assert_eq!(kit.context_get(&id).unwrap(), before, "the selection and the active object are what the person left");
-    let after = kit.describe(&id).unwrap().state;
-    let blue = after["materials"].as_array().unwrap().iter().find(|material| material["name"] == "Blue").unwrap()["id"].clone();
-    let with_blue: Vec<&str> = after["objects"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|object| object["material"] == blue)
-        .map(|object| object["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(with_blue, ["Cube", "Left", "Right"]);
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// An agent's `animation.insertKey` at `at.time` 2 s keys frame 49 (frame 1 at 0 s, 24 fps, as
-/// `file.render`'s `target.time` counts), and the current frame stays where the person left it.
+/// A step's `at.time` names nothing in a scene (decision E8; a key takes its own `frame`):
+/// `context.set` with `time` is refused, naming `frame`, and the current frame stays where the
+/// person left it. (animation.setKey at a frame: headless `one_way.rs`; insertKey's effect: wasm
+/// `animation.rs`.)
 #[test]
-fn a_step_at_a_time_keys_there_and_leaves_the_current_frame() {
+fn a_steps_time_is_refused_through_the_context_requests_naming_frame() {
     let (mut kit, id, root) = open("time");
     run(&mut kit, &id, "frame.set", json!({ "frame": 7 }), Origin::User);
     let before = kit.context_get(&id).unwrap();
-    kit.context_set(&id, &params(json!({ "time": 2.0 }))).unwrap();
-    run(&mut kit, &id, "animation.insertKey", json!({ "objects": "Right", "properties": ["location"] }), Origin::Agent);
-    kit.context_restore(&id, &before).unwrap();
+    let error = format!("{:?}", kit.context_set(&id, &params(json!({ "time": 2.0 }))).unwrap_err());
+    assert!(error.contains("`frame`"), "{error}");
     assert_eq!(kit.context_get(&id).unwrap(), before);
-    let doc = kit.document(&id).unwrap();
-    assert!(doc.dirty);
     let inspected = run(&mut kit, &id, "frame.set", json!({ "frame": 7 }), Origin::User);
     assert_eq!(inspected["frame"], json!(7));
-    let described = kit.describe(&id).unwrap().state;
-    let right = object_id(&described, "Right");
-    let frames: Vec<Value> = described["animation"]["channels"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|channel| channel["object"] == json!(right))
-        .flat_map(|channel| channel["keys"].as_array().unwrap().iter().map(|key| key["frame"].clone()).collect::<Vec<_>>())
-        .collect();
-    assert_eq!(frames, [json!(49.0), json!(49.0), json!(49.0)], "{}", described["animation"]);
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// An object, time or part the scene lacks is `invalid_params`, saying what is valid, and changes
-/// nothing.
+/// A step's objects (`on`) and time (`at.time`) are refused whatever they name, and a part (a
+/// scene has none) too: `invalid_params`, saying the scene's one way, changing nothing.
 #[test]
-fn what_the_scene_lacks_is_invalid_params() {
+fn a_steps_on_time_and_part_are_invalid_params() {
     let (mut kit, id, root) = open("refused");
     let before = kit.context_get(&id).unwrap();
     for (context, says) in [
-        (json!({ "on": ["Nowhere"] }), "scene_inspect"),
-        (json!({ "on": [9_999] }), "scene_inspect"),
-        (json!({ "on": [true] }), "an object's `id` or `name`"),
-        (json!({ "time": 5.0 }), "from 0 to 4.958 s"),
+        (json!({ "on": ["Nowhere"] }), "`on` names nothing"),
+        (json!({ "on": [9_999] }), "`on` names nothing"),
+        (json!({ "on": [true] }), "`on` names nothing"),
+        (json!({ "time": 5.0 }), "`at.time` names nothing"),
         (json!({ "part": { "slide": 1 } }), "has no parts"),
     ] {
         let error = format!("{:?}", kit.context_set(&id, &params(context.clone())).unwrap_err());
@@ -187,16 +166,22 @@ fn what_the_scene_lacks_is_invalid_params() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// The agent's command list says what each command reads (`x-khp-reads`, Kit Process Protocol
-/// section 6): the selection for a command that falls back to it, the time for one that falls back
-/// to the current frame, nothing for one that takes everything it acts on.
+/// The agent's command list (`x-khp-reads`, Kit Process Protocol section 6) offers no command
+/// that falls back to the selection or the current frame: material.assign, animation.insertKey and
+/// object.addCube are the editor's and not listed, and the kept ones (object.set, animation.setKey,
+/// mesh.add) read nothing of the editor. (What the editor's commands read: wasm
+/// `acts::every_command_declares_the_editor_state_its_code_reads`.)
 #[test]
-fn the_agent_sees_what_commands_read() {
+fn the_agent_is_offered_no_command_that_reads_the_editor() {
     let (mut kit, id, root) = open("schemas");
     let commands = kit.agent_commands(Some(&id)).unwrap();
-    let params = |wanted: &str| commands.iter().find(|command| command.id == wanted).map(|command| command.params.clone()).unwrap();
-    assert_eq!(params("material.assign")["x-khp-reads"], json!(["selection"]));
-    assert!(params("animation.insertKey")["x-khp-reads"].as_array().unwrap().contains(&json!("time")), "{}", params("animation.insertKey"));
-    assert!(params("object.addCube").get("x-khp-reads").is_none(), "{}", params("object.addCube"));
+    let params = |wanted: &str| commands.iter().find(|command| command.id == wanted).map(|command| command.params.clone());
+    for closed in ["material.assign", "animation.insertKey", "object.addCube"] {
+        assert!(params(closed).is_none(), "{closed} is the editor's");
+    }
+    for kept in ["object.set", "animation.setKey", "mesh.add"] {
+        let listed = params(kept).unwrap_or_else(|| panic!("{kept} is listed"));
+        assert!(listed.get("x-khp-reads").is_none(), "{kept}: {listed}");
+    }
     let _ = std::fs::remove_dir_all(root);
 }

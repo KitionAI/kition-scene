@@ -56,45 +56,45 @@ fn refused_for(answer: &Result<Value, Value>, id: u64, reason: &str) {
     }
 }
 
-/// Class "a read that is not held: the object the selection or the active object names". A
-/// command whose object parameter is left out acts on the active object (the selection): the
-/// write held nothing, so the agent's rename of the active object overwrote the colleague's.
+/// The selection and the active object are the person's: an agent's run that selects C0 and
+/// renames the active object is refused, naming the command's `ids`, and the file keeps what the
+/// colleague wrote. (What such a write rests on stays declared on the editor's path:
+/// wasm `declarations_independent::every_write_rests_on_what_its_handler_reads`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn the_active_object_a_command_acts_on_is_held() {
+async fn an_agents_rename_of_the_active_object_is_refused_naming_ids() {
     let bytes = scene_with(&[]);
     let (c0, c1) = (id_of(&bytes, "C0"), id_of(&bytes, "C1"));
     // A file holds no selection (the person's view state is not in the `.kscene`): the run
     // selects C0 itself, and the rename acts on the active object.
     let rename = json!([step("select.objects", json!({ "objects": [c0] })), step("object.rename", json!({ "name": "Mine" }))]);
     let (answer, object) = after(&bytes, &[("object.rename", json!({ "object": c0, "name": "Theirs" }))], rename.clone(), "C0").await;
-    refused_for(&answer, c0, "changed");
+    assert_names_the_kept_way(&answer.unwrap_err(), "`ids`");
     assert_eq!(object["name"], "Theirs", "the colleague's name kept");
     let (answer, object) = after(&bytes, &[("object.translate", json!({ "objects": [c1], "offset": [0, 0, 1] }))], rename, "C0").await;
-    answer.unwrap_or_else(|error| panic!("an unrelated move refused the rename: {error}"));
-    assert_eq!(object["name"], "Mine");
+    assert_names_the_kept_way(&answer.unwrap_err(), "`ids`");
+    assert_eq!(object["name"], "C0", "nothing written");
 }
 
-/// Class "a value naming an object, not held": `animation.insertKey`'s `objects` take ids the
-/// declarations did not mark, and only a key of the transform was stated, so a key of a light's
-/// power by id held nothing of the light: the value the colleague changed was keyed where the agent
-/// did not look.
+/// `animation.insertKey` (a key of the current value) is the editor's: an agent's key of a light's
+/// power with it is refused, naming animation.setKey, and nothing is keyed. (Its premise:
+/// wasm `declarations_independent`; its effect: wasm `animation::animation_saves_and_reopens_at_its_frame`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn the_objects_a_key_names_by_id_are_held() {
+async fn an_agents_insert_key_of_a_lights_power_is_refused_naming_set_key() {
     let bytes = scene_with(&[]);
     let (light, c1) = (id_of(&bytes, "Light"), id_of(&bytes, "C1"));
     let key = step("animation.insertKey", json!({ "objects": [light], "properties": ["power"], "frame": 1 }));
     let (answer, _) = after(&bytes, &[("light.set", json!({ "object": light, "power": 5 }))], key.clone(), "Light").await;
-    refused_for(&answer, light, "changed");
+    assert_names_the_kept_way(&answer.unwrap_err(), "animation.setKey");
     let (answer, object) = after(&bytes, &[("object.translate", json!({ "objects": [c1], "offset": [0, 0, 1] }))], key, "Light").await;
-    answer.unwrap_or_else(|error| panic!("an unrelated move refused the key: {error}"));
-    assert_eq!(object["animated"], json!(["power"]), "{object}");
+    assert_names_the_kept_way(&answer.unwrap_err(), "animation.setKey");
+    assert!(object.get("animated").is_none_or(|animated| animated == &json!([])), "nothing keyed: {object}");
 }
 
-/// Class "another object read through a reference, not held": a key of `baseColor` goes to the
-/// material the object's slot names; the slot the colleague changed made the key land on
-/// another material.
+/// An agent's `animation.insertKey` of an object's `baseColor` (the material its slot names) is
+/// refused, naming animation.setKey (which keys the material by its id). (Premise: wasm
+/// `declarations_independent`; effect: wasm `animation.rs` keys `baseColor`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn the_material_a_colour_key_goes_to_is_held() {
+async fn an_agents_insert_key_of_a_colour_is_refused_naming_set_key() {
     let bytes = scene_with(&[
         ("material.new", json!({ "name": "Red", "assign": false })),
         ("material.new", json!({ "name": "Blue", "assign": false })),
@@ -103,9 +103,9 @@ async fn the_material_a_colour_key_goes_to_is_held() {
     let (c0, c1) = (id_of(&bytes, "C0"), id_of(&bytes, "C1"));
     let key = step("animation.insertKey", json!({ "objects": [c0], "properties": ["baseColor"], "frame": 1 }));
     let (answer, _) = after(&bytes, &[("material.assign", json!({ "material": "Blue", "objects": [c0] }))], key.clone(), "C0").await;
-    refused_for(&answer, c0, "changed");
+    assert_names_the_kept_way(&answer.unwrap_err(), "animation.setKey");
     let (answer, _) = after(&bytes, &[("object.rename", json!({ "object": c1, "name": "Other" }))], key, "C0").await;
-    answer.unwrap_or_else(|error| panic!("an unrelated rename refused the key: {error}"));
+    assert_names_the_kept_way(&answer.unwrap_err(), "animation.setKey");
 }
 
 /// Class "a default taken from elsewhere": `light.studio` aims its lights from the scene's camera
@@ -126,11 +126,11 @@ async fn the_scene_camera_a_light_rig_is_aimed_from_is_held() {
     answer.unwrap_or_else(|error| panic!("an unrelated rename refused the light rig: {error}"));
 }
 
-/// Class "a read that is not held: where an object's parent is": a knife by screen points cuts
-/// the mesh where the object stands in the world, its parent's place included; the colleague's
-/// move of the parent made the cut cross another part of the mesh.
+/// The knife by screen points (through the person's view, which `view.resize` sizes) is the
+/// editor's: an agent's run of it is refused at its first step, naming why, and the file is
+/// unchanged. (Premise: wasm `declarations_independent` row mesh.knife.)
 #[tokio::test(flavor = "multi_thread")]
-async fn the_parent_a_knife_projects_through_is_held() {
+async fn an_agents_knife_through_the_view_is_refused() {
     let bytes = scene_with(&[
         ("object.addEmpty", json!({ "name": "Rig" })),
         ("object.addCube", json!({ "name": "Held", "size": 1 })),
@@ -145,25 +145,27 @@ async fn the_parent_a_knife_projects_through_is_held() {
         step("mesh.knife", json!({ "elements": { "object": held }, "points": [[150, 60], [170, 120]] })),
     ]);
     let (answer, _) = after(&bytes, &[("object.transform", json!({ "objects": [rig], "location": [0.2, 0, 0] }))], knife.clone(), "Held").await;
-    refused_for(&answer, rig, "relocated");
-    let (answer, _) = after(&bytes, &[("object.transform", json!({ "objects": [c1], "location": [0, 9, 0] }))], knife, "Held").await;
-    answer.unwrap_or_else(|error| panic!("an unrelated move refused the knife: {error}"));
+    assert_names_the_kept_way(&answer.unwrap_err(), "`view.resize` is the editor's");
+    let (answer, object) = after(&bytes, &[("object.transform", json!({ "objects": [c1], "location": [0, 9, 0] }))], knife, "Held").await;
+    assert_names_the_kept_way(&answer.unwrap_err(), "`view.resize` is the editor's");
+    assert_eq!(object["mesh"]["faces"], json!(6), "nothing cut: {object}");
 }
 
-/// Held more than read: a rigid body's settings rest on the object's `physics` alone, not on its
-/// name or where it is; a colleague's rename or move of it refused the write for nothing.
+/// Physics is not part of an agent's set this round: an agent's rigid body is refused, saying so,
+/// after a colleague's rename, move or rigid body alike, and nothing is written. (Premise: wasm
+/// `declarations_independent` rows physics.*; effect: wasm `physics.rs`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn a_physics_setting_is_not_refused_for_a_rename_or_a_move() {
+async fn an_agents_rigid_body_is_refused_as_not_in_this_round() {
     let bytes = scene_with(&[]);
     let c0 = id_of(&bytes, "C0");
     let body = step("physics.rigidBody.add", json!({ "objects": [c0], "mass": 2 }));
     let (answer, object) = after(&bytes, &[("object.rename", json!({ "object": c0, "name": "Theirs" }))], body.clone(), "C0").await;
-    answer.unwrap_or_else(|error| panic!("a rename refused the rigid body: {error}"));
+    assert_names_the_kept_way(&answer.unwrap_err(), "(physics)");
     assert_eq!(object["name"], "Theirs");
     let (answer, _) = after(&bytes, &[("object.translate", json!({ "objects": [c0], "offset": [0, 0, 1] }))], body.clone(), "C0").await;
-    answer.unwrap_or_else(|error| panic!("a move refused the rigid body: {error}"));
+    assert_names_the_kept_way(&answer.unwrap_err(), "(physics)");
     let (answer, _) = after(&bytes, &[("physics.rigidBody.add", json!({ "objects": [c0], "mass": 5 }))], body, "C0").await;
-    refused_for(&answer, c0, "changed");
+    assert_names_the_kept_way(&answer.unwrap_err(), "(physics)");
 }
 
 /// An `elements` edit works on the positions of the vertices it names, but
@@ -228,13 +230,13 @@ async fn a_driven_value_rests_on_the_drivers_sources() {
     answer.unwrap_or_else(|error| panic!("an unrelated move refused the hop: {error}"));
 }
 
-/// One session kind: on the starter scene with `setup` run (its last step
-/// selects the session's object `object`), an agent's run enters the session on the active object
-/// and then writes in it (`run`). The session is editor state no host sets for a call: the
-/// kit answers `under` for each step on the document as it was before the run (object mode), so
-/// the session's object is held by the step that enters it. `theirs` changes that object (the
-/// write is refused for it); a move of `C1` is unrelated (the write applies).
-async fn session_holds_its_object(setup: &[(&str, Value)], object: &str, run: Vec<Value>, theirs: (&str, Value)) {
+/// One session kind: on the starter scene with `setup` run, an agent's run that selects the
+/// session's object `object`, enters the session and writes in it (`run`) is refused at its first
+/// step (the selection and the editing modes are the person's), naming the command's `ids`, after
+/// a colleague's change of that object (`theirs`) and after an unrelated move alike; the file
+/// keeps the colleague's change only. (What a session's step rests on: wasm
+/// `declarations_independent::every_write_rests_on_what_its_handler_reads`, its session tables.)
+async fn a_sessions_run_is_refused_naming_ids(setup: &[(&str, Value)], object: &str, run: Vec<Value>, theirs: (&str, Value)) {
     let bytes = scene_with(setup);
     let (held, c1) = (id_of(&bytes, object), id_of(&bytes, "C1"));
     // A file holds no selection (it is the person's view state, never in the `.kscene`): the run
@@ -244,15 +246,19 @@ async fn session_holds_its_object(setup: &[(&str, Value)], object: &str, run: Ve
     let f = Fixture::from_bytes(&bytes, CallOptions::default());
     let (_, basis) = f.inspect().await;
     f.colleague(std::slice::from_ref(&theirs));
+    let before = std::fs::read(f.file()).unwrap();
     let answer = f.call("run", run(&basis)).await;
+    assert_eq!(std::fs::read(f.file()).unwrap(), before, "nothing written");
     f.shutdown().await;
-    refused_for(&answer, held, "changed");
+    assert_names_the_kept_way(&answer.unwrap_err(), "`ids`");
     let f = Fixture::from_bytes(&bytes, CallOptions::default());
     let (_, basis) = f.inspect().await;
     f.colleague(&[("object.translate", json!({ "objects": [c1], "offset": [0, 0, 1] }))]);
+    let before = std::fs::read(f.file()).unwrap();
     let answer = f.call("run", run(&basis)).await;
+    assert_eq!(std::fs::read(f.file()).unwrap(), before, "nothing written");
     f.shutdown().await;
-    answer.unwrap_or_else(|error| panic!("an unrelated move refused the session's write: {error}"));
+    assert_names_the_kept_way(&answer.unwrap_err(), "`ids`");
 }
 
 fn select(name: &str) -> (&'static str, Value) {
@@ -262,61 +268,61 @@ fn select(name: &str) -> (&'static str, Value) {
 /// Edit mode without `elements`: the run's `mesh.extrude` extrudes the edited mesh's selection,
 /// a mesh no step names.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_edit_mode_session_holds_its_mesh() {
+async fn an_agents_edit_mode_session_is_refused() {
     let theirs = ("mesh.subdivide", json!({ "elements": { "object": "C0" } }));
     let run = vec![step("mode.set", json!({ "mode": "edit" })), step("mesh.extrude", json!({ "distance": 0.5 }))];
-    session_holds_its_object(&[select("C0")], "C0", run, theirs).await;
+    a_sessions_run_is_refused_naming_ids(&[select("C0")], "C0", run, theirs).await;
 }
 
 /// Armature edit mode: `bone.add` adds to the session's armature.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_armature_edit_session_holds_its_armature() {
+async fn an_agents_armature_edit_session_is_refused() {
     let setup = [("object.addArmature", json!({ "name": "Arm", "location": [-3, 0, 0] })), select("Arm")];
     let theirs = ("bone.set", json!({ "object": "Arm", "bone": "Bone", "tail": [0, 0, 3] }));
     let run = vec![step("mode.armature", json!({})), step("bone.add", json!({ "name": "B2", "head": [0, 0, 1], "tail": [0, 0, 2] }))];
-    session_holds_its_object(&setup, "Arm", run, theirs).await;
+    a_sessions_run_is_refused_naming_ids(&setup, "Arm", run, theirs).await;
 }
 
 /// Pose mode: `pose.set` poses the session's armature's bones.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_pose_session_holds_its_armature() {
+async fn an_agents_pose_session_is_refused() {
     let setup = [("object.addArmature", json!({ "name": "Arm", "location": [-3, 0, 0] })), select("Arm")];
     let theirs = ("bone.set", json!({ "object": "Arm", "bone": "Bone", "tail": [0, 0, 3] }));
     let run = vec![step("mode.pose", json!({})), step("pose.set", json!({ "bones": ["Bone"], "rotation": [0, 0, 45] }))];
-    session_holds_its_object(&setup, "Arm", run, theirs).await;
+    a_sessions_run_is_refused_naming_ids(&setup, "Arm", run, theirs).await;
 }
 
 /// Weight paint: `paint.stroke` paints the session's mesh where it is in the view.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_weight_paint_session_holds_its_mesh() {
+async fn an_agents_weight_paint_session_is_refused() {
     let setup = [("vertexGroup.add", json!({ "object": "C0", "name": "G1" })), select("C0")];
     let theirs = ("vertexGroup.add", json!({ "object": "C0", "name": "G2" }));
     let run = vec![step("mode.weightPaint", json!({})), step("paint.stroke", json!({ "points": [[160, 90], [170, 95]], "group": "G1" }))];
-    session_holds_its_object(&setup, "C0", run, theirs).await;
+    a_sessions_run_is_refused_naming_ids(&setup, "C0", run, theirs).await;
 }
 
 /// Curve point edit: `curve.translate` moves the session's selected points.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_curve_edit_session_holds_its_curve() {
+async fn an_agents_curve_edit_session_is_refused() {
     let setup = [("object.addCurveBezier", json!({ "name": "Path", "location": [0, 3, 0] })), select("Path")];
     let theirs = ("curve.set", json!({ "object": "Path", "resolution": 6 }));
     let run =
         vec![step("mode.shape", json!({})), step("curve.select", json!({ "points": [0] })), step("curve.translate", json!({ "offset": [0, 0, 1] }))];
-    session_holds_its_object(&setup, "Path", run, theirs).await;
+    a_sessions_run_is_refused_naming_ids(&setup, "Path", run, theirs).await;
 }
 
 /// Text edit: `text.delete` deletes before the session's caret.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_text_edit_session_holds_its_text() {
+async fn an_agents_text_edit_session_is_refused() {
     let setup = [("object.addText", json!({ "name": "Label", "location": [0, -3, 0] })), select("Label")];
     let theirs = ("text.set", json!({ "object": "Label", "text": "Other" }));
     let run = vec![step("mode.shape", json!({})), step("text.delete", json!({ "count": 1 }))];
-    session_holds_its_object(&setup, "Label", run, theirs).await;
+    a_sessions_run_is_refused_naming_ids(&setup, "Label", run, theirs).await;
 }
 
 /// Lattice edit: `lattice.movePoints` moves the session's selected points.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lattice_edit_session_holds_its_lattice() {
+async fn an_agents_lattice_edit_session_is_refused() {
     let setup = [("object.addLattice", json!({ "name": "Cage", "location": [0, 0, -3] })), select("Cage")];
     let theirs = ("lattice.set", json!({ "object": "Cage", "interpolation": "linear" }));
     let run = vec![
@@ -324,24 +330,24 @@ async fn a_lattice_edit_session_holds_its_lattice() {
         step("lattice.select", json!({ "points": [0] })),
         step("lattice.movePoints", json!({ "offset": [0, 0, 1] })),
     ];
-    session_holds_its_object(&setup, "Cage", run, theirs).await;
+    a_sessions_run_is_refused_naming_ids(&setup, "Cage", run, theirs).await;
 }
 
 /// Particle Edit: `particleEdit.reset` clears the groom of the session's system.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_particle_edit_session_holds_its_emitter() {
+async fn an_agents_particle_edit_session_is_refused() {
     let setup = [("particle.add", json!({ "object": "C0", "kind": "hair", "count": 20 })), select("C0")];
     let theirs = ("particle.set", json!({ "object": "C0", "count": 30 }));
     let run = vec![step("mode.particleEdit", json!({})), step("particleEdit.reset", json!({}))];
-    session_holds_its_object(&setup, "C0", run, theirs).await;
+    a_sessions_run_is_refused_naming_ids(&setup, "C0", run, theirs).await;
 }
 
 /// Sculpt: `sculpt.maskInvert` inverts the session's mesh's mask.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_sculpt_session_holds_its_mesh() {
+async fn an_agents_sculpt_session_is_refused() {
     let theirs = ("mesh.subdivide", json!({ "elements": { "object": "C0" } }));
     let run = vec![step("mode.sculpt", json!({})), step("sculpt.maskInvert", json!({}))];
-    session_holds_its_object(&[select("C0")], "C0", run, theirs).await;
+    a_sessions_run_is_refused_naming_ids(&[select("C0")], "C0", run, theirs).await;
 }
 
 /// What the session holds is exact: a run that enters edit mode and moves the
@@ -421,14 +427,11 @@ async fn waiting_for_sdk_an_undo_after_a_colleagues_change_takes_back_the_agents
     assert_eq!(name, "C0", "the undo took the rename back");
 }
 
-/// `compositor.pickMatte` adds the name under a point of the render through the
-/// scene camera; it held every object and material (any change refused it). It holds the object
-/// under the point now and what its name is read from, and tells the place with `covers`: the
-/// objects others moved or changed in what decides what the ray meets are put back as they were
-/// at the agent's basis and the ray is cast again. The colleague's move of the cube under the point
-/// refuses the pick; the move of a cube elsewhere does not.
+/// Compositing is not part of an agent's set this round: an agent's `compositor.pickMatte` is
+/// refused, saying so, after any colleague's change, and the file is unchanged. (Premise: wasm
+/// `declarations_independent` and `places.rs`; effect: wasm `compositor.rs`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn a_matte_pick_holds_what_is_under_the_point() {
+async fn an_agents_matte_pick_is_refused_as_not_in_this_round() {
     let mut doc: SceneDocument = scene_doc(3);
     let made = doc.execute("compositor.new", json!({})).unwrap();
     let group = made["group"].clone();
@@ -437,17 +440,13 @@ async fn a_matte_pick_holds_what_is_under_the_point() {
     let (cube, c1) = (id_of(&bytes, "Cube"), id_of(&bytes, "C1"));
     let pick = step("compositor.pickMatte", json!({ "group": group, "node": crypto, "x": 0.5, "y": 0.5 }));
     let (answer, _) = after(&bytes, &[("object.translate", json!({ "objects": [cube], "offset": [0, 0, 50] }))], pick.clone(), "Cube").await;
-    match &answer {
-        Err(refused) => assert_eq!(refused["error"]["code"], "conflict", "{refused}"),
-        Ok(applied) => panic!("expected a refusal after the cube under the point moved away: {applied}"),
-    }
-    // A cube moved between the camera and the cube under the point: the ray meets it first now.
+    assert_names_the_kept_way(&answer.unwrap_err(), "(compositing)");
+    // A cube moved between the camera and the cube under the point.
     let camera = doc.scene().object(doc.scene().camera.unwrap()).unwrap().location;
     let between = camera * 0.5;
     let (answer, _) =
         after(&bytes, &[("object.transform", json!({ "objects": [c1], "location": [between.x, between.y, between.z] }))], pick.clone(), "Cube").await;
-    refused_for(&answer, c1, "relocated");
+    assert_names_the_kept_way(&answer.unwrap_err(), "(compositing)");
     let (answer, _) = after(&bytes, &[("object.translate", json!({ "objects": [c1], "offset": [0, 0, 1] }))], pick, "Cube").await;
-    let applied = answer.unwrap_or_else(|error| panic!("an unrelated move refused the pick: {error}"));
-    assert_eq!(applied["completed"][0]["result"]["name"], "Cube", "{applied}");
+    assert_names_the_kept_way(&answer.unwrap_err(), "(compositing)");
 }

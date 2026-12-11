@@ -5,14 +5,16 @@ use common::*;
 use kition_kit::KitDocument;
 use serde_json::{Value, json};
 
+/// The outliner's order is the person's: another agent's and this agent's `object.order` are both
+/// refused, saying so, and the file keeps the colleague's insert only. (Premise: wasm
+/// `declarations_independent` row object.order.)
 #[tokio::test(flavor = "multi_thread")]
-async fn outliner_insertion_gap_refuses_a_stale_move_but_allows_later_edits() {
+async fn an_agents_outliner_order_is_refused_after_an_insert() {
     for outside in [false, true] {
         for before in [false, true] {
             let f = Fixture::new(5);
             let (details, basis) = f.inspect().await;
             let names = ids_by_name(&details);
-            // The source stays before both gaps: only the destination is stale.
             let mut steps = vec![("object.addCube", json!({"name":"Inserted"}))];
             if before {
                 steps.push(("object.order", json!({"object":"Inserted","index":2})));
@@ -21,68 +23,73 @@ async fn outliner_insertion_gap_refuses_a_stale_move_but_allows_later_edits() {
                 f.colleague(&steps);
             } else {
                 let steps: Vec<Value> = steps.into_iter().map(|(command, params)| json!({"command":command,"params":params})).collect();
-                let answer = f.call_by("other", "run", json!({"steps":steps})).await;
-                assert!(answer.get("error").is_none(), "{answer}");
+                let answer = f.refused_by("other", "run", json!({"steps":steps})).await;
+                assert_names_the_kept_way(&answer, "mesh.add");
             }
             let step = json!({"basis":basis,"steps":[{"command":"object.order","params":{"object":names["Cube"],"index":4}}]});
-            if before {
-                let bytes = std::fs::read(f.file()).unwrap();
-                let refused = f.refused("run", step).await;
-                assert!(refused.to_string().contains("relocated"), "{refused}");
-                assert_eq!(std::fs::read(f.file()).unwrap(), bytes);
-            } else {
-                f.ok("run", step).await;
-            }
+            let bytes = std::fs::read(f.file()).unwrap();
+            let refused = f.refused("run", step).await;
+            assert_names_the_kept_way(&refused, "the outliner's order is the person's");
+            assert_eq!(std::fs::read(f.file()).unwrap(), bytes);
             f.shutdown().await;
         }
     }
 }
 
+/// An agent's `object.order` by id is refused after a colleague's insert past the gap, saying the
+/// order is the person's; the colleague's order stays. (Effect of object.order: wasm
+/// `commands_model::object_order_moves_an_object_to_its_place`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn outliner_move_by_id_allows_an_insert_after_the_gap_even_before_its_source() {
+async fn an_agents_order_by_id_is_refused_and_the_colleagues_order_stays() {
     let f = Fixture::new(5);
     let (details, basis) = f.inspect().await;
     let ids = ids_by_name(&details);
     f.colleague(&[("object.addCube", json!({"name":"Inserted"})), ("object.order", json!({"object":"Inserted","index":6}))]);
-    f.ok("run", json!({"basis":basis,"steps":[{"command":"object.order","params":{"object":ids["C4"],"index":4}}]})).await;
-    assert_eq!(on_disk(&f.file()).scene().objects[4].id as u64, ids["C4"]);
+    let before = std::fs::read(f.file()).unwrap();
+    let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":"object.order","params":{"object":ids["C4"],"index":4}}]})).await;
+    assert_names_the_kept_way(&refused, "the outliner's order is the person's");
+    assert_eq!(std::fs::read(f.file()).unwrap(), before);
     f.shutdown().await;
 }
 
+/// An agent's `object.order` by a world point is refused (the order and `pick` are the person's),
+/// and the file is unchanged. (Premise: wasm `places.rs`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn outliner_order_by_pick_keeps_its_world_point_coverage() {
+async fn an_agents_order_by_pick_is_refused() {
     let f = Fixture::new(2);
     let (details, basis) = f.inspect().await;
     let id = ids_by_name(&details)["C0"];
     f.colleague(&[("object.translate", json!({"objects":[id],"offset":[0,0,10]}))]);
     let before = std::fs::read(f.file()).unwrap();
     let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":"object.order","params":{"pick":spot(0),"index":1}}]})).await;
-    assert_conflict(&refused, &id.to_string(), "relocated");
+    assert_names_the_kept_way(&refused, "the outliner's order is the person's");
     assert_eq!(std::fs::read(f.file()).unwrap(), before);
     f.shutdown().await;
 }
 
+/// An agent's `object.order` by a number or a world point after a colleague's insert before the
+/// gap is refused, saying the order is the person's.
 #[tokio::test(flavor = "multi_thread")]
-async fn outliner_gap_control_and_sdk_compound_place_diagnostic() {
+async fn an_agents_order_by_number_or_pick_is_refused_after_an_insert() {
     for by_pick in [false, true] {
         let f = Fixture::new(5);
         let (_, basis) = f.inspect().await;
         f.colleague(&[("object.addCube", json!({"name":"Inserted","location":[100,0,0]})), ("object.order", json!({"object":"Inserted","index":2}))]);
         let params = if by_pick { json!({"pick":[0,0,0],"index":4}) } else { json!({"object":2,"index":4}) };
         let write = json!({"basis":basis,"steps":[{"command":"object.order","params":params}]});
-        if by_pick {
-            // kition-sdk skips `within` when `covers` is present. Report this open SDK
-            // limitation without making its incorrect acceptance an expected result.
-            println!("compound place diagnostic: {:?}", f.call("run", write).await);
-        } else {
-            let refused = f.refused("run", write).await;
-            assert!(refused.to_string().contains("relocated"), "{refused}");
-        }
+        let before = std::fs::read(f.file()).unwrap();
+        let refused = f.refused("run", write).await;
+        assert_names_the_kept_way(&refused, "the outliner's order is the person's");
+        assert_eq!(std::fs::read(f.file()).unwrap(), before);
         f.shutdown().await;
     }
 }
 
-async fn stale_family(setup: &[(&str, Value)], other: &[(&str, Value)], command: &str, params: Value) {
+/// A family closed to agents: after another writer's insert before the destination (a colleague,
+/// or another agent whose editor commands are refused too), the agent's `command` is refused,
+/// naming `kept`, and the file is unchanged. (Premise: wasm
+/// `declarations_independent::every_write_rests_on_what_its_handler_reads`.)
+async fn a_closed_family_is_refused(setup: &[(&str, Value)], other: &[(&str, Value)], command: &str, params: Value, kept: &str) {
     for outside in [false, true] {
         let mut doc = scene_doc(2);
         for (command, params) in setup {
@@ -94,12 +101,12 @@ async fn stale_family(setup: &[(&str, Value)], other: &[(&str, Value)], command:
             f.colleague(other);
         } else {
             let steps: Vec<Value> = other.iter().map(|(command, params)| json!({"command":command,"params":params})).collect();
-            let answer = f.call_by("other", "run", json!({"steps":steps})).await;
-            assert!(answer.get("error").is_none(), "{answer}");
+            let answer = f.refused_by("other", "run", json!({"steps":steps})).await;
+            assert_names_the_kept_way(&answer, "editor's");
         }
         let before = std::fs::read(f.file()).unwrap();
         let answer = f.refused("run", json!({"basis":basis,"steps":[{"command":command,"params":params}]})).await;
-        assert!(answer.to_string().contains("changed") || answer.to_string().contains("relocated"), "{answer}");
+        assert_names_the_kept_way(&answer, kept);
         assert_eq!(std::fs::read(f.file()).unwrap(), before);
         f.shutdown().await;
     }
@@ -140,8 +147,8 @@ async fn modifier_destination_refuses_an_insert_before() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn constraint_destination_refuses_an_insert_before() {
-    stale_family(
+async fn an_agents_constraint_move_is_refused_as_not_in_this_round() {
+    a_closed_family_is_refused(
         &[
             ("constraint.add", json!({"object":"Cube","kind":"copyLocation","target":"C0","influence":0})),
             ("constraint.add", json!({"object":"Cube","kind":"copyLocation","target":"C1","influence":0})),
@@ -152,46 +159,50 @@ async fn constraint_destination_refuses_an_insert_before() {
         ],
         "constraint.move",
         json!({"object":"Cube","index":0,"to":1}),
+        "(constraints)",
     )
     .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn keyframe_insertion_refuses_an_insert_before() {
-    stale_family(
+async fn an_agents_insert_key_is_refused_naming_set_key() {
+    a_closed_family_is_refused(
         &[("animation.insertKey", json!({"objects":["Cube"],"frame":1}))],
         &[("animation.insertKey", json!({"objects":["Cube"],"frame":5}))],
         "animation.insertKey",
         json!({"objects":["Cube"],"frame":10}),
+        "animation.setKey",
     )
     .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn nla_track_insertion_refuses_an_insert_before() {
-    stale_family(
+async fn an_agents_nla_track_insert_is_refused_as_not_in_this_round() {
+    a_closed_family_is_refused(
         &[("nla.addTrack", json!({"object":"Cube","name":"A"}))],
         &[("nla.addTrack", json!({"object":"Cube","name":"B","index":0}))],
         "nla.addTrack",
         json!({"object":"Cube","name":"Mine","index":1}),
+        "(the NLA)",
     )
     .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn nla_track_move_refuses_an_insert_before() {
-    stale_family(
+async fn an_agents_nla_track_move_is_refused_as_not_in_this_round() {
+    a_closed_family_is_refused(
         &[("nla.addTrack", json!({"object":"Cube","name":"A"})), ("nla.addTrack", json!({"object":"Cube","name":"B"}))],
         &[("nla.addTrack", json!({"object":"Cube","name":"Other","index":0}))],
         "nla.setTrack",
         json!({"object":"Cube","track":0,"moveTo":1}),
+        "(the NLA)",
     )
     .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn nla_strip_insertion_refuses_an_insert_before() {
-    stale_family(
+async fn an_agents_nla_strip_insert_is_refused_as_not_in_this_round() {
+    a_closed_family_is_refused(
         &[
             ("animation.insertKey", json!({"objects":["Cube"],"frame":1})),
             ("animation.insertKey", json!({"objects":["Cube"],"frame":3})),
@@ -200,13 +211,14 @@ async fn nla_strip_insertion_refuses_an_insert_before() {
         &[("nla.addStrip", json!({"object":"Cube","action":"A","track":0,"start":10}))],
         "nla.addStrip",
         json!({"object":"Cube","action":"A","track":0,"start":20}),
+        "(the NLA)",
     )
     .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn graph_modifier_destination_refuses_an_insert_before() {
-    stale_family(
+async fn an_agents_graph_modifier_move_is_refused_naming_set_key() {
+    a_closed_family_is_refused(
         &[
             ("animation.insertKey", json!({"objects":["Cube"],"properties":["location"],"frame":1})),
             ("graph.addModifier", json!({"id":2,"property":"location","kind":"noise"})),
@@ -218,23 +230,29 @@ async fn graph_modifier_destination_refuses_an_insert_before() {
         ],
         "graph.setModifier",
         json!({"id":2,"property":"location","modifier":0,"moveTo":1}),
+        "animation.setKey",
     )
     .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn text_insertion_refuses_an_insert_before() {
-    stale_family(
+async fn an_agents_text_insert_is_refused_naming_text_set() {
+    a_closed_family_is_refused(
         &[("object.addText", json!({"name":"T","text":"abc"}))],
         &[("text.insert", json!({"object":"T","text":"before"}))],
         "text.insert",
         json!({"object":"T","text":"mine"}),
+        "text.set",
     )
     .await;
 }
 
+/// A curve's and an armature's edit mode, their selections and inserts are the editor's: an
+/// agent's run of them after a colleague's same edit is refused at its first step, naming why,
+/// and the file is unchanged. (Premise: wasm `declarations_independent` rows curve.extrude,
+/// bone.extrude.)
 #[tokio::test(flavor = "multi_thread")]
-async fn curve_and_bone_insertions_hold_the_edited_objects_data() {
+async fn an_agents_curve_or_bone_insert_in_edit_mode_is_refused() {
     for (add, mode, select, insert, selection) in [
         ("object.addCurveBezier", "mode.shape", "curve.select", "curve.extrude", json!({"points":[0]})),
         ("object.addArmature", "mode.armature", "bone.select", "bone.extrude", json!({"bones":"Bone"})),
@@ -252,15 +270,19 @@ async fn curve_and_bone_insertions_hold_the_edited_objects_data() {
         ]);
         let before = std::fs::read(f.file()).unwrap();
         let refused = f.refused("run", json!({"basis":basis,"steps":steps})).await;
-        assert_conflict(&refused, &id.to_string(), "changed");
+        assert_names_the_kept_way(&refused, "editor's");
         assert_eq!(std::fs::read(f.file()).unwrap(), before);
-        f.ok("run", json!({"basis":revision(&refused),"steps":steps})).await;
         f.shutdown().await;
     }
 }
 
+/// A point-or-object member takes a point or an object's typed id: a point applies after a
+/// colleague's rename or delete of the object at its coordinates' number, and a name or a bare
+/// number is refused, naming `object:<n>`, with the file unchanged. (The typed id's premise:
+/// premise_guards `references_points_do_not_name_objects_but_scalar_references_do`; names on the
+/// editor's path: wasm `object_params`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn union_scalars_are_guarded_and_coordinate_components_are_never_names_or_ids() {
+async fn union_members_take_a_point_or_a_typed_id_and_refuse_a_name_or_a_number() {
     for (command, path) in [
         ("camera.move", "target"),
         ("camera.move", "to"),
@@ -281,20 +303,22 @@ async fn union_scalars_are_guarded_and_coordinate_components_are_never_names_or_
                 let other = if deleted { ("edit.delete", json!({"objects":[2]})) } else { ("object.rename", json!({"object":2,"name":"Away"})) };
                 f.colleague(&[other]);
                 let mut params = match command {
-                    "camera.move" => json!({"camera":ids["Camera"],"preset":if path == "to" {"whip"} else {"pushIn"},"target":"C1","duration":2}),
+                    "camera.move" => {
+                        json!({"id":typed(ids["Camera"]),"preset":if path == "to" {"whip"} else {"pushIn"},"target":typed(ids["C1"]),"duration":2,"start":1})
+                    }
                     "light.studio" => json!({}),
-                    _ => json!({"objects":[ids["C0"]],"duration":2}),
+                    _ => json!({"ids":[typed(ids["C0"])],"duration":2,"start":1}),
                 };
                 params[path] = form.clone();
                 let write = json!({"basis":basis,"steps":[{"command":command,"params":params}]});
-                // By id, the object's name is not read (declarations_independent: the bounds'
-                // fields only), so a rename keeps the write.
-                if form.is_array() || (form.is_number() && !deleted) {
+                if form.is_array() {
                     f.ok("run", write).await;
                 } else {
                     let before = std::fs::read(f.file()).unwrap();
                     let refused = f.refused("run", write).await;
-                    assert_conflict(&refused, "2", if deleted { "deleted" } else { "relocated" });
+                    // A name is refused by the kit, naming the typed id; a number already by the
+                    // schema's types (a string or a point).
+                    assert_names_the_kept_way(&refused, if form.is_string() { "object:<n>" } else { "expected a string or an array" });
                     assert_eq!(std::fs::read(f.file()).unwrap(), before);
                 }
                 f.shutdown().await;

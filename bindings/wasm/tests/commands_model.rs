@@ -139,3 +139,19 @@ fn damaged_blend_files_change_nothing() {
     assert!(doc.execute("file.import", json!({ "base64": "QkxFTkRFUi12NDA1", "format": "blend" })).is_err());
     assert_eq!(doc.save_file(None).unwrap(), before);
 }
+
+/// `object.order` moves an object to a place in the outliner's order, counted from 0: an object
+/// put past the end lands last, and moving another to index 4 puts it there.
+#[test]
+fn object_order_moves_an_object_to_its_place() {
+    let mut doc = doc();
+    for n in 0..5 {
+        run(&mut doc, "object.addCube", json!({ "name": format!("C{n}") }));
+    }
+    run(&mut doc, "object.addCube", json!({ "name": "Inserted" }));
+    run(&mut doc, "object.order", json!({ "object": "Inserted", "index": 100 }));
+    let names = |doc: &SceneDocument| doc.scene().objects.iter().map(|object| object.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&doc).last().map(String::as_str), Some("Inserted"), "{:?}", names(&doc));
+    run(&mut doc, "object.order", json!({ "object": "C4", "index": 4 }));
+    assert_eq!(names(&doc)[4], "C4", "{:?}", names(&doc));
+}

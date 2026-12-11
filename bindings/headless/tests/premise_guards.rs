@@ -4,8 +4,12 @@ mod common;
 use common::*;
 use serde_json::json;
 
+/// A name names nothing for an agent: after a rename away (by a colleague, or by another agent
+/// whose `object.rename` is refused too), an agent's `object.hide` of `objects: ["C0"]` is
+/// refused, naming object.set, and the file is unchanged. (Names on the editor's path: wasm
+/// `object_params::every_parameter_that_takes_a_name_is_declared`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn a_name_renamed_away_is_refused_before_the_kit() {
+async fn an_agents_write_by_a_name_is_refused_naming_object_set() {
     for outside in [false, true] {
         let f = Fixture::new(3);
         let (details, basis) = f.inspect().await;
@@ -13,18 +17,23 @@ async fn a_name_renamed_away_is_refused_before_the_kit() {
         if outside {
             f.colleague(&[("object.rename", json!({"object": id, "name": "Away"}))]);
         } else {
-            f.call_by("other", "run", json!({"steps": [{"command":"object.rename", "params":{"object":id,"name":"Away"}}]})).await;
+            let other = f.refused_by("other", "run", json!({"steps": [{"command":"object.rename", "params":{"object":id,"name":"Away"}}]})).await;
+            assert_names_the_kept_way(&other, "object.set");
         }
         let before = std::fs::read(f.file()).unwrap();
         let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":"object.hide","params":{"objects":["C0"]}}]})).await;
-        assert_conflict(&refused, &id.to_string(), "relocated");
+        assert_names_the_kept_way(&refused, "object.set");
         assert_eq!(std::fs::read(f.file()).unwrap(), before);
         f.shutdown().await;
     }
 }
 
+/// After names swapped in the file, an agent's `object.rename` through `on` and its
+/// `object.hide` by a name are refused, naming object.set, and nothing is renumbered.
+/// (A rename by the typed id after a colleague's rename is refused as `changed`: outside.rs
+/// `a_colleagues_change_of_the_targets_field_is_refused_and_the_retry_applies`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn swapped_names_in_the_file_are_changed_not_renumbered() {
+async fn after_swapped_names_an_agents_rename_by_on_or_hide_by_name_is_refused() {
     let f = Fixture::new(3);
     let (details, basis) = f.inspect().await;
     let ids = ids_by_name(&details);
@@ -34,21 +43,25 @@ async fn swapped_names_in_the_file_are_changed_not_renumbered() {
         ("object.rename", json!({"object":ids["C0"],"name":"C1"})),
     ]);
     let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":"object.rename","on":[ids["C0"]],"params":{"name":"Mine"}}]})).await;
-    assert_conflict(&refused, &ids["C0"].to_string(), "changed");
-    assert!(refused["others"].get("renumbered").is_none(), "{refused}");
+    assert_names_the_kept_way(&refused, "object.set");
+    assert!(refused.get("others").is_none_or(|others| others.get("renumbered").is_none()), "{refused}");
     let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":"object.hide","params":{"objects":["C0"]}}]})).await;
-    assert!(refused["conflicts"].as_array().unwrap().iter().any(|c| c["reason"] == "relocated"), "{refused}");
+    assert_names_the_kept_way(&refused, "object.set");
     f.shutdown().await;
 }
 
+/// A world point names nothing for an agent: after the target's parent moved or was deleted, the
+/// kit still answers the pick with the child on the editor's path (`under`), and an agent's
+/// `object.rename` by `pick` is refused, naming object.set, with the name unchanged. (Effect and
+/// premise of `pick`: wasm `places.rs`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn pick_applies_when_a_parent_moves_or_is_deleted_but_the_target_stays_under_it() {
+async fn an_agents_rename_by_pick_is_refused_while_under_still_names_the_child() {
     for how in ["move", "delete"] {
         let f = Fixture::new(3);
         let (details, _) = f.inspect().await;
         let ids = ids_by_name(&details);
         let (child, parent) = (ids["C0"], ids["C1"]);
-        f.ok("run", json!({"steps":[{"command":"object.parent","params":{"objects":[child],"parent":parent}}]})).await;
+        f.ok("run", json!({"steps":[{"command":"object.parent","params":{"ids":[typed(child)],"parent":typed(parent)}}]})).await;
         let (_, basis) = f.inspect().await;
         match how {
             "move" => {
@@ -60,10 +73,12 @@ async fn pick_applies_when_a_parent_moves_or_is_deleted_but_the_target_stays_und
         }
         let doc = on_disk(&f.file());
         use kition_kit::KitDocument;
-        assert_eq!(doc.under("object.rename", &json!({"pick":spot(0)})).unwrap().unwrap().objects, vec![json!(child)]);
-        let ran = f.ok("run", json!({"basis":basis,"steps":[{"command":"object.rename","params":{"pick":spot(0),"name":"Picked"}}]})).await;
-        assert_eq!(object_on_disk(&f.file(), child).unwrap()["name"], "Picked");
-        println!("premise_guards parent {how}, target still at point: applied; others {}", ran["others"]);
+        assert_eq!(doc.under("object.rename", &json!({"pick":spot(0)})).unwrap().unwrap().objects, vec![json!(typed(child))]);
+        let before = std::fs::read(f.file()).unwrap();
+        let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":"object.rename","params":{"pick":spot(0),"name":"Picked"}}]})).await;
+        assert_names_the_kept_way(&refused, "object.set");
+        assert_eq!(std::fs::read(f.file()).unwrap(), before);
+        assert_eq!(object_on_disk(&f.file(), child).unwrap()["name"], "C0");
         f.shutdown().await;
     }
 }
@@ -111,54 +126,60 @@ async fn two_hundred_equal_offsets_have_one_complete_footprint() {
     f.shutdown().await;
 }
 
+/// A world point names nothing for an agent, however many objects cover it: an agent's
+/// `object.rename` by `pick` over 1,000 covering objects is refused, naming object.set, and the
+/// file is unchanged. (`covered` on the editor's path: wasm `places.rs`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn covered_replays_one_thousand_objects_at_a_place() {
+async fn an_agents_rename_by_pick_over_a_thousand_objects_is_refused() {
     let f = Fixture::new(1000);
     let (details, _) = f.inspect().await;
     let ids = ids_by_name(&details);
     let all: Vec<_> = (0..1000).map(|i| ids[&format!("C{i}")]).collect();
-    // All 1,000 bounds cover the same point; the first cube remains its picked target.
-    f.ok("run", json!({"steps":[{"command":"object.transform","params":{"objects":all,"location":spot(0)}}]})).await;
+    // All 1,000 bounds cover the same point.
+    let typed_all: Vec<String> = all.iter().map(|id| typed(*id)).collect();
+    f.ok("run", json!({"steps":[{"command":"object.transform","params":{"ids":typed_all,"location":spot(0)}}]})).await;
     let (_, basis) = f.inspect().await;
     f.colleague(&[("object.translate", json!({"objects":all,"offset":[0,0,0.25]}))]);
-    let start = std::time::Instant::now();
-    f.ok("run", json!({"basis":basis,"steps":[{"command":"object.rename","params":{"pick":spot(0),"name":"Picked"}}]})).await;
-    println!("premise_guards covered 1000: {:.1} ms", start.elapsed().as_secs_f64() * 1000.0);
-    assert_eq!(object_on_disk(&f.file(), ids["C0"]).unwrap()["name"], "Picked");
-    f.shutdown().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_nested_boid_target_is_a_premise() {
-    let f = Fixture::new(3);
-    let (details, _) = f.inspect().await;
-    let ids = ids_by_name(&details);
-    f.ok("run", json!({"steps":[{"command":"particle.add","params":{"object":ids["C0"],"count":10}}]})).await;
-    let (_, basis) = f.inspect().await;
-    // A boid target is only stored by id: it has to exist (declarations_independent).
-    f.colleague(&[("edit.delete", json!({"objects":[ids["C1"]]}))]);
     let before = std::fs::read(f.file()).unwrap();
-    let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":"particle.set","params":{"object":ids["C0"],"physics":"boids","boids":{"rules":[{"kind":"goal","target":ids["C1"]}]}}}]})).await;
-    assert_conflict(&refused, &ids["C1"].to_string(), "deleted");
+    let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":"object.rename","params":{"pick":spot(0),"name":"Picked"}}]})).await;
+    assert_names_the_kept_way(&refused, "object.set");
     assert_eq!(std::fs::read(f.file()).unwrap(), before);
     f.shutdown().await;
 }
 
+/// Particles are not part of an agent's set this round: an agent's boid rule is refused, saying
+/// so, and the file is unchanged. (The boid target's premise: wasm `declarations_independent`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn references_material_channel_edits_hold_the_material_id() {
+async fn an_agents_boid_rule_is_refused_as_not_in_this_round() {
+    let f = Fixture::new(3);
+    let (details, _) = f.inspect().await;
+    let ids = ids_by_name(&details);
+    // The emitter is the person's (particle.add is the editor's too).
+    f.colleague(&[("particle.add", json!({"object":ids["C0"],"count":10}))]);
+    let (_, basis) = f.inspect().await;
+    f.colleague(&[("edit.delete", json!({"objects":[ids["C1"]]}))]);
+    let before = std::fs::read(f.file()).unwrap();
+    let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":"particle.set","params":{"object":ids["C0"],"physics":"boids","boids":{"rules":[{"kind":"goal","target":ids["C1"]}]}}}]})).await;
+    assert_names_the_kept_way(&refused, "(particles)");
+    assert_eq!(std::fs::read(f.file()).unwrap(), before);
+    f.shutdown().await;
+}
+
+/// The graph editor's key edits are the editor's: an agent's `graph.moveKey` or
+/// `graph.addModifier` on a material's channel is refused, naming animation.setKey, and the file
+/// is unchanged. (Premise: wasm `declarations_independent` rows graph.*.)
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agents_graph_edit_of_a_material_channel_is_refused_naming_set_key() {
     for command in ["graph.moveKey", "graph.addModifier"] {
         let f = Fixture::new(1);
         let (details, _) = f.inspect().await;
         let cube = ids_by_name(&details)["C0"];
-        f.ok(
-            "run",
-            json!({"steps":[
-                {"command":"material.new","params":{"name":"M","assign":false}},
-                {"command":"material.assign","on":[cube],"params":{"material":"M"}},
-                {"command":"animation.insertKey","on":[cube],"params":{"properties":["baseColor"],"frame":1}}
-            ]}),
-        )
-        .await;
+        // The material and its key are the person's (these commands are the editor's).
+        f.colleague(&[
+            ("material.new", json!({"name":"M","assign":false})),
+            ("material.assign", json!({"material":"M","objects":[cube]})),
+            ("animation.insertKey", json!({"objects":[cube],"properties":["baseColor"],"frame":1})),
+        ]);
         let doc = on_disk(&f.file());
         use kition_kit::KitDocument;
         let material = doc.inspect().unwrap()["materials"].as_array().unwrap().iter().find(|m| m["name"] == "M").unwrap()["id"].clone();
@@ -171,14 +192,17 @@ async fn references_material_channel_edits_hold_the_material_id() {
             json!({"id":material,"property":"baseColor","kind":"noise"})
         };
         let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":command,"params":params}]})).await;
-        assert_conflict(&refused, &material.to_string(), "changed");
+        assert_names_the_kept_way(&refused, "animation.setKey");
         assert_eq!(std::fs::read(f.file()).unwrap(), before);
         f.shutdown().await;
     }
 }
 
+/// Drivers are not part of an agent's set this round: an agent's `driver.add` with each kind of
+/// variable is refused, saying so, and the file is unchanged. (The variables' premises: wasm
+/// `declarations_independent` row driver.add.)
 #[tokio::test(flavor = "multi_thread")]
-async fn references_driver_variable_object_ids_are_premises() {
+async fn an_agents_driver_is_refused_as_not_in_this_round() {
     use kition_kit::KitDocument;
     for (kind, member) in [("singleProperty", "target"), ("transform", "target"), ("distance", "a"), ("distance", "b"), ("rotationDifference", "a")] {
         // The session selects nothing: a reread that deletes a selected object is refused by name
@@ -203,7 +227,7 @@ async fn references_driver_variable_object_ids_are_premises() {
                 }}]}),
             )
             .await;
-        assert_conflict(&refused, &ids["C1"].to_string(), "deleted");
+        assert_names_the_kept_way(&refused, "(drivers)");
         assert_eq!(std::fs::read(f.file()).unwrap(), before);
         f.shutdown().await;
     }
@@ -239,8 +263,12 @@ async fn references_points_do_not_name_objects_but_scalar_references_do() {
     }
 }
 
+/// Node groups are not part of an agent's set this round, and a modifier is named by its own id:
+/// an agent's node writes are refused, saying so, its modifier writes by `object` and `index`
+/// are refused, naming `id`, and the file is unchanged. (The values' premises: wasm
+/// `declarations_independent` rows node.*, modifier.*.)
 #[tokio::test(flavor = "multi_thread")]
-async fn references_typed_node_values_hold_ids_without_treating_numbers_as_ids() {
+async fn an_agents_node_values_and_modifier_writes_by_object_are_refused() {
     use kition_kit::KitDocument;
     for command in ["node.setValue", "node.addNode", "node.addInput", "modifier.set", "modifier.add"] {
         let mut doc = scene_doc(2);
@@ -264,16 +292,19 @@ async fn references_typed_node_values_hold_ids_without_treating_numbers_as_ids()
         };
         let before = std::fs::read(f.file()).unwrap();
         let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":command,"params":params}]})).await;
-        assert_conflict(&refused, &ids["C1"].to_string(), "deleted");
+        assert_names_the_kept_way(&refused, if command.starts_with("node.") { "(node groups)" } else { "`id`" });
         assert_eq!(std::fs::read(f.file()).unwrap(), before);
-        // A float socket with exactly the same number has no object premise.
-        f.ok(
-            "run",
-            json!({"basis":basis,"steps":[{"command":"node.addInput","params":{
-                "group":group,"name":"Number","kind":"float","default":ids["C1"]
-            }}]}),
-        )
-        .await;
+        // A float socket is a node write too.
+        let refused = f
+            .refused(
+                "run",
+                json!({"basis":basis,"steps":[{"command":"node.addInput","params":{
+                    "group":group,"name":"Number","kind":"float","default":ids["C1"]
+                }}]}),
+            )
+            .await;
+        assert_names_the_kept_way(&refused, "(node groups)");
+        assert_eq!(std::fs::read(f.file()).unwrap(), before);
         f.shutdown().await;
     }
 }

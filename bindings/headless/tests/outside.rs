@@ -33,10 +33,6 @@ fn rename_at(at: [f64; 3], name: &str) -> Value {
     json!({ "command": "object.rename", "params": { "pick": at, "name": name } })
 }
 
-fn extrude(object: u64, face: u64) -> Value {
-    json!({ "command": "mesh.extrude", "params": { "elements": { "object": object, "faces": [face] }, "distance": 0.5 } })
-}
-
 /// The faces of mesh `id` in the file, as a new engine reads it (vertex indexes per face).
 fn faces_on_disk(file: &std::path::Path, id: u64) -> Vec<Vec<u32>> {
     let doc = on_disk(file);
@@ -89,7 +85,7 @@ async fn a_colleagues_change_of_another_object_applies_and_others_names_it() {
     let ran = f.ok("run", json!({ "basis": basis, "steps": [rename_id(&mine, "Mine")] })).await;
     let others = &ran["others"];
     assert_eq!(others["by"], json!(["outside"]), "{ran}");
-    assert_eq!(ids(&others["changed"]), [renamed.to_string()], "{others}");
+    assert_eq!(ids(&others["changed"]), std::slice::from_ref(&renamed), "{others}");
     assert!(others.get("unnamed").is_none(), "{others}");
     println!("s1: others for one unrelated rename: {} bytes: {others}", others.to_string().len());
     f.colleague(&[("object.translate", json!({ "objects": [moved], "offset": [0, 0, 2] }))]);
@@ -99,7 +95,7 @@ async fn a_colleagues_change_of_another_object_applies_and_others_names_it() {
             json!({ "basis": revision(&ran), "steps": [{ "command": "object.transform", "params": { "ids": [mine], "location": [10, 0, 0] } }] }),
         )
         .await;
-    assert_eq!(ids(&ran["others"]["changed"]), [moved.to_string()], "{ran}");
+    assert_eq!(ids(&ran["others"]["changed"]), std::slice::from_ref(&moved), "{ran}");
     println!("s1: others for one unrelated move: {} bytes: {}", ran["others"].to_string().len(), ran["others"]);
     assert_eq!(name_on_disk_id(&f.file(), &mine), "Mine");
     assert_eq!(location_on_disk_id(&f.file(), &mine), json!([10.0, 0.0, 0.0]));
@@ -138,35 +134,34 @@ async fn a_colleagues_change_of_the_targets_field_is_refused_and_the_retry_appli
     f.shutdown().await;
 }
 
-/// The colleague hides the target; the agent hides it too, naming it in `objects` (one id, a name,
-/// or a list: declared as the command's targets). Given as a number, as its digits,
-/// or in `on`, the write is refused as `changed` (its premise is the target's `hidden`,
-/// The colleague's rename of the target alone is outside that premise: the same write
-/// as a number applies.
+/// `object.hide` is the editor's, and a number, its digits or `on` name nothing for an agent: the
+/// agent's hide of the target in each form is refused, naming object.set, after the colleague's
+/// hide or rename alike, and the file is unchanged. (The hidden field's premise: wasm
+/// `declarations_independent` row object.hide; by the typed id: `object_properties_hold_the_field_they_write`
+/// in premises.rs.)
 #[tokio::test(flavor = "multi_thread")]
-async fn s2b_an_id_as_a_number_in_objects_is_a_premise() {
-    let f = Fixture::new(CUBES);
-    let (details, basis) = f.inspect().await;
-    let mine = ids_by_name(&details)["C2"];
-    f.colleague(&[("object.hide", json!({ "objects": [mine] }))]);
-    for (how, step) in [
-        ("digits in objects", json!({ "command": "object.hide", "params": { "objects": [mine.to_string()] } })),
-        ("on", json!({ "command": "object.hide", "on": [mine] })),
-        ("a number in objects", json!({ "command": "object.hide", "params": { "objects": [mine] } })),
-    ] {
-        let refused = f.refused("run", json!({ "basis": basis, "steps": [step] })).await;
-        assert_conflict(&refused, &mine.to_string(), "changed");
-        println!("s2b: {how}: refused");
+async fn an_agents_hide_by_number_digits_or_on_is_refused_naming_object_set() {
+    for theirs in ["hide", "rename"] {
+        let f = Fixture::new(CUBES);
+        let (details, basis) = f.inspect().await;
+        let mine = ids_by_name(&details)["C2"];
+        if theirs == "hide" {
+            f.colleague(&[("object.hide", json!({ "objects": [mine] }))]);
+        } else {
+            f.colleague(&[("object.rename", json!({ "object": mine, "name": "Theirs" }))]);
+        }
+        for (how, step) in [
+            ("digits in objects", json!({ "command": "object.hide", "params": { "objects": [mine.to_string()] } })),
+            ("on", json!({ "command": "object.hide", "on": [mine] })),
+            ("a number in objects", json!({ "command": "object.hide", "params": { "objects": [mine] } })),
+        ] {
+            let before = std::fs::read(f.file()).unwrap();
+            let refused = f.refused("run", json!({ "basis": basis, "steps": [step] })).await;
+            assert_names_the_kept_way(&refused, "object.set");
+            assert_eq!(std::fs::read(f.file()).unwrap(), before, "{how}");
+        }
+        f.shutdown().await;
     }
-    f.shutdown().await;
-    let f = Fixture::new(CUBES);
-    let (details, basis) = f.inspect().await;
-    let mine = ids_by_name(&details)["C2"];
-    f.colleague(&[("object.rename", json!({ "object": mine, "name": "Theirs" }))]);
-    let ran = f.ok("run", json!({ "basis": basis, "steps": [{ "command": "object.hide", "params": { "objects": [mine] } }] })).await;
-    assert_eq!(ids(&ran["others"]["changed"]), [mine.to_string()], "{ran}");
-    println!("s2b: a number in objects after a rename: applied");
-    f.shutdown().await;
 }
 
 // ---- 3. The target deleted ----
@@ -200,7 +195,7 @@ async fn s4a_a_rename_by_id_after_a_move_of_the_target_applies() {
     let mine = typed_ids_by_name(&details)["C2"].clone();
     f.colleague(&[("object.translate", json!({ "objects": [mine], "offset": [30, 0, 0] }))]);
     let ran = f.ok("run", json!({ "basis": basis, "steps": [rename_id(&mine, "Mine")] })).await;
-    assert_eq!(ids(&ran["others"]["changed"]), [mine.to_string()], "{ran}");
+    assert_eq!(ids(&ran["others"]["changed"]), std::slice::from_ref(&mine), "{ran}");
     println!("s4a: rename by id after a move along x: applied; others {}", ran["others"]);
     // Moved along all three axes, the move is told whole and is a move: the rename applies.
     let (_, basis) = f.inspect().await;
@@ -226,28 +221,25 @@ async fn s4b_a_move_by_id_after_a_move_of_the_target_is_refused() {
     f.shutdown().await;
 }
 
-/// The same move; a write by the world point where the target stood (`pick`): refused as
-/// `relocated` by the guard, naming the target and where it went (`now`); nothing written.
+/// The same move; an agent's write by the world point where the target stood (`pick`) is refused,
+/// naming object.set; nothing written. (`pick` on the editor's path: wasm `places.rs`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn s4c_a_write_by_point_after_a_move_of_the_target_is_refused() {
+async fn s4c_an_agents_write_by_point_after_a_move_of_the_target_is_refused_naming_object_set() {
     let f = Fixture::new(CUBES);
     let (details, basis) = f.inspect().await;
     let mine = ids_by_name(&details)["C2"];
     f.colleague(&[("object.translate", json!({ "objects": [mine], "offset": [30, 0, 0] }))]);
     let before = std::fs::read(f.file()).unwrap();
     let refused = f.refused("run", json!({ "basis": basis, "steps": [rename_at(spot(2), "Picked")] })).await;
-    let conflict = assert_conflict(&refused, &mine.to_string(), "relocated");
-    assert_eq!(conflict["now"]["location"][0].as_f64(), Some(39.0), "{refused}");
+    assert_names_the_kept_way(&refused, "object.set");
     assert_eq!(std::fs::read(f.file()).unwrap(), before, "nothing written");
-    println!("s4c: by point: refused, {} bytes: {}", refused.to_string().len(), refused["conflicts"]);
     f.shutdown().await;
 }
 
-/// The colleague moves C2 away and C3 to where C2 stood (along x both); the agent's write by that
-/// point, which names C3 now, is refused as `relocated` naming C3. Moved along all three axes, the
-/// same.
+/// The colleague moves C2 away and C3 to where C2 stood (along x, then along all three axes); the
+/// agent's write by that point is refused, naming object.set, and nothing is written.
 #[tokio::test(flavor = "multi_thread")]
-async fn s4d_a_write_by_point_after_another_object_took_the_place_is_refused() {
+async fn s4d_an_agents_write_by_point_after_another_object_took_the_place_is_refused_naming_object_set() {
     let f = Fixture::new(CUBES);
     let (details, basis) = f.inspect().await;
     let names = ids_by_name(&details);
@@ -257,10 +249,8 @@ async fn s4d_a_write_by_point_after_another_object_took_the_place_is_refused() {
         ("object.translate", json!({ "objects": [other], "offset": [-3, 0, 0] })),
     ]);
     let refused = f.refused("run", json!({ "basis": basis, "steps": [rename_at(spot(2), "Picked")] })).await;
-    let conflict = assert_conflict(&refused, &other.to_string(), "relocated");
-    assert_eq!(conflict["place"]["under"], json!([other]), "{refused}");
+    assert_names_the_kept_way(&refused, "object.set");
     assert_eq!(name_on_disk(&f.file(), other), "C3", "nothing written");
-    println!("s4d: by point, another object moved there along x: refused {}", refused["conflicts"]);
     let (_, basis) = f.inspect().await;
     let c4 = names["C4"];
     f.colleague(&[
@@ -269,9 +259,8 @@ async fn s4d_a_write_by_point_after_another_object_took_the_place_is_refused() {
     ]);
     let before = std::fs::read(f.file()).unwrap();
     let refused = f.refused("run", json!({ "basis": basis, "steps": [rename_at(spot(2), "Picked2")] })).await;
-    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert_names_the_kept_way(&refused, "object.set");
     assert_eq!(std::fs::read(f.file()).unwrap(), before, "nothing written");
-    println!("s4d: by point, another object moved there along x, y and z: refused {}", refused["conflicts"]);
     f.shutdown().await;
 }
 
@@ -323,46 +312,45 @@ async fn s5b_a_vertex_move_keeps_a_write_by_element_index() {
 
 // ---- 6. The target's parent ----
 
-/// C2 is C3's child. The colleague moves C3 20 m along y (C2's world position changes, its stored
-/// location does not): a write by the point where C2 stood is refused as `relocated` on C3 (what
-/// was at the point derives its place from it, `context.covered`); nothing is written. A move of
-/// C2 by id applies: C2's own fields did not change, and `others` names C3 alone, so the agent is
-/// told how many objects depend on that parent through `carries`. The colleague then reparents C2 to C4: C2 keeps its
-/// world place (Keep Transform), so a write by C2's point still names C2 and applies.
+/// C2 is C3's child. After the colleague moves C3 20 m along y, an agent's write by the point
+/// where C2 stood is refused, naming object.set, and its `object.translate` through `on` is
+/// refused, naming object.transform; after the colleague reparents C2 to C4 in place, the write by
+/// C2's point is refused alike. Nothing is written. (`pick` and `covered`: wasm `places.rs`; what
+/// a parent carries: `c8f8_receipts_in_space`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn a_parents_move_refuses_a_write_by_point_a_reparent_in_place_does_not() {
+async fn s6_an_agents_writes_by_point_or_on_under_a_moved_or_new_parent_are_refused() {
     let f = Fixture::new(CUBES);
     let (details, _) = f.inspect().await;
     let names = ids_by_name(&details);
     let (mine, parent, other) = (names["C2"], names["C3"], names["C4"]);
-    f.ok("run", json!({ "steps": [{ "command": "object.parent", "params": { "objects": [mine], "parent": parent } }] })).await;
+    f.ok("run", json!({ "steps": [{ "command": "object.parent", "params": { "ids": [typed(mine)], "parent": typed(parent) } }] })).await;
     let (_, basis) = f.inspect().await;
     f.colleague(&[("object.translate", json!({ "objects": [parent], "offset": [0, 20, 0] }))]);
     let before = std::fs::read(f.file()).unwrap();
     let at_point = f.refused("run", json!({ "basis": basis, "steps": [rename_at(spot(2), "Picked")] })).await;
-    assert_conflict(&at_point, &parent.to_string(), "relocated");
+    assert_names_the_kept_way(&at_point, "object.set");
     assert_eq!(std::fs::read(f.file()).unwrap(), before, "nothing written");
-    println!("s6: parent moved: by point refused: {}", at_point["conflicts"]);
-    let by_id =
-        f.ok("run", json!({ "basis": basis, "steps": [{ "command": "object.translate", "on": [mine], "params": { "offset": [0, 0, 1] } }] })).await;
-    assert_eq!(ids(&by_id["others"]["changed"]), [parent.to_string()], "{by_id}");
-    println!("s6: parent moved: translate by id applied; others {}", by_id["others"]);
+    let by_on = f
+        .refused("run", json!({ "basis": basis, "steps": [{ "command": "object.translate", "on": [mine], "params": { "offset": [0, 0, 1] } }] }))
+        .await;
+    assert_names_the_kept_way(&by_on, "object.transform");
+    assert_eq!(std::fs::read(f.file()).unwrap(), before, "nothing written");
     let (_, basis) = f.inspect().await;
     f.colleague(&[("object.parent", json!({ "objects": [mine], "parent": other }))]);
-    // The reparent keeps C2 where it is (Keep Transform), so the point still names it.
-    let kept = f.ok("run", json!({ "basis": basis, "steps": [rename_at([spot(2)[0], spot(2)[1] + 20.0, 1.0], "Picked")] })).await;
-    assert_eq!(kept["completed"][0]["result"]["object"], json!(mine), "{kept}");
-    println!("s6: reparented in place: by point applied; others {}", kept["others"]);
+    let before = std::fs::read(f.file()).unwrap();
+    let kept = f.refused("run", json!({ "basis": basis, "steps": [rename_at([spot(2)[0], spot(2)[1] + 20.0, 1.0], "Picked")] })).await;
+    assert_names_the_kept_way(&kept, "object.set");
+    assert_eq!(std::fs::read(f.file()).unwrap(), before, "nothing written");
     f.shutdown().await;
 }
 
 // ---- 7. Names and indexes that name another object now ----
 
-/// A name swap by another agent or in the file is a content change: a rename by id is
-/// refused as `changed`, never `unknown` for renumbering. A write by the name is refused
-/// as `relocated`, because it now names the other object. Neither writes anything.
+/// After a name swap by another agent (whose `object.rename` is refused too) or in the file, an
+/// agent's `object.rename` by id and its write by the name are refused, naming object.set; neither
+/// writes anything. (By the typed id after a rename: `a_colleagues_change_of_the_targets_field_is_refused_and_the_retry_applies`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn s7a_a_write_by_a_name_another_object_took_is_refused() {
+async fn s7a_an_agents_rename_by_id_or_by_a_swapped_name_is_refused_naming_object_set() {
     let swap = |c2: u64, c3: u64| {
         [
             ("object.rename", json!({ "object": c2, "name": "Swap" })),
@@ -376,51 +364,47 @@ async fn s7a_a_write_by_a_name_another_object_took_is_refused() {
         let names = ids_by_name(&details);
         let (c2, c3) = (names["C2"], names["C3"]);
         if how == "the file, cubes told apart" {
-            f.ok("run", json!({ "steps": [{ "command": "modifier.add", "params": { "object": c2, "kind": "bevel" } }] })).await;
+            f.colleague(&[("modifier.add", json!({ "object": c2, "kind": "bevel" }))]);
         }
         let (_, basis) = f.inspect().await;
         if how == "another agent" {
             let steps: Vec<Value> = swap(c2, c3).into_iter().map(|(command, params)| json!({ "command": command, "params": params })).collect();
-            f.call_by("agent-other", "run", json!({ "steps": steps })).await;
+            let other = f.refused_by("agent-other", "run", json!({ "steps": steps })).await;
+            assert_names_the_kept_way(&other, "object.set");
         } else {
             f.colleague(&swap(c2, c3));
         }
+        let before = std::fs::read(f.file()).unwrap();
         let by_id = f.refused("run", json!({ "basis": basis, "steps": [rename(c3, "Mine")] })).await;
-        assert_conflict(&by_id, &c3.to_string(), "changed");
-        assert!(by_id["others"].get("renumbered").is_none(), "{by_id}");
+        assert_names_the_kept_way(&by_id, "object.set");
         let refused = f.refused("run", json!({ "basis": basis, "steps": [rename("C2", "Mine")] })).await;
-        assert_conflict(&refused, &c3.to_string(), "relocated");
-        if how != "another agent" {
-            assert_eq!(name_on_disk(&f.file(), c3), "C2", "nothing written");
-        }
-        println!("s7a: by name after a swap by {how}: refused {}", refused["conflicts"]);
+        assert_names_the_kept_way(&refused, "object.set");
+        assert_eq!(std::fs::read(f.file()).unwrap(), before, "nothing written");
         f.shutdown().await;
     }
 }
 
-/// The colleague moves C2's second modifier to the top of its stack; the agent sets modifier
-/// index 0 (which named the first) on C2 by id: refused as `changed` (C2's stack changed), and the
-/// colleague's order is kept.
+/// The colleague moves C2's second modifier to the top of its stack; the agent's `modifier.set`
+/// by `object` and `index` is refused, naming the modifier's `id`, and the colleague's order is
+/// kept. (A modifier by its id after an insert above it: premise_destinations
+/// `modifier_destination_refuses_an_insert_before`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn s7b_a_write_by_a_modifier_index_after_a_reorder_is_refused() {
+async fn s7b_an_agents_modifier_write_by_index_is_refused_naming_id() {
     let f = Fixture::new(CUBES);
     let (details, _) = f.inspect().await;
     let mine = ids_by_name(&details)["C2"];
-    f.ok(
-        "run",
-        json!({ "steps": [
-            { "command": "modifier.add", "params": { "object": mine, "kind": "bevel", "width": 0.1 } },
-            { "command": "modifier.add", "params": { "object": mine, "kind": "subdivision", "levels": 1 } },
-        ] }),
-    )
-    .await;
+    f.colleague(&[
+        ("modifier.add", json!({ "object": mine, "kind": "bevel", "width": 0.1 })),
+        ("modifier.add", json!({ "object": mine, "kind": "subdivision", "levels": 1 })),
+    ]);
     let (_, basis) = f.inspect().await;
     f.colleague(&[("modifier.move", json!({ "object": mine, "index": 1, "to": 0 }))]);
+    let before = std::fs::read(f.file()).unwrap();
     let refused = f
         .refused("run", json!({ "basis": basis, "steps": [{ "command": "modifier.set", "params": { "object": mine, "index": 0, "width": 0.3 } }] }))
         .await;
-    assert_conflict(&refused, &mine.to_string(), "changed");
-    println!("s7b: modifier index after a reorder: refused {}", refused["conflicts"]);
+    assert_names_the_kept_way(&refused, "`id`");
+    assert_eq!(std::fs::read(f.file()).unwrap(), before, "the colleague's order kept");
     f.shutdown().await;
 }
 
@@ -442,7 +426,7 @@ async fn epoch_refuses_an_unrelated_change_and_off_overwrites_the_target() {
     let mine = typed_ids_by_name(&details)["C2"].clone();
     f.colleague(&[("object.rename", json!({ "object": mine, "name": "Theirs" }))]);
     let ran = f.ok("run", json!({ "basis": basis, "steps": [rename_id(&mine, "Mine")] })).await;
-    assert_eq!(ids(&ran["others"]["changed"]), [mine.to_string()], "{ran}");
+    assert_eq!(ids(&ran["others"]["changed"]), std::slice::from_ref(&mine), "{ran}");
     assert_eq!(name_on_disk_id(&f.file(), &mine), "Mine", "the colleague's name overwritten");
     f.shutdown().await;
 }
@@ -484,9 +468,10 @@ fn xorshift(seed: &mut u64) -> u64 {
 
 /// Fifty rounds on 24 cubes: the colleague changes a cube picked at random (a fixed seed) among the
 /// 23 other than the agent's target C7, then the agent writes C7 with the revision of its last
-/// answer, by id (`object.rename`) and by its world point (`pick`). `change` is what the colleague
-/// does: `rename` (no position field) or `move` (0.5 m up: a position field). Answers the refusals
-/// (by id, by point).
+/// answer, by its typed id (`object.set`) and by its world point (`object.rename` by `pick`, the
+/// editor's: refused every round, naming object.set, before any guard). `change` is what the
+/// colleague does: `rename` (no position field) or `move` (0.5 m up: a position field). Answers
+/// the conflicts by id and the refusals by point.
 async fn fifty_rounds(guard: Guard, change: &str) -> (usize, usize) {
     const ROUNDS: u64 = 50;
     let f = Fixture::with(24, CallOptions { guard, ..CallOptions::default() });
@@ -504,50 +489,53 @@ async fn fifty_rounds(guard: Guard, change: &str) -> (usize, usize) {
         };
         // Both writes hold the revision from before the colleague's change.
         let seen = basis.clone();
-        for (write, count) in [(rename(mine, &format!("A{round}")), &mut by_id), (rename_at(spot(7), &format!("B{round}")), &mut by_point)] {
-            match f.call("run", json!({ "basis": seen, "steps": [write] })).await {
-                Ok(ran) => basis = revision(&ran),
-                Err(error) => {
-                    assert_eq!(error["error"]["code"], "conflict", "{error}");
-                    *count += 1;
-                    basis = revision(&error);
-                }
+        match f.call("run", json!({ "basis": seen, "steps": [rename_id(&typed(mine), &format!("A{round}"))] })).await {
+            Ok(ran) => basis = revision(&ran),
+            Err(error) => {
+                assert_eq!(error["error"]["code"], "conflict", "{error}");
+                by_id += 1;
+                basis = revision(&error);
             }
         }
+        let before = std::fs::read(f.file()).unwrap();
+        let refused = f.refused("run", json!({ "basis": seen, "steps": [rename_at(spot(7), &format!("B{round}"))] })).await;
+        assert_names_the_kept_way(&refused, "object.set");
+        assert_eq!(std::fs::read(f.file()).unwrap(), before);
+        by_point += 1;
     }
     f.shutdown().await;
     (by_id, by_point)
 }
 
-/// The colleague renames another cube each round: premise refuses no write, by id or by point;
-/// epoch every one.
+/// The colleague renames another cube each round: premise refuses no write by id, epoch every
+/// one; an agent's write by point is refused every round under both, naming object.set.
 #[tokio::test(flavor = "multi_thread")]
-async fn fifty_unrelated_renames_refuse_nothing_under_premise_and_everything_under_epoch() {
+async fn fifty_unrelated_renames_refuse_nothing_by_id_under_premise_and_every_write_by_point() {
     let premise = fifty_rounds(Guard::Premise, "rename").await;
     let epoch = fifty_rounds(Guard::Epoch, "rename").await;
     println!("s10 rename others: premise (by id, by point) {premise:?}; epoch {epoch:?}");
-    assert_eq!((premise, epoch), ((0, 0), (50, 50)));
+    assert_eq!((premise, epoch), ((0, 50), (50, 50)));
 }
 
-/// The colleague moves another cube 0.5 m up each round: premise refuses no write, by id or by
-/// point (the guard sees the move and asks the kit whether the cube was at the point);
-/// epoch every one.
+/// The colleague moves another cube 0.5 m up each round: premise refuses no write by id, epoch
+/// every one; an agent's write by point is refused every round under both, naming object.set.
 #[tokio::test(flavor = "multi_thread")]
-async fn s10b_fifty_unrelated_moves_refuse_nothing_under_premise_and_everything_under_epoch() {
+async fn s10b_fifty_unrelated_moves_refuse_nothing_by_id_under_premise_and_every_write_by_point() {
     let premise = fifty_rounds(Guard::Premise, "move").await;
     let epoch = fifty_rounds(Guard::Epoch, "move").await;
     println!("s10b move others: premise (by id, by point) {premise:?}; epoch {epoch:?}");
-    assert_eq!((premise, epoch), ((0, 0), (50, 50)));
+    assert_eq!((premise, epoch), ((0, 50), (50, 50)));
 }
 
 /// Fifty rounds as [`fifty_rounds`], by each addressing form: the agent writes C7 with
-/// the revision of its last answer by id (`object.rename`), by its world point (`pick`), by face
-/// index (`mesh.extrude` of face 0, `elements`), and by its name (`material.assign` of "C7", which
-/// keeps its name). Answers the refusals per form.
+/// the revision of its last answer by its typed id (`object.set`), by its world point
+/// (`object.rename` by `pick`), by face index (`mesh.extrude` of face 0 of `id`), and by its name
+/// (`material.assign` of "C7"). The world point and the name are the editor's: refused every
+/// round, naming object.set, before any guard. Answers the refusals per form.
 async fn fifty_rounds_by_form(guard: Guard, change: &str) -> [usize; 4] {
     const ROUNDS: u64 = 50;
     let f = Fixture::with(24, CallOptions { guard, ..CallOptions::default() });
-    f.ok("run", json!({ "steps": [{ "command": "material.new", "params": { "name": "M", "assign": false } }] })).await;
+    f.ok("run", json!({ "steps": [{ "command": "material.new", "params": { "name": "M" } }] })).await;
     let (details, mut basis) = f.inspect().await;
     let names = ids_by_name(&details);
     let mine = names["C7"];
@@ -562,12 +550,20 @@ async fn fifty_rounds_by_form(guard: Guard, change: &str) -> [usize; 4] {
         };
         let seen = basis.clone();
         let writes = [
-            rename(mine, "C7"),
-            rename_at(spot(7), "C7"),
-            json!({ "command": "mesh.extrude", "params": { "elements": { "object": mine, "faces": [0] }, "distance": 0.01 } }),
-            json!({ "command": "material.assign", "params": { "material": "M", "objects": ["C7"] } }),
+            (rename_id(&typed(mine), "C7"), false),
+            (rename_at(spot(7), "C7"), true),
+            (extrude_id(&typed(mine), 0), false),
+            (json!({ "command": "material.assign", "params": { "material": "M", "objects": ["C7"] } }), true),
         ];
-        for (form, write) in writes.into_iter().enumerate() {
+        for (form, (write, closed)) in writes.into_iter().enumerate() {
+            if closed {
+                let before = std::fs::read(f.file()).unwrap();
+                let error = f.refused("run", json!({ "basis": seen, "steps": [write] })).await;
+                assert_names_the_kept_way(&error, "object.set");
+                assert_eq!(std::fs::read(f.file()).unwrap(), before);
+                refused[form] += 1;
+                continue;
+            }
             match f.call("run", json!({ "basis": seen, "steps": [write] })).await {
                 Ok(ran) => basis = revision(&ran),
                 Err(error) => {
@@ -583,14 +579,14 @@ async fn fifty_rounds_by_form(guard: Guard, change: &str) -> [usize; 4] {
 }
 
 /// [`fifty_rounds_by_form`] with renames and with moves of other cubes: premise refuses no write by
-/// any form; epoch every one.
+/// id or by face index, epoch every one; the editor's forms (point, name) are refused every round.
 #[tokio::test(flavor = "multi_thread")]
-async fn s10c_fifty_unrelated_changes_by_every_addressing_form() {
+async fn s10c_fifty_unrelated_changes_by_every_addressing_form_and_the_editors_forms_refused() {
     for change in ["rename", "move"] {
         let premise = fifty_rounds_by_form(Guard::Premise, change).await;
         let epoch = fifty_rounds_by_form(Guard::Epoch, change).await;
         println!("s10c {change} others: refused (by id, by point, by face index, by name): premise {premise:?}; epoch {epoch:?}");
-        assert_eq!((premise, epoch), ([0; 4], [50; 4]), "{change}");
+        assert_eq!((premise, epoch), ([0, 50, 0, 50], [50; 4]), "{change}");
     }
 }
 
@@ -633,19 +629,17 @@ enum Theirs {
 /// Fifty rounds of mixed editing, each on a fresh scene of 12 cubes sharing one material, the
 /// target C5 (C11's child, with a bevel modifier): the agent inspects; the colleague makes one
 /// change ([`Theirs`], picked by a fixed, printed seed); the agent, each with the revision of its
-/// inspect, (D) renames the object named "C5" by that name, (A) renames the target by id
-/// (`object.rename`, position-independent), (B) renames the object at the target's world point
-/// (`pick`), (C) extrudes face 0 of the target's mesh by index (`elements`), (E) sets the width of
-/// the target's modifier 0 by index. A refusal is necessary when what the write names changed, or
-/// what it replaces: (A) the target deleted (never in this mix) or its name changed (the field a
-/// rename replaces: a lost update); (B) the point naming another object than the target, or none,
-/// or the target's name changed; (C) the target's faces (its topology) changed; (D) the name
-/// naming another object than the target, or none; (E) the modifier at index 0 is another (its
-/// name differs).
+/// inspect, (A) renames the target by its typed id (`object.set`), (C) extrudes face 0 of the
+/// target's mesh by index (`mesh.extrude {id, faces}`); (D) a rename by the name "C5", (B) a
+/// rename at the target's world point (`pick`) and (E) a modifier width by index are the editor's
+/// forms and are refused every round, naming the agent's way, with nothing written. A refusal of
+/// (A) or (C) is necessary when what the write names changed, or what it replaces: (A) the target
+/// deleted (never in this mix) or its name changed (a lost update); (C) the target's faces (its
+/// topology) changed.
 /// Prints the table (their change, write, rounds, applied, refused necessary, refused false,
 /// applied wrongly, failed at the kit, the reasons); asserts no write is applied wrongly.
 #[tokio::test(flavor = "multi_thread")]
-async fn fifty_rounds_of_mixed_editing() {
+async fn fifty_rounds_of_mixed_editing_by_id_and_face_index_with_the_editors_forms_refused() {
     const ROUNDS: usize = 50;
     const N: usize = 12;
     const MINE: usize = 5;
@@ -713,8 +707,10 @@ async fn fifty_rounds_of_mixed_editing() {
             Theirs::MoveParent => vec![("object.translate", json!({ "objects": [names[&format!("C{}", N - 1)]], "offset": [0, 30, 0] }))],
             Theirs::VertexTarget => vec![("mesh.translate", json!({ "elements": { "object": mine, "vertices": [7] }, "offset": [0, 0, 0.25] }))],
             Theirs::RenameSwap => {
-                let swapped =
-                    details["objects"].as_array().unwrap().iter().find(|object| object["id"] == other).unwrap()["name"].as_str().unwrap().to_owned();
+                let swapped = details["objects"].as_array().unwrap().iter().find(|object| object["id"] == typed(other)).unwrap()["name"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned();
                 vec![
                     ("object.rename", json!({ "object": mine, "name": "Swap" })),
                     ("object.rename", json!({ "object": other, "name": format!("C{MINE}") })),
@@ -728,32 +724,29 @@ async fn fifty_rounds_of_mixed_editing() {
             ],
         };
         let faces = faces_on_disk(&f.file(), mine);
-        let first_modifier =
-            |file: &std::path::Path| on_disk(file).scene().object(u32::try_from(mine).unwrap()).unwrap().modifiers.first().map(|m| m.name.clone());
-        let modifier = first_modifier(&f.file());
         let renamed = || name_on_disk(&f.file(), mine) != format!("C{MINE}");
         f.colleague(&theirs);
         let renamed = renamed();
-        let (now_faces, now_there, now_named, now_modifier) = {
-            let doc = on_disk(&f.file());
-            let there = kition_scene_kit_pick(&doc, spot(MINE));
-            let named = doc.scene().object_named(&format!("C{MINE}")).map(|object| u64::from(object.id));
-            (faces_on_disk(&f.file(), mine), there, named, first_modifier(&f.file()))
-        };
-        let d = f.call("run", json!({ "basis": basis, "steps": [rename(format!("C{MINE}"), "D")] })).await;
-        let a = f.call("run", json!({ "basis": basis, "steps": [rename(mine, "A")] })).await;
-        let b = f.call("run", json!({ "basis": basis, "steps": [rename_at(spot(MINE), "B")] })).await;
-        let c = f.call("run", json!({ "basis": basis, "steps": [extrude(mine, 0)] })).await;
+        let now_faces = faces_on_disk(&f.file(), mine);
+        // (D) by a name, (B) by a world point and (E) by a modifier's index are the editor's forms:
+        // refused, naming the agent's one way, before any guard; nothing written.
+        let before = std::fs::read(f.file()).unwrap();
+        let d = f.refused("run", json!({ "basis": basis, "steps": [rename(format!("C{MINE}"), "D")] })).await;
+        assert_names_the_kept_way(&d, "object.set");
+        let b = f.refused("run", json!({ "basis": basis, "steps": [rename_at(spot(MINE), "B")] })).await;
+        assert_names_the_kept_way(&b, "object.set");
         let e = f
-            .call("run", json!({ "basis": basis, "steps": [{ "command": "modifier.set", "params": { "object": mine, "index": 0, "width": 0.3 } }] }))
+            .refused(
+                "run",
+                json!({ "basis": basis, "steps": [{ "command": "modifier.set", "params": { "object": mine, "index": 0, "width": 0.3 } }] }),
+            )
             .await;
-        for (write, answer, necessary) in [
-            ('A', a, renamed),
-            ('B', b, now_there != Some(mine) || renamed),
-            ('C', c, now_faces != faces),
-            ('D', d, now_named != Some(mine)),
-            ('E', e, now_modifier != modifier),
-        ] {
+        assert_names_the_kept_way(&e, "`id`");
+        assert_eq!(std::fs::read(f.file()).unwrap(), before, "nothing written");
+        // (A) by the typed id and (C) by face index of `id`: the guard decides.
+        let a = f.call("run", json!({ "basis": basis, "steps": [rename_id(&typed(mine), "A")] })).await;
+        let c = f.call("run", json!({ "basis": basis, "steps": [extrude_id(&typed(mine), 0)] })).await;
+        for (write, answer, necessary) in [('A', a, renamed), ('C', c, now_faces != faces)] {
             let cell = table.entry((kind, write)).or_default();
             cell.0 += 1;
             match answer {
@@ -792,13 +785,6 @@ async fn fifty_rounds_of_mixed_editing() {
     assert_eq!(wrong, 0, "no write applied whose premise changed");
     assert_eq!(false_refusals, 0, "no write refused whose premise still holds");
     assert_eq!(kit_failures, 0, "no write failed after passing the guard");
-}
-
-/// The object a new engine finds at world point `at` of `doc` (the kit's own `pick`), by id.
-fn kition_scene_kit_pick(doc: &kition_scene_kit::SceneDocument, at: [f64; 3]) -> Option<u64> {
-    use kition_kit::KitDocument;
-    let under = doc.under("object.rename", &json!({ "pick": at })).unwrap()?;
-    under.objects.first().and_then(Value::as_u64)
 }
 
 // ---- Timings ----
@@ -962,60 +948,71 @@ fn lab() -> Vec<u8> {
 /// The median time (ten runs each, dev profile) of an agent's write on the 8-cube scene, a lab
 /// scene of several kinds of mesh ([`lab`]) and a 200-cube scene: plain (no `basis`); with
 /// `basis`, nothing changed; after an unrelated change made in the file; refused
-/// after a change of its target made in the file; by world point after an unrelated move made in
-/// the file (`context.covered` asked); by face index after a vertex move made in the file (the
+/// after a change of its target made in the file; by world point (the editor's form: the time to
+/// refuse it, naming object.set, asserted); by face index after a vertex move made in the file (the
 /// derived values read for the change set and the premise). And the first write a fresh server
-/// makes on the file, which reads every object's derived values once, against the second. Printed,
-/// not asserted.
+/// makes on the file, which reads every object's derived values once, against the second. The
+/// times are printed, not asserted.
 #[tokio::test(flavor = "multi_thread")]
-async fn c8f8_timings_of_writes_that_ask_the_kit() {
+async fn c8f8_timings_of_writes_that_ask_the_kit_and_of_refusing_a_write_by_point() {
     for (name, bytes) in [("8 cubes", scene(CUBES)), ("lab", lab()), ("200 cubes", scene(200))] {
         let f = Fixture::from_bytes(&bytes, CallOptions::default());
         let (details, _) = f.inspect().await;
         let objects = details["objects"].as_array().unwrap();
-        let mesh = |object: &&Value| object["mesh"]["faces"].as_u64().is_some_and(|faces| faces > 0);
+        // An agent reads a mesh's faces as a list (or their count beyond the listed size).
+        let mesh = |object: &&Value| {
+            let faces = &object["mesh"]["faces"];
+            faces.as_u64().is_some_and(|faces| faces > 0) || faces.as_array().is_some_and(|faces| !faces.is_empty())
+        };
         let meshes: Vec<&Value> = objects.iter().filter(mesh).collect();
-        let (mine, theirs) =
-            (meshes[0]["id"].as_u64().unwrap(), objects.iter().find(|object| object["id"] != meshes[0]["id"]).unwrap()["id"].as_u64().unwrap());
+        let (mine, theirs) = (
+            number(meshes[0]["id"].as_str().unwrap()),
+            number(objects.iter().find(|object| object["id"] != meshes[0]["id"]).unwrap()["id"].as_str().unwrap()),
+        );
         let at: Vec<f64> = meshes[0]["worldLocation"].as_array().unwrap().iter().map(|value| value.as_f64().unwrap()).collect();
         let at = [at[0], at[1], at[2]];
         // The first write of a fresh server, and the second.
         let start = Instant::now();
-        let ran = f.ok("run", json!({ "steps": [rename(mine, "First")] })).await;
+        let id = typed(mine);
+        let ran = f.ok("run", json!({ "steps": [rename_id(&id, "First")] })).await;
         let first = start.elapsed().as_secs_f64() * 1000.0;
         let start = Instant::now();
-        f.ok("run", json!({ "basis": revision(&ran), "steps": [rename(mine, "Second")] })).await;
+        f.ok("run", json!({ "basis": revision(&ran), "steps": [rename_id(&id, "Second")] })).await;
         let second = start.elapsed().as_secs_f64() * 1000.0;
         let [mut plain, mut based, mut unrelated, mut refused, mut by_point, mut by_face] = std::array::from_fn::<Vec<f64>, 6, _>(|_| Vec::new());
         for round in 0..10u32 {
             let start = Instant::now();
-            let mut ran = f.ok("run", json!({ "steps": [rename(mine, &format!("P{round}"))] })).await;
+            let mut ran = f.ok("run", json!({ "steps": [rename_id(&id, &format!("P{round}"))] })).await;
             plain.push(start.elapsed().as_secs_f64() * 1000.0);
             let start = Instant::now();
-            ran = f.ok("run", json!({ "basis": revision(&ran), "steps": [rename(mine, &format!("B{round}"))] })).await;
+            ran = f.ok("run", json!({ "basis": revision(&ran), "steps": [rename_id(&id, &format!("B{round}"))] })).await;
             based.push(start.elapsed().as_secs_f64() * 1000.0);
             f.colleague(&[("object.rename", json!({ "object": theirs, "name": format!("T{round}") }))]);
             let start = Instant::now();
-            ran = f.ok("run", json!({ "basis": revision(&ran), "steps": [rename(mine, &format!("U{round}"))] })).await;
+            ran = f.ok("run", json!({ "basis": revision(&ran), "steps": [rename_id(&id, &format!("U{round}"))] })).await;
             unrelated.push(start.elapsed().as_secs_f64() * 1000.0);
             f.colleague(&[("object.rename", json!({ "object": mine, "name": format!("C{round}") }))]);
             let start = Instant::now();
-            let answer = f.call("run", json!({ "basis": revision(&ran), "steps": [rename(mine, &format!("R{round}"))] })).await;
+            let answer = f.call("run", json!({ "basis": revision(&ran), "steps": [rename_id(&id, &format!("R{round}"))] })).await;
             refused.push(start.elapsed().as_secs_f64() * 1000.0);
             let error = answer.unwrap_err();
             assert_eq!(error["error"]["code"], "conflict", "{name}: {error}");
             f.colleague(&[("object.translate", json!({ "objects": [theirs], "offset": [0, 0, 0.01] }))]);
+            // A write by world point is the editor's: refused, naming object.set, before any guard.
             let start = Instant::now();
-            ran = f.ok("run", json!({ "basis": revision(&error), "steps": [rename_at(at, &format!("Q{round}"))] })).await;
+            let by_pick = f.refused("run", json!({ "basis": revision(&error), "steps": [rename_at(at, &format!("Q{round}"))] })).await;
             by_point.push(start.elapsed().as_secs_f64() * 1000.0);
+            assert_names_the_kept_way(&by_pick, "object.set");
+            let (_, seen) = f.inspect().await;
             f.colleague(&[("mesh.translate", json!({ "elements": { "object": mine, "vertices": [0] }, "offset": [0, 0, 0.001] }))]);
             let start = Instant::now();
-            f.ok("run", json!({ "basis": revision(&ran), "steps": [{ "command": "mesh.extrude", "params": { "elements": { "object": mine, "faces": [0] }, "distance": 0.001 } }] })).await;
+            f.ok("run", json!({ "basis": seen, "steps": [{ "command": "mesh.extrude", "params": { "id": id, "faces": [0], "distance": 0.001 } }] }))
+                .await;
             by_face.push(start.elapsed().as_secs_f64() * 1000.0);
         }
         let vertices: u64 = objects.iter().filter_map(|object| object["mesh"]["vertices"].as_u64()).sum();
         println!(
-            "c8f8 timings ({name}: {} objects, {vertices} vertices): plain {:.1} ms, with basis {:.1} ms, after an unrelated file change {:.1} ms, refused {:.1} ms, by point after an unrelated move {:.1} ms, by face index after a vertex move {:.1} ms; first write {first:.1} ms, second {second:.1} ms",
+            "c8f8 timings ({name}: {} objects, {vertices} vertices): plain {:.1} ms, with basis {:.1} ms, after an unrelated file change {:.1} ms, refused {:.1} ms, a write by point refused {:.1} ms, by face index after a vertex move {:.1} ms; first write {first:.1} ms, second {second:.1} ms",
             objects.len(),
             median(plain),
             median(based),

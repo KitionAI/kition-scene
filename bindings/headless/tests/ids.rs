@@ -30,10 +30,12 @@ async fn a_receipt_names_the_object_by_the_id_inspect_lists() {
     f.shutdown().await;
 }
 
-/// The id a receipt prints is taken back as it is, a number or its digits, in `on` and in a
-/// command's parameter; the rename's receipt names the object by it.
+/// An object's number, its digits or `on` name nothing for an agent, and object.rename,
+/// object.hide and object.reveal are the editor's: each such step is refused, naming object.set,
+/// and the file is unchanged. (A receipt naming the object by its typed id:
+/// `a_receipt_names_the_object_by_the_id_inspect_lists`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn an_id_as_receipts_print_it_works_in_on_and_in_parameters() {
+async fn an_id_as_a_number_its_digits_or_on_is_refused_naming_object_set() {
     let f = Fixture::new(2);
     let (details, _) = f.inspect().await;
     let c0 = ids_by_name(&details)["C0"];
@@ -47,10 +49,12 @@ async fn an_id_as_receipts_print_it_works_in_on_and_in_parameters() {
     .into_iter()
     .enumerate()
     {
-        let ran = f.ok("run", json!({ "steps": [step] })).await;
-        assert_eq!(ids(&ran["changes"]["changed"]), [c0.to_string()], "step {n}: {ran}");
+        let before = std::fs::read(f.file()).unwrap();
+        let refused = f.refused("run", json!({ "steps": [step] })).await;
+        assert_names_the_kept_way(&refused, "object.set");
+        assert_eq!(std::fs::read(f.file()).unwrap(), before, "step {n}");
     }
-    assert_eq!(object_on_disk(&f.file(), c0).unwrap()["name"], "C");
+    assert_eq!(object_on_disk(&f.file(), c0).unwrap()["name"], "C0");
     f.shutdown().await;
 }
 

@@ -2,11 +2,12 @@ format: 1
 id: regressions/issue-session-object-held
 feature: scene.agent.premises
 intent: >-
-  A write in a mode's session (edit mode without elements, armature edit, pose, weight paint, curve
-  point edit, text edit, lattice edit, Particle Edit, sculpt) rests on the session's object: an
-  agent's run that enters the session and writes in it is refused after a colleague changed that
-  object, and still applies after an unrelated move. Each session's commands hold what their
-  handlers read of the session's object.
+  A mode's session (edit mode without elements, armature edit, pose, weight paint, curve point
+  edit, text edit, lattice edit, Particle Edit, sculpt) is the person's: what a session's write
+  rests on (the session's object) is declared on the editor's path, and an agent's run that
+  selects the object, enters the session and writes in it is refused at its first step, naming
+  the command's `ids`, after a colleague's change of that object and after an unrelated move
+  alike, with the file unchanged.
 layer: gate
 source:
   kind: synthetic
@@ -20,7 +21,7 @@ steps:
   - cargo-test:
       package: kition-scene
       test: independent
-      filter: _session_holds_its_
+      filter: _session_is_refused
 expected:
   - actual: out:exit
     compare: exit

@@ -1181,21 +1181,6 @@ impl KitDocument for SceneDocument {
     /// What a call depends on ([`place::under`]): a world point's object and `covers`, and the
     /// premises the kit states for the commands whose code was read for them; no edit.
     fn under(&self, command: &str, params: &Value) -> Result<Option<kition_kit::Under>, String> {
-        // A comment write that names a thread or a comment by `id` holds it by the typed id the
-        // guard reads in others' changes (`thread:…`, `comment:…`, the schema's tool ids): a
-        // thread's `resolved` and `anchor`, a comment's `body`. Another writer's reply is a new
-        // comment and refuses nothing; a new thread (no `id`) holds nothing of them.
-        if kition_kit::comments::WRITES.contains(&command)
-            && let Some(id) = params.get("id").and_then(Value::as_str)
-            && let Some(fields) = comment_premise(id)
-        {
-            let premise = kition_kit::Premise {
-                fields: Some(fields.iter().map(|field| (*field).to_owned()).collect()),
-                positions: Some(Vec::new()),
-                ..kition_kit::Premise::on(serde_json::json!(id))
-            };
-            return Ok(Some(kition_kit::Under { premises: vec![premise], ..Default::default() }));
-        }
         // An agent's step in its own form: the editor's form it runs as (a step in no agent form is
         // read as the editor's; an agent's such step is refused when it runs).
         let translated = agent::step_for_guard(self, command, params);
@@ -1251,18 +1236,6 @@ impl KitDocument for SceneDocument {
     /// A mesh's topology and local bounds ([`place::derived`]), computed now; no edit.
     fn derived(&self, ids: &[Value], names: &[String]) -> Result<Vec<kition_kit::DerivedValues>, String> {
         place::derived(&self.scene, ids, names).map_err(typed)
-    }
-}
-
-/// The fields a comment write by `id` holds: a comment's `body`, a thread's `resolved` and
-/// `anchor`; `None` for an id of neither.
-fn comment_premise(id: &str) -> Option<&'static [&'static str]> {
-    if id.starts_with(kition_kit::comments::COMMENT) {
-        Some(&["body"])
-    } else if id.starts_with(kition_kit::comments::THREAD) {
-        Some(&["resolved", "anchor"])
-    } else {
-        None
     }
 }
 

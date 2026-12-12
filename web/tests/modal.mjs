@@ -32,7 +32,7 @@ const until = async (check, message, timeout = 15000) => {
   assert.fail(typeof message === 'function' ? await message() : message)
 }
 const passed = (name) => console.log(`PASS ${name} (${which})`)
-const details = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect())).details
+const details = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect({ origin: 'system' }))).details
 const named = async (name) => (await details()).objects.find((item) => item.name === name)
 const round = (values) => values.map((value) => Math.round(value * 1000) / 1000)
 const close = (a, b, tolerance = 1e-3) => a.length === b.length && a.every((value, index) => Math.abs(value - b[index]) <= tolerance)
@@ -186,7 +186,7 @@ try {
   passed('Ctrl steps the value')
 
   // The right button cancels: nothing moved, no step, nothing unsaved.
-  const dirty = await page.evaluate(() => window.devHost.connection().ai.inspect().then((answer) => answer.dirty ?? null))
+  const dirty = await page.evaluate(() => window.devHost.connection().ai.inspect({ origin: 'system' }).then((answer) => answer.dirty ?? null))
   await begin('KeyG')
   await glide([start[0] - 150, start[1] - 60])
   assert.ok((await modal()).changed, 'the transform moved the cube')
@@ -196,7 +196,7 @@ try {
   assert.equal((await named('Cube')).location.join(), '0,0,0', 'the cube is back')
   assert.equal(await undo(), base, 'no undo step')
   assert.equal(await kit.getByTestId('scene-context-menu').count(), 0, 'the right button opened no menu')
-  if (dirty != null) assert.equal(await page.evaluate(() => window.devHost.connection().ai.inspect().then((answer) => answer.dirty ?? null)), dirty, 'cancelling leaves the document as it was')
+  if (dirty != null) assert.equal(await page.evaluate(() => window.devHost.connection().ai.inspect({ origin: 'system' }).then((answer) => answer.dirty ?? null)), dirty, 'cancelling leaves the document as it was')
   // Escape too.
   await begin('KeyR')
   await glide([start[0] + 40, start[1] - 120])

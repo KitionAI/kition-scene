@@ -59,7 +59,7 @@ try {
   const mod = mac ? 'Meta' : 'Control'
   const dpr = await frame.evaluate(() => window.devicePixelRatio || 1)
   const run = (steps) => frame.evaluate((steps) => window.kitScene.run(steps), steps)
-  const details = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect())).details
+  const details = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect({ origin: 'system' }))).details
   // The person's own editor state (the agent's inspect keeps its own view of the editor).
   const state = () => frame.evaluate(() => window.kitScene.state())
   const transform = async () => (await state()).transform

@@ -54,7 +54,7 @@ try {
   const header = () => kit.getByTestId('scene-modal-header').textContent().catch(() => '')
   const active = async () => (await modal()).active === true
   const ended = async () => !(await active()) && (await kit.getByTestId('scene-modal-header').count()) === 0
-  const details = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect())).details
+  const details = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect({ origin: 'system' }))).details
   const undo = async () => (await details()).undo
   const vertexCount = async (name = 'Cube') => (await state()).objects.find((item) => item.name === name)?.mesh?.vertices
   const operation = async () => (await state()).operation
@@ -318,7 +318,7 @@ try {
   await shot('05-mug-hollow')
   // Adjust Last Operation: a shallower hollow from the panel, still one step.
   await until(async () => (await operation())?.command === 'mesh.extrude', 'the panel shows the extrusion')
-  const depthBefore = (await page.evaluate(async () => window.devHost.connection().ai.inspect())).details.undo
+  const depthBefore = (await page.evaluate(async () => window.devHost.connection().ai.inspect({ origin: 'system' }))).details.undo
   const distance = kit.getByTestId('scene-adjust-distance').locator('input')
   if (!(await distance.isVisible())) await kit.getByTestId('scene-adjust-last-title').click()
   await distance.fill('-1.5')

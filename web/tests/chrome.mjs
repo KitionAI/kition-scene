@@ -57,7 +57,7 @@ try {
   const run = (steps) => frame.evaluate((steps) => window.kitScene.run(steps), steps)
   const state = () => frame.evaluate(() => window.kitScene.state())
   const named = async (name) => (await state()).objects.find((item) => item.name === name)
-  const undo = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect())).details.undo
+  const undo = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect({ origin: 'system' }))).details.undo
   const shot = async (name) => {
     if (shots) await page.screenshot({ path: `${shots}/${name}${modes ? `-${modes}` : ''}.png` })
   }

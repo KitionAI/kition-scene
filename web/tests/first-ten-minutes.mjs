@@ -60,7 +60,7 @@ try {
   const run = (steps) => frame.evaluate((steps) => window.kitScene.run(steps), steps)
   const state = () => frame.evaluate(() => window.kitScene.state())
   const named = async (name) => (await state()).objects.find((entry) => entry.name === name)
-  const details = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect())).details
+  const details = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect({ origin: 'system' }))).details
   const view = async () => (await details()).view
   const undo = async () => (await details()).undo
   const selectedNames = async () => {

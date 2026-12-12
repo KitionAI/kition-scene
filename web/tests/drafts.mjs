@@ -43,7 +43,7 @@ const until = async (check, message, timeout = 30000) => {
 }
 const passed = (name) => console.log(`PASS ${which}: ${name}`)
 /** The scene as the editor answers it (`ai/inspect`), or (`draft`) the agent's draft of it. */
-const details = async (draft = false) => (await page.evaluate(async (draft) => window.devHost.connection().ai.inspect(draft ? { draft: true } : undefined), draft)).details
+const details = async (draft = false) => (await page.evaluate(async (draft) => window.devHost.connection().ai.inspect(draft ? { draft: true } : { origin: 'system' }), draft)).details
 const names = async (draft = false) => (await details(draft)).objects.map((item) => item.name).sort()
 const named = async (name, draft = false) => (await details(draft)).objects.find((item) => item.name === name)
 /** The objects with every field the editor answers: equal objects are the same scene. */
@@ -109,7 +109,7 @@ try {
   assert.ok(file, 'the sample is open as a .kscene')
 
   // a. The agent drafts a sphere; the scene does not show it.
-  await drafted('object.addUvSphere', { name: 'Drafted', location: [0, 0, 3] })
+  await drafted('mesh.add', { shape: 'uvSphere', name: 'Drafted', location: [0, 0, 3] })
   assert.ok((await names(true)).includes('Drafted'), 'the draft holds the agent\'s sphere')
   assert.ok(!(await names()).includes('Drafted'), 'the scene does not, yet')
   // The comparison lists the sphere and changes nothing in the scene.
@@ -140,7 +140,7 @@ try {
   passed('one Undo takes the merged draft back whole, Redo brings it again')
 
   // c. The draft and the person both rename the camera: the merge is refused and says why.
-  await drafted('object.rename', { object: 'Shot', name: 'Agent shot' })
+  await drafted('object.set', { ids: [`object:${(await named('Shot')).id}`], name: 'Agent shot' })
   assert.ok((await names(true)).includes('Agent shot'), 'the draft renames the camera')
   await renameByHand('Shot', 'Hand shot')
   const [atRefusal, shownAtRefusal, undoAtRefusal] = [await version(), await objects(), await nextUndo()]
@@ -165,7 +165,7 @@ try {
   passed('a draft that renames what the person renamed is refused, naming it')
 
   // d. The agent parents the cube to the light on its draft; the person deletes the light meanwhile.
-  await drafted('object.parent', { objects: ['Cube'], parent: 'Light' })
+  await drafted('object.parent', { ids: [`object:${(await named('Cube')).id}`], parent: `object:${(await named('Light')).id}` })
   assert.equal((await named('Cube', true))?.parent, (await named('Light', true))?.id, 'the draft parents the cube to the light')
   await deleteByHand('Light')
   const deletion = await nextUndo()

@@ -118,7 +118,7 @@ const segments = {
     }
     assert.equal(await e.kit.locator('[data-testid^="scene-outliner-eye-"]').count(), 0, 'the outliner has no eyes')
     assert.equal(await e.kit.getByTestId('scene-outliner-item').count(), 3, 'the outliner lists the objects')
-    const { start, end } = (await e.page.evaluate(() => window.devHost.connection().ai.inspect())).details.animation
+    const { start, end } = (await e.page.evaluate(() => window.devHost.connection().ai.inspect({ origin: 'system' }))).details.animation
     const range = await e.kit.getByTestId('scene-timeline-range-text').textContent()
     assert.ok(range.includes(String(start)) && range.includes(String(end)), `the frame range as text (${range})`)
     assert.equal(await e.kit.locator('.scene-timeline-range input').count(), 0, 'the frame range is not a field')

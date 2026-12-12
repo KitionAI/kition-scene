@@ -59,7 +59,7 @@ try {
   const mod = mac ? 'Meta' : 'Control'
   const dpr = await frame.evaluate(() => window.devicePixelRatio || 1)
   const run = (steps) => frame.evaluate((steps) => window.kitScene.run(steps), steps)
-  const details = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect())).details
+  const details = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect({ origin: 'system' }))).details
   // The person's own editor state.
   const state = () => frame.evaluate(() => window.kitScene.state())
   const named = async (name) => (await state()).objects.find((item) => item.name === name)
@@ -111,7 +111,7 @@ try {
   }
   const empty = [box.x + 40, box.y + box.height - 40]
   const base = await undo()
-  const dirty = async () => (await page.evaluate(() => window.devHost.connection().ai.inspect().then((answer) => answer.dirty ?? null)))
+  const dirty = async () => (await page.evaluate(() => window.devHost.connection().ai.inspect({ origin: 'system' }).then((answer) => answer.dirty ?? null)))
   const dirtyBefore = await dirty()
 
   // Everything in view (the light is above the opening view).

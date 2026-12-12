@@ -44,7 +44,7 @@ try {
   const viewport = kit.getByTestId('scene-viewport')
   await kit.locator('[data-testid="scene-viewport"][data-ready="true"]').waitFor({ timeout: 60000 })
   const box = await viewport.boundingBox()
-  const animation = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect())).details.animation
+  const animation = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect({ origin: 'system' }))).details.animation
   const play = kit.getByTestId('scene-timeline-play')
   const timeline = kit.getByTestId('scene-timeline')
   await recordSpace(frame)

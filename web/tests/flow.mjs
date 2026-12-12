@@ -38,7 +38,7 @@ const until = async (check, tries = 80) => {
   }
   return false
 }
-const details = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect())).details
+const details = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect({ origin: 'system' }))).details
 const object = async (name) => (await details()).objects.find((item) => item.name === name)
 
 try {

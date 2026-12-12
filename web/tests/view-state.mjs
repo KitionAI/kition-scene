@@ -54,7 +54,7 @@ try {
   step('and without an edit', (await kit.getByTestId('scene-save-state').getAttribute('data-state')) === 'saved')
   await page.evaluate(() => window.devHost.reload())
   await kit.getByTestId('scene-viewport').waitFor({ timeout: 90000 })
-  const details = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect())).details
+  const details = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect({ origin: 'system' }))).details
   step('a reload puts it back', await until(async () => {
     const now = await details()
     return now?.animation?.frame === 17 && now?.view?.grid === false

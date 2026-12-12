@@ -34,7 +34,7 @@ const until = async (check, message, timeout = 15000) => {
   assert.fail(message)
 }
 const passed = (name) => console.log(`PASS ${name} (${which})`)
-const details = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect())).details
+const details = async () => (await page.evaluate(async () => window.devHost.connection().ai.inspect({ origin: 'system' }))).details
 const named = async (name) => (await details()).objects.find((item) => item.name === name)
 const selectedNames = async () => {
   const state = await details()

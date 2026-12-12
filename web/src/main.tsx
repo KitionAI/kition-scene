@@ -24,6 +24,8 @@ void connectHost({
   brand: manifest.ui.brand,
   display: manifest.ui.display as 'menus',
   exports: manifest.exports,
+  // The kit's agent section: the editor refuses an agent's step in a form kept for the person.
+  agent: manifest.agent,
 }).then((host) => {
   window.clearTimeout(alone)
   // The kit's own Chinese names for the engine's English labels.

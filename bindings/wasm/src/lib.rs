@@ -1054,6 +1054,13 @@ impl KitDocument for SceneDocument {
         Ok(if agent::reads_for_agent() { agent::reads(self, inspected) } else { inspected })
     }
 
+    /// The scene as an agent reads it, in the headless kit and through the person's open editor
+    /// alike (`ai/inspect`): typed ids, `kdm.Color` colours, keys by property, no person's undo
+    /// labels ([`agent::reads`]). The editor's own reads stay [`KitDocument::inspect`].
+    fn agent_inspect(&self) -> Result<Value, String> {
+        Ok(agent::reads(self, inspect::whole(self)))
+    }
+
     fn commands(&self) -> Vec<KitCommand> {
         let mut commands: Vec<kition_kit::KitCommand> = { commands::catalogue(self) };
         described::fill(&mut commands);

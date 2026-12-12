@@ -13,7 +13,8 @@
 //! ([`SceneDocument`]'s `execute_as` with an agent origin) is checked and written into those forms
 //! here ([`execute`]), and its answer read back into the agent's ([`answer`]). The catalogue the
 //! agent reads shows the agent's forms ([`describe`]). `scene_inspect` answers the agent's reads in
-//! the headless kit ([`agent_reads`], [`reads`]).
+//! the headless kit ([`agent_reads`], [`reads`]) and through the person's open editor
+//! (`agent_inspect`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -42,7 +43,8 @@ fn put(node: &mut Value, key: &str, value: Value) {
 
 /// Makes `inspect()` answer as an agent reads the scene (typed ids, `kdm.Color` colours, mesh
 /// vertices and faces, keys by property, no person's undo labels): the headless `kition-scene`,
-/// which serves Kition's agent, turns it on; the editor's page keeps its own reads.
+/// which serves Kition's agent, turns it on; the editor's page keeps its own reads, and answers an
+/// agent through it with `agent_inspect`.
 pub fn agent_reads(on: bool) {
     AGENT_READS.store(on, Ordering::Relaxed);
 }

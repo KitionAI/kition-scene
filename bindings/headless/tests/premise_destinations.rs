@@ -317,8 +317,13 @@ async fn union_members_take_a_point_or_a_typed_id_and_refuse_a_name_or_a_number(
                     let before = std::fs::read(f.file()).unwrap();
                     let refused = f.refused("run", write).await;
                     // A name is refused by the kit, naming the typed id; a number already by the
-                    // schema's types (a string or a point).
-                    assert_names_the_kept_way(&refused, if form.is_string() { "object:<n>" } else { "expected a string or an array" });
+                    // schema's types (a string or a point, a list of numbers).
+                    if form.is_string() {
+                        assert_names_the_kept_way(&refused, "object:<n>");
+                    } else {
+                        assert_names_the_kept_way(&refused, "expected a string");
+                        assert_names_the_kept_way(&refused, "or a list of a number");
+                    }
                     assert_eq!(std::fs::read(f.file()).unwrap(), before);
                 }
                 f.shutdown().await;

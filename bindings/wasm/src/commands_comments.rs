@@ -144,14 +144,19 @@ pub fn catalogue(doc: &SceneDocument) -> Vec<KitCommand> {
         }
         command.description.push_str(" A thread whose objects are all gone is `orphaned`.");
     }
+    commands.extend(kition_kit::comments::navigation_commands());
     commands
 }
 
 pub fn execute(doc: &mut SceneDocument, command: &str, params: &Value) -> Option<Result<Value, String>> {
-    if !comments::COMMANDS.contains(&command) {
-        return None;
+    match command {
+        "comment.list" => Some(list(doc, params)),
+        "comment.goto" | "comment.next" | "comment.previous" => {
+            Some(list(doc, &json!({})).and_then(|listed| comments::navigate(command, params, &listed).map_err(|error| error.to_string())))
+        }
+        _ if comments::WRITES.contains(&command) => Some(write(doc, command, params)),
+        _ => None,
     }
-    Some(if command == "comment.list" { list(doc, params) } else { write(doc, command, params) })
 }
 
 /// `comment.list { resolved?, author? }` → `{ threads }`, oldest first; an agent reads an anchor's

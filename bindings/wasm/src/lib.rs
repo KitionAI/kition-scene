@@ -1086,6 +1086,10 @@ impl KitDocument for SceneDocument {
         commands
     }
 
+    fn agent_commands(&self) -> Vec<KitCommand> {
+        self.commands().into_iter().filter(|command| !kition_kit::comments::NAVIGATION.contains(&command.id.as_str())).collect()
+    }
+
     fn disabled_commands(&self) -> Vec<String> {
         commands::disabled(self)
     }

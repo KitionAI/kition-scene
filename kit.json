@@ -1,6 +1,6 @@
 {
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
-  "khp": "1.0",
+  "khp": "202612",
   "level": "basic",
   "common": "1.0",
   "commonOwn": [
@@ -252,6 +252,9 @@
     "prefix": "scene",
     "tools": "document",
     "editorOnly": {
+      "comment.goto": "comment.list (each thread with its id and anchor)",
+      "comment.next": "comment.list (each thread with its id and anchor)",
+      "comment.previous": "comment.list (each thread with its id and anchor)",
       "edit.selectAll": "nothing: the selection is the person's; name the objects in the command's `ids` (or `id`), and a mesh's elements in its `vertices`/`faces`, as scene_inspect reads them",
       "edit.deselectAll": "nothing: the selection is the person's; name the objects in the command's `ids` (or `id`), and a mesh's elements in its `vertices`/`faces`, as scene_inspect reads them",
       "select.loop": "nothing: the selection is the person's; name the objects in the command's `ids` (or `id`), and a mesh's elements in its `vertices`/`faces`, as scene_inspect reads them",

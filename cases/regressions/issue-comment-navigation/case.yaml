@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-comment-navigation
+feature: scene.review.comments
+intent: >-
+  Go to, Next and Previous return live comment anchors without rewriting threads or exposing editor navigation to agents.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/comments.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: comments, filter: comment_navigation_uses_the_listed_anchors_without_writing }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-13"
+timeout_s: 60

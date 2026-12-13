@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-fast-ao-cutout
+feature: scene.render.ambient-occlusion
+intent: A completely cut-out surface neither occludes its neighbours nor hides what is behind it in a fast render.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/fast_occlusion.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: fast_occlusion }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-13"

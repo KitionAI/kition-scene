@@ -146,6 +146,13 @@ through the active camera, or `camera` (`"object:<n>"`), at `frame`; `engine` is
 1 to 4) or `trace`, the path tracer (`traceSamples`, `traceBounces`, `denoise`), for the final
 picture. An option that does not apply to the format or the engine is refused.
 
+For a close-up, set `camera.set` with `{"id": "object:4", "dof": {"enabled": true, "fStop": 1.4,
+"focusObject": "object:2"}}`, using the camera and subject ids from inspect. An animated
+subject moves the focus plane at each frame. Set `focusObject` to null and give
+`focusDistance` in metres to hold a distance instead. Fast perspective exports estimate
+blur from visible depth up to a radius of 24 pixels. Use tracing to see past a blurred edge.
+The viewport, id and depth previews stay sharp.
+
 ## Comments
 
 `comment.list {}` reads the threads and their ids. `comment.add {"anchor", "body"}` starts a thread

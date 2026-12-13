@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.fast-dof/aperture
+feature: scene.render.fast-dof
+intent: >-
+  A fast perspective render spreads a small light over the projected aperture.
+  Focal distance, tracked object, blade angle, aperture ratio and sensor fit affect the footprint.
+  The lens leaves geometry passes and orthographic cameras alone.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/fast_dof.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: fast_dof }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-13"

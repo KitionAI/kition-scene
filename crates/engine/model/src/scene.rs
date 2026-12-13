@@ -87,7 +87,7 @@ pub struct Camera {
     /// The span along the fitted dimension of an orthographic frame, in metres.
     #[serde(default = "Camera::default_ortho_scale")]
     pub ortho_scale: f32,
-    /// Depth of field (thin lens), for path-traced renders.
+    /// Depth of field for perspective camera renders.
     #[serde(default, skip_serializing_if = "DepthOfField::is_off")]
     pub dof: DepthOfField,
 }

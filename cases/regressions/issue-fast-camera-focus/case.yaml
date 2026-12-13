@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-fast-camera-focus
+feature: scene.render.fast-dof
+intent: >-
+  A camera's depth-of-field settings change the fast PNG exported after reopening the file.
+  Disabling the opening recovers the original picture.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/fast_camera_focus.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: fast_camera_focus }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-13"

@@ -560,7 +560,7 @@ static SPECS: &[Spec] = &[
                     "additionalProperties": false,
                     "description": "Depth of field, as stored and as inspect reads it; the members given change, the others stay",
                     "properties": {
-                        "enabled": s::boolean("Blur what is out of focus in path-traced renders"),
+                        "enabled": s::boolean("Blur what is out of focus in fast and path-traced perspective renders"),
                         "fStop": s::number("Aperture as an f-number (2.8); smaller blurs more"),
                         "focusDistance": s::quantity("How far in front of the camera is sharp (10)", "m"),
                         "focusObject": { "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "An object to keep in focus (its id or name), or null for the distance" },

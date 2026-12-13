@@ -42,8 +42,19 @@ features:
     paths: [crates/engine/model/src/scene.rs, crates/render/raster/src/lib.rs, crates/render/raster/src/ao.rs, bindings/wasm/src/commands.rs, web/src/SidePanel.tsx]
     target: Blender
     gap: Screen-space estimate from the depth picture; the automatic distance (6 % of the scene's diagonal, 0.05 to 2 m) is the default, so existing renders keep their look; no fixed default distance. No bent normals or bounce approximation; path-traced renders ignore these settings.
-    cases: [scene.render.ambient-occlusion/settings]
+    cases: [scene.render.ambient-occlusion/settings, regressions/issue-fast-ao-cutout]
     since: "2026-11-17"
+  - id: scene.render.fast-dof
+    title: Depth of field in fast camera renders
+    dimension: [function, fidelity]
+    priority: P1
+    status: has
+    commands: [camera.set, render.image, file.export]
+    paths: [crates/render/raster/src/dof.rs, crates/render/raster/src/lib.rs, bindings/wasm/src/commands.rs]
+    target: Blender
+    gap: Fast renders use visible surface depth with a maximum blur radius of 24 pixels. Tracing can reveal surfaces hidden behind the nearest one.
+    cases: [scene.render.fast-dof/aperture, regressions/issue-fast-camera-focus]
+    since: "2026-12-13"
   - id: scene.render.color-management
     title: Colour management of renders (view transform, look, exposure)
     dimension: [function, fidelity]

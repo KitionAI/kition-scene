@@ -639,7 +639,8 @@ async fn agent_material_creation_leaves_the_selected_surface_alone() {
         .await;
     let (after, _) = ws.inspect(path).await;
     assert_eq!(before["objects"], after["objects"]);
-    let id = &made["completed"][0]["id"];
+    let id = &made["completed"][0]["result"]["id"];
+    assert!(id.as_str().unwrap().starts_with("material:"));
     assert!(after["materials"].as_array().unwrap().iter().any(|m| m["id"] == *id && m["users"] == 0));
     ws.close().await;
 }
@@ -749,7 +750,9 @@ async fn agent_radiance_survives_a_guarded_studio_setup_and_keying() {
         .await;
     let (before, basis) = ws.inspect(path).await;
     let key = made["completed"][1]["id"].as_str().unwrap();
-    let material = &made["completed"][2]["id"];
+    assert_eq!(made["completed"][1]["result"]["id"], key);
+    let material = &made["completed"][2]["result"]["id"];
+    assert!(material.as_str().unwrap().starts_with("material:"));
     assert_eq!(before["world"]["color"], warm);
     assert_eq!(object(&before, key)["light"]["color"], warm);
     let lamp = before["materials"].as_array().unwrap().iter().find(|m| m["id"] == *material).unwrap();

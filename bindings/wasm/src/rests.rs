@@ -1014,7 +1014,11 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                     rests.of(*id, if mapped { &["animation", "nla", "tweak"] } else { &["animation"] });
                 }
                 if color {
-                    rests.color_key(*id, false);
+                    if scene.material(*id).is_ok() {
+                        rests.of(*id, &["animation"]);
+                    } else {
+                        rests.color_key(*id, false);
+                    }
                 }
             }
         }

@@ -216,8 +216,8 @@ fn color_in(value: &Value, param: &str) -> Result<Value, String> {
     if members.keys().any(|key| key != "rgbFloat" && key != "alpha") {
         return Err(form());
     }
-    let rgb: Vec<f64> =
-        members.get("rgbFloat").and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
+    let components = members.get("rgbFloat").and_then(Value::as_array).filter(|items| items.len() == 3).ok_or_else(form)?;
+    let rgb = components.iter().map(Value::as_f64).collect::<Option<Vec<_>>>().ok_or_else(form)?;
     let alpha = match members.get("alpha") {
         None => 1.0,
         Some(alpha) => alpha.as_f64().filter(|alpha| (0.0..=1.0).contains(alpha)).ok_or_else(form)?,
@@ -949,8 +949,11 @@ fn set_key(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
     let property = Property::parse(property_name)
         .filter(|property| KEYED.contains(&property.name()))
         .ok_or_else(|| bad(format!("`property` got `{property_name}`: it is one of {}", KEYED.join(", "))))?;
-    let frame =
-        params.get("frame").and_then(Value::as_i64).filter(|frame| frame.abs() <= 1_000_000).ok_or_else(|| bad("`frame` is a whole frame number"))?;
+    let frame = params
+        .get("frame")
+        .and_then(Value::as_i64)
+        .filter(|frame| frame.unsigned_abs() <= 1_000_000)
+        .ok_or_else(|| bad("`frame` is a whole frame number"))?;
     let target = params.get("object").ok_or_else(|| bad("`id` is required"))?;
     let target = if property.on_material() { crate::commands::material_ref_value(&doc.scene, target)? } else { params::resolve(&doc.scene, target)? };
     let value = params.get("value").ok_or_else(|| bad("`value` is required"))?;
@@ -960,7 +963,8 @@ fn set_key(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
             .ok_or_else(|| bad(format!("`value` of {property_name} is [x, y, z]")))?,
         Property::Hidden => vec![if value.as_bool().ok_or_else(|| bad("`value` of hidden is true or false"))? { 1.0 } else { 0.0 }],
         Property::Color | Property::BaseColor => {
-            let [r, g, b, a] = params::color(params, "value")?.ok_or_else(|| bad("`value` is a colour"))?;
+            let read = if property == Property::Color { params::radiance } else { params::color };
+            let [r, g, b, a] = read(params, "value")?.ok_or_else(|| bad("`value` is a colour"))?;
             if property == Property::Color { vec![r, g, b] } else { vec![r, g, b, a] }
         }
         _ => vec![params::need_number(params, "value")?],
@@ -1053,15 +1057,23 @@ pub(crate) fn execute(doc: &mut SceneDocument, command: &str, params: &Value) ->
         return crate::commands::execute(doc, command, params);
     };
     let internal_command = internal_command(kept, params);
-    let internal = translate(doc, kept, params)?;
+    let mut internal = translate(doc, kept, params)?;
+    // Only an editor action assigns to the selection. Agents assign through object.set or on creation.
+    if kept.id == "material.new" {
+        put(&mut internal, "assign", Value::Bool(false));
+    }
     let answer = crate::commands::execute(doc, internal_command, &internal)?;
     Ok(answer_of(doc, kept, &internal, answer))
 }
 
 /// The editor's command an agent's call runs: `object.parent` with `parent: null` takes the
-/// objects off their parent.
+/// objects off their parent. Deleting without a frame clears just the named property.
 fn internal_command(kept: &Kept, params: &Value) -> &'static str {
-    if kept.id == "object.parent" && params.get("parent").is_some_and(Value::is_null) { "object.clearParent" } else { kept.id }
+    match kept.id {
+        "object.parent" if params.get("parent").is_some_and(Value::is_null) => "object.clearParent",
+        "animation.deleteKey" if params.get("frame").is_none() => "animation.clear",
+        _ => kept.id,
+    }
 }
 
 /// The agent's parameters of `kept` in the editor's form, refusing every other spelling.
@@ -1138,20 +1150,8 @@ fn translate(doc: &SceneDocument, kept: &Kept, params: &Value) -> Result<Value, 
                 out.insert("value".into(), value);
             }
             ("id", _) if kept.id == "animation.deleteKey" => {
-                let property = given.get("property").and_then(Value::as_str).and_then(Property::parse);
-                let id = keyed(scene, value)?;
-                // The editor's command keys a material's colour through an object that wears it.
-                let object = if property.is_some_and(Property::on_material) {
-                    scene
-                        .objects
-                        .iter()
-                        .find(|object| object.material == Some(id))
-                        .map(|object| object.id)
-                        .ok_or_else(|| bad(format!("{value} is on no object")))?
-                } else {
-                    id
-                };
-                out.insert("objects".into(), json!([object]));
+                let kind = if given.get("property").and_then(Value::as_str) == Some("baseColor") { Kind::Material } else { Kind::Object };
+                out.insert("objects".into(), json!([parse(scene, value, kind, "id")?]));
             }
             ("property", _) if kept.id == "animation.deleteKey" => {
                 out.insert("properties".into(), json!([value]));
@@ -1582,6 +1582,8 @@ fn answer_of(doc: &SceneDocument, kept: &Kept, internal: &Value, answer: Value) 
         "mesh.add" | "light.add" | "camera.add" | "empty.add" | "curve.add" | "text.add" | "lattice.add" => {
             return json!({ "id": answer.get("object").and_then(number).map(|id| typed_as(Kind::Object, id)) });
         }
+        // deleted counts scalar keys here. In edit.delete it lists object ids.
+        "animation.deleteKey" => return answer,
         "material.new" => return json!({ "id": answer.get("material").and_then(number).map(|id| typed_as(Kind::Material, id)) }),
         "modifier.add" => {
             let object = answer.get("object").and_then(number);

@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-agent-material
+feature: scene.agent.one-way
+intent: >-
+  Creating a material as an agent leaves the selected surface untouched until an explicit assignment.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/headless/tests/one_way.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene
+      test: one_way
+      filter: agent_material_creation
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-13"

@@ -86,6 +86,15 @@ pub fn number_pair(params: &Value, key: &str) -> Result<Option<[f32; 2]>, String
 
 /// A colour parameter: `[r, g, b]` or `[r, g, b, a]` in 0..1 (linear), or `#rrggbb` (sRGB).
 pub fn color(params: &Value, key: &str) -> Result<Option<[f32; 4]>, String> {
+    linear_color(params, key, 1.0)
+}
+
+/// Linear light, world and emission intensities may exceed one. Alpha cannot.
+pub fn radiance(params: &Value, key: &str) -> Result<Option<[f32; 4]>, String> {
+    linear_color(params, key, 1e6)
+}
+
+fn linear_color(params: &Value, key: &str, maximum: f64) -> Result<Option<[f32; 4]>, String> {
     let Some(value) = params.get(key).filter(|value| !value.is_null()) else { return Ok(None) };
     if let Some(text) = value.as_str() {
         let hex = text
@@ -97,13 +106,15 @@ pub fn color(params: &Value, key: &str) -> Result<Option<[f32; 4]>, String> {
         return Ok(Some([r, g, b, 1.0]));
     }
     let items = value.as_array().ok_or_else(|| bad(format!("`{key}` must be [r, g, b] or #rrggbb")))?;
-    let numbers: Vec<f32> =
-        items.iter().filter_map(Value::as_f64).filter(|value| value.is_finite()).map(|value| value.clamp(0.0, 1.0) as f32).collect();
-    match numbers.as_slice() {
-        [r, g, b] if items.len() == 3 => Ok(Some([*r, *g, *b, 1.0])),
-        [r, g, b, a] if items.len() == 4 => Ok(Some([*r, *g, *b, *a])),
-        _ => Err(bad(format!("`{key}` must be [r, g, b] or [r, g, b, a] between 0 and 1"))),
-    }
+    let component = |value: &Value, limit| {
+        value.as_f64().filter(|n| n.is_finite()).map(|n| n.clamp(0.0, limit) as f32).ok_or_else(|| bad(format!("`{key}` needs finite numbers")))
+    };
+    let (r, g, b, a) = match items.as_slice() {
+        [r, g, b] => (r, g, b, 1.0),
+        [r, g, b, a] => (r, g, b, component(a, 1.0)?),
+        _ => return Err(bad(format!("`{key}` must be [r, g, b] or [r, g, b, a]"))),
+    };
+    Ok(Some([component(r, maximum)?, component(g, maximum)?, component(b, maximum)?, a]))
 }
 
 /// A list of whole numbers, if present.

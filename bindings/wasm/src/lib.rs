@@ -1209,7 +1209,23 @@ impl KitDocument for SceneDocument {
     /// refuses as unknown (a curve's `curve.select` after `mode.shape`). Both say the same to the
     /// guard: no premise of the kit's own.
     fn under_step(&self, command: &str, params: &Value, _step: &kition_kit::PremiseStep) -> Result<Option<kition_kit::Under>, String> {
-        Ok(Some(self.under(command, params)?.unwrap_or_default()))
+        // A run creates a material without assigning it to the editor's selection.
+        let mut under = if command == "material.new" {
+            let mut explicit = params.clone();
+            if let Some(fields) = explicit.as_object_mut() {
+                fields.insert("assign".into(), Value::Bool(false));
+            }
+            self.under(command, &explicit)?
+        } else {
+            self.under(command, params)?
+        }
+        .unwrap_or_default();
+        // Appending to the scene needs the root to exist. It reads no sibling or
+        // sibling order, even if an earlier step in this run changed root settings.
+        if matches!(command, "mesh.add" | "light.add" | "empty.add" | "curve.add" | "text.add" | "lattice.add" | "material.new") {
+            under.premises.push(rests::Need::of(&[]).premise(&rests::On::Scene));
+        }
+        Ok(Some(under))
     }
 
     /// Whether the objects others changed were at a world point at the agent's basis

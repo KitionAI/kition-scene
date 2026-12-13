@@ -1986,7 +1986,7 @@ fn set_material(scene: &mut Scene, id: Id, params: &Value) -> Result<(), String>
     let base = params::color(params, "baseColor")?;
     let metallic = params::number(params, "metallic")?;
     let roughness = params::number(params, "roughness")?;
-    let emission = params::color(params, "emission")?;
+    let emission = params::radiance(params, "emission")?;
     let strength = params::number(params, "emissionStrength")?;
     let normal_strength = params::number(params, "normalStrength")?;
     let transmission = params::number(params, "transmission")?;
@@ -2231,7 +2231,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             if let Some(power) = params::number(params, "power")? {
                 light.power = power.max(0.0);
             }
-            if let Some([r, g, b, _]) = params::color(params, "color")? {
+            if let Some([r, g, b, _]) = params::radiance(params, "color")? {
                 light.color = Vec3::new(r, g, b);
             }
             add_object(doc, "Light", ObjectData::Light(light), params)
@@ -2907,7 +2907,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
         "light.set" => {
             let id = one(doc, params, "object")?;
             let kind = params::string(params, "lightKind")?;
-            let color = params::color(params, "color")?;
+            let color = params::radiance(params, "color")?;
             let power = params::number(params, "power")?;
             let radius = params::number(params, "radius")?;
             let spot = params::number(params, "spotSize")?;
@@ -3035,7 +3035,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             Ok(json!({ "object": id }))
         }
         "world.set" => {
-            if let Some([r, g, b, _]) = params::color(params, "color")? {
+            if let Some([r, g, b, _]) = params::radiance(params, "color")? {
                 doc.scene.world.color = Vec3::new(r, g, b);
             }
             if let Some(strength) = params::number(params, "strength")? {

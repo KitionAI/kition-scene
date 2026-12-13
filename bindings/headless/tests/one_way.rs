@@ -622,3 +622,149 @@ fn a_scene_of_the_corpus_opened_and_saved_keeps_its_entries_and_ids() {
         assert_eq!(ids(&reopened), ids(&doc), "{}", file.display());
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_material_creation_leaves_the_selected_surface_alone() {
+    let ws = Workspace::new("spare-material");
+    let path = "Deck.kscene";
+    ws.ok("scene_create", json!({ "path": path })).await;
+    let (before, basis) = ws.inspect(path).await;
+    let made = ws
+        .ok(
+            "scene_run",
+            json!({ "path": path, "basis": basis, "steps": [
+        { "command": "material.new", "params": { "name": "Enamel" } }
+    ] }),
+        )
+        .await;
+    let (after, _) = ws.inspect(path).await;
+    assert_eq!(before["objects"], after["objects"]);
+    let id = &made["completed"][0]["id"];
+    assert!(after["materials"].as_array().unwrap().iter().any(|m| m["id"] == *id && m["users"] == 0));
+    ws.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_key_edits_remove_exactly_the_named_frames_and_property() {
+    let ws = Workspace::new("remove-keys");
+    let path = "Rotor.kscene";
+    ws.ok("scene_create", json!({ "path": path })).await;
+    let (details, basis) = ws.inspect(path).await;
+    let id = id_named(&details, "Cube");
+    ws.ok(
+        "scene_run",
+        json!({ "path": path, "basis": basis, "steps": [
+        { "command": "animation.setKey", "params": { "id": id, "property": "rotation", "frame": 1, "value": [0, 0, 0] } },
+        { "command": "animation.setKey", "params": { "id": id, "property": "rotation", "frame": 10, "value": [0, 0, 180] } },
+        { "command": "animation.setKey", "params": { "id": id, "property": "rotation", "frame": 25, "value": [0, 0, 720] } },
+        { "command": "animation.setKey", "params": { "id": id, "property": "location", "frame": 10, "value": [0, 0, 1] } }
+    ] }),
+    )
+    .await;
+    let (_, basis) = ws.inspect(path).await;
+    let one = ws
+        .ok(
+            "scene_run",
+            json!({ "path": path, "basis": basis, "steps": [
+        { "command": "animation.deleteKey", "params": { "id": id, "property": "rotation", "frame": 10 } }
+    ] }),
+        )
+        .await;
+    assert_eq!(one["completed"][0]["result"]["deleted"], 3);
+    let (mid, basis) = ws.inspect(path).await;
+    let rotation = mid["animation"]["channels"].as_array().unwrap().iter().find(|c| c["property"] == "rotation").unwrap();
+    assert_eq!(rotation["keys"].as_array().unwrap().len(), 2);
+    assert_eq!(rotation["keys"][0]["frame"], 1);
+    assert_eq!(rotation["keys"][1]["frame"], 25);
+    ws.ok(
+        "scene_run",
+        json!({ "path": path, "basis": basis, "steps": [
+        { "command": "animation.deleteKey", "params": { "id": id, "property": "rotation" } }
+    ] }),
+    )
+    .await;
+    let (after, _) = ws.inspect(path).await;
+    assert_eq!(after["animation"]["channels"].as_array().unwrap().len(), 1);
+    assert_eq!(after["animation"]["channels"][0]["property"], "location");
+    assert_eq!(after["animation"]["channels"][0]["keys"][0]["frame"], 10);
+    ws.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_key_edits_address_the_material_even_without_users() {
+    let ws = Workspace::new("material-keys");
+    let path = "Meter.kscene";
+    ws.ok("scene_create", json!({ "path": path })).await;
+    let (details, basis) = ws.inspect(path).await;
+    let cube = id_named(&details, "Cube");
+    let made = ws
+        .ok(
+            "scene_run",
+            json!({ "path": path, "basis": basis, "steps": [
+        { "command": "material.new", "params": { "name": "Lamp" }, "as": "lamp" },
+        { "command": "object.set", "params": { "ids": [cube], "material": null } },
+        { "command": "animation.setKey", "params": { "id": "$lamp", "property": "baseColor", "frame": 3, "value": { "rgbFloat": [1, 0, 0] } } },
+        { "command": "animation.setKey", "params": { "id": "$lamp", "property": "baseColor", "frame": 8, "value": { "rgbFloat": [0, 1, 0] } } }
+    ] }),
+        )
+        .await;
+    let id = &made["completed"][0]["id"];
+    let (before, basis) = ws.inspect(path).await;
+    let error = ws
+        .refused_step(path, "animation.setKey", json!({ "id": id, "property": "baseColor", "frame": 3, "value": { "rgbFloat": [1, "bad", 0, 0] } }))
+        .await;
+    assert!(error.contains("rgbFloat"), "{error}");
+    assert_eq!(ws.inspect(path).await.0["animation"], before["animation"]);
+    let removed = ws
+        .ok(
+            "scene_run",
+            json!({ "path": path, "basis": basis, "steps": [
+        { "command": "animation.deleteKey", "params": { "id": id, "property": "baseColor", "frame": 3 } },
+        { "command": "animation.deleteKey", "params": { "id": id, "property": "baseColor" } }
+    ] }),
+        )
+        .await;
+    assert_eq!(removed["completed"][0]["result"]["deleted"], 4);
+    assert_eq!(ws.inspect(path).await.0["animation"]["channels"], json!([]));
+    ws.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_radiance_survives_a_guarded_studio_setup_and_keying() {
+    let ws = Workspace::new("radiance");
+    let path = "Studio.kscene";
+    ws.ok("scene_create", json!({ "path": path })).await;
+    let (_, basis) = ws.inspect(path).await;
+    let warm = json!({ "rgbFloat": [4.0, 1.5, 0.25] });
+    let cool = json!({ "rgbFloat": [0.25, 1.5, 4.0] });
+    let made = ws
+        .ok(
+            "scene_run",
+            json!({ "path": path, "basis": basis, "steps": [
+        { "command": "world.set", "params": { "color": warm } },
+        { "command": "light.add", "params": { "lightKind": "area", "color": warm }, "as": "key" },
+        { "command": "material.new", "params": { "name": "Indicator", "emission": warm } }
+    ] }),
+        )
+        .await;
+    let (before, basis) = ws.inspect(path).await;
+    let key = made["completed"][1]["id"].as_str().unwrap();
+    let material = &made["completed"][2]["id"];
+    assert_eq!(before["world"]["color"], warm);
+    assert_eq!(object(&before, key)["light"]["color"], warm);
+    let lamp = before["materials"].as_array().unwrap().iter().find(|m| m["id"] == *material).unwrap();
+    assert_eq!(lamp["emission"], warm);
+    ws.ok(
+        "scene_run",
+        json!({ "path": path, "basis": basis, "steps": [
+        { "command": "light.set", "params": { "id": key, "color": cool } },
+        { "command": "animation.setKey", "params": { "id": key, "property": "color", "frame": 1, "value": cool } },
+        { "command": "animation.setKey", "params": { "id": key, "property": "color", "frame": 25, "value": warm } }
+    ] }),
+    )
+    .await;
+    let (after, _) = ws.inspect(path).await;
+    assert_eq!(object(&after, key)["light"]["color"], cool);
+    assert_eq!(after["animation"]["channels"][0]["keys"][1]["value"], warm);
+    ws.close().await;
+}

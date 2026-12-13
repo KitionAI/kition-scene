@@ -298,6 +298,27 @@ fn target_of(scene: &Scene, object: Id, property: Property) -> Result<Id, String
     Ok(object)
 }
 
+/// An agent addresses a material directly, even before any object wears it. The
+/// editor addresses the material through its objects, as it does when inserting.
+fn removal_targets(doc: &SceneDocument, params: &Value, properties: &[Property]) -> Result<Vec<(Id, Property)>, String> {
+    if properties == [Property::BaseColor]
+        && let Some([value]) = params.get("objects").and_then(Value::as_array).map(Vec::as_slice)
+        && let Some(id) = value.as_u64().and_then(|id| Id::try_from(id).ok())
+        && doc.scene.material(id).is_ok()
+    {
+        return Ok(vec![(id, Property::BaseColor)]);
+    }
+    let mut targets = Vec::new();
+    for object in objects(doc, params)? {
+        for property in properties {
+            if let Ok(target) = target_of(&doc.scene, object, *property) {
+                targets.push((target, *property));
+            }
+        }
+    }
+    Ok(targets)
+}
+
 const TRANSFORM: &[Property] = &[Property::Location, Property::Rotation, Property::Scale];
 
 fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, String> {
@@ -323,12 +344,8 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             let frame = frame_param(doc, params)?;
             let wanted = properties(params, &Property::ALL)?;
             let mut keys = 0;
-            for object in objects(doc, params)? {
-                for property in &wanted {
-                    if let Ok(target) = target_of(&doc.scene, object, *property) {
-                        keys += doc.scene.delete_key(target, *property, frame);
-                    }
-                }
+            for (target, property) in removal_targets(doc, params, &wanted)? {
+                keys += doc.scene.delete_key(target, property, frame);
             }
             if keys == 0 {
                 return Err(format!("not-allowed: there is no keyframe on frame {frame}"));
@@ -341,20 +358,15 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
                 None => None,
             };
             let mut channels = 0;
-            for object in objects(doc, params)? {
-                match &only {
-                    None => {
-                        channels += doc.scene.clear_animation(object, None);
-                        if let Ok(target) = target_of(&doc.scene, object, Property::BaseColor) {
-                            channels += doc.scene.clear_animation(target, Some(Property::BaseColor));
-                        }
-                    }
-                    Some(list) => {
-                        for property in list {
-                            if let Ok(target) = target_of(&doc.scene, object, *property) {
-                                channels += doc.scene.clear_animation(target, Some(*property));
-                            }
-                        }
+            if let Some(list) = only {
+                for (target, property) in removal_targets(doc, params, &list)? {
+                    channels += doc.scene.clear_animation(target, Some(property));
+                }
+            } else {
+                for object in objects(doc, params)? {
+                    channels += doc.scene.clear_animation(object, None);
+                    if let Ok(target) = target_of(&doc.scene, object, Property::BaseColor) {
+                        channels += doc.scene.clear_animation(target, Some(Property::BaseColor));
                     }
                 }
             }

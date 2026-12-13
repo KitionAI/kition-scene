@@ -659,11 +659,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     let mut image = downsample(canvas, samples, None);
     lens.apply(&mut image);
     if let Some(display) = display {
-        for pixel in &mut image.color {
-            let [r, g, b, a] = *pixel;
-            let [r, g, b] = display.apply([r, g, b]);
-            *pixel = [r, g, b, a];
-        }
+        apply_display(&mut image, display);
     }
     Ok(image)
 }
@@ -1604,15 +1600,27 @@ impl FaceTerms {
     }
 }
 
+/// A single sample still needs the display transform. Standard clips at white,
+/// even when averaging and depth of field are both off.
+fn apply_display(canvas: &mut Canvas, display: &kition_scene_model::color::ColorManagement) {
+    for pixel in &mut canvas.color {
+        let [r, g, b, a] = *pixel;
+        let [r, g, b] = display.apply([r, g, b]);
+        *pixel = [r, g, b, a];
+    }
+}
+
 /// A picture `samples` times as large averaged down. With `display`, each sample goes through
 /// the render's colour management first (Standard clips it at white), so the average is of what
 /// is shown; without it, light brighter than white is kept (the passes compositing reads).
-fn downsample(canvas: Canvas, samples: u32, display: Option<&kition_scene_model::color::ColorManagement>) -> Canvas {
-    let standard = display.is_none_or(kition_scene_model::color::ColorManagement::is_standard);
-    if samples <= 1 && standard {
+fn downsample(mut canvas: Canvas, samples: u32, display: Option<&kition_scene_model::color::ColorManagement>) -> Canvas {
+    if samples <= 1 {
+        if let Some(display) = display {
+            apply_display(&mut canvas, display);
+        }
         return canvas;
     }
-    let samples = samples.max(1);
+    let standard = display.is_none_or(kition_scene_model::color::ColorManagement::is_standard);
     let most = if display.is_none() { f32::MAX } else { 1.0 };
     let (width, height) = (canvas.width / samples, canvas.height / samples);
     let mut out = Canvas::new(width, height, [0.0; 4]);

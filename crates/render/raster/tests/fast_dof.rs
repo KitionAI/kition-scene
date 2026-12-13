@@ -111,6 +111,25 @@ fn bright_light_spreads_before_display_mapping_and_keeps_the_depth_pass() {
 }
 
 #[test]
+fn a_sharp_highlight_is_clipped_only_for_display_at_each_sampling_rate() {
+    let mut scene = target();
+    let id = scene.object_named("Emitter").unwrap().material.unwrap();
+    scene.material_mut(id).unwrap().emission_strength = 8.0;
+    camera(&mut scene).dof.focus_distance = 2.0;
+    for enabled in [false, true] {
+        camera(&mut scene).dof.enabled = enabled;
+        for samples in 1..=4 {
+            let options = RenderOptions { samples, ..OPTIONS };
+            let linear = render_camera_passes(&scene, &options, &mut MeshCache::new()).unwrap();
+            let display = render_camera_with(&scene, &options).unwrap();
+            assert!(red(&linear, 72, 36) >= 8.0);
+            assert_eq!(red(&display, 72, 36), 1.0);
+            assert_eq!(linear.depth, display.depth);
+        }
+    }
+}
+
+#[test]
 fn a_far_highlight_cannot_overwrite_a_sharp_silhouette() {
     let mut scene = target();
     let wall = scene.add_object("Background", ObjectData::Mesh(Primitive::Plane { size: 10.0 }.build().unwrap()));

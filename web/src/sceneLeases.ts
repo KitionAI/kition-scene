@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { KitRpcError } from '@kition/sdk/protocol'
 import { colourOf, useKitEditor, kitLeases, withObjectLease, type HostConnection, type KitEngine, type LeaseOptions, type LeaseOutcome } from '@kition/sdk/editor'
 
@@ -146,13 +146,15 @@ export function useGestureLease() {
 }
 
 export function useSceneLeases(host: HostConnection, doc: KitEngine | null, t: (key: string, values?: Record<string, string>) => string) {
-  const removed = useRef(false)
+  // An effect from the previous render can still be pending when the peer update
+  // finishes. Publish the notice with the new render, after the session reports
+  // the revision to the host, and only for the document that lost the edit.
+  const [removedFrom, setRemovedFrom] = useState<KitEngine | null>(null)
   useEffect(() => {
-    if (removed.current) {
-      removed.current = false
-      host.notify({ level: 'info', title: t('editedObjectDeleted') })
-    }
-  })
+    if (!removedFrom) return
+    setRemovedFrom(null)
+    if (removedFrom === doc) host.notify({ level: 'info', title: t('editedObjectDeleted') })
+  }, [doc, host, removedFrom, t])
   useLayoutEffect(() => {
     if (!doc || !host.init.capabilities.includes('lease') || host.readOnly) return
     const execute = doc.execute.bind(doc), tool = doc.tool.bind(doc), live = doc.liveUpdate.bind(doc)
@@ -270,19 +272,18 @@ export function useSceneLeases(host: HostConnection, doc: KitEngine | null, t: (
       const wasModal = inspected(doc)?.tool?.modal
       const before = inspected(doc)?.mode
       const damage = await live(request)
-      if (request.method === 'liveReceive' && editingObject && inspected(doc)?.objects?.every(o => o.id !== Number(editingObject))) {
-        await release('field')
-        removed.current = true
-      }
-      if (request.method === 'liveReceive' && wasModal && !inspected(doc)?.tool?.modal) {
+      if (request.method !== 'liveReceive') return damage
+      const after = inspected(doc)
+      const lostField = editingObject && after?.objects?.every(o => o.id !== Number(editingObject))
+      const lostModal = wasModal && !after?.tool?.modal
+      const lostMode = before?.mode && before.mode !== 'object' && after?.mode?.mode === 'object'
+      if (lostField) await release('field')
+      if (lostModal) {
         await release('modal')
         await release('pointer')
-        removed.current = true
       }
-      if (request.method === 'liveReceive' && before?.mode && before.mode !== 'object' && inspected(doc)?.mode?.mode === 'object') {
-        await release('mode')
-        removed.current = true
-      }
+      if (lostMode) await release('mode')
+      if (!disposed && (lostField || lostModal || lostMode)) setRemovedFrom(doc)
       return damage
     }
     return () => {

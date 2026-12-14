@@ -5,12 +5,14 @@
 #![forbid(unsafe_code)]
 
 pub mod ao;
+pub mod bvh;
 pub mod cache;
 mod dof;
 pub mod draw;
 mod emitter;
 pub mod environment;
 pub mod label;
+mod local;
 pub mod peers;
 pub mod shadow;
 pub mod texture;
@@ -351,7 +353,7 @@ pub fn render_viewport_picture(
                 let (lit, coverage) = match shading {
                     Shading::Material => {
                         let point = surface.at(&fragment);
-                        let terms = memo.get(flat, face, |terms| lights.terms(scene, &studio, eye, surface.bend(fragment), &point, terms));
+                        let terms = memo.get(flat, face, |terms| lights.terms(scene, &studio, eye, surface.bend(fragment), &point, terms, None));
                         (lights.resolve(terms, fragment, 1.0), surface.coverage(&point, &fragment, eye))
                     }
                     _ => (studio.shade(fragment, base), 1.0),
@@ -639,16 +641,18 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     if let Some(environment) = &lights.environment {
         fill_environment(&mut canvas, &projector, environment);
     }
+    let mut reflections = local::Reflections::build(scene, &meshes, &mut cache.textures);
     let mut terms = Terms::default();
     for (object, prepared, world) in order.into_iter().filter_map(|index| meshes.get(index)) {
         let surface = Surface::of(scene, object.material, &mut cache.textures);
         // A final render lights every pixel: a point light's falloff and angle change across a
         // flat face too (the viewport works a flat face out once).
         let bent = surface.normal_texture.is_some();
+        let mut local = if surface.see_through() { None } else { reflections.as_mut() };
         draw_mesh(&mut canvas, &projector, prepared, *world, object.id, false, bent, &mut |fragment, _face| {
             let ambient = occlusion.as_ref().map_or(1.0, |occlusion| occlusion.at(fragment.x, fragment.y, samples));
             let point = surface.at(&fragment);
-            lights.terms(scene, &studio, eye, surface.bend(fragment), &point, &mut terms);
+            lights.terms(scene, &studio, eye, surface.bend(fragment), &point, &mut terms, local.as_deref_mut());
             let [r, g, b] = lights.resolve(&terms, fragment, ambient);
             [r, g, b, surface.coverage(&point, &fragment, eye)]
         });
@@ -1357,7 +1361,16 @@ impl Lights {
     /// a Lambertian surface sends back as `strength / π` per unit albedo.
     /// These are a point's lighting before shadows and occlusion: what varies slowly across a flat face,
     /// so it can be worked out once per face.
-    fn terms(&self, scene: &Scene, studio: &Studio, eye: Vec3, fragment: Fragment, point: &SurfacePoint, terms: &mut Terms) {
+    fn terms(
+        &self,
+        scene: &Scene,
+        studio: &Studio,
+        eye: Vec3,
+        fragment: Fragment,
+        point: &SurfacePoint,
+        terms: &mut Terms,
+        local: Option<&mut local::Reflections>,
+    ) {
         let SurfacePoint { base, metallic, roughness, emission, .. } = *point;
         terms.lights.clear();
         if self.lights.is_empty() && self.environment.is_none() {
@@ -1388,6 +1401,10 @@ impl Lights {
                 };
                 let cosine = normal.dot(to_eye).max(0.0);
                 let fresnel = specular_color + (Vec3::ONE - specular_color) * (1.0 - cosine).powi(5) * gloss;
+                let specular_light = match local {
+                    Some(local) => local.incident(scene, self, studio, fragment.position, normal, reflected, point, specular_light),
+                    None => specular_light,
+                };
                 diffuse_color * diffuse_light + fresnel * specular_light
             }
             // A plain world colour is the same light from every direction: diffuse light, and
@@ -1398,7 +1415,13 @@ impl Lights {
                 let gloss = (1.0 - roughness.clamp(0.0, 1.0)).powi(2);
                 let cosine = normal.dot(to_eye).max(0.0);
                 let fresnel = specular_color + (Vec3::ONE - specular_color) * (1.0 - cosine).powi(5) * gloss;
-                (diffuse_color + fresnel) * light
+                match local {
+                    Some(local) => {
+                        let incident = local.incident(scene, self, studio, fragment.position, normal, (-to_eye).reflect(normal), point, light);
+                        diffuse_color * light + fresnel * incident
+                    }
+                    None => (diffuse_color + fresnel) * light,
+                }
             }
         };
         terms.ambient = ambient;

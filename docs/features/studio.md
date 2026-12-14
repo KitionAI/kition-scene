@@ -12,7 +12,25 @@ Each row contributes according to its solid angle. The horizontal filter
 widens near the poles and wraps across the seam. The camera blends levels
 using an angular width proportional to squared roughness. The environment
 for diffuse light, the material viewport and tracing keep their own sampling.
-Trace a shot when a mirror needs to reflect objects in the scene.
+For multiple bounces or reflections in glass, trace the shot.
+
+## Nearby objects
+
+Polished metals in fast camera renders also reflect nearby opaque surfaces.
+The camera follows one reflected ray against the evaluated triangles, including
+objects outside the frame. The closest covered surface replaces incoming world
+light in the specular term. The reflected surface uses the scene lights, shadows,
+emission, base colour and metal and roughness textures. Its own reflection sees
+only the world. The primary surface keeps its depth, object and face.
+
+This approximation fades toward the filtered world as roughness rises from
+0.07 to 0.42 or metallic falls from 0.65 to 0.18. It samples one direction
+per camera sample. It filters reflected textures but does not integrate a full
+glossy lobe. Blended and transmitting surfaces and secondary normal maps are
+omitted. A ray can cross up to eight intersections when testing cutouts.
+Above 524,288 evaluated triangles the camera falls back to world reflections
+to bound the memory used by the acceleration structure. The material viewport
+and traced renders keep their own shading paths.
 
 Adjacent triangles use a common rule for assigning samples on their shared
 edge, including on transparent surfaces. The same rule applies to the depth

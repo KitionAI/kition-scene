@@ -16,7 +16,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bsdf;
-pub mod bvh;
+pub use kition_scene_raster::bvh;
 mod denoise;
 pub mod glass;
 pub mod lights;

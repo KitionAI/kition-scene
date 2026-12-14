@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.local-reflections/off-camera
+feature: scene.render.local-reflections
+intent: >-
+  A polished metal plate reflects a coloured object behind the camera. Moving, hiding or
+  masking the object changes the reflection without changing the plate's identity or depth.
+  A nearer surface wins and roughening the plate fades its local reflection.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/local_reflections.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: local_reflections }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-13"

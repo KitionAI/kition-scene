@@ -123,8 +123,8 @@ pub struct MeshCache {
     entries: HashMap<Id, (u64, Arc<Prepared>)>,
     /// Decoded images.
     pub textures: crate::texture::TextureCache,
-    /// The last shadow maps made, with the key of the lights and casters they were made from.
-    shadows: Option<(u64, Vec<Option<Arc<crate::shadow::ShadowMap>>>)>,
+    /// One projection per active light, keyed by the casters and projection geometry.
+    pub(crate) shadows: HashMap<Id, (u64, Arc<crate::shadow::ShadowMap>)>,
     /// The world image prepared for lighting, with the image, strength, and turn it was made with.
     environment: Option<(EnvironmentKey, Option<Arc<crate::environment::Environment>>)>,
 }
@@ -222,16 +222,6 @@ impl MeshCache {
         self.entries.get(&id).map(|(key, _)| *key)
     }
 
-    /// The shadow maps made from `key`, if they are the last ones made.
-    pub(crate) fn shadows(&self, key: u64) -> Option<Vec<Option<Arc<crate::shadow::ShadowMap>>>> {
-        self.shadows.as_ref().filter(|(stored, _)| *stored == key).map(|(_, maps)| maps.clone())
-    }
-
-    /// Keeps shadow maps for the next picture.
-    pub(crate) fn store_shadows(&mut self, key: u64, maps: Vec<Option<Arc<crate::shadow::ShadowMap>>>) {
-        self.shadows = Some((key, maps));
-    }
-
     /// Forgets objects that are no longer in the scene.
     pub fn retain(&mut self, scene: &Scene) {
         self.entries.retain(|id, _| scene.object(*id).is_ok());
@@ -326,5 +316,40 @@ mod tests {
         scene.remove_objects(&[cube]).unwrap();
         cache.retain(&scene);
         assert!(cache.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod light_tests {
+    use super::*;
+    use crate::{RenderOptions, render_camera_passes};
+    use kition_scene_model::{Light, LightKind, ObjectData};
+
+    #[test]
+    fn changing_one_lamp_only_invalidates_its_own_projection() {
+        let mut scene = Scene::starter();
+        scene.render.width = 64;
+        scene.render.height = 36;
+        let first = scene.object_named("Light").unwrap().id;
+        let second = scene.add_object("Rim", ObjectData::Light(Light::new(LightKind::Spot)));
+        scene.object_mut(second).unwrap().location.z = 5.0;
+        let mut cache = MeshCache::new();
+        let options = RenderOptions { samples: 1, shadows: true, ambient_occlusion: false };
+        let draw = |scene: &Scene, cache: &mut MeshCache| {
+            render_camera_passes(scene, &options, cache).unwrap();
+            (Arc::clone(&cache.shadows[&first].1), Arc::clone(&cache.shadows[&second].1))
+        };
+        let (a, b) = draw(&scene, &mut cache);
+        if let ObjectData::Light(light) = &mut scene.object_mut(first).unwrap().data {
+            light.color = Vec3::new(0.7, 0.2, 0.1);
+            light.power *= 0.5;
+        }
+        scene.object_mut(second).unwrap().location.y += 1.0;
+        let (c, d) = draw(&scene, &mut cache);
+        assert!(Arc::ptr_eq(&a, &c));
+        assert!(!Arc::ptr_eq(&b, &d));
+        scene.object_mut(second).unwrap().hidden = true;
+        render_camera_passes(&scene, &options, &mut cache).unwrap();
+        assert!(!cache.shadows.contains_key(&second));
     }
 }

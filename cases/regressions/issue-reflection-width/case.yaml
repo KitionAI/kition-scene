@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-reflection-width
+feature: scene.render.studio
+intent: >-
+  Increasing roughness on a metal plate widens the reflected panel and lowers its peak without blurring the world background.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/studio.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: studio, filter: a_panel_broadens }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-13"

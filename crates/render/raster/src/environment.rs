@@ -4,7 +4,10 @@
 //! importance-sampled light (rows and columns by brightness × the solid angle a texel covers),
 //! and the fast renderer an irradiance for ambient light (nine spherical-harmonic coefficients).
 
+mod reflection;
+
 use std::f32::consts::PI;
+use std::sync::OnceLock;
 
 use glam::{Mat3, Vec2, Vec3};
 use kition_scene_model::Scene;
@@ -31,6 +34,7 @@ pub struct Environment {
     total: f32,
     /// Irradiance coefficients (order 2), before the turn.
     sh: [Vec3; 9],
+    reflections: OnceLock<Vec<reflection::Level>>,
 }
 
 /// A direction drawn towards the world, with its radiance and density per solid angle.
@@ -77,7 +81,7 @@ impl Environment {
             *value /= total.max(1e-12);
         }
         let sh = irradiance_coefficients(width, height, &texels);
-        Self { width, height, texels, turn: Mat3::from_rotation_z(rotation), rows, columns, total, sh }
+        Self { width, height, texels, turn: Mat3::from_rotation_z(rotation), rows, columns, total, sh, reflections: OnceLock::new() }
     }
 
     /// Where a world direction lands in the image (u, v in 0..1, v up).
@@ -118,19 +122,7 @@ impl Environment {
 
     /// The radiance arriving from `direction` (bilinear).
     pub fn radiance(&self, direction: Vec3) -> Vec3 {
-        let uv = self.uv(direction);
-        let x = uv.x * self.width as f32 - 0.5;
-        let y = (1.0 - uv.y) * self.height as f32 - 0.5;
-        let (x0, y0) = (x.floor(), y.floor());
-        let (fx, fy) = (x - x0, y - y0);
-        let at = |tx: f32, ty: f32| {
-            let tx = (tx as i64).rem_euclid(self.width as i64) as usize;
-            let ty = (ty as i64).clamp(0, self.height as i64 - 1) as usize;
-            self.texels.get(ty * self.width + tx).copied().unwrap_or(Vec3::ZERO)
-        };
-        let top = at(x0, y0).lerp(at(x0 + 1.0, y0), fx);
-        let bottom = at(x0, y0 + 1.0).lerp(at(x0 + 1.0, y0 + 1.0), fx);
-        top.lerp(bottom, fy)
+        reflection::lookup(self.width, self.height, &self.texels, self.uv(direction))
     }
 
     /// The radiance of the texel `direction` falls in (what sampling assumes).

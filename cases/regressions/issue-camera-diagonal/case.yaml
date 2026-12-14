@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-camera-diagonal
+feature: scene.render.studio
+intent: >-
+  An opaque plate covers every camera sample across its shared diagonal. A translucent plate attenuates exactly once on that diagonal.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/studio.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: studio, filter: a_plate_has_no_cracks }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-13"

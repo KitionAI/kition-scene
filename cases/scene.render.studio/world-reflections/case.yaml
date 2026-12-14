@@ -1,0 +1,17 @@
+format: 1
+id: scene.render.studio/world-reflections
+feature: scene.render.studio
+intent: >-
+  Reflected panels turn with the world. A uniform world stays uniform across roughness levels. A warmed scene agrees with a cold render after relighting and moving a caster.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/studio.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: studio }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-13"

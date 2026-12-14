@@ -12,6 +12,25 @@ pub const NONE: u32 = u32::MAX;
 /// picked, such as custom bone shapes' faces).
 pub const KEEP: u32 = u32::MAX - 1;
 
+/// Resolve boundary samples by a consistent half-open edge rule. Stepped
+/// barycentric weights can round to the same side on both triangles.
+#[inline]
+pub(crate) fn owns_sample([a, b, c]: [Vec3; 3], area: f32, centre: Vec2, [u, v, w]: [f32; 3]) -> bool {
+    const EDGE: f32 = 0.0005;
+    if u < -EDGE || v < -EDGE || w < -EDGE {
+        return false;
+    }
+    if u >= EDGE && v >= EDGE && w >= EDGE {
+        return true;
+    }
+    let inside = |p: Vec3, q: Vec3| {
+        let edge = (p.truncate() - centre).perp_dot(q.truncate() - centre);
+        let positive = if edge == 0.0 { p.y < q.y || (p.y == q.y && p.x > q.x) } else { edge > 0.0 };
+        positive == (area > 0.0)
+    };
+    inside(a, b) && inside(b, c) && inside(c, a)
+}
+
 /// A picture and its per-pixel buffers.
 #[derive(Debug, Clone)]
 pub struct Canvas {
@@ -153,7 +172,7 @@ impl Canvas {
                 w0 += step0;
                 w1 += step1;
                 let u2 = 1.0 - u0 - u1;
-                if u0 < 0.0 || u1 < 0.0 || u2 < 0.0 {
+                if !owns_sample(screen, area, Vec2::new(x as f32 + 0.5, py), [u0, u1, u2]) {
                     continue;
                 }
                 let sum = u0 * inverse_w[0] + u1 * inverse_w[1] + u2 * inverse_w[2];

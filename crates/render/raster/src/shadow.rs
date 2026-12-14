@@ -273,24 +273,8 @@ impl Face {
                 w0 += step0;
                 w1 += step1;
                 let u2 = 1.0 - u0 - u1;
-                // Re-evaluate coverage along edges. An incremental weight can
-                // drift to either side of zero, opening a pinhole in a solid
-                // sheet or counting a blended triangle twice. Away from the
-                // edge, keep the incremental test.
-                const EDGE: f32 = 0.0005;
-                if u0 < -EDGE || u1 < -EDGE || u2 < -EDGE {
+                if !crate::draw::owns_sample([a, b, c], area, Vec2::new(x as f32 + 0.5, py), [u0, u1, u2]) {
                     continue;
-                }
-                if u0 < EDGE || u1 < EDGE || u2 < EDGE {
-                    let centre = Vec2::new(x as f32 + 0.5, py);
-                    let inside = |p: Vec3, q: Vec3| {
-                        let edge = (p.truncate() - centre).perp_dot(q.truncate() - centre);
-                        let positive = if edge == 0.0 { p.y < q.y || (p.y == q.y && p.x > q.x) } else { edge > 0.0 };
-                        positive == (area > 0.0)
-                    };
-                    if !(inside(a, b) && inside(b, c) && inside(c, a)) {
-                        continue;
-                    }
                 }
                 let inverse = u0 * wa + u1 * wb + u2 * wc;
                 if inverse <= 0.0 {

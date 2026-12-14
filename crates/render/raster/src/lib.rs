@@ -1211,6 +1211,7 @@ impl Studio {
 
 /// One light, ready for shading.
 struct LightInfo {
+    id: Id,
     kind: LightKind,
     position: Vec3,
     direction: Vec3,
@@ -1223,6 +1224,7 @@ struct LightInfo {
 
 /// The scene's lights, ready for shading.
 struct Lights {
+    camera: bool,
     lights: Vec<LightInfo>,
     /// The world image, lighting surfaces in place of the world colour.
     environment: Option<Arc<environment::Environment>>,
@@ -1237,6 +1239,7 @@ impl Lights {
             // Material views share the centre-light model with the GPU viewport.
             let emitter = if camera { emitter::Emitter::new(light.kind, light.radius, world) } else { emitter::Emitter::Centre };
             lights.push(LightInfo {
+                id: object.id,
                 kind: light.kind,
                 position: world.transform_point3(Vec3::ZERO),
                 direction: world.transform_vector3(Vec3::NEG_Z).normalize_or_zero(),
@@ -1247,7 +1250,7 @@ impl Lights {
                 shadow: None,
             });
         }
-        Self { lights, environment: None }
+        Self { lights, camera, environment: None }
     }
 
     /// Gives every light a shadow map of `casters`, `size` texels per side, reusing the maps in
@@ -1289,14 +1292,6 @@ impl Lights {
                 .and_then(|m| m.base_color_texture.as_deref());
             key.bytes(image.unwrap_or("").as_bytes());
         }
-        for light in &self.lights {
-            key.word(light.kind as u32);
-            for value in
-                [light.position, light.direction, light.power].iter().flat_map(|vector| vector.to_array()).chain([light.spot_size, light.radius])
-            {
-                key.word(value.to_bits());
-            }
-        }
         for (id, _, world) in casters {
             key.word(*id);
             key.long(cache.key(*id).unwrap_or(0));
@@ -1304,37 +1299,51 @@ impl Lights {
                 key.word(value.to_bits());
             }
         }
-        let key = key.finish();
-        let maps = match cache.shadows(key) {
-            Some(maps) => maps,
-            None => {
-                let casters: Vec<(Arc<Prepared>, Mat4)> = casters.iter().map(|(_, prepared, world)| (Arc::clone(prepared), *world)).collect();
-                let bounds = shadow::caster_bounds(&casters);
-                let maps: Vec<Option<Arc<shadow::ShadowMap>>> = self
-                    .lights
-                    .iter()
-                    .map(|light| {
-                        shadow::ShadowMap::build(
-                            light.kind,
-                            light.position,
-                            light.direction,
-                            light.spot_size,
-                            light.radius,
-                            if light.kind == LightKind::Sun { shadow::sun_bounds(&casters, light.direction) } else { bounds },
-                            &casters,
-                            &alphas,
-                            size,
-                            taps,
-                        )
-                        .map(Arc::new)
-                    })
-                    .collect();
-                cache.store_shadows(key, maps.clone());
-                maps
+        // Power and colour affect lighting, not depth. Changing a single
+        // lamp should not rebuild the maps of every other lamp in a shot.
+        let caster_key = key.finish();
+        let mut previous = std::mem::take(&mut cache.shadows);
+        let mut geometry = None;
+        for light in &mut self.lights {
+            if light.power == Vec3::ZERO {
+                continue;
             }
-        };
-        for (light, map) in self.lights.iter_mut().zip(maps) {
-            light.shadow = map;
+            let mut key = cache::Fnv::new();
+            key.long(caster_key);
+            key.word(light.kind as u32);
+            for value in [light.position, light.direction].into_iter().flat_map(|v| v.to_array()).chain([light.spot_size, light.radius]) {
+                key.word(value.to_bits());
+            }
+            let key = key.finish();
+            let reusable = previous.remove(&light.id).filter(|(stored, _)| *stored == key);
+            let map = match reusable {
+                Some((_, map)) => map,
+                None => {
+                    let (meshes, bounds) = geometry.get_or_insert_with(|| {
+                        let meshes: Vec<_> = casters.iter().map(|(_, prepared, world)| (Arc::clone(prepared), *world)).collect();
+                        let bounds = shadow::caster_bounds(&meshes);
+                        (meshes, bounds)
+                    });
+                    let region = if light.kind == LightKind::Sun { shadow::sun_bounds(meshes, light.direction) } else { *bounds };
+                    let Some(map) = shadow::ShadowMap::build(
+                        light.kind,
+                        light.position,
+                        light.direction,
+                        light.spot_size,
+                        light.radius,
+                        region,
+                        meshes,
+                        &alphas,
+                        size,
+                        taps,
+                    ) else {
+                        continue;
+                    };
+                    Arc::new(map)
+                }
+            };
+            cache.shadows.insert(light.id, (key, Arc::clone(&map)));
+            light.shadow = Some(map);
         }
     }
 
@@ -1371,7 +1380,12 @@ impl Lights {
                 let reflected = (-to_eye).reflect(normal);
                 let gloss = (1.0 - roughness.clamp(0.0, 1.0)).powi(2);
                 let diffuse_light = environment.diffuse(normal);
-                let specular_light = diffuse_light.lerp(environment.radiance(reflected), gloss);
+                let specular_light = if self.camera {
+                    let image = environment.reflection(reflected, roughness);
+                    diffuse_light.lerp(image, 1.0 - roughness.clamp(0.0, 1.0).powi(2))
+                } else {
+                    diffuse_light.lerp(environment.radiance(reflected), gloss)
+                };
                 let cosine = normal.dot(to_eye).max(0.0);
                 let fresnel = specular_color + (Vec3::ONE - specular_color) * (1.0 - cosine).powi(5) * gloss;
                 diffuse_color * diffuse_light + fresnel * specular_light

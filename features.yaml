@@ -436,6 +436,16 @@ features:
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     cases: [regressions/issue-4, regressions/issue-set-material-deleted-material]
     since: "2026-11-17"
+  - id: scene.render.studio
+    title: Rough metal reflections and shared edges in fast camera renders
+    dimension: [fidelity, performance]
+    priority: P1
+    status: has
+    commands: [world.setImage, material.set, light.set, render.image, render.animation]
+    paths: [crates/render/raster/src/environment/reflection.rs, crates/render/raster/src/environment.rs, crates/render/raster/src/lib.rs, crates/render/raster/src/cache.rs, crates/render/raster/src/draw.rs, crates/render/raster/src/shadow.rs]
+    gap: Reflections sample the world image. Use tracing to see other scene objects reflected in the surface.
+    cases: [regressions/issue-reflection-width, regressions/issue-camera-diagonal, scene.render.studio/world-reflections]
+    since: "2026-12-13"
   - id: scene.render.finite-lights
     title: Local light size in fast camera renders
     dimension: [fidelity, function, ai]

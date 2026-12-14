@@ -625,6 +625,15 @@ fn describe(id: &str) -> &'static str {
         "compositor.setImage" => "Sets the image an image node of the compositing group reads (workspace path or base64).",
         "compositor.pickMatte" => "Adds the name under `x`, `y` of the render to a Cryptomatte node's matte (or takes it away with `remove`).",
         "compositor.preview" => "Answers the compositing group's result (or a viewer node) as a picture of `size`.",
+        "comment.goto" => {
+            "Returns thread `id` and its current scene or object anchor, including a resolved thread. The editor can frame the objects."
+        }
+        "comment.next" => {
+            "Returns the next open thread with a live anchor after `id` in `comment.list` order, wrapping to the first. Omit `id` to start at the first."
+        }
+        "comment.previous" => {
+            "Returns the previous open thread with a live anchor before `id` in `comment.list` order, wrapping to the last. Omit `id` to start at the last."
+        }
         "comment.list" => {
             "Lists the comment threads, oldest first (only `resolved` or open ones, or those `author` wrote in): each with its anchor, whether it is resolved, its comments (author, name, body, created), and `orphaned` when its objects are gone."
         }

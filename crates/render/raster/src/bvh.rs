@@ -230,19 +230,20 @@ fn slab(node: &Node, origin: Vec3, inverse: Vec3, far: f32) -> Option<f32> {
 /// Walks the hierarchy along a ray, testing leaf slots with `test` (given the nearest distance
 /// so far): the nearest hit, or with `any`, the first one found.
 fn walk(nodes: &[Node], origin: Vec3, direction: Vec3, mut far: f32, any: bool, mut test: impl FnMut(usize, f32) -> Option<Hit>) -> Option<Hit> {
-    if nodes.is_empty() {
-        return None;
-    }
     let inverse = Vec3::ONE / direction;
-    let mut stack = [0u32; STACK];
+    let mut stack = [(0u32, 0.0f32); STACK];
+    stack.first_mut()?.1 = slab(nodes.first()?, origin, inverse, far)?;
     let mut top = 1usize;
     let mut best: Option<Hit> = None;
     while top > 0 {
         top -= 1;
-        let Some(node) = stack.get(top).and_then(|index| nodes.get(*index as usize)) else { break };
-        if slab(node, origin, inverse, far).is_none() {
+        let Some(&(index, entry)) = stack.get(top) else { break };
+        // The child passed its slab test on the way in. Only the closest
+        // known hit can change before we visit it.
+        if entry > far {
             continue;
         }
+        let Some(node) = nodes.get(index as usize) else { break };
         if node.count > 0 {
             let start = node.first as usize;
             for slot in start..start + node.count as usize {
@@ -265,11 +266,11 @@ fn walk(nodes: &[Node], origin: Vec3, direction: Vec3, mut far: f32, any: bool, 
             _ => [(dl, left), (dr, right)],
         };
         for (hit, index) in pushes {
-            if hit.is_some()
+            if let Some(entry) = hit
                 && top < STACK
                 && let Some(slot) = stack.get_mut(top)
             {
-                *slot = index;
+                *slot = (index, entry);
                 top += 1;
             }
         }

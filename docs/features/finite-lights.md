@@ -19,11 +19,20 @@ is narrow at contact and widens with the separation between caster and
 receiver. It interpolates coverage after comparing depths at each texel,
 including the slope of the receiving surface. Overlapping cube faces keep
 the filter on the map at seams. A shared edge of two translucent triangles
-attenuates the light once.
+attenuates the light once. A triangle crossing a local light's near plane
+still casts a shadow from its visible portion, including its alpha mask.
+A mesh entirely outside one face is skipped on that face.
+
+For camera renders the filter compares depths at 32 positions on a disc.
+At two or four samples per axis, each group of four neighbouring subpixels
+shares the pattern. Each visits eight positions, including on a reflected
+ray. At one or three samples per axis each visits the full disc. The
+positions stay fixed in light space across frames. A sun uses a fixed
+filter width with the same continuous coverage interpolation.
 
 The estimate uses a fixed pattern and a radius of at most 16 shadow texels.
 For shadows a rectangular light uses a square of equal world area. Fine
 blockers can fall between samples. Use tracing when the exact shape of a
-reflected light or its occlusion matters. Sun lights and the interactive
-material viewport retain their existing filters. The fast camera model
+reflected light or its occlusion matters. The interactive
+material viewport keeps its two-by-two filter. The fast camera model
 applies to stills, animation and the linear input to compositing.

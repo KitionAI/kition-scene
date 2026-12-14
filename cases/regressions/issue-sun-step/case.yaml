@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-sun-step
+feature: scene.render.finite-lights
+intent: >-
+  A sun shadow on a flat receiver changes continuously as the receiver point moves across a shadow texel.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/penumbra.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: penumbra, filter: a_sun_shadow_moves }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-14"

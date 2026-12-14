@@ -80,7 +80,7 @@ impl Reflections {
         scene: &Scene,
         lights: &Lights,
         studio: &Studio,
-        position: Vec3,
+        primary: Fragment,
         normal: Vec3,
         direction: Vec3,
         point: &SurfacePoint,
@@ -89,6 +89,7 @@ impl Reflections {
         if point.metallic <= MIN_METAL || point.roughness >= MAX_ROUGHNESS || direction.dot(normal) <= 0.0 {
             return world;
         }
+        let position = primary.position;
         let bias = position.abs().max_element().max(1.0) * 2.0e-6;
         let origin = position + normal * bias;
         let mut near = bias;
@@ -100,6 +101,8 @@ impl Reflections {
             let Some(source) = self.sources.get(source as usize) else { break };
             let at = origin + direction * hit.distance;
             let Some(fragment) = source.fragment(triangle as usize, hit, at, point.roughness) else { break };
+            // The reflected ray belongs to the same camera subpixel.
+            let fragment = Fragment { x: primary.x, y: primary.y, ..fragment };
             let mut sample = source.surface.at(&fragment);
             if source.surface.coverage(&sample, &fragment, origin) <= 0.001 {
                 near = hit.distance;

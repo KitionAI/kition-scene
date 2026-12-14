@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-light-plane
+feature: scene.render.finite-lights
+intent: >-
+  An opaque, blended or masked triangle crossing the light plane still casts the correct shadow in front of the light.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/penumbra.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: penumbra, filter: crossing_the_light_plane }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-14"

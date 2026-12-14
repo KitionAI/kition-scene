@@ -598,6 +598,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
         meshes.push((object, prepared, world));
     }
     let mut lights = Lights::of(scene, true);
+    lights.split_shadow_samples = samples == 2 || samples == 4;
     lights.environment = cache.environment(scene);
     let casters: Vec<(Id, Arc<Prepared>, Mat4)> = meshes.iter().map(|(object, prepared, world)| (object.id, Arc::clone(prepared), *world)).collect();
     if options.shadows {
@@ -1229,6 +1230,7 @@ struct LightInfo {
 /// The scene's lights, ready for shading.
 struct Lights {
     camera: bool,
+    split_shadow_samples: bool,
     lights: Vec<LightInfo>,
     /// The world image, lighting surfaces in place of the world colour.
     environment: Option<Arc<environment::Environment>>,
@@ -1254,7 +1256,7 @@ impl Lights {
                 shadow: None,
             });
         }
-        Self { lights, camera, environment: None }
+        Self { lights, camera, split_shadow_samples: false, environment: None }
     }
 
     /// Gives every light a shadow map of `casters`, `size` texels per side, reusing the maps in
@@ -1402,7 +1404,7 @@ impl Lights {
                 let cosine = normal.dot(to_eye).max(0.0);
                 let fresnel = specular_color + (Vec3::ONE - specular_color) * (1.0 - cosine).powi(5) * gloss;
                 let specular_light = match local {
-                    Some(local) => local.incident(scene, self, studio, fragment.position, normal, reflected, point, specular_light),
+                    Some(local) => local.incident(scene, self, studio, fragment, normal, reflected, point, specular_light),
                     None => specular_light,
                 };
                 diffuse_color * diffuse_light + fresnel * specular_light
@@ -1417,7 +1419,7 @@ impl Lights {
                 let fresnel = specular_color + (Vec3::ONE - specular_color) * (1.0 - cosine).powi(5) * gloss;
                 match local {
                     Some(local) => {
-                        let incident = local.incident(scene, self, studio, fragment.position, normal, (-to_eye).reflect(normal), point, light);
+                        let incident = local.incident(scene, self, studio, fragment, normal, (-to_eye).reflect(normal), point, light);
                         diffuse_color * light + fresnel * incident
                     }
                     None => (diffuse_color + fresnel) * light,
@@ -1461,12 +1463,14 @@ impl Lights {
     /// and the world's light as far as `ambient` (occlusion) does.
     fn resolve(&self, terms: &Terms, fragment: Fragment, ambient: f32) -> [f32; 3] {
         let mut total = terms.ambient * ambient + terms.emission;
+        // Every complete 2 × 2 group visits all four parts of the light disc.
+        let phase = self.split_shadow_samples.then_some(((fragment.x & 1) + 2 * (fragment.y & 1)) as usize);
         for (index, contribution, to_light) in &terms.lights {
             let visible = self
                 .lights
                 .get(*index)
                 .and_then(|light| light.shadow.as_ref())
-                .map_or(1.0, |map| map.visibility(fragment.position, fragment.normal, *to_light));
+                .map_or(1.0, |map| map.sample(fragment.position, fragment.normal, *to_light, phase));
             total += *contribution * visible;
         }
         total.into()

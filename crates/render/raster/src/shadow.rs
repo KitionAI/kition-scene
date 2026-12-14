@@ -8,6 +8,7 @@
 //! surface's depth and the share of light every such surface lets through ((1 − alpha) each),
 //! which dims what lies behind it.
 
+mod clip;
 mod penumbra;
 
 use std::sync::Arc;
@@ -168,34 +169,29 @@ fn shadows_nothing<'a>(prepared: &Prepared, world: Mat4, to_sun: Vec3, others: i
 
 impl Face {
     fn new(view: Mat4, projection: Mat4, size: u32, orthographic: bool, texel: f32) -> Self {
-        let count = (size as usize).saturating_mul(size as usize);
         let depth_row = -view.row(2);
-        Self {
-            view,
-            view_projection: projection * view,
-            depth_row,
-            size,
-            depth: vec![f32::INFINITY; count],
-            near: Vec::new(),
-            pass: Vec::new(),
-            orthographic,
-            texel,
-        }
+        Self { view, view_projection: projection * view, depth_row, size, depth: Vec::new(), near: Vec::new(), pass: Vec::new(), orthographic, texel }
     }
 
     /// Draws the casters' depth. A closed mesh draws only its faces turned away from the light:
     /// its lit side can then never shadow itself (no acne along edges and grazing faces), and
     /// the far side still blocks the light. Open meshes draw both sides, so nothing leaks.
-    fn draw(&mut self, casters: &Casters, alphas: &[Option<CasterAlpha>]) {
-        let size = self.size as f32;
-        if alphas.iter().any(|alpha| alpha.as_ref().is_some_and(|alpha| alpha.cutoff.is_none())) {
-            self.near = vec![f32::INFINITY; self.depth.len()];
-            self.pass = vec![1.0; self.depth.len()];
-        }
+    fn draw(&mut self, casters: &Casters, alphas: &[Option<CasterAlpha>], bounds: &[Bounds]) {
         for (index, (prepared, world)) in casters.iter().enumerate() {
+            let matrix = self.view_projection * *world;
+            if bounds.get(index).is_some_and(|bounds| clip::outside(matrix, *bounds)) {
+                continue;
+            }
+            // An empty cube face needs neither storage nor filtering.
+            if self.depth.is_empty() {
+                self.depth = vec![f32::INFINITY; (self.size as usize).saturating_mul(self.size as usize)];
+            }
             let alpha = alphas.get(index).and_then(Option::as_ref);
             let blended = alpha.is_some_and(|alpha| alpha.cutoff.is_none());
-            let matrix = self.view_projection * *world;
+            if blended && self.near.is_empty() {
+                self.near = vec![f32::INFINITY; self.depth.len()];
+                self.pass = vec![1.0; self.depth.len()];
+            }
             let eye = self.view * *world;
             let clips: Vec<Vec4> = prepared.mesh.positions.iter().map(|point| matrix * point.extend(1.0)).collect();
             let depths: Vec<f32> = prepared.mesh.positions.iter().map(|point| -eye.transform_point3(*point).z).collect();
@@ -223,21 +219,28 @@ impl Face {
                 }
                 let corner = |index: u32| -> Option<(Vec4, f32)> { Some((*clips.get(index as usize)?, *depths.get(index as usize)?)) };
                 let (Some(a), Some(b), Some(c)) = (corner(triangle[0]), corner(triangle[1]), corner(triangle[2])) else { continue };
-                // Triangles reaching behind the light are left out (a cube face covers 90°, so
-                // only geometry beside the light is lost, and it is in another face).
-                if a.0.w <= 1e-4 || b.0.w <= 1e-4 || c.0.w <= 1e-4 {
-                    continue;
-                }
-                let screen = |(clip, depth): (Vec4, f32)| {
-                    let ndc = clip.truncate() / clip.w;
-                    (Vec3::new((ndc.x + 1.0) * 0.5 * size, (1.0 - ndc.y) * 0.5 * size, depth), 1.0 / clip.w)
-                };
                 let uvs = prepared.triangle_uvs.get(number).copied();
-                match alpha {
-                    None => self.raster([screen(a), screen(b), screen(c)], None, &|_| 1.0),
-                    Some(alpha) => self.raster([screen(a), screen(b), screen(c)], Some((uvs, blended)), &|uv| alpha.at(uv)),
+                let vertices = [a, b, c];
+                if !self.orthographic && vertices.iter().any(|v| v.0.z < 0.0) {
+                    if vertices.iter().any(|v| v.0.z >= 0.0) {
+                        self.clipped(vertices, uvs, alpha);
+                    }
+                } else {
+                    self.project(vertices, uvs, alpha);
                 }
             }
+        }
+    }
+
+    fn project(&mut self, vertices: [(Vec4, f32); 3], uvs: Option<[Vec2; 3]>, alpha: Option<&CasterAlpha>) {
+        let size = self.size as f32;
+        let screen = vertices.map(|(clip, depth)| {
+            let ndc = clip.truncate() / clip.w;
+            (Vec3::new((ndc.x + 1.0) * 0.5 * size, (1.0 - ndc.y) * 0.5 * size, depth), 1.0 / clip.w)
+        });
+        match alpha {
+            None => self.raster(screen, None, &|_| 1.0),
+            Some(alpha) => self.raster(screen, Some((uvs, alpha.cutoff.is_none())), &|uv| alpha.at(uv)),
         }
     }
 
@@ -310,15 +313,13 @@ impl Face {
 
     /// The share of a point's filter footprint that the light reaches, or `None` when the point
     /// is outside this face.
-    fn visibility(&self, point: Vec3, normal: Vec3, to_light: Vec3, map: &ShadowMap) -> Option<f32> {
+    fn visibility(&self, point: Vec3, normal: Vec3, to_light: Vec3, map: &ShadowMap, phase: Option<usize>) -> Option<f32> {
         let depth = self.depth_row.dot(point.extend(1.0));
-        if depth <= 0.0 {
+        if self.depth.is_empty() || depth <= 0.0 {
             return None;
         }
         // A texel's world size where the point is.
         let texel = if self.orthographic { self.texel } else { self.texel * depth };
-        let cosine = normal.dot(to_light).clamp(0.05, 1.0);
-        let slope = (1.0 - cosine * cosine).sqrt() / cosine;
         // Move the point off its surface, then allow for the texel's slope across it.
         // The local-light filter compares against the receiver plane itself.
         let shift = if map.source_radius > 0.0 { Vec3::ZERO } else { normal * texel * 1.5 };
@@ -334,12 +335,17 @@ impl Face {
         let (sx, sy) = ((ndc.x + 1.0) * 0.5 * size, (1.0 - ndc.y) * 0.5 * size);
         let shifted = depth + self.depth_row.truncate().dot(shift);
         if map.source_radius > 0.0 {
-            return Some(self.penumbra(Vec2::new(sx, sy), normal, shifted, map.source_radius));
+            return Some(self.penumbra(Vec2::new(sx, sy), normal, shifted, map.source_radius, phase));
         }
+        let cosine = normal.dot(to_light).clamp(0.05, 1.0);
+        let slope = (1.0 - cosine * cosine).sqrt() / cosine;
         let (softness, taps) = (map.softness, map.taps);
         let reference = shifted - texel * (1.0 + 2.0 * slope.min(8.0));
-        // Percentage-closer filtering on a `taps` × `taps` grid, spaced by the softness.
         let spread = if self.orthographic { softness } else { softness / depth.max(0.1) }.clamp(0.75, 6.0);
+        if self.orthographic && taps >= 4 {
+            return Some(self.sun_disc(Vec2::new(sx, sy), reference, spread * taps as f32 * 0.5, phase));
+        }
+        // The material viewport and hard local lights use the regular grid.
         let middle = (taps as f32 - 1.0) / 2.0;
         let (size, stride) = (self.size as i64, self.size as usize);
         let mut lit = 0.0f32;
@@ -486,6 +492,7 @@ impl ShadowMap {
         } else {
             0.0
         };
+        let local_bounds: Vec<_> = casters.iter().map(|(prepared, _)| prepared.mesh.bounds(Mat4::IDENTITY)).collect();
         let faces = plan
             .faces
             .iter()
@@ -500,7 +507,7 @@ impl ShadowMap {
                     texel /= scale;
                 }
                 let mut drawn = Face::new(face.view, projection, face.size, face.orthographic, texel);
-                drawn.draw(casters, alphas);
+                drawn.draw(casters, alphas, &local_bounds);
                 drawn
             })
             .collect();
@@ -509,6 +516,10 @@ impl ShadowMap {
 
     /// How much of the light reaches `point` (0 in full shadow, 1 fully lit).
     pub fn visibility(&self, point: Vec3, normal: Vec3, to_light: Vec3) -> f32 {
+        self.sample(point, normal, to_light, None)
+    }
+
+    pub(super) fn sample(&self, point: Vec3, normal: Vec3, to_light: Vec3, phase: Option<usize>) -> f32 {
         let normal = if normal.dot(to_light) < 0.0 { -normal } else { normal };
         match self.centre {
             Some(centre) => {
@@ -524,9 +535,9 @@ impl ShadowMap {
                 } else {
                     5
                 };
-                self.faces.get(index).and_then(|face| face.visibility(point, normal, to_light, self)).unwrap_or(1.0)
+                self.faces.get(index).and_then(|face| face.visibility(point, normal, to_light, self, phase)).unwrap_or(1.0)
             }
-            None => self.faces.first().and_then(|face| face.visibility(point, normal, to_light, self)).unwrap_or(1.0),
+            None => self.faces.first().and_then(|face| face.visibility(point, normal, to_light, self, phase)).unwrap_or(1.0),
         }
     }
 }
@@ -535,6 +546,22 @@ impl ShadowMap {
 mod tests {
     use super::*;
     use kition_scene_model::Primitive;
+
+    #[test]
+    fn four_subpixel_phases_cover_the_disc_and_leave_unused_faces_empty() {
+        let plane = Arc::new(Prepared::new(Primitive::Plane { size: 2.0 }.build().unwrap()));
+        let casters = [(plane, Mat4::from_translation(Vec3::Z * 1.5))];
+        let source = Vec3::Z * 4.0;
+        let map = ShadowMap::build(LightKind::Point, source, Vec3::NEG_Z, 1.0, 0.8, caster_bounds(&casters), &casters, &[], 512, 4).unwrap();
+        assert_eq!(map.faces.iter().filter(|face| !face.depth.is_empty()).count(), 1);
+        for i in 120..200 {
+            let p = Vec3::new(i as f32 * 0.01, 0.12, 0.0);
+            let light = (source - p).normalize();
+            let full = map.visibility(p, Vec3::Z, light);
+            let split = (0..4).map(|phase| map.sample(p, Vec3::Z, light, Some(phase))).sum::<f32>() * 0.25;
+            assert!((full - split).abs() < 1e-6);
+        }
+    }
 
     #[test]
     fn a_sun_map_shadows_the_floor_behind_a_cube() {

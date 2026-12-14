@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-wide-shadow
+feature: scene.render.finite-lights
+intent: >-
+  On a straight silhouette with a sixteen-texel filter radius, a one-texel motion changes visibility by less than seven percentage points.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/penumbra.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: penumbra, filter: a_wide_edge_changes }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-14"

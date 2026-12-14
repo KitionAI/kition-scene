@@ -1,4 +1,4 @@
-//! Contact-hardening for perspective shadow maps in camera renders. Estimate
+//! Filtering for camera shadow maps. Estimate
 //! the projected size of the light at nearby blockers, then filter visibility
 //! over that footprint. Interpolate comparisons, never depths across an edge.
 
@@ -20,23 +20,31 @@ const OUTER: [Vec2; 8] = [
     Vec2::new(-0.62, -0.62),
 ];
 
-// Give the filter its own pattern. The x and y projections each split a
-// disc into twelve strips of roughly equal area. No two samples cross a
-// horizontal or vertical edge at once, even on the widest penumbra.
-const DISC: [Vec2; 12] = [
-    Vec2::new(0.066, 0.333),
-    Vec2::new(-0.333, 0.066),
-    Vec2::new(-0.066, -0.333),
-    Vec2::new(0.333, -0.066),
-    Vec2::new(0.829, 0.198),
-    Vec2::new(-0.198, 0.829),
-    Vec2::new(-0.829, -0.198),
-    Vec2::new(0.198, -0.829),
-    Vec2::new(0.477, 0.635),
-    Vec2::new(-0.635, 0.477),
-    Vec2::new(-0.477, -0.635),
-    Vec2::new(0.635, -0.477),
+// Rotate a stratified eight-point pattern in quarter turns. The combined
+// disc has 32 distinct projections on each axis, so a straight edge does
+// not cross several rows of samples at once. Opposite phases are diagonal
+// neighbours in a camera pixel. The pattern never depends on frame number.
+const SECTOR: [Vec2; 8] = [
+    Vec2::new(-0.720, 0.475),
+    Vec2::new(0.860, -0.087),
+    Vec2::new(0.276, -0.325),
+    Vec2::new(0.534, 0.427),
+    Vec2::new(-0.784, -0.369),
+    Vec2::new(-0.227, 0.012),
+    Vec2::new(-0.128, 0.650),
+    Vec2::new(-0.177, -0.592),
 ];
+
+const fn rotate(mut points: [Vec2; 8]) -> [Vec2; 8] {
+    let mut remaining = points.as_mut_slice();
+    while let Some((point, rest)) = remaining.split_first_mut() {
+        *point = Vec2::new(-point.y, point.x);
+        remaining = rest;
+    }
+    points
+}
+
+const DISC: [[Vec2; 8]; 4] = [SECTOR, rotate(SECTOR), rotate(rotate(rotate(SECTOR))), rotate(rotate(SECTOR))];
 
 struct Receiver<'a> {
     face: &'a Face,
@@ -47,7 +55,12 @@ struct Receiver<'a> {
 }
 
 impl Face {
-    pub(super) fn penumbra(&self, position: Vec2, normal: Vec3, depth: f32, radius: f32) -> f32 {
+    pub(super) fn sun_disc(&self, position: Vec2, reference: f32, spread: f32, phase: Option<usize>) -> f32 {
+        let receiver = Receiver { face: self, centre: position - Vec2::splat(0.5), depth: reference, reference, gradient: Vec2::ZERO };
+        1.0 - receiver.disc(spread, phase)
+    }
+
+    pub(super) fn penumbra(&self, position: Vec2, normal: Vec3, depth: f32, radius: f32, phase: Option<usize>) -> f32 {
         let n = self.view.transform_vector3(normal);
         let xy = (position - Vec2::splat(self.size as f32 * 0.5)) * self.texel;
         let projected_normal = Vec2::new(n.x, -n.y);
@@ -57,7 +70,7 @@ impl Face {
         let gradient = if denominator.abs() > 1e-5 { projected_normal * (self.texel / denominator) } else { Vec2::ZERO };
         let receiver = Receiver { face: self, centre: position - Vec2::splat(0.5), depth, reference: depth * (1.0 - 0.5 * self.texel), gradient };
         let extent = radius / (self.texel * depth).max(1e-6);
-        receiver.visibility(extent)
+        receiver.visibility(extent, phase)
     }
 }
 
@@ -133,7 +146,19 @@ impl Receiver<'_> {
         a + (row(y + 1) - a) * t.y
     }
 
-    fn visibility(&self, extent: f32) -> f32 {
+    fn disc(&self, spread: f32, phase: Option<usize>) -> f32 {
+        let taps = match phase.and_then(|i| DISC.get(i)) {
+            Some(part) => part.as_slice(),
+            None => DISC.as_flattened(),
+        };
+        let mut blocked = 0.0;
+        for &offset in taps {
+            blocked += self.filtered(self.centre + offset * spread);
+        }
+        blocked / taps.len() as f32
+    }
+
+    fn visibility(&self, extent: f32, phase: Option<usize>) -> f32 {
         let mut sum = 0.0;
         let mut weight = 0.0;
         let search = extent.clamp(1.0, LIMIT);
@@ -154,11 +179,7 @@ impl Receiver<'_> {
         if spread <= 0.5 {
             return 1.0 - self.filtered(self.centre);
         }
-        let mut blocked = 0.0;
-        for offset in DISC {
-            blocked += self.filtered(self.centre + offset * spread);
-        }
-        let mean = blocked / DISC.len() as f32;
+        let mean = self.disc(spread, phase);
         if spread >= 1.5 {
             return 1.0 - mean;
         }

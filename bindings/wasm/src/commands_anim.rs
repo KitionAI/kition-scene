@@ -186,6 +186,11 @@ static SPECS: &[Spec] = &[
         needs: Needs::Camera,
         schema: || {
             s::of(vec![
+                ("format", s::choice("A ZIP of PNGs (default) or an MP4 movie at the scene rate", &["zip", "mp4"])),
+                ("workers", s::integer("Number of render threads for MP4 export, 1 to 8 natively, 1 on the web (default 1)")),
+                ("quality", s::integer("MP4 quantizer, 0 to 51, lower is finer (18)")),
+                ("scale", s::number("Render size multiplier, above zero up to 1 (1)")),
+                ("audio", crate::movie::audio_schema()),
                 ("start", s::integer_quantity("The first frame (the range's start when left out)", "frame")),
                 ("end", s::integer_quantity("The last frame (the range's end when left out)", "frame")),
                 ("step", s::integer_quantity("Render every nth frame (1)", "frame")),
@@ -491,21 +496,43 @@ fn render_animation(doc: &SceneDocument, params: &Value) -> Result<Value, String
     if start > end {
         return Err(bad("the range must start before it ends"));
     }
-    let frames: Vec<i32> = (start..=end).step_by(step as usize).collect();
-    let pixels = u64::from(doc.scene.render.width) * u64::from(doc.scene.render.height) * u64::from(samples * samples);
-    if frames.len() as i64 > MAX_ANIMATION_FRAMES || pixels.saturating_mul(frames.len() as u64) > MAX_ANIMATION_PIXELS {
+    // Validate the count before iterating even for ranges spanning all signed frames.
+    let count = (i64::from(end) - i64::from(start)) / i64::from(step) + 1;
+    let scale = params::number(params, "scale")?.unwrap_or(1.);
+    if scale <= 0. || scale > 1. {
+        return Err(bad("scale must be above zero and at most 1"));
+    }
+    let side = |n: u32| ((n as f32 * scale).round() as u32).max(1);
+    let size = [side(doc.scene.render.width), side(doc.scene.render.height)];
+    let [width, height] = size;
+    let pixels = u64::from(width) * u64::from(height) * u64::from(samples * samples);
+    match params::string(params, "format")?.unwrap_or("zip") {
+        "mp4" => {
+            if step != 1 {
+                return Err(bad("MP4 renders every frame, step must be 1"));
+            }
+            let frames = u32::try_from(count).map_err(|_| bad("movie range is too long"))?;
+            return crate::movie::render(doc, params, start, frames, samples, scale, size);
+        }
+        "zip" if ["audio", "quality", "workers"].iter().any(|field| params.get(*field).is_some()) => {
+            return Err(bad("audio, quality and workers require MP4"));
+        }
+        "zip" => {}
+        _ => return Err(bad("expected zip or mp4")),
+    }
+    if count > MAX_ANIMATION_FRAMES || pixels.saturating_mul(count as u64) > MAX_ANIMATION_PIXELS {
         return Err(bad("the range is too long to render at once; render fewer frames or a smaller picture"));
     }
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let options =
         zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored).last_modified_time(zip::DateTime::default());
-    for frame in &frames {
-        let png = doc.render_png_at(samples, Some(*frame as f32))?;
+    for frame in (start..=end).step_by(step as usize) {
+        let png = doc.render_png_scaled(samples, Some(frame as f32), scale, None)?;
         zip.start_file(format!("frame-{frame:04}.png"), options).map_err(|error| format!("failed: {error}"))?;
         zip.write_all(&png).map_err(|error| format!("failed: {error}"))?;
     }
     let bytes = zip.finish().map_err(|error| format!("failed: {error}"))?.into_inner();
-    Ok(json!({ "mime": "application/zip", "extension": "zip", "frames": frames.len(), "base64": crate::commands::base64(&bytes) }))
+    Ok(json!({ "mime": "application/zip", "extension": "zip", "frames": count, "base64": crate::commands::base64(&bytes) }))
 }
 
 impl SceneDocument {

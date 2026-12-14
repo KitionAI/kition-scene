@@ -56,6 +56,7 @@ export function RenderDialog({
   const [samples, setSamples] = useState(64)
   const [denoise, setDenoise] = useState(true)
   const [workers, setWorkers] = useState(autoTraceWorkers)
+  const [exporting, setExporting] = useState(false)
   const [picture, setPicture] = useState<Picture | null>(null)
   const [status, setStatus] = useState<Status>({ state: 'idle', fraction: 0, samples: 0, target: 0 })
   // The render under way; a newer render or closing the dialog stops it.
@@ -182,6 +183,20 @@ export function RenderDialog({
   }, [picture])
 
   const running = status.state === 'running'
+  const saveMovie = async () => {
+    const doc = editor.session.doc
+    if (!doc || exporting || running) return
+    setExporting(true)
+    try {
+      const movie = JSON.parse(await doc.execute('render.animation', { format: 'mp4' })) as { base64: string }
+      const written = await host.exportFile(`${base}.mp4`, decodeBase64(movie.base64))
+      toast('success', t('exported', { name: written.split('/').pop() ?? written }))
+    } catch (error) {
+      editor.report(t('exportFailed'), error)
+    } finally {
+      setExporting(false)
+    }
+  }
   return (
     <Dialog
       title={t('renderTitle')}
@@ -197,13 +212,16 @@ export function RenderDialog({
               {t('cancel')}
             </Button>
           ) : (
-            <Button onClick={() => void render(engine, samples, denoise, workers)} data-testid="scene-render-start">
+            <Button disabled={exporting} onClick={() => void render(engine, samples, denoise, workers)} data-testid="scene-render-start">
               {t('renderAgain')}
             </Button>
           )}
+          <Button disabled={running || exporting} onClick={() => void saveMovie()} data-testid="scene-render-movie">
+            {t(exporting ? 'renderingMovie' : 'saveMovie')}
+          </Button>
           <Button
             variant="primary"
-            disabled={!picture || running}
+            disabled={!picture || running || exporting}
             onClick={async () => {
               if (!picture) return
               try {

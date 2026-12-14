@@ -14,6 +14,7 @@ crate-type = ["cdylib", "rlib"]
 workspace = true
 
 [dependencies]
+kition-media-assembly = { workspace = true }
 kition-kit = { workspace = true, features = ["session"] }
 kition-scene-model = { workspace = true }
 kition-scene-physics = { workspace = true }
@@ -38,6 +39,7 @@ zip = { workspace = true }
 js-sys = "0.3"
 
 [dev-dependencies]
+base64 = "0.22"
 # Counted ids for the tests and the showcase sample builder that build the same document twice
 # (KITION_REPRODUCIBLE_IDS); never in [dependencies]: a shipped engine draws its ids at random.
 kition-kit = { workspace = true, features = ["session", "reproducible-ids"] }

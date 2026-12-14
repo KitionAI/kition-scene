@@ -45,6 +45,7 @@ mod formats;
 pub mod gl;
 mod inspect;
 mod modal;
+mod movie;
 mod operation;
 pub mod params;
 mod place;

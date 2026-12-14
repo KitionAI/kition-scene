@@ -401,14 +401,20 @@ pub fn to_rgba8(pixels: &[[f32; 4]], display: &kition_scene_model::color::ColorM
 /// A fast render of `scene` through its camera, passed through its compositing group when
 /// compositing is on, as a PNG.
 pub fn camera_png(doc: &SceneDocument, scene: &Scene, samples: u32) -> Result<Vec<u8>, String> {
+    let rgba = camera_rgba(doc, scene, samples)?;
+    crate::encode_png(scene.render.width, scene.render.height, &rgba)
+}
+
+/// Camera pixels after compositing and display conversion, shared by still and movie renders.
+pub(crate) fn camera_rgba(doc: &SceneDocument, scene: &Scene, samples: u32) -> Result<Vec<u8>, String> {
     let options = kition_scene_raster::RenderOptions { samples, ..Default::default() };
     if !compositing(scene) {
         let canvas = kition_scene_raster::render_camera_cached(scene, &options, &mut doc.meshes.borrow_mut())?;
-        return crate::encode_png(canvas.width, canvas.height, &canvas.to_rgba8());
+        return Ok(canvas.to_rgba8());
     }
     let canvas = kition_scene_raster::render_camera_passes(scene, &options, &mut doc.meshes.borrow_mut())?;
     let pixels = composite(scene, canvas.width, canvas.height, canvas.color.clone(), Some(&canvas.depth), &Extra::default())?;
-    crate::encode_png(canvas.width, canvas.height, &to_rgba8(&pixels, &scene.render.color_management))
+    Ok(to_rgba8(&pixels, &scene.render.color_management))
 }
 
 /// A small composited render (or what the Viewer shows) as a PNG.

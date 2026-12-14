@@ -128,3 +128,35 @@ KitionAI/kition-scene`) at the `version` in `kit.json`, and publishes the packag
 have yet. A version is published once: a change is published under a new `version` in `kit.json`.
 The input `scope` publishes a rehearsal under another npm scope, and `platforms` limits a run to
 the platforms it names.
+
+## Rendering a movie
+
+**Export MP4 (Fast)** in the Render dialog saves the camera animation for the timeline range.
+It uses fast shading and the scene's compositor. Exporting does not change the current frame.
+The editor button exports video only. In the engine, `render.animation` with `format: "mp4"`
+also accepts timed sound. Omitting the format still gives a ZIP of PNGs.
+
+```json
+{
+  "format": "mp4",
+  "start": 25,
+  "end": 72,
+  "scale": 0.5,
+  "quality": 18,
+  "audio": [{ "frame": 37, "wav": "<base64 WAV bytes>", "gain": 0.8 }]
+}
+```
+
+Start and end are inclusive. The encoder consumes one camera frame at a time at the scene's
+whole frame rate (1–240 fps). Dimensions after scaling must be even. Scale is greater than
+zero and at most one. Quality is the quantizer (0–51, smaller gives more detail).
+Native hosts may set `workers` to 1–8 (default 1) to render camera frames in parallel.
+The web engine uses one worker. The result includes `base64`, `mime`, `extension`, `width`, `height`, `frames` and `fps`.
+The engine mixes mono or stereo WAV cues at their scene frame, including sound already
+playing at the start of an excerpt. Gain is linear (0–8, default 1). Cue bytes belong to
+the export request. Keep them beside the project for repeat exports.
+
+A single export is limited to 120 seconds, 16,777,216 sampled pixels per frame, 2.5 billion
+sampled pixels in all, and 160 MiB compressed. Up to 128 cues can supply 64 MiB of base64
+and eight minutes of decoded sound in total. The mixer reads at most the first 120 seconds
+of each cue and encodes stereo AAC at 48 kHz.

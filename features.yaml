@@ -22,6 +22,16 @@ protected:
   - crates/engine/model/tests/fixtures/nla-groups-move-reference.json
   - crates/formats/usd/tests/fixtures/usdc/**
 features:
+  - id: scene.render.movie
+    title: Camera animation as MP4 with timed sound
+    dimension: [function, fidelity]
+    priority: P1
+    status: partial
+    commands: [render.animation]
+    paths: [bindings/wasm/src/movie.rs, bindings/wasm/src/commands_anim.rs, bindings/wasm/src/commands_compositor.rs, web/src/RenderDialog.tsx]
+    gap: WAV cues are supplied at export. The timeline does not store audio assets.
+    cases: [scene.render.movie/camera-and-sound]
+    since: "2026-12-13"
   - id: scene.mesh.smooth-by-angle
     title: Shade Smooth by Angle (split normals at sharp edges)
     dimension: [function, fidelity, conversion]

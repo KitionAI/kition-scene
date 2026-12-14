@@ -1439,7 +1439,7 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
     out
 }
 
-fn unbase64(text: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn unbase64(text: &str) -> Result<Vec<u8>, String> {
     let value = |byte: u8| -> Option<u32> {
         match byte {
             b'A'..=b'Z' => Some(u32::from(byte - b'A')),

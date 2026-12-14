@@ -347,7 +347,9 @@ fn describe(id: &str) -> &'static str {
         "animation.nextKey" => "Goes to the next keyframe of the selected objects and answers its frame.",
         "animation.previousKey" => "Goes to the previous keyframe of the selected objects and answers its frame.",
         "frame.range" => "Sets the animation's start and end frames and frames per second.",
-        "render.animation" => "Renders frames `start` to `end` (every `step`) and answers them as pictures. Does not change the scene.",
+        "render.animation" => {
+            "Renders frames `start` through `end` as a ZIP of PNGs (every `step`) or, with format mp4, a movie at the scene rate with optional timed WAV cues. Leaves the scene unchanged."
+        }
         "driver.add" => "Adds a driver to a property (of an object, bone or shape key) computed from `expression` and its variables.",
         "driver.set" => "Changes a driver's expression or variables.",
         "driver.remove" => "Removes the driver from a property.",
@@ -777,7 +779,7 @@ fn output(id: &str) -> Option<Value> {
         "animation.nextKey" => r#"{"type":"object","additionalProperties":true,"properties":{"frame":{"type":"integer"}}}"#,
         "animation.previousKey" => r#"{"type":"object","additionalProperties":true,"properties":{"frame":{"type":"integer"}}}"#,
         "render.animation" => {
-            r#"{"type":"object","additionalProperties":true,"properties":{},"description":"the rendered frames (see the description)"}"#
+            r#"{"type":"object","additionalProperties":true,"properties":{"frames":{"type":"integer"},"mime":{"type":"string"},"extension":{"type":"string"},"base64":{"type":"string"}},"description":"a PNG sequence in a ZIP file or an MP4 movie"}"#
         }
         "mode.armature" => r#"{"type":"object","additionalProperties":true,"properties":{"mode":{"type":"string"},"object":{"type":"json"}}}"#,
         "mode.pose" => r#"{"type":"object","additionalProperties":true,"properties":{"mode":{"type":"string"},"object":{"type":"json"}}}"#,

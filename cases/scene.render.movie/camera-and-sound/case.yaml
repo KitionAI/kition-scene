@@ -1,0 +1,20 @@
+format: 1
+id: scene.render.movie/camera-and-sound
+feature: scene.render.movie
+intent: >-
+  Exporting a saved animation as MP4 renders its keyed scene through the active camera at
+  the timeline rate. A WAV cue starts at its scene frame. Decoding the video shows both
+  different poses and the timed sound. Rendering leaves the current frame unchanged.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/movie.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: movie }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-13"
+timeout_s: 60

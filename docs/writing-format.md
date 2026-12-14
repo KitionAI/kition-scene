@@ -21,8 +21,7 @@ scene_run { "path": "<file>", "steps": [{ "command": "<command id>", "params": {
 A run is one step in the document's history. `scene_commands` finds commands by words; the
 lists below are the whole catalogue. A parameter marked required must be given; a parameter left out
 takes the engine's default (listed where the engine states one). Commands marked (reads) answer
-without changing the document. Every time and duration is a number of seconds (`1.5`), as the
-parameters marked seconds below say; Kition converts it to the kit's own ticks.
+without changing the document.
 
 ## Value lists
 
@@ -322,7 +321,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `id` string, required, The object: an object id, "object:<n>"
   - `lightKind` string, one of `point` | `sun` | `spot` | `area`, Which light it is (the object's own kind is `light`)
   - `power` number, Watts (W/m² for a sun)
-  - `radius` number, Soft shadow radius in metres
+  - `radius` number, Point or spot radius in metres, or area side length in metres before local X and Y scaling
   - `spotSize` number, Spot cone angle in degrees
 - `camera.set` (writes): Changes camera `id`: `lens`, clipping (`clipStart`, `clipEnd`), the sensor (`sensor`, `sensorHeight`, `sensorFit`: auto, horizontal or vertical), orthographic, and depth of field (`dof`, as scene_inspect reads it).
   - `clipEnd` number, Farthest distance drawn, metres
@@ -368,7 +367,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `name` string, Its name (a unique one is made from the kind when left out)
   - `parent` string, The object it hangs from: an object id, "object:<n>"
   - `power` number, Watts (W/m² for a sun)
-  - `radius` number, Soft shadow radius in metres
+  - `radius` number, Point or spot radius in metres, or area side length in metres before local X and Y scaling
   - `rotation` number[], Rotation in degrees, XYZ Euler [x, y, z]
   - `scale` number[], Scale [x, y, z]
   - `spotSize` number, Spot cone angle in degrees

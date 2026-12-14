@@ -273,10 +273,15 @@ impl Face {
                 w0 += step0;
                 w1 += step1;
                 let u2 = 1.0 - u0 - u1;
-                if alpha.is_some_and(|(_, blended)| blended) {
-                    // Evaluate the same directed edge on both triangles. An
-                    // incremental barycentric weight can drift to either side
-                    // of zero, squaring transmission or leaving a small hole.
+                // Re-evaluate coverage along edges. An incremental weight can
+                // drift to either side of zero, opening a pinhole in a solid
+                // sheet or counting a blended triangle twice. Away from the
+                // edge, keep the incremental test.
+                const EDGE: f32 = 0.0005;
+                if u0 < -EDGE || u1 < -EDGE || u2 < -EDGE {
+                    continue;
+                }
+                if u0 < EDGE || u1 < EDGE || u2 < EDGE {
                     let centre = Vec2::new(x as f32 + 0.5, py);
                     let inside = |p: Vec3, q: Vec3| {
                         let edge = (p.truncate() - centre).perp_dot(q.truncate() - centre);
@@ -286,8 +291,6 @@ impl Face {
                     if !(inside(a, b) && inside(b, c) && inside(c, a)) {
                         continue;
                     }
-                } else if u0 < 0.0 || u1 < 0.0 || u2 < 0.0 {
-                    continue;
                 }
                 let inverse = u0 * wa + u1 * wb + u2 * wc;
                 if inverse <= 0.0 {

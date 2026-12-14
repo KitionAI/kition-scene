@@ -93,3 +93,18 @@ fn a_cube_boundary_cannot_let_light_through_the_middle_of_a_shadow() {
         }
     }
 }
+
+#[test]
+fn a_wide_straight_edge_has_no_double_steps() {
+    // One texel on this receiver spans just over 36 mm. Across a wide
+    // penumbra, two filter samples must not cross the edge in lockstep.
+    let map = card(LightKind::Point, 1.5, 0.8, None);
+    let mut largest = 0.0_f32;
+    for millimetres in 480..1480 {
+        let x = millimetres as f32 * 0.001;
+        let change = visible(&map, x + 0.036) - visible(&map, x);
+        assert!(change >= -1e-5, "at {x}, visibility fell by {}", -change);
+        largest = largest.max(change);
+    }
+    assert!(largest > 0.05 && largest < 0.12, "largest step was {largest}");
+}

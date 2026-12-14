@@ -1,0 +1,29 @@
+# Local lights in fast camera renders
+
+A point or spot light uses `radius` in metres. An area light uses the same
+field for its side length in metres, before the object's local X and Y scales.
+The light shines along local −Z. Turning a long area light about this axis
+turns the highlight on polished metal. The parent transform also affects
+the area light's shape. With fixed power a broader light spreads the
+highlight and reduces its peak without changing the material.
+
+Fast camera renders estimate the angular extent of the emitter. The two
+axes of a rectangle project onto the plane perpendicular to the half vector
+between the eye and the light. The projected spread broadens the material's
+specular lobe separately along the two axes. A sphere broadens it equally
+in every direction. Diffuse falloff and the spotlight cone still use the
+light centre. A zero radius keeps the centre highlight.
+
+Local shadow maps estimate blocker depth near each receiver. The filter
+is narrow at contact and widens with the separation between caster and
+receiver. It interpolates coverage after comparing depths at each texel,
+including the slope of the receiving surface. Overlapping cube faces keep
+the filter on the map at seams. A shared edge of two translucent triangles
+attenuates the light once.
+
+The estimate uses a fixed pattern and a radius of at most 16 shadow texels.
+For shadows a rectangular light uses a square of equal world area. Fine
+blockers can fall between samples. Use tracing when the exact shape of a
+reflected light or its occlusion matters. Sun lights and the interactive
+material viewport retain their existing filters. The fast camera model
+applies to stills, animation and the linear input to compositing.

@@ -118,6 +118,13 @@ false) of an object, `power` and `color` of a light, `lens` of a camera, and `ba
 material (its `id` is the material's). Every other command of the catalogue is the person's: a step
 naming one is refused with the command to use.
 
+For a strip reflection, use `light.add` with `{"lightKind":"area","radius":1,
+"scale":[3,0.25,1],"location":[0,0,4]}`. The light faces local −Z and measures
+3 m by 0.25 m. Turn it about local Z to turn the highlight. Use `light.set`
+with its `id` and `radius` to change the unscaled side length. For point and
+spot lights `radius` is the sphere radius. Check the result in a fast camera
+export. In this render, lifting a part from a surface softens its shadow.
+
 ## Previews
 
 `scene_inspect` with `preview: true` draws the scene without changing it. `target` says what:

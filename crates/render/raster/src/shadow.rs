@@ -8,6 +8,8 @@
 //! surface's depth and the share of light every such surface lets through ((1 − alpha) each),
 //! which dims what lies behind it.
 
+mod penumbra;
+
 use std::sync::Arc;
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
@@ -69,6 +71,8 @@ pub struct ShadowMap {
     centre: Option<Vec3>,
     /// The light's radius in texels at one metre, for the filter width.
     softness: f32,
+    /// Local emitter radius in world space for camera renders.
+    source_radius: f32,
     /// Filter taps per side (2 in the viewport, 4 in renders).
     taps: u32,
 }
@@ -269,7 +273,20 @@ impl Face {
                 w0 += step0;
                 w1 += step1;
                 let u2 = 1.0 - u0 - u1;
-                if u0 < 0.0 || u1 < 0.0 || u2 < 0.0 {
+                if alpha.is_some_and(|(_, blended)| blended) {
+                    // Evaluate the same directed edge on both triangles. An
+                    // incremental barycentric weight can drift to either side
+                    // of zero, squaring transmission or leaving a small hole.
+                    let centre = Vec2::new(x as f32 + 0.5, py);
+                    let inside = |p: Vec3, q: Vec3| {
+                        let edge = (p.truncate() - centre).perp_dot(q.truncate() - centre);
+                        let positive = if edge == 0.0 { p.y < q.y || (p.y == q.y && p.x > q.x) } else { edge > 0.0 };
+                        positive == (area > 0.0)
+                    };
+                    if !(inside(a, b) && inside(b, c) && inside(c, a)) {
+                        continue;
+                    }
+                } else if u0 < 0.0 || u1 < 0.0 || u2 < 0.0 {
                     continue;
                 }
                 let inverse = u0 * wa + u1 * wb + u2 * wc;
@@ -282,6 +299,9 @@ impl Face {
                     // Texture coordinates over w are linear across the picture too.
                     let uv = uvs.map(|[ta, tb, tc]| (ta * (u0 * wa) + tb * (u1 * wb) + tc * (u2 * wc)) / inverse);
                     let opacity = opacity(uv);
+                    if opacity <= 0.0 {
+                        continue;
+                    }
                     if blended {
                         if let Some(near) = self.near.get_mut(slot) {
                             *near = near.min(depth);
@@ -289,9 +309,6 @@ impl Face {
                         if let Some(pass) = self.pass.get_mut(slot) {
                             *pass *= 1.0 - opacity;
                         }
-                        continue;
-                    }
-                    if opacity <= 0.0 {
                         continue;
                     }
                 }
@@ -306,7 +323,7 @@ impl Face {
 
     /// The share of a point's filter footprint that the light reaches, or `None` when the point
     /// is outside this face.
-    fn visibility(&self, point: Vec3, normal: Vec3, to_light: Vec3, softness: f32, taps: u32) -> Option<f32> {
+    fn visibility(&self, point: Vec3, normal: Vec3, to_light: Vec3, map: &ShadowMap) -> Option<f32> {
         let depth = self.depth_row.dot(point.extend(1.0));
         if depth <= 0.0 {
             return None;
@@ -316,7 +333,8 @@ impl Face {
         let cosine = normal.dot(to_light).clamp(0.05, 1.0);
         let slope = (1.0 - cosine * cosine).sqrt() / cosine;
         // Move the point off its surface, then allow for the texel's slope across it.
-        let shift = normal * texel * 1.5;
+        // The local-light filter compares against the receiver plane itself.
+        let shift = if map.source_radius > 0.0 { Vec3::ZERO } else { normal * texel * 1.5 };
         let clip = self.view_projection * (point + shift).extend(1.0);
         if clip.w <= 0.0 {
             return None;
@@ -327,7 +345,12 @@ impl Face {
         }
         let size = self.size as f32;
         let (sx, sy) = ((ndc.x + 1.0) * 0.5 * size, (1.0 - ndc.y) * 0.5 * size);
-        let reference = depth + self.depth_row.truncate().dot(shift) - texel * (1.0 + 2.0 * slope.min(8.0));
+        let shifted = depth + self.depth_row.truncate().dot(shift);
+        if map.source_radius > 0.0 {
+            return Some(self.penumbra(Vec2::new(sx, sy), normal, shifted, map.source_radius));
+        }
+        let (softness, taps) = (map.softness, map.taps);
+        let reference = shifted - texel * (1.0 + 2.0 * slope.min(8.0));
         // Percentage-closer filtering on a `taps` × `taps` grid, spaced by the softness.
         let spread = if self.orthographic { softness } else { softness / depth.max(0.1) }.clamp(0.75, 6.0);
         let middle = (taps as f32 - 1.0) / 2.0;
@@ -466,16 +489,35 @@ impl ShadowMap {
             return None;
         }
         let plan = ShadowPlan::new(kind, position, direction, spot_size, radius, bounds, size, taps)?;
+        // Two-tap maps are the material viewport, whose filter matches the GPU.
+        let source_radius = if plan.taps >= 4 && radius.is_finite() {
+            match kind {
+                LightKind::Sun => 0.0,
+                LightKind::Area => radius * 0.5,
+                LightKind::Point | LightKind::Spot => radius,
+            }
+        } else {
+            0.0
+        };
         let faces = plan
             .faces
             .iter()
             .map(|face| {
-                let mut drawn = Face::new(face.view, face.projection, face.size, face.orthographic, face.texel);
+                // Overlap cube faces so the whole filter footprint sees actual
+                // geometry at a seam. Keep the allocation per face unchanged.
+                let mut projection = face.projection;
+                let mut texel = face.texel;
+                if source_radius > 0.0 && plan.centre.is_some() {
+                    let scale = 1.0 - 2.0 * (penumbra::LIMIT + 2.0) / face.size as f32;
+                    projection = Mat4::from_scale(Vec3::new(scale, scale, 1.0)) * projection;
+                    texel /= scale;
+                }
+                let mut drawn = Face::new(face.view, projection, face.size, face.orthographic, texel);
                 drawn.draw(casters, alphas);
                 drawn
             })
             .collect();
-        Some(Self { faces, centre: plan.centre, softness: plan.softness, taps: plan.taps })
+        Some(Self { faces, centre: plan.centre, softness: plan.softness, taps: plan.taps, source_radius })
     }
 
     /// How much of the light reaches `point` (0 in full shadow, 1 fully lit).
@@ -495,9 +537,9 @@ impl ShadowMap {
                 } else {
                     5
                 };
-                self.faces.get(index).and_then(|face| face.visibility(point, normal, to_light, self.softness, self.taps)).unwrap_or(1.0)
+                self.faces.get(index).and_then(|face| face.visibility(point, normal, to_light, self)).unwrap_or(1.0)
             }
-            None => self.faces.first().and_then(|face| face.visibility(point, normal, to_light, self.softness, self.taps)).unwrap_or(1.0),
+            None => self.faces.first().and_then(|face| face.visibility(point, normal, to_light, self)).unwrap_or(1.0),
         }
     }
 }

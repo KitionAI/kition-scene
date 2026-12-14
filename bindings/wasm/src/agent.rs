@@ -632,7 +632,7 @@ fn light_add_schema() -> Value {
         ("lightKind", s::choice("Which light (point)", &["point", "sun", "spot", "area"])),
         ("color", s::color("Colour")),
         ("power", s::quantity("Watts (W/m² for a sun)", "W")),
-        ("radius", s::quantity("Soft shadow radius in metres", "m")),
+        ("radius", s::quantity(crate::commands::LIGHT_SIZE, "m")),
         ("spotSize", s::quantity("Spot cone angle in degrees", "deg")),
     ];
     placement(&mut fields);

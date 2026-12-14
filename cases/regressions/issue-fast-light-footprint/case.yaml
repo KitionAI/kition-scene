@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-fast-light-footprint
+feature: scene.render.finite-lights
+intent: >-
+  Rotating a long area light rotates its highlight on polished metal. Enlarging
+  a point or spot light widens its highlight at fixed power even with shadows off.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/finite_lights.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: finite_lights }
+  - cargo-test: { package: kition-scene-kit, test: light_footprint }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-13"

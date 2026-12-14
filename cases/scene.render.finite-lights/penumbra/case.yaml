@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.finite-lights/penumbra
+feature: scene.render.finite-lights
+intent: >-
+  Holding a local light and projected outline fixed, the shadow edge softens as
+  the blocker moves away from the receiver. Clear, opaque and partially transmitting
+  casters retain the correct visibility, and a tilted plane stays lit.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/penumbra.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: penumbra }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-13"

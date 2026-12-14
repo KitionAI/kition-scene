@@ -35,6 +35,8 @@ pub(crate) enum Needs {
     Rendered,
 }
 
+pub(crate) const LIGHT_SIZE: &str = "Point or spot radius in metres, or area side length in metres before local X and Y scaling";
+
 pub(crate) struct Spec {
     id: &'static str,
     title: &'static str,
@@ -532,7 +534,7 @@ static SPECS: &[Spec] = &[
             ("lightKind", s::choice("Which light it is (the object's own kind is `light`)", &["point", "sun", "spot", "area"])),
             ("color", s::color("Colour")),
             ("power", s::number("Watts (W/m² for a sun)")),
-            ("radius", s::quantity("Soft shadow radius in metres", "m")),
+            ("radius", s::quantity(LIGHT_SIZE, "m")),
             ("spotSize", s::quantity("Spot cone angle in degrees", "deg")),
         ])
     }),

@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-cube-shadow-seam
+feature: scene.render.finite-lights
+intent: >-
+  A tile casts a continuous shadow across the boundary between two cube faces.
+  Two triangles sharing an edge in a translucent sheet attenuate the light once.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/penumbra.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: penumbra, filter: a_cube_boundary }
+  - cargo-test: { package: kition-scene-raster, test: penumbra, filter: a_shared_triangle_edge }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-13"

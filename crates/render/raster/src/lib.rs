@@ -8,6 +8,7 @@ pub mod ao;
 pub mod cache;
 mod dof;
 pub mod draw;
+mod emitter;
 pub mod environment;
 pub mod label;
 pub mod peers;
@@ -286,7 +287,7 @@ pub fn render_viewport_picture(
         }
     }
     let wires = viewport_meshes(scene, overlays, cache);
-    let mut lights = Lights::of(scene);
+    let mut lights = Lights::of(scene, false);
     if shading == Shading::Material {
         lights.cast_shadows(scene, &wires, VIEWPORT_SHADOW_SIZE, VIEWPORT_SHADOW_TAPS, false, cache);
         lights.environment = cache.environment(scene);
@@ -515,7 +516,7 @@ pub fn viewport_mesh(scene: &Scene, object: &kition_scene_model::Object, overlay
 /// The shadow maps the material viewport gives its lights (in the scene's order of visible
 /// lights), as plans: the GPU viewport draws them itself.
 pub fn viewport_shadow_plans(scene: &Scene, casters: &[(Id, Arc<Prepared>, Mat4)]) -> Vec<Option<shadow::ShadowPlan>> {
-    let lights = Lights::of(scene);
+    let lights = Lights::of(scene, false);
     if casters.is_empty() {
         return lights.lights.iter().map(|_| None).collect();
     }
@@ -594,7 +595,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
         let Some(prepared) = cache.get(scene, object, false) else { continue };
         meshes.push((object, prepared, world));
     }
-    let mut lights = Lights::of(scene);
+    let mut lights = Lights::of(scene, true);
     lights.environment = cache.environment(scene);
     let casters: Vec<(Id, Arc<Prepared>, Mat4)> = meshes.iter().map(|(object, prepared, world)| (object.id, Arc::clone(prepared), *world)).collect();
     if options.shadows {
@@ -1216,6 +1217,7 @@ struct LightInfo {
     power: Vec3,
     spot_size: f32,
     radius: f32,
+    emitter: emitter::Emitter,
     shadow: Option<Arc<shadow::ShadowMap>>,
 }
 
@@ -1227,18 +1229,21 @@ struct Lights {
 }
 
 impl Lights {
-    fn of(scene: &Scene) -> Self {
+    fn of(scene: &Scene, camera: bool) -> Self {
         let mut lights = Vec::new();
         for object in scene.objects.iter().filter(|object| !object.hidden) {
             let ObjectData::Light(light) = &object.data else { continue };
             let Ok(world) = scene.world_matrix(object.id) else { continue };
+            // Material views share the centre-light model with the GPU viewport.
+            let emitter = if camera { emitter::Emitter::new(light.kind, light.radius, world) } else { emitter::Emitter::Centre };
             lights.push(LightInfo {
                 kind: light.kind,
                 position: world.transform_point3(Vec3::ZERO),
                 direction: world.transform_vector3(Vec3::NEG_Z).normalize_or_zero(),
                 power: light.color * light.power,
                 spot_size: light.spot_size.to_radians(),
-                radius: light.radius,
+                radius: emitter.shadow_size(light.radius),
+                emitter,
                 shadow: None,
             });
         }
@@ -1388,8 +1393,8 @@ impl Lights {
             if light.power == Vec3::ZERO {
                 continue;
             }
-            let (to_light, irradiance) = match light.kind {
-                LightKind::Sun => (-light.direction, light.power / std::f32::consts::PI),
+            let (to_light, irradiance, distance_squared) = match light.kind {
+                LightKind::Sun => (-light.direction, light.power / std::f32::consts::PI, 0.0),
                 kind => {
                     let offset = light.position - fragment.position;
                     let distance_squared = offset.length_squared().max(1e-4);
@@ -1403,15 +1408,14 @@ impl Lights {
                     if kind == LightKind::Area {
                         strength *= (-to_light).dot(light.direction).max(0.0);
                     }
-                    (to_light, strength)
+                    (to_light, strength, distance_squared)
                 }
             };
             let lambert = normal.dot(to_light).max(0.0);
             if lambert <= 0.0 {
                 continue;
             }
-            let half = (to_light + to_eye).normalize_or_zero();
-            let gloss = normal.dot(half).max(0.0).powf(shininess) * (shininess + 8.0) / (8.0 * std::f32::consts::PI);
+            let gloss = light.emitter.gloss(normal, to_light + to_eye, distance_squared, shininess);
             terms.lights.push((index, (diffuse_color + specular_color * gloss) * irradiance * lambert, to_light));
         }
     }

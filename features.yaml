@@ -183,7 +183,7 @@ features:
     priority: P0
     status: has
     requirements: [AX13]
-    cases: [scene.agent.recover/inside-out, regressions/issue-unknown-params]
+    cases: [scene.agent.recover/inside-out, regressions/issue-unknown-params, regressions/issue-required-points]
     since: "2026-11-17"
   - id: scene.agent.conversation
     title: An agent builds a modifier stack over a conversation

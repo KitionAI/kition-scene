@@ -1332,6 +1332,11 @@ fn reference(kind: Kind, node: &Value) -> Value {
     if null {
         put(&mut typed, "x-null", json!(true));
     }
+    // A choice between an id and coordinates changes the spelling of a
+    // target, but the command still needs the target itself.
+    if node.get("required").and_then(Value::as_bool) == Some(true) {
+        put(&mut typed, "required", json!(true));
+    }
     put(&mut typed, kition_kit::schema::TYPES_KEYWORD, json!([kind.type_name()]));
     typed
 }
@@ -1428,7 +1433,8 @@ fn build_schema(doc: &SceneDocument, kept: &Kept) -> Value {
                 out.insert(key.clone(), reference);
             }
             (_, _) if editor_color(&node) => {
-                out.insert(key.clone(), color_schema(&description(&node)));
+                let text = description(&node);
+                out.insert(key.clone(), color_schema(text.trim_end_matches(" (#rrggbb or linear [r, g, b])")));
             }
             (_, _) => {
                 let mut node = node;
@@ -1460,6 +1466,10 @@ fn build_schema(doc: &SceneDocument, kept: &Kept) -> Value {
     if let Some(when) = kept.when
         && let Some(node) = out.get_mut(when)
     {
+        // Only the interactive editor can fall back to a frame from its view.
+        let text = description(node);
+        let text = text.trim_end_matches(" (the current frame)").trim_end_matches(" (the scene's first frame)");
+        put(node, "description", json!(text));
         put(node, "required", json!(true));
         put(node, "type", json!("integer"));
         put(node, "unit", json!("frame"));

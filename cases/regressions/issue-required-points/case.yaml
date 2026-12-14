@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-required-points
+feature: scene.agent.recover
+intent: >-
+  An agent can tell which targets must be supplied to studio lighting and object
+  animations even when a target can be either coordinates or a typed object id.
+  Omitting one fails before any scene change.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/required_points.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: required_points }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-14"

@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-live-open-status
+feature: scene.live-editing
+intent: >-
+  The development host keeps the open document and editor visible when the viewport
+  reports its first revision or a deletion notice arrives. Opening another file
+  replaces the previous document name.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: web/tests/live-editing.mjs, license: Apache-2.0 }
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/live-editing.mjs, webkit] }
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+since: "2026-12-15"
+timeout_s: 300
+requires: [webkit]

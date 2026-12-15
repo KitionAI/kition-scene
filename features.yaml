@@ -809,5 +809,5 @@ features:
     priority: P0
     status: has
     paths: [bindings/wasm/src/collaboration.rs, bindings/wasm/src/text_anchor.rs, bindings/wasm/tests/live_editing.rs, web/src/sceneLeases.ts, web/src/SceneOverlay.tsx, web/tests/live-editing.mjs]
-    cases: [scene.live-editing/engines, scene.live-editing/editor]
+    cases: [scene.live-editing/engines, scene.live-editing/editor, regressions/issue-live-open-status]
     since: "2026-12-02"

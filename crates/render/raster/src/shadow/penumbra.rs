@@ -113,7 +113,7 @@ impl Face {
         let columns = x.start / TILE..x.end.div_ceil(TILE);
         if let Some(rows) = self.tile_rows.get_mut(y.start / TILE..y.end.div_ceil(TILE)) {
             for row in rows {
-                row.start = if row.is_empty() { columns.start } else { row.start.min(columns.start) };
+                row.start = if Range::is_empty(row) { columns.start } else { row.start.min(columns.start) };
                 row.end = row.end.max(columns.end);
             }
         }

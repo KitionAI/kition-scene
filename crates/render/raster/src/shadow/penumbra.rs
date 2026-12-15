@@ -11,7 +11,7 @@ use super::Face;
 // A fixed pattern in light space avoids frame-to-frame sampling noise. Keep
 // the search and the final filter bounded even when a caster touches the lamp.
 pub(super) const LIMIT: f32 = 16.0;
-const TILE: usize = LIMIT as usize;
+pub(super) const TILE: usize = LIMIT as usize;
 const OUTER: [Vec2; 8] = [
     Vec2::new(0.88, 0.0),
     Vec2::new(-0.88, 0.0),
@@ -56,6 +56,7 @@ struct Receiver<'a> {
     depth: f32,
     reference: f32,
     gradient: Vec2,
+    partial: bool,
 }
 
 /// One tile plus its eight neighbours contains the entire search and filter
@@ -66,10 +67,11 @@ pub(super) struct Footprint {
     nearest: f32,
     position: Vec2,
     opaque_max: f32,
+    partial: bool,
 }
 
 impl Footprint {
-    const EMPTY: Self = Self { nearest: f32::INFINITY, position: Vec2::ZERO, opaque_max: 0.0 };
+    const EMPTY: Self = Self { nearest: f32::INFINITY, position: Vec2::ZERO, opaque_max: 0.0, partial: false };
 
     fn include(&mut self, nearest: f32, position: Vec2, opaque_max: f32) {
         if nearest < self.nearest {
@@ -153,6 +155,12 @@ impl Face {
                 }
             }
         }
+        for (index, depth, position) in self.coverage.bounds() {
+            if let Some(tile) = tiles.get_mut(index) {
+                tile.include(depth, position, 0.0);
+                tile.partial = true;
+            }
+        }
         self.footprints.reserve(tiles.len());
         for y in 0..stride {
             for x in 0..stride {
@@ -162,6 +170,7 @@ impl Face {
                     let Some(neighbours) = tiles.get(start + x.saturating_sub(1)..start + (x + 2).min(stride)) else { return };
                     for tile in neighbours {
                         area.include(tile.nearest, tile.position, tile.opaque_max);
+                        area.partial |= tile.partial;
                     }
                 }
                 // Outside a map is lit. This also covers a partial last tile.
@@ -174,7 +183,8 @@ impl Face {
     }
 
     pub(super) fn sun_disc(&self, position: Vec2, reference: f32, spread: f32, phase: Option<usize>) -> f32 {
-        let receiver = Receiver { face: self, centre: position - Vec2::splat(0.5), depth: reference, reference, gradient: Vec2::ZERO };
+        let receiver =
+            Receiver { face: self, partial: false, centre: position - Vec2::splat(0.5), depth: reference, reference, gradient: Vec2::ZERO };
         1.0 - receiver.disc(spread, phase)
     }
 
@@ -186,7 +196,14 @@ impl Face {
         // Inverse depth of the receiving plane is affine in map coordinates.
         // Compare each tap at its own depth so slopes do not darken themselves.
         let gradient = if denominator.abs() > 1e-5 { projected_normal * (self.texel / denominator) } else { Vec2::ZERO };
-        let receiver = Receiver { face: self, centre: position - Vec2::splat(0.5), depth, reference: depth * (1.0 - 0.5 * self.texel), gradient };
+        let receiver = Receiver {
+            face: self,
+            partial: false,
+            centre: position - Vec2::splat(0.5),
+            depth,
+            reference: depth * (1.0 - 0.5 * self.texel),
+            gradient,
+        };
         let extent = radius / (self.texel * depth).max(1e-6);
         receiver.visibility(extent, phase)
     }
@@ -212,12 +229,14 @@ impl Receiver<'_> {
         {
             return (1.0, z * factor);
         }
-        if let Some(&z) = self.face.near.get(slot)
+        let base = if let Some(&z) = self.face.near.get(slot)
             && z * factor < self.reference
         {
-            return (1.0 - self.face.pass.get(slot).copied().unwrap_or(1.0), z * factor);
-        }
-        (0.0, 0.0)
+            (1.0 - self.face.pass.get(slot).copied().unwrap_or(1.0), z * factor)
+        } else {
+            (0.0, 0.0)
+        };
+        if self.partial { self.face.coverage.blocker(x as usize, y as usize, factor, self.gradient, self.reference, base) } else { base }
     }
 
     // Share the bounds and receiving plane calculation across the four
@@ -250,7 +269,8 @@ impl Receiver<'_> {
         let corner = position.floor();
         let t = position - corner;
         let (x, y) = (corner.x as i32, corner.y as i32);
-        if self.face.near.is_empty()
+        if !self.partial
+            && self.face.near.is_empty()
             && let Some(blocked) = self.opaque_quad(corner, x, y, t)
         {
             return blocked;
@@ -280,7 +300,7 @@ impl Receiver<'_> {
         blocked / taps.len() as f32
     }
 
-    fn visibility(&self, extent: f32, phase: Option<usize>) -> f32 {
+    fn visibility(mut self, extent: f32, phase: Option<usize>) -> f32 {
         let mut sum = 0.0;
         let mut weight = 0.0;
         let search = extent.clamp(1.0, LIMIT);
@@ -290,6 +310,7 @@ impl Receiver<'_> {
         let tile = (origin.y as usize).min(last) / TILE * stride + (origin.x as usize).min(last) / TILE;
         let area = self.face.footprints.get(tile);
         if let Some(area) = area {
+            self.partial = area.partial;
             // Bound the plane correction over the full footprint before
             // skipping comparisons. A steep receiver may cross the light plane.
             let slope = LIMIT * (self.gradient.x.abs() + self.gradient.y.abs());
@@ -338,7 +359,7 @@ impl Receiver<'_> {
                 let delta = offset * spread;
                 let distance = (delta.abs().max_element() - 1.0).max(0.0);
                 let limit = self.depth * extent / (extent + distance).max(1e-6);
-                let tap = Self { reference: self.reference.min(limit), ..*self };
+                let tap = Self { reference: self.reference.min(limit), ..self };
                 tap.filtered(self.centre + delta)
             })
         };

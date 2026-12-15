@@ -31,6 +31,20 @@ a candidate filter width. Each comparison still checks actual coverage
 and transmission. A nearby surface can only block taps within reach of
 its own shadow, so an elevated strip cannot stretch a contact shadow.
 
+For a narrow mesh the camera can integrate the area of the projected
+triangles within each texel. This keeps a wire casting between texel centres
+without thickening it. The material is sampled at the covered area's
+centroid. Adjacent triangles add their areas. Different objects keep
+separate depth tests, with fractional transmission combined as independent
+layers. A closed wire with uniform alpha transmits through both sides.
+
+The area calculation covers meshes up to 1.75 texels wide along their
+minor axis, fully in front of the near plane. It uses sparse storage in
+the affected tiles. Once the number of partial layers reaches one eighth
+of a face's texel count, additional meshes use ordinary samples. A closed
+mesh with blended texture alpha also uses ordinary samples to preserve
+independent entry and exit opacity.
+
 For camera renders the filter compares depths at 32 positions on a disc.
 At two or four samples per axis, each group of four neighbouring subpixels
 shares the pattern. Each visits eight positions, including on a reflected
@@ -39,8 +53,8 @@ positions stay fixed in light space across frames. A sun uses a fixed
 filter width with the same continuous coverage interpolation.
 
 The estimate uses a fixed pattern and a radius of at most 16 shadow texels.
-For shadows a rectangular light uses a square of equal world area. A wire
-narrower than a shadow texel can still disappear. Use tracing when the exact shape of a
-reflected light or its occlusion matters. The interactive
+For shadows a rectangular light uses a square of equal world area. A thin
+part of a wider mesh can still fall between samples. Use tracing when
+the exact shape of a reflected light or its occlusion matters. The interactive
 material viewport keeps its two-by-two filter. The fast camera model
 applies to stills, animation and the linear input to compositing.

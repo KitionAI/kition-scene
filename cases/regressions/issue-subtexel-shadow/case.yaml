@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-subtexel-shadow
+feature: scene.render.finite-lights
+intent: >-
+  A wire narrower than a shadow texel keeps casting as it moves between texel
+  centres. Across a flat receiver, its integrated shadow follows the projected
+  width and material opacity. A second wire must respect receiver depth.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/subtexel.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: subtexel }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-15"

@@ -9,6 +9,7 @@
 //! which dims what lies behind it.
 
 mod clip;
+mod coverage;
 mod penumbra;
 
 use std::sync::Arc;
@@ -56,6 +57,7 @@ struct Face {
     depth: Vec<f32>,
     /// Conservative depth bounds around each group of local-light texels.
     footprints: Vec<penumbra::Footprint>,
+    coverage: coverage::Coverage,
     /// Tile columns reached by triangle bounds in each row of tiles, only while drawing.
     tile_rows: Vec<std::ops::Range<usize>>,
     /// The nearest surface with blended alpha per texel, and the share of light all of them let
@@ -181,6 +183,7 @@ impl Face {
             size,
             depth: Vec::new(),
             footprints: Vec::new(),
+            coverage: coverage::Coverage::default(),
             tile_rows: Vec::new(),
             near: Vec::new(),
             pass: Vec::new(),
@@ -204,20 +207,25 @@ impl Face {
             }
             let alpha = alphas.get(index).and_then(Option::as_ref);
             let blended = alpha.is_some_and(|alpha| alpha.cutoff.is_none());
-            if blended && self.near.is_empty() {
+            let clips: Vec<Vec4> = prepared.mesh.positions.iter().map(|point| matrix * point.extend(1.0)).collect();
+            // A closed texture can have different opacity on entry and exit.
+            // Keep its two independent texture samples on the regular path.
+            let textured_shell = prepared.closed && blended && alpha.is_some_and(|a| a.texture.is_some());
+            let narrow = !self.tile_rows.is_empty() && !textured_shell && self.coverage.narrow(&clips, self.size as usize);
+            if blended && !narrow && self.near.is_empty() {
                 self.near = vec![f32::INFINITY; self.depth.len()];
                 self.pass = vec![1.0; self.depth.len()];
             }
             let eye = self.view * *world;
-            let clips: Vec<Vec4> = prepared.mesh.positions.iter().map(|point| matrix * point.extend(1.0)).collect();
             let depths: Vec<f32> = prepared.mesh.positions.iter().map(|point| -eye.transform_point3(*point).z).collect();
             let eyes: Vec<Vec3> =
                 if prepared.closed { prepared.mesh.positions.iter().map(|point| eye.transform_point3(*point)).collect() } else { Vec::new() };
             // A mirroring transform turns the windings over.
             let mirrored = world.determinant() < 0.0;
             for (number, (triangle, _)) in prepared.triangles.iter().enumerate() {
-                // Blended surfaces dim the light on both sides: every face counts.
-                if prepared.closed && !blended {
+                // On a narrow closed caster with uniform alpha we can account
+                // for both crossings at the exit without counting area twice.
+                if prepared.closed && (!blended || narrow) {
                     let (Some(pa), Some(pb), Some(pc)) =
                         (eyes.get(triangle[0] as usize), eyes.get(triangle[1] as usize), eyes.get(triangle[2] as usize))
                     else {
@@ -237,7 +245,9 @@ impl Face {
                 let (Some(a), Some(b), Some(c)) = (corner(triangle[0]), corner(triangle[1]), corner(triangle[2])) else { continue };
                 let uvs = prepared.triangle_uvs.get(number).copied();
                 let vertices = [a, b, c];
-                if !self.orthographic && vertices.iter().any(|v| v.0.z < 0.0) {
+                if narrow {
+                    self.coverage.draw(self.size as usize, index, vertices.map(|v| v.0), uvs, alpha, prepared.closed && blended);
+                } else if !self.orthographic && vertices.iter().any(|v| v.0.z < 0.0) {
                     if vertices.iter().any(|v| v.0.z >= 0.0) {
                         self.clipped(vertices, uvs, alpha);
                     }

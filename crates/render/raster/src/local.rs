@@ -1,7 +1,8 @@
-//! Nearby reflections for the fast camera's polished and satin metals.
+//! Nearby specular and diffuse reflections for the fast camera.
 //! The secondary surface uses the same lights, textures and shadow maps as the
 //! image. Its own reflections stop at the world, bounding work per sample.
 
+mod bounce;
 mod satin;
 
 use std::sync::{Arc, Weak};
@@ -61,7 +62,8 @@ pub(super) struct Reflections {
     geometry: Arc<Geometry>,
     sources: Vec<Source>,
     terms: Terms,
-    pub(super) filter: satin::Filter,
+    filter: satin::Filter,
+    diffuse: Option<bounce::Bounce>,
 }
 
 impl Reflections {
@@ -71,6 +73,7 @@ impl Reflections {
         cache: &mut MeshCache,
         projector: &Projector,
         samples: u32,
+        bounce_distance: Option<f32>,
     ) -> Option<Self> {
         let previous = cache.reflections.take();
         let reflective = meshes.iter().any(|(object, _, _)| {
@@ -79,7 +82,8 @@ impl Reflections {
                 .and_then(|id| scene.material(id).ok())
                 .is_some_and(|m| m.metallic > MIN_METAL && (m.roughness < MAX_ROUGHNESS || m.metallic_roughness_texture.is_some()))
         });
-        if !reflective {
+        let diffuse = bounce_distance.and_then(|distance| bounce::Bounce::new(projector, samples, distance));
+        if !reflective && diffuse.is_none() {
             return None;
         }
         let count = meshes.iter().try_fold(0usize, |total, (_, mesh, _)| total.checked_add(mesh.triangles.len()))?;
@@ -106,7 +110,21 @@ impl Reflections {
             None => Arc::new(Geometry::build(layout, &sources, count)?),
         };
         cache.reflections = Some(Arc::clone(&geometry));
-        Some(Self { geometry, sources, terms: Terms::default(), filter: satin::Filter::new(projector, samples) })
+        Some(Self { geometry, sources, terms: Terms::default(), filter: satin::Filter::new(projector, samples), diffuse })
+    }
+
+    pub(super) fn begin(&mut self, surface: &Surface) {
+        self.filter.begin(surface);
+        if let Some(bounce) = &mut self.diffuse {
+            bounce.filter.begin_diffuse(surface);
+        }
+    }
+
+    pub(super) fn finish(&mut self, canvas: &mut crate::Canvas) {
+        self.filter.finish(canvas, true);
+        if let Some(bounce) = &mut self.diffuse {
+            bounce.filter.finish(canvas, false);
+        }
     }
 
     /// Replace part of the incoming world radiance before applying Fresnel.
@@ -130,25 +148,12 @@ impl Reflections {
             return world;
         }
         let mut incident = world;
-        let position = primary.position;
-        let bias = position.abs().max_element().max(1.0) * 2.0e-6;
+        let (position, direction) = self.filter.ray(primary, normal, direction);
+        let bias = origin_bias(position);
         let origin = position + normal * bias;
-        let mut near = bias;
-        // A clipped texel does not block the next surface. Limit the work of
-        // repeatedly crossing stacks of masked geometry.
-        for _ in 0..8 {
-            let Some(hit) = self.geometry.tree.intersect(origin, direction, near, f32::INFINITY, false) else { break };
-            let Some(&(source, triangle)) = self.geometry.indices.get(hit.triangle as usize) else { break };
-            let Some(source) = self.sources.get(source as usize) else { break };
-            let at = origin + direction * hit.distance;
-            let Some(fragment) = source.fragment(triangle as usize, hit, at, point.roughness) else { break };
-            // The reflected ray belongs to the same camera subpixel.
-            let fragment = Fragment { x: primary.x, y: primary.y, ..fragment };
-            let mut sample = source.surface.at(&fragment);
-            if source.surface.coverage(&sample, &fragment, origin) <= 0.001 {
-                near = hit.distance;
-                continue;
-            }
+        if let Some((fragment, mut sample, _)) =
+            self.geometry.nearest(&self.sources, primary, origin, direction, bias, f32::INFINITY, point.roughness)
+        {
             // The secondary gloss is seen through both finishes.
             sample.roughness = (sample.roughness.powi(2) + point.roughness.powi(2)).sqrt().min(1.0);
             lights.terms(scene, studio, origin, fragment, &sample, &mut self.terms, None);
@@ -162,11 +167,47 @@ impl Reflections {
             if local.is_finite() {
                 incident = world.lerp(local, strength);
             }
-            break;
         }
         // Include zero changes on a miss: a reflected silhouette spreads
         // into adjacent world samples, without changing the background.
         if self.filter.store(primary, normal, weight * (incident - world)) { world } else { incident }
+    }
+}
+
+fn origin_bias(position: Vec3) -> f32 {
+    position.abs().max_element().max(1.0) * 2.0e-6
+}
+
+impl Geometry {
+    fn nearest(
+        &self,
+        sources: &[Source],
+        primary: Fragment,
+        origin: Vec3,
+        direction: Vec3,
+        bias: f32,
+        far: f32,
+        roughness: f32,
+    ) -> Option<(Fragment, SurfacePoint, f32)> {
+        let mut near = bias;
+        // A clipped texel does not block the next surface. Limit the work of
+        // repeatedly crossing stacks of masked geometry.
+        for _ in 0..8 {
+            let hit = self.tree.intersect(origin, direction, near, far, false)?;
+            let &(source, triangle) = self.indices.get(hit.triangle as usize)?;
+            let source = sources.get(source as usize)?;
+            let at = origin + direction * hit.distance;
+            let fragment = source.fragment(triangle as usize, hit, at, roughness)?;
+            // The lighting sample belongs to the same camera subpixel.
+            let fragment = Fragment { x: primary.x, y: primary.y, ..fragment };
+            let sample = source.surface.at(&fragment);
+            if source.surface.coverage(&sample, &fragment, origin) <= 0.001 {
+                near = hit.distance;
+                continue;
+            }
+            return Some((fragment, sample, hit.distance));
+        }
+        None
     }
 }
 

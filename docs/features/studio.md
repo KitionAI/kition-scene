@@ -30,6 +30,11 @@ spread only the change in reflected light, before the display transform.
 They stop at the receiver boundary, gaps, creases and depth jumps. Direct
 highlights and markings keep their own edges. Broad reflections on a smooth
 patch can share a secondary ray among camera samples in one output pixel.
+For a perspective camera, a fixed four by four pattern spreads those rays
+over the pixel footprint on the tangent plane. It keeps the centres of
+moving highlights from following the first subpixel drawn. Grazing views
+keep the original ray. The resolved depth, object and face come from the
+same nearest primary sample.
 
 The filter estimates width at a representative distance. It is capped at
 16 output pixels per axis. It cannot spread a reflection whose sharp image
@@ -45,6 +50,28 @@ The camera retains one hierarchy of scene triangles in the mesh
 cache. It reuses it only when the ordered set of prepared meshes and their
 world transforms match. Materials, coverage and lighting are read afresh.
 The reflection filter retains no image data from earlier frames.
+
+## Diffuse light at contacts
+
+Light a coloured wall beside a pale floor. In fast camera renders with
+shadows and ambient occlusion, some of the light falling on the wall
+returns to the floor. Use `render.set` with `aoDistance` in metres to
+bound the search. Turning off `ao` or setting `aoStrength` to zero also
+removes this contact light. Unoccluded pixels receive no extra light.
+
+For uniform opaque receivers the camera traces two short rays at opposite
+azimuths, sharing the triangle hierarchy with metal reflections. The first
+covered surface contributes its diffuse colour under direct light and
+shadows. Emission, highlights and further bounces are excluded. A fixed
+sampling pattern, distance falloff and a four-pixel filter on the receiver
+keep the result local. Only visible regions identified by the depth-based
+occlusion pass receive light, but the hit may be outside the frame.
+
+This estimate is omitted above 4,194,304 output pixels, above 2,097,152
+affected pixels on one receiver or beyond the triangle budget. It uses no
+previous frames. For light travelling farther or through glass, trace the shot.
+
+## Edge coverage and shadows
 
 Adjacent triangles use a common rule for assigning samples on their shared
 edge, including on transparent surfaces. The same rule applies to the depth

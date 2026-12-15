@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.diffuse-bounce/nearby-light
+feature: scene.render.diffuse-bounce
+intent: >-
+  A lit wall returns its diffuse colour to the nearby floor. Black paint,
+  an intervening opaque surface, distance and turning off the light each
+  remove the return. The effect preserves the camera's primary passes.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/diffuse_bounce.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: diffuse_bounce }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-15"

@@ -575,8 +575,8 @@ pub fn render_camera_cached(scene: &Scene, options: &RenderOptions, cache: &mut 
     render_camera_light(scene, options, cache, false)
 }
 
-/// [`render_camera_cached`], keeping light brighter than white and the depth of each pixel (the
-/// nearest of its samples): the passes compositing reads. A plain render without
+/// [`render_camera_cached`], keeping light brighter than white and the depth, object and
+/// face of the nearest sample in each pixel. A plain render without
 /// depth of field applies the display transform before averaging the samples.
 pub fn render_camera_passes(scene: &Scene, options: &RenderOptions, cache: &mut MeshCache) -> Result<Canvas, String> {
     render_camera_light(scene, options, cache, true)
@@ -611,6 +611,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     let mut canvas = Canvas::new(big_width, big_height, sky);
     // Ambient occlusion needs the depth picture first: draw depth, estimate, then shade.
     let settings = scene.render.ambient_occlusion;
+    let mut bounce_distance = None;
     let occlusion = if options.ambient_occlusion && settings.enabled && !meshes.is_empty() {
         for (object, prepared, world) in &meshes {
             // Only what hides the world gives occlusion.
@@ -629,6 +630,10 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
         for factor in &mut occlusion.factor {
             *factor = settings.weaken(*factor);
         }
+        if options.shadows && occlusion.factor.iter().any(|&factor| factor < 1.0) && lights.lights.iter().any(|light| light.power.max_element() > 0.0)
+        {
+            bounce_distance = Some(radius);
+        }
         // The colour pass tests strictly nearer depths. Admit the winning sample
         // once and reject hidden surfaces before evaluating materials and shadows.
         for z in &mut canvas.depth {
@@ -642,7 +647,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     if let Some(environment) = &lights.environment {
         fill_environment(&mut canvas, &projector, environment);
     }
-    let mut reflections = local::Reflections::build(scene, &meshes, cache, &projector, samples);
+    let mut reflections = local::Reflections::build(scene, &meshes, cache, &projector, samples, bounce_distance);
     let mut terms = Terms::default();
     for (object, prepared, world) in order.into_iter().filter_map(|index| meshes.get(index)) {
         let surface = Surface::of(scene, object.material, &mut cache.textures);
@@ -651,17 +656,23 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
         let bent = surface.normal_texture.is_some();
         let mut local = if surface.see_through() { None } else { reflections.as_mut() };
         if let Some(rays) = local.as_deref_mut() {
-            rays.filter.begin(&surface);
+            rays.begin(&surface);
         }
         draw_mesh(&mut canvas, &projector, prepared, *world, object.id, false, bent, &mut |fragment, _face| {
             let ambient = occlusion.as_ref().map_or(1.0, |occlusion| occlusion.at(fragment.x, fragment.y, samples));
             let point = surface.at(&fragment);
-            lights.terms(scene, &studio, eye, surface.bend(fragment), &point, &mut terms, local.as_deref_mut().map(|rays| (rays, ambient)));
+            let shaded = surface.bend(fragment);
+            if ambient < 1.0
+                && let Some(rays) = local.as_deref_mut()
+            {
+                rays.bounce(&lights, eye, shaded, &point, ambient);
+            }
+            lights.terms(scene, &studio, eye, shaded, &point, &mut terms, local.as_deref_mut().map(|rays| (rays, ambient)));
             let [r, g, b] = lights.resolve(&terms, fragment, ambient);
             [r, g, b, surface.coverage(&point, &fragment, eye)]
         });
         if let Some(rays) = local {
-            rays.filter.finish(&mut canvas);
+            rays.finish(&mut canvas);
         }
     }
     let display = (!hdr).then_some(&scene.render.color_management);
@@ -1233,6 +1244,30 @@ struct LightInfo {
     shadow: Option<Arc<shadow::ShadowMap>>,
 }
 
+impl LightInfo {
+    /// Direction, irradiance and squared distance before surface and shadow terms.
+    fn incident(&self, position: Vec3) -> (Vec3, Vec3, f32) {
+        match self.kind {
+            LightKind::Sun => (-self.direction, self.power / std::f32::consts::PI, 0.0),
+            kind => {
+                let offset = self.position - position;
+                let distance_squared = offset.length_squared().max(1e-4);
+                let to_light = offset / distance_squared.sqrt();
+                let mut strength = self.power / (4.0 * std::f32::consts::PI * std::f32::consts::PI * distance_squared);
+                if kind == LightKind::Spot {
+                    let cosine = (-to_light).dot(self.direction);
+                    let edge = (self.spot_size / 2.0).cos();
+                    strength *= ((cosine - edge) / (1.0 - edge).max(1e-3)).clamp(0.0, 1.0);
+                }
+                if kind == LightKind::Area {
+                    strength *= (-to_light).dot(self.direction).max(0.0);
+                }
+                (to_light, strength, distance_squared)
+            }
+        }
+    }
+}
+
 /// The scene's lights, ready for shading.
 struct Lights {
     camera: bool,
@@ -1441,24 +1476,7 @@ impl Lights {
             if light.power == Vec3::ZERO {
                 continue;
             }
-            let (to_light, irradiance, distance_squared) = match light.kind {
-                LightKind::Sun => (-light.direction, light.power / std::f32::consts::PI, 0.0),
-                kind => {
-                    let offset = light.position - fragment.position;
-                    let distance_squared = offset.length_squared().max(1e-4);
-                    let to_light = offset / distance_squared.sqrt();
-                    let mut strength = light.power / (4.0 * std::f32::consts::PI * std::f32::consts::PI * distance_squared);
-                    if kind == LightKind::Spot {
-                        let cosine = (-to_light).dot(light.direction);
-                        let edge = (light.spot_size / 2.0).cos();
-                        strength *= ((cosine - edge) / (1.0 - edge).max(1e-3)).clamp(0.0, 1.0);
-                    }
-                    if kind == LightKind::Area {
-                        strength *= (-to_light).dot(light.direction).max(0.0);
-                    }
-                    (to_light, strength, distance_squared)
-                }
-            };
+            let (to_light, irradiance, distance_squared) = light.incident(fragment.position);
             let lambert = normal.dot(to_light).max(0.0);
             if lambert <= 0.0 {
                 continue;
@@ -1683,6 +1701,7 @@ fn downsample(mut canvas: Canvas, samples: u32, display: Option<&kition_scene_mo
         for x in 0..width {
             let mut sum = [0.0f32; 4];
             let mut nearest = f32::INFINITY;
+            let mut visible = None;
             for sy in 0..samples {
                 for sx in 0..samples {
                     if let Some(pixel) = canvas.pixel(x * samples + sx, y * samples + sy) {
@@ -1698,7 +1717,12 @@ fn downsample(mut canvas: Canvas, samples: u32, display: Option<&kition_scene_mo
                         }
                     }
                     let at = (y * samples + sy) as usize * canvas.width as usize + (x * samples + sx) as usize;
-                    nearest = nearest.min(canvas.depth.get(at).copied().unwrap_or(f32::INFINITY));
+                    if let Some(&depth) = canvas.depth.get(at)
+                        && depth < nearest
+                    {
+                        nearest = depth;
+                        visible = Some(at);
+                    }
                 }
             }
             let slot = y as usize * width as usize + x as usize;
@@ -1707,6 +1731,14 @@ fn downsample(mut canvas: Canvas, samples: u32, display: Option<&kition_scene_mo
             }
             if let Some(depth) = out.depth.get_mut(slot) {
                 *depth = nearest;
+            }
+            if let Some(at) = visible {
+                if let (Some(id), Some(source)) = (out.object.get_mut(slot), canvas.object.get(at)) {
+                    *id = *source;
+                }
+                if let (Some(face), Some(source)) = (out.face.get_mut(slot), canvas.face.get(at)) {
+                    *face = *source;
+                }
             }
         }
     }

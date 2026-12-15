@@ -1,4 +1,4 @@
-//! Filter only the signed change from world to local incident light. Draw
+//! Filter a single local lighting contribution at a time. Draw
 //! one receiver at a time so foreground silhouettes, paint and direct light
 //! never become part of the reflection filter.
 
@@ -18,12 +18,20 @@ struct Pixel {
     delta: Vec3,
 }
 
+/// World-space steps for one pixel at unit eye depth.
+struct Footprint {
+    eye: Vec3,
+    right: Vec3,
+    down: Vec3,
+}
+
 pub(crate) struct Filter {
     samples: usize,
     width: usize,
     count: usize,
     focal: f32,
     depth: Vec4,
+    footprint: Option<Footprint>,
     radius: f32,
     overflow: bool,
     changed: bool,
@@ -44,6 +52,15 @@ impl Filter {
             count,
             focal,
             depth: -projector.view.row(2),
+            footprint: projector.perspective.then(|| {
+                let basis = projector.view.inverse();
+                let height = (projector.height / samples) as f32;
+                Footprint {
+                    eye: projector.eye(),
+                    right: basis.x_axis.truncate() / focal,
+                    down: basis.y_axis.truncate() * (-2.0 / (height * projector.projection.y_axis.y)),
+                }
+            }),
             radius: 0.0,
             overflow: false,
             changed: false,
@@ -53,20 +70,31 @@ impl Filter {
         }
     }
 
-    pub(crate) fn begin(&mut self, surface: &Surface) {
+    fn reset(&mut self, surface: &Surface) -> bool {
         // A varying finish needs its own ray at each sample. A homogeneous
         // receiver can share one broad reflection across a pixel.
         self.radius = 0.0;
         self.overflow = false;
         self.changed = false;
-        if surface.metallic <= super::MIN_METAL
-            || surface.roughness >= super::MAX_ROUGHNESS
-            || surface.alpha_mode != AlphaMode::Opaque
-            || surface.base_texture.is_some()
-            || surface.normal_texture.is_some()
-            || surface.metallic_roughness_texture.is_some()
-            || self.count > 16_777_216
-        {
+        surface.alpha_mode == AlphaMode::Opaque
+            && surface.base_texture.is_none()
+            && surface.normal_texture.is_none()
+            && surface.metallic_roughness_texture.is_none()
+            && self.count <= 16_777_216
+    }
+
+    pub(super) fn begin_diffuse(&mut self, surface: &Surface) {
+        if self.reset(surface) && surface.metallic < 1.0 && surface.base.max_element() > 0.0 {
+            self.radius = 4.0;
+        }
+    }
+
+    pub(super) fn active(&self) -> bool {
+        self.radius > 0.0 && !self.overflow
+    }
+
+    pub(super) fn begin(&mut self, surface: &Surface) {
+        if !self.reset(surface) || surface.metallic <= super::MIN_METAL || surface.roughness >= super::MAX_ROUGHNESS {
             return;
         }
         // Approximate a reflection cone at mid-depth. Keep the narrow mirror
@@ -75,6 +103,33 @@ impl Filter {
         if radius > 0.0 {
             self.radius = radius.min(MAX_RADIUS);
         }
+    }
+
+    /// Stratify the shared ray over a fixed four by four tile. Each column
+    /// visits every horizontal quarter, and each row every vertical quarter.
+    /// Reproject onto the tangent plane so the first covered camera sample
+    /// does not decide which side of a moving reflection wins.
+    pub(super) fn ray(&self, fragment: Fragment, normal: Vec3, direction: Vec3) -> (Vec3, Vec3) {
+        let original = (fragment.position, direction);
+        let Some(step) = &self.footprint else { return original };
+        if self.radius < 1.5 || direction.dot(normal) < 0.1 {
+            return original;
+        }
+        let n = self.samples as u32;
+        let (x, y) = (fragment.x / n, fragment.y / n);
+        let shift = |phase: u32, sample: u32| ((phase & 3) as f32 + 0.5) * 0.25 - ((sample % n) as f32 + 0.5) / n as f32;
+        let dx = shift((y & 3) + 2 * (x & 1), fragment.x);
+        let dy = shift((x & 3) + 2 * (y & 1), fragment.y);
+        let depth = self.depth.dot(fragment.position.extend(1.0));
+        let offset = (step.right * dx + step.down * dy) * depth;
+        let ray = fragment.position - step.eye + offset;
+        let correction = normal.dot(offset) / normal.dot(ray);
+        if !correction.is_finite() || correction.abs() > 0.02 {
+            return original;
+        }
+        let position = fragment.position + (offset - ray * correction);
+        let reflected = ray.normalize_or_zero().reflect(normal);
+        if position.is_finite() && reflected.dot(normal) > 0.0 { (position, reflected) } else { original }
     }
 
     fn address(&self, fragment: Fragment) -> (usize, u16) {
@@ -165,11 +220,11 @@ impl Filter {
         total / weight
     }
 
-    pub(crate) fn finish(&mut self, canvas: &mut Canvas) {
+    pub(super) fn finish(&mut self, canvas: &mut Canvas, allow_unfiltered: bool) {
         if self.pixels.is_empty() {
             return;
         }
-        if self.changed {
+        if self.changed && (allow_unfiltered || !self.overflow) {
             self.resolve(canvas);
         }
         for p in self.pixels.drain(..) {

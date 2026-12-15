@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-camera-sample-id
+feature: scene.render.local-reflections
+intent: >-
+  Resolving camera samples keeps the object and face of the nearest visible
+  surface. A reflected source does not replace the primary surface identifiers.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/local_reflections.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: local_reflections, filter: camera_samples_keep }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-15"

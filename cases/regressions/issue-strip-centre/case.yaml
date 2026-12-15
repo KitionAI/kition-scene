@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-strip-centre
+feature: scene.render.local-reflections
+intent: >-
+  A moving strip reflected in satin metal keeps its centre at the geometric
+  image of the light. Changing the number of camera samples must not pull
+  the reflection towards one corner of a pixel.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/local_reflections.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: local_reflections, filter: satin_strip_tracks }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-15"

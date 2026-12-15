@@ -169,3 +169,55 @@ fn changing_sample_density_keeps_the_reflected_edge_soft_and_the_mask_current() 
         assert!(masked.pixel(80, 45).unwrap()[0] < 0.2);
     }
 }
+
+#[test]
+fn satin_strip_tracks_the_mirror_projection_at_every_sample_density() {
+    let mut scene = setup();
+    let (_, silver) = card(&mut scene, "Plate", 0.0, 8.0, Vec3::ZERO);
+    scene.material_mut(silver).unwrap().roughness = 0.26;
+    let (strip, _) = card(&mut scene, "Band", 6.0, 0.267, Vec3::X * 2.0);
+    scene.object_mut(strip).unwrap().scale.x = 12.0;
+    let mut cache = MeshCache::new();
+    for samples in 1..=4 {
+        let options = RenderOptions { samples, shadows: false, ambient_occlusion: false };
+        for offset in [-0.41, -0.14, 0.0, 0.32, 0.61] {
+            // The virtual strip is 5 + 6 metres from the eye.
+            scene.object_mut(strip).unwrap().location.y = offset * 11.0 * 36.0 / (161.0 * 50.0);
+            let image = render_camera_passes(&scene, &options, &mut cache).unwrap();
+            let mut energy = 0.0;
+            let mut moment = 0.0;
+            for y in 39..52 {
+                for x in 60..101 {
+                    let [r, g, _, _] = image.pixel(x, y).unwrap();
+                    let red = (r - g).max(0.0);
+                    energy += red;
+                    moment += red * (x as f32 - 80.0);
+                }
+            }
+            assert!(energy > 1.0);
+            let actual = moment / energy;
+            assert!((actual - offset).abs() < 0.25, "{samples} samples, expected {offset}, got {actual}");
+        }
+    }
+}
+
+#[test]
+fn camera_samples_keep_the_nearest_surface_identity_at_a_silhouette() {
+    let mut scene = setup();
+    let (plate, _) = card(&mut scene, "Plate", 0.0, 8.0, Vec3::ZERO);
+    let (front, _) = card(&mut scene, "Front", 1.0, 1.0, Vec3::ZERO);
+    scene.object_mut(front).unwrap().location.y = -0.5;
+    card(&mut scene, "Strip", 6.0, 0.3, Vec3::X);
+    let mut cache = MeshCache::new();
+    for samples in 2..=4 {
+        let options = RenderOptions { samples, shadows: false, ambient_occlusion: false };
+        let image = render_camera_passes(&scene, &options, &mut cache).unwrap();
+        // The left half of the centre pixel is on the front plate.
+        for (x, id, depth) in [(80, front, 4.0), (81, plate, 5.0)] {
+            let slot = 45 * 161 + x;
+            assert!((image.depth[slot] - depth).abs() < 0.001);
+            assert_eq!(image.object[slot], id);
+            assert_eq!(image.face[slot], 0);
+        }
+    }
+}

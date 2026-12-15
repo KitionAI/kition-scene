@@ -1,6 +1,6 @@
 format: 1
 kit: scene
-updated: "2026-12-14"
+updated: "2026-12-15"
 gate_budget_s: 600
 protected:
   - crates/engine/physics/tests/fixtures/effector-weights-reference.json
@@ -446,6 +446,16 @@ features:
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     cases: [regressions/issue-4, regressions/issue-set-material-deleted-material]
     since: "2026-11-17"
+  - id: scene.render.diffuse-bounce
+    title: Nearby diffuse colour in occluded areas of fast camera renders
+    dimension: [fidelity]
+    priority: P1
+    status: has
+    commands: [material.set, render.set, render.image, render.animation]
+    paths: [crates/render/raster/src/local.rs, crates/render/raster/src/local/bounce.rs, crates/render/raster/src/local/satin.rs, crates/render/raster/src/lib.rs]
+    gap: One short bounce from directly lit surfaces to uniform opaque receivers. Limited to the ambient occlusion distance and triangle budget.
+    cases: [scene.render.diffuse-bounce/nearby-light]
+    since: "2026-12-15"
   - id: scene.render.local-reflections
     title: Scene reflections on polished and satin metal in fast camera renders
     dimension: [fidelity, performance]
@@ -454,7 +464,7 @@ features:
     commands: [material.set, render.image, render.animation]
     paths: [crates/render/raster/src/local.rs, crates/render/raster/src/local/satin.rs, crates/render/raster/src/lib.rs, crates/render/raster/src/bvh.rs, crates/render/raster/src/cache.rs]
     gap: A single bounce on opaque metal. Blended and transmitting objects are omitted. Scenes above the triangle budget use world reflections.
-    cases: [scene.render.local-reflections/off-camera, regressions/issue-satin-strip, scene.render.local-reflections/geometry-cache]
+    cases: [scene.render.local-reflections/off-camera, regressions/issue-satin-strip, regressions/issue-strip-centre, regressions/issue-camera-sample-id, scene.render.local-reflections/geometry-cache]
     since: "2026-12-13"
   - id: scene.render.studio
     title: Rough metal reflections and shared edges in fast camera renders

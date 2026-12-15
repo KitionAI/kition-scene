@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+## 0.2.3
+
 - Comment navigation resolves the current anchor and cycles through open threads with a surviving location.
 - The manifest declares KHP 202612. The document format is unchanged.
 

@@ -109,3 +109,16 @@ fn overlapping_parts_keep_their_depth_and_shell_opacity() {
         }
     }
 }
+
+#[test]
+fn a_contact_strip_fills_the_cells_between_its_edges() {
+    for at in [-5.0, 5.0] {
+        let mesh = strip(at, 2.0, 0.04);
+        for alpha in [None, Some(0.5)] {
+            let map = shadow(std::slice::from_ref(&mesh), alpha);
+            assert_eq!(blocked(&map, at, 0.0), alpha.unwrap_or(1.0));
+            assert_eq!(blocked(&map, at - 2.0, 0.0), 0.0);
+            assert_eq!(blocked(&map, at + 2.0, 0.0), 0.0);
+        }
+    }
+}

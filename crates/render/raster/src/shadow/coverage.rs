@@ -93,7 +93,8 @@ impl Coverage {
         let weight = (side * side).recip() as f32;
         let [a, b, c] = clips.map(|p| {
             let xy = DVec2::new(f64::from(p.x), -f64::from(p.y));
-            (xy / f64::from(p.w) + DVec2::ONE) * (size as f64 * 0.5)
+            let cell = (xy / f64::from(p.w) + DVec2::ONE) * (size as f64 * 0.5);
+            DVec2::new(texel_edge(cell.x), texel_edge(cell.y))
         });
         let area = (b - a).perp_dot(c - a);
         if !area.is_finite() || area.abs() < 1e-12 {
@@ -181,6 +182,15 @@ impl Coverage {
         }
         (blocked, nearest)
     }
+}
+
+// Clip positions arrive in single precision. A grid edge can land just
+// inside its cell after division in double precision, leaving a sliver of
+// light in a solid contact shadow. Match the raster grid at exact edges
+// only, preserving the extra precision of all other clip intersections.
+fn texel_edge(position: f64) -> f64 {
+    let raster = f64::from(position as f32);
+    if raster.fract() == 0.0 { raster } else { position }
 }
 
 fn span(points: &[DVec2], axis: DVec2, size: usize) -> std::ops::Range<usize> {

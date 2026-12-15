@@ -2,6 +2,8 @@
 //! triangles, with face and vertex normals and whether it is closed. A picture only evaluates
 //! and prepares an object again when its mesh or modifiers changed.
 
+mod parts;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -26,6 +28,8 @@ pub struct Prepared {
     pub split_normals: Vec<[Vec3; 3]>,
     /// Every edge has a face on each side: back faces are hidden behind front ones.
     pub closed: bool,
+    /// Disconnected parts used by soft shadows. Shared across position-only edits.
+    parts: std::sync::OnceLock<Arc<[parts::Part]>>,
     /// Each triangle's corner tangents (object space) and bitangent signs, made the first time
     /// a normal map needs them.
     tangents: std::sync::OnceLock<Vec<[Vec4; 3]>>,
@@ -50,7 +54,17 @@ impl Prepared {
         let vertex_normals = if mesh.smooth { mesh.vertex_normals() } else { Vec::new() };
         let split_normals = split_normals(&mesh, &corner_triangles);
         let closed = !mesh.faces.is_empty() && kition_scene_model::modifiers::boundary_edges(&mesh).is_empty();
-        Self { mesh, triangles, triangle_uvs, face_normals, vertex_normals, split_normals, closed, tangents: std::sync::OnceLock::new() }
+        Self {
+            mesh,
+            triangles,
+            triangle_uvs,
+            face_normals,
+            vertex_normals,
+            split_normals,
+            closed,
+            parts: std::sync::OnceLock::new(),
+            tangents: std::sync::OnceLock::new(),
+        }
     }
 
     /// Prepares `mesh`, which has the same faces as `earlier`'s (only vertices moved, as a
@@ -64,6 +78,7 @@ impl Prepared {
             triangles: earlier.triangles.clone(),
             triangle_uvs: earlier.triangle_uvs.clone(),
             closed: earlier.closed,
+            parts: earlier.parts.clone(),
             mesh,
             face_normals,
             vertex_normals,

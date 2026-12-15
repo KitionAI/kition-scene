@@ -20,11 +20,19 @@ struct Tile {
     position: Vec2,
 }
 
-// One entry per caster and texel. Two triangles sharing a diagonal
-// contribute disjoint areas. Separate casters keep separate depth tests.
+// A part is drawn in one pass. Its first layer separates it from every
+// earlier part, so the per-texel layers need no object or part identifier.
+#[derive(Clone, Copy)]
+pub(super) struct Footprint {
+    size: usize,
+    first: usize,
+    side: f64,
+}
+
+// One entry per part and texel. Two triangles sharing a diagonal
+// contribute disjoint areas. Separate parts keep separate depth tests.
 #[derive(Clone, Debug)]
 struct Layer {
-    caster: usize,
     previous: u32,
     opacity: f32,
     depth: f32,
@@ -32,32 +40,36 @@ struct Layer {
 }
 
 impl Coverage {
-    /// Test the whole projected mesh, so changing its triangulation cannot
-    /// turn on fractional coverage for individual edges of a broad surface.
-    pub(super) fn narrow(&self, clips: &[Vec4], size: usize) -> bool {
-        // Bound the extra storage on dense scenes. Finish a whole caster
-        // before falling back to ordinary depth samples for subsequent ones.
-        if clips.is_empty() || self.layers.len() >= size * size / 8 {
-            return false;
+    /// Measure one connected part. A broad surface cannot make one of
+    /// its own edges a wire just by subdividing it into thin triangles.
+    pub(super) fn footprint<'a>(&self, clips: impl Iterator<Item = &'a Vec4> + Clone, size: usize) -> Option<Footprint> {
+        // Finish a whole part before falling back to ordinary depth samples.
+        if self.layers.len() >= size * size / 8 {
+            return None;
         }
         let project = |p: &Vec4| DVec2::new(f64::from(p.x), f64::from(p.y)) / f64::from(p.w);
         let mut centre = DVec2::ZERO;
         let mut second = DVec2::ZERO;
         let mut xy = 0.0;
-        for p in clips {
+        let mut count = 0;
+        for p in clips.clone() {
             // A mesh spanning the light plane needs the near-plane clipper.
             if p.z < 0.0 || p.w <= 0.0 || !p.is_finite() {
-                return false;
+                return None;
             }
             let q = project(p);
+            count += 1;
             centre += q;
             second += q * q;
             xy += q.x * q.y;
         }
         // The principal direction follows the long axis at any rotation.
-        centre /= clips.len() as f64;
-        let variance = second / clips.len() as f64 - centre * centre;
-        let covariance = xy / clips.len() as f64 - centre.x * centre.y;
+        if count == 0 {
+            return None;
+        }
+        centre /= f64::from(count);
+        let variance = second / f64::from(count) - centre * centre;
+        let covariance = xy / f64::from(count) - centre.x * centre.y;
         let axis = 0.5 * (2.0 * covariance).atan2(variance.x - variance.y);
         let normal = DVec2::from_angle(axis).perp();
         let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -66,20 +78,19 @@ impl Coverage {
             low = low.min(distance);
             high = high.max(distance);
         }
-        // Around one texel even a tiny displacement can change the sampled
-        // width by a factor of two. Include silhouettes up to 1¾ texels.
-        (high - low) * size as f64 * 0.5 <= 1.75
+        // Keep full area through 2½ texels. Over the next half texel,
+        // smoothly contract the integration square towards the centre.
+        // Below 1/64 of a texel use the ordinary depth sample directly.
+        let width = (high - low) * size as f64 * 0.5;
+        let t = ((width - 2.5) * 2.0).clamp(0.0, 1.0);
+        let side = 1.0 - t * t * (3.0 - 2.0 * t);
+        (side >= 1.0 / 64.0).then_some(Footprint { size, first: self.layers.len(), side })
     }
 
-    pub(super) fn draw(
-        &mut self,
-        size: usize,
-        caster: usize,
-        clips: [Vec4; 3],
-        uvs: Option<[Vec2; 3]>,
-        alpha: Option<&CasterAlpha>,
-        through_shell: bool,
-    ) {
+    pub(super) fn draw(&mut self, footprint: Footprint, clips: [Vec4; 3], uvs: Option<[Vec2; 3]>, alpha: Option<&CasterAlpha>, through_shell: bool) {
+        let Footprint { size, side, .. } = footprint;
+        let inset = 0.5 * (1.0 - side);
+        let weight = (side * side).recip() as f32;
         let [a, b, c] = clips.map(|p| {
             let xy = DVec2::new(f64::from(p.x), -f64::from(p.y));
             (xy / f64::from(p.w) + DVec2::ONE) * (size as f64 * 0.5)
@@ -96,9 +107,9 @@ impl Coverage {
         let mut cell = Vec::with_capacity(7);
         let mut scratch = Vec::with_capacity(6);
         for y in span(&triangle, DVec2::Y, size) {
-            slice(&triangle, DVec2::Y, y, &mut row, &mut scratch);
+            slice(&triangle, DVec2::Y, y, inset, &mut row, &mut scratch);
             for x in span(&row, DVec2::X, size) {
-                slice(&row, DVec2::X, x, &mut cell, &mut scratch);
+                slice(&row, DVec2::X, x, inset, &mut cell, &mut scratch);
                 let Some((fraction, point)) = centroid(&cell) else { continue };
                 let u = (b - point).perp_dot(c - point) / area * wa;
                 let v = (c - point).perp_dot(a - point) / area * wb;
@@ -115,15 +126,15 @@ impl Coverage {
                 });
                 if opacity > 0.0 {
                     let centre = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
-                    self.add(size, caster, x, y, fraction * opacity, depth, point.as_vec2() - centre);
+                    self.add(footprint, x, y, fraction * weight * opacity, depth, point.as_vec2() - centre);
                 }
             }
         }
     }
 
-    fn add(&mut self, size: usize, caster: usize, x: usize, y: usize, opacity: f32, depth: f32, offset: Vec2) {
+    fn add(&mut self, footprint: Footprint, x: usize, y: usize, opacity: f32, depth: f32, offset: Vec2) {
         if self.tiles.is_empty() {
-            self.stride = size.div_ceil(TILE);
+            self.stride = footprint.size.div_ceil(TILE);
             self.tiles.resize_with(self.stride * self.stride, || None);
         }
         let Some(entry) = self.tiles.get_mut(y / TILE * self.stride + x / TILE) else { return };
@@ -133,8 +144,8 @@ impl Coverage {
             tile.position = Vec2::new(x as f32, y as f32) + offset;
         }
         let Some(head) = tile.heads.get_mut(y % TILE * TILE + x % TILE) else { return };
-        if let Some(layer) = self.layers.get_mut(head.wrapping_sub(1) as usize)
-            && layer.caster == caster
+        if *head as usize > footprint.first
+            && let Some(layer) = self.layers.get_mut(*head as usize - 1)
         {
             // Average depth and its first moment together. This keeps a
             // tilted sheet on its own plane when two pieces share a cell.
@@ -144,7 +155,7 @@ impl Coverage {
             layer.depth = z;
             layer.opacity += opacity;
         } else {
-            self.layers.push(Layer { caster, previous: *head, opacity, depth, offset });
+            self.layers.push(Layer { previous: *head, opacity, depth, offset });
             *head = self.layers.len() as u32;
         }
     }
@@ -182,7 +193,7 @@ fn span(points: &[DVec2], axis: DVec2, size: usize) -> std::ops::Range<usize> {
     low.floor() as usize..(high.ceil() as usize).min(size)
 }
 
-fn slice(points: &[DVec2], axis: DVec2, index: usize, output: &mut Vec<DVec2>, scratch: &mut Vec<DVec2>) {
+fn slice(points: &[DVec2], axis: DVec2, index: usize, inset: f64, output: &mut Vec<DVec2>, scratch: &mut Vec<DVec2>) {
     let clip = |input: &[DVec2], normal: DVec2, limit: f64, out: &mut Vec<DVec2>| {
         out.clear();
         if let Some(mut last) = input.last().copied() {
@@ -200,8 +211,8 @@ fn slice(points: &[DVec2], axis: DVec2, index: usize, output: &mut Vec<DVec2>, s
             }
         }
     };
-    clip(points, axis, index as f64, scratch);
-    clip(scratch, -axis, -(index as f64 + 1.0), output);
+    clip(points, axis, index as f64 + inset, scratch);
+    clip(scratch, -axis, inset - (index as f64 + 1.0), output);
 }
 
 fn centroid(points: &[DVec2]) -> Option<(f32, DVec2)> {

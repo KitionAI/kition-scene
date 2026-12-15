@@ -9,6 +9,7 @@ await server.listen()
 const browser = await ({ chromium, webkit }[browserName]).launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } })
+  page.on('pageerror', error => console.error(browserName, error.message))
   await page.addInitScript(() => {
     const post = MessagePort.prototype.postMessage
     window.liveMessages = []
@@ -224,6 +225,17 @@ try {
   await page.evaluate(() => window.devHost.connection().historyAuthors.clear())
   await kit.getByTestId('scene-viewport').locator('[data-mark="history"]').waitFor({state:'hidden'})
   console.log('PASS Scene live editing (' + browserName + ')')
+} catch (error) {
+  // Include the host's open error or the last visible revision in the job log.
+  // Keep the original exception even if the browser has already closed.
+  for (const page of browser.contexts().flatMap(context => context.pages())) {
+    const state = await page.evaluate(() => ({
+      status: document.querySelector('#status')?.textContent,
+      connected: !!window.devHost?.connection?.(),
+    })).catch(() => null)
+    console.error(browserName, state)
+  }
+  throw error
 } finally {
   await browser.close()
   await server.close()

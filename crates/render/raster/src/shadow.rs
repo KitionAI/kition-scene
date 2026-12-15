@@ -173,6 +173,16 @@ fn shadows_nothing<'a>(prepared: &Prepared, world: Mat4, to_sun: Vec3, others: i
     true
 }
 
+/// Vertices shared by the parts of one object in a light's view.
+struct Projected<'a> {
+    mesh: &'a Prepared,
+    clips: Vec<Vec4>,
+    eyes: Vec<Vec3>,
+    depths: Vec<f32>,
+    mirrored: bool,
+    alpha: Option<&'a CasterAlpha>,
+}
+
 impl Face {
     fn new(view: Mat4, projection: Mat4, size: u32, orthographic: bool, texel: f32) -> Self {
         let depth_row = -view.row(2);
@@ -206,54 +216,81 @@ impl Face {
                 self.depth = vec![f32::INFINITY; (self.size as usize).saturating_mul(self.size as usize)];
             }
             let alpha = alphas.get(index).and_then(Option::as_ref);
-            let blended = alpha.is_some_and(|alpha| alpha.cutoff.is_none());
-            let clips: Vec<Vec4> = prepared.mesh.positions.iter().map(|point| matrix * point.extend(1.0)).collect();
+            let eye = self.view * *world;
+            let positions = &prepared.mesh.positions;
+            let soft = !self.tile_rows.is_empty();
+            let parts = if soft { prepared.shadow_parts() } else { &[] };
+            let mut eyes = Vec::new();
+            let depths = if prepared.closed || parts.iter().any(|part| part.closed) {
+                eyes = positions.iter().map(|point| eye.transform_point3(*point)).collect();
+                eyes.iter().map(|p| -p.z).collect()
+            } else {
+                positions.iter().map(|point| -eye.transform_point3(*point).z).collect()
+            };
+            let caster = Projected {
+                mesh: prepared,
+                clips: positions.iter().map(|point| matrix * point.extend(1.0)).collect(),
+                eyes,
+                depths,
+                mirrored: world.determinant() < 0.0,
+                alpha,
+            };
             // A closed texture can have different opacity on entry and exit.
             // Keep its two independent texture samples on the regular path.
-            let textured_shell = prepared.closed && blended && alpha.is_some_and(|a| a.texture.is_some());
-            let narrow = !self.tile_rows.is_empty() && !textured_shell && self.coverage.narrow(&clips, self.size as usize);
-            if blended && !narrow && self.near.is_empty() {
-                self.near = vec![f32::INFINITY; self.depth.len()];
-                self.pass = vec![1.0; self.depth.len()];
-            }
-            let eye = self.view * *world;
-            let depths: Vec<f32> = prepared.mesh.positions.iter().map(|point| -eye.transform_point3(*point).z).collect();
-            let eyes: Vec<Vec3> =
-                if prepared.closed { prepared.mesh.positions.iter().map(|point| eye.transform_point3(*point)).collect() } else { Vec::new() };
-            // A mirroring transform turns the windings over.
-            let mirrored = world.determinant() < 0.0;
-            for (number, (triangle, _)) in prepared.triangles.iter().enumerate() {
-                // On a narrow closed caster with uniform alpha we can account
-                // for both crossings at the exit without counting area twice.
-                if prepared.closed && (!blended || narrow) {
-                    let (Some(pa), Some(pb), Some(pc)) =
-                        (eyes.get(triangle[0] as usize), eyes.get(triangle[1] as usize), eyes.get(triangle[2] as usize))
-                    else {
-                        continue;
+            let textured = alpha.is_some_and(|a| a.cutoff.is_none() && a.texture.is_some());
+            if parts.is_empty() {
+                let footprint =
+                    if soft && !(prepared.closed && textured) { self.coverage.footprint(caster.clips.iter(), self.size as usize) } else { None };
+                self.draw_part(&caster, prepared.closed, footprint, 0..prepared.triangles.len());
+            } else {
+                for part in parts {
+                    let footprint = if part.closed && textured {
+                        None
+                    } else {
+                        self.coverage.footprint(part.vertices.iter().filter_map(|&i| caster.clips.get(i)), self.size as usize)
                     };
-                    let mut normal = (*pb - *pa).cross(*pc - *pa);
-                    if mirrored {
-                        normal = -normal;
-                    }
-                    // Towards the light: the eye is at the origin looking down -Z.
-                    let toward = if self.orthographic { Vec3::Z } else { -*pa };
-                    if normal.dot(toward) > 0.0 {
-                        continue;
-                    }
+                    self.draw_part(&caster, part.closed, footprint, part.triangles.iter().copied());
                 }
-                let corner = |index: u32| -> Option<(Vec4, f32)> { Some((*clips.get(index as usize)?, *depths.get(index as usize)?)) };
-                let (Some(a), Some(b), Some(c)) = (corner(triangle[0]), corner(triangle[1]), corner(triangle[2])) else { continue };
-                let uvs = prepared.triangle_uvs.get(number).copied();
-                let vertices = [a, b, c];
-                if narrow {
-                    self.coverage.draw(self.size as usize, index, vertices.map(|v| v.0), uvs, alpha, prepared.closed && blended);
-                } else if !self.orthographic && vertices.iter().any(|v| v.0.z < 0.0) {
-                    if vertices.iter().any(|v| v.0.z >= 0.0) {
-                        self.clipped(vertices, uvs, alpha);
-                    }
-                } else {
-                    self.project(vertices, uvs, alpha);
+            }
+        }
+    }
+
+    fn draw_part(&mut self, caster: &Projected<'_>, closed: bool, footprint: Option<coverage::Footprint>, numbers: impl Iterator<Item = usize>) {
+        let alpha = caster.alpha;
+        let blended = alpha.is_some_and(|a| a.cutoff.is_none());
+        if blended && footprint.is_none() && self.near.is_empty() {
+            self.near = vec![f32::INFINITY; self.depth.len()];
+            self.pass = vec![1.0; self.depth.len()];
+        }
+        let corner = |index: u32| -> Option<(Vec4, f32)> { Some((*caster.clips.get(index as usize)?, *caster.depths.get(index as usize)?)) };
+        for number in numbers {
+            let Some(&([i, j, k], _)) = caster.mesh.triangles.get(number) else { continue };
+            // A narrow closed part with uniform alpha accounts for both
+            // crossings at the exit without counting projected area twice.
+            if closed && (!blended || footprint.is_some()) {
+                let (Some(pa), Some(pb), Some(pc)) = (caster.eyes.get(i as usize), caster.eyes.get(j as usize), caster.eyes.get(k as usize)) else {
+                    continue;
+                };
+                let mut normal = (*pb - *pa).cross(*pc - *pa);
+                if caster.mirrored {
+                    normal = -normal;
                 }
+                let toward = if self.orthographic { Vec3::Z } else { -*pa };
+                if normal.dot(toward) > 0.0 {
+                    continue;
+                }
+            }
+            let (Some(a), Some(b), Some(c)) = (corner(i), corner(j), corner(k)) else { continue };
+            let uvs = caster.mesh.triangle_uvs.get(number).copied();
+            let vertices = [a, b, c];
+            if let Some(footprint) = footprint {
+                self.coverage.draw(footprint, vertices.map(|v| v.0), uvs, alpha, closed && blended);
+            } else if !self.orthographic && vertices.iter().any(|v| v.0.z < 0.0) {
+                if vertices.iter().any(|v| v.0.z >= 0.0) {
+                    self.clipped(vertices, uvs, alpha);
+                }
+            } else {
+                self.project(vertices, uvs, alpha);
             }
         }
     }

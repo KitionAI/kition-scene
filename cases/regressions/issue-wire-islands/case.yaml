@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-wire-islands
+feature: scene.render.finite-lights
+intent: >-
+  A narrow part keeps its shadow when joined to a larger mesh with no shared
+  vertices. Overlapping parts retain separate depths and transmission, even
+  with an open sheet and a closed shell in one mesh. Moving a strip across a
+  texel boundary preserves its projected width through two and a half texels.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/wire_islands.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: wire_islands }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-15"

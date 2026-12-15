@@ -31,19 +31,23 @@ a candidate filter width. Each comparison still checks actual coverage
 and transmission. A nearby surface can only block taps within reach of
 its own shadow, so an elevated strip cannot stretch a contact shadow.
 
-For a narrow mesh the camera can integrate the area of the projected
+For a narrow part the camera integrates the area of the projected
 triangles within each texel. This keeps a wire casting between texel centres
 without thickening it. The material is sampled at the covered area's
-centroid. Adjacent triangles add their areas. Different objects keep
-separate depth tests, with fractional transmission combined as independent
-layers. A closed wire with uniform alpha transmits through both sides.
+centroid. Adjacent triangles add their areas. Parts with no shared vertices
+keep separate widths, depth tests and transmission, even within one mesh.
+A closed wire with uniform alpha transmits through both sides. Face
+connectivity is cached across light motion and position-only mesh edits.
 
-The area calculation covers meshes up to 1.75 texels wide along their
-minor axis, fully in front of the near plane. It uses sparse storage in
-the affected tiles. Once the number of partial layers reaches one eighth
-of a face's texel count, additional meshes use ordinary samples. A closed
-mesh with blended texture alpha also uses ordinary samples to preserve
-independent entry and exit opacity.
+The integration square spans the full texel for parts up to 2.5 texels
+wide along their minor axis. It contracts smoothly towards the centre as
+the width approaches three texels. Below a square side of 1/64 texel the
+ordinary centre sample takes over. Parts crossing the near plane or closed
+shells with blended texture alpha also use ordinary samples.
+
+Only affected tiles store partial layers. Once their number reaches one
+eighth of a face's texel count, additional parts use ordinary samples.
+Meshes with more than 8192 disconnected parts are treated as one caster.
 
 For camera renders the filter compares depths at 32 positions on a disc.
 At two or four samples per axis, each group of four neighbouring subpixels

@@ -60,6 +60,17 @@ A change is done only when its CI run passes. Contributors open a pull request, 
 the run; maintainers push through Kition's `scripts/kit-ci.sh`, which lands a commit on `main`
 only after its run passes. Locally, compile only the crates you touched.
 
+After the check, the Stop hook (`.claude/hooks/quality-gate.sh`) also checks this kit's stored
+fields, command parameters and read outputs against the kits' one vocabulary, when a kition-sdk
+checkout is beside this one (Node only):
+
+```sh
+node ../kition-sdk/tools/vocabulary.mjs --root .. --kits scene --check
+```
+
+It fails on a finding that kition-sdk's `tools/vocabulary-known.json` does not list, and names
+the name or unit to use. The kit's CI run checks the same.
+
 No case runner runs the cases: a gating test is the test its case's steps name, and the full
 checks run it. To run one alone, run its step: `cargo test -p <package> --test <test> <filter>`
 for a `cargo-test` step, the `cmd` of an `exec` step, or the scenario of a `flow` step. To check

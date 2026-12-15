@@ -31,6 +31,16 @@ if [[ "${KITION_SKIP_QUALITY_HOOK:-0}" == "1" ]]; then
   exit 0
 fi
 
+# A kit's check also runs kition-sdk's vocabulary check on this kit alone (Node only, no cargo):
+# it fails on a stored field, command parameter or read output that breaks the kits' one
+# vocabulary and is not in kition-sdk's tools/vocabulary-known.json. The kit's CI run checks the
+# same. Without a kition-sdk checkout beside this one (../kition-sdk) it is skipped, with a note.
+if [[ -f "$REPO_DIR/../kition-sdk/tools/vocabulary-known.json" ]]; then
+  CHECK_COMMAND="$CHECK_COMMAND && node ../kition-sdk/tools/vocabulary.mjs --root .. --kits scene --check >/dev/null"
+else
+  echo "[quality-gate] no ../kition-sdk/tools/vocabulary-known.json beside this checkout: vocabulary check skipped" >&2
+fi
+
 cd "$REPO_DIR"
 echo "[quality-gate] running: $CHECK_COMMAND" >&2
 

@@ -24,13 +24,27 @@ emission, base colour and metal and roughness textures. Its own reflection sees
 only the world. The primary surface keeps its depth, object and face.
 
 This approximation fades toward the filtered world as roughness rises from
-0.07 to 0.42 or metallic falls from 0.65 to 0.18. It samples one direction
-per camera sample. It filters reflected textures but does not integrate a full
-glossy lobe. Blended and transmitting surfaces and secondary normal maps are
-omitted. A ray can cross up to eight intersections when testing cutouts.
+0.07 to 0.42 or metallic falls from 0.65 to 0.18. On uniform opaque metal
+the local reflection also widens with squared roughness. Two tent filters
+spread only the change in reflected light, before the display transform.
+They stop at the receiver boundary, gaps, creases and depth jumps. Direct
+highlights and markings keep their own edges. Broad reflections on a smooth
+patch can share a secondary ray among camera samples in one output pixel.
+
+The filter estimates width at a representative distance. It is capped at
+16 output pixels per axis. It cannot spread a reflection whose sharp image
+misses the visible metal altogether. Receivers with textures or alpha masks
+keep per-sample rays. The spatial filter is omitted above 2,097,152 covered
+pixels on one receiver or 16,777,216 output pixels. Blended and transmitting
+surfaces and secondary normal maps are omitted. A ray can cross up to eight intersections when testing cutouts.
 Above 524,288 evaluated triangles the camera falls back to world reflections
 to bound the memory used by the acceleration structure. The material viewport
 and traced renders keep their own shading paths.
+
+The camera retains one hierarchy of scene triangles in the mesh
+cache. It reuses it only when the ordered set of prepared meshes and their
+world transforms match. Materials, coverage and lighting are read afresh.
+The reflection filter retains no image data from earlier frames.
 
 Adjacent triangles use a common rule for assigning samples on their shared
 edge, including on transparent surfaces. The same rule applies to the depth

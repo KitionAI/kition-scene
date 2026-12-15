@@ -121,6 +121,8 @@ type EnvironmentKey = (String, u32, u32);
 #[derive(Debug, Default)]
 pub struct MeshCache {
     entries: HashMap<Id, (u64, Arc<Prepared>)>,
+    /// One world-space hierarchy. Materials and lights belong to the current frame.
+    pub(crate) reflections: Option<Arc<crate::local::Geometry>>,
     /// Decoded images.
     pub textures: crate::texture::TextureCache,
     /// One projection per active light, keyed by the casters and projection geometry.
@@ -351,5 +353,49 @@ mod light_tests {
         scene.object_mut(second).unwrap().hidden = true;
         render_camera_passes(&scene, &options, &mut cache).unwrap();
         assert!(!cache.shadows.contains_key(&second));
+    }
+}
+
+#[cfg(test)]
+mod reflection_tests {
+    use super::*;
+    use crate::{RenderOptions, render_camera_passes};
+    use kition_scene_model::{AlphaMode, Modifier, ModifierKind};
+
+    #[test]
+    fn camera_and_material_edits_reuse_geometry_but_caster_edits_do_not() {
+        let mut scene = Scene::starter();
+        scene.render.width = 80;
+        scene.render.height = 45;
+        let cube = scene.object_named("Cube").unwrap().id;
+        let camera = scene.camera.unwrap();
+        let metal = scene.add_material("Metal");
+        scene.object_mut(cube).unwrap().material = Some(metal);
+        let m = scene.material_mut(metal).unwrap();
+        m.metallic = 1.0;
+        m.roughness = 0.21;
+        let mut cache = MeshCache::new();
+        let options = RenderOptions { samples: 2, shadows: false, ambient_occlusion: false };
+        let draw = |scene: &Scene, cache: &mut MeshCache| {
+            let warm = render_camera_passes(scene, &options, cache).unwrap();
+            let cold = render_camera_passes(scene, &options, &mut MeshCache::new()).unwrap();
+            assert_eq!(warm.color, cold.color);
+            cache.reflections.clone()
+        };
+        let first = draw(&scene, &mut cache).unwrap();
+        scene.object_mut(camera).unwrap().location.x += 0.4;
+        scene.material_mut(metal).unwrap().roughness = 0.14;
+        assert!(Arc::ptr_eq(&first, &draw(&scene, &mut cache).unwrap()));
+        scene.object_mut(cube).unwrap().location.x += 1.0;
+        let moved = draw(&scene, &mut cache).unwrap();
+        assert!(!Arc::ptr_eq(&first, &moved));
+        scene.object_mut(cube).unwrap().modifiers.push(Modifier::new(ModifierKind::Subdivision { levels: 1 }));
+        assert!(!Arc::ptr_eq(&moved, &draw(&scene, &mut cache).unwrap()));
+        scene.material_mut(metal).unwrap().alpha_mode = AlphaMode::Blend;
+        assert!(draw(&scene, &mut cache).is_none());
+        scene.material_mut(metal).unwrap().alpha_mode = AlphaMode::Opaque;
+        assert!(draw(&scene, &mut cache).is_some());
+        scene.object_mut(cube).unwrap().hidden = true;
+        assert!(draw(&scene, &mut cache).is_none());
     }
 }

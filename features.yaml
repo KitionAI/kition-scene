@@ -447,14 +447,14 @@ features:
     cases: [regressions/issue-4, regressions/issue-set-material-deleted-material]
     since: "2026-11-17"
   - id: scene.render.local-reflections
-    title: One scene reflection on polished metal in fast camera renders
-    dimension: [fidelity]
+    title: Scene reflections on polished and satin metal in fast camera renders
+    dimension: [fidelity, performance]
     priority: P1
     status: has
     commands: [material.set, render.image, render.animation]
-    paths: [crates/render/raster/src/local.rs, crates/render/raster/src/lib.rs, crates/render/raster/src/bvh.rs]
+    paths: [crates/render/raster/src/local.rs, crates/render/raster/src/local/satin.rs, crates/render/raster/src/lib.rs, crates/render/raster/src/bvh.rs, crates/render/raster/src/cache.rs]
     gap: A single bounce on opaque metal. Blended and transmitting objects are omitted. Scenes above the triangle budget use world reflections.
-    cases: [scene.render.local-reflections/off-camera]
+    cases: [scene.render.local-reflections/off-camera, regressions/issue-satin-strip, scene.render.local-reflections/geometry-cache]
     since: "2026-12-13"
   - id: scene.render.studio
     title: Rough metal reflections and shared edges in fast camera renders

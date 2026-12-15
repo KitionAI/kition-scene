@@ -86,3 +86,86 @@ fn nearest_opaque_card_wins_and_rough_metal_returns_to_the_world() {
     scene.material_mut(silver).unwrap().roughness = 0.8;
     assert_eq!(centre(&scene, &mut cache), plain);
 }
+
+#[test]
+fn roughness_spreads_an_off_camera_strip_beyond_its_sharp_outline() {
+    let mut scene = setup();
+    let (_, silver) = card(&mut scene, "Plate", 0.0, 8.0, Vec3::ZERO);
+    let (strip, _) = card(&mut scene, "Strip", 6.0, 0.25, Vec3::X * 4.0);
+    scene.object_mut(strip).unwrap().scale.x = 12.0;
+    let mut cache = MeshCache::new();
+    let sharp = picture(&scene, &mut cache);
+    scene.material_mut(silver).unwrap().roughness = 0.26;
+    let satin = picture(&scene, &mut cache);
+    let red = |image: &Canvas, x| image.pixel(x, 45).unwrap()[0];
+    assert_eq!(sharp.depth, satin.depth);
+    assert_eq!(sharp.object, satin.object);
+    assert!(red(&satin, 80) < red(&sharp, 80));
+    for x in [75, 85] {
+        assert!(red(&satin, x) > red(&sharp, x) + 0.03, "the reflection must spread to column {x}");
+    }
+    assert!(red(&satin, 80) > red(&satin, 85));
+    assert!(red(&satin, 85) > red(&satin, 90));
+    assert_eq!(satin.color, picture(&scene, &mut cache).color);
+
+    // Moving and masking a source must never leave a trail in a warm render.
+    scene.object_mut(strip).unwrap().location.y = 0.9;
+    let moved = picture(&scene, &mut cache);
+    assert_eq!(moved.color, picture(&scene, &mut MeshCache::new()).color);
+    assert!(red(&moved, 80) < 0.2);
+}
+
+#[test]
+fn reflection_filter_stops_at_the_receiving_object_and_leaves_emission_sharp() {
+    let mut scene = setup();
+    for (name, y) in [("Left", -1.0), ("Right", 1.0)] {
+        let (id, material) = card(&mut scene, name, 0.0, 2.0, Vec3::ZERO);
+        scene.object_mut(id).unwrap().location.y = y;
+        scene.material_mut(material).unwrap().roughness = 0.28;
+    }
+    let mut cache = MeshCache::new();
+    let empty = picture(&scene, &mut cache);
+    let (strip, _) = card(&mut scene, "Light", 6.0, 0.3, Vec3::X * 4.0);
+    scene.object_mut(strip).unwrap().location.y = -0.24;
+    let lit = picture(&scene, &mut cache);
+    assert!(lit.pixel(78, 45).unwrap()[0] > 0.2);
+    assert_eq!(lit.pixel(81, 45), empty.pixel(81, 45));
+    let (bar, paint) = card(&mut scene, "Front", 0.8, 0.06, Vec3::Y * 3.0);
+    // A foreground overlay covers the receiver without joining the reflected scene.
+    scene.material_mut(paint).unwrap().alpha_mode = AlphaMode::Blend;
+    let front = picture(&scene, &mut cache);
+    for x in 70..90 {
+        let green = front.pixel(x, 45).unwrap()[1];
+        if front.object[45 * 161 + x as usize] == bar {
+            assert!(green >= 3.0);
+        } else {
+            assert_eq!(green, lit.pixel(x, 45).unwrap()[1]);
+        }
+    }
+}
+
+#[test]
+fn changing_sample_density_keeps_the_reflected_edge_soft_and_the_mask_current() {
+    let mut scene = setup();
+    let (_, metal) = card(&mut scene, "Satin", 0.0, 8.0, Vec3::ZERO);
+    scene.material_mut(metal).unwrap().roughness = 0.26;
+    let (strip, paint) = card(&mut scene, "Strip", 6.0, 0.25, Vec3::X * 4.0);
+    scene.object_mut(strip).unwrap().scale.x = 12.0;
+    let mut cache = MeshCache::new();
+    for samples in [2, 3, 4] {
+        let options = RenderOptions { samples, shadows: false, ambient_occlusion: false };
+        let draw = |s: &Scene, c: &mut MeshCache| render_camera_passes(s, &options, c).unwrap();
+        scene.material_mut(paint).unwrap().alpha_mode = AlphaMode::Opaque;
+        let image = draw(&scene, &mut cache);
+        for x in [75, 85] {
+            assert!(image.pixel(x, 45).unwrap()[0] > 0.13, "column {x} at {samples} samples");
+        }
+        let surface = scene.material_mut(paint).unwrap();
+        surface.alpha_mode = AlphaMode::Clip;
+        surface.alpha_cutoff = 0.5;
+        surface.base_color[3] = 0.0;
+        let masked = draw(&scene, &mut cache);
+        assert_eq!(masked.color, draw(&scene, &mut MeshCache::new()).color);
+        assert!(masked.pixel(80, 45).unwrap()[0] < 0.2);
+    }
+}

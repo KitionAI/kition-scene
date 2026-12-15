@@ -1,15 +1,16 @@
-//! One deterministic scene intersection for the fast camera's polished metals.
+//! Nearby reflections for the fast camera's polished and satin metals.
 //! The secondary surface uses the same lights, textures and shadow maps as the
 //! image. Its own reflections stop at the world, bounding work per sample.
 
-use std::sync::Arc;
+mod satin;
+
+use std::sync::{Arc, Weak};
 
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 use kition_scene_model::{Object, Scene};
 
 use crate::bvh::{Bvh, Hit, Triangle};
-use crate::texture::TextureCache;
-use crate::{Fragment, Lights, Prepared, Studio, Surface, SurfacePoint, Terms};
+use crate::{Fragment, Lights, MeshCache, Prepared, Projector, Studio, Surface, SurfacePoint, Terms};
 
 // Bound transient acceleration data in the web worker. A larger scene uses
 // the filtered world throughout, never a partial set of possible occluders.
@@ -23,16 +24,55 @@ struct Source {
     surface: Surface,
 }
 
-pub(super) struct Reflections {
+/// A weak reference distinguishes replacements of the same mesh without
+/// keeping old vertex data alive. The source order is the triangle id space.
+#[derive(Debug)]
+pub(crate) struct Geometry {
+    layout: Vec<(Weak<Prepared>, Mat4)>,
     tree: Bvh,
-    sources: Vec<Source>,
-    // From the original BVH input order to the object and its triangle.
     indices: Vec<(u32, u32)>,
+}
+
+impl Geometry {
+    fn matches(&self, layout: &[(Weak<Prepared>, Mat4)]) -> bool {
+        self.layout.len() == layout.len() && self.layout.iter().zip(layout).all(|((a, x), (b, y))| a.ptr_eq(b) && x == y)
+    }
+
+    fn build(layout: Vec<(Weak<Prepared>, Mat4)>, sources: &[Source], count: usize) -> Option<Self> {
+        let mut triangles = Vec::with_capacity(count);
+        let mut indices = Vec::with_capacity(count);
+        for (source, (item, (_, world))) in sources.iter().zip(&layout).enumerate() {
+            let prepared = &item.prepared;
+            let position = |i: u32| prepared.mesh.positions.get(i as usize).map(|p| world.transform_point3(*p)).filter(|p| p.is_finite());
+            for (index, ([a, b, c], _)) in prepared.triangles.iter().enumerate() {
+                let (Some(a), Some(b), Some(c)) = (position(*a), position(*b), position(*c)) else { continue };
+                triangles.push(Triangle::new(a, b, c));
+                indices.push((source as u32, index as u32));
+            }
+        }
+        if triangles.is_empty() {
+            return None;
+        }
+        Some(Self { layout, tree: Bvh::build(triangles), indices })
+    }
+}
+
+pub(super) struct Reflections {
+    geometry: Arc<Geometry>,
+    sources: Vec<Source>,
     terms: Terms,
+    pub(super) filter: satin::Filter,
 }
 
 impl Reflections {
-    pub(super) fn build(scene: &Scene, meshes: &[(&Object, Arc<Prepared>, Mat4)], textures: &mut TextureCache) -> Option<Self> {
+    pub(super) fn build(
+        scene: &Scene,
+        meshes: &[(&Object, Arc<Prepared>, Mat4)],
+        cache: &mut MeshCache,
+        projector: &Projector,
+        samples: u32,
+    ) -> Option<Self> {
+        let previous = cache.reflections.take();
         let reflective = meshes.iter().any(|(object, _, _)| {
             object
                 .material
@@ -46,11 +86,10 @@ impl Reflections {
         if count == 0 || count > MAX_TRIANGLES {
             return None;
         }
-        let mut triangles = Vec::with_capacity(count);
-        let mut indices = Vec::with_capacity(count);
+        let mut layout = Vec::new();
         let mut sources = Vec::new();
         for (object, prepared, world) in meshes {
-            let surface = Surface::of(scene, object.material, textures);
+            let surface = Surface::of(scene, object.material, &mut cache.textures);
             if surface.see_through() || prepared.triangles.is_empty() {
                 continue;
             }
@@ -58,19 +97,16 @@ impl Reflections {
             if !normals.is_finite() {
                 continue;
             }
-            let source = sources.len() as u32;
+            layout.push((Arc::downgrade(prepared), *world));
             sources.push(Source { prepared: Arc::clone(prepared), normals, surface });
-            let position = |i: u32| prepared.mesh.positions.get(i as usize).map(|p| world.transform_point3(*p)).filter(|p| p.is_finite());
-            for (index, ([a, b, c], _)) in prepared.triangles.iter().enumerate() {
-                let (Some(a), Some(b), Some(c)) = (position(*a), position(*b), position(*c)) else { continue };
-                triangles.push(Triangle::new(a, b, c));
-                indices.push((source, index as u32));
-            }
         }
-        if triangles.is_empty() {
-            return None;
-        }
-        Some(Self { tree: Bvh::build(triangles), sources, indices, terms: Terms::default() })
+        // Drop the old hierarchy before allocating its replacement.
+        let geometry = match previous.filter(|g| g.matches(&layout)) {
+            Some(geometry) => geometry,
+            None => Arc::new(Geometry::build(layout, &sources, count)?),
+        };
+        cache.reflections = Some(Arc::clone(&geometry));
+        Some(Self { geometry, sources, terms: Terms::default(), filter: satin::Filter::new(projector, samples) })
     }
 
     /// Replace part of the incoming world radiance before applying Fresnel.
@@ -85,10 +121,15 @@ impl Reflections {
         direction: Vec3,
         point: &SurfacePoint,
         world: Vec3,
+        weight: Vec3,
     ) -> Vec3 {
         if point.metallic <= MIN_METAL || point.roughness >= MAX_ROUGHNESS || direction.dot(normal) <= 0.0 {
             return world;
         }
+        if self.filter.share(primary, normal) {
+            return world;
+        }
+        let mut incident = world;
         let position = primary.position;
         let bias = position.abs().max_element().max(1.0) * 2.0e-6;
         let origin = position + normal * bias;
@@ -96,8 +137,8 @@ impl Reflections {
         // A clipped texel does not block the next surface. Limit the work of
         // repeatedly crossing stacks of masked geometry.
         for _ in 0..8 {
-            let Some(hit) = self.tree.intersect(origin, direction, near, f32::INFINITY, false) else { break };
-            let Some(&(source, triangle)) = self.indices.get(hit.triangle as usize) else { break };
+            let Some(hit) = self.geometry.tree.intersect(origin, direction, near, f32::INFINITY, false) else { break };
+            let Some(&(source, triangle)) = self.geometry.indices.get(hit.triangle as usize) else { break };
             let Some(source) = self.sources.get(source as usize) else { break };
             let at = origin + direction * hit.distance;
             let Some(fragment) = source.fragment(triangle as usize, hit, at, point.roughness) else { break };
@@ -119,11 +160,13 @@ impl Reflections {
             let strength =
                 smooth((point.metallic - MIN_METAL) / (0.65 - MIN_METAL)) * smooth((MAX_ROUGHNESS - point.roughness) / (MAX_ROUGHNESS - 0.07));
             if local.is_finite() {
-                return world.lerp(local, strength);
+                incident = world.lerp(local, strength);
             }
             break;
         }
-        world
+        // Include zero changes on a miss: a reflected silhouette spreads
+        // into adjacent world samples, without changing the background.
+        if self.filter.store(primary, normal, weight * (incident - world)) { world } else { incident }
     }
 }
 

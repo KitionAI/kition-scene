@@ -642,7 +642,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     if let Some(environment) = &lights.environment {
         fill_environment(&mut canvas, &projector, environment);
     }
-    let mut reflections = local::Reflections::build(scene, &meshes, &mut cache.textures);
+    let mut reflections = local::Reflections::build(scene, &meshes, cache, &projector, samples);
     let mut terms = Terms::default();
     for (object, prepared, world) in order.into_iter().filter_map(|index| meshes.get(index)) {
         let surface = Surface::of(scene, object.material, &mut cache.textures);
@@ -650,13 +650,19 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
         // flat face too (the viewport works a flat face out once).
         let bent = surface.normal_texture.is_some();
         let mut local = if surface.see_through() { None } else { reflections.as_mut() };
+        if let Some(rays) = local.as_deref_mut() {
+            rays.filter.begin(&surface);
+        }
         draw_mesh(&mut canvas, &projector, prepared, *world, object.id, false, bent, &mut |fragment, _face| {
             let ambient = occlusion.as_ref().map_or(1.0, |occlusion| occlusion.at(fragment.x, fragment.y, samples));
             let point = surface.at(&fragment);
-            lights.terms(scene, &studio, eye, surface.bend(fragment), &point, &mut terms, local.as_deref_mut());
+            lights.terms(scene, &studio, eye, surface.bend(fragment), &point, &mut terms, local.as_deref_mut().map(|rays| (rays, ambient)));
             let [r, g, b] = lights.resolve(&terms, fragment, ambient);
             [r, g, b, surface.coverage(&point, &fragment, eye)]
         });
+        if let Some(rays) = local {
+            rays.filter.finish(&mut canvas);
+        }
     }
     let display = (!hdr).then_some(&scene.render.color_management);
     let Some(lens) = dof::Lens::new(scene, &view) else {
@@ -1371,7 +1377,7 @@ impl Lights {
         fragment: Fragment,
         point: &SurfacePoint,
         terms: &mut Terms,
-        local: Option<&mut local::Reflections>,
+        local: Option<(&mut local::Reflections, f32)>,
     ) {
         let SurfacePoint { base, metallic, roughness, emission, .. } = *point;
         terms.lights.clear();
@@ -1404,7 +1410,9 @@ impl Lights {
                 let cosine = normal.dot(to_eye).max(0.0);
                 let fresnel = specular_color + (Vec3::ONE - specular_color) * (1.0 - cosine).powi(5) * gloss;
                 let specular_light = match local {
-                    Some(local) => local.incident(scene, self, studio, fragment, normal, reflected, point, specular_light),
+                    Some((local, ambient)) => {
+                        local.incident(scene, self, studio, fragment, normal, reflected, point, specular_light, fresnel * ambient)
+                    }
                     None => specular_light,
                 };
                 diffuse_color * diffuse_light + fresnel * specular_light
@@ -1418,8 +1426,9 @@ impl Lights {
                 let cosine = normal.dot(to_eye).max(0.0);
                 let fresnel = specular_color + (Vec3::ONE - specular_color) * (1.0 - cosine).powi(5) * gloss;
                 match local {
-                    Some(local) => {
-                        let incident = local.incident(scene, self, studio, fragment, normal, (-to_eye).reflect(normal), point, light);
+                    Some((local, ambient)) => {
+                        let incident =
+                            local.incident(scene, self, studio, fragment, normal, (-to_eye).reflect(normal), point, light, fresnel * ambient);
                         diffuse_color * light + fresnel * incident
                     }
                     None => (diffuse_color + fresnel) * light,

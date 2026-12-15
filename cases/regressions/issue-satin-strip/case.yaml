@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-satin-strip
+feature: scene.render.local-reflections
+intent: >-
+  Rough metal spreads the reflected outline of a narrow off-camera strip while
+  preserving the primary surface, direct light and neighbouring objects.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/local_reflections.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: local_reflections, filter: roughness_spreads }
+  - cargo-test: { package: kition-scene-raster, test: local_reflections, filter: reflection_filter_stops }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-14"

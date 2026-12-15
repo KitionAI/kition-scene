@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.local-reflections/geometry-cache
+feature: scene.render.local-reflections
+intent: >-
+  A camera or finish edit keeps an unchanged reflection hierarchy. Moving,
+  hiding, deforming or excluding an object invalidates it. Every warm picture
+  agrees with a fresh render.
+layer: gate
+dimension: performance
+source:
+  kind: synthetic
+  from: crates/render/raster/src/cache.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, filter: camera_and_material_edits_reuse_geometry }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-14"

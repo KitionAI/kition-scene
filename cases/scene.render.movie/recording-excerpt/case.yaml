@@ -1,0 +1,14 @@
+format: 1
+id: scene.render.movie/recording-excerpt
+feature: scene.render.movie
+intent: Use the audio of a movie as a repeating cue in an excerpt with timed fades and reject ambiguous cues.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: A generated camera animation and tone, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: movie, filter: recording_excerpt }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-14"
+timeout_s: 60

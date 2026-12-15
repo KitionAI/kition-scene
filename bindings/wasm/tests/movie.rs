@@ -109,3 +109,23 @@ fn movie_export_uses_the_same_camera_and_sound() {
         assert!(doc.execute("file.export", wrong).is_err());
     }
 }
+
+#[test]
+fn recording_excerpt_keeps_the_sound_of_a_looping_movie() {
+    let mut doc = scene().unwrap();
+    let clip = doc.execute("file.export", json!({"format":"mp4","start":10,"end":11,"audio":[cue().unwrap()]})).unwrap();
+    let sound = json!({"name":"take.mp4","data":clip["base64"],"frame":6,"loop":true,"duration":0.2,"fadeIn":0.04,"fadeOut":0.02,"offset":0.005});
+    let export = doc.execute("file.export", json!({"format":"mp4","start":8,"end":12,"audio":[sound]})).unwrap();
+    let bytes = BASE64_STANDARD.decode(export["base64"].as_str().unwrap()).unwrap();
+    let mut pcm = Vec::new();
+    let info = samples(&bytes, SampleOptions { format: Format::F32le, ..Default::default() }, &mut pcm).unwrap();
+    assert_eq!((info.frames, info.channels, info.sample_rate), (10000, Some(2), Some(48000)));
+    let level = |bytes: &[u8]| bytes.as_chunks::<4>().0.iter().copied().map(f32::from_le_bytes).map(f32::abs).fold(0f32, f32::max);
+    assert!(level(&pcm[..2000 * 8]) > 0.05);
+    assert!(level(&pcm[8000 * 8..]) < 0.01);
+    for field in ["wav", "at", "path"] {
+        let mut bad = sound.clone();
+        bad[field] = json!("x");
+        assert!(doc.execute("file.export", json!({"format":"mp4","audio":[bad]})).is_err());
+    }
+}

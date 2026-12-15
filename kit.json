@@ -127,7 +127,16 @@
       "png",
       "jpg",
       "jpeg",
-      "wav"
+      "wav",
+      "mp3",
+      "flac",
+      "aiff",
+      "aif",
+      "ogg",
+      "m4a",
+      "mp4",
+      "mov",
+      "webm"
     ],
     "create": [
       "glb",

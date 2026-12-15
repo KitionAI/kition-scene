@@ -39,8 +39,8 @@ features:
     status: partial
     commands: [render.animation]
     paths: [bindings/wasm/src/movie.rs, bindings/wasm/src/commands_anim.rs, bindings/wasm/src/commands_compositor.rs, web/src/RenderDialog.tsx]
-    gap: WAV cues are supplied at export. The timeline does not store audio assets.
-    cases: [scene.render.movie/camera-and-sound]
+    gap: Sound cues are supplied at export. The timeline does not store audio assets.
+    cases: [scene.render.movie/camera-and-sound, scene.render.movie/recording-excerpt]
     since: "2026-12-13"
   - id: scene.mesh.smooth-by-angle
     title: Shade Smooth by Angle (split normals at sharp edges)

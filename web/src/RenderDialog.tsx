@@ -7,7 +7,7 @@ import { MAX_TRACE_WORKERS, TracePool, autoTraceWorkers, traceWorkersAvailable }
 /** How a render is made: the rasterizer at once, or the path tracer a little at a time. */
 export type RenderEngine = 'fast' | 'path'
 
-type Cue = { id: number; name: string; wav: string; frame: number; gain: number }
+type Cue = { id: number; name: string; data: string; frame: number; gain: number; loop: boolean; offset: number; fadeIn: number; fadeOut: number }
 type Picture = { url: string; bytes: Uint8Array }
 type Status = {
   state: 'idle' | 'running' | 'done' | 'failed' | 'cancelled'
@@ -193,14 +193,14 @@ export function RenderDialog({
     if (!doc || picking || exporting) return
     setPicking(true)
     try {
-      const path = await host.pick('import', ['wav'])
+      const path = await host.pick('import', ['wav', 'mp3', 'flac', 'aiff', 'aif', 'ogg', 'm4a', 'mp4', 'mov', 'webm'])
       if (!path) return
       const { bytes } = await host.files.read(path)
       if (latest.current.session.doc !== doc) return
-      const remaining = cues.reduce((left, cue) => left - cue.wav.length, 64 * 1024 * 1024)
+      const remaining = cues.reduce((left, cue) => left - cue.data.length, 64 * 1024 * 1024)
       if (Math.ceil(bytes.byteLength / 3) * 4 > remaining) throw new Error(t('movieAudioLimit'))
       const frame = (doc.info.inspected as { animation?: { start?: number } }).animation?.start ?? 1
-      const cue = { id: ++cueId.current, name: path.split('/').pop() ?? path, frame, gain: 1, wav: encodeBase64(new Uint8Array(bytes)) }
+      const cue = { id: ++cueId.current, name: path.split('/').pop() ?? path, frame, gain: 1, loop: false, offset: 0, fadeIn: 0, fadeOut: 0, data: encodeBase64(new Uint8Array(bytes)) }
       setCues((current) => [...current, cue])
     } catch (error) {
       editor.report(t('movieAudioFailed'), error)
@@ -208,14 +208,14 @@ export function RenderDialog({
       setPicking(false)
     }
   }
-  const changeCue = (id: number, patch: Partial<Pick<Cue, 'frame' | 'gain'>>) =>
+  const changeCue = (id: number, patch: Partial<Pick<Cue, 'frame' | 'gain' | 'loop' | 'offset' | 'fadeIn' | 'fadeOut'>>) =>
     setCues((current) => current.map((cue) => cue.id === id ? { ...cue, ...patch } : cue))
   const saveMovie = async () => {
     const doc = editor.session.doc
     if (!doc || exporting || running) return
     setExporting(true)
     try {
-      const audio = cues.map(({ wav, frame, gain }) => ({ wav, frame, gain }))
+      const audio = cues.map(({ data, name, frame, gain, loop, offset, fadeIn, fadeOut }) => ({ data, name, frame, gain, loop, offset, fadeIn, fadeOut }))
       const movie = JSON.parse(await doc.execute('file.export', { format: 'mp4', audio })) as { base64: string }
       const written = await host.exportFile(`${base}.mp4`, decodeBase64(movie.base64))
       toast('success', t('exported', { name: written.split('/').pop() ?? written }))
@@ -322,6 +322,10 @@ export function RenderDialog({
               <span className="scene-render-cue-name" title={cue.name}>{cue.name}</span>
               <NumberField label={t('frame')} value={cue.frame} min={-1048574} max={1048574} step={1} disabled={exporting} onChange={(value, final) => final && changeCue(cue.id, { frame: Math.round(value) })} />
               <NumberField label={t('movieGain')} value={cue.gain} min={0} max={8} step={0.1} disabled={exporting} onChange={(gain, final) => final && changeCue(cue.id, { gain })} />
+              <Checkbox label={t('movieLoop')} checked={cue.loop} disabled={exporting} onChange={(loop) => changeCue(cue.id, { loop })} />
+              <NumberField label={t('movieOffset')} value={cue.offset} min={0} max={120} step={0.1} disabled={exporting} onChange={(offset, final) => final && changeCue(cue.id, { offset })} />
+              <NumberField label={t('movieFadeIn')} value={cue.fadeIn} min={0} max={120} step={0.1} disabled={exporting} onChange={(fadeIn, final) => final && changeCue(cue.id, { fadeIn })} />
+              <NumberField label={t('movieFadeOut')} value={cue.fadeOut} min={0} max={120} step={0.1} disabled={exporting} onChange={(fadeOut, final) => final && changeCue(cue.id, { fadeOut })} />
               <Button disabled={exporting} onClick={() => setCues((current) => current.filter((item) => item.id !== cue.id))}>{t('removeMovieAudio')}</Button>
             </div>
           ))}

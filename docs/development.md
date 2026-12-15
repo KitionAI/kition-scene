@@ -133,8 +133,8 @@ the platforms it names.
 
 **Export MP4 (Fast)** in the Render dialog saves the camera animation for the timeline range.
 It uses fast shading and the scene's compositor. Exporting does not change the current frame.
-Use **Add WAV to MP4** to mix background music and narration. Set each recording's first
-frame and gain in the dialog. Closing the dialog drops the recordings. The editor and
+Use **Add sound to MP4** to mix music and narration. Choose a recording or a movie with
+sound. Set the first frame, gain, loop, source offset and fades in the dialog. Closing the dialog drops the recordings. The editor and
 the host export tool call `file.export` with `format: "mp4"`. The engine's `render.animation`
 also takes these options and defaults to a ZIP of PNGs when the format is omitted.
 
@@ -154,8 +154,11 @@ whole frame rate (1–240 fps). Dimensions after scaling must be even. Scale is 
 zero and at most one. Quality is the quantizer (0–51, smaller gives more detail).
 Native hosts may set `workers` to 1–8 (default 1) to render camera frames in parallel.
 The web engine uses one worker. The result includes `base64`, `mime`, `extension`, `width`, `height`, `frames` and `fps`.
-The engine mixes mono or stereo WAV cues at their scene frame, including sound already
-playing at the start of an excerpt. Gain is linear (0–8, default 1). Cue bytes belong to
+The SDK mixes mono or stereo recordings at their scene frame, including sound already
+playing at the start of an excerpt. Gain is linear (0–8, default 1). Supply either `wav` or
+base64 `data` with a `name` such as `take.flac`. A cue can set `loop` and the times `offset`,
+`duration`, `fadeIn` and `fadeOut` in seconds. Give a duration for a fade that ends at a
+specific scene time. Otherwise the fade ends at the export boundary. Cue bytes belong to
 the export request. Keep them beside the project for repeat exports.
 
 A single export is limited to 120 seconds, 16,777,216 sampled pixels per frame, 2.5 billion

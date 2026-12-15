@@ -210,7 +210,7 @@ fn describe(id: &str) -> &'static str {
         }
         "file.render" => crate::render::DESCRIPTION,
         "file.export" => {
-            "Exports the scene (or the objects `ids` names, with `includeChildren` their descendants too) as glTF/GLB, OBJ, STL, FBX or USD (usda, usdc, usdz), or renders it through the scene camera as a PNG or MP4 (the active camera animation with optional WAV cues), and answers the file as base64. glTF writes the keys that play as `Animation` and every action stashed on an exported object's NLA as an animation of its own. Does not change the scene."
+            "Exports the scene (or the objects `ids` names, with `includeChildren` their descendants too) as glTF/GLB, OBJ, STL, FBX or USD (usda, usdc, usdz), or renders it through the scene camera as a PNG or MP4 (the active camera animation with optional sound cues), and answers the file as base64. glTF writes the keys that play as `Animation` and every action stashed on an exported object's NLA as an animation of its own. Does not change the scene."
         }
         "file.inspect" => {
             "Reads the structure of the whole scene: its objects, materials, images, node groups, camera, world, render settings and animation, without the editor's mode, selection, view or tool. Does not change the scene."
@@ -348,7 +348,7 @@ fn describe(id: &str) -> &'static str {
         "animation.previousKey" => "Goes to the previous keyframe of the selected objects and answers its frame.",
         "frame.range" => "Sets the animation's start and end frames and frames per second.",
         "render.animation" => {
-            "Renders frames `start` through `end` as a ZIP of PNGs (every `step`) or, with format mp4, a movie at the scene rate with optional timed WAV cues. Leaves the scene unchanged."
+            "Renders frames `start` through `end` as a ZIP of PNGs (every `step`) or, with format mp4, a movie at the scene rate with optional timed sound cues. Leaves the scene unchanged."
         }
         "driver.add" => "Adds a driver to a property (of an object, bone or shape key) computed from `expression` and its variables.",
         "driver.set" => "Changes a driver's expression or variables.",

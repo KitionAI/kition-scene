@@ -291,7 +291,7 @@ fn modifier_objects(doc: &SceneDocument, name: &str) -> Vec<Option<u32>> {
 fn delete_object_references_in_modifiers_let_go() {
     let mut doc = new_doc();
     run(&mut doc, "object.addCube", json!({ "name": "Tool", "location": [0.5, 0, 0] }));
-    run(&mut doc, "object.addLattice", json!({ "resolution": 2, "scale": [3, 3, 3] }));
+    run(&mut doc, "object.addLattice", json!({ "resolution": { "u": 2, "v": 2, "w": 2 }, "scale": [3, 3, 3] }));
     run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
     run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "boolean", "operand": "Tool" }));
     run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "shrinkwrap", "operand": "Tool" }));

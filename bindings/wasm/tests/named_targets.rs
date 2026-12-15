@@ -392,7 +392,7 @@ fn modes_a_refused_curve_set_leaves_the_selection_as_it_was() {
         (selected.clone(), active),
         "a refused curve.set changes no selection"
     );
-    assert!(doc.execute("lattice.set", json!({ "object": "Cube", "resolution": 3 })).is_err());
+    assert!(doc.execute("lattice.set", json!({ "object": "Cube", "resolution": { "u": 3, "v": 3, "w": 3 } })).is_err());
     assert_eq!(
         (doc.session().editor.selected.clone(), doc.session().editor.active),
         (selected, active),
@@ -404,7 +404,7 @@ fn modes_a_refused_curve_set_leaves_the_selection_as_it_was() {
 fn modes_lattice_set_on_another_lattice_keeps_the_edited_selection() {
     let mut doc = new_doc();
     run(&mut doc, "object.addLattice", json!({ "name": "B" }));
-    run(&mut doc, "object.addLattice", json!({ "name": "A", "resolution": 4 }));
+    run(&mut doc, "object.addLattice", json!({ "name": "A", "resolution": { "u": 4, "v": 4, "w": 4 } }));
     run(&mut doc, "mode.shape", json!({}));
     run(&mut doc, "edit.selectAll", json!({}));
     let selected = |doc: &SceneDocument| {
@@ -413,7 +413,7 @@ fn modes_lattice_set_on_another_lattice_keeps_the_edited_selection() {
         mode["points"].as_array().unwrap().len()
     };
     assert_eq!(selected(&doc), 64);
-    run(&mut doc, "lattice.set", json!({ "object": "B", "resolution": 2 }));
+    run(&mut doc, "lattice.set", json!({ "object": "B", "resolution": { "u": 2, "v": 2, "w": 2 } }));
     assert_eq!(selected(&doc), 64, "A's selection stays whole");
 }
 

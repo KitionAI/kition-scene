@@ -56,7 +56,7 @@ fn target() -> (&'static str, Value) {
 fn resolution() -> (&'static str, Value) {
     (
         "resolution",
-        json!({ "oneOf": [{ "type": "integer" }, { "type": "object", "properties": { "u": { "type": "integer" }, "v": { "type": "integer" }, "w": { "type": "integer" } }, "required": ["u", "v", "w"], "additionalProperties": false }], "description": "Points along each side, 1 to 64: one number for all three, or {u, v, w}" }),
+        json!({ "type": "object", "additionalProperties": false, "properties": { "u": { "type": "integer", "required": true }, "v": { "type": "integer", "required": true }, "w": { "type": "integer", "required": true } }, "description": "Points along U, V and W, each 1 to 64: {u, v, w}" }),
     )
 }
 
@@ -220,7 +220,6 @@ pub fn execute(doc: &mut SceneDocument, command: &str, params: &Value) -> Option
 fn parse_resolution(params: &Value) -> Result<Option<[u32; 3]>, String> {
     let sides = match params.get("resolution") {
         None | Some(Value::Null) => return Ok(None),
-        Some(Value::Number(_)) => [params::integer(params, "resolution")?.unwrap_or(2); 3],
         Some(Value::Object(members)) if members.len() == 3 => {
             let mut sides = [2; 3];
             for (slot, side) in sides.iter_mut().zip(["u", "v", "w"]) {
@@ -232,7 +231,7 @@ fn parse_resolution(params: &Value) -> Result<Option<[u32; 3]>, String> {
             }
             sides
         }
-        Some(_) => return Err(bad("`resolution` must be a number or {\"u\", \"v\", \"w\"}")),
+        Some(_) => return Err(bad("`resolution` must be {\"u\", \"v\", \"w\"}, each a whole number")),
     };
     if sides.iter().any(|side| !(1..=kition_scene_model::lattice::MAX_SIDE).contains(side)) {
         return Err(bad(format!("`resolution` must be 1 to {} on each side", kition_scene_model::lattice::MAX_SIDE)));

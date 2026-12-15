@@ -733,7 +733,7 @@ const ROWS: &[Row] = &[
     r("empty.add", r##"{"size": 1}"##, "", &[]),
     r("curve.add", r##"{"shape": "circle"}"##, "", &[]),
     r("text.add", r##"{"text": "Hi"}"##, "", &[]),
-    r("lattice.add", r##"{"resolution": 2}"##, "", &[]),
+    r("lattice.add", r##"{"resolution": {"u": 2, "v": 2, "w": 2}}"##, "", &[]),
     r("object.set", r##"{"objects": ["$Cube"], "name": "Box", "hidden": true}"##, "", &[("$Cube", "hidden,name", "-")]),
     r("animation.setKey", r##"{"object": "$Cube", "property": "location", "frame": 1, "value": [0, 0, 0]}"##, "", &[("$Cube", "animation", "-")]),
     // ---- Comments: threads beside the content; a comment command writes only threads and holds
@@ -2223,7 +2223,7 @@ const ROWS: &[Row] = &[
     r("object.addCurveCircle", r##"{"radius": 1}"##, "", &[]),
     r("object.addCurvePath", r##"{"radius": 1}"##, "", &[]),
     r("object.addText", r##"{"text": "Hi", "fontSize": 1}"##, "", &[]),
-    r("object.addLattice", r##"{"resolution": 3}"##, "", &[]),
+    r("object.addLattice", r##"{"resolution": {"u": 3, "v": 3, "w": 3}}"##, "", &[]),
     // curve.set: `object` id-or-name, else the edited curve, else the active curve; merges settings into the curve's data
     // (resolution goes to every spline, cyclic to every spline).
     // was: {$Path */*}
@@ -2294,7 +2294,7 @@ const ROWS: &[Row] = &[
     // lattice.set: `object` id-or-name, else the edited lattice, else the active lattice; a new resolution resamples the
     // current point offsets, reset puts the rest points back.
     // was: {$Cage */*}
-    r("lattice.set", r##"{"object": "$Cage", "resolution": 3}"##, "", &[("$Cage", "data", "-")]),
+    r("lattice.set", r##"{"object": "$Cage", "resolution": {"u": 3, "v": 3, "w": 3}}"##, "", &[("$Cage", "data", "-")]),
     // was: {}
     r("lattice.set", r##"{"interpolation": "linear"}"##, "selection", &[("$Cube", "data", "-")]),
     // was: {$Cage */*}

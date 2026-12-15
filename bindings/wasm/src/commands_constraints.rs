@@ -145,16 +145,16 @@ fn settings() -> Vec<(&'static str, Value)> {
         ("upAxis", s::choice("trackTo: the axis kept up", &["x", "y", "z"])),
         (
             "axes",
-            json!({ "type": "object", "properties": { "x": { "type": "boolean" }, "y": { "type": "boolean" }, "z": { "type": "boolean" } }, "required": ["x", "y", "z"], "additionalProperties": false, "description": "copyLocation and copyRotation: the axes copied, {x, y, z}" }),
+            json!({ "type": "object", "properties": { "x": { "type": "boolean", "required": true }, "y": { "type": "boolean", "required": true }, "z": { "type": "boolean", "required": true } }, "additionalProperties": false, "description": "copyLocation and copyRotation: the axes copied, {x, y, z}" }),
         ),
         (
             "invert",
-            json!({ "type": "object", "properties": { "x": { "type": "boolean" }, "y": { "type": "boolean" }, "z": { "type": "boolean" } }, "required": ["x", "y", "z"], "additionalProperties": false, "description": "copyLocation and copyRotation: the axes inverted, {x, y, z}" }),
+            json!({ "type": "object", "properties": { "x": { "type": "boolean", "required": true }, "y": { "type": "boolean", "required": true }, "z": { "type": "boolean", "required": true } }, "additionalProperties": false, "description": "copyLocation and copyRotation: the axes inverted, {x, y, z}" }),
         ),
         ("offset", s::boolean("copyLocation: add to the owner's location instead of replacing it")),
         (
             "limit",
-            json!({ "type": "object", "properties": { "x": { "type": "boolean" }, "y": { "type": "boolean" }, "z": { "type": "boolean" } }, "required": ["x", "y", "z"], "additionalProperties": false, "description": "limitRotation: the angles limited, {x, y, z}" }),
+            json!({ "type": "object", "properties": { "x": { "type": "boolean", "required": true }, "y": { "type": "boolean", "required": true }, "z": { "type": "boolean", "required": true } }, "additionalProperties": false, "description": "limitRotation: the angles limited, {x, y, z}" }),
         ),
         (
             "min",
@@ -185,7 +185,7 @@ fn settings() -> Vec<(&'static str, Value)> {
         ("toMax", s::vec3("transform: the destination range's high end")),
         (
             "mapping",
-            json!({ "type": "object", "properties": { "x": { "type": "string", "enum": ["x", "y", "z"] }, "y": { "type": "string", "enum": ["x", "y", "z"] }, "z": { "type": "string", "enum": ["x", "y", "z"] } }, "required": ["x", "y", "z"], "additionalProperties": false, "description": "transform: for the owner's x, y and z, the target axis each reads, {x, y, z}" }),
+            json!({ "type": "object", "properties": { "x": { "type": "string", "enum": ["x", "y", "z"], "required": true }, "y": { "type": "string", "enum": ["x", "y", "z"], "required": true }, "z": { "type": "string", "enum": ["x", "y", "z"], "required": true } }, "additionalProperties": false, "description": "transform: for the owner's x, y and z, the target axis each reads, {x, y, z}" }),
         ),
         ("extrapolate", s::boolean("transform: map values beyond the source range too")),
         (

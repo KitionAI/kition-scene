@@ -184,8 +184,14 @@ fn constraint_fields() -> Vec<(&'static str, Value)> {
         ("disableCollisions", s::boolean("The joined bodies pass through each other (default true)")),
         ("breakable", s::boolean("The constraint breaks when it must push harder than the threshold")),
         ("breakingThreshold", s::number("The impulse (N·s) in one step that breaks it")),
-        ("angleLimit", serde_json::json!({"type": "object", "description": "Hinge: {min, max} in degrees about Z, or null for none"})),
-        ("distanceLimit", serde_json::json!({"type": "object", "description": "Slider: {min, max} in metres along X, or null for none"})),
+        (
+            "angleLimit",
+            serde_json::json!({"type": "object", "properties": {"min": {"type": "number", "required": true}, "max": {"type": "number", "required": true}}, "additionalProperties": false, "description": "Hinge: {min, max} in degrees about Z, or null for none"}),
+        ),
+        (
+            "distanceLimit",
+            serde_json::json!({"type": "object", "properties": {"min": {"type": "number", "required": true}, "max": {"type": "number", "required": true}}, "additionalProperties": false, "description": "Slider: {min, max} in metres along X, or null for none"}),
+        ),
         (
             "linearLimits",
             serde_json::json!({"type": "array", "description": "Generic spring: per axis X, Y, Z a {min, max} in metres, or null for free"}),

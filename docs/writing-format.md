@@ -426,7 +426,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `location` number[], Where it goes, in metres [x, y, z]
   - `name` string, Its name (a unique one is made from the kind when left out)
   - `parent` string, The object it hangs from: an object id, "object:<n>"
-  - `resolution` integer or object, Points along each side, 1 to 64: one number for all three, or {u, v, w}
+  - `resolution` object, Points along U, V and W, each 1 to 64: {u, v, w}
   - `rotation` number[], Rotation in degrees, XYZ Euler [x, y, z]
   - `scale` number[], Scale [x, y, z]
 - `object.set` (writes): Changes the objects `ids`: `name` (one id only), `hidden`, `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).
@@ -490,7 +490,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `id` string, required, The object: an object id, "object:<n>"
   - `interpolation` string, one of `bspline` | `linear`, How the points' offsets blend (bspline)
   - `reset` boolean, Put every point back where it rests
-  - `resolution` integer or object, Points along each side, 1 to 64: one number for all three, or {u, v, w}
+  - `resolution` object, Points along U, V and W, each 1 to 64: {u, v, w}
 - `camera.move` (writes): Keys a preset move of camera `id` round `target` (a point, or an object id) from frame `start` for `duration` frames.
   - `amount` number, pushIn: share of the distance closed (0.3); pushHover: share closed by the push (0.22); pullBack: how many times farther it ends (1.6)
   - `angle` number, orbit: how far round the target, counter-clockwise seen from above; negative turns clockwise (90)

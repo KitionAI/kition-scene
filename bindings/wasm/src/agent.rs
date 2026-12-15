@@ -671,7 +671,7 @@ fn text_add_schema() -> Value {
 fn lattice_add_schema() -> Value {
     let mut fields = vec![(
         "resolution",
-        json!({ "oneOf": [{ "type": "integer" }, { "type": "object", "properties": { "u": { "type": "integer" }, "v": { "type": "integer" }, "w": { "type": "integer" } }, "required": ["u", "v", "w"], "additionalProperties": false }], "description": "Points along each side, 1 to 64: one number for all three, or {u, v, w}" }),
+        json!({ "type": "object", "additionalProperties": false, "properties": { "u": { "type": "integer", "required": true }, "v": { "type": "integer", "required": true }, "w": { "type": "integer", "required": true } }, "description": "Points along U, V and W, each 1 to 64: {u, v, w}" }),
     )];
     placement(&mut fields);
     s::of(fields)

@@ -116,7 +116,7 @@ fn modifier_settings() -> Vec<(&'static str, Value)> {
     vec![
         (
             "axes",
-            json!({ "type": "object", "properties": { "x": { "type": "boolean" }, "y": { "type": "boolean" }, "z": { "type": "boolean" } }, "required": ["x", "y", "z"], "additionalProperties": false, "description": "mirror: the axes to mirror across; cast: the axes it moves along, {x, y, z}" }),
+            json!({ "type": "object", "properties": { "x": { "type": "boolean", "required": true }, "y": { "type": "boolean", "required": true }, "z": { "type": "boolean", "required": true } }, "additionalProperties": false, "description": "mirror: the axes to mirror across; cast: the axes it moves along, {x, y, z}" }),
         ),
         ("merge", s::boolean("mirror and array: join vertices where copies meet")),
         ("mergeThreshold", s::quantity("mirror: the distance that joins vertices on the plane", "m")),
@@ -174,7 +174,7 @@ fn modifier_settings() -> Vec<(&'static str, Value)> {
         ("inputs", json!({ "type": "object", "additionalProperties": true, "description": "geometryNodes: the group's inputs by name" })),
         (
             "limits",
-            json!({ "type": "object", "properties": { "min": { "type": "number" }, "max": { "type": "number" } }, "required": ["min", "max"], "additionalProperties": false, "description": "simpleDeform: {min, max}, the share of the range that deforms, 0 to 1" }),
+            json!({ "type": "object", "properties": { "min": { "type": "number", "required": true }, "max": { "type": "number", "required": true } }, "additionalProperties": false, "description": "simpleDeform: {min, max}, the share of the range that deforms, 0 to 1" }),
         ),
     ]
 }

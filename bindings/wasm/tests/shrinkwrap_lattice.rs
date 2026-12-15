@@ -48,7 +48,7 @@ fn png_base64(value: u8) -> String {
 #[test]
 fn a_lattice_bends_a_mesh_and_the_file_keeps_it() {
     let mut doc = SceneDocument::create("Lattice.kscene", 1280, 720).unwrap();
-    run(&mut doc, "object.addLattice", json!({ "resolution": 3, "scale": [2, 2, 2] }));
+    run(&mut doc, "object.addLattice", json!({ "resolution": { "u": 3, "v": 3, "w": 3 }, "scale": [2, 2, 2] }));
     let lattice = object(&doc, "Lattice");
     assert_eq!(lattice["kind"], "lattice");
     assert_eq!(lattice["lattice"]["pointCount"], 27);

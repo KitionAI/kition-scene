@@ -2,6 +2,8 @@
 //! the projected size of the light at nearby blockers, then filter visibility
 //! over that footprint. Interpolate comparisons, never depths across an edge.
 
+use std::ops::Range;
+
 use glam::{Vec2, Vec3};
 
 use super::Face;
@@ -76,23 +78,78 @@ impl Footprint {
         }
         self.opaque_max = self.opaque_max.max(opaque_max);
     }
+
+    // Reduce one row in registers. Keep the first minimum in raster order
+    // and convert its coordinates only once, even for a sloping surface.
+    fn include_row(&mut self, x: usize, y: usize, samples: impl Iterator<Item = (f32, f32)>) {
+        let mut nearest = self.nearest;
+        let mut farthest = self.opaque_max;
+        let mut column = x;
+        for (i, (depth, opaque)) in samples.enumerate() {
+            if depth < nearest {
+                column = x + i;
+                nearest = depth;
+            }
+            if opaque > farthest {
+                farthest = opaque;
+            }
+        }
+        if nearest < self.nearest {
+            self.nearest = nearest;
+            self.position = Vec2::new(column as f32, y as f32);
+        }
+        self.opaque_max = farthest;
+    }
 }
 
 impl Face {
+    pub(super) fn begin_footprints(&mut self) {
+        self.tile_rows.resize((self.size as usize).div_ceil(TILE), 0..0);
+    }
+
+    // Use the same exclusive limits as the raster loop, including clipped
+    // triangles. Extra tiles cost a scan but cannot change the depth bounds.
+    pub(super) fn touch_tiles(&mut self, x: Range<usize>, y: Range<usize>) {
+        let columns = x.start / TILE..x.end.div_ceil(TILE);
+        if let Some(rows) = self.tile_rows.get_mut(y.start / TILE..y.end.div_ceil(TILE)) {
+            for row in rows {
+                row.start = if row.is_empty() { columns.start } else { row.start.min(columns.start) };
+                row.end = row.end.max(columns.end);
+            }
+        }
+    }
+
     pub(super) fn prepare_footprints(&mut self) {
+        let rows = std::mem::take(&mut self.tile_rows);
+        if self.depth.is_empty() {
+            return;
+        }
         let size = self.size as usize;
         let stride = size.div_ceil(TILE);
-        let mut tiles = vec![Footprint::EMPTY; stride * stride];
-        for (y, row) in self.depth.chunks_exact(size).enumerate() {
-            let start = (y / TILE) * stride;
-            let Some(group) = tiles.get_mut(start..start + stride) else { return };
-            for (x, (tile, values)) in group.iter_mut().zip(row.chunks(TILE)).enumerate() {
-                let first = x * TILE;
-                for (i, &opaque) in values.iter().enumerate() {
-                    // Translucent casters can rule out full light, but only
-                    // the opaque layer can prove that the light is hidden.
-                    let depth = self.near.get(y * size + first + i).map_or(opaque, |z| opaque.min(*z));
-                    tile.include(depth, Vec2::new((first + i) as f32, y as f32), opaque);
+        // An untouched tile has no blocker and cannot prove full shadow.
+        let clear = Footprint { opaque_max: f32::INFINITY, ..Footprint::EMPTY };
+        let mut tiles = vec![clear; stride * stride];
+        for (band, (span, group)) in rows.into_iter().zip(tiles.chunks_exact_mut(stride)).enumerate() {
+            if span.is_empty() {
+                continue;
+            }
+            let x = span.start * TILE;
+            let end = (span.end * TILE).min(size);
+            let Some(active) = group.get_mut(span) else { return };
+            active.fill(Footprint::EMPTY);
+            for y in band * TILE..((band + 1) * TILE).min(size) {
+                let base = y * size;
+                let Some(row) = self.depth.get(base + x..base + end) else { return };
+                for (i, (tile, values)) in active.iter_mut().zip(row.chunks(TILE)).enumerate() {
+                    let first = x + i * TILE;
+                    let offset = base + first;
+                    // A blended caster can rule out full light. Only the
+                    // opaque layer can prove that the light is hidden.
+                    if let Some(blended) = self.near.get(offset..offset + values.len()) {
+                        tile.include_row(first, y, values.iter().zip(blended).map(|(&z, &b)| (z.min(b), z)));
+                    } else {
+                        tile.include_row(first, y, values.iter().map(|&z| (z, z)));
+                    }
                 }
             }
         }
@@ -290,5 +347,59 @@ impl Receiver<'_> {
         }
         let centre = self.filtered(self.centre);
         1.0 - (centre + (mean - centre) * (spread - 0.5))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Mat4;
+
+    #[test]
+    fn narrow_strip_bounds_match_a_full_scan_including_partial_tiles() {
+        let size = TILE * 8 + 3;
+        let stride = size.div_ceil(TILE);
+        for blended in [false, true] {
+            let mut face = Face::new(Mat4::IDENTITY, Mat4::IDENTITY, size as u32, false, 1.0);
+            face.depth = vec![f32::INFINITY; size * size];
+            face.begin_footprints();
+            let corner = |x, y, z| (Vec3::new(x, y, z), 1.0);
+            let a = corner(16.0, 16.0, 4.0);
+            let b = corner(80.0, 80.0, 4.0);
+            face.raster([a, corner(80.0, 16.0, 4.0), b], None, &|_| 1.0);
+            face.raster([a, b, corner(16.0, 80.0, 4.0)], None, &|_| 1.0);
+            if blended {
+                face.near = vec![f32::INFINITY; size * size];
+                face.pass = vec![1.0; size * size];
+            }
+            for offset in [32.0, 128.0] {
+                let strip = [corner(offset, offset, 2.0), corner(offset + 3.0, offset, 2.0), corner(offset, offset + 24.0, 2.0)];
+                face.raster(strip, blended.then_some((None, true)), &|_| 0.5);
+            }
+            face.prepare_footprints();
+            assert_eq!(face.footprints.len(), stride * stride);
+            assert_eq!(face.footprints[2 * stride + 2].opaque_max, 4.0);
+            assert_eq!(face.footprints.last().unwrap().nearest, 2.0);
+            for (index, tile) in face.footprints.iter().enumerate() {
+                let (x, y) = (index % stride, index / stride);
+                let mut expected = Footprint::EMPTY;
+                for row in y.saturating_sub(1)..=y + 1 {
+                    for col in x.saturating_sub(1)..=x + 1 {
+                        for v in row * TILE..((row + 1) * TILE).min(size) {
+                            for u in col * TILE..((col + 1) * TILE).min(size) {
+                                let i = v * size + u;
+                                let opaque = face.depth[i];
+                                let depth = face.near.get(i).map_or(opaque, |z| z.min(opaque));
+                                expected.include(depth, Vec2::new(u as f32, v as f32), opaque);
+                            }
+                        }
+                    }
+                }
+                if x == 0 || y == 0 || (x + 2) * TILE > size || (y + 2) * TILE > size {
+                    expected.opaque_max = f32::INFINITY;
+                }
+                assert_eq!((tile.nearest, tile.position, tile.opaque_max), (expected.nearest, expected.position, expected.opaque_max));
+            }
+        }
     }
 }

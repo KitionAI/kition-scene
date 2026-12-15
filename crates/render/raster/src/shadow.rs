@@ -56,6 +56,8 @@ struct Face {
     depth: Vec<f32>,
     /// Conservative depth bounds around each group of local-light texels.
     footprints: Vec<penumbra::Footprint>,
+    /// Tile columns reached by triangle bounds in each row of tiles, only while drawing.
+    tile_rows: Vec<std::ops::Range<usize>>,
     /// The nearest surface with blended alpha per texel, and the share of light all of them let
     /// through (empty when no caster blends).
     near: Vec<f32>,
@@ -179,6 +181,7 @@ impl Face {
             size,
             depth: Vec::new(),
             footprints: Vec::new(),
+            tile_rows: Vec::new(),
             near: Vec::new(),
             pass: Vec::new(),
             orthographic,
@@ -273,6 +276,9 @@ impl Face {
         let max_y = (a.y.max(b.y).max(c.y).ceil() as i64).min(size);
         if min_x >= max_x || min_y >= max_y {
             return;
+        }
+        if !self.tile_rows.is_empty() {
+            self.touch_tiles(min_x as usize..max_x as usize, min_y as usize..max_y as usize);
         }
         let inverse_area = 1.0 / area;
         let (step0, step1) = ((b.y - c.y) * inverse_area, (c.y - a.y) * inverse_area);
@@ -520,8 +526,11 @@ impl ShadowMap {
                     texel /= scale;
                 }
                 let mut drawn = Face::new(face.view, projection, face.size, face.orthographic, texel);
+                if source_radius > 0.0 {
+                    drawn.begin_footprints();
+                }
                 drawn.draw(casters, alphas, &local_bounds);
-                if source_radius > 0.0 && !drawn.depth.is_empty() {
+                if source_radius > 0.0 {
                     drawn.prepare_footprints();
                 }
                 drawn

@@ -9,6 +9,7 @@ use super::Face;
 // A fixed pattern in light space avoids frame-to-frame sampling noise. Keep
 // the search and the final filter bounded even when a caster touches the lamp.
 pub(super) const LIMIT: f32 = 16.0;
+const TILE: usize = LIMIT as usize;
 const OUTER: [Vec2; 8] = [
     Vec2::new(0.88, 0.0),
     Vec2::new(-0.88, 0.0),
@@ -46,6 +47,7 @@ const fn rotate(mut points: [Vec2; 8]) -> [Vec2; 8] {
 
 const DISC: [[Vec2; 8]; 4] = [SECTOR, rotate(SECTOR), rotate(rotate(rotate(SECTOR))), rotate(rotate(SECTOR))];
 
+#[derive(Clone, Copy)]
 struct Receiver<'a> {
     face: &'a Face,
     centre: Vec2,
@@ -54,7 +56,66 @@ struct Receiver<'a> {
     gradient: Vec2,
 }
 
+/// One tile plus its eight neighbours contains the entire search and filter
+/// for every point in the tile. The outermost tap is at 0.88 of the radius,
+/// leaving room for both texels of a linear interpolation at either edge.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Footprint {
+    nearest: f32,
+    position: Vec2,
+    opaque_max: f32,
+}
+
+impl Footprint {
+    const EMPTY: Self = Self { nearest: f32::INFINITY, position: Vec2::ZERO, opaque_max: 0.0 };
+
+    fn include(&mut self, nearest: f32, position: Vec2, opaque_max: f32) {
+        if nearest < self.nearest {
+            self.nearest = nearest;
+            self.position = position;
+        }
+        self.opaque_max = self.opaque_max.max(opaque_max);
+    }
+}
+
 impl Face {
+    pub(super) fn prepare_footprints(&mut self) {
+        let size = self.size as usize;
+        let stride = size.div_ceil(TILE);
+        let mut tiles = vec![Footprint::EMPTY; stride * stride];
+        for (y, row) in self.depth.chunks_exact(size).enumerate() {
+            let start = (y / TILE) * stride;
+            let Some(group) = tiles.get_mut(start..start + stride) else { return };
+            for (x, (tile, values)) in group.iter_mut().zip(row.chunks(TILE)).enumerate() {
+                let first = x * TILE;
+                for (i, &opaque) in values.iter().enumerate() {
+                    // Translucent casters can rule out full light, but only
+                    // the opaque layer can prove that the light is hidden.
+                    let depth = self.near.get(y * size + first + i).map_or(opaque, |z| opaque.min(*z));
+                    tile.include(depth, Vec2::new((first + i) as f32, y as f32), opaque);
+                }
+            }
+        }
+        self.footprints.reserve(tiles.len());
+        for y in 0..stride {
+            for x in 0..stride {
+                let mut area = Footprint::EMPTY;
+                for row in y.saturating_sub(1)..=(y + 1).min(stride - 1) {
+                    let start = row * stride;
+                    let Some(neighbours) = tiles.get(start + x.saturating_sub(1)..start + (x + 2).min(stride)) else { return };
+                    for tile in neighbours {
+                        area.include(tile.nearest, tile.position, tile.opaque_max);
+                    }
+                }
+                // Outside a map is lit. This also covers a partial last tile.
+                if x == 0 || y == 0 || (x + 2) * TILE > size || (y + 2) * TILE > size {
+                    area.opaque_max = f32::INFINITY;
+                }
+                self.footprints.push(area);
+            }
+        }
+    }
+
     pub(super) fn sun_disc(&self, position: Vec2, reference: f32, spread: f32, phase: Option<usize>) -> f32 {
         let receiver = Receiver { face: self, centre: position - Vec2::splat(0.5), depth: reference, reference, gradient: Vec2::ZERO };
         1.0 - receiver.disc(spread, phase)
@@ -147,13 +208,17 @@ impl Receiver<'_> {
     }
 
     fn disc(&self, spread: f32, phase: Option<usize>) -> f32 {
+        Self::integrate(phase, |offset| self.filtered(self.centre + offset * spread))
+    }
+
+    fn integrate(phase: Option<usize>, sample: impl Fn(Vec2) -> f32) -> f32 {
         let taps = match phase.and_then(|i| DISC.get(i)) {
             Some(part) => part.as_slice(),
             None => DISC.as_flattened(),
         };
         let mut blocked = 0.0;
         for &offset in taps {
-            blocked += self.filtered(self.centre + offset * spread);
+            blocked += sample(offset);
         }
         blocked / taps.len() as f32
     }
@@ -163,23 +228,63 @@ impl Receiver<'_> {
         let mut weight = 0.0;
         let search = extent.clamp(1.0, LIMIT);
         let origin = self.centre + Vec2::splat(0.5);
+        let stride = (self.face.size as usize).div_ceil(TILE);
+        let last = self.face.size as usize - 1;
+        let tile = (origin.y as usize).min(last) / TILE * stride + (origin.x as usize).min(last) / TILE;
+        let area = self.face.footprints.get(tile);
+        if let Some(area) = area {
+            // Bound the plane correction over the full footprint before
+            // skipping comparisons. A steep receiver may cross the light plane.
+            let slope = LIMIT * (self.gradient.x.abs() + self.gradient.y.abs());
+            if slope < 1.0 {
+                if area.nearest * (1.0 - slope) >= self.reference {
+                    return 1.0;
+                }
+                if area.opaque_max * (1.0 + slope) < self.reference {
+                    return 0.0;
+                }
+            }
+        }
         for offset in std::iter::once(Vec2::ZERO).chain(OUTER) {
             let p = (origin + offset * search).floor();
             let (coverage, z) = self.blocker(p.x as i32, p.y as i32);
             sum += coverage * z;
             weight += coverage;
         }
-        if weight <= 0.0 {
-            return 1.0 - self.filtered(self.centre);
-        }
-        let blocker = sum / weight;
+        let blocker = if weight > 0.0 {
+            sum / weight
+        } else {
+            // A thin caster can fit between all nine search points. Recover
+            // its depth on the receiver plane to choose a filter radius only.
+            // Actual visibility still comes from the depth and alpha taps.
+            let Some(area) = area else { return 1.0 - self.filtered(self.centre) };
+            let depth = area.nearest * (1.0 + (area.position - self.centre).dot(self.gradient));
+            if !(depth > 0.0 && depth < self.reference) {
+                return 1.0 - self.filtered(self.centre);
+            }
+            depth
+        };
         // Similar triangles: the light's radius times the receiver-blocker
         // separation divided by the distance from the light to the blocker.
         let spread = (extent * (self.depth - blocker) / blocker.max(1e-6)).clamp(0.0, LIMIT);
         if spread <= 0.5 {
             return 1.0 - self.filtered(self.centre);
         }
-        let mean = self.disc(spread, phase);
+        let mean = if weight > 0.0 {
+            self.disc(spread, phase)
+        } else {
+            // The nearest layer in the tile may be beside the disc. A
+            // different surface near contact must not inherit its width.
+            // Invert the spread equation at each tap, allowing one texel
+            // for interpolation towards the centre.
+            Self::integrate(phase, |offset| {
+                let delta = offset * spread;
+                let distance = (delta.abs().max_element() - 1.0).max(0.0);
+                let limit = self.depth * extent / (extent + distance).max(1e-6);
+                let tap = Self { reference: self.reference.min(limit), ..*self };
+                tap.filtered(self.centre + delta)
+            })
+        };
         if spread >= 1.5 {
             return 1.0 - mean;
         }

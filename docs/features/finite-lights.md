@@ -23,6 +23,14 @@ attenuates the light once. A triangle crossing a local light's near plane
 still casts a shadow from its visible portion, including its alpha mask.
 A mesh entirely outside one face is skipped on that face.
 
+For a local light with a nonzero radius, the shadow map records depth
+bounds for each 16 × 16 tile and its neighbours. These bounds let the
+camera skip filtering on fully lit or fully shadowed patches. If a thin
+caster passes between the blocker search points, the nearest layer supplies
+a candidate filter width. Each comparison still checks actual coverage
+and transmission. A nearby surface can only block taps within reach of
+its own shadow, so an elevated strip cannot stretch a contact shadow.
+
 For camera renders the filter compares depths at 32 positions on a disc.
 At two or four samples per axis, each group of four neighbouring subpixels
 shares the pattern. Each visits eight positions, including on a reflected
@@ -31,8 +39,8 @@ positions stay fixed in light space across frames. A sun uses a fixed
 filter width with the same continuous coverage interpolation.
 
 The estimate uses a fixed pattern and a radius of at most 16 shadow texels.
-For shadows a rectangular light uses a square of equal world area. Fine
-blockers can fall between samples. Use tracing when the exact shape of a
+For shadows a rectangular light uses a square of equal world area. A wire
+narrower than a shadow texel can still disappear. Use tracing when the exact shape of a
 reflected light or its occlusion matters. The interactive
 material viewport keeps its two-by-two filter. The fast camera model
 applies to stills, animation and the linear input to compositing.

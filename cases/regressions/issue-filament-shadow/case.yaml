@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-filament-shadow
+feature: scene.render.finite-lights
+intent: >-
+  A narrow strip between the light and a plane casts one connected soft shadow.
+  Moving the strip across the shadow map must not split it into stripes or
+  give it a dark contact edge. A transmitting strip attenuates the same footprint.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/penumbra.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: penumbra, filter: narrow_strip }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-15"

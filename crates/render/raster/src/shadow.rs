@@ -54,6 +54,8 @@ struct Face {
     depth_row: Vec4,
     size: u32,
     depth: Vec<f32>,
+    /// Conservative depth bounds around each group of local-light texels.
+    footprints: Vec<penumbra::Footprint>,
     /// The nearest surface with blended alpha per texel, and the share of light all of them let
     /// through (empty when no caster blends).
     near: Vec<f32>,
@@ -170,7 +172,18 @@ fn shadows_nothing<'a>(prepared: &Prepared, world: Mat4, to_sun: Vec3, others: i
 impl Face {
     fn new(view: Mat4, projection: Mat4, size: u32, orthographic: bool, texel: f32) -> Self {
         let depth_row = -view.row(2);
-        Self { view, view_projection: projection * view, depth_row, size, depth: Vec::new(), near: Vec::new(), pass: Vec::new(), orthographic, texel }
+        Self {
+            view,
+            view_projection: projection * view,
+            depth_row,
+            size,
+            depth: Vec::new(),
+            footprints: Vec::new(),
+            near: Vec::new(),
+            pass: Vec::new(),
+            orthographic,
+            texel,
+        }
     }
 
     /// Draws the casters' depth. A closed mesh draws only its faces turned away from the light:
@@ -508,6 +521,9 @@ impl ShadowMap {
                 }
                 let mut drawn = Face::new(face.view, projection, face.size, face.orthographic, texel);
                 drawn.draw(casters, alphas, &local_bounds);
+                if source_radius > 0.0 && !drawn.depth.is_empty() {
+                    drawn.prepare_footprints();
+                }
                 drawn
             })
             .collect();

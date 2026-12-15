@@ -156,3 +156,68 @@ fn a_sun_shadow_moves_smoothly_between_texels() {
         assert!((-1e-5..0.04).contains(&change), "at {i} the step is {change}");
     }
 }
+
+#[test]
+fn narrow_strip_keeps_one_soft_shadow_across_tile_boundaries() {
+    // A three-texel strip halfway to the source covers about 8 to 12 percent
+    // of a disc of radius 16 within the central three quarters of its diameter.
+    let strip = Arc::new(Prepared::new(Primitive::Plane { size: 2.0 }.build().unwrap()));
+    let floor = Arc::new(Prepared::new(Primitive::Plane { size: 12.0 }.build().unwrap()));
+    for kind in [LightKind::Point, LightKind::Area, LightKind::Spot] {
+        let texel = 8.0 / if kind == LightKind::Spot { 512.0 } else { 220.0 };
+        let radius = texel * if kind == LightKind::Area { 32.0 } else { 16.0 };
+        for shift in [-16.25, -1.25, 0.25, 8.75, 16.25] {
+            let centre = shift * texel;
+            let pose = Mat4::from_translation(Vec3::new(centre * 0.5, 0.0, 2.0)) * Mat4::from_scale(Vec3::new(0.75 * texel, 1.0, 1.0));
+            let casters = [(Arc::clone(&strip), pose), (Arc::clone(&floor), Mat4::IDENTITY)];
+            let map = |alpha| {
+                ShadowMap::build(
+                    kind,
+                    SOURCE,
+                    Vec3::NEG_Z,
+                    std::f32::consts::FRAC_PI_2 - 0.1,
+                    radius,
+                    caster_bounds(&casters),
+                    &casters,
+                    &[alpha],
+                    512,
+                    4,
+                )
+                .unwrap()
+            };
+            let solid = map(None);
+            let gauze = map(Some(CasterAlpha { alpha: 0.5, texture: None, cutoff: None }));
+            let mut previous = None;
+            for step in -48..=48 {
+                let x = centre + step as f32 * 0.25 * texel;
+                let coverage = 1.0 - visible(&solid, x);
+                assert!((0.05..0.18).contains(&coverage), "{kind:?} at {x}, coverage {coverage}");
+                assert!((1.0 - visible(&gauze, x) - 0.5 * coverage).abs() < 0.001);
+                if let Some(last) = previous {
+                    assert!(f32::abs(coverage - last) < 0.025, "{kind:?} at {x}");
+                }
+                previous = Some(coverage);
+            }
+            for side in [-1.0, 1.0] {
+                assert_eq!(visible(&solid, centre + side * 19.0 * texel), 1.0);
+            }
+        }
+    }
+}
+
+#[test]
+fn narrow_strip_outside_the_disc_does_not_spread_a_contact_shadow() {
+    let strip = Arc::new(Prepared::new(Primitive::Plane { size: 2.0 }.build().unwrap()));
+    let texel = 8.0 / 220.0;
+    let at = |x: f32, height: f32| {
+        let scale = 1.0 - height / 4.0;
+        let pose = Mat4::from_translation(Vec3::new(x * texel * scale, 0.0, height)) * Mat4::from_scale(Vec3::new(texel * scale, 1.0, 1.0));
+        (Arc::clone(&strip), pose)
+    };
+    // The elevated strip is in the same search neighbourhood but beyond
+    // the light disc. The lower one is five texels away, almost touching.
+    let casters = [at(21.0, 2.0), at(5.0, 0.04)];
+    let map = ShadowMap::build(LightKind::Point, SOURCE, Vec3::NEG_Z, 1.0, texel * 16.0, caster_bounds(&casters), &casters, &[], 512, 4).unwrap();
+    assert_eq!(visible(&map, 0.0), 1.0);
+    assert_eq!(visible(&map, 5.0 * texel), 0.0);
+}

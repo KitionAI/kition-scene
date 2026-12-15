@@ -484,7 +484,7 @@ features:
     commands: [light.add, light.set, object.transform, render.image, file.export]
     paths: [crates/render/raster/src/emitter.rs, crates/render/raster/src/shadow.rs, crates/render/raster/src/shadow/clip.rs, crates/render/raster/src/shadow/penumbra.rs, crates/render/raster/src/lib.rs, bindings/wasm/src/agent.rs, bindings/wasm/src/commands.rs]
     gap: The specular lobe approximates the projected emitter. Shadows use an equivalent square for a rectangular light, with a filter radius of at most 16 map texels.
-    cases: [regressions/issue-fast-light-footprint, scene.render.finite-lights/penumbra, regressions/issue-cube-shadow-seam, regressions/issue-light-plane, regressions/issue-wide-shadow, regressions/issue-sun-step]
+    cases: [regressions/issue-fast-light-footprint, scene.render.finite-lights/penumbra, regressions/issue-cube-shadow-seam, regressions/issue-light-plane, regressions/issue-wide-shadow, regressions/issue-sun-step, regressions/issue-filament-shadow]
     since: "2026-12-13"
   - id: scene.render.lights-world
     title: "Lights, cameras, world and render settings"

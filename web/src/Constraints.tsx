@@ -3,7 +3,7 @@ import { ArrowDownIcon, ArrowUpIcon, CheckIcon, PlusIcon, TrashIcon } from '@kit
 import { Button, Checkbox, Choice, IconButton, MenuButton, MenuItem, PanelSection, useKitEditor, useReadOnly } from '@kition/sdk/editor'
 import { moreConstraintFields, SpaceRows } from './ConstraintFields'
 import { NumberInput, Row, VectorRow, useRun } from './SidePanel'
-import type { Constraint, SceneInfo, SceneObject, Vec3 } from './scene'
+import { axisFlags, flagList, type Constraint, type SceneInfo, type SceneObject, type Vec3 } from './scene'
 
 /** The constraints an object or a bone can have, as the engine names them. */
 const OBJECT_TYPES = [
@@ -23,7 +23,7 @@ const BONE_TYPES = [['ik', 'Inverse Kinematics'], ['splineIk', 'Spline IK'], ...
 
 const TRACK_AXES = ['x', 'y', 'z', '-x', '-y', '-z'] as const
 const axisLabel = (axis: string) => axis.toUpperCase().replace('-', '−')
-const flags = (value: unknown, fallback: boolean[]) => (Array.isArray(value) && value.length === 3 ? value.map(Boolean) : fallback)
+const flags = flagList
 
 /** Three axis checkboxes (X, Y, Z) that set one list. */
 function AxesRow({ label, value, onChange }: { label: string; value: boolean[]; onChange: (value: boolean[]) => void }) {
@@ -100,8 +100,8 @@ function ConstraintCard({ info, owner, constraint, index, count }: { info: Scene
     case 'copyRotation':
       fields = (
         <>
-          <AxesRow label={t('axes')} value={flags(constraint.axes, [true, true, true])} onChange={(axes) => set({ axes })} />
-          <AxesRow label={t('invert')} value={flags(constraint.invert, [false, false, false])} onChange={(invert) => set({ invert })} />
+          <AxesRow label={t('axes')} value={flags(constraint.axes, [true, true, true])} onChange={(axes) => set({ axes: axisFlags(axes) })} />
+          <AxesRow label={t('invert')} value={flags(constraint.invert, [false, false, false])} onChange={(invert) => set({ invert: axisFlags(invert) })} />
           {constraint.kind === 'copyLocation' ? (
             <Row label={t('offset')}>
               <Checkbox label={t('offset')} checked={constraint.offset === true} disabled={readOnly} onChange={(offset) => set({ offset })} />
@@ -114,7 +114,7 @@ function ConstraintCard({ info, owner, constraint, index, count }: { info: Scene
     case 'limitRotation':
       fields = (
         <>
-          <AxesRow label={t('limit')} value={flags(constraint.limit, [false, false, false])} onChange={(limit) => set({ limit })} />
+          <AxesRow label={t('limit')} value={flags(constraint.limit, [false, false, false])} onChange={(limit) => set({ limit: axisFlags(limit) })} />
           <VectorRow label={t('minimum')} value={(constraint.min as Vec3 | undefined) ?? [0, 0, 0]} unit="°" step={1} onCommit={(min) => set({ min })} testId={`${testId}-min`} />
           <VectorRow label={t('maximum')} value={(constraint.max as Vec3 | undefined) ?? [0, 0, 0]} unit="°" step={1} onCommit={(max) => set({ max })} testId={`${testId}-max`} />
           <Row label={t('space')}>

@@ -15,7 +15,7 @@ fn plate(size: f32) -> Scene {
     let surface = scene.object_mut(plane).unwrap();
     surface.rotation.y = 90.0;
     surface.material = Some(metal);
-    let camera = scene.add_object("Camera", ObjectData::Camera(Camera { lens: 50.0, sensor: 36.0, ..Camera::default() }));
+    let camera = scene.add_object("Camera", ObjectData::Camera(Camera { lens: 0.05, sensor: 0.036, ..Camera::default() }));
     let eye = scene.object_mut(camera).unwrap();
     eye.location = Vec3::X * 5.0;
     eye.rotation = Vec3::new(90.0, 0.0, 90.0);

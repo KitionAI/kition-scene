@@ -81,7 +81,9 @@ export type FieldInfo = {
 export const JOINT_KINDS = ['fixed', 'point', 'hinge', 'slider', 'genericSpring', 'motor'] as const
 export type JointKind = (typeof JOINT_KINDS)[number]
 
-type Range = [number, number] | null
+/** A range's lower and upper ends. */
+export type Ends = { min: number; max: number }
+type Range = Ends | null
 
 /** A rigid body constraint's settings (angles in degrees, as the engine keeps them). */
 export type ConstraintInfo = {
@@ -92,8 +94,8 @@ export type ConstraintInfo = {
   disableCollisions: boolean
   breakable: boolean
   breakingThreshold: number
-  angleLimit?: [number, number]
-  distanceLimit?: [number, number]
+  angleLimit?: Ends
+  distanceLimit?: Ends
   linearLimits: [Range, Range, Range]
   angularLimits: [Range, Range, Range]
   linearSprings: [number | null, number | null, number | null]

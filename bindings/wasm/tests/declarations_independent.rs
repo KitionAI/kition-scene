@@ -729,7 +729,7 @@ const ROWS: &[Row] = &[
         &[("$Cube", "constraints", "*"), ("$Glass", "-", "-")],
     ),
     r("light.add", r##"{"lightKind": "sun", "power": 3}"##, "", &[]),
-    r("camera.add", r##"{"lens": 35}"##, "", &[("scene", "camera", "-")]),
+    r("camera.add", r##"{"lens": 0.035}"##, "", &[("scene", "camera", "-")]),
     r("empty.add", r##"{"size": 1}"##, "", &[]),
     r("curve.add", r##"{"shape": "circle"}"##, "", &[]),
     r("text.add", r##"{"text": "Hi"}"##, "", &[]),
@@ -801,7 +801,7 @@ const ROWS: &[Row] = &[
     r("object.addEmpty", r##"{"size": 1, "location": [0, 0, 1]}"##, "", &[]),
     // object.addCamera: object mode only; reads scene.camera (none -> the new camera becomes the scene camera).
     // was: {}
-    r("object.addCamera", r##"{"lens": 35, "location": [7, -7, 5]}"##, "", &[("scene", "camera", "-")]),
+    r("object.addCamera", r##"{"lens": 0.035, "location": [7, -7, 5]}"##, "", &[("scene", "camera", "-")]),
     // object.transform: objects else the selection; sets the given local location/rotation/scale (replaced, not read).
     r("object.transform", r##"{"objects": ["$Cube"], "location": [1, 2, 3]}"##, "", &[("$Cube", "-", "*")]),
     // was: {}
@@ -1136,10 +1136,10 @@ const ROWS: &[Row] = &[
     // was: {}
     r("light.set", r##"{"power": 500}"##, "selection", &[("$Cube", "data", "-")]),
     // camera.set: `object` (id-or-name) else the active object (camera: a kind check); the named settings into its data (clipEnd clamped by its clipStart); `dof.focusObject` = another object (id-or-name, any kind) stored by id.
-    r("camera.set", r##"{"object": "$Camera", "lens": 35}"##, "", &[("$Camera", "data", "-")]),
-    r("camera.set", r##"{"object": "Camera", "lens": 35}"##, "", &[("$Camera", "data,name", "-")]),
+    r("camera.set", r##"{"object": "$Camera", "lens": 0.035}"##, "", &[("$Camera", "data", "-")]),
+    r("camera.set", r##"{"object": "Camera", "lens": 0.035}"##, "", &[("$Camera", "data,name", "-")]),
     // was: {}
-    r("camera.set", r##"{"lens": 35}"##, "selection", &[("$Cube", "data", "-")]),
+    r("camera.set", r##"{"lens": 0.035}"##, "selection", &[("$Cube", "data", "-")]),
     // was: {$Ball */*, $Camera data/-}
     r("camera.set", r##"{"object": "$Camera", "dof": {"focusObject": "$Ball"}}"##, "", &[("$Camera", "data", "-"), ("$Ball", "-", "-")]),
     // was: {$Ball */*, $Camera data/-}

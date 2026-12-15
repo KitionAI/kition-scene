@@ -38,7 +38,7 @@ impl Lens {
         let width = scene.render.width as f32;
         let aspect = width / scene.render.height.max(1) as f32;
         let focal_pixels = width / (2.0 * camera.frame_half_size(aspect).0);
-        let scale = focal_pixels * camera.lens * 0.001 / (2.0 * dof.f_stop);
+        let scale = focal_pixels * camera.lens / (2.0 * dof.f_stop);
         if !(focus > 1e-4 && focus.is_finite() && scale > 0.0 && scale.is_finite()) {
             return None;
         }

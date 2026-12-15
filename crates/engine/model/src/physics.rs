@@ -336,15 +336,18 @@ pub struct RigidConstraint {
     /// (an impulse in newton seconds).
     pub breakable: bool,
     pub breaking_threshold: f32,
-    /// Hinge: how far it turns about Z, lower and upper in degrees (none: freely).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Hinge: how far it turns about Z, lower and upper in degrees (none: freely), written
+    /// `{"min", "max"}`.
+    #[serde(skip_serializing_if = "Option::is_none", with = "crate::stored_forms::optional_range")]
     pub angle_limit: Option<[f32; 2]>,
     /// Slider: how far it slides along X, lower and upper in metres (none: freely).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none", with = "crate::stored_forms::optional_range")]
     pub distance_limit: Option<[f32; 2]>,
     /// Generic spring: per axis (X, Y, Z) the range it may move or turn in (none: free; equal
     /// ends lock the axis): metres, and degrees for the turns.
+    #[serde(with = "crate::stored_forms::axis_ranges")]
     pub linear_limits: [Option<[f32; 2]>; 3],
+    #[serde(with = "crate::stored_forms::axis_ranges")]
     pub angular_limits: [Option<[f32; 2]>; 3],
     /// Generic spring: per axis a spring's stiffness (N/m, N·m/rad) pulling back to the start
     /// (none: no spring), and the springs' damping.

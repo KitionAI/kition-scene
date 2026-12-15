@@ -178,7 +178,7 @@ fn boid_limits_reject_excess_work_and_keep_boundary_results_finite() {
     system.boids.air_angular_max = 1.0;
     system.boids.air_personal_space = 10.0;
     system.size = 10.0;
-    system.timestep = 0.1;
+    system.timestep = 100.0;
     assert!(system.check().is_ok());
     let particles = sim::particles_at(&system, &field, 2.0);
     assert_eq!(particles.len(), 2048);

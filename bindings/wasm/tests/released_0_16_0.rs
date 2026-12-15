@@ -63,7 +63,7 @@ fn framing_an_emitter_preserves_boid_motion_and_independent_undo() {
     run(&mut doc, "frame.set", json!({"frame":12}));
     assert_eq!(flight(&doc, &mut cache), flying, "seeking back and forward reconstructs the same flock");
 
-    run(&mut doc, "camera.set", json!({"object":"Camera", "sensorFit":"vertical", "sensorHeight":19}));
+    run(&mut doc, "camera.set", json!({"object":"Camera", "sensorFit":"vertical", "sensorHeight":0.019}));
     let fitted = camera(&doc);
     assert_ne!(fitted, old_camera);
     assert_ne!(doc.gl_scene()["camera"]["projection"], projection);

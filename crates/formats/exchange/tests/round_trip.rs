@@ -83,7 +83,7 @@ fn gltf_keeps_objects_hierarchy_materials_cameras_and_lights() {
         }
         let camera = back.object_named("Camera").unwrap();
         let ObjectData::Camera(lens) = &camera.data else { panic!() };
-        assert!((lens.lens - 50.0).abs() < 1e-3 && (lens.clip_end - 100.0).abs() < 1e-3);
+        assert!((lens.lens - 0.05).abs() < 1e-6 && (lens.clip_end - 100.0).abs() < 1e-3);
         assert_eq!(back.camera, Some(camera.id));
         let ObjectData::Light(light) = &back.object_named("Light").unwrap().data else { panic!() };
         assert_eq!(light.kind, LightKind::Point);

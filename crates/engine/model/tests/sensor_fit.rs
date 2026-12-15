@@ -10,9 +10,9 @@ fn fitted_frames_match_the_reference_in_both_projections_and_every_aspect() {
     let reference: Value = serde_json::from_str(REFERENCE).unwrap();
     for case in reference["cases"].as_array().unwrap() {
         let camera = Camera {
-            lens: 47.0,
-            sensor: 39.0,
-            sensor_height: 21.0,
+            lens: 0.047,
+            sensor: 0.039,
+            sensor_height: 0.021,
             sensor_fit: match case["fit"].as_str().unwrap() {
                 "AUTO" => SensorFit::Auto,
                 "HORIZONTAL" => SensorFit::Horizontal,
@@ -36,9 +36,9 @@ fn fitted_frames_match_the_reference_in_both_projections_and_every_aspect() {
         }
         let mut other = camera.clone();
         if camera.sensor_fit == SensorFit::Vertical {
-            other.sensor = 91.0;
+            other.sensor = 0.091;
         } else {
-            other.sensor_height = 91.0;
+            other.sensor_height = 0.091;
         }
         assert_eq!(camera.frame_half_size(aspect), other.frame_half_size(aspect), "the unused sensor dimension has no effect");
     }

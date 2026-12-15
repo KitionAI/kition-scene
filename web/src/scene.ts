@@ -181,8 +181,19 @@ export type SceneObject = {
   evaluated: { vertices: number; edges?: number; faces: number } | null
 }
 
+/** Per-axis flags, as the scene stores them. */
+export type AxisFlags = { x: boolean; y: boolean; z: boolean }
+
+/** `[x, y, z]` flags as the scene stores them, and back. */
+export const axisFlags = ([x, y, z]: readonly boolean[]): AxisFlags => ({ x: x === true, y: y === true, z: z === true })
+export const flagList = (value: unknown, fallback: boolean[]): boolean[] => {
+  const flags = value as Partial<AxisFlags> | null | undefined
+  return flags != null && typeof flags === 'object' && !Array.isArray(flags) ? [flags.x === true, flags.y === true, flags.z === true] : fallback
+}
+
 export type SceneLattice = {
-  resolution: [number, number, number]
+  /** Points along U, V and W. */
+  resolution: { u: number; v: number; w: number }
   interpolation: 'bspline' | 'linear'
   pointCount: number
   /** The points off their rest places. */

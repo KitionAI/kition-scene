@@ -267,14 +267,15 @@ fn read_light(lamp: &View<'_>) -> Light {
 fn read_camera(camera: &View<'_>) -> Camera {
     let mut out = Camera::default();
     let positive = |value: Option<f32>| value.filter(|value| value.is_finite() && *value > 0.0);
+    // A .blend states the lens and the sensor in millimetres; the scene keeps metres.
     if let Some(lens) = positive(camera.f32("lens")) {
-        out.lens = lens;
+        out.lens = lens / 1000.0;
     }
     if let Some(sensor) = positive(camera.f32("sensor_x")) {
-        out.sensor = sensor;
+        out.sensor = sensor / 1000.0;
     }
     if let Some(height) = positive(camera.f32("sensor_y")) {
-        out.sensor_height = height;
+        out.sensor_height = height / 1000.0;
     }
     out.sensor_fit = match camera.int("sensor_fit") {
         Some(1) => kition_scene_model::scene::SensorFit::Horizontal,

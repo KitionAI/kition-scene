@@ -184,7 +184,7 @@ fn the_new_constraints_through_commands() {
     run(
         &mut doc,
         "constraint.add",
-        json!({ "object": "Cube", "kind": "transform", "target": "Goal", "mapTo": "rotation", "fromMax": [0, 0, 12], "toMax": [0, 0, 90], "mapping": ["x", "y", "z"], "ownerSpace": "local" }),
+        json!({ "object": "Cube", "kind": "transform", "target": "Goal", "mapTo": "rotation", "fromMax": [0, 0, 12], "toMax": [0, 0, 90], "mapping": { "x": "x", "y": "y", "z": "z" }, "ownerSpace": "local" }),
     );
     let transform = object(&doc.inspect().unwrap(), "Cube")["constraints"][0].clone();
     assert_eq!(transform["toMax"][2], 90.0);

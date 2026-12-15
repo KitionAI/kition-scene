@@ -85,7 +85,8 @@ function TransformFields(props: Props) {
   const unit = (channel: string) => (channel === 'rotation' ? '°' : channel === 'location' ? 'm' : undefined)
   const neutral: Vec3 = [0, 0, 0]
   const mixes = to === 'location' ? ['add', 'replace'] : to === 'rotation' ? ['add', 'replace', 'before', 'after'] : ['replace', 'multiply']
-  const mapping = Array.isArray(constraint.mapping) ? constraint.mapping.map(String) : ['x', 'y', 'z']
+  const stored = constraint.mapping as { x?: unknown; y?: unknown; z?: unknown } | null | undefined
+  const mapping = stored != null && typeof stored === 'object' ? [String(stored.x ?? 'x'), String(stored.y ?? 'y'), String(stored.z ?? 'z')] : ['x', 'y', 'z']
   return (
     <>
       <Pick label={t('mapFrom')} value={from} values={['location', 'rotation', 'scale']} prefix="channel_" set={set} field="mapFrom" testId={`${testId}-from`} />
@@ -102,7 +103,10 @@ function TransformFields(props: Props) {
               value={mapping[axis] ?? 'xyz'[axis]}
               disabled={readOnly}
               choices={['x', 'y', 'z'].map((item) => [item, `${'XYZ'[axis]} ← ${item.toUpperCase()}`] as const)}
-              onChange={(value) => set({ mapping: mapping.map((old, at) => (at === axis ? value : old)) })}
+              onChange={(value) => {
+                const [x, y, z] = mapping.map((old, at) => (at === axis ? value : old))
+                set({ mapping: { x, y, z } })
+              }}
             />
           ))}
         </div>

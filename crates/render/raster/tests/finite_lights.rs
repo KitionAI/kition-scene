@@ -18,7 +18,7 @@ fn plate(kind: LightKind, radius: f32, angle: f32, scale: Vec3, height: f32) -> 
     lamp.location = Vec3::Z * height;
     lamp.rotation.z = angle;
     lamp.scale = scale;
-    let camera = scene.add_object("Lens", ObjectData::Camera(Camera { lens: 50.0, sensor: 36.0, ..Camera::default() }));
+    let camera = scene.add_object("Lens", ObjectData::Camera(Camera { lens: 0.05, sensor: 0.036, ..Camera::default() }));
     scene.object_mut(camera).unwrap().location = Vec3::Z * 5.0;
     scene.camera = Some(camera);
     scene.world.strength = 0.0;

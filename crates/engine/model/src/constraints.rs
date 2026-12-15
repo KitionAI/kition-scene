@@ -255,9 +255,9 @@ pub enum ConstraintKind {
     CopyLocation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         target: Option<Target>,
-        #[serde(default = "all_axes")]
+        #[serde(default = "all_axes", with = "crate::stored_forms::axes")]
         axes: [bool; 3],
-        #[serde(default)]
+        #[serde(default, with = "crate::stored_forms::axes")]
         invert: [bool; 3],
         /// Adds the target's location to the owner's instead of replacing it.
         #[serde(default)]
@@ -271,9 +271,9 @@ pub enum ConstraintKind {
     CopyRotation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         target: Option<Target>,
-        #[serde(default = "all_axes")]
+        #[serde(default = "all_axes", with = "crate::stored_forms::axes")]
         axes: [bool; 3],
-        #[serde(default)]
+        #[serde(default, with = "crate::stored_forms::axes")]
         invert: [bool; 3],
         #[serde(default, skip_serializing_if = "Space::is_world")]
         owner_space: Space,
@@ -282,7 +282,7 @@ pub enum ConstraintKind {
     },
     /// Keeps XYZ Euler angles within limits, read in the owner's `space`.
     LimitRotation {
-        #[serde(default)]
+        #[serde(default, with = "crate::stored_forms::axes")]
         limit: [bool; 3],
         #[serde(default)]
         min: Vec3,
@@ -296,13 +296,13 @@ pub enum ConstraintKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         target: Option<Target>,
         /// The inverse of the target's world matrix when the constraint was set.
-        #[serde(default = "identity")]
+        #[serde(default = "identity", with = "crate::stored_forms::matrix")]
         inverse: Mat4,
-        #[serde(default = "all_axes")]
+        #[serde(default = "all_axes", with = "crate::stored_forms::axes")]
         location: [bool; 3],
-        #[serde(default = "all_axes")]
+        #[serde(default = "all_axes", with = "crate::stored_forms::axes")]
         rotation: [bool; 3],
-        #[serde(default = "all_axes")]
+        #[serde(default = "all_axes", with = "crate::stored_forms::axes")]
         scale: [bool; 3],
     },
     /// Inverse kinematics (bones only): bends the chain so the bone's tail reaches the target.
@@ -363,7 +363,7 @@ pub enum ConstraintKind {
         #[serde(default)]
         to_max: Vec3,
         /// For each owner axis, the target axis it reads.
-        #[serde(default = "straight")]
+        #[serde(default = "straight", with = "crate::stored_forms::axis_mapping")]
         mapping: [u8; 3],
         #[serde(default)]
         extrapolate: bool,

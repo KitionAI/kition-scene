@@ -25,20 +25,20 @@ fn saved_cameras_keep_their_auto_frames_and_new_settings_round_trip() {
     assert_eq!((doc.scene().render.width, doc.scene().render.height), (200, 320));
     let before = camera(&doc, "Camera");
     let ortho = camera(&doc, "Ortho");
-    assert_eq!((before.sensor_fit, before.sensor_height), (SensorFit::Auto, 24.0));
-    assert_eq!(before.lens, 43.0);
-    assert_eq!(before.sensor, 32.0);
+    assert_eq!((before.sensor_fit, before.sensor_height), (SensorFit::Auto, 0.024));
+    assert_eq!(before.lens, 0.043);
+    assert_eq!(before.sensor, 0.032);
     let (x, y) = before.frame_half_size(200.0 / 320.0);
     assert!((x - (16.0 / 43.0) * 0.625).abs() < 1e-7);
     assert!((y - 16.0 / 43.0).abs() < 1e-7);
     assert_eq!(ortho.sensor_fit, SensorFit::Auto);
     assert_eq!(ortho.frame_half_size(0.625), (2.1875, 3.5));
     let particles = doc.scene().object_named("Cube").unwrap().particles.clone();
-    run(&mut doc, "camera.set", json!({"object":"Camera", "sensorFit":"vertical", "sensorHeight":19.0}));
+    run(&mut doc, "camera.set", json!({"object":"Camera", "sensorFit":"vertical", "sensorHeight":0.019}));
     let changed = camera(&doc, "Camera");
-    assert_eq!((changed.sensor_fit, changed.sensor_height), (SensorFit::Vertical, 19.0));
+    assert_eq!((changed.sensor_fit, changed.sensor_height), (SensorFit::Vertical, 0.019));
     assert_eq!(info(&doc, "Camera")["sensorFit"], "vertical");
-    assert_eq!(info(&doc, "Camera")["sensorHeight"], 19.0);
+    assert_eq!(info(&doc, "Camera")["sensorHeight"], 0.019);
     run(&mut doc, "edit.undo", json!({}));
     assert_eq!(camera(&doc, "Camera"), before);
     run(&mut doc, "edit.redo", json!({}));
@@ -56,12 +56,12 @@ fn invalid_fit_and_height_are_atomic_and_described() {
         json!({"sensorFit":"diagonal"}),
         json!({"sensorFit":null}),
         json!({"sensorHeight":0}),
-        json!({"sensorHeight":201}),
+        json!({"sensorHeight":0.201}),
         json!({"sensorHeight":"wide"}),
     ] {
         let mut params = params;
         params["object"] = json!("Camera");
-        params["lens"] = json!(77);
+        params["lens"] = json!(0.077);
         let bytes = doc.save_file(None).unwrap();
         let details = doc.inspect().unwrap();
         assert!(doc.execute("camera.set", params).is_err());
@@ -85,7 +85,7 @@ fn gpu_camera_matrix_matches_the_reference_and_responds_to_render_aspect() {
         run(
             &mut doc,
             "camera.set",
-            json!({"object":"Camera", "lens":47, "sensor":39, "sensorHeight":21, "sensorFit":case["fit"].as_str().unwrap().to_ascii_lowercase(), "orthographic":case["kind"] == "ORTHO", "orthoScale":7}),
+            json!({"object":"Camera", "lens":0.047, "sensor":0.039, "sensorHeight":0.021, "sensorFit":case["fit"].as_str().unwrap().to_ascii_lowercase(), "orthographic":case["kind"] == "ORTHO", "orthoScale":7}),
         );
         let frame = doc.gl_scene();
         let c = &frame["camera"];

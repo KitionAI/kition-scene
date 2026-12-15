@@ -143,13 +143,19 @@ fn settings() -> Vec<(&'static str, Value)> {
         ("influence", s::quantity("How much of the result is used, 0 to 1 (1)", "ratio")),
         ("trackAxis", s::choice("trackTo and dampedTrack: the axis pointed at the target", &["x", "y", "z", "-x", "-y", "-z"])),
         ("upAxis", s::choice("trackTo: the axis kept up", &["x", "y", "z"])),
-        ("axes", json!({ "type": "array", "items": { "type": "boolean" }, "description": "copyLocation and copyRotation: [x, y, z] axes copied" })),
+        (
+            "axes",
+            json!({ "type": "object", "properties": { "x": { "type": "boolean" }, "y": { "type": "boolean" }, "z": { "type": "boolean" } }, "required": ["x", "y", "z"], "additionalProperties": false, "description": "copyLocation and copyRotation: the axes copied, {x, y, z}" }),
+        ),
         (
             "invert",
-            json!({ "type": "array", "items": { "type": "boolean" }, "description": "copyLocation and copyRotation: [x, y, z] axes inverted" }),
+            json!({ "type": "object", "properties": { "x": { "type": "boolean" }, "y": { "type": "boolean" }, "z": { "type": "boolean" } }, "required": ["x", "y", "z"], "additionalProperties": false, "description": "copyLocation and copyRotation: the axes inverted, {x, y, z}" }),
         ),
         ("offset", s::boolean("copyLocation: add to the owner's location instead of replacing it")),
-        ("limit", json!({ "type": "array", "items": { "type": "boolean" }, "description": "limitRotation: [x, y, z] angles limited" })),
+        (
+            "limit",
+            json!({ "type": "object", "properties": { "x": { "type": "boolean" }, "y": { "type": "boolean" }, "z": { "type": "boolean" } }, "required": ["x", "y", "z"], "additionalProperties": false, "description": "limitRotation: the angles limited, {x, y, z}" }),
+        ),
         (
             "min",
             json!({ "oneOf": [{ "type": "array", "items": { "type": "number" } }, { "type": "number" }], "description": "limitRotation: lowest angles, degrees [x, y, z]; action: the channel value that plays frameStart (degrees for rotation)" }),
@@ -179,7 +185,7 @@ fn settings() -> Vec<(&'static str, Value)> {
         ("toMax", s::vec3("transform: the destination range's high end")),
         (
             "mapping",
-            json!({ "type": "array", "items": { "type": "string", "enum": ["x", "y", "z"] }, "description": "transform: for the owner's x, y, z, the target axis each reads" }),
+            json!({ "type": "object", "properties": { "x": { "type": "string", "enum": ["x", "y", "z"] }, "y": { "type": "string", "enum": ["x", "y", "z"] }, "z": { "type": "string", "enum": ["x", "y", "z"] } }, "required": ["x", "y", "z"], "additionalProperties": false, "description": "transform: for the owner's x, y and z, the target axis each reads, {x, y, z}" }),
         ),
         ("extrapolate", s::boolean("transform: map values beyond the source range too")),
         (
@@ -669,12 +675,14 @@ fn up_axis(text: &str) -> Result<UpAxis, String> {
     })
 }
 
+/// Per-axis flags `{"x": …, "y": …, "z": …}` under `key`.
 fn flags(params: &Value, key: &str) -> Result<Option<[bool; 3]>, String> {
     let Some(value) = params.get(key).filter(|value| !value.is_null()) else { return Ok(None) };
-    let items = value.as_array().filter(|items| items.len() == 3).ok_or_else(|| bad(format!("`{key}` is three true/false values")))?;
+    let form = || bad(format!("`{key}` is {{\"x\": true|false, \"y\": …, \"z\": …}}"));
+    let members = value.as_object().filter(|members| members.len() == 3).ok_or_else(form)?;
     let mut out = [false; 3];
-    for (slot, item) in out.iter_mut().zip(items) {
-        *slot = item.as_bool().ok_or_else(|| bad(format!("`{key}` is three true/false values")))?;
+    for (slot, axis) in out.iter_mut().zip(["x", "y", "z"]) {
+        *slot = members.get(axis).and_then(Value::as_bool).ok_or_else(form)?;
     }
     Ok(Some(out))
 }
@@ -846,13 +854,14 @@ fn configure(doc: &SceneDocument, constraint: &mut Constraint, params: &Value) -
                 }
             }
             if let Some(value) = params.get("mapping").filter(|value| !value.is_null()) {
-                let items = value.as_array().filter(|items| items.len() == 3).ok_or_else(|| bad("`mapping` is three of x, y, z"))?;
-                for (slot, item) in mapping.iter_mut().zip(items) {
-                    *slot = match item.as_str() {
+                let form = || bad("`mapping` is {\"x\": axis, \"y\": axis, \"z\": axis}, each axis x, y or z");
+                let members = value.as_object().filter(|members| members.len() == 3).ok_or_else(form)?;
+                for (slot, axis) in mapping.iter_mut().zip(["x", "y", "z"]) {
+                    *slot = match members.get(axis).and_then(Value::as_str) {
                         Some("x") => 0,
                         Some("y") => 1,
                         Some("z") => 2,
-                        _ => return Err(bad("`mapping` is three of x, y, z")),
+                        _ => return Err(form()),
                     };
                 }
             }
@@ -1503,9 +1512,6 @@ fn constraint_json(constraint: &Constraint) -> Value {
         }
         fields.remove("inverse");
         match &constraint.kind {
-            ConstraintKind::Transform { mapping, .. } => {
-                fields.insert("mapping".into(), json!(mapping.map(|axis| ["x", "y", "z"].get(usize::from(axis)).copied().unwrap_or("x"))));
-            }
             ConstraintKind::Action { channel, axis, .. } => {
                 let index = match channel {
                     TransformChannel::Location => 0,

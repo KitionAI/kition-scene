@@ -154,7 +154,14 @@ fn object_fields(object: &Object) -> KdmResult<BTreeMap<&'static str, Value>> {
     fields.insert("rotation", to_json(&object.rotation)?);
     fields.insert("scale", to_json(&object.scale)?);
     fields.insert("parent", object.parent.map_or(Value::Null, Value::from));
-    fields.insert("parentInverse", if object.parent_inverse == Mat4::IDENTITY { Value::Null } else { to_json(&object.parent_inverse)? });
+    fields.insert(
+        "parentInverse",
+        if object.parent_inverse == Mat4::IDENTITY {
+            Value::Null
+        } else {
+            kition_scene_model::stored_forms::matrix::serialize(&object.parent_inverse, serde_json::value::Serializer).map_err(kdm_err)?
+        },
+    );
     fields.insert("hidden", Value::Bool(object.hidden));
     fields.insert("lineArt", if object.line_art.is_include() { Value::Null } else { Value::String(object.line_art.name().to_owned()) });
     fields.insert("material", object.material.map_or(Value::Null, Value::from));
@@ -180,7 +187,7 @@ const PER_AXIS: [&str; 4] = ["linearLimits", "angularLimits", "linearSprings", "
 const AXES: [&str; 3] = ["x", "y", "z"];
 
 /// An object's physics as the replica stores it: a rigid body constraint's per-axis limits and
-/// springs are objects by axis (`{"x": [lower, upper]}`, `{"z": 10}`) holding only the axes that
+/// springs are objects by axis (`{"x": {"min": lower, "max": upper}}`, `{"z": 10}`) holding only the axes that
 /// have one, and are left out when no axis has, so no `null` is stored (`KitModel` M28(d)).
 pub fn stored_physics(mut value: Value) -> Value {
     if let Some(constraint) = value.get_mut("rigidConstraint").and_then(Value::as_object_mut) {

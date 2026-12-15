@@ -7,9 +7,7 @@
     "degPerSecond": { "description": "degrees per second (an angular speed)" },
     "frame": { "description": "frames of the scene's timeline: a frame number, or a count or span of frames" },
     "hz": { "description": "per second (a frequency or a rate)" },
-    "mm": { "description": "millimetres (a camera's focal length and sensor size)" },
-    "mPerSecond": { "description": "metres per second (a speed)" },
-    "s": { "description": "seconds (simulation and motion times, as physics and camera motion state them)" }
+    "mPerSecond": { "description": "metres per second (a speed)" }
   },
   "types": {
     "Scene": {
@@ -189,9 +187,9 @@
             },
             "camera": {
               "members": {
-                "lens": { "kind": "number", "unit": "mm", "description": "The focal length." },
-                "sensor": { "kind": "number", "unit": "mm", "description": "The sensor width." },
-                "sensorHeight": { "kind": "number", "unit": "mm", "description": "The sensor height." },
+                "lens": { "kind": "number", "unit": "m", "description": "The focal length (0.05 is a 50 mm lens)." },
+                "sensor": { "kind": "number", "unit": "m", "description": "The sensor width." },
+                "sensorHeight": { "kind": "number", "unit": "m", "description": "The sensor height." },
                 "sensorFit": { "values": ["auto", "horizontal", "vertical"], "description": "Which dimension of the frame holds the sensor size or the orthographic scale." },
                 "clipStart": { "kind": "number", "unit": "m" },
                 "clipEnd": { "kind": "number", "unit": "m" },
@@ -263,7 +261,11 @@
             "lattice": {
               "members": {
                 "resolution": {
-                  "tuple": [{ "kind": "integer" }, { "kind": "integer" }, { "kind": "integer" }],
+                  "members": {
+                    "u": { "kind": "integer" },
+                    "v": { "kind": "integer" },
+                    "w": { "kind": "integer" }
+                  },
                   "description": "Points along U, V and W."
                 },
                 "points": {
@@ -286,8 +288,8 @@
             "power": { "minimum": 0, "optional": true },
             "radius": { "minimum": 0, "optional": true },
             "spotSize": { "minimum": 1, "maximum": 180, "optional": true },
-            "lens": { "minimum": 1, "maximum": 5000, "optional": true },
-            "sensor": { "minimum": 1, "maximum": 200, "optional": true },
+            "lens": { "minimum": 0.001, "maximum": 5, "optional": true },
+            "sensor": { "minimum": 0.001, "maximum": 0.20000000298023224, "optional": true },
             "sensorHeight": { "minimum": 1.401298464324817e-45, "optional": true },
             "clipStart": { "minimum": 9.999999747378752e-05, "optional": true },
             "clipEnd": { "minimum": 0.00019999999494757503, "optional": true },
@@ -585,39 +587,42 @@
       "description": "x, y and z."
     },
     "Rgb": {
-      "tuple": [{ "kind": "number" }, { "kind": "number" }, { "kind": "number" }],
-      "unit": "ratio",
-      "description": "Red, green and blue, linear, 1 being full (a light's or an emission's colour may go above)."
+      "members": {
+        "rgbFloat": {
+          "tuple": [{ "kind": "number" }, { "kind": "number" }, { "kind": "number" }],
+          "unit": "ratio",
+          "description": "Red, green and blue, linear, 1 being full (a light's or an emission's colour may go above)."
+        }
+      },
+      "description": "An opaque colour: kition-sdk's `kdm.Color` with the `rgbFloat` base."
     },
     "Rgba": {
-      "tuple": [{ "kind": "number" }, { "kind": "number" }, { "kind": "number" }, { "kind": "number" }],
-      "unit": "ratio",
-      "description": "Red, green, blue and alpha, linear."
+      "members": {
+        "rgbFloat": {
+          "tuple": [{ "kind": "number" }, { "kind": "number" }, { "kind": "number" }],
+          "unit": "ratio",
+          "description": "Red, green and blue, linear."
+        },
+        "alpha": { "kind": "number", "unit": "ratio", "optional": true, "description": "Opacity, 0 to 1; left out when 1." }
+      },
+      "description": "A colour with its opacity: kition-sdk's `kdm.Color` with the `rgbFloat` base."
     },
     "Axes": {
-      "tuple": [{ "kind": "boolean" }, { "kind": "boolean" }, { "kind": "boolean" }],
-      "description": "X, Y and Z."
+      "members": {
+        "x": { "kind": "boolean" },
+        "y": { "kind": "boolean" },
+        "z": { "kind": "boolean" }
+      },
+      "description": "A flag per axis."
     },
     "Matrix": {
-      "tuple": [
-        { "kind": "number" },
-        { "kind": "number" },
-        { "kind": "number" },
-        { "kind": "number" },
-        { "kind": "number" },
-        { "kind": "number" },
-        { "kind": "number" },
-        { "kind": "number" },
-        { "kind": "number" },
-        { "kind": "number" },
-        { "kind": "number" },
-        { "kind": "number" },
-        { "kind": "number" },
-        { "kind": "number" },
-        { "kind": "number" },
-        { "kind": "number" }
-      ],
-      "description": "A 4×4 matrix, column by column (translation in metres in the last column)."
+      "members": {
+        "xAxis": { "type": "Vector" },
+        "yAxis": { "type": "Vector" },
+        "zAxis": { "type": "Vector" },
+        "translation": { "type": "Vector", "description": "Metres." }
+      },
+      "description": "An affine 4×4 matrix: where it takes the X, Y and Z axes, and its translation (its bottom row is 0, 0, 0, 1)."
     },
     "Target": {
       "members": {
@@ -921,8 +926,12 @@
             "toMin": { "type": "Vector" },
             "toMax": { "type": "Vector" },
             "mapping": {
-              "tuple": [{ "kind": "integer" }, { "kind": "integer" }, { "kind": "integer" }],
-              "description": "For each owner axis, the target axis it reads (0 to 2)."
+              "members": {
+                "x": { "values": ["x", "y", "z"] },
+                "y": { "values": ["x", "y", "z"] },
+                "z": { "values": ["x", "y", "z"] }
+              },
+              "description": "For each owner axis, the target axis it reads."
             },
             "extrapolate": { "kind": "boolean" },
             "mix": { "values": ["add", "replace", "before", "after", "multiply"], "optional": true, "description": "Left out: the channel's default." },
@@ -1096,7 +1105,10 @@
             "angle": { "kind": "number", "unit": "deg" },
             "factor": { "kind": "number" },
             "limits": {
-              "tuple": [{ "kind": "number", "unit": "ratio" }, { "kind": "number", "unit": "ratio" }],
+              "members": {
+                "min": { "kind": "number", "unit": "ratio" },
+                "max": { "kind": "number", "unit": "ratio" }
+              },
               "description": "The part of the range that deforms, from the low end."
             }
           }
@@ -1161,7 +1173,7 @@
         "randomVelocity": { "kind": "number" },
         "gravity": { "kind": "number", "unit": "ratio", "description": "How strongly the scene's gravity pulls." },
         "drag": { "kind": "number", "unit": "ratio", "description": "The share of speed lost per second." },
-        "timestep": { "kind": "number", "unit": "s", "description": "Simulated time per frame." },
+        "timestep": { "kind": "number", "unit": "ms", "description": "Simulated time per frame (40 by default)." },
         "colliders": {
           "items": { "kind": "integer" },
           "optional": true,
@@ -1211,20 +1223,18 @@
     },
     "AxisRanges": {
       "members": {
-        "x": {
-          "tuple": [{ "kind": "number" }, { "kind": "number" }],
-          "optional": true
-        },
-        "y": {
-          "tuple": [{ "kind": "number" }, { "kind": "number" }],
-          "optional": true
-        },
-        "z": {
-          "tuple": [{ "kind": "number" }, { "kind": "number" }],
-          "optional": true
-        }
+        "x": { "type": "Range", "optional": true },
+        "y": { "type": "Range", "optional": true },
+        "z": { "type": "Range", "optional": true }
       },
       "description": "Per axis, lower and upper; an axis left out is free."
+    },
+    "Range": {
+      "members": {
+        "min": { "kind": "number" },
+        "max": { "kind": "number" }
+      },
+      "description": "A range's lower and upper ends."
     },
     "AxisValues": {
       "members": {
@@ -1333,13 +1343,18 @@
             "breakable": { "kind": "boolean" },
             "breakingThreshold": { "kind": "number", "description": "An impulse in newton seconds." },
             "angleLimit": {
-              "tuple": [{ "kind": "number" }, { "kind": "number" }],
+              "members": {
+                "min": { "kind": "number", "unit": "deg" },
+                "max": { "kind": "number", "unit": "deg" }
+              },
               "optional": true,
-              "unit": "deg",
               "description": "Hinge: lower and upper turn about Z."
             },
             "distanceLimit": {
-              "tuple": [{ "kind": "number", "unit": "m" }, { "kind": "number", "unit": "m" }],
+              "members": {
+                "min": { "kind": "number", "unit": "m" },
+                "max": { "kind": "number", "unit": "m" }
+              },
               "optional": true,
               "description": "Slider: lower and upper slide along X."
             },

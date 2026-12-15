@@ -1,9 +1,11 @@
 # Camera sensor fit
 
 `camera.set` accepts `sensorFit: "auto" | "horizontal" | "vertical"` and
-`sensorHeight` in millimetres (1 to 200). `sensor` remains the sensor width.
-The Camera panel exposes the fit and the sensor dimension it uses. Auto is the
-default, sensor width is 36 mm, and sensor height is 24 mm. These values are in
+`sensorHeight` in metres (0.001 to 0.2). `sensor` remains the sensor width. Like every
+length of the scene, the lens and the sensor are stored and given in metres; the Camera
+panel shows them in millimetres. The Camera panel exposes the fit and the sensor
+dimension it uses. Auto is the default, sensor width is 36 mm (0.036), and sensor
+height is 24 mm (0.024). These values are in
 the camera's existing `Object.data` JSON register; the KDM schema (version 1) has no field of
 its own for them. A scene saved without them opens with Auto framing.
 
@@ -47,7 +49,7 @@ USD orthographic apertures follow the [USD camera specification](https://openusd
 values of an orthographic gate.
 
 FBX's importer retains expanded finite film gates, including wide portrait and
-landscape fits. Its existing focal-length limit is 1–5000 mm. Framing outside
+landscape fits. Its existing focal-length limit is 1–5000 mm (0.001–5 m). Framing outside
 that imported range is not lossless; use `.kscene` to retain the camera settings.
 These formats encode a fitted frame rather than Kition Scene's authored fit policy.
 Auto cameras imported through glTF or FBX can keep their Auto behavior, while

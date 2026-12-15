@@ -285,7 +285,8 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
                 // FBX importers do not consistently retain fit policy. Bake this frame
                 // into an Auto-sized aperture and scale.
                 let span = 2.0 * half_width.max(half_height);
-                let film_width = if camera.orthographic { f64::from(camera.sensor) } else { f64::from(span * camera.lens) } / 25.4;
+                // FBX states the film in inches and the focal length in millimetres.
+                let film_width = if camera.orthographic { f64::from(camera.sensor) } else { f64::from(span * camera.lens) } * 1000.0 / 25.4;
                 writer.object(
                     "NodeAttribute",
                     Node::new("NodeAttribute", vec![Prop::I64(attribute), class_name(&object.name, "NodeAttribute"), s("Camera")]).with(vec![
@@ -298,7 +299,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
                             p_double("FilmWidth", film_width),
                             p_double("FilmHeight", film_width / aspect),
                             p_enum("ApertureMode", 3),
-                            p_number("FocalLength", f64::from(camera.lens)),
+                            p_number("FocalLength", f64::from(camera.lens) * 1000.0),
                             p_double("OrthoZoom", f64::from(if camera.orthographic { span } else { camera.ortho_scale })),
                             p_double("NearPlane", f64::from(camera.clip_start) * unit),
                             p_double("FarPlane", f64::from(camera.clip_end) * unit),

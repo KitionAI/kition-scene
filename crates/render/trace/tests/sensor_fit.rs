@@ -13,9 +13,9 @@ fn traced_asymmetric_plane_matches_the_recorded_projection() {
         scene.render.width = case["width"].as_u64().unwrap() as u32;
         scene.render.height = case["height"].as_u64().unwrap() as u32;
         let camera = Camera {
-            lens: 47.0,
-            sensor: 39.0,
-            sensor_height: 21.0,
+            lens: 0.047,
+            sensor: 0.039,
+            sensor_height: 0.021,
             sensor_fit: match case["fit"].as_str().unwrap() {
                 "AUTO" => SensorFit::Auto,
                 "HORIZONTAL" => SensorFit::Horizontal,

@@ -29,6 +29,8 @@ pub enum LatticeInterpolation {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Lattice {
+    /// Points along U, V and W, stored as `{"u", "v", "w"}`.
+    #[serde(with = "crate::stored_forms::uvw")]
     pub resolution: [u32; 3],
     pub points: Vec<Vec3>,
     #[serde(default)]

@@ -40,10 +40,13 @@ import { ParticlesSection } from './Particles'
 import { MultiresFields, SculptSections } from './SculptPanel'
 import { GeometryNodesFields } from './NodeEditor'
 import { CompositingRows } from './Compositor'
-import { childrenOf, linearHex, type Modifier, type SceneInfo, type SceneMaterial, type SceneObject, type Vec3 } from './scene'
+import { axisFlags, childrenOf, flagList, linearHex, type Modifier, type SceneInfo, type SceneMaterial, type SceneObject, type Vec3 } from './scene'
 
 const TYPE_ICONS: Record<SceneObject['kind'], IconComponent> = { mesh: BoxIcon, light: LightbulbIcon, camera: CameraIcon, empty: Move3dIcon, armature: WaypointsIcon, curve: SplineIcon, text: TypeIcon, lattice: Grid2x2Icon }
 const round = (value: number, digits = 4) => Math.round(value * 10 ** digits) / 10 ** digits
+/** A camera's lens and sensor are stored in metres and shown in millimetres. */
+const millimetres = (metres: number) => round(metres * 1000, 3)
+const metres = (millimetres: number) => millimetres / 1000
 /**
  * What Reset to Default puts an object's transform back to: what Alt+G, Alt+R and Alt+S clear it
  * to (the engine's identity transform).
@@ -666,13 +669,13 @@ function ModifierCard({ object, info, modifier, index, count }: { object: SceneO
   let fields: ReactNode = null
   switch (modifier.kind) {
     case 'mirror': {
-      const axes = (modifier.axes as boolean[] | undefined) ?? [true, false, false]
+      const axes = flagList(modifier.axes, [true, false, false])
       fields = (
         <>
           <Row label={t('axes')}>
             <div className="scene-checks">
               {(['X', 'Y', 'Z'] as const).map((axis, slot) => (
-                <Checkbox key={axis} label={axis} checked={axes[slot]} disabled={readOnly} onChange={(on) => set({ axes: axes.map((value, other) => (other === slot ? on : value)) })} />
+                <Checkbox key={axis} label={axis} checked={axes[slot]} disabled={readOnly} onChange={(on) => set({ axes: axisFlags(axes.map((value, other) => (other === slot ? on : value))) })} />
               ))}
             </div>
           </Row>
@@ -1110,7 +1113,7 @@ function CameraSection({ object, info }: { object: SceneObject; info: SceneInfo 
         </Row>
       ) : (
         <Row label={t('lens')}>
-          <NumberInput label={t('lens')} value={camera.lens} min={1} max={5000} step={1} unit="mm" onCommit={(lens) => run('camera.set', { ...target, lens })} onInsertKey={readOnly ? undefined : () => run('animation.insertKey', { objects: [object.id], properties: ['lens'] })} testId="scene-camera-lens" />
+          <NumberInput label={t('lens')} value={millimetres(camera.lens)} min={1} max={5000} step={1} unit="mm" onCommit={(lens) => run('camera.set', { ...target, lens: metres(lens) })} onInsertKey={readOnly ? undefined : () => run('animation.insertKey', { objects: [object.id], properties: ['lens'] })} testId="scene-camera-lens" />
         </Row>
       )}
       <Row label={t('sensorFit')}>
@@ -1121,11 +1124,11 @@ function CameraSection({ object, info }: { object: SceneObject; info: SceneInfo 
       {!camera.orthographic ? (
         <Row label={camera.sensorFit === 'vertical' ? t('sensorHeight') : t('sensorWidth')}>
           {camera.sensorFit === 'vertical' ? (
-            <NumberInput label={t('sensorHeight')} value={camera.sensorHeight} min={1} max={200} step={1} unit="mm" testId="scene-camera-sensor-height"
-              onCommit={(sensorHeight) => run('camera.set', { ...target, sensorHeight })} />
+            <NumberInput label={t('sensorHeight')} value={millimetres(camera.sensorHeight)} min={1} max={200} step={1} unit="mm" testId="scene-camera-sensor-height"
+              onCommit={(sensorHeight) => run('camera.set', { ...target, sensorHeight: metres(sensorHeight) })} />
           ) : (
-            <NumberInput label={t('sensorWidth')} value={camera.sensor} min={1} max={200} step={1} unit="mm" testId="scene-camera-sensor-width"
-              onCommit={(sensor) => run('camera.set', { ...target, sensor })} />
+            <NumberInput label={t('sensorWidth')} value={millimetres(camera.sensor)} min={1} max={200} step={1} unit="mm" testId="scene-camera-sensor-width"
+              onCommit={(sensor) => run('camera.set', { ...target, sensor: metres(sensor) })} />
           )}
         </Row>
       ) : null}

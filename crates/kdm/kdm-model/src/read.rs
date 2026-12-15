@@ -177,7 +177,9 @@ pub fn read_scene(replica: &Replica, blobs: &dyn BlobSource, meshes: &mut MeshCa
         object.parent = key(&field(replica, &id, "parent"));
         object.parent_inverse = match field(replica, &id, "parentInverse") {
             Value::Null => Mat4::IDENTITY,
-            value => parse::<Mat4>(value, "a parent inverse")?,
+            value => {
+                kition_scene_model::stored_forms::matrix::deserialize(value).map_err(|error| format!("damaged: {name}'s parent inverse: {error}"))?
+            }
         };
         object.hidden = field(replica, &id, "hidden").as_bool().unwrap_or(false);
         object.line_art = match field(replica, &id, "lineArt") {

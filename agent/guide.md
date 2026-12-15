@@ -82,6 +82,10 @@ draft of the scene and leave the file as it is.
 - **What a command acts on** is its `id` or `ids` parameter, never the selection, the active object,
   a step's `on` or a world point.
 - **Points and vectors** are `[x, y, z]`; a mesh's vertices are in the object's own axes.
+- **Lengths** are metres, a camera's `lens` and `sensor` too (`"lens": 0.05` is a 50 mm lens).
+- **Groups of values** name their members: per-axis flags `{"x": true, "y": false, "z": true}`
+  (a mirror's `axes`), a range `{"min", "max"}` (a Simple Deform's `limits`), a lattice's
+  `resolution` `{"u", "v", "w"}` (or one number for all three).
 - **Colours** are `{"rgbFloat": [r, g, b]}`, linear and not clamped (a light or an emission may go
   above 1), with `"alpha"` 0 to 1 when not opaque; reads give the same.
 - **Times** are whole frames (a key's `frame`, an export's `frame`), but a preview's: seconds from

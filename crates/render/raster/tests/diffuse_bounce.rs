@@ -17,7 +17,7 @@ fn panel(scene: &mut Scene, name: &str, x: f32, color: Vec3) -> Id {
 
 fn corner() -> (Scene, Id, Id) {
     let mut scene = Scene::empty();
-    let camera = scene.add_object("Eye", ObjectData::Camera(Camera { lens: 45.0, sensor: 36.0, ..Camera::default() }));
+    let camera = scene.add_object("Eye", ObjectData::Camera(Camera { lens: 0.045, sensor: 0.036, ..Camera::default() }));
     scene.camera = Some(camera);
     let eye = scene.object_mut(camera).unwrap();
     eye.location = Vec3::new(5.0, 0.0, 3.0);

@@ -57,7 +57,11 @@ fn red_png() -> Vec<u8> {
 fn a_modifier_read_by_inspect_goes_back_unchanged() {
     let mut doc = starter();
     run(&mut doc, "object.addCube", json!({ "name": "Cutter", "size": 0.5, "location": [0.5, 0, 0] }));
-    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "mirror", "axes": [true, false, true], "mergeThreshold": 0.01 }));
+    run(
+        &mut doc,
+        "modifier.add",
+        json!({ "object": "Cube", "kind": "mirror", "axes": { "x": true, "y": false, "z": true }, "mergeThreshold": 0.01 }),
+    );
     run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "bevel", "width": 0.05, "segments": 3, "angleLimit": 40 }));
     run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "boolean", "operation": "union", "operand": "Cutter" }));
     let set = run(&mut doc, "material.setTexture", json!({ "material": "Material", "base64": base64(&red_png()), "name": "red.png" }));
@@ -88,12 +92,12 @@ fn a_constraint_read_by_inspect_goes_back_unchanged() {
     run(
         &mut doc,
         "constraint.add",
-        json!({ "object": "Cube", "kind": "copyLocation", "target": "Aim", "axes": [true, false, true], "influence": 0.5 }),
+        json!({ "object": "Cube", "kind": "copyLocation", "target": "Aim", "axes": { "x": true, "y": false, "z": true }, "influence": 0.5 }),
     );
     run(
         &mut doc,
         "constraint.add",
-        json!({ "object": "Cube", "kind": "limitRotation", "limit": [true, true, false], "min": [-30, -10, 0], "max": [45, 10, 0] }),
+        json!({ "object": "Cube", "kind": "limitRotation", "limit": { "x": true, "y": true, "z": false }, "min": [-30, -10, 0], "max": [45, 10, 0] }),
     );
 
     let before = scene_of(&doc);
@@ -194,7 +198,7 @@ fn a_camera_read_by_inspect_goes_back_unchanged() {
     run(
         &mut doc,
         "camera.set",
-        json!({ "object": "Camera", "lens": 35, "sensorFit": "vertical", "sensorHeight": 20,
+        json!({ "object": "Camera", "lens": 0.035, "sensorFit": "vertical", "sensorHeight": 0.02,
                 "dof": { "enabled": true, "fStop": 1.8, "focusObject": "Cube", "blades": 6, "rotation": 15, "ratio": 1.25 } }),
     );
     let before = scene_of(&doc);

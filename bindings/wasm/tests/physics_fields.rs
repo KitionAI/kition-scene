@@ -50,17 +50,20 @@ fn a_hinge_swings_the_bob_and_lets_go_of_deleted_bodies() {
     let hinge = physics_of(&doc, "Hinge");
     assert_eq!(hinge["rigidConstraint"]["kind"], "hinge");
     assert!(doc.execute("physics.constraint.set", json!({ "objects": "Hinge", "object1": "Hinge" })).is_err(), "not its own object");
-    assert!(doc.execute("physics.constraint.set", json!({ "objects": "Hinge", "angleLimit": [30, -30] })).is_err(), "lower above upper");
+    assert!(
+        doc.execute("physics.constraint.set", json!({ "objects": "Hinge", "angleLimit": { "min": 30, "max": -30 } })).is_err(),
+        "lower above upper"
+    );
     run(&mut doc, "physics.bake", json!({}));
     run(&mut doc, "frame.set", json!({ "frame": 20 }));
     let bob = location(&doc, "Bob");
     // The expected bob is at (0.33, 0, -1.97) at frame 20.
     assert!((bob[0] - 0.33).abs() < 0.1 && (bob[2] + 1.97).abs() < 0.1 && bob[1].abs() < 1e-3, "{bob:?}");
     // Limits in degrees, kept in the file.
-    run(&mut doc, "physics.constraint.set", json!({ "objects": "Hinge", "angleLimit": [-30, 30] }));
+    run(&mut doc, "physics.constraint.set", json!({ "objects": "Hinge", "angleLimit": { "min": -30, "max": 30 } }));
     let reopened = SceneDocument::open("t.kscene", &doc.save_file(None).unwrap()).unwrap();
     let limit = physics_of(&reopened, "Hinge")["rigidConstraint"]["angleLimit"].clone();
-    assert!((limit[0].as_f64().unwrap() + 30.0).abs() < 1e-5f64.to_degrees(), "{limit}");
+    assert!((limit["min"].as_f64().unwrap() + 30.0).abs() < 1e-5f64.to_degrees(), "{limit}");
     // Deleting a body lets go of it; undo brings it back.
     run(&mut doc, "select.objects", json!({ "objects": ["Bob"] }));
     run(&mut doc, "edit.delete", json!({}));

@@ -48,6 +48,6 @@ fn a_death_event_removes_the_neighbor_before_the_rest_of_the_step() {
     assert_eq!(after[0].index, 1);
     let at_death = sim::particles_at(&s, &f, 1.75);
     assert_eq!(at_death.len(), 1);
-    let expected = at_death[0].velocity * (1.0 - (1.9 - 1.75) * s.timestep);
+    let expected = at_death[0].velocity * (1.0 - (1.9 - 1.75) * s.timestep_seconds());
     assert!(after[0].velocity.distance(expected) < 1e-6, "the departed boid no longer steers its neighbor");
 }

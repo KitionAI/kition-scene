@@ -30,6 +30,8 @@ pub struct Light {
     /// Stored and read as `lightKind`: the object data's own `kind` is `light`.
     #[serde(rename = "lightKind")]
     pub kind: LightKind,
+    /// Linear RGB, stored as `kdm.Color` (`{"rgbFloat": [r, g, b]}`).
+    #[serde(with = "crate::stored_forms::rgb")]
     pub color: Vec3,
     pub power: f32,
     /// The soft-shadow radius (point and spot) or the side (area), in metres.
@@ -70,7 +72,8 @@ pub enum SensorFit {
     Vertical,
 }
 
-/// A camera's lens and sensor dimensions, in millimetres. Render pixels are square.
+/// A camera's lens (its focal length) and sensor dimensions, in metres like every length of the
+/// scene (the editor shows them in millimetres). Render pixels are square.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Camera {
@@ -123,6 +126,12 @@ impl Default for DepthOfField {
 /// The most blades an opening takes.
 pub const MAX_BLADES: u32 = 64;
 
+/// The focal lengths a camera takes, in metres (1 mm to 5 m).
+pub const LENS_RANGE: (f32, f32) = (0.001, 5.0);
+
+/// The sensor sizes a camera takes, in metres (1 mm to 200 mm).
+pub const SENSOR_RANGE: (f32, f32) = (0.001, 0.2);
+
 impl DepthOfField {
     fn is_off(&self) -> bool {
         *self == Self::default()
@@ -131,7 +140,7 @@ impl DepthOfField {
 
 impl Camera {
     fn default_sensor_height() -> f32 {
-        24.0
+        0.024
     }
 
     fn default_ortho_scale() -> f32 {
@@ -153,8 +162,8 @@ impl Camera {
 impl Default for Camera {
     fn default() -> Self {
         Self {
-            lens: 50.0,
-            sensor: 36.0,
+            lens: 0.05,
+            sensor: 0.036,
             sensor_height: Self::default_sensor_height(),
             sensor_fit: SensorFit::Auto,
             clip_start: 0.1,
@@ -260,7 +269,7 @@ pub struct Object {
     pub parent: Option<Id>,
     /// The inverse of the parent's world matrix when the parent was set, so parenting does not
     /// move the child.
-    #[serde(default = "identity", skip_serializing_if = "is_identity")]
+    #[serde(default = "identity", skip_serializing_if = "is_identity", with = "crate::stored_forms::matrix")]
     pub parent_inverse: Mat4,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
@@ -591,11 +600,12 @@ impl Object {
 pub struct Material {
     pub id: Id,
     pub name: String,
-    /// Linear RGBA.
+    /// Linear RGBA, stored as `kdm.Color` (`{"rgbFloat": [r, g, b], "alpha": a}`).
+    #[serde(with = "crate::stored_forms::rgba")]
     pub base_color: [f32; 4],
     pub metallic: f32,
     pub roughness: f32,
-    #[serde(default)]
+    #[serde(default, with = "crate::stored_forms::rgb")]
     pub emission: Vec3,
     #[serde(default)]
     pub emission_strength: f32,
@@ -839,7 +849,8 @@ impl Material {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct World {
-    /// Linear RGB.
+    /// Linear RGB, stored as `kdm.Color` (`{"rgbFloat": [r, g, b]}`).
+    #[serde(with = "crate::stored_forms::rgb")]
     pub color: Vec3,
     /// How strongly the world colour (or image) lights the scene.
     #[serde(default = "one")]

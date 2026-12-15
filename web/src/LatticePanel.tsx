@@ -11,7 +11,7 @@ export function LatticeSection({ object, info }: { object: SceneObject; info: Sc
   if (!lattice) return null
   const editing = info.mode === 'latticeEdit' && info.editing === object.id
   const set = (params: Record<string, unknown>) => run('lattice.set', { object: object.id, ...params })
-  const side = (slot: number, value: number) => set({ resolution: lattice.resolution.map((current, other) => (other === slot ? value : current)) })
+  const side = (axis: 'u' | 'v' | 'w', value: number) => set({ resolution: { ...lattice.resolution, [axis]: value } })
   return (
     <PanelSection title={p('Lattice')} testId="scene-lattice">
       <Row label={t('shapeMode')}>
@@ -30,8 +30,8 @@ export function LatticeSection({ object, info }: { object: SceneObject; info: Sc
       </Row>
       <Row label={t('latticeResolution')}>
         <div className="scene-vector">
-          {(['U', 'V', 'W'] as const).map((axis, slot) => (
-            <NumberInput key={axis} label={axis} value={lattice.resolution[slot]} min={1} max={64} step={1} onCommit={(value) => side(slot, value)} testId={`scene-lattice-${axis.toLowerCase()}`} />
+          {(['u', 'v', 'w'] as const).map((axis) => (
+            <NumberInput key={axis} label={axis.toUpperCase()} value={lattice.resolution[axis]} min={1} max={64} step={1} onCommit={(value) => side(axis, value)} testId={`scene-lattice-${axis}`} />
           ))}
         </div>
       </Row>

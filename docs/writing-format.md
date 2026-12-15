@@ -244,7 +244,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 - `modifier.set` (writes): Changes modifier `id`: `name`, `enabled` and its settings; the modifier scene_inspect reads (its `kind` unchanged) is taken back as it is.
   - `angle` number, screw: degrees to turn
   - `angleLimit` number, bevel: edges sharper than this many degrees are bevelled; decimate planar: faces flatter than this join (5)
-  - `axes` boolean[], mirror: [x, y, z] axes to mirror across
+  - `axes` object, mirror: the axes to mirror across; cast: the axes it moves along, {x, y, z}
   - `axis` string, one of `x` | `y` | `z`, screw and simpleDeform: the local axis
   - `constantOffset` number[], array: an extra offset in metres [x, y, z]
   - `coordinates` string, one of `local` | `global` | `uv`, displace: where the image is looked up (local: -1 to 1 in object axes covers it once)
@@ -262,7 +262,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `iterations` integer, decimate unsubdivide: half steps of subdivision to undo, 0 to 16
   - `kind` string, one of `mirror` | `array` | `subdivision` | `solidify` | `triangulate` | `weld` | `smooth` | `bevel` | `boolean` | `armature` | `screw` | `displace` | `decimate` | `wireframe` | `simpleDeform` | `cast` | `multires` | `shrinkwrap` | `lattice` | `geometryNodes`, The modifier's kind as inspect reads it; it must be the kind it has (a kind does not change)
   - `levels` integer, subdivision: levels, 0 to 6; multires: the level shown (at most the mesh's levels)
-  - `limits` number[], simpleDeform: [low, high], the share of the range that deforms, 0 to 1
+  - `limits` object, simpleDeform: {min, max}, the share of the range that deforms, 0 to 1
   - `merge` boolean, mirror and array: join vertices where copies meet
   - `mergeThreshold` number, mirror: the distance that joins vertices on the plane
   - `midLevel` number, displace: the value that does not move (0.5)
@@ -323,17 +323,17 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `power` number, Watts (W/m² for a sun)
   - `radius` number, Point or spot radius in metres, or area side length in metres before local X and Y scaling
   - `spotSize` number, Spot cone angle in degrees
-- `camera.set` (writes): Changes camera `id`: `lens`, clipping (`clipStart`, `clipEnd`), the sensor (`sensor`, `sensorHeight`, `sensorFit`: auto, horizontal or vertical), orthographic, and depth of field (`dof`, as scene_inspect reads it).
+- `camera.set` (writes): Changes camera `id`: `lens`, clipping (`clipStart`, `clipEnd`), the sensor (`sensor`, `sensorHeight`, `sensorFit`: auto, horizontal or vertical; lens and sensor in metres), orthographic, and depth of field (`dof`, as scene_inspect reads it).
   - `clipEnd` number, Farthest distance drawn, metres
   - `clipStart` number, Nearest distance drawn, metres
   - `dof` object, Depth of field, as stored and as inspect reads it; the members given change, the others stay
   - `id` string, required, The object: an object id, "object:<n>"
-  - `lens` number, Focal length in millimetres
+  - `lens` number, Focal length in metres, 0.001 to 5 (0.05 is a 50 mm lens)
   - `orthoScale` number, Span along the fitted frame dimension, metres
   - `orthographic` boolean, Orthographic instead of perspective
-  - `sensor` number, Sensor width in millimetres, used by Auto and Horizontal
+  - `sensor` number, Sensor width in metres, 0.001 to 0.2, used by Auto and Horizontal (0.036)
   - `sensorFit` string, one of `auto` | `horizontal` | `vertical`, Frame dimension held by the sensor or orthographic scale; Auto holds the longer dimension
-  - `sensorHeight` number, Sensor height in millimetres, 1 to 200; used by Vertical
+  - `sensorHeight` number, Sensor height in metres, 0.001 to 0.2; used by Vertical (0.024)
 - `mesh.add` (writes): Adds a mesh object of `shape` (plane, cube, circle, uvSphere, icoSphere, cylinder, cone, torus, grid, backdrop) with that shape's sizes, at `location` (rotation, scale, `name`), under `parent` and with `material` when given, and answers its `id`.
   - `depth` number, cylinder, cone: height in metres (2); backdrop: depth of the floor in front of the curve (10)
   - `fill` string, one of `nothing` | `ngon` | `triangleFan`, circle, cylinder, cone: how the ends are closed
@@ -371,8 +371,8 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `rotation` number[], Rotation in degrees, XYZ Euler [x, y, z]
   - `scale` number[], Scale [x, y, z]
   - `spotSize` number, Spot cone angle in degrees
-- `camera.add` (writes): Adds a camera (`lens` in millimetres) at `location` (rotation, scale, `name`), under `parent` when given, and answers its `id`; the scene's first camera becomes its active one. A camera looks along its own -Z: aim it with `rotation` or object.lookAt.
-  - `lens` number, Focal length in millimetres (50)
+- `camera.add` (writes): Adds a camera (`lens`, the focal length in metres: 0.05 is a 50 mm lens) at `location` (rotation, scale, `name`), under `parent` when given, and answers its `id`; the scene's first camera becomes its active one. A camera looks along its own -Z: aim it with `rotation` or object.lookAt.
+  - `lens` number, Focal length in metres, 0.001 to 5 (0.05)
   - `location` number[], Where it goes, in metres [x, y, z]
   - `name` string, Its name (a unique one is made from the kind when left out)
   - `parent` string, The object it hangs from: an object id, "object:<n>"
@@ -426,7 +426,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `location` number[], Where it goes, in metres [x, y, z]
   - `name` string, Its name (a unique one is made from the kind when left out)
   - `parent` string, The object it hangs from: an object id, "object:<n>"
-  - `resolution` integer or array, Points along each side, 1 to 64: one number for all three, or [u, v, w]
+  - `resolution` integer or object, Points along each side, 1 to 64: one number for all three, or {u, v, w}
   - `rotation` number[], Rotation in degrees, XYZ Euler [x, y, z]
   - `scale` number[], Scale [x, y, z]
 - `object.set` (writes): Changes the objects `ids`: `name` (one id only), `hidden`, `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).
@@ -442,7 +442,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `id` string, required, What is keyed: an object id, "object:<n>"; for baseColor a material id, "material:<n>"
   - `interpolation` string, one of `bezier` | `linear` | `constant`, How the value moves on to the next key (bezier)
   - `property` string, required, one of `location` | `rotation` | `scale` | `hidden` | `power` | `color` | `lens` | `baseColor`, What is keyed
-  - `value` array or number or boolean or object, required, The value at that frame: [x, y, z] for location (metres), rotation (degrees) and scale; true or false for hidden; a number for power (W) and lens (mm); a colour {rgbFloat: [r, g, b]} for color and baseColor
+  - `value` array or number or boolean or object, required, The value at that frame: [x, y, z] for location (metres), rotation (degrees) and scale; true or false for hidden; a number for power (W) and lens (metres); a colour {rgbFloat: [r, g, b]} for color and baseColor
 - `material.setTexture` (writes): Loads the image `path` (a .png or .jpg in the workspace) into slot `slot` of material `id`, or empties the slot with `clear`.
   - `clear` boolean, Take the image out of the slot
   - `id` string, required, The material: a material id, "material:<n>"
@@ -490,7 +490,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `id` string, required, The object: an object id, "object:<n>"
   - `interpolation` string, one of `bspline` | `linear`, How the points' offsets blend (bspline)
   - `reset` boolean, Put every point back where it rests
-  - `resolution` integer or array, Points along each side, 1 to 64: one number for all three, or [u, v, w]
+  - `resolution` integer or object, Points along each side, 1 to 64: one number for all three, or {u, v, w}
 - `camera.move` (writes): Keys a preset move of camera `id` round `target` (a point, or an object id) from frame `start` for `duration` frames.
   - `amount` number, pushIn: share of the distance closed (0.3); pushHover: share closed by the push (0.22); pullBack: how many times farther it ends (1.6)
   - `angle` number, orbit: how far round the target, counter-clockwise seen from above; negative turns clockwise (90)
@@ -504,7 +504,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `height` number, orbit: height above the target in metres (where the camera is)
   - `id` string, required, The camera: an object id, "object:<n>"
   - `lead` number, follow: seconds ahead of the object the camera aims, 0 to 10 (0.1)
-  - `lens` number, Focal length in millimetres to reach by the end, 1 to 5000 (unchanged)
+  - `lens` number, Focal length in metres to reach by the end, 0.001 to 5 (unchanged)
   - `motionBlur` boolean, whip: turn the scene's motion blur on with a 0.5-frame shutter (true); it shows in path-traced renders
   - `offset` number[], follow: where the camera keeps to, from the object's centre, in metres (the camera's offset at `start`) [x, y, z]
   - `position` number[], Where the camera is, instead of where it is at `start` (implies `from: "position"`) [x, y, z]
@@ -606,7 +606,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 - `modifier.add` (writes): Adds a modifier of `kind` with its settings to the end of mesh `id`'s stack, and answers the modifier's `id`.
   - `angle` number, screw: degrees to turn
   - `angleLimit` number, bevel: edges sharper than this many degrees are bevelled; decimate planar: faces flatter than this join (5)
-  - `axes` boolean[], mirror: [x, y, z] axes to mirror across
+  - `axes` object, mirror: the axes to mirror across; cast: the axes it moves along, {x, y, z}
   - `axis` string, one of `x` | `y` | `z`, screw and simpleDeform: the local axis
   - `constantOffset` number[], array: an extra offset in metres [x, y, z]
   - `coordinates` string, one of `local` | `global` | `uv`, displace: where the image is looked up (local: -1 to 1 in object axes covers it once)
@@ -623,7 +623,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `iterations` integer, decimate unsubdivide: half steps of subdivision to undo, 0 to 16
   - `kind` string, required, one of `mirror` | `array` | `subdivision` | `solidify` | `triangulate` | `weld` | `smooth` | `bevel` | `boolean` | `armature` | `screw` | `displace` | `decimate` | `wireframe` | `simpleDeform` | `cast` | `multires` | `shrinkwrap` | `lattice` | `geometryNodes`, The modifier
   - `levels` integer, subdivision: levels, 0 to 6; multires: the level shown (at most the mesh's levels)
-  - `limits` number[], simpleDeform: [low, high], the share of the range that deforms, 0 to 1
+  - `limits` object, simpleDeform: {min, max}, the share of the range that deforms, 0 to 1
   - `merge` boolean, mirror and array: join vertices where copies meet
   - `mergeThreshold` number, mirror: the distance that joins vertices on the plane
   - `midLevel` number, displace: the value that does not move (0.5)

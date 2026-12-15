@@ -12,9 +12,9 @@ fn scene(width: u32, height: u32) -> Scene {
             scene.add_object(
                 &format!("{}_{name}", if orthographic { "ORTHO" } else { "PERSP" }),
                 ObjectData::Camera(Camera {
-                    lens: 47.0,
-                    sensor: 39.0,
-                    sensor_height: 21.0,
+                    lens: 0.047,
+                    sensor: 0.039,
+                    sensor_height: 0.021,
                     sensor_fit: fit,
                     orthographic,
                     ortho_scale: 7.0,
@@ -48,10 +48,7 @@ fn extreme_gltf_angles_preserve_the_recorded_frame() {
             "HORIZONTAL" => SensorFit::Horizontal,
             _ => SensorFit::Vertical,
         };
-        scene.add_object(
-            "Camera",
-            ObjectData::Camera(Camera { lens: 1.0, sensor: 200.0, sensor_height: 200.0, sensor_fit: fit, ..Camera::default() }),
-        );
+        scene.add_object("Camera", ObjectData::Camera(Camera { lens: 0.001, sensor: 0.2, sensor_height: 0.2, sensor_fit: fit, ..Camera::default() }));
         let bytes = kition_scene_exchange::export(&scene, kition_scene_exchange::Format::Gltf, None).unwrap();
         let json: Value = serde_json::from_slice(&bytes).unwrap();
         let half_height = (json["cameras"][0]["perspective"]["yfov"].as_f64().unwrap() / 2.0).tan();

@@ -97,15 +97,15 @@ pub fn defocus(image: &Image, radii: &[f32], bokeh: &Bokeh) -> Image {
 /// The blur radius in pixels of a point at `depth` through `lens` at `f_stop`, for a picture
 /// `width` pixels across.
 pub fn circle_of_confusion(depth: f32, lens: &crate::Lens, f_stop: f32, width: usize) -> f32 {
-    let focal = lens.focal_length.max(1e-3) / 1000.0;
+    let focal = lens.focal_length.max(1e-6);
     let focus = lens.focus_distance.max(focal * 1.001);
     let opening = focal / f_stop.max(1e-3);
     if !(depth.is_finite() && depth > 0.0) {
         // Nothing drawn: as far as can be.
-        return opening * focal / (focus - focal) / (lens.sensor_width.max(1e-3) / 1000.0) * width as f32 * 0.5;
+        return opening * focal / (focus - focal) / lens.sensor_width.max(1e-6) * width as f32 * 0.5;
     }
     let diameter = opening * focal * (depth - focus).abs() / (depth * (focus - focal));
-    diameter / (lens.sensor_width.max(1e-3) / 1000.0) * width as f32 * 0.5
+    diameter / lens.sensor_width.max(1e-6) * width as f32 * 0.5
 }
 
 /// Vector Blur: the picture, each pixel's speed (`[x, y, …]` in pixels a frame, y up), its

@@ -115,28 +115,33 @@ an id is never minted twice even after the object that had it is deleted.
 The scene's domain has its own units, which the stored values keep (`KitModel` M29 lets a 3-D
 scene use them):
 
-- lengths, positions and distances are in **metres** (Z up, right-handed);
+- lengths, positions and distances are in **metres** (Z up, right-handed), a camera's focal
+  length (`lens`) and sensor size too (0.05 is a 50 mm lens; the editor shows millimetres);
 - angles are in **degrees**: rotations (XYZ Euler angles, X applied first; right-handed, so a
   positive angle turns the next axis toward the one after it: +X toward +Y about Z), a spot's
   cone, a camera's blade turn, a bone's roll, a curve point's tilt, a bevel's angle limit,
   constraint limits, a keyframe of a rotation, a node's angle and rotation socket values (and a
   rotation group input's default), which the node graph converts to radians where it computes;
 - times are in **frames** at the timeline's `fps`: the timeline's range (whole frames), keyframes
-  and NLA strips (fractional frames), particle frames and lifetimes, a motion blur's shutter;
-- colours are **linear** red, green, blue (and alpha) fractions, 1 being full; a light's or an
-  emission's colour may go above 1;
-- a camera's lens and sensor are in **millimetres**, a light's power in **watts** (a sun's in watts
+  and NLA strips (fractional frames), particle frames and lifetimes, a motion blur's shutter; a
+  particle system's simulated time per frame (`timestep`) is in **milliseconds**;
+- colours are kition-sdk's `kdm.Color` with the `rgbFloat` base: **linear** red, green and blue
+  fractions, 1 being full (`{"rgbFloat": [r, g, b]}`, with `alpha` 0 to 1 when not opaque); a
+  light's or an emission's colour may go above 1;
+- a light's power is in **watts** (a sun's in watts
   per square metre), masses in **kilograms**, speeds in metres or degrees per second, gravity and
   force field strengths in metres per second squared, a rigid body constraint's springs in newtons
   per metre or newton metres per radian and its breaking threshold in newton seconds;
 - the render size (`Scene.render.width`, `height`) is in **pixels**;
 - a node's `location` is in the node editor's own units.
 
-The kit stores no file format's internal units. Its departures from M28 and M29, each held by the
-kit's tests:
+The kit stores no file format's internal units.
 
-- a particle system's `timestep` is in seconds of simulation per frame (`unit: s`), and a camera's
-  `lens`, `sensor` and `sensorHeight` are in millimetres (`unit: mm`), as cameras state them.
+Groups of values whose order is only a convention are objects with named members: per-axis flags
+are `{"x", "y", "z"}`, a range is `{"min", "max"}`, a lattice's resolution is `{"u", "v", "w"}`, a
+Transformation constraint's `mapping` names the target axis each owner axis reads
+(`{"x": "z", "y": "y", "z": "x"}`), and a matrix is its three axes and its translation
+(`{"xAxis", "yAxis", "zAxis", "translation"}`). A point or a vector stays `[x, y, z]`.
 
 ## Kept members
 
@@ -438,8 +443,8 @@ tool id `object:` + `key`.
 | `power` | number (≥ 0) |  |  |  |
 | `radius` | number (≥ 0) |  |  |  |
 | `spotSize` | number (≥ 1, ≤ 180) |  |  |  |
-| `lens` | number (≥ 1, ≤ 5000) |  |  |  |
-| `sensor` | number (≥ 1, ≤ 200) |  |  |  |
+| `lens` | number (≥ 0.001, ≤ 5) |  |  |  |
+| `sensor` | number (≥ 0.001, ≤ 0.20000000298023224) |  |  |  |
 | `sensorHeight` | number (≥ 1.401298464324817e-45) |  |  |  |
 | `clipStart` | number (≥ 0.00009999999747378752) |  |  |  |
 | `clipEnd` | number (≥ 0.00019999999494757503) |  |  |  |
@@ -470,7 +475,7 @@ Told apart by `kind`:
 - `armature`: no further members
 - `curve`: `splines`: array of [`Spline`](#spline); `dimensions`: one of `2d`, `3d`; `fillMode`: one of `full`, `half`, `both`, `front`, `back`, `none`; `bevelDepth`: number; `bevelResolution`: integer; `extrude`: number; `offset`: number; `fillCaps`: boolean; `resolution`: integer; `bevelObject`: integer (optional); `taperObject`: integer (optional); `taperRadius`: one of `override`, `multiply`, `add` (optional)
 - `text`: `fontSize`: number; `extrude`: number; `bevelDepth`: number; `bevelResolution`: integer; `align`: one of `left`, `center`, `right`, `justify`, `flush`; `lineSpacing`: number; `characterSpacing`: number; `wordSpacing`: number; `offsetX`: number; `offsetY`: number; `shear`: number; `resolution`: integer; `fontFamily`: string; `verticalAlign`: one of `topBaseline`, `top`, `center`, `bottom`, `bottomBaseline` (optional); `boxWidth`: number (optional); `boxHeight`: number (optional); `boxX`: number (optional); `boxY`: number (optional); `overflow`: one of `none`, `scale`, `truncate` (optional); `followCurve`: integer (optional)
-- `lattice`: `resolution`: [integer, integer, integer]; `points`: array of [`Vector`](#vector); `interpolation`: one of `bspline`, `linear`
+- `lattice`: `resolution`: object: `u`, `v`, `w`; `points`: array of [`Vector`](#vector); `interpolation`: one of `bspline`, `linear`
 - `surface`: `patches`: array of [`Patch`](#patch); `smooth`: boolean
 
 `Object.data.dof` members (variant `camera`):
@@ -484,6 +489,14 @@ Told apart by `kind`:
 | `blades` | integer |  | required | The opening's blades: 0 for round, 3 to 64 for a polygon. |
 | `rotation` | number | degrees | required | The blades' turn. |
 | `ratio` | number | fraction | required | The opening's height over its width. |
+
+`Object.data.resolution` members (variant `lattice`):
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `u` | integer |  | required |  |
+| `v` | integer |  | required |  |
+| `w` | integer |  | required |  |
 
 `Object.tweak` members:
 
@@ -531,9 +544,13 @@ Value: one of `location`, `rotation`, `scale`, `hidden`, `power`, `color`, `lens
 
 ### `Axes`
 
-X, Y and Z.
+A flag per axis.
 
-Value: [boolean, boolean, boolean].
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `x` | boolean |  | required |  |
+| `y` | boolean |  | required |  |
+| `z` | boolean |  | required |  |
 
 ### `AxisRanges`
 
@@ -541,9 +558,9 @@ Per axis, lower and upper; an axis left out is free.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `x` | [number, number] |  |  |  |
-| `y` | [number, number] |  |  |  |
-| `z` | [number, number] |  |  |  |
+| `x` | [`Range`](#range) |  |  |  |
+| `y` | [`Range`](#range) |  |  |  |
+| `z` | [`Range`](#range) |  |  |  |
 
 ### `AxisValues`
 
@@ -618,10 +635,18 @@ Told apart by `kind`:
 - `ik`: `target`: [`Target`](#target) (optional); `pole`: [`Target`](#target) (optional); `poleAngle`: number; `chain`: integer; `iterations`: integer
 - `stretchTo`: `target`: [`Target`](#target) (optional); `restLength`: number; `bulge`: number; `volume`: one of `xzx`, `x`, `z`, `none`; `keepAxis`: one of `swingY`, `planeX`, `planeZ`
 - `floor`: `target`: [`Target`](#target) (optional); `axis`: [`TrackAxis`](#trackaxis); `offset`: number; `useRotation`: boolean
-- `transform`: `target`: [`Target`](#target) (optional); `mapFrom`: [`TransformChannel`](#transformchannel); `mapTo`: [`TransformChannel`](#transformchannel); `fromMin`: [`Vector`](#vector); `fromMax`: [`Vector`](#vector); `toMin`: [`Vector`](#vector); `toMax`: [`Vector`](#vector); `mapping`: [integer, integer, integer]; `extrapolate`: boolean; `mix`: one of `add`, `replace`, `before`, `after`, `multiply` (optional); `ownerSpace`: [`Space`](#space) (optional); `targetSpace`: [`Space`](#space) (optional)
+- `transform`: `target`: [`Target`](#target) (optional); `mapFrom`: [`TransformChannel`](#transformchannel); `mapTo`: [`TransformChannel`](#transformchannel); `fromMin`: [`Vector`](#vector); `fromMax`: [`Vector`](#vector); `toMin`: [`Vector`](#vector); `toMax`: [`Vector`](#vector); `mapping`: object: `x`, `y`, `z`; `extrapolate`: boolean; `mix`: one of `add`, `replace`, `before`, `after`, `multiply` (optional); `ownerSpace`: [`Space`](#space) (optional); `targetSpace`: [`Space`](#space) (optional)
 - `action`: `target`: [`Target`](#target) (optional); `action`: string (optional); `channel`: [`TransformChannel`](#transformchannel); `axis`: integer; `min`: number; `max`: number; `frameStart`: number; `frameEnd`: number; `mix`: one of `replace`, `beforeFull`, `before`, `beforeSplit`, `afterFull`, `after`, `afterSplit`; `targetSpace`: [`Space`](#space) (optional)
 - `armature`: `targets`: array of object: `object`, `bone`, `weight`; `preserveVolume`: boolean
 - `splineIk`: `target`: [`Target`](#target) (optional); `chain`: integer; `evenDivisions`: boolean; `chainOffset`: boolean; `curveRadius`: boolean; `yScale`: one of `none`, `fitCurve`, `boneOriginal`; `xzScale`: one of `none`, `boneOriginal`, `inversePreserve`, `volumePreserve`; `bulge`: number
+
+`ConstraintData.mapping` members (variant `transform`):
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `x` | one of `x`, `y`, `z` |  | required |  |
+| `y` | one of `x`, `y`, `z` |  | required |  |
+| `z` | one of `x`, `y`, `z` |  | required |  |
 
 `ConstraintData.targets[]` members (variant `armature`):
 
@@ -775,9 +800,14 @@ Value: one of `free`, `aligned`, `vector`, `auto`.
 
 ### `Matrix`
 
-A 4×4 matrix, column by column (translation in metres in the last column).
+An affine 4×4 matrix: where it takes the X, Y and Z axes, and its translation (its bottom row is 0, 0, 0, 1).
 
-Value: [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number].
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `xAxis` | [`Vector`](#vector) |  | required |  |
+| `yAxis` | [`Vector`](#vector) |  | required |  |
+| `zAxis` | [`Vector`](#vector) |  | required |  |
+| `translation` | [`Vector`](#vector) |  | required | Metres. |
 
 ### `ModifierData`
 
@@ -805,10 +835,17 @@ Told apart by `kind`:
 - `shrinkwrap`: `operand`: integer (optional); `wrapMethod`: one of `nearestSurface`, `project`, `nearestVertex`; `offset`: number; `positive`: boolean; `negative`: boolean
 - `lattice`: `operand`: integer (optional); `strength`: number
 - `wireframe`: `thickness`: number; `offset`: number
-- `simpleDeform`: `mode`: one of `twist`, `bend`, `taper`, `stretch`; `axis`: one of `x`, `y`, `z`; `angle`: number; `factor`: number; `limits`: [number, number]
+- `simpleDeform`: `mode`: one of `twist`, `bend`, `taper`, `stretch`; `axis`: one of `x`, `y`, `z`; `angle`: number; `factor`: number; `limits`: object: `min`, `max`
 - `geometryNodes`: `group`: integer (optional); `inputs`: object of any (optional)
 - `multires`: `levels`: integer; `sculptLevels`: integer
 - `cast`: `factor`: number; `axes`: [`Axes`](#axes)
+
+`ModifierData.limits` members (variant `simpleDeform`):
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `min` | number | fraction | required |  |
+| `max` | number | fraction | required |  |
 
 `ModifierData.inputs` members (variant `geometryNodes`):
 
@@ -944,8 +981,8 @@ Told apart by `kind`:
 | `disableCollisions` | boolean |  | required |  |
 | `breakable` | boolean |  | required |  |
 | `breakingThreshold` | number |  | required | An impulse in newton seconds. |
-| `angleLimit` | [number, number] | degrees |  | Hinge: lower and upper turn about Z. |
-| `distanceLimit` | [number, number] |  |  | Slider: lower and upper slide along X. |
+| `angleLimit` | object: `min`, `max` |  |  | Hinge: lower and upper turn about Z. |
+| `distanceLimit` | object: `min`, `max` |  |  | Slider: lower and upper slide along X. |
 | `linearLimits` | [`AxisRanges`](#axisranges) |  |  | Generic spring: the range each axis moves in, in metres. |
 | `angularLimits` | [`AxisRanges`](#axisranges) | degrees |  | Generic spring: the range each axis turns in. |
 | `linearSprings` | [`AxisValues`](#axisvalues) |  |  | Generic spring: a spring's stiffness along each axis, in newtons per metre. |
@@ -980,7 +1017,7 @@ A particle system without its name (the record's `name`). Velocities in metres p
 | `randomVelocity` | number |  | required |  |
 | `gravity` | number | fraction | required | How strongly the scene's gravity pulls. |
 | `drag` | number | fraction | required | The share of speed lost per second. |
-| `timestep` | number | [`s`](#domain-units) | required | Simulated time per frame. |
+| `timestep` | number | milliseconds | required | Simulated time per frame (40 by default). |
 | `colliders` | array of integer |  |  | Objects particles bounce off (`Object.key`). |
 | `bounce` | number | fraction | required |  |
 | `dieOnCollision` | boolean |  | required |  |
@@ -1048,6 +1085,15 @@ One NURBS patch of a surface.
 | `frameStart` | integer (≥ -2147483648, ≤ 2147483647, multiple of 1) | [`frame`](#domain-units) | required | The first frame the bake covers. |
 | `frameEnd` | integer (≥ -2147483648, ≤ 2147483647, multiple of 1) | [`frame`](#domain-units) | required | The last frame the bake covers. |
 
+### `Range`
+
+A range's lower and upper ends.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `min` | number |  | required |  |
+| `max` | number |  | required |  |
+
 ### `RenderSettings`
 
 | Member | Value | Unit | Default | Meaning |
@@ -1087,15 +1133,20 @@ One NURBS patch of a surface.
 
 ### `Rgb`
 
-Red, green and blue, linear, 1 being full (a light's or an emission's colour may go above).
+An opaque colour: kition-sdk's `kdm.Color` with the `rgbFloat` base.
 
-Value: [number, number, number].
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `rgbFloat` | [number, number, number] | fraction | required | Red, green and blue, linear, 1 being full (a light's or an emission's colour may go above). |
 
 ### `Rgba`
 
-Red, green, blue and alpha, linear.
+A colour with its opacity: kition-sdk's `kdm.Color` with the `rgbFloat` base.
 
-Value: [number, number, number, number].
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `rgbFloat` | [number, number, number] | fraction | required | Red, green and blue, linear. |
+| `alpha` | number | fraction |  | Opacity, 0 to 1; left out when 1. |
 
 ### `Space`
 
@@ -1190,8 +1241,6 @@ The units of the kit's domain the schema declares (`units`), beside KitModel M29
 | `frame` | frames of the scene's timeline: a frame number, or a count or span of frames |
 | `hz` | per second (a frequency or a rate) |
 | `mPerSecond` | metres per second (a speed) |
-| `mm` | millimetres (a camera's focal length and sensor size) |
-| `s` | seconds (simulation and motion times, as physics and camera motion state them) |
 
 ## Shared types
 
@@ -1232,7 +1281,7 @@ stores, its minted ids aside: the document's id and the empty's object id):
       "objects": ["01a24b0f-6c1e-7a3d-9e2b-4f5a6b7c8d91"],
       "render": { "height": 1080, "width": 1920 },
       "timeline": { "end": 250, "fps": 24, "start": 1 },
-      "world": { "color": [0.05087999999523163, 0.05087999999523163, 0.05087999999523163], "strength": 1 }
+      "world": { "color": { "rgbFloat": [0.05087999999523163, 0.05087999999523163, 0.05087999999523163] }, "strength": 1 }
     }
   }
 }

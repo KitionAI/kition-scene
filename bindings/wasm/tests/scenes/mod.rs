@@ -36,7 +36,7 @@ pub fn sculpted_rigid_cube() -> SceneDocument {
     )
 }
 
-/// A 200 x 320 render; the camera at lens 43 and sensor 32; an orthographic camera `Ortho`
+/// A 200 x 320 render; the camera at lens 43 mm and sensor 32 mm; an orthographic camera `Ortho`
 /// looking at the origin; six particles `Flight` emitted from the cube at frame 1 (a system to
 /// turn into boids); an empty `Target`.
 pub fn framed_emitter() -> SceneDocument {
@@ -44,7 +44,7 @@ pub fn framed_emitter() -> SceneDocument {
         "Framed.kscene",
         &[
             ("render.set", json!({ "width": 200, "height": 320 })),
-            ("camera.set", json!({ "object": "Camera", "lens": 43, "sensor": 32, "clipStart": 0.2, "clipEnd": 120 })),
+            ("camera.set", json!({ "object": "Camera", "lens": 0.043, "sensor": 0.032, "clipStart": 0.2, "clipEnd": 120 })),
             ("object.addCamera", json!({ "name": "Ortho", "location": [4, -6, 3] })),
             ("camera.set", json!({ "object": "Ortho", "orthographic": true, "orthoScale": 7 })),
             ("object.lookAt", json!({ "object": "Ortho", "target": [0, 0, 0] })),

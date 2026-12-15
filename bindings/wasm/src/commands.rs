@@ -114,7 +114,10 @@ fn modifier_ref() -> Vec<(&'static str, Value)> {
 
 fn modifier_settings() -> Vec<(&'static str, Value)> {
     vec![
-        ("axes", json!({ "type": "array", "items": { "type": "boolean" }, "description": "mirror: [x, y, z] axes to mirror across" })),
+        (
+            "axes",
+            json!({ "type": "object", "properties": { "x": { "type": "boolean" }, "y": { "type": "boolean" }, "z": { "type": "boolean" } }, "required": ["x", "y", "z"], "additionalProperties": false, "description": "mirror: the axes to mirror across; cast: the axes it moves along, {x, y, z}" }),
+        ),
         ("merge", s::boolean("mirror and array: join vertices where copies meet")),
         ("mergeThreshold", s::quantity("mirror: the distance that joins vertices on the plane", "m")),
         ("count", s::integer("array: the number of copies")),
@@ -171,7 +174,7 @@ fn modifier_settings() -> Vec<(&'static str, Value)> {
         ("inputs", json!({ "type": "object", "additionalProperties": true, "description": "geometryNodes: the group's inputs by name" })),
         (
             "limits",
-            json!({ "type": "array", "items": { "type": "number" }, "description": "simpleDeform: [low, high], the share of the range that deforms, 0 to 1" }),
+            json!({ "type": "object", "properties": { "min": { "type": "number" }, "max": { "type": "number" } }, "required": ["min", "max"], "additionalProperties": false, "description": "simpleDeform: {min, max}, the share of the range that deforms, 0 to 1" }),
         ),
     ]
 }
@@ -282,7 +285,7 @@ static SPECS: &[Spec] = &[
         ])
     }),
     spec("object.addCamera", "Camera", &["Add"], None, true, Needs::ObjectMode, || {
-        with_placement(vec![("lens", s::quantity("Focal length in millimetres (50)", "mm"))])
+        with_placement(vec![("lens", s::quantity("Focal length in metres, 0.001 to 5 (0.05)", "m"))])
     }),
     spec("object.addEmpty", "Empty", &["Add"], None, true, Needs::ObjectMode, || {
         with_placement(vec![("size", s::quantity("Axis length in metres (1)", "m"))])
@@ -541,9 +544,9 @@ static SPECS: &[Spec] = &[
     spec("camera.set", "Camera Settings", &[], None, true, Needs::Always, || {
         s::of(vec![
             ("object", s::object("The camera; the active object when left out")),
-            ("lens", s::quantity("Focal length in millimetres", "mm")),
-            ("sensor", s::quantity("Sensor width in millimetres, used by Auto and Horizontal", "mm")),
-            ("sensorHeight", s::quantity("Sensor height in millimetres, 1 to 200; used by Vertical", "mm")),
+            ("lens", s::quantity("Focal length in metres, 0.001 to 5 (0.05 is a 50 mm lens)", "m")),
+            ("sensor", s::quantity("Sensor width in metres, 0.001 to 0.2, used by Auto and Horizontal (0.036)", "m")),
+            ("sensorHeight", s::quantity("Sensor height in metres, 0.001 to 0.2; used by Vertical (0.024)", "m")),
             (
                 "sensorFit",
                 s::choice(
@@ -2267,8 +2270,9 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
         "object.addCamera" => {
             let mut camera = Camera::default();
             if let Some(lens) = params::number(params, "lens")? {
-                if !(1.0..=5000.0).contains(&lens) {
-                    return Err(bad("`lens` must be between 1 and 5000 mm"));
+                let (low, high) = kition_scene_model::scene::LENS_RANGE;
+                if !(low..=high).contains(&lens) {
+                    return Err(bad(format!("`lens` must be between {low} and {high} m (0.05 is a 50 mm lens)")));
                 }
                 camera.lens = lens;
             }
@@ -2969,8 +2973,9 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let lens = params::number(params, "lens")?;
             let sensor = params::number(params, "sensor")?;
             let sensor_height = params::number(params, "sensorHeight")?;
-            if sensor_height.is_some_and(|height| !(1.0..=200.0).contains(&height)) {
-                return Err(bad("`sensorHeight` must be between 1 and 200 millimetres"));
+            let (low, high) = kition_scene_model::scene::SENSOR_RANGE;
+            if sensor_height.is_some_and(|height| !(low..=high).contains(&height)) {
+                return Err(bad(format!("`sensorHeight` must be between {low} and {high} m (0.024 is 24 mm)")));
             }
             let sensor_fit = params
                 .get("sensorFit")
@@ -3016,10 +3021,10 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let object = doc.scene.object_mut(id).map_err(|error| error.to_string())?;
             let ObjectData::Camera(camera) = &mut object.data else { return Err(bad(format!("{} is not a camera", object.name))) };
             if let Some(lens) = lens {
-                camera.lens = lens.clamp(1.0, 5000.0);
+                camera.lens = lens.clamp(kition_scene_model::scene::LENS_RANGE.0, kition_scene_model::scene::LENS_RANGE.1);
             }
             if let Some(sensor) = sensor {
-                camera.sensor = sensor.clamp(1.0, 200.0);
+                camera.sensor = sensor.clamp(low, high);
             }
             if let Some(height) = sensor_height {
                 camera.sensor_height = height;

@@ -84,7 +84,7 @@ fn invalid_boid_edits_fail_atomically_and_deleting_targets_clears_only_reference
         json!({"kind":"hair"}),
         json!({"colliders":["Goal"]}),
         json!({"dieOnCollision":true}),
-        json!({"timestep":1}),
+        json!({"timestep":1000}),
     ] {
         let mut patch = patch;
         patch["object"] = json!("Cube");

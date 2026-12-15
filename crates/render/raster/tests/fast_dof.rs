@@ -32,8 +32,8 @@ fn target() -> Scene {
     emitter.location.z = -2.0;
     emitter.material = Some(material);
     let cam = camera(&mut scene);
-    cam.lens = 50.0;
-    cam.sensor = 36.0;
+    cam.lens = 0.05;
+    cam.sensor = 0.036;
     cam.dof.f_stop = 0.25;
     cam.dof.focus_distance = 4.0;
     scene
@@ -90,7 +90,7 @@ fn shape_sensor_and_projection_govern_the_blur() {
     let cam = camera(&mut scene);
     cam.dof.blades = 0;
     cam.sensor_fit = SensorFit::Vertical;
-    cam.sensor_height = 36.0;
+    cam.sensor_height = 0.036;
     assert_eq!(red(&draw(&scene), 76, 36), 0.0);
     camera(&mut scene).orthographic = true;
     let ortho = draw(&scene);

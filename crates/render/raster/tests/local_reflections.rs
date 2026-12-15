@@ -22,7 +22,7 @@ fn card(scene: &mut Scene, name: &str, x: f32, size: f32, emission: Vec3) -> (Id
 
 fn setup() -> Scene {
     let mut scene = Scene::empty();
-    let camera = scene.add_object("Eye", ObjectData::Camera(Camera { lens: 50.0, sensor: 36.0, ..Camera::default() }));
+    let camera = scene.add_object("Eye", ObjectData::Camera(Camera { lens: 0.05, sensor: 0.036, ..Camera::default() }));
     let eye = scene.object_mut(camera).unwrap();
     eye.location = Vec3::X * 5.0;
     eye.rotation = Vec3::new(90.0, 0.0, 90.0);

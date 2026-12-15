@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { TrashIcon } from '@kition/tessera/icons/react'
 import { Checkbox, Choice, IconButton, useKitEditor, useReadOnly } from '@kition/sdk/editor'
 import { NumberInput, Row, useRun } from './SidePanel'
-import { FIELD_KINDS, JOINT_KINDS, type ConstraintInfo, type FieldInfo } from './PhysicsInfo'
+import { FIELD_KINDS, JOINT_KINDS, type ConstraintInfo, type Ends, type FieldInfo } from './PhysicsInfo'
 import type { SceneInfo, SceneObject } from './scene'
 import './PhysicsLinks.css'
 
@@ -63,17 +63,17 @@ export function FieldBlock({ object, field }: { object: SceneObject; field: Fiel
 }
 
 /** A range control: on or off, and its two ends (shown in `scale` units). */
-function RangeRow({ label, value, scale, unit, testId, onChange }: { label: string; value: [number, number] | null | undefined; scale: number; unit: string; testId: string; onChange: (next: [number, number] | null) => void }) {
+function RangeRow({ label, value, scale, unit, testId, onChange }: { label: string; value: Ends | null | undefined; scale: number; unit: string; testId: string; onChange: (next: Ends | null) => void }) {
   const readOnly = useReadOnly()
   const { t } = useKitEditor()
   const ends = value ?? null
   return (
     <div className="scene-physics-range" data-testid={testId}>
-      <Checkbox label={label} checked={ends != null} disabled={readOnly} onChange={(on) => onChange(on ? (unit === '°' ? [-45, 45] : [-1, 1]) : null)} testId={`${testId}-on`} />
+      <Checkbox label={label} checked={ends != null} disabled={readOnly} onChange={(on) => onChange(on ? (unit === '°' ? { min: -45, max: 45 } : { min: -1, max: 1 }) : null)} testId={`${testId}-on`} />
       {ends ? (
         <div className="scene-vector scene-vector-2">
-          <NumberInput label={t('physicsLower')} value={ends[0] * scale} step={1} unit={unit} max={ends[1] * scale} onCommit={(low) => onChange([low / scale, ends[1]])} testId={`${testId}-lower`} />
-          <NumberInput label={t('physicsUpper')} value={ends[1] * scale} step={1} unit={unit} min={ends[0] * scale} onCommit={(high) => onChange([ends[0], high / scale])} testId={`${testId}-upper`} />
+          <NumberInput label={t('physicsLower')} value={ends.min * scale} step={1} unit={unit} max={ends.max * scale} onCommit={(low) => onChange({ min: low / scale, max: ends.max })} testId={`${testId}-lower`} />
+          <NumberInput label={t('physicsUpper')} value={ends.max * scale} step={1} unit={unit} min={ends.min * scale} onCommit={(high) => onChange({ min: ends.min, max: high / scale })} testId={`${testId}-upper`} />
         </div>
       ) : null}
     </div>

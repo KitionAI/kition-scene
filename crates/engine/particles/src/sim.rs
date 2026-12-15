@@ -85,7 +85,7 @@ fn fly(system: &ParticleSystem, field: &Field, index: u32, start: Start, age: f3
         + field.axes * system.object_velocity
         + rng::direction(system.seed, index, SPEED) * system.random_velocity;
     let mut position = start.position;
-    let seconds = age * system.timestep;
+    let seconds = age * system.timestep_seconds();
     let steps = age.ceil().clamp(1.0, 10_000.0) as u32;
     let h = seconds / steps as f32;
     let gravity = GRAVITY * system.gravity;
@@ -254,7 +254,7 @@ mod tests {
         let system = ParticleSystem::new("P", Kind::Emitter);
         let field = plane_field();
         for particle in particles_at(&system, &field, 30.0) {
-            let t = particle.age * system.timestep;
+            let t = particle.age * system.timestep_seconds();
             let height = t - 0.5 * 9.81 * t * t;
             assert!((particle.position.z - height).abs() < 1e-4, "{} against {height}", particle.position.z);
         }

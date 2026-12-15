@@ -96,7 +96,7 @@ pub struct Layers {
 }
 
 /// The camera a render was made through, for Defocus: its focal length and the sensor's width
-/// across the picture (millimetres), and the distance it is focused at (metres).
+/// across the picture, and the distance it is focused at, all in metres.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lens {
     pub focal_length: f32,
@@ -106,7 +106,7 @@ pub struct Lens {
 
 impl Lens {
     /// The default camera: 50 mm on a 36 mm sensor, focused at 10 m.
-    pub const DEFAULT: Self = Self { focal_length: 50.0, sensor_width: 36.0, focus_distance: 10.0 };
+    pub const DEFAULT: Self = Self { focal_length: 0.05, sensor_width: 0.036, focus_distance: 10.0 };
 }
 
 /// No pictures for Image nodes.

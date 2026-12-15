@@ -129,7 +129,7 @@ fn the_new_modifiers_take_degrees_and_check_ranges() {
     }
     assert_eq!(doc.inspect().unwrap()["objects"][0]["modifiers"].as_array().unwrap().len(), 5);
     assert!(doc.execute("modifier.add", json!({ "kind": "decimate", "ratio": 3 })).is_err());
-    assert!(doc.execute("modifier.add", json!({ "kind": "simpleDeform", "limits": [0.9, 0.1] })).is_err());
+    assert!(doc.execute("modifier.add", json!({ "kind": "simpleDeform", "limits": { "min": 0.9, "max": 0.1 } })).is_err());
 }
 
 #[test]

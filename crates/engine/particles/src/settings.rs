@@ -133,7 +133,7 @@ fn lifetime() -> f32 {
     50.0
 }
 fn timestep() -> f32 {
-    0.04
+    40.0
 }
 fn bounce() -> f32 {
     0.5
@@ -202,7 +202,8 @@ pub struct ParticleSystem {
     /// Air drag: the share of speed lost per second.
     #[serde(default)]
     pub drag: f32,
-    /// Seconds of simulation per frame (0.04 by default).
+    /// Milliseconds of simulation per frame (40 by default); [`ParticleSystem::timestep_seconds`]
+    /// is the same time in seconds, which the simulation steps by.
     #[serde(default = "timestep")]
     pub timestep: f32,
     /// Objects particles bounce off (their surfaces, after modifiers).
@@ -305,6 +306,11 @@ impl ParticleSystem {
         }
     }
 
+    /// The simulated time per frame in seconds (`timestep` is in milliseconds).
+    pub fn timestep_seconds(&self) -> f32 {
+        self.timestep / 1000.0
+    }
+
     /// Checks the settings' ranges; an error names the setting.
     pub fn check(&self) -> Result<(), String> {
         let finite = [
@@ -343,8 +349,8 @@ impl ParticleSystem {
         if self.frame_end < self.frame_start {
             return Err("`frameEnd` must not come before `frameStart`".into());
         }
-        if self.lifetime <= 0.0 || self.timestep <= 0.0 || self.timestep > 10.0 {
-            return Err("`lifetime` and `timestep` must be positive (timestep at most 10 s)".into());
+        if self.lifetime <= 0.0 || self.timestep <= 0.0 || self.timestep > 10_000.0 {
+            return Err("`lifetime` and `timestep` must be positive (timestep at most 10000 ms)".into());
         }
         if self.size < 0.0 || self.hair_length < 0.0 || self.strand_width < 0.0 || self.child_radius < 0.0 {
             return Err("sizes and lengths must not be negative".into());

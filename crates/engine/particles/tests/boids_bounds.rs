@@ -33,7 +33,7 @@ fn a_dense_maximum_count_default_flock_moves_and_repeats_with_finite_instance_ro
     system.boids.air_acc_max = 1.0;
     system.boids.air_angular_max = 1.0;
     system.boids.air_personal_space = 10.0;
-    system.timestep = 0.1;
+    system.timestep = 100.0;
     system.size = 10.0;
     let field = Field {
         surface: Surface { positions: (0..2048).map(|index| Vec3::new(index as f32 * 0.00002, 0.0, 0.0)).collect(), ..Default::default() },

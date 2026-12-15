@@ -107,7 +107,7 @@ fn describe(id: &str) -> &'static str {
             "Adds a light (point, sun, spot or area) with color and power at `location` (with rotation, scale and `name`) and answers its name and object id; name it to address it in the same run."
         }
         "object.addCamera" => {
-            "Adds a camera with a lens in millimetres at `location` (with rotation, scale and `name`) and answers its name and object id; name it to address it in the same run."
+            "Adds a camera with a lens (its focal length in metres) at `location` (with rotation, scale and `name`) and answers its name and object id; name it to address it in the same run."
         }
         "object.addEmpty" => {
             "Adds a empty (an axis marker for parenting and targets) at `location` (with rotation, scale and `name`) and answers its name and object id; name it to address it in the same run."
@@ -199,7 +199,7 @@ fn describe(id: &str) -> &'static str {
         "material.delete" => "Deletes material `material`; refused while objects use it unless `force`.",
         "light.set" => "Changes light `object` (else the selected light): lightKind, color, power, radius, spot size.",
         "camera.set" => {
-            "Changes camera `object`: lens, clipping, sensor width (`sensor`), `sensorHeight` (1–200 mm), `sensorFit` (auto, horizontal, vertical), depth of field and aperture blades. Auto fits sensor width to the longer render dimension; Horizontal holds width; Vertical holds sensor height. Orthographic scale follows the same fitted dimension. Square render pixels only."
+            "Changes camera `object`: lens, clipping, sensor width (`sensor`), `sensorHeight` (0.001–0.2 m), `sensorFit` (auto, horizontal, vertical), depth of field and aperture blades. Auto fits sensor width to the longer render dimension; Horizontal holds width; Vertical holds sensor height. Orthographic scale follows the same fitted dimension. Square render pixels only."
         }
         "world.set" => "Sets the world background color and strength, rotation and volume.",
         "render.set" => {

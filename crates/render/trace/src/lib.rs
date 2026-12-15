@@ -1112,8 +1112,8 @@ fn lens_of(scene: &Scene, camera_id: Id, projector: &Projector) -> Option<Lens> 
         Some(world) => (world.transform_point3(Vec3::ZERO) - eye).dot(forward),
         None => camera.dof.focus_distance,
     };
-    // The aperture radius: the focal length (millimetres) over twice the f-number.
-    let radius = camera.lens * 1e-3 / (2.0 * camera.dof.f_stop);
+    // The aperture radius: the focal length (metres) over twice the f-number.
+    let radius = camera.lens / (2.0 * camera.dof.f_stop);
     let blades = if camera.dof.blades >= 3 { camera.dof.blades.min(kition_scene_model::scene::MAX_BLADES) } else { 0 };
     (focus > 1e-4 && radius.is_finite()).then_some(Lens {
         eye,

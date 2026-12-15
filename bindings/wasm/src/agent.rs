@@ -295,7 +295,7 @@ static KEPT: &[Kept] = &[
     kept(
         "camera.add",
         Names::Scene,
-        "Adds a camera (`lens` in millimetres) at `location` (rotation, scale, `name`), under `parent` when given, and answers its `id`; the scene's first camera becomes its active one. A camera looks along its own -Z: aim it with `rotation` or object.lookAt.",
+        "Adds a camera (`lens`, the focal length in metres: 0.05 is a 50 mm lens) at `location` (rotation, scale, `name`), under `parent` when given, and answers its `id`; the scene's first camera becomes its active one. A camera looks along its own -Z: aim it with `rotation` or object.lookAt.",
     ),
     kept(
         "empty.add",
@@ -468,7 +468,7 @@ static KEPT: &[Kept] = &[
     kept(
         "camera.set",
         Names::Object,
-        "Changes camera `id`: `lens`, clipping (`clipStart`, `clipEnd`), the sensor (`sensor`, `sensorHeight`, `sensorFit`: auto, horizontal or vertical), orthographic, and depth of field (`dof`, as scene_inspect reads it).",
+        "Changes camera `id`: `lens`, clipping (`clipStart`, `clipEnd`), the sensor (`sensor`, `sensorHeight`, `sensorFit`: auto, horizontal or vertical; lens and sensor in metres), orthographic, and depth of field (`dof`, as scene_inspect reads it).",
     ),
     kept("world.set", Names::Scene, "Changes the world: its `color`, `strength`, `rotation`, `image`, `volume`."),
     kept("world.setImage", Names::Scene, "Loads the image `path` (an .hdr, .png or .jpg in the workspace) as the world's light, or clears it."),
@@ -640,7 +640,7 @@ fn light_add_schema() -> Value {
 }
 
 fn camera_add_schema() -> Value {
-    let mut fields = vec![("lens", s::quantity("Focal length in millimetres (50)", "mm"))];
+    let mut fields = vec![("lens", s::quantity("Focal length in metres, 0.001 to 5 (0.05)", "m"))];
     placement(&mut fields);
     s::of(fields)
 }
@@ -671,7 +671,7 @@ fn text_add_schema() -> Value {
 fn lattice_add_schema() -> Value {
     let mut fields = vec![(
         "resolution",
-        json!({ "oneOf": [{ "type": "integer" }, { "type": "array", "items": { "type": "integer" } }], "description": "Points along each side, 1 to 64: one number for all three, or [u, v, w]" }),
+        json!({ "oneOf": [{ "type": "integer" }, { "type": "object", "properties": { "u": { "type": "integer" }, "v": { "type": "integer" }, "w": { "type": "integer" } }, "required": ["u", "v", "w"], "additionalProperties": false }], "description": "Points along each side, 1 to 64: one number for all three, or {u, v, w}" }),
     )];
     placement(&mut fields);
     s::of(fields)
@@ -702,7 +702,7 @@ fn set_key_schema() -> Value {
         (
             "value",
             s::required(
-                json!({ "oneOf": [{ "type": "array", "items": { "type": "number" } }, { "type": "number" }, { "type": "boolean" }, { "type": "object", "additionalProperties": true }], "description": "The value at that frame: [x, y, z] for location (metres), rotation (degrees) and scale; true or false for hidden; a number for power (W) and lens (mm); a colour {rgbFloat: [r, g, b]} for color and baseColor" }),
+                json!({ "oneOf": [{ "type": "array", "items": { "type": "number" } }, { "type": "number" }, { "type": "boolean" }, { "type": "object", "additionalProperties": true }], "description": "The value at that frame: [x, y, z] for location (metres), rotation (degrees) and scale; true or false for hidden; a number for power (W) and lens (metres); a colour {rgbFloat: [r, g, b]} for color and baseColor" }),
             ),
         ),
         ("interpolation", s::choice("How the value moves on to the next key (bezier)", &["bezier", "linear", "constant"])),

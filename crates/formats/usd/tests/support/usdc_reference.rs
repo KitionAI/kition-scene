@@ -67,7 +67,9 @@ pub fn report(scene: &Scene) -> Value {
                 }
                 ObjectData::Camera(camera) => {
                     entry["type"] = json!("CAMERA");
-                    entry["camera"] = json!([if camera.orthographic { "ORTHO" } else { "PERSP" }, camera.lens, camera.sensor, camera.ortho_scale]);
+                    // The reference reports give a lens and a sensor in millimetres; the scene stores metres.
+                    let (lens, sensor) = (f64::from(camera.lens) * 1000.0, f64::from(camera.sensor) * 1000.0);
+                    entry["camera"] = json!([if camera.orthographic { "ORTHO" } else { "PERSP" }, lens, sensor, camera.ortho_scale]);
                 }
                 ObjectData::Armature(_) => entry["type"] = json!("ARMATURE"),
                 ObjectData::Empty { .. } | ObjectData::Lattice(_) => entry["type"] = json!("EMPTY"),

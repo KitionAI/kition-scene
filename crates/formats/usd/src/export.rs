@@ -209,14 +209,15 @@ impl Writer<'_> {
             // Curves and texts go out as the meshes they make.
             ObjectData::Mesh(_) | ObjectData::Curve(_) | ObjectData::Text(_) | ObjectData::Surface(_) => self.mesh(depth + 1, id, prim)?,
             ObjectData::Camera(camera) => {
-                let width_scale = |value: f32| value / 100.0;
+                // Tenths of a metre, the unit USD states lenses and apertures in.
+                let width_scale = |value: f32| value * 10.0;
                 self.line(depth + 1, "");
                 self.line(depth + 1, &format!("def Camera {}", quoted(prim)));
                 self.line(depth + 1, "{");
                 self.line(depth + 2, &format!("float2 clippingRange = {}", tuple(&[camera.clip_start, camera.clip_end])));
                 self.line(depth + 2, &format!("float focalLength = {}", number(width_scale(camera.lens))));
                 let (half_width, half_height) = camera.frame_half_size(1.0 / self.aspect);
-                let unit = if camera.orthographic { 20.0 } else { camera.lens / 50.0 };
+                let unit = if camera.orthographic { 20.0 } else { camera.lens * 20.0 };
                 let aperture = half_width * unit;
                 self.line(depth + 2, &format!("float horizontalAperture = {}", number(aperture)));
                 self.line(depth + 2, &format!("token projection = {}", quoted(if camera.orthographic { "orthographic" } else { "perspective" })));

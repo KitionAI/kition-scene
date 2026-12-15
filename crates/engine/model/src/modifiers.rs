@@ -39,7 +39,7 @@ fn yes() -> bool {
 pub enum ModifierKind {
     /// Mirrors the mesh across the object's local axes.
     Mirror {
-        #[serde(default = "x_axis")]
+        #[serde(default = "x_axis", with = "crate::stored_forms::axes")]
         axes: [bool; 3],
         /// Joins vertices on the mirror plane.
         #[serde(default = "yes")]
@@ -211,7 +211,7 @@ pub enum ModifierKind {
         #[serde(default = "quarter_turn")]
         factor: f32,
         /// The part of the range that deforms, 0 to 1 from the low end.
-        #[serde(default = "full_range")]
+        #[serde(default = "full_range", with = "crate::stored_forms::range")]
         limits: [f32; 2],
     },
     /// Runs a node group on the mesh: its Group Input's geometry is the mesh so far, its Group
@@ -234,7 +234,7 @@ pub enum ModifierKind {
     Cast {
         #[serde(default = "half")]
         factor: f32,
-        #[serde(default = "all_axes")]
+        #[serde(default = "all_axes", with = "crate::stored_forms::axes")]
         axes: [bool; 3],
     },
 }
@@ -539,7 +539,7 @@ impl ModifierKind {
                 }
                 let [low, high] = *limits;
                 if !(low.is_finite() && high.is_finite() && (0.0..=1.0).contains(&low) && (0.0..=1.0).contains(&high) && low <= high) {
-                    return Err(SceneError::params("limits must be two numbers from 0 to 1, low then high"));
+                    return Err(SceneError::params("`limits` must be {min, max}, each from 0 to 1, min at most max"));
                 }
                 Ok(())
             }

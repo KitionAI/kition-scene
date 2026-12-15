@@ -250,7 +250,7 @@ fn apply_constraint_later_one_does_not_apply_the_earlier_again() {
     run(
         &mut doc,
         "constraint.add",
-        json!({ "object": "Cube", "kind": "limitRotation", "limit": [false, false, true], "min": [0, 0, 0], "max": [0, 0, 10] }),
+        json!({ "object": "Cube", "kind": "limitRotation", "limit": { "x": false, "y": false, "z": true }, "min": [0, 0, 0], "max": [0, 0, 10] }),
     );
     // [1, 0, 0] + Spot's [5, 0, 0] = [6, 0, 0]; the turn limited from 30 to 10 degrees.
     near(world_at(&doc, "Cube"), [6.0, 0.0, 0.0], "before");

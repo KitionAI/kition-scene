@@ -705,10 +705,11 @@ fn read_camera(attribute: Option<&Node>, document: &Document<'_>) -> Camera {
     let props = attribute.map(properties).unwrap_or_default();
     let mut camera = Camera::default();
     let unit = document.to_scene.x_axis.truncate().length();
-    camera.lens = number_of(&props, "FocalLength", 50.0).clamp(1.0, 5000.0) as f32;
+    // FBX states the focal length in millimetres and the film in inches; the scene keeps metres.
+    camera.lens = (number_of(&props, "FocalLength", 50.0).clamp(1.0, 5000.0) / 1000.0) as f32;
     let film = number_of(&props, "FilmWidth", 36.0 / 25.4);
-    camera.sensor = (film * 25.4).clamp(1.0, f64::from(f32::MAX)) as f32;
-    camera.sensor_height = (number_of(&props, "FilmHeight", 24.0 / 25.4) * 25.4).clamp(1.0, f64::from(f32::MAX)) as f32;
+    camera.sensor = (film * 25.4).clamp(1.0, f64::from(f32::MAX)) as f32 / 1000.0;
+    camera.sensor_height = (number_of(&props, "FilmHeight", 24.0 / 25.4) * 25.4).clamp(1.0, f64::from(f32::MAX)) as f32 / 1000.0;
     camera.clip_start = (number_of(&props, "NearPlane", 10.0) * unit).max(1e-4) as f32;
     camera.clip_end = (number_of(&props, "FarPlane", 10_000.0) * unit).max(f64::from(camera.clip_start) * 2.0) as f32;
     if int_of(&props, "CameraProjectionType", 0) == 1 {

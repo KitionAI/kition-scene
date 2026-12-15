@@ -78,7 +78,7 @@ static SPECS: &[Spec] = &[
                     ),
                 ),
                 ("position", s::vec3_quantity("Where the camera is, instead of where it is at `start` (implies `from: \"position\"`)", "m")),
-                ("lens", s::quantity("Focal length in millimetres to reach by the end, 1 to 5000 (unchanged)", "mm")),
+                ("lens", s::quantity("Focal length in metres to reach by the end, 0.001 to 5 (unchanged)", "m")),
                 (
                     "ease",
                     json!({ "type": "array", "items": { "type": "number" }, "description": "A cubic-bezier [x1, y1, x2, y2] instead of the preset's main ease (x1 and x2 from 0 to 1)" }),
@@ -733,8 +733,8 @@ fn camera_move(doc: &mut SceneDocument, params: &Value) -> Result<Value, String>
     let lens_from = lens_now.lens;
     let clip = lens_now.clip_start;
     let lens_to = match params::number(params, "lens")? {
-        Some(lens) if (1.0..=5000.0).contains(&lens) => Some(lens),
-        Some(_) => return Err(bad("`lens` must be between 1 and 5000 mm")),
+        Some(lens) if (kition_scene_model::scene::LENS_RANGE.0..=kition_scene_model::scene::LENS_RANGE.1).contains(&lens) => Some(lens),
+        Some(_) => return Err(bad("`lens` must be between 0.001 and 5 m (0.05 is a 50 mm lens)")),
         None => None,
     };
     let rotation_now = object.rotation;

@@ -184,15 +184,15 @@ fn constraint_fields() -> Vec<(&'static str, Value)> {
         ("disableCollisions", s::boolean("The joined bodies pass through each other (default true)")),
         ("breakable", s::boolean("The constraint breaks when it must push harder than the threshold")),
         ("breakingThreshold", s::number("The impulse (N·s) in one step that breaks it")),
-        ("angleLimit", serde_json::json!({"type": "array", "description": "Hinge: [lower, upper] in degrees about Z, or null for none"})),
-        ("distanceLimit", serde_json::json!({"type": "array", "description": "Slider: [lower, upper] in metres along X, or null for none"})),
+        ("angleLimit", serde_json::json!({"type": "object", "description": "Hinge: {min, max} in degrees about Z, or null for none"})),
+        ("distanceLimit", serde_json::json!({"type": "object", "description": "Slider: {min, max} in metres along X, or null for none"})),
         (
             "linearLimits",
-            serde_json::json!({"type": "array", "description": "Generic spring: per axis X, Y, Z a [lower, upper] in metres, or null for free"}),
+            serde_json::json!({"type": "array", "description": "Generic spring: per axis X, Y, Z a {min, max} in metres, or null for free"}),
         ),
         (
             "angularLimits",
-            serde_json::json!({"type": "array", "description": "Generic spring: per axis X, Y, Z a [lower, upper] in degrees, or null for free"}),
+            serde_json::json!({"type": "array", "description": "Generic spring: per axis X, Y, Z a {min, max} in degrees, or null for free"}),
         ),
         (
             "linearSprings",
@@ -680,14 +680,14 @@ fn constraint_ends(scene: &Scene, params: &Value) -> Result<Ends, String> {
 fn range(value: &Value, key: &str) -> Result<Option<[f32; 2]>, String> {
     match value {
         Value::Null => Ok(None),
-        Value::Array(ends) if ends.len() == 2 => {
-            let end = |slot: usize| ends.get(slot).and_then(Value::as_f64).filter(|end| end.is_finite()).map(|end| end as f32);
-            match (end(0), end(1)) {
+        Value::Object(ends) if ends.len() == 2 => {
+            let end = |name: &str| ends.get(name).and_then(Value::as_f64).filter(|end| end.is_finite()).map(|end| end as f32);
+            match (end("min"), end("max")) {
                 (Some(low), Some(high)) if low <= high => Ok(Some([low, high])),
-                _ => Err(bad(format!("`{key}` must be [lower, upper] with lower at most upper"))),
+                _ => Err(bad(format!("`{key}` must be {{\"min\": lower, \"max\": upper}} with min at most max"))),
             }
         }
-        _ => Err(bad(format!("`{key}` must be [lower, upper] or null"))),
+        _ => Err(bad(format!("`{key}` must be {{\"min\": lower, \"max\": upper}} or null"))),
     }
 }
 

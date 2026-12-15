@@ -17,7 +17,7 @@ fn extreme_perspective_extents_avoid_angle_round_trip_error() {
             "HORIZONTAL" => SensorFit::Horizontal,
             _ => SensorFit::Vertical,
         };
-        let camera = Camera { lens: 1.0, sensor: 200.0, sensor_height: 200.0, sensor_fit: fit, ..Camera::default() };
+        let camera = Camera { lens: 0.001, sensor: 0.2, sensor_height: 0.2, sensor_fit: fit, ..Camera::default() };
         let width = case["width"].as_u64().unwrap() as u32;
         let height = case["height"].as_u64().unwrap() as u32;
         let projector = CameraView { view: Mat4::IDENTITY, camera }.fit(width, height, width, height);
@@ -46,9 +46,9 @@ fn camera_projector_matches_the_recorded_frame_inside_every_viewport() {
             _ => SensorFit::Vertical,
         };
         let camera = Camera {
-            lens: 47.0,
-            sensor: 39.0,
-            sensor_height: 21.0,
+            lens: 0.047,
+            sensor: 0.039,
+            sensor_height: 0.021,
             sensor_fit: fit,
             orthographic: case["kind"] == "ORTHO",
             ortho_scale: 7.0,

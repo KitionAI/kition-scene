@@ -880,7 +880,7 @@ try {
   await kit.getByTestId('scene-constraint-angle-on').click()
   await until(async () => (await physicsOf('Joint'))?.rigidConstraint?.angleLimit != null)
   const hinge = (await physicsOf('Joint'))?.rigidConstraint
-  step('the constraint card joins the floor and the box with a limited hinge', hinge?.kind === 'hinge' && String(hinge?.object1) === floorId && String(hinge?.object2) === fallerId && Math.abs(hinge?.angleLimit?.[1] - 45) < (1e-4 * 180) / Math.PI, JSON.stringify(hinge))
+  step('the constraint card joins the floor and the box with a limited hinge', hinge?.kind === 'hinge' && String(hinge?.object1) === floorId && String(hinge?.object2) === fallerId && Math.abs(hinge?.angleLimit?.max - 45) < (1e-4 * 180) / Math.PI, JSON.stringify(hinge))
   await openSection('scene-physics-world')
   await kit.getByTestId('scene-physics-bake').click()
   await until(async () => (await physics())?.state === 'baked', 300)
@@ -1181,7 +1181,7 @@ try {
   await kit.getByTestId('scene-lattice-u').locator('input').fill('3')
   await kit.getByTestId('scene-lattice-u').locator('input').press('Enter')
   await until(async () => (await object('Lattice'))?.lattice?.pointCount === 12)
-  step('the Lattice panel sets the points along U', (await object('Lattice'))?.lattice?.resolution?.join() === '3,2,2')
+  step('the Lattice panel sets the points along U', JSON.stringify((await object('Lattice'))?.lattice?.resolution) === '{"u":3,"v":2,"w":2}')
   await frame.evaluate(() =>
     window.kitScene.run([
       { command: 'object.transform', params: { objects: ['Lattice'], location: [12, -12, 0], scale: [2.5, 2.5, 2.5] } },

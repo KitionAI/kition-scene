@@ -56,7 +56,7 @@ fn target() -> (&'static str, Value) {
 fn resolution() -> (&'static str, Value) {
     (
         "resolution",
-        json!({ "oneOf": [{ "type": "integer" }, { "type": "array", "items": { "type": "integer" } }], "description": "Points along each side, 1 to 64: one number for all three, or [u, v, w]" }),
+        json!({ "oneOf": [{ "type": "integer" }, { "type": "object", "properties": { "u": { "type": "integer" }, "v": { "type": "integer" }, "w": { "type": "integer" } }, "required": ["u", "v", "w"], "additionalProperties": false }], "description": "Points along each side, 1 to 64: one number for all three, or {u, v, w}" }),
     )
 }
 
@@ -221,14 +221,18 @@ fn parse_resolution(params: &Value) -> Result<Option<[u32; 3]>, String> {
     let sides = match params.get("resolution") {
         None | Some(Value::Null) => return Ok(None),
         Some(Value::Number(_)) => [params::integer(params, "resolution")?.unwrap_or(2); 3],
-        Some(Value::Array(list)) if list.len() == 3 => {
+        Some(Value::Object(members)) if members.len() == 3 => {
             let mut sides = [2; 3];
-            for (slot, value) in sides.iter_mut().zip(list) {
-                *slot = value.as_u64().and_then(|side| u32::try_from(side).ok()).ok_or_else(|| bad("`resolution` must hold whole numbers"))?;
+            for (slot, side) in sides.iter_mut().zip(["u", "v", "w"]) {
+                *slot = members
+                    .get(side)
+                    .and_then(Value::as_u64)
+                    .and_then(|count| u32::try_from(count).ok())
+                    .ok_or_else(|| bad("`resolution` is {\"u\", \"v\", \"w\"}, each a whole number"))?;
             }
             sides
         }
-        Some(_) => return Err(bad("`resolution` must be a number or [u, v, w]")),
+        Some(_) => return Err(bad("`resolution` must be a number or {\"u\", \"v\", \"w\"}")),
     };
     if sides.iter().any(|side| !(1..=kition_scene_model::lattice::MAX_SIDE).contains(side)) {
         return Err(bad(format!("`resolution` must be 1 to {} on each side", kition_scene_model::lattice::MAX_SIDE)));
@@ -395,7 +399,7 @@ pub fn lattice_json(lattice: &Lattice) -> Value {
         .map(|(index, _)| index)
         .collect();
     let mut value = json!({
-        "resolution": lattice.resolution,
+        "resolution": { "u": lattice.resolution[0], "v": lattice.resolution[1], "w": lattice.resolution[2] },
         "interpolation": match lattice.interpolation {
             LatticeInterpolation::Bspline => "bspline",
             LatticeInterpolation::Linear => "linear",

@@ -62,7 +62,7 @@ fn a_lattice_bends_a_mesh_and_the_file_keeps_it() {
     assert!(size[2] > 2.2, "{size:?}");
     assert!(doc.execute("modifier.add", json!({ "object": "Cube", "kind": "lattice", "operand": "Camera" })).is_err(), "only lattices");
     // Resizing keeps the shape; linear blending reaches the cube's top fully.
-    run(&mut doc, "lattice.set", json!({ "object": "Lattice", "resolution": [2, 2, 2], "interpolation": "linear" }));
+    run(&mut doc, "lattice.set", json!({ "object": "Lattice", "resolution": { "u": 2, "v": 2, "w": 2 }, "interpolation": "linear" }));
     assert_eq!(object(&doc, "Lattice")["lattice"]["pointCount"], 8);
     let size = dimensions(&doc, "Cube");
     assert!((size[2] - 2.5).abs() < 1e-3, "{size:?}");
@@ -173,7 +173,7 @@ fn shrinkwrap_decimate_and_an_image_displace_through_commands() {
 #[test]
 fn lattices_and_the_new_modifiers_survive_saving() {
     let mut doc = SceneDocument::create("Room.kscene", 1280, 720).unwrap();
-    run(&mut doc, "object.addLattice", json!({ "name": "Cage", "resolution": [2, 3, 2], "scale": [3, 3, 3] }));
+    run(&mut doc, "object.addLattice", json!({ "name": "Cage", "resolution": { "u": 2, "v": 3, "w": 2 }, "scale": [3, 3, 3] }));
     run(&mut doc, "lattice.movePoints", json!({ "object": "Cage", "points": [11], "offset": [0.2, 0, 0] }));
     run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "lattice", "operand": "Cage" }));
     run(&mut doc, "object.addUvSphere", json!({ "name": "Wrapped", "location": [4, 0, 0] }));
@@ -183,7 +183,7 @@ fn lattices_and_the_new_modifiers_survive_saving() {
     doc.mark_saved();
     let back = SceneDocument::open("Room.kscene", &saved).unwrap();
     let cage = object(&back, "Cage");
-    assert_eq!(cage["lattice"]["resolution"], json!([2, 3, 2]));
+    assert_eq!(cage["lattice"]["resolution"], json!({ "u": 2, "v": 3, "w": 2 }));
     assert_eq!(cage["lattice"]["moved"], json!([11]));
     assert_eq!(object(&back, "Cube")["modifiers"][0]["kind"], "lattice");
     let wrapped: Vec<Value> = object(&back, "Wrapped")["modifiers"].as_array().unwrap().clone();

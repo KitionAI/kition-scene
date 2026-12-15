@@ -744,9 +744,9 @@ fn texture(stage: &Stage<'_>, shader: &Prim, input: &str, imported: &mut Importe
     Some((hash, scale, output))
 }
 
-/// Millimetres per unit of a camera's lens and aperture values (tenths of a scene unit).
-fn millimetres(meters: f64) -> f64 {
-    100.0 * meters
+/// Metres per unit of a camera's lens and aperture values (tenths of a scene unit).
+fn lens_unit(meters: f64) -> f64 {
+    meters / 10.0
 }
 
 fn read_camera(prim: &Prim, meters: f64) -> Camera {
@@ -755,13 +755,13 @@ fn read_camera(prim: &Prim, meters: f64) -> Camera {
     let aperture = number("horizontalAperture", 20.955);
     // USD authors a fixed horizontal aperture, not an aspect-dependent fit policy.
     camera.sensor_fit = kition_scene_model::scene::SensorFit::Horizontal;
-    camera.sensor_height = (number("verticalAperture", 15.2908) * millimetres(meters)) as f32;
+    camera.sensor_height = (number("verticalAperture", 15.2908) * lens_unit(meters)) as f32;
     camera.orthographic = prim.value("projection").and_then(Value::as_str) == Some("orthographic");
     if camera.orthographic {
         camera.ortho_scale = (aperture / 10.0 * meters) as f32;
     } else {
-        camera.lens = (number("focalLength", 50.0) * millimetres(meters)) as f32;
-        camera.sensor = (aperture * millimetres(meters)) as f32;
+        camera.lens = (number("focalLength", 50.0) * lens_unit(meters)) as f32;
+        camera.sensor = (aperture * lens_unit(meters)) as f32;
     }
     if let Some([near, far, ..]) = prim.value("clippingRange").map(Value::numbers).as_deref()
         && near.is_finite()

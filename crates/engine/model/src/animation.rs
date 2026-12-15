@@ -569,7 +569,7 @@ pub fn write_at(scene: &mut Scene, target: Id, property: Property, index: u8, pa
         }
         (Property::Color, ObjectData::Light(light)) => set(&mut light.color),
         (Property::Lens, ObjectData::Camera(camera)) => {
-            camera.lens = value.clamp(1.0, 5000.0);
+            camera.lens = value.clamp(crate::scene::LENS_RANGE.0, crate::scene::LENS_RANGE.1);
             true
         }
         _ => false,

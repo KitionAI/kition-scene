@@ -14,7 +14,7 @@ const CASES: &str = include_str!("fixtures/nodes-cases.json");
 const REFERENCE: &str = include_str!("fixtures/nodes-reference.json");
 
 /// The camera of the reference scene (Defocus reads it with its Z buffer).
-const LENS: Lens = Lens { focal_length: 50.0, sensor_width: 36.0, focus_distance: 4.0 };
+const LENS: Lens = Lens { focal_length: 0.05, sensor_width: 0.036, focus_distance: 4.0 };
 
 fn picture(width: usize, height: usize, f: impl Fn(usize, usize) -> [f64; 4]) -> Image {
     let mut pixels = Vec::with_capacity(width * height);

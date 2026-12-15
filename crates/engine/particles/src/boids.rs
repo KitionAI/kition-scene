@@ -88,8 +88,8 @@ impl Boids {
             {
                 return Err("boids allows 2048 particles, 1000 emission-plus-lifetime frames, and 500000 particle-frames".into());
             }
-            if system.timestep > 0.1 || system.size > 10.0 {
-                return Err("boids timestep must be at most 0.1 s and particle size at most 10 m".into());
+            if system.timestep > 100.0 || system.size > 10.0 {
+                return Err("boids timestep must be at most 100 ms and particle size at most 10 m".into());
             }
             if system.emit_from == crate::settings::EmitFrom::Volume {
                 return Err("boids emit from faces or vertices; volume emission is not supported".into());
@@ -358,7 +358,7 @@ pub fn particles_at(system: &ParticleSystem, field: &Field, frame: f32) -> Vec<P
             times.next();
         }
         let next = times.peek().map_or(frame, |(event, _)| event.min(frame));
-        particles = step(&system.boids, &field.boid_targets, &particles, (next - time) * system.timestep);
+        particles = step(&system.boids, &field.boid_targets, &particles, (next - time) * system.timestep_seconds());
         time = next;
     }
     for particle in &mut particles {

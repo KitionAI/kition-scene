@@ -1092,8 +1092,8 @@ async fn every_kept_write_family_holds_what_it_reads_by_the_typed_id() {
         Held {
             family: "camera.set",
             setup: vec![],
-            write: |d| json!({ "command": "camera.set", "params": { "id": read_id(d, "Camera"), "lens": 35 } }),
-            same: vec![("camera.set", json!({ "object": "Camera", "lens": 85 }))],
+            write: |d| json!({ "command": "camera.set", "params": { "id": read_id(d, "Camera"), "lens": 0.035 } }),
+            same: vec![("camera.set", json!({ "object": "Camera", "lens": 0.085 }))],
             names: |d| read_id(d, "Camera"),
         },
         Held {

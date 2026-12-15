@@ -800,6 +800,23 @@
   margin-bottom: 10px;
 }
 
+.scene-render-cues {
+  max-height: 130px;
+  overflow: auto;
+}
+
+.scene-render-cue-name {
+  flex: 1;
+  min-width: 6em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene-render-cues .kui-number-field {
+  max-width: 150px;
+}
+
 .scene-render-samples {
   width: 140px;
 }

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Checkbox, Dialog, NumberField, Segmented, toast, useKitEditor, type HostConnection } from '@kition/sdk/editor'
+import { encodeBase64 } from './TextureSlot'
 import { engineManifest } from './engine'
 import { MAX_TRACE_WORKERS, TracePool, autoTraceWorkers, traceWorkersAvailable } from './trace/tracePool'
 
 /** How a render is made: the rasterizer at once, or the path tracer a little at a time. */
 export type RenderEngine = 'fast' | 'path'
 
+type Cue = { id: number; name: string; wav: string; frame: number; gain: number }
 type Picture = { url: string; bytes: Uint8Array }
 type Status = {
   state: 'idle' | 'running' | 'done' | 'failed' | 'cancelled'
@@ -56,6 +58,9 @@ export function RenderDialog({
   const [samples, setSamples] = useState(64)
   const [denoise, setDenoise] = useState(true)
   const [workers, setWorkers] = useState(autoTraceWorkers)
+  const cueId = useRef(0)
+  const [cues, setCues] = useState<Cue[]>([])
+  const [picking, setPicking] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [picture, setPicture] = useState<Picture | null>(null)
   const [status, setStatus] = useState<Status>({ state: 'idle', fraction: 0, samples: 0, target: 0 })
@@ -183,12 +188,35 @@ export function RenderDialog({
   }, [picture])
 
   const running = status.state === 'running'
+  const addCue = async () => {
+    const doc = editor.session.doc
+    if (!doc || picking || exporting) return
+    setPicking(true)
+    try {
+      const path = await host.pick('import', ['wav'])
+      if (!path) return
+      const { bytes } = await host.files.read(path)
+      if (latest.current.session.doc !== doc) return
+      const remaining = cues.reduce((left, cue) => left - cue.wav.length, 64 * 1024 * 1024)
+      if (Math.ceil(bytes.byteLength / 3) * 4 > remaining) throw new Error(t('movieAudioLimit'))
+      const frame = (doc.info.inspected as { animation?: { start?: number } }).animation?.start ?? 1
+      const cue = { id: ++cueId.current, name: path.split('/').pop() ?? path, frame, gain: 1, wav: encodeBase64(new Uint8Array(bytes)) }
+      setCues((current) => [...current, cue])
+    } catch (error) {
+      editor.report(t('movieAudioFailed'), error)
+    } finally {
+      setPicking(false)
+    }
+  }
+  const changeCue = (id: number, patch: Partial<Pick<Cue, 'frame' | 'gain'>>) =>
+    setCues((current) => current.map((cue) => cue.id === id ? { ...cue, ...patch } : cue))
   const saveMovie = async () => {
     const doc = editor.session.doc
     if (!doc || exporting || running) return
     setExporting(true)
     try {
-      const movie = JSON.parse(await doc.execute('render.animation', { format: 'mp4' })) as { base64: string }
+      const audio = cues.map(({ wav, frame, gain }) => ({ wav, frame, gain }))
+      const movie = JSON.parse(await doc.execute('file.export', { format: 'mp4', audio })) as { base64: string }
       const written = await host.exportFile(`${base}.mp4`, decodeBase64(movie.base64))
       toast('success', t('exported', { name: written.split('/').pop() ?? written }))
     } catch (error) {
@@ -216,7 +244,7 @@ export function RenderDialog({
               {t('renderAgain')}
             </Button>
           )}
-          <Button disabled={running || exporting} onClick={() => void saveMovie()} data-testid="scene-render-movie">
+          <Button disabled={running || exporting || picking} onClick={() => void saveMovie()} data-testid="scene-render-movie">
             {t(exporting ? 'renderingMovie' : 'saveMovie')}
           </Button>
           <Button
@@ -283,6 +311,22 @@ export function RenderDialog({
           />
         ) : null}
       </div>
+      <div className="scene-render-options">
+        <Button disabled={exporting || picking || cues.length >= 128} onClick={() => void addCue()} data-testid="scene-render-cue">{t('addMovieAudio')}</Button>
+        {cues.length > 0 && <span className="kui-muted">{t('movieAudioScope')}</span>}
+      </div>
+      {cues.length > 0 && (
+        <div className="scene-render-cues">
+          {cues.map((cue) => (
+            <div key={cue.id} className="scene-render-options">
+              <span className="scene-render-cue-name" title={cue.name}>{cue.name}</span>
+              <NumberField label={t('frame')} value={cue.frame} min={-1048574} max={1048574} step={1} disabled={exporting} onChange={(value, final) => final && changeCue(cue.id, { frame: Math.round(value) })} />
+              <NumberField label={t('movieGain')} value={cue.gain} min={0} max={8} step={0.1} disabled={exporting} onChange={(gain, final) => final && changeCue(cue.id, { gain })} />
+              <Button disabled={exporting} onClick={() => setCues((current) => current.filter((item) => item.id !== cue.id))}>{t('removeMovieAudio')}</Button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="scene-render" style={aspect ? { aspectRatio: aspect } : undefined}>
         {picture ? (
           <img src={picture.url} alt={t('renderTitle')} data-testid="scene-render-image" />

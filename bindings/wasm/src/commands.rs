@@ -622,7 +622,7 @@ static SPECS: &[Spec] = &[
     // Files.
     spec("file.export", "Export", &["File"], None, false, Needs::Always, || {
         s::of(vec![
-            ("format", s::required(s::choice("The file format", &["glb", "gltf", "obj", "stl", "fbx", "usda", "usdc", "usdz", "png"]))),
+            ("format", s::required(s::choice("The file format", &["glb", "gltf", "obj", "stl", "fbx", "usda", "usdc", "usdz", "png", "mp4"]))),
             (
                 "ids",
                 serde_json::json!({
@@ -641,11 +641,11 @@ static SPECS: &[Spec] = &[
             ),
             (
                 "scale",
-                serde_json::json!({ "type": "number", "minimum": 0.1, "maximum": 4, "default": 1, "description": "Formats: png. The picture's size as a multiple of the scene's render size, 0.1 to 4 (1)" }),
+                serde_json::json!({ "type": "number", "minimum": 0.1, "maximum": 4, "default": 1, "description": "Formats: png, mp4. Multiple of render size, 0.1 to 4 for PNG or 0.1 to 1 for MP4 (1)" }),
             ),
             (
                 "samples",
-                serde_json::json!({ "type": "integer", "minimum": 1, "maximum": 4, "default": 2, "description": "Formats: png. With the fast engine: samples per pixel side, 1 to 4 (2)" }),
+                serde_json::json!({ "type": "integer", "minimum": 1, "maximum": 4, "default": 2, "description": "Formats: png, mp4. Fast raster samples per pixel side, 1 to 4 (PNG 2, MP4 1)" }),
             ),
             (
                 "engine",
@@ -656,6 +656,11 @@ static SPECS: &[Spec] = &[
                     "description": "Formats: png. fast draws with the rasteriser the viewport's solid and material views use; trace path-traces light, soft shadows, glass and reflections, as rendered shading draws them (fast)",
                 }),
             ),
+            ("start", s::integer_quantity("Formats: mp4. First frame, inclusive (timeline start)", "frame")),
+            ("end", s::integer_quantity("Formats: mp4. Last frame, inclusive (timeline end)", "frame")),
+            ("workers", s::integer("Formats: mp4. Render workers, 1 to 8 natively or 1 in the editor (1)")),
+            ("quality", s::integer("Formats: mp4. Quantizer from 0 to 51, lower is finer (18)")),
+            ("audio", crate::movie::audio_schema()),
             (
                 "traceSamples",
                 serde_json::json!({ "type": "integer", "minimum": 1, "maximum": kition_scene_trace::MAX_SAMPLES, "default": 64, "description": "Formats: png. With the trace engine: samples per pixel (64)" }),
@@ -1463,23 +1468,44 @@ pub(crate) fn unbase64(text: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// `file.export`: the scene (or the objects `ids` names) in an exchange format, or a PNG render
+/// `file.export`: the scene (or the objects `ids` names) in an exchange format, or a PNG or MP4
 /// through the scene camera, as base64 (KitCommon 1.0, section 3.1). A parameter that does not
 /// apply to the format is refused, not ignored (CM-F3).
 fn export(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
     let format = params::string(params, "format")?.ok_or_else(|| bad("`format` is required"))?;
     let picture = format == "png";
     let given = |key: &str| params.get(key).is_some_and(|value| !value.is_null());
-    let applies: &[&str] = if picture {
+    let applies: &[&str] = if format == "mp4" {
+        &["scale", "samples", "start", "end", "workers", "quality", "audio"]
+    } else if picture {
         &["scale", "samples", "frame", "camera", "engine", "traceSamples", "traceBounces", "denoise"]
     } else {
         &["ids", "includeChildren"]
     };
-    if let Some(other) = ["ids", "includeChildren", "scale", "samples", "frame", "camera", "engine", "traceSamples", "traceBounces", "denoise"]
+    if let Some(other) = params
+        .as_object()
         .into_iter()
-        .find(|key| given(key) && !applies.contains(key))
+        .flat_map(|obj| obj.keys())
+        .find(|key| key.as_str() != "format" && given(key) && !applies.contains(&key.as_str()))
     {
         return Err(bad(format!("`{other}` does not apply to {format}")));
+    }
+    if format == "mp4" {
+        if doc.scene.camera.is_none() {
+            return Err(bad("set the scene camera before exporting a movie"));
+        }
+        if params::number(params, "scale")?.is_some_and(|scale| scale < 0.1) {
+            return Err(bad("MP4 scale must be between 0.1 and 1"));
+        }
+        if params::integer(params, "samples")?.is_some_and(|n| !(1..=4).contains(&n)) {
+            return Err(bad("samples must be between 1 and 4"));
+        }
+        for key in ["start", "end"] {
+            if params.get(key).is_some_and(|v| v.as_i64().and_then(|n| i32::try_from(n).ok()).is_none()) {
+                return Err(bad(format!("{key} must be an integer scene frame")));
+            }
+        }
+        return crate::commands_anim::render_animation(doc, params);
     }
     if crate::agent::is_agent(doc) {
         for value in params.get("ids").and_then(Value::as_array).into_iter().flatten() {

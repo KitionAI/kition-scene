@@ -1,6 +1,6 @@
 format: 1
 kit: scene
-updated: "2026-12-13"
+updated: "2026-12-14"
 gate_budget_s: 600
 protected:
   - crates/engine/physics/tests/fixtures/effector-weights-reference.json
@@ -22,6 +22,16 @@ protected:
   - crates/engine/model/tests/fixtures/nla-groups-move-reference.json
   - crates/formats/usd/tests/fixtures/usdc/**
 features:
+  - id: scene.export.movie
+    title: Export a camera animation with timed recordings through the editor and the host
+    dimension: [function, ai]
+    priority: P1
+    status: partial
+    commands: [file.export]
+    paths: [bindings/wasm/src/commands.rs, bindings/wasm/src/movie.rs, web/src/RenderDialog.tsx, kit.json]
+    gap: Recordings are local to a render dialog or export request.
+    cases: [scene.export.movie/host-camera]
+    since: "2026-12-14"
   - id: scene.render.movie
     title: Camera animation as MP4 with timed sound
     dimension: [function, fidelity]

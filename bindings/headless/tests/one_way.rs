@@ -771,3 +771,21 @@ async fn agent_radiance_survives_a_guarded_studio_setup_and_keying() {
     assert_eq!(after["animation"]["channels"][0]["keys"][1]["value"], warm);
     ws.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn export_camera_movie_through_host() {
+    let ws = Workspace::new("camera-movie");
+    let path = "Shot.kscene";
+    ws.ok("scene_create", json!({"path":path})).await;
+    let saved = ws.bytes(path);
+    ws.put("Shot.mp4", b"keep");
+    ws.ok("scene_export", json!({"path":path,"to":"Shot.mp4","options":{"scale":0.1,"start":1,"end":3}})).await;
+    assert_eq!(ws.bytes("Shot.mp4"), b"keep");
+    let movie = ws.bytes("Shot 2.mp4");
+    assert_eq!(&movie[4..8], b"ftyp");
+    assert!(movie.windows(4).any(|w| w == b"avc1"));
+    ws.refused("scene_export", json!({"path":path,"to":"Bad.mp4","options":{"start":4,"end":1}})).await;
+    assert!(!ws.dir.join("Bad.mp4").exists());
+    assert_eq!(ws.bytes(path), saved);
+    ws.close().await;
+}

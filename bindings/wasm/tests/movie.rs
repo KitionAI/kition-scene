@@ -87,3 +87,25 @@ fn native_workers_preserve_frame_order() {
     let parallel = render(3);
     assert_eq!(serial["base64"], parallel["base64"]);
 }
+
+#[test]
+fn movie_export_uses_the_same_camera_and_sound() {
+    let mut doc = scene().unwrap();
+    let args = json!({"format":"mp4","start":8,"end":11,"audio":[cue().unwrap()],"scale":0.5});
+    let direct = doc.execute("render.animation", args.clone()).unwrap();
+    let export = doc.execute("file.export", args).unwrap();
+    assert_eq!(export["frames"], 4);
+    assert_eq!(export["base64"], direct["base64"]);
+    for wrong in [
+        json!({"format":"mp4","frame":2}),
+        json!({"format":"mp4","engine":"trace"}),
+        json!({"format":"mp4","start":1.5}),
+        json!({"format":"mp4","end":4,"start":5}),
+        json!({"format":"mp4","samples":0}),
+        json!({"format":"mp4","audio":[{"wav":"AQID","frame":8}]}),
+        json!({"format":"png","audio":[cue().unwrap()]}),
+        json!({"format":"glb","quality":4}),
+    ] {
+        assert!(doc.execute("file.export", wrong).is_err());
+    }
+}

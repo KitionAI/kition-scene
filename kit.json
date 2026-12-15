@@ -89,6 +89,10 @@
     {
       "extension": "png",
       "mime": "image/png"
+    },
+    {
+      "extension": "mp4",
+      "mime": "video/mp4"
     }
   ],
   "imports": [
@@ -122,7 +126,8 @@
       "blend",
       "png",
       "jpg",
-      "jpeg"
+      "jpeg",
+      "wav"
     ],
     "create": [
       "glb",
@@ -133,7 +138,8 @@
       "usda",
       "usdc",
       "usdz",
-      "png"
+      "png",
+      "mp4"
     ]
   },
   "capabilities": [
@@ -426,7 +432,7 @@
       "material.clear": "object.set {ids, name?, hidden?, material?, lineArt?, smooth?, smoothAngle?}",
       "render.image": "the scene_export tool {path, to: \"shot.png\", options: {camera?, engine?}} or scene_inspect {preview: true, target: {camera}}",
       "render.trace.start": "the scene_export tool {path, to: \"shot.png\", options: {camera?, engine?}} or scene_inspect {preview: true, target: {camera}}",
-      "render.animation": "the scene_export tool {path, to: \"shot.png\", options: {camera?, engine?}} or scene_inspect {preview: true, target: {camera}}",
+      "render.animation": "the scene_export tool {path, to: \"movie.mp4\", options: {start?, end?, scale?, audio?}}",
       "compositor.new": "nothing yet: not part of an agent's set in this round (compositing)",
       "view.wireframe": "nothing: the person's viewport, 3D cursor or editor settings; a picture of the scene is scene_inspect {preview: true, target: {camera}}",
       "view.solid": "nothing: the person's viewport, 3D cursor or editor settings; a picture of the scene is scene_inspect {preview: true, target: {camera}}",

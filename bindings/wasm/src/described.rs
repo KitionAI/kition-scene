@@ -210,7 +210,7 @@ fn describe(id: &str) -> &'static str {
         }
         "file.render" => crate::render::DESCRIPTION,
         "file.export" => {
-            "Exports the scene (or the objects `ids` names, with `includeChildren` their descendants too) as glTF/GLB, OBJ, STL, FBX or USD (usda, usdc, usdz), or renders it through the scene camera as a PNG (at `scale` times the render size), and answers the file as base64. glTF writes the keys that play as `Animation` and every action stashed on an exported object's NLA as an animation of its own. Does not change the scene."
+            "Exports the scene (or the objects `ids` names, with `includeChildren` their descendants too) as glTF/GLB, OBJ, STL, FBX or USD (usda, usdc, usdz), or renders it through the scene camera as a PNG or MP4 (the active camera animation with optional WAV cues), and answers the file as base64. glTF writes the keys that play as `Animation` and every action stashed on an exported object's NLA as an animation of its own. Does not change the scene."
         }
         "file.inspect" => {
             "Reads the structure of the whole scene: its objects, materials, images, node groups, camera, world, render settings and animation, without the editor's mode, selection, view or tool. Does not change the scene."

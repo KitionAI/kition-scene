@@ -487,7 +487,7 @@ const MAX_ANIMATION_PIXELS: u64 = 400_000_000;
 /// The most frames a frame-range render may make.
 const MAX_ANIMATION_FRAMES: i64 = 1000;
 
-fn render_animation(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
+pub(crate) fn render_animation(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
     let timeline = doc.scene.animation.timeline;
     let start = params::number(params, "start")?.map_or(timeline.start, |frame| frame.round() as i32);
     let end = params::number(params, "end")?.map_or(timeline.end, |frame| frame.round() as i32);

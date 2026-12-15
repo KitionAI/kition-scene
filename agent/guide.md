@@ -66,7 +66,7 @@ scene_export {"path": "Shelf.kscene", "to": "Shelf.png", "options": {"frame": 24
 | `scene_run` | Runs 1 to 50 command steps `{command, params, as?}` in order, as one step of the scene's history |
 | `scene_check` | What is wrong with the scene, as diagnostics (Checks) |
 | `scene_create` | Makes a new `.kscene` scene: a 2 m cube, a point light and a camera |
-| `scene_export` | Writes the scene to a new file: a model or a PNG render (Exporting) |
+| `scene_export` | Writes the scene to a new file: a model, a PNG or an MP4 (Exporting) |
 | `scene_draft_ready`, `scene_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
 
 Every tool takes `path`, the scene's path in the workspace. With `draft: true` your edits go to your
@@ -146,8 +146,14 @@ Previews use the fast rasteriser: no noise, the same call answers the same pictu
 
 ## Exporting
 
+For a movie use `scene_export {"path":"Shot.kscene","to":"Shot.mp4","options":{"start":1,"end":48,"scale":0.5}}`.
+Omit the range for the entire timeline. The active camera renders through the compositor at
+the scene rate. Both end frames are included. Use even output dimensions and up to 120 seconds.
+For music or narration, set `options.audio` to an array of cues. Each takes a scene `frame`,
+a base64 WAV recording in `wav`, and optional linear `gain` (0–8, default 1).
+
 `scene_export {"path", "to", "options"}` writes a new workspace file: `glb`, `gltf`, `obj`, `stl`,
-`fbx`, `usda`, `usdc`, `usdz` or `png`. For a model, `ids` exports only those objects
+`fbx`, `usda`, `usdc`, `usdz`, `png` or `mp4`. For a model, `ids` exports only those objects
 (`includeChildren: true` adds their descendants). A `png` renders at the render size times `scale`
 through the active camera, or `camera` (`"object:<n>"`), at `frame`; `engine` is `fast` (`samples`
 1 to 4) or `trace`, the path tracer (`traceSamples`, `traceBounces`, `denoise`), for the final

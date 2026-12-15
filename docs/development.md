@@ -133,8 +133,10 @@ the platforms it names.
 
 **Export MP4 (Fast)** in the Render dialog saves the camera animation for the timeline range.
 It uses fast shading and the scene's compositor. Exporting does not change the current frame.
-The editor button exports video only. In the engine, `render.animation` with `format: "mp4"`
-also accepts timed sound. Omitting the format still gives a ZIP of PNGs.
+Use **Add WAV to MP4** to mix background music and narration. Set each recording's first
+frame and gain in the dialog. Closing the dialog drops the recordings. The editor and
+the host export tool call `file.export` with `format: "mp4"`. The engine's `render.animation`
+also takes these options and defaults to a ZIP of PNGs when the format is omitted.
 
 ```json
 {

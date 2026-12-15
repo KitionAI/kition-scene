@@ -19,7 +19,7 @@ pub(crate) fn audio_schema() -> Value {
         ("frame", s::required(s::integer_quantity("Scene frame at which playback begins", "frame"))),
         ("gain", s::number("Linear amplitude, 0 to 8 (1)")),
     ]);
-    json!({"type":"array","description":"MP4 only. Up to 128 WAV cues, mixed at 48 kHz in stereo.", "items":{"type":"object","properties":cue,"additionalProperties":false}})
+    json!({"type":"array","description":"Formats: mp4. Up to 128 WAV cues, mixed at 48 kHz in stereo.", "items":{"type":"object","properties":cue,"additionalProperties":false}})
 }
 
 struct Frames<F> {

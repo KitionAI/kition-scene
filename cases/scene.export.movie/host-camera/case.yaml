@@ -1,0 +1,16 @@
+format: 1
+id: scene.export.movie/host-camera
+feature: scene.export.movie
+intent: >-
+  The host delivers a playable camera animation to a free name and preserves the saved
+  scene. A timed recording and a frame range produce the same movie as the camera renderer.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/movie.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: movie, filter: movie_export_uses_the_same_camera_and_sound }
+  - cargo-test: { package: kition-scene, test: one_way, filter: export_camera_movie_through_host }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-14"
+timeout_s: 60

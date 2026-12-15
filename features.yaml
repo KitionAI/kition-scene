@@ -550,7 +550,7 @@ features:
     commands: [comment.list, comment.add, comment.reply, comment.edit, comment.resolve, comment.move, comment.delete]
     paths: [bindings/wasm/src/commands_comments.rs, bindings/wasm/tests/comments.rs, web/src/CommentPins.tsx, web/src/App.tsx, web/tests/comments.mjs, kit.json]
     gap: "A thread is on objects or on the scene, not on a point in space (KitCommon's anchor point is two-dimensional); a person who may only comment cannot comment on a read-only scene yet."
-    cases: [scene.review.comments/threads, regressions/issue-comment-navigation, scene.review.comments/editor]
+    cases: [scene.review.comments/threads, regressions/issue-comment-navigation, scene.review.comments/editor, regressions/issue-comment-ready]
     since: "2026-12-03"
   - id: scene.collab.geometry-assets
     title: "Meshes and groomed hair are attachments in parts (kition-asset references the host's asset store keeps), so a change carries references and no geometry bytes, and an edit makes new only the parts it touched: a sculpt stroke on a 200,000-vertex mesh puts a few parts, not the mesh; a peer reads the parts it lacks from the store; the .kscene holds references only (a package carries the bytes)"

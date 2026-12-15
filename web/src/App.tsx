@@ -1299,16 +1299,24 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         >
           <div className="scene-stage">
             <div className="scene-split">
-              <SceneViewport
-                canvas={canvas}
-                info={state}
-                onRender={() => void renderImage()}
-                presence={presence}
-                t={t}
-                readOnly={host.readOnly}
-                header={state ? <ViewportHeader info={state} context={headerContext} onMode={switchMode} readOnly={host.readOnly === true} /> : null}
-                contextMenu={contextMenuNow}
-              />
+              {/* Commands load after the document. Keep the opening message until the viewport
+                  and its actions are ready together. The canvas reports any open failure. */}
+              {!session.failure && (!doc || !state || editor.commands.length === 0) ? (
+                <div className="kui-canvas-region">
+                  <div className="kui-message kui-muted" role="status">{t('opening')}</div>
+                </div>
+              ) : (
+                <SceneViewport
+                  canvas={canvas}
+                  info={state}
+                  onRender={() => void renderImage()}
+                  presence={presence}
+                  t={t}
+                  readOnly={host.readOnly}
+                  header={state ? <ViewportHeader info={state} context={headerContext} onMode={switchMode} readOnly={host.readOnly === true} /> : null}
+                  contextMenu={contextMenuNow}
+                />
+              )}
               {state && uvOpen && mode === 'edit' ? <UvEditor info={state} onClose={() => setUvOpen(false)} /> : null}
             </div>
             {/* The kit's own editors and the timeline. */}

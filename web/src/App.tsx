@@ -40,6 +40,7 @@ import { SceneAssets, type AssetRef } from './assets'
 import { hostAssetStore } from './hostAssets'
 import { PeersProvider, useScenePresence } from './Presence'
 import { SceneViewport } from './Viewport'
+import { commentPlace } from './CommentPins'
 import { SidePanel } from './SidePanel'
 import { Timeline } from './Timeline'
 import { GraphEditor } from './GraphEditor'
@@ -423,32 +424,68 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     [tabs, shownKey],
   )
 
-  // Comments (KitCommon CM-C): the frame's button and panel over the engine's `comment.*`; a new
-  // thread goes on the selected objects (their records' ids), else on the whole scene; a thread's
-  // row double-clicked selects its objects and frames them. The pins are CommentPins.tsx.
+  // Comments (KitCommon CM-C; comments-by-hand-1216): the frame's button and panel over the
+  // engine's `comment.*`; the pins are CommentPins.tsx, and a press on one shows its thread beside
+  // it. A new thread goes, in this order: on the whole scene when it came from the menu on empty
+  // space; on the objects a press chose while a place was asked for; in edit, pose, sculpt and the
+  // other modes on the object they edit (its elements, bones or strokes are the object's); on the
+  // selected objects (their records' ids); else the field opens on the whole scene, named so, and
+  // asks for a place: a press on an object puts it there (Escape cancels). Selecting a thread in
+  // the panel selects its objects and frames them, or, on the whole scene, frames everything and
+  // outlines the viewport.
+  // Each object's record, by the object's id: kept with each change, so a new thread's place is
+  // known at once (the field is open before a slower answer could come back).
+  const records = useRef<{ revision: unknown; map: Map<number, string> }>({ revision: null, map: new Map() })
+  const readRecords = useCallback(async () => {
+    if (!doc) return records.current.map
+    const tags = JSON.parse(await doc.invoke<string>('collaborationPanelIds')) as Record<string, string>
+    const map = new Map(Object.entries(tags).flatMap(([record, tag]) => (tag.startsWith('object.') ? [[Number(tag.slice(7)), record] as const] : [])))
+    records.current = { revision: change.revision, map }
+    return map
+  }, [doc, change.revision])
+  useEffect(() => {
+    void readRecords().catch(() => undefined)
+  }, [readRecords])
+  // New comment from the menu on empty space: on the whole scene, without asking for a place.
+  const commentOnScene = useRef(false)
   const commentOptions = useMemo<CommentsOptions | undefined>(
     () =>
       doc
         ? {
             markerVariant: () => 'pin',
+            markers: 'kit',
             revisionKey: change.revision,
-            selectionAnchor: async () => {
+            selectionAnchor: () => {
               const info = latestShown.current
-              const selected = info?.selected ?? []
-              if (!selected.length) return { page: 'scene', label: t('commentScene') }
-              const tags = JSON.parse(await doc.invoke<string>('collaborationPanelIds')) as Record<string, string>
-              const records = new Map(Object.entries(tags).flatMap(([record, tag]) => (tag.startsWith('object.') ? [[tag.slice(7), record] as const] : [])))
-              const ids = selected.flatMap((id) => records.get(String(id)) ?? []).slice(0, 100)
-              if (!ids.length) return { page: 'scene', label: t('commentScene') }
-              const name = info?.objects.find((object) => object.id === selected[0])?.name ?? ''
-              return { ids, label: t('commentOn', { name }) }
+              const whole = { page: 'scene', label: t('commentScene') }
+              const onScene = commentOnScene.current
+              commentOnScene.current = false
+              if (onScene) return whole
+              const picked = commentPlace.takePicked()
+              const editing = info && info.mode !== 'object' ? (info.editing ?? info.active) : null
+              const objects = picked ?? (editing != null ? [editing] : (info?.selected ?? []))
+              if (!objects.length) {
+                commentPlace.set({ hint: t('commentPlace') })
+                return whole
+              }
+              const anchor = (map: Map<number, string>) => {
+                const ids = objects.flatMap((id) => map.get(id) ?? []).slice(0, 100)
+                if (!ids.length) return whole
+                const name = info?.objects.find((object) => object.id === objects[0])?.name ?? ''
+                return { ids, label: t('commentOn', { name }) }
+              }
+              const known = records.current.map
+              return objects.every((id) => known.has(id)) ? anchor(known) : readRecords().then(anchor)
             },
             onActivate: (thread) => {
               const ids = (thread.anchor as CommentAnchor).ids ?? []
-              if (!ids.length) return
-              void doc.invoke<string>('collaborationPanelIds').then(async (json) => {
-                const tags = JSON.parse(json) as Record<string, string>
-                const objects = ids.flatMap((id) => (tags[id]?.startsWith('object.') ? [Number(tags[id]!.slice(7))] : []))
+              if (!ids.length) {
+                void latest.current.editor.run('view.frameAll', {})
+                return
+              }
+              void readRecords().then(async (map) => {
+                const byRecord = new Map([...map].map(([object, record]) => [record, object]))
+                const objects = ids.flatMap((id) => byRecord.get(id) ?? [])
                 if (!objects.length) return
                 await latest.current.editor.run('select.objects', { objects })
                 await latest.current.editor.run('view.frameSelected', {})
@@ -456,9 +493,17 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
             },
           }
         : undefined,
-    [doc, change.revision, t],
+    [doc, change.revision, t, readRecords],
   )
-
+  /** New comment from the viewport's menu: on what it was opened on, or on the whole scene from empty space. */
+  const newComment = useCallback(
+    (onScene: boolean) => {
+      commentOnScene.current = onScene
+      if (!commentPlace.start()) commentOnScene.current = false
+    },
+    [],
+  )
+  const canComment = (host.init.document.comments ? host.init.document.comments.canComment === true : !host.readOnly) && editor.byId.has('comment.add')
   // Single keys (X, A, E, Tab, 1, 3, .) the frame binds only with a modifier.
   // A read-only document's keys run only what a viewer is offered: the rest are left to the frame.
   const viewer = host.readOnly === true
@@ -1158,7 +1203,15 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     const shown = latest.current.editor.session.state
     if (!shown) return { title: '', kind: 'none', rows: [] }
     const spec = viewer ? viewerContextMenu(shown) : contextMenu(shown)
-    return { title: phrase(spec.title), kind: spec.kind, rows: buildRows(spec.items, menuContext) }
+    const rows = buildRows(spec.items, menuContext)
+    // New comment, for whoever may comment (H3, H9): on what the menu acts on (the object the
+    // right-click selected, or the object being edited), or on the whole scene from empty space.
+    if (canComment) {
+      const onScene = shown.mode === 'object' && shown.selected.length === 0
+      if (rows.length) rows.push('separator')
+      rows.push({ id: 'comment', label: t('commentNew'), onSelect: () => newComment(onScene) })
+    }
+    return { title: phrase(spec.title), kind: spec.kind, rows }
   }
   const modalActive = useModalActive()
 
@@ -1315,6 +1368,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
                   readOnly={host.readOnly}
                   header={state ? <ViewportHeader info={state} context={headerContext} onMode={switchMode} readOnly={host.readOnly === true} /> : null}
                   contextMenu={contextMenuNow}
+                  pickForMenu={canComment}
                 />
               )}
               {state && uvOpen && mode === 'edit' ? <UvEditor info={state} onClose={() => setUvOpen(false)} /> : null}

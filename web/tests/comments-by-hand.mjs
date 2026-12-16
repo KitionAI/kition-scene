@@ -504,7 +504,7 @@ try {
     let blankNote = row ? null : 'the menu on empty space has no New comment'
     if (row) {
       if (!(await opened())) blankNote = 'the menu on empty space does not start a comment'
-      else if ((await fieldLabel()) !== 'The whole scene') blankNote = `the field does not say the comment is on the whole scene (${JSON.stringify(await fieldLabel())})`
+      else if (!(await until(async () => (await fieldLabel()) === 'The whole scene', 20))) blankNote = `the field does not say the comment is on the whole scene (${JSON.stringify(await fieldLabel())})`
     }
     entries.push(['the menu on empty space', blankNote])
     await closeMenu()
@@ -519,7 +519,7 @@ try {
       await focusEditor()
       await page.keyboard.press(NEW_COMMENT_KEY)
       if (!(await opened())) editNote = 'New comment in edit mode does not start a comment'
-      else if ((await fieldLabel()) !== 'On Cube') editNote = `in edit mode the field does not name the cube (${JSON.stringify(await fieldLabel())})`
+      else if (!(await until(async () => (await fieldLabel()) === 'On Cube', 20))) editNote = `in edit mode the field does not name the cube (${JSON.stringify(await fieldLabel())})`
       await snap('edit-mode')
       await cancelField()
       await focusEditor()

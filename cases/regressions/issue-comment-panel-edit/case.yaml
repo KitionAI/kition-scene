@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-comment-panel-edit
+feature: scene.review.comments
+intent: >-
+  Editing a comment with the panel's pencil and deleting a reply with its bin change the engine's
+  thread. The engine runs the SDK's shared comment commands, which name a comment by its own
+  `comment:…` id; the editor declares them (`sharedComments`, kit.json
+  `collaboration.comments.shared`), so the panel sends that form and is not refused.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: web/tests/comments-panel.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/comments-panel.mjs, chromium] }
+  - exec: { cmd: [node, web/tests/comments-panel.mjs, webkit] }
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+tags: [browser]
+since: "2026-12-16"
+timeout_s: 300
+requires: [chromium, webkit]

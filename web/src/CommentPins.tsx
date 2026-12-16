@@ -1,70 +1,233 @@
 /**
- * Comments on a scene (KitCommon CM-C; the engine's `comment.*`): the frame's comments button and
- * panel come from `commentOptions` (App.tsx); this draws the pins over the viewport. A thread on
- * objects sits at the first object's place in the view (the engine projects it, as it does a
- * collaborator's marks), so it follows the object and the camera; a thread on the whole scene has
- * no pin.
+ * Comments on a scene (KitCommon CM-C; the engine's `comment.*`; comments-by-hand-1216, H2-H7):
+ * the frame's comments button and panel come from `commentOptions` (App.tsx); this draws over the
+ * viewport:
+ *
+ * - a pin (Tessera's `CommentMarker`) for each open thread on objects, at the first object's
+ *   top-right corner in the view (the engine projects it, as it does a collaborator's marks), so it
+ *   follows the object and the camera. A resolved thread has none, unless the person selected it
+ *   in the panel after it was resolved; the selected thread's pin is drawn stronger.
+ * - A press on a pin shows its thread beside the pin (`markers: 'kit'`, Tessera's popover, on the
+ *   pin's right: not over the object it is about) and selects it in the panel; closing it lets go
+ *   of the selection, so selecting it in the panel later goes to its place again.
+ * - A thread on the whole scene has no pin: selected (in the panel), the viewport is outlined and
+ *   says so.
+ * - While a new comment is written its place stays marked: its objects outlined.
+ * - New Comment with nothing selected asks for a place (`commentPlace`): a press on an object's
+ *   surface selects it and puts the comment on it; a press on empty space leaves it on the whole
+ *   scene, as the field says; Escape cancels it, and the new comment with it. The pointer is a
+ *   crosshair and a hint says so.
  */
-import { useEffect, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { CommentMarker, useFrameComments, useKitEditor, type CommentAnchor } from '@kition/sdk/editor'
+import { focusEditor } from './NumberBox'
 
 /** A pin's size (Tessera's `CommentMarker`); pins on one spot step aside by this. */
 const PIN = 24
+/** How far the mark of a place being commented keeps out from its object (CSS pixels). */
+const PENDING_GAP = 4
 
 type Rect = { x: number; y: number; width: number; height: number }
 
-export function CommentPins({ region }: { region: RefObject<HTMLDivElement | null> }) {
+/** New Comment asking for a place on the scene: its hint, while it asks. */
+export type PlaceRequest = { hint: string }
+
+/** The place New Comment asks for, shared by the editor's comment options and the viewport. */
+export const commentPlace = (() => {
+  let request: PlaceRequest | null = null
+  let picked: number[] | null = null
+  let starter: (() => void) | null = null
+  const listeners = new Set<() => void>()
+  return {
+    get: () => request,
+    /** The frame's New Comment (its comments' `startNew`), for the editor's menus outside the frame. */
+    setStarter(start: (() => void) | null) {
+      starter = start
+    },
+    /** Starts a new comment as the frame's New Comment does; false when no frame takes it. */
+    start() {
+      if (!starter) return false
+      starter()
+      return true
+    },
+    /** The objects a press chose, for the next anchor (once). */
+    pick(objects: number[]) {
+      picked = objects
+    },
+    takePicked() {
+      const objects = picked
+      picked = null
+      return objects
+    },
+    set(next: PlaceRequest | null) {
+      if (request === next) return
+      request = next
+      for (const listener of listeners) listener()
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
+  }
+})()
+
+/** The field of the panel's new thread, which takes the keyboard once its place is chosen. */
+const focusComposer = () =>
+  window.setTimeout(() => document.querySelector<HTMLTextAreaElement>('[data-testid$="-comments-panel-composer-input"]')?.focus({ preventScroll: true }), 0)
+
+export function CommentPins({ region, sceneLabel }: { region: RefObject<HTMLDivElement | null>; sceneLabel: string }) {
   const comments = useFrameComments()
   const { session } = useKitEditor()
   const doc = session.doc
-  const open = (comments?.threads ?? []).filter((thread) => !thread.resolved && (thread.anchor as CommentAnchor).ids?.length)
-  const targets = open.map((thread) => (thread.anchor as CommentAnchor).ids![0]!)
+  const place = useSyncExternalStore(commentPlace.subscribe, commentPlace.get)
+  const startNew = comments?.canComment ? comments.startNew : null
+  useEffect(() => {
+    commentPlace.setStarter(startNew)
+    return () => commentPlace.setStarter(null)
+  }, [startNew])
+  const pending = (comments?.panelProps.newThread ?? null) as CommentAnchor | null
+  const cancelNew = comments?.panelProps.onCancelNew
+  // The new comment's field closed (sent or cancelled): a place still asked for is not any more.
+  const writing = pending !== null
+  const wasWriting = useRef(writing)
+  useEffect(() => {
+    if (wasWriting.current && !writing) {
+      commentPlace.set(null)
+      // The keyboard goes back to the scene, unless the person put it somewhere else (H10).
+      window.requestAnimationFrame(() => {
+        const now = document.activeElement
+        if (!now || now === document.body || now.matches('[data-testid$="-comments-panel"]')) focusEditor()
+      })
+    }
+    wasWriting.current = writing
+  }, [writing])
+  // Escape while a place is asked for cancels it, and the new comment with it.
+  useEffect(() => {
+    if (!place) return undefined
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      commentPlace.set(null)
+      cancelNew?.()
+    }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [place, cancelNew])
+  // The resolved thread the person selected (in the panel or by a pin), whose pin shows while it
+  // stays selected and resolved.
+  const selected = comments?.selected ?? null
+  const selectedThread = selected !== null ? (comments?.threads.find((thread) => thread.id === selected) ?? null) : null
+  const selectedResolved = selectedThread?.resolved === true
+  const [revealed, setRevealed] = useState<string | null>(null)
+  const lastSelected = useRef(selected)
+  useEffect(() => {
+    if (lastSelected.current !== selected) {
+      lastSelected.current = selected
+      setRevealed(selected !== null && selectedResolved ? selected : null)
+    } else if (!selectedResolved) setRevealed(null)
+  }, [selected, selectedResolved])
+  const shown = (comments?.threads ?? []).filter((thread) => (!thread.resolved || thread.id === revealed) && (thread.anchor as CommentAnchor).ids?.length)
+  const pendingIds = pending?.ids ?? []
+  // One question to the engine: the first object of each pinned thread, then the pending ones.
+  const targets = [...shown.map((thread) => (thread.anchor as CommentAnchor).ids![0]!), ...pendingIds]
   const key = JSON.stringify(targets)
-  const [rects, setRects] = useState<Array<Rect | null>>([])
+  const [rects, setRects] = useState<{ key: string; rects: Array<Rect | null> }>({ key: '[]', rects: [] })
   useEffect(() => {
     if (!doc || key === '[]') return
     let current = true
     void doc
       .invoke<string>('collaborationPlaces', key)
       .then((answer) => {
-        if (current) setRects(JSON.parse(answer) as Array<Rect | null>)
+        if (current) setRects({ key, rects: JSON.parse(answer) as Array<Rect | null> })
       })
       .catch(() => {
-        if (current) setRects([])
+        if (current) setRects({ key, rects: [] })
       })
     return () => {
       current = false
     }
   }, [doc, key, session.state, session.change])
+  const sceneSelected = selectedThread !== null && !(selectedThread.anchor as CommentAnchor).ids?.length && (selectedThread.anchor as CommentAnchor).page !== undefined
   const outer = region.current?.getBoundingClientRect()
   const canvas = region.current?.querySelector('canvas')?.getBoundingClientRect()
-  if (!comments || !doc || !outer || !canvas || !open.length) return null
+  if (!comments || !doc || !outer || !canvas) return null
   const sx = canvas.width / Math.max(1, doc.info.width)
   const sy = canvas.height / Math.max(1, doc.info.height)
+  const known = rects.key === key ? rects.rects : []
+  const toView = (rect: Rect) => ({ x: canvas.x - outer.x + sx * rect.x, y: canvas.y - outer.y + sy * rect.y, width: sx * rect.width, height: sy * rect.height })
   const taken = new Map<string, number>()
-  const pins = open.flatMap((thread, index) => {
-    const rect = rects[index]
+  const pins = shown.flatMap((thread, index) => {
+    const rect = known[index]
     if (!rect) return []
     // The object's top-right corner in the view, in the viewport's CSS pixels.
-    const x = canvas.x - outer.x + sx * (rect.x + rect.width)
-    const y = canvas.y - outer.y + sy * rect.y
+    const box = toView(rect)
+    const x = box.x + box.width
+    const y = box.y
     if (x < -PIN || y < 0 || x > outer.width || y > outer.height + PIN) return []
     const spot = `${Math.round(x)},${Math.round(y)}`
     const stack = taken.get(spot) ?? 0
     taken.set(spot, stack + 1)
     return [{ thread: thread.id, x: x + stack * (PIN + 2), y }]
   })
-  if (!pins.length) return null
+  const outlines = pendingIds.flatMap((id, index) => {
+    const rect = known[shown.length + index]
+    if (!rect) return []
+    const box = toView(rect)
+    return [{ id, x: box.x - PENDING_GAP, y: box.y - PENDING_GAP, width: box.width + 2 * PENDING_GAP, height: box.height + 2 * PENDING_GAP }]
+  })
+  // The thread beside its pin closed: it is not the selected one any more.
+  const closed = (thread: string) => (open: boolean) => {
+    if (!open && comments.selected === thread) comments.select(null)
+  }
+  // A press while a place is asked for: the object under it (a small circle select at that pixel
+  // of the engine's picture) becomes the selection and the new comment goes on it; on empty space
+  // the comment stays on the whole scene.
+  const press = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!commentPlace.get()) return
+    event.preventDefault()
+    event.stopPropagation()
+    const at = [(event.clientX - canvas.x) / sx, (event.clientY - canvas.y) / sy]
+    commentPlace.set(null)
+    void session
+      .run('select.circle', { position: at, radius: 2, mode: 'set' })
+      .then((answer) => {
+        const objects = typeof answer === 'string' ? ((JSON.parse(answer) as { objects?: number[] }).objects ?? []) : []
+        if (objects.length) {
+          commentPlace.pick(objects)
+          comments.startNew()
+        }
+      })
+      .catch(() => undefined)
+      .finally(focusComposer)
+  }
   return (
-    <div className="scene-comment-pins" data-testid="scene-comment-pins">
-      {pins.map(({ thread, x, y }) => {
-        const props = comments.markerProps(thread)
-        return props ? (
-          <span key={thread} className="scene-comment-pin" data-thread={thread} style={{ left: x, top: y }} onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
-            <CommentMarker {...props} />
-          </span>
-        ) : null
-      })}
-    </div>
+    <>
+      {pins.length || outlines.length ? (
+        <div className="scene-comment-pins" data-testid="scene-comment-pins">
+          {pins.map(({ thread, x, y }) => {
+            const props = comments.markerProps(thread, { onThreadOpenChange: closed(thread) })
+            return props ? (
+              <span key={thread} className="scene-comment-pin" data-thread={thread} style={{ left: x, top: y }} onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
+                <CommentMarker {...props} />
+              </span>
+            ) : null
+          })}
+          {outlines.map((outline) => (
+            <span key={outline.id} className="scene-comment-pending" data-testid="scene-comment-pending" data-object={outline.id} style={{ left: outline.x, top: outline.y, width: outline.width, height: outline.height }} />
+          ))}
+        </div>
+      ) : null}
+      {sceneSelected ? (
+        <div className="scene-comment-scene-mark" data-testid="scene-comment-scene-mark">
+          <span className="scene-comment-scene-label">{sceneLabel}</span>
+        </div>
+      ) : null}
+      {place ? (
+        <div className="scene-comment-place" data-testid="scene-comment-place" onPointerDown={press} onContextMenu={(event) => event.preventDefault()}>
+          <span className="scene-comment-place-hint">{place.hint}</span>
+        </div>
+      ) : null}
+    </>
   )
 }

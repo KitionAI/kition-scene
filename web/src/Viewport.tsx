@@ -65,6 +65,7 @@ export function SceneViewport({
   readOnly = false,
   header,
   contextMenu,
+  pickForMenu = false,
 }: {
   canvas: RefObject<KitCanvasHandle | null>
   info: SceneInfo | null
@@ -78,6 +79,8 @@ export function SceneViewport({
   header?: ReactNode
   /** The right-click menu now (it follows the selection the click made): a title, a kind and rows. */
   contextMenu?: () => { title: string; kind: string; rows: PointerMenuRow[] }
+  /** A read-only scene's right button selects the object it presses first (a person who may comment: the menu's New comment is on it). */
+  pickForMenu?: boolean
 }) {
   const editor = useKitEditor()
   const { doc } = editor.session
@@ -907,6 +910,41 @@ export function SceneViewport({
   }, [])
 
   /**
+   * A read-only scene's press selects what it presses (`select.circle` at that pixel; Shift adds):
+   * the selection is the person's view, not the document, and the engine's tools take no pointer
+   * there. Answers when the selection is made.
+   */
+  const pickAt = async (at: { x: number; y: number }, mode: 'set' | 'extend') => {
+    const { doc: open } = latest.current
+    const picture = region.current?.querySelector('canvas')?.getBoundingClientRect()
+    if (!open || !picture || !readyRef.current || latest.current.info?.mode !== 'object') return
+    const position = [((at.x - picture.left) * open.info.width) / Math.max(1, picture.width), ((at.y - picture.top) * open.info.height) / Math.max(1, picture.height)]
+    await latest.current.editor.session.run('select.circle', { position, radius: 2, mode }).catch(() => null)
+  }
+  const pickAtRef = useRef(pickAt)
+  pickAtRef.current = pickAt
+  useEffect(() => {
+    const element = region.current
+    if (!element || !readOnly) return undefined
+    let press: { id: number; x: number; y: number } | null = null
+    const down = (event: PointerEvent) => {
+      press = event.button === 0 && !event.altKey && event.target instanceof HTMLCanvasElement ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null
+    }
+    const up = (event: PointerEvent) => {
+      const started = press
+      press = null
+      if (!started || started.id !== event.pointerId || Math.hypot(event.clientX - started.x, event.clientY - started.y) > 4) return
+      void pickAtRef.current({ x: event.clientX, y: event.clientY }, event.shiftKey ? 'extend' : 'set')
+    }
+    element.addEventListener('pointerdown', down, true)
+    element.addEventListener('pointerup', up, true)
+    return () => {
+      element.removeEventListener('pointerdown', down, true)
+      element.removeEventListener('pointerup', up, true)
+    }
+  }, [readOnly])
+
+  /**
    * Before the context menu opens, the engine's tools hear where the pointer is and the menu key:
    * an object there that is not selected becomes the selection, so the menu acts on it (a
    * selected one keeps the selection). Tools with their own use of the pointer (Knife, Loop Cut,
@@ -939,7 +977,7 @@ export function SceneViewport({
         // Shift+right button places the 3D cursor: no menu.
         if (event.shiftKey) return
         const at = { x: event.clientX, y: event.clientY }
-        void selectForMenu(event.target, at).finally(() => setMenu(at))
+        void (readOnly && pickForMenu ? pickAt(at, 'set') : selectForMenu(event.target, at)).finally(() => setMenu(at))
       }}
     >
       <KitDocumentCanvas canvas={canvas} viewMemory={viewMemory} framed={false} onView={synchronize} testId="scene-canvas" />
@@ -964,7 +1002,7 @@ export function SceneViewport({
       {info ? <SculptControls info={info} /> : null}
       {info ? <ParticleEditControls info={info} /> : null}
       {presence?.live ? <SceneOverlay region={region} /> : presence ? <PresenceLayer peers={presence.peers} region={region} /> : null}
-      <CommentPins region={region} />
+      <CommentPins region={region} sceneLabel={t ? t('commentSceneShown') : ''} />
       <ContextMenu at={menu} onClose={() => setMenu(null)} label={shownMenu ? shownMenu.title : p('Scene')} testId="scene-context-menu">
         {shownMenu ? (
           <>

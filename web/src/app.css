@@ -1415,3 +1415,52 @@
   pointer-events: auto;
   transform: translateY(-100%);
 }
+
+/* The selected thread's pin (selected in the panel, or open beside it) is drawn stronger. */
+.scene-comment-pin .kui-comment-marker[data-selected] {
+  transform: scale(1.15);
+  transform-origin: 0 100%;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--kit-primary) 35%, transparent);
+}
+
+/* The objects of the comment being written, outlined. */
+.scene-comment-pending {
+  position: absolute;
+  pointer-events: none;
+  border: 2px dashed var(--kit-primary);
+  border-radius: var(--kui-radius-sm);
+  background: color-mix(in srgb, var(--kit-primary) 8%, transparent);
+}
+
+/* A thread on the whole scene, selected: the viewport outlined and named. */
+.scene-comment-scene-mark {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  border: 2px solid var(--kit-primary);
+}
+
+.scene-comment-scene-label,
+.scene-comment-place-hint {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: var(--kui-radius-sm);
+  background: var(--kit-surface);
+  box-shadow: var(--kit-shadow-card);
+  color: var(--kit-text);
+  font-size: var(--kui-font-size-sm);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* New comment with nothing selected: a press on the scene places it (Escape cancels). */
+.scene-comment-place {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  cursor: crosshair;
+}

@@ -163,6 +163,20 @@ const pinAt = async (thread) => {
   const box = await boxOf(marker(thread))
   return box ? { x: box.x, y: box.y + box.height } : null
 }
+/**
+ * Whether the thread has a pin: its own, or the one it shares with the other open threads at the
+ * same place (an SDK that draws threads at one place as one pin with their number).
+ */
+const hasPin = async (thread) => {
+  if (await visible(marker(thread))) return true
+  const anchor = JSON.stringify((await threadOf(thread))?.anchor?.ids ?? null)
+  for (const pin of await kit.locator('.scene-comment-pin').all()) {
+    if (!(await pin.isVisible()) || !/^\d+$/.test(((await pin.textContent()) ?? '').trim())) continue
+    const lead = await threadOf(await pin.getAttribute('data-thread'))
+    if (lead && JSON.stringify(lead.anchor?.ids ?? null) === anchor) return true
+  }
+  return false
+}
 /** Whether the thread's pin is at the object's top-right corner in the view. */
 const pinOnCorner = async (thread, recordId) => {
   const pin = await pinAt(thread)
@@ -430,6 +444,15 @@ try {
 
   await step('7-commenter', ['H9', 'H3', 'H2'], 'Reopen as a person who may only comment; press the cube, start a comment from its menu, send it', async () => {
     await openScene('commenter')
+    // The view is the one the editor left (the host keeps it), close on the cube: the wheel steps
+    // back until the cube takes less than half the view.
+    const area = await viewport.boundingBox()
+    await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2)
+    for (let i = 0; i < 12 && ((await screenBox(cube))?.width ?? 0) > area.width * 0.45; i += 1) {
+      await page.mouse.wheel(0, 240)
+      await page.waitForTimeout(150)
+    }
+    await page.waitForTimeout(400)
     const at = await pressObject(cube, 'Cube')
     const row = await contextRow(at.x, at.y)
     await snap('menu')
@@ -448,7 +471,7 @@ try {
     const mine = (await threads()).find((t) => t.comments[0]?.body === 'A commenter asks for a darker cube.')
     await showPanel(false)
     check(mine && JSON.stringify(mine.anchor.ids) === JSON.stringify([cubeTyped]), `the thread is not on the cube: ${JSON.stringify(mine?.anchor)}`)
-    check(await until(async () => visible(marker(mine.id)), 30), "the commenter's thread has no pin")
+    check(await until(async () => hasPin(mine.id), 30), "the commenter's thread has no pin")
     await snap('posted', true)
     // With nothing selected, New comment asks a commenter for a place too, and Escape cancels it.
     await pressEmpty()

@@ -21,6 +21,9 @@ use crate::SceneDocument;
 const MAX_ANCHOR_IDS: usize = 100;
 /// The longest anchor label, in characters.
 const MAX_LABEL: usize = 200;
+/// The label a thread on the whole scene reads back with when it was given none (an agent's,
+/// usually), so the panel names its place as it does the person's (plan 5.2 D9).
+const SCENE_LABEL: &str = "The whole scene";
 
 /// Where a thread may be on a scene: on objects, `{ ids: ["object:<n>", ...], label? }`, pinned
 /// at the first object's origin so it follows it; or on the whole scene, `{ page: "scene", label? }`.
@@ -160,7 +163,8 @@ pub fn execute(doc: &mut SceneDocument, command: &str, params: &Value) -> Option
 }
 
 /// `comment.list { resolved?, author? }` → `{ threads }`, oldest first; an agent reads an anchor's
-/// objects by their typed ids, as it wrote them.
+/// objects by their typed ids, as it wrote them; a thread on the whole scene given no label reads
+/// back labelled "The whole scene".
 fn list(doc: &SceneDocument, params: &Value) -> std::result::Result<Value, String> {
     let mut answer = comments::list(doc.replica.replica(), params).map_err(|error| error.to_string())?;
     // A thread whose objects are all gone (and that is not on the scene) is `orphaned`.
@@ -171,8 +175,17 @@ fn list(doc: &SceneDocument, params: &Value) -> std::result::Result<Value, Strin
         let on_objects =
             anchor.and_then(|anchor| anchor.get("ids")).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).any(alive);
         let on_scene = anchor.and_then(|anchor| anchor.get("page")).and_then(Value::as_str).is_some_and(alive);
+        // A thread on the whole scene without a label is named so.
+        let unnamed_scene = anchor.is_some_and(|anchor| {
+            anchor.get("page").is_some_and(Value::is_string)
+                && anchor.get("ids").and_then(Value::as_array).is_none_or(Vec::is_empty)
+                && anchor.get("label").and_then(Value::as_str).is_none_or(|label| label.trim().is_empty())
+        });
         if let Some(fields) = thread.as_object_mut() {
             fields.insert("orphaned".into(), Value::Bool(!on_objects && !on_scene));
+            if unnamed_scene && let Some(anchor) = fields.get_mut("anchor").and_then(Value::as_object_mut) {
+                anchor.insert("label".into(), Value::String(SCENE_LABEL.to_owned()));
+            }
         }
     }
     if crate::agent::is_agent(doc) {

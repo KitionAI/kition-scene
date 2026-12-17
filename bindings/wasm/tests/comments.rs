@@ -39,7 +39,8 @@ fn threads_on_objects_and_on_the_scene() {
     assert_eq!(threads[0]["anchor"], json!({ "ids": [cube], "label": "On Cube" }));
     assert_eq!(threads[0]["comments"].as_array().unwrap().len(), 2);
     assert_eq!(threads[0]["comments"][0]["author"], "person:local");
-    assert_eq!(threads[1]["anchor"], json!({ "page": "scene" }));
+    // A thread on the whole scene given no label reads back named so (plan 5.2 D9).
+    assert_eq!(threads[1]["anchor"], json!({ "page": "scene", "label": "The whole scene" }));
     assert_eq!(threads[1]["orphaned"], false);
     assert_eq!(doc.execute("view.state", json!({})).unwrap(), before, "comments leave the scene and the view alone");
 

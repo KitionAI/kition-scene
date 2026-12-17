@@ -2,7 +2,8 @@ format: 1
 id: scene.review.comments/threads
 feature: scene.review.comments
 intent: >-
-  A thread goes on objects (their records' ids) or on the whole scene; an anchor naming no object
+  A thread goes on objects (their records' ids) or on the whole scene (given no label, it reads
+  back labelled "The whole scene"); an anchor naming no object
   or another page is refused; replies, an edit only by the comment's author, resolve and delete are
   one transaction and one undo step of their caller, written as them; the person's undo takes back
   their own reply and leaves an agent's; comments leave the scene and the view alone, are saved

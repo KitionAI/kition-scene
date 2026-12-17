@@ -285,7 +285,7 @@ tool id `thread:` + `$id`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
-| `anchor` | json | [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor) | On objects, `ids` (the `Object` records' ids; the pin follows the first object's origin); on the whole scene, `page` `scene`. `label` names the place. |
+| `anchor` | json | [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor) | On objects, `ids` (the `Object` records' ids; the pin follows the first object's origin); on the whole scene, `page` `scene`. `label` names the place; `comment.list` reads a thread on the whole scene stored without one as "The whole scene". |
 | `comments` | list | `Comment` |  |
 | `resolved` | boolean |  | optional |
 

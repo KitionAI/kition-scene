@@ -1455,7 +1455,7 @@ impl Lights {
                 let fresnel = specular_color + (Vec3::ONE - specular_color) * (1.0 - cosine).powi(5) * gloss;
                 let specular_light = match local {
                     Some((local, ambient)) => {
-                        local.incident(scene, self, studio, fragment, normal, reflected, point, specular_light, fresnel * ambient)
+                        local.incident(scene, self, studio, fragment, normal, reflected, point, specular_light, fresnel * ambient, axes)
                     }
                     None => specular_light,
                 };
@@ -1472,7 +1472,7 @@ impl Lights {
                 match local {
                     Some((local, ambient)) => {
                         let incident =
-                            local.incident(scene, self, studio, fragment, normal, (-to_eye).reflect(normal), point, light, fresnel * ambient);
+                            local.incident(scene, self, studio, fragment, normal, (-to_eye).reflect(normal), point, light, fresnel * ambient, axes);
                         diffuse_color * light + fresnel * incident
                     }
                     None => (diffuse_color + fresnel) * light,

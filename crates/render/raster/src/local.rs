@@ -9,6 +9,7 @@ use std::sync::{Arc, Weak};
 
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 use kition_scene_model::{Object, Scene};
+use kition_scene_shader::{Brush, Space};
 
 use crate::bvh::{Bvh, Hit, Triangle};
 use crate::{Fragment, Lights, MeshCache, Prepared, Projector, Studio, Surface, SurfacePoint, Terms};
@@ -23,6 +24,14 @@ struct Source {
     prepared: Arc<Prepared>,
     normals: Mat3,
     surface: Surface,
+    brush: Option<Box<(Brush, Space)>>,
+}
+
+struct Contact<'a> {
+    fragment: Fragment,
+    point: SurfacePoint,
+    distance: f32,
+    brush: Option<&'a (Brush, Space)>,
 }
 
 /// A weak reference distinguishes replacements of the same mesh without
@@ -102,7 +111,10 @@ impl Reflections {
                 continue;
             }
             layout.push((Arc::downgrade(prepared), *world));
-            sources.push(Source { prepared: Arc::clone(prepared), normals, surface });
+            // Material edits can reuse the triangle hierarchy. Keep the evaluated
+            // finish with this frame's sources, outside the cached geometry.
+            let brush = crate::brushing(scene, object.material, *world).map(Box::new);
+            sources.push(Source { prepared: Arc::clone(prepared), normals, surface, brush });
         }
         // Drop the old hierarchy before allocating its replacement.
         let geometry = match previous.filter(|g| g.matches(&layout)) {
@@ -140,6 +152,7 @@ impl Reflections {
         point: &SurfacePoint,
         world: Vec3,
         weight: Vec3,
+        axes: Option<(Vec3, f32)>,
     ) -> Vec3 {
         if point.metallic <= MIN_METAL || point.roughness >= MAX_ROUGHNESS || direction.dot(normal) <= 0.0 {
             return world;
@@ -151,12 +164,12 @@ impl Reflections {
         let (position, direction) = self.filter.ray(primary, normal, direction);
         let bias = origin_bias(position);
         let origin = position + normal * bias;
-        if let Some((fragment, mut sample, _)) =
+        if let Some(Contact { fragment, point: mut sample, brush, .. }) =
             self.geometry.nearest(&self.sources, primary, origin, direction, bias, f32::INFINITY, point.roughness)
         {
             // The secondary gloss is seen through both finishes.
             sample.roughness = (sample.roughness.powi(2) + point.roughness.powi(2)).sqrt().min(1.0);
-            lights.terms(scene, studio, origin, fragment, &sample, &mut self.terms, None, None);
+            lights.terms(scene, studio, origin, fragment, &sample, &mut self.terms, None, brush);
             let local = Vec3::from(lights.resolve(&self.terms, fragment, 1.0));
             let smooth = |x: f32| {
                 let t = x.clamp(0.0, 1.0);
@@ -170,7 +183,7 @@ impl Reflections {
         }
         // Include zero changes on a miss: a reflected silhouette spreads
         // into adjacent world samples, without changing the background.
-        if self.filter.store(primary, normal, weight * (incident - world)) { world } else { incident }
+        if self.filter.store(primary, normal, weight * (incident - world), axes) { world } else { incident }
     }
 }
 
@@ -179,33 +192,43 @@ fn origin_bias(position: Vec3) -> f32 {
 }
 
 impl Geometry {
-    fn nearest(
+    fn nearest<'a>(
         &self,
-        sources: &[Source],
+        sources: &'a [Source],
         primary: Fragment,
         origin: Vec3,
         direction: Vec3,
         bias: f32,
         far: f32,
         roughness: f32,
-    ) -> Option<(Fragment, SurfacePoint, f32)> {
+    ) -> Option<Contact<'a>> {
         let mut near = bias;
         // A clipped texel does not block the next surface. Limit the work of
         // repeatedly crossing stacks of masked geometry.
         for _ in 0..8 {
             let hit = self.tree.intersect(origin, direction, near, far, false)?;
-            let &(source, triangle) = self.indices.get(hit.triangle as usize)?;
-            let source = sources.get(source as usize)?;
+            let &(slot, triangle) = self.indices.get(hit.triangle as usize)?;
+            let source = sources.get(slot as usize)?;
             let at = origin + direction * hit.distance;
             let fragment = source.fragment(triangle as usize, hit, at, roughness)?;
             // The lighting sample belongs to the same camera subpixel.
-            let fragment = Fragment { x: primary.x, y: primary.y, ..fragment };
+            let mut fragment = Fragment { x: primary.x, y: primary.y, ..fragment };
             let sample = source.surface.at(&fragment);
             if source.surface.coverage(&sample, &fragment, origin) <= 0.001 {
                 near = hit.distance;
                 continue;
             }
-            return Some((fragment, sample, hit.distance));
+            let brush = source.brush.as_deref();
+            if brush.is_some()
+                && let Some(corners) = source.prepared.triangle_tangents().get(triangle as usize)
+            {
+                // Match the primary pass: transform each UV tangent before
+                // interpolation. A missing UV leaves the object's own fallback.
+                let turn = Mat3::from_mat4(self.layout.get(slot as usize)?.1);
+                let [a, b, c] = corners.map(|t| (turn * t.truncate()).normalize_or_zero());
+                fragment.tangent = (a * (1.0 - hit.u - hit.v) + b * hit.u + c * hit.v).extend(0.0);
+            }
+            return Some(Contact { fragment, point: sample, distance: hit.distance, brush });
         }
         None
     }

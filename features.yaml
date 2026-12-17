@@ -29,8 +29,8 @@ features:
     status: partial
     commands: [node.newGroup, node.setValue, material.set, render.image]
     paths: [crates/engine/shader/src/**, crates/render/raster/src/**, crates/render/trace/src/**]
-    cases: [scene.render.brushed-metal/turn, scene.render.brushed-metal/sampling]
-    gap: Fast rendering uses constant direction controls for direct lights only. Mixed lobes and glass use isotropic roughness.
+    cases: [scene.render.brushed-metal/turn, scene.render.brushed-metal/sampling, regressions/issue-brushed-reflection]
+    gap: Fast rendering uses constant direction controls. World filtering, mixed lobes and glass use isotropic roughness.
     since: "2026-12-16"
   - id: scene.export.movie
     title: Export a camera animation with timed recordings through the editor and the host

@@ -2,13 +2,40 @@
 //! one receiver at a time so foreground silhouettes, paint and direct light
 //! never become part of the reflection filter.
 
-use glam::{Vec3, Vec4};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 use kition_scene_model::AlphaMode;
 
 use crate::{Canvas, Fragment, Projector, Surface};
 
 const MAX_RADIUS: f32 = 16.0;
 const MAX_PIXELS: usize = 2_097_152;
+
+/// Factor a projected ellipse into a horizontal tent followed by a tilted
+/// tent. Their two outer products sum to the desired covariance, including
+/// the cross term. Two axis-aligned widths alone lose the grain at 45°.
+#[derive(Clone, Copy)]
+struct Kernel {
+    horizontal: f32,
+    second: Vec2,
+}
+
+impl Kernel {
+    fn round(radius: f32) -> Self {
+        Self { horizontal: radius, second: Vec2::Y * radius }
+    }
+
+    fn brushed(radius: f32, aspect: f32, direction: Vec2) -> Self {
+        let Some(axis) = direction.try_normalize() else { return Self::round(radius) };
+        let wide = (radius / aspect).min(MAX_RADIUS);
+        let narrow = radius * aspect;
+        let difference = wide * wide - narrow * narrow;
+        let vertical = (narrow * narrow + difference * axis.y * axis.y).sqrt();
+        if vertical <= 1e-6 {
+            return Self::round(radius);
+        }
+        Self { horizontal: wide * narrow / vertical, second: Vec2::new(difference * axis.x * axis.y / vertical, vertical) }
+    }
+}
 
 struct Pixel {
     slot: usize,
@@ -31,6 +58,7 @@ pub(crate) struct Filter {
     count: usize,
     focal: f32,
     depth: Vec4,
+    clip: Mat4,
     footprint: Option<Footprint>,
     radius: f32,
     overflow: bool,
@@ -39,6 +67,8 @@ pub(crate) struct Filter {
     lookup: Vec<u32>,
     pixels: Vec<Pixel>,
     horizontal: Vec<Vec3>,
+    // Only brushed receivers need additional storage.
+    kernels: Vec<Kernel>,
 }
 
 impl Filter {
@@ -52,6 +82,7 @@ impl Filter {
             count,
             focal,
             depth: -projector.view.row(2),
+            clip: projector.view_projection(),
             footprint: projector.perspective.then(|| {
                 let basis = projector.view.inverse();
                 let height = (projector.height / samples) as f32;
@@ -67,6 +98,7 @@ impl Filter {
             lookup: Vec::new(),
             pixels: Vec::new(),
             horizontal: Vec::new(),
+            kernels: Vec::new(),
         }
     }
 
@@ -74,6 +106,7 @@ impl Filter {
         // A varying finish needs its own ray at each sample. A homogeneous
         // receiver can share one broad reflection across a pixel.
         self.radius = 0.0;
+        self.kernels.clear();
         self.overflow = false;
         self.changed = false;
         surface.alpha_mode == AlphaMode::Opaque
@@ -154,7 +187,7 @@ impl Filter {
         true
     }
 
-    pub(super) fn store(&mut self, fragment: Fragment, normal: Vec3, delta: Vec3) -> bool {
+    pub(super) fn store(&mut self, fragment: Fragment, normal: Vec3, delta: Vec3, axes: Option<(Vec3, f32)>) -> bool {
         if self.radius == 0.0 {
             return false;
         }
@@ -185,12 +218,33 @@ impl Filter {
             return false;
         }
         let depth = self.depth.dot(fragment.position.extend(1.0));
+        if let Some((wide, aspect)) = axes {
+            // Differential of the perspective divide in output pixels. The
+            // common divisor cancels when normalising the screen direction.
+            let d = self.clip * wide.extend(0.0);
+            let w = self.width as f32;
+            let h = (self.count / self.width) as f32;
+            let x = (slot % self.width) as f32 + 0.5;
+            let y = (slot / self.width) as f32 + 0.5;
+            let direction = Vec2::new(0.5 * w * (d.x + d.w) - x * d.w, 0.5 * h * (d.w - d.y) - y * d.w);
+            self.kernels.resize(self.pixels.len(), Kernel::round(self.radius));
+            self.kernels.push(Kernel::brushed(self.radius, aspect, direction));
+        }
         self.pixels.push(Pixel { slot, mask: bit, depth, normal, delta });
         *id = self.pixels.len() as u32;
         true
     }
 
-    fn gather(&self, index: usize, centre: &Pixel, horizontal: bool) -> Vec3 {
+    fn neighbour(&self, slot: usize, centre: &Pixel, offset: usize) -> Option<(usize, &Pixel)> {
+        let index = self.lookup.get(slot)?.checked_sub(1)? as usize;
+        let p = self.pixels.get(index)?;
+        if p.mask == 0 || p.normal.dot(centre.normal) < 0.97 || (p.depth - centre.depth).abs() > 0.02 * centre.depth * offset as f32 {
+            return None;
+        }
+        Some((index, p))
+    }
+
+    fn gather(&self, index: usize, centre: &Pixel, horizontal: bool, radius: f32) -> Vec3 {
         let value = |i: usize, p: &Pixel| {
             if horizontal { p.delta } else { self.horizontal.get(i).copied().unwrap_or(p.delta) }
         };
@@ -201,19 +255,53 @@ impl Filter {
         // Walk contiguous surface runs. End at a gap, a crease or a jump in
         // eye depth instead of reaching across it to another part of the mesh.
         for forward in [false, true] {
-            let reach = self.radius.ceil() as usize;
+            let reach = radius.ceil() as usize;
             let edge = if forward { self.width - 1 - column } else { column };
             let limit = if horizontal { reach.min(edge) } else { reach };
             for offset in 1..=limit {
                 let step = offset * stride;
                 let slot = if forward { centre.slot.checked_add(step) } else { centre.slot.checked_sub(step) };
-                let Some(id) = slot.and_then(|s| self.lookup.get(s)).and_then(|id| id.checked_sub(1)) else { break };
-                let Some(p) = self.pixels.get(id as usize) else { break };
-                if p.mask == 0 || p.normal.dot(centre.normal) < 0.97 || (p.depth - centre.depth).abs() > 0.02 * centre.depth * offset as f32 {
-                    break;
-                }
-                let w = 1.0 - offset as f32 / (1.0 + self.radius);
-                total += value(id as usize, p) * w;
+                let Some((id, p)) = slot.and_then(|s| self.neighbour(s, centre, offset)) else { break };
+                let w = 1.0 - offset as f32 / (1.0 + radius);
+                total += value(id, p) * w;
+                weight += w;
+            }
+        }
+        total / weight
+    }
+
+    /// Advance one pixel on the dominant axis and interpolate on the other.
+    /// The nearest cell must belong to this patch at every step, including
+    /// when the line crosses the side of the image.
+    fn tilted(&self, index: usize, centre: &Pixel, axis: Vec2) -> Vec3 {
+        if axis.x.abs() < 1e-5 {
+            return self.gather(index, centre, false, axis.y);
+        }
+        let radius = axis.abs().max_element();
+        let step = axis / radius;
+        let along_x = step.x.abs() > step.y.abs();
+        let column = centre.slot % self.width;
+        let row = centre.slot / self.width;
+        let mut total = self.horizontal.get(index).copied().unwrap_or(centre.delta);
+        let mut weight = 1.0;
+        for sign in [-1.0, 1.0] {
+            for offset in 1..=radius.ceil() as usize {
+                let at = step * (sign * offset as f32);
+                let closest = at.round();
+                let sample = |shift: Vec2| {
+                    let x = column.checked_add_signed(shift.x as isize)?;
+                    let y = row.checked_add_signed(shift.y as isize)?;
+                    if x >= self.width || y >= self.count / self.width {
+                        return None;
+                    }
+                    let (i, _) = self.neighbour(y * self.width + x, centre, offset)?;
+                    self.horizontal.get(i).copied()
+                };
+                let Some(a) = sample(closest) else { break };
+                let (minor, fraction) = if along_x { (Vec2::Y, at.y - closest.y) } else { (Vec2::X, at.x - closest.x) };
+                let b = sample(closest + minor * fraction.signum()).unwrap_or(a);
+                let w = 1.0 - offset as f32 / (1.0 + radius);
+                total += a.lerp(b, fraction.abs()) * w;
                 weight += w;
             }
         }
@@ -238,7 +326,8 @@ impl Filter {
         if !self.overflow {
             self.horizontal.clear();
             for (i, p) in self.pixels.iter().enumerate() {
-                let line = self.gather(i, p, true);
+                let radius = self.kernels.get(i).map_or(self.radius, |k| k.horizontal);
+                let line = self.gather(i, p, true, radius);
                 self.horizontal.push(line);
             }
         }
@@ -247,7 +336,13 @@ impl Filter {
             if p.mask == 0 {
                 continue;
             }
-            let filtered = if self.overflow { p.delta } else { self.gather(i, p, false) };
+            let filtered = if self.overflow {
+                p.delta
+            } else if let Some(kernel) = self.kernels.get(i) {
+                self.tilted(i, p, kernel.second)
+            } else {
+                self.gather(i, p, false, self.radius)
+            };
             let start = (p.slot / self.width * canvas.width as usize + p.slot % self.width) * n;
             let mut bits = p.mask;
             while bits != 0 {

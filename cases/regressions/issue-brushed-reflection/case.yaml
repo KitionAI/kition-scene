@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-brushed-reflection
+feature: scene.render.brushed-metal
+intent: >-
+  A brushed plate keeps its own highlight direction when seen in a mirror.
+  On a brushed mirror the image of a small light stretches along the grain
+  without blurring the receiver's edges or changing the camera's hit data.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/brushed_reflection.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: brushed_reflection }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-16"

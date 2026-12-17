@@ -33,8 +33,14 @@ and their node values in sync when comparing Fast and Trace.
 Fast camera rendering and the software material viewport read constant
 direction settings from the BSDF directly connected to Surface. They spread
 direct highlights according to the material and lamp shape. The base colour,
-textures and roughness still come from the material. World and nearby
-reflections keep their circular filter. Linked direction controls need Trace.
+textures and roughness still come from the material. World reflections keep
+their circular filter. Linked direction controls need Trace.
+
+In a fast camera render, a brushed object seen in a mirror keeps its own
+highlight direction. On a brushed mirror, the reflection of a nearby object
+spreads along the grain projected into the picture. The two surfaces can
+turn independently. The directional filter has the same limits on textures,
+coverage and reflection width as the other local reflections below.
 
 Trace evaluates the shader and uses different GGX slope widths along the two
 axes for reflection, masking and visible-normal sampling. Their product is

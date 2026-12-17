@@ -4,7 +4,7 @@
 
 use glam::Vec3;
 
-use super::{Reflections, origin_bias, satin::Filter};
+use super::{Contact, Reflections, origin_bias, satin::Filter};
 use crate::{Fragment, Lights, Projector, SurfacePoint};
 
 pub(super) struct Bounce {
@@ -53,7 +53,9 @@ impl Reflections {
         let origin = primary.position + normal * bias;
         let mut incoming = Vec3::ZERO;
         for direction in [up + side, up - side] {
-            let Some((hit, paint, distance)) = self.geometry.nearest(&self.sources, primary, origin, direction, bias, bounce.distance, 1.0) else {
+            let Some(Contact { fragment: hit, point: paint, distance, .. }) =
+                self.geometry.nearest(&self.sources, primary, origin, direction, bias, bounce.distance, 1.0)
+            else {
                 continue;
             };
             let colour = paint.base * (1.0 - paint.metallic);
@@ -82,6 +84,6 @@ impl Reflections {
         let contact = ((1.0 - ambient) * 4.0).clamp(0.0, 1.0);
         let albedo = point.base * (1.0 - point.metallic);
         // Average the two directions and return at most half their light.
-        bounce.filter.store(primary, normal, albedo * incoming * (0.25 * contact));
+        bounce.filter.store(primary, normal, albedo * incoming * (0.25 * contact), None);
     }
 }

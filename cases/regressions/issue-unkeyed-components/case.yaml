@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-unkeyed-components
+feature: scene.agent.one-way
+intent: >-
+  When only one axis moves, an agent reading and writing back whole keys preserves
+  both the object's other coordinates and its nonuniform scale through a save.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/partial_keys.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: partial_keys
+      filter: unkeyed_components_survive_agent_key_edits
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-17"

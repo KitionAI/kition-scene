@@ -1,6 +1,6 @@
 format: 1
 kit: scene
-updated: "2026-12-16"
+updated: "2026-12-17"
 gate_budget_s: 600
 protected:
   - crates/engine/physics/tests/fixtures/effector-weights-reference.json
@@ -238,8 +238,8 @@ features:
     priority: P0
     status: has
     commands: [mesh.add, light.add, camera.add, empty.add, curve.add, text.add, lattice.add, object.set, object.transform, object.parent, animation.setKey, animation.deleteKey, modifier.add, modifier.set, material.new, material.set]
-    paths: [kit.json, agent/guide.md, bindings/wasm/src/agent.rs, bindings/wasm/src/commands.rs, bindings/wasm/src/commands_anim.rs, bindings/wasm/src/commands_comments.rs, bindings/wasm/src/params.rs, bindings/wasm/src/rests.rs, bindings/wasm/src/lib.rs, bindings/wasm/src/context.rs, bindings/wasm/src/render.rs, bindings/headless/src/main.rs, bindings/headless/tests/one_way.rs, crates/kdm/kdm-model/model/schema.json]
-    cases: [scene.agent.one-way/start-example, scene.agent.one-way/written-forms, scene.agent.one-way/closed-commands, scene.agent.one-way/read-write, scene.agent.one-way/basis-corpus, scene.agent.one-way/save-unchanged, regressions/issue-agent-key-removal, regressions/issue-agent-material, regressions/issue-agent-radiance]
+    paths: [kit.json, agent/guide.md, bindings/wasm/src/agent.rs, bindings/wasm/src/commands.rs, bindings/wasm/src/commands_anim.rs, bindings/wasm/src/commands_comments.rs, bindings/wasm/src/params.rs, bindings/wasm/src/rests.rs, bindings/wasm/src/lib.rs, bindings/wasm/src/context.rs, bindings/wasm/src/render.rs, bindings/headless/src/main.rs, bindings/headless/tests/one_way.rs, bindings/wasm/tests/partial_keys.rs, crates/kdm/kdm-model/model/schema.json]
+    cases: [scene.agent.one-way/start-example, scene.agent.one-way/written-forms, scene.agent.one-way/closed-commands, scene.agent.one-way/read-write, scene.agent.one-way/basis-corpus, scene.agent.one-way/save-unchanged, regressions/issue-agent-key-removal, regressions/issue-agent-material, regressions/issue-agent-radiance, regressions/issue-unkeyed-components]
     since: "2026-12-11"
   - id: scene.agent.ids
     title: One id space at the agent's tools; the scene in memory is the scene its saved file opens as

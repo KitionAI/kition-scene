@@ -1825,8 +1825,17 @@ fn keys_by_property(scene: &Scene) -> Value {
         let keys: Vec<Value> = frames
             .iter()
             .map(|frame| {
+                // A curve can move just one axis. Keep the other components at
+                // their stored values when the agent writes this whole key back.
                 let values: Vec<f32> = (0..components)
-                    .map(|index| parts.iter().find(|part| usize::from(part.index) == index).and_then(|part| part.evaluate(*frame)).unwrap_or(0.0))
+                    .map(|index| {
+                        parts
+                            .iter()
+                            .find(|part| usize::from(part.index) == index)
+                            .and_then(|part| part.evaluate(*frame))
+                            .or_else(|| kition_scene_model::animation::read(scene, channel.target, channel.property, index as u8))
+                            .unwrap_or(0.0)
+                    })
                     .collect();
                 let interpolation = parts
                     .iter()

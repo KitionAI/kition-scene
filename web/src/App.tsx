@@ -429,8 +429,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // it. A new thread goes, in this order: on the whole scene when it came from the menu on empty
   // space; on the objects a press chose while a place was asked for; in edit, pose, sculpt and the
   // other modes on the object they edit (its elements, bones or strokes are the object's); on the
-  // selected objects (their records' ids); else the field opens on the whole scene, named so, and
-  // asks for a place: a press on an object puts it there (Escape cancels). Selecting a thread in
+  // selected objects (their records' ids); else the field opens without a place, says so, holds its
+  // Send and asks for a place: a press on an object puts it there, a press on empty space on the
+  // whole scene (a deliberate choice, as the menu on empty space is), Escape cancels (plan 5.2 D5,
+  // D9: never a place the person did not point at). Selecting a thread in
   // the panel selects its objects and frames them, or, on the whole scene, frames everything and
   // outlines the viewport.
   // Each object's record, by the object's id: kept with each change, so a new thread's place is
@@ -462,12 +464,16 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
               commentOnScene.current = false
               if (onScene) return whole
               const picked = commentPlace.takePicked()
+              // A press on empty space while a place was asked for: the whole scene, chosen.
+              if (picked && !picked.length) return whole
               const editing = info && info.mode !== 'object' ? (info.editing ?? info.active) : null
               const objects = picked ?? (editing != null ? [editing] : (info?.selected ?? []))
               if (!objects.length) {
+                // No place yet: the field says to choose one, and cannot be sent until then.
                 commentPlace.set({ hint: t('commentPlace') })
-                return whole
+                return { label: t('commentPlaceField') } as CommentAnchor
               }
+              commentPlace.set(null)
               const anchor = (map: Map<number, string>) => {
                 const ids = objects.flatMap((id) => map.get(id) ?? []).slice(0, 100)
                 if (!ids.length) return whole

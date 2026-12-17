@@ -1,8 +1,10 @@
 // Comments on a scene, through the development host: node tests/comments.mjs [chromium|webkit].
 // The person selects the cube and starts a thread from the frame's comments panel: it is anchored
 // to the cube's record and pinned over the viewport at the cube; a reply joins it; resolving takes
-// the pin away; with nothing selected a new thread goes on the whole scene, without a pin; the
-// scene saves itself with the threads; the thread deleted leaves the other.
+// the pin away; with nothing selected a new thread's field opens without a place and cannot be
+// sent until the person chooses one: a press on empty space puts it on the whole scene, without a
+// pin (plan 5.2 D5, D9); the scene saves itself with the threads; the thread deleted leaves the
+// other.
 // Needs the engine built into public/ (pnpm run engine). Run it with no HTTP proxy set.
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
@@ -76,9 +78,28 @@ try {
   await ai([{ command: 'comment.resolve', params: { id: thread.id } }])
   step('a resolved thread has no pin', await until(async () => (await kit.getByTestId(`scene-comment-marker-${thread.id}`).count()) === 0))
 
-  // Nothing selected: a thread on the whole scene, without a pin.
+  // Nothing selected: the field opens without a place, says so and holds its Send; a press on
+  // empty space chooses the whole scene, and the thread goes there, without a pin.
   await run([{ command: 'edit.deselectAll', params: {} }])
-  step('a second thread starts', await newThread('Warmer light overall'))
+  const start = (await kit.getByTestId('scene-comments-panel-new').count()) ? kit.getByTestId('scene-comments-panel-new') : kit.getByTestId('scene-comments-panel-empty-new')
+  await start.click()
+  const input = kit.getByTestId('scene-comments-panel-composer-input')
+  const sendButton = kit.getByTestId('scene-comments-panel-new-thread').getByTestId('scene-comments-panel-composer-send')
+  const label = kit.getByTestId('scene-comments-panel-new-thread').locator('.kui-comment-anchor-label')
+  const fieldLabel = async () => ((await label.count()) ? ((await label.textContent()) ?? '').trim() : null)
+  step('a second thread starts', await until(async () => (await input.count()) === 1))
+  await input.fill('Warmer light overall')
+  step('the field asks for a place', await until(async () => (await fieldLabel()) === 'Click to place the comment'))
+  step('its Send waits for a place', await until(async () => sendButton.isDisabled()))
+  step('no thread yet', (await threads()).length === 1)
+  step('the viewport asks for a place', await until(async () => (await kit.getByTestId('scene-comment-place').count()) === 1))
+  const area = await kit.getByTestId('scene-comment-place').boundingBox()
+  await page.mouse.click(area.x + 60, area.y + area.height - 90)
+  step('a press on empty space chooses the whole scene', await until(async () => (await fieldLabel()) === 'The whole scene'))
+  // The text stays the person's: typed again only if choosing the place emptied the field.
+  if (!(await input.inputValue()).trim()) await input.fill('Warmer light overall')
+  step('then Send is enabled', await until(async () => sendButton.isEnabled()))
+  await sendButton.click()
   step('on the whole scene', await until(async () => (await threads()).length === 2))
   const scene = (await threads())[1]
   step('its anchor is the scene', scene.anchor.page === 'scene' && !scene.anchor.ids, JSON.stringify(scene.anchor))

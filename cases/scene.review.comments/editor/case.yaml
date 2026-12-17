@@ -5,7 +5,8 @@ intent: >-
   In the editor, through the development host: the frame's top bar has the comments button; the
   person selects the cube and starts a thread from the comments panel, anchored to the cube's
   record and pinned over the viewport; a reply joins it; resolving takes the pin away; with nothing
-  selected a new thread goes on the whole scene, without a pin; the scene saves itself with the
+  selected the new thread's field asks for a place and holds its Send until a press on empty space
+  chooses the whole scene, where the thread goes, without a pin; the scene saves itself with the
   threads; one thread deleted leaves the other.
 layer: gate
 dimension: function

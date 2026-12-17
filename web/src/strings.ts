@@ -44,7 +44,9 @@ const enUS: Catalog = {
   commentScene: 'The whole scene',
   // New comment in the viewport's menu; the hint while it asks for a place; the viewport's label while a thread on the whole scene is selected.
   commentNew: 'New comment',
-  commentPlace: 'Click an object to comment on it, or send the comment for the whole scene · Esc cancels',
+  commentPlace: 'Click an object to comment on it, or empty space to comment on the whole scene · Esc cancels',
+  // The new comment's field while no place is chosen.
+  commentPlaceField: 'Click to place the comment',
   commentSceneShown: 'Comment on the whole scene',
   leaseHeld: '{name} is editing this object',
   leaseHeldSomeone: 'Someone else is editing this object',
@@ -617,7 +619,8 @@ const zhCN: Catalog = {
   commentOn: '在 {name} 上',
   commentScene: '整个场景',
   commentNew: '新建批注',
-  commentPlace: '点击一个对象来批注它，或直接发送批注到整个场景 · Esc 取消',
+  commentPlace: '点击一个对象来批注它，或点击空白处批注整个场景 · Esc 取消',
+  commentPlaceField: '点一下放批注',
   commentSceneShown: '批注在整个场景上',
   leaseHeld: '{name} 正在编辑这个物体',
   leaseHeldSomeone: '其他人正在编辑这个物体',

@@ -559,7 +559,7 @@ try {
   })
 
   let pointed = null
-  await step('10-nothing', ['H2', 'H4', 'H5', 'H7'], 'With nothing selected, New Comment, Escape; again, then press the cube and send; a thread on the whole scene; resolve', async () => {
+  await step('10-nothing', ['H2', 'H4', 'H5', 'H7'], 'With nothing selected, New Comment, Escape; again, then press the cube and send; again, Send held until a press on empty space chooses the whole scene; resolve', async () => {
     await showPanel(false)
     await pressEmpty()
     const before = (await threads()).length
@@ -596,15 +596,27 @@ try {
     check(JSON.stringify(pointed.anchor.ids) === JSON.stringify([cubeTyped]), `the thread is not on the cube pressed: ${JSON.stringify(pointed.anchor)}`)
     await showPanel(false)
     await snap('posted', true)
-    // A thread on the whole scene (the field sent without a press) is named so in the panel, and
-    // selecting it there shows the whole scene.
+    // Without a place the field says so and cannot be sent (plan 5.2 D5, D9); a press on empty
+    // space chooses the whole scene. That thread is named so in the panel, and selecting it there
+    // shows the whole scene.
     await pressEmpty()
     await panelNew()
     check(await until(async () => visible(placeMode), 20), 'New Comment does not ask for a place the third time')
+    check(await until(async () => (await fieldLabel()) === 'Click to place the comment', 20), `the field does not ask for a place (${JSON.stringify(await fieldLabel())})`)
     await send('Warmer light overall.')
+    const sendButton = newThread.locator('[data-testid$="-composer-send"]')
+    check(await sendButton.isDisabled().catch(() => false), 'Send is enabled before a place is chosen')
+    check(!(await until(async () => (await threads()).length > before + 1, 10)), 'the field was sent without a place')
+    await snap('held')
+    const blank = await emptySpot()
+    await page.mouse.click(blank.x, blank.y)
+    check(await until(async () => (await fieldLabel()) === 'The whole scene', 30), `pressing empty space does not put the comment on the whole scene (${JSON.stringify(await fieldLabel())})`)
+    if (!(await composer.inputValue()).trim()) await composer.fill('Warmer light overall.')
+    check(await until(async () => sendButton.isEnabled(), 20), 'Send stays disabled after the place is chosen')
+    await sendButton.click()
     check(await until(async () => (await threads()).length === before + 2), 'the comment on the whole scene was not posted')
     const whole = (await threads()).at(-1)
-    check(whole.anchor.page === 'scene' && !whole.anchor.ids?.length, `the thread sent without a press is not on the whole scene: ${JSON.stringify(whole.anchor)}`)
+    check(whole.anchor.page === 'scene' && !whole.anchor.ids?.length, `the thread placed on empty space is not on the whole scene: ${JSON.stringify(whole.anchor)}`)
     check(!(await visible(placeMode)), 'the place is still asked for after sending')
     const label = panelRow(whole.id).locator('.kui-comment-anchor-label')
     check(await until(async () => (await visible(label)) && (await label.textContent()).trim() === 'The whole scene', 20), 'the panel does not name the thread on the whole scene')

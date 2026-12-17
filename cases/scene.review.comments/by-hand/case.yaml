@@ -10,8 +10,8 @@ intent: >-
   the pin follows a move, a deleted cube leaves the thread marked as having lost its place and Undo
   brings it back; New comment comes from the panel, Mod+Alt+M, the menu on an object and on empty
   space (the whole scene, named so), and in edit mode is on the object being edited; with nothing
-  selected the field opens on the whole scene and asks for a place, a press on the cube puts it
-  there and Escape cancels; a thread on the whole scene is named so in the panel and, selected
+  selected the field opens without a place, says so and holds its Send, a press on the cube puts it
+  there, a press on empty space on the whole scene, and Escape cancels; a thread on the whole scene is named so in the panel and, selected
   there, outlines the viewport; a resolved thread has no pin until it is selected; after sending or
   Escape the next key goes to the scene; a person who may only comment selects the cube with a
   press and comments from its menu; a viewer opens a thread from its pin and has no New comment.

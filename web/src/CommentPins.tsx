@@ -13,10 +13,11 @@
  * - A thread on the whole scene has no pin: selected (in the panel), the viewport is outlined and
  *   says so.
  * - While a new comment is written its place stays marked: its objects outlined.
- * - New Comment with nothing selected asks for a place (`commentPlace`): a press on an object's
- *   surface selects it and puts the comment on it; a press on empty space leaves it on the whole
- *   scene, as the field says; Escape cancels it, and the new comment with it. The pointer is a
- *   crosshair and a hint says so.
+ * - New Comment with nothing selected opens the field without a place (it says so, and its Send is
+ *   held) and asks for one (`commentPlace`): a press on an object's surface selects it and puts the
+ *   comment on it; a press on empty space puts it on the whole scene, chosen; Escape cancels it,
+ *   and the new comment with it. The pointer is a crosshair and a hint says so. A comment is never
+ *   put where the person did not point (plan 5.2 D5, D9).
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { CommentMarker, useFrameComments, useKitEditor, type CommentAnchor } from '@kition/sdk/editor'
@@ -71,6 +72,43 @@ export const commentPlace = (() => {
   }
 })()
 
+/** The new thread's field in the comments panel and its Send button. */
+const NEW_THREAD = '[data-testid="scene-comments-panel-new-thread"]'
+const NEW_SEND = `${NEW_THREAD} [data-testid$="-composer-send"]`
+
+/**
+ * While the new thread's field has no place, its Send is held: disabled (again whenever the panel
+ * draws it enabled, as typing does), and Cmd/Ctrl+Enter in the field sends nothing. Once a place is
+ * chosen, Send is as the field's text says. The panel has no prop for this, so the kit holds the
+ * button itself.
+ */
+function useHoldSend(hold: boolean) {
+  useEffect(() => {
+    if (!hold) return undefined
+    const disable = () => {
+      const send = document.querySelector<HTMLButtonElement>(NEW_SEND)
+      if (send && !send.disabled) send.disabled = true
+    }
+    disable()
+    const watch = new MutationObserver(disable)
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] })
+    const keys = (event: KeyboardEvent) => {
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && event.target instanceof Element && event.target.closest(NEW_THREAD)) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }
+    window.addEventListener('keydown', keys, true)
+    return () => {
+      watch.disconnect()
+      window.removeEventListener('keydown', keys, true)
+      const send = document.querySelector<HTMLButtonElement>(NEW_SEND)
+      const field = document.querySelector<HTMLTextAreaElement>(`${NEW_THREAD} textarea`)
+      if (send) send.disabled = !field?.value.trim()
+    }
+  }, [hold])
+}
+
 /** The field of the panel's new thread, which takes the keyboard once its place is chosen. */
 const focusComposer = () =>
   window.setTimeout(() => document.querySelector<HTMLTextAreaElement>('[data-testid$="-comments-panel-composer-input"]')?.focus({ preventScroll: true }), 0)
@@ -89,6 +127,8 @@ export function CommentPins({ region, sceneLabel }: { region: RefObject<HTMLDivE
   const cancelNew = comments?.panelProps.onCancelNew
   // The new comment's field closed (sent or cancelled): a place still asked for is not any more.
   const writing = pending !== null
+  // A field without a place (no objects, not the scene): Send is held until a press gives one.
+  useHoldSend(writing && !pending.ids?.length && pending.page === undefined)
   const wasWriting = useRef(writing)
   useEffect(() => {
     if (wasWriting.current && !writing) {
@@ -182,7 +222,7 @@ export function CommentPins({ region, sceneLabel }: { region: RefObject<HTMLDivE
   }
   // A press while a place is asked for: the object under it (a small circle select at that pixel
   // of the engine's picture) becomes the selection and the new comment goes on it; on empty space
-  // the comment stays on the whole scene.
+  // the comment goes on the whole scene.
   const press = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!commentPlace.get()) return
     event.preventDefault()
@@ -193,10 +233,8 @@ export function CommentPins({ region, sceneLabel }: { region: RefObject<HTMLDivE
       .run('select.circle', { position: at, radius: 2, mode: 'set' })
       .then((answer) => {
         const objects = typeof answer === 'string' ? ((JSON.parse(answer) as { objects?: number[] }).objects ?? []) : []
-        if (objects.length) {
-          commentPlace.pick(objects)
-          comments.startNew()
-        }
+        commentPlace.pick(objects)
+        comments.startNew()
       })
       .catch(() => undefined)
       .finally(focusComposer)

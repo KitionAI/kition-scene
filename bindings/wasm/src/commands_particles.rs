@@ -161,7 +161,7 @@ fn settings_fields() -> Vec<(&'static str, Value)> {
         ("randomVelocity", s::quantity("Start speed in a random direction, m/s", "mPerSecond")),
         ("gravity", s::number("How strongly the scene's gravity pulls (1)")),
         ("drag", s::number("Air drag: the share of speed lost per second")),
-        ("timestep", s::quantity("Milliseconds simulated per frame (40)", "ms")),
+        ("timestep", s::quantity("Milliseconds simulated per frame, 1 to 10000 (40)", "ms")),
         ("colliders", s::objects("Objects particles bounce off (ids or names; an empty list for none)")),
         ("bounce", s::quantity("The share of speed kept on a bounce, 0 to 1 (0.5)", "ratio")),
         ("dieOnCollision", s::boolean("Particles die where they hit a collider")),
@@ -443,6 +443,9 @@ fn configure(scene: &Scene, system: &mut ParticleSystem, params: &Value) -> Resu
         for key in SETTINGS {
             if let Some(given) = params.get(*key).filter(|given| !given.is_null()) {
                 regrows |= REGROWS.contains(key) && fields.get(*key) != Some(given);
+                if let Some(current) = fields.get(*key) {
+                    params::shaped_as(key, given, current)?;
+                }
                 fields.insert((*key).to_string(), given.clone());
             }
         }
@@ -450,8 +453,22 @@ fn configure(scene: &Scene, system: &mut ParticleSystem, params: &Value) -> Resu
             fields.insert("name".into(), json!(name));
         }
     }
-    let groomed = std::mem::take(&mut system.groomed);
+    // A timestep is in milliseconds: one below 1 ms was meant in seconds.
+    if params::number(params, "timestep")?.is_some()
+        && let Some(timestep) = params.get("timestep").and_then(Value::as_f64)
+        && !(1.0..=10_000.0).contains(&timestep)
+    {
+        let hint = if timestep > 0.0 && timestep < 1.0 { format!("; {timestep} s is {} ms", (timestep * 1e6).round() / 1e3) } else { String::new() };
+        return Err(bad(format!("`timestep` got {timestep}: it is milliseconds simulated per frame, from 1 to 10000 (40){hint}")));
+    }
     let mut parsed: ParticleSystem = serde_json::from_value(value).map_err(|error| bad(format!("a setting is out of place: {error}")))?;
+    let stored = serde_json::to_value(&parsed).map_err(|error| error.to_string())?;
+    for key in SETTINGS {
+        if let Some(given) = params.get(*key).filter(|given| !given.is_null()) {
+            params::as_given(key, given, stored.get(*key))?;
+        }
+    }
+    let groomed = std::mem::take(&mut system.groomed);
     match params.get("colliders") {
         None | Some(Value::Null) => {}
         Some(Value::Array(items)) if items.is_empty() => parsed.colliders.clear(),

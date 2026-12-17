@@ -617,6 +617,11 @@ fn handle_type(name: &str) -> Result<HandleType, String> {
 }
 
 /// Splines from an agent's JSON: Bézier handles left out are automatic.
+/// A member's error named by its path (`splines[0].cyclic`).
+fn within(at: &str, error: &str) -> String {
+    error.replacen('`', &format!("`{at}."), 1)
+}
+
 fn parse_splines(value: &Value) -> Result<Vec<Spline>, String> {
     let items = value.as_array().ok_or_else(|| bad("`splines` is a list"))?;
     if items.len() > 1000 {
@@ -624,13 +629,33 @@ fn parse_splines(value: &Value) -> Result<Vec<Spline>, String> {
     }
     let mut out = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() {
-        let kind = item.get("kind").and_then(Value::as_str).unwrap_or("bezier");
-        let points = item.get("points").and_then(Value::as_array).ok_or_else(|| bad(format!("spline {index} has no points")))?;
+        let at = format!("splines[{index}]");
+        let members = item.as_object().ok_or_else(|| bad(format!("`{at}` got {item}: a spline is {{kind, points, cyclic?, ...}}")))?;
+        let kind = params::string(item, "kind").map_err(|error| within(&at, &error))?.unwrap_or("bezier");
+        let takes: &[&str] = match kind {
+            "bezier" => &["kind", "points", "cyclic", "resolution"],
+            "poly" => &["kind", "points", "cyclic"],
+            "nurbs" => &["kind", "points", "cyclic", "resolution", "order", "endpoint"],
+            other => return Err(bad(format!("`{at}.kind` got `{other}`: it is one of bezier, poly, nurbs"))),
+        };
+        if let Some(unknown) = members.keys().find(|key| !takes.contains(&key.as_str())) {
+            return Err(bad(format!("`{at}` has no member `{unknown}`: a {kind} spline's members are {}", takes.join(", "))));
+        }
+        let points = item.get("points").and_then(Value::as_array).ok_or_else(|| bad(format!("`{at}.points` is required: a list of points")))?;
         if points.is_empty() || points.len() > 100_000 {
             return Err(bad(format!("spline {index} needs between 1 and 100000 points")));
         }
-        let cyclic = item.get("cyclic").and_then(Value::as_bool).unwrap_or(false);
-        let resolution = params::integer(item, "resolution")?.unwrap_or(12);
+        let point_takes: &[&str] =
+            if kind == "bezier" { &["co", "left", "right", "leftKind", "rightKind", "radius", "tilt"] } else { &["co", "weight", "radius", "tilt"] };
+        for (number, point) in points.iter().enumerate() {
+            let at = format!("{at}.points[{number}]");
+            let members = point.as_object().ok_or_else(|| bad(format!("`{at}` got {point}: a point is {{co: [x, y, z], ...}}")))?;
+            if let Some(unknown) = members.keys().find(|key| !point_takes.contains(&key.as_str())) {
+                return Err(bad(format!("`{at}` has no member `{unknown}`: a {kind} spline's point has {}", point_takes.join(", "))));
+            }
+        }
+        let cyclic = params::boolean(item, "cyclic").map_err(|error| within(&at, &error))?.unwrap_or(false);
+        let resolution = params::integer(item, "resolution").map_err(|error| within(&at, &error))?.unwrap_or(12);
         let co = |point: &Value, key: &str| params::vec3(point, key);
         let spline = match kind {
             "bezier" => {
@@ -674,13 +699,13 @@ fn parse_splines(value: &Value) -> Result<Vec<Spline>, String> {
                     Spline::Nurbs {
                         points: list,
                         cyclic,
-                        order: params::integer(item, "order")?.unwrap_or(4),
-                        endpoint: item.get("endpoint").and_then(Value::as_bool).unwrap_or(true),
+                        order: params::integer(item, "order").map_err(|error| within(&at, &error))?.unwrap_or(4),
+                        endpoint: params::boolean(item, "endpoint").map_err(|error| within(&at, &error))?.unwrap_or(true),
                         resolution,
                     }
                 }
             }
-            other => return Err(bad(format!("spline {index}'s `kind` got `{other}`: it is one of bezier, poly, nurbs"))),
+            other => return Err(bad(format!("`{at}.kind` got `{other}`: it is one of bezier, poly, nurbs"))),
         };
         out.push(spline);
     }

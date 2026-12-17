@@ -24,6 +24,118 @@ pub fn number(params: &Value, key: &str) -> Result<Option<f32>, String> {
     }
 }
 
+/// A number parameter that must lie in `low..=high`, if present. A value outside is refused (never
+/// clamped): the message names the parameter, what it got, what it is (`what`, with its unit) and
+/// the range.
+pub fn number_in(params: &Value, key: &str, (low, high): (f32, f32), what: &str) -> Result<Option<f32>, String> {
+    match number(params, key)? {
+        Some(value) if !(low..=high).contains(&value) => {
+            Err(bad(format!("`{key}` got {}: it is {what}, from {low} to {high}", params.get(key).unwrap_or(&Value::Null))))
+        }
+        found => Ok(found),
+    }
+}
+
+/// A length in metres that must lie in `low..=high`, if present ([`number_in`]). A value that is
+/// too large but would be in the range as millimetres is refused with what it is in metres: a
+/// camera's lens or sensor was given in millimetres before it was stored in metres.
+pub fn metres_in(params: &Value, key: &str, (low, high): (f32, f32), what: &str) -> Result<Option<f32>, String> {
+    number_in(params, key, (low, high), what).map_err(|error| match number(params, key) {
+        Ok(Some(value)) if value > high && (low..=high).contains(&(value / 1000.0)) => {
+            format!("{error}; {value} mm is {} m", f64::from(value) / 1000.0)
+        }
+        _ => error,
+    })
+}
+
+/// Whether a setting came through parsing as it was given: `stored` is the parsed value written
+/// back. A member the stored form does not have, a list where it stores an object (or the other
+/// way round), or a value read as something else is refused with the setting's path (`axes`,
+/// `limits.lo`), what was received and the form it takes, before anything changes. A member the
+/// stored form leaves out when it has its default (`false`, `0`, `1`, empty) is not checked.
+pub fn as_given(path: &str, given: &Value, stored: Option<&Value>) -> Result<(), String> {
+    let Some(stored) = stored else {
+        return if left_out_when_default(given) { Ok(()) } else { Err(bad(format!("`{path}` got {given}: it is no setting this takes"))) };
+    };
+    match (given, stored) {
+        (Value::Object(members), Value::Object(kept)) => {
+            for (name, value) in members {
+                match kept.get(name) {
+                    None if !left_out_when_default(value) => {
+                        let names: Vec<String> = kept.keys().map(|key| format!("`{key}`")).collect();
+                        return Err(bad(format!("`{path}` has no member `{name}`: its members are {}", names.join(", "))));
+                    }
+                    found => as_given(&format!("{path}.{name}"), value, found)?,
+                }
+            }
+            Ok(())
+        }
+        (Value::Array(items), Value::Array(kept)) if items.len() == kept.len() => {
+            items.iter().zip(kept).enumerate().try_for_each(|(index, (item, kept))| as_given(&format!("{path}[{index}]"), item, Some(kept)))
+        }
+        (Value::Number(a), Value::Number(b)) => match (a.as_f64(), b.as_f64()) {
+            (Some(a), Some(b)) if (a - b).abs() <= 1e-6 * a.abs().max(1.0) => Ok(()),
+            _ => Err(bad(format!("`{path}` got {given}: it would be stored as {stored}"))),
+        },
+        (Value::Null, _) => Ok(()),
+        (a, b) if a == b => Ok(()),
+        (Value::Bool(_), Value::Bool(_)) | (Value::String(_), Value::String(_)) => {
+            Err(bad(format!("`{path}` got {given}: it would be stored as {stored}")))
+        }
+        _ => Err(bad(format!("`{path}` got {given}: it takes {}", form_of(stored)))),
+    }
+}
+
+/// Whether a setting has the shape of the value it replaces (`current`, as stored): the members
+/// an object has, an object where one is stored and not a list, the same kind of scalar. Checked
+/// before parsing, so a refusal names the member (`limits.lo`) rather than the parser's words.
+pub fn shaped_as(path: &str, given: &Value, current: &Value) -> Result<(), String> {
+    match (given, current) {
+        (Value::Object(members), Value::Object(kept)) => {
+            for (name, value) in members {
+                match kept.get(name) {
+                    Some(found) => shaped_as(&format!("{path}.{name}"), value, found)?,
+                    None if left_out_when_default(value) => {}
+                    None => {
+                        let names: Vec<String> = kept.keys().map(|key| format!("`{key}`")).collect();
+                        return Err(bad(format!("`{path}` has no member `{name}`: its members are {}", names.join(", "))));
+                    }
+                }
+            }
+            Ok(())
+        }
+        (Value::Array(_), Value::Object(_)) | (Value::Object(_), Value::Array(_)) => {
+            Err(bad(format!("`{path}` got {given}: it takes {}", form_of(current))))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Whether `value` is one a stored form leaves out as its default (`null`, `false`, `0`, `1`, an
+/// empty string, list or object).
+fn left_out_when_default(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Bool(flag) => !flag,
+        Value::Number(number) => number.as_f64().is_some_and(|n| n == 0.0 || n == 1.0),
+        Value::String(text) => text.is_empty(),
+        Value::Array(items) => items.is_empty(),
+        Value::Object(members) => members.is_empty(),
+    }
+}
+
+/// The form of a stored value, for a refusal: `{x, y, z}`, `a list of 3`, `a number`.
+fn form_of(stored: &Value) -> String {
+    match stored {
+        Value::Object(members) => format!("{{{}}}", members.keys().cloned().collect::<Vec<_>>().join(", ")),
+        Value::Array(items) => format!("a list of {}", items.len()),
+        Value::Number(_) => "a number".into(),
+        Value::Bool(_) => "true or false".into(),
+        Value::String(_) => "a string".into(),
+        Value::Null => "null".into(),
+    }
+}
+
 /// A required number parameter.
 pub fn need_number(params: &Value, key: &str) -> Result<f32, String> {
     number(params, key)?.ok_or_else(|| bad(format!("`{key}` is required")))

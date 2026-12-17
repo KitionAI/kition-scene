@@ -136,7 +136,9 @@ export. In this render, lifting a part from a surface softens its shadow.
 - `{"view": "camera"}` is the scene's active camera (`details.camera`; `object.setCamera` changes
   it); `{"camera": "object:<n>"}` looks through another camera. `front`, `back`, `left`, `right`,
   `top` and `bottom` look along an axis without perspective, `persp` from the front right, above;
-  each is framed to fit the visible meshes, or the object `id` names (`"object:<n>"`).
+  each is framed to fit the visible meshes, or the object `id` names (`"object:<n>"`). A
+  `scene_check` diagnostic's `target` (`{"objectId": "object:<n>"}`) previews as it is: it frames
+  that object, as `id` does.
 - `{"views": [...]}` draws 2 to 6 views in one picture.
 - `"time"`: seconds from the first frame; the frame showing then is drawn (the first frame
   without it).

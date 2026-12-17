@@ -1842,6 +1842,9 @@ pub(crate) fn find_modifier(doc: &SceneDocument, params: &Value) -> Result<(Id, 
     Ok((id, index))
 }
 
+/// What a camera's `lens` is, for a refusal.
+pub(crate) const LENS_IS: &str = "a focal length in metres (0.05 is a 50 mm lens)";
+
 /// The modifiers modifier.add makes.
 const MODIFIER_KINDS: &[&str] = &[
     "mirror",
@@ -1873,6 +1876,8 @@ const MODIFIER_KINDS: &[&str] = &[
 fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> Result<ModifierKind, String> {
     let mut value = serde_json::to_value(kind).map_err(|error| error.to_string())?;
     let tag = value.get("kind").cloned();
+    // The settings given, to check that each comes through as given.
+    let mut inserted: Vec<(String, Value)> = Vec::new();
     let other_object =
         matches!(kind, ModifierKind::Boolean { .. } | ModifierKind::Shrinkwrap { .. } | ModifierKind::Lattice { .. } | ModifierKind::Armature { .. });
     if let (Some(fields), Some(given)) = (value.as_object_mut(), params.as_object()) {
@@ -1890,7 +1895,17 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
             known.extend(["preserveVolume", "vertexGroups", "envelopes", "vertexGroup", "invertVertexGroup", "multiModifier"].map(String::from));
         }
         for (key, setting) in given {
-            if key == "kind" || key == "object" || key == "operand" || !known.contains(key) {
+            if key == "kind" || key == "object" || key == "operand" {
+                continue;
+            }
+            if !known.contains(key) {
+                // A setting of another kind of modifier is refused, never dropped.
+                if modifier_settings().iter().any(|(name, _)| name == key) && !setting.is_null() {
+                    let kind_name = tag.as_ref().and_then(Value::as_str).unwrap_or("this");
+                    let mut takes: Vec<String> = known.iter().filter(|name| *name != "kind").map(|name| format!("`{name}`")).collect();
+                    takes.sort();
+                    return Err(bad(format!("`{key}` is no setting of a {kind_name} modifier: it takes {}", takes.join(", "))));
+                }
                 continue;
             }
             let setting = if key == "image"
@@ -1900,6 +1915,12 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
             } else {
                 setting.clone()
             };
+            if !matches!(key.as_str(), "image" | "group" | "inputs") {
+                if let Some(current) = fields.get(key) {
+                    params::shaped_as(key, &setting, current)?;
+                }
+                inserted.push((key.clone(), setting.clone()));
+            }
             fields.insert(key.clone(), setting);
         }
         if other_object && let Some(operand) = given.get("operand").filter(|value| !value.is_null()) {
@@ -1933,6 +1954,10 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
         }
     }
     let kind: ModifierKind = serde_json::from_value(value).map_err(bad)?;
+    let stored = serde_json::to_value(&kind).map_err(|error| error.to_string())?;
+    for (key, setting) in &inserted {
+        params::as_given(key, setting, stored.get(key))?;
+    }
     kind.check().map_err(|error| error.to_string())?;
     Ok(kind)
 }
@@ -2269,11 +2294,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
         }
         "object.addCamera" => {
             let mut camera = Camera::default();
-            if let Some(lens) = params::number(params, "lens")? {
-                let (low, high) = kition_scene_model::scene::LENS_RANGE;
-                if !(low..=high).contains(&lens) {
-                    return Err(bad(format!("`lens` must be between {low} and {high} m (0.05 is a 50 mm lens)")));
-                }
+            if let Some(lens) = params::metres_in(params, "lens", kition_scene_model::scene::LENS_RANGE, LENS_IS)? {
                 camera.lens = lens;
             }
             let value = add_object(doc, "Camera", ObjectData::Camera(camera), params)?;
@@ -2970,13 +2991,12 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
         }
         "camera.set" => {
             let id = one(doc, params, "object")?;
-            let lens = params::number(params, "lens")?;
-            let sensor = params::number(params, "sensor")?;
-            let sensor_height = params::number(params, "sensorHeight")?;
-            let (low, high) = kition_scene_model::scene::SENSOR_RANGE;
-            if sensor_height.is_some_and(|height| !(low..=high).contains(&height)) {
-                return Err(bad(format!("`sensorHeight` must be between {low} and {high} m (0.024 is 24 mm)")));
-            }
+            // Out of range is refused, never clamped: the answer would say the camera took a lens
+            // it did not.
+            let lens = params::metres_in(params, "lens", kition_scene_model::scene::LENS_RANGE, LENS_IS)?;
+            let sensor_range = kition_scene_model::scene::SENSOR_RANGE;
+            let sensor = params::metres_in(params, "sensor", sensor_range, "a sensor width in metres (0.036 is 36 mm)")?;
+            let sensor_height = params::metres_in(params, "sensorHeight", sensor_range, "a sensor height in metres (0.024 is 24 mm)")?;
             let sensor_fit = params
                 .get("sensorFit")
                 .map(|value| {
@@ -2984,10 +3004,10 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                         .map_err(|_| bad("`sensorFit` must be auto, horizontal, or vertical"))
                 })
                 .transpose()?;
-            let clip_start = params::number(params, "clipStart")?;
-            let clip_end = params::number(params, "clipEnd")?;
+            let clip_start = params::number_in(params, "clipStart", (1e-4, 1e9), "the nearest distance drawn, in metres")?;
+            let clip_end = params::number_in(params, "clipEnd", (1e-4, 1e9), "the farthest distance drawn, in metres")?;
             let orthographic = params::boolean(params, "orthographic")?;
-            let ortho_scale = params::number(params, "orthoScale")?;
+            let ortho_scale = params::number_in(params, "orthoScale", (1e-3, 1e9), "the span along the fitted frame dimension, in metres")?;
             let dof = match params.get("dof") {
                 None => &Value::Null,
                 Some(dof @ Value::Object(members)) => {
@@ -3002,11 +3022,11 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             // An error names the member by its path (`dof.fStop`).
             let member = |error: String| error.replacen('`', "`dof.", 1);
             let depth_of_field = params::boolean(dof, "enabled").map_err(member)?;
-            let f_stop = params::number(dof, "fStop").map_err(member)?;
-            let focus_distance = params::number(dof, "focusDistance").map_err(member)?;
+            let f_stop = params::number_in(dof, "fStop", (0.01, 1000.0), "an f-number").map_err(member)?;
+            let focus_distance = params::number_in(dof, "focusDistance", (1e-3, 1e6), "a distance in metres").map_err(member)?;
             let blades = params::integer(dof, "blades").map_err(member)?;
             let blade_rotation = params::number(dof, "rotation").map_err(member)?;
-            let ratio = params::number(dof, "ratio").map_err(member)?;
+            let ratio = params::number_in(dof, "ratio", (0.01, 100.0), "the opening's height over its width").map_err(member)?;
             if blades.is_some_and(|blades| blades == 1 || blades == 2 || blades > kition_scene_model::scene::MAX_BLADES) {
                 return Err(bad(format!("`dof.blades` is 0 (round) or 3 to {}", kition_scene_model::scene::MAX_BLADES)));
             }
@@ -3020,11 +3040,15 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             }
             let object = doc.scene.object_mut(id).map_err(|error| error.to_string())?;
             let ObjectData::Camera(camera) = &mut object.data else { return Err(bad(format!("{} is not a camera", object.name))) };
+            let nearest = clip_start.unwrap_or(camera.clip_start);
+            if let Some(end) = clip_end.filter(|end| *end < nearest * 2.0) {
+                return Err(bad(format!("`clipEnd` got {end}: it is at least twice `clipStart` ({nearest} m), so at least {} m", nearest * 2.0)));
+            }
             if let Some(lens) = lens {
-                camera.lens = lens.clamp(kition_scene_model::scene::LENS_RANGE.0, kition_scene_model::scene::LENS_RANGE.1);
+                camera.lens = lens;
             }
             if let Some(sensor) = sensor {
-                camera.sensor = sensor.clamp(low, high);
+                camera.sensor = sensor;
             }
             if let Some(height) = sensor_height {
                 camera.sensor_height = height;
@@ -3033,25 +3057,25 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 camera.sensor_fit = fit;
             }
             if let Some(start) = clip_start {
-                camera.clip_start = start.max(1e-4);
+                camera.clip_start = start;
             }
             if let Some(end) = clip_end {
-                camera.clip_end = end.max(camera.clip_start * 2.0);
+                camera.clip_end = end;
             }
             if let Some(orthographic) = orthographic {
                 camera.orthographic = orthographic;
             }
             if let Some(scale) = ortho_scale {
-                camera.ortho_scale = scale.max(1e-3);
+                camera.ortho_scale = scale;
             }
             if let Some(on) = depth_of_field {
                 camera.dof.enabled = on;
             }
             if let Some(f_stop) = f_stop {
-                camera.dof.f_stop = f_stop.clamp(0.01, 1000.0);
+                camera.dof.f_stop = f_stop;
             }
             if let Some(distance) = focus_distance {
-                camera.dof.focus_distance = distance.clamp(1e-3, 1e6);
+                camera.dof.focus_distance = distance;
             }
             if let Some(focus) = focus_object {
                 camera.dof.focus_object = focus;
@@ -3063,7 +3087,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 camera.dof.rotation = rotation.rem_euclid(360.0);
             }
             if let Some(ratio) = ratio {
-                camera.dof.ratio = ratio.clamp(0.01, 100.0);
+                camera.dof.ratio = ratio;
             }
             Ok(json!({ "object": id }))
         }

@@ -27,7 +27,7 @@ use crate::SceneDocument;
 pub const RENDER: &str = "file.render";
 
 /// What the command does, for the catalogue.
-pub const DESCRIPTION: &str = "Renders a preview of the scene as a PNG without changing anything: from `target.view` (`camera`, the scene's active camera; `front`, `back`, `left`, `right`, `top`, `bottom` or `persp`, framed to fit the scene or the object `target.id`, \"object:<n>\") or `target.camera` (another camera, by its id \"object:<n>\"), at `target.time` (seconds from the first frame; the frame showing then; the first frame without it), in `target.pass` (`color`, `id` with a legend of object colours, `depth` or `wireframe`). `target.views` (2 to 6) draws one labelled sheet of views; `target.range` {start, duration} (seconds) with `target.frames` (2 to 12) one labelled sheet of times from one view. Without a target it answers four views (the camera or `persp`, then front, right and top). It never reads or moves the viewport, the current frame, the mode or the selection.";
+pub const DESCRIPTION: &str = "Renders a preview of the scene as a PNG without changing anything: from `target.view` (`camera`, the scene's active camera; `front`, `back`, `left`, `right`, `top`, `bottom` or `persp`, framed to fit the scene or the object `target.id`, \"object:<n>\"; a scene_check target `{objectId}` as given frames its object the same way) or `target.camera` (another camera, by its id \"object:<n>\"), at `target.time` (seconds from the first frame; the frame showing then; the first frame without it), in `target.pass` (`color`, `id` with a legend of object colours, `depth` or `wireframe`). `target.views` (2 to 6) draws one labelled sheet of views; `target.range` {start, duration} (seconds) with `target.frames` (2 to 12) one labelled sheet of times from one view. Without a target it answers four views (the camera or `persp`, then front, right and top). It never reads or moves the viewport, the current frame, the mode or the selection.";
 
 /// The largest `scale` (picture pixels per render pixel), and `maxSize`'s range and default.
 const MAX_SCALE: f64 = 2.0;
@@ -56,7 +56,7 @@ const VIEWS: [&str; 8] = ["camera", "front", "back", "left", "right", "top", "bo
 /// The passes `target.pass` takes.
 const PASSES: [&str; 4] = ["color", "id", "depth", "wireframe"];
 /// The keys `target` takes.
-const KEYS: [&str; 8] = ["view", "views", "camera", "id", "time", "range", "frames", "pass"];
+const KEYS: [&str; 9] = ["view", "views", "camera", "id", "objectId", "time", "range", "frames", "pass"];
 
 /// The command as the catalogue lists it.
 pub fn command() -> KitCommand {
@@ -67,7 +67,7 @@ pub fn command() -> KitCommand {
         menu: None,
         shortcut: None,
         params: Some(
-            "{target?: {view?: camera|front|back|left|right|top|bottom|persp, views?: [2-6 views or {camera}], camera?: \"object:<n>\", id?: \"object:<n>\", time?: seconds, range?: {start, duration} seconds, frames?: 2-12, pass?: color|id|depth|wireframe}, scale?: >0-2 (default 1), maxSize?: 16-4096 (default 1024)} → {png (base64), mimeType, width, height, scale, frames: [{time, frame, label, view, camera?}], columns, rows, legend?: [{id, name, color}]}".to_owned(),
+            "{target?: {view?: camera|front|back|left|right|top|bottom|persp, views?: [2-6 views or {camera}], camera?: \"object:<n>\", id?: \"object:<n>\", objectId?: \"object:<n>\" (a scene_check target), time?: seconds, range?: {start, duration} seconds, frames?: 2-12, pass?: color|id|depth|wireframe}, scale?: >0-2 (default 1), maxSize?: 16-4096 (default 1024)} → {png (base64), mimeType, width, height, scale, frames: [{time, frame, label, view, camera?}], columns, rows, legend?: [{id, name, color}]}".to_owned(),
         ),
         schema: Some(json!({
             "target": {
@@ -79,6 +79,7 @@ pub fn command() -> KitCommand {
                     "views": { "type": "array", "items": { "type": "json" }, "description": "2 to 6 views for one sheet, each a view name or {\"camera\": id or name}; each cell is labelled with its view." },
                     "camera": { "oneOf": [{ "type": "integer" }, { "type": "string" }], "description": "A camera object's id or name, to look through it instead of the scene's active camera. Not with `view`." },
                     "id": { "oneOf": [{ "type": "integer" }, { "type": "string" }], "description": "The object a named view frames instead of the whole scene, by its id \"object:<n>\" as scene_inspect reads it. Not with the camera's view: a camera's framing is its own." },
+                    "objectId": { "type": "string", "description": "The object a scene_check diagnostic's `target` names (\"object:<n>\"), as the check gives it: the same as `id`. Not with `id`." },
                     "time": { "type": "number", "description": "Seconds from the first frame of the animation (the scene's start frame at 0 s, at its fps), from 0 to before its end. The frame that starts at or before that time is drawn. 0 when left out." },
                     "range": { "type": "object", "additionalProperties": false, "properties": { "start": { "type": "number", "required": true, "description": "Seconds from the first frame, 0 or more." }, "duration": { "type": "number", "required": true, "description": "Seconds, above 0." } }, "description": "{start, duration}: a span in seconds from the first frame, within the animation. A sheet of `frames` frames spread evenly from `start` to `start + duration`, both included, each labelled with its time and frame. Not with `views` or `time`." },
                     "frames": { "type": "integer", "description": "How many frames the sheet of `range` shows, 2 to 12 (default 6)." },
@@ -278,7 +279,7 @@ fn request(scene: &Scene, params: &Value, agent: bool) -> Result<Request, String
     // An agent names a camera or an object by its typed id.
     if agent {
         let mut named: Vec<(String, &Value)> = Vec::new();
-        for key in ["camera", "id"] {
+        for key in ["camera", "id", "objectId"] {
             if let Some(value) = target.get(key) {
                 named.push((format!("/target/{key}"), value));
             }
@@ -303,19 +304,26 @@ fn request(scene: &Scene, params: &Value, agent: bool) -> Result<Request, String
         return Err(wrong(
             &format!("/target/{key}"),
             format!("this kit shows a 3D scene and takes no `target.{key}`: it takes {}", KEYS.map(|key| format!("`{key}`")).join(", ")),
-            "view, views, camera, id, time, range, frames or pass",
+            "view, views, camera, id, objectId, time, range, frames or pass",
         ));
     }
     let given = |key: &str| target.get(key).filter(|value| !value.is_null());
     let timeline = Timeline::of(scene);
-    // Which object a named view frames.
-    let fit_path = "/target/id";
-    let fit = match given("id") {
+    // Which object a named view frames: `id`, or `objectId` as a scene_check target names it.
+    if given("id").is_some() && given("objectId").is_some() {
+        return Err(wrong(
+            "/target/objectId",
+            "`objectId` (a scene_check target) and `id` both name the object to frame: give one".to_owned(),
+            "id or objectId",
+        ));
+    }
+    let (fit_path, fit_name) = if given("objectId").is_some() { ("/target/objectId", "target.objectId") } else { ("/target/id", "target.id") };
+    let fit = match given("id").or_else(|| given("objectId")) {
         None => None,
         Some(Value::String(text)) if text.contains(':') && !text.starts_with("object:") => {
             return Err(wrong(
                 fit_path,
-                format!("`target.id` is {text:?}: this kit frames objects, by their id \"object:<n>\" as scene_inspect reads it"),
+                format!("`{fit_name}` is {text:?}: this kit frames objects, by their id \"object:<n>\" as scene_inspect reads it"),
                 "\"object:<n>\"",
             ));
         }
@@ -325,7 +333,7 @@ fn request(scene: &Scene, params: &Value, agent: bool) -> Result<Request, String
                 let listed: Vec<String> = scene.objects.iter().take(20).map(|object| format!("object:{} \"{}\"", object.id, object.name)).collect();
                 return Err(wrong(
                     fit_path,
-                    format!("`target.id` is {value}, which names no object: the scene's objects are {}", listed.join(", ")),
+                    format!("`{fit_name}` is {value}, which names no object: the scene's objects are {}", listed.join(", ")),
                     "an object's id",
                 ));
             }

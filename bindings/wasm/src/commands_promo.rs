@@ -732,11 +732,7 @@ fn camera_move(doc: &mut SceneDocument, params: &Value) -> Result<Value, String>
     let ObjectData::Camera(lens_now) = &object.data else { return Err(bad(format!("{} is not a camera", object.name))) };
     let lens_from = lens_now.lens;
     let clip = lens_now.clip_start;
-    let lens_to = match params::number(params, "lens")? {
-        Some(lens) if (kition_scene_model::scene::LENS_RANGE.0..=kition_scene_model::scene::LENS_RANGE.1).contains(&lens) => Some(lens),
-        Some(_) => return Err(bad("`lens` must be between 0.001 and 5 m (0.05 is a 50 mm lens)")),
-        None => None,
-    };
+    let lens_to = params::metres_in(params, "lens", kition_scene_model::scene::LENS_RANGE, crate::commands::LENS_IS)?;
     let rotation_now = object.rotation;
     let world = evaluated.world_matrix(camera).map_err(|error| error.to_string())?;
     // The parent's frame at `start` (never the camera's own constraints).

@@ -457,3 +457,48 @@ fn every_wrong_target_is_a_typed_refusal_that_says_what_to_do() {
     let (message, _) = refused(&mut doc, json!({ "target": { "camera": "Side" } }));
     assert!(message.contains("no cameras"), "{message}");
 }
+
+/// A `scene_check` diagnostic's `target` (`{objectId: "object:<n>"}`), given to `file.render` as
+/// the check answers it, draws what it names: the same picture as that object's `id`.
+#[test]
+fn a_checks_target_draws_what_it_names() {
+    let repo = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let mut drawn = 0;
+    for entry in std::fs::read_dir(repo.join("conformance")).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if !name.starts_with("check-") || !name.ends_with(".kscene") {
+            continue;
+        }
+        let mut doc = SceneDocument::open(&name, &std::fs::read(&path).unwrap()).unwrap();
+        for diagnostic in doc.check() {
+            let target = serde_json::to_value(&diagnostic.target).unwrap();
+            if target.as_object().is_none_or(serde_json::Map::is_empty) {
+                continue;
+            }
+            let call = json!({ "target": target, "maxSize": 128 });
+            let by_target = render(&mut doc, call.clone());
+            let by_id = render(&mut doc, json!({ "target": { "id": target["objectId"] }, "maxSize": 128 }));
+            assert_eq!(by_target["png"], by_id["png"], "{name} {}: {call} draws what its id draws", diagnostic.code);
+            drawn += 1;
+        }
+    }
+    assert!(drawn >= 5, "the fixtures report objects ({drawn})");
+}
+
+/// `objectId` that names nothing drawable, or given with `id`, is refused at `target.objectId`.
+#[test]
+fn an_object_id_that_names_no_object_is_refused() {
+    let mut doc = scene();
+    for (target, hint) in [
+        (json!({ "objectId": "object:999" }), "\"Cube\""),
+        (json!({ "objectId": "material:3" }), "object:"),
+        (json!({ "objectId": "object:2", "id": "object:2" }), "give one"),
+    ] {
+        let (message, pointer) = refused(&mut doc, json!({ "target": target }));
+        assert_eq!(pointer, "/target/objectId", "{target}: {message}");
+        assert!(message.contains(hint), "{target}: the message does not say {hint:?}: {message}");
+    }
+    let schema = doc.commands().into_iter().find(|command| command.id == "file.render").unwrap().schema.unwrap();
+    assert!(schema["target"]["properties"].get("objectId").is_some(), "the render command declares objectId");
+}

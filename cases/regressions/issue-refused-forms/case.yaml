@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-refused-forms
+feature: scene.agent.recover
+intent: >-
+  A command never answers OK for something it did not do. A camera's lens or sensor out of its
+  range in metres is refused (50 says it is 0.05 m as millimetres), not clamped to 5 m; a
+  particle timestep below 1 ms is refused as seconds (0.04 s is 40 ms); the camera's other ranges
+  are refused, not clamped; a modifier setting in another form than the stored one (a list for
+  {x, y, z} or {min, max}), with a member it does not have, or of another kind of modifier is
+  refused; a spline or point member curve.set does not take, or a value of the wrong type, is
+  refused. Each refusal names the parameter's path and changes nothing.
+layer: gate
+dimension: robustness
+source:
+  kind: probe
+  from: audit of parameters taken silently (camera.set lens 50 stored as 5 m; particle.set timestep 0.04 taken as 0.04 ms)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: refused_forms }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-16"

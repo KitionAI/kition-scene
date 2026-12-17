@@ -967,6 +967,11 @@ fn set_key(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
             let [r, g, b, a] = read(params, "value")?.ok_or_else(|| bad("`value` is a colour"))?;
             if property == Property::Color { vec![r, g, b] } else { vec![r, g, b, a] }
         }
+        // A lens key out of range is refused, not clamped when the animation plays.
+        Property::Lens => vec![
+            params::metres_in(params, "value", kition_scene_model::scene::LENS_RANGE, crate::commands::LENS_IS)?
+                .ok_or_else(|| bad("`value` is required"))?,
+        ],
         _ => vec![params::need_number(params, "value")?],
     };
     // Whether the target has the property at all (a cube has no power).

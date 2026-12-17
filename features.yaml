@@ -203,7 +203,7 @@ features:
     priority: P0
     status: has
     requirements: [AX13]
-    cases: [scene.agent.recover/inside-out, regressions/issue-unknown-params, regressions/issue-required-points]
+    cases: [scene.agent.recover/inside-out, regressions/issue-unknown-params, regressions/issue-required-points, regressions/issue-refused-forms]
     since: "2026-11-17"
   - id: scene.agent.conversation
     title: An agent builds a modifier stack over a conversation
@@ -220,7 +220,7 @@ features:
     status: has
     commands: [file.render]
     paths: [bindings/wasm/src/render.rs, crates/render/raster/src/label.rs, crates/render/raster/src/view.rs, bindings/headless/src/main.rs, kit.json, agent/guide.md]
-    cases: [scene.agent.preview/explicit-view, scene.agent.preview/headless-agent-view]
+    cases: [scene.agent.preview/explicit-view, scene.agent.preview/headless-agent-view, regressions/issue-check-target-preview]
     since: "2026-11-17"
   - id: scene.agent.context
     title: An agent's call names the objects, time and mesh elements it acts on, and leaves the editor's selection, active object, mode, current frame and viewport as they were

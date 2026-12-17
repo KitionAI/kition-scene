@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-check-target-preview
+feature: scene.agent.preview
+intent: >-
+  A diagnostic's target, given to file.render as scene_check answers it ({objectId: "object:<n>"}),
+  draws the object it names, the same picture as that object's id; an objectId that names no
+  object, or given together with id, is refused at target.objectId.
+layer: gate
+dimension: ai
+source:
+  kind: issue
+  from: scene_inspect with preview true refused a scene_check target (the SDK refused the undeclared objectId)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: agent_render, filter: a_checks_target_draws_what_it_names }
+  - cargo-test: { package: kition-scene-kit, test: agent_render, filter: an_object_id_that_names_no_object_is_refused }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-16"

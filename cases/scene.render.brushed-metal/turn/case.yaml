@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.brushed-metal/turn
+feature: scene.render.brushed-metal
+intent: >-
+  A single light makes a directional highlight on a brushed plate in both camera
+  renderers. A quarter turn exchanges the wide and narrow directions. Reversing
+  the tangent preserves them. An unbrushed plate stays symmetric.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/trace/tests/brushed.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, test: brushed }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-16"

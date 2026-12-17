@@ -4,7 +4,7 @@
 //! perpendicular to the half vector. The determinant compensates the peak as
 //! the lobe spreads. This is a smooth approximation, not a hard-edged reflection.
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use kition_scene_model::LightKind;
 
 #[derive(Clone, Copy)]
@@ -43,12 +43,18 @@ impl Emitter {
         }
     }
 
-    pub(super) fn gloss(self, normal: Vec3, directions: Vec3, distance_squared: f32, power: f32) -> f32 {
+    pub(super) fn gloss(self, normal: Vec3, directions: Vec3, distance_squared: f32, power: f32, axes: Option<(Vec3, f32)>) -> f32 {
         let half = directions.normalize_or_zero();
         let alignment = normal.dot(half).max(0.0);
         let normalization = 8.0 * std::f32::consts::PI;
         let projected = distance_squared * directions.length_squared();
-        if matches!(self, Self::Centre) || power <= 0.0 || !projected.is_finite() || projected <= 1e-12 {
+        if power <= 0.0 || !projected.is_finite() || projected <= 1e-12 {
+            return alignment.powf(power) * (power + 8.0) / normalization;
+        }
+        if let Some((wide, aspect)) = axes {
+            return self.brushed(normal, half, wide, aspect, power, projected);
+        }
+        if matches!(self, Self::Centre) {
             return alignment.powf(power) * (power + 8.0) / normalization;
         }
         let (exponent, gain) = match self {
@@ -62,10 +68,7 @@ impl Emitter {
             Self::Rectangle { u, v } => {
                 // A uniform interval [-u,u] has variance u² / 3. Bound each
                 // projected axis near the lamp before forming the covariance.
-                let project = |axis: Vec3| {
-                    let tangent = axis - half * axis.dot(half);
-                    tangent * (power / (3.0 * projected.max(tangent.length_squared()))).sqrt()
-                };
+                let project = |axis: Vec3| project_axis(axis, half, power, projected);
                 let a = project(u);
                 let b = project(v);
                 // det(I + aaᵀ + bbᵀ) on the two-dimensional tangent plane.
@@ -80,4 +83,49 @@ impl Emitter {
         let response = alignment.min(1.0).powf(exponent) * (power + 8.0) * gain / normalization;
         if response.is_finite() { response } else { 0.0 }
     }
+
+    /// Start with an ellipse of unit determinant in the material frame. Add
+    /// the projected lamp covariance there so turning either one turns the
+    /// highlight. The inverse covariance sets falloff and its determinant
+    /// compensates the peak, as for a round lobe.
+    fn brushed(self, normal: Vec3, half: Vec3, wide: Vec3, aspect: f32, power: f32, projected: f32) -> f32 {
+        let cosine = normal.dot(half).min(1.0);
+        if cosine <= 0.0 {
+            return 0.0;
+        }
+        let narrow = normal.cross(wide);
+        let b = aspect * aspect;
+        let (mut xx, mut yy, mut xy) = (b.recip(), b, 0.0);
+        match self {
+            Self::Centre => {}
+            Self::Sphere { radius } => {
+                let spread = power * (radius * radius / projected).min(1.0) * 0.25;
+                xx += spread;
+                yy += spread;
+            }
+            Self::Rectangle { u, v } => {
+                // Rotate the axes from the normal to the half vector by the
+                // shortest arc. This remains defined at the highlight centre.
+                let rotate = |t: Vec3| t - (normal + half) * (t.dot(half) / (1.0 + cosine));
+                let (x, y) = (rotate(wide), rotate(narrow));
+                for edge in [u, v] {
+                    let axis = project_axis(edge, half, power, projected);
+                    let (a, b) = (axis.dot(x), axis.dot(y));
+                    xx += a * a;
+                    yy += b * b;
+                    xy += a * b;
+                }
+            }
+        }
+        let det = (xx * yy - xy * xy).max(1.0);
+        let d = Vec2::new(half.dot(wide), half.dot(narrow)).normalize_or_zero();
+        let exponent = power * (yy * d.x * d.x + xx * d.y * d.y - 2.0 * xy * d.x * d.y).max(0.0) / det;
+        let response = cosine.powf(exponent) * (power + 8.0) / (8.0 * std::f32::consts::PI * det.sqrt());
+        if response.is_finite() { response } else { 0.0 }
+    }
+}
+
+fn project_axis(axis: Vec3, half: Vec3, power: f32, projected: f32) -> Vec3 {
+    let tangent = axis - half * axis.dot(half);
+    tangent * (power / (3.0 * projected.max(tangent.length_squared()))).sqrt()
 }

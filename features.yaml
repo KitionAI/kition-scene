@@ -1,6 +1,6 @@
 format: 1
 kit: scene
-updated: "2026-12-15"
+updated: "2026-12-16"
 gate_budget_s: 600
 protected:
   - crates/engine/physics/tests/fixtures/effector-weights-reference.json
@@ -22,6 +22,16 @@ protected:
   - crates/engine/model/tests/fixtures/nla-groups-move-reference.json
   - crates/formats/usd/tests/fixtures/usdc/**
 features:
+  - id: scene.render.brushed-metal
+    title: Directional highlights on metal with a Principled or Glossy surface
+    dimension: [function, fidelity]
+    priority: P1
+    status: partial
+    commands: [node.newGroup, node.setValue, material.set, render.image]
+    paths: [crates/engine/shader/src/**, crates/render/raster/src/**, crates/render/trace/src/**]
+    cases: [scene.render.brushed-metal/turn, scene.render.brushed-metal/sampling]
+    gap: Fast rendering uses constant direction controls for direct lights only. Mixed lobes and glass use isotropic roughness.
+    since: "2026-12-16"
   - id: scene.export.movie
     title: Export a camera animation with timed recordings through the editor and the host
     dimension: [function, ai]

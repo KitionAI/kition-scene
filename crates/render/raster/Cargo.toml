@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 kition-scene-model = { workspace = true }
+kition-scene-shader = { workspace = true }
 glam = { workspace = true }
 serde = { workspace = true }
 

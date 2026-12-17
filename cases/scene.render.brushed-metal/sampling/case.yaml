@@ -1,0 +1,20 @@
+format: 1
+id: scene.render.brushed-metal/sampling
+feature: scene.render.brushed-metal
+intent: >-
+  The visible-normal sampler draws reflected directions at the density used
+  by the path tracer, including at oblique angles. UV and object-space
+  tangents follow the part, and degenerate directions stay finite.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/trace/src/bsdf.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, filter: brushed }
+  - cargo-test: { package: kition-scene-shader, filter: brushed }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-16"

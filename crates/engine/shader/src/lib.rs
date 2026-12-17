@@ -1,12 +1,13 @@
 //! The Scene kit's shader nodes: a material's shader group (`Tree::Shader`) compiled once into a
 //! [`Program`] and evaluated at surface points into a [`Closure`] (the lobes a renderer scatters
-//! light with, the light the surface sends out, and what it lets through). The path tracer draws
-//! closures as they are; the fast renderer, the GPU viewport, and exports draw the one principled
-//! surface that stands for them ([`Closure::flatten`]), per pixel or baked into images.
+//! light with, the light the surface sends out, and what it lets through). The tracer evaluates the group at the hit and
+//! draws a single representative surface ([`Closure::flatten`]). The software rasterizer
+//! can read constant direction settings without running the graph at every sample.
 //!
 //! The nodes' outputs are checked by the tests of each module and by the renderers' reference
 //! tests.
 
+mod brush;
 pub mod closure;
 pub mod noise;
 pub mod program;
@@ -15,6 +16,7 @@ pub mod voronoi;
 
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 
+pub use brush::Brush;
 pub use closure::{Closure, Flat, Lobe, Phase, Principled, VolumeLobe};
 pub use program::Program;
 pub use textures::{Picture, Pictures};

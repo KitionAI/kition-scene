@@ -14,6 +14,34 @@ using an angular width proportional to squared roughness. The environment
 for diffuse light, the material viewport and tracing keep their own sampling.
 For multiple bounces or reflections in glass, trace the shot.
 
+## Brushed metal
+
+Connect one Principled BSDF or Glossy BSDF to the Surface of the active
+Material Output. Keep the material colour, metal and roughness settings
+and their node values in sync when comparing Fast and Trace.
+
+- On Principled, start with Metallic 1, Roughness 0.25 and Anisotropic 0.8.
+  Anisotropic Rotation is a fraction of a turn. Changing it from 0 to 0.25
+  swaps the long and short axes of the highlight.
+- Glossy uses Anisotropy and Rotation. A negative amount swaps the axes.
+  Zero on either node restores a round material response.
+- Leave Tangent at zero to follow the texture's U direction. Without UVs
+  it follows a circle around the object's local Z axis. Set Tangent to a
+  world direction to override it. A direction perpendicular to the surface
+  has no usable projection and gives a round response.
+
+Fast camera rendering and the software material viewport read constant
+direction settings from the BSDF directly connected to Surface. They spread
+direct highlights according to the material and lamp shape. The base colour,
+textures and roughness still come from the material. World and nearby
+reflections keep their circular filter. Linked direction controls need Trace.
+
+Trace evaluates the shader and uses different GGX slope widths along the two
+axes for reflection, masking and visible-normal sampling. Their product is
+preserved and the wider slope is capped at one. The multiple-scattering
+estimate uses the original roughness. Glass and blends of several lobes
+keep a round response.
+
 ## Nearby objects
 
 Polished metals in fast camera renders also reflect nearby opaque surfaces.

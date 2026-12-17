@@ -167,7 +167,7 @@ impl MaterialData {
 struct Shading {
     normals: [Vec3; 3],
     uvs: Option<[Vec2; 3]>,
-    /// World tangents with the bitangent sign in `w`, when the material has a normal map.
+    /// World tangents with the bitangent sign in `w`, for normal maps and surface shaders.
     tangents: Option<[Vec4; 3]>,
     /// The triangle's outward normal (its winding's side).
     geometric: Vec3,
@@ -972,7 +972,7 @@ fn compile(
             materials.push(data);
             u32::try_from(materials.len() - 1).unwrap_or(0)
         });
-        let wants_tangents = materials.get(slot as usize).is_some_and(|material| material.normal_texture.is_some());
+        let wants_tangents = materials.get(slot as usize).is_some_and(|material| material.normal_texture.is_some() || material.program.is_some());
         let turn = Mat3::from_mat4(world);
         let mirrored = world.determinant() < 0.0;
         let posed = pose(&prepared, world);
@@ -1133,6 +1133,7 @@ struct SurfaceHit {
     geometric: Vec3,
     shading: Vec3,
     layered: Layered,
+    wide: Option<Vec3>,
     emission: Vec3,
     albedo: Vec3,
 }
@@ -1287,6 +1288,7 @@ fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direct
     }
     let position = origin + direction * distance;
     let uv = uv_at(data, u, v);
+    let mut brush = None;
     let mut base = material.base;
     let (mut metallic, mut roughness) = (material.metallic, material.roughness);
     let (mut emission, mut transmission, mut ior) = (material.emission, material.transmission, material.ior);
@@ -1296,6 +1298,7 @@ fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direct
         let facing = if entering { outward } else { -outward };
         let seen = if shading.dot(facing) < 0.0 { -shading } else { shading };
         let flat = program_at(world, program, data, position, seen, facing, direction, u, v);
+        brush = flat.brush;
         base = flat.base;
         metallic = flat.metallic;
         roughness = flat.roughness;
@@ -1339,12 +1342,14 @@ fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direct
         shading = -shading;
     }
     let metallic = metallic.clamp(0.0, 1.0);
-    let surface = Surface { base: base.clamp(Vec3::ZERO, Vec3::ONE), metallic, roughness: roughness.clamp(0.0, 1.0) };
+    let axes = brush.and_then(|b| b.axes(shading, Vec3::ZERO, roughness));
+    let (wide, aspect) = axes.map_or((None, 1.0), |(t, a)| (Some(t), a));
+    let surface = Surface { base: base.clamp(Vec3::ZERO, Vec3::ONE), metallic, roughness: roughness.clamp(0.0, 1.0), aspect };
     // Glass is the dielectric part's transmission, tinted by the base colour.
     let glass = Dielectric { eta: if entering { ior } else { 1.0 / ior }, roughness: surface.roughness, tint: surface.base };
     let share = (transmission * (1.0 - metallic)).clamp(0.0, 1.0);
     let albedo = albedo_guide(surface.base, emission);
-    Some(SurfaceHit { position, geometric, shading, layered: Layered { surface, glass, share }, emission, albedo })
+    Some(SurfaceHit { position, geometric, shading, wide, layered: Layered { surface, glass, share }, emission, albedo })
 }
 
 /// The colour the denoiser tells surfaces apart by: the base colour, and an emissive surface's
@@ -1684,7 +1689,10 @@ fn radiance(
         if depth > options.bounces {
             break;
         }
-        let frame = Frame::new(point.shading);
+        let frame = match point.wide {
+            Some(tangent) => Frame { tangent, bitangent: point.shading.cross(tangent), normal: point.shading },
+            None => Frame::new(point.shading),
+        };
         let outgoing = frame.to_local(-direction);
         if outgoing.z <= 0.0 {
             break;

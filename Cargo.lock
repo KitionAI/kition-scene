@@ -1293,6 +1293,7 @@ version = "0.2.3"
 dependencies = [
  "glam",
  "kition-scene-model",
+ "kition-scene-shader",
  "png 0.17.16",
  "serde",
  "serde_json",

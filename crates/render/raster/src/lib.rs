@@ -23,6 +23,7 @@ use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 use kition_scene_model::{Id, LightKind, Mesh, ObjectData, Scene};
+use kition_scene_shader::{Brush, Space};
 use serde::{Deserialize, Serialize};
 
 pub use cache::{MeshCache, Prepared};
@@ -318,7 +319,8 @@ pub fn render_viewport_picture(
             let textured = shading == Shading::Material && (surface.textured() || surface.see_through());
             let flat = !prepared.mesh.smooth && !textured && !lit;
             let mut memo = FaceTerms::default();
-            let bent = shading == Shading::Material && surface.normal_texture.is_some();
+            let brush = if shading == Shading::Material { brushing(scene, object.material, world) } else { None };
+            let bent = shading == Shading::Material && (surface.normal_texture.is_some() || brush.is_some());
             if let Some(sculpted) = overlays.sculpt.as_ref().filter(|sculpted| sculpted.object == object.id) {
                 // A clay grey, lit by the studio light; the mask rides in the texture
                 // coordinate's first component and darkens the surface.
@@ -353,7 +355,8 @@ pub fn render_viewport_picture(
                 let (lit, coverage) = match shading {
                     Shading::Material => {
                         let point = surface.at(&fragment);
-                        let terms = memo.get(flat, face, |terms| lights.terms(scene, &studio, eye, surface.bend(fragment), &point, terms, None));
+                        let terms = memo
+                            .get(flat, face, |terms| lights.terms(scene, &studio, eye, surface.bend(fragment), &point, terms, None, brush.as_ref()));
                         (lights.resolve(terms, fragment, 1.0), surface.coverage(&point, &fragment, eye))
                     }
                     _ => (studio.shade(fragment, base), 1.0),
@@ -653,7 +656,8 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
         let surface = Surface::of(scene, object.material, &mut cache.textures);
         // A final render lights every pixel: a point light's falloff and angle change across a
         // flat face too (the viewport works a flat face out once).
-        let bent = surface.normal_texture.is_some();
+        let brush = brushing(scene, object.material, *world);
+        let bent = surface.normal_texture.is_some() || brush.is_some();
         let mut local = if surface.see_through() { None } else { reflections.as_mut() };
         if let Some(rays) = local.as_deref_mut() {
             rays.begin(&surface);
@@ -667,7 +671,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
             {
                 rays.bounce(&lights, eye, shaded, &point, ambient);
             }
-            lights.terms(scene, &studio, eye, shaded, &point, &mut terms, local.as_deref_mut().map(|rays| (rays, ambient)));
+            lights.terms(scene, &studio, eye, shaded, &point, &mut terms, local.as_deref_mut().map(|rays| (rays, ambient)), brush.as_ref());
             let [r, g, b] = lights.resolve(&terms, fragment, ambient);
             [r, g, b, surface.coverage(&point, &fragment, eye)]
         });
@@ -1413,6 +1417,7 @@ impl Lights {
         point: &SurfacePoint,
         terms: &mut Terms,
         local: Option<(&mut local::Reflections, f32)>,
+        brush: Option<&(Brush, Space)>,
     ) {
         let SurfacePoint { base, metallic, roughness, emission, .. } = *point;
         terms.lights.clear();
@@ -1426,6 +1431,10 @@ impl Lights {
         if normal.dot(to_eye) < 0.0 {
             normal = -normal;
         }
+        let axes = brush.and_then(|(brush, space)| {
+            let fallback = space.surface_tangent(fragment.position, normal, fragment.tangent.truncate());
+            brush.axes(normal, fallback, roughness)
+        });
         let diffuse_color = base * (1.0 - metallic);
         let specular_color = Vec3::splat(0.04).lerp(base, metallic);
         let shininess = 2.0 / (roughness.clamp(0.03, 1.0).powi(4)) - 2.0;
@@ -1481,7 +1490,7 @@ impl Lights {
             if lambert <= 0.0 {
                 continue;
             }
-            let gloss = light.emitter.gloss(normal, to_light + to_eye, distance_squared, shininess);
+            let gloss = light.emitter.gloss(normal, to_light + to_eye, distance_squared, shininess, axes);
             terms.lights.push((index, (diffuse_color + specular_color * gloss) * irradiance * lambert, to_light));
         }
     }
@@ -1502,6 +1511,13 @@ impl Lights {
         }
         total.into()
     }
+}
+
+/// Compile the constant direction once per object. Colour, textures and roughness
+/// still come from the fast material. Only the object's transform is used here.
+fn brushing(scene: &Scene, material: Option<Id>, world: Mat4) -> Option<(Brush, Space)> {
+    let group = scene.node_group(scene.material(material?).ok()?.shader?)?;
+    Some((Brush::from_group(group)?, Space::new(world, Vec3::ZERO, Vec3::ONE)))
 }
 
 /// What a material gives a point: its colour, metal and roughness, and light.

@@ -1,9 +1,10 @@
 //! Surfaces: what a shader group gives a point. A closure is a weighted sum of scattering lobes
 //! (the Principled BSDF's layers, diffuse, glossy, and glass) with light it sends out and light it
-//! lets straight through; Mix Shader blends two, Add Shader sums them. Renderers draw the lobes
-//! (the path tracer) or one principled surface that stands for them ([`Closure::flatten`]).
+//! lets straight through; Mix Shader blends two, Add Shader sums them. The tracer draws one representative surface ([`Closure::flatten`]).
 
 use glam::Vec3;
+
+use crate::Brush;
 
 /// The Principled BSDF's inputs at a point. Normals and tangents are in world space.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -164,6 +165,12 @@ impl Closure {
             ior += i * share;
             normal += n * share;
         }
+        // A sum of differently oriented distributions has no single axis.
+        flat.brush = match self.lobes.as_slice() {
+            [(_, Lobe::Principled(p))] => Brush::new(p.anisotropic, p.anisotropic_rotation, p.tangent),
+            [(_, Lobe::Glossy { anisotropy, rotation, tangent, .. })] => Brush::new(*anisotropy, *rotation, *tangent),
+            _ => None,
+        };
         // Lobes with less weight than the whole darken the surface.
         flat.base = base * total.min(1.0);
         flat.metallic = metallic;
@@ -178,6 +185,7 @@ impl Closure {
 /// A principled surface standing for a closure.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Flat {
+    pub brush: Option<Brush>,
     pub base: Vec3,
     pub metallic: f32,
     pub roughness: f32,
@@ -192,6 +200,7 @@ pub struct Flat {
 impl Default for Flat {
     fn default() -> Self {
         Self {
+            brush: None,
             base: Vec3::splat(0.8),
             metallic: 0.0,
             roughness: 0.5,

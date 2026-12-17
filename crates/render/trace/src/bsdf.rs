@@ -13,6 +13,8 @@ pub struct Surface {
     pub base: Vec3,
     pub metallic: f32,
     pub roughness: f32,
+    /// Relative slope width along Y. X is wider by the reciprocal factor.
+    pub aspect: f32,
 }
 
 /// A sampled direction with the surface's response and the density it was drawn with.
@@ -36,6 +38,31 @@ fn luminance(c: Vec3) -> f32 {
 impl Surface {
     fn alpha(&self) -> f32 {
         (self.roughness.clamp(0.0, 1.0) * self.roughness.clamp(0.0, 1.0)).max(1e-3)
+    }
+
+    fn widths(&self) -> Vec2 {
+        let alpha = self.alpha();
+        let aspect = self.aspect.clamp(alpha.max(0.1), 1.0);
+        Vec2::new(alpha / aspect, alpha * aspect)
+    }
+
+    fn distribution(&self, half: Vec3) -> f32 {
+        if self.aspect == 1.0 {
+            return Self::ggx_d(self.alpha(), half.z);
+        }
+        let width = self.widths();
+        let slope = half.truncate() / width;
+        let d = slope.length_squared() + half.z * half.z;
+        (PI * width.x * width.y * d * d).max(1e-20).recip()
+    }
+
+    fn masking(&self, direction: Vec3) -> f32 {
+        if self.aspect == 1.0 {
+            return Self::smith_g1(self.alpha(), direction.z);
+        }
+        let cos = direction.z.max(1e-6);
+        let slope = direction.truncate() * self.widths();
+        2.0 * cos / (cos + (slope.length_squared() + cos * cos).sqrt())
     }
 
     fn f0(&self) -> Vec3 {
@@ -72,10 +99,9 @@ impl Surface {
             return Vec3::ZERO;
         }
         let half = (outgoing + incoming).normalize_or_zero();
-        let alpha = self.alpha();
         let f0 = self.f0();
         let fresnel = schlick(f0, outgoing.dot(half));
-        let single = fresnel * (Self::ggx_d(alpha, half.z) * Self::smith_g1(alpha, cos_o) * Self::smith_g1(alpha, cos_i) / (4.0 * cos_o * cos_i));
+        let single = fresnel * (self.distribution(half) * self.masking(outgoing) * self.masking(incoming) / (4.0 * cos_o * cos_i));
         let (e_o, e_i, e_avg) =
             (directional_albedo(cos_o, self.roughness), directional_albedo(cos_i, self.roughness), average_albedo(self.roughness));
         let f_avg = f0 + (Vec3::ONE - f0) / 21.0;
@@ -117,9 +143,8 @@ impl Surface {
             return 0.0;
         }
         let half = (outgoing + incoming).normalize_or_zero();
-        let alpha = self.alpha();
         // Visible-normal sampling: D_v(h) / (4 o·h) = G1(o) D(h) / (4 cos_o).
-        let specular = Self::smith_g1(alpha, outgoing.z) * Self::ggx_d(alpha, half.z) / (4.0 * outgoing.z);
+        let specular = self.masking(outgoing) * self.distribution(half) / (4.0 * outgoing.z);
         let chance = self.specular_chance(outgoing.z);
         chance * specular + (1.0 - chance) * cosine_pdf(incoming.z)
     }
@@ -130,7 +155,7 @@ impl Surface {
             return None;
         }
         let incoming = if choice < self.specular_chance(outgoing.z) {
-            let half = sample_visible_normal(outgoing, self.alpha(), u);
+            let half = sample_visible_normal(outgoing, self.widths(), u);
             let reflected = half * (2.0 * outgoing.dot(half)) - outgoing;
             if reflected.z <= 0.0 {
                 return None;
@@ -192,7 +217,7 @@ fn tabulate(weight: impl Fn(Vec3, Vec3, Vec3, f32) -> f32) -> Vec<f32> {
             for i in 0..side {
                 for j in 0..side {
                     let u = Vec2::new((i as f32 + 0.5) / side as f32, (j as f32 + 0.5) / side as f32);
-                    let half = sample_visible_normal(outgoing, alpha, u);
+                    let half = sample_visible_normal(outgoing, Vec2::splat(alpha), u);
                     let incoming = half * (2.0 * outgoing.dot(half)) - outgoing;
                     if incoming.z > 0.0 {
                         sum += weight(outgoing, half, incoming, alpha);
@@ -216,8 +241,8 @@ fn lookup(table: &[f32], cos_out: f32, roughness: f32) -> f32 {
 }
 
 /// Heitz's sampling of the GGX distribution of visible normals.
-fn sample_visible_normal(outgoing: Vec3, alpha: f32, u: Vec2) -> Vec3 {
-    let stretched = Vec3::new(alpha * outgoing.x, alpha * outgoing.y, outgoing.z).normalize_or_zero();
+fn sample_visible_normal(outgoing: Vec3, alpha: Vec2, u: Vec2) -> Vec3 {
+    let stretched = Vec3::new(alpha.x * outgoing.x, alpha.y * outgoing.y, outgoing.z).normalize_or_zero();
     let length2 = stretched.x * stretched.x + stretched.y * stretched.y;
     let t1 = if length2 > 0.0 { Vec3::new(-stretched.y, stretched.x, 0.0) / length2.sqrt() } else { Vec3::X };
     let t2 = stretched.cross(t1);
@@ -227,7 +252,7 @@ fn sample_visible_normal(outgoing: Vec3, alpha: f32, u: Vec2) -> Vec3 {
     let s = 0.5 * (1.0 + stretched.z);
     let p2 = (1.0 - s) * (1.0 - p1 * p1).max(0.0).sqrt() + s * r * phi.sin();
     let n = t1 * p1 + t2 * p2 + stretched * (1.0 - p1 * p1 - p2 * p2).max(0.0).sqrt();
-    Vec3::new(alpha * n.x, alpha * n.y, n.z.max(1e-6)).normalize_or_zero()
+    Vec3::new(alpha.x * n.x, alpha.y * n.y, n.z.max(1e-6)).normalize_or_zero()
 }
 
 #[cfg(test)]
@@ -251,7 +276,7 @@ mod tests {
     fn a_white_surface_never_reflects_more_than_it_gets() {
         for roughness in [0.05, 0.3, 0.5, 1.0] {
             for metallic in [0.0, 1.0] {
-                let surface = Surface { base: Vec3::ONE, metallic, roughness };
+                let surface = Surface { base: Vec3::ONE, metallic, roughness, aspect: 1.0 };
                 for cos in [0.2f32, 0.6, 1.0] {
                     let outgoing = Vec3::new((1.0 - cos * cos).sqrt(), 0.0, cos);
                     let a = albedo(&surface, outgoing, 40_000);
@@ -265,13 +290,53 @@ mod tests {
     #[test]
     fn sampling_density_matches_eval() {
         // E[eval / pdf] over the sampler equals the sampler's own weight average.
-        let surface = Surface { base: Vec3::splat(0.5), metallic: 0.3, roughness: 0.4 };
+        let surface = Surface { base: Vec3::splat(0.5), metallic: 0.3, roughness: 0.4, aspect: 1.0 };
         let outgoing = Vec3::new(0.3, 0.1, 0.95).normalize();
         let mut rng = Rng::for_sample(3, 2, 1);
         for _ in 0..1000 {
             if let Some(sample) = surface.sample(outgoing, rng.uniform(), rng.next2()) {
                 let direct = surface.eval(outgoing, sample.direction) / surface.pdf(outgoing, sample.direction);
                 assert!((direct - sample.weight).abs().max_element() < 1e-3);
+            }
+        }
+    }
+
+    #[test]
+    fn brushed_sampling_agrees_with_hemisphere_quadrature() {
+        // Integrate density and second moments independently of the sampler.
+        // Count rejected lower-hemisphere reflections as zero in both integrals.
+        let metal = Surface { base: Vec3::splat(0.75), metallic: 1.0, roughness: 0.52, aspect: 0.48 };
+        let moment = |v: Vec3| Vec3::new(1.0, v.x * v.x, v.y * v.y);
+        for outgoing in [Vec3::Z, Vec3::new(0.65, -0.62, 0.44).normalize()] {
+            let mut integral = Vec3::ZERO;
+            let mut sampled = Vec3::ZERO;
+            let mut energy = Vec3::ZERO;
+            let mut evaluated = Vec3::ZERO;
+            let side = 240;
+            for row in 0..side {
+                for col in 0..side {
+                    let u = (Vec2::new(row as f32, col as f32) + 0.5) / side as f32;
+                    let phi = 2.0 * PI * u.y;
+                    let r = (1.0 - u.x * u.x).sqrt();
+                    let direction = Vec3::new(r * phi.cos(), r * phi.sin(), u.x);
+                    integral += moment(direction) * (2.0 * PI * metal.pdf(outgoing, direction));
+                    evaluated += metal.eval(outgoing, direction) * (2.0 * PI);
+                    // Stratify the diffuse and specular branches separately.
+                    let spec = metal.specular_chance(outgoing.z);
+                    for (choice, weight) in [(0.0, spec), (0.99, 1.0 - spec)] {
+                        if let Some(sample) = metal.sample(outgoing, choice, u) {
+                            sampled += moment(sample.direction) * weight;
+                            energy += sample.weight * weight;
+                        }
+                    }
+                }
+            }
+            let n = (side * side) as f32;
+            assert!((integral / n).abs_diff_eq(sampled / n, 0.004), "{integral} {sampled}");
+            assert!((evaluated / n).abs_diff_eq(energy / n, 0.004), "{evaluated} {energy}");
+            assert!((energy / n).max_element() < 1.0);
+            if outgoing == Vec3::Z {
+                assert!(sampled.y > 3.0 * sampled.z);
             }
         }
     }

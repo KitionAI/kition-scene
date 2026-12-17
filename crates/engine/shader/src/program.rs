@@ -318,6 +318,31 @@ fn makes_surface(op: &Op) -> bool {
     matches!(op, Op::Principled | Op::Diffuse | Op::Glossy | Op::Glass)
 }
 
+impl crate::Brush {
+    /// Read the constant direction controls of the surface connected to the
+    /// active output. A linked control must be evaluated by the tracer.
+    pub fn from_group(group: &NodeGroup) -> Option<Self> {
+        if group.tree != Tree::Shader {
+            return None;
+        }
+        let output = group.nodes.iter().rev().find(|n| n.kind == "materialOutput")?;
+        let link = group.links.iter().rev().find(|l| l.to == output.id && l.to_socket == "Surface")?;
+        let node = group.node(link.from)?;
+        let (amount, rotation, lower) = match node.kind.as_str() {
+            "principledBsdf" => ("Anisotropic", "Anisotropic Rotation", 0.0),
+            "glossyBsdf" => ("Anisotropy", "Rotation", -1.0),
+            _ => return None,
+        };
+        if link.from_socket != "BSDF" || group.links.iter().any(|l| l.to == node.id && [amount, rotation, "Tangent"].contains(&l.to_socket.as_str()))
+        {
+            return None;
+        }
+        let scalar = |name| node.values.get(name).map_or(0.0, |v| json_val(v, SocketType::Float).f());
+        let tangent = node.values.get("Tangent").map_or(Vec3::ZERO, |v| json_val(v, SocketType::Vector).v());
+        Self::new(scalar(amount).clamp(lower, 1.0), scalar(rotation), tangent)
+    }
+}
+
 impl Program {
     /// Compiles a shader group of `scene` (its images decoded through `pictures`). A group whose
     /// Material Output has nothing in its Surface gives a black surface.
@@ -614,7 +639,11 @@ impl Program {
                     anisotropic_rotation: f(12),
                     tangent: {
                         let t = v(13);
-                        if t == Vec3::ZERO { point.tangent_axis() } else { t.normalize_or_zero() }
+                        if t == Vec3::ZERO {
+                            space.surface_tangent(point.position, point.normal, point.tangent.truncate())
+                        } else {
+                            t.normalize_or_zero()
+                        }
                     },
                     transmission: f(14).clamp(0.0, 1.0),
                     coat: f(15).clamp(0.0, 1.0),
@@ -640,7 +669,11 @@ impl Program {
             Op::Glossy => {
                 let tangent = {
                     let t = v(5);
-                    if t == Vec3::ZERO { point.tangent_axis() } else { t.normalize_or_zero() }
+                    if t == Vec3::ZERO {
+                        space.surface_tangent(point.position, point.normal, point.tangent.truncate())
+                    } else {
+                        t.normalize_or_zero()
+                    }
                 };
                 let lobe = Lobe::Glossy {
                     color: c(0).truncate(),

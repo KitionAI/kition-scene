@@ -156,7 +156,7 @@ impl Reflections {
         {
             // The secondary gloss is seen through both finishes.
             sample.roughness = (sample.roughness.powi(2) + point.roughness.powi(2)).sqrt().min(1.0);
-            lights.terms(scene, studio, origin, fragment, &sample, &mut self.terms, None);
+            lights.terms(scene, studio, origin, fragment, &sample, &mut self.terms, None, None);
             let local = Vec3::from(lights.resolve(&self.terms, fragment, 1.0));
             let smooth = |x: f32| {
                 let t = x.clamp(0.0, 1.0);

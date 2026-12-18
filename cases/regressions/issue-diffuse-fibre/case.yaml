@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-diffuse-fibre
+feature: scene.render.finite-lights
+intent: >-
+  An unresolved fibre layer retains its mean reflectance over projected directions and its tint.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/finite_lights.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: finite_lights, filter: diffuse_fibre_albedo }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

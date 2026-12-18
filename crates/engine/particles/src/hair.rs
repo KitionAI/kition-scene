@@ -52,6 +52,32 @@ fn across(normal: Vec3) -> (Vec3, Vec3) {
     normal.any_orthonormal_pair()
 }
 
+/// A jittered cell supplies a shared lateral target for nearby roots. Work
+/// in local space so the pattern stays with the emitter as it moves.
+fn cluster(root: Vec3, scale: f32, seed: u32) -> Vec3 {
+    let size = scale.max(1e-6);
+    let point = (root / size).clamp(Vec3::splat(-1e9), Vec3::splat(1e9));
+    let cell = point.floor();
+    let within = point - cell;
+    let base = cell.as_ivec3();
+    let mut nearest = Vec3::splat(2.);
+    for z in -1..=1 {
+        for y in -1..=1 {
+            for x in -1..=1 {
+                let step = glam::IVec3::new(x, y, z);
+                let [i, j, k] = (base + step).as_uvec3().to_array();
+                let index = i.wrapping_mul(73_856_093) ^ j.wrapping_mul(19_349_663) ^ k.wrapping_mul(83_492_791);
+                let jitter = Vec3::new(rng::unit(seed, index, 78), rng::unit(seed, index, 79), rng::unit(seed, index, 80));
+                let offset = step.as_vec3() + Vec3::splat(0.15) + jitter * 0.7 - within;
+                if offset.length_squared() < nearest.length_squared() {
+                    nearest = offset;
+                }
+            }
+        }
+    }
+    nearest * size
+}
+
 /// Guide attraction grows from zero at the root to the requested fraction at the tip.
 /// Seed the whole displacement once per strand so it stays attached as the surface moves.
 fn shape_child(system: &ParticleSystem, index: u32, guide: &[Vec3], child: &mut [Vec3], growth: f32) {
@@ -67,23 +93,34 @@ fn shape_child(system: &ParticleSystem, index: u32, guide: &[Vec3], child: &mut 
     let jitter = rng::direction(system.seed ^ CHILD_SEED, index, 42) * (system.tip_spread * rng::unit(system.seed ^ CHILD_SEED, index, 44).sqrt());
     let steps = child.len().saturating_sub(1).max(1) as f32;
     let attraction = (-2. * system.clump_shape).exp2();
-    // Vary the attraction across a patch of roots, never independently at
-    // each segment. A strand stays between its free path and its guide.
-    let clump = if system.clump_noise_scale > 0. && system.clump > 0. {
-        let at = (root / system.clump_noise_scale.max(1e-6)).clamp(Vec3::splat(-1e9), Vec3::splat(1e9));
-        let bias = crate::effector::noise(at, system.seed, 77);
-        (system.clump * (1. + bias)).clamp(0., 1.)
+    let sideways = if system.clump_noise_scale > 0. && system.clump > 0. {
+        let axis = child.last().copied().unwrap_or(root) - root;
+        let offset = cluster(root, system.clump_noise_scale, system.seed);
+        let unit = axis.normalize_or_zero();
+        // Deflect across the direction of growth instead of stretching the
+        // strand along it. A very large patch cannot drag a short tip away.
+        (offset - unit * unit.dot(offset)).clamp_length_max(axis.length())
     } else {
-        system.clump
+        Vec3::ZERO
     };
+    let field = |p: Vec3| {
+        let at = (p / system.roughness_scale.max(1e-6)).clamp(Vec3::splat(-1e9), Vec3::splat(1e9));
+        crate::effector::noise_vector(at, system.seed)
+    };
+    let bend = (system.strand_roughness > 0.).then(|| {
+        // Reduce the influence of a coherent bend when a long strand
+        // spans several independent regions of the field.
+        let span = child.last().copied().unwrap_or(root).distance(root) / system.roughness_scale.max(1e-6);
+        (field(root), system.strand_roughness / (1. + span * span).sqrt())
+    });
     for (step, (point, target)) in child.iter_mut().zip(guide).enumerate().skip(1) {
         let t = step as f32 / steps;
-        *point = point.lerp(*target, clump * growth * t.powf(attraction)) + jitter * (growth * t.powf(system.tip_shape));
-        if system.strand_roughness > 0. {
-            // A field in local space bends neighbouring hairs together. Limit lattice
-            // coordinates before conversion to signed integers on extreme meshes.
-            let at = (*point / system.roughness_scale.max(1e-6)).clamp(Vec3::splat(-1e9), Vec3::splat(1e9));
-            *point += crate::effector::noise_vector(at, system.seed) * (system.strand_roughness * growth * t);
+        let pull = system.clump * growth * t.powf(attraction);
+        *point = point.lerp(*target + sideways, pull) + jitter * (growth * t.powf(system.tip_shape));
+        if let Some((anchor, amplitude)) = bend {
+            // A constant field translates the whole lock, so it should not
+            // bend it. Take only the deflection relative to the anchored root.
+            *point += (field(*point) - anchor) * amplitude;
         }
         if scale < 1. {
             *point = root.lerp(*point, scale);

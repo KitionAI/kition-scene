@@ -135,3 +135,41 @@ fn emission_map_contributes_linear_radiance_without_changing_coverage() {
     assert!((a[1] - 0.21586).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-6);
     assert_eq!(a[3], 1.);
 }
+
+#[test]
+fn mip_transition_blends_adjacent_footprints_in_linear_light() {
+    use kition_scene_model::glam::Vec2;
+    use kition_scene_raster::texture::Texture;
+    let rgba = [255, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255];
+    let tex = Texture::new(&Image::new("checker.png", png(2, 2, &rgba)).unwrap(), true).unwrap();
+    let sample = |lod: f32| tex.sample(Vec2::new(0.25, 0.75), lod.exp2() / 2.).x;
+    assert_eq!(sample(0.), 1.);
+    assert_eq!(sample(1.), 0.5);
+    let (a, b) = (sample(0.499), sample(0.501));
+    assert!((a - b).abs() < 0.002, "jump from {a} to {b}");
+    assert!((sample(0.5) - 0.75).abs() < 1e-5);
+    assert_eq!(sample(64.), 0.5);
+}
+
+#[test]
+fn mip_transition_keeps_odd_border_texels_and_the_image_average() {
+    use kition_scene_model::glam::Vec2;
+    use kition_scene_raster::texture::Texture;
+    for (w, h) in [(3, 1), (1, 5), (7, 9), (3, 4), (8, 5)] {
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                if x + 1 == w || y + 1 == h && h > 1 && w > 1 {
+                    pixels[((y * w + x) * 4) as usize] = 255;
+                }
+                pixels[((y * w + x) * 4 + 1) as usize] = if y + 1 == h { 255 } else { 0 };
+            }
+        }
+        let tex = Texture::new(&Image::new("edge.png", png(w, h, &pixels)).unwrap(), false).unwrap();
+        let far = tex.sample(Vec2::splat(0.5), 128.);
+        for (i, component) in [far.x, far.y].into_iter().enumerate() {
+            let expected = pixels.iter().skip(i).step_by(4).map(|v| f32::from(*v)).sum::<f32>() / (255. * (w * h) as f32);
+            assert!((component - expected).abs() < 1e-5, "{w}x{h}: {component} != {expected}");
+        }
+    }
+}

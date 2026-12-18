@@ -734,21 +734,14 @@ fn bevel_vertices_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>, width: f32) -> 
 
 /// The selected part as a mesh of its own: the faces all of whose corners are selected, the
 /// selected loose edges, and the selected vertices they use (lone selected vertices too).
-fn split_off_raw(mesh: &Mesh, vertices: &BTreeSet<u32>) -> Mesh {
-    let mut map: BTreeMap<u32, u32> = BTreeMap::new();
-    let mut out = Mesh { smooth: mesh.smooth, smooth_angle: mesh.smooth_angle, ..Default::default() };
-    for vertex in vertices {
-        if let Some(point) = mesh.positions.get(*vertex as usize) {
-            map.insert(*vertex, out.vertex_count());
-            out.positions.push(*point);
-        }
-    }
+pub fn split_off(mesh: &Mesh, vertices: &BTreeSet<u32>) -> Mesh {
+    // A position may occur in several shells with different weights and UVs.
+    // Keep the exact source indices for both the extracted and remaining parts.
+    let selected: BTreeSet<u32> = vertices.iter().copied().filter(|i| (*i as usize) < mesh.positions.len()).collect();
+    let faces: Vec<_> = mesh.faces.iter().enumerate().filter(|(_, face)| face.iter().all(|v| selected.contains(v))).map(|(i, _)| index(i)).collect();
+    let Ok(mut out) = mesh.part(&selected, &faces) else { return Mesh::default() };
+    let map: HashMap<u32, u32> = selected.iter().enumerate().map(|(i, v)| (*v, index(i))).collect();
     let mapped = |vertex: &u32| map.get(vertex).copied();
-    for face in mesh.faces.iter().filter(|face| face.iter().all(|corner| vertices.contains(corner))) {
-        if let Some(corners) = face.iter().map(mapped).collect::<Option<Vec<u32>>>() {
-            out.faces.push(corners);
-        }
-    }
     // Selected edges the faces taken do not cover come as loose edges.
     let mut taken: BTreeSet<(u32, u32)> = out.faces.iter().flat_map(|face| face_edges(face).map(|(a, b)| key(a, b)).collect::<Vec<_>>()).collect();
     for (a, b) in selected_edges(mesh, vertices) {
@@ -763,28 +756,25 @@ fn split_off_raw(mesh: &Mesh, vertices: &BTreeSet<u32>) -> Mesh {
 
 /// Removes the part [`split_off`] takes: selected faces and edges, then selected vertices
 /// nothing uses any more.
-fn remove_split_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>) {
-    mesh.faces.retain(|face| !face.iter().all(|corner| vertices.contains(corner)));
-    mesh.loose_edges.retain(|edge| !edge.iter().all(|vertex| vertices.contains(vertex)));
-    let mut used = vec![false; mesh.positions.len()];
-    for vertex in mesh.faces.iter().flatten().chain(mesh.loose_edges.iter().flatten()) {
-        if let Some(flag) = used.get_mut(*vertex as usize) {
-            *flag = true;
+pub fn remove_split(mesh: &mut Mesh, vertices: &BTreeSet<u32>) {
+    let mut keep: BTreeSet<u32> = (0..mesh.vertex_count()).filter(|v| !vertices.contains(v)).collect();
+    let mut faces = Vec::new();
+    for (i, face) in mesh.faces.iter().enumerate() {
+        if face.iter().any(|v| !vertices.contains(v)) {
+            faces.push(index(i));
+            keep.extend(face);
         }
     }
-    let mut remap = Vec::with_capacity(mesh.positions.len());
-    let mut kept = Vec::with_capacity(mesh.positions.len());
-    for (at, point) in mesh.positions.iter().enumerate() {
-        let selected = vertices.contains(&index(at));
-        if selected && !used.get(at).copied().unwrap_or(false) {
-            remap.push(u32::MAX);
-        } else {
-            remap.push(index(kept.len()));
-            kept.push(*point);
-        }
+    let edges = mesh.loose_edges.iter().filter(|edge| edge.iter().any(|v| !vertices.contains(v)));
+    for ends in edges.clone() {
+        keep.extend(ends);
     }
-    mesh.positions = kept;
-    mesh.reindex(&remap);
+    let Ok(mut remainder) = mesh.part(&keep, &faces) else { return };
+    if !mesh.loose_edges.is_empty() {
+        let map: HashMap<u32, u32> = keep.iter().enumerate().map(|(i, v)| (*v, index(i))).collect();
+        remainder.loose_edges = edges.filter_map(|[a, b]| Some([*map.get(a)?, *map.get(b)?])).collect();
+    }
+    *mesh = remainder;
 }
 
 /// [`extrude_loose_raw`] with the mesh's texture coordinates carried through.
@@ -835,20 +825,4 @@ pub fn spin(mesh: &mut Mesh, vertices: &BTreeSet<u32>, steps: u32, angle: f32, a
 /// [`bevel_vertices_raw`] with the mesh's texture coordinates carried through.
 pub fn bevel_vertices(mesh: &mut Mesh, vertices: &BTreeSet<u32>, width: f32) -> Result<Vec<u32>> {
     crate::uv::with_uvs(mesh, |mesh| bevel_vertices_raw(mesh, vertices, width))
-}
-
-/// [`remove_split_raw`] with the mesh's texture coordinates carried through.
-pub fn remove_split(mesh: &mut Mesh, vertices: &BTreeSet<u32>) {
-    crate::uv::with_uvs(mesh, |mesh| remove_split_raw(mesh, vertices))
-}
-
-/// [`split_off_raw`], the new mesh taking its texture coordinates from the faces it came from.
-pub fn split_off(mesh: &Mesh, vertices: &BTreeSet<u32>) -> Mesh {
-    let mut out = split_off_raw(mesh, vertices);
-    if mesh.has_uvs() && mesh.uvs_aligned() {
-        crate::uv::carry(Some(mesh), &mut out);
-    } else if !out.uvs_aligned() {
-        out.uvs.clear();
-    }
-    out
 }

@@ -356,9 +356,10 @@ pub fn render_viewport_picture(
             draw_mesh(&mut canvas, &projector, prepared, world, object.id, flat_fill && !textured, bent, None, &mut |fragment, face| {
                 let (lit, coverage) = match shading {
                     Shading::Material => {
-                        let point = surface.at(&fragment);
-                        let terms = memo
-                            .get(flat, face, |terms| lights.terms(scene, &studio, eye, surface.bend(fragment), &point, terms, None, brush.as_ref()));
+                        let mut point = surface.at(&fragment);
+                        let terms = memo.get(flat, face, |terms| {
+                            lights.terms(scene, &studio, eye, surface.bend(fragment, eye, &mut point, 1), &point, terms, None, brush.as_ref())
+                        });
                         (lights.resolve(terms, fragment, 1.0), surface.coverage(&point, &fragment, eye))
                     }
                     _ => (studio.shade(fragment, base), 1.0),
@@ -666,6 +667,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
             // flat face too (the viewport works a flat face out once).
             let brush = brushing(scene, object.material, *world);
             let bent = surface.normal_texture.is_some() || brush.is_some();
+            let fibre = prepared.mesh.hair_ribbons && !bent;
             let mut local = if transparent { None } else { reflections.as_mut() };
             if let Some(rays) = local.as_deref_mut() {
                 rays.begin(&surface);
@@ -681,8 +683,8 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
                 transparent.then_some(&mut layers),
                 &mut |fragment, _face| {
                     let ambient = occlusion.as_ref().map_or(1.0, |occlusion| occlusion.at(fragment.x, fragment.y, samples));
-                    let point = surface.at(&fragment);
-                    let shaded = surface.bend(fragment);
+                    let mut point = surface.at(&fragment);
+                    let shaded = if fibre { rounded_strand(fragment, eye) } else { surface.bend(fragment, eye, &mut point, samples) };
                     if ambient < 1.0
                         && let Some(rays) = local.as_deref_mut()
                     {
@@ -908,6 +910,16 @@ fn draw_mesh(
             let world_tangent = |tangent: Vec4| (turn * tangent.truncate()).normalize_or_zero().extend(tangent.w * mirror);
             (a.tangent, b.tangent, c.tangent) =
                 (world_tangent(object_tangents[0]), world_tangent(object_tangents[1]), world_tangent(object_tangents[2]));
+        }
+        if mesh.hair_ribbons && !tangents && !flat_fill {
+            // Each pair spans a strand at a fixed distance along it. Interpolate
+            // both the transverse axis and the signed coordinate across it.
+            for (corner, i) in [&mut a, &mut b, &mut c].into_iter().zip(*triangle) {
+                let first = (i & !1) as usize;
+                if let (Some(left), Some(right)) = (worlds.get(first), worlds.get(first + 1)) {
+                    corner.tangent = (*right - *left).normalize_or_zero().extend(if i & 1 == 0 { -1. } else { 1. });
+                }
+            }
         }
         // A closed mesh's faces turned away from the eye are hidden behind its front: skip them.
         if prepared.closed {
@@ -1277,6 +1289,37 @@ struct LightInfo {
 }
 
 impl LightInfo {
+    /// The centre of a broad emitter can be at the zero of a fibre
+    /// lobe while the rest of its surface is visible. Integrate the
+    /// projected lobe at two Gauss points on each axis of a rectangle.
+    fn fibre_response(&self, sheen: kition_scene_shader::Sheen, normal: Vec3, eye: Vec3, to_light: Vec3, distance_squared: f32) -> Vec3 {
+        let outgoing = normal.dot(eye).clamp(0., 1.);
+        let projected = |direction: Vec3| {
+            let cosine = normal.dot(direction).max(0.);
+            if cosine <= 0. {
+                return Vec3::ZERO;
+            }
+            let halfway = normal.dot((eye + direction).normalize_or_zero());
+            sheen.response(outgoing, cosine, halfway) * cosine
+        };
+        let emitter::Emitter::Rectangle { u, v } = self.emitter else { return projected(to_light) };
+        let centre = to_light * distance_squared.sqrt();
+        if normal.dot(centre) + normal.dot(u).abs() + normal.dot(v).abs() <= 0. {
+            return Vec3::ZERO;
+        }
+        // The emitter cosine contributes an extra inverse distance.
+        // Bound a sample by the projected hemisphere of its quarter panel.
+        let floor = (u.cross(v).length() / std::f32::consts::PI).max(1e-6);
+        let a = (u + v) / 3_f32.sqrt();
+        let b = (u - v) / 3_f32.sqrt();
+        let mut sum = Vec3::ZERO;
+        for d in [centre + a, centre - a, centre + b, centre - b] {
+            let ratio = distance_squared / d.length_squared().max(floor);
+            sum += projected(d.normalize_or_zero()) * (ratio * ratio.sqrt());
+        }
+        sum * 0.25
+    }
+
     /// Direction, irradiance and squared distance before surface and shadow terms.
     fn incident(&self, position: Vec3) -> (Vec3, Vec3, f32) {
         match self.kind {
@@ -1477,8 +1520,10 @@ impl Lights {
             brush.axes(normal, fallback, roughness)
         });
         let cos_o = normal.dot(to_eye).clamp(0., 1.);
-        let fibre = point.sheen.albedo(cos_o);
+        let broad = if point.scatter > 0. { point.sheen.diffuse_albedo() } else { Vec3::ZERO };
+        let fibre = point.sheen.albedo(cos_o).lerp(broad, point.scatter);
         let through = Vec3::ONE - fibre;
+        let unperturbed = if point.unperturbed.dot(to_eye) < 0. { -point.unperturbed } else { point.unperturbed };
         let diffuse_color = base * (1.0 - metallic);
         let specular_color = point.reflectance.lerp(base, metallic);
         let shininess = 2.0 / (roughness.clamp(0.03, 1.0).powi(4)) - 2.0;
@@ -1531,16 +1576,31 @@ impl Lights {
             }
             let (to_light, irradiance, distance_squared) = light.incident(fragment.position);
             let lambert = normal.dot(to_light).max(0.0);
-            if lambert <= 0.0 {
-                continue;
+            let mut direct = if fibre == Vec3::ZERO {
+                Vec3::ZERO
+            } else {
+                light
+                    .fibre_response(point.sheen, normal, to_eye, to_light, distance_squared)
+                    .lerp(broad * unperturbed.dot(to_light).max(0.), point.scatter)
+            };
+            if lambert > 0. {
+                let reflected = if axes.is_none() && metallic < 1. {
+                    let specular = light.emitter.dielectric(normal, to_eye, to_light, distance_squared, roughness);
+                    let dielectric = (Vec3::ONE - point.reflectance) * base + point.reflectance * specular;
+                    if metallic == 0. {
+                        dielectric
+                    } else {
+                        let gloss = light.emitter.gloss(normal, to_light + to_eye, distance_squared, shininess, None);
+                        dielectric.lerp(base * gloss, metallic)
+                    }
+                } else {
+                    diffuse_color + specular_color * light.emitter.gloss(normal, to_light + to_eye, distance_squared, shininess, axes)
+                };
+                direct += reflected * through * lambert;
             }
-            let gloss = light.emitter.gloss(normal, to_light + to_eye, distance_squared, shininess, axes);
-            let mut direct = diffuse_color + specular_color * gloss;
-            if fibre != Vec3::ZERO {
-                let cos_h = normal.dot((to_eye + to_light).normalize_or_zero());
-                direct = direct * through + point.sheen.response(cos_o, lambert, cos_h);
+            if direct != Vec3::ZERO {
+                terms.lights.push((index, direct * irradiance, to_light));
             }
-            terms.lights.push((index, direct * irradiance * lambert, to_light));
         }
     }
 
@@ -1599,6 +1659,33 @@ fn balanced_shadow_phases_cover_corners_and_edges_equally() {
     }
 }
 
+// The projected cross section of a fibre is a circle. Recover its
+// surface normal without adding vertices to the camera silhouette.
+fn rounded_strand(mut sample: Fragment, eye: Vec3) -> Fragment {
+    let view = eye - sample.position;
+    let front = if sample.normal.dot(view) < 0. { -sample.normal } else { sample.normal };
+    let side = sample.tangent.truncate();
+    let side = (side - front * front.dot(side)).normalize_or_zero();
+    let u = sample.tangent.w.clamp(-1., 1.);
+    sample.normal = (front * (1. - u * u).sqrt() + side * u).normalize_or(front);
+    sample
+}
+
+#[test]
+fn strand_section_uses_opposite_slopes_and_a_round_centre() {
+    let sample = |x| {
+        rounded_strand(
+            Fragment { position: Vec3::ZERO, normal: Vec3::NEG_Z, x: 0, y: 0, uv: Vec2::ZERO, uv_per_pixel: 0., tangent: Vec3::X.extend(x) },
+            Vec3::Z,
+        )
+        .normal
+    };
+    assert_eq!(sample(0.), Vec3::Z);
+    assert!((sample(-0.6) - Vec3::new(-0.6, 0., 0.8)).length() < 1e-6);
+    assert!((sample(0.6) - Vec3::new(0.6, 0., 0.8)).length() < 1e-6);
+    assert!(sample(1.00001).is_finite());
+}
+
 /// Compile the constant direction once per object. Colour, textures and roughness
 /// still come from the fast material. Only the object's transform is used here.
 fn brushing(scene: &Scene, material: Option<Id>, world: Mat4) -> Option<(Brush, Space)> {
@@ -1609,6 +1696,8 @@ fn brushing(scene: &Scene, material: Option<Id>, world: Mat4) -> Option<(Brush, 
 /// What a material gives a point: its colour, metal and roughness, and light.
 #[derive(Debug, Clone, Copy)]
 struct SurfacePoint {
+    scatter: f32,
+    unperturbed: Vec3,
     sheen: kition_scene_shader::Sheen,
     reflectance: Vec3,
     base: Vec3,
@@ -1722,7 +1811,7 @@ impl Surface {
     /// The fragment with its normal bent by the normal map (tangent space: X along the tangent,
     /// Y along the bitangent, Z along the normal; the strength scales X and Y, as glTF's
     /// `scale`). Unchanged without a map or a tangent.
-    fn bend(&self, mut fragment: Fragment) -> Fragment {
+    fn bend(&self, mut fragment: Fragment, eye: Vec3, point: &mut SurfacePoint, samples: u32) -> Fragment {
         let Some(texture) = &self.normal_texture else { return fragment };
         let tangent = fragment.tangent.truncate();
         if tangent.length_squared() < 1e-12 {
@@ -1731,13 +1820,36 @@ impl Surface {
         let normal = fragment.normal;
         let tangent = (tangent - normal * normal.dot(tangent)).normalize_or_zero();
         let bitangent = normal.cross(tangent) * if fragment.tangent.w < 0.0 { -1.0 } else { 1.0 };
-        let sample = texture.sample(fragment.uv, fragment.uv_per_pixel);
+        // The filter measures a whole output pixel, even with a
+        // finer coverage grid. The sample position still varies per ray.
+        let sample = texture.sample(fragment.uv, fragment.uv_per_pixel * samples as f32);
+        // A mean of opposing unit normals is short. Conserve the spread
+        // when normalizing the mean, so distant grooves cannot turn into
+        // a mirror. Allow for the half-step error of an 8-bit normal.
+        let length = (sample.truncate() * 2. - Vec3::ONE).length();
+        let mut tilt = 1.;
+        let spread = 1. - length - 3_f32.sqrt() / 255.;
+        if spread > 0. && self.normal_strength != 0. {
+            let variance = spread / length.max(1e-4) * self.normal_strength.powi(2);
+            // A spherical Gaussian with first moment r attenuates its
+            // second and third angular bands by r³ and r⁶. Let the
+            // directional fibre term tend to its diffuse albedo.
+            let coherence = (1. + variance).recip();
+            point.scatter = 1. - coherence.powi(6);
+            tilt = coherence.powi(3);
+            point.roughness = (point.roughness.powi(4) + variance).min(1.).sqrt().sqrt();
+        }
         let x = (sample.x * 2.0 - 1.0) * self.normal_strength;
         let y = (sample.y * 2.0 - 1.0) * self.normal_strength;
         let z = sample.z * 2.0 - 1.0;
-        let bent = (tangent * x + bitangent * y + normal * z).normalize_or_zero();
+        let bent = normal.lerp((tangent * x + bitangent * y + normal * z).normalize_or_zero(), tilt).normalize_or_zero();
         if bent != Vec3::ZERO {
-            fragment.normal = bent;
+            // Only a change of the geometric side can turn the surface over.
+            // Fold a perturbation that crossed the horizon back towards the
+            // viewer, preserving its tangential component on either side.
+            let view = (eye - fragment.position).normalize_or_zero();
+            let cosine = bent.dot(view);
+            fragment.normal = if cosine * normal.dot(view) < 0. { bent - 2. * cosine * view } else { bent };
         }
         fragment
     }
@@ -1745,6 +1857,8 @@ impl Surface {
     /// The material at a fragment: images multiply the material's values.
     fn at(&self, fragment: &Fragment) -> SurfacePoint {
         let mut point = SurfacePoint {
+            scatter: 0.,
+            unperturbed: fragment.normal,
             sheen: self.sheen,
             reflectance: Vec3::splat(self.reflectance),
             base: self.base,

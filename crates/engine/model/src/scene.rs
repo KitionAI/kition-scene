@@ -503,6 +503,7 @@ impl Object {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         self.data.kind().hash(&mut hasher);
         if let Some(mesh) = self.mesh() {
+            mesh.hair_ribbons.hash(&mut hasher);
             mesh.smooth.hash(&mut hasher);
             mesh.smooth_angle.map(f32::to_bits).hash(&mut hasher);
             for point in &mesh.positions {

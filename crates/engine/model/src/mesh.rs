@@ -12,6 +12,10 @@ use crate::error::{Result, SceneError};
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Mesh {
+    /// Temporary, view-facing particle geometry, never part of a stored mesh.
+    /// Each pair of vertices spans the width of one strand cross section.
+    #[serde(skip)]
+    pub hair_ribbons: bool,
     /// Vertex positions.
     pub positions: Vec<Vec3>,
     /// Faces as vertex indices, counter-clockwise seen from the side their normal points to.

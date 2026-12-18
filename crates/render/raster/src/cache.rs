@@ -188,6 +188,7 @@ impl MeshCache {
     pub fn given(&mut self, id: Id, mesh: &kition_scene_model::Mesh) -> Arc<Prepared> {
         let mut hash = Fnv::new();
         hash.word(0x6c76_6c00);
+        hash.word(u32::from(mesh.hair_ribbons));
         hash.word(u32::from(mesh.smooth));
         hash.word(mesh.smooth_angle.map_or(u32::MAX, f32::to_bits));
         for point in &mesh.positions {
@@ -290,6 +291,7 @@ fn raw_key(object: &Object) -> u64 {
     let mut hash = Fnv::new();
     hash.word(0x7261_7700);
     if let Some(mesh) = object.mesh() {
+        hash.word(u32::from(mesh.hair_ribbons));
         hash.word(u32::from(mesh.smooth));
         hash.word(u32::try_from(mesh.positions.len()).unwrap_or(u32::MAX));
         for point in &mesh.positions {

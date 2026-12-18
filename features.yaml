@@ -429,10 +429,10 @@ features:
     priority: P1
     status: partial
     commands: [mesh.selectMode, mesh.selectVertexMode, mesh.selectEdgeMode, mesh.selectFaceMode, mesh.bevel, mesh.subdivide, mesh.loopCut, mesh.merge, mesh.deleteFaces, mesh.deleteVertices, mesh.fill, mesh.flip, mesh.recalculateNormals, mesh.translate, mesh.scale, mesh.setGeometry, mesh.extrudeIndividual, mesh.dissolveVertices, mesh.dissolveEdges, mesh.dissolveFaces, mesh.bridge, mesh.bisect, mesh.separate, mesh.symmetrize, mesh.spin, mesh.bevelVertices, mesh.rotate, mesh.proportional, mesh.markSeam, mesh.clearSeam, mesh.knife, mesh.edgeSlide]
-    paths: [bindings/wasm/src/commands_model.rs, bindings/wasm/src/commands_uvedit.rs, bindings/wasm/src/tools.rs, bindings/wasm/examples/conformance.rs]
+    paths: [bindings/wasm/src/commands_model.rs, bindings/wasm/src/commands_uvedit.rs, bindings/wasm/src/tools.rs, bindings/wasm/examples/conformance.rs, crates/engine/model/src/ops_topology.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-edit-mode-named-object, regressions/issue-bisect-symmetrize-whole-mesh, regressions/issue-elements-faces-exact, regressions/issue-fill-uvs, regressions/issue-edit-face-sets]
+    cases: [regressions/issue-edit-mode-named-object, regressions/issue-bisect-symmetrize-whole-mesh, regressions/issue-elements-faces-exact, regressions/issue-fill-uvs, regressions/issue-edit-face-sets, regressions/issue-split-weights]
     since: "2026-11-17"
   - id: scene.modifier.stack
     title: "Modifier stack"
@@ -482,9 +482,9 @@ features:
     priority: P1
     status: has
     commands: [world.setImage, material.set, light.set, render.image, render.animation]
-    paths: [crates/render/raster/src/environment/reflection.rs, crates/render/raster/src/environment.rs, crates/render/raster/src/lib.rs, crates/render/raster/src/cache.rs, crates/render/raster/src/draw.rs, crates/render/raster/src/shadow.rs]
+    paths: [crates/render/raster/src/environment/reflection.rs, crates/render/raster/src/environment.rs, crates/render/raster/src/lib.rs, crates/render/raster/src/cache.rs, crates/render/raster/src/draw.rs, crates/render/raster/src/texture.rs, crates/render/raster/src/shadow.rs]
     gap: The world image provides distant light. Use tracing for multiple reflection bounces.
-    cases: [regressions/issue-reflection-width, regressions/issue-camera-diagonal, scene.render.studio/world-reflections, regressions/issue-layer-order]
+    cases: [regressions/issue-reflection-width, regressions/issue-camera-diagonal, scene.render.studio/world-reflections, regressions/issue-layer-order, regressions/issue-normal-facing, regressions/issue-mip-transition]
     since: "2026-12-13"
   - id: scene.render.finite-lights
     title: Local light size in fast camera renders
@@ -493,8 +493,8 @@ features:
     status: has
     commands: [light.add, light.set, object.transform, render.image, file.export]
     paths: [crates/render/raster/src/emitter.rs, crates/render/raster/src/shadow.rs, crates/render/raster/src/shadow/clip.rs, crates/render/raster/src/shadow/coverage.rs, crates/render/raster/src/shadow/penumbra.rs, crates/render/raster/src/lib.rs, bindings/wasm/src/agent.rs, bindings/wasm/src/commands.rs]
-    gap: The specular lobe approximates the projected emitter. Camera shadows project the rectangular emitter with a first-order approximation and filter within 16 map texels.
-    cases: [regressions/issue-fast-light-footprint, scene.render.finite-lights/penumbra, regressions/issue-cube-shadow-seam, regressions/issue-light-plane, regressions/issue-wide-shadow, regressions/issue-sun-step, regressions/issue-filament-shadow, regressions/issue-subtexel-shadow, regressions/issue-wire-islands, regressions/issue-area-light-power, regressions/issue-layered-shadow, regressions/issue-surface-reflectance, regressions/issue-specular-mask, regressions/issue-fibre-sheen, regressions/issue-dense-ribbons, regressions/issue-area-shadow, regressions/issue-shadow-phases]
+    gap: The specular lobe approximates the projected emitter. Camera shadows project the rectangular emitter with a first-order approximation and limit filter reach to 16–64 map texels according to face resolution.
+    cases: [regressions/issue-fast-light-footprint, scene.render.finite-lights/penumbra, regressions/issue-cube-shadow-seam, regressions/issue-light-plane, regressions/issue-wide-shadow, regressions/issue-sun-step, regressions/issue-filament-shadow, regressions/issue-subtexel-shadow, regressions/issue-wire-islands, regressions/issue-area-light-power, regressions/issue-layered-shadow, regressions/issue-surface-reflectance, regressions/issue-specular-mask, regressions/issue-fibre-sheen, regressions/issue-dense-ribbons, regressions/issue-area-shadow, regressions/issue-shadow-phases, regressions/issue-area-filter-width, regressions/issue-shadow-layers, regressions/issue-shadow-crossings, regressions/issue-hair-shadow-direction, regressions/issue-strand-section, regressions/issue-diffuse-fibre, regressions/issue-area-sheen, regressions/issue-dielectric-lobe, regressions/issue-normal-variance]
     since: "2026-12-13"
   - id: scene.render.lights-world
     title: "Lights, cameras, world and render settings"
@@ -515,7 +515,7 @@ features:
     paths: [bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs, crates/formats/exchange/src/**, crates/formats/blend/src/**]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. FBX takes (animation stacks) still come in as one set of keys."
-    cases: [regressions/issue-glb-animation-clips, regressions/issue-export-include-children, regressions/issue-packed-surfaces, regressions/issue-saved-pose, regressions/issue-strand-import, regressions/issue-lamp-power, regressions/issue-noise-bump]
+    cases: [regressions/issue-glb-animation-clips, regressions/issue-export-include-children, regressions/issue-packed-surfaces, regressions/issue-saved-pose, regressions/issue-strand-import, regressions/issue-lamp-power, regressions/issue-noise-bump, regressions/issue-object-bump, regressions/issue-bump-sampling]
     since: "2026-11-17"
   - id: scene.platform.color-scheme
     title: "The viewport's background, grid and frame shade follow the host's light or dark color scheme, live; the scene's colours, the file and renders do not"
@@ -642,7 +642,7 @@ features:
     paths: [bindings/wasm/src/commands_particles.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-removed-index, regressions/issue-strand-material, regressions/issue-strand-alignment, regressions/issue-child-clump, regressions/issue-strand-profile, regressions/issue-clump-noise, regressions/issue-child-length]
+    cases: [regressions/issue-removed-index, regressions/issue-strand-material, regressions/issue-strand-alignment, regressions/issue-child-clump, regressions/issue-strand-profile, regressions/issue-clump-noise, regressions/issue-child-length, regressions/issue-strand-bending]
     since: "2026-11-17"
   - id: scene.collab.presence
     title: "Presence of other people in the scene"

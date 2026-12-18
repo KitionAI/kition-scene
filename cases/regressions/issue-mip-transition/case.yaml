@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-mip-transition
+feature: scene.render.studio
+intent: >-
+  A camera moving through a texture level boundary sees a continuous blend.
+  At a distance every texel contributes, including the last row and column of an odd size.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/textures.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: textures, filter: mip_transition }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

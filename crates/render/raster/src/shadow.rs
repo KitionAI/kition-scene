@@ -3,14 +3,14 @@
 //! cone, and point and area lights a cube of six perspective maps. Lookups use a slope-scaled
 //! bias, a normal offset, and percentage-closer filtering whose width follows the light's radius.
 //!
-//! Casters may let light through by their alpha (final renders): clipped alpha leaves holes in
-//! the depth picture, and blended alpha is kept apart in a second layer, the nearest such
-//! surface's depth and the share of light every such surface lets through ((1 − alpha) each),
-//! which dims what lies behind it.
+//! Clipped alpha leaves holes in the depth picture. For blended surfaces the
+//! nearest crossing has a fast path. Further crossings keep their own depth,
+//! so a receiver between sheets only sees the layers in front of it.
 
 mod clip;
 mod coverage;
 mod penumbra;
+mod strands;
 
 use std::sync::Arc;
 
@@ -57,10 +57,12 @@ struct Face {
     depth: Vec<f32>,
     /// Conservative depth bounds around each group of local-light texels.
     footprints: Vec<penumbra::Footprint>,
+    /// Maximum filter radius, shared by cube overlap, bounds and lookups.
+    filter_radius: usize,
     coverage: coverage::Coverage,
     /// Tile columns reached by triangle bounds in each row of tiles, only while drawing.
     tile_rows: Vec<std::ops::Range<usize>>,
-    /// The nearest surface with blended alpha per texel, and the share of light all of them let
+    /// The nearest blended surface per texel and the share of light that crossing lets
     /// through (empty when no caster blends).
     near: Vec<f32>,
     pass: Vec<f32>,
@@ -91,7 +93,7 @@ pub type Casters = [(Arc<Prepared>, Mat4)];
 
 /// The world box of the casters.
 pub fn caster_bounds(casters: &Casters) -> Bounds {
-    casters.iter().fold(Bounds::EMPTY, |bounds, (prepared, world)| bounds.union(prepared.mesh.bounds(*world)))
+    casters.iter().fold(Bounds::EMPTY, |bounds, (prepared, world)| bounds.union(strands::bounds(&prepared.mesh, *world)))
 }
 
 /// The most faces a caster may have to be left out of a sun map's box (the check visits each).
@@ -109,13 +111,14 @@ pub fn sun_bounds(casters: &Casters, direction: Vec3) -> Bounds {
     if to_sun == Vec3::ZERO || casters.len() < 2 || all.is_empty() {
         return all;
     }
-    let boxes: Vec<Bounds> = casters.iter().map(|(prepared, world)| prepared.mesh.bounds(*world)).collect();
+    let boxes: Vec<Bounds> = casters.iter().map(|(prepared, world)| strands::bounds(&prepared.mesh, *world)).collect();
     let diagonal = all.size().length();
     let mut kept = Bounds::EMPTY;
     let mut left_out = false;
     for (index, ((prepared, world), own)) in casters.iter().zip(&boxes).enumerate() {
         let large = own.size().length() > diagonal * 0.5;
         let receiver = large
+            && !prepared.mesh.hair_ribbons
             && !prepared.mesh.faces.is_empty()
             && prepared.mesh.faces.len() <= MAX_RECEIVER_FACES
             && shadows_nothing(
@@ -195,6 +198,7 @@ impl Face {
             size,
             depth: Vec::new(),
             footprints: Vec::new(),
+            filter_radius: penumbra::TILE,
             coverage: coverage::Coverage::default(),
             tile_rows: Vec::new(),
             near: Vec::new(),
@@ -219,7 +223,9 @@ impl Face {
             }
             let alpha = alphas.get(index).and_then(Option::as_ref);
             let eye = self.view * *world;
-            let positions = &prepared.mesh.positions;
+            // A camera rotates the visible strip but never a lamp's view of a hair.
+            let rotated = strands::facing(&prepared.mesh, eye, self.orthographic);
+            let positions = rotated.as_deref().unwrap_or(&prepared.mesh.positions);
             let soft = !self.tile_rows.is_empty();
             let ribbons = if soft { strips(prepared) } else { None };
             let parts = if soft && ribbons.is_none() { prepared.shadow_parts() } else { &[] };
@@ -368,11 +374,19 @@ impl Face {
                     }
                     // Opaque texels keep their own depth even under a faint translucent layer.
                     if blended && opacity < 1.0 {
-                        if let Some(near) = self.near.get_mut(slot) {
-                            *near = near.min(depth);
-                        }
-                        if let Some(pass) = self.pass.get_mut(slot) {
-                            *pass *= 1.0 - opacity;
+                        if let (Some(near), Some(pass)) = (self.near.get_mut(slot), self.pass.get_mut(slot)) {
+                            let (mut z, mut transmission) = (depth, 1. - opacity);
+                            if z < *near {
+                                std::mem::swap(&mut z, near);
+                                std::mem::swap(&mut transmission, pass);
+                            }
+                            // Keep coincident crossings together. Only overdraw
+                            // between distinct depths needs extra storage.
+                            if z.is_finite()
+                                && (z == *near || !self.coverage.crossing(self.size as usize, x as usize, y as usize, z, 1. - transmission))
+                            {
+                                *pass *= transmission;
+                            }
                         }
                         continue;
                     }
@@ -437,10 +451,15 @@ impl Face {
                 if x < 0 || x >= size {
                     lit += 1.0;
                 } else if reference <= row.get(x as usize).copied().unwrap_or(f32::INFINITY) {
-                    // Behind a blended surface, only what they all let through.
+                    // Apply only crossings between the light and the receiver.
                     let slot = start + x as usize;
                     let behind = self.near.get(slot).is_some_and(|near| reference > *near);
-                    lit += if behind { self.pass.get(slot).copied().unwrap_or(1.0) } else { 1.0 };
+                    lit += if behind {
+                        let extra = self.coverage.blocker(x as usize, y as usize, 1., Vec2::ZERO, reference, (0., 0.)).0;
+                        self.pass.get(slot).copied().unwrap_or(1.) * (1. - extra)
+                    } else {
+                        1.
+                    };
                 }
             }
         }
@@ -567,7 +586,7 @@ impl ShadowMap {
         } else {
             0.0
         };
-        let local_bounds: Vec<_> = casters.iter().map(|(prepared, _)| prepared.mesh.bounds(Mat4::IDENTITY)).collect();
+        let local_bounds: Vec<_> = casters.iter().map(|(prepared, _)| strands::bounds(&prepared.mesh, Mat4::IDENTITY)).collect();
         let faces = plan
             .faces
             .iter()
@@ -576,18 +595,24 @@ impl ShadowMap {
                 // geometry at a seam. Keep the allocation per face unchanged.
                 let mut projection = face.projection;
                 let mut texel = face.texel;
+                // A fixed texel limit makes area shadows sharper as the map
+                // resolution rises. Reserve the same angular span per face.
+                let filter_radius = if kind == LightKind::Area { (face.size as usize / 16).clamp(penumbra::TILE, 64) } else { penumbra::TILE };
                 if source_radius > 0.0 && plan.centre.is_some() {
-                    let scale = 1.0 - 2.0 * (penumbra::LIMIT + 2.0) / face.size as f32;
+                    let scale = 1.0 - 2.0 * (filter_radius as f32 + 2.0) / face.size as f32;
                     projection = Mat4::from_scale(Vec3::new(scale, scale, 1.0)) * projection;
                     texel /= scale;
                 }
                 let mut drawn = Face::new(face.view, projection, face.size, face.orthographic, texel);
                 if source_radius > 0.0 {
+                    drawn.filter_radius = filter_radius;
                     drawn.begin_footprints();
                 }
                 drawn.draw(casters, alphas, &local_bounds);
                 if source_radius > 0.0 {
                     drawn.prepare_footprints();
+                } else {
+                    drawn.coverage.pack();
                 }
                 drawn
             })
@@ -666,6 +691,55 @@ fn strips(mesh: &Prepared) -> Option<impl Iterator<Item = (std::ops::Range<usize
 mod tests {
     use super::*;
     use kition_scene_model::Primitive;
+
+    #[test]
+    fn area_filter_width_changes_smoothly_where_two_depths_meet() {
+        let strip = Arc::new(Prepared::new(Primitive::Plane { size: 1. }.build().unwrap()));
+        let pose = |x, z, width| Mat4::from_translation(Vec3::new(x, 0., z)) * Mat4::from_scale(Vec3::new(width, 2., 1.));
+        let casters = [(strip.clone(), pose(-0.09, 1.2, 0.18)), (strip, pose(0.11, 0.36, 0.14))];
+        let lamp = Vec3::Z * 4.;
+        let mut map = ShadowMap::build(LightKind::Area, lamp, Vec3::NEG_Z, 1., 2., caster_bounds(&casters), &casters, &[], 2048, 4).unwrap();
+        map.rectangle = Some([Vec3::X, Vec3::Y]);
+        let sample = |i: i32| {
+            let p = Vec3::X * (i as f32 / 4096.);
+            map.visibility(p, Vec3::Z, (lamp - p).normalize())
+        };
+        let mut previous = sample(-1000);
+        for i in -999..1000 {
+            let next = sample(i);
+            assert!((next - previous).abs() < 0.04, "{previous} to {next} at {i}");
+            previous = next;
+        }
+    }
+
+    #[test]
+    fn area_filter_width_does_not_pull_in_a_low_ledge_outside_the_light_cone() {
+        // The overhead strip at z=1.2 blocks 0.09 / 0.60 of the emitter.
+        // At z=0.04 its rays only reach x=±0.01, clear of the ledge.
+        let mesh = Arc::new(Prepared::new(Primitive::Plane { size: 1. }.build().unwrap()));
+        let strip = |x, z, width| (mesh.clone(), Mat4::from_translation(Vec3::new(x, 0., z)) * Mat4::from_scale(Vec3::new(width, 2., 1.)));
+        let casters = [strip(-0.13, 1.2, 0.09), strip(0.09, 0.04, 0.14)];
+        let mut map = ShadowMap::build(LightKind::Area, Vec3::Z * 4., Vec3::NEG_Z, 1., 2., caster_bounds(&casters), &casters, &[], 2048, 4).unwrap();
+        map.rectangle = Some([Vec3::X, Vec3::Y]);
+        let visible = map.visibility(Vec3::ZERO, Vec3::Z, Vec3::Z);
+        assert!((visible - 0.85).abs() < 0.08, "{visible}");
+    }
+
+    #[test]
+    fn area_filter_width_tracks_the_projected_lamp() {
+        // At z = 1.2 the rays from the origin to a 2 m wide lamp at z = 4
+        // span 0.6 m. A 0.18 m strip therefore leaves 70% of the lamp visible.
+        let strip = Arc::new(Prepared::new(Primitive::Plane { size: 1. }.build().unwrap()));
+        let transform = Mat4::from_translation(Vec3::Z * 1.2) * Mat4::from_scale(Vec3::new(0.18, 2., 1.));
+        let casters = [(strip, transform)];
+        for size in [512, 1024, 2048] {
+            let mut map =
+                ShadowMap::build(LightKind::Area, Vec3::Z * 4., Vec3::NEG_Z, 1., 2., caster_bounds(&casters), &casters, &[], size, 4).unwrap();
+            map.rectangle = Some([Vec3::X, Vec3::Y]);
+            let visible = map.visibility(Vec3::ZERO, Vec3::Z, Vec3::Z);
+            assert!((visible - 0.7).abs() < 0.08, "{visible} at {size}");
+        }
+    }
 
     #[test]
     fn four_subpixel_phases_cover_the_disc_and_leave_unused_faces_empty() {

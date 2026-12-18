@@ -69,7 +69,7 @@ pub fn read(bytes: &[u8]) -> Result<BlendScene, SceneError> {
     let index_of: HashMap<usize, usize> = object_blocks.iter().enumerate().map(|(index, block)| (*block, index)).collect();
     let mut imported = Imported::default();
     let mut material_index: HashMap<usize, usize> = HashMap::new();
-    let mut images = surface::Images::default();
+    let mut materials = Vec::new();
     let mut coats = strands::Coats::default();
     let mut additional = Vec::new();
     let mut modifiers = Vec::new();
@@ -90,9 +90,9 @@ pub fn read(bytes: &[u8]) -> Result<BlendScene, SceneError> {
         };
         let mut material_for = |slot| {
             let material = material_slot(&file, &object, slot)?;
-            let next = imported.materials.len();
+            let next = materials.len();
             Some(*material_index.entry(material.block).or_insert_with(|| {
-                imported.materials.push(images.material(material));
+                materials.push(material);
                 next
             }))
         };
@@ -153,6 +153,27 @@ pub fn read(bytes: &[u8]) -> Result<BlendScene, SceneError> {
         imported.objects.push(part);
     }
     hidden.extend(hidden_parts);
+    // Object-space fields can be baked only when the texture belongs to
+    // one surface. Do not imprint the first mesh on other users of a material.
+    let mut surfaces = HashMap::new();
+    for object in &imported.objects {
+        if let Some(slot) = object.material {
+            let mesh = match &object.data {
+                ObjectData::Mesh(mesh) => Some(mesh),
+                _ => None,
+            };
+            surfaces.entry(slot).and_modify(|owner| *owner = None).or_insert(mesh);
+        }
+    }
+    for coat in &coats.items {
+        if let Some(slot) = coat.material {
+            surfaces.insert(slot, None);
+        }
+    }
+    let mut images = surface::Images::default();
+    for (slot, material) in materials.into_iter().enumerate() {
+        imported.materials.push(images.material(material, surfaces.get(&slot).copied().flatten()));
+    }
     let used: std::collections::HashSet<_> = imported.materials.iter().flat_map(|m| m.images()).collect();
     imported.images = images.values.into_iter().filter(|image| used.contains(&image.hash)).collect();
     for &(index, slot, operand) in &booleans {

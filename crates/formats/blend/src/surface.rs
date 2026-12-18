@@ -139,7 +139,7 @@ impl Images {
         hash
     }
 
-    pub fn material(&mut self, data: View<'_>) -> Material {
+    pub fn material(&mut self, data: View<'_>, mesh: Option<&kition_scene_model::Mesh>) -> Material {
         let mut out = Material::new(0, id_name(&data));
         if let (Some(r), Some(g), Some(b)) = (data.f32("r"), data.f32("g"), data.f32("b")) {
             out.base_color = [r, g, b, data.f32("a").unwrap_or(1.0)];
@@ -166,7 +166,7 @@ impl Images {
                 }
                 Some("Normal") => {
                     if let Some(base) = image(input, false).and_then(|data| self.packed(data)) {
-                        out.normal_texture = Some(maps::bump::bake(input, self, &base).map(|map| self.store(map)).unwrap_or(base));
+                        out.normal_texture = Some(maps::bump::bake(input, self, &base, mesh).map(|map| self.store(map)).unwrap_or(base));
                     }
                 }
                 Some("Sheen Weight") => sheen = scalar(input).unwrap_or(0.).clamp(0., 1.),

@@ -10,8 +10,7 @@ use super::Face;
 
 // A fixed pattern in light space avoids frame-to-frame sampling noise. Keep
 // the search and the final filter bounded even when a caster touches the lamp.
-pub(super) const LIMIT: f32 = 16.0;
-pub(super) const TILE: usize = LIMIT as usize;
+pub(super) const TILE: usize = 16;
 const OUTER: [Vec2; 8] = [
     Vec2::new(0.88, 0.0),
     Vec2::new(-0.88, 0.0),
@@ -74,9 +73,8 @@ struct Receiver<'a> {
     partial: bool,
 }
 
-/// One tile plus its eight neighbours contains the entire search and filter
-/// for every point in the tile. Bound both patterns inside one tile,
-/// leaving room for both texels of a linear interpolation at either edge.
+/// A tile plus enough surrounding tiles to hold the search and filter
+/// for every receiver in the tile, including linear interpolation.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Footprint {
     nearest: f32,
@@ -170,26 +168,28 @@ impl Face {
                 }
             }
         }
+        self.coverage.pack();
         for (index, depth, position) in self.coverage.bounds() {
             if let Some(tile) = tiles.get_mut(index) {
                 tile.include(depth, position, 0.0);
                 tile.partial = true;
             }
         }
+        let reach = self.filter_radius.div_ceil(TILE);
         self.footprints.reserve(tiles.len());
         for y in 0..stride {
             for x in 0..stride {
                 let mut area = Footprint::EMPTY;
-                for row in y.saturating_sub(1)..=(y + 1).min(stride - 1) {
+                for row in y.saturating_sub(reach)..=(y + reach).min(stride - 1) {
                     let start = row * stride;
-                    let Some(neighbours) = tiles.get(start + x.saturating_sub(1)..start + (x + 2).min(stride)) else { return };
+                    let Some(neighbours) = tiles.get(start + x.saturating_sub(reach)..start + (x + reach + 1).min(stride)) else { return };
                     for tile in neighbours {
                         area.include(tile.nearest, tile.position, tile.opaque_max);
                         area.partial |= tile.partial;
                     }
                 }
                 // Outside a map is lit. This also covers a partial last tile.
-                if x == 0 || y == 0 || (x + 2) * TILE > size || (y + 2) * TILE > size {
+                if x < reach || y < reach || (x + reach + 1) * TILE > size || (y + reach + 1) * TILE > size {
                     area.opaque_max = f32::INFINITY;
                 }
                 self.footprints.push(area);
@@ -200,7 +200,7 @@ impl Face {
     pub(super) fn sun_disc(&self, position: Vec2, reference: f32, spread: f32, phase: Option<usize>) -> f32 {
         let receiver = Receiver {
             face: self,
-            partial: false,
+            partial: self.coverage.has_layers(),
             centre: position - Vec2::splat(0.5),
             depth: reference,
             reference,
@@ -314,9 +314,14 @@ impl Receiver<'_> {
         {
             return blocked;
         }
+        Self::bilinear(x, y, t, |x, y| self.blocker(x, y).0)
+    }
+
+    #[inline]
+    fn bilinear(x: i32, y: i32, t: Vec2, tap: impl Fn(i32, i32) -> f32) -> f32 {
         let row = |y| {
-            let a = self.blocker(x, y).0;
-            let b = self.blocker(x + 1, y).0;
+            let a = tap(x, y);
+            let b = tap(x + 1, y);
             a + (b - a) * t.x
         };
         let a = row(y);
@@ -347,7 +352,8 @@ impl Receiver<'_> {
     fn visibility(mut self, extent: f32, phase: Option<usize>) -> f32 {
         let mut sum = 0.0;
         let mut weight = 0.0;
-        let search = extent.clamp(1.0, LIMIT);
+        let radius = self.face.filter_radius as f32;
+        let search = extent.clamp(1.0, radius);
         let origin = self.centre + Vec2::splat(0.5);
         let stride = (self.face.size as usize).div_ceil(TILE);
         let last = self.face.size as usize - 1;
@@ -357,7 +363,7 @@ impl Receiver<'_> {
             self.partial = area.partial;
             // Bound the plane correction over the full footprint before
             // skipping comparisons. A steep receiver may cross the light plane.
-            let slope = LIMIT * (self.gradient.x.abs() + self.gradient.y.abs());
+            let slope = radius * (self.gradient.x.abs() + self.gradient.y.abs());
             if slope < 1.0 {
                 if area.nearest * (1.0 - slope) >= self.reference {
                     return 1.0;
@@ -367,16 +373,46 @@ impl Receiver<'_> {
                 }
             }
         }
-        for offset in std::iter::once(Vec2::ZERO).chain(OUTER) {
-            let p = (origin + self.project(offset) * search).floor();
-            let (coverage, z) = self.blocker(p.x as i32, p.y as i32);
-            sum += coverage * z;
-            weight += coverage;
+        // Crossfade over one grid cell so a receding receiver does not
+        // jump between the fixed grid and the small moving pattern.
+        let wide = if self.axes.is_some() && radius > TILE as f32 { (3.0 * search / radius - 1.0).clamp(0., 1.) } else { 0. };
+        if wide > 0. {
+            // Keep the coarse probes fixed in light space. A moving search
+            // pattern can switch abruptly between two occluder depths.
+            // The tent weights go to zero before a probe leaves the window.
+            let step = radius / 3.0;
+            let grid = self.centre / step;
+            let base = grid.floor();
+            for y in -2..=3 {
+                for x in -2..=3 {
+                    let node = base + Vec2::new(x as f32, y as f32);
+                    let p = (node * step).round();
+                    let (coverage, z) = self.blocker(p.x as i32, p.y as i32);
+                    if coverage <= 0. {
+                        continue;
+                    }
+                    // A near-contact blocker influences a smaller region.
+                    // Spread each coarse sample over at least one grid cell.
+                    let width = (extent * (self.depth - z) / z.max(1e-6) + step).clamp(step, search.max(step));
+                    let axis = (Vec2::ONE - (node - grid).abs() * (step / width)).max(Vec2::ZERO);
+                    let w = wide * coverage * axis.x * axis.y * (radius / width);
+                    sum += w * z;
+                    weight += w;
+                }
+            }
+        }
+        if wide < 1. {
+            for offset in std::iter::once(Vec2::ZERO).chain(OUTER) {
+                let p = (origin + self.project(offset) * search).floor();
+                let (coverage, z) = self.blocker(p.x as i32, p.y as i32);
+                sum += (1. - wide) * coverage * z;
+                weight += (1. - wide) * coverage;
+            }
         }
         let blocker = if weight > 0.0 {
             sum / weight
         } else {
-            // A thin caster can fit between all nine search points. Recover
+            // A thin caster can fit between the search points. Recover
             // its depth on the receiver plane to choose a filter radius only.
             // Actual visibility still comes from the depth and alpha taps.
             let Some(area) = area else { return 1.0 - self.filtered(self.centre) };
@@ -388,12 +424,28 @@ impl Receiver<'_> {
         };
         // Similar triangles: the light's radius times the receiver-blocker
         // separation divided by the distance from the light to the blocker.
-        let limit = if self.axes.is_some() { LIMIT - 1.0 } else { LIMIT };
+        let limit = if self.axes.is_some() { radius - 1.0 } else { radius };
         let spread = (extent * (self.depth - blocker) / blocker.max(1e-6)).clamp(0.0, limit);
         if spread <= 0.5 {
             return 1.0 - self.filtered(self.centre);
         }
-        let mean = if weight > 0.0 {
+        let mean = if self.axes.is_some() {
+            // A broad search can include several heights. Check each tap's
+            // own reach before interpolating, with a one-texel transition
+            // at the edge of the light cone. A nearby low ledge must not
+            // inherit the width of an overhead blocker.
+            self.integrate(phase, |offset| {
+                let delta = offset * spread;
+                let position = self.centre + delta;
+                let corner = position.floor();
+                let distance = delta.abs().max_element();
+                Self::bilinear(corner.x as i32, corner.y as i32, position - corner, |x, y| {
+                    let (coverage, z) = self.blocker(x, y);
+                    let reach = extent * (self.depth - z) / z.max(1e-6);
+                    coverage * (reach + 1.5 - distance).clamp(0., 1.)
+                })
+            })
+        } else if weight > 0.0 {
             self.mean(spread, phase)
         } else {
             // The nearest layer in the tile may be beside the filter. A

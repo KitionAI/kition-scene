@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-bump-sampling
+feature: scene.file.import-export
+intent: >-
+  A height pattern resolved by the source map survives a smaller baked output.
+  A mask still protects the original normal and alpha.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/blend/src/surface/maps/bump.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-blend, filter: bump_sampling }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

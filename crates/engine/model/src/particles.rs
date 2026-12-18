@@ -258,6 +258,7 @@ fn system_mesh(scene: &Scene, object: &Object, index: usize, view: View, cache: 
             }
         }
         Kind::Hair => {
+            mesh.hair_ribbons = view.eye.is_some() || view.orthographic.is_some();
             let local = system_surface(scene, object.id, system, false)?;
             let starts = hair::roots(system, &local);
             let matrix = scene.world_matrix(object.id).ok()?;

@@ -58,3 +58,29 @@ fn the_map_bends_the_surface_along_u() {
     let mirrored = brightness(Some([218, 128, 218]), true);
     assert!(mirrored < plain * 0.95, "mirrored coordinates tilt the other way: {mirrored}");
 }
+
+#[test]
+fn grazing_normal_cannot_flip_a_front_lit_surface() {
+    let mut scene = Scene::empty();
+    let plane = scene.add_object("Cloth", ObjectData::Mesh(Primitive::Plane { size: 3. }.build().unwrap()));
+    let material = scene.add_material("Woven");
+    scene.object_mut(plane).unwrap().material = Some(material);
+    scene.material_mut(material).unwrap().roughness = 1.;
+    scene.add_object("Sun", ObjectData::Light(Light { power: 3., ..Light::new(LightKind::Sun) }));
+    let camera = scene.add_object("Camera", ObjectData::Camera(Camera::default()));
+    scene.camera = Some(camera);
+    scene.render.width = 17;
+    scene.render.height = 17;
+    scene.world.strength = 0.;
+    let hash = scene.add_image(Image::new("normal.png", png([37, 128, 218])).unwrap());
+    scene.material_mut(material).unwrap().normal_texture = Some(hash);
+    let mut lit = |degrees: f32| {
+        let (s, c) = degrees.to_radians().sin_cos();
+        let eye = scene.object_mut(camera).unwrap();
+        eye.rotation.y = degrees;
+        eye.location = Vec3::new(s, 0., c) * 4.;
+        render_camera_with(&scene, &RenderOptions { shadows: false, ambient_occlusion: false, samples: 1 }).unwrap().pixel(8, 8).unwrap()[0]
+    };
+    let (before, after) = (lit(44.), lit(46.));
+    assert!(before > 0.1 && after > 0.1 && (before - after).abs() < 0.05, "{before} to {after}");
+}

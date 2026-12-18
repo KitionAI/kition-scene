@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-area-filter-width
+feature: scene.render.finite-lights
+intent: >-
+  A narrow raised strip blocks only the part of a broad rectangular source it covers at the receiver, including at high shadow resolution.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/src/shadow.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, filter: area_filter_width }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

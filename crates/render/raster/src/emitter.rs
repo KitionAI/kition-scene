@@ -43,6 +43,42 @@ impl Emitter {
         }
     }
 
+    /// Isotropic dielectric reflection, expressed relative to a unit Lambertian.
+    /// Integrate the lamp approximately by adding its projected spread to the
+    /// squared GGX slope parameter. Keep both axes for long thin panels.
+    pub(super) fn dielectric(self, normal: Vec3, eye: Vec3, light: Vec3, distance_squared: f32, roughness: f32) -> f32 {
+        let view = normal.dot(eye).clamp(0., 1.);
+        let incoming = normal.dot(light).clamp(0., 1.);
+        let sum = light + eye;
+        let half = sum.normalize_or_zero();
+        let cosine = normal.dot(half).clamp(0., 1.);
+        let alpha2 = roughness.clamp(0.03, 1.).powi(4);
+        let projected = distance_squared * sum.length_squared();
+        let (width, across) = match self {
+            Self::Centre => (alpha2, alpha2),
+            Self::Sphere { radius } => {
+                let spread = alpha2 + (radius * radius / projected.max(1e-12)).min(1.) * 0.5;
+                (spread, spread)
+            }
+            Self::Rectangle { u, v } => {
+                let a = project_axis(u, half, 2., projected);
+                let b = project_axis(v, half, 2., projected);
+                let det = alpha2 * (alpha2 + a.length_squared() + b.length_squared()) + a.cross(b).length_squared();
+                let perpendicular = half.cross(normal).normalize_or_zero();
+                let minor = alpha2 + perpendicular.dot(a).powi(2) + perpendicular.dot(b).powi(2);
+                (det.sqrt(), det / minor)
+            }
+        };
+        let cos2 = cosine * cosine;
+        let slope = cos2 + (1. - cos2) / across;
+        // Height-correlated Smith visibility. The incident power already
+        // contains 1 / pi, which cancels the distribution's normalization.
+        let smith = |c: f32| (alpha2 + (1. - alpha2) * c * c).sqrt();
+        let visibility = 0.5 / (incoming * smith(view) + view * smith(incoming)).max(1e-6);
+        let result = visibility / (width * slope * slope);
+        if result.is_finite() { result } else { 0. }
+    }
+
     pub(super) fn gloss(self, normal: Vec3, directions: Vec3, distance_squared: f32, power: f32, axes: Option<(Vec3, f32)>) -> f32 {
         let half = directions.normalize_or_zero();
         let alignment = normal.dot(half).max(0.0);

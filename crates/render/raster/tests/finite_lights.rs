@@ -74,3 +74,12 @@ fn a_sun_or_zero_size_ignores_the_shape_and_near_emitters_stay_finite() {
         assert!(near.color.iter().flatten().all(|c| c.is_finite() && *c >= 0.0));
     }
 }
+
+#[test]
+fn area_light_power_is_distributed_over_the_projected_hemisphere() {
+    // The integral of cosine over a hemisphere is π, versus 4π for a point source.
+    let point = red(&plate(LightKind::Point, 0.0, 0.0, Vec3::ONE, 4.0), 0, 0);
+    let area = red(&plate(LightKind::Area, 0.001, 0.0, Vec3::ONE, 4.0), 0, 0);
+    assert!(point > 0.0);
+    assert!((area / point - 4.0).abs() < 0.01);
+}

@@ -2,11 +2,11 @@
 //! smooth shading. Newer files keep them as named attributes in the mesh's attribute storage;
 //! older ones as named custom-data layers. Both are read by name.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kition_scene_model::Mesh;
 use kition_scene_model::SceneError;
-use kition_scene_model::glam::Vec3;
+use kition_scene_model::glam::{Vec2, Vec3};
 
 use crate::file::{File, View, invalid};
 
@@ -17,6 +17,7 @@ const MAX_ELEMENTS: usize = 20_000_000;
 struct Attribute<'a> {
     bytes: &'a [u8],
     single: bool,
+    uv: bool,
 }
 
 /// Every attribute of the mesh, by name.
@@ -37,7 +38,8 @@ fn attributes<'a>(file: &'a File, mesh: &View<'a>) -> Vec<(String, Attribute<'a>
                 let Some(data) = attribute.follow("data") else { continue };
                 let single = attribute.int("storage_type") == Some(1) || data.info.name == "AttributeSingle";
                 let Some(values) = data.target("data") else { continue };
-                out.push((name, Attribute { bytes: file.bytes(values), single }));
+                let uv = attribute.int("domain") == Some(3) && attribute.int("data_type") == Some(6);
+                out.push((name, Attribute { bytes: file.bytes(values), single, uv }));
             }
         }
     }
@@ -50,7 +52,8 @@ fn attributes<'a>(file: &'a File, mesh: &View<'a>) -> Vec<(String, Attribute<'a>
             let Some(layer) = file.view_in("CustomDataLayer", block, index) else { continue };
             let (Some(name), Some(values)) = (layer.text("name"), layer.target("data")) else { continue };
             if !out.iter().any(|(known, _)| *known == name) {
-                out.push((name, Attribute { bytes: file.bytes(values), single: false }));
+                let uv = domain == "ldata" && layer.int("type") == Some(16);
+                out.push((name, Attribute { bytes: file.bytes(values), single: false, uv }));
             }
         }
     }
@@ -63,8 +66,8 @@ fn words(bytes: &[u8], count: usize, stride: usize) -> Result<Vec<u32>, SceneErr
     Ok(bytes.as_chunks::<4>().0.iter().map(|word| u32::from_le_bytes(*word)).collect())
 }
 
-/// Reads a mesh.
-pub fn read(file: &File, mesh: &View<'_>) -> Result<Mesh, SceneError> {
+/// Reads one mesh per occupied material slot.
+pub fn read(file: &File, mesh: &View<'_>) -> Result<Vec<(usize, Mesh)>, SceneError> {
     let count = |field: &str| -> Result<usize, SceneError> {
         let value = mesh.int(field).unwrap_or(0);
         usize::try_from(value).ok().filter(|value| *value <= MAX_ELEMENTS).ok_or_else(|| invalid(format!("the mesh's {field} is out of range")))
@@ -85,10 +88,40 @@ pub fn read(file: &File, mesh: &View<'_>) -> Result<Mesh, SceneError> {
         let offsets = words(file.bytes(offsets), faces + 1, 4)?;
         let corner = find(".corner_vert").ok_or_else(|| invalid("a mesh has faces but no corners"))?;
         let corner_vertices = words(corner.bytes, corners, 4)?;
+        let uv_name = |field| {
+            let bytes = file.bytes(mesh.target(field)?);
+            std::str::from_utf8(bytes.split(|b| *b == 0).next()?).ok()
+        };
+        let layer = ["default_uv_map_attribute", "active_uv_map_attribute"]
+            .into_iter()
+            .filter_map(uv_name)
+            .filter_map(find)
+            .find(|layer| layer.uv)
+            .or_else(|| attributes.iter().find(|(_, layer)| layer.uv).map(|(_, layer)| layer));
+        let mut total = 0usize;
         for window in offsets.windows(2) {
             let [start, end] = window else { continue };
             let (start, end) = (*start as usize, *end as usize);
             let face = corner_vertices.get(start..end).ok_or_else(|| invalid("a face's corners are out of range"))?;
+            total = total.saturating_add(face.len());
+            if total > corners {
+                return Err(invalid("the mesh has overlapping face offsets"));
+            }
+            if let Some(layer) = layer {
+                let mut coords = Vec::with_capacity(face.len());
+                for corner in start..end {
+                    let index = if layer.single { 0 } else { corner * 8 };
+                    let Some([a, b, c, d, e, f, g, h]) = layer.bytes.get(index..index + 8) else {
+                        return Err(invalid("the mesh UV layer is cut short"));
+                    };
+                    let uv = Vec2::new(f32::from_le_bytes([*a, *b, *c, *d]), f32::from_le_bytes([*e, *f, *g, *h]));
+                    if !uv.is_finite() {
+                        return Err(invalid("a mesh UV is not finite"));
+                    }
+                    coords.push(uv);
+                }
+                out.uvs.push(coords);
+            }
             out.faces.push(face.to_vec());
         }
     }
@@ -118,6 +151,41 @@ pub fn read(file: &File, mesh: &View<'_>) -> Result<Mesh, SceneError> {
             marked * 2 < faces
         }
     };
+    crate::rig::weights(*mesh, &mut out)?;
     out.validate()?;
-    Ok(out)
+    let slots = mesh.int("totcol").unwrap_or(0).clamp(0, 32767) as usize;
+    let Some(indices) = find("material_index").filter(|_| slots > 1 && faces > 0) else {
+        return Ok(vec![(0, out)]);
+    };
+    let values = words(indices.bytes, if indices.single { 1 } else { faces }, 4)?;
+    let mut by_slot = BTreeMap::<usize, Vec<u32>>::new();
+    for i in 0..faces {
+        let slot = values.get(if indices.single { 0 } else { i }).copied().unwrap_or(0) as usize;
+        by_slot.entry(if slot < slots { slot } else { 0 }).or_default().push(i as u32);
+    }
+    if by_slot.len() == 1 {
+        return Ok(vec![(by_slot.keys().next().copied().unwrap_or(0), out)]);
+    }
+    // Scene materials are per object. Keep isolated vertices and wires on the first part.
+    let used: BTreeSet<u32> = out.faces.iter().flatten().copied().collect();
+    let mut parts = Vec::new();
+    let mut weights = 0usize;
+    for (slot, faces) in by_slot {
+        let mut vertices: BTreeSet<u32> = faces.iter().filter_map(|i| out.faces.get(*i as usize)).flatten().copied().collect();
+        if parts.is_empty() {
+            vertices.extend((0..out.positions.len() as u32).filter(|i| !used.contains(i)));
+            vertices.extend(out.loose_edges.iter().flatten().copied());
+        }
+        weights = weights.saturating_add(out.groups.len().saturating_mul(vertices.len()));
+        if weights > crate::rig::MAX_WEIGHTS {
+            return Err(invalid("the mesh parts have too many vertex weights"));
+        }
+        let mut part = out.part(&vertices, &faces)?;
+        if parts.is_empty() && !out.loose_edges.is_empty() {
+            let map: BTreeMap<u32, u32> = vertices.into_iter().enumerate().map(|(new, old)| (old, new as u32)).collect();
+            part.loose_edges = out.loose_edges.iter().filter_map(|[a, b]| Some([*map.get(a)?, *map.get(b)?])).collect();
+        }
+        parts.push((slot, part));
+    }
+    Ok(parts)
 }

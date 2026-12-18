@@ -1264,7 +1264,9 @@ impl LightInfo {
                     strength *= ((cosine - edge) / (1.0 - edge).max(1e-3)).clamp(0.0, 1.0);
                 }
                 if kind == LightKind::Area {
-                    strength *= (-to_light).dot(self.direction).max(0.0);
+                    // A one-sided diffuse emitter distributes its power over a projected
+                    // hemisphere (π), while an isotropic source covers a sphere (4π).
+                    strength *= 4.0 * (-to_light).dot(self.direction).max(0.0);
                 }
                 (to_light, strength, distance_squared)
             }
@@ -1403,8 +1405,9 @@ impl Lights {
         self.lights.iter().any(|light| light.shadow.is_some())
     }
 
-    /// Diffuse plus a glossy highlight from every light, with world light as ambient. Point,
-    /// spot, and area power spreads as `power / (4π² d²)`; a sun's strength is irradiance, which
+    /// Diffuse plus a glossy highlight from every light, with world light as ambient. Point
+    /// and spot power spread as `power / (4π² d²)`, area power as `power cos(θ) / (π² d²)`.
+    /// A sun's strength is irradiance, which
     /// a Lambertian surface sends back as `strength / π` per unit albedo.
     /// These are a point's lighting before shadows and occlusion: what varies slowly across a flat face,
     /// so it can be worked out once per face.

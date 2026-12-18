@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-area-light-power
+feature: scene.render.finite-lights
+intent: >-
+  At equal power a small, front-facing diffuse area emitter delivers four times the axial intensity of an isotropic point source in the far field.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/finite_lights.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: finite_lights, filter: area_light_power }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

@@ -612,7 +612,7 @@ features:
     paths: [bindings/wasm/src/commands_drivers.rs, bindings/wasm/src/commands_anim.rs, bindings/wasm/src/commands_nla.rs, bindings/wasm/src/commands_rig.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-interpolation-tweak-frame, regressions/issue-action-remove-tweak]
+    cases: [regressions/issue-interpolation-tweak-frame, regressions/issue-action-remove-tweak, scene.animation.timeline/save-reopen]
     since: "2026-11-17"
   - id: scene.rigging.armature
     title: "Bones, poses, vertex groups, shape keys and constraints"
@@ -623,7 +623,7 @@ features:
     paths: [bindings/wasm/src/commands_rig.rs, bindings/wasm/src/commands_constraints.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-bone-set-named-armature, regressions/issue-apply-constraint-once]
+    cases: [regressions/issue-bone-set-named-armature, regressions/issue-apply-constraint-once, scene.rigging.armature/save-reopen]
     since: "2026-11-17"
   - id: scene.sculpt.paint
     title: "Sculpting, multiresolution and weight painting"
@@ -634,7 +634,7 @@ features:
     paths: [bindings/wasm/src/commands_sculpt.rs, bindings/wasm/src/commands_sculpt_topology.rs, bindings/wasm/src/commands_constraints.rs, bindings/wasm/src/commands_multires.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-paint-named-mesh-group, regressions/issue-dyntopo-multires-levels]
+    cases: [regressions/issue-paint-named-mesh-group, regressions/issue-dyntopo-multires-levels, scene.sculpt.paint/save-reopen]
     since: "2026-11-17"
   - id: scene.particles.hair
     title: "Particle systems and grooming"
@@ -645,7 +645,7 @@ features:
     paths: [bindings/wasm/src/commands_particles.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-removed-index]
+    cases: [regressions/issue-removed-index, scene.particles.hair/save-reopen]
     since: "2026-11-17"
   - id: scene.collab.presence
     title: "Presence of other people in the scene"
@@ -666,7 +666,7 @@ features:
     paths: [bindings/wasm/src/commands_curve.rs, bindings/wasm/src/commands_lattice.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-named-object-modes]
+    cases: [regressions/issue-named-object-modes, scene.curve.text-lattice/save-reopen]
     since: "2026-11-17"
   - id: scene.physics.simulation
     title: "Rigid bodies, cloth, soft bodies, fields and constraints"
@@ -677,6 +677,7 @@ features:
     paths: [bindings/wasm/src/commands_physics.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [scene.physics.simulation/save-reopen]
     since: "2026-11-17"
   - id: scene.nodes.geometry
     title: "Geometry node groups"
@@ -687,6 +688,7 @@ features:
     paths: [bindings/wasm/src/commands_nodes.rs, bindings/wasm/examples/conformance.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [scene.nodes.geometry/save-reopen]
     since: "2026-11-17"
   - id: scene.compositor.nodes
     title: "Compositor"
@@ -697,7 +699,7 @@ features:
     paths: [bindings/wasm/src/commands_compositor.rs, bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-matte-pick-place, regressions/issue-webkit-link-drag]
+    cases: [regressions/issue-matte-pick-place, regressions/issue-webkit-link-drag, scene.compositor.nodes/save-reopen]
     since: "2026-11-17"
   - id: scene.editor.display-modes
     title: "The editor in each display mode: Menus by default, Classic opens on Add; the timeline and the kit's editors show below the viewport"

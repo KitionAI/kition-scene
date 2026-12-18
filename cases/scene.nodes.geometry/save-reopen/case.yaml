@@ -1,0 +1,19 @@
+format: 1
+id: scene.nodes.geometry/save-reopen
+feature: scene.nodes.geometry
+intent: >-
+  Geometry node groups made, renamed and removed, their inputs and outputs added and removed, their nodes removed, moved
+  and unlinked, and a repeat zone's items added and removed all survive saving to .kscene and reopening, with the Ball's
+  Geometry Nodes modifier still naming its group.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: geometry_node_groups_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

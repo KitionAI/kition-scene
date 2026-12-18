@@ -1,0 +1,19 @@
+format: 1
+id: scene.rigging.armature/save-reopen
+feature: scene.rigging.armature
+intent: >-
+  Bones added, extruded and changed, a pose set and cleared with its keys inserted and deleted, vertex groups with their
+  weights, shape keys with their offsets, value and key, and constraints added, changed, reordered, removed, applied and
+  given or cleared their inverse survive saving to .kscene and reopening.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: bones_poses_vertex_groups_shape_keys_and_constraints_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

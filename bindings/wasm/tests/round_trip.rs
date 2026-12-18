@@ -649,3 +649,1003 @@ fn uv_maps_seams_and_pins_survive_save_and_reopen() {
         assert_eq!(back, map, "{name}");
     }
 }
+
+#[test]
+fn keys_drivers_and_keying_sets_survive_save_and_reopen() {
+    let mut doc = table();
+    // Drivers first: the file keeps channels object by object, and Leg 1 comes before the ball.
+    let top_z = json!({ "name": "h", "kind": "transform", "target": { "object": "Top" }, "channel": "location", "axis": 2 });
+    run(&mut doc, "driver.add", json!({ "object": "Leg 1", "property": "location", "index": 2, "expression": "h + 0.5", "variables": [top_z] }));
+    assert!((object(&described(&doc), "Leg 1")["location"][2].as_f64().unwrap() - 1.25).abs() < 1e-4);
+    run(&mut doc, "driver.set", json!({ "object": "Leg 1", "property": "location", "index": 2, "expression": "h * 2" }));
+    run(&mut doc, "driver.add", json!({ "object": "Leg 2", "property": "scale", "index": 0, "kind": "scripted", "expression": "1" }));
+    assert_eq!(described(&doc)["animation"]["drivers"].as_array().unwrap().len(), 2);
+    run(&mut doc, "driver.remove", json!({ "object": "Leg 2", "property": "scale", "index": 0 }));
+
+    // The ball keyed at frames 1, 11 and 21 on its location and rotation.
+    run(&mut doc, "frame.set", json!({ "frame": 1 }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Ball", "properties": ["location", "rotation"] }));
+    run(&mut doc, "frame.set", json!({ "frame": 11 }));
+    run(&mut doc, "object.transform", json!({ "objects": ["Ball"], "location": [0, 0, 2], "rotation": [0, 0, 90] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Ball", "properties": ["location", "rotation"] }));
+    run(&mut doc, "frame.set", json!({ "frame": 21 }));
+    run(&mut doc, "object.transform", json!({ "objects": ["Ball"], "location": [1, 0, 1.2] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Ball", "properties": ["location", "rotation"] }));
+    let ball = object(&described(&doc), "Ball")["id"].clone();
+    run(&mut doc, "animation.deleteKey", json!({ "objects": "Ball", "properties": ["location"], "frame": 11 }));
+    run(&mut doc, "animation.clear", json!({ "objects": "Ball", "properties": ["rotation"] }));
+    let constant = json!({ "objects": "Ball", "properties": ["location"], "interpolation": "constant", "frame": 1 });
+    run(&mut doc, "animation.setInterpolation", constant);
+    run(&mut doc, "graph.moveKey", json!({ "id": ball, "property": "location", "index": 2, "frame": 21, "toFrame": 25, "value": 3 }));
+    run(&mut doc, "graph.setInterpolation", json!({ "id": ball, "property": "location", "index": 0, "frame": 21, "interpolation": "linear" }));
+    run(&mut doc, "graph.deleteKey", json!({ "id": ball, "property": "location", "index": 1, "frame": 21 }));
+    run(&mut doc, "frame.range", json!({ "start": 1, "end": 48, "fps": 30 }));
+
+    run(&mut doc, "keyingSet.new", json!({ "name": "Lighting" }));
+    run(&mut doc, "keyingSet.addPaths", json!({ "name": "Lighting", "objects": "Light", "properties": ["power", "color"] }));
+    run(&mut doc, "keyingSet.addPaths", json!({ "name": "Lighting", "objects": ["Top"] }));
+    run(&mut doc, "keyingSet.removePath", json!({ "name": "Lighting", "index": 0 }));
+    run(&mut doc, "keyingSet.new", json!({ "name": "Spare" }));
+    assert_eq!(described(&doc)["animation"]["keyingSets"]["active"], "Spare");
+    run(&mut doc, "keyingSet.remove", json!({ "name": "Spare" }));
+    assert!(described(&doc)["animation"]["keyingSets"]["active"].is_null(), "removing the active set leaves none active");
+    run(&mut doc, "keyingSet.setActive", json!({ "name": "Lighting" }));
+    // Between the keys the constant first keys hold.
+    run(&mut doc, "frame.set", json!({ "frame": 13 }));
+
+    let changed = |scene: &Value| {
+        let animation = &scene["animation"];
+        assert_eq!((animation["start"].clone(), animation["end"].clone(), animation["fps"].clone()), (json!(1), json!(48), json!(30.0)));
+        let channel = |index: u64| {
+            let channels = animation["channels"].as_array().unwrap();
+            let found = channels.iter().find(|entry| entry["object"] == ball && entry["property"] == "location" && entry["index"] == index);
+            found.unwrap_or_else(|| panic!("no location channel {index}: {channels:?}"))["keys"].clone()
+        };
+        let frames = |keys: &Value| keys.as_array().unwrap().iter().map(|key| key["frame"].as_f64().unwrap()).collect::<Vec<_>>();
+        let (x, y, z) = (channel(0), channel(1), channel(2));
+        assert_eq!(frames(&x), [1.0, 21.0]);
+        assert_eq!((x[0]["interpolation"].clone(), x[1]["interpolation"].clone()), (json!("constant"), json!("linear")));
+        assert_eq!(frames(&y), [1.0]);
+        assert_eq!(frames(&z), [1.0, 25.0]);
+        assert_eq!((z[0]["interpolation"].clone(), z[1]["interpolation"].clone()), (json!("constant"), json!("bezier")));
+        assert_eq!(z[1]["value"], 3.0);
+        let ball_now = object(scene, "Ball");
+        assert_eq!(ball_now["animated"], json!(["location"]));
+        let location: Vec<f64> = (0..3).map(|axis| ball_now["location"][axis].as_f64().unwrap()).collect();
+        assert!(location[0].abs() < 1e-4 && location[1].abs() < 1e-4 && (location[2] - 1.2).abs() < 1e-4, "{location:?}");
+        assert!((ball_now["rotation"][2].as_f64().unwrap() - 90.0).abs() < 1e-3, "clearing the keys kept the rotation: {ball_now}");
+
+        let drivers = animation["drivers"].as_array().unwrap();
+        assert_eq!(drivers.len(), 1, "{drivers:?}");
+        let driver = &drivers[0];
+        assert_eq!(driver["object"], object(scene, "Leg 1")["id"]);
+        assert_eq!((driver["property"].clone(), driver["index"].clone()), (json!("location"), json!(2)));
+        assert_eq!((driver["kind"].clone(), driver["expression"].clone()), (json!("scripted"), json!("h * 2")));
+        let variable = &driver["variables"][0];
+        assert_eq!((variable["name"].clone(), variable["kind"].clone(), variable["axis"].clone()), (json!("h"), json!("transform"), json!(2)));
+        assert_eq!(variable["target"]["object"], object(scene, "Top")["id"]);
+        assert!((driver["value"].as_f64().unwrap() - 1.5).abs() < 1e-4, "{driver}");
+        assert!((object(scene, "Leg 1")["location"][2].as_f64().unwrap() - 1.5).abs() < 1e-4);
+
+        let sets = &animation["keyingSets"];
+        assert_eq!(sets["active"], "Lighting");
+        let names: Vec<&str> = sets["sets"].as_array().unwrap().iter().map(|set| set["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["Lighting"]);
+        let paths = sets["sets"][0]["paths"].as_array().unwrap();
+        let named: Vec<(&str, &str)> = paths.iter().map(|path| (path["name"].as_str().unwrap(), path["property"].as_str().unwrap())).collect();
+        assert_eq!(named, [("Light", "color"), ("Top", "location"), ("Top", "rotation"), ("Top", "scale")]);
+    };
+    changed(&described(&doc));
+    let reopened = saves_and_reopens(doc);
+    changed(&described(&reopened));
+}
+
+#[test]
+fn actions_and_nla_tracks_survive_save_and_reopen() {
+    let mut doc = table();
+    // The ball rises from 1.2 to 2 over frames 1 to 11, evenly.
+    run(&mut doc, "frame.set", json!({ "frame": 1 }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Ball", "properties": ["location"] }));
+    run(&mut doc, "frame.set", json!({ "frame": 11 }));
+    run(&mut doc, "object.transform", json!({ "objects": ["Ball"], "location": [0, 0, 2] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Ball", "properties": ["location"] }));
+    run(&mut doc, "animation.setInterpolation", json!({ "objects": "Ball", "interpolation": "linear" }));
+    let ball = object(&described(&doc), "Ball")["id"].clone();
+    assert_eq!(run(&mut doc, "action.new", json!({ "name": "Rise", "object": "Ball" }))["channels"], 3);
+    run(&mut doc, "action.new", json!({ "name": "Spare" }));
+    run(&mut doc, "action.rename", json!({ "name": "Spare", "to": "Idle" }));
+    run(&mut doc, "action.new", json!({ "name": "Gone" }));
+    run(&mut doc, "action.remove", json!({ "name": "Gone" }));
+    run(&mut doc, "action.assign", json!({ "objects": "Top", "action": "Rise" }));
+
+    // The ball's own keys become the action Lift, played by a strip on its first track.
+    run(&mut doc, "nla.pushDown", json!({ "object": "Ball", "name": "Lift" }));
+    assert!(object(&described(&doc), "Ball").get("animated").is_none(), "push down takes the ball's own keys");
+    assert_eq!(run(&mut doc, "nla.addTrack", json!({ "object": "Ball", "name": "Extra" }))["track"], 1);
+    run(&mut doc, "nla.addStrip", json!({ "object": "Ball", "action": "Rise", "track": 1, "start": 21 }));
+    run(&mut doc, "nla.setTrack", json!({ "object": "Ball", "track": 1, "name": "Upper", "muted": true }));
+    assert_eq!(run(&mut doc, "nla.addTrack", json!({ "object": "Ball", "name": "Scratch" }))["track"], 2);
+    run(&mut doc, "nla.addStrip", json!({ "object": "Ball", "action": "Rise", "track": 2, "start": 41 }));
+    run(&mut doc, "nla.removeStrip", json!({ "object": "Ball", "track": 2, "strip": 0 }));
+    let scratch = object(&described(&doc), "Ball")["nla"]["tracks"][2].clone();
+    assert_eq!((scratch["name"].clone(), scratch["strips"].clone()), (json!("Scratch"), json!([])));
+    run(&mut doc, "nla.removeTrack", json!({ "object": "Ball", "track": 2 }));
+    run(&mut doc, "nla.setAction", json!({ "object": "Ball", "blend": "add", "influence": 0.5, "extrapolation": "holdForward" }));
+
+    // Tweaking the first strip: a key set at frame 6 goes into Lift.
+    run(&mut doc, "nla.tweak", json!({ "object": "Ball", "track": 0, "strip": 0 }));
+    let tweaking = described(&doc);
+    assert_eq!(object(&tweaking, "Ball")["nla"]["tweak"]["track"], 0);
+    assert_eq!(object(&tweaking, "Ball")["animated"], json!(["location"]), "Lift's keys are the ball's own while tweaking");
+    run(&mut doc, "frame.set", json!({ "frame": 6 }));
+    run(&mut doc, "object.transform", json!({ "objects": ["Ball"], "location": [0, 0, 5] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Ball", "properties": ["location"] }));
+    // Lift's keys, which the description lists only while they are tweaked.
+    let own_keys = |scene: &Value| -> Vec<Value> {
+        scene["animation"]["channels"].as_array().unwrap().iter().filter(|channel| channel["object"] == ball).cloned().collect()
+    };
+    let lift = own_keys(&described(&doc));
+    assert_eq!(lift.len(), 3, "{lift:?}");
+    let frames: Vec<f64> = lift[2]["keys"].as_array().unwrap().iter().map(|key| key["frame"].as_f64().unwrap()).collect();
+    assert_eq!(frames, [1.0, 6.0, 11.0]);
+    run(&mut doc, "nla.tweakExit", json!({ "object": "Ball" }));
+
+    let changed = |scene: &Value| {
+        let actions = scene["animation"]["actions"].as_array().unwrap();
+        let names: Vec<&str> = actions.iter().map(|action| action["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["Rise", "Idle", "Lift"]);
+        for played in [&actions[0], &actions[2]] {
+            assert_eq!((played["channels"].clone(), played["range"].clone()), (json!(3), json!([1.0, 11.0])), "{played}");
+        }
+        assert_eq!(actions[1]["channels"], 0);
+        assert_eq!(object(scene, "Top")["animated"], json!(["location"]));
+        let ball_now = object(scene, "Ball");
+        assert!(ball_now.get("animated").is_none(), "{ball_now}");
+        let nla = &ball_now["nla"];
+        assert!(nla["tweak"].is_null(), "{nla}");
+        assert_eq!(nla["action"], json!({ "blend": "add", "influence": 0.5, "extrapolation": "holdForward" }));
+        let tracks = nla["tracks"].as_array().unwrap();
+        assert_eq!(tracks.len(), 2, "{nla}");
+        let (lower, upper) = (&tracks[0], &tracks[1]);
+        assert_eq!((lower["name"].clone(), lower["muted"].clone()), (json!("NlaTrack"), json!(false)));
+        let strip = &lower["strips"][0];
+        assert_eq!((strip["action"].clone(), strip["start"].clone(), strip["end"].clone()), (json!("Lift"), json!(1.0), json!(11.0)));
+        assert_eq!((upper["name"].clone(), upper["muted"].clone()), (json!("Upper"), json!(true)));
+        let strip = &upper["strips"][0];
+        assert_eq!((strip["action"].clone(), strip["start"].clone(), strip["end"].clone()), (json!("Rise"), json!(21.0), json!(31.0)));
+        let height = |name: &str| object(scene, name)["location"][2].as_f64().unwrap();
+        assert!((height("Ball") - 5.0).abs() < 1e-4, "the key set through the strip plays from Lift");
+        assert!((height("Top") - 1.6).abs() < 1e-4, "the top plays Rise's keys");
+    };
+    changed(&described(&doc));
+    let mut reopened = saves_and_reopens(doc);
+    changed(&described(&reopened));
+    // The actions' own keys, which the description leaves out: Rise plays on another object, and
+    // tweaking the strip again lists Lift's keys as they were.
+    run(&mut reopened, "action.assign", json!({ "objects": "Leg 2", "action": "Rise" }));
+    let leg = object(&described(&reopened), "Leg 2")["location"].clone();
+    assert!(leg[0].as_f64().unwrap().abs() < 1e-4 && (leg[2].as_f64().unwrap() - 1.6).abs() < 1e-4, "{leg}");
+    run(&mut reopened, "nla.tweak", json!({ "object": "Ball", "track": 0, "strip": 0 }));
+    assert_eq!(own_keys(&described(&reopened)), lift);
+}
+
+#[test]
+fn bones_poses_vertex_groups_shape_keys_and_constraints_survive_save_and_reopen() {
+    let mut doc = table();
+    run(&mut doc, "object.addEmpty", json!({ "name": "Goal", "location": [3, 2, 1] }));
+    run(&mut doc, "object.addCube", json!({ "name": "Crate", "location": [0, -2, 0.5], "scale": [0.5, 0.5, 0.5] }));
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig", "location": [-2, -2, 0] }));
+
+    // Vertex groups and shape keys on the top, first because the file lists animation channels in
+    // the scene's object order: weights set and taken out, a group removed, a key removed, offsets
+    // moved, a key renamed with its value set and keyed.
+    run(&mut doc, "vertexGroup.add", json!({ "object": "Top", "name": "Front" }));
+    run(&mut doc, "vertexGroup.add", json!({ "object": "Top", "name": "Spare" }));
+    run(&mut doc, "vertexGroup.remove", json!({ "object": "Top", "name": "Spare" }));
+    run(&mut doc, "vertexGroup.assign", json!({ "object": "Top", "name": "Front", "vertices": [0, 1, 2, 3], "weight": 0.5 }));
+    run(&mut doc, "vertexGroup.unassign", json!({ "object": "Top", "name": "Front", "vertices": [3] }));
+    run(&mut doc, "shapeKey.add", json!({ "object": "Top", "name": "Raised" }));
+    run(&mut doc, "shapeKey.add", json!({ "object": "Top", "name": "Spare" }));
+    run(&mut doc, "shapeKey.remove", json!({ "object": "Top", "name": "Spare" }));
+    run(&mut doc, "shapeKey.offset", json!({ "object": "Top", "name": "Raised", "offset": [0, 0, 1], "vertices": [4, 5, 6, 7] }));
+    run(&mut doc, "shapeKey.set", json!({ "object": "Top", "name": "Raised", "value": 0.5, "rename": "Lift" }));
+    run(&mut doc, "shapeKey.insertKey", json!({ "object": "Top", "name": "Lift", "frame": 1 }));
+
+    // Bones: one added under the first, one extruded from it, then renamed, rolled and kept from deforming.
+    run(&mut doc, "mode.armature", json!({ "object": "Rig" }));
+    run(&mut doc, "bone.add", json!({ "name": "Arm", "head": [0.5, 0, 0], "tail": [1.5, 0, 0], "parent": "Bone" }));
+    run(&mut doc, "bone.select", json!({ "bones": "Bone" }));
+    assert_eq!(run(&mut doc, "bone.extrude", json!({ "length": 0.5 }))["bones"], json!(["Bone.001"]));
+    run(&mut doc, "bone.set", json!({ "bone": "Bone.001", "name": "Neck", "roll": 30, "deform": false }));
+
+    // A pose on one bone, a pose set and cleared on another, and the posed bone keyed on frame 1;
+    // its rotation's extra key on frame 10 is deleted again.
+    run(&mut doc, "mode.pose", json!({ "object": "Rig", "on": true }));
+    run(&mut doc, "pose.set", json!({ "bones": "Arm", "location": [0, 0.2, 0], "rotation": [0, 0, 45], "scale": [1, 2, 1] }));
+    run(&mut doc, "pose.set", json!({ "bones": "Neck", "rotation": [10, 0, 0] }));
+    assert_eq!(object(&described(&doc), "Rig")["armature"]["bones"][2]["pose"]["rotation"], json!([10.0, 0.0, 0.0]));
+    run(&mut doc, "pose.clear", json!({ "bones": "Neck" }));
+    let arm_keys = |doc: &SceneDocument| {
+        let scene = described(doc);
+        let channels = scene["animation"]["channels"].as_array().unwrap();
+        channels.iter().filter(|channel| channel["path"] == "Arm").map(|channel| channel["keys"].as_array().unwrap().len()).sum::<usize>()
+    };
+    run(&mut doc, "pose.insertKey", json!({ "bones": "Arm", "properties": ["location", "rotation", "scale"], "frame": 1 }));
+    run(&mut doc, "pose.insertKey", json!({ "bones": "Arm", "properties": ["rotation"], "frame": 10 }));
+    assert_eq!(arm_keys(&doc), 12);
+    run(&mut doc, "pose.deleteKey", json!({ "bones": "Arm", "properties": ["rotation"], "frame": 10 }));
+    assert_eq!(arm_keys(&doc), 9);
+    run(&mut doc, "mode.pose", json!({ "object": "Rig", "on": false }));
+
+    // Constraints: on the ball a damped track (changed) and a copy of the goal's X (moved first), a
+    // third one removed; Child Of on both legs, the goal then raised a metre: one leg's inverse set
+    // again, the other's cleared; a copy of the goal's X applied to the crate.
+    run(&mut doc, "constraint.add", json!({ "object": "Ball", "kind": "dampedTrack", "target": "Goal" }));
+    run(
+        &mut doc,
+        "constraint.add",
+        json!({ "object": "Ball", "kind": "copyLocation", "target": "Goal", "rename": "Follow", "axes": { "x": true, "y": false, "z": false } }),
+    );
+    run(&mut doc, "constraint.add", json!({ "object": "Ball", "kind": "limitRotation", "rename": "Spare" }));
+    run(&mut doc, "constraint.set", json!({ "object": "Ball", "name": "Damped Track", "influence": 0.5, "trackAxis": "-z" }));
+    run(&mut doc, "constraint.remove", json!({ "object": "Ball", "name": "Spare" }));
+    run(&mut doc, "constraint.move", json!({ "object": "Ball", "name": "Follow", "to": 0 }));
+    run(&mut doc, "constraint.add", json!({ "object": "Leg 1", "kind": "childOf", "target": "Goal" }));
+    run(&mut doc, "constraint.add", json!({ "object": "Leg 2", "kind": "childOf", "target": "Goal" }));
+    run(&mut doc, "object.transform", json!({ "objects": ["Goal"], "location": [3, 2, 2] }));
+    let near = |at: &Value, want: [f64; 3]| {
+        let got: Vec<f64> = at.as_array().unwrap().iter().map(|value| value.as_f64().unwrap()).collect();
+        assert!(got.iter().zip(want).all(|(got, want)| (got - want).abs() < 1e-4), "{at} is not {want:?}");
+    };
+    near(&object(&described(&doc), "Leg 2")["worldLocation"], [-0.9, 0.5, 1.36]);
+    run(&mut doc, "constraint.setInverse", json!({ "object": "Leg 2", "name": "Child Of" }));
+    run(&mut doc, "constraint.clearInverse", json!({ "object": "Leg 1", "name": "Child Of" }));
+    run(
+        &mut doc,
+        "constraint.add",
+        json!({ "object": "Crate", "kind": "copyLocation", "target": "Goal", "axes": { "x": true, "y": false, "z": false } }),
+    );
+    run(&mut doc, "constraint.apply", json!({ "object": "Crate", "name": "Copy Location" }));
+    run(&mut doc, "mode.set", json!({ "mode": "object" }));
+
+    let changed = |scene: &Value| {
+        let bones = object(scene, "Rig")["armature"]["bones"].as_array().unwrap();
+        let names: Vec<&str> = bones.iter().map(|bone| bone["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["Bone", "Arm", "Neck"]);
+        let arm = &bones[1];
+        assert_eq!((arm["head"].clone(), arm["tail"].clone()), (json!([0.5, 0.0, 0.0]), json!([1.5, 0.0, 0.0])));
+        assert_eq!((arm["parent"].clone(), arm["connected"].clone()), (json!("Bone"), json!(false)));
+        let posed = json!({ "location": [0.0, 0.2, 0.0], "rotation": [0.0, 0.0, 45.0], "scale": [1.0, 2.0, 1.0] });
+        assert_eq!(arm["pose"], posed);
+        let neck = &bones[2];
+        assert_eq!((neck["head"].clone(), neck["tail"].clone()), (json!([0.0, 0.0, 1.0]), json!([0.0, 0.0, 1.5])));
+        assert_eq!((neck["parent"].clone(), neck["connected"].clone()), (json!("Bone"), json!(true)));
+        assert_eq!((neck["roll"].clone(), neck["deform"].clone()), (json!(30.0), json!(false)));
+        assert_eq!(neck["pose"], json!({ "location": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0] }));
+        let channels = scene["animation"]["channels"].as_array().unwrap();
+        let keyed: Vec<&Value> = channels.iter().filter(|channel| channel["path"] == "Arm").collect();
+        assert_eq!(keyed.len(), 9, "{}", scene["animation"]["channels"]);
+        for channel in &keyed {
+            assert_eq!(channel["keys"].as_array().unwrap().len(), 1, "{channel}");
+            assert_eq!(channel["keys"][0]["frame"], 1.0, "{channel}");
+        }
+        let turn = keyed.iter().find(|channel| channel["property"] == "boneRotation" && channel["index"] == 2).unwrap();
+        assert_eq!(turn["keys"][0]["value"], 45.0);
+        let top = object(scene, "Top");
+        assert_eq!(top["vertexGroups"], json!([{ "name": "Front", "vertices": 3 }]));
+        assert_eq!(top["shapeKeys"], json!([{ "name": "Lift", "value": 0.5 }]));
+        let lift = channels.iter().find(|channel| channel["property"] == "shapeKey").unwrap();
+        assert_eq!((lift["path"].clone(), lift["object"].clone(), lift["keys"][0]["value"].clone()), (json!("Lift"), top["id"].clone(), json!(0.5)));
+        let ball = object(scene, "Ball");
+        let stack: Vec<(&str, &str)> =
+            ball["constraints"].as_array().unwrap().iter().map(|item| (item["name"].as_str().unwrap(), item["kind"].as_str().unwrap())).collect();
+        assert_eq!(stack, [("Follow", "copyLocation"), ("Damped Track", "dampedTrack")]);
+        assert_eq!((ball["constraints"][1]["influence"].clone(), ball["constraints"][1]["trackAxis"].clone()), (json!(0.5), json!("-z")));
+        near(&ball["worldLocation"], [3.0, 0.0, 1.2]);
+        assert_eq!(object(scene, "Leg 1")["constraints"][0]["kind"], "childOf");
+        near(&object(scene, "Leg 1")["worldLocation"], [3.9, 2.5, 2.36]);
+        near(&object(scene, "Leg 2")["worldLocation"], [-0.9, 0.5, 0.36]);
+        let crate_ = object(scene, "Crate");
+        assert!(crate_.get("constraints").is_none(), "{crate_}");
+        near(&crate_["location"], [3.0, -2.0, 0.5]);
+    };
+    // What the description leaves out: the group's weights and the key's offsets.
+    let stored = |doc: &SceneDocument| {
+        let mesh = doc.scene().object_named("Top").unwrap().mesh().unwrap();
+        let weights = mesh.groups.iter().find(|group| group.name == "Front").unwrap().weights.clone();
+        let lift = mesh.shape_keys.iter().find(|key| key.name == "Lift").unwrap();
+        (weights, lift.offsets.iter().map(|offset| offset.to_array()).collect::<Vec<_>>())
+    };
+    changed(&described(&doc));
+    let data = stored(&doc);
+    assert_eq!(data.0, [0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!((data.1.len(), data.1[0], data.1[4], data.1[7]), (8, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]));
+    let reopened = saves_and_reopens(doc);
+    changed(&described(&reopened));
+    assert_eq!(stored(&reopened), data);
+}
+
+#[test]
+fn curves_texts_and_lattices_survive_save_and_reopen() {
+    let mut doc = table();
+    run(&mut doc, "object.addCurveBezier", json!({ "name": "Wire", "location": [2, -2, 0] }));
+    run(&mut doc, "object.addCurveCircle", json!({ "name": "Hoop", "radius": 0.5, "location": [2, 2, 0] }));
+    run(&mut doc, "object.addCurvePath", json!({ "name": "Track", "location": [-2, 2, 0] }));
+    run(&mut doc, "object.addText", json!({ "name": "Label", "text": "Kition", "location": [0, -2, 0] }));
+    run(&mut doc, "object.addLattice", json!({ "name": "Cage", "location": [0, 2, 1] }));
+
+    // Settings and splines set by name, in object mode.
+    run(
+        &mut doc,
+        "curve.setSplines",
+        json!({ "object": "Track", "splines": [{ "kind": "poly", "points": [{ "co": [0, 0, 0] }, { "co": [1, 0, 0] }, { "co": [1, 1, 0] }] }] }),
+    );
+    run(
+        &mut doc,
+        "curve.set",
+        json!({
+            "object": "Hoop",
+            "bevelDepth": 0.25,
+            "bevelResolution": 2,
+            "extrude": 0.5,
+            "fillMode": "half",
+            "fillCaps": true,
+            "resolution": 8,
+            "taperRadius": "multiply",
+            "bevelObject": "Track",
+        }),
+    );
+    run(
+        &mut doc,
+        "text.set",
+        json!({
+            "object": "Label",
+            "fontSize": 0.5,
+            "extrude": 0.125,
+            "align": "center",
+            "lineSpacing": 1.5,
+            "characterSpacing": 1.25,
+            "offsetX": 0.25,
+            "shear": 0.25,
+            "followCurve": "Track",
+        }),
+    );
+
+    // The Bezier curve's points in curve edit mode.
+    let wire_points = |doc: &SceneDocument| object(&described(doc), "Wire")["curve"]["splines"][0]["points"].clone();
+    run(&mut doc, "select.objects", json!({ "objects": "Wire" }));
+    run(&mut doc, "mode.shape", json!({}));
+    run(&mut doc, "curve.select", json!({ "points": [1] }));
+    run(&mut doc, "curve.extrude", json!({ "offset": [0.5, 0, 0] }));
+    assert_eq!(wire_points(&doc).as_array().unwrap().len(), 3);
+    assert_eq!(wire_points(&doc)[2]["co"], json!([1.5, 0.0, 0.0]));
+    run(&mut doc, "curve.translate", json!({ "offset": [0, 0.5, 0] }));
+    assert_eq!(wire_points(&doc)[2]["co"], json!([1.5, 0.5, 0.0]));
+    run(&mut doc, "curve.select", json!({ "points": [0, 1, 2] }));
+    run(&mut doc, "curve.subdivide", json!({}));
+    assert_eq!(wire_points(&doc).as_array().unwrap().len(), 5);
+    run(&mut doc, "curve.select", json!({ "points": [0, 1] }));
+    run(&mut doc, "curve.setHandleType", json!({ "kind": "vector" }));
+    run(&mut doc, "curve.toggleCyclic", json!({}));
+    run(&mut doc, "curve.select", json!({ "points": [3] }));
+    run(&mut doc, "curve.deletePoints", json!({}));
+    run(&mut doc, "mode.shape", json!({}));
+
+    // The text typed into in text edit mode.
+    run(&mut doc, "select.objects", json!({ "objects": "Label" }));
+    run(&mut doc, "mode.shape", json!({}));
+    run(&mut doc, "text.caret", json!({ "place": "start" }));
+    run(&mut doc, "text.insert", json!({ "text": "My " }));
+    assert_eq!(object(&described(&doc), "Label")["text"]["text"], "My Kition");
+    run(&mut doc, "text.caret", json!({ "place": "end" }));
+    run(&mut doc, "text.delete", json!({ "count": 3 }));
+    run(&mut doc, "mode.shape", json!({}));
+
+    // The lattice resized and its points moved, by index and as the edit mode's selection.
+    run(&mut doc, "lattice.set", json!({ "object": "Cage", "resolution": { "u": 3, "v": 2, "w": 2 }, "interpolation": "linear" }));
+    run(&mut doc, "lattice.movePoints", json!({ "object": "Cage", "points": [0, 11], "offset": [0, 0, 0.25] }));
+    run(&mut doc, "select.objects", json!({ "objects": "Cage" }));
+    run(&mut doc, "mode.shape", json!({}));
+    run(&mut doc, "lattice.select", json!({ "points": [5] }));
+    run(&mut doc, "lattice.movePoints", json!({ "offset": [0.25, 0, 0] }));
+    run(&mut doc, "mode.shape", json!({}));
+    run(&mut doc, "mode.set", json!({ "mode": "object" }));
+
+    let changed = |scene: &Value| {
+        assert_eq!(scene["mode"]["mode"], "object");
+        let id = |name: &str| object(scene, name)["id"].clone();
+        let hoop = &object(scene, "Hoop")["curve"];
+        assert_eq!((hoop["bevelDepth"].clone(), hoop["bevelResolution"].clone(), hoop["extrude"].clone()), (json!(0.25), json!(2), json!(0.5)));
+        assert_eq!((hoop["fillMode"].clone(), hoop["taperRadius"].clone()), (json!("half"), json!("multiply")));
+        assert_eq!(hoop["fillCaps"], true);
+        assert_eq!((hoop["resolution"].clone(), hoop["splines"][0]["resolution"].clone()), (json!(8), json!(8)));
+        assert_eq!(hoop["bevelObject"], id("Track"));
+        let track = object(scene, "Track");
+        assert_eq!(track["summary"], json!([{ "kind": "poly", "points": 3, "cyclic": false }]));
+        assert_eq!(track["curve"]["splines"][0]["points"][2]["co"], json!([1.0, 1.0, 0.0]));
+        let wire = object(scene, "Wire");
+        assert_eq!(wire["summary"], json!([{ "kind": "bezier", "points": 4, "cyclic": true }]));
+        let points = &wire["curve"]["splines"][0]["points"];
+        assert_eq!((points[0]["co"].clone(), points[3]["co"].clone()), (json!([-1.0, 0.0, 0.0]), json!([1.5, 0.5, 0.0])));
+        for (index, side) in [(0_usize, "leftKind"), (0, "rightKind"), (1, "leftKind"), (1, "rightKind")] {
+            assert_eq!(points[index][side], "vector", "point {index} {side}: {points}");
+        }
+        assert_eq!(wire["curve"]["splines"][0]["cyclic"], true);
+        let label = &object(scene, "Label")["text"];
+        assert_eq!(label["text"], "My Kit");
+        assert_eq!((label["fontSize"].clone(), label["extrude"].clone(), label["align"].clone()), (json!(0.5), json!(0.125), json!("center")));
+        assert_eq!((label["lineSpacing"].clone(), label["characterSpacing"].clone()), (json!(1.5), json!(1.25)));
+        assert_eq!((label["offsetX"].clone(), label["shear"].clone()), (json!(0.25), json!(0.25)));
+        assert_eq!(label["followCurve"], id("Track"));
+        let cage = &object(scene, "Cage")["lattice"];
+        assert_eq!((cage["resolution"].clone(), cage["interpolation"].clone()), (json!({ "u": 3, "v": 2, "w": 2 }), json!("linear")));
+        assert_eq!((cage["pointCount"].clone(), cage["moved"].clone()), (json!(12), json!([0, 5, 11])));
+        let at = |index: usize| cage["points"][index].clone();
+        assert_eq!((at(0), at(5), at(11)), (json!([-0.5, -0.5, -0.25]), json!([0.75, 0.5, -0.5]), json!([0.5, 0.5, 0.75])));
+    };
+    changed(&described(&doc));
+    let reopened = saves_and_reopens(doc);
+    changed(&described(&reopened));
+}
+
+#[test]
+fn hair_systems_and_grooming_survive_save_and_reopen() {
+    let mut doc = table();
+    run(&mut doc, "particle.add", json!({ "object": "Ball", "name": "Spare" }));
+    run(&mut doc, "particle.add", json!({ "object": "Ball", "name": "Fur", "kind": "hair", "hairLength": 1, "count": 400 }));
+    run(&mut doc, "particle.add", json!({ "object": "Ball", "name": "Stubble", "kind": "hair", "hairLength": 0.5, "count": 100 }));
+    run(&mut doc, "particle.remove", json!({ "object": "Ball", "system": "Spare" }));
+    let stats = |doc: &mut SceneDocument, system: &str| run(doc, "particle.stats", json!({ "object": "Ball", "system": system }));
+    run(&mut doc, "view.front", json!({}));
+    run(&mut doc, "view.frameSelected", json!({}));
+    let (x, y) = (f64::from(doc.width()) / 2.0, f64::from(doc.height()) / 2.0);
+
+    // The short hair cut, then its edit deleted: it grows as set again.
+    run(&mut doc, "mode.particleEdit", json!({ "object": "Ball", "system": "Stubble", "on": true }));
+    run(&mut doc, "particleEdit.stroke", json!({ "kind": "cut", "radius": 2000, "strength": 1, "points": [[x, y]] }));
+    assert_eq!(stats(&mut doc, "Stubble")["groomed"], true);
+    run(&mut doc, "particleEdit.reset", json!({}));
+    let stubble = stats(&mut doc, "Stubble");
+    assert_eq!(stubble["groomed"], false);
+    assert!((stubble["meanLength"].as_f64().unwrap() - 0.5).abs() < 1e-3, "{stubble}");
+
+    // The long hair combed across and cut.
+    run(&mut doc, "mode.particleEdit", json!({ "object": "Ball", "system": "Fur", "on": true }));
+    let combed = run(&mut doc, "particleEdit.stroke", json!({ "kind": "comb", "radius": 150, "points": [[x - 150.0, y], [x, y], [x + 150.0, y]] }));
+    assert!(combed["touched"].as_u64().unwrap() > 10, "{combed}");
+    run(&mut doc, "particleEdit.stroke", json!({ "kind": "cut", "radius": 2000, "strength": 1, "points": [[x, y]] }));
+    run(&mut doc, "mode.particleEdit", json!({ "on": false }));
+    run(&mut doc, "mode.set", json!({ "mode": "object" }));
+    let fur = stats(&mut doc, "Fur");
+    assert_eq!(fur["groomed"], true);
+    assert!(fur["meanLength"].as_f64().unwrap() < 0.95, "{fur}");
+
+    let changed = |scene: &Value| {
+        let systems = scene["particles"].as_array().unwrap();
+        let names: Vec<&str> = systems.iter().map(|system| system["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["Fur", "Stubble"]);
+        assert_eq!((systems[0]["kind"].clone(), systems[0]["index"].clone(), systems[0]["groomed"].clone()), (json!("hair"), json!(0), json!(true)));
+        assert_eq!((systems[1]["kind"].clone(), systems[1]["index"].clone(), systems[1]["groomed"].clone()), (json!("hair"), json!(1), json!(false)));
+        assert_eq!(systems[0]["object"], object(scene, "Ball")["id"]);
+    };
+    // What the description leaves out: the groomed strands themselves.
+    let strands = |doc: &SceneDocument| {
+        let ball = doc.scene().object_named("Ball").unwrap();
+        ball.particles.iter().map(|system| system.groomed.clone()).collect::<Vec<_>>()
+    };
+    changed(&described(&doc));
+    let groomed = strands(&doc);
+    assert!(!groomed[0].is_empty() && groomed[1].is_empty(), "the fur is groomed, the stubble is not");
+    let mut reopened = saves_and_reopens(doc);
+    changed(&described(&reopened));
+    assert_eq!(strands(&reopened), groomed);
+    assert_eq!((stats(&mut reopened, "Fur"), stats(&mut reopened, "Stubble")), (fur, stubble));
+}
+
+#[test]
+fn physics_settings_survive_save_and_reopen() {
+    let mut doc = table();
+    // The physics entry of object `name` in the description, null when it has none.
+    let physics_of = |scene: &Value, name: &str| -> Value {
+        let id = object(scene, name)["id"].clone();
+        scene["physics"]["objects"].as_array().unwrap().iter().find(|entry| entry["id"] == id).cloned().unwrap_or(Value::Null)
+    };
+    run(
+        &mut doc,
+        "physics.world.set",
+        json!({ "gravity": [0, 0, -5], "substeps": 20, "iterations": 12, "timeScale": 0.5, "frameStart": 5, "frameEnd": 60 }),
+    );
+
+    // Rigid bodies: a passive top, an active ball changed after it was added, a leg's added and removed.
+    run(&mut doc, "physics.rigidBody.add", json!({ "objects": ["Top"], "kind": "passive", "shape": "box", "friction": 0.75 }));
+    run(&mut doc, "physics.rigidBody.add", json!({ "objects": ["Ball"], "mass": 2, "shape": "sphere" }));
+    run(&mut doc, "physics.rigidBody.set", json!({ "objects": ["Ball"], "restitution": 0.5, "linearDamping": 0.25, "deactivation": true }));
+    run(&mut doc, "physics.rigidBody.add", json!({ "objects": ["Leg 2"] }));
+    assert_eq!(physics_of(&described(&doc), "Leg 2")["rigidBody"]["kind"], "active");
+    run(&mut doc, "physics.rigidBody.remove", json!({ "objects": ["Leg 2"] }));
+    assert!(physics_of(&described(&doc), "Leg 2").is_null());
+
+    // Collision kept where cloth is removed; a soft body and its collision both removed.
+    run(&mut doc, "physics.collision.add", json!({ "objects": ["Leg 1"], "thickness": 0.25, "friction": 2, "damping": 0.5 }));
+    run(&mut doc, "physics.cloth.add", json!({ "objects": ["Leg 1"], "quality": 8 }));
+    assert_eq!(physics_of(&described(&doc), "Leg 1")["cloth"]["quality"], 8);
+    run(&mut doc, "physics.cloth.remove", json!({ "objects": ["Leg 1"] }));
+    run(&mut doc, "physics.softBody.add", json!({ "objects": ["Leg 2"], "mass": 2 }));
+    run(&mut doc, "physics.collision.add", json!({ "objects": ["Leg 2"] }));
+    let leg = physics_of(&described(&doc), "Leg 2");
+    assert!(leg["softBody"].is_object() && leg["collision"].is_object(), "{leg}");
+    run(&mut doc, "physics.softBody.remove", json!({ "objects": ["Leg 2"] }));
+    assert!(physics_of(&described(&doc), "Leg 2").get("softBody").is_none());
+    run(&mut doc, "physics.collision.remove", json!({ "objects": ["Leg 2"] }));
+
+    // Force fields: a new wind changed after, one added to an empty, one added and removed.
+    run(&mut doc, "physics.field.new", json!({ "kind": "wind", "name": "Breeze", "location": [-3, 0, 1], "strength": 2, "flow": 0.5 }));
+    run(&mut doc, "physics.field.set", json!({ "objects": ["Breeze"], "strength": 4, "falloffPower": 2, "maxDistance": 8 }));
+    run(&mut doc, "object.addEmpty", json!({ "name": "Swirl", "location": [3, 0, 1] }));
+    run(&mut doc, "physics.field.add", json!({ "objects": ["Swirl"], "kind": "turbulence", "size": 0.5, "seed": 3 }));
+    run(&mut doc, "physics.field.new", json!({ "name": "Gust", "location": [0, 3, 1] }));
+    assert_eq!(physics_of(&described(&doc), "Gust")["field"]["kind"], "force");
+    run(&mut doc, "physics.field.remove", json!({ "objects": ["Gust"] }));
+
+    // A rigid body constraint added to an empty and removed.
+    run(&mut doc, "object.addEmpty", json!({ "name": "Joint", "location": [0, 0, 1] }));
+    run(&mut doc, "physics.constraint.add", json!({ "objects": ["Joint"], "kind": "hinge", "object1": "Top", "object2": "Ball" }));
+    assert_eq!(physics_of(&described(&doc), "Joint")["rigidConstraint"]["kind"], "hinge");
+    run(&mut doc, "physics.constraint.remove", json!({ "objects": ["Joint"] }));
+
+    let changed = |scene: &Value| {
+        assert_eq!(
+            scene["physics"]["world"],
+            json!({ "gravity": [0.0, 0.0, -5.0], "substeps": 20, "iterations": 12, "timeScale": 0.5, "frameStart": 5, "frameEnd": 60 })
+        );
+        let top = physics_of(scene, "Top")["rigidBody"].clone();
+        assert_eq!((top["kind"].clone(), top["shape"].clone(), top["friction"].clone()), (json!("passive"), json!("box"), json!(0.75)));
+        let ball = physics_of(scene, "Ball")["rigidBody"].clone();
+        assert_eq!((ball["kind"].clone(), ball["mass"].clone(), ball["shape"].clone()), (json!("active"), json!(2.0), json!("sphere")));
+        assert_eq!((ball["restitution"].clone(), ball["linearDamping"].clone()), (json!(0.5), json!(0.25)));
+        assert_eq!(ball["deactivation"], true);
+        let leg = physics_of(scene, "Leg 1");
+        assert_eq!(leg["collision"], json!({ "thickness": 0.25, "friction": 2.0, "damping": 0.5 }));
+        assert!(leg.get("cloth").is_none(), "{leg}");
+        assert!(physics_of(scene, "Leg 2").is_null(), "{}", physics_of(scene, "Leg 2"));
+        let breeze = physics_of(scene, "Breeze")["field"].clone();
+        assert_eq!((breeze["kind"].clone(), breeze["strength"].clone(), breeze["flow"].clone()), (json!("wind"), json!(4.0), json!(0.5)));
+        assert_eq!((breeze["falloffPower"].clone(), breeze["maxDistance"].clone()), (json!(2.0), json!(8.0)));
+        assert_eq!(object(scene, "Breeze")["location"], json!([-3.0, 0.0, 1.0]));
+        let swirl = physics_of(scene, "Swirl")["field"].clone();
+        assert_eq!((swirl["kind"].clone(), swirl["size"].clone(), swirl["seed"].clone()), (json!("turbulence"), json!(0.5), json!(3)));
+        assert_eq!(object(scene, "Gust")["kind"], "empty");
+        assert!(physics_of(scene, "Gust").is_null(), "{}", physics_of(scene, "Gust"));
+        assert!(physics_of(scene, "Joint").is_null(), "{}", physics_of(scene, "Joint"));
+    };
+    changed(&described(&doc));
+    let reopened = saves_and_reopens(doc);
+    changed(&described(&reopened));
+}
+
+#[test]
+fn geometry_node_groups_survive_save_and_reopen() {
+    let mut doc = table();
+    // Groups: one on the ball, one renamed, one removed.
+    let lift = run(&mut doc, "node.newGroup", json!({ "object": "Ball", "name": "Lift" }));
+    let (input, output) = (lift["input"].clone(), lift["output"].clone());
+    let spare = run(&mut doc, "node.newGroup", json!({ "name": "Spare" }));
+    run(&mut doc, "node.renameGroup", json!({ "group": "Spare", "name": "Kept" }));
+    let gone = run(&mut doc, "node.newGroup", json!({ "name": "Gone" }));
+    run(&mut doc, "node.removeGroup", json!({ "group": "Gone" }));
+
+    // The interface: an input and an output kept, one of each removed.
+    run(&mut doc, "node.addInput", json!({ "group": "Lift", "name": "Height", "kind": "float", "default": 1.5 }));
+    run(&mut doc, "node.addInput", json!({ "group": "Lift", "name": "Count", "kind": "int", "default": 2 }));
+    run(&mut doc, "node.removeInput", json!({ "group": "Lift", "name": "Count" }));
+    run(&mut doc, "node.addOutput", json!({ "group": "Lift", "name": "Lift", "kind": "float" }));
+    run(&mut doc, "node.addOutput", json!({ "group": "Lift", "name": "Offset", "kind": "vector" }));
+    run(&mut doc, "node.removeOutput", json!({ "group": "Lift", "name": "Offset" }));
+
+    // The ball lifted by Height; a link unlinked, a node removed with its link, two nodes moved.
+    let combine = run(&mut doc, "node.addNode", json!({ "group": "Lift", "kind": "combineXyz", "location": [-200, 100] }))["node"].clone();
+    let transform = run(&mut doc, "node.addNode", json!({ "group": "Lift", "kind": "transform", "location": [0, 0] }))["node"].clone();
+    let math = run(&mut doc, "node.addNode", json!({ "group": "Lift", "kind": "math", "location": [-400, 200] }))["node"].clone();
+    let link = |doc: &mut SceneDocument, from: &Value, from_socket: &str, to: &Value, to_socket: &str| {
+        run(doc, "node.link", json!({ "group": "Lift", "from": from, "fromSocket": from_socket, "to": to, "toSocket": to_socket }));
+    };
+    link(&mut doc, &input, "Height", &combine, "Z");
+    link(&mut doc, &input, "Geometry", &transform, "Geometry");
+    link(&mut doc, &combine, "Vector", &transform, "Translation");
+    link(&mut doc, &transform, "Geometry", &output, "Geometry");
+    link(&mut doc, &input, "Height", &output, "Lift");
+    link(&mut doc, &math, "Value", &combine, "X");
+    assert_eq!(run(&mut doc, "node.unlink", json!({ "group": "Lift", "to": output, "toSocket": "Lift" }))["removed"], 1);
+    assert_eq!(run(&mut doc, "node.removeNodes", json!({ "group": "Lift", "nodes": [math] }))["removed"], json!([math]));
+    run(&mut doc, "node.moveNodes", json!({ "group": "Lift", "nodes": [combine], "offset": [-50, 25] }));
+    run(&mut doc, "node.moveNodes", json!({ "group": "Lift", "nodes": [transform], "location": [150, -40] }));
+
+    // A repeat zone in the kept group: one item kept, one removed.
+    let zone = run(&mut doc, "node.addNode", json!({ "group": "Kept", "kind": "repeatInput", "values": { "Iterations": 2 } }));
+    let (start, end) = (zone["node"].clone(), zone["output"].clone());
+    run(&mut doc, "node.addZoneItem", json!({ "group": "Kept", "node": start, "name": "Count", "kind": "int" }));
+    run(&mut doc, "node.addZoneItem", json!({ "group": "Kept", "node": end, "name": "Weight", "kind": "float" }));
+    run(&mut doc, "node.removeZoneItem", json!({ "group": "Kept", "node": start, "name": "Weight" }));
+
+    let changed = |scene: &Value| {
+        let groups = scene["nodeGroups"].as_array().unwrap();
+        let names: Vec<&str> = groups.iter().filter_map(|group| group["name"].as_str()).collect();
+        assert_eq!(names, ["Lift", "Kept"]);
+        assert!(!groups.iter().any(|group| group["id"] == gone["group"]), "{names:?}");
+        let group = |name: &str| groups.iter().find(|group| group["name"] == name).cloned().unwrap();
+        let (lifted, kept) = (group("Lift"), group("Kept"));
+        assert_eq!((lifted["id"].clone(), kept["id"].clone()), (lift["group"].clone(), spare["group"].clone()));
+        assert_eq!(object(scene, "Ball")["modifiers"][0]["group"], lift["group"]);
+        let socket_names = |sockets: &Value| sockets.as_array().unwrap().iter().map(|socket| socket["name"].clone()).collect::<Vec<_>>();
+        assert_eq!(socket_names(&lifted["inputs"]), ["Height"]);
+        assert_eq!(lifted["inputs"][0]["default"], 1.5);
+        assert_eq!(socket_names(&lifted["outputs"]), ["Lift"]);
+        let node = |group: &Value, id: &Value| group["nodes"].as_array().unwrap().iter().find(|node| node["id"] == *id).cloned().unwrap();
+        let ids: Vec<Value> = lifted["nodes"].as_array().unwrap().iter().map(|node| node["id"].clone()).collect();
+        assert_eq!(ids, [input.clone(), output.clone(), combine.clone(), transform.clone()]);
+        assert_eq!(node(&lifted, &combine)["location"], json!([-250.0, 125.0]));
+        assert_eq!(node(&lifted, &transform)["location"], json!([150.0, -40.0]));
+        let links = lifted["links"].as_array().unwrap();
+        let expected = [
+            json!({ "from": input, "fromSocket": "Height", "to": combine, "toSocket": "Z" }),
+            json!({ "from": input, "fromSocket": "Geometry", "to": transform, "toSocket": "Geometry" }),
+            json!({ "from": combine, "fromSocket": "Vector", "to": transform, "toSocket": "Translation" }),
+            json!({ "from": transform, "fromSocket": "Geometry", "to": output, "toSocket": "Geometry" }),
+        ];
+        for link in &expected {
+            assert!(links.contains(link), "{link} is not among {links:?}");
+        }
+        assert_eq!(links.len(), expected.len(), "{links:?}");
+        let (opening, closing) = (node(&kept, &start), node(&kept, &end));
+        assert_eq!((opening["zone"]["pair"].clone(), opening["values"]["Iterations"].clone()), (end.clone(), json!(2)));
+        let socket_ids: Vec<&str> = closing["inputs"].as_array().unwrap().iter().map(|socket| socket["id"].as_str().unwrap()).collect();
+        assert_eq!(socket_ids, ["Geometry", "Count"]);
+    };
+    changed(&described(&doc));
+    let reopened = saves_and_reopens(doc);
+    changed(&described(&reopened));
+}
+
+#[test]
+fn compositing_groups_images_and_mattes_survive_save_and_reopen() {
+    let mut doc = table();
+    run(&mut doc, "render.set", json!({ "width": 64, "height": 36 }));
+    // The camera looks straight at the ball, so the middle of the render is the ball.
+    run(&mut doc, "object.lookAt", json!({ "object": "Camera", "target": [0, 0, 1.2] }));
+    let grade = run(&mut doc, "compositor.new", json!({ "name": "Grade" }));
+    let spare = run(&mut doc, "compositor.new", json!({ "name": "Spare", "use": false }));
+    assert_eq!((grade["used"].clone(), spare["used"].clone()), (json!(true), json!(false)));
+    run(&mut doc, "compositor.set", json!({ "group": "Spare" }));
+    assert_eq!(described(&doc)["render"]["compositor"], spare["group"]);
+    run(&mut doc, "compositor.set", json!({ "group": "Grade", "compositing": false }));
+
+    // A picture on one Image node; another given the same picture, then cleared.
+    let logo = run(&mut doc, "node.addNode", json!({ "group": "Grade", "kind": "image", "location": [0, 300] }))["node"].clone();
+    let blank = run(&mut doc, "node.addNode", json!({ "group": "Grade", "kind": "image", "location": [0, 500] }))["node"].clone();
+    let set = run(&mut doc, "compositor.setImage", json!({ "node": logo, "base64": png_base64(2, 2, [255, 0, 0, 255]), "name": "Logo.png" }));
+    assert!(set["image"].as_str().unwrap().starts_with("kition-asset:"), "{set}");
+    assert_eq!(run(&mut doc, "compositor.setImage", json!({ "node": blank, "image": set["image"] }))["image"], set["image"]);
+    run(&mut doc, "compositor.setImage", json!({ "node": blank, "clear": true }));
+
+    // The output keeps only the matte; the Viewer shows the render with the picture over it.
+    let crypto = run(&mut doc, "node.addNode", json!({ "group": "Grade", "kind": "cryptomatte" }))["node"].clone();
+    let over = run(&mut doc, "node.addNode", json!({ "group": "Grade", "kind": "alphaOver" }))["node"].clone();
+    let viewer = run(&mut doc, "node.addNode", json!({ "group": "Grade", "kind": "viewer" }))["node"].clone();
+    let link = |doc: &mut SceneDocument, from: &Value, from_socket: &str, to: &Value, to_socket: &str| {
+        run(doc, "node.link", json!({ "group": "Grade", "from": from, "fromSocket": from_socket, "to": to, "toSocket": to_socket }));
+    };
+    link(&mut doc, &grade["renderLayers"], "Image", &crypto, "Image");
+    link(&mut doc, &crypto, "Image", &grade["output"], "Image");
+    link(&mut doc, &grade["renderLayers"], "Image", &over, "Background");
+    link(&mut doc, &logo, "Image", &over, "Foreground");
+    link(&mut doc, &over, "Image", &viewer, "Image");
+    let pick = |doc: &mut SceneDocument, remove: bool| {
+        run(doc, "compositor.pickMatte", json!({ "node": crypto, "x": 0.5, "y": 0.5, "remove": remove }))["matte"].clone()
+    };
+    assert_eq!(pick(&mut doc, false), "Ball");
+    assert_eq!(pick(&mut doc, true), "");
+    assert_eq!(pick(&mut doc, false), "Ball");
+
+    // compositor.preview only reads: its pictures are compared before the save and after the reopen.
+    let previews = |doc: &mut SceneDocument| {
+        let output = run(doc, "compositor.preview", json!({ "size": 32 }));
+        [output, run(doc, "compositor.preview", json!({ "size": 32, "viewer": true }))]
+    };
+    let shown = previews(&mut doc);
+    assert_eq!((shown[0]["width"].clone(), shown[0]["height"].clone(), shown[0]["group"].clone()), (json!(32), json!(18), grade["group"].clone()));
+    assert_ne!(shown[0]["base64"], shown[1]["base64"], "the Viewer shows the same picture as the output");
+
+    let changed = |scene: &Value| {
+        let render = &scene["render"];
+        assert_eq!((render["compositor"].clone(), render["compositing"].clone()), (grade["group"].clone(), json!(false)));
+        let groups = scene["nodeGroups"].as_array().unwrap();
+        let group = |id: &Value| groups.iter().find(|group| group["id"] == *id).cloned().unwrap();
+        let (graded, spared) = (group(&grade["group"]), group(&spare["group"]));
+        assert_eq!((graded["name"].clone(), graded["tree"].clone()), (json!("Grade"), json!("compositor")));
+        assert_eq!((spared["name"].clone(), spared["tree"].clone()), (json!("Spare"), json!("compositor")));
+        let node = |id: &Value| graded["nodes"].as_array().unwrap().iter().find(|node| node["id"] == *id).cloned().unwrap();
+        assert_eq!(node(&logo)["values"]["Image"], set["image"]);
+        assert!(node(&blank)["values"].get("Image").is_none(), "{}", node(&blank));
+        assert_eq!(node(&crypto)["values"]["Matte ID"], "Ball");
+        let images = scene["images"].as_array().unwrap();
+        assert_eq!(images.len(), 1, "{images:?}");
+        assert_eq!((images[0]["asset"].clone(), images[0]["name"].clone()), (set["image"].clone(), json!("Logo.png")));
+    };
+    changed(&described(&doc));
+    let mut reopened = saves_and_reopens(doc);
+    changed(&described(&reopened));
+    assert_eq!(previews(&mut reopened), shown, "the reopened scene composites other pictures");
+}
+
+#[test]
+fn sculpted_shapes_masks_and_face_sets_survive_save_and_reopen() {
+    let mut doc = table();
+    // Clay, a grid seen from the top and centred in the view, takes a stroke, the box gestures and
+    // the face sets; three more grids keep one mask each.
+    run(&mut doc, "object.addGrid", json!({ "name": "Clay", "xSubdivisions": 20, "ySubdivisions": 20, "size": 2, "location": [0, 6, 0] }));
+    for (name, x) in [("Filled", -4), ("Cleared", 0), ("Smoothed", 4)] {
+        run(&mut doc, "object.addGrid", json!({ "name": name, "xSubdivisions": 20, "ySubdivisions": 20, "size": 2, "location": [x, 10, 0] }));
+    }
+    run(&mut doc, "select.objects", json!({ "objects": "Clay" }));
+    run(&mut doc, "view.top", json!({}));
+    run(&mut doc, "view.frameSelected", json!({}));
+    let (vertices, faces) = counts(&described(&doc), "Clay");
+    let flat = geometry(&doc, "Clay");
+    let sculpt = |doc: &SceneDocument| described(doc)["mode"]["sculpt"].clone();
+    let masked = |doc: &SceneDocument| described(doc)["mode"]["sculpt"]["masked"].as_u64().unwrap();
+    run(&mut doc, "mode.sculpt", json!({ "object": "Clay", "on": true }));
+
+    let stroke = run(&mut doc, "sculpt.stroke", json!({ "points": [[-0.3, 6, 0], [0.3, 6, 0]], "worldRadius": 0.3, "strength": 1 }));
+    assert!(stroke["touched"].as_u64().unwrap() > 0, "{stroke}");
+    assert!(object(&described(&doc), "Clay")["dimensions"][2].as_f64().unwrap() > 0.01, "the stroke raised nothing");
+    // The whole grid is one loose part, so one face set; clearing drops it.
+    assert_eq!(run(&mut doc, "sculpt.faceSetsFromLooseParts", json!({}))["faceSets"], 1);
+    assert_eq!(sculpt(&doc)["faceSets"], json!([1]));
+    run(&mut doc, "sculpt.faceSetsClear", json!({}));
+    assert_eq!(sculpt(&doc)["faceSets"], json!([]));
+    // A box over the left half of the view masks the grid's left half; inverted, the right half.
+    let boxed = run(&mut doc, "sculpt.gesture", json!({ "action": "mask", "points": [[0, 0], [320, 360]] }));
+    let left = masked(&doc);
+    assert!(left > 0 && left < vertices, "{boxed}");
+    assert_eq!(boxed["changed"], left);
+    run(&mut doc, "sculpt.maskInvert", json!({}));
+    let right = masked(&doc);
+    assert_eq!(right, vertices - left);
+    // The masked half becomes face set 1. With it hidden, the rest becomes set 2, and a box over
+    // the top left quarter of the view makes set 3.
+    let from_mask = run(&mut doc, "sculpt.faceSetsFromMask", json!({}));
+    assert_eq!(from_mask["faceSet"], 1);
+    let in_one = from_mask["faces"].as_u64().unwrap();
+    assert!(in_one > 0 && in_one < faces, "{from_mask}");
+    assert_eq!(run(&mut doc, "sculpt.faceSetVisibility", json!({ "action": "hide", "faceSet": 1 }))["hiddenFaces"], in_one);
+    let from_visible = run(&mut doc, "sculpt.faceSetsFromVisible", json!({}));
+    assert_eq!((from_visible["faceSet"].clone(), from_visible["faces"].clone()), (json!(2), json!(faces - in_one)));
+    let quarter = run(&mut doc, "sculpt.gesture", json!({ "action": "faceSet", "points": [[0, 0], [320, 180]] }));
+    assert!(quarter["changed"].as_u64().unwrap() > 0, "{quarter}");
+    assert_eq!(sculpt(&doc)["faceSets"], json!([1, 2, 3]));
+    run(&mut doc, "sculpt.showAllFaces", json!({}));
+    assert_eq!(sculpt(&doc)["hiddenFaces"], 0);
+    // Shift+H and H act on the face set under the pointer: set 2 at the bottom left, set 1 on the
+    // right.
+    let hover = |x: f64, y: f64| kition_kit::tools::ToolPointer {
+        action: kition_kit::tools::PointerAction::Move,
+        x,
+        y,
+        mods: kition_kit::tools::ToolMods::default(),
+        pressure: 1.0,
+        zoom: 1.0,
+        button: kition_kit::tools::PointerButton::default(),
+        clicks: 1,
+    };
+    kition_kit::tools::KitTools::pointer(&mut doc, &hover(250.0, 250.0)).unwrap();
+    let isolated = run(&mut doc, "sculpt.isolateFaceSet", json!({}));
+    assert_eq!(isolated["faceSet"], 2);
+    let shown = faces - isolated["hiddenFaces"].as_u64().unwrap();
+    assert!(shown > 0 && shown < faces - in_one, "{isolated}");
+    run(&mut doc, "sculpt.showAllFaces", json!({}));
+    kition_kit::tools::KitTools::pointer(&mut doc, &hover(390.0, 180.0)).unwrap();
+    let hidden = run(&mut doc, "sculpt.hideFaceSet", json!({}));
+    assert_eq!((hidden["faceSet"].clone(), hidden["hiddenFaces"].clone()), (json!(1), json!(in_one)));
+
+    // One mask command on each of the other grids.
+    run(&mut doc, "mode.sculpt", json!({ "object": "Filled", "on": true }));
+    run(&mut doc, "sculpt.maskFill", json!({}));
+    let filled = counts(&described(&doc), "Filled").0;
+    assert_eq!(masked(&doc), filled);
+    run(&mut doc, "mode.sculpt", json!({ "object": "Cleared", "on": true }));
+    run(&mut doc, "sculpt.maskFill", json!({}));
+    run(&mut doc, "sculpt.maskClear", json!({}));
+    assert_eq!(masked(&doc), 0);
+    run(&mut doc, "mode.sculpt", json!({ "object": "Smoothed", "on": true }));
+    run(&mut doc, "sculpt.stroke", json!({ "kind": "mask", "points": [[4, 10, 0]], "worldRadius": 0.4 }));
+    let painted = masked(&doc);
+    assert!(painted > 0, "the mask brush masked nothing");
+    run(&mut doc, "sculpt.maskSmooth", json!({}));
+    let smoothed = masked(&doc);
+    assert!(smoothed > painted, "smoothing did not spread the mask: {painted} then {smoothed}");
+    run(&mut doc, "mode.sculpt", json!({ "on": false }));
+
+    // Dynamic topology cuts Lump into triangles, and a detail flood refines it.
+    run(&mut doc, "object.addCube", json!({ "name": "Lump", "location": [6, 6, 1] }));
+    run(&mut doc, "mode.sculpt", json!({ "object": "Lump", "on": true }));
+    assert_eq!(run(&mut doc, "sculpt.dyntopo", json!({ "enabled": true, "mode": "constant", "resolution": 4 }))["triangulated"], true);
+    assert_eq!(counts(&described(&doc), "Lump"), (8, 12));
+    let flood = run(&mut doc, "sculpt.detailFlood", json!({}));
+    let lump = (flood["vertices"].as_u64().unwrap(), flood["faces"].as_u64().unwrap());
+    assert!(lump.1 > 100, "{flood}");
+    assert_eq!(counts(&described(&doc), "Lump"), lump);
+    assert_eq!(sculpt(&doc)["triangles"], true);
+    run(&mut doc, "sculpt.dyntopo", json!({ "enabled": false }));
+    run(&mut doc, "mode.sculpt", json!({ "on": false }));
+    // A voxel remesh rebuilds Block.
+    run(&mut doc, "object.addCube", json!({ "name": "Block", "location": [-6, 6, 1] }));
+    let remeshed = run(&mut doc, "sculpt.remesh", json!({ "object": "Block", "voxelSize": 0.1 }));
+    let block = (remeshed["vertices"].as_u64().unwrap(), remeshed["faces"].as_u64().unwrap());
+    assert!(block.1 > 1500, "{remeshed}");
+
+    let changed = |scene: &Value| {
+        let clay = &object(scene, "Clay")["mesh"];
+        assert_eq!((clay["faceSets"].clone(), clay["hiddenFaces"].clone()), (json!(3), json!(in_one)));
+        assert!(object(scene, "Clay")["dimensions"][2].as_f64().unwrap() > 0.01);
+        assert_eq!(counts(scene, "Lump"), lump);
+        assert_eq!(counts(scene, "Block"), block);
+    };
+    // The masks (the description leaves them out) as sculpt mode counts them, and the picture of
+    // Clay in sculpt mode, darkened where masked, coloured by face set, without its hidden faces.
+    let masks = |doc: &mut SceneDocument| {
+        let mut read = Vec::new();
+        for name in ["Filled", "Cleared", "Smoothed", "Clay"] {
+            run(doc, "mode.sculpt", json!({ "object": name, "on": true }));
+            read.push(described(doc)["mode"]["sculpt"]["masked"].clone());
+        }
+        let picture = doc.render(0.0, 0.0, 0.25, 160, 90).unwrap();
+        run(doc, "mode.sculpt", json!({ "on": false }));
+        (read, picture)
+    };
+    changed(&described(&doc));
+    let sculpted = geometry(&doc, "Clay");
+    assert_ne!(sculpted["positions"], flat["positions"]);
+    let (read, picture) = masks(&mut doc);
+    assert_eq!(read, [json!(filled), json!(0), json!(smoothed), json!(right)]);
+    let mut reopened = saves_and_reopens(doc);
+    changed(&described(&reopened));
+    assert_eq!(geometry(&reopened, "Clay"), sculpted);
+    let (back, back_picture) = masks(&mut reopened);
+    assert_eq!(back, read);
+    assert!(back_picture == picture, "sculpt mode draws Clay's mask, face sets or hidden faces differently after reopening");
+}
+
+#[test]
+fn multires_levels_survive_save_and_reopen() {
+    let mut doc = table();
+    let near = |a: &Value, b: &Value| (0..3).all(|axis| (a[axis].as_f64().unwrap() - b[axis].as_f64().unwrap()).abs() < 1e-3);
+    // Tower: two levels, a stroke on level 2, then everything above level 1 deleted.
+    run(&mut doc, "object.addCube", json!({ "name": "Tower", "location": [-6, 6, 1] }));
+    assert_eq!(run(&mut doc, "multires.subdivide", json!({ "object": "Tower" }))["levels"], 1);
+    assert_eq!(run(&mut doc, "multires.subdivide", json!({ "object": "Tower" }))["levels"], 2);
+    let tower = object(&described(&doc), "Tower").clone();
+    assert_eq!((tower["mesh"]["multiresLevels"].clone(), tower["mesh"]["evaluated"]["vertices"].clone()), (json!(2), json!(98)));
+    assert_eq!((tower["modifiers"][0]["kind"].clone(), tower["modifiers"][0]["sculptLevels"].clone()), (json!("multires"), json!(2)));
+    run(&mut doc, "mode.sculpt", json!({ "object": "Tower", "on": true }));
+    let raised =
+        run(&mut doc, "sculpt.stroke", json!({ "points": [[-6, 6, 2]], "worldRadius": 0.6, "strength": 1, "symmetry": [false, false, false] }));
+    assert_eq!(raised["level"], 2);
+    run(&mut doc, "mode.sculpt", json!({ "on": false }));
+    let sculpted = object(&described(&doc), "Tower").clone();
+    assert_eq!(sculpted["mesh"]["vertices"], 8, "the stroke sculpted level 2, not the base");
+    assert!(sculpted["dimensions"][2].as_f64().unwrap() > tower["dimensions"][2].as_f64().unwrap() + 0.01, "{}", sculpted["dimensions"]);
+    run(&mut doc, "modifier.set", json!({ "object": "Tower", "index": 0, "sculptLevels": 1 }));
+    assert_eq!(run(&mut doc, "multires.deleteHigher", json!({ "object": "Tower" }))["levels"], 1);
+    // Pillar: inflated on level 1, then its base fitted to that shape.
+    run(&mut doc, "object.addCube", json!({ "name": "Pillar", "location": [10, 6, 1] }));
+    run(&mut doc, "multires.subdivide", json!({ "object": "Pillar" }));
+    run(&mut doc, "mode.sculpt", json!({ "object": "Pillar", "on": true }));
+    run(&mut doc, "sculpt.stroke", json!({ "kind": "inflate", "points": [[10, 6, 2], [10, 6, 0]], "worldRadius": 2, "strength": 1 }));
+    run(&mut doc, "mode.sculpt", json!({ "on": false }));
+    let shaped = object(&described(&doc), "Pillar")["dimensions"].clone();
+    let base = geometry(&doc, "Pillar");
+    run(&mut doc, "multires.applyBase", json!({ "object": "Pillar" }));
+    assert_ne!(geometry(&doc, "Pillar")["positions"], base["positions"], "Apply Base moved no vertex of the base");
+    assert!(near(&object(&described(&doc), "Pillar")["dimensions"], &shaped));
+    // Statue: a plain level 1 takes the shape of Pillar's level 1, from a copy of Pillar with its
+    // modifier applied.
+    run(&mut doc, "object.addCube", json!({ "name": "Statue", "location": [14, 6, 1] }));
+    run(&mut doc, "multires.subdivide", json!({ "object": "Statue" }));
+    run(&mut doc, "edit.duplicate", json!({ "objects": "Pillar", "offset": [0, 4, 0] }));
+    let copy = described(&doc)["selection"]["active"].clone();
+    run(&mut doc, "modifier.apply", json!({ "object": copy, "index": 0 }));
+    let scene = described(&doc);
+    let copied = scene["objects"].as_array().unwrap().iter().find(|object| object["id"] == copy).unwrap()["dimensions"].clone();
+    let plain = object(&scene, "Statue")["dimensions"].clone();
+    assert_ne!(copied, plain);
+    assert_eq!(run(&mut doc, "multires.reshape", json!({ "object": "Statue", "from": copy }))["levels"], 1);
+
+    let changed = |scene: &Value| {
+        let tower = object(scene, "Tower");
+        assert_eq!((tower["mesh"]["multiresLevels"].clone(), tower["mesh"]["evaluated"]["vertices"].clone()), (json!(1), json!(26)));
+        assert_eq!((tower["modifiers"][0]["levels"].clone(), tower["modifiers"][0]["sculptLevels"].clone()), (json!(1), json!(1)));
+        assert_eq!(object(scene, "Pillar")["mesh"]["multiresLevels"], 1);
+        assert!(near(&object(scene, "Pillar")["dimensions"], &shaped), "{}", object(scene, "Pillar")["dimensions"]);
+        assert_eq!(object(scene, "Statue")["mesh"]["multiresLevels"], 1);
+        assert!(near(&object(scene, "Statue")["dimensions"], &copied), "{} vs {copied}", object(scene, "Statue")["dimensions"]);
+    };
+    changed(&described(&doc));
+    let names = ["Tower", "Pillar", "Statue"];
+    let shapes: Vec<Value> = names.iter().map(|name| geometry(&doc, name)).collect();
+    let reopened = saves_and_reopens(doc);
+    changed(&described(&reopened));
+    for (name, shape) in names.iter().zip(&shapes) {
+        assert_eq!(geometry(&reopened, name), *shape, "{name}");
+    }
+}
+
+#[test]
+fn vertex_weights_survive_save_and_reopen() {
+    let mut doc = table();
+    // Weighted, a cube seen from the front and centred in the view: its front face covers the
+    // middle of the view.
+    run(&mut doc, "object.addCube", json!({ "name": "Weighted", "location": [-6, 0, 1] }));
+    run(&mut doc, "select.objects", json!({ "objects": "Weighted" }));
+    run(&mut doc, "view.front", json!({}));
+    run(&mut doc, "view.frameSelected", json!({}));
+    run(&mut doc, "mode.weightPaint", json!({ "object": "Weighted", "on": true }));
+    // A wide brush without falloff reaches every corner.
+    run(&mut doc, "paint.brush", json!({ "radius": 400, "falloff": "constant", "weight": 0.75 }));
+    assert_eq!(run(&mut doc, "paint.stroke", json!({ "points": [[310, 180], [330, 180]], "group": "Stroked" }))["group"], "Stroked");
+    assert_eq!(run(&mut doc, "paint.gradient", json!({ "from": [220, 180], "to": [420, 180], "group": "Faded" }))["group"], "Faded");
+    run(&mut doc, "paint.vertices", json!({ "group": "Exact", "vertices": [0, 1, 2, 3, 4, 5, 6, 7], "weight": 0.5 }));
+    run(&mut doc, "paint.vertices", json!({ "group": "Exact", "vertices": [0, 1], "weight": 0.25, "mode": "add" }));
+    run(&mut doc, "paint.vertices", json!({ "group": "Spare", "vertices": [0, 1], "weight": 1 }));
+    let count = |scene: &Value, group: &str| {
+        let groups = object(scene, "Weighted")["vertexGroups"].as_array().unwrap().clone();
+        groups.iter().find(|candidate| candidate["name"] == group).unwrap_or_else(|| panic!("no group {group}"))["vertices"].as_u64().unwrap()
+    };
+    let scene = described(&doc);
+    assert!(count(&scene, "Stroked") > 0 && count(&scene, "Faded") > 0, "{}", object(&scene, "Weighted"));
+    assert_eq!((count(&scene, "Exact"), count(&scene, "Spare")), (8, 2));
+    run(&mut doc, "paint.group", json!({ "name": "Exact" }));
+    let exact = run(&mut doc, "paint.sample", json!({ "at": [320, 180] }))["weight"].as_f64().unwrap();
+    assert!([0.5, 0.75].iter().any(|weight| (exact - weight).abs() < 1e-6), "{exact}");
+    // Spare, the paint group and locked, keeps its full weight on vertices 0 and 1: the other
+    // groups lose those two and share what is left elsewhere.
+    run(&mut doc, "paint.group", json!({ "name": "Spare" }));
+    run(&mut doc, "paint.normalizeAll", json!({}));
+    run(&mut doc, "paint.group", json!({ "name": "Exact" }));
+    let normalized = run(&mut doc, "paint.sample", json!({ "at": [320, 180] }))["weight"].as_f64().unwrap();
+    assert!(normalized < exact * 0.9, "normalizing shared out no weight: {exact} then {normalized}");
+
+    let changed = |scene: &Value| {
+        let groups = object(scene, "Weighted")["vertexGroups"].as_array().unwrap().clone();
+        let names: Vec<&str> = groups.iter().map(|group| group["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["Stroked", "Faded", "Exact", "Spare"]);
+        assert!(count(scene, "Stroked") > 0 && count(scene, "Faded") > 0, "{groups:?}");
+        assert_eq!((count(scene, "Exact"), count(scene, "Spare")), (6, 2));
+    };
+    // Each group's weights as weight paint shows them (the description counts only the vertices
+    // with weight): its picture, and the weights sampled under three pixels.
+    let weights = |doc: &mut SceneDocument| {
+        run(doc, "mode.weightPaint", json!({ "object": "Weighted", "on": true }));
+        let mut read = Vec::new();
+        for group in ["Stroked", "Faded", "Exact", "Spare"] {
+            run(doc, "paint.group", json!({ "name": group }));
+            let picture = doc.render(0.0, 0.0, 0.25, 160, 90).unwrap();
+            let mut samples = Vec::new();
+            for at in [[320, 180], [305, 170], [335, 190]] {
+                samples.push(run(doc, "paint.sample", json!({ "at": at }))["weight"].clone());
+            }
+            read.push((group, picture, samples));
+        }
+        run(doc, "mode.weightPaint", json!({ "object": "Weighted", "on": false }));
+        read
+    };
+    changed(&described(&doc));
+    let read = weights(&mut doc);
+    assert_eq!(read[2].2[0].as_f64(), Some(normalized));
+    let mut reopened = saves_and_reopens(doc);
+    changed(&described(&reopened));
+    let back = weights(&mut reopened);
+    for ((group, picture, samples), (_, back_picture, back_samples)) in read.iter().zip(&back) {
+        assert_eq!(back_samples, samples, "{group}");
+        assert!(back_picture == picture, "weight paint draws {group} differently after reopening");
+    }
+}

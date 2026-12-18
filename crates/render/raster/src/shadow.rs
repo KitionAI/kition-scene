@@ -309,7 +309,7 @@ impl Face {
 
     /// Draws a triangle's depth. With `alpha` (the corners' texture coordinates, and whether it
     /// blends), `opacity` gives the alpha at a point: clipped casters leave texels below their
-    /// cutoff (`opacity` answers 0 there), blended ones go into the second layer.
+    /// cutoff (`opacity` answers 0 there). Only partial transmission needs the second layer.
     fn raster(&mut self, corners: [(Vec3, f32); 3], alpha: Option<(Option<[Vec2; 3]>, bool)>, opacity: &dyn Fn(Option<Vec2>) -> f32) {
         let [(a, wa), (b, wb), (c, wc)] = corners;
         let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -358,7 +358,8 @@ impl Face {
                     if opacity <= 0.0 {
                         continue;
                     }
-                    if blended {
+                    // Opaque texels keep their own depth even under a faint translucent layer.
+                    if blended && opacity < 1.0 {
                         if let Some(near) = self.near.get_mut(slot) {
                             *near = near.min(depth);
                         }

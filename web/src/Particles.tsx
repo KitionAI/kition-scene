@@ -1,4 +1,4 @@
-import { Button, Checkbox, Choice, IconButton, MenuButton, MenuItem, PanelSection, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { Button, Checkbox, Choice, Disclosure, IconButton, MenuButton, MenuItem, PanelSection, useKitEditor, useReadOnly } from '@kition/sdk/editor'
 import { PlusIcon, TrashIcon } from '@kition/tessera/icons/react'
 import { ListBox } from '@kition/tessera/ui'
 import { useState } from 'react'
@@ -91,6 +91,13 @@ function SystemSettings({ object, info, system, disabled }: { object: SceneObjec
   const set = (values: Record<string, unknown>) => run('particle.set', { object: object.id, system: system.index, ...values })
   const meshes = info.objects.filter((other) => other.kind === 'mesh' && other.id !== object.id)
   const colliders = system.colliders ?? []
+  const [profile, setProfile] = useState(false)
+  const [variation, setVariation] = useState(false)
+  const fineLength = (key: 'strandWidth' | 'tipWidth' | 'strandRoughness' | 'roughnessScale' | 'tipSpread', label: string) => (
+    <div className="scene-particles-field">
+      <NumberInput label={label} value={system[key] * 1000} min={key === 'roughnessScale' ? 0.001 : 0} step={0.01} precision={4} unit="mm" onCommit={(value) => set({ [key]: value / 1000 })} testId={`scene-particles-${key}`} />
+    </div>
+  )
   const number = (key: keyof ParticleSystemInfo, label: string, options: { min?: number; max?: number; step?: number; unit?: string } = {}) => (
     <div className="scene-particles-field">
       <NumberInput label={label} value={Number(system[key])} min={options.min ?? 0} max={options.max} step={options.step ?? 1} unit={options.unit} onCommit={(value) => set({ [key]: value })} testId={`scene-particles-${key}`} />
@@ -174,12 +181,41 @@ function SystemSettings({ object, info, system, disabled }: { object: SceneObjec
         <>
           {number('hairLength', t('particleHairLength'), { step: 0.05, unit: 'm' })}
           {number('segments', t('particleSegments'), { min: 1, max: 50 })}
-          {number('strandWidth', t('particleStrandWidth'), { step: 0.001, unit: 'm' })}
+          {fineLength('strandWidth', t('particleStrandWidth'))}
+          <Disclosure title={t('hairProfile')} open={profile} onOpenChange={setProfile} testId="scene-hair-profile">
+            <Row label={t('hairMaterial')}>
+              <Choice label={t('hairMaterial')} quiet disabled={disabled}
+                value={system.material == null ? '' : String(system.material)}
+                choices={[['', t('hairInherit')], ...info.materials.map((material) => [String(material.id), material.name] as const)]}
+                onChange={(value) => set({ material: value === '' ? null : Number(value) })} testId="scene-hair-material" />
+            </Row>
+            <Row label={t('hairLengthGroup')}>
+              <Choice label={t('hairLengthGroup')} quiet disabled={disabled} value={system.lengthGroup ?? ''}
+                choices={[['', t('noMaterial')], ...object.vertexGroups.map((group) => [group.name, group.name] as const)]}
+                onChange={(lengthGroup) => set({ lengthGroup })} testId="scene-hair-length-group" />
+            </Row>
+            {fineLength('tipWidth', t('hairTipWidth'))}
+            {number('strandShape', t('hairStrandShape'), { min: -1, max: 1, step: 0.05 })}
+            <Checkbox label={t('hairCloseTip')} checked={system.closeTip} disabled={disabled} onChange={(closeTip) => set({ closeTip })} testId="scene-hair-close-tip" />
+          </Disclosure>
           <Row label={t('particleChildren')}>
             <Choice label={t('particleChildren')} quiet value={system.children} disabled={disabled} choices={(['none', 'simple', 'interpolated'] as const).map((value) => [value, t(`children_${value}`)] as const)} onChange={(children) => set({ children })} testId="scene-particles-children" />
           </Row>
           {system.children !== 'none' ? number('childCount', t('particleChildCount'), { max: 100 }) : null}
           {system.children === 'simple' ? number('childRadius', t('particleChildRadius'), { step: 0.01, unit: 'm' }) : null}
+          {system.children !== 'none' && system.childCount > 0 ? (
+            <Disclosure title={t('hairVariation')} open={variation} onOpenChange={setVariation} testId="scene-hair-variation">
+              <Checkbox label={t('hairShowParents')} checked={system.showParents} disabled={disabled} onChange={(showParents) => set({ showParents })} testId="scene-hair-parents" />
+              {number('childLengthFactor', t('hairLengthFactor'), { max: 1, step: 0.01 })}
+              {number('childLengthThreshold', t('hairLengthThreshold'), { max: 1, step: 0.01 })}
+              {number('clump', t('hairClump'), { max: 1, step: 0.01 })}
+              {number('clumpShape', t('hairClumpShape'), { min: -1, max: 1, step: 0.05 })}
+              {fineLength('strandRoughness', t('hairRoughness'))}
+              {fineLength('roughnessScale', t('hairRoughnessScale'))}
+              {fineLength('tipSpread', t('hairTipSpread'))}
+              {number('tipShape', t('hairTipShape'), { min: 0.01, step: 0.05 })}
+            </Disclosure>
+          ) : null}
           {system.groomed ? <p className="kui-muted scene-particles-note">{t('particleGroomed')}</p> : null}
           <HairDynamicsSettings system={system} disabled={disabled} set={set} />
         </>

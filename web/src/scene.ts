@@ -90,7 +90,21 @@ export type ParticleSystemInfo = {
   children: 'none' | 'simple' | 'interpolated'
   childCount: number
   childRadius: number
+  material?: number
+  lengthGroup?: string
+  showParents: boolean
+  childLengthFactor: number
+  childLengthThreshold: number
+  clump: number
+  clumpShape: number
+  strandRoughness: number
+  roughnessScale: number
+  tipSpread: number
+  tipShape: number
   strandWidth: number
+  tipWidth: number
+  closeTip: boolean
+  strandShape: number
   groomed: boolean
   /** Hair: simulated in the physics bake (absent: the strands hold their shape). */
   dynamics?: HairDynamicsInfo
@@ -314,6 +328,7 @@ export type SceneInfo = {
     ao: boolean
     aoDistance: number | null
     aoStrength: number
+    filterScale: number
     /** Colour management: view transform, look, and exposure in stops. */
     view: 'standard' | 'agx' | 'khronosPbrNeutral'
     look: 'none' | 'punchy' | 'greyscale' | 'highContrast' | 'lowContrast'
@@ -501,6 +516,7 @@ export function describe(info: KitEngineInfo): SceneInfo {
       ao: raw.render?.ao !== false,
       aoDistance: typeof raw.render?.aoDistance === 'number' ? raw.render.aoDistance : null,
       aoStrength: Number(raw.render?.aoStrength ?? 1),
+      filterScale: Number(raw.render?.filterScale ?? 0),
       view: raw.render?.view === 'agx' || raw.render?.view === 'khronosPbrNeutral' ? raw.render.view : 'standard',
       look: ['punchy', 'greyscale', 'highContrast', 'lowContrast'].includes(raw.render?.look) ? raw.render.look : 'none',
       exposure: Number(raw.render?.exposure ?? 0),

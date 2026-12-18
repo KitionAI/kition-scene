@@ -49,6 +49,20 @@ const fn rotate(mut points: [Vec2; 8]) -> [Vec2; 8] {
 
 const DISC: [[Vec2; 8]; 4] = [SECTOR, rotate(SECTOR), rotate(rotate(rotate(SECTOR))), rotate(rotate(SECTOR))];
 
+// One tap per row and column of an 8 x 8 grid in each phase. After all
+// quarter turns there is one tap in each of the 32 rows and columns.
+const STRIP: [Vec2; 8] = [
+    Vec2::new(-0.96875, -0.21875),
+    Vec2::new(-0.65625, 0.53125),
+    Vec2::new(-0.40625, -0.78125),
+    Vec2::new(-0.03125, 0.09375),
+    Vec2::new(0.15625, -0.59375),
+    Vec2::new(0.46875, 0.90625),
+    Vec2::new(0.71875, 0.28125),
+    Vec2::new(0.84375, -0.34375),
+];
+const SQUARE: [[Vec2; 8]; 4] = [STRIP, rotate(STRIP), rotate(rotate(STRIP)), rotate(rotate(rotate(STRIP)))];
+
 #[derive(Clone, Copy)]
 struct Receiver<'a> {
     face: &'a Face,
@@ -56,11 +70,12 @@ struct Receiver<'a> {
     depth: f32,
     reference: f32,
     gradient: Vec2,
+    axes: Option<[Vec2; 2]>,
     partial: bool,
 }
 
 /// One tile plus its eight neighbours contains the entire search and filter
-/// for every point in the tile. The outermost tap is at 0.88 of the radius,
+/// for every point in the tile. Bound both patterns inside one tile,
 /// leaving room for both texels of a linear interpolation at either edge.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Footprint {
@@ -183,12 +198,19 @@ impl Face {
     }
 
     pub(super) fn sun_disc(&self, position: Vec2, reference: f32, spread: f32, phase: Option<usize>) -> f32 {
-        let receiver =
-            Receiver { face: self, partial: false, centre: position - Vec2::splat(0.5), depth: reference, reference, gradient: Vec2::ZERO };
-        1.0 - receiver.disc(spread, phase)
+        let receiver = Receiver {
+            face: self,
+            partial: false,
+            centre: position - Vec2::splat(0.5),
+            depth: reference,
+            reference,
+            gradient: Vec2::ZERO,
+            axes: None,
+        };
+        1.0 - receiver.mean(spread, phase)
     }
 
-    pub(super) fn penumbra(&self, position: Vec2, normal: Vec3, depth: f32, radius: f32, phase: Option<usize>) -> f32 {
+    pub(super) fn penumbra(&self, position: Vec2, normal: Vec3, depth: f32, map: &super::ShadowMap, phase: Option<usize>) -> f32 {
         let n = self.view.transform_vector3(normal);
         let xy = (position - Vec2::splat(self.size as f32 * 0.5)) * self.texel;
         let projected_normal = Vec2::new(n.x, -n.y);
@@ -196,7 +218,24 @@ impl Face {
         // Inverse depth of the receiving plane is affine in map coordinates.
         // Compare each tap at its own depth so slopes do not darken themselves.
         let gradient = if denominator.abs() > 1e-5 { projected_normal * (self.texel / denominator) } else { Vec2::ZERO };
+        // Differentiate the cube-face projection (x / -z, y / z) at the
+        // receiver. A tilted emitter can project to a skewed parallelogram.
+        // Normalise by its enclosing half-width to preserve the tile bound.
+        let mut radius = map.source_radius;
+        let axes = map.rectangle.and_then(|basis| {
+            let [u, v] = basis.map(|axis| {
+                let a = self.view.transform_vector3(axis);
+                Vec2::new(a.x, -a.y) + xy * a.z
+            });
+            let bound = (u.abs() + v.abs()).max_element();
+            if !bound.is_finite() || bound <= 1e-8 {
+                return None;
+            }
+            radius = bound;
+            Some([u / bound, v / bound])
+        });
         let receiver = Receiver {
+            axes,
             face: self,
             partial: false,
             centre: position - Vec2::splat(0.5),
@@ -284,18 +323,23 @@ impl Receiver<'_> {
         a + (row(y + 1) - a) * t.y
     }
 
-    fn disc(&self, spread: f32, phase: Option<usize>) -> f32 {
-        Self::integrate(phase, |offset| self.filtered(self.centre + offset * spread))
+    fn mean(&self, spread: f32, phase: Option<usize>) -> f32 {
+        self.integrate(phase, |offset| self.filtered(self.centre + offset * spread))
     }
 
-    fn integrate(phase: Option<usize>, sample: impl Fn(Vec2) -> f32) -> f32 {
-        let taps = match phase.and_then(|i| DISC.get(i)) {
+    fn project(&self, offset: Vec2) -> Vec2 {
+        self.axes.map_or(offset, |[u, v]| u * offset.x + v * offset.y)
+    }
+
+    fn integrate(&self, phase: Option<usize>, sample: impl Fn(Vec2) -> f32) -> f32 {
+        let pattern = if self.axes.is_some() { &SQUARE } else { &DISC };
+        let taps = match phase.and_then(|i| pattern.get(i)) {
             Some(part) => part.as_slice(),
-            None => DISC.as_flattened(),
+            None => pattern.as_flattened(),
         };
         let mut blocked = 0.0;
         for &offset in taps {
-            blocked += sample(offset);
+            blocked += sample(self.project(offset));
         }
         blocked / taps.len() as f32
     }
@@ -324,7 +368,7 @@ impl Receiver<'_> {
             }
         }
         for offset in std::iter::once(Vec2::ZERO).chain(OUTER) {
-            let p = (origin + offset * search).floor();
+            let p = (origin + self.project(offset) * search).floor();
             let (coverage, z) = self.blocker(p.x as i32, p.y as i32);
             sum += coverage * z;
             weight += coverage;
@@ -344,18 +388,19 @@ impl Receiver<'_> {
         };
         // Similar triangles: the light's radius times the receiver-blocker
         // separation divided by the distance from the light to the blocker.
-        let spread = (extent * (self.depth - blocker) / blocker.max(1e-6)).clamp(0.0, LIMIT);
+        let limit = if self.axes.is_some() { LIMIT - 1.0 } else { LIMIT };
+        let spread = (extent * (self.depth - blocker) / blocker.max(1e-6)).clamp(0.0, limit);
         if spread <= 0.5 {
             return 1.0 - self.filtered(self.centre);
         }
         let mean = if weight > 0.0 {
-            self.disc(spread, phase)
+            self.mean(spread, phase)
         } else {
-            // The nearest layer in the tile may be beside the disc. A
+            // The nearest layer in the tile may be beside the filter. A
             // different surface near contact must not inherit its width.
             // Invert the spread equation at each tap, allowing one texel
             // for interpolation towards the centre.
-            Self::integrate(phase, |offset| {
+            self.integrate(phase, |offset| {
                 let delta = offset * spread;
                 let distance = (delta.abs().max_element() - 1.0).max(0.0);
                 let limit = self.depth * extent / (extent + distance).max(1e-6);

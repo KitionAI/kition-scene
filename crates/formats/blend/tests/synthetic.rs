@@ -530,3 +530,83 @@ fn strand_import_uses_the_coat_slot_after_placement() {
     let made = shown.scene.object(*shown.owners.keys().next().unwrap()).unwrap();
     assert_eq!(scene.material(made.material.unwrap()).unwrap().name, "Coat");
 }
+
+#[test]
+fn lamp_power_uses_the_current_field_and_applies_exposure_once() {
+    fn power(values: &[f32]) -> f32 {
+        let mut schema: Vec<_> = STRUCTS.iter().copied().filter(|(name, _)| *name != "Object").collect();
+        let fields: &'static [(&str, &str)] = &[("ID", "id"), ("int", "type"), ("float", "energy"), ("float", "energy_new"), ("float", "exposure")];
+        schema.push(("Object", &[("ID", "id"), ("int", "type"), ("void", "*data")]));
+        schema.push(("Light", &fields[..2 + values.len()]));
+        let writer = Writer::with_structs(&schema);
+        let mut bytes = sample()[..17].to_vec();
+        block(&mut bytes, b"OB\0\0", writer.sdna("Object"), 1, &[id("OBSoftbox"), ints(&[10]), pointers(&[2])].concat(), 1);
+        block(&mut bytes, b"LA\0\0", writer.sdna("Light"), 2, &[id("LASource"), ints(&[4]), floats(values)].concat(), 1);
+        block(&mut bytes, b"DNA1", 0, 90, &writer.dna(), 1);
+        block(&mut bytes, b"ENDB", 0, 0, &[], 0);
+        let mut scene = Scene::empty();
+        kition_scene_blend::place(&mut scene, kition_scene_blend::read(&bytes).unwrap()).unwrap();
+        let ObjectData::Light(lamp) = &scene.object_named("Softbox").unwrap().data else { panic!("missing light") };
+        lamp.power
+    }
+    assert_eq!(power(&[90.]), 90.);
+    assert_eq!(power(&[90., 12.]), 12.);
+    assert_eq!(power(&[90., 0., 2.]), 0.);
+    assert_eq!(power(&[90., 12., 2.]), 48.);
+    assert_eq!(power(&[90., 32., -1.]), 16.);
+    assert_eq!(power(&[90., f32::NAN, 0.]), 90.);
+}
+
+#[test]
+fn strand_profile_and_pixel_filter_are_read_from_the_file() {
+    let mut schema: Vec<_> = STRUCTS.iter().copied().filter(|(name, _)| !matches!(*name, "Object" | "Mesh")).collect();
+    let extra: &[Struct] = &[
+        ("Object", &[("ID", "id"), ("int", "type"), ("void", "*data"), ("ListBase", "particlesystem")]),
+        ("Mesh", &[("ID", "id"), ("int", "totvert"), ("int", "totedge"), ("int", "totpoly"), ("int", "totloop")]),
+        ("ParticleSystem", &[("void", "*part")]),
+        (
+            "ParticleSettings",
+            &[
+                ("int", "type"),
+                ("int", "ren_as"),
+                ("int", "totpart"),
+                ("int", "draw"),
+                ("int", "shape_flag"),
+                ("float", "rad_scale"),
+                ("float", "rad_tip"),
+                ("float", "shape"),
+                ("float", "clength"),
+                ("float", "clength_thres"),
+                ("float", "rough1"),
+                ("float", "rough1_size"),
+                ("float", "clumppow"),
+            ],
+        ),
+        ("RenderData", &[("int", "xsch"), ("int", "ysch"), ("float", "gauss")]),
+        ("Scene", &[("RenderData", "r")]),
+    ];
+    schema.extend_from_slice(extra);
+    let writer = Writer::with_structs(&schema);
+    let mut bytes = sample()[..17].to_vec();
+    block(&mut bytes, b"OB\0\0", writer.sdna("Object"), 1, &[id("OBPatch"), ints(&[1]), pointers(&[2, 3, 3])].concat(), 1);
+    block(&mut bytes, b"ME\0\0", writer.sdna("Mesh"), 2, &[id("MEPatch"), ints(&[0, 0, 0, 0])].concat(), 1);
+    block(&mut bytes, b"DATA", writer.sdna("ParticleSystem"), 3, &pointers(&[4]), 1);
+    block(
+        &mut bytes,
+        b"DATA",
+        writer.sdna("ParticleSettings"),
+        4,
+        &[ints(&[2, 6, 3, 1, 0]), floats(&[0.125, 0.25, -0.5, 0.75, 0.5, 0.125, 0.25, -0.25])].concat(),
+        1,
+    );
+    block(&mut bytes, b"SC\0\0", writer.sdna("Scene"), 5, &[ints(&[96, 64]), floats(&[1.25])].concat(), 1);
+    block(&mut bytes, b"DNA1", 0, 90, &writer.dna(), 1);
+    block(&mut bytes, b"ENDB", 0, 0, &[], 0);
+    let imported = kition_scene_blend::read(&bytes).unwrap();
+    assert_eq!(imported.render.unwrap().filter_scale, 1.25);
+    let system = &imported.coats.first().unwrap().system;
+    assert!(!system.show_parents && !system.close_tip);
+    assert_eq!((system.strand_width, system.tip_width, system.strand_shape), (0.25, 0.0625, -0.5));
+    assert_eq!((system.child_length_factor, system.child_length_threshold), (0.75, 0.5));
+    assert_eq!((system.strand_roughness, system.roughness_scale, system.clump_shape), (0.125, 0.25, -0.25));
+}

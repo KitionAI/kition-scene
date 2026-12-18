@@ -93,8 +93,8 @@ features:
     commands: [render.set, render.image, render.trace.start]
     paths: [crates/engine/model/src/color.rs, crates/render/raster/src/lib.rs, crates/render/trace/src/lib.rs, bindings/wasm/src/commands_compositor.rs, bindings/wasm/src/commands_render.rs, web/src/SidePanel.tsx]
     target: Blender
-    gap: Standard is the default. AgX is a published polynomial approximation; no Filmic, False Color, Raw, display gamma, white balance, or curves. Only the rendered viewport and final renders are colour managed, not the material view.
-    cases: [scene.render.color-management/view-transforms]
+    gap: Standard is the default. AgX uses an analytic curve with simplified gamut mapping. Filmic, False Color, Raw, display gamma, white balance and curves are unavailable. Only the rendered viewport and final renders are colour managed, not the material view.
+    cases: [scene.render.color-management/view-transforms, regressions/issue-pixel-filter, regressions/issue-agx-range]
     since: "2026-11-17"
   - id: scene.nodes.spline-types
     title: Geometry-node Catmull-Rom and NURBS splines
@@ -493,8 +493,8 @@ features:
     status: has
     commands: [light.add, light.set, object.transform, render.image, file.export]
     paths: [crates/render/raster/src/emitter.rs, crates/render/raster/src/shadow.rs, crates/render/raster/src/shadow/clip.rs, crates/render/raster/src/shadow/coverage.rs, crates/render/raster/src/shadow/penumbra.rs, crates/render/raster/src/lib.rs, bindings/wasm/src/agent.rs, bindings/wasm/src/commands.rs]
-    gap: The specular lobe approximates the projected emitter. Shadows use an equivalent square for a rectangular light, with a filter radius of at most 16 map texels.
-    cases: [regressions/issue-fast-light-footprint, scene.render.finite-lights/penumbra, regressions/issue-cube-shadow-seam, regressions/issue-light-plane, regressions/issue-wide-shadow, regressions/issue-sun-step, regressions/issue-filament-shadow, regressions/issue-subtexel-shadow, regressions/issue-wire-islands, regressions/issue-area-light-power, regressions/issue-layered-shadow, regressions/issue-surface-reflectance, regressions/issue-specular-mask, regressions/issue-fibre-sheen, regressions/issue-dense-ribbons]
+    gap: The specular lobe approximates the projected emitter. Camera shadows project the rectangular emitter with a first-order approximation and filter within 16 map texels.
+    cases: [regressions/issue-fast-light-footprint, scene.render.finite-lights/penumbra, regressions/issue-cube-shadow-seam, regressions/issue-light-plane, regressions/issue-wide-shadow, regressions/issue-sun-step, regressions/issue-filament-shadow, regressions/issue-subtexel-shadow, regressions/issue-wire-islands, regressions/issue-area-light-power, regressions/issue-layered-shadow, regressions/issue-surface-reflectance, regressions/issue-specular-mask, regressions/issue-fibre-sheen, regressions/issue-dense-ribbons, regressions/issue-area-shadow]
     since: "2026-12-13"
   - id: scene.render.lights-world
     title: "Lights, cameras, world and render settings"
@@ -515,7 +515,7 @@ features:
     paths: [bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs, crates/formats/exchange/src/**, crates/formats/blend/src/**]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. FBX takes (animation stacks) still come in as one set of keys."
-    cases: [regressions/issue-glb-animation-clips, regressions/issue-export-include-children, regressions/issue-packed-surfaces, regressions/issue-saved-pose, regressions/issue-strand-import]
+    cases: [regressions/issue-glb-animation-clips, regressions/issue-export-include-children, regressions/issue-packed-surfaces, regressions/issue-saved-pose, regressions/issue-strand-import, regressions/issue-lamp-power]
     since: "2026-11-17"
   - id: scene.platform.color-scheme
     title: "The viewport's background, grid and frame shade follow the host's light or dark color scheme, live; the scene's colours, the file and renders do not"
@@ -642,7 +642,7 @@ features:
     paths: [bindings/wasm/src/commands_particles.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-removed-index, regressions/issue-strand-material, regressions/issue-strand-alignment, regressions/issue-child-clump]
+    cases: [regressions/issue-removed-index, regressions/issue-strand-material, regressions/issue-strand-alignment, regressions/issue-child-clump, regressions/issue-strand-profile]
     since: "2026-11-17"
   - id: scene.collab.presence
     title: "Presence of other people in the scene"

@@ -1261,6 +1261,9 @@ function SceneSection({ info }: { info: SceneInfo }) {
           onChange={(look) => run('render.set', { look })}
         />
       </Row>
+      <Row label={t('cameraFilterSize')}>
+        <NumberInput label={t('cameraFilterSize')} value={info.render.filterScale} min={0} max={4} step={0.1} unit="px" defaultValue={0} onCommit={(filterScale) => run('render.set', { filterScale })} testId="scene-filter-size" />
+      </Row>
       <Row label={t('exposure')}>
         <NumberInput label={t('exposure')} defaultValue={described('render.set', 'exposure')} value={info.render.exposure} min={-32} max={32} step={0.1} onCommit={(exposure) => run('render.set', { exposure })} testId="scene-exposure" />
       </Row>

@@ -174,7 +174,8 @@ pub fn read(bytes: &[u8]) -> Result<BlendScene, SceneError> {
             if let (Some(width), Some(height)) = (settings.number("xsch"), settings.number("ysch")) {
                 let width = (width * percent).round().clamp(1.0, 8192.0) as u32;
                 let height = (height * percent).round().clamp(1.0, 8192.0) as u32;
-                let mut output = RenderSettings { width, height, ..RenderSettings::default() };
+                let filter_scale = settings.f32("gauss").filter(|s| s.is_finite()).unwrap_or(0.).clamp(0., 4.);
+                let mut output = RenderSettings { width, height, filter_scale, ..RenderSettings::default() };
                 if let Some(view) = scene.nested("view_settings") {
                     if view.text("view_transform").as_deref() == Some("AgX") {
                         output.color_management.view = kition_scene_model::color::ViewTransform::Agx;
@@ -340,8 +341,12 @@ fn read_light(lamp: &View<'_>) -> Light {
     {
         light.color = Vec3::new(r, g, b);
     }
-    if let Some(energy) = lamp.f32("energy").filter(|energy| energy.is_finite()) {
-        light.power = energy.max(0.0);
+    // Where both fields are present, energy is a converted value. Use the
+    // authored wattage, including a deliberately switched-off source.
+    let finite = |name| lamp.f32(name).filter(|v| v.is_finite());
+    if let Some(watts) = finite("energy_new").or_else(|| finite("energy")) {
+        let power = watts.max(0.0) * finite("exposure").unwrap_or(0.).exp2();
+        light.power = if power.is_finite() { power } else { watts.max(0.) };
     }
     let radius = if kind == LightKind::Area { lamp.f32("area_size") } else { lamp.f32("radius") };
     if let Some(radius) = radius.filter(|radius| radius.is_finite()) {

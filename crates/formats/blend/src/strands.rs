@@ -65,7 +65,18 @@ impl Coats {
             system.normal_velocity = positive(settings.f32("normfac"), 1.);
             system.hair_length = system.normal_velocity * ParticleSystem::HAIR_GROWTH_SECONDS;
             system.object_velocity = crate::vector(&settings, "ob_vel", crate::Vec3::ZERO);
-            system.strand_width = 2. * positive(settings.f32("rad_root"), 1.) * positive(settings.f32("rad_scale"), 0.01);
+            let width = 2. * positive(settings.f32("rad_scale"), 0.01);
+            let shape = |name| settings.f32(name).filter(|v| v.is_finite()).unwrap_or(0.).clamp(-1., 1.);
+            system.strand_width = positive(settings.f32("rad_root"), 1.) * width;
+            system.tip_width = positive(settings.f32("rad_tip"), 0.) * width;
+            system.strand_shape = shape("shape");
+            system.close_tip = settings.int("shape_flag").is_none_or(|flags| flags & 1 != 0);
+            system.show_parents = settings.int("draw").is_none_or(|flags| flags & (1 << 8) != 0);
+            system.child_length_factor = positive(settings.f32("clength"), 1.).min(1.);
+            system.child_length_threshold = positive(settings.f32("clength_thres"), 0.).min(1.);
+            system.strand_roughness = positive(settings.f32("rough1"), 0.);
+            system.roughness_scale = positive(settings.f32("rough1_size"), 1.).max(1e-6);
+            system.clump_shape = shape("clumppow");
             system.check().map_err(invalid)?;
             self.segments += u64::from(system.count) * (1 + u64::from(system.child_count)) * u64::from(system.segments);
             if self.segments > MAX_SEGMENTS {

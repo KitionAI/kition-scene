@@ -27,6 +27,7 @@
         "set.world.rotation": { "direct": true },
         "set.render.width": { "direct": true },
         "set.render.height": { "direct": true },
+        "set.render.filterScale": { "direct": true },
         "set.render.compositing": { "direct": true },
         "set.render.sequencer": { "direct": true },
         "set.render.motionBlur": { "direct": true },
@@ -1195,6 +1196,15 @@
         "clump": { "kind": "number", "unit": "ratio", "default": 0, "description": "Fraction by which child tips gather toward their guide." },
         "tipSpread": { "kind": "number", "unit": "m", "default": 0, "description": "Maximum random displacement at a child tip." },
         "tipShape": { "kind": "number", "default": 1, "description": "Exponent of tip spread along the strand." },
+        "showParents": { "kind": "boolean", "default": true, "description": "Show guide strands together with their children." },
+        "childLengthFactor": { "kind": "number", "unit": "ratio", "minimum": 0, "maximum": 1, "default": 1, "description": "Fraction of guide length retained by shorter children." },
+        "childLengthThreshold": { "kind": "number", "unit": "ratio", "minimum": 0, "maximum": 1, "default": 0, "description": "Fraction of children left at full length." },
+        "clumpShape": { "kind": "number", "minimum": -1, "maximum": 1, "default": 0, "description": "Guide attraction along the strand. Negative values concentrate it near the tip." },
+        "strandRoughness": { "kind": "number", "unit": "m", "minimum": 0, "default": 0, "description": "Amplitude of coherent bends in child strands." },
+        "roughnessScale": { "kind": "number", "unit": "m", "minimum": 0.000001, "default": 1, "description": "Spatial scale of the bends in emitter space." },
+        "tipWidth": { "kind": "number", "unit": "m", "minimum": 0, "default": 0, "description": "Strand width at its tip before closing." },
+        "closeTip": { "kind": "boolean", "default": true, "description": "Taper the last segment to a point." },
+        "strandShape": { "kind": "number", "minimum": -1, "maximum": 1, "default": 0, "description": "Width profile from root to tip. Negative values narrow the strand earlier." },
         "strandWidth": { "kind": "number", "unit": "m" },
         "material": { "kind": "integer", "optional": true, "description": "Strand material (Material.key). Omit to use the emitter material." },
         "lengthGroup": { "kind": "string", "optional": true, "description": "Vertex group scaling strand length at the root." },
@@ -1526,6 +1536,7 @@
     },
     "RenderSettings": {
       "members": {
+        "filterScale": { "kind": "number", "unit": "ratio", "minimum": 0, "maximum": 4, "default": 0, "description": "Fast camera filter radius divided by output pixel pitch. Zero keeps the box average." },
         "width": { "minimum": 1, "maximum": 8192, "multipleOf": 1, "kind": "integer", "unit": "px" },
         "height": { "minimum": 1, "maximum": 8192, "multipleOf": 1, "kind": "integer", "unit": "px" },
         "compositor": {

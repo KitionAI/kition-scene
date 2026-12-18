@@ -129,10 +129,7 @@ pub fn shown_strands(scene: &Scene, id: Id, index: usize, system: &ParticleSyste
         Some(baked) if baked.len() == rest.len() && baked.iter().zip(&rest).all(|(moved, still)| moved.len() == still.len()) => baked,
         _ => rest,
     };
-    let children = hair::children(system, local, &starts, &parents);
-    let mut out = parents;
-    out.extend(children);
-    out
+    hair::visible(system, local, &starts, parents)
 }
 
 /// Every strand of hair system `index` of object `id` (parents, then children) as shown now, in
@@ -200,9 +197,8 @@ fn halo(mesh: &mut Mesh, center: Vec3, radius: f32) {
     }
 }
 
-/// A strand as a ribbon tapering from `width` at the root to nothing at the tip, turned to face
-/// `view`'s eye (or across `normal` without one).
-fn ribbon(mesh: &mut Mesh, strand: &[Vec3], width: f32, normal: Vec3, view: View) {
+/// A tapered ribbon facing the eye or, without one, across the root normal.
+fn ribbon(mesh: &mut Mesh, strand: &[Vec3], system: &ParticleSystem, scale: f32, normal: Vec3, view: View) {
     let count = strand.len();
     if count < 2 {
         return;
@@ -218,7 +214,9 @@ fn ribbon(mesh: &mut Mesh, strand: &[Vec3], width: f32, normal: Vec3, view: View
             side = tangent.any_orthonormal_vector();
         }
         let share = 1.0 - step as f32 / (count - 1) as f32;
-        let half = (width * 0.5 * share).max(view.least_half(*point));
+        let profile = if system.strand_shape == 0. { share } else { share.powf((-2. * system.strand_shape).exp2()) };
+        let width = if system.close_tip && step + 1 == count { 0. } else { system.strand_width * profile + system.tip_width * (1. - profile) };
+        let half = (width * scale * 0.5).max(view.least_half(*point));
         mesh.positions.push(*point - side * half);
         mesh.positions.push(*point + side * half);
     }
@@ -269,7 +267,7 @@ fn system_mesh(scene: &Scene, object: &Object, index: usize, view: View, cache: 
                 let world: Vec<Vec3> = strand.iter().map(|point| matrix.transform_point3(*point)).collect();
                 let root_normal =
                     starts.get(strand_index % starts.len().max(1)).map_or(Vec3::Z, |start| (normal_matrix * start.normal).normalize_or_zero());
-                ribbon(&mut mesh, &world, system.strand_width * scale, root_normal, view);
+                ribbon(&mut mesh, &world, system, scale, root_normal, view);
             }
             Some((mesh, system.material.or(object.material)))
         }

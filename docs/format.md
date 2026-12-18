@@ -1038,6 +1038,15 @@ A particle system without its name (the record's `name`). Velocities in metres p
 | `clump` | number | fraction | `0` | Fraction by which child tips gather toward their guide. |
 | `tipSpread` | number | metres | `0` | Maximum random displacement at a child tip. |
 | `tipShape` | number |  | `1` | Exponent of tip spread along the strand. |
+| `showParents` | boolean |  | `true` | Show guide strands together with their children. |
+| `childLengthFactor` | number (≥ 0, ≤ 1) | fraction | `1` | Fraction of guide length retained by shorter children. |
+| `childLengthThreshold` | number (≥ 0, ≤ 1) | fraction | `0` | Fraction of children left at full length. |
+| `clumpShape` | number (≥ -1, ≤ 1) |  | `0` | Guide attraction along the strand. Negative values concentrate it near the tip. |
+| `strandRoughness` | number (≥ 0) | metres | `0` | Amplitude of coherent bends in child strands. |
+| `roughnessScale` | number (≥ 0.000001) | metres | `1` | Spatial scale of the bends in emitter space. |
+| `tipWidth` | number (≥ 0) | metres | `0` | Strand width at its tip before closing. |
+| `closeTip` | boolean |  | `true` | Taper the last segment to a point. |
+| `strandShape` | number (≥ -1, ≤ 1) |  | `0` | Width profile from root to tip. Negative values narrow the strand earlier. |
 | `strandWidth` | number | metres | required |  |
 | `material` | integer |  |  | Strand material (Material.key). Omit to use the emitter material. |
 | `lengthGroup` | string |  |  | Vertex group scaling strand length at the root. |
@@ -1107,6 +1116,7 @@ A range's lower and upper ends.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `filterScale` | number (≥ 0, ≤ 4) | fraction | `0` | Fast camera filter radius divided by output pixel pitch. Zero keeps the box average. |
 | `width` | integer (≥ 1, ≤ 8192, multiple of 1) | pixels | required |  |
 | `height` | integer (≥ 1, ≤ 8192, multiple of 1) | pixels | required |  |
 | `compositor` | integer (≥ 1, ≤ 4294967295, multiple of 1) |  |  | The compositing node group (`NodeGroup.key`) renders pass through. |

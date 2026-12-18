@@ -55,14 +55,30 @@ fn across(normal: Vec3) -> (Vec3, Vec3) {
 /// Guide attraction grows from zero at the root to the requested fraction at the tip.
 /// Seed the whole displacement once per strand so it stays attached as the surface moves.
 fn shape_child(system: &ParticleSystem, index: u32, guide: &[Vec3], child: &mut [Vec3]) {
-    if system.clump == 0. && system.tip_spread == 0. {
+    let Some(&root) = child.first() else { return };
+    let scale = if system.child_length_factor < 1. && rng::unit(system.seed ^ CHILD_SEED, index, 45) >= system.child_length_threshold {
+        system.child_length_factor
+    } else {
+        1.
+    };
+    if system.clump == 0. && system.tip_spread == 0. && system.strand_roughness == 0. && scale == 1. {
         return;
     }
     let jitter = rng::direction(system.seed ^ CHILD_SEED, index, 42) * (system.tip_spread * rng::unit(system.seed ^ CHILD_SEED, index, 44).sqrt());
     let steps = child.len().saturating_sub(1).max(1) as f32;
+    let attraction = (-2. * system.clump_shape).exp2();
     for (step, (point, target)) in child.iter_mut().zip(guide).enumerate().skip(1) {
         let t = step as f32 / steps;
-        *point = point.lerp(*target, system.clump * t) + jitter * t.powf(system.tip_shape);
+        *point = point.lerp(*target, system.clump * t.powf(attraction)) + jitter * t.powf(system.tip_shape);
+        if system.strand_roughness > 0. {
+            // A field in local space bends neighbouring hairs together. Limit lattice
+            // coordinates before conversion to signed integers on extreme meshes.
+            let at = (*point / system.roughness_scale.max(1e-6)).clamp(Vec3::splat(-1e9), Vec3::splat(1e9));
+            *point += crate::effector::noise_vector(at, system.seed) * (system.strand_roughness * t);
+        }
+        if scale < 1. {
+            *point = root.lerp(*point, scale);
+        }
     }
 }
 
@@ -130,10 +146,18 @@ pub fn children(system: &ParticleSystem, surface: &Surface, starts: &[Start], pa
 pub fn strands(system: &ParticleSystem, surface: &Surface) -> Vec<Strand> {
     let starts = roots(system, surface);
     let parents = parents(system, surface);
-    let children = children(system, surface, &starts, &parents);
-    let mut out = parents;
-    out.extend(children);
-    out
+    visible(system, surface, &starts, parents)
+}
+
+/// A system without children always shows its guides. Hidden guides still participate
+/// in interpolation, grooming and simulation.
+pub fn visible(system: &ParticleSystem, surface: &Surface, starts: &[Start], mut parents: Vec<Strand>) -> Vec<Strand> {
+    let children = children(system, surface, starts, &parents);
+    if !system.show_parents && !children.is_empty() {
+        return children;
+    }
+    parents.extend(children);
+    parents
 }
 
 /// A strand's length.

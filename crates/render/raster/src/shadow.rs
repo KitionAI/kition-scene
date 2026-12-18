@@ -80,6 +80,8 @@ pub struct ShadowMap {
     softness: f32,
     /// Local emitter radius in world space for camera renders.
     source_radius: f32,
+    /// World-space half axes of a camera area light, including parent transforms.
+    pub(super) rectangle: Option<[Vec3; 2]>,
     /// Filter taps per side (2 in the viewport, 4 in renders).
     taps: u32,
 }
@@ -408,7 +410,7 @@ impl Face {
         let (sx, sy) = ((ndc.x + 1.0) * 0.5 * size, (1.0 - ndc.y) * 0.5 * size);
         let shifted = depth + self.depth_row.truncate().dot(shift);
         if map.source_radius > 0.0 {
-            return Some(self.penumbra(Vec2::new(sx, sy), normal, shifted, map.source_radius, phase));
+            return Some(self.penumbra(Vec2::new(sx, sy), normal, shifted, map, phase));
         }
         let cosine = normal.dot(to_light).clamp(0.05, 1.0);
         let slope = (1.0 - cosine * cosine).sqrt() / cosine;
@@ -590,7 +592,7 @@ impl ShadowMap {
                 drawn
             })
             .collect();
-        Some(Self { faces, centre: plan.centre, softness: plan.softness, taps: plan.taps, source_radius })
+        Some(Self { faces, centre: plan.centre, softness: plan.softness, taps: plan.taps, source_radius, rectangle: None })
     }
 
     /// How much of the light reaches `point` (0 in full shadow, 1 fully lit).

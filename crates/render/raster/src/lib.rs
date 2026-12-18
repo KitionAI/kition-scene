@@ -11,6 +11,7 @@ mod dof;
 pub mod draw;
 mod emitter;
 pub mod environment;
+mod filter;
 pub mod label;
 mod local;
 pub mod peers;
@@ -579,8 +580,8 @@ pub fn render_camera_cached(scene: &Scene, options: &RenderOptions, cache: &mut 
 }
 
 /// [`render_camera_cached`], keeping light brighter than white and the depth, object and
-/// face of the nearest sample in each pixel. A plain render without
-/// depth of field applies the display transform before averaging the samples.
+/// face of the nearest sample in each pixel. Filtered reconstruction precedes the
+/// display transform. The default box average keeps the per-sample display transform.
 pub fn render_camera_passes(scene: &Scene, options: &RenderOptions, cache: &mut MeshCache) -> Result<Canvas, String> {
     render_camera_light(scene, options, cache, true)
 }
@@ -680,11 +681,15 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
         }
     }
     let display = (!hdr).then_some(&scene.render.color_management);
-    let Some(lens) = dof::Lens::new(scene, &view) else {
-        return Ok(downsample(canvas, samples, display));
-    };
-    let mut image = downsample(canvas, samples, None);
-    lens.apply(&mut image);
+    let lens = dof::Lens::new(scene, &view);
+    let size = scene.render.filter_scale;
+    if lens.is_none() && size <= 0.0 {
+        return Ok(downsample(canvas, samples, display, 0.));
+    }
+    let mut image = downsample(canvas, samples, None, size);
+    if let Some(lens) = lens {
+        lens.apply(&mut image);
+    }
     if let Some(display) = display {
         apply_display(&mut image, display);
     }
@@ -1367,6 +1372,15 @@ impl Lights {
             for value in [light.position, light.direction].into_iter().flat_map(|v| v.to_array()).chain([light.spot_size, light.radius]) {
                 key.word(value.to_bits());
             }
+            // A lamp can turn about its normal without changing its area, direction or centre.
+            let rectangle = if let emitter::Emitter::Rectangle { u, v } = light.emitter {
+                for component in u.to_array().into_iter().chain(v.to_array()) {
+                    key.word(component.to_bits());
+                }
+                Some([u, v])
+            } else {
+                None
+            };
             let key = key.finish();
             let reusable = previous.remove(&light.id).filter(|(stored, _)| *stored == key);
             let map = match reusable {
@@ -1378,7 +1392,7 @@ impl Lights {
                         (meshes, bounds)
                     });
                     let region = if light.kind == LightKind::Sun { shadow::sun_bounds(meshes, light.direction) } else { *bounds };
-                    let Some(map) = shadow::ShadowMap::build(
+                    let Some(mut map) = shadow::ShadowMap::build(
                         light.kind,
                         light.position,
                         light.direction,
@@ -1392,6 +1406,7 @@ impl Lights {
                     ) else {
                         continue;
                     };
+                    map.rectangle = rectangle;
                     Arc::new(map)
                 }
             };
@@ -1426,7 +1441,7 @@ impl Lights {
         terms.lights.clear();
         if self.lights.is_empty() && self.environment.is_none() {
             terms.ambient = Vec3::from(studio.shade(fragment, base.into())) * 1.4;
-            terms.emission = Vec3::ZERO;
+            terms.emission = emission;
             return;
         }
         let to_eye = (eye - fragment.position).normalize_or_zero();
@@ -1510,7 +1525,7 @@ impl Lights {
     /// and the world's light as far as `ambient` (occlusion) does.
     fn resolve(&self, terms: &Terms, fragment: Fragment, ambient: f32) -> [f32; 3] {
         let mut total = terms.ambient * ambient + terms.emission;
-        // Every complete 2 × 2 group visits all four parts of the light disc.
+        // Every complete 2 × 2 group visits all four parts of the light.
         let phase = self.split_shadow_samples.then_some(((fragment.x & 1) + 2 * (fragment.y & 1)) as usize);
         for (index, contribution, to_light) in &terms.lights {
             let visible = self
@@ -1731,8 +1746,9 @@ fn apply_display(canvas: &mut Canvas, display: &kition_scene_model::color::Color
 /// A picture `samples` times as large averaged down. With `display`, each sample goes through
 /// the render's colour management first (Standard clips it at white), so the average is of what
 /// is shown; without it, light brighter than white is kept (the passes compositing reads).
-fn downsample(mut canvas: Canvas, samples: u32, display: Option<&kition_scene_model::color::ColorManagement>) -> Canvas {
-    if samples <= 1 {
+fn downsample(mut canvas: Canvas, samples: u32, display: Option<&kition_scene_model::color::ColorManagement>, filter_scale: f32) -> Canvas {
+    let filtered = filter_scale > 0.;
+    if samples <= 1 && !filtered {
         if let Some(display) = display {
             apply_display(&mut canvas, display);
         }
@@ -1742,6 +1758,10 @@ fn downsample(mut canvas: Canvas, samples: u32, display: Option<&kition_scene_mo
     let most = if display.is_none() { f32::MAX } else { 1.0 };
     let (width, height) = (canvas.width / samples, canvas.height / samples);
     let mut out = Canvas::new(width, height, [0.0; 4]);
+    if filtered {
+        filter::reconstruct(&canvas, &mut out, samples, filter_scale);
+    }
+    // Only the colour is filtered. Picking and Z keep the nearest sample within the pixel.
     let count = (samples * samples) as f32;
     for y in 0..height {
         for x in 0..width {
@@ -1750,7 +1770,7 @@ fn downsample(mut canvas: Canvas, samples: u32, display: Option<&kition_scene_mo
             let mut visible = None;
             for sy in 0..samples {
                 for sx in 0..samples {
-                    if let Some(pixel) = canvas.pixel(x * samples + sx, y * samples + sy) {
+                    if !filtered && let Some(pixel) = canvas.pixel(x * samples + sx, y * samples + sy) {
                         let pixel = match display {
                             Some(display) if !standard => {
                                 let [r, g, b] = display.apply([pixel[0], pixel[1], pixel[2]]);
@@ -1772,7 +1792,7 @@ fn downsample(mut canvas: Canvas, samples: u32, display: Option<&kition_scene_mo
                 }
             }
             let slot = y as usize * width as usize + x as usize;
-            if let Some(pixel) = out.color.get_mut(slot) {
+            if !filtered && let Some(pixel) = out.color.get_mut(slot) {
                 *pixel = sum.map(|value| value / count);
             }
             if let Some(depth) = out.depth.get_mut(slot) {

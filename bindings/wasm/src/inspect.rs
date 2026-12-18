@@ -284,6 +284,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
         "render": {
             "width": scene.render.width,
             "height": scene.render.height,
+            "filterScale": short(scene.render.filter_scale),
             "compositor": scene.render.compositor,
             "compositing": scene.render.compositing,
             "motionBlur": scene.render.motion_blur.enabled,

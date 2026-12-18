@@ -1063,6 +1063,9 @@ impl AmbientOcclusion {
 pub struct RenderSettings {
     pub width: u32,
     pub height: u32,
+    /// Reconstruction radius in pixels for the fast camera. Zero keeps the box average.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub filter_scale: f32,
     /// The compositing node group renders pass through, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compositor: Option<Id>,
@@ -1100,6 +1103,7 @@ impl Default for RenderSettings {
         Self {
             width: 1920,
             height: 1080,
+            filter_scale: 0.,
             compositor: None,
             compositing: true,
             sequencer: true,
@@ -1731,6 +1735,9 @@ impl Scene {
                 }
                 _ => {}
             }
+        }
+        if !(0.0..=4.).contains(&self.render.filter_scale) {
+            return Err(SceneError::InvalidFile("the camera filter size is out of range".into()));
         }
         if self.render.width == 0 || self.render.height == 0 || self.render.width > MAX_RENDER_SIDE || self.render.height > MAX_RENDER_SIDE {
             return Err(SceneError::InvalidFile("the render size is out of range".into()));

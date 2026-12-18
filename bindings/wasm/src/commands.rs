@@ -595,6 +595,7 @@ static SPECS: &[Spec] = &[
         s::of(vec![
             ("width", s::integer_quantity("Pixels", "px")),
             ("height", s::integer_quantity("Pixels", "px")),
+            ("filterScale", s::quantity("Fast camera filter radius divided by output pixel pitch, 0 to 4. Zero uses the box average", "ratio")),
             ("motionBlur", s::boolean("Blur what moves while the shutter is open, in path-traced renders")),
             ("shutter", s::quantity("How long the shutter is open, in frames (0.5)", "frame")),
             ("shutterPosition", s::choice("Where the shutter opens around the frame (center)", &["center", "start", "end"])),
@@ -3119,6 +3120,12 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             Ok(json!({ "world": true }))
         }
         "render.set" => {
+            if let Some(size) = params::number(params, "filterScale")? {
+                if !(0.0..=4.).contains(&size) {
+                    return Err(bad("filterScale must be between 0 and 4"));
+                }
+                doc.scene.render.filter_scale = size;
+            }
             if let Some(width) = params::integer(params, "width")? {
                 doc.scene.render.width = width;
             }

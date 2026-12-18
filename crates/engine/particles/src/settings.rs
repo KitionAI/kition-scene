@@ -117,6 +117,10 @@ impl HairDynamics {
     }
 }
 
+fn enabled() -> bool {
+    true
+}
+
 fn one() -> f32 {
     1.0
 }
@@ -256,7 +260,34 @@ pub struct ParticleSystem {
     /// Vertex weights that scale the length at each hair root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length_group: Option<String>,
-    /// Hair: a strand's width at its root in metres (it tapers to nothing at the tip).
+    /// Show guide strands together with their children.
+    #[serde(default = "enabled")]
+    pub show_parents: bool,
+    /// Fraction of guide length retained by shorter children.
+    #[serde(default = "one")]
+    pub child_length_factor: f32,
+    /// Fraction of children left at full length.
+    #[serde(default)]
+    pub child_length_threshold: f32,
+    /// Guide attraction along the strand. Negative values concentrate it near the tip.
+    #[serde(default)]
+    pub clump_shape: f32,
+    /// Amplitude of coherent bends in child strands.
+    #[serde(default)]
+    pub strand_roughness: f32,
+    /// Spatial scale of the bends in emitter space.
+    #[serde(default = "one")]
+    pub roughness_scale: f32,
+    /// Strand width at its tip before closing.
+    #[serde(default)]
+    pub tip_width: f32,
+    /// Taper the last segment to a point.
+    #[serde(default = "enabled")]
+    pub close_tip: bool,
+    /// Width profile from root to tip. Negative values narrow the strand earlier.
+    #[serde(default)]
+    pub strand_shape: f32,
+    /// Hair: a strand's width at its root in metres.
     #[serde(default = "strand_width")]
     pub strand_width: f32,
     /// The vertex group whose weights set how densely particles and strands start (none: all
@@ -322,6 +353,15 @@ impl ParticleSystem {
             tip_shape: 1.,
             material: None,
             length_group: None,
+            show_parents: true,
+            child_length_factor: 1.,
+            child_length_threshold: 0.,
+            clump_shape: 0.,
+            strand_roughness: 0.,
+            roughness_scale: 1.,
+            tip_width: 0.,
+            close_tip: true,
+            strand_shape: 0.,
             strand_width: strand_width(),
             density_group: None,
             dynamics: None,
@@ -355,6 +395,13 @@ impl ParticleSystem {
             ("clump", self.clump),
             ("tipSpread", self.tip_spread),
             ("tipShape", self.tip_shape),
+            ("childLengthFactor", self.child_length_factor),
+            ("childLengthThreshold", self.child_length_threshold),
+            ("clumpShape", self.clump_shape),
+            ("strandRoughness", self.strand_roughness),
+            ("roughnessScale", self.roughness_scale),
+            ("tipWidth", self.tip_width),
+            ("strandShape", self.strand_shape),
             ("strandWidth", self.strand_width),
         ];
         if let Some((name, _)) = finite.iter().find(|(_, value)| !value.is_finite()) {
@@ -371,6 +418,15 @@ impl ParticleSystem {
         }
         if !(0.0..=1.).contains(&self.clump) || self.tip_spread < 0. || self.tip_shape <= 0. {
             return Err("Hair needs clump in 0..1, nonnegative tipSpread and positive tipShape".into());
+        }
+        if !(0.0..=1.).contains(&self.child_length_factor) || !(0.0..=1.).contains(&self.child_length_threshold) {
+            return Err("childLengthFactor and childLengthThreshold must be in 0..1".into());
+        }
+        if self.strand_shape.abs() > 1. || self.clump_shape.abs() > 1. {
+            return Err("strandShape and clumpShape must be in -1..1".into());
+        }
+        if self.tip_width < 0. || self.strand_roughness < 0. || self.roughness_scale < 1e-6 {
+            return Err("tipWidth and strandRoughness must be nonnegative, roughnessScale must be at least 0.000001".into());
         }
         if self.child_count > MAX_CHILDREN {
             return Err(format!("`childCount` must be at most {MAX_CHILDREN}"));

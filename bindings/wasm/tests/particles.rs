@@ -230,3 +230,35 @@ fn strand_material_round_trips_and_counts_as_in_use() {
     run(&mut doc, "edit.undo", json!({}));
     assert_eq!(doc.inspect().unwrap()["particles"][0]["material"], slot["material"]);
 }
+
+#[test]
+fn hair_profile_and_camera_filter_round_trip_through_commands() {
+    let mut doc = plane();
+    run(
+        &mut doc,
+        "particle.add",
+        json!({
+            "kind":"hair", "count":4, "children":"interpolated", "childCount":3,
+            "showParents":false, "tipWidth":0.001, "closeTip":false,
+            "childLengthFactor":0.7, "childLengthThreshold":0.4, "strandShape":-0.2,
+            "clumpShape":0.35, "strandRoughness":0.01, "roughnessScale":0.5
+        }),
+    );
+    run(&mut doc, "render.set", json!({"filterScale":1.5}));
+    let mut again = reopen(&mut doc);
+    let state = again.inspect().unwrap();
+    assert_eq!(state["render"]["filterScale"], 1.5);
+    let system = &state["particles"][0];
+    assert_eq!(system["showParents"], false);
+    assert_eq!(system["closeTip"], false);
+    assert_eq!(system["roughnessScale"], 0.5);
+    assert!((system["tipWidth"].as_f64().unwrap() - 0.001).abs() < 1e-8);
+    run(&mut again, "select.objects", json!({"objects":"Plane"}));
+    assert_eq!(run(&mut again, "particle.stats", json!({}))["strands"], 12);
+    run(&mut again, "particle.set", json!({"showParents":true}));
+    assert_eq!(run(&mut again, "particle.stats", json!({}))["strands"], 16);
+    assert!(again.execute("render.set", json!({"filterScale":-1})).is_err());
+    assert_eq!(again.inspect().unwrap()["render"]["filterScale"], 1.5);
+    assert!(again.execute("particle.set", json!({"roughnessScale":0})).is_err());
+    assert_eq!(again.inspect().unwrap()["particles"][0]["roughnessScale"], 0.5);
+}

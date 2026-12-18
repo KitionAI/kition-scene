@@ -118,7 +118,7 @@ fn every_declared_json_member_bound_accepts_its_edges_and_refuses_values_beyond_
             }
         }
     }
-    assert_eq!(count, 47);
+    assert_eq!(count, 48);
 }
 
 #[test]

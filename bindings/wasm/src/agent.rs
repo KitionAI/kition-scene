@@ -1756,7 +1756,7 @@ pub(crate) fn reads(doc: &SceneDocument, mut inspected: Value) -> Value {
         for material in materials.iter_mut().filter_map(Value::as_object_mut) {
             retype(material, "id", Kind::Material);
             retype(material, "shader", Kind::NodeGroup);
-            for key in ["baseColor", "emission"] {
+            for key in ["baseColor", "sheenColor", "emission"] {
                 if let Some(color) = material.get(key).cloned() {
                     material.insert(key.into(), color_out(&color));
                 }

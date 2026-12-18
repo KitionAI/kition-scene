@@ -602,7 +602,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
         meshes.push((object, prepared, world));
     }
     let mut lights = Lights::of(scene, true);
-    lights.split_shadow_samples = samples == 2 || samples == 4;
+    lights.sample_grid = samples;
     lights.environment = cache.environment(scene);
     let casters: Vec<(Id, Arc<Prepared>, Mat4)> = meshes.iter().map(|(object, prepared, world)| (object.id, Arc::clone(prepared), *world)).collect();
     if options.shadows {
@@ -1282,7 +1282,7 @@ impl LightInfo {
 /// The scene's lights, ready for shading.
 struct Lights {
     camera: bool,
-    split_shadow_samples: bool,
+    sample_grid: u32,
     lights: Vec<LightInfo>,
     /// The world image, lighting surfaces in place of the world colour.
     environment: Option<Arc<environment::Environment>>,
@@ -1308,7 +1308,7 @@ impl Lights {
                 shadow: None,
             });
         }
-        Self { lights, camera, split_shadow_samples: false, environment: None }
+        Self { lights, camera, sample_grid: 1, environment: None }
     }
 
     /// Gives every light a shadow map of `casters`, `size` texels per side, reusing the maps in
@@ -1525,8 +1525,7 @@ impl Lights {
     /// and the world's light as far as `ambient` (occlusion) does.
     fn resolve(&self, terms: &Terms, fragment: Fragment, ambient: f32) -> [f32; 3] {
         let mut total = terms.ambient * ambient + terms.emission;
-        // Every complete 2 × 2 group visits all four parts of the light.
-        let phase = self.split_shadow_samples.then_some(((fragment.x & 1) + 2 * (fragment.y & 1)) as usize);
+        let phase = shadow_phase(self.sample_grid, fragment.x, fragment.y);
         for (index, contribution, to_light) in &terms.lights {
             let visible = self
                 .lights
@@ -1536,6 +1535,44 @@ impl Lights {
             total += *contribution * visible;
         }
         total.into()
+    }
+}
+
+/// Distribute the light samples within a camera pixel. On an odd grid the
+/// centre sees the whole light. Each quarter gets one edge and one corner
+/// so it also has equal weight under separable, symmetric pixel filtering.
+fn shadow_phase(grid: u32, x: u32, y: u32) -> Option<usize> {
+    match grid {
+        2 | 4 => Some(((x & 1) + 2 * (y & 1)) as usize),
+        3 => match (x % 3, y % 3) {
+            (1, 0) | (2, 2) => Some(0),
+            (2, 1) | (0, 2) => Some(1),
+            (1, 2) | (0, 0) => Some(2),
+            (0, 1) | (2, 0) => Some(3),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[test]
+fn balanced_shadow_phases_cover_corners_and_edges_equally() {
+    let grid = shadow_phase;
+    assert_eq!(grid(1, 0, 0), None);
+    for base in [0, 3, 6, 9] {
+        assert_eq!(grid(3, base + 1, base + 1), None);
+        for ring in [[(0, 0), (0, 2), (2, 0), (2, 2)], [(1, 0), (0, 1), (2, 1), (1, 2)]] {
+            let mut phases = ring.map(|(x, y)| grid(3, base + x, base + y));
+            phases.sort_unstable();
+            assert_eq!(phases, [Some(0), Some(1), Some(2), Some(3)]);
+        }
+    }
+    for samples in [2, 4] {
+        for x in 0..samples {
+            for y in 0..samples {
+                assert_eq!(grid(samples, x, y), Some(((x % 2) + 2 * (y % 2)) as usize));
+            }
+        }
     }
 }
 

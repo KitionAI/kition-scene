@@ -454,3 +454,79 @@ fn saved_pose_deforms_the_weighted_vertices_of_each_part() {
         assert_eq!(mesh.positions[1].z, 0.);
     }
 }
+
+#[test]
+fn strand_import_uses_the_coat_slot_after_placement() {
+    use kition_scene_model::particles::{Cache, Children, Kind, View, realize};
+    let mut schema: Vec<_> = STRUCTS.iter().copied().filter(|(name, _)| !matches!(*name, "Mesh" | "Object")).collect();
+    let extra: &[Struct] = &[
+        ("Object", &[("ID", "id"), ("int", "type"), ("void", "*data"), ("ListBase", "particlesystem")]),
+        (
+            "Mesh",
+            &[
+                ("ID", "id"),
+                ("int", "totvert"),
+                ("int", "totedge"),
+                ("int", "totpoly"),
+                ("int", "totloop"),
+                ("int", "*poly_offset_indices"),
+                ("AttributeStorage", "attribute_storage"),
+                ("void", "**mat"),
+                ("ListBase", "vertex_group_names"),
+            ],
+        ),
+        ("bDeformGroup", &[("char", "name[12]")]),
+        ("Material", &[("ID", "id")]),
+        ("ParticleSystem", &[("char", "name[12]"), ("void", "*part"), ("short", "vgroup[2]"), ("int", "seed")]),
+        (
+            "ParticleSettings",
+            &[
+                ("int", "type"),
+                ("int", "ren_as"),
+                ("int", "totpart"),
+                ("int", "childtype"),
+                ("int", "ren_child_nbr"),
+                ("int", "omat"),
+                ("float", "normfac"),
+                ("float", "rad_root"),
+                ("float", "rad_scale"),
+            ],
+        ),
+    ];
+    schema.extend_from_slice(extra);
+    let writer = Writer::with_structs(&schema);
+    let mut bytes = sample()[..17].to_vec();
+    block(&mut bytes, b"OB\0\0", writer.sdna("Object"), 1, &[id("OBPatch"), ints(&[1]), pointers(&[2, 7, 7])].concat(), 1);
+    let mut data = |at, kind: &str, body: Vec<u8>| block(&mut bytes, b"DATA", writer.sdna(kind), at, &body, 1);
+    data(2, "Mesh", [id("MEPatch"), ints(&[3, 3, 1, 3]), pointers(&[10, 11, 2, 3, 6, 6])].concat());
+    data(3, "raw_data", pointers(&[4, 5]));
+    data(4, "Material", id("MABacking"));
+    data(5, "Material", id("MACoat"));
+    data(6, "bDeformGroup", fixed("Top", 12));
+    data(7, "ParticleSystem", [fixed("Fibres", 12), pointers(&[8]), ints(&[1, 31])].concat());
+    data(8, "ParticleSettings", [ints(&[2, 6, 4, 2, 3, 2]), floats(&[0.01, 0.003, 0.5])].concat());
+    data(10, "raw_data", ints(&[0, 3]));
+    data(12, "raw_data", fixed("position", 10));
+    data(13, "raw_data", fixed(".corner_vert", 14));
+    data(14, "AttributeArray", pointers(&[16, 0, 3]));
+    data(15, "AttributeArray", pointers(&[17, 0, 3]));
+    data(16, "raw_data", floats(&[0., 0., 0., 1., 0., 0., 0., 1., 0.]));
+    data(17, "raw_data", ints(&[0, 1, 2]));
+    block(&mut bytes, b"DATA", writer.sdna("Attribute"), 11, &pointers(&[12, 7, 14, 13, 2, 15]), 2);
+    block(&mut bytes, b"DNA1", 0, 90, &writer.dna(), 1);
+    block(&mut bytes, b"ENDB", 0, 0, &[], 0);
+    let mut scene = Scene::empty();
+    scene.add_material("Existing");
+    kition_scene_blend::place(&mut scene, kition_scene_blend::read(&bytes).unwrap()).unwrap();
+    let patch = scene.object_named("Patch").unwrap();
+    assert_eq!(scene.material(patch.material.unwrap()).unwrap().name, "Backing");
+    let coat = patch.particles.first().expect("missing hair");
+    assert_eq!(coat.kind, Kind::Hair);
+    assert_eq!((coat.count, coat.seed, coat.children, coat.child_count), (4, 31, Children::Interpolated, 3));
+    assert_eq!(coat.density_group.as_deref(), Some("Top"));
+    assert!((coat.hair_length - 0.04).abs() < 1e-6);
+    assert!((coat.strand_width - 0.003).abs() < 1e-6);
+    let shown = realize(&scene, View::default(), &mut Cache::default()).unwrap();
+    let made = shown.scene.object(*shown.owners.keys().next().unwrap()).unwrap();
+    assert_eq!(scene.material(made.material.unwrap()).unwrap().name, "Coat");
+}

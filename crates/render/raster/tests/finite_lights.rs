@@ -83,3 +83,30 @@ fn area_light_power_is_distributed_over_the_projected_hemisphere() {
     assert!(point > 0.0);
     assert!((area / point - 4.0).abs() < 0.01);
 }
+
+#[test]
+fn surface_reflectance_matches_the_dielectric_index() {
+    let highlight = |ior| {
+        let mut scene = Scene::empty();
+        let material = scene.add_material("Dark");
+        let surface = scene.material_mut(material).unwrap();
+        surface.base_color = [0., 0., 0., 1.];
+        surface.ior = ior;
+        let target = scene.add_object("Sample", ObjectData::Mesh(Primitive::Plane { size: 4. }.build().unwrap()));
+        scene.object_mut(target).unwrap().material = Some(material);
+        let light = scene.add_object("Source", ObjectData::Light(Light { radius: 0., power: 10., ..Light::new(LightKind::Point) }));
+        scene.object_mut(light).unwrap().location = Vec3::Z * 2.;
+        let camera = scene.add_object("Lens", ObjectData::Camera(Camera::default()));
+        scene.object_mut(camera).unwrap().location = Vec3::Z * 3.;
+        scene.camera = Some(camera);
+        scene.world.strength = 0.;
+        scene.render.width = 33;
+        scene.render.height = 33;
+        let options = RenderOptions { samples: 1, shadows: false, ambient_occlusion: false };
+        render_camera_passes(&scene, &options, &mut MeshCache::new()).unwrap().pixel(16, 16).unwrap()[0]
+    };
+    let peak = highlight(1.5);
+    assert!(peak > 0.);
+    assert!(highlight(1.) < peak * 0.001);
+    assert!((highlight(2.) / peak - 25. / 9.).abs() < 0.01);
+}

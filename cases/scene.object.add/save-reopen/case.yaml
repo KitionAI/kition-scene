@@ -1,0 +1,19 @@
+format: 1
+id: scene.object.add/save-reopen
+feature: scene.object.add
+intent: >-
+  Planes, circles, ico spheres, cones, tori, grids, lights, cameras, empties, armatures, Bezier curves, curve circles, paths,
+  texts and lattices added by command keep their kind, place and settings after the scene is saved to .kscene and opened
+  again, and the reopened scene describes itself and renders exactly as the saved one.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: added_meshes_curves_lights_and_cameras_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

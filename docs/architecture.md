@@ -43,12 +43,22 @@ tests); the feature comparison with a desktop modeller is in `docs/parity/`.
   The pose applies scale, then the three local shears, then rotation and
   translation. For example, `pose.set` with `shearXy` adds that multiple of
   scaled Y to X. A saved pose can cancel shear from a scaled ancestor.
+- **Named skeletal actions.** Pass `action` to `file.import` for a .blend
+  file to keep a single-slot action on the matching armature's muted NLA
+  track. Import leaves the saved pose in place. The reader samples local
+  translation, scale and rotation at the source frame rate. For a rotation
+  it evaluates each component at its own handle times, then normalizes a
+  quaternion or applies the bone's Euler order before conversion to XYZ.
+  The action contains control keys. It does not evaluate source constraints,
+  drivers, layered mixing or the source NLA stack.
 - **Generated hair on a deforming mesh.** Face samples, guide selection and
   the random bends use the rest mesh for shape keys and armature modifiers.
   The same barycentric coordinates place each root in every frame. An
   orthonormal surface frame carries the strand without stretching its length.
-  Edited or simulated hair and topology-changing stacks use the evaluated
-  surface as before.
+  With `useModifierStack` enabled, procedural hair grows on the posed
+  normal with velocity in the emitter's space. Face samples and the choice
+  of nearby guides stay fixed in rest space. Edited or simulated hair and
+  topology-changing stacks use the evaluated surface as before.
 - **Area lighting.** The fast camera clips a rectangular lamp against the
   receiving hemisphere and integrates projected solid angle for diffuse
   lighting. It uses quadrature for small or nearly edge-on panels.

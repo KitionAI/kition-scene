@@ -327,7 +327,11 @@ pub fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Res
 
 /// Reads a `.blend` file's objects into the scene (with their modifiers). Returns the new
 /// top-level objects.
-pub fn import_blend(doc: &mut SceneDocument, bytes: &[u8]) -> Result<Vec<kition_scene_model::Id>, String> {
-    let file = kition_scene_blend::read(bytes).map_err(|error| error.to_string())?;
+pub fn import_blend(doc: &mut SceneDocument, bytes: &[u8], action: Option<&str>) -> Result<Vec<kition_scene_model::Id>, String> {
+    let file = match action {
+        Some(name) => kition_scene_blend::read_with_action(bytes, name),
+        None => kition_scene_blend::read(bytes),
+    }
+    .map_err(|error| error.to_string())?;
     kition_scene_blend::place(&mut doc.scene, file).map_err(|error| error.to_string())
 }

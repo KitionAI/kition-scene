@@ -9,8 +9,8 @@ use kition_scene_model::{Interpolation, Property};
 use crate::file::{Block, File, View};
 
 /// The most curves and keys read from one action.
-const MAX_CURVES: usize = 10_000;
-const MAX_KEYS: usize = 100_000;
+pub(super) const MAX_CURVES: usize = 10_000;
+pub(super) const MAX_KEYS: usize = 100_000;
 
 /// The blocks an array of pointers names (`count` of them).
 fn pointed<'a>(file: &'a File, view: &View<'a>, field: &str, count: usize) -> Vec<&'a Block> {
@@ -31,7 +31,10 @@ fn count(view: &View<'_>, field: &str) -> usize {
 /// The curves of the action an object's animation data names, for the slot it uses.
 fn curves<'a>(file: &'a File, animation: &View<'a>) -> Vec<View<'a>> {
     let Some(action) = animation.follow("action") else { return Vec::new() };
-    let slot = animation.int("slot_handle");
+    action_curves(file, action, animation.int("slot_handle"))
+}
+
+pub(super) fn action_curves<'a>(file: &'a File, action: View<'a>, slot: Option<i64>) -> Vec<View<'a>> {
     let mut out = Vec::new();
     // Layered: layers → strips → the strip's keyframe data → the slot's channel bag.
     let data = pointed(file, &action, "strip_keyframe_data_array", count(&action, "strip_keyframe_data_array_num"));
@@ -49,10 +52,17 @@ fn curves<'a>(file: &'a File, animation: &View<'a>) -> Vec<View<'a>> {
                 for curve in pointed(file, &bag, "fcurve_array", count(&bag, "fcurve_array_num")) {
                     if let Some(curve) = file.view_in("FCurve", curve, 0) {
                         out.push(curve);
+                        if out.len() == MAX_CURVES {
+                            return out;
+                        }
                     }
                 }
             }
         }
+    }
+    // A layered action can also expose its first slot in the legacy list.
+    if count(&action, "layer_array_num") > 0 {
+        return out;
     }
     // The older flat list.
     let mut next = action.nested("curves").and_then(|list| list.target("first"));
@@ -74,15 +84,8 @@ pub fn read(file: &File, object: &View<'_>, index: usize, fps: f32) -> Vec<Impor
     let euler = object.int("rotmode").unwrap_or(1) == 1;
     let mut out = Vec::new();
     for curve in curves(file, &animation) {
-        let path = curve
-            .target("rna_path")
-            .map(|block| {
-                let bytes = file.bytes(block);
-                let end = bytes.iter().position(|byte| *byte == 0).unwrap_or(bytes.len());
-                String::from_utf8_lossy(bytes.get(..end).unwrap_or_default()).into_owned()
-            })
-            .unwrap_or_default();
-        let property = match path.as_str() {
+        let path = path(file, &curve);
+        let property = match path {
             "location" => Property::Location,
             "rotation_euler" if euler => Property::Rotation,
             "scale" => Property::Scale,
@@ -121,4 +124,11 @@ pub fn read(file: &File, object: &View<'_>, index: usize, fps: f32) -> Vec<Impor
         out.push(ImportedChannel { object: index, property, index: component, path: String::new(), keys, interpolation });
     }
     out
+}
+
+pub(super) fn path<'a>(file: &'a File, curve: &View<'a>) -> &'a str {
+    let Some(block) = curve.target("rna_path") else { return "" };
+    let bytes = file.bytes(block);
+    let end = bytes.iter().take(4096).position(|b| *b == 0).unwrap_or(bytes.len().min(4096));
+    std::str::from_utf8(bytes.get(..end).unwrap_or_default()).unwrap_or_default()
 }

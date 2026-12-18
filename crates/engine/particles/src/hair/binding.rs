@@ -43,6 +43,14 @@ impl Motion {
 /// transport each strand from its original triangle. Simple children share
 /// their guide's frame, interpolated children have their own attachment.
 pub fn bound_strands(system: &ParticleSystem, rest: &Surface, posed: &Surface) -> Vec<Strand> {
+    if system.use_modifier_stack {
+        // Distribute once by rest area. Moving the emitter changes the sampled
+        // normal, never which triangle a strand or its neighbours grow from.
+        let starts: Vec<_> =
+            rest.face_samples(system.distribution, system.count, system.seed).map(|(face, u, v)| posed.on_triangle(face, u, v)).collect();
+        let parents: Vec<_> = starts.iter().map(|start| super::straight(*start, system)).collect();
+        return super::visible_on(system, posed, &starts, parents, Some(rest));
+    }
     let mut result = strands(system, rest);
     let n = system.count as usize;
     let per = system.child_count as usize;

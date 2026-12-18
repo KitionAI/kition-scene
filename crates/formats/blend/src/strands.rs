@@ -71,6 +71,7 @@ impl Coats {
             system.tip_width = positive(settings.f32("rad_tip"), 0.) * width;
             system.strand_shape = shape("shape");
             system.close_tip = settings.int("shape_flag").is_none_or(|flags| flags & 1 != 0);
+            system.use_modifier_stack = settings.int("use_modifier_stack").is_some_and(|v| v != 0);
             system.show_parents = settings.int("draw").is_none_or(|flags| flags & (1 << 8) != 0);
             system.child_length_factor = positive(settings.f32("clength"), 1.).min(1.);
             system.child_length_threshold = positive(settings.f32("clength_thres"), 0.).min(1.);

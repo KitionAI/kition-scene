@@ -92,6 +92,7 @@ export type ParticleSystemInfo = {
   childRadius: number
   material?: number
   lengthGroup?: string
+  useModifierStack: boolean
   showParents: boolean
   childLengthFactor: number
   childLengthThreshold: number

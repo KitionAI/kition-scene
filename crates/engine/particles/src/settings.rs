@@ -260,6 +260,9 @@ pub struct ParticleSystem {
     /// Vertex weights that scale the length at each hair root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length_group: Option<String>,
+    /// Grow procedural hair on the deformed surface, with velocity in emitter space.
+    #[serde(default)]
+    pub use_modifier_stack: bool,
     /// Show guide strands together with their children.
     #[serde(default = "enabled")]
     pub show_parents: bool,
@@ -356,6 +359,7 @@ impl ParticleSystem {
             tip_shape: 1.,
             material: None,
             length_group: None,
+            use_modifier_stack: false,
             show_parents: true,
             child_length_factor: 1.,
             child_length_threshold: 0.,

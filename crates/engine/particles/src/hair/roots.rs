@@ -44,6 +44,12 @@ impl Roots {
         Self(roots)
     }
 
+    pub(super) fn from_starts(starts: &[crate::Start]) -> Self {
+        let mut roots: Vec<_> = starts.iter().enumerate().map(|(i, start)| (start.position, i)).collect();
+        build(&mut roots, Vec3::X);
+        Self(roots)
+    }
+
     pub(super) fn nearest(&self, point: Vec3) -> Vec<(f32, usize)> {
         let mut best = Vec::with_capacity(3);
         query(&self.0, point, Vec3::X, &mut best);

@@ -262,3 +262,14 @@ fn hair_profile_and_camera_filter_round_trip_through_commands() {
     assert!(again.execute("particle.set", json!({"roughnessScale":0})).is_err());
     assert_eq!(again.inspect().unwrap()["particles"][0]["roughnessScale"], 0.5);
 }
+
+#[test]
+fn posed_growth_round_trips_and_can_be_switched_off() {
+    let mut doc = plane();
+    run(&mut doc, "particle.add", json!({"kind":"hair","count":4,"useModifierStack":true}));
+    let mut doc = reopen(&mut doc);
+    assert_eq!(doc.inspect().unwrap()["particles"][0]["useModifierStack"], true);
+    run(&mut doc, "select.objects", json!({"objects":"Plane"}));
+    run(&mut doc, "particle.set", json!({"useModifierStack":false}));
+    assert_eq!(reopen(&mut doc).inspect().unwrap()["particles"][0]["useModifierStack"], false);
+}

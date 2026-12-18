@@ -589,7 +589,12 @@ A bone without its name and constraints (the record's `name` and `constraints`).
 | `parent` | string |  |  | The parent bone's name. |
 | `connected` | boolean |  | `false` |  |
 | `deform` | boolean |  | required |  |
-| `pose` | object: `location`, `rotation`, `scale` |  |  | The bone's pose in its rest space; left out at rest. |
+| `pose` | object: `location`, `rotation`, `shearXy`, `shearXz`, `shearYz`, `scale` |  |  | The bone's pose in its rest space; left out at rest. |
+| `segments` | integer (≥ 1, ≤ 32) |  | `1` | Number of deformation segments along the bone. |
+| `headHandle` | string |  |  | Bone controlling the tangent at the head. |
+| `tailHandle` | string |  |  | Bone controlling the tangent and twist at the tail. |
+| `headEase` | number (≥ 0, ≤ 5) |  | `1` | Relative curve handle length at the bone head. |
+| `tailEase` | number (≥ 0, ≤ 5) |  | `1` | Relative curve handle length at the bone tail. |
 | `headRadius` | number | metres | `0.1` |  |
 | `tailRadius` | number | metres | `0.05` |  |
 | `envelopeDistance` | number | metres | `0.25` |  |
@@ -603,6 +608,9 @@ A bone without its name and constraints (the record's `name` and `constraints`).
 | --- | --- | --- | --- | --- |
 | `location` | [`Vector`](#vector) |  | required | Metres. |
 | `rotation` | [`Vector`](#vector) | degrees | required | XYZ Euler angles. |
+| `shearXy` | number |  | `0` | Shear along X per unit of scaled Y before rotation. |
+| `shearXz` | number |  | `0` | Shear along X per unit of scaled Z before rotation. |
+| `shearYz` | number |  | `0` | Shear along Y per unit of scaled Z before rotation. |
 | `scale` | [`Vector`](#vector) |  | required |  |
 
 `BoneData.shape` members:
@@ -1039,6 +1047,7 @@ A particle system without its name (the record's `name`). Velocities in metres p
 | `clump` | number | fraction | `0` | Fraction by which child tips gather toward their guide. |
 | `tipSpread` | number | metres | `0` | Maximum random displacement at a child tip. |
 | `tipShape` | number |  | `1` | Exponent of tip spread along the strand. |
+| `useModifierStack` | boolean |  | `false` | Grow procedural hair on the deformed surface with velocity in emitter space. |
 | `showParents` | boolean |  | `true` | Show guide strands together with their children. |
 | `childLengthFactor` | number (≥ 0, ≤ 1) | fraction | `1` | Fraction of guide length retained by shorter children. |
 | `childLengthThreshold` | number (≥ 0, ≤ 1) | fraction | `0` | Fraction of children left at full length. |

@@ -9,6 +9,7 @@
 //! damaged files are refused with a typed error.
 #![forbid(unsafe_code)]
 
+mod action;
 mod anim;
 mod file;
 mod mesh;
@@ -56,6 +57,17 @@ fn list<'a>(owner: View<'a>, field: &str, limit: usize) -> impl Iterator<Item = 
 
 /// Reads a `.blend` file.
 pub fn read(bytes: &[u8]) -> Result<BlendScene, SceneError> {
+    read_scene(bytes, None)
+}
+
+/// Also import the named, single-slot bone action onto the matching armature's
+/// muted track. The saved pose stays visible until the track is enabled.
+/// Control curves are local transforms, without evaluation of rig constraints.
+pub fn read_with_action(bytes: &[u8], name: &str) -> Result<BlendScene, SceneError> {
+    read_scene(bytes, Some(name))
+}
+
+fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneError> {
     let file = File::parse(bytes)?;
     let object_blocks: Vec<usize> = file
         .blocks
@@ -207,6 +219,10 @@ pub fn read(bytes: &[u8]) -> Result<BlendScene, SceneError> {
             }
         }
     }
+    if let Some(name) = action {
+        let clip = action::read(&file, name, &imported.objects, &object_blocks, fps)?;
+        imported.clips.push(clip);
+    }
     Ok(BlendScene { imported, coats: coats.items, modifiers, hidden, booleans, camera, world, render })
 }
 
@@ -317,21 +333,23 @@ fn transform(object: &View<'_>) -> (Vec3, Vec3, Vec3) {
             let angle = object.f32("rotAngle").unwrap_or(0.0);
             if axis.length_squared() > 1e-12 && angle.is_finite() { matrix_euler(Mat3::from_axis_angle(axis.normalize(), angle)) } else { Vec3::ZERO }
         }
-        mode @ 2..=6 => {
-            // The other Euler orders (XZY, YXZ, YZX, ZXY, ZYX): the first letter applies first.
-            let (x, y, z) = (Mat3::from_rotation_x(euler.x), Mat3::from_rotation_y(euler.y), Mat3::from_rotation_z(euler.z));
-            let combined = match mode {
-                2 => y * z * x,
-                3 => z * x * y,
-                4 => x * z * y,
-                5 => y * x * z,
-                _ => x * y * z,
-            };
-            matrix_euler(combined)
-        }
+        mode @ 2..=6 => matrix_euler(ordered_rotation(euler, mode)),
         _ => kition_scene_model::scene::degrees(euler),
     };
     (location, rotation, scale)
+}
+
+/// In each order the first letter acts first.
+fn ordered_rotation(angles: Vec3, mode: i64) -> Mat3 {
+    let (x, y, z) = (Mat3::from_rotation_x(angles.x), Mat3::from_rotation_y(angles.y), Mat3::from_rotation_z(angles.z));
+    match mode {
+        2 => y * z * x,
+        3 => z * x * y,
+        4 => x * z * y,
+        5 => y * x * z,
+        6 => x * y * z,
+        _ => z * y * x,
+    }
 }
 
 fn object_data(file: &File, object: &View<'_>) -> Result<ObjectData, SceneError> {

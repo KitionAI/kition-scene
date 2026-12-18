@@ -133,6 +133,10 @@ fn shape_child(system: &ParticleSystem, index: u32, guide: &[Vec3], child: &mut 
 
 /// The child strands of `parents` (which grew from `starts`).
 pub fn children(system: &ParticleSystem, surface: &Surface, starts: &[Start], parents: &[Strand]) -> Vec<Strand> {
+    children_on(system, surface, starts, parents, None)
+}
+
+fn children_on(system: &ParticleSystem, surface: &Surface, starts: &[Start], parents: &[Strand], rest: Option<&Surface>) -> Vec<Strand> {
     let per = system.child_count as usize;
     match system.children {
         Children::None => Vec::new(),
@@ -158,14 +162,24 @@ pub fn children(system: &ParticleSystem, surface: &Surface, starts: &[Start], pa
                 return Vec::new();
             }
             let count = u32::try_from(parents.len() * per).unwrap_or(u32::MAX);
-            let tree = roots::Roots::new(parents);
-            let child_starts = surface::starts(surface, system.emit_from, crate::settings::Distribution::Random, count, system.seed ^ CHILD_SEED);
-            child_starts
-                .into_iter()
+            let tree = match rest {
+                Some(mesh) => roots::Roots::from_starts(&roots(system, mesh)),
+                None => roots::Roots::new(parents),
+            };
+            let seed = system.seed ^ CHILD_SEED;
+            let random = crate::settings::Distribution::Random;
+            let samples: Box<dyn Iterator<Item = (Start, Vec3)> + '_> = match rest {
+                Some(mesh) => Box::new(
+                    mesh.face_samples(random, count, seed)
+                        .map(|(face, u, v)| (surface.on_triangle(face, u, v), mesh.on_triangle(face, u, v).position)),
+                ),
+                None => Box::new(surface::starts(surface, system.emit_from, random, count, seed).into_iter().map(|s| (s, s.position))),
+            };
+            samples
                 .enumerate()
-                .map(|(index, start)| {
-                    // The three nearest parent roots shape the child, by inverse distance.
-                    let nearest = tree.nearest(start.position);
+                .map(|(index, (start, query))| {
+                    // Look up the same guides even when two moving patches touch.
+                    let nearest = tree.nearest(query);
                     let weights: Vec<(f32, usize)> = nearest.iter().map(|(distance, index)| (1.0 / (distance.sqrt() + 1e-4), *index)).collect();
                     let total: f32 = weights.iter().map(|(weight, _)| weight).sum();
                     // On a painted, unsimulated coat the guides supply direction.
@@ -209,8 +223,12 @@ pub fn strands(system: &ParticleSystem, surface: &Surface) -> Vec<Strand> {
 
 /// A system without children always shows its guides. Hidden guides still participate
 /// in interpolation, grooming and simulation.
-pub fn visible(system: &ParticleSystem, surface: &Surface, starts: &[Start], mut parents: Vec<Strand>) -> Vec<Strand> {
-    let children = children(system, surface, starts, &parents);
+pub fn visible(system: &ParticleSystem, surface: &Surface, starts: &[Start], parents: Vec<Strand>) -> Vec<Strand> {
+    visible_on(system, surface, starts, parents, None)
+}
+
+fn visible_on(system: &ParticleSystem, surface: &Surface, starts: &[Start], mut parents: Vec<Strand>, rest: Option<&Surface>) -> Vec<Strand> {
+    let children = children_on(system, surface, starts, &parents, rest);
     if !system.show_parents && !children.is_empty() {
         return children;
     }

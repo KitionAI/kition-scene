@@ -686,6 +686,12 @@ static SPECS: &[Spec] = &[
     }),
     spec("file.import", "Import", &["File"], None, true, Needs::ObjectMode, || {
         s::of(vec![
+            (
+                "action",
+                s::string(
+                    "Also keep this single-slot .blend bone action on a muted track (local position, quaternion or Euler rotation and scale, without constraints)",
+                ),
+            ),
             ("path", s::string("A .glb, .gltf, .obj, .stl, .fbx, .usd, .usda, .usdc, .usdz, or .blend file, relative to this scene's folder")),
             ("base64", s::string("The file's bytes, instead of a path")),
             ("format", s::choice("The format of base64 bytes", &["glb", "gltf", "obj", "stl", "fbx", "usd", "usda", "usdc", "usdz", "blend"])),
@@ -3223,11 +3229,14 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 (None, Some(text)) => unbase64(text)?,
                 (None, None) => return Err(bad("give `path` or `base64`")),
             };
-            let ids = crate::commands_model::import_blend(doc, &bytes)?;
+            let ids = crate::commands_model::import_blend(doc, &bytes, params::string(params, "action")?)?;
             select_only(doc, ids.clone());
             Ok(json!({ "objects": ids }))
         }
         "file.import" => {
+            if params.get("action").is_some() {
+                return Err(bad("`action` requires a .blend file"));
+            }
             let path = params::string(params, "path")?;
             let (bytes, format) = match (path, params::string(params, "base64")?) {
                 (Some(path), _) => {

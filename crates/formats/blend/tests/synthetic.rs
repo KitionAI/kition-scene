@@ -625,3 +625,130 @@ fn pose_shear_retains_the_full_local_basis() {
         assert!((a - b).abs() < 1e-5);
     }
 }
+
+fn bone_action_file(euler: bool) -> Vec<u8> {
+    let mut schema: Vec<_> = STRUCTS.iter().copied().filter(|(n, _)| *n != "Object").collect();
+    let extra: &[Struct] = &[
+        ("Object", &[("ID", "id"), ("int", "type"), ("void", "*data"), ("void", "*pose")]),
+        ("bPose", &[("ListBase", "chanbase")]),
+        ("bPoseChannel", &[("char", "name[16]"), ("int", "rotmode")]),
+        ("bArmature", &[("ListBase", "bonebase")]),
+        ("Bone", &[("char", "name[16]"), ("float", "arm_head[3]"), ("float", "arm_tail[3]")]),
+        (
+            "bAction",
+            &[
+                ("ID", "id"),
+                ("ListBase", "curves"),
+                ("void", "**layer_array"),
+                ("int", "layer_array_num"),
+                ("void", "**strip_keyframe_data_array"),
+                ("int", "strip_keyframe_data_array_num"),
+            ],
+        ),
+        ("ActionLayer", &[("void", "**strip_array"), ("int", "strip_array_num")]),
+        ("ActionStrip", &[("int", "data_index")]),
+        ("ActionStripKeyframeData", &[("void", "**channelbag_array"), ("int", "channelbag_array_num")]),
+        ("ActionChannelBag", &[("void", "**fcurve_array"), ("int", "fcurve_array_num")]),
+        ("FCurve", &[("void", "*next"), ("void", "*rna_path"), ("void", "*bezt"), ("int", "totvert"), ("int", "array_index")]),
+        ("BezTriple", &[("float", "vec[3][3]"), ("int", "ipo")]),
+    ];
+    schema.extend_from_slice(extra);
+    let w = Writer::with_structs(&schema);
+    let mut out = b"BLENDER17-01v0502".to_vec();
+    let rig = [id("OBRig"), ints(&[25]), pointers(&[2, 5])].concat();
+    block(&mut out, b"DATA", w.sdna("bPose"), 5, &pointers(&[6, 6]), 1);
+    block(&mut out, b"DATA", w.sdna("bPoseChannel"), 6, &[fixed("Joint", 16), ints(&[if euler { 5 } else { 0 }])].concat(), 1);
+    block(&mut out, b"OB\0\0", w.sdna("Object"), 1, &rig, 1);
+    block(&mut out, b"AR\0\0", w.sdna("bArmature"), 2, &pointers(&[3, 3]), 1);
+    block(&mut out, b"DATA", w.sdna("Bone"), 3, &[fixed("Joint", 16), floats(&[0., 0., 0., 0., 1., 0.])].concat(), 1);
+    // A layered file can repeat its curves in the flat list.
+    let layers = i32::from(euler);
+    let action = [id("ACTurn"), pointers(&[10, 12, 40]), ints(&[layers]), pointers(&[41]), ints(&[layers])].concat();
+    block(&mut out, b"AC\0\0", w.sdna("bAction"), 4, &action, 1);
+    if euler {
+        for (address, pointer) in [(40, 50), (41, 51), (42, 52), (43, 53)] {
+            block(&mut out, b"DATA", w.sdna("raw_data"), address, &pointers(&[pointer]), 1);
+        }
+        block(&mut out, b"DATA", w.sdna("raw_data"), 44, &pointers(&[10, 11, 12]), 1);
+        for (address, kind, array, count) in [(50, "ActionLayer", 42, 1), (51, "ActionStripKeyframeData", 43, 1), (53, "ActionChannelBag", 44, 3)] {
+            block(&mut out, b"DATA", w.sdna(kind), address, &[pointers(&[array]), ints(&[count])].concat(), 1);
+        }
+        block(&mut out, b"DATA", w.sdna("ActionStrip"), 52, &ints(&[0]), 1);
+    }
+    // At frame 4 the handle parameter is 1/2: x = (1 + 3*2 + 3*4 + 13)/8.
+    let properties = if euler {
+        [("rotation_euler", 0, 0.4, 0.4), ("rotation_euler", 1, 0.8, 0.8), ("rotation_euler", 2, 0.7, 0.7)]
+    } else {
+        [("rotation_quaternion", 0, 0.1, -0.1), ("rotation_quaternion", 3, 1., 1.), ("location", 0, 0., 2.)]
+    };
+    for (i, (property, axis, a, b)) in properties.into_iter().enumerate() {
+        let n = i as u64;
+        let curve = [pointers(&[if i < 2 { 11 + n } else { 0 }, 20 + n, 30 + n]), ints(&[2, axis])].concat();
+        block(&mut out, b"DATA", w.sdna("FCurve"), 10 + n, &curve, 1);
+        let path = format!("pose.bones[\"Joint\"].{property}\0");
+        block(&mut out, b"DATA", w.sdna("raw_data"), 20 + n, path.as_bytes(), 1);
+        let keys = [floats(&[1., a, 0., 1., a, 0., 2., a, 0.]), ints(&[2]), floats(&[4., b, 0., 13., b, 0., 13., b, 0.]), ints(&[2])].concat();
+        block(&mut out, b"DATA", w.sdna("BezTriple"), 30 + n, &keys, 2);
+    }
+    block(&mut out, b"DNA1", 0, 90, &w.dna(), 1);
+    block(&mut out, b"ENDB", 0, 0, &[], 0);
+    out
+}
+
+#[test]
+fn bone_action_is_opt_in_and_keeps_a_short_turn() {
+    use kition_scene_model::Property;
+    let bytes = bone_action_file(false);
+    assert!(kition_scene_blend::read(&bytes).unwrap().imported.clips.is_empty());
+    assert!(kition_scene_blend::read_with_action(&bytes, "Missing").is_err());
+    let file = kition_scene_blend::read_with_action(&bytes, "Turn").unwrap();
+    let mut scene = Scene::default();
+    scene.animation.timeline.fps = 24.;
+    kition_scene_blend::place(&mut scene, file).unwrap();
+    let action = scene.animation.action("Turn").unwrap();
+    let angle = |frame| action.value(Property::BoneRotation, 2, "Joint", frame).unwrap();
+    assert!((angle(4.) - 180.).abs() < 0.001);
+    assert!((angle(1.) - 168.5788).abs() < 0.001);
+    assert!((angle(13.) - 191.4212).abs() < 0.001);
+    assert!((action.value(Property::BoneLocation, 0, "Joint", 4.).unwrap() - 1.).abs() < 0.001);
+    let rig = scene.object_named("Rig").unwrap();
+    assert!(rig.nla.tracks[0].muted);
+    let ObjectData::Armature(arm) = &rig.data else { panic!("missing rig") };
+    assert_eq!(arm.bones[0].pose.rotation, kition_scene_model::glam::Vec3::ZERO);
+}
+
+#[test]
+fn posed_growth_reads_the_emitter_option() {
+    let mut schema: Vec<_> = STRUCTS.iter().copied().filter(|(n, _)| !matches!(*n, "Object" | "Mesh")).collect();
+    let extra: &[Struct] = &[
+        ("Object", &[("ID", "id"), ("int", "type"), ("void", "*data"), ("ListBase", "particlesystem")]),
+        ("Mesh", &[("ID", "id"), ("int", "totvert"), ("int", "totedge"), ("int", "totpoly"), ("int", "totloop")]),
+        ("ParticleSystem", &[("void", "*part")]),
+        ("ParticleSettings", &[("int", "type"), ("int", "ren_as"), ("int", "totpart"), ("int", "use_modifier_stack")]),
+    ];
+    schema.extend_from_slice(extra);
+    let w = Writer::with_structs(&schema);
+    for enabled in [0, 1] {
+        let mut bytes = sample()[..17].to_vec();
+        block(&mut bytes, b"OB\0\0", w.sdna("Object"), 1, &[id("OBPatch"), ints(&[1]), pointers(&[2, 3, 3])].concat(), 1);
+        block(&mut bytes, b"ME\0\0", w.sdna("Mesh"), 2, &[id("MEPatch"), ints(&[0, 0, 0, 0])].concat(), 1);
+        block(&mut bytes, b"DATA", w.sdna("ParticleSystem"), 3, &pointers(&[4]), 1);
+        block(&mut bytes, b"DATA", w.sdna("ParticleSettings"), 4, &ints(&[2, 6, 4, enabled]), 1);
+        block(&mut bytes, b"DNA1", 0, 90, &w.dna(), 1);
+        block(&mut bytes, b"ENDB", 0, 0, &[], 0);
+        let scene = kition_scene_blend::read(&bytes).unwrap();
+        assert_eq!(scene.coats[0].system.use_modifier_stack, enabled == 1);
+    }
+}
+
+#[test]
+fn bone_action_respects_the_bone_order_and_reads_each_layered_curve_once() {
+    use kition_scene_model::glam::Mat4;
+    let mut scene = Scene::empty();
+    let file = kition_scene_blend::read_with_action(&bone_action_file(true), "Turn").unwrap();
+    kition_scene_blend::place(&mut scene, file).unwrap();
+    let action = scene.animation.action("Turn").unwrap();
+    assert_eq!(action.channels.len(), 3);
+    let expected = Mat4::from_rotation_y(0.8) * Mat4::from_rotation_x(0.4) * Mat4::from_rotation_z(0.7);
+    assert!(action.matrix_at(5., Some("Joint")).abs_diff_eq(expected, 1e-5));
+}

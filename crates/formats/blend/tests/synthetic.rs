@@ -56,14 +56,18 @@ struct Writer {
 
 impl Writer {
     fn new() -> Self {
+        Self::with_structs(STRUCTS)
+    }
+
+    fn with_structs(structs: &[Struct]) -> Self {
         let mut writer = Writer { types: Vec::new(), names: Vec::new(), structs: Vec::new() };
         for (name, size) in PRIMITIVE_SIZES {
             writer.types.push(((*name).into(), *size));
         }
-        for (name, _) in STRUCTS {
+        for (name, _) in structs {
             writer.types.push(((*name).into(), 0));
         }
-        for (name, fields) in STRUCTS {
+        for (name, fields) in structs {
             let mut size = 0u16;
             let mut list = Vec::new();
             for (kind, field) in *fields {
@@ -283,5 +287,170 @@ fn damaged_files_never_panic() {
             copy[at] = (seed >> 32) as u8;
         }
         let _ = kition_scene_blend::read(&copy);
+    }
+}
+
+fn fixed(name: &str, width: usize) -> Vec<u8> {
+    let mut text = name.as_bytes().to_vec();
+    text.resize(width, 0);
+    text
+}
+
+fn pointers(items: &[u64]) -> Vec<u8> {
+    items.iter().flat_map(|value| value.to_le_bytes()).collect()
+}
+
+// An independent schema keeps the damage and truncation samples above unchanged.
+fn bound_quad() -> Vec<u8> {
+    let mut schema: Vec<_> = STRUCTS.iter().copied().filter(|(name, _)| !matches!(*name, "Mesh" | "Object")).collect();
+    let extra: &[Struct] = &[
+        (
+            "Object",
+            &[
+                ("ID", "id"),
+                ("int", "type"),
+                ("int", "restrictflag"),
+                ("void", "*data"),
+                ("ListBase", "modifiers"),
+                ("void", "*pose"),
+                ("Object", "*parent"),
+            ],
+        ),
+        (
+            "Mesh",
+            &[
+                ("ID", "id"),
+                ("int", "totvert"),
+                ("int", "totedge"),
+                ("int", "totpoly"),
+                ("int", "totloop"),
+                ("int", "*poly_offset_indices"),
+                ("AttributeStorage", "attribute_storage"),
+                ("char", "*default_uv_map_attribute"),
+                ("void", "**mat"),
+                ("int", "totcol"),
+                ("ListBase", "vertex_group_names"),
+                ("void", "*dvert"),
+            ],
+        ),
+        ("bArmature", &[("ListBase", "bonebase")]),
+        ("Bone", &[("char", "name[16]"), ("float", "arm_head[3]"), ("float", "arm_tail[3]")]),
+        ("bPose", &[("ListBase", "chanbase")]),
+        ("bPoseChannel", &[("char", "name[16]"), ("float", "pose_mat[4][4]")]),
+        ("bDeformGroup", &[("char", "name[16]")]),
+        ("MDeformVert", &[("void", "*dw"), ("int", "totweight")]),
+        ("MDeformWeight", &[("int", "def_nr"), ("float", "weight")]),
+        ("ArmatureModifierData", &[("ModifierData", "modifier"), ("void", "*object"), ("int", "deformflag")]),
+        ("Material", &[("ID", "id"), ("void", "*nodetree")]),
+        ("bNodeTree", &[("ListBase", "nodes")]),
+        ("bNode", &[("char", "idname[40]"), ("ListBase", "inputs"), ("void", "*id")]),
+        ("bNodeSocket", &[("char", "identifier[32]"), ("void", "*link")]),
+        ("bNodeLink", &[("void", "*fromnode"), ("void", "*fromsock")]),
+        ("Image", &[("ID", "id"), ("ListBase", "packedfiles")]),
+        ("ImagePackedFile", &[("void", "*packedfile")]),
+        ("PackedFile", &[("void", "*data"), ("int", "size")]),
+    ];
+    schema.extend_from_slice(extra);
+    let writer = Writer::with_structs(&schema);
+    let mut out = sample()[..17].to_vec();
+    for (address, name, kind, visibility, links) in
+        [(1, "OBRig", 25, 0, [4, 0, 0, 6, 3]), (2, "OBQuad", 1, 0, [10, 11, 11, 0, 1]), (3, "OBHandle", 0, 4, [0; 5])]
+    {
+        block(&mut out, b"OB\0\0", writer.sdna("Object"), address, &[id(name), ints(&[kind, visibility]), pointers(&links)].concat(), 1);
+    }
+    let mut data = |address, kind: &str, bytes: Vec<u8>, count| block(&mut out, b"DATA", writer.sdna(kind), address, &bytes, count);
+    data(4, "bArmature", pointers(&[5, 5]), 1);
+    data(5, "Bone", [fixed("Joint", 16), floats(&[0., 0., 0., 0., 1., 0.])].concat(), 1);
+    data(6, "bPose", pointers(&[7, 7]), 1);
+    data(7, "bPoseChannel", [fixed("Joint", 16), floats(&[1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 2., 1.])].concat(), 1);
+    data(
+        10,
+        "Mesh",
+        [id("MEQuad"), ints(&[4, 0, 2, 6]), pointers(&[12, 13]), ints(&[5, 0]), pointers(&[23, 15]), ints(&[2]), pointers(&[16, 16, 17])].concat(),
+        1,
+    );
+    data(11, "ArmatureModifierData", [pointers(&[0, 0]), ints(&[1, 3]), fixed("Skin", 64), pointers(&[1]), ints(&[1])].concat(), 1);
+    data(12, "raw_data", ints(&[0, 3, 6]), 1);
+    let mut attrs = Vec::new();
+    for (i, (name, kind, domain, values)) in [
+        ("position", 7i16, 0u8, floats(&[0., 0., 0., 1., 0., 0., 1., 1., 0., 0., 1., 0.])),
+        (".corner_vert", 3, 3, ints(&[0, 1, 2, 0, 2, 3])),
+        ("Other", 6, 3, floats(&[0.; 12])),
+        ("Print", 6, 3, floats(&[0., 0., 1., 0., 1., 1., 0.25, 0., 1., 1., 0., 1.])),
+        ("material_index", 3, 2, ints(&[0, 1])),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let n = i as u64;
+        attrs.extend(pointers(&[20 + n]));
+        attrs.extend(kind.to_le_bytes());
+        attrs.extend([domain, 0, 0, 0, 0, 0]);
+        attrs.extend(pointers(&[30 + n]));
+        data(20 + n, "raw_data", fixed(name, name.len() + 1), 1);
+        data(30 + n, "AttributeArray", pointers(&[40 + n, 0, 6]), 1);
+        data(40 + n, "raw_data", values, 1);
+    }
+    data(13, "Attribute", attrs, 5);
+    data(15, "raw_data", pointers(&[50, 51]), 1);
+    data(16, "bDeformGroup", fixed("Joint", 16), 1);
+    data(17, "MDeformVert", [pointers(&[18]), ints(&[1]), vec![0; 36]].concat(), 4);
+    data(18, "MDeformWeight", [ints(&[0]), floats(&[1.])].concat(), 1);
+    data(50, "Material", [id("MAPrint"), pointers(&[52])].concat(), 1);
+    data(51, "Material", [id("MAEdge"), pointers(&[0])].concat(), 1);
+    data(52, "bNodeTree", pointers(&[53, 53]), 1);
+    data(53, "bNode", [fixed("ShaderNodeBsdfPrincipled", 40), pointers(&[54, 54, 0])].concat(), 1);
+    data(54, "bNodeSocket", [fixed("Base Color", 32), pointers(&[55])].concat(), 1);
+    data(55, "bNodeLink", pointers(&[56, 57]), 1);
+    data(56, "bNode", [fixed("ShaderNodeTexImage", 40), pointers(&[0, 0, 58])].concat(), 1);
+    data(57, "bNodeSocket", [fixed("Color", 32), pointers(&[0])].concat(), 1);
+    data(58, "Image", [id("IMPaper"), pointers(&[59, 59])].concat(), 1);
+    data(59, "ImagePackedFile", pointers(&[60]), 1);
+    let mut png = vec![
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68,
+        65, 84, 120, 156, 99, 16, 247, 85, 252, 15, 0, 2, 137, 1, 133, 88, 176, 64, 188, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+    data(60, "PackedFile", [pointers(&[61]), ints(&[png.len() as i32])].concat(), 1);
+    png.extend([0; 3]);
+    data(61, "raw_data", png, 1);
+    block(&mut out, b"DNA1", 0, 90, &writer.dna(), 1);
+    block(&mut out, b"ENDB", 0, 0, &[], 0);
+    out
+}
+
+#[test]
+fn packed_surfaces_keep_the_render_uv_map_and_face_assignments() {
+    let mut scene = Scene::empty();
+    kition_scene_blend::place(&mut scene, kition_scene_blend::read(&bound_quad()).unwrap()).unwrap();
+    assert!(scene.object_named("Handle").unwrap().hidden);
+    let quad = scene.object_named("Quad").unwrap();
+    assert!(!quad.hidden);
+    let first = quad.mesh().unwrap();
+    assert_eq!(first.faces.len(), 1);
+    assert_eq!(first.uvs[0][1].x, 1.);
+    let material = scene.material(quad.material.unwrap()).unwrap();
+    assert_eq!(material.name, "Print");
+    let image = scene.image(material.base_color_texture.as_ref().unwrap()).unwrap();
+    assert_eq!(image.bytes.len(), 70);
+    let edge = scene.objects.iter().find(|o| o.parent == Some(quad.id)).unwrap();
+    assert_eq!(scene.material(edge.material.unwrap()).unwrap().name, "Edge");
+    let second = edge.mesh().unwrap();
+    assert_eq!(second.faces.len(), 1);
+    assert_eq!(second.uvs[0][0].x, 0.25);
+}
+
+#[test]
+fn saved_pose_deforms_the_weighted_vertices_of_each_part() {
+    let mut scene = Scene::empty();
+    kition_scene_blend::place(&mut scene, kition_scene_blend::read(&bound_quad()).unwrap()).unwrap();
+    let ObjectData::Armature(rig) = &scene.object_named("Rig").unwrap().data else { panic!("missing rig") };
+    assert_eq!(rig.bones.len(), 1);
+    let meshes: Vec<_> = scene.objects.iter().filter(|o| o.mesh().is_some()).collect();
+    assert_eq!(meshes.len(), 2);
+    for part in meshes {
+        assert_eq!(part.mesh().unwrap().positions[0].z, 0.);
+        let mesh = part.evaluated_mesh(&scene).unwrap();
+        assert_eq!(mesh.positions[0].z, 2.);
+        assert_eq!(mesh.positions[1].z, 0.);
     }
 }

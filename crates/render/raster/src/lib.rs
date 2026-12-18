@@ -1438,8 +1438,11 @@ impl Lights {
             let fallback = space.surface_tangent(fragment.position, normal, fragment.tangent.truncate());
             brush.axes(normal, fallback, roughness)
         });
+        let cos_o = normal.dot(to_eye).clamp(0., 1.);
+        let fibre = point.sheen.albedo(cos_o);
+        let through = Vec3::ONE - fibre;
         let diffuse_color = base * (1.0 - metallic);
-        let specular_color = Vec3::splat(0.04).lerp(base, metallic);
+        let specular_color = point.reflectance.lerp(base, metallic);
         let shininess = 2.0 / (roughness.clamp(0.03, 1.0).powi(4)) - 2.0;
         let ambient = match &self.environment {
             // The world image: diffuse light from all around, and the world seen in the surface
@@ -1462,7 +1465,7 @@ impl Lights {
                     }
                     None => specular_light,
                 };
-                diffuse_color * diffuse_light + fresnel * specular_light
+                through * (diffuse_color * diffuse_light + fresnel * specular_light) + fibre * diffuse_light
             }
             // A plain world colour is the same light from every direction: diffuse light, and
             // the same colour seen in the surface (so metals reflect it and plastics have their
@@ -1476,9 +1479,9 @@ impl Lights {
                     Some((local, ambient)) => {
                         let incident =
                             local.incident(scene, self, studio, fragment, normal, (-to_eye).reflect(normal), point, light, fresnel * ambient, axes);
-                        diffuse_color * light + fresnel * incident
+                        through * (diffuse_color * light + fresnel * incident) + fibre * light
                     }
-                    None => (diffuse_color + fresnel) * light,
+                    None => (through * (diffuse_color + fresnel) + fibre) * light,
                 }
             }
         };
@@ -1494,7 +1497,12 @@ impl Lights {
                 continue;
             }
             let gloss = light.emitter.gloss(normal, to_light + to_eye, distance_squared, shininess, axes);
-            terms.lights.push((index, (diffuse_color + specular_color * gloss) * irradiance * lambert, to_light));
+            let mut direct = diffuse_color + specular_color * gloss;
+            if fibre != Vec3::ZERO {
+                let cos_h = normal.dot((to_eye + to_light).normalize_or_zero());
+                direct = direct * through + point.sheen.response(cos_o, lambert, cos_h);
+            }
+            terms.lights.push((index, direct * irradiance * lambert, to_light));
         }
     }
 
@@ -1526,6 +1534,8 @@ fn brushing(scene: &Scene, material: Option<Id>, world: Mat4) -> Option<(Brush, 
 /// What a material gives a point: its colour, metal and roughness, and light.
 #[derive(Debug, Clone, Copy)]
 struct SurfacePoint {
+    sheen: kition_scene_shader::Sheen,
+    reflectance: Vec3,
     base: Vec3,
     metallic: f32,
     roughness: f32,
@@ -1540,15 +1550,17 @@ struct Surface {
     metallic: f32,
     roughness: f32,
     emission: Vec3,
+    sheen: kition_scene_shader::Sheen,
     base_texture: Option<Arc<texture::Texture>>,
     metallic_roughness_texture: Option<Arc<texture::Texture>>,
+    specular_texture: Option<Arc<texture::Texture>>,
     normal_texture: Option<Arc<texture::Texture>>,
     normal_strength: f32,
     alpha: f32,
     alpha_mode: kition_scene_model::AlphaMode,
     alpha_cutoff: f32,
     transmission: f32,
-    ior: f32,
+    reflectance: f32,
 }
 
 impl Surface {
@@ -1560,15 +1572,17 @@ impl Surface {
                 metallic: 0.0,
                 roughness: 0.5,
                 emission: Vec3::ZERO,
+                sheen: Default::default(),
                 base_texture: None,
                 metallic_roughness_texture: None,
+                specular_texture: None,
                 normal_texture: None,
                 normal_strength: 1.0,
                 alpha: 1.0,
                 alpha_mode: kition_scene_model::AlphaMode::Opaque,
                 alpha_cutoff: 0.5,
                 transmission: 0.0,
-                ior: 1.5,
+                reflectance: 0.04,
             };
         };
         Self {
@@ -1576,15 +1590,17 @@ impl Surface {
             metallic: material.metallic,
             roughness: material.roughness,
             emission: material.emission * material.emission_strength,
+            sheen: kition_scene_shader::Sheen::new(material),
             base_texture: material.base_color_texture.as_deref().and_then(|hash| textures.get(scene, hash, true)),
             metallic_roughness_texture: material.metallic_roughness_texture.as_deref().and_then(|hash| textures.get(scene, hash, false)),
+            specular_texture: material.specular_texture.as_deref().and_then(|hash| textures.get(scene, hash, false)),
             normal_texture: material.normal_texture.as_deref().and_then(|hash| textures.get(scene, hash, false)),
             normal_strength: material.normal_strength,
             alpha: material.base_color[3],
             alpha_mode: material.alpha_mode,
             alpha_cutoff: material.alpha_cutoff,
             transmission: material.transmission.clamp(0.0, 1.0),
-            ior: material.ior,
+            reflectance: material.reflectance(),
         }
     }
 
@@ -1612,13 +1628,13 @@ impl Surface {
             return coverage;
         }
         let cosine = fragment.normal.dot((eye - fragment.position).normalize_or_zero()).abs();
-        let f0 = ((self.ior - 1.0) / (self.ior + 1.0)).powi(2);
+        let f0 = self.reflectance;
         let fresnel = f0 + (1.0 - f0) * (1.0 - cosine).powi(5);
         coverage * (1.0 - self.transmission * (1.0 - fresnel) * 0.9)
     }
 
     fn textured(&self) -> bool {
-        self.base_texture.is_some() || self.metallic_roughness_texture.is_some() || self.normal_texture.is_some()
+        self.base_texture.is_some() || self.specular_texture.is_some() || self.metallic_roughness_texture.is_some() || self.normal_texture.is_some()
     }
 
     /// The fragment with its normal bent by the normal map (tangent space: X along the tangent,
@@ -1646,12 +1662,23 @@ impl Surface {
 
     /// The material at a fragment: images multiply the material's values.
     fn at(&self, fragment: &Fragment) -> SurfacePoint {
-        let mut point =
-            SurfacePoint { base: self.base, metallic: self.metallic, roughness: self.roughness, emission: self.emission, alpha: self.alpha };
+        let mut point = SurfacePoint {
+            sheen: self.sheen,
+            reflectance: Vec3::splat(self.reflectance),
+            base: self.base,
+            metallic: self.metallic,
+            roughness: self.roughness,
+            emission: self.emission,
+            alpha: self.alpha,
+        };
         if let Some(texture) = &self.base_texture {
             let sample = texture.sample(fragment.uv, fragment.uv_per_pixel);
             point.base *= sample.truncate();
             point.alpha *= sample.w;
+        }
+        if let Some(texture) = &self.specular_texture {
+            let level = texture.sample(fragment.uv, fragment.uv_per_pixel).truncate();
+            point.reflectance = (level * (2.0 * self.reflectance)).min(Vec3::ONE);
         }
         if let Some(texture) = &self.metallic_roughness_texture {
             let sample = texture.sample(fragment.uv, fragment.uv_per_pixel);

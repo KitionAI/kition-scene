@@ -44,7 +44,7 @@ impl Coverage {
     /// its own edges a wire just by subdividing it into thin triangles.
     pub(super) fn footprint<'a>(&self, clips: impl Iterator<Item = &'a Vec4> + Clone, size: usize) -> Option<Footprint> {
         // Finish a whole part before falling back to ordinary depth samples.
-        if self.layers.len() >= size * size / 8 {
+        if self.layers.len() >= (size * size).min(1_048_576) {
             return None;
         }
         let project = |p: &Vec4| DVec2::new(f64::from(p.x), f64::from(p.y)) / f64::from(p.w);

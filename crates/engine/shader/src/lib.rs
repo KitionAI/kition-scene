@@ -11,6 +11,8 @@ mod brush;
 pub mod closure;
 pub mod noise;
 pub mod program;
+mod sheen;
+pub use sheen::Sheen;
 pub mod textures;
 pub mod voronoi;
 

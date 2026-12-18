@@ -10,6 +10,8 @@ use crate::sampling::{cosine_hemisphere, cosine_pdf};
 /// A surface point's material.
 #[derive(Debug, Clone, Copy)]
 pub struct Surface {
+    pub sheen: kition_scene_shader::Sheen,
+    pub reflectance: Vec3,
     pub base: Vec3,
     pub metallic: f32,
     pub roughness: f32,
@@ -66,7 +68,7 @@ impl Surface {
     }
 
     fn f0(&self) -> Vec3 {
-        Vec3::splat(0.04).lerp(self.base, self.metallic.clamp(0.0, 1.0))
+        self.reflectance.lerp(self.base, self.metallic.clamp(0.0, 1.0))
     }
 
     /// The share of samples spent on the specular lobe.
@@ -113,7 +115,8 @@ impl Surface {
         };
         let coat = dielectric_albedo(cos_o, self.roughness);
         let diffuse = self.base * (1.0 - self.metallic.clamp(0.0, 1.0)) * (1.0 - coat) / PI;
-        (single + multiple + diffuse) * cos_i
+        let through = Vec3::ONE - self.sheen.albedo(cos_o);
+        (through * (single + multiple + diffuse) + self.sheen.response(cos_o, cos_i, half.z) / PI) * cos_i
     }
 
     /// The diffuse base's part of [`Surface::eval`].
@@ -122,19 +125,23 @@ impl Surface {
         if cos_o <= 0.0 || cos_i <= 0.0 {
             return Vec3::ZERO;
         }
-        self.base * (1.0 - self.metallic.clamp(0.0, 1.0)) * (1.0 - dielectric_albedo(cos_o, self.roughness)) / PI * cos_i
+        self.diffuse_color(cos_o) / PI * cos_i
     }
 
     /// The diffuse base's colour seen at `cos_out`: what the specular layer over it lets
     /// through.
     pub fn diffuse_color(&self, cos_out: f32) -> Vec3 {
-        self.base * (1.0 - self.metallic.clamp(0.0, 1.0)) * (1.0 - dielectric_albedo(cos_out.max(0.0), self.roughness))
+        (Vec3::ONE - self.sheen.albedo(cos_out))
+            * self.base
+            * (1.0 - self.metallic.clamp(0.0, 1.0))
+            * (1.0 - dielectric_albedo(cos_out.max(0.0), self.roughness))
     }
 
     /// How much the specular layer reflects seen at `cos_out` (its colour, for the glossy
     /// passes).
     pub fn glossy_color(&self, cos_out: f32) -> Vec3 {
-        schlick(self.f0(), cos_out) * directional_albedo(cos_out.max(0.02), self.roughness)
+        let fibre = self.sheen.albedo(cos_out);
+        fibre + (Vec3::ONE - fibre) * schlick(self.f0(), cos_out) * directional_albedo(cos_out.max(0.02), self.roughness)
     }
 
     /// The density [`Surface::sample`] draws `incoming` with.
@@ -276,7 +283,8 @@ mod tests {
     fn a_white_surface_never_reflects_more_than_it_gets() {
         for roughness in [0.05, 0.3, 0.5, 1.0] {
             for metallic in [0.0, 1.0] {
-                let surface = Surface { base: Vec3::ONE, metallic, roughness, aspect: 1.0 };
+                let surface =
+                    Surface { sheen: Default::default(), reflectance: Vec3::splat(0.04), base: Vec3::ONE, metallic, roughness, aspect: 1.0 };
                 for cos in [0.2f32, 0.6, 1.0] {
                     let outgoing = Vec3::new((1.0 - cos * cos).sqrt(), 0.0, cos);
                     let a = albedo(&surface, outgoing, 40_000);
@@ -290,7 +298,8 @@ mod tests {
     #[test]
     fn sampling_density_matches_eval() {
         // E[eval / pdf] over the sampler equals the sampler's own weight average.
-        let surface = Surface { base: Vec3::splat(0.5), metallic: 0.3, roughness: 0.4, aspect: 1.0 };
+        let surface =
+            Surface { sheen: Default::default(), reflectance: Vec3::splat(0.04), base: Vec3::splat(0.5), metallic: 0.3, roughness: 0.4, aspect: 1.0 };
         let outgoing = Vec3::new(0.3, 0.1, 0.95).normalize();
         let mut rng = Rng::for_sample(3, 2, 1);
         for _ in 0..1000 {
@@ -305,7 +314,14 @@ mod tests {
     fn brushed_sampling_agrees_with_hemisphere_quadrature() {
         // Integrate density and second moments independently of the sampler.
         // Count rejected lower-hemisphere reflections as zero in both integrals.
-        let metal = Surface { base: Vec3::splat(0.75), metallic: 1.0, roughness: 0.52, aspect: 0.48 };
+        let metal = Surface {
+            sheen: Default::default(),
+            reflectance: Vec3::splat(0.04),
+            base: Vec3::splat(0.75),
+            metallic: 1.0,
+            roughness: 0.52,
+            aspect: 0.48,
+        };
         let moment = |v: Vec3| Vec3::new(1.0, v.x * v.x, v.y * v.y);
         for outgoing in [Vec3::Z, Vec3::new(0.65, -0.62, 0.44).normalize()] {
             let mut integral = Vec3::ZERO;

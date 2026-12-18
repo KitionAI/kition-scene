@@ -228,6 +228,7 @@ mod tests {
                 normals: vec![Vec3::Z; 4],
                 triangles: vec![[0, 1, 2], [0, 2, 3]],
                 weights: Vec::new(),
+                lengths: Vec::new(),
             },
             axes: Mat3::IDENTITY,
             colliders: Vec::new(),

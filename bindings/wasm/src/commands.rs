@@ -87,6 +87,8 @@ fn material_fields() -> Vec<(&'static str, Value)> {
         ("baseColor", s::color("Base colour")),
         ("metallic", s::quantity("0 to 1", "ratio")),
         ("roughness", s::quantity("0 to 1", "ratio")),
+        ("sheenColor", s::color("Linear fibre colour including its weight (black disables sheen)")),
+        ("sheenRoughness", s::quantity("Fibre roughness from 0 to 1", "ratio")),
         ("emission", s::color("Emission colour")),
         ("emissionStrength", s::number("Emission strength")),
         ("normalStrength", s::number("How strongly the normal map bends the surface (1)")),
@@ -96,6 +98,7 @@ fn material_fields() -> Vec<(&'static str, Value)> {
         ("alphaCutoff", s::number("clip: the alpha below which the surface is not there (0.5)")),
         ("baseColorTexture", texture_slot("The base colour image")),
         ("metallicRoughnessTexture", texture_slot("The metallic (blue) and roughness (green) image")),
+        ("specularTexture", texture_slot("Linear RGB dielectric specular levels (0.5 keeps the IOR reflection)")),
         ("normalTexture", texture_slot("The normal map")),
         (
             "shader",
@@ -2018,6 +2021,7 @@ fn texture_slots(scene: &Scene, params: &Value) -> Result<Vec<(kition_scene_mode
     for (key, slot) in [
         ("baseColorTexture", TextureSlot::BaseColor),
         ("metallicRoughnessTexture", TextureSlot::MetallicRoughness),
+        ("specularTexture", TextureSlot::Specular),
         ("normalTexture", TextureSlot::Normal),
     ] {
         match params.get(key) {
@@ -2042,6 +2046,8 @@ fn set_material(scene: &mut Scene, id: Id, params: &Value) -> Result<(), String>
     let base = params::color(params, "baseColor")?;
     let metallic = params::number(params, "metallic")?;
     let roughness = params::number(params, "roughness")?;
+    let sheen = params::color(params, "sheenColor")?;
+    let sheen_roughness = params::number(params, "sheenRoughness")?;
     let emission = params::radiance(params, "emission")?;
     let strength = params::number(params, "emissionStrength")?;
     let normal_strength = params::number(params, "normalStrength")?;
@@ -2090,6 +2096,12 @@ fn set_material(scene: &mut Scene, id: Id, params: &Value) -> Result<(), String>
     }
     if let Some(roughness) = roughness {
         material.roughness = roughness.clamp(0.0, 1.0);
+    }
+    if let Some([r, g, b, _]) = sheen {
+        material.sheen_color = Vec3::new(r, g, b);
+    }
+    if let Some(roughness) = sheen_roughness {
+        material.sheen_roughness = roughness.clamp(0., 1.);
     }
     if let Some([r, g, b, _]) = emission {
         material.emission = Vec3::new(r, g, b);
@@ -2942,7 +2954,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
         }
         "material.delete" => {
             let id = material_ref(&doc.scene, params)?;
-            let users: Vec<Id> = doc.scene.objects.iter().filter(|object| object.material == Some(id)).map(|object| object.id).collect();
+            let users: Vec<Id> = doc.scene.objects.iter().filter(|object| object.uses_material(id)).map(|object| object.id).collect();
             if !users.is_empty() && !params::boolean(params, "force")?.unwrap_or(false) {
                 let name = doc.scene.material(id).map_err(|error| error.to_string())?.name.clone();
                 return Err(format!("not-allowed: {name} is used by {} object(s); pass force: true to delete it anyway", users.len()));

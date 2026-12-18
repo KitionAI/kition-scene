@@ -223,3 +223,73 @@ pub(super) fn colour(input: View<'_>, images: &mut Images, base: &str) -> Option
     }
     encode(format!("{} mix", original.name), width, height, &rgba)
 }
+
+// Store the tinted specular level in linear RGB, independently of the colour and finish.
+// A constant uses a single texel so the same slot works on surfaces with and without UVs.
+pub(super) fn specular(node: View<'_>, images: &mut Images) -> Option<Image> {
+    let input = socket(node, "Specular IOR Level")?;
+    let tint = socket(node, "Specular Tint").filter(|s| s.pointer("link") == 0).and_then(super::rgba).unwrap_or([1.; 4]);
+    let [r, g, b, _] = tint;
+    let texel = |x: f32| [unit(x * r), unit(x * g), unit(x * b), 255];
+    if input.pointer("link") == 0 {
+        let level = scalar(input)?;
+        if level == 0.5 && [r, g, b] == [1.; 3] {
+            return None;
+        }
+        return encode("Specular".into(), 1, 1, &texel(level));
+    }
+    let mix = source(input)?;
+    if mix.text("idname")? != "ShaderNodeMix" {
+        return None;
+    }
+    let a = branch(socket(mix, "A_Float")?)?;
+    let b = branch(socket(mix, "B_Float")?)?;
+    let mask = mask(mix, images)?;
+    let mut pixels = Vec::with_capacity(mask.values.len() * 4);
+    for level in mask.values {
+        pixels.extend_from_slice(&texel(a + (b - a) * f32::from(level) / 255.));
+    }
+    encode("Specular".into(), mask.width, mask.height, &pixels)
+}
+
+// Hair ribbons use U from root to tip. Sample a linear RGB colour ramp at texel centres.
+pub(super) fn strand_colour(input: View<'_>) -> Option<Image> {
+    let ramp = source(input)?;
+    if ramp.text("idname")? != "ShaderNodeValToRGB" {
+        return None;
+    }
+    let factor = socket(ramp, "Fac")?;
+    if source(factor)?.text("idname")? != "ShaderNodeHairInfo" || factor.follow("link")?.follow("fromsock")?.text("identifier")? != "Intercept" {
+        return None;
+    }
+    let band = ramp.follow("storage")?;
+    let first = band.nested("data")?;
+    let count = usize::try_from(band.int("tot")?).ok()?;
+    if count == 0 || count > band.info.fields.get("data")?.count.min(32) {
+        return None;
+    }
+    let mut stops = Vec::with_capacity(count);
+    for i in 0..count {
+        let at = first.at.checked_add(i.checked_mul(first.info.size)?)?;
+        let stop = first.file.view("CBData", at, first.block)?;
+        let pos = stop.f32("pos")?;
+        let rgb = kition_scene_model::glam::Vec3::new(stop.f32("r")?, stop.f32("g")?, stop.f32("b")?);
+        if !pos.is_finite() || !rgb.is_finite() {
+            return None;
+        }
+        stops.push((pos, rgb));
+    }
+    stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut pixels = Vec::with_capacity(256 * 4);
+    for i in 0..256 {
+        let t = (i as f32 + 0.5) / 256.;
+        let n = stops.partition_point(|(pos, _)| *pos <= t);
+        let &(p, a) = stops.get(n.saturating_sub(1))?;
+        let rgb = match stops.get(n) {
+            Some(&(q, b)) if q > p => a.lerp(b, ((t - p) / (q - p)).clamp(0., 1.)),
+            _ => a,
+        };
+        pixels.extend_from_slice(&[srgb(rgb.x), srgb(rgb.y), srgb(rgb.z), 255]);
+    }
+    encode("Strand colour".into(), 256, 1, &pixels)
+}

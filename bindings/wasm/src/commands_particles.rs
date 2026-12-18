@@ -137,6 +137,9 @@ const SETTINGS: &[&str] = &[
     "children",
     "childCount",
     "childRadius",
+    "clump",
+    "tipSpread",
+    "tipShape",
     "strandWidth",
 ];
 
@@ -157,7 +160,10 @@ fn settings_fields() -> Vec<(&'static str, Value)> {
         ("emitFrom", s::choice("Where particles start", &["faces", "verts", "volume"])),
         ("distribution", s::choice("How start points spread", &["jittered", "random"])),
         ("normalVelocity", s::quantity("Start speed along the surface normal, m/s (1)", "mPerSecond")),
-        ("objectVelocity", s::vec3_quantity("Start velocity along the emitter's axes, m/s", "mPerSecond")),
+        (
+            "objectVelocity",
+            s::vec3_quantity("Velocity along the emitter's axes in m/s. For hair the tip follows it for four seconds of growth", "mPerSecond"),
+        ),
         ("randomVelocity", s::quantity("Start speed in a random direction, m/s", "mPerSecond")),
         ("gravity", s::number("How strongly the scene's gravity pulls (1)")),
         ("drag", s::number("Air drag: the share of speed lost per second")),
@@ -175,7 +181,15 @@ fn settings_fields() -> Vec<(&'static str, Value)> {
         ("children", s::choice("Hair: child strands", &["none", "simple", "interpolated"])),
         ("childCount", s::integer("Hair: children per parent strand (10)")),
         ("childRadius", s::quantity("Hair: how far simple children spread round their parent, metres (0.2)", "m")),
+        ("clump", s::number("Hair: fraction by which child tips gather toward their guide, 0 to 1 (0)")),
+        ("tipSpread", s::quantity("Hair: maximum random displacement at child tips, metres (0)", "m")),
+        ("tipShape", s::number("Hair: positive exponent of tip spread along the strand (1)")),
         ("strandWidth", s::quantity("Hair: strand width at the root, metres (0.01)", "m")),
+        (
+            "material",
+            json!({ "oneOf": [{"type":"integer"}, {"type":"string"}, {"type":"null"}], "description":"Hair material by id or name. Use null for the emitter material." }),
+        ),
+        ("lengthGroup", s::string("Hair: vertex group scaling strand length (empty: full length)")),
         ("densityGroup", s::string("The vertex group whose weights set how densely particles and strands start (empty: everywhere alike)")),
         ("dynamics", dynamics_schema()),
     ]
@@ -479,6 +493,16 @@ fn configure(scene: &Scene, system: &mut ParticleSystem, params: &Value) -> Resu
         Some(Value::Null) => parsed.instance_object = None,
         Some(value) => parsed.instance_object = Some(params::resolve(scene, value)?),
     }
+    match params.get("material") {
+        None => {}
+        Some(Value::Null) => parsed.material = None,
+        Some(value) => parsed.material = Some(crate::commands::material_ref_value(scene, value)?),
+    }
+    if let Some(group) = params::string(params, "lengthGroup")? {
+        let group = (!group.is_empty()).then(|| group.to_string());
+        regrows |= parsed.length_group != group;
+        parsed.length_group = group;
+    }
     if let Some(group) = params::string(params, "densityGroup")? {
         let group = (!group.is_empty()).then(|| group.to_string());
         regrows |= parsed.density_group != group;
@@ -630,11 +654,16 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             }
             configure(&doc.scene, &mut system, &settings)?;
             let target = doc.scene.object_mut(object).map_err(|error| error.to_string())?;
+            let material = system.material;
             target.particles.push(system);
             let index = target.particles.len() - 1;
             doc.session.editor.selected = vec![object];
             doc.session.editor.active = Some(object);
-            Ok(json!({ "object": object, "system": index, "name": name }))
+            let mut receipt = json!({ "object": object, "system": index, "name": name });
+            if let (Some(material), Some(fields)) = (material, receipt.as_object_mut()) {
+                fields.insert("material".into(), json!(material));
+            }
+            Ok(receipt)
         }
         "particle.set" => {
             let (object, index) = system_of(doc, params)?;

@@ -63,3 +63,24 @@ fn far_away_a_fine_checker_averages_to_grey() {
     let (low, high) = (values.iter().min().unwrap(), values.iter().max().unwrap());
     assert!(high - low < 24, "no moiré: {low}..{high}");
 }
+
+#[test]
+fn specular_mask_weights_each_channel_without_tinting_the_base() {
+    use kition_scene_model::{Light, LightKind};
+    let mut scene = textured_plane(png(2, 1, &[32, 64, 128, 255, 128, 64, 32, 255]));
+    let surface = &mut scene.materials[0];
+    let mut data = serde_json::to_value(&*surface).unwrap();
+    data["specularTexture"] = data["baseColorTexture"].take();
+    *surface = serde_json::from_value(data).unwrap();
+    surface.base_color = [0., 0., 0., 1.];
+    scene.world.strength = 0.;
+    let light = scene.add_object("Spot", ObjectData::Light(Light { radius: 0., power: 10., ..Light::new(LightKind::Point) }));
+    scene.object_mut(light).unwrap().location = Vec3::Z * 2.;
+    let options = RenderOptions { shadows: false, ambient_occlusion: false, samples: 1 };
+    let canvas = render_camera_with(&scene, &options).unwrap();
+    let left = canvas.pixel(16, 32).unwrap();
+    let right = canvas.pixel(47, 32).unwrap();
+    assert!(left[0] > 0. && left[2] > 3.5 * left[0]);
+    assert!(right[2] > 0. && right[0] > 3.5 * right[2]);
+    assert!((left[1] - right[1]).abs() < 1e-5);
+}

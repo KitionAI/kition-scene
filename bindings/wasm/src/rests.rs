@@ -965,6 +965,9 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             rests.exist(&["material"]);
             for object in &scene.objects {
                 rests.of(object.id, &["material"]);
+                if !object.particles.is_empty() {
+                    rests.of(object.id, &["particles"]);
+                }
             }
         }
         "material.setTexture" => rests.exist(&["material"]),
@@ -1114,6 +1117,9 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             for id in subjects {
                 rests.of(*id, &[]);
             }
+            if let Some(id) = rests.material("material") {
+                rests.of(id, &[]);
+            }
             rests.exist(&["instanceObject", "colliders", "boids.rules[].target"]);
         }
         // set: system by index (0 by default) or name, its settings merged; a change of how the
@@ -1121,12 +1127,15 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         "particle.set" | "particle.remove" => {
             let path = system_path(params);
             let regroom = command == "particle.set"
-                && ["kind", "seed", "count", "emitFrom", "distribution", "segments", "densityGroup"].iter().any(|key| rests.has(key));
+                && ["kind", "seed", "count", "emitFrom", "distribution", "segments", "densityGroup", "lengthGroup"].iter().any(|key| rests.has(key));
             for id in subjects {
                 rests.of(*id, &[path.as_str()]);
                 if regroom {
                     rests.of(*id, &["hair"]);
                 }
+            }
+            if let Some(id) = rests.material("material") {
+                rests.of(id, &[]);
             }
             rests.exist(&["instanceObject", "colliders", "boids.rules[].target"]);
         }

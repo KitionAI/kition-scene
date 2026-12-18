@@ -16,6 +16,8 @@ pub struct Surface {
     /// How densely particles start near each position, 0 to 1 (a density vertex group); empty
     /// for everywhere alike.
     pub weights: Vec<f32>,
+    /// Optional strand length multiplier at each vertex.
+    pub lengths: Vec<f32>,
 }
 
 /// A start point: where, and the surface normal there.
@@ -23,6 +25,7 @@ pub struct Surface {
 pub struct Start {
     pub position: Vec3,
     pub normal: Vec3,
+    pub length_scale: f32,
 }
 
 // Random channels.
@@ -44,6 +47,10 @@ impl Surface {
             return 1.0;
         }
         self.weights.get(index as usize).copied().unwrap_or(0.0).clamp(0.0, 1.0)
+    }
+
+    fn length_scale(&self, index: usize) -> f32 {
+        self.lengths.get(index).copied().unwrap_or(1.0).clamp(0.0, 1.0)
     }
 
     /// Each triangle's area (times its corners' mean density weight), and their running total.
@@ -68,7 +75,8 @@ impl Surface {
         let ((pa, na), (pb, nb), (pc, nc)) = (self.corner(a), self.corner(b), self.corner(c));
         let normal = (na * w + nb * u + nc * v).normalize_or_zero();
         let flat = (pb - pa).cross(pc - pa).normalize_or_zero();
-        Some(Start { position: pa * w + pb * u + pc * v, normal: if normal == Vec3::ZERO { flat } else { normal } })
+        let length_scale = self.length_scale(a as usize) * w + self.length_scale(b as usize) * u + self.length_scale(c as usize) * v;
+        Some(Start { length_scale, position: pa * w + pb * u + pc * v, normal: if normal == Vec3::ZERO { flat } else { normal } })
     }
 
     /// Whether `point` is inside the (closed) surface: a ray along +X crosses it an odd number of
@@ -166,7 +174,7 @@ pub fn starts(surface: &Surface, from: EmitFrom, distribution: Distribution, cou
                         };
                         let slot = pick(&running, share * total);
                         let (position, normal) = surface.corner(u32::try_from(slot).unwrap_or(0));
-                        Start { position, normal }
+                        Start { position, normal, length_scale: surface.length_scale(slot) }
                     })
                     .collect();
             }
@@ -178,7 +186,7 @@ pub fn starts(surface: &Surface, from: EmitFrom, distribution: Distribution, cou
                     }
                     .min(vertices - 1);
                     let (position, normal) = surface.corner(u32::try_from(slot).unwrap_or(0));
-                    Start { position, normal }
+                    Start { position, normal, length_scale: surface.length_scale(slot) }
                 })
                 .collect()
         }
@@ -200,7 +208,7 @@ pub fn starts(surface: &Surface, from: EmitFrom, distribution: Distribution, cou
                                     rng::unit(seed, index, channel + 1),
                                     rng::unit(seed, index, channel + 2),
                                 );
-                        surface.contains(point).then_some(Start { position: point, normal: Vec3::Z })
+                        surface.contains(point).then_some(Start { length_scale: 1.0, position: point, normal: Vec3::Z })
                     })
                 })
                 .collect()
@@ -219,6 +227,7 @@ mod tests {
             normals: vec![Vec3::Z; 4],
             triangles: vec![[0, 1, 2], [0, 2, 3]],
             weights: Vec::new(),
+            lengths: Vec::new(),
         }
     }
 

@@ -9,7 +9,7 @@ use kition_kit::kdm::asset::{asset_hash_of, asset_ref};
 use serde_json::Value;
 
 /// A material's image slots (members of its `data`).
-pub const MATERIAL_SLOTS: [&str; 3] = ["baseColorTexture", "metallicRoughnessTexture", "normalTexture"];
+pub const MATERIAL_SLOTS: [&str; 4] = ["baseColorTexture", "metallicRoughnessTexture", "specularTexture", "normalTexture"];
 
 /// The node value that names an image, and the node kinds that have it.
 pub const NODE_VALUE: &str = "Image";

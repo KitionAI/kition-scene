@@ -150,6 +150,9 @@ impl Images {
             out.base_color = [0.8, 0.8, 0.8, 1.];
         }
         let Some(node) = shader(data, "ShaderNodeBsdfPrincipled") else { return out };
+        out.specular_texture = maps::specular(node, self).map(|map| self.store(map));
+        let mut sheen = 0.;
+        let mut tint = Vec3::ONE;
         let mut colour = None;
         let mut alpha = None;
         let mut opacity = 1.0;
@@ -157,10 +160,19 @@ impl Images {
             match input.text("identifier").as_deref() {
                 Some("Base Color") => {
                     colour = Some(input);
-                    out.base_color_texture = image(input, false).and_then(|data| self.packed(data));
+                    out.base_color_texture =
+                        maps::strand_colour(input).map(|map| self.store(map)).or_else(|| image(input, false).and_then(|data| self.packed(data)));
                     out.base_color = if out.base_color_texture.is_some() { [1.; 4] } else { rgba(input).unwrap_or(out.base_color) };
                 }
                 Some("Normal") => out.normal_texture = image(input, false).and_then(|data| self.packed(data)),
+                Some("Sheen Weight") => sheen = scalar(input).unwrap_or(0.).clamp(0., 1.),
+                Some("Sheen Tint") => {
+                    if let Some([r, g, b, _]) = rgba(input) {
+                        tint = Vec3::new(r, g, b).clamp(Vec3::ZERO, Vec3::ONE);
+                    }
+                }
+                Some("Sheen Roughness") => out.sheen_roughness = scalar(input).unwrap_or(0.5).clamp(0., 1.),
+                Some("IOR") => out.ior = scalar(input).unwrap_or(out.ior).clamp(1., 10.),
                 Some("Metallic") => out.metallic = scalar(input).unwrap_or(out.metallic).clamp(0., 1.),
                 Some("Roughness") => {
                     out.metallic_roughness_texture = maps::roughness(input, self).map(|map| self.store(map));
@@ -182,6 +194,7 @@ impl Images {
                 _ => {}
             }
         }
+        out.sheen_color = tint * sheen;
         if let Some(input) = alpha
             && let Some(mask) = image(input, true).and_then(|data| self.packed(data))
             && out.base_color_texture.as_ref().is_none_or(|image| *image == mask)

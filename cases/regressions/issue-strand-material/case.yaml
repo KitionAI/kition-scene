@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-strand-material
+feature: scene.particles.hair
+intent: >-
+  A strand material is still in use after reopening. Forced deletion clears its slot and undo restores the link.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/particles.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: particles, filter: strand_material_round_trips }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

@@ -262,6 +262,7 @@ pub fn read_scene(replica: &Replica, blobs: &dyn BlobSource, meshes: &mut MeshCa
         let own = object.id;
         for system in &mut object.particles {
             system.colliders.retain(|collider| *collider != own && ids.contains(collider));
+            system.material = system.material.filter(|id| scene.materials.iter().any(|material| material.id == *id));
             system.instance_object = system.instance_object.filter(|source| *source != own && ids.contains(source));
         }
     }

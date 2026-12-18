@@ -348,6 +348,11 @@ pub fn degrees(angles: Vec3) -> Vec3 {
 }
 
 impl Object {
+    /// An emitter may share a material with its strands or use independent slots.
+    pub fn uses_material(&self, id: Id) -> bool {
+        self.material == Some(id) || self.particles.iter().any(|system| system.material == Some(id))
+    }
+
     /// A new object at the origin.
     pub fn new(id: Id, name: impl Into<String>, data: ObjectData) -> Self {
         Self {
@@ -605,6 +610,11 @@ pub struct Material {
     pub base_color: [f32; 4],
     pub metallic: f32,
     pub roughness: f32,
+    /// Linear colour of the fibre layer, including its weight.
+    #[serde(default, with = "crate::stored_forms::rgb", skip_serializing_if = "black")]
+    pub sheen_color: Vec3,
+    #[serde(default = "half", skip_serializing_if = "is_half")]
+    pub sheen_roughness: f32,
     #[serde(default, with = "crate::stored_forms::rgb")]
     pub emission: Vec3,
     #[serde(default)]
@@ -616,6 +626,9 @@ pub struct Material {
     /// `roughness` and `metallic`, as glTF keeps them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metallic_roughness_texture: Option<String>,
+    /// Linear RGB specular level. A half-grey texel keeps the dielectric reflection set by IOR.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub specular_texture: Option<String>,
     /// A tangent-space normal map (linear; X right along U, Y up along V, Z out of the surface),
     /// as glTF and MikkTSpace bakers write them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -668,6 +681,14 @@ fn glass_ior() -> f32 {
     1.5
 }
 
+/// The Fresnel term at normal incidence in air.
+pub fn dielectric_reflectance(ior: f32) -> f32 {
+    if ior == 1.5 || !ior.is_finite() || ior < 1.0 {
+        return 0.04;
+    }
+    ((ior - 1.0) / (ior + 1.0)).powi(2)
+}
+
 fn is_glass_ior(value: &f32) -> bool {
     *value == 1.5
 }
@@ -676,11 +697,20 @@ fn half() -> f32 {
     0.5
 }
 
+fn black(color: &Vec3) -> bool {
+    *color == Vec3::ZERO
+}
+
 fn is_half(value: &f32) -> bool {
     *value == 0.5
 }
 
 impl Material {
+    /// Normal-incidence reflectance of the dielectric part of a surface in air.
+    pub fn reflectance(&self) -> f32 {
+        dielectric_reflectance(self.ior)
+    }
+
     /// How much of the surface is there at a point, from the base colour's alpha times the
     /// image's: 1 for opaque materials, 0 or 1 for clipped ones.
     pub fn coverage(&self, alpha: f32) -> f32 {
@@ -707,6 +737,7 @@ fn is_one(value: &f32) -> bool {
 pub enum TextureSlot {
     BaseColor,
     MetallicRoughness,
+    Specular,
     Normal,
 }
 
@@ -716,6 +747,7 @@ impl TextureSlot {
         match name {
             "baseColor" => Some(Self::BaseColor),
             "metallicRoughness" => Some(Self::MetallicRoughness),
+            "specular" => Some(Self::Specular),
             "normal" => Some(Self::Normal),
             _ => None,
         }
@@ -807,10 +839,13 @@ impl Material {
             base_color: [0.8, 0.8, 0.8, 1.0],
             metallic: 0.0,
             roughness: 0.5,
+            sheen_color: Vec3::ZERO,
+            sheen_roughness: 0.5,
             emission: Vec3::ZERO,
             emission_strength: 0.0,
             base_color_texture: None,
             metallic_roughness_texture: None,
+            specular_texture: None,
             normal_texture: None,
             normal_strength: 1.0,
             transmission: 0.0,
@@ -823,7 +858,7 @@ impl Material {
 
     /// The images the material uses, by hash.
     pub fn images(&self) -> impl Iterator<Item = &String> {
-        [&self.base_color_texture, &self.metallic_roughness_texture, &self.normal_texture].into_iter().flatten()
+        [&self.base_color_texture, &self.metallic_roughness_texture, &self.specular_texture, &self.normal_texture].into_iter().flatten()
     }
 
     /// The image hash in a slot.
@@ -831,6 +866,7 @@ impl Material {
         match slot {
             TextureSlot::BaseColor => self.base_color_texture.as_deref(),
             TextureSlot::MetallicRoughness => self.metallic_roughness_texture.as_deref(),
+            TextureSlot::Specular => self.specular_texture.as_deref(),
             TextureSlot::Normal => self.normal_texture.as_deref(),
         }
     }
@@ -840,6 +876,7 @@ impl Material {
         match slot {
             TextureSlot::BaseColor => self.base_color_texture = image,
             TextureSlot::MetallicRoughness => self.metallic_roughness_texture = image,
+            TextureSlot::Specular => self.specular_texture = image,
             TextureSlot::Normal => self.normal_texture = image,
         }
     }
@@ -1257,6 +1294,11 @@ impl Scene {
         self.material(id)?;
         self.materials.retain(|material| material.id != id);
         for object in &mut self.objects {
+            for system in &mut object.particles {
+                if system.material == Some(id) {
+                    system.material = None;
+                }
+            }
             if object.material == Some(id) {
                 object.material = None;
             }

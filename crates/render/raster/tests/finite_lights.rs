@@ -110,3 +110,35 @@ fn surface_reflectance_matches_the_dielectric_index() {
     assert!(highlight(1.) < peak * 0.001);
     assert!((highlight(2.) / peak - 25. / 9.).abs() < 0.01);
 }
+
+#[test]
+fn fibre_sheen_scatter_is_coloured_and_needs_light() {
+    let mut scene = Scene::empty();
+    let material = scene.add_material("Cloth");
+    let surface = scene.material_mut(material).unwrap();
+    surface.ior = 1.;
+    surface.base_color = [0., 0., 0., 1.];
+    let mut data = serde_json::to_value(&*surface).unwrap();
+    data["sheenColor"] = serde_json::json!({"rgbFloat":[0.2,0.1,0.]});
+    data["sheenRoughness"] = serde_json::json!(0.8);
+    *surface = serde_json::from_value(data).unwrap();
+    let target = scene.add_object("Cloth", ObjectData::Mesh(Primitive::Plane { size: 4. }.build().unwrap()));
+    scene.object_mut(target).unwrap().material = Some(material);
+    let camera = scene.add_object("Lens", ObjectData::Camera(Camera::default()));
+    scene.object_mut(camera).unwrap().location = Vec3::Z * 3.;
+    scene.camera = Some(camera);
+    scene.world.strength = 0.;
+    scene.render.width = 33;
+    scene.render.height = 33;
+    let light = scene.add_object("Light", ObjectData::Light(Light { radius: 0., power: 10., ..Light::new(LightKind::Point) }));
+    let mut sample = |position| {
+        scene.object_mut(light).unwrap().location = position;
+        let options = RenderOptions { samples: 1, shadows: false, ambient_occlusion: false };
+        render_camera_passes(&scene, &options, &mut MeshCache::new()).unwrap().pixel(16, 16).unwrap()
+    };
+    let behind = sample(-Vec3::Z);
+    let side = sample(Vec3::new(2., 0., 1.));
+    assert_eq!(behind[0], 0.);
+    assert!(side[0] > side[1] && side[1] > side[2]);
+    assert!((side[0] / side[1] - 2.).abs() < 1e-4);
+}

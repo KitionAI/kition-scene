@@ -285,7 +285,7 @@ tool id `thread:` + `$id`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
-| `anchor` | json | [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor) | On objects, `ids` (the `Object` records' ids; the pin follows the first object's origin); on the whole scene, `page` `scene`. `label` names the place; `comment.list` reads a thread on the whole scene stored without one as "The whole scene". |
+| `anchor` | json | [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor) | On objects, `ids` (the `Object` records' ids; the pin follows the first object's origin); on the whole scene, `page` `scene`. `label` names the place. |
 | `comments` | list | `Comment` |  |
 | `resolved` | boolean |  | optional |
 
@@ -331,7 +331,7 @@ tool id `material:` + `key`.
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
 | `animation` | list | `Channel` |  |
-| `data` | json | [`MaterialData`](#materialdata); members `metallic`, `roughness`, `transmission`, `alphaCutoff`, `ior`, `normalStrength`, `emissionStrength`, `shader` | A metallic-roughness surface. An image slot names an `Image` of the scene by the asset reference its `asset` holds (`kition-asset:<sha256>`). |
+| `data` | json | [`MaterialData`](#materialdata); members `metallic`, `roughness`, `sheenRoughness`, `transmission`, `alphaCutoff`, `ior`, `normalStrength`, `emissionStrength` and 1 more | A metallic-roughness surface. An image slot names an `Image` of the scene by the asset reference its `asset` holds (`kition-asset:<sha256>`). |
 | `key` | integer |  | optional, read-only, ≥ 1, ≤ 4294967295 |
 | `name` | string |  |  |
 
@@ -341,6 +341,7 @@ tool id `material:` + `key`.
 | --- | --- | --- | --- | --- |
 | `metallic` | number (≥ 0, ≤ 1) |  | required |  |
 | `roughness` | number (≥ 0, ≤ 1) |  | required |  |
+| `sheenRoughness` | number (≥ 0, ≤ 1) |  |  |  |
 | `transmission` | number (≥ 0, ≤ 1) |  |  |  |
 | `alphaCutoff` | number (≥ 0, ≤ 1) |  |  |  |
 | `ior` | number (≥ 1, ≤ 10) |  |  |  |
@@ -786,10 +787,13 @@ Value: one of `free`, `aligned`, `vector`, `auto`.
 | `baseColor` | [`Rgba`](#rgba) |  | required | The base colour, linear, with its alpha. |
 | `metallic` | number (≥ 0, ≤ 1) | fraction | required |  |
 | `roughness` | number (≥ 0, ≤ 1) | fraction | required |  |
+| `sheenColor` | [`Rgb`](#rgb) |  |  | Linear fibre colour including its weight. Black disables sheen. |
+| `sheenRoughness` | number (≥ 0, ≤ 1) | fraction | `0.5` | Roughness of the fibre layer. |
 | `emission` | [`Rgb`](#rgb) |  | required | The emitted colour, linear. |
 | `emissionStrength` | number (≥ 0) |  | required |  |
 | `baseColorTexture` | string |  |  | The base colour image (sRGB), multiplied by `baseColor`: an `Image` of the scene by its asset reference (`kition-asset:<sha256>`). |
 | `metallicRoughnessTexture` | string |  |  | Roughness in the green channel and metallic in the blue one, multiplying `roughness` and `metallic`: an `Image` of the scene by its asset reference. |
+| `specularTexture` | string |  |  | Linear RGB specular levels by image asset reference. Each channel scales dielectric reflectance from zero to twice its value at the material's index of refraction. |
 | `normalTexture` | string |  |  | A tangent-space normal map: an `Image` of the scene by its asset reference. |
 | `normalStrength` | number (≥ -10, ≤ 10) |  | `1` | How strongly the normal map bends the surface. |
 | `transmission` | number (≥ 0, ≤ 1) | fraction | `0` | How much light passes through the surface. |
@@ -1013,7 +1017,7 @@ A particle system without its name (the record's `name`). Velocities in metres p
 | `emitFrom` | one of `faces`, `verts`, `volume` |  | required |  |
 | `distribution` | one of `jittered`, `random` |  | required |  |
 | `normalVelocity` | number |  | required |  |
-| `objectVelocity` | [`Vector`](#vector) |  | required |  |
+| `objectVelocity` | [`Vector`](#vector) |  | required | Velocity in emitter space. A generated hair tip follows this velocity for four seconds of growth, scaled by its length group. |
 | `randomVelocity` | number |  | required |  |
 | `gravity` | number | fraction | required | How strongly the scene's gravity pulls. |
 | `drag` | number | fraction | required | The share of speed lost per second. |
@@ -1031,7 +1035,12 @@ A particle system without its name (the record's `name`). Velocities in metres p
 | `children` | one of `none`, `simple`, `interpolated` |  | required |  |
 | `childCount` | integer |  | required |  |
 | `childRadius` | number | metres | required |  |
+| `clump` | number | fraction | `0` | Fraction by which child tips gather toward their guide. |
+| `tipSpread` | number | metres | `0` | Maximum random displacement at a child tip. |
+| `tipShape` | number |  | `1` | Exponent of tip spread along the strand. |
 | `strandWidth` | number | metres | required |  |
+| `material` | integer |  |  | Strand material (Material.key). Omit to use the emitter material. |
+| `lengthGroup` | string |  |  | Vertex group scaling strand length at the root. |
 | `densityGroup` | string |  |  | The vertex group whose weights set how densely particles start. |
 | `dynamics` | object: `quality`, `mass`, `stiffness`, `damping`, `airDamping`, `pinStiffness`, `collision`, `collisionDistance` |  |  | Hair dynamics. |
 

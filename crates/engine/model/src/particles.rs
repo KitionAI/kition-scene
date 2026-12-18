@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use glam::{Mat3, Mat4, Quat, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 
 pub use kition_scene_particles::{
     Boids, Cache, Children, Distribution, EmitFrom, Field, GroomBrush, GroomDab, HairDynamics, Kind, Particle, ParticlePhysics, ParticleSystem,
@@ -26,32 +26,35 @@ pub fn any(scene: &Scene) -> bool {
 
 /// The object's surface after modifiers as triangles, in world space (`world`) or its own.
 pub fn surface(scene: &Scene, id: Id, world: bool) -> Option<Surface> {
+    weighted_surface(scene, id, world, None)
+}
+
+/// Read the density and length weights from the same evaluated mesh as the roots.
+pub fn system_surface(scene: &Scene, id: Id, system: &ParticleSystem, world: bool) -> Option<Surface> {
+    weighted_surface(scene, id, world, Some(system))
+}
+
+fn weighted_surface(scene: &Scene, id: Id, world: bool, system: Option<&ParticleSystem>) -> Option<Surface> {
     let object = scene.object(id).ok()?;
     let mesh = object.evaluated_mesh(scene)?;
     let matrix = if world { scene.world_matrix(id).ok()? } else { Mat4::IDENTITY };
     let normal_matrix = Mat3::from_mat4(matrix).inverse().transpose();
     let normals = mesh.vertex_normals().into_iter().map(|normal| (normal_matrix * normal).normalize_or_zero()).collect();
+    let group = |name: &str| mesh.groups.iter().find(|g| g.name == name);
+    // Missing density suppresses emission. Missing length leaves strands at full length.
+    let weights = system.and_then(|s| s.density_group.as_deref()).map_or_else(Vec::new, |name| {
+        let mut weights = group(name).map_or_else(Vec::new, |g| g.weights.clone());
+        weights.resize(mesh.positions.len(), 0.);
+        weights
+    });
+    let lengths = system.and_then(|s| s.length_group.as_deref()).and_then(group).map_or_else(Vec::new, |g| g.weights.clone());
     Some(Surface {
         positions: mesh.positions.iter().map(|point| matrix.transform_point3(*point)).collect(),
         normals,
         triangles: mesh.triangles().into_iter().map(|(triangle, _)| triangle).collect(),
-        weights: Vec::new(),
+        weights,
+        lengths,
     })
-}
-
-/// The surface system `system` of object `id` starts from: [`surface`] with the weights of the
-/// system's density group (when the mesh has it after modifiers).
-pub fn system_surface(scene: &Scene, id: Id, system: &ParticleSystem, world: bool) -> Option<Surface> {
-    let mut found = surface(scene, id, world)?;
-    if let Some(name) = &system.density_group {
-        let mesh = scene.object(id).ok()?.evaluated_mesh(scene)?;
-        // A group the mesh lacks weighs nothing: no particles.
-        found.weights = match mesh.groups.iter().find(|group| &group.name == name) {
-            Some(group) => (0..found.positions.len()).map(|index| group.weights.get(index).copied().unwrap_or(0.0)).collect(),
-            None => vec![0.0; found.positions.len()],
-        };
-    }
-    Some(found)
 }
 
 /// What system `system` of object `id` flies through: the emitter's world surface and axes, and
@@ -222,6 +225,8 @@ fn ribbon(mesh: &mut Mesh, strand: &[Vec3], width: f32, normal: Vec3, view: View
     for step in 0..count as u32 - 1 {
         let (a, b) = (base + step * 2, base + step * 2 + 1);
         mesh.faces.push(vec![a, a + 2, b + 2, b]);
+        let u = |n: u32| Vec2::new(n as f32 / (count - 1) as f32, 0.5);
+        mesh.uvs.push(vec![u(step), u(step + 1), u(step + 1), u(step)]);
     }
 }
 
@@ -266,7 +271,7 @@ fn system_mesh(scene: &Scene, object: &Object, index: usize, view: View, cache: 
                     starts.get(strand_index % starts.len().max(1)).map_or(Vec3::Z, |start| (normal_matrix * start.normal).normalize_or_zero());
                 ribbon(&mut mesh, &world, system.strand_width * scale, root_normal, view);
             }
-            Some((mesh, object.material))
+            Some((mesh, system.material.or(object.material)))
         }
     }
 }
@@ -311,6 +316,9 @@ pub fn validate(scene: &Scene) -> Result<()> {
         let mut names = BTreeSet::new();
         for system in &object.particles {
             system.check().map_err(|error| SceneError::InvalidFile(format!("{}'s particle system {}: {error}", object.name, system.name)))?;
+            if let Some(id) = system.material {
+                scene.material(id)?;
+            }
             let missing = |id: &Id| scene.object(*id).is_err() || *id == object.id;
             if system.colliders.iter().any(missing)
                 || system.instance_object.as_ref().is_some_and(missing)

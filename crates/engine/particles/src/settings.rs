@@ -241,6 +241,21 @@ pub struct ParticleSystem {
     /// How far simple children spread round their parent's root, metres.
     #[serde(default = "child_radius")]
     pub child_radius: f32,
+    /// How far a child gathers toward the nearest guide by its tip.
+    #[serde(default)]
+    pub clump: f32,
+    /// Maximum random displacement at a child tip, in metres.
+    #[serde(default)]
+    pub tip_spread: f32,
+    /// Exponent of the spread along a strand.
+    #[serde(default = "one")]
+    pub tip_shape: f32,
+    /// Strand material. Without an override the strands use the support mesh's material.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<Id>,
+    /// Vertex weights that scale the length at each hair root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_group: Option<String>,
     /// Hair: a strand's width at its root in metres (it tapers to nothing at the tip).
     #[serde(default = "strand_width")]
     pub strand_width: f32,
@@ -265,6 +280,9 @@ pub const MAX_SEGMENTS: u32 = 50;
 pub const MAX_CHILDREN: u32 = 100;
 
 impl ParticleSystem {
+    /// The duration over which initial velocities displace a generated strand's tip.
+    pub const HAIR_GROWTH_SECONDS: f32 = 4.;
+
     /// A system of `kind` with the defaults.
     pub fn new(name: impl Into<String>, kind: Kind) -> Self {
         Self {
@@ -299,6 +317,11 @@ impl ParticleSystem {
             children: Children::None,
             child_count: child_count(),
             child_radius: child_radius(),
+            clump: 0.,
+            tip_spread: 0.,
+            tip_shape: 1.,
+            material: None,
+            length_group: None,
             strand_width: strand_width(),
             density_group: None,
             dynamics: None,
@@ -329,6 +352,9 @@ impl ParticleSystem {
             ("rotationRandom", self.rotation_random),
             ("hairLength", self.hair_length),
             ("childRadius", self.child_radius),
+            ("clump", self.clump),
+            ("tipSpread", self.tip_spread),
+            ("tipShape", self.tip_shape),
             ("strandWidth", self.strand_width),
         ];
         if let Some((name, _)) = finite.iter().find(|(_, value)| !value.is_finite()) {
@@ -342,6 +368,9 @@ impl ParticleSystem {
         }
         if !(1..=MAX_SEGMENTS).contains(&self.segments) {
             return Err(format!("`segments` must be between 1 and {MAX_SEGMENTS}"));
+        }
+        if !(0.0..=1.).contains(&self.clump) || self.tip_spread < 0. || self.tip_shape <= 0. {
+            return Err("Hair needs clump in 0..1, nonnegative tipSpread and positive tipShape".into());
         }
         if self.child_count > MAX_CHILDREN {
             return Err(format!("`childCount` must be at most {MAX_CHILDREN}"));

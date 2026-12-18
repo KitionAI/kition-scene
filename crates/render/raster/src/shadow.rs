@@ -219,7 +219,8 @@ impl Face {
             let eye = self.view * *world;
             let positions = &prepared.mesh.positions;
             let soft = !self.tile_rows.is_empty();
-            let parts = if soft { prepared.shadow_parts() } else { &[] };
+            let ribbons = if soft { strips(prepared) } else { None };
+            let parts = if soft && ribbons.is_none() { prepared.shadow_parts() } else { &[] };
             let mut eyes = Vec::new();
             let depths = if prepared.closed || parts.iter().any(|part| part.closed) {
                 eyes = positions.iter().map(|point| eye.transform_point3(*point)).collect();
@@ -238,7 +239,12 @@ impl Face {
             // A closed texture can have different opacity on entry and exit.
             // Keep its two independent texture samples on the regular path.
             let textured = alpha.is_some_and(|a| a.cutoff.is_none() && a.texture.is_some());
-            if parts.is_empty() {
+            if let Some(ranges) = ribbons {
+                for (vertices, triangles) in ranges {
+                    let footprint = caster.clips.get(vertices).and_then(|clips| self.coverage.footprint(clips.iter(), self.size as usize));
+                    self.draw_part(&caster, false, footprint, triangles);
+                }
+            } else if parts.is_empty() {
                 let footprint =
                     if soft && !(prepared.closed && textured) { self.coverage.footprint(caster.clips.iter(), self.size as usize) } else { None };
                 self.draw_part(&caster, prepared.closed, footprint, 0..prepared.triangles.len());
@@ -613,6 +619,45 @@ impl ShadowMap {
             None => self.faces.first().and_then(|face| face.visibility(point, normal, to_light, self, phase)).unwrap_or(1.0),
         }
     }
+}
+
+/// Consecutive quad strips have two new vertices per step and four at
+/// the start of each strip. Recognising this layout lets large coats keep
+/// fractional coverage without building two vectors per strand.
+fn strips(mesh: &Prepared) -> Option<impl Iterator<Item = (std::ops::Range<usize>, std::ops::Range<usize>)> + '_> {
+    let faces = &mesh.mesh.faces;
+    if mesh.closed || faces.len() < 8192 || mesh.triangles.len() != 2 * faces.len() {
+        return None;
+    }
+    let mut end = 0;
+    for face in faces {
+        let &[a, b, c, d] = face.as_slice() else { return None };
+        let mut vertices = [a, b, c, d];
+        vertices.sort_unstable();
+        let [start, x, y, z] = vertices.map(|v| v as usize);
+        if z >= mesh.mesh.positions.len() || !(start == end || (end > 0 && start + 2 == end)) || [x, y, z] != [start + 1, start + 2, start + 3] {
+            return None;
+        }
+        end = z + 1;
+    }
+    let mut next = 0;
+    let mut first = 0;
+    Some(std::iter::from_fn(move || {
+        let start = first;
+        let mut end = start + 4;
+        let index = next;
+        faces.get(next)?;
+        next += 1;
+        while let Some(face) = faces.get(next) {
+            if face.iter().all(|v| *v as usize >= end) {
+                break;
+            }
+            end += 2;
+            next += 1;
+        }
+        first = end;
+        Some((start..end, 2 * index..2 * next))
+    }))
 }
 
 #[cfg(test)]

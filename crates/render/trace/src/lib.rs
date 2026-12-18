@@ -103,8 +103,10 @@ struct MaterialData {
     metallic: f32,
     roughness: f32,
     emission: Vec3,
+    sheen: kition_scene_shader::Sheen,
     base_texture: Option<Arc<Texture>>,
     metallic_roughness_texture: Option<Arc<Texture>>,
+    specular_texture: Option<Arc<Texture>>,
     normal_texture: Option<Arc<Texture>>,
     normal_strength: f32,
     alpha: f32,
@@ -131,8 +133,10 @@ impl MaterialData {
             metallic: 0.0,
             roughness: 0.5,
             emission: Vec3::ZERO,
+            sheen: Default::default(),
             base_texture: None,
             metallic_roughness_texture: None,
+            specular_texture: None,
             normal_texture: None,
             normal_strength: 1.0,
             alpha: 1.0,
@@ -945,8 +949,10 @@ fn compile(
                 metallic: material.metallic,
                 roughness: material.roughness,
                 emission: material.emission * material.emission_strength,
+                sheen: kition_scene_shader::Sheen::new(material),
                 base_texture: material.base_color_texture.as_ref().and_then(|hash| textures.get(scene, hash, true)),
                 metallic_roughness_texture: material.metallic_roughness_texture.as_ref().and_then(|hash| textures.get(scene, hash, false)),
+                specular_texture: material.specular_texture.as_ref().and_then(|hash| textures.get(scene, hash, false)),
                 normal_texture: material.normal_texture.as_ref().and_then(|hash| textures.get(scene, hash, false)),
                 normal_strength: material.normal_strength,
                 alpha: material.base_color[3],
@@ -1344,7 +1350,15 @@ fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direct
     let metallic = metallic.clamp(0.0, 1.0);
     let axes = brush.and_then(|b| b.axes(shading, Vec3::ZERO, roughness));
     let (wide, aspect) = axes.map_or((None, 1.0), |(t, a)| (Some(t), a));
-    let surface = Surface { base: base.clamp(Vec3::ZERO, Vec3::ONE), metallic, roughness: roughness.clamp(0.0, 1.0), aspect };
+    let mut reflectance = Vec3::splat(kition_scene_model::scene::dielectric_reflectance(ior));
+    if material.program.is_none()
+        && let Some(texture) = &material.specular_texture
+    {
+        let level = texture.sample(uv.unwrap_or_default(), 0.0).truncate();
+        reflectance = (reflectance * level * 2.0).min(Vec3::ONE);
+    }
+    let sheen = if material.program.is_some() { Default::default() } else { material.sheen };
+    let surface = Surface { sheen, reflectance, base: base.clamp(Vec3::ZERO, Vec3::ONE), metallic, roughness: roughness.clamp(0.0, 1.0), aspect };
     // Glass is the dielectric part's transmission, tinted by the base colour.
     let glass = Dielectric { eta: if entering { ior } else { 1.0 / ior }, roughness: surface.roughness, tint: surface.base };
     let share = (transmission * (1.0 - metallic)).clamp(0.0, 1.0);

@@ -151,7 +151,7 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
         }
     }
     for material in &scene.materials {
-        if !scene.objects.iter().any(|object| object.material == Some(material.id)) {
+        if !scene.objects.iter().any(|object| object.uses_material(material.id)) {
             notes.push(
                 Diagnostic::new("scene.unusedMaterial", Severity::Info, format!("Material {} is not used by any object", material.name))
                     .fix("material.delete", Some(json!({ "id": crate::agent::typed_as(crate::agent::Kind::Material, material.id) }))),

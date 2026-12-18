@@ -14,6 +14,7 @@ mod file;
 mod mesh;
 mod rig;
 mod shape;
+mod strands;
 mod surface;
 
 use std::collections::HashMap;
@@ -33,6 +34,8 @@ pub struct BlendScene {
     pub imported: Imported,
     /// Each object's modifiers (by index into `imported.objects`).
     pub modifiers: Vec<Vec<Modifier>>,
+    /// Hair systems with their own material slots.
+    pub coats: Vec<strands::Coat>,
     /// Hidden objects (by index into `imported.objects`).
     pub hidden: Vec<usize>,
     /// Modifiers whose operand is another imported object: (object, modifier, operand).
@@ -67,6 +70,7 @@ pub fn read(bytes: &[u8]) -> Result<BlendScene, SceneError> {
     let mut imported = Imported::default();
     let mut material_index: HashMap<usize, usize> = HashMap::new();
     let mut images = surface::Images::default();
+    let mut coats = strands::Coats::default();
     let mut additional = Vec::new();
     let mut modifiers = Vec::new();
     let mut booleans = Vec::new();
@@ -80,7 +84,7 @@ pub fn read(bytes: &[u8]) -> Result<BlendScene, SceneError> {
             (Some(1), Some(data)) => mesh::read(&file, &data).map_err(|error| invalid(format!("{name}: {error}")))?.into_iter(),
             _ => Vec::new().into_iter(),
         };
-        let (slot, data) = match parts.next() {
+        let (slot, mut data) = match parts.next() {
             Some((slot, mesh)) => (slot, ObjectData::Mesh(mesh)),
             None => (0, object_data(&file, &object).map_err(|error| invalid(format!("{name}: {error}")))?),
         };
@@ -93,6 +97,9 @@ pub fn read(bytes: &[u8]) -> Result<BlendScene, SceneError> {
             }))
         };
         let material = material_for(slot);
+        if let ObjectData::Mesh(mesh) = &mut data {
+            coats.read(object, index, mesh, &mut material_for)?;
+        }
         for (slot, part) in parts {
             if object_blocks.len() + additional.len() >= MAX_OBJECTS {
                 return Err(invalid("too many mesh parts"));
@@ -178,7 +185,7 @@ pub fn read(bytes: &[u8]) -> Result<BlendScene, SceneError> {
             }
         }
     }
-    Ok(BlendScene { imported, modifiers, hidden, booleans, camera, world, render })
+    Ok(BlendScene { imported, coats: coats.items, modifiers, hidden, booleans, camera, world, render })
 }
 
 /// The scene's frame rate (24 when the file has none).
@@ -201,7 +208,16 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
 /// has none. Returns the new top-level object ids.
 pub fn place(scene: &mut Scene, file: BlendScene) -> Result<Vec<Id>, SceneError> {
     let before = scene.objects.len();
+    let first_material = scene.materials.len();
     let top = kition_scene_exchange::place(scene, file.imported)?;
+    for coat in file.coats {
+        let mut system = coat.system;
+        system.material = coat.material.and_then(|slot| scene.materials.get(first_material.checked_add(slot)?)).map(|m| m.id);
+        if let Some(object) = scene.objects.get_mut(before.saturating_add(coat.object)) {
+            system.name = kition_scene_model::particles::unique_name(object, &system.name);
+            object.particles.push(system);
+        }
+    }
     if before == 0 {
         if let Some(world) = file.world {
             scene.world = world;

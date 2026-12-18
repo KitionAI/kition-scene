@@ -226,10 +226,13 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                 "baseColor": color(material.base_color),
                 "metallic": short(material.metallic),
                 "roughness": short(material.roughness),
+                "sheenColor": triple(material.sheen_color),
+                "sheenRoughness":short(material.sheen_roughness),
                 "emission": triple(material.emission),
                 "emissionStrength": short(material.emission_strength),
                 "baseColorTexture": crate::image_id_value(material.base_color_texture.as_deref()),
                 "metallicRoughnessTexture": crate::image_id_value(material.metallic_roughness_texture.as_deref()),
+                "specularTexture": crate::image_id_value(material.specular_texture.as_deref()),
                 "normalTexture": crate::image_id_value(material.normal_texture.as_deref()),
                 "normalStrength": material.normal_strength,
                 "transmission": short(material.transmission),
@@ -241,7 +244,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                 },
                 "alphaCutoff": short(material.alpha_cutoff),
                 "shader": material.shader,
-                "users": scene.objects.iter().filter(|object| object.material == Some(material.id)).count(),
+                "users": scene.objects.iter().filter(|object| object.uses_material(material.id)).count(),
             }))
         })
         .collect();

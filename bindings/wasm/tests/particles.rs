@@ -210,3 +210,23 @@ fn particles_show_in_pictures_and_exports_and_select_their_emitter() {
     let png = doc.render_png(1).unwrap();
     assert!(png.len() > 100);
 }
+
+#[test]
+fn strand_material_round_trips_and_counts_as_in_use() {
+    let mut doc = plane();
+    let slot = run(&mut doc, "material.new", json!({"name":"Velvet","assign":false,"sheenColor":[0.2,0.1,0.0],"sheenRoughness":0.7}));
+    let added = run(&mut doc, "particle.add", json!({"kind":"hair","material":"Velvet","count":4,"lengthGroup":"Short"}));
+    assert_eq!(added["material"], slot["material"]);
+    let mut doc = reopen(&mut doc);
+    let particles = &doc.inspect().unwrap()["particles"][0];
+    assert_eq!(particles["material"], slot["material"]);
+    assert_eq!(particles["lengthGroup"], "Short");
+    let material = doc.scene().materials.iter().find(|m| m.name == "Velvet").unwrap();
+    assert_eq!(material.sheen_color.to_array(), [0.2, 0.1, 0.]);
+    assert_eq!(material.sheen_roughness, 0.7);
+    assert!(doc.execute("material.delete", json!({"material":"Velvet"})).is_err());
+    run(&mut doc, "material.delete", json!({"material":"Velvet","force":true}));
+    assert!(doc.inspect().unwrap()["particles"][0]["material"].is_null());
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(doc.inspect().unwrap()["particles"][0]["material"], slot["material"]);
+}

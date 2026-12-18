@@ -4,6 +4,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+## 0.2.5
+
+- Changes since 0.2.4.
+
 ## 0.2.4
 
 - Changes since 0.2.3.

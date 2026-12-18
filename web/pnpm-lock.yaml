@@ -11,11 +11,11 @@ importers:
   .:
     dependencies:
       '@kition/sdk':
-        specifier: 0.2.6
-        version: 0.2.6(@kition/tessera@0.2.3(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.2.7
+        version: 0.2.7(@kition/tessera@0.2.4(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@kition/tessera':
-        specifier: 0.2.3
-        version: 0.2.3(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.2.4
+        version: 0.2.4(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -59,8 +59,8 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@kition/sdk@0.2.6':
-    resolution: {integrity: sha512-3amed/7LeqHzee/FvoLJTZvPWkDtBcaNiJb+Qxl6AZRbgDW0xMvIfH8K4z0P55SPVkQ+qMRZDCFjouKRMHmCuA==}
+  '@kition/sdk@0.2.7':
+    resolution: {integrity: sha512-OvGKvnOLq+uwuMA2nh+D61fZd3/edPmUK+xTdYnMlc8KxskSzVhEUMCSlDqLK/5XXL3QyxA70YfOqnxZgwTCiQ==}
     hasBin: true
     peerDependencies:
       '@kition/tessera': ^0.2.0
@@ -74,8 +74,8 @@ packages:
       react-dom:
         optional: true
 
-  '@kition/tessera@0.2.3':
-    resolution: {integrity: sha512-X6/F+IzefZmFv3gowZ0fHkcVLXrkDfZFrGKVfnR7AkNo1usTspgjCFc76jHahqcjM8017axTLx3tXcC43I0fnA==}
+  '@kition/tessera@0.2.4':
+    resolution: {integrity: sha512-fi2058gOFsm/+JfdeKqMRYirGJbYQ/wk0wfK2frH+cULrWkDDGNPA/jz6iWb2Ri1kVQYb1phmVvpUCRRF4ymVQ==}
     peerDependencies:
       react: '>=19'
       react-dom: '>=19'
@@ -1380,13 +1380,13 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@kition/sdk@0.2.6(@kition/tessera@0.2.3(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@kition/sdk@0.2.7(@kition/tessera@0.2.4(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     optionalDependencies:
-      '@kition/tessera': 0.2.3(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@kition/tessera': 0.2.4(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@kition/tessera@0.2.3(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@kition/tessera@0.2.4(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       cmdk: 1.1.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       radix-ui: 1.4.3(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

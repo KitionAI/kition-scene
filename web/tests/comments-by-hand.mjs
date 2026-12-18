@@ -265,7 +265,9 @@ async function pressObject(recordId, name) {
 /** Gives the keyboard to the editor, as a click on its empty top bar would. */
 const focusEditor = () => kit.locator('.kui-app').first().focus()
 async function openScene(role) {
-  const query = new URLSearchParams({ locale: 'en-US', ...(role ? { role } : {}) })
+  // `replica=1`: the development host keeps each document's replica, as a real host does; a
+  // commenter's comments live there alone (a read-only document's file is never written).
+  const query = new URLSearchParams({ locale: 'en-US', replica: '1', ...(role ? { role } : {}) })
   if (page.url().startsWith(origin)) {
     await page.evaluate(async (search) => {
       history.replaceState(null, '', `${location.pathname}?${search}`)
@@ -290,6 +292,8 @@ let cube = null
 /** The cube as `comment.list` names it to an agent (`object:<n>`), which reads the threads here. */
 let cubeTyped = null
 let posted = null
+/** The thread the commenter of step 7 posted. */
+let commenters = null
 
 try {
   await openScene(null)
@@ -469,6 +473,7 @@ try {
     await send('A commenter asks for a darker cube.')
     check(await until(async () => (await threads()).length === before + 1), 'the comment was not posted')
     const mine = (await threads()).find((t) => t.comments[0]?.body === 'A commenter asks for a darker cube.')
+    commenters = mine ?? null
     await showPanel(false)
     check(mine && JSON.stringify(mine.anchor.ids) === JSON.stringify([cubeTyped]), `the thread is not on the cube: ${JSON.stringify(mine?.anchor)}`)
     check(await until(async () => hasPin(mine.id), 30), "the commenter's thread has no pin")
@@ -489,6 +494,10 @@ try {
     const back = (await threads()).filter((t) => keptIds.has(t.id)).map(({ id, anchor, resolved, orphaned }) => ({ id, anchor, resolved, orphaned: orphaned === true }))
     check(JSON.stringify(back) === JSON.stringify(kept), `the threads differ after reopening: ${JSON.stringify(back)} != ${JSON.stringify(kept)}`)
     if (posted) check(await until(async () => pinOnCorner(posted.id, cube), 30), "the pin is not at the cube's corner after reopening")
+    if (commenters) {
+      const theirs = (await threads()).find((t) => t.id === commenters.id)
+      check(theirs?.comments[0]?.body === 'A commenter asks for a darker cube.', "the commenter's thread is lost after reopening")
+    }
   })
 
   await step('9-entries', ['H3', 'H1'], 'Start New Comment from the panel, the shortcut, the menus on the cube and on empty space, and in edit mode', async () => {

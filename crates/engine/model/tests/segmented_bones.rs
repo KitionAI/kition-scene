@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 use kition_scene_model::glam::Vec3;
 use kition_scene_model::{Armature, Bone, Mesh, ObjectData, Scene, VertexGroup, armature};
 

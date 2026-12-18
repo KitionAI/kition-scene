@@ -39,7 +39,7 @@ fn hair_root_uv_matches_the_visible_face_across_a_seam_and_stays_attached() {
             let still = ribbons(&scene);
             assert_eq!(still.uvs.len(), if show { 96 } else { 72 });
             let mut islands = [false; 2];
-            for (i, pair) in still.uvs.chunks_exact(2).enumerate() {
+            for (i, pair) in still.uvs.as_chunks::<2>().0.iter().enumerate() {
                 let root = (still.positions[6 * i] + still.positions[6 * i + 1]) * 0.5;
                 let side = usize::from(root.x + root.y > 1.);
                 islands[side] = true;
@@ -62,7 +62,7 @@ fn hair_root_uv_keeps_simple_children_with_their_guide_and_defaults_to_a_ramp() 
     scene.objects[0].particles[0].show_parents = false;
     let hidden = ribbons(&scene);
     assert_eq!(hidden.uvs.len(), 72);
-    for (n, faces) in hidden.uvs.chunks_exact(6).enumerate() {
+    for (n, faces) in hidden.uvs.as_chunks::<6>().0.iter().enumerate() {
         assert!(faces.iter().flatten().all(|uv| *uv == all.uvs[n * 2][0]));
     }
     scene.objects[0].particles[0].use_emitter_uv = false;

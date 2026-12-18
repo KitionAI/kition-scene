@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 use kition_scene_model::glam::{Quat, Vec3};
 use kition_scene_model::particles::{self, Children, Kind, ParticleSystem};
 use kition_scene_model::{Mesh, ObjectData, Scene, ShapeKey};

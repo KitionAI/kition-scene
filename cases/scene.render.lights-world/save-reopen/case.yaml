@@ -1,0 +1,18 @@
+format: 1
+id: scene.render.lights-world/save-reopen
+feature: scene.render.lights-world
+intent: >-
+  Light settings (kind, colour, power, size, spot angle), the world's colour, strength, image and rotation are the same after
+  the scene is saved to .kscene and opened again, and the reopened scene renders the same animation frames.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: lights_and_the_world_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

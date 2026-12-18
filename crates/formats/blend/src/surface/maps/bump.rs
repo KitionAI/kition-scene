@@ -117,7 +117,7 @@ fn half_size(rgba: &[u8], width: usize) -> Vec<u8> {
     let mut result = Vec::with_capacity(rgba.len() / 4);
     for rows in rgba.chunks_exact(width * 8) {
         let (top, bottom) = rows.split_at(width * 4);
-        for (a, b) in top.chunks_exact(8).zip(bottom.chunks_exact(8)) {
+        for (a, b) in top.as_chunks::<8>().0.iter().zip(bottom.as_chunks::<8>().0) {
             let (l, r) = a.split_at(4);
             let (s, t) = b.split_at(4);
             for (((p, q), u), v) in l.iter().zip(r).zip(s).zip(t) {

@@ -1575,28 +1575,36 @@ impl Lights {
                 continue;
             }
             let (to_light, irradiance, distance_squared) = light.incident(fragment.position);
-            let lambert = normal.dot(to_light).max(0.0);
+            let cosine = normal.dot(to_light).max(0.);
+            let lambert = if metallic < 1. { light.emitter.diffuse(normal, to_light, distance_squared) } else { 0. };
             let mut direct = if fibre == Vec3::ZERO {
                 Vec3::ZERO
             } else {
-                light
-                    .fibre_response(point.sheen, normal, to_eye, to_light, distance_squared)
-                    .lerp(broad * unperturbed.dot(to_light).max(0.), point.scatter)
+                let response = light.fibre_response(point.sheen, normal, to_eye, to_light, distance_squared);
+                if point.scatter > 0. {
+                    let soft = light.emitter.diffuse(unperturbed, to_light, distance_squared);
+                    response.lerp(broad * soft, point.scatter)
+                } else {
+                    response
+                }
             };
-            if lambert > 0. {
+            if lambert > 0. || cosine > 0. {
+                // The gloss models already integrate the lamp's spread. Only
+                // the diffuse term uses the projected area of the panel.
                 let reflected = if axes.is_none() && metallic < 1. {
                     let specular = light.emitter.dielectric(normal, to_eye, to_light, distance_squared, roughness);
-                    let dielectric = (Vec3::ONE - point.reflectance) * base + point.reflectance * specular;
+                    let dielectric = (Vec3::ONE - point.reflectance) * base * lambert + point.reflectance * (specular * cosine);
                     if metallic == 0. {
                         dielectric
                     } else {
                         let gloss = light.emitter.gloss(normal, to_light + to_eye, distance_squared, shininess, None);
-                        dielectric.lerp(base * gloss, metallic)
+                        dielectric.lerp(base * (gloss * cosine), metallic)
                     }
                 } else {
-                    diffuse_color + specular_color * light.emitter.gloss(normal, to_light + to_eye, distance_squared, shininess, axes)
+                    diffuse_color * lambert
+                        + specular_color * (light.emitter.gloss(normal, to_light + to_eye, distance_squared, shininess, axes) * cosine)
                 };
-                direct += reflected * through * lambert;
+                direct += reflected * through;
             }
             if direct != Vec3::ZERO {
                 terms.lights.push((index, direct * irradiance, to_light));

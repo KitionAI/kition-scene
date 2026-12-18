@@ -1,6 +1,6 @@
 format: 1
 kit: scene
-updated: "2026-12-17"
+updated: "2026-12-18"
 gate_budget_s: 600
 protected:
   - crates/engine/physics/tests/fixtures/effector-weights-reference.json
@@ -494,7 +494,7 @@ features:
     commands: [light.add, light.set, object.transform, render.image, file.export]
     paths: [crates/render/raster/src/emitter.rs, crates/render/raster/src/shadow.rs, crates/render/raster/src/shadow/clip.rs, crates/render/raster/src/shadow/coverage.rs, crates/render/raster/src/shadow/penumbra.rs, crates/render/raster/src/lib.rs, bindings/wasm/src/agent.rs, bindings/wasm/src/commands.rs]
     gap: The specular lobe approximates the projected emitter. Camera shadows project the rectangular emitter with a first-order approximation and limit filter reach to 16–64 map texels according to face resolution.
-    cases: [regressions/issue-fast-light-footprint, scene.render.finite-lights/penumbra, regressions/issue-cube-shadow-seam, regressions/issue-light-plane, regressions/issue-wide-shadow, regressions/issue-sun-step, regressions/issue-filament-shadow, regressions/issue-subtexel-shadow, regressions/issue-wire-islands, regressions/issue-area-light-power, regressions/issue-layered-shadow, regressions/issue-surface-reflectance, regressions/issue-specular-mask, regressions/issue-fibre-sheen, regressions/issue-dense-ribbons, regressions/issue-area-shadow, regressions/issue-shadow-phases, regressions/issue-area-filter-width, regressions/issue-shadow-layers, regressions/issue-shadow-crossings, regressions/issue-hair-shadow-direction, regressions/issue-strand-section, regressions/issue-diffuse-fibre, regressions/issue-area-sheen, regressions/issue-dielectric-lobe, regressions/issue-normal-variance]
+    cases: [regressions/issue-fast-light-footprint, scene.render.finite-lights/penumbra, regressions/issue-cube-shadow-seam, regressions/issue-light-plane, regressions/issue-wide-shadow, regressions/issue-sun-step, regressions/issue-filament-shadow, regressions/issue-subtexel-shadow, regressions/issue-wire-islands, regressions/issue-area-light-power, regressions/issue-layered-shadow, regressions/issue-surface-reflectance, regressions/issue-specular-mask, regressions/issue-fibre-sheen, regressions/issue-dense-ribbons, regressions/issue-area-shadow, regressions/issue-shadow-phases, regressions/issue-area-filter-width, regressions/issue-shadow-layers, regressions/issue-shadow-crossings, regressions/issue-hair-shadow-direction, regressions/issue-strand-section, regressions/issue-diffuse-fibre, regressions/issue-area-sheen, regressions/issue-panel-horizon, regressions/issue-dielectric-lobe, regressions/issue-normal-variance]
     since: "2026-12-13"
   - id: scene.render.lights-world
     title: "Lights, cameras, world and render settings"
@@ -620,7 +620,7 @@ features:
     paths: [bindings/wasm/src/commands_rig.rs, bindings/wasm/src/commands_constraints.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-bone-set-named-armature, regressions/issue-apply-constraint-once]
+    cases: [regressions/issue-bone-set-named-armature, regressions/issue-segmented-bones, regressions/issue-joint-ease, regressions/issue-bone-twist, regressions/issue-pose-shear, regressions/issue-apply-constraint-once]
     since: "2026-11-17"
   - id: scene.sculpt.paint
     title: "Sculpting, multiresolution and weight painting"
@@ -642,7 +642,7 @@ features:
     paths: [bindings/wasm/src/commands_particles.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-removed-index, regressions/issue-strand-material, regressions/issue-strand-alignment, regressions/issue-child-clump, regressions/issue-strand-profile, regressions/issue-clump-noise, regressions/issue-child-length, regressions/issue-strand-bending]
+    cases: [regressions/issue-removed-index, regressions/issue-strand-material, regressions/issue-strand-alignment, regressions/issue-child-clump, regressions/issue-strand-profile, regressions/issue-clump-noise, regressions/issue-child-length, regressions/issue-strand-bending, regressions/issue-coat-binding]
     since: "2026-11-17"
   - id: scene.collab.presence
     title: "Presence of other people in the scene"

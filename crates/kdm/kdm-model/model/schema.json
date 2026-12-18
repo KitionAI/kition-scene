@@ -1405,9 +1405,17 @@
           "members": {
             "location": { "type": "Vector", "description": "Metres." },
             "rotation": { "type": "Vector", "unit": "deg", "description": "XYZ Euler angles." },
+            "shearXy": { "kind": "number", "default": 0, "description": "Shear along X per unit of scaled Y before rotation." },
+            "shearXz": { "kind": "number", "default": 0, "description": "Shear along X per unit of scaled Z before rotation." },
+            "shearYz": { "kind": "number", "default": 0, "description": "Shear along Y per unit of scaled Z before rotation." },
             "scale": { "type": "Vector" }
           }
         },
+        "segments": { "kind": "integer", "default": 1, "minimum": 1, "maximum": 32, "description": "Number of deformation segments along the bone." },
+        "headHandle": { "kind": "string", "optional": true, "description": "Bone controlling the tangent at the head." },
+        "tailHandle": { "kind": "string", "optional": true, "description": "Bone controlling the tangent and twist at the tail." },
+        "headEase": { "kind": "number", "default": 1, "minimum": 0, "maximum": 5, "description": "Relative curve handle length at the bone head." },
+        "tailEase": { "kind": "number", "default": 1, "minimum": 0, "maximum": 5, "description": "Relative curve handle length at the bone tail." },
         "headRadius": { "kind": "number", "unit": "m", "default": 0.1 },
         "tailRadius": { "kind": "number", "unit": "m", "default": 0.05 },
         "envelopeDistance": { "kind": "number", "unit": "m", "default": 0.25 },

@@ -318,3 +318,52 @@ fn diffuse_fibre_albedo_integrates_over_projected_directions() {
         assert!(diffuse.min_element() > 0. && diffuse.x > diffuse.y && diffuse.y > diffuse.z);
     }
 }
+
+fn side_panel(height: f32, rotation: f32, width: f32) -> f32 {
+    let mut scene = Scene::empty();
+    let id = scene.add_material("Chalk");
+    let m = scene.material_mut(id).unwrap();
+    m.ior = 1.;
+    m.base_color = [1.; 4];
+    let target = scene.add_object("Receiver", ObjectData::Mesh(Primitive::Plane { size: 2. }.build().unwrap()));
+    scene.object_mut(target).unwrap().material = Some(id);
+    let power = 4. * std::f32::consts::PI.powi(2);
+    let source = scene.add_object("Panel", ObjectData::Light(Light { radius: 1., power, ..Light::new(LightKind::Area) }));
+    let lamp = scene.object_mut(source).unwrap();
+    lamp.location = Vec3::new(2., 0., height);
+    lamp.rotation.y = rotation;
+    lamp.scale.x = width;
+    let camera = scene.add_object("Eye", ObjectData::Camera(Camera::default()));
+    scene.object_mut(camera).unwrap().location = Vec3::Z * 3.;
+    scene.camera = Some(camera);
+    scene.world.strength = 0.;
+    scene.render.width = 17;
+    scene.render.height = 17;
+    let options = RenderOptions { samples: 1, shadows: false, ambient_occlusion: false };
+    render_camera_passes(&scene, &options, &mut MeshCache::new()).unwrap().pixel(8, 8).unwrap()[0]
+}
+
+// Independent midpoint integration of the two projected cosines divided by distance squared.
+fn diffuse_reference(height: f32, width: f32) -> f32 {
+    const N: usize = 128;
+    let mut sum = 0_f64;
+    for i in 0..N {
+        let z = f64::from(height) + f64::from(width) * ((i as f64 + 0.5) / N as f64 - 0.5);
+        for j in 0..N {
+            let y = (j as f64 + 0.5) / N as f64 - 0.5;
+            sum += 8. * z.max(0.) / (4. + z * z + y * y).powi(2);
+        }
+    }
+    (sum / (N * N) as f64) as f32
+}
+
+#[test]
+fn panel_horizon_matches_visible_projected_area() {
+    for (height, width) in [(-0.75, 2.), (-0.25, 2.), (0., 2.), (0.25, 2.), (1.5, 2.), (0., 0.5)] {
+        let expected = diffuse_reference(height, width);
+        let measured = side_panel(height, 90., width);
+        assert!((measured - expected).abs() < 0.0001, "centre {height}, width {width}: {measured} vs {expected}");
+    }
+    assert_eq!(side_panel(-1.1, 90., 2.), 0.);
+    assert_eq!(side_panel(0., -90., 2.), 0.);
+}

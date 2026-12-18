@@ -610,3 +610,18 @@ fn strand_profile_and_pixel_filter_are_read_from_the_file() {
     assert_eq!((system.child_length_factor, system.child_length_threshold), (0.75, 0.5));
     assert_eq!((system.strand_roughness, system.roughness_scale, system.clump_shape), (0.125, 0.25, -0.25));
 }
+
+#[test]
+fn pose_shear_retains_the_full_local_basis() {
+    let mut bytes = bound_quad();
+    let original = [fixed("Joint", 16), floats(&[1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 2., 1.])].concat();
+    let at = bytes.windows(original.len()).position(|v| v == original).unwrap() + 16;
+    let transform = [1., 0., 0., 0., 0.5, 2., 0., 0., -0.5, 0.75, 1., 0., 0., 0., 2., 1.];
+    bytes[at..at + 64].copy_from_slice(&floats(&transform));
+    let mut scene = Scene::empty();
+    kition_scene_blend::place(&mut scene, kition_scene_blend::read(&bytes).unwrap()).unwrap();
+    let ObjectData::Armature(rig) = &scene.object_named("Rig").unwrap().data else { panic!("missing rig") };
+    for (a, b) in rig.pose_matrices()["Joint"].to_cols_array().into_iter().zip(transform) {
+        assert!((a - b).abs() < 1e-5);
+    }
+}

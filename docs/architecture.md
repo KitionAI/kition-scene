@@ -33,6 +33,26 @@ tests); the feature comparison with a desktop modeller is in `docs/parity/`.
   edge ring, merge at centre, delete vertices or faces, fill, flip, recalculate outside,
   translate and scale; selection is a vertex set (a face is selected when all its corners are).
 
+- **Armature deformation.** A bone uses one rigid section by default. `bone.set`
+  sets `segments` from 1 to 32, with `headEase` and `tailEase` controlling the two
+  lengths of the cubic handles. An explicit `headHandle` or `tailHandle` names
+  another bone in the same rig. An empty string restores automatic selection.
+  A connected parent and a single connected child provide the automatic
+  tangents. The end control also supplies the twist. The mesh follows the
+  interpolated section transforms, including in preserve-volume mode.
+  The pose applies scale, then the three local shears, then rotation and
+  translation. For example, `pose.set` with `shearXy` adds that multiple of
+  scaled Y to X. A saved pose can cancel shear from a scaled ancestor.
+- **Generated hair on a deforming mesh.** Face samples, guide selection and
+  the random bends use the rest mesh for shape keys and armature modifiers.
+  The same barycentric coordinates place each root in every frame. An
+  orthonormal surface frame carries the strand without stretching its length.
+  Edited or simulated hair and topology-changing stacks use the evaluated
+  surface as before.
+- **Area lighting.** The fast camera clips a rectangular lamp against the
+  receiving hemisphere and integrates projected solid angle for diffuse
+  lighting. It uses quadrature for small or nearly edge-on panels.
+
 ## 3. File
 
 `.kscene` is the Kition document file of kition-sdk's `KitModel` (M25 to M27), read and written by

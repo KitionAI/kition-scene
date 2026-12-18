@@ -2,7 +2,10 @@
 //! strands round or between them, and the grooming brushes of Particle Edit mode. Strands are
 //! points root first, in the emitter object's own space.
 
+mod binding;
 mod roots;
+
+pub use binding::bound_strands;
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};

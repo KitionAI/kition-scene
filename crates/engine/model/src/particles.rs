@@ -123,9 +123,31 @@ pub fn particles(scene: &Scene, id: Id, index: usize, cache: &mut Cache) -> Arc<
 /// in the object's own space: its parents as the shown physics bake moves them when it does (hair
 /// dynamics), else as groomed or grown, then the children, which follow the parents either way.
 pub fn shown_strands(scene: &Scene, id: Id, index: usize, system: &ParticleSystem, local: &Surface) -> Vec<Strand> {
+    let bake = scene.simulated_hair(id, index);
+    // Bind procedural face hair when vertex identities survive evaluation.
+    // Authored and simulated points already live in the posed object space.
+    if system.emit_from == EmitFrom::Faces
+        && system.dynamics.is_none()
+        && bake.is_none()
+        && system.groomed.is_empty()
+        && let Ok(object) = scene.object(id)
+        && let Some(mesh) = object.mesh()
+        && mesh.positions.len() == local.positions.len()
+        && mesh.positions != local.positions
+        && object.modifiers.iter().filter(|m| m.enabled).all(|m| matches!(m.kind, crate::modifiers::ModifierKind::Armature { .. }))
+    {
+        let rest = Surface {
+            positions: mesh.positions.clone(),
+            normals: mesh.vertex_normals(),
+            triangles: mesh.triangles().into_iter().map(|(vertices, _)| vertices).collect(),
+            weights: local.weights.clone(),
+            lengths: local.lengths.clone(),
+        };
+        return hair::bound_strands(system, &rest, local);
+    }
     let starts = hair::roots(system, local);
     let rest = hair::parents(system, local);
-    let parents = match scene.simulated_hair(id, index) {
+    let parents = match bake {
         Some(baked) if baked.len() == rest.len() && baked.iter().zip(&rest).all(|(moved, still)| moved.len() == still.len()) => baked,
         _ => rest,
     };

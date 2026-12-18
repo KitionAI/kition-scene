@@ -130,6 +130,11 @@ static SPECS: &[Spec] = &[
             ("parent", s::string("The parent bone; an empty string clears it")),
             ("connected", s::boolean("The head sits on the parent's tail")),
             ("deform", s::boolean("The bone deforms meshes")),
+            ("segments", s::integer("Deformation segments, 1 to 32. Connected bones bend smoothly above 1.")),
+            ("headHandle", s::string("Bone controlling the head tangent, empty for the connected parent")),
+            ("tailHandle", s::string("Bone controlling the tail tangent and twist, empty for the connected child")),
+            ("headEase", s::number("Relative curve handle length at the head, 0 to 5 (default 1)")),
+            ("tailEase", s::number("Relative curve handle length at the tail, 0 to 5 (default 1)")),
             ("headRadius", s::quantity("Envelope: the radius at the head, metres (0.1)", "m")),
             ("tailRadius", s::quantity("Envelope: the radius at the tail, metres (0.05)", "m")),
             ("envelopeDistance", s::quantity("Envelope: how far past the radii it fades out, metres (0.25)", "m")),
@@ -156,6 +161,9 @@ static SPECS: &[Spec] = &[
             ("location", s::vec3_quantity("Location in the bone's rest space, metres", "m")),
             ("rotation", s::vec3_quantity("Rotation in degrees, XYZ Euler, in the bone's rest space", "deg")),
             ("scale", s::vec3("Scale")),
+            ("shearXy", s::number("Shear along X per unit of scaled Y before rotation")),
+            ("shearXz", s::number("Shear along X per unit of scaled Z before rotation")),
+            ("shearYz", s::number("Shear along Y per unit of scaled Z before rotation")),
         ])
     }),
     spec("pose.clear", "Clear Pose", POSE, None, true, Needs::PoseSelection, || {
@@ -706,6 +714,15 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             let parent = params::string(params, "parent")?.map(str::to_string);
             let connected = params::boolean(params, "connected")?;
             let deform = params::boolean(params, "deform")?;
+            let segments = params::integer(params, "segments")?;
+            if segments.is_some_and(|n| !(1..=armature::MAX_SEGMENTS).contains(&n)) {
+                return Err(bad(format!("segments must be from 1 to {}", armature::MAX_SEGMENTS)));
+            }
+            let head_ease = params::number(params, "headEase")?;
+            let tail_ease = params::number(params, "tailEase")?;
+            if [head_ease, tail_ease].into_iter().flatten().any(|v| !(0.0..=armature::MAX_EASE).contains(&v)) {
+                return Err(bad(format!("headEase and tailEase must be from 0 to {}", armature::MAX_EASE)));
+            }
             let envelope = [
                 params::number(params, "headRadius")?,
                 params::number(params, "tailRadius")?,
@@ -740,6 +757,18 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             {
                 return Err(bad(format!("no bone named {parent}")));
             }
+            let handle = |key| -> Result<Option<Option<String>>, String> {
+                let Some(name) = params::string(params, key)? else { return Ok(None) };
+                if name.is_empty() {
+                    return Ok(Some(None));
+                }
+                if name == bone_name || armature.bone(name).is_none() {
+                    return Err(bad(format!("{key} must name a different bone in this armature")));
+                }
+                Ok(Some(Some(name.into())))
+            };
+            let head_handle = handle("headHandle")?;
+            let tail_handle = handle("tailHandle")?;
             let mut renamed = bone_name.clone();
             if let Some(name) = new_name
                 && name != bone_name
@@ -772,6 +801,15 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             if let Some(deform) = deform {
                 bone.deform = deform;
             }
+            bone.segments = segments.unwrap_or(bone.segments);
+            if let Some(name) = head_handle {
+                bone.head_handle = name;
+            }
+            if let Some(name) = tail_handle {
+                bone.tail_handle = name;
+            }
+            bone.head_ease = head_ease.unwrap_or(bone.head_ease);
+            bone.tail_ease = tail_ease.unwrap_or(bone.tail_ease);
             let [head_radius, tail_radius, distance, weight] = envelope;
             bone.head_radius = head_radius.unwrap_or(bone.head_radius);
             bone.tail_radius = tail_radius.unwrap_or(bone.tail_radius);
@@ -812,9 +850,15 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             let location = params::vec3(params, "location")?;
             let rotation = params::vec3(params, "rotation")?;
             let scale = params::vec3(params, "scale")?;
+            let shear_xy = params::number(params, "shearXy")?;
+            let shear_xz = params::number(params, "shearXz")?;
+            let shear_yz = params::number(params, "shearYz")?;
             let armature = armature_mut(&mut doc.scene, rig).ok_or("not-found: the armature")?;
             for name in &bones {
                 let bone = armature.bone_mut(name).ok_or("not-found: the bone")?;
+                bone.pose.shear_xy = shear_xy.unwrap_or(bone.pose.shear_xy);
+                bone.pose.shear_xz = shear_xz.unwrap_or(bone.pose.shear_xz);
+                bone.pose.shear_yz = shear_yz.unwrap_or(bone.pose.shear_yz);
                 if let Some(location) = location {
                     bone.pose.location = location;
                 }
@@ -1197,13 +1241,14 @@ fn duplicate_bones(doc: &mut SceneDocument) -> Result<Value, String> {
         armature.bones.push(Bone { name: new_name.clone(), ..bone });
         renames.push((name.clone(), new_name));
     }
-    // Copies keep their parents among the copies.
+    // Keep the copied hierarchy and its curve controls together.
     for bone in &mut armature.bones {
-        if renames.iter().any(|(_, new)| *new == bone.name)
-            && let Some(parent) = bone.parent.clone()
-            && let Some((_, new_parent)) = renames.iter().find(|(old, _)| *old == parent)
-        {
-            bone.parent = Some(new_parent.clone());
+        if renames.iter().any(|(_, new)| *new == bone.name) {
+            for name in [&mut bone.parent, &mut bone.head_handle, &mut bone.tail_handle].into_iter().flatten() {
+                if let Some((_, new)) = renames.iter().find(|(old, _)| old == name) {
+                    name.clone_from(new);
+                }
+            }
         }
     }
     let made: Vec<String> = renames.into_iter().map(|(_, new)| new).collect();
@@ -1239,10 +1284,19 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
                                 "parent": bone.parent,
                                 "connected": bone.connected,
                                 "deform": bone.deform,
+                                "segments": bone.segments,
+                                "headHandle": bone.head_handle,
+                                "tailHandle": bone.tail_handle,
+                                "headEase": round(bone.head_ease),
+                                "tailEase": round(bone.tail_ease),
                                 "pose": {
                                     "location": triple(bone.pose.location),
                                     "rotation": triple(bone.pose.rotation),
                                     "scale": triple(bone.pose.scale),
+                                    "shearXy": round(bone.pose.shear_xy),
+                                    "shearXz": round(bone.pose.shear_xz),
+                                    "shearYz": round(bone.pose.shear_yz),
+
                                 },
                                 "envelope": {
                                     "headRadius": round(bone.head_radius),

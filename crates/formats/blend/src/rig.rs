@@ -36,6 +36,28 @@ pub fn read(object: View<'_>, data: View<'_>) -> Result<Armature, SceneError> {
         pending.extend(view.nested("childbase").and_then(|base| base.follow("first")));
         let mut bone = Bone::new(view.text("name").unwrap_or_default(), vector(&view, "arm_head", Vec3::ZERO), vector(&view, "arm_tail", Vec3::ZERO));
         let flags = view.int("flag").unwrap_or_default();
+        let segments = view.int("segments").unwrap_or(1).max(1);
+        if segments > i64::from(kition_scene_model::armature::MAX_SEGMENTS) {
+            return Err(invalid("too many bone segments"));
+        }
+        bone.segments = segments as u32;
+        if bone.segments > 1 {
+            let ease = |key| view.f32(key).filter(|v| v.is_finite()).unwrap_or(1.).clamp(0., kition_scene_model::armature::MAX_EASE);
+            bone.head_ease = ease("ease1");
+            bone.tail_ease = ease("ease2");
+            let control = |kind, key| {
+                if view.int(kind) != Some(1) {
+                    return None;
+                }
+                let target = view.follow(key)?;
+                if target.info.name != "Bone" {
+                    return None;
+                }
+                target.text("name").filter(|name| !name.is_empty() && name != &bone.name)
+            };
+            bone.head_handle = control("bbone_prev_type", "bbone_prev");
+            bone.tail_handle = control("bbone_next_type", "bbone_next");
+        }
         bone.deform = flags & (1 << 12) == 0;
         bone.parent = view.follow("parent").and_then(|parent| parent.text("name"));
         bone.connected = bone.parent.is_some() && flags & (1 << 4) != 0;
@@ -52,17 +74,27 @@ pub fn read(object: View<'_>, data: View<'_>) -> Result<Armature, SceneError> {
         {
             let local = basis.inverse() * *target;
             if usable(local) {
-                // A scaled parent can introduce shear. Preserve the bone axis and its length
-                // exactly, then project the other two axes to the closest orthogonal frame.
-                let axis = local.y_axis.truncate();
-                let y = axis.normalize_or_zero();
-                let x = y.cross(local.z_axis.truncate()).normalize_or_zero();
-                let z = x.cross(y);
-                if z.length_squared() > 0.5 {
-                    let scale = Vec3::new(x.dot(local.x_axis.truncate()), axis.length(), z.dot(local.z_axis.truncate()));
+                // A non-uniformly scaled parent can require shear even for an
+                // orthogonal world pose. Factor the whole local basis as rotation
+                // times upper triangular shear and signed scale (QR).
+                let u = local.x_axis.truncate();
+                let v = local.y_axis.truncate();
+                let w = local.z_axis.truncate();
+                let x = u.normalize_or_zero();
+                let z = x.cross(v).normalize_or_zero();
+                let y = z.cross(x);
+                let scale = Vec3::new(u.length(), v.dot(y), w.dot(z));
+                if scale.is_finite() && scale.abs().min_element() > 0. {
                     let location = local.w_axis.truncate();
                     bone.connected &= location.length_squared() < 1e-10;
-                    bone.pose = BonePose { location, rotation: matrix_euler(Mat3::from_cols(x, y, z)), scale };
+                    bone.pose = BonePose {
+                        location,
+                        rotation: matrix_euler(Mat3::from_cols(x, y, z)),
+                        scale,
+                        shear_xy: x.dot(v) / scale.y,
+                        shear_xz: x.dot(w) / scale.z,
+                        shear_yz: y.dot(w) / scale.z,
+                    };
                 }
             }
         }

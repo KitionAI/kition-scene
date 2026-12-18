@@ -34,6 +34,12 @@ const ALONG_A: u32 = 2;
 const ALONG_B: u32 = 3;
 const VOLUME: u32 = 10;
 
+/// Fold the random pair into the triangle for both geometry and attributes.
+pub(crate) fn barycentric(u: f32, v: f32) -> [f32; 3] {
+    let (u, v) = if u + v > 1.0 { (1.0 - u, 1.0 - v) } else { (u, v) };
+    [1. - u - v, u, v]
+}
+
 impl Surface {
     fn corner(&self, index: u32) -> (Vec3, Vec3) {
         let position = self.positions.get(index as usize).copied().unwrap_or(Vec3::ZERO);
@@ -69,25 +75,27 @@ impl Surface {
     /// Keep the vertex indices and coordinates separate from the evaluated position.
     /// A deformed emitter can use the very same sample as its rest mesh.
     pub(crate) fn face_samples(&self, distribution: Distribution, count: u32, seed: u32) -> impl Iterator<Item = ([u32; 3], f32, f32)> {
+        self.indexed_face_samples(distribution, count, seed).filter_map(move |(index, u, v)| Some((*self.triangles.get(index)?, u, v)))
+    }
+
+    /// Preserve the exact triangle for per-corner attributes, including UV seams.
+    pub(crate) fn indexed_face_samples(&self, distribution: Distribution, count: u32, seed: u32) -> impl Iterator<Item = (usize, f32, f32)> {
         let (running, total) = self.areas();
         let count_f = count.max(1) as f32;
         let samples = if total > 0. && total.is_finite() { count } else { 0 };
-        (0..samples).filter_map(move |index| {
+        (0..samples).map(move |index| {
             let random = rng::unit(seed, index, PICK);
             let share = match distribution {
                 Distribution::Jittered => (index as f32 + random) / count_f,
                 Distribution::Random => random,
             };
-            let face = *self.triangles.get(pick(&running, share * total))?;
-            Some((face, rng::unit(seed, index, ALONG_A), rng::unit(seed, index, ALONG_B)))
+            (pick(&running, share * total), rng::unit(seed, index, ALONG_A), rng::unit(seed, index, ALONG_B))
         })
     }
 
     /// The point at barycentric `(u, v)` of triangle `triangle`.
     pub(crate) fn on_triangle(&self, [a, b, c]: [u32; 3], u: f32, v: f32) -> Start {
-        // A uniform point: fold (u, v) into the triangle.
-        let (u, v) = if u + v > 1.0 { (1.0 - u, 1.0 - v) } else { (u, v) };
-        let w = 1.0 - u - v;
+        let [w, u, v] = barycentric(u, v);
         let ((pa, na), (pb, nb), (pc, nc)) = (self.corner(a), self.corner(b), self.corner(c));
         let normal = (na * w + nb * u + nc * v).normalize_or_zero();
         let flat = (pb - pa).cross(pc - pa).normalize_or_zero();

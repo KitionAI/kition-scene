@@ -273,3 +273,16 @@ fn posed_growth_round_trips_and_can_be_switched_off() {
     run(&mut doc, "particle.set", json!({"useModifierStack":false}));
     assert_eq!(reopen(&mut doc).inspect().unwrap()["particles"][0]["useModifierStack"], false);
 }
+
+#[test]
+fn hair_root_uv_round_trips_on_the_system() {
+    let mut doc = plane();
+    run(&mut doc, "particle.add", json!({"kind":"hair","count":3}));
+    assert_eq!(doc.inspect().unwrap()["particles"][0]["useEmitterUv"], false);
+    run(&mut doc, "particle.set", json!({"useEmitterUv":true}));
+    let mut opened = reopen(&mut doc);
+    assert_eq!(opened.inspect().unwrap()["particles"][0]["useEmitterUv"], true);
+    run(&mut opened, "select.objects", json!({"objects":"Plane"}));
+    run(&mut opened, "particle.set", json!({"useEmitterUv":false}));
+    assert_eq!(reopen(&mut opened).inspect().unwrap()["particles"][0]["useEmitterUv"], false);
+}

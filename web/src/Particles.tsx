@@ -195,6 +195,7 @@ function SystemSettings({ object, info, system, disabled }: { object: SceneObjec
                 onChange={(lengthGroup) => set({ lengthGroup })} testId="scene-hair-length-group" />
             </Row>
             <Checkbox label={t('hairAfterDeformation')} checked={system.useModifierStack} disabled={disabled || system.groomed} onChange={(useModifierStack) => set({ useModifierStack })} testId="scene-hair-after-deformation" />
+            <Checkbox label={t('hairEmitterUv')} checked={system.useEmitterUv} disabled={disabled || system.emitFrom !== 'faces'} onChange={(useEmitterUv) => set({ useEmitterUv })} testId="scene-hair-emitter-uv" />
             {fineLength('tipWidth', t('hairTipWidth'))}
             {number('strandShape', t('hairStrandShape'), { min: -1, max: 1, step: 0.05 })}
             <Checkbox label={t('hairCloseTip')} checked={system.closeTip} disabled={disabled} onChange={(closeTip) => set({ closeTip })} testId="scene-hair-close-tip" />

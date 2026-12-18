@@ -38,6 +38,10 @@ fn weighted_surface(scene: &Scene, id: Id, world: bool, system: Option<&Particle
     let object = scene.object(id).ok()?;
     let mesh = object.evaluated_mesh(scene)?;
     let matrix = if world { scene.world_matrix(id).ok()? } else { Mat4::IDENTITY };
+    Some(mesh_surface(&mesh, matrix, system))
+}
+
+fn mesh_surface(mesh: &Mesh, matrix: Mat4, system: Option<&ParticleSystem>) -> Surface {
     let normal_matrix = Mat3::from_mat4(matrix).inverse().transpose();
     let normals = mesh.vertex_normals().into_iter().map(|normal| (normal_matrix * normal).normalize_or_zero()).collect();
     let group = |name: &str| mesh.groups.iter().find(|g| g.name == name);
@@ -48,13 +52,13 @@ fn weighted_surface(scene: &Scene, id: Id, world: bool, system: Option<&Particle
         weights
     });
     let lengths = system.and_then(|s| s.length_group.as_deref()).and_then(group).map_or_else(Vec::new, |g| g.weights.clone());
-    Some(Surface {
+    Surface {
         positions: mesh.positions.iter().map(|point| matrix.transform_point3(*point)).collect(),
         normals,
         triangles: mesh.triangles().into_iter().map(|(triangle, _)| triangle).collect(),
         weights,
         lengths,
-    })
+    }
 }
 
 /// What system `system` of object `id` flies through: the emitter's world surface and axes, and
@@ -123,6 +127,25 @@ pub fn particles(scene: &Scene, id: Id, index: usize, cache: &mut Cache) -> Arc<
 /// in the object's own space: its parents as the shown physics bake moves them when it does (hair
 /// dynamics), else as groomed or grown, then the children, which follow the parents either way.
 pub fn shown_strands(scene: &Scene, id: Id, index: usize, system: &ParticleSystem, local: &Surface) -> Vec<Strand> {
+    strands_with_uvs(scene, id, index, system, local, None).0
+}
+
+fn strands_with_uvs(
+    scene: &Scene,
+    id: Id,
+    index: usize,
+    system: &ParticleSystem,
+    local: &Surface,
+    source: Option<&Mesh>,
+) -> (Vec<Strand>, Vec<Vec2>) {
+    let coordinates = |mesh: &Mesh, surface: &Surface| {
+        if source.is_none() || !system.use_emitter_uv || system.emit_from != EmitFrom::Faces || !mesh.has_uvs() || !mesh.uvs_aligned() {
+            return Vec::new();
+        }
+        let corners: Vec<_> =
+            mesh.corner_triangles().into_iter().map(|(slots, face)| slots.map(|i| mesh.corner_uv(face as usize, i as usize))).collect();
+        hair::root_uvs(system, surface, &corners)
+    };
     let bake = scene.simulated_hair(id, index);
     // Bind procedural face hair when vertex identities survive evaluation.
     // Authored and simulated points already live in the posed object space.
@@ -143,7 +166,7 @@ pub fn shown_strands(scene: &Scene, id: Id, index: usize, system: &ParticleSyste
             weights: local.weights.clone(),
             lengths: local.lengths.clone(),
         };
-        return hair::bound_strands(system, &rest, local);
+        return (hair::bound_strands(system, &rest, local), coordinates(mesh, &rest));
     }
     let starts = hair::roots(system, local);
     let rest = hair::parents(system, local);
@@ -151,7 +174,7 @@ pub fn shown_strands(scene: &Scene, id: Id, index: usize, system: &ParticleSyste
         Some(baked) if baked.len() == rest.len() && baked.iter().zip(&rest).all(|(moved, still)| moved.len() == still.len()) => baked,
         _ => rest,
     };
-    hair::visible(system, local, &starts, parents)
+    (hair::visible(system, local, &starts, parents), source.map_or_else(Vec::new, |mesh| coordinates(mesh, local)))
 }
 
 /// Every strand of hair system `index` of object `id` (parents, then children) as shown now, in
@@ -220,7 +243,7 @@ fn halo(mesh: &mut Mesh, center: Vec3, radius: f32) {
 }
 
 /// A tapered ribbon facing the eye or, without one, across the root normal.
-fn ribbon(mesh: &mut Mesh, strand: &[Vec3], system: &ParticleSystem, scale: f32, normal: Vec3, view: View) {
+fn ribbon(mesh: &mut Mesh, strand: &[Vec3], system: &ParticleSystem, scale: f32, normal: Vec3, view: View, root_uv: Option<Vec2>) {
     let count = strand.len();
     if count < 2 {
         return;
@@ -245,7 +268,7 @@ fn ribbon(mesh: &mut Mesh, strand: &[Vec3], system: &ParticleSystem, scale: f32,
     for step in 0..count as u32 - 1 {
         let (a, b) = (base + step * 2, base + step * 2 + 1);
         mesh.faces.push(vec![a, a + 2, b + 2, b]);
-        let u = |n: u32| Vec2::new(n as f32 / (count - 1) as f32, 0.5);
+        let u = |n: u32| root_uv.unwrap_or_else(|| Vec2::new(n as f32 / (count - 1) as f32, 0.5));
         mesh.uvs.push(vec![u(step), u(step + 1), u(step + 1), u(step)]);
     }
 }
@@ -281,16 +304,18 @@ fn system_mesh(scene: &Scene, object: &Object, index: usize, view: View, cache: 
         }
         Kind::Hair => {
             mesh.hair_ribbons = view.eye.is_some() || view.orthographic.is_some();
-            let local = system_surface(scene, object.id, system, false)?;
+            let evaluated = object.evaluated_mesh(scene)?;
+            let local = mesh_surface(&evaluated, Mat4::IDENTITY, Some(system));
+            let (strands, uvs) = strands_with_uvs(scene, object.id, index, system, &local, Some(&evaluated));
             let starts = hair::roots(system, &local);
             let matrix = scene.world_matrix(object.id).ok()?;
             let normal_matrix = Mat3::from_mat4(matrix).inverse().transpose();
             let scale = (matrix.x_axis.truncate().length() + matrix.y_axis.truncate().length() + matrix.z_axis.truncate().length()) / 3.0;
-            for (strand_index, strand) in shown_strands(scene, object.id, index, system, &local).into_iter().enumerate() {
+            for (strand_index, strand) in strands.into_iter().enumerate() {
                 let world: Vec<Vec3> = strand.iter().map(|point| matrix.transform_point3(*point)).collect();
                 let root_normal =
                     starts.get(strand_index % starts.len().max(1)).map_or(Vec3::Z, |start| (normal_matrix * start.normal).normalize_or_zero());
-                ribbon(&mut mesh, &world, system, scale, root_normal, view);
+                ribbon(&mut mesh, &world, system, scale, root_normal, view, uvs.get(strand_index).copied());
             }
             Some((mesh, system.material.or(object.material)))
         }

@@ -263,6 +263,9 @@ pub struct ParticleSystem {
     /// Grow procedural hair on the deformed surface, with velocity in emitter space.
     #[serde(default)]
     pub use_modifier_stack: bool,
+    /// Use the emitter UV at each face hair root instead of a lengthwise ramp.
+    #[serde(default)]
+    pub use_emitter_uv: bool,
     /// Show guide strands together with their children.
     #[serde(default = "enabled")]
     pub show_parents: bool,
@@ -360,6 +363,7 @@ impl ParticleSystem {
             material: None,
             length_group: None,
             use_modifier_stack: false,
+            use_emitter_uv: false,
             show_parents: true,
             child_length_factor: 1.,
             child_length_threshold: 0.,

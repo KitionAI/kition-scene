@@ -7,7 +7,7 @@ mod roots;
 
 pub use binding::bound_strands;
 
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::rng;
@@ -48,6 +48,39 @@ pub fn parents(system: &ParticleSystem, surface: &Surface) -> Vec<Strand> {
 const CHILD_ANGLE: u32 = 40;
 const CHILD_RADIUS: u32 = 41;
 const CHILD_SEED: u32 = 0x5EED;
+
+/// Per-strand emitter coordinates in the same order as [`visible`]. Replay the
+/// deterministic face samples on the binding surface, never on the displaced tips.
+pub fn root_uvs(system: &ParticleSystem, surface: &Surface, corners: &[[Vec2; 3]]) -> Vec<Vec2> {
+    if system.emit_from != crate::settings::EmitFrom::Faces || corners.len() != surface.triangles.len() {
+        return Vec::new();
+    }
+    let sample = |distribution, count, seed| {
+        surface.indexed_face_samples(distribution, count, seed).filter_map(|(index, u, v)| {
+            let [a, b, c] = *corners.get(index)?;
+            let [w, u, v] = surface::barycentric(u, v);
+            Some(a * w + b * u + c * v)
+        })
+    };
+    let guides: Vec<_> = sample(system.distribution, system.count, system.seed).collect();
+    if guides.is_empty() || (!system.groomed.is_empty() && system.groomed.len() != guides.len()) {
+        return Vec::new();
+    }
+    let per = system.child_count as usize;
+    if system.children == Children::None || per == 0 {
+        return guides;
+    }
+    let mut out = if system.show_parents { guides.clone() } else { Vec::new() };
+    match system.children {
+        Children::None => {}
+        Children::Simple => out.extend(guides.into_iter().flat_map(|uv| std::iter::repeat_n(uv, per))),
+        Children::Interpolated => {
+            let count = u32::try_from(guides.len() * per).unwrap_or(u32::MAX);
+            out.extend(sample(crate::settings::Distribution::Random, count, system.seed ^ CHILD_SEED));
+        }
+    }
+    out
+}
 
 /// Two directions across `normal`.
 fn across(normal: Vec3) -> (Vec3, Vec3) {

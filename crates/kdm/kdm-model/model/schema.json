@@ -1197,6 +1197,7 @@
         "tipSpread": { "kind": "number", "unit": "m", "default": 0, "description": "Maximum random displacement at a child tip." },
         "tipShape": { "kind": "number", "default": 1, "description": "Exponent of tip spread along the strand." },
         "useModifierStack": { "kind": "boolean", "default": false, "description": "Grow procedural hair on the deformed surface with velocity in emitter space." },
+        "useEmitterUv": { "kind": "boolean", "default": false, "description": "Use the emitter UV at each face hair root instead of a lengthwise ramp." },
         "showParents": { "kind": "boolean", "default": true, "description": "Show guide strands together with their children." },
         "childLengthFactor": { "kind": "number", "unit": "ratio", "minimum": 0, "maximum": 1, "default": 1, "description": "Fraction of guide length retained by shorter children." },
         "childLengthThreshold": { "kind": "number", "unit": "ratio", "minimum": 0, "maximum": 1, "default": 0, "description": "Fraction of children left at full length." },

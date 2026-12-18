@@ -642,7 +642,7 @@ features:
     paths: [bindings/wasm/src/commands_particles.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-removed-index, regressions/issue-strand-material, regressions/issue-strand-alignment, regressions/issue-child-clump, regressions/issue-strand-profile, regressions/issue-clump-noise, regressions/issue-child-length, regressions/issue-strand-bending, regressions/issue-coat-binding, regressions/issue-posed-growth]
+    cases: [regressions/issue-removed-index, regressions/issue-strand-material, regressions/issue-strand-alignment, regressions/issue-child-clump, regressions/issue-strand-profile, regressions/issue-clump-noise, regressions/issue-child-length, regressions/issue-strand-bending, regressions/issue-coat-binding, regressions/issue-posed-growth, regressions/issue-hair-root-uv]
     since: "2026-11-17"
   - id: scene.collab.presence
     title: "Presence of other people in the scene"

@@ -55,6 +55,10 @@ tests); the feature comparison with a desktop modeller is in `docs/parity/`.
   the random bends use the rest mesh for shape keys and armature modifiers.
   The same barycentric coordinates place each root in every frame. An
   orthonormal surface frame carries the strand without stretching its length.
+  With `useEmitterUv` enabled, face hair takes texture coordinates from
+  the emitter triangle's corners at the root. Interpolated children sample
+  their own roots and simple children share their guide's sample. Other
+  emission modes and meshes without UVs keep the root-to-tip ramp.
   With `useModifierStack` enabled, procedural hair grows on the posed
   normal with velocity in the emitter's space. Face samples and the choice
   of nearby guides stay fixed in rest space. Edited or simulated hair and

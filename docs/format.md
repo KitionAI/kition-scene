@@ -1048,6 +1048,7 @@ A particle system without its name (the record's `name`). Velocities in metres p
 | `tipSpread` | number | metres | `0` | Maximum random displacement at a child tip. |
 | `tipShape` | number |  | `1` | Exponent of tip spread along the strand. |
 | `useModifierStack` | boolean |  | `false` | Grow procedural hair on the deformed surface with velocity in emitter space. |
+| `useEmitterUv` | boolean |  | `false` | Use the emitter UV at each face hair root instead of a lengthwise ramp. |
 | `showParents` | boolean |  | `true` | Show guide strands together with their children. |
 | `childLengthFactor` | number (≥ 0, ≤ 1) | fraction | `1` | Fraction of guide length retained by shorter children. |
 | `childLengthThreshold` | number (≥ 0, ≤ 1) | fraction | `0` | Fraction of children left at full length. |

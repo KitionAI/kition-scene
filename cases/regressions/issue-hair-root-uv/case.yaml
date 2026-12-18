@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-hair-root-uv
+feature: scene.particles.hair
+intent: >-
+  Face hair can sample a texture at its emitter UV. Interpolated children use
+  their own roots across a seam, even when the guides are hidden and the
+  emitter deforms. Simple children keep their guide's UV. Turning the option
+  off or removing the UV map restores lengthwise sampling.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/hair_root_uv.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: hair_root_uv, filter: hair_root_uv }
+  - cargo-test: { package: kition-scene-kit, test: particles, filter: hair_root_uv }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

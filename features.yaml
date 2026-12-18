@@ -454,7 +454,7 @@ features:
     paths: [bindings/wasm/examples/conformance.rs, bindings/wasm/src/check.rs, bindings/wasm/src/commands_uv.rs, bindings/wasm/src/files.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-4, regressions/issue-set-material-deleted-material]
+    cases: [regressions/issue-4, regressions/issue-set-material-deleted-material, regressions/issue-emission-map]
     since: "2026-11-17"
   - id: scene.render.diffuse-bounce
     title: Nearby diffuse colour in occluded areas of fast camera renders
@@ -484,7 +484,7 @@ features:
     commands: [world.setImage, material.set, light.set, render.image, render.animation]
     paths: [crates/render/raster/src/environment/reflection.rs, crates/render/raster/src/environment.rs, crates/render/raster/src/lib.rs, crates/render/raster/src/cache.rs, crates/render/raster/src/draw.rs, crates/render/raster/src/shadow.rs]
     gap: The world image provides distant light. Use tracing for multiple reflection bounces.
-    cases: [regressions/issue-reflection-width, regressions/issue-camera-diagonal, scene.render.studio/world-reflections]
+    cases: [regressions/issue-reflection-width, regressions/issue-camera-diagonal, scene.render.studio/world-reflections, regressions/issue-layer-order]
     since: "2026-12-13"
   - id: scene.render.finite-lights
     title: Local light size in fast camera renders
@@ -515,7 +515,7 @@ features:
     paths: [bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs, crates/formats/exchange/src/**, crates/formats/blend/src/**]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. FBX takes (animation stacks) still come in as one set of keys."
-    cases: [regressions/issue-glb-animation-clips, regressions/issue-export-include-children, regressions/issue-packed-surfaces, regressions/issue-saved-pose, regressions/issue-strand-import, regressions/issue-lamp-power]
+    cases: [regressions/issue-glb-animation-clips, regressions/issue-export-include-children, regressions/issue-packed-surfaces, regressions/issue-saved-pose, regressions/issue-strand-import, regressions/issue-lamp-power, regressions/issue-noise-bump]
     since: "2026-11-17"
   - id: scene.platform.color-scheme
     title: "The viewport's background, grid and frame shade follow the host's light or dark color scheme, live; the scene's colours, the file and renders do not"
@@ -642,7 +642,7 @@ features:
     paths: [bindings/wasm/src/commands_particles.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-removed-index, regressions/issue-strand-material, regressions/issue-strand-alignment, regressions/issue-child-clump, regressions/issue-strand-profile]
+    cases: [regressions/issue-removed-index, regressions/issue-strand-material, regressions/issue-strand-alignment, regressions/issue-child-clump, regressions/issue-strand-profile, regressions/issue-clump-noise, regressions/issue-child-length]
     since: "2026-11-17"
   - id: scene.collab.presence
     title: "Presence of other people in the scene"

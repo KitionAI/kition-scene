@@ -273,3 +273,20 @@ fn a_drivers_variables_read_by_inspect_go_back_unchanged() {
         .unwrap_err();
     assert!(error.contains("`aBone`") && error.contains("a, b"), "{error}");
 }
+
+#[test]
+fn emission_map_survives_the_package_and_can_be_cleared() {
+    let mut doc = starter();
+    let set = run(&mut doc, "material.setTexture", json!({"material":"Material", "slot":"emission", "base64":base64(&red_png()), "name":"glow.png"}));
+    let mut reopened = SceneDocument::open("glow.kscene", &doc.save_package().unwrap()).unwrap();
+    let material = reopened.inspect().unwrap()["materials"][0].clone();
+    assert!(set["image"].is_string());
+    assert_eq!(material["emissionTexture"], set["image"]);
+    // Clearing a last use prunes the image. Keep it on another material for the write-back.
+    run(&mut reopened, "material.new", json!({"name":"Keeper", "assign":false}));
+    run(&mut reopened, "material.set", json!({"material":"Keeper", "emissionTexture":set["image"]}));
+    run(&mut reopened, "material.set", json!({"material":material["id"], "emissionTexture":null}));
+    assert!(reopened.inspect().unwrap()["materials"][0].get("emissionTexture").is_none());
+    run(&mut reopened, "material.set", json!({"material":material["id"], "emissionTexture":material["emissionTexture"]}));
+    assert_eq!(reopened.inspect().unwrap()["materials"][0], material);
+}

@@ -133,3 +133,27 @@ fn the_denoiser_keeps_the_edge_between_two_emissive_surfaces() {
     }
     assert!(worst <= 24, "the denoiser moved a pixel by {worst}");
 }
+
+#[test]
+fn emission_map_colours_a_surface_in_the_dark() {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, 1, 1);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.write_header().unwrap().write_image_data(&[255, 0, 0, 0]).unwrap();
+    let mut scene = small(Scene::starter());
+    let hash = scene.add_image(Image::new("light.png", bytes).unwrap());
+    scene.world.strength = 0.;
+    for object in &mut scene.objects {
+        if matches!(object.data, ObjectData::Light(_)) {
+            object.hidden = true;
+        }
+    }
+    let cube = scene.object_named("Cube").unwrap();
+    let material = scene.material_mut(cube.material.unwrap()).unwrap();
+    material.emission = Vec3::ONE;
+    material.emission_strength = 1.;
+    material.emission_texture = Some(hash);
+    let (image, width, height) = render(&scene, options(2)).unwrap();
+    let [r, g, b] = pixel(&image, width, width / 2, height / 2);
+    assert!(r > 220 && g < 5 && b < 5, "{r} {g} {b}");
+}

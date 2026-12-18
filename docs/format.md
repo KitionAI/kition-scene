@@ -794,6 +794,7 @@ Value: one of `free`, `aligned`, `vector`, `auto`.
 | `baseColorTexture` | string |  |  | The base colour image (sRGB), multiplied by `baseColor`: an `Image` of the scene by its asset reference (`kition-asset:<sha256>`). |
 | `metallicRoughnessTexture` | string |  |  | Roughness in the green channel and metallic in the blue one, multiplying `roughness` and `metallic`: an `Image` of the scene by its asset reference. |
 | `specularTexture` | string |  |  | Linear RGB specular levels by image asset reference. Each channel scales dielectric reflectance from zero to twice its value at the material's index of refraction. |
+| `emissionTexture` | string |  |  | Image asset reference. Its colour multiplies the emitted light in linear RGB. |
 | `normalTexture` | string |  |  | A tangent-space normal map: an `Image` of the scene by its asset reference. |
 | `normalStrength` | number (≥ -10, ≤ 10) |  | `1` | How strongly the normal map bends the surface. |
 | `transmission` | number (≥ 0, ≤ 1) | fraction | `0` | How much light passes through the surface. |
@@ -1042,6 +1043,7 @@ A particle system without its name (the record's `name`). Velocities in metres p
 | `childLengthFactor` | number (≥ 0, ≤ 1) | fraction | `1` | Fraction of guide length retained by shorter children. |
 | `childLengthThreshold` | number (≥ 0, ≤ 1) | fraction | `0` | Fraction of children left at full length. |
 | `clumpShape` | number (≥ -1, ≤ 1) |  | `0` | Guide attraction along the strand. Negative values concentrate it near the tip. |
+| `clumpNoiseScale` | number (≥ 0) | metres | `0` | Spatial scale of the noise that varies guide attraction. Zero disables variation. |
 | `strandRoughness` | number (≥ 0) | metres | `0` | Amplitude of coherent bends in child strands. |
 | `roughnessScale` | number (≥ 0.000001) | metres | `1` | Spatial scale of the bends in emitter space. |
 | `tipWidth` | number (≥ 0) | metres | `0` | Strand width at its tip before closing. |

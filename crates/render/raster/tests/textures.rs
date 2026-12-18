@@ -84,3 +84,54 @@ fn specular_mask_weights_each_channel_without_tinting_the_base() {
     assert!(right[2] > 0. && right[0] > 3.5 * right[2]);
     assert!((left[1] - right[1]).abs() < 1e-5);
 }
+
+#[test]
+fn layers_in_one_mesh_blend_in_depth_order_across_opaque_texels() {
+    use kition_scene_model::{AlphaMode, glam::Vec2};
+    let picture = |layers: [usize; 3]| {
+        let mut scene = textured_plane(png(4, 1, &[255, 0, 0, 128, 0, 255, 0, 64, 0, 0, 255, 255, 0, 0, 0, 0]));
+        scene.materials[0].alpha_mode = AlphaMode::Blend;
+        let plane = scene.object_named("Plane").unwrap().id;
+        let mut mesh = kition_scene_model::Mesh::default();
+        for slot in layers {
+            let mut sheet = Primitive::Plane { size: 2. }.build().unwrap();
+            for p in &mut sheet.positions {
+                p.z = 1. - slot as f32;
+            }
+            sheet.uvs = vec![vec![Vec2::new((slot as f32 + 0.5) / 4., 0.5); 4]];
+            mesh.append(&sheet);
+        }
+        scene.object_mut(plane).unwrap().data = ObjectData::Mesh(mesh);
+        let canvas = render_camera_with(&scene, &RenderOptions { shadows: false, ambient_occlusion: false, samples: 1 }).unwrap();
+        let sample = canvas.pixel(30, 32).unwrap();
+        assert!(sample[0] > 0. && sample[1] > 0. && sample[2] > 0., "all layers visible {sample:?}");
+        assert!((canvas.depth[32 * 64 + 30] - 6.).abs() < 1e-5);
+        assert_eq!(canvas.face[32 * 64 + 30] as usize, layers.iter().position(|v| *v == 0).unwrap());
+        sample
+    };
+    let expected = picture([2, 1, 0]);
+    for order in [[0, 1, 2], [2, 0, 1], [1, 0, 2], [0, 2, 1], [1, 2, 0]] {
+        assert_eq!(picture(order), expected);
+    }
+}
+
+#[test]
+fn emission_map_contributes_linear_radiance_without_changing_coverage() {
+    let mut scene = textured_plane(png(2, 1, &[255, 128, 0, 0, 0, 128, 255, 255]));
+    let surface = &mut scene.materials[0];
+    let mut data = serde_json::to_value(&*surface).unwrap();
+    data["emissionTexture"] = data["baseColorTexture"].take();
+    *surface = serde_json::from_value(data).unwrap();
+    surface.base_color = [0., 0., 0., 1.];
+    surface.alpha_mode = kition_scene_model::AlphaMode::Blend;
+    surface.emission = Vec3::new(1., 0.5, 0.25);
+    surface.emission_strength = 2.;
+    let mut cache = kition_scene_raster::MeshCache::new();
+    let opts = RenderOptions { samples: 1, shadows: false, ambient_occlusion: false };
+    let hdr = kition_scene_raster::render_camera_passes(&scene, &opts, &mut cache).unwrap();
+    let a = hdr.pixel(16, 32).unwrap();
+    let b = hdr.pixel(47, 32).unwrap();
+    assert!(a[0] > 1.95 && a[2] < 0.01 && b[2] > 0.48 && b[0] < 0.04, "{a:?}, {b:?}");
+    assert!((a[1] - 0.21586).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-6);
+    assert_eq!(a[3], 1.);
+}

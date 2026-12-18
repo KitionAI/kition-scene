@@ -629,6 +629,9 @@ pub struct Material {
     /// Linear RGB specular level. A half-grey texel keeps the dielectric reflection set by IOR.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub specular_texture: Option<String>,
+    /// The emitted colour image, decoded to linear RGB and multiplied by the emission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emission_texture: Option<String>,
     /// A tangent-space normal map (linear; X right along U, Y up along V, Z out of the surface),
     /// as glTF and MikkTSpace bakers write them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -738,6 +741,7 @@ pub enum TextureSlot {
     BaseColor,
     MetallicRoughness,
     Specular,
+    Emission,
     Normal,
 }
 
@@ -748,6 +752,7 @@ impl TextureSlot {
             "baseColor" => Some(Self::BaseColor),
             "metallicRoughness" => Some(Self::MetallicRoughness),
             "specular" => Some(Self::Specular),
+            "emission" => Some(Self::Emission),
             "normal" => Some(Self::Normal),
             _ => None,
         }
@@ -846,6 +851,7 @@ impl Material {
             base_color_texture: None,
             metallic_roughness_texture: None,
             specular_texture: None,
+            emission_texture: None,
             normal_texture: None,
             normal_strength: 1.0,
             transmission: 0.0,
@@ -858,7 +864,9 @@ impl Material {
 
     /// The images the material uses, by hash.
     pub fn images(&self) -> impl Iterator<Item = &String> {
-        [&self.base_color_texture, &self.metallic_roughness_texture, &self.specular_texture, &self.normal_texture].into_iter().flatten()
+        [&self.base_color_texture, &self.metallic_roughness_texture, &self.specular_texture, &self.emission_texture, &self.normal_texture]
+            .into_iter()
+            .flatten()
     }
 
     /// The image hash in a slot.
@@ -867,6 +875,7 @@ impl Material {
             TextureSlot::BaseColor => self.base_color_texture.as_deref(),
             TextureSlot::MetallicRoughness => self.metallic_roughness_texture.as_deref(),
             TextureSlot::Specular => self.specular_texture.as_deref(),
+            TextureSlot::Emission => self.emission_texture.as_deref(),
             TextureSlot::Normal => self.normal_texture.as_deref(),
         }
     }
@@ -877,6 +886,7 @@ impl Material {
             TextureSlot::BaseColor => self.base_color_texture = image,
             TextureSlot::MetallicRoughness => self.metallic_roughness_texture = image,
             TextureSlot::Specular => self.specular_texture = image,
+            TextureSlot::Emission => self.emission_texture = image,
             TextureSlot::Normal => self.normal_texture = image,
         }
     }

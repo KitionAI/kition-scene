@@ -119,12 +119,25 @@ impl Canvas {
         flat: bool,
         shade: &mut dyn FnMut(Fragment) -> [f32; 4],
     ) {
+        self.triangle_layers(projector, corners, object, face, flat, None, shade);
+    }
+
+    pub(super) fn triangle_layers(
+        &mut self,
+        projector: &Projector,
+        corners: [Corner; 3],
+        object: u32,
+        face: u32,
+        flat: bool,
+        mut layers: Option<&mut crate::layers::Layers>,
+        shade: &mut dyn FnMut(Fragment) -> [f32; 4],
+    ) {
         let polygon = clip_near(&corners);
         let Some(first) = polygon.first().copied() else { return };
         let mut cached = None;
         for pair in polygon.windows(2).skip(1) {
             if let [b, c] = pair {
-                self.raster(projector, [first, *b, *c], object, face, flat, &mut cached, shade);
+                self.raster(projector, [first, *b, *c], object, face, flat, &mut cached, layers.as_deref_mut(), shade);
             }
         }
     }
@@ -137,6 +150,7 @@ impl Canvas {
         face: u32,
         flat: bool,
         cached: &mut Option<[f32; 4]>,
+        mut layers: Option<&mut crate::layers::Layers>,
         shade: &mut dyn FnMut(Fragment) -> [f32; 4],
     ) {
         let screen = corners.map(|corner| projector.to_screen(corner.clip));
@@ -181,7 +195,7 @@ impl Canvas {
                 }
                 let depth = (u0 * depth_w[0] + u1 * depth_w[1] + u2 * depth_w[2]) / sum;
                 let slot = row + x as usize;
-                if self.depth.get(slot).is_none_or(|stored| depth >= *stored) {
+                if layers.as_ref().is_some_and(|l| !l.range.contains(&slot)) || self.depth.get(slot).is_none_or(|stored| depth >= *stored) {
                     continue;
                 }
                 let color = match (flat, *cached) {
@@ -207,6 +221,10 @@ impl Canvas {
                     continue;
                 }
                 if coverage < 0.999 {
+                    if let Some(layers) = layers.as_deref_mut() {
+                        layers.push(slot, depth, color, object, face);
+                        continue;
+                    }
                     if let Some(pixel) = self.color.get_mut(slot) {
                         for (value, source) in pixel.iter_mut().zip(color).take(3) {
                             *value += (source - *value) * coverage;

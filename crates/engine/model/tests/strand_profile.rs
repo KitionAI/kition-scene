@@ -64,3 +64,25 @@ fn profile_roughness_bends_children_but_keeps_roots_and_seed() {
         }
     }
 }
+
+#[test]
+fn clump_noise_varies_attraction_without_shifting_roots_or_guides() {
+    let options = json!({"count":4,"children":"simple","childCount":8,"childRadius":0.3,"clump":0.8,"clumpNoiseScale":0.14});
+    let (scene, id) = coat(options.clone()).unwrap();
+    let mut plain = options;
+    plain["clumpNoiseScale"] = 0.into();
+    let (base, patch) = coat(plain).unwrap();
+    let a = particles::strands(&scene, id, 0, false);
+    let b = particles::strands(&base, patch, 0, false);
+    assert_eq!(a.len(), 36);
+    assert_eq!(a, particles::strands(&scene, id, 0, false));
+    assert_eq!(a.get(..4), b.get(..4));
+    let mut changed = 0;
+    for (one, two) in a.iter().zip(&b).skip(4) {
+        assert_eq!(one.first(), two.first());
+        if one.last().unwrap().distance(*two.last().unwrap()) > 1e-5 {
+            changed += 1;
+        }
+    }
+    assert!(changed > 20, "{changed} different tips");
+}

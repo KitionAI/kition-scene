@@ -299,6 +299,11 @@ fn material_json(material: &Material, scene: &Scene, writer: &mut Writer, textur
         map.insert("normalTexture".into(), normal);
     }
     let mut extensions = serde_json::Map::new();
+    if let Some(index) = material.emission_texture.as_deref().and_then(|hash| textures.index(writer, scene, hash))
+        && let Value::Object(map) = &mut out
+    {
+        map.insert("emissiveTexture".into(), json!({"index":index}));
+    }
     let emission = material.emission * material.emission_strength;
     if emission.max_element() > 0.0 {
         let peak = emission.max_element();
@@ -1234,6 +1239,7 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
         for (pointer, slot) in [
             ("/pbrMetallicRoughness/baseColorTexture", kition_scene_model::TextureSlot::BaseColor),
             ("/pbrMetallicRoughness/metallicRoughnessTexture", kition_scene_model::TextureSlot::MetallicRoughness),
+            ("/emissiveTexture", kition_scene_model::TextureSlot::Emission),
             ("/normalTexture", kition_scene_model::TextureSlot::Normal),
         ] {
             let Some(texture) = value.pointer(pointer).and_then(|reference| usize_of(reference, "index")) else {

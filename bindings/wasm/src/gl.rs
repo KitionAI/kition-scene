@@ -190,6 +190,7 @@ fn material_json(scene: &Scene, object: &Object) -> Value {
         "baseColorTexture": crate::image_id_value(material.base_color_texture.as_deref()),
         "metallicRoughnessTexture": crate::image_id_value(material.metallic_roughness_texture.as_deref()),
         "specularTexture": crate::image_id_value(material.specular_texture.as_deref()),
+        "emissionTexture": crate::image_id_value(material.emission_texture.as_deref()),
         "normalTexture": crate::image_id_value(material.normal_texture.as_deref()),
         "normalStrength": material.normal_strength,
     })

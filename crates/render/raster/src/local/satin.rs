@@ -112,6 +112,7 @@ impl Filter {
         surface.alpha_mode == AlphaMode::Opaque
             && surface.base_texture.is_none()
             && surface.specular_texture.is_none()
+            && surface.emission_texture.is_none()
             && surface.normal_texture.is_none()
             && surface.metallic_roughness_texture.is_none()
             && self.count <= 16_777_216

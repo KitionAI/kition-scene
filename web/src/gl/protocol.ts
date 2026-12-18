@@ -16,6 +16,8 @@ export type GlMaterial = {
   ior: number
   baseColorTexture: string | null
   metallicRoughnessTexture: string | null
+  emissionTexture?: string | null
+  specularTexture?: string | null
   normalTexture: string | null
   normalStrength: number
 }

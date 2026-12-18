@@ -97,6 +97,7 @@ export type ParticleSystemInfo = {
   childLengthThreshold: number
   clump: number
   clumpShape: number
+  clumpNoiseScale: number
   strandRoughness: number
   roughnessScale: number
   tipSpread: number
@@ -275,6 +276,10 @@ export type SceneMaterial = {
   /** The ids of the images in the material's slots (`kition-asset:<sha256>`). */
   baseColorTexture?: string | null
   metallicRoughnessTexture?: string | null
+  emission?: [number, number, number]
+  emissionStrength?: number
+  emissionTexture?: string | null
+  specularTexture?: string | null
   normalTexture?: string | null
   normalStrength?: number
   transmission?: number

@@ -99,6 +99,7 @@ fn material_fields() -> Vec<(&'static str, Value)> {
         ("baseColorTexture", texture_slot("The base colour image")),
         ("metallicRoughnessTexture", texture_slot("The metallic (blue) and roughness (green) image")),
         ("specularTexture", texture_slot("Linear RGB dielectric specular levels (0.5 keeps the IOR reflection)")),
+        ("emissionTexture", texture_slot("Colour image multiplying the emitted light in linear RGB")),
         ("normalTexture", texture_slot("The normal map")),
         (
             "shader",
@@ -2023,6 +2024,7 @@ fn texture_slots(scene: &Scene, params: &Value) -> Result<Vec<(kition_scene_mode
         ("baseColorTexture", TextureSlot::BaseColor),
         ("metallicRoughnessTexture", TextureSlot::MetallicRoughness),
         ("specularTexture", TextureSlot::Specular),
+        ("emissionTexture", TextureSlot::Emission),
         ("normalTexture", TextureSlot::Normal),
     ] {
         match params.get(key) {

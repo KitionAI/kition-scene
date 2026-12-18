@@ -272,6 +272,9 @@ pub struct ParticleSystem {
     /// Guide attraction along the strand. Negative values concentrate it near the tip.
     #[serde(default)]
     pub clump_shape: f32,
+    /// Spatial scale of guide attraction variation. Zero disables it.
+    #[serde(default)]
+    pub clump_noise_scale: f32,
     /// Amplitude of coherent bends in child strands.
     #[serde(default)]
     pub strand_roughness: f32,
@@ -357,6 +360,7 @@ impl ParticleSystem {
             child_length_factor: 1.,
             child_length_threshold: 0.,
             clump_shape: 0.,
+            clump_noise_scale: 0.,
             strand_roughness: 0.,
             roughness_scale: 1.,
             tip_width: 0.,
@@ -398,6 +402,7 @@ impl ParticleSystem {
             ("childLengthFactor", self.child_length_factor),
             ("childLengthThreshold", self.child_length_threshold),
             ("clumpShape", self.clump_shape),
+            ("clumpNoiseScale", self.clump_noise_scale),
             ("strandRoughness", self.strand_roughness),
             ("roughnessScale", self.roughness_scale),
             ("tipWidth", self.tip_width),
@@ -424,6 +429,9 @@ impl ParticleSystem {
         }
         if self.strand_shape.abs() > 1. || self.clump_shape.abs() > 1. {
             return Err("strandShape and clumpShape must be in -1..1".into());
+        }
+        if self.clump_noise_scale < 0. {
+            return Err("clumpNoiseScale must be nonnegative".into());
         }
         if self.tip_width < 0. || self.strand_roughness < 0. || self.roughness_scale < 1e-6 {
             return Err("tipWidth and strandRoughness must be nonnegative, roughnessScale must be at least 0.000001".into());

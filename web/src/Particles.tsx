@@ -93,7 +93,7 @@ function SystemSettings({ object, info, system, disabled }: { object: SceneObjec
   const colliders = system.colliders ?? []
   const [profile, setProfile] = useState(false)
   const [variation, setVariation] = useState(false)
-  const fineLength = (key: 'strandWidth' | 'tipWidth' | 'strandRoughness' | 'roughnessScale' | 'tipSpread', label: string) => (
+  const fineLength = (key: 'strandWidth' | 'tipWidth' | 'clumpNoiseScale' | 'strandRoughness' | 'roughnessScale' | 'tipSpread', label: string) => (
     <div className="scene-particles-field">
       <NumberInput label={label} value={system[key] * 1000} min={key === 'roughnessScale' ? 0.001 : 0} step={0.01} precision={4} unit="mm" onCommit={(value) => set({ [key]: value / 1000 })} testId={`scene-particles-${key}`} />
     </div>
@@ -210,6 +210,7 @@ function SystemSettings({ object, info, system, disabled }: { object: SceneObjec
               {number('childLengthThreshold', t('hairLengthThreshold'), { max: 1, step: 0.01 })}
               {number('clump', t('hairClump'), { max: 1, step: 0.01 })}
               {number('clumpShape', t('hairClumpShape'), { min: -1, max: 1, step: 0.05 })}
+              {fineLength('clumpNoiseScale', t('hairClumpNoise'))}
               {fineLength('strandRoughness', t('hairRoughness'))}
               {fineLength('roughnessScale', t('hairRoughnessScale'))}
               {fineLength('tipSpread', t('hairTipSpread'))}

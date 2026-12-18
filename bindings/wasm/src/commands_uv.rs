@@ -72,7 +72,7 @@ static SPECS: &[Spec] = &[
                     "material",
                     s::required(json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }], "description": "The material's id or name" })),
                 ),
-                ("slot", s::choice("The image slot (baseColor)", &["baseColor", "metallicRoughness", "specular", "normal"])),
+                ("slot", s::choice("The image slot (baseColor)", &["baseColor", "metallicRoughness", "specular", "emission", "normal"])),
                 ("path", s::string("A .png or .jpg file, relative to this scene's folder")),
                 ("base64", s::string("The image's bytes, instead of a path")),
                 ("name", s::string("The image's name, with base64 bytes")),
@@ -292,7 +292,7 @@ fn set_texture(doc: &mut SceneDocument, params: &Value) -> Result<Value, String>
     let material = material_of(&doc.scene, params)?;
     let slot_name = params::string(params, "slot")?.unwrap_or("baseColor");
     let slot = TextureSlot::parse(slot_name)
-        .ok_or_else(|| bad(format!("`slot` must be baseColor, metallicRoughness, specular, or normal, not {slot_name}")))?;
+        .ok_or_else(|| bad(format!("`slot` must be baseColor, metallicRoughness, specular, emission, or normal, not {slot_name}")))?;
     if params::boolean(params, "clear")?.unwrap_or(false) {
         doc.scene.material_mut(material).map_err(|error| error.to_string())?.set_texture(slot, None);
         doc.scene.prune_images();

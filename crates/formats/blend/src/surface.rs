@@ -164,7 +164,11 @@ impl Images {
                         maps::strand_colour(input).map(|map| self.store(map)).or_else(|| image(input, false).and_then(|data| self.packed(data)));
                     out.base_color = if out.base_color_texture.is_some() { [1.; 4] } else { rgba(input).unwrap_or(out.base_color) };
                 }
-                Some("Normal") => out.normal_texture = image(input, false).and_then(|data| self.packed(data)),
+                Some("Normal") => {
+                    if let Some(base) = image(input, false).and_then(|data| self.packed(data)) {
+                        out.normal_texture = Some(maps::bump::bake(input, self, &base).map(|map| self.store(map)).unwrap_or(base));
+                    }
+                }
                 Some("Sheen Weight") => sheen = scalar(input).unwrap_or(0.).clamp(0., 1.),
                 Some("Sheen Tint") => {
                     if let Some([r, g, b, _]) = rgba(input) {
@@ -188,6 +192,17 @@ impl Images {
                 Some("Emission Color") if input.pointer("link") == 0 => {
                     if let Some([r, g, b, _]) = rgba(input) {
                         out.emission = Vec3::new(r, g, b);
+                    }
+                }
+                Some("Emission Color") => {
+                    // Only a colour link is a multiplier of white. Do not mistake
+                    // an arbitrary mask or a procedural node's inputs for one.
+                    if let Some(node) = source(input)
+                        && matches!(node.text("idname").as_deref(), Some("ShaderNodeTexImage" | "NodeReroute"))
+                        && let Some(hash) = image(input, false).and_then(|data| self.packed(data))
+                    {
+                        out.emission_texture = Some(hash);
+                        out.emission = Vec3::ONE;
                     }
                 }
                 Some("Emission Strength") => out.emission_strength = scalar(input).unwrap_or(0.).max(0.),

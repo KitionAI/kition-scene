@@ -107,6 +107,7 @@ struct MaterialData {
     base_texture: Option<Arc<Texture>>,
     metallic_roughness_texture: Option<Arc<Texture>>,
     specular_texture: Option<Arc<Texture>>,
+    emission_texture: Option<Arc<Texture>>,
     normal_texture: Option<Arc<Texture>>,
     normal_strength: f32,
     alpha: f32,
@@ -137,6 +138,7 @@ impl MaterialData {
             base_texture: None,
             metallic_roughness_texture: None,
             specular_texture: None,
+            emission_texture: None,
             normal_texture: None,
             normal_strength: 1.0,
             alpha: 1.0,
@@ -953,6 +955,7 @@ fn compile(
                 base_texture: material.base_color_texture.as_ref().and_then(|hash| textures.get(scene, hash, true)),
                 metallic_roughness_texture: material.metallic_roughness_texture.as_ref().and_then(|hash| textures.get(scene, hash, false)),
                 specular_texture: material.specular_texture.as_ref().and_then(|hash| textures.get(scene, hash, false)),
+                emission_texture: material.emission_texture.as_ref().and_then(|hash| textures.get(scene, hash, true)),
                 normal_texture: material.normal_texture.as_ref().and_then(|hash| textures.get(scene, hash, false)),
                 normal_strength: material.normal_strength,
                 alpha: material.base_color[3],
@@ -1317,6 +1320,9 @@ fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direct
     } else if let Some(uv) = uv {
         if let Some(texture) = &material.base_texture {
             base *= texture.sample(uv, 0.0).truncate();
+        }
+        if let Some(texture) = &material.emission_texture {
+            emission *= texture.sample(uv, 0.0).truncate();
         }
         if let Some(texture) = &material.metallic_roughness_texture {
             let sample = texture.sample(uv, 0.0);

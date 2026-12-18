@@ -903,7 +903,7 @@ async function singleUserSteps(material: SceneMaterial, object: number, info: Sc
     { command: 'material.new', params: { name, baseColor: [...material.baseColor], metallic: material.metallic, roughness: material.roughness, assign: false } },
   ]
   if (Object.keys(settings).length) steps.push({ command: 'material.set', params: { material: name, ...settings } })
-  for (const slot of ['baseColor', 'metallicRoughness', 'normal'] as const) {
+  for (const slot of ['baseColor', 'metallicRoughness', 'normal', 'specular', 'emission'] as const) {
     const hash = material[`${slot}Texture`]
     if (!hash || !doc) continue
     const bytes = await doc.invoke<Uint8Array>('imageBytes', hash)
@@ -990,8 +990,16 @@ function MaterialSection({ object, info }: { object: SceneObject; info: SceneInf
           <Row label={t('metallicRoughnessImage')}>
             <TextureSlot material={material} info={info} slot="metallicRoughness" label={t('metallicRoughnessImage')} />
           </Row>
+          <Row label={t('specularImage')}>
+            <TextureSlot material={material} info={info} slot="specular" label={t('specularImage')} />
+          </Row>
           <Row label={t('normalImage')}>
             <TextureSlot material={material} info={info} slot="normal" label={t('normalImage')} />
+          </Row>
+          <ColorRow label={t('emittedColor')} value={material.emission ?? [0, 0, 0]} onCommit={(emission) => run('material.set', { material: material.id, emission })} testId="scene-emission-color" />
+          <NumberInput label={t('emittedStrength')} value={material.emissionStrength ?? 0} min={0} step={0.1} onCommit={(emissionStrength) => run('material.set', { material: material.id, emissionStrength })} testId="scene-emission-strength" />
+          <Row label={t('emissionImage')}>
+            <TextureSlot material={material} info={info} slot="emission" label={t('emissionImage')} />
           </Row>
           <Row label={t('shaderNodes')}>
             <Choice

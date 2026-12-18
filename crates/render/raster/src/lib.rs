@@ -13,6 +13,7 @@ mod emitter;
 pub mod environment;
 mod filter;
 pub mod label;
+mod layers;
 mod local;
 pub mod peers;
 pub mod shadow;
@@ -352,7 +353,7 @@ pub fn render_viewport_picture(
                 });
                 continue;
             }
-            draw_mesh(&mut canvas, &projector, prepared, world, object.id, flat_fill && !textured, bent, &mut |fragment, face| {
+            draw_mesh(&mut canvas, &projector, prepared, world, object.id, flat_fill && !textured, bent, None, &mut |fragment, face| {
                 let (lit, coverage) = match shading {
                     Shading::Material => {
                         let point = surface.at(&fragment);
@@ -624,7 +625,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
                 continue;
             }
             let cutout = surface.alpha_mode == kition_scene_model::AlphaMode::Clip;
-            draw_mesh(&mut canvas, &projector, prepared, *world, object.id, !cutout, false, &mut |fragment, _| {
+            draw_mesh(&mut canvas, &projector, prepared, *world, object.id, !cutout, false, None, &mut |fragment, _| {
                 let alpha = if cutout { surface.coverage(&surface.at(&fragment), &fragment, eye) } else { 1.0 };
                 [0.0, 0.0, 0.0, alpha]
             });
@@ -653,31 +654,51 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     }
     let mut reflections = local::Reflections::build(scene, &meshes, cache, &projector, samples, bounce_distance);
     let mut terms = Terms::default();
-    for (object, prepared, world) in order.into_iter().filter_map(|index| meshes.get(index)) {
-        let surface = Surface::of(scene, object.material, &mut cache.textures);
-        // A final render lights every pixel: a point light's falloff and angle change across a
-        // flat face too (the viewport works a flat face out once).
-        let brush = brushing(scene, object.material, *world);
-        let bent = surface.normal_texture.is_some() || brush.is_some();
-        let mut local = if surface.see_through() { None } else { reflections.as_mut() };
-        if let Some(rays) = local.as_deref_mut() {
-            rays.begin(&surface);
-        }
-        draw_mesh(&mut canvas, &projector, prepared, *world, object.id, false, bent, &mut |fragment, _face| {
-            let ambient = occlusion.as_ref().map_or(1.0, |occlusion| occlusion.at(fragment.x, fragment.y, samples));
-            let point = surface.at(&fragment);
-            let shaded = surface.bend(fragment);
-            if ambient < 1.0
-                && let Some(rays) = local.as_deref_mut()
-            {
-                rays.bounce(&lights, eye, shaded, &point, ambient);
+    let mut layers = layers::Layers::new(canvas.color.len());
+    loop {
+        for (object, prepared, world) in order.iter().filter_map(|index| meshes.get(*index)) {
+            let surface = Surface::of(scene, object.material, &mut cache.textures);
+            let transparent = surface.see_through();
+            if !transparent && layers.range.start > 0 {
+                continue;
             }
-            lights.terms(scene, &studio, eye, shaded, &point, &mut terms, local.as_deref_mut().map(|rays| (rays, ambient)), brush.as_ref());
-            let [r, g, b] = lights.resolve(&terms, fragment, ambient);
-            [r, g, b, surface.coverage(&point, &fragment, eye)]
-        });
-        if let Some(rays) = local {
-            rays.finish(&mut canvas);
+            // A final render lights every pixel: a point light's falloff and angle change across a
+            // flat face too (the viewport works a flat face out once).
+            let brush = brushing(scene, object.material, *world);
+            let bent = surface.normal_texture.is_some() || brush.is_some();
+            let mut local = if transparent { None } else { reflections.as_mut() };
+            if let Some(rays) = local.as_deref_mut() {
+                rays.begin(&surface);
+            }
+            draw_mesh(
+                &mut canvas,
+                &projector,
+                prepared,
+                *world,
+                object.id,
+                false,
+                bent,
+                transparent.then_some(&mut layers),
+                &mut |fragment, _face| {
+                    let ambient = occlusion.as_ref().map_or(1.0, |occlusion| occlusion.at(fragment.x, fragment.y, samples));
+                    let point = surface.at(&fragment);
+                    let shaded = surface.bend(fragment);
+                    if ambient < 1.0
+                        && let Some(rays) = local.as_deref_mut()
+                    {
+                        rays.bounce(&lights, eye, shaded, &point, ambient);
+                    }
+                    lights.terms(scene, &studio, eye, shaded, &point, &mut terms, local.as_deref_mut().map(|rays| (rays, ambient)), brush.as_ref());
+                    let [r, g, b] = lights.resolve(&terms, fragment, ambient);
+                    [r, g, b, surface.coverage(&point, &fragment, eye)]
+                },
+            );
+            if let Some(rays) = local {
+                rays.finish(&mut canvas);
+            }
+        }
+        if !layers.resolve(&mut canvas)? {
+            break;
         }
     }
     let display = (!hdr).then_some(&scene.render.color_management);
@@ -841,6 +862,7 @@ fn draw_mesh(
     id: Id,
     flat_fill: bool,
     tangents: bool,
+    mut layers: Option<&mut layers::Layers>,
     shade: &mut dyn FnMut(Fragment, u32) -> [f32; 4],
 ) {
     let mesh = &prepared.mesh;
@@ -894,7 +916,8 @@ fn draw_mesh(
                 continue;
             }
         }
-        canvas.triangle(projector, [a, b, c], id, face, flat_fill && !mesh.smooth, &mut |fragment| shade(fragment, face));
+        canvas
+            .triangle_layers(projector, [a, b, c], id, face, flat_fill && !mesh.smooth, layers.as_deref_mut(), &mut |fragment| shade(fragment, face));
     }
 }
 
@@ -1606,6 +1629,7 @@ struct Surface {
     base_texture: Option<Arc<texture::Texture>>,
     metallic_roughness_texture: Option<Arc<texture::Texture>>,
     specular_texture: Option<Arc<texture::Texture>>,
+    emission_texture: Option<Arc<texture::Texture>>,
     normal_texture: Option<Arc<texture::Texture>>,
     normal_strength: f32,
     alpha: f32,
@@ -1628,6 +1652,7 @@ impl Surface {
                 base_texture: None,
                 metallic_roughness_texture: None,
                 specular_texture: None,
+                emission_texture: None,
                 normal_texture: None,
                 normal_strength: 1.0,
                 alpha: 1.0,
@@ -1646,6 +1671,7 @@ impl Surface {
             base_texture: material.base_color_texture.as_deref().and_then(|hash| textures.get(scene, hash, true)),
             metallic_roughness_texture: material.metallic_roughness_texture.as_deref().and_then(|hash| textures.get(scene, hash, false)),
             specular_texture: material.specular_texture.as_deref().and_then(|hash| textures.get(scene, hash, false)),
+            emission_texture: material.emission_texture.as_deref().and_then(|hash| textures.get(scene, hash, true)),
             normal_texture: material.normal_texture.as_deref().and_then(|hash| textures.get(scene, hash, false)),
             normal_strength: material.normal_strength,
             alpha: material.base_color[3],
@@ -1686,7 +1712,11 @@ impl Surface {
     }
 
     fn textured(&self) -> bool {
-        self.base_texture.is_some() || self.specular_texture.is_some() || self.metallic_roughness_texture.is_some() || self.normal_texture.is_some()
+        self.base_texture.is_some()
+            || self.specular_texture.is_some()
+            || self.emission_texture.is_some()
+            || self.metallic_roughness_texture.is_some()
+            || self.normal_texture.is_some()
     }
 
     /// The fragment with its normal bent by the normal map (tangent space: X along the tangent,
@@ -1727,6 +1757,9 @@ impl Surface {
             let sample = texture.sample(fragment.uv, fragment.uv_per_pixel);
             point.base *= sample.truncate();
             point.alpha *= sample.w;
+        }
+        if let Some(texture) = &self.emission_texture {
+            point.emission *= texture.sample(fragment.uv, fragment.uv_per_pixel).truncate();
         }
         if let Some(texture) = &self.specular_texture {
             let level = texture.sample(fragment.uv, fragment.uv_per_pixel).truncate();

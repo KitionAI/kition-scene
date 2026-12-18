@@ -1,5 +1,7 @@
 //! Flatten supported scalar links to the channels of a scene texture.
 
+pub(super) mod bump;
+
 use kition_scene_model::{Image, pixels};
 
 use super::{Images, View, image, inputs, scalar, source};
@@ -108,7 +110,10 @@ struct Mask {
 }
 
 fn mask(mix: View<'_>, images: &mut Images) -> Option<Mask> {
-    let factor = socket(mix, "Factor_Float")?;
+    mask_input(socket(mix, "Factor_Float")?, images)
+}
+
+fn mask_input(factor: View<'_>, images: &mut Images) -> Option<Mask> {
     let range = source(factor)?;
     let (mask, [lo, hi, start, end]) = match remap(range) {
         Some(map) => (socket(range, "Value")?, map),

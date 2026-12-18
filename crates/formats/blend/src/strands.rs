@@ -77,6 +77,9 @@ impl Coats {
             system.strand_roughness = positive(settings.f32("rough1"), 0.);
             system.roughness_scale = positive(settings.f32("rough1_size"), 1.).max(1e-6);
             system.clump_shape = shape("clumppow");
+            if settings.int("child_flag").is_some_and(|f| f & 1 != 0) {
+                system.clump_noise_scale = positive(settings.f32("clump_noise_size"), 0.);
+            }
             system.check().map_err(invalid)?;
             self.segments += u64::from(system.count) * (1 + u64::from(system.child_count)) * u64::from(system.segments);
             if self.segments > MAX_SEGMENTS {

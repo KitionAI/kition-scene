@@ -54,7 +54,7 @@ fn across(normal: Vec3) -> (Vec3, Vec3) {
 
 /// Guide attraction grows from zero at the root to the requested fraction at the tip.
 /// Seed the whole displacement once per strand so it stays attached as the surface moves.
-fn shape_child(system: &ParticleSystem, index: u32, guide: &[Vec3], child: &mut [Vec3]) {
+fn shape_child(system: &ParticleSystem, index: u32, guide: &[Vec3], child: &mut [Vec3], growth: f32) {
     let Some(&root) = child.first() else { return };
     let scale = if system.child_length_factor < 1. && rng::unit(system.seed ^ CHILD_SEED, index, 45) >= system.child_length_threshold {
         system.child_length_factor
@@ -67,14 +67,23 @@ fn shape_child(system: &ParticleSystem, index: u32, guide: &[Vec3], child: &mut 
     let jitter = rng::direction(system.seed ^ CHILD_SEED, index, 42) * (system.tip_spread * rng::unit(system.seed ^ CHILD_SEED, index, 44).sqrt());
     let steps = child.len().saturating_sub(1).max(1) as f32;
     let attraction = (-2. * system.clump_shape).exp2();
+    // Vary the attraction across a patch of roots, never independently at
+    // each segment. A strand stays between its free path and its guide.
+    let clump = if system.clump_noise_scale > 0. && system.clump > 0. {
+        let at = (root / system.clump_noise_scale.max(1e-6)).clamp(Vec3::splat(-1e9), Vec3::splat(1e9));
+        let bias = crate::effector::noise(at, system.seed, 77);
+        (system.clump * (1. + bias)).clamp(0., 1.)
+    } else {
+        system.clump
+    };
     for (step, (point, target)) in child.iter_mut().zip(guide).enumerate().skip(1) {
         let t = step as f32 / steps;
-        *point = point.lerp(*target, system.clump * t.powf(attraction)) + jitter * t.powf(system.tip_shape);
+        *point = point.lerp(*target, clump * growth * t.powf(attraction)) + jitter * (growth * t.powf(system.tip_shape));
         if system.strand_roughness > 0. {
             // A field in local space bends neighbouring hairs together. Limit lattice
             // coordinates before conversion to signed integers on extreme meshes.
             let at = (*point / system.roughness_scale.max(1e-6)).clamp(Vec3::splat(-1e9), Vec3::splat(1e9));
-            *point += crate::effector::noise_vector(at, system.seed) * (system.strand_roughness * t);
+            *point += crate::effector::noise_vector(at, system.seed) * (system.strand_roughness * growth * t);
         }
         if scale < 1. {
             *point = root.lerp(*point, scale);
@@ -98,7 +107,7 @@ pub fn children(system: &ParticleSystem, surface: &Surface, starts: &[Start], pa
                     let radius = system.child_radius * rng::unit(system.seed ^ CHILD_SEED, index, CHILD_RADIUS).sqrt();
                     let offset = (u * angle.cos() + v * angle.sin()) * radius;
                     let mut strand: Strand = parent.iter().map(|point| *point + offset).collect();
-                    shape_child(system, index, parent, &mut strand);
+                    shape_child(system, index, parent, &mut strand, 1.);
                     out.push(strand);
                 }
             }
@@ -119,7 +128,14 @@ pub fn children(system: &ParticleSystem, surface: &Surface, starts: &[Start], pa
                     let nearest = tree.nearest(start.position);
                     let weights: Vec<(f32, usize)> = nearest.iter().map(|(distance, index)| (1.0 / (distance.sqrt() + 1e-4), *index)).collect();
                     let total: f32 = weights.iter().map(|(weight, _)| weight).sum();
+                    // On a painted, unsimulated coat the guides supply direction.
+                    // Length belongs to the child root, even across a sharp edge.
+                    // A groom or simulation already owns the guide lengths.
+                    let painted = !surface.lengths.is_empty() && system.groomed.is_empty() && system.dynamics.is_none();
+                    let growth = if painted { start.length_scale } else { 1. };
                     let points = system.segments as usize + 1;
+                    let displacement = start.normal * system.hair_length + system.object_velocity * ParticleSystem::HAIR_GROWTH_SECONDS;
+                    let step_length = displacement.length() * growth / system.segments.max(1) as f32;
                     let mut strand: Strand = (0..points)
                         .map(|step| {
                             let offset = weights
@@ -129,11 +145,13 @@ pub fn children(system: &ParticleSystem, surface: &Surface, starts: &[Start], pa
                                     Some((*parent.get(step)? - *parent.first()?) * (*weight / total.max(1e-9)))
                                 })
                                 .sum::<Vec3>();
+                            let offset =
+                                if painted { offset.normalize_or(displacement.normalize_or_zero()) * (step as f32 * step_length) } else { offset };
                             start.position + offset
                         })
                         .collect();
                     if let Some(guide) = nearest.first().and_then(|&(_, id)| parents.get(id)) {
-                        shape_child(system, index as u32, guide, &mut strand);
+                        shape_child(system, index as u32, guide, &mut strand, growth);
                     }
                     strand
                 })
@@ -375,6 +393,30 @@ mod tests {
             let x = strand.first().map_or(f32::NAN, |p| p.x);
             assert!((length(&strand) - 2. * (1. + x)).abs() < 1e-5);
         }
+    }
+
+    #[test]
+    fn interpolated_child_length_follows_each_root_even_when_guides_are_sparse() {
+        let mut surface = sphere_like();
+        surface.normals.fill(Vec3::Z);
+        surface.lengths = surface.positions.iter().map(|p| (p.x + 1.) * 0.5).collect();
+        let mut system = hair();
+        system.count = 3;
+        system.children = Children::Interpolated;
+        system.show_parents = false;
+        let all = strands(&system, &surface);
+        assert_eq!(all.len(), 30);
+        for strand in all {
+            let x = strand.first().map_or(f32::NAN, |p| p.x);
+            assert!((length(&strand) - 2. * (1. + x)).abs() < 1e-5);
+        }
+        surface.lengths.fill(0.);
+        system.clump = 0.8;
+        system.tip_spread = 0.1;
+        system.strand_roughness = 0.05;
+        let bare = strands(&system, &surface);
+        assert_eq!(bare.len(), 30);
+        assert!(bare.iter().all(|strand| length(strand) == 0.));
     }
 
     #[test]

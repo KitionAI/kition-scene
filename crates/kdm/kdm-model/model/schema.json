@@ -1029,6 +1029,15 @@
             "distance": { "kind": "number", "unit": "m" }
           }
         },
+        "inertia": {
+          "members": {
+            "factor": { "kind": "number" },
+            "frequency": { "kind": "number", "unit": "hz" },
+            "damping": { "kind": "number" },
+            "vertexGroup": { "kind": "string", "optional": true },
+            "invertVertexGroup": { "kind": "boolean", "default": false }
+          }
+        },
         "smooth": {
           "members": {
             "factor": { "kind": "number" },

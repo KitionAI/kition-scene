@@ -51,6 +51,11 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
                     .on(on(object.id)),
             );
         }
+        if let Some(error) = kition_scene_model::modifiers::inertia_error(object, scene) {
+            warnings.push(
+                Diagnostic::new("scene.inertiaError", Severity::Warning, format!("{} skips shape inertia in {error}", object.name)).on(on(object.id)),
+            );
+        }
         if let Some(error) = kition_scene_model::modifiers::smooth_error(object, scene) {
             warnings.push(
                 Diagnostic::new("scene.smoothError", Severity::Warning, format!("{} skips smoothing in {error}", object.name)).on(on(object.id)),

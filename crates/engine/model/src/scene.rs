@@ -526,6 +526,7 @@ impl Object {
             }
         }
         crate::armature::hash_deformation(self, scene, &mut hasher);
+        crate::modifiers::hash_history(self, scene, &mut hasher);
         serde_json::to_string(&self.modifiers).unwrap_or_default().hash(&mut hasher);
         for modifier in self.modifiers.iter().filter(|modifier| modifier.enabled) {
             let crate::modifiers::ModifierKind::Boolean { object: Some(operand), .. } = modifier.kind else { continue };

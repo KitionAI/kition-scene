@@ -640,6 +640,7 @@ const MODIFIER_TYPES = [
   ['solidify', 'Solidify'],
   ['triangulate', 'Triangulate'],
   ['weld', 'Weld'],
+  ['inertia', 'Shape Inertia'],
   ['smooth', 'Smooth'],
   ['bevel', 'Bevel'],
   ['boolean', 'Boolean'],
@@ -660,6 +661,7 @@ function ModifierCard({ object, info, modifier, index, count }: { object: SceneO
   const readOnly = useReadOnly()
   const run = useRun()
   const target = { object: object.id, index }
+  const needsPlayback = modifier.kind === 'inertia' || object.modifiers.slice(0, index).some((step) => step.enabled && step.kind === 'inertia')
   const set = (values: Record<string, unknown>) => run('modifier.set', { ...target, ...values })
   const num = (key: string, label: string, options: { min?: number; max?: number; step?: number; unit?: string } = {}) => (
     <Row label={label}>
@@ -709,6 +711,17 @@ function ModifierCard({ object, info, modifier, index, count }: { object: SceneO
       break
     case 'weld':
       fields = num('distance', t('distance'), { min: 0, max: 10, step: 0.001, unit: 'm' })
+      break
+    case 'inertia':
+      fields = (
+        <>
+          {num('factor', t('factor'), { min: 0, max: 1, step: 0.05 })}
+          {num('frequency', t('inertiaFrequency'), { min: 0.1, max: 120, step: 0.1, unit: 'Hz' })}
+          {num('damping', t('inertiaDamping'), { min: 0.2, max: 1, step: 0.05 })}
+          <ModifierGroup object={object} modifier={modifier} index={index} />
+          <p className="kui-muted scene-empty">{t('inertiaHint')}</p>
+        </>
+      )
       break
     case 'smooth': {
       const corrective = modifier.preserveVolume === true
@@ -862,7 +875,7 @@ function ModifierCard({ object, info, modifier, index, count }: { object: SceneO
         <span className="scene-modifier-actions">
           <IconButton size="2xs" icon={ArrowUpIcon} label={p('Move Up')} disabled={readOnly || index === 0} onClick={() => run('modifier.move', { ...target, to: index - 1 })} />
           <IconButton size="2xs" icon={ArrowDownIcon} label={p('Move Down')} disabled={readOnly || index === count - 1} onClick={() => run('modifier.move', { ...target, to: index + 1 })} />
-          <IconButton size="2xs" icon={CheckIcon} label={p('Apply')} disabled={readOnly} onClick={() => run('modifier.apply', target)} data-testid={`scene-modifier-${index}-apply`} />
+          <IconButton size="2xs" icon={CheckIcon} label={p('Apply')} disabled={readOnly || needsPlayback} onClick={() => run('modifier.apply', target)} data-testid={`scene-modifier-${index}-apply`} />
           <IconButton size="2xs" icon={TrashIcon} label={p('Remove')} disabled={readOnly} onClick={() => run('modifier.remove', target)} data-testid={`scene-modifier-${index}-remove`} />
         </span>
       </div>
@@ -885,7 +898,7 @@ function ModifiersSection({ object, info }: { object: SceneObject; info: SceneIn
           trigger={({ open, toggle }) => <IconButton icon={PlusIcon} label={p('Add Modifier')} aria-expanded={open} disabled={readOnly || info.mode === 'edit'} onClick={toggle} data-testid="scene-add-modifier" />}
         >
           {MODIFIER_TYPES.map(([type, label]) => (
-            <MenuItem key={type} label={p(label)} onSelect={() => run('modifier.add', { object: object.id, kind: type })} testId={`scene-add-modifier-${type}`} />
+            <MenuItem key={type} label={type === 'inertia' ? t('shapeInertia') : p(label)} onSelect={() => run('modifier.add', { object: object.id, kind: type })} testId={`scene-add-modifier-${type}`} />
           ))}
         </MenuButton>
       }

@@ -203,3 +203,53 @@ fn corrective_smooth_settings_report_and_protect_skipped_steps() {
     assert!(doc.execute("modifier.apply", json!({"object":"Cube","index":1})).is_err());
     assert_eq!(doc.inspect().unwrap()["objects"][0]["modifiers"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn shape_inertia_settings_survive_undo_and_reopen() {
+    let mut doc = doc();
+    run(&mut doc, "modifier.add", json!({"object":"Cube","kind":"triangulate"}));
+    let result = run(&mut doc, "modifier.add", json!({"object":"Cube","kind":"inertia"}));
+    assert_eq!(result["index"], 0);
+    assert!(result["warning"].is_string());
+    assert!(doc.check().iter().any(|d| d.code == "scene.inertiaError"));
+    run(&mut doc, "shapeKey.add", json!({"object":"Cube","name":"Tip"}));
+    run(&mut doc, "shapeKey.insertKey", json!({"object":"Cube","name":"Tip","frame":1}));
+    run(&mut doc, "vertexGroup.add", json!({"object":"Cube","name":"Edge"}));
+    let settings = |doc: &SceneDocument| doc.inspect().unwrap()["objects"][0]["modifiers"][0].clone();
+    let initial = settings(&doc);
+    assert_eq!(initial["kind"], "inertia");
+    assert_eq!(initial["frequency"], 3.0);
+    let reply = run(
+        &mut doc,
+        "modifier.set",
+        json!({"object":"Cube","index":0,"vertexGroup":"Edge","invertVertexGroup":true,"factor":0.25,"frequency":4.5,"damping":1.0}),
+    );
+    assert!(reply.get("warning").is_none());
+    assert!(!doc.check().iter().any(|d| d.code == "scene.inertiaError"));
+    let edited = settings(&doc);
+    assert_eq!(edited["factor"], 0.25);
+    assert_eq!(edited["frequency"], 4.5);
+    assert_eq!(edited["damping"], 1.0);
+    assert_eq!(edited["vertexGroup"], "Edge");
+    assert_eq!(edited["invertVertexGroup"], true);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(settings(&doc), initial);
+    run(&mut doc, "edit.redo", json!({}));
+    let mut reopened = doc.reopen("Inertia.kscene").unwrap();
+    assert_eq!(settings(&reopened), edited);
+    for (field, value) in [("factor", 1.1), ("factor", -0.1), ("frequency", 0.0), ("frequency", 121.0), ("damping", 0.1), ("damping", 1.1)] {
+        assert!(reopened.execute("modifier.set", json!({"object":"Cube","index":0,(field):value})).is_err());
+        assert_eq!(settings(&reopened), edited);
+    }
+    for index in [0, 1] {
+        assert!(reopened.execute("modifier.apply", json!({"object":"Cube","index":index})).is_err());
+        assert_eq!(settings(&reopened), edited);
+    }
+    let missing = run(&mut reopened, "modifier.set", json!({"object":"Cube","index":0,"vertexGroup":"Missing"}));
+    assert!(missing["warning"].is_string());
+    run(&mut reopened, "modifier.set", json!({"object":"Cube","index":0,"vertexGroup":null}));
+    assert!(settings(&reopened).get("vertexGroup").is_none());
+    let moved = run(&mut reopened, "modifier.move", json!({"object":"Cube","index":0,"to":1}));
+    assert!(moved["warning"].is_string());
+    assert!(reopened.check().iter().any(|d| d.code == "scene.inertiaError"));
+}

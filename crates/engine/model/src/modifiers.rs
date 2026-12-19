@@ -2,7 +2,11 @@
 //! what a modeller expects from Add Modifier (a mirror across X, two array copies one width
 //! apart, one subdivision level, ...).
 
+mod inertia;
 mod smooth;
+
+pub(crate) use inertia::hash_history;
+pub use inertia::inertia_error;
 
 pub use smooth::smooth_error;
 
@@ -86,6 +90,19 @@ pub enum ModifierKind {
     Weld {
         #[serde(default = "weld_distance")]
         distance: f32,
+    },
+    /// Add damped follow-through from local shape key animation before skinning.
+    Inertia {
+        #[serde(default = "half")]
+        factor: f32,
+        #[serde(default = "inertia::frequency")]
+        frequency: f32,
+        #[serde(default = "inertia::damping")]
+        damping: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vertex_group: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        invert_vertex_group: bool,
     },
     /// Moves each vertex towards the mean of its neighbours.
     Smooth {
@@ -348,6 +365,7 @@ pub const KINDS: &[(&str, &str)] = &[
     ("solidify", "Solidify"),
     ("triangulate", "Triangulate"),
     ("weld", "Weld"),
+    ("inertia", "Shape Inertia"),
     ("smooth", "Smooth"),
     ("bevel", "Bevel"),
     ("boolean", "Boolean"),
@@ -432,6 +450,7 @@ impl ModifierKind {
             Self::Solidify { .. } => "solidify",
             Self::Triangulate => "triangulate",
             Self::Weld { .. } => "weld",
+            Self::Inertia { .. } => "inertia",
             Self::Smooth { .. } => "smooth",
             Self::Bevel { .. } => "bevel",
             Self::Boolean { .. } => "boolean",
@@ -476,6 +495,18 @@ impl ModifierKind {
             }
             Self::Triangulate => Ok(()),
             Self::Weld { distance } => finite("distance", *distance),
+            Self::Inertia { factor, frequency, damping, .. } => {
+                if !(0.0..=1.0).contains(factor) {
+                    return Err(SceneError::params("factor must be between 0 and 1"));
+                }
+                if !(0.1..=120.0).contains(frequency) {
+                    return Err(SceneError::params("frequency must be between 0.1 and 120 Hz"));
+                }
+                if !(0.2..=1.0).contains(damping) {
+                    return Err(SceneError::params("damping must be between 0.2 and 1"));
+                }
+                Ok(())
+            }
             Self::Smooth { factor, iterations, preserve_volume, .. } => {
                 finite("factor", *factor)?;
                 if *preserve_volume && !(0.0..=1.0).contains(factor) {
@@ -629,6 +660,11 @@ impl Modifier {
                 out.weld(distance.abs());
                 out
             }
+            ModifierKind::Inertia { .. } => {
+                let mut out = mesh.clone();
+                self.add_inertia(&mut out.positions, object, scene);
+                out
+            }
             ModifierKind::Smooth { factor, iterations, preserve_volume, vertex_group, invert_vertex_group } => {
                 smooth::apply(mesh, object, *factor, *iterations, *preserve_volume, vertex_group.as_deref(), *invert_vertex_group)
             }
@@ -710,6 +746,11 @@ impl Stack {
     pub fn apply(&mut self, modifier: &Modifier, mesh: Mesh, object: &Object, scene: &Scene, depth: u32) -> Mesh {
         let ModifierKind::Armature { object: rig, preserve_volume, deform } = &modifier.kind else {
             self.armature_input = None;
+            if modifier.is_inertia() {
+                let mut out = mesh;
+                modifier.add_inertia(&mut out.positions, object, scene);
+                return out;
+            }
             return modifier.apply_at(&mesh, object, scene, depth);
         };
         let shared = self.armature_input.take().filter(|input| deform.multi_modifier && input.positions.len() == mesh.positions.len());

@@ -133,7 +133,9 @@ fn modifier_settings() -> Vec<(&'static str, Value)> {
         ("offset", s::number("solidify: -1 grows inwards, 1 outwards; wireframe: -1 to 1; shrinkwrap: metres kept from the surface")),
         ("rim", s::boolean("solidify: close the open edges")),
         ("distance", s::quantity("weld: the distance that joins vertices", "m")),
-        ("factor", s::number("smooth: step towards neighbours, 0 to 1 with preserveVolume")),
+        ("factor", s::number("smooth: step towards neighbours, 0 to 1 with preserveVolume. Inertia: amount of shape follow-through, 0 to 1")),
+        ("frequency", s::quantity("inertia: natural frequency, 0.1 to 120 (3). Higher follows faster", "hz")),
+        ("damping", s::number("inertia: damping ratio, 0.2 to 1 (0.8). At 1 there is no spring overshoot")),
         ("iterations", s::integer("smooth: repeats")),
         ("width", s::quantity("bevel: the bevel's width in metres", "m")),
         ("segments", s::integer("bevel: segments across each bevel (1 is a flat chamfer)")),
@@ -174,8 +176,8 @@ fn modifier_settings() -> Vec<(&'static str, Value)> {
         ),
         ("vertexGroups", s::boolean("armature: vertices follow the bones of their groups (true)")),
         ("envelopes", s::boolean("armature: vertices in no bone's group follow the bones whose envelopes reach them (false)")),
-        ("vertexGroup", s::string("armature or smooth: blend the result by this group’s weights, null for all vertices")),
-        ("invertVertexGroup", s::boolean("armature or smooth: use one minus that group's weights")),
+        ("vertexGroup", s::string("armature, inertia or smooth: blend the result by this group’s weights, null for all vertices")),
+        ("invertVertexGroup", s::boolean("armature, inertia or smooth: use one minus that group's weights")),
         ("multiModifier", s::boolean("armature: deform what the Armature modifier above got and mix over its result by the group")),
         ("group", s::integer("geometryNodes: the node group's id (node.newGroup makes one)")),
         ("inputs", json!({ "type": "object", "additionalProperties": true, "description": "geometryNodes: the group's inputs by name" })),
@@ -1834,6 +1836,8 @@ fn modifier_warning(doc: &SceneDocument, id: Id, answer: &mut Value) {
     let Ok(object) = doc.scene.object(id) else { return };
     if let Some(error) = kition_scene_model::modifiers::boolean_error(object, &doc.scene) {
         answer["warning"] = json!(format!("{}'s boolean cannot be made, so it leaves the mesh as it is: {error}", object.name));
+    } else if let Some(error) = kition_scene_model::modifiers::inertia_error(object, &doc.scene) {
+        answer["warning"] = json!(format!("{} skips shape inertia in {error}", object.name));
     } else if let Some(error) = kition_scene_model::modifiers::smooth_error(object, &doc.scene) {
         answer["warning"] = json!(format!("{} skips smoothing in {error}", object.name));
     }
@@ -1868,6 +1872,7 @@ const MODIFIER_KINDS: &[&str] = &[
     "solidify",
     "triangulate",
     "weld",
+    "inertia",
     "smooth",
     "bevel",
     "boolean",
@@ -1907,7 +1912,10 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
             known.push("image".into());
         }
         if matches!(kind, ModifierKind::Armature { .. } | ModifierKind::Smooth { .. }) {
-            known.extend(["preserveVolume", "vertexGroup", "invertVertexGroup"].map(String::from));
+            known.push("preserveVolume".into());
+        }
+        if matches!(kind, ModifierKind::Armature { .. } | ModifierKind::Smooth { .. } | ModifierKind::Inertia { .. }) {
+            known.extend(["vertexGroup", "invertVertexGroup"].map(String::from));
         }
         if matches!(kind, ModifierKind::Armature { .. }) {
             known.extend(["vertexGroups", "envelopes", "multiModifier"].map(String::from));
@@ -2839,8 +2847,9 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let mut modifier = Modifier::new(kind);
             modifier.name = kition_scene_model::scene::unique_name(&modifier.name, |name| object.modifiers.iter().any(|other| other.name == name));
             let name = modifier.name.clone();
-            object.modifiers.push(modifier);
-            let mut answer = json!({ "object": id, "index": object.modifiers.len() - 1, "name": name });
+            let index = if modifier.is_inertia() { object.modifiers.iter().take_while(|m| m.is_inertia()).count() } else { object.modifiers.len() };
+            object.modifiers.insert(index, modifier);
+            let mut answer = json!({ "object": id, "index": index, "name": name });
             modifier_warning(doc, id, &mut answer);
             Ok(answer)
         }
@@ -2900,6 +2909,9 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             // Applying consumes everything up to this modifier. Never discard a skipped
             // correction or bake only the basis of an animated mesh.
             for (slot, step) in object.modifiers.iter().enumerate().take(index + 1).filter(|(slot, m)| *slot == index || m.enabled) {
+                if step.is_inertia() {
+                    return Err(format!("not-allowed: keep {} live to evaluate animated shape keys", step.name));
+                }
                 if let Some(reason) = step.smooth_input_error(&mesh, object) {
                     return Err(format!("not-allowed: {} cannot be applied: {reason}", step.name));
                 }
@@ -2939,7 +2951,11 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             }
             let modifier = object.modifiers.remove(index);
             object.modifiers.insert(to, modifier);
-            Ok(json!({ "object": id, "index": to }))
+            let mut answer = json!({ "object": id, "index": to });
+            if object.modifiers.iter().any(|m| m.enabled && m.is_inertia()) {
+                modifier_warning(doc, id, &mut answer);
+            }
+            Ok(answer)
         }
         "material.new" => {
             let name = params::string(params, "name")?.unwrap_or("Material").to_string();

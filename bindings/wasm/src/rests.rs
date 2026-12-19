@@ -320,7 +320,7 @@ const RULES: &[Rule] = &[
     rule(&["mesh.setGeometry"], Who::ObjectOrEdited, &["mesh"], At::Here, &[]),
     // modifier.move reorders the stack (`to` checked against its length).
     rule(&["modifier.move"], Who::Object, &["modifiers"], At::Here, &[]),
-    // modifier.add appends a modifier (a unique name; operand and group stored by id: `dynamic`).
+    // modifier.add normally appends. Inertia inserts before deformation, so it reads the stack.
     rule(&["modifier.add"], Who::ObjectOrEdited, &[], At::Here, &[]),
     rule(&["material.clear"], Who::Objects, &["material"], At::Here, &[]),
     // A light's or a camera's settings merge into its data.
@@ -928,7 +928,14 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                 }
             }
         }
-        "modifier.add" => rests.exist(&["operand", "group"]),
+        "modifier.add" => {
+            if params.get("kind").and_then(Value::as_str) == Some("inertia") {
+                for id in subjects {
+                    rests.of(*id, &["modifiers"]);
+                }
+            }
+            rests.exist(&["operand", "group"]);
+        }
         // material.new assigns the new material (by default) to the edited mesh, else to the
         // selection's objects with geometry.
         "material.new" if params::boolean(params, "assign").ok().flatten().unwrap_or(true) => {
@@ -1386,7 +1393,11 @@ fn pose_shape(rests: &mut Rests, id: Id) {
     rests.world(id);
     rests.of(id, &["animation", "modifiers"]);
     let Ok(object) = scene.object(id) else { return };
-    let Some(kition_scene_model::ModifierKind::Armature { object: Some(rig), .. }) = object.modifiers.iter().find(|m| m.enabled).map(|m| &m.kind)
+    if object.modifiers.iter().any(|m| m.enabled && m.is_inertia()) {
+        rests.scene(&["timeline"]);
+    }
+    let Some(kition_scene_model::ModifierKind::Armature { object: Some(rig), .. }) =
+        object.modifiers.iter().find(|m| m.enabled && !m.is_inertia()).map(|m| &m.kind)
     else {
         return;
     };

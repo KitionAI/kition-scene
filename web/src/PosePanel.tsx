@@ -343,7 +343,7 @@ function ShapeKeysSection({ object, info }: { object: SceneObject; info: SceneIn
       testId="scene-shape-keys"
       actions={<IconButton icon={PlusIcon} label={p('Add Shape Key')} disabled={readOnly} onClick={() => run('shapeKey.add', { object: object.id })} data-testid="scene-shape-add" />}
     >
-      {object.modifiers.find((modifier) => modifier.enabled)?.kind === 'armature' ? <PoseShape key={object.id} object={object} info={info} /> : null}
+      {object.modifiers.find((modifier) => modifier.enabled && modifier.kind !== 'inertia')?.kind === 'armature' ? <PoseShape key={object.id} object={object} info={info} /> : null}
       {object.shapeKeys.length ? (
         <>
           {info.mode === 'object' ? <BendCorrection key={object.id} object={object} info={info} /> : null}

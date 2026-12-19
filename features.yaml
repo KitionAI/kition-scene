@@ -22,6 +22,16 @@ protected:
   - crates/engine/model/tests/fixtures/nla-groups-move-reference.json
   - crates/formats/usd/tests/fixtures/usdc/**
 features:
+  - id: scene.modifier.inertia
+    title: Add damped follow-through to animated shape keys before skinning
+    dimension: [function, fidelity, conversion]
+    priority: P1
+    status: has
+    commands: [modifier.add, modifier.set, modifier.move, modifier.apply, shapeKey.add]
+    paths: [crates/engine/model/src/modifiers/inertia.rs, crates/engine/model/src/modifiers.rs, crates/engine/model/src/scene.rs, crates/engine/model/src/armature/corrective.rs, crates/kdm/kdm-model/model/schema.json, bindings/wasm/src/commands.rs, bindings/wasm/src/check.rs, bindings/wasm/src/rests.rs, web/src/SidePanel.tsx, web/src/PosePanel.tsx]
+    cases: [scene.modifier.inertia/motion, scene.modifier.inertia/settings]
+    gap: Direct shape key tracks only. Bone transforms, drivers, action strips and cloth motion do not feed the spring.
+    since: "2026-12-18"
   - id: scene.rigging.bend-angle
     title: Drive a shape or another channel from the bend between a bone and its parent after constraints
     dimension: [function, conversion, fidelity]
@@ -39,7 +49,7 @@ features:
     commands: [shapeKey.add, shapeKey.set]
     paths: [crates/engine/model/src/armature/corrective.rs, bindings/wasm/src/commands_rig.rs, bindings/wasm/src/rests.rs, web/src/PosePanel.tsx]
     cases: [scene.rigging.pose-shape/capture, scene.rigging.pose-shape/command]
-    gap: The first enabled modifier must be an armature with fixed group weights and single-segment bones. Capture precedes any later modifiers.
+    gap: Only Shape Inertia layers can precede the armature. It needs fixed group weights and single-segment bones. Capture precedes any later modifiers.
     since: "2026-12-18"
   - id: scene.modifier.corrective-smooth
     title: Restore rest detail when smoothing posed meshes, optionally through a vertex group

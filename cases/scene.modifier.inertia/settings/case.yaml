@@ -1,0 +1,16 @@
+format: 1
+id: scene.modifier.inertia/settings
+feature: scene.modifier.inertia
+intent: >-
+  Insert a live layer before other modifiers, edit weights and response, report missing inputs and invalid order, prevent flattening, undo and reopen.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/commands_model.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: commands_model, filter: shape_inertia_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

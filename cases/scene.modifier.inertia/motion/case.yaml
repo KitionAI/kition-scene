@@ -1,0 +1,16 @@
+format: 1
+id: scene.modifier.inertia/motion
+feature: scene.modifier.inertia
+intent: >-
+  Evaluate ramps and steps at fractional frames with complementary masks, independent seeking and a history-sensitive mesh cache. Preserve pose capture through inertia.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/shape_inertia.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: shape_inertia, filter: shape_inertia_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

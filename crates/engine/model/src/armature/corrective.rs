@@ -13,9 +13,9 @@ pub fn pose_shape_offsets(object: &Object, scene: &Scene, target: &Mesh) -> Resu
     if mesh.positions.len() != target.positions.len() || mesh.faces != target.faces || mesh.loose_edges != target.loose_edges {
         return Err(SceneError::params("pose capture requires matching mesh topology and vertex order"));
     }
-    let first = object.modifiers.iter().find(|m| m.enabled).map(|m| &m.kind);
+    let first = object.modifiers.iter().find(|m| m.enabled && !m.is_inertia()).map(|m| &m.kind);
     let Some(ModifierKind::Armature { object: Some(rig), preserve_volume, deform }) = first else {
-        return Err(SceneError::params("make an armature with a rig the first enabled modifier for pose capture"));
+        return Err(SceneError::params("make an armature with a rig the first enabled modifier after any Shape Inertia layers for pose capture"));
     };
     let rig_data = armature_of(scene, *rig).ok_or_else(|| SceneError::params("pose capture needs an armature"))?;
     if !deform.vertex_groups || deform.envelopes || rig_data.bones.iter().any(|bone| bone.deform && (bone.envelope_multiply || bone.segments > 1)) {
@@ -41,6 +41,9 @@ pub fn pose_shape_offsets(object: &Object, scene: &Scene, target: &Mesh) -> Resu
     let mask = deform.mask(mesh);
     let mut offsets = mesh.positions.clone();
     crate::vertex_data::mix_shape_keys(&mut offsets, &mesh.shape_keys);
+    for modifier in object.modifiers.iter().filter(|m| m.enabled).take_while(|m| m.is_inertia()) {
+        modifier.add_inertia(&mut offsets, object, scene);
+    }
     for (index, (current, &goal)) in offsets.iter_mut().zip(&target.positions).enumerate() {
         let at = |values: &[Vec3]| values.get(index).copied().ok_or_else(|| SceneError::params("missing skinning sample"));
         let o = at(&origin)?;

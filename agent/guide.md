@@ -184,6 +184,17 @@ on objects (`anchor: {"ids": ["object:<n>"]}`) or on the scene (`anchor: {"page"
 answers its `id`; `comment.reply {"id", "body"}` and `comment.resolve {"id"}` take the thread's id,
 `comment.edit {"id", "body"}` your comment's. A comment is written as you, dated now.
 
+## Adding follow-through to a shape animation
+
+Use `modifier.add` with `kind` set to `inertia` on a mesh with keyed shapes.
+Choose `vertexGroup` to restrict the effect. A null group covers the entire mesh.
+Set `invertVertexGroup` to use the complement of a selected group. Start with
+`factor` 0.5, `frequency` 3 Hz and `damping` 0.8. Lower frequency gives more lag.
+A damping ratio of 1 removes overshoot after a step. The new layer goes above
+ordinary modifiers. Use the returned index or name for `modifier.set`. Keep
+the layer live. Each layer reads keyed local offsets independently, before
+the rig or other modifiers. The spring starts at rest at the timeline start.
+
 ## Smoothing an animated mesh
 
 Add a `smooth` modifier after the armature and before subdivision. Set `preserveVolume` to
@@ -203,6 +214,8 @@ on meshes with shape keys. Applying it would remove the correction from the anim
 a `fix`: a step to run as it is, when it is what the person asked for.
 
 - `scene.zeroScale` (error): a scale of 0 on an axis; fix `object.transform {ids, scale}`.
+- `scene.inertiaError` (warning) means a shape inertia layer was skipped. Check its group,
+  keyed shapes and stack position. An active cloth bake overrides the shape animation.
 - `scene.smoothError` (warning) means the modifier skipped smoothing. Choose an existing vertex
   group or move the correction above steps that change the original mesh's connectivity.
 - `scene.nodesError` (error): a Geometry Nodes group cannot run, so the modifier leaves the mesh as

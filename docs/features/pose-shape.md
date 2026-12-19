@@ -10,8 +10,9 @@ Rotation from the target to keep its own orientation.
 
 ## Capture a shape on the bent limb
 
-1. Put the armature first among the mesh's enabled modifiers. Pose the rig and
-   set the other shape key values as they should be during the correction.
+1. Place the armature first or immediately after any enabled
+   [Shape Inertia](shape-inertia.md) layers. Pose the rig and set the other
+   shape key values as they should be during the correction.
 2. Make the sculpt on a separate mesh with the same vertex order, faces and
    loose edges. Its base positions are the desired surface in the skinned
    object's local axes, just after the armature. Its object transform and its
@@ -24,7 +25,7 @@ Rotation from the target to keep its own orientation.
 
 The editor uses `shapeKey.add` with `space` set to `pose` and the sculpt as
 `from`. Capture inverts the current bone deformation per vertex and subtracts
-the existing shape mix. Only the offsets and ordinary key values need saving.
+the existing shape mix, including any live inertia offsets. Only the offsets and ordinary key values need saving.
 The default `local` mode takes a shape relative to the undeformed basis.
 
 Both linear and dual quaternion blending support capture with fixed vertex

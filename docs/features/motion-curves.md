@@ -63,8 +63,9 @@ remain valid outside function calls.
 
 Put the armature, mesh, targets and poles under the same moving parent.
 Place the compression pivot at ground level. IK brings the world goal and pole
-into armature space before solving and blending the chain. This keeps the bend
-and rest lengths stable during uneven parent scaling. A singular armature
+into the rig's scaled local space before solving and blending the chain. The
+armature object's own scale determines link lengths. A shared parent's
+uneven scale leaves the bend and rest lengths stable. A singular armature
 transform cannot be inverted, so its IK solve is skipped. Spline IK still
 follows its world-space path.
 

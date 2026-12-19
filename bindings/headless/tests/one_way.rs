@@ -413,6 +413,40 @@ async fn each_command_kept_for_a_person_is_refused_naming_the_kept_way() {
     ws.close().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_retimes_by_id() {
+    let ws = Workspace::new("retime-by-id");
+    let path = "Range.kscene";
+    ws.ok("scene_create", json!({ "path": path })).await;
+    let listed = members(&ws.listed(path, "frame.range").await.unwrap());
+    assert!(listed.contains("ids") && !listed.contains("objects"));
+    let (details, _) = ws.inspect(path).await;
+    let cube = id_named(&details, "Cube");
+    let ran = ws
+        .ok(
+            "scene_run",
+            json!({ "path":path, "steps":[
+                {"command":"frame.range","params":{"start":1,"end":24}},
+                {"command":"animation.setKey","params":{"id":cube,"frame":5,"property":"location","value":[0,0,1]}},
+                {"command":"frame.range","params":{"ids":[cube],"scale":2,"start":1,"end":48}}
+            ]}),
+        )
+        .await;
+    assert_eq!(ran["completed"].as_array().unwrap().len(), 3);
+    let (details, _) = ws.inspect(path).await;
+    let track = details["animation"]["channels"].as_array().unwrap().iter().find(|track| track["id"] == cube).unwrap();
+    assert_eq!(track["keys"][0]["frame"], 9);
+    let before = ws.bytes(path);
+    for bad in [json!({"objects":[cube],"scale":2}), json!({"scale":2}), json!({"ids":[cube]}), json!({"ids":["Cube"],"scale":2})] {
+        let mut params = bad;
+        params["start"] = json!(1);
+        params["end"] = json!(48);
+        ws.refused_step(path, "frame.range", params).await;
+        assert_eq!(ws.bytes(path), before);
+    }
+    ws.close().await;
+}
+
 // What is read, written back.
 
 #[tokio::test(flavor = "multi_thread")]

@@ -492,7 +492,11 @@ static KEPT: &[Kept] = &[
         "Keys `property` of `id` at whole frame `frame` to `value`: location, rotation (degrees) and scale [x, y, z] and hidden (true or false) of an object; power and color of a light; lens of a camera; baseColor of a material (`id` a material id). Replaces a key on that frame.",
     ),
     kept("animation.deleteKey", Names::Scene, "Deletes the keys of `property` of `id` on frame `frame`, or every key of it without `frame`."),
-    kept("frame.range", Names::Scene, "Sets the scene's first and last frame (`start`, `end`) and its `fps`."),
+    kept(
+        "frame.range",
+        Names::Objects,
+        "Sets the scene's first and last frame (`start`, `end`) and its `fps`. Supply both `ids` and `scale` to retime active curves around `start`.",
+    ),
     // Compound moves, each one undo step from a given frame.
     timed(
         "object.drop",
@@ -1106,6 +1110,9 @@ fn translate(doc: &SceneDocument, kept: &Kept, params: &Value) -> Result<Value, 
             return Err(bad(format!("`{key}` is required: {}", node.get("description").and_then(Value::as_str).unwrap_or_default())));
         }
     }
+    if kept.id == "frame.range" && given.contains_key("ids") != given.contains_key("scale") {
+        return Err(bad("retiming requires both `ids` and `scale`"));
+    }
     let internal_schema = crate::commands::schema_of(doc, internal_command(kept, params)).cloned().unwrap_or(Value::Null);
     let mut out = Map::new();
     let mut elements = Map::new();
@@ -1375,7 +1382,9 @@ fn build_schema(doc: &SceneDocument, kept: &Kept) -> Value {
         }
         Names::Objects => {
             let mut node = typed_list_schema(Kind::Object, "The objects");
-            put(&mut node, "required", json!(true));
+            if kept.id != "frame.range" {
+                put(&mut node, "required", json!(true));
+            }
             put(&mut node, kition_kit::schema::TYPES_KEYWORD, json!(["Object"]));
             out.insert("ids".into(), node);
         }
@@ -1480,6 +1489,13 @@ fn build_schema(doc: &SceneDocument, kept: &Kept) -> Value {
         put(node, "unit", json!("frame"));
     }
     if kept.id == "frame.range" {
+        if let Some(node) = out.get_mut("scale") {
+            put(
+                node,
+                "description",
+                json!("Stretch active keys and scripted time for `ids` around `start`. Set `end` explicitly. 0.5 doubles speed."),
+            );
+        }
         for key in ["start", "end"] {
             if let Some(node) = out.get_mut(key) {
                 put(node, "type", json!("integer"));

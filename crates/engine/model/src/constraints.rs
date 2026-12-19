@@ -1201,23 +1201,26 @@ impl Bones<'_> {
         for (tip, constraint) in solves {
             let solved = match &constraint.kind {
                 ConstraintKind::Ik { target: Some(target), pole, pole_angle, chain, iterations } => {
-                    // Solve and blend in armature space. A common parent can
-                    // compress the rig or shear its basis. Measuring link lengths
-                    // in world space then rotating them changes the bend plane
-                    // and can even flip a nearly straight elbow.
+                    // The rig's own scale sets the link lengths. A moving parent
+                    // can compress, reflect or shear the entire pose and its
+                    // targets, so exclude that transform from the solve metric.
                     let inverse = self.rig_world.inverse();
-                    if !inverse.is_finite() {
+                    let Ok(rig) = self.scene.object(self.rig) else { continue };
+                    let scale = rig.scale.abs();
+                    let unscale = scale.recip();
+                    if !inverse.is_finite() || !scale.is_finite() || !unscale.is_finite() {
                         continue;
                     }
                     let origin = self.rig_world.w_axis.truncate();
-                    let to_pose = |matrix: Mat4| inverse.transform_vector3(matrix.w_axis.truncate() - origin);
-                    let Some(goal) = self.world(target).map(to_pose) else { continue };
-                    let pole = pole.as_ref().and_then(|pole| self.world(pole)).map(to_pose);
+                    let to_solver = |matrix: Mat4| scale * inverse.transform_vector3(matrix.w_axis.truncate() - origin);
+                    let Some(goal) = self.world(target).map(to_solver) else { continue };
+                    let pole = pole.as_ref().and_then(|pole| self.world(pole)).map(to_solver);
                     let names = self.chain(&tip, *chain);
-                    let poses: Vec<Mat4> = names.iter().map(|name| self.done.get(name).copied().unwrap_or(Mat4::IDENTITY)).collect();
+                    let scaled = Mat4::from_scale(scale);
+                    let poses: Vec<Mat4> = names.iter().map(|name| scaled * self.done.get(name).copied().unwrap_or(Mat4::IDENTITY)).collect();
                     let length = self.armature.bone(&tip).map_or(0.0, |bone| bone.length());
                     let after = crate::ik::solve_chain(&poses, length, goal, pole, pole_angle.to_radians(), (*iterations).clamp(1, 10_000));
-                    (names, poses, after, Mat4::IDENTITY)
+                    (names, poses, after, Mat4::from_scale(unscale))
                 }
                 ConstraintKind::SplineIk { target: Some(target), chain, even_divisions, chain_offset, curve_radius, y_scale, xz_scale, bulge } => {
                     let Some(path) = curve_path(self.scene, target.object, self.depth) else { continue };

@@ -601,7 +601,8 @@
       "model.liveExport",
       "model.liveReceive",
       "model.liveAccept",
-      "file.identity"
+      "file.identity",
+      "template.instantiate"
     ]
   },
   "model": {

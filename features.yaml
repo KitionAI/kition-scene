@@ -663,6 +663,14 @@ features:
     paths: [bindings/headless/src/lib.rs, bindings/headless/src/main.rs, bindings/headless/tests/identity.rs, kit.json]
     cases: [scene.platform.document-identity/fork, scene.platform.document-identity/no-kdm-state]
     since: "2026-11-20"
+  - id: scene.platform.templates
+    title: "A template becomes a new document (template.instantiate; KitTemplates 1.0): a .kscene gets a new id and no history, its comments stay out unless kept, and a .kscene whose meshes are attachments comes back as a package holding them"
+    dimension: [platform, data-safety]
+    priority: P1
+    status: has
+    paths: [bindings/headless/src/lib.rs, bindings/headless/tests/templates.rs, bindings/wasm/src/file_state.rs, bindings/wasm/src/lib.rs, kit.json]
+    cases: [scene.platform.templates/conformance, scene.platform.templates/engine]
+    since: "2026-12-19"
   - id: scene.platform.common
     title: "The scene conforms to KitCommon 1.0: the common commands (file.inspect, file.render, file.export with ids and scale, file.properties), the SDK's export dialog with the scene's scopes, the File menu, properties and the command palette; the Render dialog saves the picture as an export"
     dimension: [function, platform]

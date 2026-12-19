@@ -40,6 +40,7 @@ mod commands_world;
 mod context;
 mod cursor;
 pub mod described;
+pub mod file_state;
 mod files;
 mod formats;
 pub mod gl;
@@ -1161,6 +1162,27 @@ impl KitDocument for SceneDocument {
         let mut copy = Self::open_with_kdm_state("", &[], &snapshot, &self.asset_bundle())?;
         copy.extra = self.extra.clone();
         Ok(copy)
+    }
+
+    /// A file as a new document (`KitTemplates 1.0` TI1): a `.kscene` holds a copy of its KDM
+    /// state under a new id ([`file_state`], the functions the headless `file.fork` uses).
+    fn fork_file(bytes: &[u8], _format: &str) -> Result<Vec<u8>, String> {
+        kition_kit::session::fork_embedded(bytes, kition_scene_kdm::schema(), file_state::embedded_kdm_state, file_state::replace_kdm_state)
+    }
+
+    /// A template as a new document (TI5): a `.kscene` keeps no times, revision or properties and
+    /// Scene has no template format, so only its comments change: left out unless the caller
+    /// keeps them ([`file_state::without_comments`]).
+    fn instantiate_format(
+        bytes: &[u8],
+        format: &str,
+        params: &kition_kit::template::InstantiateFormatParams,
+    ) -> Result<kition_kit::template::InstantiatedFormat, kition_kit::template::TemplateError> {
+        use kition_kit::template::{InstantiatedFormat, TemplateComments};
+        if params.comments == TemplateComments::Keep {
+            return Ok(InstantiatedFormat::unchanged(bytes, format));
+        }
+        Ok(InstantiatedFormat::unchanged(&file_state::without_comments(bytes)?, format))
     }
 
     fn check(&self) -> Vec<kition_kit::diagnostics::Diagnostic> {

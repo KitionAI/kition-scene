@@ -579,7 +579,13 @@
         "author": { "kind": "string" },
         "name": { "kind": "string", "optional": true },
         "body": { "kind": "text" },
-        "created": { "kind": "string" }
+        "created": { "kind": "string" },
+        "mentions": {
+          "kind": "json",
+          "type": "kdm.CommentMentions",
+          "optional": true,
+          "description": "The people the comment's text mentions, each where its body says `@` and their name; left out: none."
+        }
       }
     }
   },

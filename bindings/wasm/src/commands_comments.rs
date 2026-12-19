@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use kition_kit::KitCommand;
-use kition_kit::comments::{self, Anchors, Caller};
+use kition_kit::comments::{self, Anchors};
 use kition_kit::kdm::comment::CommentAnchor;
 use kition_kit::kdm::{ObjectId, OriginKind, Tx, UndoScope};
 use kition_kit::session::{KitError, Result};
@@ -206,7 +206,8 @@ fn list(doc: &SceneDocument, params: &Value) -> std::result::Result<Value, Strin
 /// A comment write: one transaction of the caller, and one undo step of their scope.
 fn write(doc: &mut SceneDocument, command: &str, params: &Value) -> std::result::Result<Value, String> {
     let origin = doc.origin.clone();
-    let mut caller = Caller::of(&origin);
+    // The session's comment role (KitCommon CM-C12): what the host lets the person do.
+    let mut caller = doc.kdm_state.comment_caller(&origin);
     caller.now = crate::clock::now();
     // The page's own person names themselves (`author`); every other person is written as who
     // they are.

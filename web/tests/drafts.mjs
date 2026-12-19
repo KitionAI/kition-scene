@@ -1,6 +1,6 @@
 // An agent's draft and a restored version in the editor (Kit UI protocol sections 7d and 7m; merge
 // rules D1 to D9 of kition-sdk's docs/platform/data-model.md section 6.6), through the development
-// host with the KDM state and checkpoints kept (`?replica=1&checkpoints=1`) and the sample scene
+// host with the KDM state and checkpoints kept (`?kdm-state=1&checkpoints=1`) and the sample scene
 // (Cube, Light, Camera). The person's edits are made by hand in the outliner (a double click renames,
 // Delete deletes); the agent's on its draft (`ai/run` with `draft: true`); the host compares, merges
 // and discards the draft and records and restores the checkpoint, as Kition's own panels would.
@@ -101,7 +101,7 @@ const isEmpty = (summary) => Object.values(summary ?? {}).every((value) => !Arra
 let failures = 0
 
 try {
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html?locale=en-US&replica=1&checkpoints=1`)
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html?locale=en-US&kdm-state=1&checkpoints=1`)
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 90000 })
   await kit.locator('[data-testid="scene-viewport"][data-ready="true"]').waitFor({ timeout: 60000 })
   await until(async () => JSON.stringify(await rows()) === JSON.stringify(['Camera', 'Cube', 'Light']), async () => `the outliner lists the sample scene: ${JSON.stringify(await rows())}`)

@@ -4,6 +4,14 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Comments follow kition-sdk's one permission rule by the person's role (KitCommon CM-C12): the
+  comment commands run with the session's comment role (`KitSession::comment_caller`), so a
+  commenter deletes and moves only their own comments and a viewer changes none.
+- A comment keeps the people its text mentions (`mentions`, `kdm.CommentMentions`, KitCommon
+  CM-C13): the `Comment` type declares the field; `comment.list` gives them back.
+- Development host and draft names follow the SDK's KDM state: `?kdm-state=1`, a draft's `mode`
+  `kdmState`.
+
 ## 0.2.5
 
 - Changes since 0.2.4.

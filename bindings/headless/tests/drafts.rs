@@ -98,7 +98,7 @@ async fn a_draft_forks_compares_merges_and_discards_through_the_headless_kit() {
     assert_eq!(std::fs::read(f.file()).unwrap(), original, "a draft leaves the file as it is");
     let listed = drafts::list(&f.workspace);
     assert_eq!(listed.len(), 1, "{listed:?}");
-    assert_eq!(listed[0]["mode"], "replica", "the draft is a fork of the file's KDM state: {listed:?}");
+    assert_eq!(listed[0]["mode"], "kdmState", "the draft is a fork of the file's KDM state: {listed:?}");
     assert_eq!(listed[0]["stale"], false, "{listed:?}");
     let in_draft = f.ok("inspect", json!({ "draft": true })).await;
     assert_eq!(height(object_named(&in_draft["details"], "C0")), 1.0, "{in_draft}");
@@ -106,7 +106,7 @@ async fn a_draft_forks_compares_merges_and_discards_through_the_headless_kit() {
 
     // The review: object by object, by the ids inspect lists, with both sides drawn.
     let compared = f.compare().await;
-    assert_eq!(compared["mode"], "replica", "{compared}");
+    assert_eq!(compared["mode"], "kdmState", "{compared}");
     assert_eq!(compared["stale"], false, "{compared}");
     assert!(compared.get("diffUnavailable").is_none(), "{compared}");
     assert_eq!(ids(&compared["diff"]["changed"]), std::slice::from_ref(&c0), "{compared}");

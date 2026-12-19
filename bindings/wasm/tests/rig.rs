@@ -216,3 +216,42 @@ fn pose_shape_capture_is_editable_and_survives_reopening() {
         assert!(got.distance(*want) < 1e-5);
     }
 }
+
+#[test]
+fn bend_angle_drives_one_shape_survives_save_and_undo() {
+    let mut doc = rigged();
+    run(&mut doc, "shapeKey.add", json!({"object":"Column","name":"Elbow"}));
+    let mut driver = json!({
+        "object":"Column", "property":"shapeKey", "shapeKey":"Elbow",
+        "expression":"smoothstep(30,90,degrees(bend))",
+        "variables":[{"name":"bend","kind":"bendAngle","target":{"object":"Armature","bone":"Bone.001"}}]
+    });
+    for target in [
+        json!({"object":"Column"}),
+        json!({"object":"Armature"}),
+        json!({"object":"Armature","bone":"Bone"}),
+        json!({"object":"Armature","bone":"Missing"}),
+    ] {
+        let mut bad = driver.clone();
+        bad["variables"][0]["target"] = target;
+        assert!(doc.execute("driver.add", bad).is_err());
+    }
+    run(&mut doc, "driver.add", driver.clone());
+    let value = |doc: &SceneDocument| object(&doc.inspect().unwrap(), "Column")["shapeKeys"][0]["value"].as_f64().unwrap();
+    assert_eq!(value(&doc), 0.0);
+    run(&mut doc, "mode.pose", json!({"object":"Armature"}));
+    run(&mut doc, "pose.set", json!({"bones":"Bone.001","rotation":[60,0,0]}));
+    run(&mut doc, "mode.pose", json!({"on":false}));
+    assert!((value(&doc) - 0.5).abs() < 1e-4);
+    let mut reopened = doc.reopen("Bend.kscene").unwrap();
+    let variables = reopened.inspect().unwrap()["animation"]["drivers"][0]["variables"].clone();
+    assert_eq!(variables[0]["kind"], "bendAngle");
+    assert_eq!(variables[0]["target"]["bone"], "Bone.001");
+    assert!((value(&reopened) - 0.5).abs() < 1e-4);
+    driver["variables"] = variables;
+    driver["expression"] = json!("smoothstep(90,60,degrees(bend))");
+    run(&mut reopened, "driver.set", driver);
+    assert!((value(&reopened) - 1.0).abs() < 1e-4);
+    run(&mut reopened, "edit.undo", json!({}));
+    assert!((value(&reopened) - 0.5).abs() < 1e-4);
+}

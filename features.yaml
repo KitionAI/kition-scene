@@ -22,6 +22,15 @@ protected:
   - crates/engine/model/tests/fixtures/nla-groups-move-reference.json
   - crates/formats/usd/tests/fixtures/usdc/**
 features:
+  - id: scene.rigging.bend-angle
+    title: Drive a shape or another channel from the bend between a bone and its parent after constraints
+    dimension: [function, conversion, fidelity]
+    priority: P1
+    status: has
+    commands: [driver.add, driver.set, driver.remove]
+    paths: [crates/engine/model/src/drivers.rs, crates/kdm/kdm-model/model/schema.json, bindings/wasm/src/commands_drivers.rs, bindings/wasm/src/rests.rs, web/src/AnimationData.ts, web/src/AnimationPanel.tsx, web/src/BendTarget.tsx, web/src/PosePanel.tsx]
+    cases: [scene.rigging.bend-angle/solved, scene.rigging.bend-angle/command]
+    since: "2026-12-18"
   - id: scene.rigging.pose-shape
     title: Capture a corrective shape key from a posed mesh
     dimension: [function, fidelity]
@@ -626,10 +635,10 @@ features:
     priority: P1
     status: partial
     commands: [animation.deleteKey, animation.clear, animation.setInterpolation, frame.set, frame.next, frame.previous, frame.start, frame.end, animation.nextKey, animation.previousKey, frame.range, driver.add, driver.set, driver.remove, keyingSet.new, keyingSet.remove, keyingSet.addPaths, keyingSet.removePath, keyingSet.setActive, action.new, action.assign, action.remove, action.rename, nla.pushDown, nla.addTrack, nla.removeTrack, nla.setTrack, nla.addStrip, nla.removeStrip, nla.setAction, nla.tweak, nla.tweakExit, graph.moveKey, graph.deleteKey, graph.setInterpolation]
-    paths: [bindings/wasm/src/commands_drivers.rs, bindings/wasm/src/commands_anim.rs, bindings/wasm/src/commands_nla.rs, bindings/wasm/src/commands_rig.rs]
+    paths: [bindings/wasm/src/commands_drivers.rs, bindings/wasm/src/commands_anim.rs, bindings/wasm/src/commands_nla.rs, bindings/wasm/src/commands_rig.rs, crates/engine/model/src/drivers.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-interpolation-tweak-frame, regressions/issue-action-remove-tweak]
+    cases: [regressions/issue-interpolation-tweak-frame, regressions/issue-action-remove-tweak, regressions/issue-driver-scrub]
     since: "2026-11-17"
   - id: scene.rigging.armature
     title: "Bones, poses, vertex groups, shape keys and constraints"

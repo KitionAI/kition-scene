@@ -31,3 +31,35 @@ Both linear and dual quaternion blending support capture with fixed vertex
 group weights. Envelopes, segmented deform bones, active cloth overrides and
 singular deformations cannot be inverted this way. Capture refuses these cases
 without adding a key.
+
+## Make a correction follow the joint
+
+In Object Mode select the mesh. In Shape Keys, choose **Drive by joint bend**.
+Pick an unkeyed, undriven shape and the child bone at the joint. The picker
+shows the rig, the parent and the child. Set the angles where the weight is
+zero and one. A straight joint measures 0°, a right angle 90° and a full
+fold 180°. The weight changes smoothly between the two limits and stays
+constant outside them. Swap the limits to apply the correction on extension.
+
+This creates an ordinary driver. Edit its expression or change its joint in
+Drivers. Remove the driver there to key the shape by hand. The editor's
+`driver.add` parameters for a correction that starts at 30° and peaks at 90°
+look like this.
+
+```json
+{
+  "object": "Sleeve",
+  "property": "shapeKey",
+  "shapeKey": "Elbow",
+  "expression": "smoothstep(30,90,degrees(bend))",
+  "variables": [
+    {"name": "bend", "kind": "bendAngle", "target": {"object": "Rig", "bone": "Forearm"}}
+  ]
+}
+```
+
+The variable reads the angle between the two bone directions in armature
+space after constraints, including IK. Expressions receive radians.
+Rolling either bone about its length leaves the reading unchanged.
+It measures the unsigned angle in the current pose, including any bend
+in the rest pose. A root has no parent and cannot be the target.

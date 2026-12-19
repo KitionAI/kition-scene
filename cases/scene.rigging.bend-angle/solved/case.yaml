@@ -1,0 +1,16 @@
+format: 1
+id: scene.rigging.bend-angle/solved
+feature: scene.rigging.bend-angle
+intent: >-
+  Read joint flexion after IK in armature space independently of bone roll, axial twist and nonuniform object scale. Report a lost target.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/bend_angle.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: bend_angle, filter: bend_angle_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

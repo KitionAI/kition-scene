@@ -1698,7 +1698,16 @@ fn source(rests: &mut Rests, source: &Source, over_time: bool) {
         Source::Transform { target: Some(target), space, .. } => {
             targets.push((target.object, target.bone.is_some(), *space != VariableSpace::Transform))
         }
-        Source::Transform { target: None, .. } => {}
+        Source::Transform { target: None, .. } | Source::BendAngle { target: None } => {}
+        Source::BendAngle { target: Some(target) } => {
+            targets.push((target.object, true, true));
+            // Solving a joint also reads the rig's constraint targets, including IK goals and poles.
+            if let Some(rig) = kition_scene_model::armature::armature_of(rests.scene, target.object) {
+                for constraint in rig.bones.iter().flat_map(|bone| &bone.constraints) {
+                    targets.extend(constraint.kind.targets().iter().map(|t| (t.object, t.bone.is_some(), true)));
+                }
+            }
+        }
         Source::RotationDifference { a, b } | Source::Distance { a, b } => {
             targets.extend(a.iter().chain(b.iter()).map(|target| (target.object, target.bone.is_some(), true)));
         }

@@ -1,7 +1,7 @@
 //! Drivers: a property's value worked out from other values instead of keyframes. A driver sits
 //! on a channel (the channel's keys, when it has any, then map the driver's value as a curve
-//! does a frame); its variables read a property, a transform channel, the angle between two
-//! rotations, or a distance, and its kind averages, sums, takes the smallest or largest of
+//! does a frame); its variables read a property, a transform channel, a joint bend,
+//! the angle between two rotations, or a distance, and its kind averages, sums, takes the smallest or largest of
 //! them, or evaluates an expression ([`crate::expression`]) over them and `frame`.
 //!
 //! The scene applies drivers after keyframes, whenever the frame changes and after every edit
@@ -67,6 +67,12 @@ pub enum Source {
         #[serde(default)]
         space: VariableSpace,
     },
+    /// Unsigned angle between a posed bone and its parent, in degrees.
+    /// Evaluated after constraints in armature space, independent of axial twist.
+    BendAngle {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<Target>,
+    },
     /// The angle, in degrees, between two objects' or bones' world rotations.
     RotationDifference {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -88,7 +94,7 @@ impl Source {
     pub fn objects(&self) -> Vec<Id> {
         match self {
             Self::SingleProperty { target, .. } => target.iter().copied().collect(),
-            Self::Transform { target, .. } => target.iter().map(|target| target.object).collect(),
+            Self::Transform { target, .. } | Self::BendAngle { target } => target.iter().map(|target| target.object).collect(),
             Self::RotationDifference { a, b } | Self::Distance { a, b } => a.iter().chain(b.iter()).map(|target| target.object).collect(),
         }
     }
@@ -106,7 +112,7 @@ impl Source {
                     *target = None;
                 }
             }
-            Self::Transform { target, .. } => lost(target),
+            Self::Transform { target, .. } | Self::BendAngle { target } => lost(target),
             Self::RotationDifference { a, b } | Self::Distance { a, b } => {
                 lost(a);
                 lost(b);
@@ -214,7 +220,7 @@ fn reads_angle(source: &Source) -> bool {
     match source {
         Source::SingleProperty { property, .. } => is_angle(*property),
         Source::Transform { channel, .. } => *channel == TransformChannel::Rotation,
-        Source::RotationDifference { .. } => true,
+        Source::RotationDifference { .. } | Source::BendAngle { .. } => true,
         Source::Distance { .. } => false,
     }
 }
@@ -276,6 +282,17 @@ fn variable_value(scene: &Scene, source: &Source) -> Option<f32> {
             }
             values.to_array().get(usize::from(*axis)).copied()
         }
+        Source::BendAngle { target } => {
+            let Target { object, bone } = target.as_ref()?;
+            let child = bone.as_deref()?;
+            let parent = crate::armature::armature_of(scene, *object)?.bone(child)?.parent.as_deref()?;
+            // Both directions must come from the same solved pose, including IK.
+            // atan2 retains precision close to a straight or fully folded joint.
+            let pose = crate::constraints::bone_matrices(scene, *object, 0);
+            let a = pose.get(parent)?.y_axis.truncate().try_normalize()?;
+            let b = pose.get(child)?.y_axis.truncate().try_normalize()?;
+            Some(a.cross(b).length().atan2(a.dot(b)).to_degrees())
+        }
         Source::RotationDifference { a, b } => {
             let turn = |target: &Option<Target>| -> Option<Quat> {
                 let (_, rotation, _) = crate::constraint_math::split(world_of(scene, target.as_ref()?)?);
@@ -318,9 +335,10 @@ impl Scene {
                     }
                 };
                 let before = read_at(self, target, property, index, &path);
-                if before.is_none_or(|before| (before - value).abs() > 1e-7) {
-                    write_at(self, target, property, index, &path, value);
-                    moved = true;
+                // Even a very small step can drive a much larger change. Compare
+                // the stored value after clamping so a saturated channel settles.
+                if before != Some(value) && write_at(self, target, property, index, &path, value) {
+                    moved |= before != read_at(self, target, property, index, &path);
                 }
             }
             if !moved || pass == 3 {

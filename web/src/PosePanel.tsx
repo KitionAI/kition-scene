@@ -3,6 +3,8 @@ import { DiamondIcon, PlusIcon, TrashIcon } from '@kition/tessera/icons/react'
 import { ListBox } from '@kition/tessera/ui'
 import { Button, Checkbox, Choice, IconButton, PanelSection, Segmented, useKitEditor, useReadOnly } from '@kition/sdk/editor'
 import { NumberInput, Row, VectorRow, leaveSelectAll, useRun } from './SidePanel'
+import type { VariableTarget } from './AnimationData'
+import { BendTarget } from './BendTarget'
 import { ConstraintsSection } from './Constraints'
 import type { SceneBone, SceneInfo, SceneObject } from './scene'
 
@@ -276,11 +278,65 @@ function PoseShape({ object, info }: { object: SceneObject; info: SceneInfo }) {
   )
 }
 
+/** A standard driver, editable afterwards in Drivers. Descending limits activate on extension. */
+function BendCorrection({ object, info }: { object: SceneObject; info: SceneInfo }) {
+  const { t } = useKitEditor()
+  const run = useRun()
+  const readOnly = useReadOnly()
+  const [open, setOpen] = useState(false)
+  const [picked, setPicked] = useState('')
+  const [joint, setJoint] = useState<VariableTarget>()
+  const [start, setStart] = useState(45)
+  const [full, setFull] = useState(110)
+  if (!info.objects.some((rig) => rig.bones.some((bone) => bone.parent))) return null
+  const used = new Set(info.animation.channels.filter((ch) => ch.object === object.id && ch.property === 'shapeKey').map((ch) => ch.path))
+  const keys = object.shapeKeys.filter((key) => !used.has(key.name))
+  const name = keys.find((key) => key.name === picked)?.name ?? keys.at(-1)?.name
+  if (!name) return null
+  const valid = joint && info.objects.find((rig) => rig.id === joint.object)?.bones.some((bone) => bone.name === joint.bone && bone.parent)
+  if (!open) {
+    return (
+      <div className="scene-bone-actions">
+        <Button size="sm" disabled={readOnly} onClick={() => setOpen(true)} data-testid="scene-bend-show">{t('driveByBend')}</Button>
+      </div>
+    )
+  }
+  return (
+    <>
+      <Row label={t('shapeKey')}>
+        <Choice label={t('shapeKey')} quiet disabled={readOnly} choices={keys.map((key) => [key.name, key.name] as const)} value={name} onChange={setPicked} testId="scene-bend-key" />
+      </Row>
+      <Row label={t('targetBone')}>
+        <BendTarget info={info} target={joint} onChange={setJoint} testId="scene-bend-joint" />
+      </Row>
+      <Row label={t('bendStart')}>
+        <NumberInput label={t('bendStart')} value={start} min={0} max={180} unit="°" step={1} onCommit={setStart} testId="scene-bend-start" />
+      </Row>
+      <Row label={t('bendFull')}>
+        <NumberInput label={t('bendFull')} value={full} min={0} max={180} unit="°" step={1} onCommit={setFull} testId="scene-bend-full" />
+      </Row>
+      <p className="kui-muted scene-empty">{t(start === full ? 'bendEqual' : 'bendHint')}</p>
+      <div className="scene-bone-actions">
+        <Button size="sm" disabled={readOnly || !valid || start === full} onClick={() => {
+          run('driver.add', {
+            object: object.id, property: 'shapeKey', shapeKey: name,
+            expression: `smoothstep(${start},${full},degrees(bend))`,
+            variables: [{ name: 'bend', kind: 'bendAngle', target: joint }],
+          })
+          setOpen(false)
+        }} data-testid="scene-bend-bind">{t('driveByBend')}</Button>
+        <Button size="sm" onClick={() => setOpen(false)}>{t('cancel')}</Button>
+      </div>
+    </>
+  )
+}
+
 function ShapeKeysSection({ object, info }: { object: SceneObject; info: SceneInfo }) {
   const { phrase: p, t } = useKitEditor()
   const readOnly = useReadOnly()
   const run = useRun()
   const editing = info.mode === 'edit' && info.editing === object.id
+  const driven = new Set(info.animation.drivers.filter((d) => d.object === object.id && d.property === 'shapeKey').map((d) => d.path))
   return (
     <PanelSection
       title={p('Shape Keys')}
@@ -290,14 +346,19 @@ function ShapeKeysSection({ object, info }: { object: SceneObject; info: SceneIn
       {object.modifiers.find((modifier) => modifier.enabled)?.kind === 'armature' ? <PoseShape key={object.id} object={object} info={info} /> : null}
       {object.shapeKeys.length ? (
         <>
+          {info.mode === 'object' ? <BendCorrection key={object.id} object={object} info={info} /> : null}
           <div className="scene-key-row scene-basis">
             <span>{t('basis')}</span>
           </div>
           {object.shapeKeys.map((key) => (
             <div key={key.name} className="scene-key-row" data-testid="scene-shape-item" data-name={key.name}>
               <span className="scene-key-name">{key.name}</span>
-              <NumberInput label={key.name} value={key.value} min={0} max={1} step={0.05} track onCommit={(value) => run('shapeKey.set', { object: object.id, name: key.name, value })} testId={`scene-shape-value-${key.name}`} />
-              <IconButton icon={DiamondIcon} label={p('Key Shape Value')} disabled={readOnly} onClick={() => run('shapeKey.insertKey', { object: object.id, name: key.name })} />
+              {driven.has(key.name) ? (
+                <output title={p('Drivers')} data-testid={`scene-shape-driven-${key.name}`}>{key.value.toFixed(3)}</output>
+              ) : (
+                <NumberInput label={key.name} value={key.value} min={0} max={1} step={0.05} track onCommit={(value) => run('shapeKey.set', { object: object.id, name: key.name, value })} testId={`scene-shape-value-${key.name}`} />
+              )}
+              <IconButton icon={DiamondIcon} label={p('Key Shape Value')} disabled={readOnly || driven.has(key.name)} onClick={() => run('shapeKey.insertKey', { object: object.id, name: key.name })} />
               <IconButton icon={TrashIcon} label={p('Remove Shape Key')} disabled={readOnly} onClick={() => run('shapeKey.remove', { object: object.id, name: key.name })} />
             </div>
           ))}

@@ -772,6 +772,12 @@
             "space": { "values": ["world", "transform", "local"] }
           }
         },
+        "bendAngle": {
+          "description": "The angle in degrees between a bone and its parent in armature space after constraints, ignoring twist.",
+          "members": {
+            "target": { "type": "Target", "optional": true }
+          }
+        },
         "rotationDifference": {
           "description": "The angle between two world rotations, in degrees.",
           "members": {

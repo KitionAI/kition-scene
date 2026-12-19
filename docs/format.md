@@ -694,6 +694,7 @@ Told apart by `kind`:
 
 - `singleProperty`: `target`: integer (optional); `property`: [`AnimatedProperty`](#animatedproperty); `index`: integer; `path`: string (optional)
 - `transform`: `target`: [`Target`](#target) (optional); `channel`: [`TransformChannel`](#transformchannel); `axis`: integer; `space`: one of `world`, `transform`, `local`
+- `bendAngle`: `target`: [`Target`](#target) (optional)
 - `rotationDifference`: `a`: [`Target`](#target) (optional); `b`: [`Target`](#target) (optional)
 - `distance`: `a`: [`Target`](#target) (optional); `b`: [`Target`](#target) (optional)
 

@@ -2,6 +2,7 @@ import { LeaseFields } from './LeaseFields'
 import { PlusIcon, TrashIcon } from '@kition/tessera/icons/react'
 import { Button, Choice, IconButton, MenuButton, MenuItem, PanelSection, TextInput, useKitEditor, useReadOnly } from '@kition/sdk/editor'
 import { AxisDistanceFields } from './AxisDistanceFields'
+import { MotionCurveFields } from './MotionCurveFields'
 import { BendTarget } from './BendTarget'
 import type { DriverInfo, DriverVariable } from './AnimationData'
 import { Row, useRun } from './SidePanel'
@@ -189,9 +190,12 @@ function DriverCard({ info, driver, owner, index }: { info: SceneInfo; driver: D
           <Choice label={t('driverKind')} quiet value={driver.kind} disabled={readOnly} choices={(['scripted', 'average', 'sum', 'min', 'max'] as const).map((kind) => [kind, t(`kind_${kind}`)] as const)} onChange={(kind) => set({ kind })} testId={`${testId}-kind`} />
         </Row>
         {driver.kind === 'scripted' ? (
-          <Row label={t('expression')}>
-            <TextField label={t('expression')} value={driver.expression} onCommit={(expression) => set({ expression })} testId={`${testId}-expression`} mono />
-          </Row>
+          <>
+            <Row label={t('expression')}>
+              <TextField label={t('expression')} value={driver.expression} onCommit={(expression) => set({ expression })} testId={`${testId}-expression`} mono />
+            </Row>
+            <MotionCurveFields key={`${owner.id}:${driver.expression}`} expression={driver.expression} testId={`${testId}-motion`} apply={(expression) => set({ expression })} />
+          </>
         ) : null}
         <div className="scene-anim-variables">
           {driver.variables.map((variable, at) => (

@@ -4,6 +4,8 @@
 //! `and`, `or`, `a if condition else b`, parentheses, and functions: `abs fabs min max floor
 //! ceil trunc round int sqrt pow exp log log10 log2 sin cos tan asin acos atan atan2 sinh cosh
 //! tanh radians degrees fmod hypot copysign clamp lerp smoothstep signum`.
+//! Motion functions: `flightArc(time, start, end, height)` and
+//! `smoothPulse(time, start, peak, end)`.
 //!
 //! An expression is parsed once ([`parse`]) and evaluated against variables ([`Expression::eval`]);
 //! nothing in it can loop, allocate without bound, or reach outside its numbers.
@@ -358,8 +360,12 @@ const FUNCTIONS: &[(&str, usize, usize)] = &[
     ("signum", 1, 1),
 ];
 
+// These are calls only in function position. Adding motion functions must
+// leave existing user-defined variable names valid.
+const MOTION_FUNCTIONS: &[(&str, usize, usize)] = &[("flightArc", 4, 4), ("smoothPulse", 4, 4)];
+
 fn check_call(name: &str, count: usize) -> Result<(), String> {
-    match FUNCTIONS.iter().find(|(known, _, _)| *known == name) {
+    match FUNCTIONS.iter().chain(MOTION_FUNCTIONS).find(|(known, _, _)| *known == name) {
         Some((_, low, high)) if (*low..=*high).contains(&count) => Ok(()),
         Some(_) => Err(format!("`{name}` does not take {count} arguments")),
         None => Err(format!("there is no function `{name}`")),
@@ -545,6 +551,25 @@ fn eval(node: &Node, variables: &BTreeMap<String, f64>) -> Result<f64, String> {
                     let t = if edge1 != edge0 { ((value - edge0) / (edge1 - edge0)).clamp(0.0, 1.0) } else { flag(value >= edge1) };
                     t * t * (3.0 - 2.0 * t)
                 }
+                "flightArc" | "smoothPulse" => {
+                    let pulse = name == "smoothPulse";
+                    let (time, start, peak, end) = (x, y, arg(2), if pulse { arg(3) } else { arg(2) });
+                    if !values.iter().all(|v| v.is_finite()) || !(end - start).is_finite() || start >= end {
+                        return Err(format!("`{name}` needs finite values and start < end"));
+                    }
+                    if pulse && !(start < peak && peak < end) {
+                        return Err("smoothPulse needs start < peak < end".into());
+                    }
+                    if time <= start || time >= end {
+                        0.0
+                    } else if pulse {
+                        let u = if time < peak { (time - start) / (peak - start) } else { (end - time) / (end - peak) };
+                        u * u * (3.0 - 2.0 * u)
+                    } else {
+                        let u = (time - start) / (end - start);
+                        (4.0 * u * (1.0 - u)) * arg(3)
+                    }
+                }
                 "signum" => {
                     if x > 0.0 {
                         1.0
@@ -561,7 +586,7 @@ fn eval(node: &Node, variables: &BTreeMap<String, f64>) -> Result<f64, String> {
 }
 
 /// Whether `name` can name a driver variable: a Python identifier that is not a keyword,
-/// constant, or function.
+/// constant, or reserved function.
 pub fn valid_name(name: &str) -> bool {
     let mut characters = name.chars();
     let starts = characters.next().is_some_and(|first| first.is_ascii_alphabetic() || first == '_');

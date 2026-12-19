@@ -350,8 +350,12 @@ fn describe(id: &str) -> &'static str {
         "render.animation" => {
             "Renders frames `start` through `end` as a ZIP of PNGs (every `step`) or, with format mp4, a movie at the scene rate with optional timed sound cues. Leaves the scene unchanged."
         }
-        "driver.add" => "Adds a driver to a property (of an object, bone or shape key) computed from `expression` and its variables.",
-        "driver.set" => "Changes a driver's expression or variables.",
+        "driver.add" => {
+            "Adds a driver to a property (of an object, bone or shape key) computed from `expression` and its variables. Add flightArc(frame, start, end, height) for a jump or smoothPulse(frame, start, peak, end) for a smooth rise and fall."
+        }
+        "driver.set" => {
+            "Changes a driver's expression or variables. Edit individual flightArc or smoothPulse calls in the expression to retime a motion."
+        }
         "driver.remove" => "Removes the driver from a property.",
         "keyingSet.new" => "Adds a keying set named `name` to the scene.",
         "keyingSet.remove" => "Removes keying set `name`.",

@@ -1154,7 +1154,9 @@ impl Bones<'_> {
     /// Runs a bone's stack on its forward pose (armature space in and out).
     fn constrain(&mut self, name: &str, base: Mat4, parent: Option<Mat4>) -> Mat4 {
         let Some(bone) = self.armature.bone(name) else { return base };
-        if bone.constraints.is_empty() {
+        // Chain constraints run in chains() below. A world-space round trip
+        // here can turn a straight rest chain into a bent one at large offsets.
+        if bone.constraints.iter().all(|c| !c.enabled || c.influence <= 0.0 || c.kind.is_chain()) {
             return base;
         }
         let connected = bone.connected;
@@ -1199,21 +1201,23 @@ impl Bones<'_> {
         for (tip, constraint) in solves {
             let solved = match &constraint.kind {
                 ConstraintKind::Ik { target: Some(target), pole, pole_angle, chain, iterations } => {
-                    let Some(goal) = self.world(target) else { continue };
-                    let pole = pole.as_ref().and_then(|pole| self.world(pole)).map(|matrix| matrix.w_axis.truncate());
+                    // Solve and blend in armature space. A common parent can
+                    // compress the rig or shear its basis. Measuring link lengths
+                    // in world space then rotating them changes the bend plane
+                    // and can even flip a nearly straight elbow.
+                    let inverse = self.rig_world.inverse();
+                    if !inverse.is_finite() {
+                        continue;
+                    }
+                    let origin = self.rig_world.w_axis.truncate();
+                    let to_pose = |matrix: Mat4| inverse.transform_vector3(matrix.w_axis.truncate() - origin);
+                    let Some(goal) = self.world(target).map(to_pose) else { continue };
+                    let pole = pole.as_ref().and_then(|pole| self.world(pole)).map(to_pose);
                     let names = self.chain(&tip, *chain);
-                    let worlds: Vec<Mat4> =
-                        names.iter().map(|name| self.rig_world * self.done.get(name).copied().unwrap_or(Mat4::IDENTITY)).collect();
+                    let poses: Vec<Mat4> = names.iter().map(|name| self.done.get(name).copied().unwrap_or(Mat4::IDENTITY)).collect();
                     let length = self.armature.bone(&tip).map_or(0.0, |bone| bone.length());
-                    let after = crate::ik::solve_chain(
-                        &worlds,
-                        length,
-                        goal.w_axis.truncate(),
-                        pole,
-                        pole_angle.to_radians(),
-                        (*iterations).clamp(1, 10_000),
-                    );
-                    (names, worlds, after)
+                    let after = crate::ik::solve_chain(&poses, length, goal, pole, pole_angle.to_radians(), (*iterations).clamp(1, 10_000));
+                    (names, poses, after, Mat4::IDENTITY)
                 }
                 ConstraintKind::SplineIk { target: Some(target), chain, even_divisions, chain_offset, curve_radius, y_scale, xz_scale, bulge } => {
                     let Some(path) = curve_path(self.scene, target.object, self.depth) else { continue };
@@ -1230,30 +1234,29 @@ impl Bones<'_> {
                         .collect();
                     let after =
                         crate::constraint_math::spline_ik(&bones, &path, *even_divisions, *chain_offset, *curve_radius, *y_scale, *xz_scale, *bulge);
-                    (names, worlds, after)
+                    (names, worlds, after, self.rig_world.inverse())
                 }
                 _ => continue,
             };
-            let (names, worlds, after) = solved;
+            let (names, matrices, after, to_pose) = solved;
             if names.is_empty() {
                 continue;
             }
-            let inverse = self.rig_world.inverse();
             // A rotated tip follows an arc. Interpolating the connected child's
             // translation along the chord instead would separate the joint.
             let partial_ik = constraint.influence < 1.0 && matches!(constraint.kind, ConstraintKind::Ik { .. });
             let mut parent_tip = None;
-            for (name, (before, after)) in names.iter().zip(worlds.iter().zip(after)) {
-                let mut world = blend(*before, after, constraint.influence);
+            for (name, (before, after)) in names.iter().zip(matrices.iter().zip(after)) {
+                let mut matrix = blend(*before, after, constraint.influence);
                 if partial_ik && let Some(bone) = self.armature.bone(name) {
                     if bone.connected
                         && let Some(tip) = parent_tip
                     {
-                        world.w_axis = tip;
+                        matrix.w_axis = tip;
                     }
-                    parent_tip = Some(world.w_axis + world.y_axis * bone.length());
+                    parent_tip = Some(matrix.w_axis + matrix.y_axis * bone.length());
                 }
-                self.done.insert(name.clone(), inverse * world);
+                self.done.insert(name.clone(), to_pose * matrix);
             }
             self.refresh_below(&names);
         }

@@ -184,6 +184,16 @@ on objects (`anchor: {"ids": ["object:<n>"]}`) or on the scene (`anchor: {"page"
 answers its `id`; `comment.reply {"id", "body"}` and `comment.resolve {"id"}` take the thread's id,
 `comment.edit {"id", "body"}` your comment's. A comment is written as you, dated now.
 
+## Timing a jump and its landing
+
+Use a scripted driver on a parent shared by the rig, mesh, goals and poles.
+Set location Z to `0.2+flightArc(frame,12,36,0.4)+flightArc(frame,52,84,0.6)`
+to rise twice above a base height of 0.2 metres. Set scale Z on a ground-level
+pivot to `1-0.08*smoothPulse(frame,34,38,49)` to compress on landing.
+Use `driver.set` with the whole expression to retime one window. Check the
+endpoints, peak and neighbouring frames with `frame.set`.
+See [motion curves](../docs/features/motion-curves.md) for units and rig spaces.
+
 ## Driving a correction from a moving control
 
 For a shape that should activate on one side of a joint, use

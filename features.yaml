@@ -110,6 +110,16 @@ features:
     cases: [scene.rigging.shape-smoothing/region, scene.rigging.shape-smoothing/command]
     gap: Smoothing follows mesh edges and can reduce volume. Scale is in object axes.
     since: "2026-12-19"
+  - id: scene.animation.motion-curves
+    title: Time jumps and impacts with scripted curves and keep IK stable under a moving parent
+    dimension: [function, fidelity, conversion]
+    priority: P1
+    status: has
+    commands: [driver.add, driver.set, frame.set]
+    paths: [crates/engine/model/src/expression.rs, crates/engine/model/src/constraints.rs, crates/engine/model/tests/motion_curves.rs, bindings/wasm/src/commands_drivers.rs, bindings/wasm/tests/motion_curves.rs, web/src/MotionCurveFields.tsx, web/src/AnimationPanel.tsx, docs/features/motion-curves.md]
+    cases: [scene.animation.motion-curves/expression, scene.animation.motion-curves/command, scene.animation.motion-curves/parent]
+    gap: Curves drive property values. They do not detect obstacles or plan contacts.
+    since: "2026-12-19"
   - id: scene.modifier.corrective-smooth
     title: Restore rest detail when smoothing posed meshes, optionally through a vertex group
     dimension: [function, fidelity, ai]

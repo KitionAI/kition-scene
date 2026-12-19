@@ -74,7 +74,7 @@ fn driver_fields() -> Vec<(&'static str, Value)> {
         (
             "expression",
             s::string(
-                "scripted: Python-style arithmetic over the variables and `frame` (+ - * / // % **, comparisons, and, or, not, a if c else b, sin, cos, min, max, clamp, lerp, radians, ...); angles in radians, as variables that read a rotation give them and as a rotation takes the value",
+                "scripted: Python-style arithmetic over the variables and `frame` (+ - * / // % **, comparisons, and, or, not, a if c else b, sin, cos, min, max, clamp, lerp, radians, ...). Angles use radians. flightArc(frame, start, end, height) and smoothPulse(frame, start, peak, end) are zero outside their frame ranges. Use start < end and place the pulse peak strictly inside",
             ),
         ),
         (

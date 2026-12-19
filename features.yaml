@@ -120,6 +120,16 @@ features:
     cases: [scene.animation.motion-curves/expression, scene.animation.motion-curves/command, scene.animation.motion-curves/parent]
     gap: Curves drive property values. They do not detect obstacles or plan contacts.
     since: "2026-12-19"
+  - id: scene.animation.spring-release
+    title: Load a pose and release it with adjustable spring period and damping
+    dimension: [function, fidelity, conversion]
+    priority: P1
+    status: has
+    commands: [driver.add, driver.set, frame.set]
+    paths: [crates/engine/model/src/spring.rs, crates/engine/model/src/expression.rs, crates/engine/model/src/modifiers/inertia.rs, crates/engine/model/tests/spring_release.rs, bindings/wasm/src/commands_drivers.rs, bindings/wasm/tests/spring_release.rs, web/src/MotionCurveFields.tsx, docs/features/motion-curves.md]
+    cases: [scene.animation.spring-release/response, scene.animation.spring-release/command]
+    gap: The expression releases a specified pose at the peak. The author chooses contact times.
+    since: "2026-12-19"
   - id: scene.modifier.corrective-smooth
     title: Restore rest detail when smoothing posed meshes, optionally through a vertex group
     dimension: [function, fidelity, ai]

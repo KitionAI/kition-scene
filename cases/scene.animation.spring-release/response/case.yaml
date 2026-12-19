@@ -1,0 +1,16 @@
+format: 1
+id: scene.animation.spring-release/response
+feature: scene.animation.spring-release
+intent: >-
+  Ease to rest at the peak, then follow the damped response at fractional times and reject invalid periods and damping ratios.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/spring_release.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: spring_release, filter: spring_release_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-19"

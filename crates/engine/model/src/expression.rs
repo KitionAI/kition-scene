@@ -5,7 +5,8 @@
 //! ceil trunc round int sqrt pow exp log log10 log2 sin cos tan asin acos atan atan2 sinh cosh
 //! tanh radians degrees fmod hypot copysign clamp lerp smoothstep signum`.
 //! Motion functions: `flightArc(time, start, end, height)` and
-//! `smoothPulse(time, start, peak, end)`.
+//! `smoothPulse(time, start, peak, end)`, plus the damped release
+//! `springPulse(time, start, peak, period, damping)`.
 //!
 //! An expression is parsed once ([`parse`]) and evaluated against variables ([`Expression::eval`]);
 //! nothing in it can loop, allocate without bound, or reach outside its numbers.
@@ -362,7 +363,7 @@ const FUNCTIONS: &[(&str, usize, usize)] = &[
 
 // These are calls only in function position. Adding motion functions must
 // leave existing user-defined variable names valid.
-const MOTION_FUNCTIONS: &[(&str, usize, usize)] = &[("flightArc", 4, 4), ("smoothPulse", 4, 4)];
+const MOTION_FUNCTIONS: &[(&str, usize, usize)] = &[("flightArc", 4, 4), ("smoothPulse", 4, 4), ("springPulse", 5, 5)];
 
 fn check_call(name: &str, count: usize) -> Result<(), String> {
     match FUNCTIONS.iter().chain(MOTION_FUNCTIONS).find(|(known, _, _)| *known == name) {
@@ -551,6 +552,7 @@ fn eval(node: &Node, variables: &BTreeMap<String, f64>) -> Result<f64, String> {
                     let t = if edge1 != edge0 { ((value - edge0) / (edge1 - edge0)).clamp(0.0, 1.0) } else { flag(value >= edge1) };
                     t * t * (3.0 - 2.0 * t)
                 }
+                "springPulse" => crate::spring::pulse(x, y, arg(2), arg(3), arg(4))?,
                 "flightArc" | "smoothPulse" => {
                     let pulse = name == "smoothPulse";
                     let (time, start, peak, end) = (x, y, arg(2), if pulse { arg(3) } else { arg(2) });

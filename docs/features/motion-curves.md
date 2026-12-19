@@ -6,7 +6,7 @@ under a scripted expression and select the numbered curve to change. Check the
 expression preview before choosing **Update curve**. **Add to expression**
 keeps the previous result as a base. **Replace expression** discards it.
 
-The fields recognise calls with `frame` and three literal numbers. They also
+The fields recognise calls with `frame` and literal numeric parameters. They also
 preserve a parenthesised linear retiming such as `(frame*3-2)`, shown above
 the fields. In that case, edit the window in the source frame numbers.
 For other time sources or a variable height, use the expression field. In commands, pass the
@@ -29,9 +29,35 @@ independent. The curve imposes no gravity setting and does not check clearance.
 A pulse requires start < peak < end. Either side runs from the nearer endpoint
 toward the peak with its own normalised parameter `u` and value
 `u * u * (3 - 2 * u)`. At the start, peak and end its slope is zero.
-Both functions return zero outside the window. Adding overlapping windows
+Both the arc and the smooth pulse return zero outside the window. Adding overlapping windows
 adds their contributions. Existing variables named `flightArc` or
 `smoothPulse` still work when used without a call.
+
+## Releasing a loaded pose
+
+Select **Spring release** for a corrective shape that should continue moving
+after impact. The driver expression is
+`springPulse(frame, start, peak, period, damping)`. For example, set the
+weight of a chest compression to `springPulse(frame,36,40,18,0.55)`.
+
+- Start and peak set the loading interval. The value is zero through frame 36
+  and rises smoothly to 1 at frame 40. Release starts there with zero velocity.
+- Period sets the natural period of the undamped spring, here 18 frames.
+  Shorter periods give a faster return. It must be strictly positive.
+- Damping is a ratio from 0.2 to 1. Lower damping gives more bounce.
+  A ratio of 1 returns to zero without crossing it. Use
+  `max(0,springPulse(frame,36,40,18,0.55))` to clip negative weights.
+- Start must precede peak. All arguments must be finite. Start, peak and
+  period follow the units of the first argument. The number after the
+  arrow in the curve selector is the peak. A release has no end frame.
+
+The return solves the same damped oscillator as [Shape Inertia](shape-inertia.md).
+The expression samples an analytic release from rest, so jumping straight to a
+frame does not need previous frames. Shape Inertia instead follows changes in
+keyed shapes. Driving one regional shape leaves unrelated tracks untouched.
+To stagger two impacts, give each its own shape and peak. To repeat an impact
+on one shape, add a second pulse. Existing variables named `springPulse`
+remain valid outside function calls.
 
 ## Keeping the feet attached
 

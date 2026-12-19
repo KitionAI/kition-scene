@@ -56,10 +56,7 @@ impl Spring {
     // Remaining error after a unit step, and its integral for a unit ramp.
     // The critically damped limit of sin(b t) / b is t.
     fn response(&self, age: f64) -> (f64, f64) {
-        let envelope = (-self.decay * age).exp();
-        let (sin, cos) = (self.wave * age).sin_cos();
-        let sine = envelope * if self.wave == 0.0 { age } else { sin / self.wave };
-        let step = envelope * cos + self.decay * sine;
+        let (step, sine) = crate::spring::response(self.decay, self.wave, age);
         (step, 2.0 * self.decay / self.omega.powi(2) * (1.0 - step) + sine)
     }
 

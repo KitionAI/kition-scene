@@ -192,6 +192,11 @@ to rise twice above a base height of 0.2 metres. Set scale Z on a ground-level
 pivot to `1-0.08*smoothPulse(frame,34,38,49)` to compress on landing.
 Use `driver.set` with the whole expression to retime one window. Check the
 endpoints, peak and neighbouring frames with `frame.set`.
+For a local compression, drive a corrective shape key on the mesh with
+`springPulse(frame,36,40,18,0.55)`. The weight reaches 1 at frame 40,
+then rebounds and settles. Use damping 1 for a return without overshoot.
+If a second region should follow three frames later, shift both start and
+peak by three frames. Keep contact vertices outside the corrective shape.
 See [motion curves](../docs/features/motion-curves.md) for units and rig spaces.
 
 ## Driving a correction from a moving control

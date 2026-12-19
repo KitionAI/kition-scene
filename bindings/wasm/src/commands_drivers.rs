@@ -74,7 +74,7 @@ fn driver_fields() -> Vec<(&'static str, Value)> {
         (
             "expression",
             s::string(
-                "scripted: Python-style arithmetic over the variables and `frame` (+ - * / // % **, comparisons, and, or, not, a if c else b, sin, cos, min, max, clamp, lerp, radians, ...). Angles use radians. flightArc(frame, start, end, height) and smoothPulse(frame, start, peak, end) are zero outside their frame ranges. Use start < end and place the pulse peak strictly inside",
+                "scripted: Python-style arithmetic over the variables and `frame` (+ - * / // % **, comparisons, and, or, not, a if c else b, sin, cos, min, max, clamp, lerp, radians, ...). Angles use radians. flightArc(frame, start, end, height) and smoothPulse(frame, start, peak, end) are zero outside their frame ranges. Use start < end and place the pulse peak strictly inside. springPulse(frame, start, peak, period, damping) loads from start to peak and releases with a positive period in frames and damping from 0.2 to 1",
             ),
         ),
         (

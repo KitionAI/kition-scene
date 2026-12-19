@@ -46,6 +46,7 @@ pub mod seams;
 pub mod sequencer;
 pub mod shader_kinds;
 pub mod shrinkwrap;
+mod spring;
 pub mod stitch;
 pub mod stored_forms;
 pub mod surface;

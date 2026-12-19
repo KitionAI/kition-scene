@@ -1,0 +1,16 @@
+format: 1
+id: scene.animation.spring-release/command
+feature: scene.animation.spring-release
+intent: >-
+  Retune a release without changing its preceding arc, undo and redo, then seek out of order after reopening.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/spring_release.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: spring_release, filter: spring_release_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-19"

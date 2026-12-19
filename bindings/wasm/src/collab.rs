@@ -1,16 +1,16 @@
-//! The members a host uses to share a scene (engine contract 2): open a scene from a replica the
-//! host stored, the replica's id, the attachments (`assets`, `assetBytes`, `wantedAssets`,
-//! `addAsset`, `addAssets`: images and the parts of meshes and groomed hair, which the replica names
+//! The members a host uses to share a scene (engine contract 2): open a scene from a KDM state the
+//! host stored, the KDM state's id, the attachments (`assets`, `assetBytes`, `wantedAssets`,
+//! `addAsset`, `addAssets`: images and the parts of meshes and groomed hair, which the KDM state names
 //! `kition-asset:<sha256>` and the host's asset store keeps), the blob exchange (`blobs` and
 //! `blobsSince` answer no bytes, so no change carries any; `addBlobs` takes hash-checked bytes a
 //! host hands over, as attachments), and the object model served over the change exchange
-//! (`ReplicaPort`) for `kition-scene`. Follows Kition Board's `bindings/wasm/src/collab.rs`.
+//! (`KdmStatePort`) for `kition-scene`. Follows Kition Board's `bindings/wasm/src/collab.rs`.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use kition_kit::kdm::asset::{asset_hash_of, asset_ref};
-use kition_kit::kdm::{ActorId, Origin, Replica, Schema};
+use kition_kit::kdm::{ActorId, KdmState, Origin, Schema};
 use kition_kit::session::{BlobSource, KitSession, KitSessionDocument};
 use kition_kit::{KitCommand, KitDocument};
 use kition_scene_kdm::blobs::{SharedBlobs, decode_bundle, encode_bundle};
@@ -20,49 +20,50 @@ use serde_json::{Value, json};
 use crate::SceneDocument;
 
 impl SceneDocument {
-    /// The replica's document id (stable across saves; never the file's path).
+    /// The KDM state's document id (stable across saves; never the file's path).
     pub fn doc_id(&self) -> String {
-        self.replica.replica().doc_id().to_string()
+        self.kdm_state.kdm_state().doc_id().to_string()
     }
 
-    /// Opens a scene with the replica the host stored for it (`snapshot`, its history) and that
-    /// replica's blobs (a blob bundle). Empty `bytes` open the replica alone. When both are given
+    /// Opens a scene with the KDM state the host stored for it (`snapshot`, its history) and that
+    /// KDM state's blobs (a blob bundle). Empty `bytes` open the KDM state alone. When both are given
     /// and are the same document, the file (which holds the content and no history) is taken into
-    /// the stored replica (`kition_kit::session::take_file`): nothing when both hold the same
+    /// the stored KDM state (`kition_kit::session::take_file`): nothing when both hold the same
     /// state, otherwise the file's state, as one `system` transaction labelled `import` keyed by
-    /// object id. A file of another document, or a replica that does not open, leaves the file as
+    /// object id. A file of another document, or a KDM state that does not open, leaves the file as
     /// [`KitDocument::open`] opens it. The file wins in the comments too:
-    /// [`Self::open_with_replica_keeping`] keeps the stored ones when the file is unchanged since.
-    pub fn open_with_replica(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
-        Self::open_with_replica_keeping(name, bytes, snapshot, blobs, false)
+    /// [`Self::open_with_kdm_state_keeping`] keeps the stored ones when the file is unchanged since.
+    pub fn open_with_kdm_state(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
+        Self::open_with_kdm_state_keeping(name, bytes, snapshot, blobs, false)
     }
 
-    /// [`Self::open_with_replica`], with `file_unchanged` (the frame's `fileUnchanged`, the fifth
-    /// argument of `openWithReplica`): the file is as it was when the replica was stored, so the
-    /// replica's comment threads and comments are the document's and stay
+    /// [`Self::open_with_kdm_state`], with `file_unchanged` (the frame's `fileUnchanged`, the fifth
+    /// argument of `openWithKdmState`): the file is as it was when the KDM state was stored, so the
+    /// KDM state's comment threads and comments are the document's and stay
     /// (`kition_kit::session::take_file_keeping_comments`). A commenter's live there alone, since
     /// a read-only document's file is never written (Kit UI protocol UI-R7). A file changed since
     /// wins whole, its comments with it.
-    pub fn open_with_replica_keeping(_name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8], file_unchanged: bool) -> Result<Self, String> {
+    pub fn open_with_kdm_state_keeping(_name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8], file_unchanged: bool) -> Result<Self, String> {
         let store = SharedBlobs::default();
         for (hash, bytes) in decode_bundle(blobs)? {
             store.insert(&hash, &bytes)?;
         }
         if bytes.is_empty() {
-            let replica = KitSession::<SceneModel>::open_snapshot(snapshot, Box::new(store.clone()), ActorId::random())
-                .map_err(|error| format!("the stored replica does not open: {error}"))?;
-            return Ok(Self::attach(replica, store, crate::Editor::default()));
+            let kdm_state = KitSession::<SceneModel>::open_snapshot(snapshot, Box::new(store.clone()), ActorId::random())
+                .map_err(|error| format!("the stored KDM state does not open: {error}"))?;
+            return Ok(Self::attach(kdm_state, store, crate::Editor::default()));
         }
         let (file, opened) = crate::open_file(bytes, &store)?;
-        let mut doc = match Replica::load(kition_scene_kdm::schema(), snapshot, ActorId::random()) {
-            Ok(mut stored) if stored.doc_id() == opened.replica().doc_id() => {
+        let mut doc = match KdmState::load(kition_scene_kdm::schema(), snapshot, ActorId::random()) {
+            Ok(mut stored) if stored.doc_id() == opened.kdm_state().doc_id() => {
                 if file_unchanged {
-                    kition_kit::session::take_file_keeping_comments(&mut stored, opened.replica())
+                    kition_kit::session::take_file_keeping_comments(&mut stored, opened.kdm_state())
                 } else {
-                    kition_kit::session::take_file(&mut stored, opened.replica())
+                    kition_kit::session::take_file(&mut stored, opened.kdm_state())
                 }
                 .map_err(|error| format!("damaged: {error}"))?;
-                let stored = KitSession::<SceneModel>::from_replica(stored, Box::new(store.clone())).map_err(|error| format!("damaged: {error}"))?;
+                let stored =
+                    KitSession::<SceneModel>::from_kdm_state(stored, Box::new(store.clone())).map_err(|error| format!("damaged: {error}"))?;
                 Self::attach(stored, store, crate::Editor::default())
             }
             _ => Self::attach(opened, store, crate::Editor::default()),
@@ -71,7 +72,7 @@ impl SceneDocument {
         Ok(doc)
     }
 
-    /// The blob bundle the scene's replica travels with: empty. Every byte the scene references is
+    /// The blob bundle the scene's KDM state travels with: empty. Every byte the scene references is
     /// an attachment the host's asset store shares, so no change and no bundle carries any.
     pub fn blobs_bundle(&self) -> Vec<u8> {
         Vec::new()
@@ -84,9 +85,9 @@ impl SceneDocument {
 
     /// The bytes of every attachment the scene references that this session holds, as a bundle:
     /// what a host that keeps no asset store of its own hands another session of the scene (an
-    /// agent's draft session, a test's peer) through [`Self::add_blobs`] or `openWithReplica`.
+    /// agent's draft session, a test's peer) through [`Self::add_blobs`] or `openWithKdmState`.
     pub fn asset_bundle(&self) -> Vec<u8> {
-        encode_bundle(&self.asset_pairs(read::asset_hashes(self.replica.replica(), &self.blobs)))
+        encode_bundle(&self.asset_pairs(read::asset_hashes(self.kdm_state.kdm_state(), &self.blobs)))
     }
 
     pub(crate) fn asset_pairs(&self, hashes: BTreeSet<String>) -> Vec<(String, Arc<[u8]>)> {
@@ -110,7 +111,7 @@ impl SceneDocument {
     pub(crate) fn pack(&self, container: &mut kition_scene_kscene::Container) {
         container.extra.retain(|(name, _)| !name.starts_with(kition_scene_kscene::PACKED));
         let assets =
-            self.asset_pairs(read::asset_hashes(self.replica.replica(), &self.blobs)).into_iter().map(|(hash, bytes)| (hash, bytes.to_vec()));
+            self.asset_pairs(read::asset_hashes(self.kdm_state.kdm_state(), &self.blobs)).into_iter().map(|(hash, bytes)| (hash, bytes.to_vec()));
         kition_scene_kscene::pack(container, assets);
     }
 
@@ -125,7 +126,7 @@ impl SceneDocument {
             }
         }
         // Asked for after the bytes went in: a geometry's parts list names its parts.
-        let wanted = read::asset_hashes(self.replica.replica(), &self.blobs);
+        let wanted = read::asset_hashes(self.kdm_state.kdm_state(), &self.blobs);
         let late = fresh.iter().any(|hash| wanted.contains(hash));
         if late {
             self.reread_attachments()?;
@@ -135,8 +136,8 @@ impl SceneDocument {
 
     /// The scene read again after bytes it lacked came; what the person was doing stays.
     fn reread_attachments(&mut self) -> Result<(), String> {
-        let stored = read::read_scene(self.replica.replica(), &self.blobs, &mut kition_scene_kdm::mesh_blob::MeshCache::default())?;
-        self.replica.model_mut().adopt(stored);
+        let stored = read::read_scene(self.kdm_state.kdm_state(), &self.blobs, &mut kition_scene_kdm::mesh_blob::MeshCache::default())?;
+        self.kdm_state.model_mut().adopt(stored);
         let content = self.content;
         self.follow_remote();
         self.content = content;
@@ -147,7 +148,7 @@ impl SceneDocument {
     /// as asset references (`KitModel` M30), `[{asset, mime, name, size?}]` (`asset` is
     /// `kition-asset:<sha256>`): what the editor keeps in the host's asset store.
     pub fn asset_list(&self) -> Value {
-        json!(read::assets(self.replica.replica(), &self.blobs))
+        json!(read::assets(self.kdm_state.kdm_state(), &self.blobs))
     }
 
     /// An attachment's bytes, when this session holds them (else empty).
@@ -157,7 +158,7 @@ impl SceneDocument {
 
     /// The references of the attachments the scene names whose bytes this session lacks.
     pub fn wanted_assets(&self) -> Vec<String> {
-        self.replica.model().missing_assets(self.replica.replica(), &self.blobs).iter().map(|hash| asset_ref(hash)).collect()
+        self.kdm_state.model().missing_assets(self.kdm_state.kdm_state(), &self.blobs).iter().map(|hash| asset_ref(hash)).collect()
     }
 
     /// Takes an attachment's bytes from the host's asset store (not an edit: nothing is recorded and
@@ -165,7 +166,7 @@ impl SceneDocument {
     pub fn add_asset(&mut self, reference: &str, bytes: &[u8]) -> Result<bool, String> {
         let hash = asset_hash_of(reference).ok_or_else(|| format!("invalid-params: {reference} is not an asset reference"))?;
         let new = self.blobs.insert(hash, bytes)?;
-        if !new || !read::asset_hashes(self.replica.replica(), &self.blobs).contains(hash) {
+        if !new || !read::asset_hashes(self.kdm_state.kdm_state(), &self.blobs).contains(hash) {
             return Ok(false);
         }
         self.reread_attachments()?;
@@ -174,39 +175,39 @@ impl SceneDocument {
 
     /// [`KitDocument::reconcile_reread`]: `fresh` is this clean session's file read again after
     /// another program saved it. A `.kscene` file holds the scene's content (rule M16b): nothing
-    /// happens when it holds the replica's state; otherwise the file's state is written by object
+    /// happens when it holds the KDM state's state; otherwise the file's state is written by object
     /// id as one `system` transaction labelled `import`, outside both undo histories and repaired
     /// like any import, with the file's blobs. Object ids, both undo histories and the editor state
     /// stay. A file of another scene is not reconciled (`false`, nothing changed). Refuses,
     /// changing nothing, when the file no longer has what the editor state names (`deleted
     /// selected object 4`).
     pub(crate) fn reread_file(&mut self, fresh: &Self) -> Result<bool, String> {
-        if fresh.replica.replica().doc_id() != self.replica.replica().doc_id() {
+        if fresh.kdm_state.kdm_state().doc_id() != self.kdm_state.kdm_state().doc_id() {
             return Ok(false);
         }
-        if let Some(reason) = self.unresolved_in(&fresh.replica.model().stored) {
+        if let Some(reason) = self.unresolved_in(&fresh.kdm_state.model().stored) {
             return Err(reason);
         }
         let theirs_blobs = fresh.asset_pairs(fresh.blobs.hashes().into_iter().collect());
-        let before = kition_kit::session::state(self.replica.replica()).map_err(|error| error.to_string())?;
-        let after = kition_kit::session::state(fresh.replica.replica()).map_err(|error| error.to_string())?;
+        let before = kition_kit::session::state(self.kdm_state.kdm_state()).map_err(|error| error.to_string())?;
+        let after = kition_kit::session::state(fresh.kdm_state.kdm_state()).map_err(|error| error.to_string())?;
         // Attachments: kept, never sent with the changes.
         for (hash, bytes) in theirs_blobs {
             self.blobs.insert(&hash, &bytes)?;
         }
         if before != after {
             let schema = kition_scene_kdm::schema();
-            self.replica
+            self.kdm_state
                 .execute(&Origin::system("import"), |_, tx| kition_kit::session::write_state(tx, &schema, &before, &after))
                 .map_err(|error| error.to_string())?;
-            self.replica_changed();
+            self.kdm_state_changed();
         }
         Ok(true)
     }
 }
 
 /// The object model (`KitObjectModel 1.0`) headless, over the document's change exchange.
-impl kition_kit::session::model::ReplicaPort for SceneDocument {
+impl kition_kit::session::model::KdmStatePort for SceneDocument {
     fn model_schema(&self) -> Arc<Schema> {
         kition_scene_kdm::schema()
     }
@@ -227,10 +228,10 @@ impl kition_kit::session::model::ReplicaPort for SceneDocument {
         self.commands()
     }
 
-    /// A shared scene with no file yet: the replica and its blobs alone, failing rather than
+    /// A shared scene with no file yet: the KDM state and its blobs alone, failing rather than
     /// falling back to an empty scene.
-    fn model_open_replica(name: &str, snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
-        Self::open_with_replica(name, &[], snapshot, blobs)
+    fn model_open_kdm_state(name: &str, snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
+        Self::open_with_kdm_state(name, &[], snapshot, blobs)
     }
 }
 
@@ -308,21 +309,21 @@ mod web {
             Ok(self.0.collaboration_places(targets).to_string())
         }
 
-        /// `fileUnchanged`: the file is as it was when the replica was stored, so the replica's
+        /// `fileUnchanged`: the file is as it was when the KDM state was stored, so the KDM state's
         /// comments (a commenter's among them) stay.
-        #[wasm_bindgen(js_name = openWithReplica)]
-        pub fn open_with_replica(
+        #[wasm_bindgen(js_name = openWithKdmState)]
+        pub fn open_with_kdm_state(
             name: &str,
             bytes: &[u8],
             snapshot: &[u8],
             blobs: &[u8],
             file_unchanged: Option<bool>,
         ) -> Result<WebDocument, JsError> {
-            SceneDocument::open_with_replica_keeping(name, bytes, snapshot, blobs, file_unchanged == Some(true)).map(WebDocument).map_err(error)
+            SceneDocument::open_with_kdm_state_keeping(name, bytes, snapshot, blobs, file_unchanged == Some(true)).map(WebDocument).map_err(error)
         }
 
-        #[wasm_bindgen(getter, js_name = hasReplica)]
-        pub fn has_replica(&self) -> bool {
+        #[wasm_bindgen(getter, js_name = hasKdmState)]
+        pub fn has_kdm_state(&self) -> bool {
             true
         }
 

@@ -3,7 +3,7 @@
 //! the objects (by id) and the scene's own fields it wrote; an undo holds those of the steps it may
 //! take back (the scope's undo steps; a redo its redo steps), every field and position, and the
 //! scene's fields they wrote. With no step to take back it holds nothing (an undo later in the same
-//! run takes back that run's own step, which that step holds). When the replica keeps steps the
+//! run takes back that run's own step, which that step holds). When the KDM state keeps steps the
 //! kit recorded nothing of (a model batch's), what an undo takes back is not known: the whole scene.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -51,17 +51,17 @@ fn an_undo_holds_the_objects_of_the_steps_it_takes_back() {
     fresh.execute_as("edit.undo", json!({}), &agent).unwrap();
     let redo = held(&fresh, "edit.redo", json!({}));
     assert!(redo.contains(&(json!("scene"), false, false)) && !redo.contains(&(cube, true, true)), "{redo:?}");
-    // A model batch's step is the replica's, not recorded by the kit: the whole scene.
+    // A model batch's step is the KDM state's, not recorded by the kit: the whole scene.
     fresh.batch_applied();
     assert_eq!(held(&fresh, "edit.undo", json!({})), vec![(json!("scene"), true, true)]);
 }
 
-/// A person's undo whose last step's object an agent deleted since: the replica passes that step
+/// A person's undo whose last step's object an agent deleted since: the KDM state passes that step
 /// over and takes back the one below in the same call (`KitSession::undo_in_outcome`). The kit's
 /// labels take both steps off together and keep one redo step, named by the step taken back and
-/// holding what both wrote, so they stay in line with the replica's steps: the next undo takes
+/// holding what both wrote, so they stay in line with the KDM state's steps: the next undo takes
 /// back exactly the step below, and the redos bring them back in order. Before, the labels kept
-/// a step the replica had already taken back, and every later undo was named by the step above
+/// a step the KDM state had already taken back, and every later undo was named by the step above
 /// the one it took back.
 #[test]
 fn an_undo_that_passes_over_a_step_takes_the_one_below_with_it() {
@@ -101,7 +101,7 @@ fn an_undo_that_passes_over_a_step_takes_the_one_below_with_it() {
 /// Each object's name, place and parent, in scene order.
 type View = Vec<(String, [f32; 3], Option<u32>)>;
 
-/// The replica's state (its hash) and the engine's own view of it.
+/// The KDM state's state (its hash) and the engine's own view of it.
 fn exact(doc: &SceneDocument) -> (String, View) {
     let hash = KitSessionDocument::session(doc).state_hash().unwrap();
     let view = doc.scene().objects.iter().map(|object| (object.name.clone(), object.location.to_array(), object.parent)).collect();
@@ -114,7 +114,7 @@ fn exact(doc: &SceneDocument) -> (String, View) {
 fn merge_agent_draft(doc: &mut SceneDocument, agent: &Origin) -> Value {
     use kition_kit::session::{__export_changes, __snapshot};
     let base = KitSessionDocument::session(doc).version();
-    let mut draft = SceneDocument::open_with_replica("Undo.kscene", &[], &__snapshot(doc).unwrap(), &doc.asset_bundle()).unwrap();
+    let mut draft = SceneDocument::open_with_kdm_state("Undo.kscene", &[], &__snapshot(doc).unwrap(), &doc.asset_bundle()).unwrap();
     draft.execute_as("object.addEmpty", json!({ "name": "Drafted", "location": [0, 5, 0] }), agent).unwrap();
     doc.execute("object.addEmpty", json!({ "name": "Mine", "location": [0, -5, 0] })).unwrap();
     let mine = doc.inspect().unwrap()["undo"].clone();
@@ -129,7 +129,7 @@ fn merge_agent_draft(doc: &mut SceneDocument, agent: &Origin) -> Value {
 /// version is one named "Restore Version". Before, neither pushed a label: the next undo took
 /// back the merge (or the restore) but was named by the person's step below it, and every label
 /// below was one step off. Undo gives back the exact state before each, redo the exact state
-/// after, and the labels stay in line with the replica's steps both ways.
+/// after, and the labels stay in line with the KDM state's steps both ways.
 #[test]
 fn a_merge_and_a_restore_are_named_steps_of_the_person() {
     use kition_kit::kdm::UndoScope;
@@ -191,10 +191,10 @@ fn a_merge_and_a_restore_are_named_steps_of_the_person() {
     assert_eq!(exact(&doc), restored, "the redo gives back the restored state exactly");
 }
 
-/// An object-model batch (`model/batch`) is one step of the replica, its commands and raw writes
-/// included (an undo group): the labels keep one step for it, named "Batch Edit", by the replica's
+/// An object-model batch (`model/batch`) is one step of the KDM state, its commands and raw writes
+/// included (an undo group): the labels keep one step for it, named "Batch Edit", by the KDM state's
 /// `undo_depth` and `in_undo_group`. Before, each command of the batch pushed a label of its own
-/// and a raw write none, so the labels drifted from the replica's steps: the undo of the batch
+/// and a raw write none, so the labels drifted from the KDM state's steps: the undo of the batch
 /// was named by its last command and the next one by the command before it. Undo gives back the
 /// exact state before the batch and names it; the next undo is named by the step before it; redo
 /// gives the batch's state back exactly.
@@ -222,7 +222,7 @@ fn a_model_batch_is_one_named_step_of_the_labels() {
     )
     .unwrap();
     assert!(!KitSessionDocument::session(&doc).in_undo_group());
-    assert_eq!(depth(&doc), steps + 1, "the batch is one step of the replica");
+    assert_eq!(depth(&doc), steps + 1, "the batch is one step of the KDM state");
     assert!(names(&doc).contains(&"B".to_owned()));
     assert_eq!(doc.scene().object_named("A").map(|object| object.location.x), Some(4.0));
     let batched = exact(&doc);
@@ -256,7 +256,7 @@ fn a_drafts_preview_is_the_repaired_merge() {
     let mut doc = SceneDocument::create("Preview.kscene", 320, 180).unwrap();
     let agent = Origin::agent("agent:test");
     let base = KitSessionDocument::session(&doc).version();
-    let mut draft = SceneDocument::open_with_replica("Preview.kscene", &[], &__snapshot(&doc).unwrap(), &doc.asset_bundle()).unwrap();
+    let mut draft = SceneDocument::open_with_kdm_state("Preview.kscene", &[], &__snapshot(&doc).unwrap(), &doc.asset_bundle()).unwrap();
     draft.execute_as("object.parent", json!({ "ids": [named(&draft, "Cube")], "parent": named(&draft, "Light") }), &agent).unwrap();
     draft.execute_as("object.translate", json!({ "objects": "Cube", "offset": [1, 0, 0] }), &agent).unwrap();
     assert!(draft.scene().object_named("Cube").unwrap().parent.is_some(), "the control: the draft parents the cube");
@@ -266,7 +266,7 @@ fn a_drafts_preview_is_the_repaired_merge() {
 
     let session = KitSessionDocument::session(&doc);
     let (version, before) = (session.version(), exact(&doc));
-    let unrepaired = session.replica().merged_state(&changes).unwrap();
+    let unrepaired = session.kdm_state().merged_state(&changes).unwrap();
     let preview = session.merged_state(&changes).unwrap();
     let compared = session.compare_changes(&changes).unwrap().to_json();
     let engine: Value = serde_json::from_str(&__compare_changes(&doc, &changes).unwrap()).unwrap();
@@ -279,8 +279,8 @@ fn a_drafts_preview_is_the_repaired_merge() {
     assert_eq!(doc.scene().object_named("Cube").unwrap().parent, None, "the repair cleared the dangling parent");
     assert_ne!(exact(&doc), before, "the draft's move is merged");
     let session = KitSessionDocument::session(&doc);
-    assert_eq!(session.replica().state_json().unwrap(), preview, "the preview is the merge");
-    assert_eq!(session.replica().diff_since(&version).unwrap().to_json(), compared, "the comparison is what the merge changed");
+    assert_eq!(session.kdm_state().state_json().unwrap(), preview, "the preview is the merge");
+    assert_eq!(session.kdm_state().diff_since(&version).unwrap().to_json(), compared, "the comparison is what the merge changed");
     let merged = exact(&doc);
     doc.execute("edit.undo", json!({ "scope": "person" })).unwrap();
     assert_eq!(exact(&doc), before, "one undo: the exact state before the merge");
@@ -303,7 +303,7 @@ fn a_merge_the_repair_cancels_names_no_step() {
     let agent = Origin::agent("agent:test");
     let label = |doc: &SceneDocument, key: &str| doc.inspect().unwrap()[key].clone();
     let base = KitSessionDocument::session(&doc).version();
-    let mut draft = SceneDocument::open_with_replica("Cancelled.kscene", &[], &__snapshot(&doc).unwrap(), &doc.asset_bundle()).unwrap();
+    let mut draft = SceneDocument::open_with_kdm_state("Cancelled.kscene", &[], &__snapshot(&doc).unwrap(), &doc.asset_bundle()).unwrap();
     draft.execute_as("object.parent", json!({ "ids": [named(&draft, "Cube")], "parent": named(&draft, "Light") }), &agent).unwrap();
     let changes = __export_changes(&draft, &base.encode()).unwrap();
     let start = exact(&doc);

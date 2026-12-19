@@ -1,9 +1,9 @@
 //! The Scene kit's engine behind Kition's `KitDocument` contract, on engine contract 2: a `.kscene`
-//! document is a KDM replica (`kition-scene-kdm`) with the editing session (view, selection,
+//! document is a KDM state (`kition-scene-kdm`) with the editing session (view, selection,
 //! mode), rendered by the software viewport, driven by commands (people's menus and the agent
 //! alike) and by engine tools (the viewport's pointer). Commands run on the scene (the view) and
 //! each becomes one transaction of its origin; undo, redo, and a collaborator's changes come back
-//! through the replica (`docs/architecture.md` section 7).
+//! through the KDM state (`docs/architecture.md` section 7).
 #![forbid(unsafe_code)]
 
 pub mod acts;
@@ -61,7 +61,7 @@ mod viewport_trace;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use kition_kit::kdm::{ActorId, DocId, Origin, Replica, UndoScope};
+use kition_kit::kdm::{ActorId, DocId, KdmState, Origin, UndoScope};
 use kition_kit::session::{Damage, KitSession, KitSessionDocument};
 use kition_kit::{KitCommand, KitDocument};
 use kition_scene_kdm::blobs::SharedBlobs;
@@ -113,7 +113,7 @@ pub const MERGE_DRAFT_LABEL: &str = "Merge Draft";
 /// The undo label of an earlier version written over the scene (a checkpoint restored).
 pub const RESTORE_VERSION_LABEL: &str = "Restore Version";
 
-/// The undo label of an object-model batch (`model/batch`): one step of the replica's, however
+/// The undo label of an object-model batch (`model/batch`): one step of the KDM state's, however
 /// many commands and raw writes it ran.
 pub const MODEL_BATCH_LABEL: &str = "Batch Edit";
 /// The origin of the host's own person (contract 1's `execute`).
@@ -146,7 +146,7 @@ pub enum SelectMode {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Editor {
-    /// UV options are local editor preferences, saved without dirtying the replica.
+    /// UV options are local editor preferences, saved without dirtying the KDM state.
     #[serde(default)]
     pub uv_live_unwrap: bool,
     #[serde(default)]
@@ -166,7 +166,7 @@ pub struct Editor {
     pub selected: Vec<Id>,
     #[serde(default)]
     pub active: Option<Id>,
-    /// The current frame: each person's own, never part of the replica.
+    /// The current frame: each person's own, never part of the KDM state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<i32>,
     /// The 3D cursor's place: where new objects go and a pivot point (the world origin at first).
@@ -262,7 +262,7 @@ pub struct Session {
     pub scheme: kition_scene_raster::Scheme,
 }
 
-/// The state a command started from, to put back if it fails (the replica keeps the history).
+/// The state a command started from, to put back if it fails (the KDM state keeps the history).
 #[derive(Debug, Clone)]
 struct Step {
     scene: Scene,
@@ -283,13 +283,13 @@ struct Cached {
 
 /// An open scene.
 pub struct SceneDocument {
-    /// The view: the replica's scene at the local frame, as the last command left it.
+    /// The view: the KDM state's scene at the local frame, as the last command left it.
     scene: Scene,
     session: Session,
-    /// The scene's KDM replica (engine contract 2); its model is the scene as stored.
-    replica: KitSession<SceneModel>,
-    /// The bytes of the attachments the replica references (images, the parts of meshes and
-    /// hair), shared with the replica's store.
+    /// The scene's KDM state (engine contract 2); its model is the scene as stored.
+    kdm_state: KitSession<SceneModel>,
+    /// The bytes of the attachments the KDM state references (images, the parts of meshes and
+    /// hair), shared with the KDM state's store.
     blobs: SharedBlobs,
     /// The opened file's entries the kit does not know, written back by every save.
     extra: Vec<(String, Vec<u8>)>,
@@ -356,13 +356,13 @@ struct Labels {
     redo: Vec<Recorded>,
 }
 
-/// The steps per undo scope (the replica keeps the steps; inspect names them, and an undo's
+/// The steps per undo scope (the KDM state keeps the steps; inspect names them, and an undo's
 /// premises are what they wrote).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct History {
     person: Labels,
     agent: Labels,
-    /// The replica keeps a step the kit recorded nothing of (a model batch's): what an undo or a
+    /// The KDM state keeps a step the kit recorded nothing of (a model batch's): what an undo or a
     /// redo takes back is not known.
     untold: bool,
 }
@@ -376,7 +376,7 @@ impl History {
     }
 
     /// Names the step a change recorded in `scope` as `label`, with what it wrote, keeping the
-    /// labels in step with the replica's steps (`depth`, the scope's `undo_depth` after the
+    /// labels in step with the KDM state's steps (`depth`, the scope's `undo_depth` after the
     /// change). In an undo group (`grouped`: a `model/batch` running) the step is the batch's,
     /// named [`MODEL_BATCH_LABEL`]: the change that started it adds the label, every later one
     /// joins it. Like any new step, it clears the scope's redo labels.
@@ -394,7 +394,7 @@ impl History {
             _ => labels.undo.push(Recorded { label: label.to_owned(), touched }),
         }
         labels.redo.clear();
-        // Steps the replica no longer keeps (its oldest) leave their labels too.
+        // Steps the KDM state no longer keeps (its oldest) leave their labels too.
         let excess = labels.undo.len().saturating_sub(depth);
         labels.undo.drain(..excess);
     }
@@ -414,8 +414,8 @@ impl History {
 }
 
 impl SceneDocument {
-    /// A document over a replica and its blobs, with `editor` as the person's editor state.
-    fn attach(replica: KitSession<SceneModel>, blobs: SharedBlobs, mut editor: Editor) -> Self {
+    /// A document over a KDM state and its blobs, with `editor` as the person's editor state.
+    fn attach(kdm_state: KitSession<SceneModel>, blobs: SharedBlobs, mut editor: Editor) -> Self {
         kition_scene_nodes::install();
         let mut doc = Self {
             scene: Scene::empty(),
@@ -437,7 +437,7 @@ impl SceneDocument {
                 particle_edit: None,
                 scheme: kition_scene_raster::Scheme::Light,
             },
-            replica,
+            kdm_state,
             blobs,
             extra: Vec::new(),
             origin: person(),
@@ -464,7 +464,7 @@ impl SceneDocument {
         };
         let frame = editor.frame.take();
         doc.session.editor = editor;
-        doc.view_from_replica(frame);
+        doc.view_from_kdm_state(frame);
         doc
     }
 
@@ -530,34 +530,34 @@ impl SceneDocument {
         self.save(name)
     }
 
-    /// Makes the view the replica's scene again, at `frame` (the current one when `None`), with
-    /// this replica's ids to mint, and drops session state that no longer applies.
-    fn view_from_replica(&mut self, frame: Option<i32>) {
+    /// Makes the view the KDM state's scene again, at `frame` (the current one when `None`), with
+    /// this KDM state's ids to mint, and drops session state that no longer applies.
+    fn view_from_kdm_state(&mut self, frame: Option<i32>) {
         let frame = frame.unwrap_or(self.scene.animation.timeline.frame);
-        // The replica's scene replaces the view: a number field's preview and a transform are over.
+        // The KDM state's scene replaces the view: a number field's preview and a transform are over.
         self.field_preview = None;
         self.modal = None;
-        let mut scene = self.replica.model().stored.clone();
-        let actor = self.replica.replica().actor();
-        ids::allocate(self.replica.replica(), actor, &mut scene);
+        let mut scene = self.kdm_state.model().stored.clone();
+        let actor = self.kdm_state.kdm_state().actor();
+        ids::allocate(self.kdm_state.kdm_state(), actor, &mut scene);
         scene.go_to_frame(frame as f32);
         self.scene = scene;
         self.tidy_session();
     }
 
-    /// The replica changed under the view (an undo, a redo, a collaborator's changes, late
+    /// The KDM state changed under the view (an undo, a redo, a collaborator's changes, late
     /// blobs): the view follows.
     ///
     /// The selection stays: the objects that are still there (by id), and the edited mesh's
     /// selected elements when its vertices and faces are as many as they were (by index; else none).
-    fn replica_changed(&mut self) {
+    fn kdm_state_changed(&mut self) {
         let counts =
             |doc: &Self, id: Id| doc.scene.object(id).ok().and_then(|object| object.mesh()).map(|mesh| (mesh.vertex_count(), mesh.faces.len()));
         let kept = match self.session.mode {
             Mode::Edit(id) => counts(self, id).map(|before| (id, before, self.session.vertices.clone())),
             Mode::Object => None,
         };
-        self.view_from_replica(None);
+        self.view_from_kdm_state(None);
         if let Some((id, before, vertices)) = kept
             && self.session.mode == Mode::Edit(id)
         {
@@ -567,9 +567,9 @@ impl SceneDocument {
         self.revision += 1;
     }
 
-    /// The replica's actor.
+    /// The KDM state's actor.
     pub fn actor(&self) -> ActorId {
-        self.replica.replica().actor()
+        self.kdm_state.kdm_state().actor()
     }
 
     /// The scene.
@@ -630,7 +630,7 @@ impl SceneDocument {
     }
 
     /// Records the change the running command made (from `before` to the view) as one
-    /// transaction of its origin. A change the replica refuses is put back and fails the command.
+    /// transaction of its origin. A change the KDM state refuses is put back and fails the command.
     fn committed(&mut self, before: Step) -> Result<(), String> {
         self.committed_at(before, None)
     }
@@ -651,17 +651,17 @@ impl SceneDocument {
                 mesh.multires.clear();
             }
         }
-        let stored = self.replica.model().stored.clone();
+        let stored = self.kdm_state.model().stored.clone();
         // The actor's `keys` register moves only when the command minted ids: an actor that
         // minted none (a rename, a move) writes nothing there, so receipts and others' `others`
         // name only what the command changed.
-        let unminted = ids::next(self.replica.replica(), self.actor(), &stored);
+        let unminted = ids::next(self.kdm_state.kdm_state(), self.actor(), &stored);
         let next = self.scene.allocator.0.map(|(next, _)| next).filter(|next| *next != unminted);
         let after = write::stored_form(&self.scene, &stored);
         let key = ids::key_of(self.actor());
         let origin = self.origin.clone().with_label(before.label.clone());
         let label = before.label.clone();
-        let version = self.replica.version();
+        let version = self.kdm_state.version();
         // What the step writes, for an undo's premises.
         let touched = UndoScope::of(origin.kind).map(|_| rests::Touched::between(&stored, &after));
         // Where the agent works: the objects its change writes, shown to the person as its cursor.
@@ -672,7 +672,7 @@ impl SceneDocument {
             _ => None,
         };
         let recorded =
-            self.replica.record(&origin, |tx| Ok(write::write_changes_at(tx, &stored, &after, next.map(|next| (key.as_str(), next)), text_start)?));
+            self.kdm_state.record(&origin, |tx| Ok(write::write_changes_at(tx, &stored, &after, next.map(|next| (key.as_str(), next)), text_start)?));
         match recorded {
             Ok(written) => {
                 // Images and the parts of meshes and hair are attachments: the session keeps their
@@ -680,7 +680,7 @@ impl SceneDocument {
                 for asset in written.assets {
                     self.blobs.insert(&asset.hash, &asset.bytes)?;
                 }
-                self.replica.model_mut().adopt(after);
+                self.kdm_state.model_mut().adopt(after);
                 match agent_wrote {
                     Some(objects) if !objects.is_empty() => self.agents.wrote(objects),
                     Some(_) => {}
@@ -688,15 +688,15 @@ impl SceneDocument {
                     None => {}
                 }
                 commands_physics::tidy(self);
-                if self.replica.version() != version
+                if self.kdm_state.version() != version
                     && let Some(scope) = UndoScope::of(origin.kind)
                 {
-                    let (depth, grouped) = (self.replica.undo_depth(scope), self.replica.in_undo_group());
+                    let (depth, grouped) = (self.kdm_state.undo_depth(scope), self.kdm_state.in_undo_group());
                     self.history.record(scope, &label, touched.unwrap_or_default(), depth, grouped);
                 }
                 // A command that wrote nothing (Apply Transform on an object with nothing to apply)
                 // leaves the file as it was: it is not an unsaved change.
-                if self.replica.version() != version {
+                if self.kdm_state.version() != version {
                     self.content += 1;
                 }
                 self.revision += 1;
@@ -705,23 +705,23 @@ impl SceneDocument {
             Err(error) => {
                 self.restore(before);
                 self.touched();
-                Err(format!("failed: the scene's replica refused the change ({error})"))
+                Err(format!("failed: the scene's KDM state refused the change ({error})"))
             }
         }
     }
 
     /// Undoes (or redoes) the last step of `scope`; answers whether there was one.
     ///
-    /// The replica passes over a step with nothing left to change (say an agent deleted the
+    /// The KDM state passes over a step with nothing left to change (say an agent deleted the
     /// object the person's last step moved) and takes back the one below in the same call
     /// (`UndoOutcome`): every step it took off its stack leaves the labels too, and the ones it
     /// took back together become one step on the other stack, named by the one taken back and
-    /// writing what all of them wrote. So the labels stay in line with the replica's steps.
+    /// writing what all of them wrote. So the labels stay in line with the KDM state's steps.
     fn step_history(&mut self, scope: UndoScope, undo: bool) -> Result<bool, String> {
         // A transform under way ends first (an undo takes back steps, not a preview).
         self.modal_cancel()?;
         let (outcome, _) =
-            if undo { self.replica.undo_in_outcome(scope) } else { self.replica.redo_in_outcome(scope) }.map_err(|error| error.to_string())?;
+            if undo { self.kdm_state.undo_in_outcome(scope) } else { self.kdm_state.redo_in_outcome(scope) }.map_err(|error| error.to_string())?;
         let labels = self.history.of(scope);
         let (from, to) = if undo { (&mut labels.undo, &mut labels.redo) } else { (&mut labels.redo, &mut labels.undo) };
         let mut joined: Option<Recorded> = None;
@@ -741,31 +741,31 @@ impl SceneDocument {
             if let Some(step) = joined {
                 to.push(step);
             }
-            self.replica_changed();
+            self.kdm_state_changed();
         }
         Ok(outcome.is_done())
     }
 
-    /// Names a step the replica recorded in `scope` outside a command (a merged draft, a restored
+    /// Names a step the KDM state recorded in `scope` outside a command (a merged draft, a restored
     /// version) as `label`, with what it wrote: the stored scene's change from `before`. Like a
     /// command's step, it clears the scope's redo steps; without it the labels would lag one step
-    /// behind the replica's, and every later undo would be named by the step above it.
+    /// behind the KDM state's, and every later undo would be named by the step above it.
     ///
     /// A draft whose merge the repair takes back whole records no step (no
     /// scope, no damage), so it is never named here.
     fn recorded_outside(&mut self, scope: UndoScope, label: &str, before: &Scene) {
-        let touched = rests::Touched::between(before, &self.replica.model().stored);
-        let (depth, grouped) = (self.replica.undo_depth(scope), self.replica.in_undo_group());
+        let touched = rests::Touched::between(before, &self.kdm_state.model().stored);
+        let (depth, grouped) = (self.kdm_state.undo_depth(scope), self.kdm_state.in_undo_group());
         self.history.record(scope, label, touched, depth, grouped);
     }
 
     /// Whether `scope` (either, when `None`) has a step to undo or redo.
     fn can_step(&self, scope: Option<UndoScope>, undo: bool) -> bool {
         match (scope, undo) {
-            (None, true) => self.replica.can_undo_in(UndoScope::Person) || self.replica.can_undo_in(UndoScope::Agent),
-            (None, false) => self.replica.can_redo_in(UndoScope::Person) || self.replica.can_redo_in(UndoScope::Agent),
-            (Some(scope), true) => self.replica.can_undo_in(scope),
-            (Some(scope), false) => self.replica.can_redo_in(scope),
+            (None, true) => self.kdm_state.can_undo_in(UndoScope::Person) || self.kdm_state.can_undo_in(UndoScope::Agent),
+            (None, false) => self.kdm_state.can_redo_in(UndoScope::Person) || self.kdm_state.can_redo_in(UndoScope::Agent),
+            (Some(scope), true) => self.kdm_state.can_undo_in(scope),
+            (Some(scope), false) => self.kdm_state.can_redo_in(scope),
         }
     }
 
@@ -958,31 +958,32 @@ pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, Strin
 }
 
 impl KitDocument for SceneDocument {
-    /// Opens a `.kscene` file: its content (the same document, the same object ids) as a replica
+    /// Opens a `.kscene` file: its content (the same document, the same object ids) as a KDM state
     /// on a new line of changes.
     fn open(_name: &str, bytes: &[u8]) -> Result<Self, String> {
         let blobs = SharedBlobs::default();
-        let (file, replica) = open_file(bytes, &blobs)?;
-        let mut doc = Self::attach(replica, blobs, Editor::default());
+        let (file, kdm_state) = open_file(bytes, &blobs)?;
+        let mut doc = Self::attach(kdm_state, blobs, Editor::default());
         doc.extra = file.extra;
         Ok(doc)
     }
 
-    /// A new document: the starter scene, written in the replica's creating transaction.
+    /// A new document: the starter scene, written in the KDM state's creating transaction.
     fn create(_name: &str, width: u32, height: u32) -> Result<Self, String> {
         let scene = Scene::starter();
         let blobs = SharedBlobs::default();
-        let (replica, written) = Replica::create_with(kition_scene_kdm::schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| {
-            write::write_scene(tx, &scene)
-        })
-        .map_err(|error| error.to_string())?;
+        let (kdm_state, written) =
+            KdmState::create_with(kition_scene_kdm::schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| {
+                write::write_scene(tx, &scene)
+            })
+            .map_err(|error| error.to_string())?;
         for blob in written.assets {
             blobs.insert(&blob.hash, &blob.bytes)?;
         }
-        let replica = KitSession::from_replica(replica, Box::new(blobs.clone())).map_err(|error| error.to_string())?;
+        let kdm_state = KitSession::from_kdm_state(kdm_state, Box::new(blobs.clone())).map_err(|error| error.to_string())?;
         let cube = scene.object_named("Cube").map(|object| object.id);
         let editor = Editor { selected: cube.into_iter().collect(), active: cube, ..Editor::default() };
-        let mut doc = Self::attach(replica, blobs, editor);
+        let mut doc = Self::attach(kdm_state, blobs, editor);
         // The size the host asks for, until the editor says how large its canvas is.
         if (1..=MAX_VIEWPORT).contains(&width) && (1..=MAX_VIEWPORT).contains(&height) {
             doc.session.width = width;
@@ -1101,29 +1102,29 @@ impl KitDocument for SceneDocument {
         // of the batch after it joins that label (`History::record`).
         self.history.untold = true;
         for scope in [UndoScope::Person, UndoScope::Agent] {
-            let depth = self.replica.undo_depth(scope);
-            if self.replica.in_undo_group() && self.history.of(scope).undo.len() < depth {
+            let depth = self.kdm_state.undo_depth(scope);
+            if self.kdm_state.in_undo_group() && self.history.of(scope).undo.len() < depth {
                 self.history.record(scope, MODEL_BATCH_LABEL, rests::Touched::default(), depth, false);
             }
         }
-        self.replica_changed();
+        self.kdm_state_changed();
     }
 
     /// The scene as a `.kscene` file: the document's content (no history, rule M16b), naming its
     /// meshes, hair and images by asset references whose bytes the host keeps (`KitModel` M25, M30);
     /// nothing of the person's session (the view state is the host's), so the same content saves
-    /// to the same bytes in every session. The content is `Replica::content_snapshot` (kition-sdk
+    /// to the same bytes in every session. The content is `KdmState::content_snapshot` (kition-sdk
     /// data model 7.3 and 7.4): it depends on the state alone. Entries another program put in the
     /// file are written back as they came; a scene opened from a package saves as a package
     /// ([`SceneDocument::save_package`]), and so does every scene of a process with no host to keep
     /// its assets ([`saves_packages`]).
     fn save(&self, _name: Option<&str>) -> Result<Vec<u8>, String> {
-        let replica = self.replica.replica();
-        let content = replica.content_snapshot().map_err(|error| error.to_string())?;
+        let kdm_state = self.kdm_state.kdm_state();
+        let content = kdm_state.content_snapshot().map_err(|error| error.to_string())?;
         let meta = kition_scene_kscene::Meta {
             kdm: kition_kit::kdm::KDM_VERSION,
-            schema_version: replica.schema().schema_version,
-            doc_id: replica.doc_id().to_string(),
+            schema_version: kdm_state.schema().schema_version,
+            doc_id: kdm_state.doc_id().to_string(),
             ..Default::default()
         };
         let mut container = kition_scene_kscene::Container { meta, content, extra: self.extra.clone() };
@@ -1144,20 +1145,20 @@ impl KitDocument for SceneDocument {
     }
 
     /// Takes another program's save of this clean session's file (`fresh`, the file read again)
-    /// into the live replica instead of replacing it: only the file's difference is imported,
+    /// into the live KDM state instead of replacing it: only the file's difference is imported,
     /// outside both undo histories, so the session's own steps stay undoable and keep the file's
     /// edits; ids, the editor state and the blobs stay ([`SceneDocument::reread_file`]).
     fn reconcile_reread(&mut self, fresh: &Self) -> Result<bool, String> {
         self.reread_file(fresh)
     }
 
-    /// The copy a premise plan runs a step on: this replica's state with the bytes of every mesh,
-    /// hair and image it names. Without it Kition opens the replica's snapshot alone, whose meshes
+    /// The copy a premise plan runs a step on: this KDM state's state with the bytes of every mesh,
+    /// hair and image it names. Without it Kition opens the KDM state's snapshot alone, whose meshes
     /// have no bytes (a mesh's faces are an attachment), so a step naming faces of a mesh was
     /// refused on the copy ("has faces 0 to 0").
     fn fork_for_premises(&self) -> Result<Self, String> {
-        let snapshot = self.replica.snapshot().map_err(|error| error.to_string())?;
-        let mut copy = Self::open_with_replica("", &[], &snapshot, &self.asset_bundle())?;
+        let snapshot = self.kdm_state.snapshot().map_err(|error| error.to_string())?;
+        let mut copy = Self::open_with_kdm_state("", &[], &snapshot, &self.asset_bundle())?;
         copy.extra = self.extra.clone();
         Ok(copy)
     }
@@ -1288,14 +1289,14 @@ pub(crate) fn typed(error: String) -> String {
     failure(reason, error)
 }
 
-/// A `.kscene` file opened: its parts and its content as a replica on a new line of changes (checked against
+/// A `.kscene` file opened: its parts and its content as a KDM state on a new line of changes (checked against
 /// the docId `meta.json` names); the assets a package carries put in `blobs`.
 pub(crate) fn open_file(bytes: &[u8], blobs: &SharedBlobs) -> Result<(kition_scene_kscene::Container, KitSession<SceneModel>), String> {
     let file = kition_scene_kscene::read(bytes).map_err(|error| error.to_string())?;
     for (hash, bytes) in kition_scene_kscene::packed_assets(&file.extra) {
         blobs.insert(&hash, &bytes)?;
     }
-    let loaded = kition_kit::kdm::Replica::load(kition_scene_kdm::schema(), &file.content, ActorId::random()).map_err(|error| match error {
+    let loaded = kition_kit::kdm::KdmState::load(kition_scene_kdm::schema(), &file.content, ActorId::random()).map_err(|error| match error {
         kition_kit::kdm::KdmError::NewerSchema { .. } => format!("too-new: {error}"),
         other => format!("damaged: {other}"),
     })?;
@@ -1313,26 +1314,26 @@ pub(crate) fn open_file(bytes: &[u8], blobs: &SharedBlobs) -> Result<(kition_sce
             blobs.insert(&hash, &bytes)?;
         }
     }
-    let replica = KitSession::from_replica(loaded, Box::new(blobs.clone())).map_err(|error| format!("damaged: {error}"))?;
-    let doc_id = replica.replica().doc_id().to_string();
+    let kdm_state = KitSession::from_kdm_state(loaded, Box::new(blobs.clone())).map_err(|error| format!("damaged: {error}"))?;
+    let doc_id = kdm_state.kdm_state().doc_id().to_string();
     if file.meta.doc_id != doc_id {
         return Err(format!("damaged: meta.json names document {}, the content {doc_id}", file.meta.doc_id));
     }
-    Ok((file, replica))
+    Ok((file, kdm_state))
 }
 
 impl KitSessionDocument for SceneDocument {
     type Model = SceneModel;
 
     fn session(&self) -> &KitSession<SceneModel> {
-        &self.replica
+        &self.kdm_state
     }
 
     fn session_mut(&mut self) -> &mut KitSession<SceneModel> {
-        &mut self.replica
+        &mut self.kdm_state
     }
 
-    /// Runs a command as `origin`: the replica records it as theirs, and it undoes in their
+    /// Runs a command as `origin`: the KDM state records it as theirs, and it undoes in their
     /// scope. Contract 1's `execute` is this with the host's person.
     ///
     /// An agent's command (not a person's) given what it acts on or when (`objects`, `object`,
@@ -1370,7 +1371,7 @@ impl KitSessionDocument for SceneDocument {
         if let Some(request) = kition_kit::kdm::live_port::LiveRequest::from_import(bytes) {
             return self.import_live(request);
         }
-        let damage = self.replica.import_changes(bytes).map_err(|error| error.to_string())?;
+        let damage = self.kdm_state.import_changes(bytes).map_err(|error| error.to_string())?;
         if damage != Damage::None {
             self.follow_remote();
         }
@@ -1378,16 +1379,16 @@ impl KitSessionDocument for SceneDocument {
     }
 
     /// A draft's changes taken in as one undo step of the person, whoever made the draft (KitModel
-    /// M12a): the replica records it in the person's history (none for a `system` or `import`
+    /// M12a): the KDM state records it in the person's history (none for a `system` or `import`
     /// origin), and the labels name it [`MERGE_DRAFT_LABEL`] with what it wrote.
     fn merge_changes(&mut self, bytes: &[u8], origin: &Origin) -> Result<(Option<UndoScope>, Damage), String> {
-        let before = self.replica.model().stored.clone();
-        let (scope, damage) = self.replica.merge_changes(bytes, origin).map_err(|error| error.to_string())?;
+        let before = self.kdm_state.model().stored.clone();
+        let (scope, damage) = self.kdm_state.merge_changes(bytes, origin).map_err(|error| error.to_string())?;
         if damage != Damage::None {
             if let Some(scope) = scope {
                 self.recorded_outside(scope, MERGE_DRAFT_LABEL, &before);
             }
-            self.replica_changed();
+            self.kdm_state_changed();
         }
         Ok((scope, damage))
     }
@@ -1395,13 +1396,13 @@ impl KitSessionDocument for SceneDocument {
     /// A snapshot's state written over the scene as one transaction of `origin` (a checkpoint
     /// restored): one undo step in `origin`'s scope, named [`RESTORE_VERSION_LABEL`].
     fn restore_state(&mut self, snapshot: &[u8], origin: &Origin) -> Result<Damage, String> {
-        let before = self.replica.model().stored.clone();
-        let damage = self.replica.restore_state(snapshot, origin).map_err(|error| error.to_string())?;
+        let before = self.kdm_state.model().stored.clone();
+        let damage = self.kdm_state.restore_state(snapshot, origin).map_err(|error| error.to_string())?;
         if damage != Damage::None {
             if let Some(scope) = UndoScope::of(origin.kind) {
                 self.recorded_outside(scope, RESTORE_VERSION_LABEL, &before);
             }
-            self.replica_changed();
+            self.kdm_state_changed();
         }
         Ok(damage)
     }

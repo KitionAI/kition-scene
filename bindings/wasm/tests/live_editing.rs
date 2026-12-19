@@ -24,7 +24,7 @@ fn pending(doc: &SceneDocument) -> Vec<u8> {
 fn join(doc: &mut SceneDocument, seq: u64) -> SceneDocument {
     let bytes = doc.save(Some(FILE)).unwrap();
     let snapshot = __snapshot(doc).unwrap();
-    let mut joined = SceneDocument::open_with_replica(FILE, &bytes, &snapshot, &doc.blobs_bundle()).unwrap();
+    let mut joined = SceneDocument::open_with_kdm_state(FILE, &bytes, &snapshot, &doc.blobs_bundle()).unwrap();
     assert_eq!(__version(&joined), __version(doc), "opening the checkpoint appended a change");
     assert!(__snapshot(&joined).unwrap() == snapshot, "opening changed the snapshot");
     assert_eq!(joined.save(Some(FILE)).unwrap(), bytes);
@@ -134,7 +134,7 @@ fn live_editing_checkpoint_text_and_personal_multi_object_undo() {
 fn live_editing_remote_during_transform_and_deletion_in_text_edit() {
     let mut source = base();
     // Start directly to test the gesture independently of checkpoint cleanliness.
-    let mut first = SceneDocument::open_with_replica(FILE, &[], &__snapshot(&source).unwrap(), &source.asset_bundle()).unwrap();
+    let mut first = SceneDocument::open_with_kdm_state(FILE, &[], &__snapshot(&source).unwrap(), &source.asset_bundle()).unwrap();
     import(&mut first, LiveRequest::Start(0));
     import(&mut source, LiveRequest::Start(0));
     let mut docs = [first, source];

@@ -1,6 +1,6 @@
 //! Meshes and groomed hair as attachments (owner decision E3, 2026-12-03; the kit asset standard):
 //! a geometry's bytes ([`crate::mesh_blob`], [`crate::hair_blob`]) are cut into parts, and each
-//! part is an asset the host keeps, named `kition-asset:<sha256>`. The replica holds only an asset
+//! part is an asset the host keeps, named `kition-asset:<sha256>`. The KDM state holds only an asset
 //! reference (`KitModel` M30, what a `blob` field holds), so a change carries a reference, never
 //! geometry bytes, and every reference names bytes the host keeps:
 //!

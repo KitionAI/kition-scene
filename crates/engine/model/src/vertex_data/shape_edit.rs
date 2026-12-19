@@ -10,11 +10,20 @@ use crate::proportional::{self, Proportional};
 use crate::scene::euler_matrix;
 use crate::{Id, Scene};
 
-/// One shape-key edit in local axes. A turn is around the selected points'
-/// centre unless an explicit origin is given. Translation follows rotation.
+/// Local relaxation of the selected part of a key and its followers.
+#[derive(Debug, Clone, Copy)]
+pub struct ShapeSmoothing {
+    pub factor: f32,
+    pub iterations: u32,
+}
+
+/// One shape-key edit in object axes. Smooth, scale about the original
+/// selection centre or supplied origin, turn about that point and translate.
 #[derive(Debug, Default)]
 pub struct ShapeEdit {
     pub offset: Vec3,
+    pub smoothing: Option<ShapeSmoothing>,
+    pub scale: Option<Vec3>,
     /// XYZ Euler degrees. Falloff scales the angles before rotation.
     pub rotation: Option<Vec3>,
     pub origin: Option<Vec3>,
@@ -29,8 +38,15 @@ impl ShapeEdit {
         if !self.offset.is_finite() || self.origin.is_some_and(|o| !o.is_finite()) || self.rotation.is_some_and(|r| !r.is_finite()) {
             return Err(SceneError::params("shape transform must be finite"));
         }
-        if self.origin.is_some() && self.rotation.is_none() {
-            return Err(SceneError::params("a rotation origin needs a rotation"));
+        if self.scale.is_some_and(|v| !v.is_finite()) {
+            return Err(SceneError::params("shape scale must be finite"));
+        }
+        if self.smoothing.is_some_and(|s| !(0.0..=1.0).contains(&s.factor) || !(1..=32).contains(&s.iterations)) {
+            return Err(SceneError::params("shape smoothing needs a factor from 0 to 1 and 1 to 32 iterations"));
+        }
+        let around_origin = self.rotation.is_some() || self.scale.is_some();
+        if self.origin.is_some() && !around_origin {
+            return Err(SceneError::params("an origin needs a rotation or scale"));
         }
         if self.proportional.is_some_and(|p| !p.radius.is_finite() || p.radius <= 0.) {
             return Err(SceneError::params("shape radius must be positive and finite"));
@@ -43,11 +59,12 @@ impl ShapeEdit {
         if key.offsets.len() != count || selected.last().is_some_and(|i| *i as usize >= count) {
             return Err(SceneError::params("missing shape vertex"));
         }
-        // A turn edits the full key even if its current slider is at zero.
+        // Shape-dependent operations edit the end shape even at zero weight.
         // A translation alone keeps the selection radius on the visible pose.
-        let points: Cow<'_, [Vec3]> = if self.posed && (self.rotation.is_some() || self.proportional.is_some()) {
-            Cow::Owned(pose_edit_positions(object, scene, self.rotation.map(|_| key))?)
-        } else if self.rotation.is_some() {
+        let full = around_origin || self.smoothing.is_some();
+        let points: Cow<'_, [Vec3]> = if self.posed && (full || self.proportional.is_some()) {
+            Cow::Owned(pose_edit_positions(object, scene, full.then_some(key))?)
+        } else if full {
             Cow::Owned(mesh.positions.iter().zip(&key.offsets).map(|(p, d)| *p + *d).collect())
         } else {
             Cow::Borrowed(&mesh.positions)
@@ -57,13 +74,26 @@ impl ShapeEdit {
             .unwrap_or_else(|| selected.iter().filter_map(|i| points.get(*i as usize)).copied().sum::<Vec3>() / selected.len().max(1) as f32);
         let mut weights = self.proportional.map(|p| proportional::weights_at(mesh, &points, selected, p)).unwrap_or_default();
         weights.extend(selected.iter().map(|i| (*i, 1.)));
+        let softened = self.smoothing.map(|s| crate::modifiers::smooth_selection(mesh, &points, &weights, s.factor, s.iterations));
         let mut changes = Vec::with_capacity(weights.len());
         for (i, weight) in weights {
             let i = i as usize;
             let mut change = self.offset * weight;
-            if let Some(rotation) = self.rotation {
-                let arm = *points.get(i).ok_or_else(|| SceneError::params("missing rotation point"))? - origin;
-                change += euler_matrix(rotation * weight) * arm - arm;
+            if full {
+                let point = *points.get(i).ok_or_else(|| SceneError::params("missing shape point"))?;
+                let smooth = softened.as_ref().and_then(|positions| positions.get(i)).copied().unwrap_or(point);
+                change += smooth - point;
+                if around_origin {
+                    let arm = smooth - origin;
+                    let mut target = arm;
+                    if let Some(scale) = self.scale {
+                        target *= Vec3::ONE.lerp(scale, weight);
+                    }
+                    if let Some(rotation) = self.rotation {
+                        target = euler_matrix(rotation * weight) * target;
+                    }
+                    change += target - arm;
+                }
             }
             changes.push((i, change));
         }

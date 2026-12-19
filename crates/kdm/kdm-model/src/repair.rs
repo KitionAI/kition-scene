@@ -1,4 +1,4 @@
-//! The post-merge repair (`docs/architecture.md` section 7.3). Every replica runs it after a merge, an
+//! The post-merge repair (`docs/architecture.md` section 7.3). Every KDM state runs it after a merge, an
 //! undo, or a redo; it reads only the state, so it writes the same for the same state, and it
 //! writes only what is wrong.
 
@@ -237,7 +237,7 @@ fn repair_nla(tx: &mut Tx<'_>, keys: &BTreeMap<u64, ObjectId>) -> KdmResult<bool
     Ok(wrote)
 }
 
-/// Repairs the replica's state; answers whether it wrote anything.
+/// Repairs the KDM state's state; answers whether it wrote anything.
 pub fn repair(tx: &mut Tx<'_>) -> KdmResult<bool> {
     let root = root_id();
     if !tx.exists(&root) {

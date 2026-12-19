@@ -63,13 +63,13 @@ struct Anchor {
 impl Anchor {
     fn capture(doc: &SceneDocument, bytes: &[u8]) -> Option<Self> {
         let Some(ShapeSession::Text(edit)) = &doc.session.shape else { return None };
-        let id = kition_scene_kdm::read::object_ids(doc.replica.replica()).remove(&edit.object)?;
+        let id = kition_scene_kdm::read::object_ids(doc.kdm_state.kdm_state()).remove(&edit.object)?;
         let incoming = splices(bytes, id.as_str())?;
         if incoming.is_empty() {
             return None;
         }
-        let pending = splices(&doc.replica.export_live().ok()?, id.as_str())?;
-        let length = doc.replica.replica().text(&id, "text").ok()?.chars().count();
+        let pending = splices(&doc.kdm_state.export_live().ok()?, id.as_str())?;
+        let length = doc.kdm_state.kdm_state().text(&id, "text").ok()?.chars().count();
         Some(Self { id: id.to_string(), at: edit.caret, length, pending, incoming })
     }
 
@@ -95,12 +95,12 @@ impl SceneDocument {
             LiveRequest::Receive(_, bytes, _) => Anchor::capture(self, bytes),
             _ => None,
         };
-        let damage = request.through(|key| self.replica.import_changes(key).map_err(|e| e.to_string()), str::to_owned)?;
+        let damage = request.through(|key| self.kdm_state.import_changes(key).map_err(|e| e.to_string()), str::to_owned)?;
         if damage != Damage::None {
             self.follow_remote();
             if let Some(anchor) = anchor
                 && let Some(ShapeSession::Text(edit)) = &mut self.session.shape
-                && let Some(pending) = self.replica.export_live().ok().and_then(|b| splices(&b, &anchor.id))
+                && let Some(pending) = self.kdm_state.export_live().ok().and_then(|b| splices(&b, &anchor.id))
                 && let Some(at) = anchor.position(&pending)
             {
                 edit.caret = at;

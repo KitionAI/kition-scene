@@ -4,7 +4,7 @@
 //! A mesh object holds particle systems: emitters, whose particles are born over a frame range
 //! and fly under gravity, and hair. The settings are the document's (they merge per object, like
 //! modifiers); the particles are derived from them and the seed at each frame, never saved, so
-//! any frame shows at once and every replica sees the same ones. Grooming hair in Particle Edit
+//! any frame shows at once and every KDM state sees the same ones. Grooming hair in Particle Edit
 //! mode is the person's work and is saved (a blob per object). The viewport, renders, the path
 //! tracer, and exports see particles through [`realized`]: halos as small octahedra, instances as
 //! copies of their object, and hair as tapering ribbons (facing the eye in pictures; across the

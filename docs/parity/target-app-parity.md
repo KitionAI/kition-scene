@@ -14,7 +14,7 @@ what the kit lacks or does otherwise.
 | `scene.agent.premises` Each call holds what it reads or replaces, for every write command; object parameters are marked; derived topology and bounds | P0 | has | — | — |
 | `scene.agent.recover` An agent fixes what the check reports | P0 | has | — | — |
 | `scene.animation.keyframes` Keyframe insertion through the command bridge | P0 | has | — | — |
-| `scene.file.content-only` A .kscene holds the scene's content, not its history: content.json (the KDM content encoding, kition-sdk data model 7.4) and the blobs the state references, no deleted content, no overwritten values, no version, no origins (kition-sdk rule M16b); it opens as the same document alone or on the host's stored replica | P0 | has | — | — |
+| `scene.file.content-only` A .kscene holds the scene's content, not its history: content.json (the KDM content encoding, kition-sdk data model 7.4) and the blobs the state references, no deleted content, no overwritten values, no version, no origins (kition-sdk rule M16b); it opens as the same document alone or on the host's stored KDM state | P0 | has | — | — |
 | `scene.material.basics` Make, rename, colour and assign materials (roughness, transmission, IOR) | P0 | has | Blender | — |
 | `scene.mesh.basics` Select faces in edit mode, inset and extrude them | P0 | has | Blender | — |
 | `scene.modifier.basics` Add, change and reorder modifiers (subdivision, bevel, mirror) | P0 | has | Blender | — |

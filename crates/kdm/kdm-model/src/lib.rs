@@ -1,6 +1,6 @@
-//! The Scene kit's scene as a KDM replica (engine contract 2; `docs/architecture.md` section 7).
+//! The Scene kit's scene as a KDM state (engine contract 2; `docs/architecture.md` section 7).
 //!
-//! [`SceneModel`] implements [`KitModel`]: its view is the scene as the replica stores it
+//! [`SceneModel`] implements [`KitModel`]: its view is the scene as the KDM state stores it
 //! ([`read::read_scene`]). The engine's commands keep running on a [`Scene`]; the bridge
 //! ([`write::write_changes`]) writes what a command changed as one transaction, after
 //! [`write::stored_form`] puts back the stored values of animated properties (the view shows
@@ -24,7 +24,7 @@ pub mod write;
 use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 
-use kition_kit::kdm::{ActorId, KdmError, ObjectId, Replica, Schema, Tx};
+use kition_kit::kdm::{ActorId, KdmError, KdmState, ObjectId, Schema, Tx};
 use kition_kit::session::{BlobSink, BlobSource, Damage, KitError, KitModel};
 use kition_scene_model::Scene;
 
@@ -36,7 +36,7 @@ pub const SCHEMA: &str = include_str!("../model/schema.json");
 /// The root object's id.
 pub const ROOT: &str = "scene";
 
-/// The root `Scene` object's id: one per replica, so every reader finds it without an index.
+/// The root `Scene` object's id: one per KDM state, so every reader finds it without an index.
 pub fn root_id() -> ObjectId {
     ObjectId::from_string(ROOT)
 }
@@ -62,7 +62,7 @@ pub(crate) fn kit_err(error: impl std::fmt::Display) -> KitError {
     KitError::new(error.to_string())
 }
 
-/// The engine's view of a replica: the scene as stored (animated properties at their stored
+/// The engine's view of a KDM state: the scene as stored (animated properties at their stored
 /// values, the timeline at frame 1), and the meshes decoded so far by blob hash.
 #[derive(Debug, Clone, Default)]
 pub struct SceneModel {
@@ -76,15 +76,15 @@ impl SceneModel {
         self.stored = stored;
     }
 
-    /// Reads the replica again (after an undo, a redo, or a peer's changes).
-    pub fn reload(&mut self, replica: &Replica, blobs: &dyn BlobSource) -> kition_kit::session::Result<()> {
-        self.stored = read::read_scene(replica, blobs, &mut self.meshes).map_err(kit_err)?;
+    /// Reads the KDM state again (after an undo, a redo, or a peer's changes).
+    pub fn reload(&mut self, kdm_state: &KdmState, blobs: &dyn BlobSource) -> kition_kit::session::Result<()> {
+        self.stored = read::read_scene(kdm_state, blobs, &mut self.meshes).map_err(kit_err)?;
         Ok(())
     }
 
     /// The attachments the scene names whose bytes the session lacks (the host's asset store has them).
-    pub fn missing_assets(&self, replica: &Replica, blobs: &dyn BlobSource) -> Vec<String> {
-        read::asset_hashes(replica, blobs).into_iter().filter(|hash| blobs.get(hash).is_none()).collect()
+    pub fn missing_assets(&self, kdm_state: &KdmState, blobs: &dyn BlobSource) -> Vec<String> {
+        read::asset_hashes(kdm_state, blobs).into_iter().filter(|hash| blobs.get(hash).is_none()).collect()
     }
 }
 
@@ -93,16 +93,16 @@ impl KitModel for SceneModel {
         schema()
     }
 
-    fn load(replica: &Replica, blobs: &dyn BlobSource) -> kition_kit::session::Result<Self> {
+    fn load(kdm_state: &KdmState, blobs: &dyn BlobSource) -> kition_kit::session::Result<Self> {
         let mut model = Self::default();
-        model.reload(replica, blobs)?;
+        model.reload(kdm_state, blobs)?;
         Ok(model)
     }
 
     /// The whole scene is read again: a scene's records are few, and decoded meshes are cached
     /// by their blob's hash.
-    fn apply(&mut self, replica: &Replica, _changed: &BTreeSet<ObjectId>, blobs: &dyn BlobSource) -> kition_kit::session::Result<Damage> {
-        self.reload(replica, blobs)?;
+    fn apply(&mut self, kdm_state: &KdmState, _changed: &BTreeSet<ObjectId>, blobs: &dyn BlobSource) -> kition_kit::session::Result<Damage> {
+        self.reload(kdm_state, blobs)?;
         Ok(Damage::Full)
     }
 
@@ -110,16 +110,16 @@ impl KitModel for SceneModel {
         Ok(repair::repair(tx)?)
     }
 
-    /// A `.kscene` file is the replica itself; the document opens it with its own reader, and
-    /// this one opens only a replica snapshot handed over as a file.
-    fn import(_name: &str, bytes: &[u8], _blobs: &mut dyn BlobSink, actor: ActorId) -> kition_kit::session::Result<Replica> {
-        Ok(Replica::load(schema(), bytes, actor)?)
+    /// A `.kscene` file is the KDM state itself; the document opens it with its own reader, and
+    /// this one opens only a KDM state snapshot handed over as a file.
+    fn import(_name: &str, bytes: &[u8], _blobs: &mut dyn BlobSink, actor: ActorId) -> kition_kit::session::Result<KdmState> {
+        Ok(KdmState::load(schema(), bytes, actor)?)
     }
 
     /// The scene's content (`content.json`, the state and no history: rule M16b), as a `.kscene`
     /// file's content entry holds it.
-    fn export(&self, replica: &Replica, _name: &str, _blobs: &dyn BlobSource) -> kition_kit::session::Result<Vec<u8>> {
-        Ok(replica.content_snapshot()?)
+    fn export(&self, kdm_state: &KdmState, _name: &str, _blobs: &dyn BlobSource) -> kition_kit::session::Result<Vec<u8>> {
+        Ok(kdm_state.content_snapshot()?)
     }
 }
 

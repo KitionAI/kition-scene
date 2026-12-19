@@ -19,19 +19,34 @@ fn neighbours(mesh: &Mesh) -> Vec<Vec<u32>> {
 }
 
 /// Jacobi passes read only the previous pass. Reuse the two position buffers.
-fn relax(points: &mut Vec<Vec3>, around: &[Vec<u32>], factor: f32, iterations: u32) {
+fn relax(points: &mut Vec<Vec3>, around: &[Vec<u32>], factor: f32, iterations: u32, mask: Option<&[f32]>) {
     let mut next = vec![Vec3::ZERO; points.len()];
     for _ in 0..iterations {
-        for ((target, point), list) in next.iter_mut().zip(points.iter()).zip(around) {
-            *target = if list.is_empty() {
+        for (i, ((target, point), list)) in next.iter_mut().zip(points.iter()).zip(around).enumerate() {
+            let strength = mask.map_or(factor, |weights| factor * weights.get(i).copied().unwrap_or_default());
+            *target = if list.is_empty() || strength == 0.0 {
                 *point
             } else {
                 let mean = list.iter().filter_map(|other| points.get(*other as usize)).copied().sum::<Vec3>() / list.len() as f32;
-                point.lerp(mean, factor)
+                point.lerp(mean, strength)
             };
         }
         std::mem::swap(points, &mut next);
     }
+}
+
+/// Pin the boundary on every pass. Smoothing a whole mesh and masking its
+/// result would let changes outside the brush leak back into the selection.
+pub(crate) fn smooth_selection(mesh: &Mesh, points: &[Vec3], weights: &[(u32, f32)], factor: f32, iterations: u32) -> Vec<Vec3> {
+    let mut result = points.to_vec();
+    let mut mask = vec![0.; points.len()];
+    for &(vertex, weight) in weights {
+        if let Some(slot) = mask.get_mut(vertex as usize) {
+            *slot = weight;
+        }
+    }
+    relax(&mut result, &neighbours(mesh), factor, iterations, Some(&mask));
+    result
 }
 
 /// A corner's bisector, in-plane perpendicular and normal. Using both edges avoids
@@ -178,10 +193,10 @@ pub(super) fn apply(mesh: &Mesh, object: &Object, factor: f32, iterations: u32, 
         return out;
     }
     let around = neighbours(mesh);
-    relax(&mut out.positions, &around, factor, iterations);
+    relax(&mut out.positions, &around, factor, iterations, None);
     if let Some(rest) = rest {
         let mut relaxed = rest.positions.clone();
-        relax(&mut relaxed, &around, factor, iterations);
+        relax(&mut relaxed, &around, factor, iterations, None);
         restore(rest, mesh, &mut out.positions, &relaxed);
         limit(&mesh.positions, &mut out.positions, &around);
     }

@@ -1,4 +1,4 @@
-//! The command bridge (`docs/architecture.md` section 7.2): writes a whole scene in a replica's
+//! The command bridge (`docs/architecture.md` section 7.2): writes a whole scene in a KDM state's
 //! creating transaction ([`write_scene`]), or only what a command changed ([`write_changes`]),
 //! the changed meshes, groomed hair and images as new assets ([`crate::geometry`]).
 
@@ -27,7 +27,7 @@ pub struct NewBlob {
 #[derive(Debug, Clone, Default)]
 pub struct Written {
     /// Images and the parts of meshes and groomed hair: attachments (the kit asset standard). The
-    /// replica names them by asset references (`kition-asset:<sha256>`, `KitModel` M30) and holds
+    /// KDM state names them by asset references (`kition-asset:<sha256>`, `KitModel` M30) and holds
     /// no bytes; the session's store keeps them and the host's asset store shares them, so no
     /// change carries them.
     pub assets: Vec<NewBlob>,
@@ -42,7 +42,7 @@ fn mesh_value(mesh: &kition_scene_model::Mesh, written: &mut Written) -> Value {
     geometry::write(&mesh_blob::encode(mesh), mesh_blob::MIME, written)
 }
 
-/// The scene as the replica stores it: `after` with every animated property put back to the value
+/// The scene as the KDM state stores it: `after` with every animated property put back to the value
 /// `stored` holds for it (the view shows animated properties at the local frame, and an edit of
 /// one without a key stays local), and the timeline at frame 1.
 pub fn stored_form(after: &Scene, stored: &Scene) -> Scene {
@@ -186,7 +186,7 @@ const PER_AXIS: [&str; 4] = ["linearLimits", "angularLimits", "linearSprings", "
 /// The axes of [`PER_AXIS`]'s slots, in order.
 const AXES: [&str; 3] = ["x", "y", "z"];
 
-/// An object's physics as the replica stores it: a rigid body constraint's per-axis limits and
+/// An object's physics as the KDM state stores it: a rigid body constraint's per-axis limits and
 /// springs are objects by axis (`{"x": {"min": lower, "max": upper}}`, `{"z": 10}`) holding only the axes that
 /// have one, and are left out when no axis has, so no `null` is stored (`KitModel` M28(d)).
 pub fn stored_physics(mut value: Value) -> Value {
@@ -386,7 +386,7 @@ fn root_lists(scene: &Scene) -> KdmResult<[Vec<Value>; 2]> {
     Ok([items(&scene.animation.actions)?, items(&scene.animation.keying_sets.sets)?])
 }
 
-/// Writes `scene` as a new replica's content (the creating transaction).
+/// Writes `scene` as a new KDM state's content (the creating transaction).
 pub fn write_scene(tx: &mut Tx<'_>, scene: &Scene) -> KdmResult<Written> {
     let mut written = Written::default();
     let root: Map<String, Value> =
@@ -458,7 +458,7 @@ fn delete_record(tx: &mut Tx<'_>, field: &str, id: &ObjectId, fields: &[(&str, &
     tx.delete(id)
 }
 
-/// Writes what changed between `before` (the scene the replica holds) and `after` (both in
+/// Writes what changed between `before` (the scene the KDM state holds) and `after` (both in
 /// stored form, [`stored_form`]): new, changed, deleted, and reordered objects, materials, and
 /// images, what they hold, and the root's settings and lists. `issued` is the actor's `keys` entry
 /// and the next id its range mints, written when it moved.
@@ -604,7 +604,7 @@ pub fn write_changes_at(
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
-    use kition_kit::kdm::{ActorId, DocId, Origin, Replica};
+    use kition_kit::kdm::{ActorId, DocId, KdmState, Origin};
     use kition_scene_model::animation::Property;
     use kition_scene_model::glam::Vec3;
     use kition_scene_model::{Id, Primitive, Scene};
@@ -637,8 +637,8 @@ mod tests {
     /// objects keyed on `frames` frames each.
     fn fields_built_to_key_one(objects: usize, frames: usize) -> usize {
         let (scene, ids) = keyed_scene(objects, frames);
-        let mut replica =
-            Replica::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, &scene)).unwrap().0;
+        let mut kdm_state =
+            KdmState::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, &scene)).unwrap().0;
         let before = stored_form(&scene, &scene);
         let mut after = before.clone();
         let target = ids[objects / 2];
@@ -648,9 +648,9 @@ mod tests {
         after.insert_key(target, Property::Scale, frame).unwrap();
         let after = stored_form(&after, &before);
         let start = built();
-        let version = replica.version();
-        replica.transact(&Origin::person("p"), |tx| write_changes(tx, &before, &after, None)).unwrap();
-        assert_ne!(replica.version(), version, "the key was written");
+        let version = kdm_state.version();
+        kdm_state.transact(&Origin::person("p"), |tx| write_changes(tx, &before, &after, None)).unwrap();
+        assert_ne!(kdm_state.version(), version, "the key was written");
         built() - start
     }
 

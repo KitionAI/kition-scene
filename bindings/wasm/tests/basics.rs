@@ -250,7 +250,7 @@ fn the_context_menu_key_selects_an_unselected_object_under_the_pointer() {
 #[test]
 fn a_command_that_changes_nothing_leaves_the_file_saved() {
     // Before, Cmd+A (Apply Transform) on an object with nothing to apply made the file unsaved
-    // while Undo stayed grey: the kit counted a change the replica never wrote.
+    // while Undo stayed grey: the kit counted a change the KDM state never wrote.
     let mut doc = starter();
     let undo = doc.inspect().unwrap()["undo"].clone();
     run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [0, 0, 0] }));

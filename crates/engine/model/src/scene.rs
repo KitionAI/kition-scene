@@ -1165,7 +1165,7 @@ pub struct Scene {
     /// The physics bake the scene shows (session state, never saved).
     #[serde(skip)]
     pub physics_cache: crate::physics::PhysicsCache,
-    /// Where this replica mints new ids, when it shares the scene with others (each replica its
+    /// Where this KDM state mints new ids, when it shares the scene with others (each KDM state its
     /// own range, so two people adding at once never mint the same id). Not part of the scene.
     #[serde(skip)]
     pub allocator: IdAllocator,
@@ -1177,7 +1177,7 @@ pub struct Scene {
     pub sequence: crate::sequencer::Sequence,
 }
 
-/// A range of ids a replica mints from: `[next, end)`. Never part of a scene's content: two
+/// A range of ids a KDM state mints from: `[next, end)`. Never part of a scene's content: two
 /// scenes that differ only in it are equal.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct IdAllocator(pub Option<(Id, Id)>);

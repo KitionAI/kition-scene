@@ -13,7 +13,7 @@ workspace = true
 [dependencies]
 kition-scene-kit = { path = "../wasm" }
 kition-headless = { workspace = true }
-# The scene container's replica (`SceneFiles`, file.identity): its schema, blobs and error type.
+# The scene container's KDM state (`SceneFiles`, file.identity): its schema, blobs and error type.
 kition-kit = { workspace = true, features = ["session"] }
 kition-kit-server = { workspace = true }
 kition-scene-kdm = { workspace = true }

@@ -337,7 +337,7 @@ features:
     commands: [object.rename, object.hide, material.assign]
     paths: [crates/kdm/kdm-model/model/schema.json, crates/kdm/kdm-model/src/repair.rs, bindings/wasm/src/params.rs, bindings/wasm/src/lib.rs, bindings/headless/tests/ids.rs, bindings/wasm/tests/saved.rs, crates/kdm/kdm-model/tests/tool_ids.rs, bindings/wasm/tests/typed_failure.rs]
     requirements: [AX13]
-    cases: [scene.agent.ids/one-id-space, scene.agent.ids/tool-ids-in-replicas, scene.agent.ids/in-memory-is-saved, scene.agent.ids/model-reply-names, regressions/issue-saved-multires, regressions/issue-receipt-keys, regressions/issue-digit-names]
+    cases: [scene.agent.ids/one-id-space, scene.agent.ids/tool-ids-in-kdm-states, scene.agent.ids/in-memory-is-saved, scene.agent.ids/model-reply-names, regressions/issue-saved-multires, regressions/issue-receipt-keys, regressions/issue-digit-names]
     since: "2026-11-17"
   - id: scene.agent.places
     title: World points, element indexes and names are places; a write by them is refused after others changed what they name
@@ -621,7 +621,7 @@ features:
     priority: P1
     status: has
     paths: [bindings/headless/src/lib.rs, bindings/headless/src/main.rs, bindings/headless/tests/identity.rs, kit.json]
-    cases: [scene.platform.document-identity/fork, scene.platform.document-identity/no-replica]
+    cases: [scene.platform.document-identity/fork, scene.platform.document-identity/no-kdm-state]
     since: "2026-11-20"
   - id: scene.platform.common
     title: "The scene conforms to KitCommon 1.0: the common commands (file.inspect, file.render, file.export with ids and scale, file.properties), the SDK's export dialog with the scene's scopes, the File menu, properties and the command palette; the Render dialog saves the picture as an export"
@@ -633,7 +633,7 @@ features:
     cases: [scene.platform.common/commands, scene.platform.common/editor]
     since: "2026-12-01"
   - id: scene.file.content-only
-    title: "A .kscene holds the scene's content, not its history: the shared Kition document file (kition-container) with content.json (the KDM content encoding, kition-sdk data model 7.4) and asset references, no asset bytes (a package carries them under assets/), no deleted content, no overwritten values, no version, no origins (kition-sdk rule M16b); it opens as the same document alone or on the host's stored replica"
+    title: "A .kscene holds the scene's content, not its history: the shared Kition document file (kition-container) with content.json (the KDM content encoding, kition-sdk data model 7.4) and asset references, no asset bytes (a package carries them under assets/), no deleted content, no overwritten values, no version, no origins (kition-sdk rule M16b); it opens as the same document alone or on the host's stored KDM state"
     dimension: [platform, data-safety]
     priority: P0
     status: has

@@ -264,7 +264,7 @@ pub fn decode(bytes: &[u8]) -> Result<Mesh, SceneError> {
     Ok(mesh)
 }
 
-/// Decoded meshes by blob hash, so reading a replica again decodes only meshes that changed.
+/// Decoded meshes by blob hash, so reading a KDM state again decodes only meshes that changed.
 #[derive(Debug, Clone, Default)]
 pub struct MeshCache(HashMap<String, Arc<Mesh>>);
 

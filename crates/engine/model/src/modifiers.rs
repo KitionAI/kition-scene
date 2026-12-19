@@ -10,6 +10,7 @@ pub(crate) use inertia::hash_history;
 pub use inertia::inertia_error;
 
 pub use smooth::smooth_error;
+pub(crate) use smooth::smooth_selection;
 
 use std::collections::{BTreeSet, HashMap};
 

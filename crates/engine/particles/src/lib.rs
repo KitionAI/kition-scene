@@ -2,7 +2,7 @@
 //! the surface and can be groomed.
 //!
 //! Simulated particles are derived data: a particle at a frame comes from the system's settings
-//! and seed alone ([`sim`]), so it is never saved and every replica shows the same particles.
+//! and seed alone ([`sim`]), so it is never saved and every KDM state shows the same particles.
 //! Groomed hair is saved: it is the person's work ([`blob`]).
 #![forbid(unsafe_code)]
 

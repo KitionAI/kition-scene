@@ -3,7 +3,7 @@
 //!
 //! Ported from Kition Board's `crates/kdm/kdm-model/src/blobs.rs`.
 //!
-//! The bundle is kition-sdk's blob encoding (`ReplicaPort::model_open_replica`):
+//! The bundle is kition-sdk's blob encoding (`KdmStatePort::model_open_kdm_state`):
 //! `(64-char hex SHA-256, u64 LE length, bytes) * N`.
 
 use std::collections::{BTreeMap, HashMap};
@@ -13,7 +13,7 @@ use kition_kit::kdm::asset::{AssetRef, is_asset_hash};
 use kition_kit::session::{BlobSink, BlobSource, sha256_hex};
 
 /// The asset bytes some session of this process holds, by hash, as long as one does: a scene file
-/// opened again in the same process (a reopened `.kscene`, a replica opened beside its file) finds
+/// opened again in the same process (a reopened `.kscene`, a KDM state opened beside its file) finds
 /// them here, as it would in the host's store, before the editor hands them over.
 fn held() -> &'static Mutex<HashMap<String, Weak<[u8]>>> {
     static HELD: OnceLock<Mutex<HashMap<String, Weak<[u8]>>>> = OnceLock::new();

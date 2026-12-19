@@ -5,7 +5,7 @@
 
 mod shape_edit;
 
-pub use shape_edit::ShapeEdit;
+pub use shape_edit::{ShapeEdit, ShapeSmoothing};
 
 use std::collections::HashMap;
 

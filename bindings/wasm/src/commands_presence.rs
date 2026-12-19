@@ -135,7 +135,7 @@ pub fn execute(doc: &mut SceneDocument, command: &str, params: &Value) -> Option
 
 /// The objects' KDM ids by key, and keys by KDM id.
 fn id_maps(doc: &SceneDocument) -> (BTreeMap<Id, String>, BTreeMap<String, Id>) {
-    let ids = kition_scene_kdm::read::object_ids(doc.replica.replica());
+    let ids = kition_scene_kdm::read::object_ids(doc.kdm_state.kdm_state());
     let by_key: BTreeMap<Id, String> = ids.into_iter().map(|(key, id)| (key, id.as_str().to_owned())).collect();
     let by_id = by_key.iter().map(|(key, id)| (id.clone(), *key)).collect();
     (by_key, by_id)

@@ -1,5 +1,5 @@
 //! What a `.kscene`'s `content.json` holds (`KitModel` M28 to M31): the schema describes every
-//! value the replica stores, and a scene using every feature the replica stores, the same scene
+//! value the KDM state stores, and a scene using every feature the KDM state stores, the same scene
 //! after an edit, and after the post-merge repair let go of an object and an image, conform to it
 //! (`kition_kdm::testing::conformance`: nothing undescribed, every type resolved, no violation).
 //! The minimal file `docs/format.md` shows is what the kit stores for a scene with one empty.
@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use kition_kit::kdm::comment::{self, CommentAnchor, NewComment};
-use kition_kit::kdm::{ActorId, DocId, ObjectId, Origin, Replica};
+use kition_kit::kdm::{ActorId, DocId, KdmState, ObjectId, Origin};
 use kition_kit::session::{BlobSink, MemoryBlobs};
 use kition_scene_kdm::mesh_blob::MeshCache;
 use kition_scene_kdm::read::read_scene;
@@ -33,28 +33,28 @@ fn keep(blobs: &mut MemoryBlobs, written: Written) {
     }
 }
 
-fn create(scene: &Scene) -> (Replica, MemoryBlobs) {
+fn create(scene: &Scene) -> (KdmState, MemoryBlobs) {
     let mut blobs = MemoryBlobs::default();
-    let (replica, written) =
-        Replica::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, scene)).unwrap();
+    let (kdm_state, written) =
+        KdmState::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, scene)).unwrap();
     keep(&mut blobs, written);
-    (replica, blobs)
+    (kdm_state, blobs)
 }
 
-fn read(replica: &Replica, blobs: &MemoryBlobs) -> Scene {
-    read_scene(replica, blobs, &mut MeshCache::default()).unwrap()
+fn read(kdm_state: &KdmState, blobs: &MemoryBlobs) -> Scene {
+    read_scene(kdm_state, blobs, &mut MeshCache::default()).unwrap()
 }
 
-/// Runs `edit` on what `replica` holds and records it, as the document's bridge does.
-fn edit(replica: &mut Replica, blobs: &mut MemoryBlobs, edit: impl FnOnce(&mut Scene)) {
-    let before = read(replica, blobs);
+/// Runs `edit` on what `kdm_state` holds and records it, as the document's bridge does.
+fn edit(kdm_state: &mut KdmState, blobs: &mut MemoryBlobs, edit: impl FnOnce(&mut Scene)) {
+    let before = read(kdm_state, blobs);
     let mut after = before.clone();
-    ids::allocate(replica, replica.actor(), &mut after);
+    ids::allocate(kdm_state, kdm_state.actor(), &mut after);
     edit(&mut after);
     let next = after.allocator.0.map(|(next, _)| next);
     let after = stored_form(&after, &before);
-    let key = ids::key_of(replica.actor());
-    let written = replica.transact(&Origin::person("p"), |tx| write_changes(tx, &before, &after, next.map(|next| (key.as_str(), next)))).unwrap();
+    let key = ids::key_of(kdm_state.actor());
+    let written = kdm_state.transact(&Origin::person("p"), |tx| write_changes(tx, &before, &after, next.map(|next| (key.as_str(), next)))).unwrap();
     keep(blobs, written);
 }
 
@@ -64,15 +64,15 @@ fn from<T: DeserializeOwned>(value: Value) -> T {
     serde_json::from_value(value).unwrap_or_else(|error| panic!("{error}: {text}"))
 }
 
-/// What `replica`'s file holds: its `content.json`.
-fn content(replica: &Replica) -> Value {
-    serde_json::from_slice(&replica.content_snapshot().unwrap()).unwrap()
+/// What `kdm_state`'s file holds: its `content.json`.
+fn content(kdm_state: &KdmState) -> Value {
+    serde_json::from_slice(&kdm_state.content_snapshot().unwrap()).unwrap()
 }
 
-/// The conformance report of `replica`, and whether it is clean: the schema describes every value,
+/// The conformance report of `kdm_state`, and whether it is clean: the schema describes every value,
 /// every type it names resolves, and the content holds what it describes.
-fn conforms(replica: &Replica) -> (bool, String) {
-    let report = kition_kit::kdm::testing::conformance(replica).unwrap_or_else(|error| panic!("conformance: {error}"));
+fn conforms(kdm_state: &KdmState) -> (bool, String) {
+    let report = kition_kit::kdm::testing::conformance(kdm_state).unwrap_or_else(|error| panic!("conformance: {error}"));
     (report.is_clean(), report.to_string())
 }
 
@@ -92,7 +92,7 @@ fn add(scene: &mut Scene, name: &str, data: Value) -> Id {
     scene.add_object(name, from::<ObjectData>(data))
 }
 
-/// A scene using every value the replica stores: every kind of object, every modifier,
+/// A scene using every value the KDM state stores: every kind of object, every modifier,
 /// constraint, F-curve modifier and driver variable, physics of every kind, particle systems with
 /// boids and groomed hair, NLA tracks with a meta strip and a transition, tweak mode, actions,
 /// keying sets, materials with every image slot and a shader group, geometry, compositing and
@@ -453,9 +453,9 @@ fn record(content: &Value, ty: &str, name: &str) -> ObjectId {
 #[test]
 fn a_scene_using_every_feature_conforms_to_the_schema() {
     let scene = every_feature();
-    let (mut replica, mut blobs) = create(&scene);
+    let (mut kdm_state, mut blobs) = create(&scene);
     // Comment threads: one on two objects, one on the whole scene, with a reply and resolved.
-    let stored = content(&replica);
+    let stored = content(&kdm_state);
     let (cube, light) = (record(&stored, "Object", "Cube"), record(&stored, "Object", "Light"));
     let said = |body: &str, name: Option<&str>, created: &str| NewComment {
         author: "person:ann".into(),
@@ -463,7 +463,7 @@ fn a_scene_using_every_feature_conforms_to_the_schema() {
         body: body.into(),
         created: Some(created.into()),
     };
-    replica
+    kdm_state
         .transact(&Origin::person("person:ann"), |tx| {
             let on_objects =
                 CommentAnchor { ids: vec![cube.as_str().into(), light.as_str().into()], label: Some("Cube".into()), ..CommentAnchor::default() };
@@ -475,12 +475,12 @@ fn a_scene_using_every_feature_conforms_to_the_schema() {
             Ok(())
         })
         .unwrap();
-    let (clean, report) = conforms(&replica);
+    let (clean, report) = conforms(&kdm_state);
     assert!(clean, "{report}");
 
     // What is stored for the values a reader would miss: a rigid body constraint's axes, a group's
     // output without a default.
-    let stored = content(&replica);
+    let stored = content(&kdm_state);
     let target = &stored["objects"][record(&stored, "Object", "Target").as_str()];
     assert_eq!(target["physics"]["rigidConstraint"]["linearLimits"], json!({ "x": { "min": 0, "max": 0.5 }, "z": { "min": -0.25, "max": 0.25 } }));
     assert_eq!(target["physics"]["rigidConstraint"]["angularSprings"], json!({ "z": 2.5 }));
@@ -488,27 +488,27 @@ fn a_scene_using_every_feature_conforms_to_the_schema() {
     assert_eq!(lift["outputs"], json!([{ "name": "Lift", "kind": "float" }]));
     assert_eq!(lift["inputs"][1], json!({ "name": "Instance", "kind": "geometry" }));
     // And they read back as the engine holds them.
-    let back = read(&replica, &blobs);
+    let back = read(&kdm_state, &blobs);
     assert_eq!(back.object_named("Target").unwrap().physics, scene.object_named("Target").unwrap().physics);
     let interface =
         |scene: &Scene| scene.node_groups.iter().find(|group| group.name == "Lift").map(|group| (group.inputs.clone(), group.outputs.clone()));
     assert_eq!(interface(&back), interface(&scene));
 
     // An edit: the active keying set becomes a built-in one, a modifier changes, an object goes.
-    edit(&mut replica, &mut blobs, |scene| {
+    edit(&mut kdm_state, &mut blobs, |scene| {
         scene.animation.keying_sets.active = Some(from::<KeyingSetRef>(json!({ "builtin": "locRotScale" })));
         let cube = scene.objects.iter_mut().find(|object| object.name == "Cube").unwrap();
         cube.modifiers.retain(|modifier| modifier.name != "Weld");
         scene.objects.retain(|object| object.name != "Top");
     });
-    let (clean, report) = conforms(&replica);
+    let (clean, report) = conforms(&kdm_state);
     assert!(clean, "after an edit: {report}");
 
     // The repair after a merge: the target object and the bricks image are gone (a peer deleted
     // them while a draft was made); constraints let go of the target and materials of the image.
-    let stored = content(&replica);
+    let stored = content(&kdm_state);
     let (target, image) = (record(&stored, "Object", "Target"), record(&stored, "Image", "Bricks"));
-    replica
+    kdm_state
         .transact(&Origin::system("merge"), |tx| {
             held::remove_entry(tx, &root_id(), "objects", &target)?;
             tx.delete(&target)?;
@@ -517,10 +517,10 @@ fn a_scene_using_every_feature_conforms_to_the_schema() {
             kition_scene_kdm::repair::repair(tx).map(drop)
         })
         .unwrap();
-    let stored = content(&replica);
+    let stored = content(&kdm_state);
     let text = stored.to_string();
     assert!(!text.contains(":null"), "nothing is stored as null: {text}");
-    let (clean, report) = conforms(&replica);
+    let (clean, report) = conforms(&kdm_state);
     assert!(clean, "after the repair: {report}");
 }
 
@@ -540,8 +540,8 @@ fn minimal_file_on_the_format_page() -> Value {
 fn the_minimal_file_on_the_format_page_is_what_the_kit_stores() {
     let mut scene = Scene::empty();
     scene.add_object("Empty", ObjectData::Empty { size: 1.0 });
-    let (replica, _) = create(&scene);
-    let stored = content(&replica);
+    let (kdm_state, _) = create(&scene);
+    let stored = content(&kdm_state);
     let page = minimal_file_on_the_format_page();
     let mut text = stored.to_string();
     if let (Some(ours), Some(theirs)) = (stored["docId"].as_str(), page["docId"].as_str()) {
@@ -554,6 +554,6 @@ fn the_minimal_file_on_the_format_page_is_what_the_kit_stores() {
     let stored: Value = serde_json::from_str(&text).unwrap();
     let pretty = serde_json::to_string_pretty(&stored).unwrap_or_default();
     assert!(stored == page, "docs/format.md's minimal file is not what the kit stores; the kit stores:\n{pretty}");
-    let (clean, report) = conforms(&replica);
+    let (clean, report) = conforms(&kdm_state);
     assert!(clean, "the minimal file: {report}");
 }

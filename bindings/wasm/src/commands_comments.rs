@@ -38,7 +38,7 @@ pub(crate) struct SceneAnchors {
 
 impl SceneAnchors {
     pub(crate) fn of(doc: &SceneDocument) -> Self {
-        Self { objects: kition_scene_kdm::read::object_ids(doc.replica.replica()), agent: crate::agent::is_agent(doc) }
+        Self { objects: kition_scene_kdm::read::object_ids(doc.kdm_state.kdm_state()), agent: crate::agent::is_agent(doc) }
     }
 
     /// The object id (`object:<n>`) of a record, as an agent reads it.
@@ -166,10 +166,10 @@ pub fn execute(doc: &mut SceneDocument, command: &str, params: &Value) -> Option
 /// objects by their typed ids, as it wrote them; a thread on the whole scene given no label reads
 /// back labelled "The whole scene".
 fn list(doc: &SceneDocument, params: &Value) -> std::result::Result<Value, String> {
-    let mut answer = comments::list(doc.replica.replica(), params).map_err(|error| error.to_string())?;
+    let mut answer = comments::list(doc.kdm_state.kdm_state(), params).map_err(|error| error.to_string())?;
     // A thread whose objects are all gone (and that is not on the scene) is `orphaned`.
-    let replica = doc.replica.replica();
-    let alive = |id: &str| replica.exists(&ObjectId::from_string(id));
+    let kdm_state = doc.kdm_state.kdm_state();
+    let alive = |id: &str| kdm_state.exists(&ObjectId::from_string(id));
     for thread in answer.get_mut("threads").and_then(Value::as_array_mut).into_iter().flatten() {
         let anchor = thread.get("anchor");
         let on_objects =
@@ -214,14 +214,14 @@ fn write(doc: &mut SceneDocument, command: &str, params: &Value) -> std::result:
     let anchors = SceneAnchors::of(doc);
     let title = TITLES.iter().find(|(id, _)| *id == command).map_or(command, |(_, title)| *title).to_owned();
     let labelled = origin.clone().with_label(title.clone());
-    let version = doc.replica.version();
-    let answer = doc.replica.record(&labelled, |tx| comments::write(tx, command, params, &caller, &anchors)).map_err(|error| {
+    let version = doc.kdm_state.version();
+    let answer = doc.kdm_state.record(&labelled, |tx| comments::write(tx, command, params, &caller, &anchors)).map_err(|error| {
         let text = error.to_string();
         if text.starts_with("not-found") || text.starts_with("invalid-params") { text } else { format!("invalid-params: {text}") }
     })?;
-    if doc.replica.version() != version {
+    if doc.kdm_state.version() != version {
         if let Some(scope) = UndoScope::of(origin.kind) {
-            let (depth, grouped) = (doc.replica.undo_depth(scope), doc.replica.in_undo_group());
+            let (depth, grouped) = (doc.kdm_state.undo_depth(scope), doc.kdm_state.in_undo_group());
             doc.history.record(scope, &title, crate::rests::Touched::default(), depth, grouped);
         }
         doc.content += 1;

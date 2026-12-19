@@ -2,12 +2,12 @@ format: 1
 id: regressions/issue-undo-passed-over-history
 feature: scene.edit.history
 intent: >-
-  A person's undo whose last step's object an agent deleted since: the replica passes that step
+  A person's undo whose last step's object an agent deleted since: the KDM state passes that step
   over and takes back the one below in the same call (UndoOutcome, KitSession::undo_in_outcome).
   The kit's undo labels take both steps off together and keep one redo step named by the step
-  taken back, so they stay in line with the replica's steps: the next undo takes back exactly the
+  taken back, so they stay in line with the KDM state's steps: the next undo takes back exactly the
   step below them and is named by it, and the redos bring them back in order. Before, the labels
-  kept one step the replica had already taken back, and every later undo was named (and its
+  kept one step the KDM state had already taken back, and every later undo was named (and its
   premises read) from the step above the one it took back.
 layer: gate
 source:

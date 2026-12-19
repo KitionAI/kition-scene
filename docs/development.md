@@ -4,7 +4,7 @@
 
 | Path | Contents |
 |---|---|
-| `crates/` | The engine (Rust), in groups: `engine/` (`model`, the document model; `nodes`, `shader`, `compositor`, `particles`, `physics`), `formats/` (`kscene`, `exchange` for glTF/OBJ/STL, `usd`, `fbx`, `blend`), `render/` (`raster`, the software renderer; `trace`, the path tracer) and `kdm/` (`kdm-model`, the scene as a KDM replica) |
+| `crates/` | The engine (Rust), in groups: `engine/` (`model`, the document model; `nodes`, `shader`, `compositor`, `particles`, `physics`), `formats/` (`kscene`, `exchange` for glTF/OBJ/STL, `usd`, `fbx`, `blend`), `render/` (`raster`, the software renderer; `trace`, the path tracer) and `kdm/` (`kdm-model`, the scene as a KDM state) |
 | `bindings/` | `wasm`: `kition-scene-kit`, the engine behind Kition's `KitDocument` contract, compiled to WebAssembly for the editor; `headless`: `kition-scene`, the headless kit executable for Kition's agent |
 | `web/` | The kit's editor (React, on kition-sdk's `@kition/sdk/editor`); `web/dev.html` is a host for development |
 | `kit.json` | The kit manifest (KHP) |
@@ -68,7 +68,7 @@ would otherwise open in the editor with no geometry). The committed fixtures are
 `cargo run -p kition-scene-kit --example conformance -- conformance` and
 `cargo run -p kition-scene-kit --example inputs -- .`. The view and current frame
 are the person's view state (it holds no selection), which the host keeps (Kit UI protocol section 7n), not the file's.
-The engine contract is 2: the scene is a KDM replica.
+The engine contract is 2: the scene is a KDM state.
 
 ## Rules
 

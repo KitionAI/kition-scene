@@ -1,6 +1,6 @@
 //! A document built by the same commands saves the same bytes in a reproducible build, as a
 //! showcase sample or a gating test builds it: with kition-kit's `reproducible-ids` feature (a
-//! dev-dependency only) and `KITION_REPRODUCIBLE_IDS` set, the replica's actor, the document id and
+//! dev-dependency only) and `KITION_REPRODUCIBLE_IDS` set, the KDM state's actor, the document id and
 //! new objects' ids come from a counter in the process instead of randomness; `SOURCE_DATE_EPOCH`
 //! sets the clock. Each build runs in a process of its own: this test starts itself several times. Found rebuilding the showcase: every scene sample saved
 //! other bytes on each build.

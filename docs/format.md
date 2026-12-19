@@ -152,7 +152,7 @@ None. Every member is the scene's own, and an editor or an agent reads and write
 A link to a `.kscene` names the whole scene: the kit understands no `view` member in a link
 (`KitLinks` LR-S2) and stores no links. Inside the scene, objects, materials and node groups are
 named by their `key` (their tool id), which stays the same for an object's life and on every
-replica.
+KDM state.
 
 ## Round trip
 

@@ -96,9 +96,9 @@ fn a_sculpt_stroke_on_a_dense_mesh_puts_a_few_parts() {
     assert!(sent.new_bytes * 10 < sent.mesh_bytes, "a stroke puts a small share of the mesh: {} of {}", sent.new_bytes, sent.mesh_bytes);
     assert!(sent.change < 32 * 1024, "the change is references: {} bytes", sent.change);
 
-    // A peer on the replica alone lacks the parts until the host's store hands them over: first
+    // A peer on the KDM state alone lacks the parts until the host's store hands them over: first
     // the mesh's parts list (the asset its reference names), then the parts the list names.
-    let mut peer = SceneDocument::open_with_replica("Sculpt.kscene", &[], &__snapshot(&doc).unwrap(), &doc.blobs_bundle()).unwrap();
+    let mut peer = SceneDocument::open_with_kdm_state("Sculpt.kscene", &[], &__snapshot(&doc).unwrap(), &doc.blobs_bundle()).unwrap();
     let wanted = peer.wanted_assets();
     assert_eq!(wanted.len(), 1, "the parts list: {wanted:?}");
     peer.add_asset(&wanted[0], &doc.asset_bytes(&wanted[0])).unwrap();

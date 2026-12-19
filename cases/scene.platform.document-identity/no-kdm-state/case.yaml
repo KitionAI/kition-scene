@@ -1,5 +1,5 @@
 format: 1
-id: scene.platform.document-identity/no-replica
+id: scene.platform.document-identity/no-kdm-state
 feature: scene.platform.document-identity
 intent: >-
   Through the real kition-scene process: an empty .kscene (made for the kit before it saved a

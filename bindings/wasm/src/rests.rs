@@ -782,7 +782,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         // Undo and redo: the objects and the scene's fields the steps they may
         // take back (or replay) wrote, every field and position; an object such a step created
         // and that is gone now (or deleted and not back) is not there to hold. Not known (the
-        // replica keeps steps the kit recorded nothing of): the whole scene.
+        // KDM state keeps steps the kit recorded nothing of): the whole scene.
         "edit.undo" | "edit.redo" => {
             let scope = if rests.text("scope") == Some("person") { kition_kit::kdm::UndoScope::Person } else { kition_kit::kdm::UndoScope::Agent };
             match rests.editor.history.and_then(|history| history.steps(scope, command == "edit.undo")) {

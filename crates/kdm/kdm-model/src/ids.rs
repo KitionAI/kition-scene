@@ -1,16 +1,16 @@
-//! Engine ids per replica (`docs/architecture.md` section 7.1): every actor mints new object and
+//! Engine ids per KDM state (`docs/architecture.md` section 7.1): every actor mints new object and
 //! material ids from its own range, so two people adding at once never mint the same id. The ids
 //! a range has issued are kept in the root's `keys` map (one register per range, written only by
 //! that range's actor), so an id is never minted twice, even after the object that had it was
 //! deleted.
 
-use kition_kit::kdm::{ActorId, Replica};
+use kition_kit::kdm::{ActorId, KdmState};
 use kition_scene_model::{Id, IdAllocator, Scene};
 use serde_json::Value;
 
 use crate::root_id;
 
-/// Ids below this are the creating replica's (a new file's starter scene); ranges start above.
+/// Ids below this are the creating KDM state's (a new file's starter scene); ranges start above.
 pub const FIRST_RANGE: Id = 1 << 20;
 
 /// Ids from here up are the repair's: a key a merge found twice moves there. No range reaches it.
@@ -39,11 +39,11 @@ pub fn key_of(actor: ActorId) -> String {
     slot(actor).to_string()
 }
 
-/// The next id `actor` mints in `replica`: past every id its range has issued, and past every id
+/// The next id `actor` mints in `kdm_state`: past every id its range has issued, and past every id
 /// of its range in `scene`.
-pub fn next(replica: &Replica, actor: ActorId, scene: &Scene) -> Id {
+pub fn next(kdm_state: &KdmState, actor: ActorId, scene: &Scene) -> Id {
     let (start, end) = range(actor);
-    let issued = replica
+    let issued = kdm_state
         .map_get(&root_id(), "keys", &key_of(actor))
         .ok()
         .and_then(|value| value.as_u64())
@@ -61,10 +61,10 @@ pub fn next(replica: &Replica, actor: ActorId, scene: &Scene) -> Id {
     issued.max(used.map_or(start, |id| id.saturating_add(1))).clamp(start, end)
 }
 
-/// Makes `scene` mint ids as `actor` does in `replica`.
-pub fn allocate(replica: &Replica, actor: ActorId, scene: &mut Scene) {
+/// Makes `scene` mint ids as `actor` does in `kdm_state`.
+pub fn allocate(kdm_state: &KdmState, actor: ActorId, scene: &mut Scene) {
     let (_, end) = range(actor);
-    let next = next(replica, actor, scene);
+    let next = next(kdm_state, actor, scene);
     scene.allocator = IdAllocator(Some((next, end)));
     let highest = scene
         .objects

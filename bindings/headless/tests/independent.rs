@@ -411,7 +411,7 @@ async fn an_undo_holds_the_objects_its_step_wrote() {
 /// kition-sdk reads the file again when another program changed it (kition-headless
 /// `reload` replaces the open document): the agent's undo history is gone, the undo has nothing
 /// to take back and the rename stays. Missing: a reload that keeps the document's undo history
-/// (the file's changes merged into the open replica), or the history kept with the file.
+/// (the file's changes merged into the open KDM state), or the history kept with the file.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "waiting for kition-sdk: a document read again after another program's change keeps its undo history"]
 async fn waiting_for_sdk_an_undo_after_a_colleagues_change_takes_back_the_agents_step() {

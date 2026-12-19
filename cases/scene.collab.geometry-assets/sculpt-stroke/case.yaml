@@ -5,7 +5,7 @@ intent: >-
   A mesh is attachments in parts: a typical edit-mode edit of a small mesh sends a change of a few
   hundred bytes naming its one new part; one sculpt stroke on a grid of more than 200,000 vertices
   makes a few new parts (a small share of the mesh's bytes) and a change that names them and holds
-  none of their bytes, with no blob bundle beside it; a peer on the replica alone has no mesh until
+  none of their bytes, with no blob bundle beside it; a peer on the KDM state alone has no mesh until
   the store hands it the parts, then the same mesh, without an edit; the saved file opened alone has
   the mesh.
 layer: gate

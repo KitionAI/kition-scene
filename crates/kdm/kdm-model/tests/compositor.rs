@@ -1,8 +1,8 @@
-//! Compositing groups through a replica: their tree and the render's choice of group written
+//! Compositing groups through a KDM state: their tree and the render's choice of group written
 //! and read back.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
-use kition_kit::kdm::{ActorId, DocId, Origin, Replica};
+use kition_kit::kdm::{ActorId, DocId, KdmState, Origin};
 use kition_kit::session::{BlobSink, MemoryBlobs};
 use kition_scene_kdm::mesh_blob::MeshCache;
 use kition_scene_kdm::read::read_scene;
@@ -18,16 +18,16 @@ fn keep(blobs: &mut MemoryBlobs, written: Written) {
     }
 }
 
-fn create(scene: &Scene) -> (Replica, MemoryBlobs) {
+fn create(scene: &Scene) -> (KdmState, MemoryBlobs) {
     let mut blobs = MemoryBlobs::default();
-    let (replica, written) =
-        Replica::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, scene)).unwrap();
+    let (kdm_state, written) =
+        KdmState::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, scene)).unwrap();
     keep(&mut blobs, written);
-    (replica, blobs)
+    (kdm_state, blobs)
 }
 
-fn read(replica: &Replica, blobs: &MemoryBlobs) -> Scene {
-    read_scene(replica, blobs, &mut MeshCache::default()).unwrap()
+fn read(kdm_state: &KdmState, blobs: &MemoryBlobs) -> Scene {
+    read_scene(kdm_state, blobs, &mut MeshCache::default()).unwrap()
 }
 
 /// The starter scene with a compositing group (Render Layers, Glare, output) renders use.
@@ -59,12 +59,12 @@ fn a_compositing_group_and_the_renders_choice_of_it_round_trip() {
         location: [10.5, 0.0],
         values: [("curves".to_owned(), curves)].into(),
     });
-    let (replica, blobs) = create(&scene);
-    let back = read(&replica, &blobs);
+    let (kdm_state, blobs) = create(&scene);
+    let back = read(&kdm_state, &blobs);
     assert_eq!(back.node_groups, scene.node_groups);
     assert_eq!(back.node_groups[0].tree, Tree::Compositor);
     assert_eq!(back.render, scene.render);
-    // A geometry group stays without a tree in the replica, as files before compositing have it.
-    let state = replica.state_json().unwrap().to_string();
+    // A geometry group stays without a tree in the KDM state, as files before compositing have it.
+    let state = kdm_state.state_json().unwrap().to_string();
     assert!(state.contains("\"tree\":\"compositor\""), "{state}");
 }

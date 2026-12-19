@@ -1,6 +1,6 @@
 //! Physics (Physics panel; Scene ▸ Physics): the rigid body world, each object's rigid body,
 //! cloth, soft body, and collision settings, and the bake (which also runs dynamic hair). Settings changes are one undo step each and are
-//! stored in the replica; the bake is the session's (derived data, never saved: each replica
+//! stored in the KDM state; the bake is the session's (derived data, never saved: each KDM state
 //! bakes its own, and the solver is deterministic). A change to anything a bake depends on makes
 //! it out of date: it stops showing, and a new bake starts that the editor steps
 //! (`physics.bakeStep`) or `physics.bake` finishes.
@@ -939,7 +939,7 @@ fn install(doc: &mut SceneDocument) {
     doc.scene.refresh_physics();
 }
 
-/// After any change (and when the view is rebuilt from the replica): shows the bake if it still
+/// After any change (and when the view is rebuilt from the KDM state): shows the bake if it still
 /// matches; when it does not and someone baked, a new bake starts.
 pub fn tidy(doc: &mut SceneDocument) {
     install(doc);

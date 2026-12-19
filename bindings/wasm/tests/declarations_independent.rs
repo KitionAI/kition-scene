@@ -577,7 +577,7 @@ fn held(doc: &SceneDocument, command: &KitCommand, params: &Value, names: &BTree
     (editor.join(","), holds)
 }
 
-/// A reading's fields of `object` in the replica's shape (schema version 1): an armature's bones
+/// A reading's fields of `object` in the KDM state's shape (schema version 1): an armature's bones
 /// and a text's body are records and text beside its `data`, so reading the data reads them too.
 fn with_held_fields(doc: &SceneDocument, roles: &[(&str, u64)], object: &str, fields: &str) -> String {
     if !fields.split(',').any(|field| field == "data") {
@@ -737,7 +737,7 @@ const ROWS: &[Row] = &[
     r("object.set", r##"{"objects": ["$Cube"], "name": "Box", "hidden": true}"##, "", &[("$Cube", "hidden,name", "-")]),
     r("animation.setKey", r##"{"object": "$Cube", "property": "location", "frame": 1, "value": [0, 0, 0]}"##, "", &[("$Cube", "animation", "-")]),
     // ---- Comments: threads beside the content; a comment command writes only threads and holds
-    // nothing of the scene's objects (the thread itself is the replica's, checked by its own lease).
+    // nothing of the scene's objects (the thread itself is the KDM state's, checked by its own lease).
     r("comment.add", r##"{"anchor": {"page": "scene"}, "body": "Look"}"##, "", &[]),
     r("comment.reply", r##"{"id": "thread", "body": "Done"}"##, "", &[]),
     r("comment.edit", r##"{"id": "thread", "comment": "first", "body": "Look again"}"##, "", &[]),
@@ -745,7 +745,7 @@ const ROWS: &[Row] = &[
     r("comment.move", r##"{"id": "thread", "anchor": {"page": "scene"}}"##, "", &[]),
     r("comment.delete", r##"{"id": "thread"}"##, "", &[]),
     // ---- Reading 1: edit.undo .. object.lookAt ----
-    // edit.undo: scope param else the origin's kind; inverts that scope's last transaction in the replica (rests on the whole history).
+    // edit.undo: scope param else the origin's kind; inverts that scope's last transaction in the KDM state (rests on the whole history).
     // (on what that transaction wrote; `tests/undo_premises.rs` checks steps of both scopes.)
     // was: {}
     // an undo or a redo holds what the steps it may take back (or replay)

@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use kition_kit::KitDocument;
-use kition_kit::kdm::{ActorId, DocId, KDM_VERSION, Origin, Replica};
+use kition_kit::kdm::{ActorId, DocId, KDM_VERSION, KdmState, Origin};
 use kition_kit::session::KitSessionDocument;
 use kition_scene_kit::SceneDocument;
 use kition_scene_model::{ObjectData, Property, Scene, glam::vec3};
@@ -22,18 +22,18 @@ fn unkeyed_components_survive_agent_key_edits() {
     }
     scene.animation.channels.retain(|c| matches!((c.property, c.index), (Property::Location, 2) | (Property::Scale, 0)));
     scene.go_to_frame(5.);
-    let (replica, _) = Replica::create_with(kition_scene_kdm::schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| {
+    let (kdm_state, _) = KdmState::create_with(kition_scene_kdm::schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| {
         kition_scene_kdm::write::write_scene(tx, &scene)
     })
     .unwrap();
     let file = kition_scene_kscene::Container {
         meta: kition_scene_kscene::Meta {
             kdm: KDM_VERSION,
-            schema_version: replica.schema().schema_version,
-            doc_id: replica.doc_id().to_string(),
+            schema_version: kdm_state.schema().schema_version,
+            doc_id: kdm_state.doc_id().to_string(),
             ..Default::default()
         },
-        content: replica.content_snapshot().unwrap(),
+        content: kdm_state.content_snapshot().unwrap(),
         ..Default::default()
     };
     let mut doc = SceneDocument::open("Pack.kscene", &kition_scene_kscene::write(&file).unwrap()).unwrap();

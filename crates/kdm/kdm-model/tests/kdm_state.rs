@@ -1,8 +1,8 @@
-//! The scene through a replica: written whole, read back and edited through the bridge; an
+//! The scene through a KDM state: written whole, read back and edited through the bridge; an
 //! agent's draft merged while the person edited, and the repair after it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
-use kition_kit::kdm::{ActorId, DocId, Origin, Replica};
+use kition_kit::kdm::{ActorId, DocId, KdmState, Origin};
 use kition_kit::session::{BlobSink, KitModel, MemoryBlobs};
 use kition_scene_kdm::mesh_blob::MeshCache;
 use kition_scene_kdm::read::read_scene;
@@ -11,43 +11,43 @@ use kition_scene_kdm::{SceneModel, ids, root_id, schema};
 use kition_scene_model::glam::Vec3;
 use kition_scene_model::{ObjectData, Primitive, Scene};
 
-/// Keeps what a write put beside the replica, as the document's bridge does: the blobs, and the
-/// images' bytes (attachments the replica only names; the session keeps them).
+/// Keeps what a write put beside the KDM state, as the document's bridge does: the blobs, and the
+/// images' bytes (attachments the KDM state only names; the session keeps them).
 fn keep(blobs: &mut MemoryBlobs, written: Written) {
     for blob in written.assets {
         blobs.put(&blob.bytes, "application/octet-stream");
     }
 }
 
-fn create(scene: &Scene) -> (Replica, MemoryBlobs) {
+fn create(scene: &Scene) -> (KdmState, MemoryBlobs) {
     let mut blobs = MemoryBlobs::default();
-    let (replica, written) =
-        Replica::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, scene)).unwrap();
+    let (kdm_state, written) =
+        KdmState::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, scene)).unwrap();
     keep(&mut blobs, written);
-    (replica, blobs)
+    (kdm_state, blobs)
 }
 
-fn read(replica: &Replica, blobs: &MemoryBlobs) -> Scene {
-    read_scene(replica, blobs, &mut MeshCache::default()).unwrap()
+fn read(kdm_state: &KdmState, blobs: &MemoryBlobs) -> Scene {
+    read_scene(kdm_state, blobs, &mut MeshCache::default()).unwrap()
 }
 
-/// Runs `edit` on what `replica` holds and records it, as the document's bridge does.
-fn edit(replica: &mut Replica, blobs: &mut MemoryBlobs, edit: impl FnOnce(&mut Scene)) {
-    let before = read(replica, blobs);
+/// Runs `edit` on what `kdm_state` holds and records it, as the document's bridge does.
+fn edit(kdm_state: &mut KdmState, blobs: &mut MemoryBlobs, edit: impl FnOnce(&mut Scene)) {
+    let before = read(kdm_state, blobs);
     let mut after = before.clone();
-    ids::allocate(replica, replica.actor(), &mut after);
+    ids::allocate(kdm_state, kdm_state.actor(), &mut after);
     edit(&mut after);
     let next = after.allocator.0.map(|(next, _)| next);
     let after = stored_form(&after, &before);
-    let key = ids::key_of(replica.actor());
-    let written = replica.transact(&Origin::person("p"), |tx| write_changes(tx, &before, &after, next.map(|next| (key.as_str(), next)))).unwrap();
+    let key = ids::key_of(kdm_state.actor());
+    let written = kdm_state.transact(&Origin::person("p"), |tx| write_changes(tx, &before, &after, next.map(|next| (key.as_str(), next)))).unwrap();
     keep(blobs, written);
 }
 
-/// The person's `live` replica and an agent's draft of it (a fork at its version, data model
+/// The person's `live` KDM state and an agent's draft of it (a fork at its version, data model
 /// 6.6): the draft takes `drafted`, the person meanwhile `meanwhile`, and the person merges the
 /// draft as `KitSession::merge_changes` does: one change of the person's, the repair in it.
-fn merge_draft(live: &mut Replica, blobs: &mut MemoryBlobs, drafted: impl FnOnce(&mut Scene), meanwhile: impl FnOnce(&mut Scene)) {
+fn merge_draft(live: &mut KdmState, blobs: &mut MemoryBlobs, drafted: impl FnOnce(&mut Scene), meanwhile: impl FnOnce(&mut Scene)) {
     let base = live.version();
     let mut draft = live.fork(ActorId::random()).unwrap();
     let mut draft_blobs = blobs.clone();
@@ -66,21 +66,21 @@ fn merge_draft(live: &mut Replica, blobs: &mut MemoryBlobs, drafted: impl FnOnce
 fn the_starter_scene_round_trips() {
     let mut starter = Scene::starter();
     starter.add_object("Ball", ObjectData::Mesh(Primitive::UvSphere { segments: 8, rings: 4, radius: 1.0 }.build().unwrap()));
-    let (replica, blobs) = create(&starter);
-    let back = read(&replica, &blobs);
+    let (kdm_state, blobs) = create(&starter);
+    let back = read(&kdm_state, &blobs);
     assert_eq!(back, stored_form(&starter, &starter));
-    assert!(SceneModel::load(&replica, &blobs).is_ok());
+    assert!(SceneModel::load(&kdm_state, &blobs).is_ok());
 }
 
 #[test]
 fn edits_write_only_what_changed_and_read_back() {
-    let (mut replica, mut blobs) = create(&Scene::starter());
-    let version = replica.version();
-    edit(&mut replica, &mut blobs, |scene| {
+    let (mut kdm_state, mut blobs) = create(&Scene::starter());
+    let version = kdm_state.version();
+    edit(&mut kdm_state, &mut blobs, |scene| {
         let cube = scene.object_named("Cube").unwrap().id;
         scene.object_mut(cube).unwrap().location = Vec3::new(1.0, 2.0, 3.0);
     });
-    let changes: serde_json::Value = serde_json::from_slice(&replica.export_changes(&version).unwrap()).unwrap();
+    let changes: serde_json::Value = serde_json::from_slice(&kdm_state.export_changes(&version).unwrap()).unwrap();
     let changes = changes["changes"].as_array().unwrap();
     assert_eq!(changes.len(), 1, "one change: {changes:?}");
     let ops = changes[0]["ops"].as_array().unwrap();
@@ -90,12 +90,12 @@ fn edits_write_only_what_changed_and_read_back() {
         "a move writes one register, not the scene: {ops:?}"
     );
     let mut added = 0;
-    edit(&mut replica, &mut blobs, |scene| {
+    edit(&mut kdm_state, &mut blobs, |scene| {
         added = scene.add_object("Ball", ObjectData::Mesh(Primitive::IcoSphere { subdivisions: 2, radius: 1.0 }.build().unwrap()));
         let light = scene.object_named("Light").unwrap().id;
         scene.remove_objects(&[light]).unwrap();
     });
-    let back = read(&replica, &blobs);
+    let back = read(&kdm_state, &blobs);
     assert_eq!(back.object_named("Cube").unwrap().location, Vec3::new(1.0, 2.0, 3.0));
     assert!(back.object_named("Light").is_none());
     let ball = back.object_named("Ball").unwrap();
@@ -192,7 +192,7 @@ fn constraints_and_weights_read_back() {
 }
 
 #[test]
-fn physics_settings_read_back_and_the_bake_stays_out_of_the_replica() {
+fn physics_settings_read_back_and_the_bake_stays_out_of_the_kdm_state() {
     use kition_scene_model::physics::{BodyKind, ObjectPhysics, RigidBody};
     let (mut a, mut blobs_a) = create(&Scene::starter());
     // The cube becomes a rigid body, then the simulation is shortened.
@@ -266,16 +266,16 @@ fn repair_clears_what_a_merge_left_dangling() {
 /// its first place when the repair runs (after the next undo, redo, merge or import).
 #[test]
 fn repair_keeps_the_first_place_of_a_record_listed_twice() {
-    let (mut replica, blobs) = create(&Scene::starter());
+    let (mut kdm_state, blobs) = create(&Scene::starter());
     let root = root_id();
-    let listed = replica.list(&root, "objects").unwrap();
+    let listed = kdm_state.list(&root, "objects").unwrap();
     let first = listed[0].clone();
-    replica.transact(&Origin::system("import"), |tx| tx.list_insert(&root, "objects", listed.len(), &first)).unwrap();
+    kdm_state.transact(&Origin::system("import"), |tx| tx.list_insert(&root, "objects", listed.len(), &first)).unwrap();
     let mut doubled = listed.clone();
     doubled.push(first);
-    assert_eq!(replica.list(&root, "objects").unwrap(), doubled, "the control: the state holds the record twice");
-    replica.transact(&Origin::system("repair"), |tx| Ok(kition_scene_kdm::repair::repair(tx).unwrap())).unwrap();
-    assert_eq!(replica.list(&root, "objects").unwrap(), listed);
-    let scene = read(&replica, &blobs);
+    assert_eq!(kdm_state.list(&root, "objects").unwrap(), doubled, "the control: the state holds the record twice");
+    kdm_state.transact(&Origin::system("repair"), |tx| Ok(kition_scene_kdm::repair::repair(tx).unwrap())).unwrap();
+    assert_eq!(kdm_state.list(&root, "objects").unwrap(), listed);
+    let scene = read(&kdm_state, &blobs);
     assert_eq!(scene, stored_form(&Scene::starter(), &Scene::starter()));
 }

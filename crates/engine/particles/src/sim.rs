@@ -1,7 +1,7 @@
 //! Emitter particles: born evenly over the frame range at their start points, flying under
 //! gravity and drag, bouncing off colliders. Nothing carries over between frames: a particle at
 //! a frame is worked out from its birth with the seed, so any frame can be shown at once and
-//! every replica gets the same particles. A [`Cache`] keeps recent frames for playback.
+//! every KDM state gets the same particles. A [`Cache`] keeps recent frames for playback.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, VecDeque};

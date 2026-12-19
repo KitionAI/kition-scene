@@ -90,6 +90,16 @@ features:
     cases: [scene.rigging.shape-falloff/surface, scene.rigging.shape-falloff/command]
     gap: Connected distance follows mesh edges. Pose mode uses the same consecutive armatures and restrictions as pose capture.
     since: "2026-12-18"
+  - id: scene.rigging.shape-rotation
+    title: Rotate part of a shape key around a joint or the selection centre
+    dimension: [function, fidelity, conversion]
+    priority: P1
+    status: has
+    commands: [shapeKey.offset]
+    paths: [crates/engine/model/src/vertex_data/shape_edit.rs, crates/engine/model/src/armature/corrective.rs, bindings/wasm/src/commands_rig.rs, web/src/PosePanel.tsx]
+    cases: [scene.rigging.shape-rotation/arc, scene.rigging.shape-rotation/command]
+    gap: Falloff scales the angles during editing. Playback blends the stored vertex offsets linearly.
+    since: "2026-12-18"
   - id: scene.modifier.corrective-smooth
     title: Restore rest detail when smoothing posed meshes, optionally through a vertex group
     dimension: [function, fidelity, ai]

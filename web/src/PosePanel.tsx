@@ -447,15 +447,22 @@ function ShapeNudge({ object, info, canPose }: { object: SceneObject; info: Scen
   const [posed, setPosed] = useState(false)
   const localOffset = useState<[number, number, number]>([0, 0, 0.1])
   const poseOffset = useState<[number, number, number]>([0, 0, 0.001])
+  const [turn, setTurn] = useState(false)
+  const [rotation, setRotation] = useState<[number, number, number]>([0, 0, 0])
+  const [customOrigin, setCustomOrigin] = useState(false)
+  const [origin, setOrigin] = useState<[number, number, number]>([0, 0, 0])
+  const afterTurn = useState<[number, number, number]>([0, 0, 0])
   const [spread, setSpread] = useState(false)
   const [radius, setRadius] = useState(0.05)
   const [connected, setConnected] = useState(true)
   const [falloff, setFalloff] = useState('smooth')
   const inPose = canPose && posed
-  const [offset, setOffset] = inPose ? poseOffset : localOffset
+  const [offset, setOffset] = turn ? afterTurn : inPose ? poseOffset : localOffset
   const name = object.shapeKeys.some((item) => item.name === key) ? key : (object.shapeKeys[0]?.name ?? '')
   const move = () => run('shapeKey.offset', {
     name, offset, space: inPose ? 'pose' : 'local',
+    ...(turn ? { rotation } : {}),
+    ...(turn && customOrigin ? { origin } : {}),
     ...(spread ? { radius, connected, falloff } : {}),
   })
   return (
@@ -469,7 +476,16 @@ function ShapeNudge({ object, info, canPose }: { object: SceneObject; info: Scen
           {posed ? <p className="kui-muted scene-empty">{t('poseOffsetHint')}</p> : null}
         </>
       ) : null}
-      <VectorRow label={t('offset')} value={offset} unit="m" step={inPose ? 0.001 : 0.05} precision={inPose ? 4 : undefined} onCommit={setOffset} testId="scene-shape-offset" />
+      <Checkbox label={t('shapeTurn')} checked={turn} disabled={readOnly} onChange={setTurn} testId="scene-shape-turn" />
+      {turn ? (
+        <>
+          <VectorRow label={t('rotation')} value={rotation} unit="°" step={1} onCommit={setRotation} testId="scene-shape-rotation" />
+          <Checkbox label={t('shapeCustomOrigin')} checked={customOrigin} disabled={readOnly} onChange={setCustomOrigin} testId="scene-shape-custom-origin" />
+          {customOrigin ? <VectorRow label={t('shapeOrigin')} value={origin} unit="m" step={0.001} precision={4} onCommit={setOrigin} testId="scene-shape-origin" /> : null}
+          <p className="kui-muted scene-empty">{t('shapeTurnHint')}</p>
+        </>
+      ) : null}
+      <VectorRow label={t('offset')} value={offset} unit="m" step={inPose || turn ? 0.001 : 0.05} precision={inPose || turn ? 4 : undefined} onCommit={setOffset} testId="scene-shape-offset" />
       <Checkbox label={t('shapeSpread')} checked={spread} disabled={readOnly} onChange={setSpread} testId="scene-shape-spread" />
       {spread ? (
         <>
@@ -484,8 +500,8 @@ function ShapeNudge({ object, info, canPose }: { object: SceneObject; info: Scen
         </>
       ) : null}
       <div className="scene-bone-actions">
-        <Button size="sm" disabled={readOnly || info.vertices.length === 0 || !name} onClick={move} data-testid="scene-shape-move">
-          {p('Move in Shape Key')}
+        <Button size="sm" disabled={readOnly || info.vertices.length === 0 || !name || (turn && rotation.every((v) => v === 0) && offset.every((v) => v === 0))} onClick={move} data-testid="scene-shape-move">
+          {turn ? t('shapeApplyTurn') : p('Move in Shape Key')}
         </Button>
       </div>
     </>

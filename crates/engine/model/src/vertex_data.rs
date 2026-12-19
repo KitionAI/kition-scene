@@ -3,6 +3,10 @@
 //! their values). Both stay parallel to the positions: an edit that adds, removes, or moves
 //! vertices carries them over by position ([`carry`]).
 
+mod shape_edit;
+
+pub use shape_edit::ShapeEdit;
+
 use std::collections::HashMap;
 
 use glam::Vec3;

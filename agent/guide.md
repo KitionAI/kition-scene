@@ -209,17 +209,26 @@ the rig or other modifiers. The spring starts at rest at the timeline start.
 
 Pose the rigs and use `shapeKey.add` with `space: "pose"`. Supply either a
 matching sculpt in `from` or a displacement vector per vertex in `offsets`.
-For an existing key, `shapeKey.offset` takes `name`, `vertices`, one `offset`
-and `space: "pose"`. The displacement is in object axes at weight 1 after
+For an existing key, `shapeKey.offset` takes `name`, `vertices`, `space: "pose"`
+and either `rotation`, `offset` or both. The edit is in object axes at weight 1 after
 the consecutive armatures and before smoothing. Only Shape Inertia can
 precede those armatures. Set the key to 1 with `shapeKey.set` to inspect
 the full edit. In a driver, a `bendAngle` variable is in radians. Use
 `degrees(flex)` when comparing a variable named `flex` with degree limits.
 
+Supply `rotation` in XYZ Euler degrees and optionally `origin` in object-local
+metres. Rotation precedes translation. By default it turns around the mean
+position of the selected vertices. Rotation evaluates the edited key at
+weight 1 for both the centre and the radius. Local space uses the basis plus
+this key. Pose space keeps the other live shapes and inertia. Repeating a
+turn builds on the last edit even if the slider is at zero.
+
 To spread a `shapeKey.offset` edit, add a positive `radius` in object-local
 metres. Defaults are `connected: true` and `falloff: "smooth"`. Distances
-follow the shortest edge path from the selection, measured on the skinned
-mesh for `space: "pose"` and on the basis for `space: "local"`. For surfaces
+follow the shortest edge path from the selection. For translation alone,
+measure on the visible skinned mesh for `space: "pose"` and on the basis
+for `space: "local"`. Falloff scales the angles and offset at edit time.
+Playback blends the saved vertex offsets linearly. For surfaces
 that should move together across a gap use `connected: false`. Omit all
 three options to move only the selected vertices. The receipt's `vertices`
 count includes followers.

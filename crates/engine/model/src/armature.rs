@@ -15,6 +15,7 @@
 mod corrective;
 mod curve;
 
+pub(crate) use corrective::pose_edit_positions;
 pub use corrective::{pose_armatures, pose_shape_deltas, pose_shape_offsets, pose_shape_positions};
 
 use std::collections::{BTreeMap, BTreeSet};

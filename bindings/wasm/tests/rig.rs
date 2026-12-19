@@ -392,3 +392,38 @@ fn shape_falloff_matches_the_skinned_surface_at_half_weight() {
     run(&mut doc, "edit.undo", json!({}));
     assert_eq!(points(&doc), before);
 }
+
+#[test]
+fn shape_rotation_commands_compose_at_zero_weight_and_survive_undo_and_reopen() {
+    use kition_scene_model::glam::Vec3;
+    let mut doc = rigged();
+    run(&mut doc, "mode.pose", json!({"object":"Armature"}));
+    run(&mut doc, "pose.set", json!({"bones":"Bone.001","rotation":[25,0,0]}));
+    run(&mut doc, "mode.pose", json!({"on":false}));
+    run(&mut doc, "shapeKey.add", json!({"object":"Column","name":"Curl"}));
+    let points = |d: &SceneDocument| d.scene().object_named("Column").unwrap().evaluated_mesh(d.scene()).unwrap().positions;
+    let before = points(&doc);
+    let turn = json!({"object":"Column","name":"Curl","space":"pose","rotation":[90,0,0],"origin":[0,0.1,0],"vertices":[0,0]});
+    for bad in [
+        json!({"object":"Column","name":"Curl","origin":[0,0,0],"offset":[0,0,1],"vertices":[0]}),
+        json!({"object":"Column","name":"Curl","rotation":[0,1],"vertices":[0]}),
+        json!({"object":"Column","name":"Curl","vertices":[0]}),
+    ] {
+        assert!(doc.execute("shapeKey.offset", bad).is_err());
+    }
+    let reply = run(&mut doc, "shapeKey.offset", turn.clone());
+    assert_eq!(reply["vertices"], 1);
+    run(&mut doc, "shapeKey.offset", turn);
+    assert_eq!(points(&doc), before);
+    run(&mut doc, "shapeKey.set", json!({"object":"Column","name":"Curl","value":1}));
+    let mut target = before.clone();
+    target[0] = Vec3::new(before[0].x, 0.2 - before[0].y, -before[0].z);
+    let actual = points(&doc.reopen("Turn.kscene").unwrap());
+    for (got, expected) in actual.iter().zip(target) {
+        assert!(got.distance(expected) < 1e-5);
+    }
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(points(&doc), before);
+    run(&mut doc, "edit.redo", json!({}));
+    assert_eq!(points(&doc), actual);
+}

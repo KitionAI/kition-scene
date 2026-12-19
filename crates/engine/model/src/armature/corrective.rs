@@ -52,10 +52,20 @@ pub fn pose_shape_offsets(object: &Object, scene: &Scene, target: &Mesh) -> Resu
 /// Current shape-key editing surface in object axes, at the same point in
 /// the stack as pose capture. Its vertex indices still match the basis.
 pub fn pose_shape_positions(object: &Object, scene: &Scene) -> Result<Vec<Vec3>> {
+    pose_edit_positions(object, scene, None)
+}
+
+/// Evaluate a turn at the end of the edited shape, leaving other keys live.
+pub(crate) fn pose_edit_positions(object: &Object, scene: &Scene, full: Option<&crate::ShapeKey>) -> Result<Vec<Vec3>> {
     let mesh = object.mesh().ok_or_else(|| SceneError::params("pose capture needs a mesh"))?;
     validate(object, scene)?;
     let mut current = mesh.positions.clone();
     crate::vertex_data::mix_shape_keys(&mut current, &mesh.shape_keys);
+    if let Some(key) = full {
+        for (point, offset) in current.iter_mut().zip(&key.offsets) {
+            *point += *offset * (1.0 - key.value);
+        }
+    }
     for modifier in object.modifiers.iter().filter(|m| m.enabled).take_while(|m| m.is_inertia()) {
         modifier.add_inertia(&mut current, object, scene);
     }

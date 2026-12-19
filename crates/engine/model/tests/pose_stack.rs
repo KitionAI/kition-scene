@@ -101,3 +101,65 @@ fn pose_stack_sparse_edits_leave_unrelated_collapsed_vertices_alone() {
     edit[1] = Vec3::X;
     assert!(pose_shape_deltas(object, &scene, edit).is_err());
 }
+
+#[test]
+fn shape_rotation_uses_full_key_through_both_rigs_and_keeps_the_live_mix() {
+    use kition_scene_model::vertex_data::ShapeEdit;
+    for shared in [false, true] {
+        let (mut scene, id, _) = body(shared);
+        let mesh = scene.object_mut(id).unwrap().mesh_mut().unwrap();
+        let count = mesh.positions.len();
+        mesh.shape_keys.push(ShapeKey { name: "Turn".into(), value: 1., offsets: vec![Vec3::Y * 0.04; count] });
+        let points = |s: &Scene| s.object(id).unwrap().evaluated_mesh(s).unwrap().positions;
+        let full = points(&scene);
+        scene.object_mut(id).unwrap().mesh_mut().unwrap().shape_keys[1].value = 0.;
+        let off = points(&scene);
+        let edit = ShapeEdit { rotation: Some(90. * Vec3::Z), offset: 0.02 * Vec3::Y, posed: true, ..Default::default() };
+        assert_eq!(edit.apply(&mut scene, id, "Turn", &[0, 1].into()).unwrap(), 2);
+        assert_eq!(off, points(&scene));
+        let centre = (full[0] + full[1]) * 0.5;
+        for weight in [0.5, 1.] {
+            scene.object_mut(id).unwrap().mesh_mut().unwrap().shape_keys[1].value = weight;
+            let actual = points(&scene);
+            for (i, v) in actual.iter().enumerate() {
+                let r = full[i] - centre;
+                let turned = if i < 2 { centre + Vec3::new(-r.y, r.x, r.z) + 0.02 * Vec3::Y } else { full[i] };
+                assert!(v.distance(off[i].lerp(turned, weight)) < 1e-5);
+            }
+        }
+    }
+}
+
+#[test]
+fn shape_rotation_fades_the_angle_and_keeps_the_arc_radius() {
+    use kition_scene_model::{
+        Mesh,
+        proportional::{Falloff, Proportional},
+        vertex_data::ShapeEdit,
+    };
+    let mut s = Scene::empty();
+    let positions = vec![Vec3::X, 2. * Vec3::X, 3. * Vec3::X, Vec3::X];
+    let mesh = Mesh {
+        positions: positions.clone(),
+        loose_edges: vec![[0, 1], [1, 2]],
+        shape_keys: vec![ShapeKey { name: "Turn".into(), value: 1., offsets: vec![Vec3::ZERO; 4] }],
+        ..Default::default()
+    };
+    let id = s.add_object("Strip", ObjectData::Mesh(mesh));
+    let edit = ShapeEdit {
+        rotation: Some(180. * Vec3::Z),
+        origin: Some(Vec3::ZERO),
+        proportional: Some(Proportional { radius: 2., falloff: Falloff::Linear, connected: true }),
+        ..Default::default()
+    };
+    assert_eq!(edit.apply(&mut s, id, "Turn", &[0].into()).unwrap(), 2);
+    let mesh = s.object(id).unwrap().evaluated_mesh(&s).unwrap();
+    assert!(mesh.positions[0].abs_diff_eq(-Vec3::X, 1e-5));
+    assert!(mesh.positions[1].abs_diff_eq(2. * Vec3::Y, 1e-5));
+    assert_eq!(&mesh.positions[2..], &positions[2..]);
+    let before = s.object(id).unwrap().mesh().unwrap().clone();
+    let bad = ShapeEdit { rotation: Some(Vec3::splat(f32::INFINITY)), ..Default::default() };
+    assert!(bad.apply(&mut s, id, "Turn", &[0].into()).is_err());
+    assert!(edit.apply(&mut s, id, "Turn", &[0, 4].into()).is_err());
+    assert_eq!(s.object(id).unwrap().mesh().unwrap(), &before);
+}

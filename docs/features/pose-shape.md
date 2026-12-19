@@ -50,6 +50,41 @@ component on untouched vertices. Omit `from` when supplying displacements.
 Both operations store ordinary offsets on the undeformed mesh, so the key
 continues to follow the rigs when the pose changes.
 
+## Turn the end of a limb
+
+In Edit Mode, select the tips of the fingers and choose the shape key.
+Enable **Move in current pose** and **Rotate in shape key**. By default
+the centre is the mean of the selected points. For a turn at the wrist,
+enable **Custom rotation centre** and enter the wrist position after
+skinning in the mesh's local axes. Set XYZ angles in degrees and choose
+**Apply rotation and offset**. The optional offset moves the result
+after the turn.
+
+For example, this turns a selection through 25° around the X axis of the
+mesh at a wrist 0.2 m along Y and 0.1 m above the local origin.
+
+```json
+{
+  "object": "Hand",
+  "name": "Flex",
+  "vertices": [4, 5, 6],
+  "space": "pose",
+  "rotation": [25, 0, 0],
+  "origin": [0, 0.2, 0.1],
+  "radius": 0.05
+}
+```
+
+The `shapeKey.offset` command evaluates the centre and radius on the
+shape at weight 1. In local space this is the basis plus that key.
+In pose space the other keys keep their current values. A second turn
+starts from the edited shape even at zero slider weight.
+
+Falloff scales each angle before the turn. At half influence, a 90°
+turn moves a neighbour 45° along its arc. Playback still blends the
+stored offsets linearly. Use intermediate shapes or animate a bone if
+you need the joint to travel in an arc over time.
+
 ## Soften the edge of a correction
 
 For a fold in a sleeve, select a few vertices on the crease. In Shape Keys,

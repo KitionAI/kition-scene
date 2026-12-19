@@ -227,6 +227,13 @@ static SPECS: &[Spec] = &[
             ("name", s::string("The key's name (Key 1, Key 2, ...)")),
             ("from", s::object("A mesh with the same vertex count whose shape the key takes")),
             (
+                "space",
+                s::choice(
+                    "Use local basis coordinates (local) or capture a matching mesh after armature deformation (pose, requires from)",
+                    &["local", "pose"],
+                ),
+            ),
+            (
                 "offsets",
                 json!({ "type": "array", "items": { "type": "json" }, "description": "An offset [x, y, z] per vertex, in the object's own axes" }),
             ),
@@ -998,14 +1005,18 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
         }
         "shapeKey.add" => {
             let id = mesh_target(doc, params)?;
-            let from = match params.get("from").filter(|value| !value.is_null()) {
-                Some(value) => {
+            let space = params::string(params, "space")?.unwrap_or("local");
+            if !matches!(space, "local" | "pose") {
+                return Err(bad("`space` must be local or pose"));
+            }
+            let from = params
+                .get("from")
+                .filter(|value| !value.is_null())
+                .map(|value| {
                     let other = params::resolve(&doc.scene, value)?;
-                    let shape = doc.scene.object(other).ok().and_then(|object| object.mesh()).ok_or_else(|| bad("`from` is not a mesh"))?;
-                    Some(shape.positions.clone())
-                }
-                None => None,
-            };
+                    doc.scene.object(other).ok().and_then(|o| o.mesh()).ok_or_else(|| bad("`from` is not a mesh"))
+                })
+                .transpose()?;
             let offsets = match params.get("offsets").filter(|value| !value.is_null()) {
                 Some(Value::Array(items)) => Some(
                     items
@@ -1018,14 +1029,19 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
                 None => None,
             };
             let base = params::string(params, "name")?.map(str::to_string);
-            let mesh = mesh_mut(&mut doc.scene, id)?;
+            let object = doc.scene.object(id).map_err(|error| error.to_string())?;
+            let mesh = object.mesh().ok_or_else(|| bad("shape keys need a mesh"))?;
             let count = mesh.positions.len();
             let offsets = match (from, offsets) {
+                (Some(shape), None) if space == "pose" => {
+                    armature::pose_shape_offsets(object, &doc.scene, shape).map_err(|error| error.to_string())?
+                }
+                _ if space == "pose" => return Err(bad("pose capture needs `from` and no `offsets`")),
                 (Some(shape), _) => {
-                    if shape.len() != count {
+                    if shape.positions.len() != count {
                         return Err(bad("`from` must have as many vertices as the mesh"));
                     }
-                    shape.iter().zip(&mesh.positions).map(|(target, basis)| *target - *basis).collect()
+                    shape.positions.iter().zip(&mesh.positions).map(|(target, basis)| *target - *basis).collect()
                 }
                 (None, Some(offsets)) => {
                     if offsets.len() != count {
@@ -1035,6 +1051,7 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
                 }
                 (None, None) => vec![Vec3::ZERO; count],
             };
+            let mesh = mesh_mut(&mut doc.scene, id)?;
             let base = base.unwrap_or_else(|| format!("Key {}", mesh.shape_keys.len() + 1));
             let name = kition_scene_model::scene::unique_name(&base, |candidate| mesh.shape_keys.iter().any(|key| key.name == candidate));
             mesh.shape_keys.push(ShapeKey { name: name.clone(), offsets, value: 0.0 });

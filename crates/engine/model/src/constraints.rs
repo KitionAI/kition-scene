@@ -1239,8 +1239,21 @@ impl Bones<'_> {
                 continue;
             }
             let inverse = self.rig_world.inverse();
+            // A rotated tip follows an arc. Interpolating the connected child's
+            // translation along the chord instead would separate the joint.
+            let partial_ik = constraint.influence < 1.0 && matches!(constraint.kind, ConstraintKind::Ik { .. });
+            let mut parent_tip = None;
             for (name, (before, after)) in names.iter().zip(worlds.iter().zip(after)) {
-                self.done.insert(name.clone(), inverse * blend(*before, after, constraint.influence));
+                let mut world = blend(*before, after, constraint.influence);
+                if partial_ik && let Some(bone) = self.armature.bone(name) {
+                    if bone.connected
+                        && let Some(tip) = parent_tip
+                    {
+                        world.w_axis = tip;
+                    }
+                    parent_tip = Some(world.w_axis + world.y_axis * bone.length());
+                }
+                self.done.insert(name.clone(), inverse * world);
             }
             self.refresh_below(&names);
         }

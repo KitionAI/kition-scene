@@ -1,0 +1,17 @@
+format: 1
+id: scene.rigging.pose-shape/capture
+feature: scene.rigging.pose-shape
+intent: >-
+  Reconstruct an edited posed surface through linear and dual quaternion skinning with an active key and a mask. Refuse unavailable inverses.
+layer: unit
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/pose_shape.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: pose_shape, filter: pose_shape_ }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

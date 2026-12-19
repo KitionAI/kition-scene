@@ -12,7 +12,10 @@
 //! them) that deforms vertices in no bone's group when the modifier uses envelopes, and may be
 //! drawn as another object's mesh (a custom shape, [`BoneShape`]).
 
+mod corrective;
 mod curve;
+
+pub use corrective::pose_shape_offsets;
 
 use std::collections::{BTreeMap, BTreeSet};
 

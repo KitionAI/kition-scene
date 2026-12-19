@@ -183,3 +183,36 @@ fn the_graph_editor_moves_retimes_and_deletes_keys() {
     let channels = doc.inspect().unwrap()["animation"]["channels"].clone();
     assert_eq!(channels[0]["keys"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn pose_shape_capture_is_editable_and_survives_reopening() {
+    let mut doc = rigged();
+    run(&mut doc, "object.addCylinder", json!({"name":"Sculpt","vertices":8,"radius":0.3,"depth":2}));
+    run(&mut doc, "mode.pose", json!({"object":"Armature"}));
+    run(&mut doc, "pose.set", json!({"bones":"Bone.001","rotation":[45,0,0]}));
+    run(&mut doc, "mode.pose", json!({"on":false}));
+    let original = object(&doc.inspect().unwrap(), "Column").clone();
+    for bad in [
+        json!({"object":"Column","space":"pose"}),
+        json!({"object":"Column","space":"pose","from":"Sculpt","offsets":[]}),
+        json!({"object":"Column","space":"other","from":"Sculpt"}),
+        json!({"object":"Sculpt","space":"pose","from":"Column"}),
+    ] {
+        assert!(doc.execute("shapeKey.add", bad).is_err());
+        assert_eq!(object(&doc.inspect().unwrap(), "Column"), &original);
+    }
+    let result = run(&mut doc, "shapeKey.add", json!({"object":"Column","space":"pose","from":"Sculpt","name":"Flex"}));
+    assert_eq!(result["shapeKey"], "Flex");
+    assert_eq!(object(&doc.inspect().unwrap(), "Column")["shapeKeys"][0]["value"], 0.0);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(object(&doc.inspect().unwrap(), "Column"), &original);
+    run(&mut doc, "edit.redo", json!({}));
+    run(&mut doc, "shapeKey.set", json!({"object":"Column","name":"Flex","value":1}));
+    let reopened = doc.reopen("Pose.kscene").unwrap();
+    let target = reopened.scene().object_named("Sculpt").unwrap().mesh().unwrap();
+    let actual = reopened.scene().object_named("Column").unwrap().evaluated_mesh(reopened.scene()).unwrap();
+    assert_eq!(actual.positions.len(), target.positions.len());
+    for (got, want) in actual.positions.iter().zip(&target.positions) {
+        assert!(got.distance(*want) < 1e-5);
+    }
+}

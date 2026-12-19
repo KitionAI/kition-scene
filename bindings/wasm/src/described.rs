@@ -405,7 +405,9 @@ fn describe(id: &str) -> &'static str {
         "vertexGroup.assign" => "Assigns vertices (by index, else the selected ones) to vertex group `name` with `weight`.",
         "vertexGroup.unassign" => "Removes vertices (by index, else the selected ones) from vertex group `name`.",
         "vertexGroup.select" => "Selects the vertices of vertex group `name` in edit mode.",
-        "shapeKey.add" => "Adds a shape key named `name` to `object`, from the basis or `from`, optionally with vertex `offsets`.",
+        "shapeKey.add" => {
+            "Adds a shape key to `object` from its basis, `from` or vertex `offsets`. With `space` set to pose, captures `from` as a correction to the current skinned pose."
+        }
         "shapeKey.remove" => "Removes shape key `name` from `object`.",
         "shapeKey.set" => "Sets shape key `name`'s value (0 to 1) or renames it.",
         "shapeKey.offset" => "Moves vertices of shape key `name` by `offset`.",

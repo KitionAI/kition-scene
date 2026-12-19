@@ -245,7 +245,37 @@ function GroupsSection({ object, info }: { object: SceneObject; info: SceneInfo 
   )
 }
 
-/** A mesh's shape keys: the basis, each key's value, and keying it on this frame. */
+/** Capture a sculpt before the first armature, retaining the current shape mix. */
+function PoseShape({ object, info }: { object: SceneObject; info: SceneInfo }) {
+  const { t } = useKitEditor()
+  const readOnly = useReadOnly()
+  const run = useRun()
+  const [picked, setPicked] = useState('')
+  const sources = info.objects.filter((o) => o.id !== object.id && o.mesh && o.mesh.vertices === object.mesh?.vertices && o.mesh.faces === object.mesh?.faces)
+  const source = sources.find((o) => String(o.id) === picked)
+  return (
+    <>
+      <Row label={t('posedMesh')}>
+        <Choice
+          label={t('posedMesh')}
+          quiet
+          value={source ? picked : ''}
+          choices={[['', t('noTarget')], ...sources.map((o) => [String(o.id), o.name] as const)]}
+          onChange={setPicked}
+          disabled={readOnly || !sources.length}
+          testId="scene-pose-source"
+        />
+      </Row>
+      <div className="scene-bone-actions">
+        <Button size="sm" disabled={readOnly || !source} onClick={() => source && run('shapeKey.add', { object: object.id, space: 'pose', from: source.id, name: source.name })} data-testid="scene-pose-capture">
+          {t('captureCorrection')}
+        </Button>
+      </div>
+      <p className="kui-muted scene-empty">{t('poseShapeHint')}</p>
+    </>
+  )
+}
+
 function ShapeKeysSection({ object, info }: { object: SceneObject; info: SceneInfo }) {
   const { phrase: p, t } = useKitEditor()
   const readOnly = useReadOnly()
@@ -257,6 +287,7 @@ function ShapeKeysSection({ object, info }: { object: SceneObject; info: SceneIn
       testId="scene-shape-keys"
       actions={<IconButton icon={PlusIcon} label={p('Add Shape Key')} disabled={readOnly} onClick={() => run('shapeKey.add', { object: object.id })} data-testid="scene-shape-add" />}
     >
+      {object.modifiers.find((modifier) => modifier.enabled)?.kind === 'armature' ? <PoseShape key={object.id} object={object} info={info} /> : null}
       {object.shapeKeys.length ? (
         <>
           <div className="scene-key-row scene-basis">

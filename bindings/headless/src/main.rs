@@ -27,7 +27,10 @@ fn main() -> std::process::ExitCode {
     // Every call here is Kition's agent's: `inspect` answers the agent's reads (typed ids, one
     // form per value).
     kition_scene_kit::agent_reads(true);
+    // `kition mcp` and `kition serve` keep the comments part (a mirror of the scene's) in `.kition/data/<fileId>/`:
+    // it is brought into the document opened from the file and written with each save.
     let backend = Headless::<kition_scene_kit::SceneDocument>::with_kdm_state_port(kit.clone())
-        .with_file_identity(FileIdentity::Embedded(Arc::new(kition_scene::SceneFiles)));
+        .with_file_identity(FileIdentity::Embedded(Arc::new(kition_scene::SceneFiles)))
+        .with_document_data();
     kition_headless::serve_backend(&kit, backend)
 }

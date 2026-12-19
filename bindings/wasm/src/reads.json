@@ -16,6 +16,7 @@
   "object.addUvSphere": ["mode"],
   "animation.clear": ["selection"],
   "animation.deleteKey": ["selection", "time"],
+  "animation.inspectMotion": ["time"],
   "animation.insertKey": ["selection", "time"],
   "animation.nextKey": ["time"],
   "animation.previousKey": ["time"],

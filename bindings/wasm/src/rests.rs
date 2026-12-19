@@ -1009,6 +1009,37 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                 rests.of(id, &["mesh"]);
             }
         }
+        "animation.insertKey" if rests.has("range") => {
+            let range = params.get("range");
+            if range.and_then(|r| r.get("contact")).and_then(Value::as_bool) == Some(true) {
+                let mut seen = BTreeSet::new();
+                let mut queue = subjects.to_vec();
+                for id in rests.named("target").unwrap_or_default() {
+                    pose_shape(rests, id);
+                    rests.bounds(id, true);
+                    rests.of(id, &["mesh", "physics", "nla", "tweak"]);
+                    queue.push(id);
+                }
+                while let Some(id) = queue.pop() {
+                    if seen.insert(id) {
+                        rests.placed(id, &["animation", "constraints", "nla", "physics", "tweak"]);
+                        queue.extend(rests.from(id));
+                    }
+                }
+            } else {
+                if range.and_then(|r| r.get("follow")).and_then(Value::as_bool) == Some(true) {
+                    rests.scene(&["camera"]);
+                }
+                for id in subjects {
+                    rests.placed(*id, &["animation", "nla", "tweak"]);
+                }
+            }
+        }
+        "frame.range" if rests.has("scale") => {
+            for id in rests.named("objects").unwrap_or_default() {
+                rests.of(id, &["animation", "nla", "tweak"]);
+            }
+        }
         "animation.insertKey" => insert_key(rests, subjects),
         // deleteKey: the keys of the properties (every one by default, baseColor's on the
         // material) on a tweak-mapped frame; setInterpolation: on a tweak-mapped frame when it
@@ -1100,7 +1131,14 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         "shapeKey.add" => {
             let from = rests.named("from").unwrap_or_default();
             for id in subjects {
-                rests.of(*id, if from.is_empty() && rests.text("space") != Some("pose") { &["~topology"] } else { &["mesh"] });
+                rests.of(
+                    *id,
+                    if from.is_empty() && rests.text("space") != Some("pose") && !rests.has("expression") && !rests.has("protect") {
+                        &["~topology"]
+                    } else {
+                        &["mesh"]
+                    },
+                );
                 if rests.text("space") == Some("pose") {
                     pose_shape(rests, *id);
                 }

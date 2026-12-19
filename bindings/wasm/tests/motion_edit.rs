@@ -1,0 +1,121 @@
+//! Production commands, including undo and package round trips.
+#![allow(clippy::unwrap_used)]
+use kition_kit::KitDocument;
+use kition_scene_kit::SceneDocument;
+use serde_json::{Value, json};
+
+fn run(doc: &mut SceneDocument, command: &str, params: Value) -> Value {
+    doc.execute(command, params).unwrap()
+}
+fn key(d: &mut SceneDocument, name: &str, f: i32, z: f32) {
+    run(d, "frame.set", json!({"frame":f}));
+    run(d, "object.transform", json!({"objects":[name],"location":[0,0,z]}));
+    run(d, "animation.insertKey", json!({"objects":[name],"properties":["location"],"frame":f}));
+}
+fn height(d: &mut SceneDocument, f: i32) -> f32 {
+    run(d, "frame.set", json!({"frame":f}));
+    let id = d.scene().object_named("Cube").unwrap().id;
+    d.scene().world_matrix(id).unwrap().w_axis.z
+}
+#[test]
+fn motion_edit_blends_overlapping_ranges_then_retimes_without_renaming_variables() {
+    let mut doc = SceneDocument::create("Motion.kscene", 640, 360).unwrap();
+    for (f, z) in [(1, 1.), (2, 3.), (3, 7.), (4, 9.), (5, 3.)] {
+        key(&mut doc, "Cube", f, z);
+    }
+    run(&mut doc, "animation.insertKey", json!({"objects":["Cube"],"frame":3,"range":{"start":3,"end":5,"actionStart":1,"blendIn":2}}));
+    assert_eq!([3, 4, 5].map(|f| height(&mut doc, f)), [7., 6., 7.]);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(height(&mut doc, 5), 3.);
+    run(&mut doc, "edit.redo", json!({}));
+    run(
+        &mut doc,
+        "driver.add",
+        json!({"object":"Cube","property":"scale","index":0,"expression":"frameOffset+frame",
+        "variables":[{"name":"frameOffset","kind":"singleProperty","target":"Cube","property":"location","index":2}]}),
+    );
+    run(&mut doc, "driver.set", json!({"object":"Cube","property":"scale","index":0,"additive":true,"expression":"2"}));
+    assert!(doc.execute("driver.set", json!({"object":"Cube","property":"scale","index":0,"additive":true,"expression":"?"})).is_err());
+    run(&mut doc, "frame.range", json!({"objects":["Cube"],"start":1,"end":9,"scale":2}));
+    let mut opened = SceneDocument::open("Again.kscene", &doc.save_package().unwrap()).unwrap();
+    assert_eq!(height(&mut opened, 9), 7.);
+    assert_eq!(opened.scene().object_named("Cube").unwrap().scale.x, 14.);
+    assert_eq!(height(&mut opened, 7), 6.);
+    assert_eq!(opened.scene().object_named("Cube").unwrap().scale.x, 12.);
+}
+#[test]
+fn motion_edit_locks_a_moving_child_and_preserves_the_rest_of_the_take() {
+    let mut d = SceneDocument::create("Contact.kscene", 640, 360).unwrap();
+    run(&mut d, "object.addEmpty", json!({"name":"Root","location":[0,0,0]}));
+    run(&mut d, "object.parent", json!({"objects":["Cube"],"parent":"Root"}));
+    for f in 1..=5 {
+        key(&mut d, "Root", f, f as f32);
+        key(&mut d, "Cube", f, 0.);
+    }
+    let original = [1, 2, 3, 4, 5].map(|f| height(&mut d, f));
+    run(&mut d, "animation.insertKey", json!({"objects":["Cube"],"frame":3,"range":{"start":2,"end":4,"contact":true}}));
+    let result = [1, 2, 3, 4, 5].map(|f| height(&mut d, f));
+    assert_eq!(result, [original[0], original[2], original[2], original[2], original[4]]);
+    run(&mut d, "edit.undo", json!({}));
+    assert_eq!([1, 2, 3, 4, 5].map(|f| height(&mut d, f)), original);
+    let lock = json!({"objects":["Cube"],"frame":3,"target":"Cube","range":{"start":2,"end":4,"contact":true,"expression":"z<0"}});
+    run(&mut d, "animation.insertKey", lock);
+    assert_eq!([1, 2, 3, 4, 5].map(|f| height(&mut d, f)), result);
+    assert!(
+        d.execute("animation.insertKey", json!({"objects":["Cube"],"target":"Cube","range":{"start":1,"end":3,"contact":true,"expression":"0"}}))
+            .is_err()
+    );
+    assert_eq!([1, 2, 3, 4, 5].map(|f| height(&mut d, f)), result);
+}
+#[test]
+fn motion_edit_detects_a_crossing_only_between_keys_and_preserves_the_playhead() {
+    let mut d = SceneDocument::create("Mesh.kscene", 640, 360).unwrap();
+    run(
+        &mut d,
+        "mesh.setGeometry",
+        json!({"object":"Cube","positions":[[-1,-1,0],[1,-1,0],[0,1,0],[0,0,0.25],[0,0.2,1],[0.2,0,1]],"faces":[[0,1,2],[3,4,5]]}),
+    );
+    run(&mut d, "shapeKey.add", json!({"object":"Cube","name":"Dip","expression":{"z":"-0.5","weight":"z == 0.25"}}));
+    run(&mut d, "driver.add", json!({"object":"Cube","property":"shapeKey","shapeKey":"Dip","expression":"smoothPulse(frame,1,1.5,2)"}));
+    run(&mut d, "frame.set", json!({"frame":10}));
+    let check = json!({"object":"Cube","start":1,"end":2,"samples":2,"groups":[{"name":"base","expression":"z==0"}]});
+    let r = run(&mut d, "animation.inspectMotion", check.clone());
+    assert_eq!(r["added"], 1);
+    assert_eq!(r["first"], 1.5);
+    assert_eq!(r["baseline"], 0);
+    assert_eq!(r["groups"][0]["drift"], 0.0);
+    assert_eq!(d.scene().animation.timeline.frame, 10);
+    assert_eq!(run(&mut d, "animation.inspectMotion", check), r);
+    assert!(d.execute("animation.inspectMotion", json!({"object":"Cube","start":1,"end":100000})).is_err());
+    run(&mut d, "edit.undo", json!({}));
+    assert!(d.scene().animation.channels.is_empty());
+}
+
+#[test]
+fn motion_edit_linear_and_eased_weights_are_distinct_before_midpoint() {
+    let mut d = SceneDocument::create("Weights.kscene", 640, 360).unwrap();
+    for f in 1..=5 {
+        key(&mut d, "Cube", f, 8.);
+    }
+    for f in 7..=11 {
+        key(&mut d, "Cube", f, 0.);
+    }
+    for (kind, expected) in [("linear", 2.), ("bezier", 1.25)] {
+        run(&mut d, "animation.insertKey", json!({"objects":["Cube"],"range":{"start":7,"end":11,"actionStart":1,"blendIn":4,"interpolation":kind}}));
+        assert_eq!(height(&mut d, 8), expected);
+        run(&mut d, "edit.undo", json!({}));
+        assert_eq!(height(&mut d, 8), 0.);
+    }
+}
+
+#[test]
+fn motion_edit_new_contact_channels_do_not_hold_the_last_offset_forever() {
+    let mut d = SceneDocument::create("Contact.kscene", 640, 360).unwrap();
+    run(&mut d, "object.addEmpty", json!({"name":"Root","location":[0,0,0]}));
+    run(&mut d, "object.parent", json!({"objects":["Cube"],"parent":"Root"}));
+    for f in 1..=5 {
+        key(&mut d, "Root", f, f as f32);
+    }
+    run(&mut d, "animation.insertKey", json!({"objects":["Cube"],"frame":3,"range":{"start":2,"end":4,"contact":true}}));
+    assert_eq!([1, 2, 3, 4, 5].map(|f| height(&mut d, f)), [1., 3., 3., 3., 5.]);
+}

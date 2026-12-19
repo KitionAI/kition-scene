@@ -1,3 +1,4 @@
+import { MotionTools } from './MotionTools'
 import { LeaseFields } from './LeaseFields'
 import { PlusIcon, TrashIcon } from '@kition/tessera/icons/react'
 import { Button, Choice, IconButton, MenuButton, MenuItem, PanelSection, TextInput, useKitEditor, useReadOnly } from '@kition/sdk/editor'
@@ -293,6 +294,7 @@ export function ActionsSection({ info }: { info: SceneInfo }) {
         />
       }
     >
+      {active && info.mode === 'object' && <MotionTools key={active.id} info={info} active={active} />}
       {actions.length ? (
         <div className="scene-anim-list">
           {actions.map((action, index) => (

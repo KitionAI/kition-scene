@@ -1491,6 +1491,26 @@ const ROWS: &[Row] = &[
     // same inside its handler (only to apply the keys it just wrote); also not counted.
     // animation.*: gate needs object mode, no rig session and a non-empty selection unless `objects` is named (gate only).
 
+    // Range baking reads keyed motion and ancestry. A held target also samples its parents in world space.
+    r(
+        "animation.insertKey",
+        r##"{"objects":["$Cube"],"range":{"start":1,"end":4,"actionStart":9}}"##,
+        "time",
+        &[("$Cube", "animation,nla,tweak", "*")],
+    ),
+    r(
+        "animation.insertKey",
+        r##"{"objects":["$Child"],"range":{"start":2,"end":4,"contact":true}}"##,
+        "time",
+        &[("$Child", "animation,constraints,nla,physics,tweak", "*"), ("$Rig", "animation,constraints,nla,physics,tweak", "*")],
+    ),
+    r(
+        "frame.range",
+        r##"{"objects":["$Cube"],"start":1,"end":50,"scale":0.5}"##,
+        "",
+        &[("scene", "timeline", "-"), ("$Cube", "animation,nla,tweak", "-")],
+    ),
+    r("shapeKey.add", r##"{"object":"$Cube","expression":{"z":"x*x"}}"##, "", &[("$Cube", "mesh", "-")]),
     // animation.insertKey: objects=id-or-name else selection; frame else current frame; with properties given (no
     // keyingSet) keys each property's CURRENT value (location/rotation/scale: positions) into the object's
     // animation at the tweak-mapped frame (nla + tweak).

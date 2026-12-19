@@ -129,6 +129,8 @@ static SPECS: &[Spec] = &[
         schema: || {
             let mut fields = driven_fields();
             fields.extend(driver_fields());
+            fields
+                .push(("additive", s::boolean("Add an expression to an existing scripted driver. Keep its variables and append new, distinct ones")));
             s::of(fields)
         },
     },
@@ -533,7 +535,29 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
                         }
                     }
                 };
-                configure(doc, &mut driver, params)?;
+                if params::boolean(params, "additive")?.unwrap_or(false) {
+                    if command != "driver.set" || driver.kind != DriverKind::Scripted || params.get("kind").is_some() {
+                        return Err(bad("additive requires driver.set on a scripted driver without a change of kind"));
+                    }
+                    let extra = params::string(params, "expression")?.ok_or_else(|| bad("give the expression to add"))?;
+                    driver.expression = format!("({})+({extra})", driver.expression);
+                    if let Some(value) = params.get("variables") {
+                        for item in value.as_array().ok_or_else(|| bad("variables must be a list"))? {
+                            driver.variables.push(variable_from(doc, item)?);
+                        }
+                    }
+                    driver.check().map_err(|e| bad(e.to_string()))?;
+                    for name in kition_scene_model::expression::parse(extra).map_err(bad)?.names() {
+                        if !matches!(name.as_str(), "pi" | "e" | "True" | "False" | "frame")
+                            && !driver.variables.iter().any(|variable| variable.name == name)
+                        {
+                            return Err(bad(format!("unknown variable {name} in the added expression")));
+                        }
+                    }
+                } else {
+                    configure(doc, &mut driver, params)?;
+                }
+
                 match existing.and_then(|slot| doc.scene.animation.channels.get_mut(slot)) {
                     Some(channel) => channel.driver = Some(driver),
                     None => doc.scene.animation.channels.push(Channel {

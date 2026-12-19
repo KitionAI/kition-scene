@@ -8,7 +8,7 @@
 use std::io::Write as _;
 
 use kition_kit::KitCommand;
-use kition_scene_model::{Id, Interpolation, Property, Scene};
+use kition_scene_model::{Id, Interpolation, Property, Scene, motion};
 use serde_json::{Value, json};
 
 use crate::params::{self, bad, schema as s};
@@ -47,7 +47,35 @@ fn targets() -> Vec<(&'static str, Value)> {
 
 const ANIMATION: &[&str] = &["Object", "Animation"];
 
+fn motion_fields() -> Vec<(&'static str, Value)> {
+    vec![
+        ("start", s::required(s::integer_quantity("First whole frame, inclusive", "frame"))),
+        ("end", s::required(s::integer_quantity("Last whole frame, inclusive", "frame"))),
+    ]
+}
+
 static SPECS: &[Spec] = &[
+    Spec {
+        id: "animation.inspectMotion",
+        title: "Inspect Motion",
+        menu: &[],
+        shortcut: None,
+        mutates: false,
+        needs: Needs::ObjectMode,
+        schema: || {
+            let mut fields = motion_fields();
+            fields.extend([
+            ("object",s::required(s::object("Animated mesh, with the same topology at every sample"))),
+            ("objects",s::objects("Obstacle meshes. Bounds extend down to the floor")),
+            ("samples",s::integer("Samples per frame interval, 1 to 16 (1), plus the end frame")),
+            ("floor",s::quantity("Floor Z in world coordinates (0)","m")),
+            ("threshold",s::quantity("Maximum absolute gap at contact (0.00001)","m")),
+            ("groups",json!({"type":"array","description":"Up to 16 contact regions selected by positive expressions over basis coordinates in metres",
+             "items":{"type":"object","additionalProperties":false,"properties":{"name":s::string("Region label"),"expression":s::string("Contact region, using x, y, z"),"center":s::string("Subset for centroid tracking (default whole region)")}}}))
+        ]);
+            s::of(fields)
+        },
+    },
     Spec {
         id: "animation.insertKey",
         title: "Insert Keyframe",
@@ -55,7 +83,27 @@ static SPECS: &[Spec] = &[
         shortcut: Some("I"),
         mutates: true,
         needs: Needs::Objects,
-        schema: || s::of(targets()),
+        schema: || {
+            let mut fields = targets();
+            fields.push(("target", s::object("Optional skinned mesh to plant by its contact region instead of the control origin")));
+            fields.push(("root", s::object("Optional unparented root in objects to align on one translation axis for a range blend")));
+            fields.push(("range",json!({"type":"object","additionalProperties":false,"description":"Bake whole frames from start through end. Use contact or supply actionStart for a blend. Omit properties and keyingSet.",
+              "properties":{
+                "start":s::integer_quantity("First destination frame","frame"),
+                "end":s::integer_quantity("Last destination frame","frame"),
+                "contact":s::boolean("Hold one object or IK target at its world position on frame (default start)"),
+                "expression":s::string("With target, positive region over basis x, y, z. Hold its lowest Z at the anchor height"),
+                "center":s::string("With target, positive subset for horizontal centroid (whole region by default)"),
+                "threshold":s::quantity("With target, maximum residual error at each whole frame (default 0.00001)","m"),
+                "actionStart":s::quantity("Source frame matching the event at frame","frame"),
+                "scale":s::number("Source frames per frame before the event (1). After the event playback is 1:1"),
+                "interpolation":s::choice("Transition weight, smooth cubic (bezier) or constant rate (linear)",&["bezier","linear"]),
+                "blendIn":s::quantity("Rise to full influence over this many frames from start (0)","frame"),
+                "axis":s::integer("Root axis to match, X 0, Y 1 (default), Z 2"),
+                "follow":s::boolean("Extend the active camera in objects after its last key by following the root on this axis")
+              }})));
+            s::of(fields)
+        },
     },
     Spec {
         id: "animation.deleteKey",
@@ -174,6 +222,13 @@ static SPECS: &[Spec] = &[
                 ("start", s::integer_quantity("The first frame", "frame")),
                 ("end", s::integer_quantity("The last frame", "frame")),
                 ("fps", s::number("Frames per second")),
+                (
+                    "scale",
+                    s::number(
+                        "With objects, stretch their active keys and scripted time around start. 0.5 doubles speed. Set end explicitly. Seeks to start",
+                    ),
+                ),
+                ("objects", s::objects("Objects to retime with scale. Include all controls and cameras that should stay synchronized")),
             ])
         },
     },
@@ -326,9 +381,139 @@ fn removal_targets(doc: &SceneDocument, params: &Value, properties: &[Property])
 
 const TRANSFORM: &[Property] = &[Property::Location, Property::Rotation, Property::Scale];
 
+fn whole(params: &Value, key: &str) -> Result<i32, String> {
+    let f = params::need_number(params, key)?;
+    if f.fract() != 0. || f.abs() > kition_scene_model::animation::MAX_FRAME as f32 {
+        return Err(bad(format!("{key} needs a whole frame in range")));
+    }
+    Ok(f as i32)
+}
+
+fn motion_object(doc: &SceneDocument, params: &Value) -> Result<Id, String> {
+    params::resolve(&doc.scene, params.get("object").ok_or_else(|| bad("object is required"))?)
+}
+
+fn inspect_motion(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
+    use motion::surface::{Contact, Sampling};
+    let id = motion_object(doc, params)?;
+    let points = &doc.scene.object(id).ok().and_then(|o| o.mesh()).ok_or_else(|| bad("choose a mesh"))?.positions;
+    let mut contacts = Vec::new();
+    if let Some(groups) = params.get("groups") {
+        let entries = groups.as_array().filter(|g| g.len() <= 16).ok_or_else(|| bad("groups needs a list of up to 16 regions"))?;
+        for item in entries {
+            if item.as_object().is_none_or(|m| m.keys().any(|k| !matches!(k.as_str(), "name" | "expression" | "center"))) {
+                return Err(bad("a region takes name, expression and optional center"));
+            }
+            let name = params::string(item, "name")?
+                .filter(|s| !s.trim().is_empty() && s.len() <= 256)
+                .ok_or_else(|| bad("group needs a name of up to 256 bytes"))?;
+            let region = params::string(item, "expression")?.ok_or_else(|| bad("group needs an expression"))?;
+            contacts.push(Contact::new(points, name.into(), region, params::string(item, "center")?).map_err(bad)?);
+        }
+    }
+    let settings = Sampling {
+        start: whole(params, "start")?,
+        end: whole(params, "end")?,
+        samples: params::integer(params, "samples")?.unwrap_or(1),
+        floor: params::number(params, "floor")?.unwrap_or(0.),
+        threshold: params::number(params, "threshold")?.unwrap_or(0.00001),
+    };
+    let other = params::objects(&doc.scene, params, "objects")?.unwrap_or_default();
+    let report = settings.inspect(&doc.scene, id, contacts, &other).map_err(bad)?;
+    let groups = report
+        .contacts
+        .iter()
+        .map(|g| {
+            json!({"name":g.name,"drift":g.drift,"frame":g.at,
+        "intervals":g.intervals.iter().map(|(a,b)|json!({"start":a,"end":b})).collect::<Vec<_>>() })
+        })
+        .collect::<Vec<_>>();
+    let clearance = report.clearance.iter().map(|(id, d, f)| json!({"object":id,"distance":d,"frame":f})).collect::<Vec<_>>();
+    let pairs = report.added.iter().take(64).map(|(a, b)| json!({"a":a,"b":b})).collect::<Vec<_>>();
+    Ok(json!({"object":id,"samples":report.samples,"triangles":report.triangles,"baseline":report.baseline,
+        "added":report.added.len(),"first":report.first,"pairs":pairs,"minimum":report.minimum,"groups":groups,"clearance":clearance}))
+}
+
 fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, String> {
     match command {
         "animation.insertKey" => {
+            if let Some(range) = params.get("range") {
+                if params.get("properties").is_some() || params.get("keyingSet").is_some() {
+                    return Err(bad("range keys do not take properties or keyingSet"));
+                }
+                let start = whole(range, "start")?;
+                let end = whole(range, "end")?;
+                let frame = if params.get("frame").is_some() { whole(params, "frame")? } else { start };
+                let ids = objects(doc, params)?;
+                let receipt = if params::boolean(range, "contact")?.unwrap_or(false) {
+                    let [id] = ids.as_slice() else {
+                        return Err(bad("select one IK target or object for contact"));
+                    };
+                    if params.get("root").is_some()
+                        || range.as_object().is_some_and(|r| {
+                            r.keys().any(|k| !matches!(k.as_str(), "start" | "end" | "contact" | "expression" | "center" | "threshold"))
+                        })
+                    {
+                        return Err(bad("do not mix contact and blend fields"));
+                    }
+                    let patch = if let Some(value) = params.get("target") {
+                        let target = params::resolve(&doc.scene, value)?;
+                        let mesh = doc.scene.object(target).ok().and_then(|o| o.mesh()).ok_or_else(|| bad("target needs a mesh"))?;
+                        let formula = params::string(range, "expression")?.ok_or_else(|| bad("target needs a contact expression"))?;
+                        let region =
+                            motion::surface::Contact::new(&mesh.positions, String::new(), formula, params::string(range, "center")?).map_err(bad)?;
+                        let threshold = params::number(range, "threshold")?.unwrap_or(0.00001);
+                        Some((target, region, threshold))
+                    } else {
+                        if ["expression", "center", "threshold"].iter().any(|k| range.get(*k).is_some()) {
+                            return Err(bad("a contact region needs a target mesh"));
+                        }
+                        None
+                    };
+                    let (position, keys) = motion::lock_contact(&mut doc.scene, *id, start, end, frame, patch).map_err(bad)?;
+                    json!({"object":id,"position":position,"frame":frame,"keys":keys})
+                } else {
+                    if params.get("target").is_some()
+                        || range.as_object().is_none_or(|r| {
+                            r.keys().any(|k| {
+                                !matches!(
+                                    k.as_str(),
+                                    "start" | "end" | "contact" | "actionStart" | "scale" | "blendIn" | "interpolation" | "axis" | "follow"
+                                )
+                            })
+                        })
+                    {
+                        return Err(bad("unknown blend fields or contact target"));
+                    }
+                    let axis = params::integer(range, "axis")?.unwrap_or(1);
+                    if axis > 2 || (range.get("axis").is_some() && params.get("root").is_none()) {
+                        return Err(bad("axis 0 to 2 requires a root"));
+                    }
+                    let root = params.get("root").map(|v| params::resolve(&doc.scene, v)).transpose()?.map(|id| (id, axis as u8));
+                    let blend = motion::Transition {
+                        start,
+                        end,
+                        frame,
+                        source: params::need_number(range, "actionStart")?,
+                        scale: params::number(range, "scale")?.unwrap_or(1.),
+                        blend_in: params::number(range, "blendIn")?.unwrap_or(0.),
+                        linear_blend: match params::string(range, "interpolation")?.unwrap_or("bezier") {
+                            "bezier" => false,
+                            "linear" => true,
+                            _ => return Err(bad("range interpolation must be linear or bezier")),
+                        },
+                        root,
+                        follow: params::boolean(range, "follow")?.unwrap_or(false),
+                    };
+                    let changed = blend.apply(&mut doc.scene, &ids.into_iter().collect()).map_err(bad)?;
+                    json!({"changed":changed,"frame":frame})
+                };
+                doc.scene.go_to_frame(doc.scene.animation.timeline.frame as f32);
+                return Ok(receipt);
+            }
+            if params.get("root").is_some() || params.get("target").is_some() {
+                return Err(bad("root or target requires a range"));
+            }
             let frame = frame_param(doc, params)?;
             if let Some(set) = crate::commands_drivers::keying_set_for(doc, params)? {
                 let objects = objects(doc, params)?;
@@ -422,6 +607,14 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             Ok(json!({ "changed": changed }))
         }
         "frame.range" => {
+            if let Some(scale) = params::number(params, "scale")? {
+                let anchor = whole(params, "start")?;
+                let ids = params::objects(&doc.scene, params, "objects")?.ok_or_else(|| bad("scale requires explicit objects"))?;
+                motion::retime(&mut doc.scene, &ids.into_iter().collect(), anchor, scale).map_err(bad)?;
+                doc.scene.go_to_frame(anchor as f32);
+            } else if params.get("objects").is_some() {
+                return Err(bad("objects requires scale"));
+            }
             let timeline = &mut doc.scene.animation.timeline;
             if let Some(start) = params::number(params, "start")? {
                 timeline.start = start.round() as i32;
@@ -459,6 +652,7 @@ fn run_view(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Va
     let timeline = doc.scene.animation.timeline;
     let current = timeline.frame as f32;
     match command {
+        "animation.inspectMotion" => inspect_motion(doc, params),
         "frame.set" => go(doc, params::need_number(params, "frame")?),
         // Stepping past the end wraps to the start, as playback does.
         "frame.next" => go(doc, if timeline.frame >= timeline.end { timeline.start as f32 } else { current + 1.0 }),

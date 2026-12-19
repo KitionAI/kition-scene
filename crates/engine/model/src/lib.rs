@@ -27,6 +27,7 @@ pub mod mesh;
 mod minimum_stretch;
 pub mod modifiers;
 pub mod modifiers_reshape;
+pub mod motion;
 pub mod multires;
 pub mod nla;
 mod nla_groups;

@@ -297,3 +297,8 @@ a `fix`: a step to run as it is, when it is what the person asked for.
 - `scene.noCamera` (warning), `scene.noLight` (warning): fix `camera.add`, `light.add`.
 - `scene.outOfShot` (info): a mesh outside the camera's view; fix `object.lookAt {id, target}`.
 - `scene.unusedMaterial` (info): fix `material.delete {id}`.
+
+For motion authoring through the editor command interface see
+[Edit motion on a rig](../docs/features/motion-edit.md). It covers matched
+key ranges, contact targets, spatial shape fields, additive driver edits,
+retiming and the read-only motion report.

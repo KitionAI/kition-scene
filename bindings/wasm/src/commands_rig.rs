@@ -234,6 +234,16 @@ static SPECS: &[Spec] = &[
                 ),
             ),
             (
+                "expression",
+                json!({"type":"object","additionalProperties":false,"description":"Offset formulas in metres over basis coordinates x, y, z. Optional weight from 0 to 1. Omitted axes are zero.","properties":{
+                    "x":s::string("Local X displacement"),"y":s::string("Local Y displacement"),"z":s::string("Local Z displacement"),"weight":s::string("Multiplier of all components")
+                }}),
+            ),
+            (
+                "protect",
+                s::boolean("Back off a field or offsets on triangles that would introduce crossings at capture, before subsequent modifiers"),
+            ),
+            (
                 "offsets",
                 json!({ "type": "array", "items": { "type": "json" }, "description": "An offset [x, y, z] per vertex, in the object's own axes" }),
             ),
@@ -1091,6 +1101,38 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             let object = doc.scene.object(id).map_err(|error| error.to_string())?;
             let mesh = object.mesh().ok_or_else(|| bad("shape keys need a mesh"))?;
             let count = mesh.positions.len();
+            let mut offsets = offsets;
+            if let Some(field) = params.get("expression").filter(|v| !v.is_null()) {
+                let members = field.as_object().ok_or_else(|| bad("expression needs x, y or z and optional weight"))?;
+                if from.is_some()
+                    || offsets.is_some()
+                    || !["x", "y", "z"].iter().any(|k| members.contains_key(*k))
+                    || members.keys().any(|k| !matches!(k.as_str(), "x" | "y" | "z" | "weight"))
+                    || !members.values().all(Value::is_string)
+                {
+                    return Err(bad("use only expression with displacement strings x, y or z and optional weight"));
+                }
+                let axis = |key| params::string(field, key).map(|v| v.unwrap_or("0"));
+                offsets = Some(
+                    kition_scene_model::motion::offsets(
+                        &mesh.positions,
+                        [axis("x")?, axis("y")?, axis("z")?],
+                        params::string(field, "weight")?.unwrap_or("1"),
+                    )
+                    .map_err(bad)?,
+                );
+            }
+            if params::boolean(params, "protect")?.unwrap_or(false) {
+                let delta = offsets.as_mut().filter(|_| from.is_none()).ok_or_else(|| bad("protect needs offsets or expression alone"))?;
+                let posed;
+                let points = if space == "pose" {
+                    posed = armature::pose_shape_positions(object, &doc.scene).map_err(|e| e.to_string())?;
+                    &posed
+                } else {
+                    &mesh.positions
+                };
+                kition_scene_model::motion::surface::protect(mesh, points, delta).map_err(bad)?;
+            }
             let offsets = match (from, offsets) {
                 (Some(shape), None) if space == "pose" => {
                     armature::pose_shape_offsets(object, &doc.scene, shape).map_err(|error| error.to_string())?

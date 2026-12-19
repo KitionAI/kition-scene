@@ -1,0 +1,16 @@
+format: 1
+id: scene.animation.motion-edit/regions
+feature: scene.animation.motion-edit
+intent: >-
+  Evaluate spatial weights and attenuate only newly colliding vertices while preserving unrelated offsets and existing intersections.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/motion_edit.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: motion_edit, filter: motion_field_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-19"

@@ -331,8 +331,11 @@ fn describe(id: &str) -> &'static str {
         "mesh.edgeSlide" => {
             "Slides the selected edges along their neighbours by `factor` (-1 to 1), in edit mode on the edited mesh's selected elements (`mode.set {mode: \"edit\"}` and `mesh.select` first)."
         }
+        "animation.inspectMotion" => {
+            "Samples a stable mesh at whole or fractional frames. Reports self-intersections added since start, contact intervals and drift, minimum height above the floor and conservative obstacle clearance in metres."
+        }
         "animation.insertKey" => {
-            "Inserts keyframes for `properties` (location, rotation, scale, …) or a keying set of `objects` (names or ids; the selection without it) at `frame`."
+            "Inserts keyframes for `properties` (location, rotation, scale, …) or a keying set of `objects` (names or ids; the selection without it) at `frame`. With `range`, bake a matched motion blend or hold one target at a world contact."
         }
         "animation.deleteKey" => "Deletes the keyframes for `properties` of `objects` (names or ids; the selection without it) at `frame`.",
         "animation.clear" => "Clears every keyframe (or those of `properties`) of `objects` (names or ids; the selection without it).",
@@ -346,7 +349,9 @@ fn describe(id: &str) -> &'static str {
         "frame.end" => "Goes to the last frame of the range and answers it.",
         "animation.nextKey" => "Goes to the next keyframe of the selected objects and answers its frame.",
         "animation.previousKey" => "Goes to the previous keyframe of the selected objects and answers its frame.",
-        "frame.range" => "Sets the animation's start and end frames and frames per second.",
+        "frame.range" => {
+            "Sets the animation's start and end frames and frames per second. With objects and scale, retime active channels around start."
+        }
         "render.animation" => {
             "Renders frames `start` through `end` as a ZIP of PNGs (every `step`) or, with format mp4, a movie at the scene rate with optional timed sound cues. Leaves the scene unchanged."
         }
@@ -354,7 +359,7 @@ fn describe(id: &str) -> &'static str {
             "Adds a driver to a property (of an object, bone or shape key) computed from `expression` and its variables. Add flightArc(frame, start, end, height) for a jump, smoothPulse(frame, start, peak, end) for a smooth rise and fall or springPulse(frame, start, peak, period, damping) for a damped return."
         }
         "driver.set" => {
-            "Changes a driver's expression or variables. Edit individual flightArc, smoothPulse or springPulse calls in the expression to retime a motion."
+            "Changes a driver's expression or variables. With additive, layer a response and retain the existing variables. Edit individual flightArc, smoothPulse or springPulse calls in the expression to retime a motion."
         }
         "driver.remove" => "Removes the driver from a property.",
         "keyingSet.new" => "Adds a keying set named `name` to the scene.",
@@ -410,7 +415,7 @@ fn describe(id: &str) -> &'static str {
         "vertexGroup.unassign" => "Removes vertices (by index, else the selected ones) from vertex group `name`.",
         "vertexGroup.select" => "Selects the vertices of vertex group `name` in edit mode.",
         "shapeKey.add" => {
-            "Adds a shape key to `object` from its basis, `from` or vertex `offsets`. With `space` set to pose, captures a target mesh or per-vertex displacements after the consecutive armatures."
+            "Adds a shape key to `object` from its basis, `from`, vertex `offsets` or a spatial `expression`. Use `protect` to reduce new crossings at capture. With `space` set to pose, captures a target mesh or per-vertex displacements after the consecutive armatures."
         }
         "shapeKey.remove" => "Removes shape key `name` from `object`.",
         "shapeKey.set" => "Sets shape key `name`'s value (0 to 1) or renames it.",
@@ -783,6 +788,9 @@ fn output(id: &str) -> Option<Value> {
         }
         "render.trace.image" => {
             r#"{"type":"object","additionalProperties":true,"properties":{"base64":{"type":"string"},"mime":{"type":"string"},"extension":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"}},"description":"the path-traced picture so far"}"#
+        }
+        "animation.inspectMotion" => {
+            r#"{"type":"object","additionalProperties":true,"properties":{"object":{"type":"integer"},"samples":{"type":"integer"},"triangles":{"type":"integer"},"baseline":{"type":"integer"},"added":{"type":"integer"},"first":{"type":"json"},"pairs":{"type":"array","items":{"type":"object","additionalProperties":true}},"minimum":{"type":"number"},"groups":{"type":"array","items":{"type":"object","additionalProperties":true}},"clearance":{"type":"array","items":{"type":"object","additionalProperties":true}}}}"#
         }
         "animation.nextKey" => r#"{"type":"object","additionalProperties":true,"properties":{"frame":{"type":"integer"}}}"#,
         "animation.previousKey" => r#"{"type":"object","additionalProperties":true,"properties":{"frame":{"type":"integer"}}}"#,

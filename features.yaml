@@ -22,6 +22,15 @@ protected:
   - crates/engine/model/tests/fixtures/nla-groups-move-reference.json
   - crates/formats/usd/tests/fixtures/usdc/**
 features:
+  - id: scene.rigging.axis-distance
+    title: Drive a shape or another property from the signed distance along an object axis
+    dimension: [function, fidelity, conversion]
+    priority: P1
+    status: has
+    commands: [driver.add, driver.set, driver.remove]
+    paths: [crates/engine/model/src/drivers.rs, crates/kdm/kdm-model/model/schema.json, bindings/wasm/src/commands_drivers.rs, bindings/wasm/src/rests.rs, web/src/AxisDistanceFields.tsx, web/src/AnimationData.ts, web/src/AnimationPanel.tsx, web/src/AnimationStrings.ts, web/src/PosePanel.tsx]
+    cases: [scene.rigging.axis-distance/solved, scene.rigging.axis-distance/command]
+    since: "2026-12-18"
   - id: scene.modifier.inertia
     title: Add damped follow-through to animated shape keys before skinning
     dimension: [function, fidelity, conversion]

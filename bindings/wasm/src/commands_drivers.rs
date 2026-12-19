@@ -81,7 +81,7 @@ fn driver_fields() -> Vec<(&'static str, Value)> {
             "variables",
             json!({ "type": "array", "items": { "type": "object", "additionalProperties": false, "properties": {
                 "name": s::string("The variable's name, as the expression uses it"),
-                "kind": s::choice("What the variable reads", &["singleProperty", "transform", "distance", "rotationDifference", "bendAngle"]),
+                "kind": s::choice("What the variable reads", &["singleProperty", "transform", "distance", "axisDistance", "rotationDifference", "bendAngle"]),
                 "target": { "oneOf": [
                     { "type": "integer", "description": "singleProperty: the object's id (a material's id for a material's property)" },
                     { "type": "string", "description": "singleProperty: the object's (or material's) name" },
@@ -94,17 +94,17 @@ fn driver_fields() -> Vec<(&'static str, Value)> {
                 "index": s::integer("singleProperty: the component, from 0"),
                 "path": s::string("singleProperty: the bone or the shape key whose property it reads"),
                 "channel": s::choice("transform: the channel read", &["location", "rotation", "scale"]),
-                "axis": s::integer("transform: 0 (x), 1 (y), 2 (z), or for scale 3, the average of the three"),
+                "axis": s::integer("axisDistance and transform: 0 (x), 1 (y), 2 (z), or for scale 3, the average of the three"),
                 "space": s::choice("transform: the space it is read in", &["world", "transform", "local"]),
-                "a": { "type": "object", "additionalProperties": false, "description": "distance and rotationDifference: the first object and, for an armature, a bone", "properties": {
+                "a": { "type": "object", "additionalProperties": false, "description": "distance, axisDistance and rotationDifference: the first object and, for an armature, a bone", "properties": {
                     "object": s::object("The first source object by id or name"),
                     "bone": s::string("A bone's name")
                 } },
-                "b": { "type": "object", "additionalProperties": false, "description": "distance and rotationDifference: the second object and, for an armature, a bone", "properties": {
+                "b": { "type": "object", "additionalProperties": false, "description": "distance, axisDistance and rotationDifference: the second object and, for an armature, a bone", "properties": {
                     "object": s::object("The second source object by id or name"),
                     "bone": s::string("A bone's name")
                 } }
-            } }, "description": "The variables, replacing any, as inspect reads them: { name, kind: singleProperty, target?, property, index, path? } | { name, kind: transform, target?: {object, bone?}, channel, axis, space } | { name, kind: bendAngle, target?: {object, bone} } (angle in radians between the solved bone and its parent, ignoring twist) | { name, kind: distance or rotationDifference, a?: {object, bone?}, b?: {object, bone?} }" }),
+            } }, "description": "The variables, replacing any, as inspect reads them: { name, kind: singleProperty, target?, property, index, path? } | { name, kind: transform, target?: {object, bone?}, channel, axis, space } | { name, kind: bendAngle, target?: {object, bone} } (angle in radians between the solved bone and its parent, ignoring twist) | { name, kind: axisDistance, a?: {object, bone?}, b?: {object, bone?}, axis } (signed B minus A in metres on A’s object axes after constraints) | { name, kind: distance or rotationDifference, a?: {object, bone?}, b?: {object, bone?} }" }),
         ),
     ]
 }
@@ -370,10 +370,11 @@ fn variable_from(doc: &SceneDocument, item: &Value) -> Result<Variable, String> 
         "singleProperty" => &["name", "kind", "target", "property", "index", "path"],
         "transform" => &["name", "kind", "target", "channel", "axis", "space"],
         "bendAngle" => &["name", "kind", "target"],
+        "axisDistance" => &["name", "kind", "a", "b", "axis"],
         "distance" | "rotationDifference" => &["name", "kind", "a", "b"],
         other => {
             return Err(bad(format!(
-                "a variable's `kind` got `{other}`: it is one of singleProperty, transform, distance, rotationDifference, bendAngle"
+                "a variable's `kind` got `{other}`: it is one of singleProperty, transform, distance, axisDistance, rotationDifference, bendAngle"
             )));
         }
     };
@@ -391,6 +392,13 @@ fn variable_from(doc: &SceneDocument, item: &Value) -> Result<Variable, String> 
             };
             let index = item.get("index").and_then(Value::as_u64).unwrap_or(0).min(3) as u8;
             Source::SingleProperty { target, property, index, path }
+        }
+        "axisDistance" => {
+            let axis = match item.get("axis") {
+                None => 0,
+                Some(value) => value.as_u64().filter(|axis| *axis <= 2).ok_or_else(|| bad("axisDistance needs axis 0 (X), 1 (Y) or 2 (Z)"))? as u8,
+            };
+            Source::AxisDistance { a: target_from(doc, item, "a")?, b: target_from(doc, item, "b")?, axis }
         }
         "bendAngle" => {
             let target = target_from(doc, item, "target")?;

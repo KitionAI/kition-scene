@@ -1,7 +1,7 @@
 /** A driver variable as inspect shows it. */
 export type DriverVariable = {
   name: string
-  kind: 'singleProperty' | 'transform' | 'distance' | 'rotationDifference' | 'bendAngle'
+  kind: 'singleProperty' | 'transform' | 'distance' | 'axisDistance' | 'rotationDifference' | 'bendAngle'
   /** singleProperty: the object's id (the material's for a material's property); transform: the object (and bone) read. bendAngle: the rig and its child bone. */
   target?: number | VariableTarget
   property?: string
@@ -9,7 +9,7 @@ export type DriverVariable = {
   /** singleProperty: the bone or shape key whose property it reads. */
   path?: string
   channel?: 'location' | 'rotation' | 'scale'
-  /** transform: 0 (x), 1 (y), 2 (z); 3 for scale is the average of the three. */
+  /** transform and axisDistance: 0 (x), 1 (y), 2 (z). For scale 3 is the average. */
   axis?: number
   space?: 'world' | 'transform' | 'local'
   a?: VariableTarget

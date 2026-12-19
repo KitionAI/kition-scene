@@ -1,6 +1,7 @@
 import { LeaseFields } from './LeaseFields'
 import { PlusIcon, TrashIcon } from '@kition/tessera/icons/react'
 import { Button, Choice, IconButton, MenuButton, MenuItem, PanelSection, TextInput, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { AxisDistanceFields } from './AxisDistanceFields'
 import { BendTarget } from './BendTarget'
 import type { DriverInfo, DriverVariable } from './AnimationData'
 import { Row, useRun } from './SidePanel'
@@ -103,6 +104,9 @@ function VariableRow({ info, variable, index, onChange, onRemove, testId }: { in
         </>
       )
       break
+    case 'axisDistance':
+      fields = <AxisDistanceFields info={info} value={variable} onChange={(points) => onChange({ name: variable.name, kind: 'axisDistance', ...points })} testId={testId} />
+      break
     case 'bendAngle':
       fields = (
         <BendTarget
@@ -150,7 +154,7 @@ function VariableRow({ info, variable, index, onChange, onRemove, testId }: { in
           quiet
           value={variable.kind}
           disabled={readOnly}
-          choices={(['singleProperty', 'transform', 'distance', 'rotationDifference', 'bendAngle'] as const).map((type) => [type, t(`var_${type}`)] as const)}
+          choices={(['singleProperty', 'transform', 'distance', 'axisDistance', 'rotationDifference', 'bendAngle'] as const).map((type) => [type, t(`var_${type}`)] as const)}
           onChange={(type) => onChange({ name: variable.name, kind: type })}
           testId={`${testId}-type`}
         />

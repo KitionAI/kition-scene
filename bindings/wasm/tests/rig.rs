@@ -255,3 +255,41 @@ fn bend_angle_drives_one_shape_survives_save_and_undo() {
     run(&mut reopened, "edit.undo", json!({}));
     assert!((value(&reopened) - 0.5).abs() < 1e-4);
 }
+
+#[test]
+fn axis_distance_drives_a_shape_and_round_trips_two_bones() {
+    let mut doc = rigged();
+    run(&mut doc, "shapeKey.add", json!({"object":"Column","name":"Stretch"}));
+    let mut driver = json!({
+        "object":"Column","property":"shapeKey","shapeKey":"Stretch",
+        "expression":"smoothstep(0,2,offset)",
+        "variables":[{"name":"offset","kind":"axisDistance","a":{"object":"Armature","bone":"Bone"},"b":{"object":"Armature","bone":"Bone.001"},"axis":2}]
+    });
+    for axis in [json!(-1), json!(3), json!(0.25), json!("x"), Value::Null] {
+        let mut bad = driver.clone();
+        bad["variables"][0]["axis"] = axis;
+        assert!(doc.execute("driver.add", bad).is_err());
+    }
+    for end in ["a", "b"] {
+        let mut bad = driver.clone();
+        bad["variables"][0][end]["bone"] = json!("Absent");
+        assert!(doc.execute("driver.add", bad).is_err());
+    }
+    run(&mut doc, "driver.add", driver.clone());
+    let value = |doc: &SceneDocument| object(&doc.inspect().unwrap(), "Column")["shapeKeys"][0]["value"].as_f64().unwrap();
+    assert!((value(&doc) - 0.5).abs() < 1e-5);
+    let mut reopened = doc.reopen("Offset.kscene").unwrap();
+    let vars = reopened.inspect().unwrap()["animation"]["drivers"][0]["variables"].clone();
+    assert_eq!(vars[0]["kind"], "axisDistance");
+    assert_eq!(vars[0]["a"]["bone"], "Bone");
+    assert_eq!(vars[0]["b"]["bone"], "Bone.001");
+    assert_eq!(vars[0]["axis"], 2);
+    driver["variables"] = vars;
+    driver["expression"] = json!("smoothstep(1,0,offset)");
+    run(&mut reopened, "driver.set", driver);
+    assert!(value(&reopened).abs() < 1e-5);
+    run(&mut reopened, "edit.undo", json!({}));
+    assert!((value(&reopened) - 0.5).abs() < 1e-5);
+    run(&mut reopened, "driver.remove", json!({"object":"Column","property":"shapeKey","shapeKey":"Stretch"}));
+    assert!(reopened.inspect().unwrap()["animation"]["drivers"].as_array().unwrap().is_empty());
+}

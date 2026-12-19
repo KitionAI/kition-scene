@@ -1710,17 +1710,29 @@ fn source(rests: &mut Rests, source: &Source, over_time: bool) {
             targets.push((target.object, target.bone.is_some(), *space != VariableSpace::Transform))
         }
         Source::Transform { target: None, .. } | Source::BendAngle { target: None } => {}
-        Source::BendAngle { target: Some(target) } => {
-            targets.push((target.object, true, true));
-            // Solving a joint also reads the rig's constraint targets, including IK goals and poles.
-            if let Some(rig) = kition_scene_model::armature::armature_of(rests.scene, target.object) {
-                for constraint in rig.bones.iter().flat_map(|bone| &bone.constraints) {
-                    targets.extend(constraint.kind.targets().iter().map(|t| (t.object, t.bone.is_some(), true)));
+        Source::BendAngle { target: Some(target) } => targets.push((target.object, true, true)),
+        Source::AxisDistance { a, b, .. } | Source::RotationDifference { a, b } | Source::Distance { a, b } => {
+            targets.extend(a.iter().chain(b.iter()).map(|target| (target.object, target.bone.is_some(), true)));
+        }
+    }
+    // A solved joint or head can depend on IK goals, poles and bones of
+    // other constrained rigs. Visit each rig once, including in a cycle.
+    if matches!(source, Source::BendAngle { .. } | Source::AxisDistance { .. }) {
+        let mut pending: Vec<_> = targets.iter().filter_map(|&(id, bone, _)| bone.then_some(id)).collect();
+        let mut seen = BTreeSet::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            let Some(rig) = kition_scene_model::armature::armature_of(rests.scene, id) else { continue };
+            for constraint in rig.bones.iter().flat_map(|bone| &bone.constraints) {
+                for target in constraint.kind.targets() {
+                    targets.push((target.object, target.bone.is_some(), true));
+                    if target.bone.is_some() {
+                        pending.push(target.object);
+                    }
                 }
             }
-        }
-        Source::RotationDifference { a, b } | Source::Distance { a, b } => {
-            targets.extend(a.iter().chain(b.iter()).map(|target| (target.object, target.bone.is_some(), true)));
         }
     }
     for (id, bone, world) in targets {

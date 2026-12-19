@@ -4,6 +4,7 @@ import { ListBox } from '@kition/tessera/ui'
 import { Button, Checkbox, Choice, IconButton, PanelSection, Segmented, useKitEditor, useReadOnly } from '@kition/sdk/editor'
 import { NumberInput, Row, VectorRow, leaveSelectAll, useRun } from './SidePanel'
 import type { VariableTarget } from './AnimationData'
+import { AxisDistanceFields, validPair, type AxisDistance } from './AxisDistanceFields'
 import { BendTarget } from './BendTarget'
 import { ConstraintsSection } from './Constraints'
 import type { SceneBone, SceneInfo, SceneObject } from './scene'
@@ -278,6 +279,14 @@ function PoseShape({ object, info }: { object: SceneObject; info: SceneInfo }) {
   )
 }
 
+/** Keep existing key tracks and drivers intact when binding a shape. */
+function availableShapes(object: SceneObject, info: SceneInfo, picked: string) {
+  const used = new Set(info.animation.channels.filter((ch) => ch.object === object.id && ch.property === 'shapeKey').map((ch) => ch.path))
+  const keys = object.shapeKeys.filter((key) => !used.has(key.name))
+  const name = keys.find((key) => key.name === picked)?.name ?? keys.at(-1)?.name
+  return { keys, name }
+}
+
 /** A standard driver, editable afterwards in Drivers. Descending limits activate on extension. */
 function BendCorrection({ object, info }: { object: SceneObject; info: SceneInfo }) {
   const { t } = useKitEditor()
@@ -289,9 +298,7 @@ function BendCorrection({ object, info }: { object: SceneObject; info: SceneInfo
   const [start, setStart] = useState(45)
   const [full, setFull] = useState(110)
   if (!info.objects.some((rig) => rig.bones.some((bone) => bone.parent))) return null
-  const used = new Set(info.animation.channels.filter((ch) => ch.object === object.id && ch.property === 'shapeKey').map((ch) => ch.path))
-  const keys = object.shapeKeys.filter((key) => !used.has(key.name))
-  const name = keys.find((key) => key.name === picked)?.name ?? keys.at(-1)?.name
+  const { keys, name } = availableShapes(object, info, picked)
   if (!name) return null
   const valid = joint && info.objects.find((rig) => rig.id === joint.object)?.bones.some((bone) => bone.name === joint.bone && bone.parent)
   if (!open) {
@@ -331,6 +338,52 @@ function BendCorrection({ object, info }: { object: SceneObject; info: SceneInfo
   )
 }
 
+function DistanceCorrection({ object, info }: { object: SceneObject; info: SceneInfo }) {
+  const { t } = useKitEditor()
+  const readOnly = useReadOnly()
+  const run = useRun()
+  const [open, setOpen] = useState(false)
+  const [picked, setPicked] = useState('')
+  const [points, setPoints] = useState<AxisDistance>({ axis: 0 })
+  const [start, setStart] = useState(0)
+  const [full, setFull] = useState(0.1)
+  const { keys, name } = availableShapes(object, info, picked)
+  if (!name) return null
+  if (!open) {
+    return (
+      <div className="scene-bone-actions">
+        <Button size="sm" disabled={readOnly} onClick={() => setOpen(true)} data-testid="scene-distance-show">{t('driveByDistance')}</Button>
+      </div>
+    )
+  }
+  return (
+    <>
+      <Row label={t('shapeKey')}>
+        <Choice label={t('shapeKey')} quiet disabled={readOnly} choices={keys.map((key) => [key.name, key.name] as const)} value={name} onChange={setPicked} testId="scene-distance-key" />
+      </Row>
+      <AxisDistanceFields info={info} value={points} onChange={setPoints} testId="scene-distance" />
+      <Row label={t('distanceStart')}>
+        <NumberInput label={t('distanceStart')} value={start} unit="m" step={0.01} precision={4} onCommit={setStart} testId="scene-distance-start" />
+      </Row>
+      <Row label={t('distanceFull')}>
+        <NumberInput label={t('distanceFull')} value={full} unit="m" step={0.01} precision={4} onCommit={setFull} testId="scene-distance-full" />
+      </Row>
+      {start === full ? <p className="kui-muted scene-empty">{t('distanceEqual')}</p> : null}
+      <div className="scene-bone-actions">
+        <Button size="sm" disabled={readOnly || !validPair(info, points) || start === full} onClick={() => {
+          run('driver.add', {
+            object: object.id, property: 'shapeKey', shapeKey: name,
+            expression: `smoothstep(${start},${full},offset)`,
+            variables: [{ name: 'offset', kind: 'axisDistance', ...points }],
+          })
+          setOpen(false)
+        }} data-testid="scene-distance-bind">{t('driveByDistance')}</Button>
+        <Button size="sm" onClick={() => setOpen(false)}>{t('cancel')}</Button>
+      </div>
+    </>
+  )
+}
+
 function ShapeKeysSection({ object, info }: { object: SceneObject; info: SceneInfo }) {
   const { phrase: p, t } = useKitEditor()
   const readOnly = useReadOnly()
@@ -347,6 +400,7 @@ function ShapeKeysSection({ object, info }: { object: SceneObject; info: SceneIn
       {object.shapeKeys.length ? (
         <>
           {info.mode === 'object' ? <BendCorrection key={object.id} object={object} info={info} /> : null}
+          {info.mode === 'object' ? <DistanceCorrection key={`distance-${object.id}`} object={object} info={info} /> : null}
           <div className="scene-key-row scene-basis">
             <span>{t('basis')}</span>
           </div>

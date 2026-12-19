@@ -184,6 +184,16 @@ on objects (`anchor: {"ids": ["object:<n>"]}`) or on the scene (`anchor: {"page"
 answers its `id`; `comment.reply {"id", "body"}` and `comment.resolve {"id"}` take the thread's id,
 `comment.edit {"id", "body"}` your comment's. A comment is written as you, dated now.
 
+## Driving a correction from a moving control
+
+For a shape that should activate on one side of a joint, use
+[`axisDistance`](../docs/features/axis-distance.md) in `driver.add` or `driver.set`.
+A variable such as `{"name":"offset","kind":"axisDistance","a":{"object":"Rig","bone":"Joint"},"b":{"object":"Goal"},"axis":1}`
+reads the displacement from the posed joint head to Goal along the rig's local Y axis.
+Axis 0 selects X and 2 selects Z. An expression such as `smoothstep(0.1,-0.1,offset)`
+raises the weight from 0 to 1 as the control moves from 0.1 to −0.1 metres.
+The first object's transform must be invertible.
+
 ## Adding follow-through to a shape animation
 
 Use `modifier.add` with `kind` set to `inertia` on a mesh with keyed shapes.

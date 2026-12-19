@@ -1,8 +1,9 @@
 //! Drivers: a property's value worked out from other values instead of keyframes. A driver sits
 //! on a channel (the channel's keys, when it has any, then map the driver's value as a curve
-//! does a frame); its variables read a property, a transform channel, a joint bend,
-//! the angle between two rotations, or a distance, and its kind averages, sums, takes the smallest or largest of
-//! them, or evaluates an expression ([`crate::expression`]) over them and `frame`.
+//! does a frame). Its variables read a property, a transform channel, a joint bend,
+//! the angle between two rotations or a signed or unsigned distance. A driver can
+//! average, sum, take the smallest or largest value, or evaluate an expression
+//! ([`crate::expression`]) over these values and `frame`.
 //!
 //! The scene applies drivers after keyframes, whenever the frame changes and after every edit
 //! ([`Scene::apply_drivers`]), a few passes so drivers reading driven values settle.
@@ -80,6 +81,16 @@ pub enum Source {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         b: Option<Target>,
     },
+    /// Signed displacement B minus A in the local axes of A's object.
+    /// A bone supplies a point, leaving the reference axes fixed to the rig.
+    AxisDistance {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        a: Option<Target>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        b: Option<Target>,
+        #[serde(default)]
+        axis: u8,
+    },
     /// The distance between two objects' or bones' world locations.
     Distance {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -95,7 +106,9 @@ impl Source {
         match self {
             Self::SingleProperty { target, .. } => target.iter().copied().collect(),
             Self::Transform { target, .. } | Self::BendAngle { target } => target.iter().map(|target| target.object).collect(),
-            Self::RotationDifference { a, b } | Self::Distance { a, b } => a.iter().chain(b.iter()).map(|target| target.object).collect(),
+            Self::RotationDifference { a, b } | Self::Distance { a, b } | Self::AxisDistance { a, b, .. } => {
+                a.iter().chain(b.iter()).map(|target| target.object).collect()
+            }
         }
     }
 
@@ -113,7 +126,7 @@ impl Source {
                 }
             }
             Self::Transform { target, .. } | Self::BendAngle { target } => lost(target),
-            Self::RotationDifference { a, b } | Self::Distance { a, b } => {
+            Self::RotationDifference { a, b } | Self::Distance { a, b } | Self::AxisDistance { a, b, .. } => {
                 lost(a);
                 lost(b);
             }
@@ -168,6 +181,9 @@ impl Driver {
                 return Err(SceneError::params(format!("two variables are called `{}`", variable.name)));
             }
             names.push(variable.name.as_str());
+            if matches!(&variable.source, Source::AxisDistance { axis, .. } if *axis > 2) {
+                return Err(SceneError::params("an axis distance variable's axis is 0 to 2"));
+            }
             if let Source::Transform { axis, channel, .. } = &variable.source
                 && (*axis > 3 || (*axis == 3 && *channel != TransformChannel::Scale))
             {
@@ -215,13 +231,44 @@ fn world_of(scene: &Scene, target: &Target) -> Option<Mat4> {
     crate::constraints::target_world(scene, target)
 }
 
+/// Measure from an object origin or solved bone head to another one.
+/// Within one rig, stay in pose space so large world translations cannot
+/// erase a short span. Across objects, undo the full reference basis,
+/// including any nonuniform scale, reflection or parent shear.
+fn axis_distance(scene: &Scene, a: &Target, b: &Target, axis: u8) -> Option<f32> {
+    let frame = scene.world_matrix(a.object).ok()?;
+    let basis = glam::Mat3::from_mat4(frame).as_dmat3();
+    let determinant = basis.determinant();
+    let volume = basis.x_axis.length() * basis.y_axis.length() * basis.z_axis.length();
+    if !determinant.is_finite() || determinant.abs() <= volume * 1e-8 {
+        return None;
+    }
+    let same = a.object == b.object;
+    let pose = (a.bone.is_some() || (same && b.bone.is_some())).then(|| crate::constraints::bone_matrices(scene, a.object, 0));
+    let local = |target: &Target| -> Option<Vec3> {
+        match &target.bone {
+            Some(name) => Some(pose.as_ref()?.get(name)?.w_axis.truncate()),
+            None => Some(Vec3::ZERO),
+        }
+    };
+    let end = if same {
+        local(b)?.as_dvec3()
+    } else {
+        let other = world_of(scene, b)?.w_axis.truncate().as_dvec3();
+        basis.inverse() * (other - frame.w_axis.truncate().as_dvec3())
+    };
+    let offset = end - local(a)?.as_dvec3();
+    let value = *offset.to_array().get(usize::from(axis))? as f32;
+    value.is_finite().then_some(value)
+}
+
 /// Whether a variable reads an angle (a rotation channel or property, or a rotation difference).
 fn reads_angle(source: &Source) -> bool {
     match source {
         Source::SingleProperty { property, .. } => is_angle(*property),
         Source::Transform { channel, .. } => *channel == TransformChannel::Rotation,
         Source::RotationDifference { .. } | Source::BendAngle { .. } => true,
-        Source::Distance { .. } => false,
+        Source::Distance { .. } | Source::AxisDistance { .. } => false,
     }
 }
 
@@ -301,6 +348,7 @@ fn variable_value(scene: &Scene, source: &Source) -> Option<f32> {
             let (a, b) = (turn(a)?, turn(b)?);
             Some((2.0 * a.dot(b).abs().min(1.0).acos()).to_degrees())
         }
+        Source::AxisDistance { a, b, axis } => axis_distance(scene, a.as_ref()?, b.as_ref()?, *axis),
         Source::Distance { a, b } => {
             let at = |target: &Option<Target>| -> Option<Vec3> { Some(world_of(scene, target.as_ref()?)?.w_axis.truncate()) };
             Some(at(a)?.distance(at(b)?))

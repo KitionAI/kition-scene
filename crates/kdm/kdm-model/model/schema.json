@@ -778,6 +778,14 @@
             "target": { "type": "Target", "optional": true }
           }
         },
+        "axisDistance": {
+          "description": "Signed displacement from a to b in metres along a local axis of the first object. Bones use solved heads and the axes of their armature.",
+          "members": {
+            "a": { "type": "Target", "optional": true },
+            "b": { "type": "Target", "optional": true },
+            "axis": { "kind": "integer", "description": "0 to 2 (X, Y, Z)." }
+          }
+        },
         "rotationDifference": {
           "description": "The angle between two world rotations, in degrees.",
           "members": {

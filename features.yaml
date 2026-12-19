@@ -68,7 +68,17 @@ features:
     commands: [shapeKey.add, shapeKey.set]
     paths: [crates/engine/model/src/armature/corrective.rs, bindings/wasm/src/commands_rig.rs, bindings/wasm/src/rests.rs, web/src/PosePanel.tsx]
     cases: [scene.rigging.pose-shape/capture, scene.rigging.pose-shape/command]
-    gap: Only Shape Inertia layers can precede the armature. It needs fixed group weights and single-segment bones. Capture precedes any later modifiers.
+    gap: Only Shape Inertia can precede the first rig. Capture ends at the first enabled modifier after the consecutive armatures.
+    since: "2026-12-18"
+  - id: scene.rigging.pose-stack
+    title: Edit shape keys in posed axes through consecutive armatures
+    dimension: [function, fidelity, conversion]
+    priority: P1
+    status: has
+    commands: [shapeKey.add, shapeKey.offset, shapeKey.set]
+    paths: [crates/engine/model/src/armature/corrective.rs, bindings/wasm/src/commands_rig.rs, bindings/wasm/src/rests.rs, web/src/PosePanel.tsx]
+    cases: [scene.rigging.pose-stack/stack, scene.rigging.pose-stack/command]
+    gap: Requires fixed vertex group weights, single-segment deform bones and invertible skinning at edited vertices. Active cloth overrides are unsupported.
     since: "2026-12-18"
   - id: scene.modifier.corrective-smooth
     title: Restore rest detail when smoothing posed meshes, optionally through a vertex group

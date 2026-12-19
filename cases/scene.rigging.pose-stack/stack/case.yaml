@@ -1,0 +1,16 @@
+format: 1
+id: scene.rigging.pose-stack/stack
+feature: scene.rigging.pose-stack
+intent: >-
+  Match a posed sculpt and displacements through two masked rigs with sequential or shared input. Check the extent of the stack and isolate collapsed vertices during sparse edits.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/pose_stack.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: pose_stack, filter: pose_stack_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

@@ -1100,13 +1100,18 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         "shapeKey.add" => {
             let from = rests.named("from").unwrap_or_default();
             for id in subjects {
-                rests.of(*id, if from.is_empty() { &["~topology"] } else { &["mesh"] });
+                rests.of(*id, if from.is_empty() && rests.text("space") != Some("pose") { &["~topology"] } else { &["mesh"] });
                 if rests.text("space") == Some("pose") {
                     pose_shape(rests, *id);
                 }
             }
             for id in from {
                 rests.of(id, &["mesh"]);
+            }
+        }
+        "shapeKey.offset" if rests.text("space") == Some("pose") => {
+            for id in subjects {
+                pose_shape(rests, *id);
             }
         }
         // set: a value, or a rename (which renames the key's channels).
@@ -1396,12 +1401,7 @@ fn pose_shape(rests: &mut Rests, id: Id) {
     if object.modifiers.iter().any(|m| m.enabled && m.is_inertia()) {
         rests.scene(&["timeline"]);
     }
-    let Some(kition_scene_model::ModifierKind::Armature { object: Some(rig), .. }) =
-        object.modifiers.iter().find(|m| m.enabled && !m.is_inertia()).map(|m| &m.kind)
-    else {
-        return;
-    };
-    let mut pending = vec![*rig];
+    let mut pending: Vec<_> = kition_scene_model::armature::pose_armatures(object).filter_map(|m| m.kind.object()).collect();
     let mut seen = BTreeSet::new();
     while let Some(at) = pending.pop() {
         if !seen.insert(at) {

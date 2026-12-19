@@ -205,6 +205,17 @@ ordinary modifiers. Use the returned index or name for `modifier.set`. Keep
 the layer live. Each layer reads keyed local offsets independently, before
 the rig or other modifiers. The spring starts at rest at the timeline start.
 
+## Editing a shape in the current pose
+
+Pose the rigs and use `shapeKey.add` with `space: "pose"`. Supply either a
+matching sculpt in `from` or a displacement vector per vertex in `offsets`.
+For an existing key, `shapeKey.offset` takes `name`, `vertices`, one `offset`
+and `space: "pose"`. The displacement is in object axes at weight 1 after
+the consecutive armatures and before smoothing. Only Shape Inertia can
+precede those armatures. Set the key to 1 with `shapeKey.set` to inspect
+the full edit. In a driver, a `bendAngle` variable is in radians. Use
+`degrees(flex)` when comparing a variable named `flex` with degree limits.
+
 ## Relieving stretch around a joint
 
 On the posed mesh use `modifier.add` with `kind: "relax"`, `factor: 0.5` and

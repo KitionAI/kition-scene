@@ -229,7 +229,7 @@ static SPECS: &[Spec] = &[
             (
                 "space",
                 s::choice(
-                    "Use local basis coordinates (local) or capture a matching mesh after armature deformation (pose, requires from)",
+                    "Use basis coordinates (local) or capture from a matching mesh or displacements after the consecutive armatures (pose)",
                     &["local", "pose"],
                 ),
             ),
@@ -254,7 +254,8 @@ static SPECS: &[Spec] = &[
         s::of(vec![
             mesh_param(),
             ("name", s::required(s::string("The key"))),
-            ("offset", s::required(s::vec3("How far the vertices move in this shape, object axes"))),
+            ("offset", s::required(s::vec3("Displacement at full key weight in object axes"))),
+            ("space", s::choice("Displace before skinning (local) or after the consecutive armatures (pose)", &["local", "pose"])),
             ("vertices", s::indices("The vertices; the edit-mode selection when left out")),
         ])
     }),
@@ -1036,7 +1037,10 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
                 (Some(shape), None) if space == "pose" => {
                     armature::pose_shape_offsets(object, &doc.scene, shape).map_err(|error| error.to_string())?
                 }
-                _ if space == "pose" => return Err(bad("pose capture needs `from` and no `offsets`")),
+                (None, Some(offsets)) if space == "pose" => {
+                    armature::pose_shape_deltas(object, &doc.scene, offsets).map_err(|error| error.to_string())?
+                }
+                _ if space == "pose" => return Err(bad("pose capture needs exactly one of `from` and `offsets`")),
                 (Some(shape), _) => {
                     if shape.positions.len() != count {
                         return Err(bad("`from` must have as many vertices as the mesh"));
@@ -1100,12 +1104,29 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             let id = mesh_target(doc, params)?;
             let name = params::string(params, "name")?.ok_or_else(|| bad("`name` is required"))?.to_string();
             let offset = params::vec3(params, "offset")?.ok_or_else(|| bad("`offset` is required"))?;
-            let vertices = chosen_vertices(doc, id, params)?;
+            let mut vertices = chosen_vertices(doc, id, params)?;
+            let posed = match params::string(params, "space")?.unwrap_or("local") {
+                "local" => None,
+                "pose" => {
+                    vertices.sort_unstable();
+                    vertices.dedup();
+                    let object = doc.scene.object(id).map_err(|error| error.to_string())?;
+                    let mesh = object.mesh().ok_or_else(|| bad("shape keys need a mesh"))?;
+                    let mut delta = vec![Vec3::ZERO; mesh.positions.len()];
+                    for &index in &vertices {
+                        if let Some(point) = delta.get_mut(index as usize) {
+                            *point = offset;
+                        }
+                    }
+                    Some(armature::pose_shape_deltas(object, &doc.scene, delta).map_err(|error| error.to_string())?)
+                }
+                _ => return Err(bad("`space` must be local or pose")),
+            };
             let mesh = mesh_mut(&mut doc.scene, id)?;
             let key = mesh.shape_keys.iter_mut().find(|key| key.name == name).ok_or_else(|| format!("not-found: no shape key named {name}"))?;
             for vertex in &vertices {
                 if let Some(slot) = key.offsets.get_mut(*vertex as usize) {
-                    *slot += offset;
+                    *slot += posed.as_ref().and_then(|d| d.get(*vertex as usize)).copied().unwrap_or(offset);
                 }
             }
             Ok(json!({ "object": id, "vertices": vertices.len() }))

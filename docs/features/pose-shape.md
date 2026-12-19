@@ -10,12 +10,12 @@ Rotation from the target to keep its own orientation.
 
 ## Capture a shape on the bent limb
 
-1. Place the armature first or immediately after any enabled
-   [Shape Inertia](shape-inertia.md) layers. Pose the rig and set the other
+1. Place the armatures together at the start of the stack or immediately after
+   [Shape Inertia](shape-inertia.md). Pose the rigs and set the other
    shape key values as they should be during the correction.
 2. Make the sculpt on a separate mesh with the same vertex order, faces and
    loose edges. Its base positions are the desired surface in the skinned
-   object's local axes, just after the armature. Its object transform and its
+   object's local axes, just after the last consecutive armature. Its object transform and its
    own modifiers do not enter the capture.
 3. Select the skinned mesh. In Shape Keys choose the posed mesh and use
    **Capture corrective key**. The new key starts at zero.
@@ -30,8 +30,25 @@ The default `local` mode takes a shape relative to the undeformed basis.
 
 Both linear and dual quaternion blending support capture with fixed vertex
 group weights. Envelopes, segmented deform bones, active cloth overrides and
-singular deformations cannot be inverted this way. Capture refuses these cases
-without adding a key.
+singular deformations cannot be inverted this way. The editor lists the
+participating layers when more than one rig acts on the mesh. Disabled layers
+are skipped. The first enabled surface modifier ends the group. Masks and
+shared input with Multi Modifier are evaluated as they are during playback.
+
+## Adjust part of an existing correction
+
+In Edit Mode select the vertices to adjust. In Shape Keys choose the key,
+enable **Move in current pose** and enter the displacement in object axes.
+Use **Move in Shape Key**. For example, entering 0.004 m along Z lifts the
+selection 4 mm at weight 1, or 2 mm at weight 0.5, before smoothing. Undo
+reverts the edit. A collapsed joint elsewhere does not block this operation.
+
+The command is `shapeKey.offset` with `space` set to `pose`. To make a new
+key from displacements, pass `shapeKey.add` an `offsets` array with a vector
+per vertex in mesh order and set `space` to `pose`. Use zero for each
+component on untouched vertices. Omit `from` when supplying displacements.
+Both operations store ordinary offsets on the undeformed mesh, so the key
+continues to follow the rigs when the pose changes.
 
 ## Make a correction follow the joint
 

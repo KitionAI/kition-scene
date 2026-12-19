@@ -406,11 +406,13 @@ fn describe(id: &str) -> &'static str {
         "vertexGroup.unassign" => "Removes vertices (by index, else the selected ones) from vertex group `name`.",
         "vertexGroup.select" => "Selects the vertices of vertex group `name` in edit mode.",
         "shapeKey.add" => {
-            "Adds a shape key to `object` from its basis, `from` or vertex `offsets`. With `space` set to pose, captures `from` as a correction to the current skinned pose."
+            "Adds a shape key to `object` from its basis, `from` or vertex `offsets`. With `space` set to pose, captures a target mesh or per-vertex displacements after the consecutive armatures."
         }
         "shapeKey.remove" => "Removes shape key `name` from `object`.",
         "shapeKey.set" => "Sets shape key `name`'s value (0 to 1) or renames it.",
-        "shapeKey.offset" => "Moves vertices of shape key `name` by `offset`.",
+        "shapeKey.offset" => {
+            "Moves vertices of shape key `name` by `offset` at full weight. Set `space` to pose to move along the posed object axes after skinning."
+        }
         "shapeKey.insertKey" => "Inserts a keyframe for shape key `name`'s value at `frame`.",
         "graph.moveKey" => "Moves a keyframe of an animated property from `frame` to `toFrame`.",
         "graph.deleteKey" => "Deletes the keyframe at `frame` of an animated property.",

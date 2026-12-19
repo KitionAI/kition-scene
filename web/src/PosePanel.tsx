@@ -248,8 +248,18 @@ function GroupsSection({ object, info }: { object: SceneObject; info: SceneInfo 
   )
 }
 
-/** Capture a sculpt before the first armature, retaining the current shape mix. */
-function PoseShape({ object, info }: { object: SceneObject; info: SceneInfo }) {
+/** The same consecutive armature block that pose capture inverts. */
+function poseLayers(object: SceneObject) {
+  const layers: string[] = []
+  for (const step of object.modifiers) {
+    if (!step.enabled || (!layers.length && step.kind === 'inertia')) continue
+    if (step.kind !== 'armature') break
+    layers.push(step.name)
+  }
+  return layers
+}
+
+function PoseShape({ object, info, layers }: { object: SceneObject; info: SceneInfo; layers: string[] }) {
   const { t } = useKitEditor()
   const readOnly = useReadOnly()
   const run = useRun()
@@ -275,6 +285,7 @@ function PoseShape({ object, info }: { object: SceneObject; info: SceneInfo }) {
         </Button>
       </div>
       <p className="kui-muted scene-empty">{t('poseShapeHint')}</p>
+      {layers.length > 1 ? <p className="kui-muted scene-anim-status">{layers.join(' → ')}</p> : null}
     </>
   )
 }
@@ -389,6 +400,7 @@ function ShapeKeysSection({ object, info }: { object: SceneObject; info: SceneIn
   const readOnly = useReadOnly()
   const run = useRun()
   const editing = info.mode === 'edit' && info.editing === object.id
+  const layers = poseLayers(object)
   const driven = new Set(info.animation.drivers.filter((d) => d.object === object.id && d.property === 'shapeKey').map((d) => d.path))
   return (
     <PanelSection
@@ -396,7 +408,7 @@ function ShapeKeysSection({ object, info }: { object: SceneObject; info: SceneIn
       testId="scene-shape-keys"
       actions={<IconButton icon={PlusIcon} label={p('Add Shape Key')} disabled={readOnly} onClick={() => run('shapeKey.add', { object: object.id })} data-testid="scene-shape-add" />}
     >
-      {object.modifiers.find((modifier) => modifier.enabled && modifier.kind !== 'inertia')?.kind === 'armature' ? <PoseShape key={object.id} object={object} info={info} /> : null}
+      {layers.length ? <PoseShape key={object.id} object={object} info={info} layers={layers} /> : null}
       {object.shapeKeys.length ? (
         <>
           {info.mode === 'object' ? <BendCorrection key={object.id} object={object} info={info} /> : null}
@@ -416,7 +428,7 @@ function ShapeKeysSection({ object, info }: { object: SceneObject; info: SceneIn
               <IconButton icon={TrashIcon} label={p('Remove Shape Key')} disabled={readOnly} onClick={() => run('shapeKey.remove', { object: object.id, name: key.name })} />
             </div>
           ))}
-          {editing ? <ShapeNudge object={object} info={info} /> : null}
+          {editing ? <ShapeNudge key={`nudge-${object.id}`} object={object} info={info} canPose={layers.length > 0} /> : null}
         </>
       ) : (
         <p className="kui-muted scene-empty">{t('noShapeKeys')}</p>
@@ -426,21 +438,31 @@ function ShapeKeysSection({ object, info }: { object: SceneObject; info: SceneIn
 }
 
 /** Moves the selected vertices in one shape key (the shape is sculpted by offsets). */
-function ShapeNudge({ object, info }: { object: SceneObject; info: SceneInfo }) {
+function ShapeNudge({ object, info, canPose }: { object: SceneObject; info: SceneInfo; canPose: boolean }) {
   const { phrase: p, t } = useKitEditor()
   const readOnly = useReadOnly()
   const run = useRun()
   const [key, setKey] = useState(object.shapeKeys[0]?.name ?? '')
-  const [offset, setOffset] = useState<[number, number, number]>([0, 0, 0.1])
+  const [posed, setPosed] = useState(false)
+  const localOffset = useState<[number, number, number]>([0, 0, 0.1])
+  const poseOffset = useState<[number, number, number]>([0, 0, 0.001])
+  const inPose = canPose && posed
+  const [offset, setOffset] = inPose ? poseOffset : localOffset
   const name = object.shapeKeys.some((item) => item.name === key) ? key : (object.shapeKeys[0]?.name ?? '')
   return (
     <>
       <Row label={t('shapeKey')}>
         <Choice label={t('shapeKey')} quiet value={name} choices={object.shapeKeys.map((item) => [item.name, item.name] as const)} onChange={setKey} />
       </Row>
-      <VectorRow label={t('offset')} value={offset} unit="m" step={0.05} onCommit={setOffset} testId="scene-shape-offset" />
+      {canPose ? (
+        <>
+          <Checkbox label={t('poseOffset')} checked={posed} disabled={readOnly} onChange={setPosed} testId="scene-shape-pose-offset" />
+          {posed ? <p className="kui-muted scene-empty">{t('poseOffsetHint')}</p> : null}
+        </>
+      ) : null}
+      <VectorRow label={t('offset')} value={offset} unit="m" step={inPose ? 0.001 : 0.05} precision={inPose ? 4 : undefined} onCommit={setOffset} testId="scene-shape-offset" />
       <div className="scene-bone-actions">
-        <Button size="sm" disabled={readOnly || info.vertices.length === 0 || !name} onClick={() => run('shapeKey.offset', { name, offset })} data-testid="scene-shape-move">
+        <Button size="sm" disabled={readOnly || info.vertices.length === 0 || !name} onClick={() => run('shapeKey.offset', { name, offset, space: inPose ? 'pose' : 'local' })} data-testid="scene-shape-move">
           {p('Move in Shape Key')}
         </Button>
       </div>

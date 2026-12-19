@@ -293,3 +293,45 @@ fn axis_distance_drives_a_shape_and_round_trips_two_bones() {
     run(&mut reopened, "driver.remove", json!({"object":"Column","property":"shapeKey","shapeKey":"Stretch"}));
     assert!(reopened.inspect().unwrap()["animation"]["drivers"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn pose_stack_commands_displace_in_posed_axes_and_undo_a_selection_edit() {
+    use kition_scene_model::glam::Vec3;
+    let mut doc = rigged();
+    run(&mut doc, "modifier.add", json!({"object":"Column","kind":"armature","operand":"Armature","preserveVolume":true}));
+    run(&mut doc, "mode.pose", json!({"object":"Armature"}));
+    run(&mut doc, "pose.set", json!({"bones":"Bone.001","rotation":[45,0,0]}));
+    run(&mut doc, "mode.pose", json!({"on":false}));
+    let points = |doc: &SceneDocument| doc.scene().object_named("Column").unwrap().evaluated_mesh(doc.scene()).unwrap().positions;
+    let original = points(&doc);
+    let tip = original.len() - 1;
+    let mut offsets = vec![[0.0, 0.0, 0.0]; original.len()];
+    offsets[tip] = [0.0, 0.0, 0.02];
+    assert!(doc.execute("shapeKey.add", json!({"object":"Column","name":"Fix","space":"pose","offsets":[[0,0,0]]})).is_err());
+    run(&mut doc, "shapeKey.add", json!({"object":"Column","name":"Fix","space":"pose","offsets":offsets}));
+    assert_eq!(original, points(&doc));
+    run(&mut doc, "shapeKey.set", json!({"object":"Column","name":"Fix","value":0.5}));
+    let mut expected = original;
+    expected[tip].z += 0.01;
+    let check = |doc: &SceneDocument, target: &[Vec3]| {
+        let actual = points(doc);
+        assert_eq!(actual.len(), target.len());
+        for (got, want) in actual.iter().zip(target) {
+            assert!(got.distance(*want) < 1e-5);
+        }
+    };
+    check(&doc, &expected);
+    assert!(doc.execute("shapeKey.offset", json!({"object":"Column","name":"Fix","space":"other","offset":[0,1,0],"vertices":[tip]})).is_err());
+    check(&doc, &expected);
+    run(&mut doc, "shapeKey.offset", json!({"object":"Column","name":"Fix","space":"pose","offset":[0,0.04,0],"vertices":[tip]}));
+    let mut adjusted = expected.clone();
+    adjusted[tip].y += 0.02;
+    check(&doc, &adjusted);
+    run(&mut doc, "edit.undo", json!({}));
+    check(&doc, &expected);
+    run(&mut doc, "edit.redo", json!({}));
+    check(&doc.reopen("Stack.kscene").unwrap(), &adjusted);
+    let result = run(&mut doc, "shapeKey.offset", json!({"object":"Column","name":"Fix","space":"pose","offset":[0,-0.04,0],"vertices":[tip,tip]}));
+    assert_eq!(result["vertices"], 1);
+    check(&doc, &expected);
+}

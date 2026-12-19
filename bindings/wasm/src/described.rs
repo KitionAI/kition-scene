@@ -411,7 +411,7 @@ fn describe(id: &str) -> &'static str {
         "shapeKey.remove" => "Removes shape key `name` from `object`.",
         "shapeKey.set" => "Sets shape key `name`'s value (0 to 1) or renames it.",
         "shapeKey.offset" => {
-            "Moves vertices of shape key `name` by `offset` at full weight. Set `space` to pose to move along the posed object axes after skinning."
+            "Moves vertices of shape key `name` by `offset` at full weight. Set `space` to pose to move after skinning. A `radius` adds proportional falloff, measured along edges unless `connected` is false."
         }
         "shapeKey.insertKey" => "Inserts a keyframe for shape key `name`'s value at `frame`.",
         "graph.moveKey" => "Moves a keyframe of an animated property from `frame` to `toFrame`.",

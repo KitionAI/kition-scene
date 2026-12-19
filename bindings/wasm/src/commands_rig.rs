@@ -256,6 +256,9 @@ static SPECS: &[Spec] = &[
             ("name", s::required(s::string("The key"))),
             ("offset", s::required(s::vec3("Displacement at full key weight in object axes"))),
             ("space", s::choice("Displace before skinning (local) or after the consecutive armatures (pose)", &["local", "pose"])),
+            ("radius", s::quantity("Proportional editing radius in object axes. Omit to move only the selection", "m")),
+            ("falloff", crate::commands_model::falloff_schema()),
+            ("connected", s::boolean("With radius, measure along edges (default true) or in a straight line (false)")),
             ("vertices", s::indices("The vertices; the edit-mode selection when left out")),
         ])
     }),
@@ -639,6 +642,66 @@ fn chosen_vertices(doc: &SceneDocument, id: Id, params: &Value) -> Result<Vec<u3
 
 fn mesh_mut(scene: &mut Scene, id: Id) -> Result<&mut kition_scene_model::Mesh, String> {
     scene.object_mut(id).map_err(|error| error.to_string())?.mesh_mut().ok_or_else(|| bad("that object is not a mesh"))
+}
+
+/// Measure the radius before changing any points. The selection and its
+/// followers form one shape edit, including when a rig must be inverted.
+fn offset_shape(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
+    use kition_scene_model::proportional::{self, Proportional};
+    let id = mesh_target(doc, params)?;
+    let name = params::string(params, "name")?.ok_or_else(|| bad("`name` is required"))?;
+    let offset = params::vec3(params, "offset")?.ok_or_else(|| bad("`offset` is required"))?;
+    let posed = match params::string(params, "space")?.unwrap_or("local") {
+        "local" => false,
+        "pose" => true,
+        _ => return Err(bad("`space` must be local or pose")),
+    };
+    let object = doc.scene.object(id).map_err(|error| error.to_string())?;
+    let mesh = object.mesh().ok_or_else(|| bad("shape keys need a mesh"))?;
+    let index = mesh.shape_keys.iter().position(|key| key.name == name).ok_or_else(|| format!("not-found: no shape key named {name}"))?;
+    let selected: BTreeSet<_> = chosen_vertices(doc, id, params)?.into_iter().collect();
+    let mut weights = match params::number(params, "radius")? {
+        Some(_) => {
+            let settings = crate::commands_model::proportional_settings(params, Proportional { connected: true, ..Default::default() })?;
+            if posed {
+                let points = armature::pose_shape_positions(object, &doc.scene).map_err(|error| error.to_string())?;
+                proportional::weights_at(mesh, &points, &selected, settings)
+            } else {
+                proportional::weights(mesh, &selected, settings)
+            }
+        }
+        None if ["falloff", "connected"].iter().any(|field| params.get(*field).is_some_and(|v| !v.is_null())) => {
+            return Err(bad("`falloff` and `connected` need a radius"));
+        }
+        None => Vec::new(),
+    };
+    weights.extend(selected.into_iter().map(|i| (i, 1.0)));
+    let mut changes: Vec<_> = weights.into_iter().map(|(i, weight)| (i as usize, offset * weight)).collect();
+    if posed {
+        let mut delta = vec![Vec3::ZERO; mesh.positions.len()];
+        for &(i, value) in &changes {
+            if let Some(point) = delta.get_mut(i) {
+                *point = value;
+            }
+        }
+        let local = armature::pose_shape_deltas(object, &doc.scene, delta).map_err(|error| error.to_string())?;
+        for (i, value) in &mut changes {
+            *value = *local.get(*i).ok_or_else(|| bad("missing posed vertex"))?;
+        }
+    }
+    let key = mesh_mut(&mut doc.scene, id)?.shape_keys.get_mut(index).ok_or_else(|| bad("missing shape key"))?;
+    for (i, value) in &mut changes {
+        *value += *key.offsets.get(*i).ok_or_else(|| bad("missing shape vertex"))?;
+        if !value.is_finite() {
+            return Err(bad("shape edit exceeds the coordinate range"));
+        }
+    }
+    for &(i, value) in &changes {
+        if let Some(slot) = key.offsets.get_mut(i) {
+            *slot = value;
+        }
+    }
+    Ok(json!({ "object": id, "vertices": changes.len() }))
 }
 
 fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, String> {
@@ -1100,37 +1163,7 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             }
             Ok(json!({ "object": id, "shapeKey": rename.unwrap_or(name) }))
         }
-        "shapeKey.offset" => {
-            let id = mesh_target(doc, params)?;
-            let name = params::string(params, "name")?.ok_or_else(|| bad("`name` is required"))?.to_string();
-            let offset = params::vec3(params, "offset")?.ok_or_else(|| bad("`offset` is required"))?;
-            let mut vertices = chosen_vertices(doc, id, params)?;
-            let posed = match params::string(params, "space")?.unwrap_or("local") {
-                "local" => None,
-                "pose" => {
-                    vertices.sort_unstable();
-                    vertices.dedup();
-                    let object = doc.scene.object(id).map_err(|error| error.to_string())?;
-                    let mesh = object.mesh().ok_or_else(|| bad("shape keys need a mesh"))?;
-                    let mut delta = vec![Vec3::ZERO; mesh.positions.len()];
-                    for &index in &vertices {
-                        if let Some(point) = delta.get_mut(index as usize) {
-                            *point = offset;
-                        }
-                    }
-                    Some(armature::pose_shape_deltas(object, &doc.scene, delta).map_err(|error| error.to_string())?)
-                }
-                _ => return Err(bad("`space` must be local or pose")),
-            };
-            let mesh = mesh_mut(&mut doc.scene, id)?;
-            let key = mesh.shape_keys.iter_mut().find(|key| key.name == name).ok_or_else(|| format!("not-found: no shape key named {name}"))?;
-            for vertex in &vertices {
-                if let Some(slot) = key.offsets.get_mut(*vertex as usize) {
-                    *slot += posed.as_ref().and_then(|d| d.get(*vertex as usize)).copied().unwrap_or(offset);
-                }
-            }
-            Ok(json!({ "object": id, "vertices": vertices.len() }))
-        }
+        "shapeKey.offset" => offset_shape(doc, params),
         "shapeKey.insertKey" => {
             let id = mesh_target(doc, params)?;
             let name = params::string(params, "name")?.ok_or_else(|| bad("`name` is required"))?.to_string();

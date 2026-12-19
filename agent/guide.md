@@ -216,6 +216,14 @@ precede those armatures. Set the key to 1 with `shapeKey.set` to inspect
 the full edit. In a driver, a `bendAngle` variable is in radians. Use
 `degrees(flex)` when comparing a variable named `flex` with degree limits.
 
+To spread a `shapeKey.offset` edit, add a positive `radius` in object-local
+metres. Defaults are `connected: true` and `falloff: "smooth"`. Distances
+follow the shortest edge path from the selection, measured on the skinned
+mesh for `space: "pose"` and on the basis for `space: "local"`. For surfaces
+that should move together across a gap use `connected: false`. Omit all
+three options to move only the selected vertices. The receipt's `vertices`
+count includes followers.
+
 ## Relieving stretch around a joint
 
 On the posed mesh use `modifier.add` with `kind: "relax"`, `factor: 0.5` and

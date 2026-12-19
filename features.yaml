@@ -80,6 +80,16 @@ features:
     cases: [scene.rigging.pose-stack/stack, scene.rigging.pose-stack/command]
     gap: Requires fixed vertex group weights, single-segment deform bones and invertible skinning at edited vertices. Active cloth overrides are unsupported.
     since: "2026-12-18"
+  - id: scene.rigging.shape-falloff
+    title: Spread a shape key edit along the current surface or by straight-line distance
+    dimension: [function, fidelity, conversion]
+    priority: P1
+    status: has
+    commands: [shapeKey.offset]
+    paths: [crates/engine/model/src/proportional.rs, crates/engine/model/src/armature/corrective.rs, bindings/wasm/src/commands_model.rs, bindings/wasm/src/commands_rig.rs, web/src/PosePanel.tsx]
+    cases: [scene.rigging.shape-falloff/surface, scene.rigging.shape-falloff/command]
+    gap: Connected distance follows mesh edges. Pose mode uses the same consecutive armatures and restrictions as pose capture.
+    since: "2026-12-18"
   - id: scene.modifier.corrective-smooth
     title: Restore rest detail when smoothing posed meshes, optionally through a vertex group
     dimension: [function, fidelity, ai]

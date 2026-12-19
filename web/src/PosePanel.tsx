@@ -7,6 +7,7 @@ import type { VariableTarget } from './AnimationData'
 import { AxisDistanceFields, validPair, type AxisDistance } from './AxisDistanceFields'
 import { BendTarget } from './BendTarget'
 import { ConstraintsSection } from './Constraints'
+import { FALLOFFS } from './Proportional'
 import type { SceneBone, SceneInfo, SceneObject } from './scene'
 
 /** The armature's mode switch, its bones, and the active bone's rest shape or pose. */
@@ -446,9 +447,17 @@ function ShapeNudge({ object, info, canPose }: { object: SceneObject; info: Scen
   const [posed, setPosed] = useState(false)
   const localOffset = useState<[number, number, number]>([0, 0, 0.1])
   const poseOffset = useState<[number, number, number]>([0, 0, 0.001])
+  const [spread, setSpread] = useState(false)
+  const [radius, setRadius] = useState(0.05)
+  const [connected, setConnected] = useState(true)
+  const [falloff, setFalloff] = useState('smooth')
   const inPose = canPose && posed
   const [offset, setOffset] = inPose ? poseOffset : localOffset
   const name = object.shapeKeys.some((item) => item.name === key) ? key : (object.shapeKeys[0]?.name ?? '')
+  const move = () => run('shapeKey.offset', {
+    name, offset, space: inPose ? 'pose' : 'local',
+    ...(spread ? { radius, connected, falloff } : {}),
+  })
   return (
     <>
       <Row label={t('shapeKey')}>
@@ -461,8 +470,21 @@ function ShapeNudge({ object, info, canPose }: { object: SceneObject; info: Scen
         </>
       ) : null}
       <VectorRow label={t('offset')} value={offset} unit="m" step={inPose ? 0.001 : 0.05} precision={inPose ? 4 : undefined} onCommit={setOffset} testId="scene-shape-offset" />
+      <Checkbox label={t('shapeSpread')} checked={spread} disabled={readOnly} onChange={setSpread} testId="scene-shape-spread" />
+      {spread ? (
+        <>
+          <Row label={t('shapeRadius')}>
+            <NumberInput label={t('shapeRadius')} value={radius} min={0.0001} unit="m" step={0.001} precision={4} onCommit={setRadius} testId="scene-shape-radius" />
+          </Row>
+          <Row label={t('falloff')}>
+            <Choice label={t('falloff')} quiet value={falloff} choices={FALLOFFS.map((item) => [item, t(`falloff_${item}`)] as const)} disabled={readOnly} onChange={setFalloff} testId="scene-shape-falloff" />
+          </Row>
+          <Checkbox label={t('connectedOnly')} checked={connected} disabled={readOnly} onChange={setConnected} testId="scene-shape-connected" />
+          <p className="kui-muted scene-empty">{t(connected ? 'shapeEdgeRadius' : 'shapeDirectRadius')}</p>
+        </>
+      ) : null}
       <div className="scene-bone-actions">
-        <Button size="sm" disabled={readOnly || info.vertices.length === 0 || !name} onClick={() => run('shapeKey.offset', { name, offset, space: inPose ? 'pose' : 'local' })} data-testid="scene-shape-move">
+        <Button size="sm" disabled={readOnly || info.vertices.length === 0 || !name} onClick={move} data-testid="scene-shape-move">
           {p('Move in Shape Key')}
         </Button>
       </div>

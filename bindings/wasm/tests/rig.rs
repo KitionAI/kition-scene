@@ -335,3 +335,60 @@ fn pose_stack_commands_displace_in_posed_axes_and_undo_a_selection_edit() {
     assert_eq!(result["vertices"], 1);
     check(&doc, &expected);
 }
+
+#[test]
+fn shape_falloff_follows_edges_in_edit_mode_and_rejects_bad_settings() {
+    let mut doc = SceneDocument::create("Shape.kscene", 1280, 720).unwrap();
+    run(&mut doc, "shapeKey.add", json!({"object":"Cube","name":"Pull"}));
+    run(&mut doc, "select.objects", json!({"objects":"Cube"}));
+    run(&mut doc, "mode.set", json!({"mode":"edit"}));
+    run(&mut doc, "mesh.select", json!({"vertices":[0]}));
+    let params = json!({"name":"Pull","offset":[0,0,0.4],"radius":4,"falloff":"linear"});
+    let result = run(&mut doc, "shapeKey.offset", params.clone());
+    // Cube edges are two metres long. Only the three edge neighbours follow.
+    assert_eq!(result["vertices"], 4);
+    let mesh = doc.scene().object_named("Cube").unwrap().mesh().unwrap().clone();
+    let offsets = &mesh.shape_keys[0].offsets;
+    assert_eq!(offsets[0].z, 0.4);
+    assert_eq!(offsets.iter().filter(|v| v.z == 0.2).count(), 3);
+    assert_eq!(offsets.iter().filter(|v| v.z == 0.).count(), 4);
+    for (field, bad) in [("radius", json!(-1)), ("radius", json!(0)), ("radius", Value::Null), ("falloff", json!("bad")), ("connected", json!(5))] {
+        let mut invalid = params.clone();
+        invalid[field] = bad;
+        assert!(doc.execute("shapeKey.offset", invalid).is_err());
+        assert_eq!(doc.scene().object_named("Cube").unwrap().mesh().unwrap(), &mesh);
+    }
+    let result = run(&mut doc, "shapeKey.offset", json!({"name":"Pull","offset":[0,0,-0.1],"radius":4,"connected":false}));
+    assert_eq!(result["vertices"], 8);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(doc.scene().object_named("Cube").unwrap().mesh().unwrap(), &mesh);
+}
+
+#[test]
+fn shape_falloff_matches_the_skinned_surface_at_half_weight() {
+    use kition_scene_model::glam::Vec3;
+    let mut doc = rigged();
+    run(&mut doc, "mode.pose", json!({"object":"Armature"}));
+    run(&mut doc, "pose.set", json!({"bones":"Bone.001","rotation":[45,0,0],"scale":[1.5,1.5,1.5]}));
+    run(&mut doc, "mode.pose", json!({"on":false}));
+    run(&mut doc, "shapeKey.add", json!({"object":"Column","name":"Pull"}));
+    run(&mut doc, "shapeKey.set", json!({"object":"Column","name":"Pull","value":0.5}));
+    let points = |doc: &SceneDocument| doc.scene().object_named("Column").unwrap().evaluated_mesh(doc.scene()).unwrap().positions;
+    let before = points(&doc);
+    let rest = &doc.scene().object_named("Column").unwrap().mesh().unwrap().positions;
+    let tip = rest.iter().position(|p| p.z > 0.).unwrap();
+    assert!(before.iter().zip(rest).any(|(p, r)| (p.distance(before[tip]) - r.distance(rest[tip])).abs() > 0.01));
+    run(
+        &mut doc,
+        "shapeKey.offset",
+        json!({"object":"Column","name":"Pull","space":"pose","vertices":[tip,tip],"offset":[0.04,0,0],"connected":false,"radius":1,"falloff":"linear"}),
+    );
+    let reopened = doc.reopen("Posed.kscene").unwrap();
+    let after = points(&reopened);
+    for (a, b) in before.iter().zip(&after) {
+        let factor = (1. - a.distance(before[tip])).max(0.);
+        assert!((*a + Vec3::X * (0.02 * factor)).distance(*b) < 1e-5);
+    }
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(points(&doc), before);
+}

@@ -44,15 +44,22 @@ pub fn pose_shape_offsets(object: &Object, scene: &Scene, target: &Mesh) -> Resu
     if mesh.positions.len() != target.positions.len() || mesh.faces != target.faces || mesh.loose_edges != target.loose_edges {
         return Err(SceneError::params("pose capture requires matching mesh topology and vertex order"));
     }
+    let posed = pose_shape_positions(object, scene)?;
+    let delta = target.positions.iter().zip(posed).map(|(goal, point)| *goal - point).collect();
+    invert(object, scene, mesh, delta, false)
+}
+
+/// Current shape-key editing surface in object axes, at the same point in
+/// the stack as pose capture. Its vertex indices still match the basis.
+pub fn pose_shape_positions(object: &Object, scene: &Scene) -> Result<Vec<Vec3>> {
+    let mesh = object.mesh().ok_or_else(|| SceneError::params("pose capture needs a mesh"))?;
     validate(object, scene)?;
     let mut current = mesh.positions.clone();
     crate::vertex_data::mix_shape_keys(&mut current, &mesh.shape_keys);
     for modifier in object.modifiers.iter().filter(|m| m.enabled).take_while(|m| m.is_inertia()) {
         modifier.add_inertia(&mut current, object, scene);
     }
-    let posed = skin(object, scene, mesh, current);
-    let delta = target.positions.iter().zip(posed).map(|(goal, point)| *goal - point).collect();
-    invert(object, scene, mesh, delta, false)
+    Ok(skin(object, scene, mesh, current))
 }
 
 /// Convert a full-weight displacement in posed object axes into a key edit.

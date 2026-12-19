@@ -1,0 +1,16 @@
+format: 1
+id: scene.rigging.shape-falloff/surface
+feature: scene.rigging.shape-falloff
+intent: >-
+  Follow the nearest selected point by edge length in a deformed surface. Keep touching islands independent and support a straight-line radius.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/shape_falloff.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: shape_falloff, filter: shape_falloff_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

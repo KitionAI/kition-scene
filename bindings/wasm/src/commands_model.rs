@@ -66,7 +66,7 @@ pub static SPECS: &[Spec] = &[
         s::of(vec![
             ("on", s::boolean("On or off; toggles when left out")),
             ("radius", s::quantity("How far, in metres, unselected vertices follow (1)", "m")),
-            ("falloff", s::choice("How the pull fades with distance", &["smooth", "sphere", "root", "linear", "sharp", "constant"])),
+            ("falloff", falloff_schema()),
             ("connected", s::boolean("Only vertices joined to the selection by edges follow, by their distance along the edges")),
         ])
     }),
@@ -142,19 +142,7 @@ pub fn run_view(doc: &mut SceneDocument, command: &str, params: &Value) -> Resul
     match command {
         "mesh.proportional" => {
             let on = params::boolean(params, "on")?.unwrap_or(doc.session.proportional.is_none());
-            let mut settings = doc.session.proportional.unwrap_or_default();
-            if let Some(radius) = params::number(params, "radius")? {
-                if radius <= 0.0 {
-                    return Err(bad("`radius` must be positive"));
-                }
-                settings.radius = radius;
-            }
-            if let Some(name) = params::string(params, "falloff")? {
-                settings.falloff = serde_json::from_value::<Falloff>(json!(name)).map_err(|_| bad(format!("unknown falloff {name}")))?;
-            }
-            if let Some(connected) = params::boolean(params, "connected")? {
-                settings.connected = connected;
-            }
+            let settings = proportional_settings(params, doc.session.proportional.unwrap_or_default())?;
             doc.session.proportional = on.then_some(settings);
             // A transform under way follows the new radius at once (the wheel resizes it mid-drag).
             doc.modal_refollow();
@@ -163,6 +151,27 @@ pub fn run_view(doc: &mut SceneDocument, command: &str, params: &Value) -> Resul
         }
         other => Err(format!("unknown-command: {other}")),
     }
+}
+
+/// Shared radius and falloff validation for mesh transforms and shape edits.
+pub(crate) fn proportional_settings(params: &Value, mut settings: Proportional) -> Result<Proportional, String> {
+    if let Some(radius) = params::number(params, "radius")? {
+        if radius <= 0.0 {
+            return Err(bad("`radius` must be positive"));
+        }
+        settings.radius = radius;
+    }
+    if let Some(name) = params::string(params, "falloff")? {
+        settings.falloff = serde_json::from_value::<Falloff>(json!(name)).map_err(|_| bad(format!("unknown falloff {name}")))?;
+    }
+    if let Some(connected) = params::boolean(params, "connected")? {
+        settings.connected = connected;
+    }
+    Ok(settings)
+}
+
+pub(crate) fn falloff_schema() -> Value {
+    s::choice("How the pull fades with distance", &["smooth", "sphere", "root", "linear", "sharp", "constant"])
 }
 
 /// Proportional settings as inspect shows them.

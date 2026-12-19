@@ -50,6 +50,41 @@ component on untouched vertices. Omit `from` when supplying displacements.
 Both operations store ordinary offsets on the undeformed mesh, so the key
 continues to follow the rigs when the pose changes.
 
+## Soften the edge of a correction
+
+For a fold in a sleeve, select a few vertices on the crease. In Shape Keys,
+enable **Proportional shape edit**, set **Influence radius** to 0.05 m
+and choose **Smooth**. Keep **Connected only** on so a nearby hand stays
+fixed. With **Move in current pose** on, the distances follow the bent
+sleeve after skinning. With it off, distances use the basis mesh.
+
+The equivalent `shapeKey.offset` parameters for a 3 mm lift are
+
+```json
+{
+  "object": "Sleeve",
+  "name": "Elbow",
+  "vertices": [14, 15],
+  "space": "pose",
+  "offset": [0, 0, 0.003],
+  "radius": 0.05,
+  "connected": true,
+  "falloff": "smooth"
+}
+```
+
+Each selected vertex receives the full edit once. For the rest, the nearest
+selected vertex determines the weight. The default measures the shortest
+path along edges, including loose edges. Set `connected` to false to measure
+straight-line distance across gaps. A vertex at the radius stays fixed.
+The radius is in object-local metres. Choose `smooth`, `sphere`, `root`,
+`linear`, `sharp` or `constant` for the falloff.
+
+The receipt counts selected vertices and followers. Undo restores the whole
+edit. The key stores the resulting offsets, so its influence region travels
+with the surface on later frames. These controls are independent of the
+status bar's proportional transform settings.
+
 ## Make a correction follow the joint
 
 In Object Mode select the mesh. In Shape Keys, choose **Drive by joint bend**.

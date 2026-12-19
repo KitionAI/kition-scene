@@ -1,7 +1,7 @@
 import { Checkbox, Choice, useKitEditor } from '@kition/sdk/editor'
 import type { SceneInfo } from './scene'
 
-const FALLOFFS = ['smooth', 'sphere', 'root', 'linear', 'sharp', 'constant'] as const
+export const FALLOFFS = ['smooth', 'sphere', 'root', 'linear', 'sharp', 'constant'] as const
 
 /** Proportional editing in the status bar: on/off (O) and the falloff curve. */
 export function ProportionalControl({ info }: { info: SceneInfo }) {

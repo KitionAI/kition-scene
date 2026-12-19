@@ -752,3 +752,57 @@ fn bone_action_respects_the_bone_order_and_reads_each_layered_curve_once() {
     let expected = Mat4::from_rotation_y(0.8) * Mat4::from_rotation_x(0.4) * Mat4::from_rotation_z(0.7);
     assert!(action.matrix_at(5., Some("Joint")).abs_diff_eq(expected, 1e-5));
 }
+
+#[test]
+fn corrective_smooth_imports_original_rest_and_group_settings() {
+    use kition_scene_model::ModifierKind;
+    // Keep the triangle and replace its modifier block and structure catalogue.
+    let mut types = STRUCTS.to_vec();
+    types.push((
+        "CorrectiveSmoothModifierData",
+        &[
+            ("ModifierData", "modifier"),
+            ("float", "lambda"),
+            ("float", "scale"),
+            ("short", "repeat"),
+            ("short", "flag"),
+            ("char", "smooth_type"),
+            ("char", "rest_source"),
+            ("char", "defgrp_name[64]"),
+        ],
+    ));
+    let writer = Writer::with_structs(&types);
+    let source = sample();
+    let start = source.windows(4).position(|b| b == b"DATA").unwrap();
+    let next = start + 32 + u64::from_le_bytes(source[start + 16..start + 24].try_into().unwrap()) as usize;
+    let dna = source.windows(4).position(|b| b == b"DNA1").unwrap();
+    for (flags, rest, expected) in [(1i16, 0, Some(true)), (3, 0, Some(false)), (1, 1, None), (4, 0, None)] {
+        let mut bytes = source[..start].to_vec();
+        let modifier = [
+            pointers(&[0, 0]),
+            ints(&[51, 1]),
+            fixed("Joint", 64),
+            floats(&[0.25, 1.0]),
+            4i16.to_le_bytes().to_vec(),
+            flags.to_le_bytes().to_vec(),
+            vec![0, rest],
+            fixed("Elbow", 64),
+        ]
+        .concat();
+        block(&mut bytes, b"DATA", writer.sdna("CorrectiveSmoothModifierData"), 0x900, &modifier, 1);
+        bytes.extend(&source[next..dna]);
+        block(&mut bytes, b"DNA1", 0, 0x1, &writer.dna(), 1);
+        block(&mut bytes, b"ENDB", 0, 0, &[], 0);
+        let file = kition_scene_blend::read(&bytes).unwrap();
+        let mods = &file.modifiers[1];
+        if let Some(preserve_volume) = expected {
+            assert_eq!(mods.len(), 1);
+            assert_eq!(
+                mods[0].kind,
+                ModifierKind::Smooth { factor: 0.25, iterations: 4, preserve_volume, vertex_group: Some("Elbow".into()), invert_vertex_group: true }
+            );
+        } else {
+            assert!(mods.is_empty());
+        }
+    }
+}

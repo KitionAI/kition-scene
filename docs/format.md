@@ -838,7 +838,7 @@ Told apart by `kind`:
 - `solidify`: `thickness`: number; `offset`: number; `rim`: boolean
 - `triangulate`: no further members
 - `weld`: `distance`: number
-- `smooth`: `factor`: number; `iterations`: integer
+- `smooth`: `factor`: number; `iterations`: integer; `preserveVolume`: boolean (optional); `vertexGroup`: string (optional); `invertVertexGroup`: boolean (optional)
 - `bevel`: `width`: number; `segments`: integer; `angleLimit`: number
 - `boolean`: `operation`: one of `difference`, `union`, `intersect`; `operand`: integer (optional)
 - `armature`: `operand`: integer (optional); `preserveVolume`: boolean (optional); `vertexGroups`: boolean (optional); `envelopes`: boolean (optional); `vertexGroup`: string (optional); `invertVertexGroup`: boolean (optional); `multiModifier`: boolean (optional)

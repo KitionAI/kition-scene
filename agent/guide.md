@@ -184,6 +184,18 @@ on objects (`anchor: {"ids": ["object:<n>"]}`) or on the scene (`anchor: {"page"
 answers its `id`; `comment.reply {"id", "body"}` and `comment.resolve {"id"}` take the thread's id,
 `comment.edit {"id", "body"}` your comment's. A comment is written as you, dated now.
 
+## Smoothing an animated mesh
+
+Add a `smooth` modifier after the armature and before subdivision. Set `preserveVolume` to
+`true` to restore detail from the object's undeformed mesh. Start with `factor` 0.5 and
+`iterations` 3. In this mode the factor must be between 0 and 1. More iterations reach
+farther across a joint. The correction is limited by local edge lengths and does not enforce
+exact volume or prevent intersections.
+
+Set `vertexGroup` to a group name to blend the result once by its weights, or to `null` for
+the entire mesh. `invertVertexGroup` uses the complementary weights. Keep the modifier live
+on meshes with shape keys. Applying it would remove the correction from the animated poses.
+
 ## Checks
 
 `scene_check` lists what is wrong with the scene. Each diagnostic has a stable `code`, a `severity`
@@ -191,6 +203,8 @@ answers its `id`; `comment.reply {"id", "body"}` and `comment.resolve {"id"}` ta
 a `fix`: a step to run as it is, when it is what the person asked for.
 
 - `scene.zeroScale` (error): a scale of 0 on an axis; fix `object.transform {ids, scale}`.
+- `scene.smoothError` (warning) means the modifier skipped smoothing. Choose an existing vertex
+  group or move the correction above steps that change the original mesh's connectivity.
 - `scene.nodesError` (error): a Geometry Nodes group cannot run, so the modifier leaves the mesh as
   it is.
 - `scene.booleanError` (warning): a Boolean modifier cannot be made (no operand, an operand that is

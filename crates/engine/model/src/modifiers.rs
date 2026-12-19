@@ -2,6 +2,10 @@
 //! what a modeller expects from Add Modifier (a mirror across X, two array copies one width
 //! apart, one subdivision level, ...).
 
+mod smooth;
+
+pub use smooth::smooth_error;
+
 use std::collections::{BTreeSet, HashMap};
 
 use glam::Vec3;
@@ -89,6 +93,14 @@ pub enum ModifierKind {
         factor: f32,
         #[serde(default = "one_level")]
         iterations: u32,
+        /// Transport the original surface detail into the smoothed pose.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        preserve_volume: bool,
+        /// Blend the result over the input by these weights.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vertex_group: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        invert_vertex_group: bool,
     },
     /// Rounds off edges sharper than `angle_limit`.
     Bevel {
@@ -464,8 +476,11 @@ impl ModifierKind {
             }
             Self::Triangulate => Ok(()),
             Self::Weld { distance } => finite("distance", *distance),
-            Self::Smooth { factor, iterations } => {
+            Self::Smooth { factor, iterations, preserve_volume, .. } => {
                 finite("factor", *factor)?;
+                if *preserve_volume && !(0.0..=1.0).contains(factor) {
+                    return Err(SceneError::params("factor must be between 0 and 1 when preserving volume"));
+                }
                 if *iterations > 100 {
                     return Err(SceneError::params("iterations must be between 0 and 100"));
                 }
@@ -614,7 +629,9 @@ impl Modifier {
                 out.weld(distance.abs());
                 out
             }
-            ModifierKind::Smooth { factor, iterations } => smooth(mesh, *factor, *iterations),
+            ModifierKind::Smooth { factor, iterations, preserve_volume, vertex_group, invert_vertex_group } => {
+                smooth::apply(mesh, object, *factor, *iterations, *preserve_volume, vertex_group.as_deref(), *invert_vertex_group)
+            }
             ModifierKind::Bevel { width, segments, angle_limit } => bevel(mesh, *width, *segments, angle_limit.to_radians()),
             ModifierKind::Armature { object: rig, preserve_volume, deform } => {
                 rig.and_then(|rig| crate::armature::deform_with(mesh, object, scene, rig, *preserve_volume, deform)).unwrap_or_else(|| mesh.clone())
@@ -943,42 +960,6 @@ fn triangulate(mesh: &Mesh) -> Mesh {
         shape_keys: mesh.shape_keys.clone(),
         ..Default::default()
     }
-}
-
-/// The neighbours of each vertex along edges.
-fn neighbours(mesh: &Mesh) -> Vec<Vec<u32>> {
-    let mut out = vec![Vec::new(); mesh.positions.len()];
-    for [a, b] in mesh.edges() {
-        if let Some(list) = out.get_mut(a as usize) {
-            list.push(b);
-        }
-        if let Some(list) = out.get_mut(b as usize) {
-            list.push(a);
-        }
-    }
-    out
-}
-
-fn smooth(mesh: &Mesh, factor: f32, iterations: u32) -> Mesh {
-    let around = neighbours(mesh);
-    let mut out = mesh.clone();
-    for _ in 0..iterations {
-        let next: Vec<Vec3> = out
-            .positions
-            .iter()
-            .enumerate()
-            .map(|(index, point)| {
-                let list = around.get(index).map_or(&[][..], Vec::as_slice);
-                if list.is_empty() {
-                    return *point;
-                }
-                let mean = list.iter().filter_map(|other| out.positions.get(*other as usize)).copied().sum::<Vec3>() / list.len() as f32;
-                point.lerp(mean, factor)
-            })
-            .collect();
-        out.positions = next;
-    }
-    out
 }
 
 /// The edges used by exactly one face (the boundary), in their face's direction.

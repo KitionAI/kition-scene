@@ -253,12 +253,12 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `distance` number, weld: the distance that joins vertices
   - `enabled` boolean, Shown in the viewport and renders
   - `envelopes` boolean, armature: vertices in no bone's group follow the bones whose envelopes reach them (false)
-  - `factor` number, smooth: how far each vertex moves towards its neighbours
+  - `factor` number, smooth: step towards neighbours, 0 to 1 with preserveVolume
   - `group` string, geometryNodes: the node group's id (node.newGroup makes one): a node group id, "nodeGroup:<n>"
   - `id` string, required, The modifier: a modifier id, "modifier:<n>"
   - `image` string, displace: an image's id (`kition-asset:<sha256>`, from image.list or inspect) whose brightness pushes; null for none
   - `inputs` object, geometryNodes: the group's inputs by name
-  - `invertVertexGroup` boolean, armature: use one minus that group's weights
+  - `invertVertexGroup` boolean, armature or smooth: use one minus that group's weights
   - `iterations` integer, decimate unsubdivide: half steps of subdivision to undo, 0 to 16
   - `kind` string, one of `mirror` | `array` | `subdivision` | `solidify` | `triangulate` | `weld` | `smooth` | `bevel` | `boolean` | `armature` | `screw` | `displace` | `decimate` | `wireframe` | `simpleDeform` | `cast` | `multires` | `shrinkwrap` | `lattice` | `geometryNodes`, The modifier's kind as inspect reads it; it must be the kind it has (a kind does not change)
   - `levels` integer, subdivision: levels, 0 to 6; multires: the level shown (at most the mesh's levels)
@@ -275,7 +275,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `operand` string, boolean and shrinkwrap: the other mesh object; lattice: the lattice object; armature: the armature: an object id, "object:<n>"
   - `operation` string, one of `difference` | `union` | `intersect`, boolean: what to keep
   - `positive` boolean, shrinkwrap project: cast along the vertex normal (true)
-  - `preserveVolume` boolean, armature: blend the bones as dual quaternions, so joints keep their volume (false)
+  - `preserveVolume` boolean, armature: blend bones as dual quaternions. Smooth: restore rest detail after deformation on matching topology (false)
   - `ratio` number, decimate collapse: the share of triangles to keep, 0 to 1
   - `relativeOffset` number[], array: the offset between copies as a fraction of the mesh size [x, y, z]
   - `rim` boolean, solidify: close the open edges
@@ -285,7 +285,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `steps` integer, screw: steps around one turn
   - `strength` number, displace: how far, in metres, at full value; lattice: how much of the bend (1)
   - `thickness` number, solidify: the shell's thickness in metres
-  - `vertexGroup` string, armature: a group whose weights say how much of the deformation each vertex takes; null for all
+  - `vertexGroup` string, armature or smooth: blend the result by this group’s weights, null for all vertices
   - `vertexGroups` boolean, armature: vertices follow the bones of their groups (true)
   - `width` number, bevel: the bevel's width in metres
   - `wrapMethod` string, one of `nearestSurface` | `project` | `nearestVertex`, shrinkwrap: where vertices go
@@ -614,12 +614,12 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `direction` string, one of `normal` | `x` | `y` | `z`, displace: where to push
   - `distance` number, weld: the distance that joins vertices
   - `envelopes` boolean, armature: vertices in no bone's group follow the bones whose envelopes reach them (false)
-  - `factor` number, smooth: how far each vertex moves towards its neighbours
+  - `factor` number, smooth: step towards neighbours, 0 to 1 with preserveVolume
   - `group` string, geometryNodes: the node group's id (node.newGroup makes one): a node group id, "nodeGroup:<n>"
   - `id` string, required, The object: an object id, "object:<n>"
   - `image` string, displace: an image's id (`kition-asset:<sha256>`, from image.list or inspect) whose brightness pushes; null for none
   - `inputs` object, geometryNodes: the group's inputs by name
-  - `invertVertexGroup` boolean, armature: use one minus that group's weights
+  - `invertVertexGroup` boolean, armature or smooth: use one minus that group's weights
   - `iterations` integer, decimate unsubdivide: half steps of subdivision to undo, 0 to 16
   - `kind` string, required, one of `mirror` | `array` | `subdivision` | `solidify` | `triangulate` | `weld` | `smooth` | `bevel` | `boolean` | `armature` | `screw` | `displace` | `decimate` | `wireframe` | `simpleDeform` | `cast` | `multires` | `shrinkwrap` | `lattice` | `geometryNodes`, The modifier
   - `levels` integer, subdivision: levels, 0 to 6; multires: the level shown (at most the mesh's levels)
@@ -635,7 +635,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `operand` string, boolean and shrinkwrap: the other mesh object; lattice: the lattice object; armature: the armature: an object id, "object:<n>"
   - `operation` string, one of `difference` | `union` | `intersect`, boolean: what to keep
   - `positive` boolean, shrinkwrap project: cast along the vertex normal (true)
-  - `preserveVolume` boolean, armature: blend the bones as dual quaternions, so joints keep their volume (false)
+  - `preserveVolume` boolean, armature: blend bones as dual quaternions. Smooth: restore rest detail after deformation on matching topology (false)
   - `ratio` number, decimate collapse: the share of triangles to keep, 0 to 1
   - `relativeOffset` number[], array: the offset between copies as a fraction of the mesh size [x, y, z]
   - `rim` boolean, solidify: close the open edges
@@ -645,7 +645,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `steps` integer, screw: steps around one turn
   - `strength` number, displace: how far, in metres, at full value; lattice: how much of the bend (1)
   - `thickness` number, solidify: the shell's thickness in metres
-  - `vertexGroup` string, armature: a group whose weights say how much of the deformation each vertex takes; null for all
+  - `vertexGroup` string, armature or smooth: blend the result by this group’s weights, null for all vertices
   - `vertexGroups` boolean, armature: vertices follow the bones of their groups (true)
   - `width` number, bevel: the bevel's width in metres
   - `wrapMethod` string, one of `nearestSurface` | `project` | `nearestVertex`, shrinkwrap: where vertices go

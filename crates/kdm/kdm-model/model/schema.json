@@ -1026,7 +1026,10 @@
         "smooth": {
           "members": {
             "factor": { "kind": "number" },
-            "iterations": { "kind": "integer" }
+            "iterations": { "kind": "integer" },
+            "preserveVolume": { "kind": "boolean", "default": false },
+            "vertexGroup": { "kind": "string", "optional": true },
+            "invertVertexGroup": { "kind": "boolean", "default": false }
           }
         },
         "bevel": {

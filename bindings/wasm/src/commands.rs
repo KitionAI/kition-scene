@@ -133,7 +133,7 @@ fn modifier_settings() -> Vec<(&'static str, Value)> {
         ("offset", s::number("solidify: -1 grows inwards, 1 outwards; wireframe: -1 to 1; shrinkwrap: metres kept from the surface")),
         ("rim", s::boolean("solidify: close the open edges")),
         ("distance", s::quantity("weld: the distance that joins vertices", "m")),
-        ("factor", s::number("smooth: how far each vertex moves towards its neighbours")),
+        ("factor", s::number("smooth: step towards neighbours, 0 to 1 with preserveVolume")),
         ("iterations", s::integer("smooth: repeats")),
         ("width", s::quantity("bevel: the bevel's width in metres", "m")),
         ("segments", s::integer("bevel: segments across each bevel (1 is a flat chamfer)")),
@@ -168,11 +168,14 @@ fn modifier_settings() -> Vec<(&'static str, Value)> {
                 &["twist", "bend", "taper", "stretch", "collapse", "unsubdivide", "planar"],
             ),
         ),
-        ("preserveVolume", s::boolean("armature: blend the bones as dual quaternions, so joints keep their volume (false)")),
+        (
+            "preserveVolume",
+            s::boolean("armature: blend bones as dual quaternions. Smooth: restore rest detail after deformation on matching topology (false)"),
+        ),
         ("vertexGroups", s::boolean("armature: vertices follow the bones of their groups (true)")),
         ("envelopes", s::boolean("armature: vertices in no bone's group follow the bones whose envelopes reach them (false)")),
-        ("vertexGroup", s::string("armature: a group whose weights say how much of the deformation each vertex takes; null for all")),
-        ("invertVertexGroup", s::boolean("armature: use one minus that group's weights")),
+        ("vertexGroup", s::string("armature or smooth: blend the result by this group’s weights, null for all vertices")),
+        ("invertVertexGroup", s::boolean("armature or smooth: use one minus that group's weights")),
         ("multiModifier", s::boolean("armature: deform what the Armature modifier above got and mix over its result by the group")),
         ("group", s::integer("geometryNodes: the node group's id (node.newGroup makes one)")),
         ("inputs", json!({ "type": "object", "additionalProperties": true, "description": "geometryNodes: the group's inputs by name" })),
@@ -1826,12 +1829,13 @@ fn factor3(params: &Value) -> Result<Vec3, String> {
     }
 }
 
-/// Adds `warning` to a modifier command's answer when one of the object's Boolean modifiers
-/// cannot be made (it then leaves the mesh as it is; `scene_check` reports `scene.booleanError`).
-fn boolean_warning(doc: &SceneDocument, id: Id, answer: &mut Value) {
+/// Surface the same skipped operations as the scene diagnostics.
+fn modifier_warning(doc: &SceneDocument, id: Id, answer: &mut Value) {
     let Ok(object) = doc.scene.object(id) else { return };
     if let Some(error) = kition_scene_model::modifiers::boolean_error(object, &doc.scene) {
         answer["warning"] = json!(format!("{}'s boolean cannot be made, so it leaves the mesh as it is: {error}", object.name));
+    } else if let Some(error) = kition_scene_model::modifiers::smooth_error(object, &doc.scene) {
+        answer["warning"] = json!(format!("{} skips smoothing in {error}", object.name));
     }
 }
 
@@ -1902,8 +1906,11 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
         if matches!(kind, ModifierKind::Displace { .. }) {
             known.push("image".into());
         }
+        if matches!(kind, ModifierKind::Armature { .. } | ModifierKind::Smooth { .. }) {
+            known.extend(["preserveVolume", "vertexGroup", "invertVertexGroup"].map(String::from));
+        }
         if matches!(kind, ModifierKind::Armature { .. }) {
-            known.extend(["preserveVolume", "vertexGroups", "envelopes", "vertexGroup", "invertVertexGroup", "multiModifier"].map(String::from));
+            known.extend(["vertexGroups", "envelopes", "multiModifier"].map(String::from));
         }
         for (key, setting) in given {
             if key == "kind" || key == "object" || key == "operand" {
@@ -2834,7 +2841,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let name = modifier.name.clone();
             object.modifiers.push(modifier);
             let mut answer = json!({ "object": id, "index": object.modifiers.len() - 1, "name": name });
-            boolean_warning(doc, id, &mut answer);
+            modifier_warning(doc, id, &mut answer);
             Ok(answer)
         }
         "modifier.set" => {
@@ -2871,7 +2878,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 modifier.name = name;
             }
             let mut answer = json!({ "object": id, "index": index });
-            boolean_warning(doc, id, &mut answer);
+            modifier_warning(doc, id, &mut answer);
             Ok(answer)
         }
         "modifier.remove" => {
@@ -2890,8 +2897,20 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             // A modifier applies to the mesh as the ones above it leave it.
             let mut mesh = object.mesh().cloned().ok_or("unsupported: not a mesh")?;
             let mut stack = kition_scene_model::modifiers::Stack::default();
-            for earlier in object.modifiers.iter().take(index).filter(|modifier| modifier.enabled) {
-                mesh = stack.apply(earlier, mesh, object, &snapshot, 0);
+            // Applying consumes everything up to this modifier. Never discard a skipped
+            // correction or bake only the basis of an animated mesh.
+            for (slot, step) in object.modifiers.iter().enumerate().take(index + 1).filter(|(slot, m)| *slot == index || m.enabled) {
+                if let Some(reason) = step.smooth_input_error(&mesh, object) {
+                    return Err(format!("not-allowed: {} cannot be applied: {reason}", step.name));
+                }
+                if matches!(step.kind, ModifierKind::Smooth { preserve_volume: true, .. })
+                    && object.mesh().is_some_and(|base| !base.shape_keys.is_empty())
+                {
+                    return Err(format!("not-allowed: keep {} live while the mesh has shape keys", step.name));
+                }
+                if slot < index {
+                    mesh = stack.apply(step, mesh, object, &snapshot, 0);
+                }
             }
             mesh = match &modifier.kind {
                 // A boolean that cannot be made is refused, not applied as no change.

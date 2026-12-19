@@ -489,8 +489,28 @@ fn read_modifiers(file: &File, object: &View<'_>, index_of: &HashMap<usize, usiz
             }),
             "TriangulateModifierData" => Some(ModifierKind::Triangulate),
             "WeldModifierData" => Some(ModifierKind::Weld { distance: number("merge_dist").unwrap_or(0.001) }),
-            "SmoothModifierData" => {
-                Some(ModifierKind::Smooth { factor: number("fac").unwrap_or(0.5), iterations: int("repeat").unwrap_or(1).clamp(0, 100) as u32 })
+            "SmoothModifierData" | "CorrectiveSmoothModifierData" => {
+                let corrective = kind_name == "CorrectiveSmoothModifierData";
+                let flags = int("flag").unwrap_or(0);
+                let preserve_volume = corrective && flags & 2 == 0;
+                let factor = number(if corrective { "lambda" } else { "fac" }).unwrap_or(0.5);
+                // A separate bind mesh, length weights, boundary pins and scaled detail
+                // cannot be represented by a rest-mesh correction.
+                if corrective
+                    && (int("smooth_type").unwrap_or(0) != 0
+                        || flags & 4 != 0
+                        || (preserve_volume
+                            && (int("rest_source").unwrap_or(0) != 0 || number("scale").unwrap_or(1.0) != 1.0 || !(0.0..=1.0).contains(&factor))))
+                {
+                    continue;
+                }
+                Some(ModifierKind::Smooth {
+                    factor,
+                    iterations: int("repeat").unwrap_or(if corrective { 5 } else { 1 }).clamp(0, 100) as u32,
+                    preserve_volume,
+                    vertex_group: view.text("defgrp_name").filter(|name| !name.is_empty()),
+                    invert_vertex_group: flags & 1 != 0,
+                })
             }
             "BevelModifierData" => {
                 // Limited by angle (limit bit 8), else every edge.

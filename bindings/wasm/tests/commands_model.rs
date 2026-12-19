@@ -155,3 +155,51 @@ fn object_order_moves_an_object_to_its_place() {
     run(&mut doc, "object.order", json!({ "object": "C4", "index": 4 }));
     assert_eq!(names(&doc)[4], "C4", "{:?}", names(&doc));
 }
+
+#[test]
+fn corrective_smooth_settings_round_trip() {
+    let mut doc = doc();
+    run(&mut doc, "vertexGroup.add", json!({"object": "Cube", "name": "Elbow"}));
+    run(&mut doc, "modifier.add", json!({"object": "Cube", "kind": "smooth", "iterations": 4, "vertexGroup": "Elbow"}));
+    let settings = |d: &SceneDocument| d.inspect().unwrap()["objects"][0]["modifiers"][0].clone();
+    let before = settings(&doc);
+    run(&mut doc, "modifier.set", json!({"object": "Cube", "index": 0, "preserveVolume": true, "invertVertexGroup": true}));
+    let after = settings(&doc);
+    assert_eq!(after["preserveVolume"], true);
+    assert_eq!(after["iterations"], 4);
+    assert_eq!(after["vertexGroup"], "Elbow");
+    assert_eq!(after["invertVertexGroup"], true);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(settings(&doc), before);
+    run(&mut doc, "edit.redo", json!({}));
+    assert_eq!(settings(&doc), after);
+    let mut reopened = doc.reopen("Smooth.kscene").unwrap();
+    assert_eq!(settings(&reopened), after);
+    for factor in [-0.1, 1.01] {
+        assert!(reopened.execute("modifier.set", json!({"object":"Cube","index":0,"factor":factor})).is_err());
+        assert_eq!(settings(&reopened), after);
+    }
+    run(&mut reopened, "modifier.set", json!({"object":"Cube", "index":0, "vertexGroup":null, "preserveVolume":false,"factor":-0.25}));
+    let cleared = settings(&reopened);
+    assert!(cleared.get("vertexGroup").is_none());
+    assert_eq!(cleared["factor"], -0.25);
+}
+
+#[test]
+fn corrective_smooth_settings_report_and_protect_skipped_steps() {
+    let mut doc = doc();
+    run(&mut doc, "modifier.add", json!({"object":"Cube","kind":"subdivision"}));
+    let reply = run(&mut doc, "modifier.add", json!({"object":"Cube","kind":"smooth","preserveVolume":true}));
+    assert!(reply["warning"].as_str().unwrap().contains("topology"));
+    assert!(doc.check().iter().any(|d| d.code == "scene.smoothError"));
+    assert!(doc.execute("modifier.apply", json!({"object":"Cube","index":1})).is_err());
+    run(&mut doc, "modifier.move", json!({"object":"Cube","index":1,"to":0}));
+    assert!(!doc.check().iter().any(|d| d.code == "scene.smoothError"));
+    let reply = run(&mut doc, "modifier.set", json!({"object":"Cube","index":0,"vertexGroup":"Missing"}));
+    assert!(reply["warning"].as_str().unwrap().contains("vertex group"));
+    assert!(doc.execute("modifier.apply", json!({"object":"Cube","index":1})).is_err());
+    run(&mut doc, "modifier.set", json!({"object":"Cube","index":0,"vertexGroup":null}));
+    run(&mut doc, "shapeKey.add", json!({"object":"Cube","name":"Bend"}));
+    assert!(doc.execute("modifier.apply", json!({"object":"Cube","index":1})).is_err());
+    assert_eq!(doc.inspect().unwrap()["objects"][0]["modifiers"].as_array().unwrap().len(), 2);
+}

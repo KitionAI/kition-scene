@@ -22,6 +22,16 @@ protected:
   - crates/engine/model/tests/fixtures/nla-groups-move-reference.json
   - crates/formats/usd/tests/fixtures/usdc/**
 features:
+  - id: scene.modifier.corrective-smooth
+    title: Restore rest detail when smoothing posed meshes, optionally through a vertex group
+    dimension: [function, fidelity, ai]
+    priority: P1
+    status: has
+    commands: [modifier.add, modifier.set]
+    paths: [crates/engine/model/src/modifiers.rs, crates/engine/model/src/modifiers/smooth.rs, bindings/wasm/src/check.rs, crates/kdm/kdm-model/model/schema.json, crates/formats/blend/src/lib.rs, bindings/wasm/src/commands.rs, web/src/SidePanel.tsx, web/src/ModifierFields.tsx]
+    gap: Rest detail requires the original mesh topology. Only simple smoothing with the original rest mesh is supported on import.
+    cases: [scene.modifier.corrective-smooth/rest-detail, scene.modifier.corrective-smooth/settings, scene.modifier.corrective-smooth/import]
+    since: "2026-12-18"
   - id: scene.render.brushed-metal
     title: Directional highlights on metal with a Principled or Glossy surface
     dimension: [function, fidelity]

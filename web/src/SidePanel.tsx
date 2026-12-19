@@ -32,7 +32,7 @@ import { WorldImageSlot } from './WorldImage'
 import { RigSections } from './PosePanel'
 import { ShapeSections } from './CurvePanel'
 import { LatticeSection } from './LatticePanel'
-import { DisplaceImageFields, moreModifierFields } from './ModifierFields'
+import { DisplaceImageFields, ModifierGroup, moreModifierFields } from './ModifierFields'
 import { ConstraintsSection } from './Constraints'
 import { ActionsSection, DriversSection, KeyingSetsSection } from './AnimationPanel'
 import { PhysicsSection, PhysicsWorldSection } from './PhysicsPanel'
@@ -710,14 +710,29 @@ function ModifierCard({ object, info, modifier, index, count }: { object: SceneO
     case 'weld':
       fields = num('distance', t('distance'), { min: 0, max: 10, step: 0.001, unit: 'm' })
       break
-    case 'smooth':
+    case 'smooth': {
+      const corrective = modifier.preserveVolume === true
       fields = (
         <>
-          {num('factor', t('factor'), { min: -10, max: 10, step: 0.1 })}
+          <Row label={t('smoothCorrection')}>
+            <Checkbox
+              label={t('restoreRestDetail')}
+              checked={corrective}
+              disabled={readOnly}
+              testId={`scene-modifier-${index}-preserveVolume`}
+              onChange={(preserveVolume) => {
+                const factor = Number(modifier.factor ?? 0.5)
+                set(preserveVolume && (factor < 0 || factor > 1) ? { preserveVolume, factor: 0.5 } : { preserveVolume })
+              }}
+            />
+          </Row>
+          {num('factor', t('factor'), { min: corrective ? 0 : -10, max: corrective ? 1 : 10, step: 0.1 })}
           {num('iterations', t('iterations'), { min: 0, max: 100, step: 1 })}
+          <ModifierGroup object={object} modifier={modifier} index={index} />
         </>
       )
       break
+    }
     case 'bevel':
       fields = (
         <>

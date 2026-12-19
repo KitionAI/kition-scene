@@ -3,12 +3,14 @@
 //! host calls it, give documents that follow the rules. A `.kscene` embeds its KDM state, so a new
 //! scene holds a copy under a new id (TI1); its comments are left out unless the caller keeps them
 //! (TI5); a plain `.kscene` whose meshes are attachments comes back as a package holding them (TI3).
+//! The engine's own `forkFile` and `instantiateFormat`, the page's steps, are checked on every
+//! sample (`check_with_page`).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::sync::Arc;
 
-use kition_headless::template_ready::{self, Template, TemplateProbe};
+use kition_headless::template_ready::{self, Object, Page, Template, TemplateProbe};
 use kition_headless::{FileIdentity, Headless, KitInfo};
 use kition_kit::KitDocument;
 use kition_kit::kdm::asset::asset_hash_of;
@@ -38,7 +40,7 @@ fn commented() -> Vec<u8> {
 }
 
 /// A plain `.kscene` whose meshes are attachments (`kition-asset:<hash>`), with their objects.
-fn with_attachments() -> (Vec<u8>, Vec<(String, kition_package::Object)>) {
+fn with_attachments() -> (Vec<u8>, Vec<(String, Object)>) {
     let mut doc = SceneDocument::create("meshes.kscene", 320, 180).unwrap();
     doc.execute("object.addUvSphere", json!({ "name": "Ball", "location": [3, 0, 0] })).unwrap();
     let bytes = doc.save_file(None).unwrap();
@@ -50,7 +52,7 @@ fn with_attachments() -> (Vec<u8>, Vec<(String, kition_package::Object)>) {
         .map(|asset| {
             let reference = asset["asset"].as_str().unwrap();
             let mime = asset["mime"].as_str().unwrap_or("application/octet-stream").to_owned();
-            (asset_hash_of(reference).unwrap().to_owned(), kition_package::Object { bytes: doc.asset_bytes(reference), mime })
+            (asset_hash_of(reference).unwrap().to_owned(), Object { bytes: doc.asset_bytes(reference), mime })
         })
         .collect();
     assert!(!objects.is_empty(), "the control: the scene names attachments: {assets}");
@@ -67,7 +69,7 @@ fn scene_instantiates_templates_by_the_rules() {
         let info = KitInfo::from_manifest(MANIFEST, kition_scene_kit::SANDBOXED, kition_scene_kit::EDITOR_STATE).unwrap();
         Headless::<SceneDocument>::with_kdm_state_port(info).with_file_identity(FileIdentity::Embedded(Arc::new(SceneFiles)))
     };
-    if let Err(failures) = template_ready::check(MANIFEST, &templates, &Probe, kit) {
+    if let Err(failures) = template_ready::check_with_page(MANIFEST, &templates, &Probe, Page::of::<SceneDocument>(), kit) {
         panic!("{}", failures.join("\n"));
     }
 }

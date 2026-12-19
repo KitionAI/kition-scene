@@ -38,8 +38,6 @@ kition-kit-host = { git = "https://github.com/KitionAI/kition-sdk", rev = "7c106
 kition-kits = { git = "https://github.com/KitionAI/kition-sdk", rev = "7c1068a49a6e60dc180cef224ed2f75c6c2935ff" }
 # The Kition document file (KitModel M25 to M27), the `.kscene` file's container.
 kition-container = { git = "https://github.com/KitionAI/kition-sdk", rev = "7c1068a49a6e60dc180cef224ed2f75c6c2935ff" }
-# A template package's objects (`kition_headless::template_ready`), for the template conformance test.
-kition-package = { git = "https://github.com/KitionAI/kition-sdk", rev = "7c1068a49a6e60dc180cef224ed2f75c6c2935ff" }
 
 # foundation
 glam = { version = "0.30", default-features = false, features = ["std", "serde"] }

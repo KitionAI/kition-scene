@@ -1172,17 +1172,20 @@ impl KitDocument for SceneDocument {
 
     /// A template as a new document (TI5): a `.kscene` keeps no times, revision or properties and
     /// Scene has no template format, so only its comments change: left out unless the caller
-    /// keeps them ([`file_state::without_comments`]).
+    /// keeps them (`kition_kit::session::instantiate_embedded` with the functions of [`file_state`]).
     fn instantiate_format(
         bytes: &[u8],
         format: &str,
         params: &kition_kit::template::InstantiateFormatParams,
     ) -> Result<kition_kit::template::InstantiatedFormat, kition_kit::template::TemplateError> {
-        use kition_kit::template::{InstantiatedFormat, TemplateComments};
-        if params.comments == TemplateComments::Keep {
-            return Ok(InstantiatedFormat::unchanged(bytes, format));
-        }
-        Ok(InstantiatedFormat::unchanged(&file_state::without_comments(bytes)?, format))
+        kition_kit::session::instantiate_embedded(
+            bytes,
+            format,
+            params,
+            kition_scene_kdm::schema(),
+            file_state::embedded_kdm_state,
+            file_state::replace_kdm_state,
+        )
     }
 
     fn check(&self) -> Vec<kition_kit::diagnostics::Diagnostic> {

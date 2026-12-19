@@ -841,6 +841,7 @@ Told apart by `kind`:
 - `triangulate`: no further members
 - `weld`: `distance`: number
 - `inertia`: `factor`: number; `frequency`: number; `damping`: number; `vertexGroup`: string (optional); `invertVertexGroup`: boolean (optional)
+- `relax`: `factor`: number; `iterations`: integer; `vertexGroup`: string (optional); `invertVertexGroup`: boolean (optional)
 - `smooth`: `factor`: number; `iterations`: integer; `preserveVolume`: boolean (optional); `vertexGroup`: string (optional); `invertVertexGroup`: boolean (optional)
 - `bevel`: `width`: number; `segments`: integer; `angleLimit`: number
 - `boolean`: `operation`: one of `difference`, `union`, `intersect`; `operand`: integer (optional)

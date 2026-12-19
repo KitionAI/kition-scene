@@ -253,3 +253,45 @@ fn shape_inertia_settings_survive_undo_and_reopen() {
     assert!(moved["warning"].is_string());
     assert!(reopened.check().iter().any(|d| d.code == "scene.inertiaError"));
 }
+
+#[test]
+fn surface_relax_settings_survive_reopen_and_protect_the_live_stack() {
+    let mut doc = doc();
+    run(&mut doc, "vertexGroup.add", json!({"object":"Cube","name":"Fold"}));
+    let reply = run(&mut doc, "modifier.add", json!({"object":"Cube","kind":"relax","vertexGroup":"Fold"}));
+    assert!(reply.get("warning").is_none());
+    let settings = |d: &SceneDocument| d.inspect().unwrap()["objects"][0]["modifiers"][0].clone();
+    let initial = settings(&doc);
+    assert_eq!(initial["kind"], "relax");
+    assert_eq!(initial["factor"], 0.5);
+    assert_eq!(initial["iterations"], 1);
+    run(&mut doc, "modifier.set", json!({"object":"Cube","index":0,"factor":0.75,"iterations":6,"invertVertexGroup":true}));
+    let changed = settings(&doc);
+    assert_eq!(changed["vertexGroup"], "Fold");
+    assert_eq!(changed["invertVertexGroup"], true);
+    assert_eq!(changed["factor"], 0.75);
+    assert_eq!(changed["iterations"], 6);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(settings(&doc), initial);
+    run(&mut doc, "edit.redo", json!({}));
+    let mut reopened = doc.reopen("Relax.kscene").unwrap();
+    assert_eq!(settings(&reopened), changed);
+    for (key, value) in [("factor", json!(-0.1)), ("factor", json!(1.1)), ("iterations", json!(101)), ("preserveVolume", json!(true))] {
+        assert!(reopened.execute("modifier.set", json!({"object":"Cube","index":0,(key):value})).is_err());
+        assert_eq!(settings(&reopened), changed);
+    }
+    let reply = run(&mut reopened, "modifier.set", json!({"object":"Cube","index":0,"vertexGroup":"Missing"}));
+    assert!(reply["warning"].as_str().unwrap().contains("vertex group"));
+    assert!(reopened.check().iter().any(|d| d.code == "scene.smoothError"));
+    assert!(reopened.execute("modifier.apply", json!({"object":"Cube","index":0})).is_err());
+    run(&mut reopened, "modifier.set", json!({"object":"Cube","index":0,"vertexGroup":null}));
+    assert!(settings(&reopened).get("vertexGroup").is_none());
+    run(&mut reopened, "modifier.add", json!({"object":"Cube","kind":"subdivision"}));
+    run(&mut reopened, "modifier.move", json!({"object":"Cube","index":0,"to":1}));
+    assert!(reopened.check().iter().any(|d| d.code == "scene.smoothError" && d.message.contains("topology")));
+    run(&mut reopened, "modifier.move", json!({"object":"Cube","index":1,"to":0}));
+    assert!(!reopened.check().iter().any(|d| d.code == "scene.smoothError"));
+    run(&mut reopened, "shapeKey.add", json!({"object":"Cube","name":"Arch"}));
+    assert!(reopened.execute("modifier.apply", json!({"object":"Cube","index":1})).is_err());
+    assert_eq!(settings(&reopened)["kind"], "relax");
+}

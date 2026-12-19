@@ -100,16 +100,16 @@ fn limit(input: &[Vec3], posed: &mut [Vec3], around: &[Vec<u32>]) {
     }
 }
 
-struct Input<'a> {
-    rest: Option<&'a Mesh>,
-    weights: Option<&'a [f32]>,
+pub(super) struct Input<'a> {
+    pub(super) rest: Option<&'a Mesh>,
+    pub(super) weights: Option<&'a [f32]>,
 }
 
-fn input<'a>(mesh: &'a Mesh, object: &'a Object, preserve: bool, group: Option<&str>) -> Result<Input<'a>, &'static str> {
+pub(super) fn input<'a>(mesh: &'a Mesh, object: &'a Object, preserve: bool, group: Option<&str>) -> Result<Input<'a>, &'static str> {
     let rest = if preserve {
         let rest = object.mesh().ok_or("rest detail needs a mesh object")?;
         if rest.positions.len() != mesh.positions.len() || rest.faces != mesh.faces || rest.loose_edges != mesh.loose_edges {
-            return Err("move Smooth above modifiers that change the mesh topology to restore rest detail");
+            return Err("move this modifier above modifiers that change the mesh topology");
         }
         Some(rest)
     } else {
@@ -128,18 +128,24 @@ fn input<'a>(mesh: &'a Mesh, object: &'a Object, preserve: bool, group: Option<&
 }
 
 impl Modifier {
-    /// Why this Smooth modifier would leave its input unchanged.
+    /// Why this smoothing modifier would leave its input unchanged.
     pub fn smooth_input_error(&self, mesh: &Mesh, object: &Object) -> Option<&'static str> {
-        let ModifierKind::Smooth { preserve_volume, vertex_group, .. } = &self.kind else { return None };
-        input(mesh, object, *preserve_volume, vertex_group.as_deref()).err()
+        match &self.kind {
+            ModifierKind::Smooth { preserve_volume, vertex_group, .. } => input(mesh, object, *preserve_volume, vertex_group.as_deref()).err(),
+            ModifierKind::Relax { vertex_group, .. } => input(mesh, object, true, vertex_group.as_deref()).err(),
+            _ => None,
+        }
     }
 }
 
-/// The first unavailable Smooth input in this stack, after earlier modifiers.
+/// The first unavailable smoothing input in this stack, after earlier modifiers.
 pub fn smooth_error(object: &Object, scene: &Scene) -> Option<String> {
     let last = object.modifiers.iter().rposition(|modifier| {
         modifier.enabled
-            && matches!(modifier.kind, ModifierKind::Smooth { preserve_volume: true, .. } | ModifierKind::Smooth { vertex_group: Some(_), .. })
+            && matches!(
+                modifier.kind,
+                ModifierKind::Smooth { preserve_volume: true, .. } | ModifierKind::Smooth { vertex_group: Some(_), .. } | ModifierKind::Relax { .. }
+            )
     })?;
     // No earlier modifiers means the shape keys can only change positions. Avoid
     // copying all of an animated object's key data just to check a group name.

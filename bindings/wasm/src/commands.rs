@@ -133,10 +133,15 @@ fn modifier_settings() -> Vec<(&'static str, Value)> {
         ("offset", s::number("solidify: -1 grows inwards, 1 outwards; wireframe: -1 to 1; shrinkwrap: metres kept from the surface")),
         ("rim", s::boolean("solidify: close the open edges")),
         ("distance", s::quantity("weld: the distance that joins vertices", "m")),
-        ("factor", s::number("smooth: step towards neighbours, 0 to 1 with preserveVolume. Inertia: amount of shape follow-through, 0 to 1")),
+        (
+            "factor",
+            s::number(
+                "smooth: step towards neighbours, 0 to 1 with preserveVolume. Inertia: follow-through, 0 to 1. Relax: tangential correction per pass, 0 to 1",
+            ),
+        ),
         ("frequency", s::quantity("inertia: natural frequency, 0.1 to 120 (3). Higher follows faster", "hz")),
         ("damping", s::number("inertia: damping ratio, 0.2 to 1 (0.8). At 1 there is no spring overshoot")),
-        ("iterations", s::integer("smooth: repeats")),
+        ("iterations", s::integer("smooth or relax: repeats, 0 to 100")),
         ("width", s::quantity("bevel: the bevel's width in metres", "m")),
         ("segments", s::integer("bevel: segments across each bevel (1 is a flat chamfer)")),
         (
@@ -176,8 +181,8 @@ fn modifier_settings() -> Vec<(&'static str, Value)> {
         ),
         ("vertexGroups", s::boolean("armature: vertices follow the bones of their groups (true)")),
         ("envelopes", s::boolean("armature: vertices in no bone's group follow the bones whose envelopes reach them (false)")),
-        ("vertexGroup", s::string("armature, inertia or smooth: blend the result by this group’s weights, null for all vertices")),
-        ("invertVertexGroup", s::boolean("armature, inertia or smooth: use one minus that group's weights")),
+        ("vertexGroup", s::string("armature, inertia, relax or smooth: blend the result by this group’s weights, null for all vertices")),
+        ("invertVertexGroup", s::boolean("armature, inertia, relax or smooth: use one minus that group's weights")),
         ("multiModifier", s::boolean("armature: deform what the Armature modifier above got and mix over its result by the group")),
         ("group", s::integer("geometryNodes: the node group's id (node.newGroup makes one)")),
         ("inputs", json!({ "type": "object", "additionalProperties": true, "description": "geometryNodes: the group's inputs by name" })),
@@ -1874,6 +1879,7 @@ const MODIFIER_KINDS: &[&str] = &[
     "weld",
     "inertia",
     "smooth",
+    "relax",
     "bevel",
     "boolean",
     "armature",
@@ -1914,7 +1920,7 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
         if matches!(kind, ModifierKind::Armature { .. } | ModifierKind::Smooth { .. }) {
             known.push("preserveVolume".into());
         }
-        if matches!(kind, ModifierKind::Armature { .. } | ModifierKind::Smooth { .. } | ModifierKind::Inertia { .. }) {
+        if matches!(kind, ModifierKind::Armature { .. } | ModifierKind::Smooth { .. } | ModifierKind::Inertia { .. } | ModifierKind::Relax { .. }) {
             known.extend(["vertexGroup", "invertVertexGroup"].map(String::from));
         }
         if matches!(kind, ModifierKind::Armature { .. }) {
@@ -2915,7 +2921,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 if let Some(reason) = step.smooth_input_error(&mesh, object) {
                     return Err(format!("not-allowed: {} cannot be applied: {reason}", step.name));
                 }
-                if matches!(step.kind, ModifierKind::Smooth { preserve_volume: true, .. })
+                if matches!(step.kind, ModifierKind::Smooth { preserve_volume: true, .. } | ModifierKind::Relax { .. })
                     && object.mesh().is_some_and(|base| !base.shape_keys.is_empty())
                 {
                     return Err(format!("not-allowed: keep {} live while the mesh has shape keys", step.name));

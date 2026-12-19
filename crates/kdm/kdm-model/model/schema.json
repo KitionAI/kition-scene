@@ -1046,6 +1046,14 @@
             "invertVertexGroup": { "kind": "boolean", "default": false }
           }
         },
+        "relax": {
+          "members": {
+            "factor": { "kind": "number" },
+            "iterations": { "kind": "integer" },
+            "vertexGroup": { "kind": "string", "optional": true },
+            "invertVertexGroup": { "kind": "boolean", "default": false }
+          }
+        },
         "smooth": {
           "members": {
             "factor": { "kind": "number" },

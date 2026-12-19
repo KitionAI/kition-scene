@@ -205,6 +205,16 @@ ordinary modifiers. Use the returned index or name for `modifier.set`. Keep
 the layer live. Each layer reads keyed local offsets independently, before
 the rig or other modifiers. The spring starts at rest at the timeline start.
 
+## Relieving stretch around a joint
+
+On the posed mesh use `modifier.add` with `kind: "relax"`, `factor: 0.5` and
+`iterations: 4`. Put Surface Relax after deformation and before subdivision.
+It slides vertices along the posed surface where adjacent edges stretch by
+different proportions. Limit the passes to a painted `vertexGroup`. A zero
+weight pins a vertex. Use `invertVertexGroup` to reverse those weights.
+Compare the folded and extended poses with the modifier enabled and disabled.
+A missing group or changed topology produces `scene.smoothError`.
+
 ## Smoothing an animated mesh
 
 Add a `smooth` modifier after the armature and before subdivision. Set `preserveVolume` to

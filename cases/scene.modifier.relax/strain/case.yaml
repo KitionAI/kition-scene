@@ -1,0 +1,16 @@
+format: 1
+id: scene.modifier.relax/strain
+feature: scene.modifier.relax
+intent: >-
+  Reduce uneven stretch in the posed tangent plane, respect group weights, rotation and scale, keep boundaries fixed and limit movement at a tight fold.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/surface_relax.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: surface_relax, filter: surface_relax_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

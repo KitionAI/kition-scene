@@ -3,6 +3,7 @@
 //! apart, one subdivision level, ...).
 
 mod inertia;
+mod relax;
 mod smooth;
 
 pub(crate) use inertia::hash_history;
@@ -99,6 +100,17 @@ pub enum ModifierKind {
         frequency: f32,
         #[serde(default = "inertia::damping")]
         damping: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vertex_group: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        invert_vertex_group: bool,
+    },
+    /// Redistribute uneven edge stretch in the posed tangent plane.
+    Relax {
+        #[serde(default = "half")]
+        factor: f32,
+        #[serde(default = "one_level")]
+        iterations: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         vertex_group: Option<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -367,6 +379,7 @@ pub const KINDS: &[(&str, &str)] = &[
     ("weld", "Weld"),
     ("inertia", "Shape Inertia"),
     ("smooth", "Smooth"),
+    ("relax", "Surface Relax"),
     ("bevel", "Bevel"),
     ("boolean", "Boolean"),
     ("screw", "Screw"),
@@ -452,6 +465,7 @@ impl ModifierKind {
             Self::Weld { .. } => "weld",
             Self::Inertia { .. } => "inertia",
             Self::Smooth { .. } => "smooth",
+            Self::Relax { .. } => "relax",
             Self::Bevel { .. } => "bevel",
             Self::Boolean { .. } => "boolean",
             Self::Armature { .. } => "armature",
@@ -504,6 +518,15 @@ impl ModifierKind {
                 }
                 if !(0.2..=1.0).contains(damping) {
                     return Err(SceneError::params("damping must be between 0.2 and 1"));
+                }
+                Ok(())
+            }
+            Self::Relax { factor, iterations, .. } => {
+                if !(0.0..=1.0).contains(factor) {
+                    return Err(SceneError::params("factor must be between 0 and 1"));
+                }
+                if *iterations > 100 {
+                    return Err(SceneError::params("iterations must be between 0 and 100"));
                 }
                 Ok(())
             }
@@ -664,6 +687,9 @@ impl Modifier {
                 let mut out = mesh.clone();
                 self.add_inertia(&mut out.positions, object, scene);
                 out
+            }
+            ModifierKind::Relax { factor, iterations, vertex_group, invert_vertex_group } => {
+                relax::apply(mesh, object, *factor, *iterations, vertex_group.as_deref(), *invert_vertex_group)
             }
             ModifierKind::Smooth { factor, iterations, preserve_volume, vertex_group, invert_vertex_group } => {
                 smooth::apply(mesh, object, *factor, *iterations, *preserve_volume, vertex_group.as_deref(), *invert_vertex_group)

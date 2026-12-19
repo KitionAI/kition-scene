@@ -100,6 +100,16 @@ features:
     cases: [scene.rigging.shape-rotation/arc, scene.rigging.shape-rotation/command]
     gap: Falloff scales the angles during editing. Playback blends the stored vertex offsets linearly.
     since: "2026-12-18"
+  - id: scene.rigging.shape-smoothing
+    title: Smooth and scale a region of a shape key in the current pose
+    dimension: [function, fidelity, conversion]
+    priority: P1
+    status: has
+    commands: [shapeKey.offset]
+    paths: [crates/engine/model/src/vertex_data/shape_edit.rs, crates/engine/model/src/modifiers/smooth.rs, bindings/wasm/src/commands_rig.rs, web/src/PosePanel.tsx]
+    cases: [scene.rigging.shape-smoothing/region, scene.rigging.shape-smoothing/command]
+    gap: Smoothing follows mesh edges and can reduce volume. Scale is in object axes.
+    since: "2026-12-19"
   - id: scene.modifier.corrective-smooth
     title: Restore rest detail when smoothing posed meshes, optionally through a vertex group
     dimension: [function, fidelity, ai]

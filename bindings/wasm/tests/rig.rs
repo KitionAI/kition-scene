@@ -427,3 +427,66 @@ fn shape_rotation_commands_compose_at_zero_weight_and_survive_undo_and_reopen() 
     run(&mut doc, "edit.redo", json!({}));
     assert_eq!(points(&doc), actual);
 }
+
+#[test]
+fn shape_smoothing_commands_use_skinned_neighbours_and_persist_only_the_key() {
+    use kition_scene_model::glam::Vec3;
+    let mut doc = rigged();
+    run(&mut doc, "mode.pose", json!({"object":"Armature"}));
+    run(&mut doc, "pose.set", json!({"bones":"Bone.001","rotation":[40,0,0]}));
+    run(&mut doc, "mode.pose", json!({"on":false}));
+    run(&mut doc, "shapeKey.add", json!({"object":"Column","name":"Soft"}));
+    let points = |d: &SceneDocument| d.scene().object_named("Column").unwrap().evaluated_mesh(d.scene()).unwrap().positions;
+    let before = points(&doc);
+    let mesh = doc.scene().object_named("Column").unwrap().mesh().unwrap().clone();
+    for mut bad in [
+        json!({"smoothing":-0.01}),
+        json!({"smoothing":1.01}),
+        json!({"iterations":2,"scale":[1,1,1]}),
+        json!({"smoothing":0.5,"iterations":0}),
+        json!({"smoothing":0.5,"iterations":33}),
+        json!({"smoothing":0.5,"iterations":1.5}),
+        json!({"scale":[1,2]}),
+        json!({"smoothing":0.5,"origin":[0,0,0]}),
+    ] {
+        bad["object"] = json!("Column");
+        bad["name"] = json!("Soft");
+        bad["vertices"] = json!([0]);
+        assert!(doc.execute("shapeKey.offset", bad).is_err());
+        assert_eq!(doc.scene().object_named("Column").unwrap().mesh().unwrap(), &mesh);
+    }
+    let edges = mesh.edges();
+    let i = before.iter().enumerate().max_by(|(_, a), (_, b)| a.z.total_cmp(&b.z)).unwrap().0;
+    let neighbours: Vec<_> = edges
+        .into_iter()
+        .filter_map(|[a, b]| {
+            if a as usize == i {
+                Some(before[b as usize])
+            } else if b as usize == i {
+                Some(before[a as usize])
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(neighbours.len() >= 2);
+    let mean = neighbours.iter().copied().sum::<Vec3>() / neighbours.len() as f32;
+    let reply = run(&mut doc, "shapeKey.offset", json!({"object":"Column","name":"Soft","vertices":[i,i],"smoothing":0.5,"space":"pose"}));
+    assert_eq!(reply["vertices"], 1);
+    run(&mut doc, "shapeKey.offset", json!({"object":"Column","name":"Soft","vertices":[i],"space":"pose","scale":[1.2,0.8,1],"origin":[0,0,0]}));
+    assert_eq!(points(&doc), before);
+    run(&mut doc, "shapeKey.set", json!({"object":"Column","name":"Soft","value":1}));
+    let mut target = before.clone();
+    target[i] = before[i].lerp(mean, 0.5) * Vec3::new(1.2, 0.8, 1.);
+    let reopened = doc.reopen("Soft.kscene").unwrap();
+    assert_eq!(reopened.scene().object_named("Column").unwrap().mesh().unwrap().positions, mesh.positions);
+    for (got, want) in points(&reopened).iter().zip(&target) {
+        assert!(got.distance(*want) < 1e-5);
+    }
+    run(&mut doc, "edit.undo", json!({}));
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(points(&doc), before);
+    run(&mut doc, "edit.redo", json!({}));
+    run(&mut doc, "edit.redo", json!({}));
+    assert_eq!(points(&doc), points(&reopened));
+}

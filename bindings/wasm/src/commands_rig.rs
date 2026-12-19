@@ -254,9 +254,18 @@ static SPECS: &[Spec] = &[
         s::of(vec![
             mesh_param(),
             ("name", s::required(s::string("The key"))),
-            ("offset", s::vec3("Displacement at full key weight, applied after rotation. Supply offset or rotation or both")),
+            ("smoothing", s::number("Move towards the mean of edge neighbours before transforming. Fraction per pass from 0 to 1")),
+            ("iterations", s::integer("Smoothing passes, 1 to 32 (default 1). Requires smoothing")),
+            ("scale", s::vec3("Scale factors in object axes before rotation. Falloff fades each factor towards 1")),
+            ("offset", s::vec3("Displacement applied last. Supply at least one of smoothing, scale, rotation or offset")),
             ("rotation", s::vec3_quantity("Turn the full shape in object axes, XYZ Euler degrees", "deg")),
-            ("origin", s::vec3_quantity("Rotation centre in object axes, defaults to the centre of the selection at full weight", "m")),
+            (
+                "origin",
+                s::vec3_quantity(
+                    "Centre for scale and rotation in object axes, defaults to the selection centre at full weight before smoothing",
+                    "m",
+                ),
+            ),
             ("space", s::choice("Displace before skinning (local) or after the consecutive armatures (pose)", &["local", "pose"])),
             ("radius", s::quantity("Proportional editing radius in object axes. Omit to move only the selection", "m")),
             ("falloff", crate::commands_model::falloff_schema()),
@@ -654,8 +663,15 @@ fn offset_shape(doc: &mut SceneDocument, params: &Value) -> Result<Value, String
     let name = params::string(params, "name")?.ok_or_else(|| bad("`name` is required"))?;
     let offset = params::vec3(params, "offset")?;
     let rotation = params::vec3(params, "rotation")?;
-    if offset.is_none() && rotation.is_none() {
-        return Err(bad("supply `offset` or `rotation`"));
+    let scale = params::vec3(params, "scale")?;
+    let iterations = params::integer(params, "iterations")?;
+    let smoothing = match params::number(params, "smoothing")? {
+        Some(factor) => Some(vertex_data::ShapeSmoothing { factor, iterations: iterations.unwrap_or(1) }),
+        None if iterations.is_some() => return Err(bad("`iterations` needs `smoothing`")),
+        None => None,
+    };
+    if offset.is_none() && rotation.is_none() && scale.is_none() && smoothing.is_none() {
+        return Err(bad("supply `offset`, `rotation`, `scale` or `smoothing`"));
     }
     let posed = match params::string(params, "space")?.unwrap_or("local") {
         "local" => false,
@@ -669,8 +685,15 @@ fn offset_shape(doc: &mut SceneDocument, params: &Value) -> Result<Value, String
         }
         None => None,
     };
-    let edit =
-        vertex_data::ShapeEdit { offset: offset.unwrap_or(Vec3::ZERO), rotation, origin: params::vec3(params, "origin")?, proportional, posed };
+    let edit = vertex_data::ShapeEdit {
+        offset: offset.unwrap_or(Vec3::ZERO),
+        smoothing,
+        scale,
+        rotation,
+        origin: params::vec3(params, "origin")?,
+        proportional,
+        posed,
+    };
     let selected = chosen_vertices(doc, id, params)?.into_iter().collect();
     let count = edit.apply(&mut doc.scene, id, name, &selected).map_err(|error| error.to_string())?;
     Ok(json!({ "object": id, "vertices": count }))

@@ -438,7 +438,7 @@ function ShapeKeysSection({ object, info }: { object: SceneObject; info: SceneIn
   )
 }
 
-/** Moves the selected vertices in one shape key (the shape is sculpted by offsets). */
+/** Edits the selected part of a key without moving the basis or changing its weight. */
 function ShapeNudge({ object, info, canPose }: { object: SceneObject; info: SceneInfo; canPose: boolean }) {
   const { phrase: p, t } = useKitEditor()
   const readOnly = useReadOnly()
@@ -448,21 +448,31 @@ function ShapeNudge({ object, info, canPose }: { object: SceneObject; info: Scen
   const localOffset = useState<[number, number, number]>([0, 0, 0.1])
   const poseOffset = useState<[number, number, number]>([0, 0, 0.001])
   const [turn, setTurn] = useState(false)
+  const [soften, setSoften] = useState(false)
+  const [smoothing, setSmoothing] = useState(0.5)
+  const [iterations, setIterations] = useState(2)
+  const [resize, setResize] = useState(false)
+  const [scale, setScale] = useState<[number, number, number]>([1, 1, 1])
   const [rotation, setRotation] = useState<[number, number, number]>([0, 0, 0])
   const [customOrigin, setCustomOrigin] = useState(false)
   const [origin, setOrigin] = useState<[number, number, number]>([0, 0, 0])
-  const afterTurn = useState<[number, number, number]>([0, 0, 0])
+  const afterEdit = useState<[number, number, number]>([0, 0, 0])
   const [spread, setSpread] = useState(false)
   const [radius, setRadius] = useState(0.05)
   const [connected, setConnected] = useState(true)
   const [falloff, setFalloff] = useState('smooth')
   const inPose = canPose && posed
-  const [offset, setOffset] = turn ? afterTurn : inPose ? poseOffset : localOffset
+  const transform = soften || turn || resize
+  const [offset, setOffset] = transform ? afterEdit : inPose ? poseOffset : localOffset
+  const changed = offset.some(v => v !== 0) || (turn && rotation.some(v => v !== 0))
+    || (resize && scale.some(v => v !== 1)) || (soften && smoothing > 0)
   const name = object.shapeKeys.some((item) => item.name === key) ? key : (object.shapeKeys[0]?.name ?? '')
   const move = () => run('shapeKey.offset', {
     name, offset, space: inPose ? 'pose' : 'local',
+    ...(soften ? { smoothing, iterations } : {}),
+    ...(resize ? { scale } : {}),
     ...(turn ? { rotation } : {}),
-    ...(turn && customOrigin ? { origin } : {}),
+    ...((turn || resize) && customOrigin ? { origin } : {}),
     ...(spread ? { radius, connected, falloff } : {}),
   })
   return (
@@ -476,16 +486,30 @@ function ShapeNudge({ object, info, canPose }: { object: SceneObject; info: Scen
           {posed ? <p className="kui-muted scene-empty">{t('poseOffsetHint')}</p> : null}
         </>
       ) : null}
-      <Checkbox label={t('shapeTurn')} checked={turn} disabled={readOnly} onChange={setTurn} testId="scene-shape-turn" />
-      {turn ? (
+      <Checkbox label={t('shapeSoften')} checked={soften} disabled={readOnly} onChange={setSoften} testId="scene-shape-soften" />
+      {soften ? (
         <>
-          <VectorRow label={t('rotation')} value={rotation} unit="°" step={1} onCommit={setRotation} testId="scene-shape-rotation" />
+          <Row label={t('shapeSmoothing')}>
+            <NumberInput label={t('shapeSmoothing')} value={smoothing} min={0} max={1} step={0.05} precision={2} onCommit={setSmoothing} testId="scene-shape-smoothing" />
+          </Row>
+          <Row label={t('iterations')}>
+            <NumberInput label={t('iterations')} value={iterations} min={1} max={32} step={1} precision={0} onCommit={v => setIterations(Math.round(v))} testId="scene-shape-iterations" />
+          </Row>
+          <p className="kui-muted scene-empty">{t('shapeSoftenHint')}</p>
+        </>
+      ) : null}
+      <Checkbox label={t('shapeResize')} checked={resize} disabled={readOnly} onChange={setResize} testId="scene-shape-resize" />
+      {resize ? <VectorRow label={t('scale')} value={scale} step={0.01} precision={3} defaults={[1, 1, 1]} onCommit={setScale} testId="scene-shape-scale" /> : null}
+      <Checkbox label={t('shapeTurn')} checked={turn} disabled={readOnly} onChange={setTurn} testId="scene-shape-turn" />
+      {turn ? <VectorRow label={t('rotation')} value={rotation} unit="°" step={1} onCommit={setRotation} testId="scene-shape-rotation" /> : null}
+      {turn || resize ? (
+        <>
           <Checkbox label={t('shapeCustomOrigin')} checked={customOrigin} disabled={readOnly} onChange={setCustomOrigin} testId="scene-shape-custom-origin" />
           {customOrigin ? <VectorRow label={t('shapeOrigin')} value={origin} unit="m" step={0.001} precision={4} onCommit={setOrigin} testId="scene-shape-origin" /> : null}
           <p className="kui-muted scene-empty">{t('shapeTurnHint')}</p>
         </>
       ) : null}
-      <VectorRow label={t('offset')} value={offset} unit="m" step={inPose || turn ? 0.001 : 0.05} precision={inPose || turn ? 4 : undefined} onCommit={setOffset} testId="scene-shape-offset" />
+      <VectorRow label={t('offset')} value={offset} unit="m" step={inPose || transform ? 0.001 : 0.05} precision={inPose || transform ? 4 : undefined} onCommit={setOffset} testId="scene-shape-offset" />
       <Checkbox label={t('shapeSpread')} checked={spread} disabled={readOnly} onChange={setSpread} testId="scene-shape-spread" />
       {spread ? (
         <>
@@ -500,8 +524,8 @@ function ShapeNudge({ object, info, canPose }: { object: SceneObject; info: Scen
         </>
       ) : null}
       <div className="scene-bone-actions">
-        <Button size="sm" disabled={readOnly || info.vertices.length === 0 || !name || (turn && rotation.every((v) => v === 0) && offset.every((v) => v === 0))} onClick={move} data-testid="scene-shape-move">
-          {turn ? t('shapeApplyTurn') : p('Move in Shape Key')}
+        <Button size="sm" disabled={readOnly || info.vertices.length === 0 || !name || !changed} onClick={move} data-testid="scene-shape-move">
+          {transform ? t('shapeApplyEdit') : p('Move in Shape Key')}
         </Button>
       </div>
     </>

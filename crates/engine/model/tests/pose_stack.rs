@@ -163,3 +163,65 @@ fn shape_rotation_fades_the_angle_and_keeps_the_arc_radius() {
     assert!(edit.apply(&mut s, id, "Turn", &[0, 4].into()).is_err());
     assert_eq!(s.object(id).unwrap().mesh().unwrap(), &before);
 }
+
+#[test]
+fn shape_smoothing_pins_the_boundary_and_scales_about_the_original_centre() {
+    use kition_scene_model::{
+        Mesh,
+        vertex_data::{ShapeEdit, ShapeSmoothing},
+    };
+    let mut scene = Scene::empty();
+    let basis = vec![Vec3::ZERO, Vec3::new(1., 0., 0.), Vec3::X * 2., Vec3::Y * 50.];
+    let mesh = Mesh {
+        positions: basis.clone(),
+        loose_edges: vec![[0, 1], [1, 2], [2, 3]],
+        shape_keys: vec![ShapeKey { name: "Peak".into(), value: 0., offsets: vec![Vec3::ZERO, Vec3::Y * 2., Vec3::ZERO, Vec3::ZERO] }],
+        ..Default::default()
+    };
+    let id = scene.add_object("Strip", ObjectData::Mesh(mesh));
+    let edit = ShapeEdit {
+        smoothing: Some(ShapeSmoothing { factor: 0.5, iterations: 2 }),
+        scale: Some(Vec3::new(1., 2., 1.)),
+        rotation: Some(Vec3::Z * 90.),
+        offset: Vec3::Z,
+        ..Default::default()
+    };
+    assert_eq!(edit.apply(&mut scene, id, "Peak", &[1].into()).unwrap(), 1);
+    let object = scene.object(id).unwrap();
+    assert_eq!(object.evaluated_mesh(&scene).unwrap().positions, basis);
+    assert_eq!(object.mesh().unwrap().positions, basis);
+    scene.object_mut(id).unwrap().mesh_mut().unwrap().shape_keys[0].value = 1.;
+    // The peak falls from 2 to 1 to 0.5, then scales and turns around (1, 2, 0).
+    let result = scene.object(id).unwrap().evaluated_mesh(&scene).unwrap();
+    assert!(result.positions[1].abs_diff_eq(Vec3::new(4., 2., 1.), 1e-5));
+    for i in [0, 2, 3] {
+        assert_eq!(result.positions[i], basis[i]);
+    }
+}
+
+#[test]
+fn shape_smoothing_fades_each_pass_and_interpolates_scale_from_identity() {
+    use kition_scene_model::{
+        Mesh,
+        proportional::{Falloff, Proportional},
+        vertex_data::{ShapeEdit, ShapeSmoothing},
+    };
+    let mut scene = Scene::empty();
+    let mesh = Mesh {
+        positions: vec![Vec3::ZERO, Vec3::X, Vec3::X * 2., Vec3::X],
+        loose_edges: vec![[0, 1], [1, 2]],
+        shape_keys: vec![ShapeKey { name: "Tip".into(), value: 1., offsets: vec![Vec3::ZERO; 4] }],
+        ..Default::default()
+    };
+    let id = scene.add_object("Strip", ObjectData::Mesh(mesh));
+    let edit = ShapeEdit {
+        smoothing: Some(ShapeSmoothing { factor: 0.5, iterations: 2 }),
+        scale: Some(Vec3::splat(1.5)),
+        proportional: Some(Proportional { radius: 2., falloff: Falloff::Linear, connected: true }),
+        ..Default::default()
+    };
+    assert_eq!(edit.apply(&mut scene, id, "Tip", &[0].into()).unwrap(), 2);
+    // Passes give (0.5, 1) then (0.75, 1.0625). The scale factors are 1.5 and 1.25.
+    let result = scene.object(id).unwrap().evaluated_mesh(&scene).unwrap();
+    assert_eq!(result.positions, vec![1.125 * Vec3::X, 1.328125 * Vec3::X, 2. * Vec3::X, Vec3::X]);
+}

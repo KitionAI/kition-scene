@@ -55,9 +55,9 @@ continues to follow the rigs when the pose changes.
 In Edit Mode, select the tips of the fingers and choose the shape key.
 Enable **Move in current pose** and **Rotate in shape key**. By default
 the centre is the mean of the selected points. For a turn at the wrist,
-enable **Custom rotation centre** and enter the wrist position after
+enable **Custom centre** and enter the wrist position after
 skinning in the mesh's local axes. Set XYZ angles in degrees and choose
-**Apply rotation and offset**. The optional offset moves the result
+**Apply shape edit**. The optional offset moves the result
 after the turn.
 
 For example, this turns a selection through 25° around the X axis of the
@@ -84,6 +84,40 @@ Falloff scales each angle before the turn. At half influence, a 90°
 turn moves a neighbour 45° along its arc. Playback still blends the
 stored offsets linearly. Use intermediate shapes or animate a bone if
 you need the joint to travel in an arc over time.
+
+## Round a folded surface and adjust its width
+
+Select the ridge of a fold in Edit Mode. In Shape Keys, enable **Move in
+current pose** and **Smooth in shape key**. Start with a strength of 0.5
+and two passes. Each pass moves the affected vertices towards the mean
+of their edge neighbours, using positions from the previous pass.
+Points outside the influence remain fixed during the edit. Modifiers
+later in the stack still evaluate the resulting surface.
+
+Smoothing can narrow a small feature. Enable **Scale in shape key** and
+increase the factor on the width axis. For example, to smooth a crease
+and widen it by 10% along the mesh's X axis, use `shapeKey.offset` with
+the following parameters.
+
+```json
+{
+  "object": "Sleeve",
+  "name": "Fold",
+  "space": "pose",
+  "vertices": [12, 13, 14],
+  "smoothing": 0.5,
+  "iterations": 2,
+  "scale": [1.1, 1, 1],
+  "radius": 0.025
+}
+```
+
+Use 1 to 32 passes with strength from 0 to 1. The command defaults to
+one pass if `smoothing` is supplied alone. The radius and centre are
+measured once on the full key before smoothing. The editor smooths,
+scales, rotates and translates in that order. At half influence, a
+factor of 1.1 becomes 1.05 and a strength of 0.5 becomes 0.25 on each
+pass. Undo treats the combined edit as one step.
 
 ## Soften the edge of a correction
 

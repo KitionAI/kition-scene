@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-seek-after-pause
+feature: scene.editor.fields-animation
+intent: >-
+  A seek after pausing wins even if the requested frame is still shown from
+  an earlier draw while the engine finishes restoring the paused frame.
+layer: gate
+source:
+  kind: synthetic
+  from: web/tests/first-ten-minutes.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/first-ten-minutes.mjs, chromium] }
+  - exec: { cmd: [node, web/tests/first-ten-minutes.mjs, webkit] }
+  - exec: { cmd: [node, web/tests/viewer.mjs, webkit, viewing] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+tags: [browser]
+requires: [chromium, webkit]
+since: "2026-12-19"
+timeout_s: 600

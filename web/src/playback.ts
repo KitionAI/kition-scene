@@ -71,7 +71,9 @@ export class FrameRequests {
           const forced = this.forced
           this.wanted = null
           this.forced = false
-          if (forced || next !== this.shown()) {
+          // A late playback draw can still show the requested number after
+          // the pause has restored another frame in the engine.
+          if (forced || next !== this.shown() || (this.landed != null && this.landed !== next)) {
             await this.run(next)
             this.landed = next
           }

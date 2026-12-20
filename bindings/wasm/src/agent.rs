@@ -1,4 +1,5 @@
-//! The agent's side of the kit: one way per thing (kition-plan `standards/agent-interface.md`).
+//! The agent's side of the kit: one way per thing (the agent interface standard, kition-sdk
+//! `docs/standards/agent-interface.md`).
 //!
 //! An agent is offered a small set of commands ([`KEPT`]); every other command is the editor's
 //! (`kit.json` `agent.editorOnly`, which Kition's tools refuse, naming the kept way). In the kept

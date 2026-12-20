@@ -8,7 +8,7 @@ mod satin;
 use std::sync::{Arc, Weak};
 
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
-use kition_scene_model::{Object, Scene};
+use kition_scene_model::{Id, Object, Scene};
 use kition_scene_shader::{Brush, Space};
 
 use crate::bvh::{Bvh, Hit, Triangle};
@@ -21,6 +21,7 @@ const MIN_METAL: f32 = 0.18;
 const MAX_ROUGHNESS: f32 = 0.42;
 
 struct Source {
+    id: Id,
     prepared: Arc<Prepared>,
     normals: Mat3,
     surface: Surface,
@@ -28,6 +29,7 @@ struct Source {
 }
 
 struct Contact<'a> {
+    id: Id,
     fragment: Fragment,
     point: SurfacePoint,
     distance: f32,
@@ -68,6 +70,7 @@ impl Geometry {
 }
 
 pub(super) struct Reflections {
+    terrain: Option<Arc<crate::landscape::Terrain>>,
     geometry: Arc<Geometry>,
     sources: Vec<Source>,
     terms: Terms,
@@ -83,6 +86,7 @@ impl Reflections {
         projector: &Projector,
         samples: u32,
         bounce_distance: Option<f32>,
+        terrain: Option<Arc<crate::landscape::Terrain>>,
     ) -> Option<Self> {
         let previous = cache.reflections.take();
         let reflective = meshes.iter().any(|(object, _, _)| {
@@ -114,7 +118,7 @@ impl Reflections {
             // Material edits can reuse the triangle hierarchy. Keep the evaluated
             // finish with this frame's sources, outside the cached geometry.
             let brush = crate::brushing(scene, object.material, *world).map(Box::new);
-            sources.push(Source { prepared: Arc::clone(prepared), normals, surface, brush });
+            sources.push(Source { id: object.id, prepared: Arc::clone(prepared), normals, surface, brush });
         }
         // Drop the old hierarchy before allocating its replacement.
         let geometry = match previous.filter(|g| g.matches(&layout)) {
@@ -122,7 +126,7 @@ impl Reflections {
             None => Arc::new(Geometry::build(layout, &sources, count)?),
         };
         cache.reflections = Some(Arc::clone(&geometry));
-        Some(Self { geometry, sources, terms: Terms::default(), filter: satin::Filter::new(projector, samples), diffuse })
+        Some(Self { terrain, geometry, sources, terms: Terms::default(), filter: satin::Filter::new(projector, samples), diffuse })
     }
 
     pub(super) fn begin(&mut self, surface: &Surface) {
@@ -160,29 +164,36 @@ impl Reflections {
         if self.filter.share(primary, normal) {
             return world;
         }
-        let mut incident = world;
         let (position, direction) = self.filter.ray(primary, normal, direction);
         let bias = origin_bias(position);
         let origin = position + normal * bias;
-        if let Some(Contact { fragment, point: mut sample, brush, .. }) =
+        let contact = if let Some(Contact { id, fragment, point: mut sample, brush, distance }) =
             self.geometry.nearest(&self.sources, primary, origin, direction, bias, f32::INFINITY, point.roughness)
         {
             // The secondary gloss is seen through both finishes.
             sample.roughness = (sample.roughness.powi(2) + point.roughness.powi(2)).sqrt().min(1.0);
             lights.terms(scene, studio, origin, fragment, &sample, &mut self.terms, None, brush);
             let local = Vec3::from(lights.resolve(&self.terms, fragment, 1.0));
+            Some((id, distance, local))
+        } else {
+            None
+        };
+        let reflected = match &self.terrain {
+            Some(terrain) => Some(terrain.reflected(origin, direction, contact, point.roughness, world)),
+            None => contact.map(|(_, _, light)| light),
+        };
+        let incident = if let Some(color) = reflected.filter(|c| c.is_finite()) {
             let smooth = |x: f32| {
                 let t = x.clamp(0.0, 1.0);
                 t * t * (3.0 - 2.0 * t)
             };
             let strength =
                 smooth((point.metallic - MIN_METAL) / (0.65 - MIN_METAL)) * smooth((MAX_ROUGHNESS - point.roughness) / (MAX_ROUGHNESS - 0.07));
-            if local.is_finite() {
-                incident = world.lerp(local, strength);
-            }
-        }
-        // Include zero changes on a miss: a reflected silhouette spreads
-        // into adjacent world samples, without changing the background.
+            world.lerp(color, strength)
+        } else {
+            world
+        };
+        // Keep misses in the filter so silhouettes spread into the background.
         if self.filter.store(primary, normal, weight * (incident - world), axes) { world } else { incident }
     }
 }
@@ -228,7 +239,7 @@ impl Geometry {
                 let [a, b, c] = corners.map(|t| (turn * t.truncate()).normalize_or_zero());
                 fragment.tangent = (a * (1.0 - hit.u - hit.v) + b * hit.u + c * hit.v).extend(0.0);
             }
-            return Some(Contact { fragment, point: sample, distance: hit.distance, brush });
+            return Some(Contact { id: source.id, fragment, point: sample, distance: hit.distance, brush });
         }
         None
     }

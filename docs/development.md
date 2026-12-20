@@ -187,6 +187,13 @@ Switching landscape off retains the material choices. New scenes start with it o
   shade from the evaluated world bounds of the source meshes. For bounded
   per-pixel work the first 8 waterfalls, 32 boulders and 8 arches in draw-list
   order affect their surroundings. The other meshes still receive their surface detail.
+  A boulder's width and length shape its bow wave and two trailing wakes.
+  Foam fades as the boulder leaves the water.
+- On smooth reflective materials, local reflections show the animated sky,
+  surface detail and spray, including objects outside the camera frame.
+  A reflected ray stops at its first visible surface, so a pier in front of a
+  waterfall hides the spray behind it. The fast camera traces one reflection
+  for scenes of up to 524,288 triangles. Larger scenes use the world lighting.
 - Animation uses the scene frame rate. The shutter interval controls camera
   motion blur and the camera's own depth of field controls focus. The blur
   weights samples by relative camera depth to preserve silhouettes. Sky pixels

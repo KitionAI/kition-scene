@@ -40,6 +40,31 @@ fn picture(scene: &Scene, cache: &mut MeshCache) -> Canvas {
 }
 
 #[test]
+fn landscape_reflects_animated_detail_outside_the_camera() {
+    use kition_scene_model::scene::Procedural;
+    let mut scene = setup();
+    let (plate, _) = card(&mut scene, "Mirror", 0., 8., Vec3::ZERO);
+    let (_, source) = card(&mut scene, "Source", 6., 16., Vec3::splat(0.2));
+    let mut cache = MeshCache::new();
+    let plain = picture(&scene, &mut cache);
+    scene.render.landscape = true;
+    let still = picture(&scene, &mut cache);
+    scene.material_mut(source).unwrap().procedural = Procedural::River;
+    scene.go_to_frame(1.);
+    let first = picture(&scene, &mut cache);
+    assert!(first.object.iter().all(|id| *id == plate));
+    assert_eq!(first.depth, still.depth);
+    assert_ne!(first.color, still.color);
+    scene.go_to_frame(16.);
+    assert_ne!(first.color, picture(&scene, &mut cache).color);
+    scene.go_to_frame(1.);
+    assert_eq!(first.color, picture(&scene, &mut cache).color);
+    assert_eq!(first.color, picture(&scene, &mut MeshCache::new()).color);
+    scene.render.landscape = false;
+    assert_eq!(plain.color, picture(&scene, &mut cache).color);
+}
+
+#[test]
 fn moving_an_off_camera_source_only_changes_radiance() {
     let mut scene = setup();
     let (plate, _) = card(&mut scene, "Plate", 0.0, 8.0, Vec3::ZERO);

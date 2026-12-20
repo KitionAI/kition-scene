@@ -10,7 +10,9 @@ use std::{collections::HashMap, sync::Arc};
 /// A boulder disturbs the water, an arch shades its opening and a falling
 /// sheet scatters spray even when a different object is behind the mist.
 #[derive(Default)]
-struct Terrain {
+pub(super) struct Terrain {
+    time: f32,
+    environment: bool,
     surfaces: HashMap<Id, (Procedural, Bounds)>,
     boulders: Vec<Bounds>,
     falls: Vec<Bounds>,
@@ -18,8 +20,10 @@ struct Terrain {
 }
 
 impl Terrain {
-    fn gather(scene: &Scene, meshes: &[(&Object, Arc<Prepared>, Mat4)]) -> Self {
-        let mut terrain = Self::default();
+    pub(super) fn gather(scene: &Scene, meshes: &[(&Object, Arc<Prepared>, Mat4)]) -> Self {
+        let timeline = scene.animation.timeline;
+        let time = (timeline.frame as f32 - 1.) / timeline.fps.max(0.001);
+        let mut terrain = Self { time, environment: scene.world.image.is_some(), ..Self::default() };
         let materials: HashMap<_, _> = scene.materials.iter().map(|m| (m.id, m.procedural)).collect();
         for (object, prepared, world) in meshes {
             let Some(&paint) = object.material.and_then(|id| materials.get(&id)) else { continue };
@@ -39,6 +43,28 @@ impl Terrain {
             }
         }
         terrain
+    }
+
+    fn spray(&self, eye: Vec3, ray: Vec3, depth: f32, mut color: Vec3) -> Vec3 {
+        for &fall in &self.falls {
+            color = color.lerp(v(0.72, 0.968, 1.18), mist(eye, ray, depth, self.time, fall).clamp(0., 0.92));
+        }
+        color
+    }
+
+    // The reflected ray starts at the mirror. Its first visible surface limits
+    // spray just as camera depth does in the primary pass. Shade one hit only:
+    // the camera's shutter, exposure and focus still run once on the final image.
+    pub(super) fn reflected(&self, origin: Vec3, ray: Vec3, hit: Option<(Id, f32, Vec3)>, roughness: f32, world: Vec3) -> Vec3 {
+        let (depth, color) = match hit {
+            Some((id, distance, light)) => {
+                let footprint = distance * roughness * roughness;
+                (distance, shade(self, id, origin + ray * distance, ray, distance, footprint, self.time, light))
+            }
+            None if self.environment => (f32::INFINITY, world),
+            None => (f32::INFINITY, sky(ray, self.time)),
+        };
+        self.spray(origin, ray, depth, color)
     }
 }
 
@@ -113,34 +139,40 @@ fn rush(p: Vec3, t: f32, c: Vec3, bounds: Bounds) -> Vec3 {
     let light = (0.58 + 0.34 * c.y).clamp(0.55, 1.1);
     v(0.005, 0.081, 0.19).lerp(v(1.13, 1.71, 1.86), f * f + spray * f) * light + c * 0.125
 }
+// In coordinates scaled by the two waterline radii, the upstream bow
+// joins a pair of diverging wakes. Travel increases down the river.
+fn wake(p: Vec3, t: f32, obstacle: Bounds, turbulence: f32) -> f32 {
+    let radius = (obstacle.size() * 0.5).max(Vec3::splat(0.001));
+    let local = (p - obstacle.center()) / radius;
+    let (x, downstream) = (local.x.abs(), -local.y);
+    if local.z.abs() >= 1. || x > 3. || !(-1.6..6.5).contains(&downstream) {
+        return 0.;
+    }
+    let contact = (1. - local.z * local.z).sqrt();
+    let distance = local.truncate().length();
+    let bow = ramp(0.23, 0.025, (distance - 1.07 * contact).abs());
+    let run = downstream.max(0.);
+    let phase = (run * radius.y - 3.5 * t) / radius.y.max(0.34);
+    let spread = (0.15 + 0.052 * (phase * 3.8).sin()) * run;
+    let trail = (x - contact - spread - 0.16 * (turbulence - 0.5)).abs();
+    let shoulders = ramp(-0.24, 0.4, downstream) * ramp(6.5, 0.3, run);
+    let crest = ramp(0.31 + 0.035 * run, 0.016, trail) * shoulders;
+    contact * bow.max(crest) * (0.22 + 0.78 * ramp(0.25, 0.69, turbulence))
+}
+
 fn water(p: Vec3, t: f32, c: Vec3, bounds: Bounds, terrain: &Terrain) -> Vec3 {
     let x = p.x - bounds.center().x;
     let y = p.y + t * 3.5;
     let stripe = field(x * 2.75 + 0.26 * (1.65 * y).sin(), y * 1.11);
-    let flicker = ramp(0.78, 0.92, stripe);
-    let rapid = (x - 2.8 * (p.y * 0.18).sin() - 0.64 * (p.y * 0.37).cos() + 0.46 * (y * 2.).sin()).abs();
-    let braid = (rapid - 0.56 - 0.31 * noise(x * 3.1, y * 1.8)).abs();
-    let mut foam = (0.73 * ramp(0.31, 0.02, braid) + 0.41 * ramp(1.14, 0.03, rapid))
-        * ramp(0.41, 0.8, stripe)
+    let flicker = ramp(0.80, 0.96, stripe);
+    let rapid = (x - 2.8 * (p.y * 0.18).sin() - 0.64 * (p.y * 0.37).cos() + 0.36 * (y * 1.4).sin()).abs();
+    let braid = (rapid - 0.38 - 0.44 * noise(x * 1.7, y * 0.74)).abs();
+    let mut foam = (0.64 * ramp(0.22, 0.02, braid) + 0.18 * ramp(0.87, 0.03, rapid))
+        * ramp(0.37, 0.77, stripe)
         * ramp(0.70, 0.54, (p.y - bounds.min.y) / bounds.size().y.max(0.001));
 
     for obstacle in &terrain.boulders {
-        let k = (obstacle.size().y * 0.5).max(0.001);
-        if p.z < obstacle.min.z - k || p.z > obstacle.max.z + k {
-            continue;
-        }
-        let a = obstacle.center().x;
-        let b = obstacle.center().y;
-        let d = b - p.y;
-        if d < -2. * k || d > 6. * k || (p.x - a).abs() > 3. * k {
-            continue;
-        }
-        let bend = (p.x - a).abs() / k;
-        let wake = (bend - 1.24 - 0.096 * d / k - 0.12 * (4. * d + 1.6 * t).sin()).abs();
-        let arc = (v(bend / 1.42, d / k, 0.).length() - 1.14).abs();
-        let dist = arc.min(wake + (d.min(0.) / k).abs());
-        let width = 0.18 + 0.64 * stripe;
-        foam += ramp(width, 0.03, dist) * ramp(6., 0.4, d / k) * ramp(0.22, 0.62, stripe);
+        foam = foam.max(wake(p, t, *obstacle, stripe));
     }
     for fall in &terrain.falls {
         let r = (fall.size().x * 0.5).max(0.001);
@@ -148,7 +180,7 @@ fn water(p: Vec3, t: f32, c: Vec3, bounds: Bounds, terrain: &Terrain) -> Vec3 {
         foam += ramp(1.5, 0., p.distance(impact) / r) * ramp(0.25, 0.65, stripe);
     }
     let caustic = 0.34 * noise(x * 3.1, y * 1.2) + 0.66 * stripe;
-    let colour = c * v(0.45, 1.07, 1.16) + v(0.0, 0.042, 0.052) * caustic + v(0.73, 1.25, 1.39) * flicker;
+    let colour = c * v(0.30, 1.04, 1.12) + v(0.0, 0.046, 0.056) * caustic + v(0.56, 1.12, 1.24) * flicker;
     colour.lerp(v(1.13, 1.55, 1.72), foam.clamp(0., 1.))
 }
 fn surface(m: Procedural, p: Vec3, t: f32, c: Vec3, scale: f32, bounds: Bounds, terrain: &Terrain) -> Vec3 {
@@ -223,8 +255,8 @@ fn mist(eye: Vec3, ray: Vec3, depth: f32, t: f32, fall: Bounds) -> f32 {
     // Clip the ray to the splash volume and the first opaque surface. Samples
     // drift upwards through the volume while the falling sheet travels down.
     let width = fall.size().x.max(0.02);
-    let axes = v(0.56, 1.11, 1.46) / width;
-    let origin = v(fall.center().x, fall.min.y - 0.18 * width, fall.min.z + 0.23 * width);
+    let axes = v(0.54, 0.97, 1.37) / width;
+    let origin = v(fall.center().x, fall.min.y - 0.27 * width, fall.min.z + 0.24 * width);
     let o = (eye - origin) * axes;
     let d = ray * axes;
     let a = d.length_squared();
@@ -250,7 +282,7 @@ fn mist(eye: Vec3, ray: Vec3, depth: f32, t: f32, fall: Bounds) -> f32 {
         let edge = q.length_squared() + (0.5 - billow) * 0.66 + (0.5 - curls) * 0.17;
         density += ramp(0.89, 0.04, edge) * (0.074 + billow);
     }
-    1. - (-2.22 * density * step * ray.length() / width).exp()
+    1. - (-2.68 * density * step * ray.length() / width).exp()
 }
 
 fn shelter(point: Vec3, arch: Bounds) -> f32 {
@@ -352,10 +384,8 @@ fn smear(
 
 /// Work in linear light after reconstruction, before depth of field, compositing
 /// and display conversion. Depth, face, object and coverage are left intact.
-pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, meshes: &[(&Object, Arc<Prepared>, Mat4)]) {
-    let terrain = Terrain::gather(scene, meshes);
-    let timeline = scene.animation.timeline;
-    let time = (timeline.frame as f32 - 1.) / timeline.fps.max(0.001);
+pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, terrain: &Terrain) {
+    let time = terrain.time;
     let (width, height) = (canvas.width, canvas.height);
     if width == 0 || height == 0 {
         return;
@@ -385,7 +415,7 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, meshe
         } else {
             let p = origin + ray * depth;
             let footprint = if view.perspective { depth / focal } else { 1. / focal };
-            let mut color = shade(&terrain, id, p, ray, depth, footprint, time, v(red, green, blue));
+            let mut color = shade(terrain, id, p, ray, depth, footprint, time, v(red, green, blue));
             if x >= 3 && y >= 3 && x + 3 < w && y + 3 < h {
                 let mut contact = 0.;
                 for at in [index - 3, index + 3, index - 3 * w, index + 3 * w] {
@@ -400,9 +430,7 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, meshe
             }
             color
         };
-        for &fall in &terrain.falls {
-            c = c.lerp(v(0.72, 0.968, 1.18), mist(origin, ray, depth, time, fall).clamp(0., 0.92));
-        }
+        c = terrain.spray(origin, ray, depth, c);
         let luminance = c.dot(v(0.2126, 0.7152, 0.0722));
         let vignette = (1. - 0.052 * (ray.length_squared() - 1.)).max(0.81);
         c = (Vec3::splat(luminance).lerp(c, 1.018) * gain * v(1.045, 1.012, 0.998) - Vec3::splat(0.008)) * vignette;
@@ -424,6 +452,56 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, meshe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn landscape_reflection_stops_spray_at_the_first_hit() {
+        let origin = v(0., -10., 1.);
+        let fall = Bounds { min: v(-2., 0., 0.), max: v(2., 2., 9.) };
+        let plain = Terrain::default();
+        let wet = Terrain { falls: vec![fall], ..Terrain::default() };
+        let reflected = |terrain: &Terrain, distance| terrain.reflected(origin, Vec3::Y, Some((1, distance, Vec3::ZERO)), 0.07, Vec3::ZERO);
+        assert_eq!(reflected(&plain, 2.), reflected(&wet, 2.));
+        assert!(reflected(&wet, 14.).y > reflected(&plain, 14.).y);
+        let ray = v(0., -0.8, 0.6);
+        assert_eq!(wet.reflected(origin, ray, None, 0.07, Vec3::ZERO), sky(ray, 0.));
+        let environment = Terrain { environment: true, ..wet };
+        assert_eq!(environment.reflected(origin, ray, None, 0.07, Vec3::X), Vec3::X);
+    }
+
+    #[test]
+    fn landscape_reflection_tracks_the_waterfall_material_and_time() {
+        let fall = Bounds { min: v(-2., 0., 0.), max: v(2., 2., 9.) };
+        let render = |time| {
+            let mut terrain = Terrain { time, ..Terrain::default() };
+            terrain.surfaces.insert(3, (Waterfall, fall));
+            let origin = v(0., -5., 6.);
+            let mut samples = Vec::new();
+            for i in -12..=12 {
+                let ray = v(i as f32 * 0.028, 1., 0.).normalize();
+                let distance = 5. / ray.y;
+                let hit = Some((3, distance, Vec3::Y));
+                let color = terrain.reflected(origin, ray, hit, 0.05, Vec3::ZERO);
+                assert_eq!(color, shade(&terrain, 3, origin + ray * distance, ray, distance, 0., time, Vec3::Y));
+                samples.push(color);
+            }
+            samples
+        };
+        let first = render(0.);
+        assert_ne!(first, render(0.4));
+        assert_eq!(first, render(0.));
+    }
+
+    #[test]
+    fn wake_follows_the_waterline_and_trails_downstream() {
+        let rock = Bounds { min: v(-3., -1., -0.5), max: v(3., 1., 0.5) };
+        let foam = |x, y, z| wake(v(x, y, z), 0., rock, 0.5);
+        assert!(foam(3.21, 0., 0.) > 0.35);
+        assert_eq!(foam(3.21, 0., 0.), foam(-3.21, 0., 0.));
+        assert!(foam(3.9, -2., 0.) > 0.);
+        assert_eq!(foam(3.9, 2., 0.), 0.);
+        assert_eq!(foam(3.21, 0., 0.6), 0.);
+        assert_eq!(foam(3.21, 0., -0.6), 0.);
+    }
 
     #[test]
     fn shutter_preserves_depth_edges_but_blurs_the_same_surface() {

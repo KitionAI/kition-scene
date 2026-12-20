@@ -654,7 +654,8 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     if let Some(environment) = &lights.environment {
         fill_environment(&mut canvas, &projector, environment);
     }
-    let mut reflections = local::Reflections::build(scene, &meshes, cache, &projector, samples, bounce_distance);
+    let terrain = scene.render.landscape.then(|| Arc::new(landscape::Terrain::gather(scene, &meshes)));
+    let mut reflections = local::Reflections::build(scene, &meshes, cache, &projector, samples, bounce_distance, terrain.clone());
     let mut terms = Terms::default();
     let mut layers = layers::Layers::new(canvas.color.len());
     loop {
@@ -711,8 +712,8 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
         return Ok(downsample(canvas, samples, display, 0.));
     }
     let mut image = downsample(canvas, samples, None, size);
-    if scene.render.landscape {
-        landscape::finish(scene, &mut image, &view.fit(width, height, width, height), &meshes);
+    if let Some(terrain) = terrain.as_deref() {
+        landscape::finish(scene, &mut image, &view.fit(width, height, width, height), terrain);
     }
     if let Some(lens) = lens {
         lens.apply(&mut image);

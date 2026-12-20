@@ -15,6 +15,7 @@ pub(super) struct Terrain {
     environment: bool,
     surfaces: HashMap<Id, (Procedural, Bounds)>,
     boulders: Vec<Bounds>,
+    sheets: HashMap<Id, Sheet>,
     falls: Vec<Bounds>,
     arches: Vec<Bounds>,
 }
@@ -37,7 +38,13 @@ impl Terrain {
             terrain.surfaces.insert(object.id, (paint, bounds));
             match paint {
                 Boulder if terrain.boulders.len() < 32 => terrain.boulders.push(bounds),
-                Waterfall if terrain.falls.len() < 8 => terrain.falls.push(bounds),
+                Waterfall => {
+                    let sheet = Sheet::measure(&prepared.mesh.positions, *world, bounds);
+                    terrain.sheets.insert(object.id, sheet);
+                    if terrain.falls.len() < 8 {
+                        terrain.falls.push(sheet.impact(bounds));
+                    }
+                }
                 Arch if terrain.arches.len() < 8 => terrain.arches.push(bounds),
                 _ => {}
             }
@@ -126,9 +133,59 @@ fn sky(ray: Vec3, time: f32) -> Vec3 {
     let cloud = v(0.19, 0.33, 0.59).lerp(v(0.86, 0.93, 1.08), light);
     clear.lerp(cloud, density)
 }
-fn rush(p: Vec3, t: f32, c: Vec3, bounds: Bounds) -> Vec3 {
+// Across a falling sheet, follow each streamline at a fixed fraction of
+// its width. The two end sections are measured after posing the mesh.
+// Store only the four numbers needed per pixel, plus the impact ordinate.
+#[derive(Clone, Copy)]
+struct Sheet {
+    top: f32,
+    bottom: f32,
+    top_width: f32,
+    bottom_width: f32,
+    landing: f32,
+}
+
+impl Sheet {
+    fn measure(positions: &[Vec3], world: Mat4, bounds: Bounds) -> Self {
+        let mut crest = Bounds::EMPTY;
+        let mut toe = Bounds::EMPTY;
+        // The lip may be slightly uneven. Keep the sampling bands narrow
+        // enough to distinguish the foot from an overhanging shelf.
+        let band = bounds.size().z * 0.015;
+        for &point in positions {
+            let p = world.transform_point3(point);
+            if !p.is_finite() {
+                continue;
+            }
+            if p.z >= bounds.max.z - band {
+                crest = crest.with(p);
+            }
+            if p.z <= bounds.min.z + band {
+                toe = toe.with(p);
+            }
+        }
+        let wide = |section: Bounds| if section.size().x > 0.001 { section } else { bounds };
+        let crest = wide(crest);
+        let toe = wide(toe);
+        Self { top: crest.center().x, bottom: toe.center().x, top_width: crest.size().x, bottom_width: toe.size().x, landing: toe.min.y }
+    }
+
+    fn lane(self, x: f32, fraction: f32) -> f32 {
+        let centre = self.top + fraction * (self.bottom - self.top);
+        let width = self.top_width + fraction * (self.bottom_width - self.top_width);
+        (x - centre) * (self.top_width / width.max(0.001))
+    }
+
+    fn impact(self, bounds: Bounds) -> Bounds {
+        let half = self.bottom_width * 0.5;
+        Bounds { min: v(self.bottom - half, self.landing, bounds.min.z), max: v(self.bottom + half, self.landing, bounds.max.z) }
+    }
+}
+
+fn rush(p: Vec3, t: f32, c: Vec3, bounds: Bounds, sheet: Option<&Sheet>) -> Vec3 {
     let drop = (bounds.max.z - p.z).max(0.);
-    let x = (p.x - bounds.center().x) / (1. + 0.12 * (drop / bounds.size().z.max(0.001)).min(1.));
+    let fraction = (drop / bounds.size().z.max(0.001)).min(1.);
+    let x = sheet.map_or(p.x - bounds.center().x, |s| s.lane(p.x, fraction));
     // Time of fall from the crest, under constant acceleration.
     let age = (drop / 4.905).sqrt();
     let u = age - t;
@@ -185,7 +242,8 @@ fn water(p: Vec3, t: f32, c: Vec3, bounds: Bounds, terrain: &Terrain) -> Vec3 {
     let colour = c * v(0.30, 1.04, 1.12) + v(0.0, 0.046, 0.056) * caustic + v(0.56, 1.12, 1.24) * flicker;
     colour.lerp(v(1.13, 1.55, 1.72), foam.clamp(0., 1.))
 }
-fn surface(m: Procedural, p: Vec3, t: f32, c: Vec3, scale: f32, bounds: Bounds, terrain: &Terrain) -> Vec3 {
+fn surface(id: Id, p: Vec3, t: f32, c: Vec3, scale: f32, material: (Procedural, Bounds), terrain: &Terrain) -> Vec3 {
+    let (m, bounds) = material;
     let x = p.x + 0.63 * p.y;
     let y = p.z + 0.42 * p.y - 0.29 * p.x;
     let close = ramp(0.22, 0.008, scale);
@@ -237,7 +295,7 @@ fn surface(m: Procedural, p: Vec3, t: f32, c: Vec3, scale: f32, bounds: Bounds, 
                 green
             }
         }
-        Waterfall => rush(p, t, c, bounds),
+        Waterfall => rush(p, t, c, bounds, terrain.sheets.get(&id)),
         River => water(p, t, c, bounds, terrain),
         Lake => c * v(0.7, 1.23, 1.31) + v(0.005, 0.06, 0.07),
         Mountain => {
@@ -264,8 +322,12 @@ fn mist(eye: Vec3, ray: Vec3, depth: f32, t: f32, fall: Bounds) -> f32 {
     // drift upwards through the volume while the falling sheet travels down.
     let width = fall.size().x.max(0.02);
     let reach = splash_reach(fall);
-    let axes = v(0.54 / width, 0.97 / reach, 1.37 / reach);
-    let origin = v(fall.center().x, fall.min.y - 0.27 * reach, fall.min.z + 0.24 * reach);
+    // Droplets rebound with only a fraction of the falling water's
+    // speed. Expanding a wide fan should spread the mist across the
+    // basin without filling the air all the way back up to the lip.
+    let rise = reach.min(1. + 0.32 * fall.size().z);
+    let axes = v(0.54 / width, 0.97 / reach, 1.37 / rise);
+    let origin = v(fall.center().x, fall.min.y - 0.27 * reach, fall.min.z + 0.24 * rise);
     let o = (eye - origin) * axes;
     let d = ray * axes;
     let a = d.length_squared();
@@ -302,7 +364,7 @@ fn shelter(point: Vec3, arch: Bounds) -> f32 {
 
 fn shade(terrain: &Terrain, id: Id, p: Vec3, ray: Vec3, depth: f32, scale: f32, time: f32, color: Vec3) -> Vec3 {
     let (paint, bounds) = terrain.surfaces.get(&id).copied().unwrap_or((Plain, Bounds::EMPTY));
-    let mut c = surface(paint, p, time, color, scale, bounds, terrain);
+    let mut c = surface(id, p, time, color, scale, (paint, bounds), terrain);
     let distance = ray.length() * depth;
     if paint == Mountain {
         let cloud = field(p.x * 0.034 + p.y * 0.017, p.z * 0.18);
@@ -461,6 +523,42 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, terra
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waterfall_profile_tracks_world_space_lanes_and_landing() {
+        // The water shifts to the right, with half the width at the bottom.
+        let at = Mat4::from_translation(v(19., -11., 13.));
+        let positions = [v(-4., 2., 10.), v(4., 2., 10.), v(0., -4., 4.), v(1., 0., 0.), v(5., 0., 0.)];
+        let bounds = positions.iter().fold(Bounds::EMPTY, |b, &p| b.with(at.transform_point3(p)));
+        let profile = Sheet::measure(&positions, at, bounds);
+        let foot = profile.impact(bounds);
+        assert_eq!(foot.min, v(20., -11., 13.));
+        assert_eq!(foot.max, v(24., -11., 23.));
+        for (drop, x) in [(0., 2.), (0.5, 3.), (1., 4.)] {
+            assert!((profile.lane(19. + x, drop) - 2.).abs() < 1e-5);
+        }
+        // Fanning water carries the same two streaks away from each other.
+        let fan = Sheet::measure(
+            &[v(-1., 0., 5.), v(1., 0., 5.), v(-3., -2., 0.), v(3., -2., 0.)],
+            Mat4::IDENTITY,
+            Bounds { min: v(-3., -2., 0.), max: v(3., 0., 5.) },
+        );
+        for side in [-1., 1.] {
+            assert_eq!(fan.lane(side * 1.5, 1.), fan.lane(side * 0.5, 0.));
+        }
+    }
+
+    #[test]
+    fn waterfall_profile_keeps_the_air_above_the_spray_clear() {
+        let fall = Bounds { min: v(-20., 0., 0.), max: v(20., 2., 20.) };
+        let sample = |height| mist(v(0., -60., height), Vec3::Y, 100., 1.25, fall);
+        assert!(sample(1.) > 0.);
+        assert_eq!(sample(14.), 0.);
+        // A single point at the crest does not collapse the whole stream.
+        let profile = Sheet::measure(&[v(0., 1., 20.), v(-20., 0., 0.), v(20., 0., 0.)], Mat4::IDENTITY, fall);
+        assert_eq!(profile.lane(3., 0.), 3.);
+        assert_eq!(profile.lane(3., 1.), 3.);
+    }
 
     #[test]
     fn a_wide_shallow_cascade_has_a_low_bank_of_spray() {

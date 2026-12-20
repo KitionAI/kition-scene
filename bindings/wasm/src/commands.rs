@@ -81,6 +81,26 @@ fn with_placement(mut fields: Vec<(&'static str, Value)>) -> Value {
     s::of(fields)
 }
 
+/// Keep the units in the source the SDK reads too. A filter's scale is a ratio
+/// even when the distances used to describe it are expressed in pixels.
+fn render_settings_schema() -> Value {
+    static SETTINGS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    SETTINGS
+        .get_or_init(|| {
+            let mut params: Value = serde_json::from_str(include_str!("param_types.json")).unwrap_or_default();
+            let mut settings = params.get_mut("render.set").map(Value::take).unwrap_or_default();
+            for (key, names) in
+                [("view", kition_scene_model::color::ViewTransform::NAMES.as_slice()), ("look", kition_scene_model::color::Look::NAMES.as_slice())]
+            {
+                if let Some(field) = settings.get_mut(key).and_then(Value::as_object_mut) {
+                    field.insert("enum".to_owned(), json!(names));
+                }
+            }
+            settings
+        })
+        .clone()
+}
+
 /// A material's members, as material.set changes them and material.new takes them.
 fn material_fields() -> Vec<(&'static str, Value)> {
     vec![
@@ -603,36 +623,7 @@ static SPECS: &[Spec] = &[
             ),
         ])
     }),
-    spec("render.set", "Render Settings", &["Render"], None, true, Needs::Always, || {
-        s::of(vec![
-            ("width", s::integer_quantity("Pixels", "px")),
-            ("height", s::integer_quantity("Pixels", "px")),
-            ("landscape", s::boolean("Use the procedural sky, atmosphere and material detail in fast camera renders")),
-            ("filterScale", s::quantity("Fast camera filter radius divided by output pixel pitch, 0 to 4. Zero uses the box average", "ratio")),
-            ("motionBlur", s::boolean("Blur camera movement in fast landscape renders and moving geometry in path-traced renders")),
-            ("shutter", s::quantity("How long the shutter is open, in frames (0.5)", "frame")),
-            ("shutterPosition", s::choice("Where the shutter opens around the frame (center)", &["center", "start", "end"])),
-            (
-                "view",
-                s::choice(
-                    "Colour management's view transform (standard): standard clips at white, agx and khronosPbrNeutral roll highlights off",
-                    &kition_scene_model::color::ViewTransform::NAMES,
-                ),
-            ),
-            ("look", s::choice("A grade after the view transform (none)", &kition_scene_model::color::Look::NAMES)),
-            ("ao", s::boolean("Ambient occlusion in fast renders: creases and covered places get less of the world's light (on)")),
-            (
-                "aoDistance",
-                json!({ "oneOf": [{ "type": "number" }, { "type": "null" }], "description": "How far around a point surfaces occlude it, in metres (up to 1000); null works it out from the scene's size (6 % of its diagonal, 0.05 to 2 m)" }),
-            ),
-            ("aoStrength", s::number("How much of the occlusion shows, 0 to 4 (1)")),
-            ("exposure", s::number("Stops of exposure before the view transform, -32 to 32 (0)")),
-            ("freestyle", s::boolean("Freestyle: draw lines over path-traced renders at silhouettes, borders and creases (off)")),
-            ("lineThickness", s::quantity("Freestyle lines' width in pixels at the render size, 0 to 64 (1)", "px")),
-            ("lineColor", s::color("Freestyle lines' colour (black)")),
-            ("creaseAngle", s::quantity("Folds with a dihedral angle below this many degrees are creases and get a line, 0 to 180 (134.43)", "deg")),
-        ])
-    }),
+    spec("render.set", "Render Settings", &["Render"], None, true, Needs::Always, render_settings_schema),
     spec("render.image", "Render Image", &["Render"], Some("F12"), false, Needs::Camera, || {
         s::of(vec![
             ("samples", s::integer("Samples per pixel side, 1 to 4 (2)")),
@@ -3439,6 +3430,16 @@ mod tests {
         }
         assert_eq!(base64(b"Man"), "TWFu");
         assert_eq!(base64(b"Ma"), "TWE=");
+    }
+
+    #[test]
+    fn render_settings_keep_units_and_view_options() {
+        let schema = render_settings_schema();
+        assert_eq!(schema["filterScale"]["unit"], "ratio");
+        assert_eq!(schema["width"]["unit"], "px");
+        assert_eq!(schema["landscape"]["type"], "boolean");
+        assert_eq!(schema["look"]["enum"], json!(kition_scene_model::color::Look::NAMES));
+        assert_eq!(schema["view"]["enum"], json!(kition_scene_model::color::ViewTransform::NAMES));
     }
 
     #[test]

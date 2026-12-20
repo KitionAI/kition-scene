@@ -27,6 +27,7 @@
         "set.world.rotation": { "direct": true },
         "set.render.width": { "direct": true },
         "set.render.height": { "direct": true },
+        "set.render.landscape": { "direct": true },
         "set.render.filterScale": { "direct": true },
         "set.render.compositing": { "direct": true },
         "set.render.sequencer": { "direct": true },
@@ -362,6 +363,7 @@
     "Material": {
       "batchOps": {
         "set.name": { "direct": true },
+        "set.data.procedural": { "direct": true },
         "set.data.metallic": { "direct": true },
         "set.data.roughness": { "direct": true },
         "set.data.transmission": { "direct": true },
@@ -1587,6 +1589,7 @@
     },
     "RenderSettings": {
       "members": {
+        "landscape": { "kind": "boolean", "default": false, "description": "Fast camera landscape lighting, animated sky and procedural surfaces." },
         "filterScale": { "kind": "number", "unit": "ratio", "minimum": 0, "maximum": 4, "default": 0, "description": "Fast camera filter radius divided by output pixel pitch. Zero keeps the box average." },
         "width": { "minimum": 1, "maximum": 8192, "multipleOf": 1, "kind": "integer", "unit": "px" },
         "height": { "minimum": 1, "maximum": 8192, "multipleOf": 1, "kind": "integer", "unit": "px" },
@@ -1688,6 +1691,7 @@
         "normalStrength": { "minimum": -10, "maximum": 10, "kind": "number", "default": 1, "description": "How strongly the normal map bends the surface." },
         "transmission": { "minimum": 0, "maximum": 1, "kind": "number", "unit": "ratio", "default": 0, "description": "How much light passes through the surface." },
         "ior": { "minimum": 1, "maximum": 10, "kind": "number", "default": 1.5, "description": "The index of refraction." },
+        "procedural": { "values": ["none", "rock", "masonry", "tiles", "cloth", "grass", "foliage", "flowers", "mountain", "waterfall", "river", "lake", "boulder", "arch"], "default": "none", "description": "Surface detail and interactions in fast landscape renders." },
         "alphaMode": { "values": ["opaque", "clip", "blend"], "default": "opaque", "description": "How the base colour's alpha is used." },
         "alphaCutoff": { "minimum": 0, "maximum": 1, "kind": "number", "unit": "ratio", "default": 0.5, "description": "With `clip`, the alpha below which the surface is not there." },
         "shader": {

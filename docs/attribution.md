@@ -1,6 +1,7 @@
 # Attribution
 
 The Scene kit is Kition's own code (Apache-2.0, [LICENSE](../LICENSE)).
+The fast camera adapts procedural shading from Rivergate under its MIT licence ([NOTICE](../NOTICE)).
 The engine links these libraries; every one is shipped inside the kit's WebAssembly module and the
 headless `kition-scene` executable.
 

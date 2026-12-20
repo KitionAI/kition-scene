@@ -940,7 +940,7 @@ function ModifiersSection({ object, info }: { object: SceneObject; info: SceneIn
 async function singleUserSteps(material: SceneMaterial, object: number, info: SceneInfo, doc: { invoke: <T>(name: string, ...args: unknown[]) => Promise<T> } | null) {
   const name = uniqueName(material.name, info.materials.map((item) => item.name))
   const settings: Record<string, unknown> = {}
-  for (const key of ['emission', 'emissionStrength', 'normalStrength', 'transmission', 'ior', 'alphaMode', 'alphaCutoff', 'shader'] as const) {
+  for (const key of ['emission', 'emissionStrength', 'normalStrength', 'procedural', 'transmission', 'ior', 'alphaMode', 'alphaCutoff', 'shader'] as const) {
     const value = (material as Record<string, unknown>)[key]
     if (value !== undefined && value !== null) settings[key] = value
   }
@@ -1046,6 +1046,34 @@ function MaterialSection({ object, info }: { object: SceneObject; info: SceneInf
           <Row label={t('emissionImage')}>
             <TextureSlot material={material} info={info} slot="emission" label={t('emissionImage')} />
           </Row>
+          {info.render.landscape ? (
+            <Row label={t('procedural')}>
+              <Choice
+                label={t('procedural')}
+                quiet
+                value={material.procedural ?? 'none'}
+                disabled={readOnly}
+                choices={[
+                  ['none', t('surface_none')],
+                  ['rock', t('surface_rock')],
+                  ['masonry', t('surface_masonry')],
+                  ['tiles', t('surface_tiles')],
+                  ['cloth', t('surface_cloth')],
+                  ['grass', t('surface_grass')],
+                  ['foliage', t('surface_foliage')],
+                  ['flowers', t('surface_flowers')],
+                  ['mountain', t('surface_mountain')],
+                  ['waterfall', t('surface_waterfall')],
+                  ['river', t('surface_river')],
+                  ['lake', t('surface_lake')],
+                  ['boulder', t('surface_boulder')],
+                  ['arch', t('surface_arch')],
+                ]}
+                testId="scene-procedural"
+                onChange={(procedural) => run('material.set', { material: material.id, procedural })}
+              />
+            </Row>
+          ) : null}
           <Row label={t('shaderNodes')}>
             <Choice
               label={t('shaderNodes')}
@@ -1314,6 +1342,9 @@ function SceneSection({ info }: { info: SceneInfo }) {
           onChange={(look) => run('render.set', { look })}
         />
       </Row>
+      <Row label={t('landscape')}>
+        <Checkbox label={t('landscapeOn')} checked={info.render.landscape} disabled={readOnly} onChange={(landscape) => run('render.set', { landscape })} testId="scene-landscape" />
+      </Row>
       <Row label={t('cameraFilterSize')}>
         <NumberInput label={t('cameraFilterSize')} value={info.render.filterScale} min={0} max={4} step={0.1} unit="px" defaultValue={0} onCommit={(filterScale) => run('render.set', { filterScale })} testId="scene-filter-size" />
       </Row>
@@ -1321,7 +1352,7 @@ function SceneSection({ info }: { info: SceneInfo }) {
         <NumberInput label={t('exposure')} defaultValue={described('render.set', 'exposure')} value={info.render.exposure} min={-32} max={32} step={0.1} onCommit={(exposure) => run('render.set', { exposure })} testId="scene-exposure" />
       </Row>
       <Row label={t('motionBlur')}>
-        <Checkbox label={t('motionBlurOn')} checked={info.render.motionBlur} disabled={readOnly} onChange={(motionBlur) => run('render.set', { motionBlur })} testId="scene-motion-blur" />
+        <Checkbox label={t(info.render.landscape ? 'cameraBlur' : 'motionBlurOn')} checked={info.render.motionBlur} disabled={readOnly} onChange={(motionBlur) => run('render.set', { motionBlur })} testId="scene-motion-blur" />
       </Row>
       {info.render.motionBlur ? (
         <div className="scene-track">

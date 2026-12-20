@@ -4,6 +4,8 @@ Licensed under the Apache License, Version 2.0 (LICENSE).
 
 Third-party material
 
+- Procedural landscape shading (crates/render/raster/src/landscape.rs), adapted from
+  Rivergate, Copyright (c) 2026 Rivergate contributors, MIT License.
 - Inter (crates/engine/model/fonts/inter/Inter-Variable.ttf): Copyright 2020 The Inter Project
   Authors, SIL Open Font License 1.1 (text below).
 - Minimal AgX Implementation (https://iolite-engine.com/blog_posts/minimal_agx_implementation; in
@@ -12,11 +14,12 @@ Third-party material
 - Khronos PBR Neutral tone mapper (https://github.com/KhronosGroup/ToneMapping; in
   crates/engine/model/src/color.rs): Apache License 2.0.
 
-MIT License (Minimal AgX Implementation)
+MIT License (Minimal AgX Implementation and Rivergate)
 
 MIT License
 
 Copyright (c) 2024 Missing Deadlines (Benjamin Wrensch)
+Copyright (c) 2026 Rivergate contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

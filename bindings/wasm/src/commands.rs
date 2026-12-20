@@ -84,6 +84,7 @@ fn with_placement(mut fields: Vec<(&'static str, Value)>) -> Value {
 /// A material's members, as material.set changes them and material.new takes them.
 fn material_fields() -> Vec<(&'static str, Value)> {
     vec![
+        ("procedural", s::choice("Surface in fast camera renders when landscape is on", &kition_scene_model::scene::Procedural::NAMES)),
         ("baseColor", s::color("Base colour")),
         ("metallic", s::quantity("0 to 1", "ratio")),
         ("roughness", s::quantity("0 to 1", "ratio")),
@@ -606,8 +607,9 @@ static SPECS: &[Spec] = &[
         s::of(vec![
             ("width", s::integer_quantity("Pixels", "px")),
             ("height", s::integer_quantity("Pixels", "px")),
+            ("landscape", s::boolean("Use the procedural sky, atmosphere and material detail in fast camera renders")),
             ("filterScale", s::quantity("Fast camera filter radius divided by output pixel pitch, 0 to 4. Zero uses the box average", "ratio")),
-            ("motionBlur", s::boolean("Blur what moves while the shutter is open, in path-traced renders")),
+            ("motionBlur", s::boolean("Blur camera movement in fast landscape renders and moving geometry in path-traced renders")),
             ("shutter", s::quantity("How long the shutter is open, in frames (0.5)", "frame")),
             ("shutterPosition", s::choice("Where the shutter opens around the frame (center)", &["center", "start", "end"])),
             (
@@ -2083,6 +2085,9 @@ fn set_material(scene: &mut Scene, id: Id, params: &Value) -> Result<(), String>
     let normal_strength = params::number(params, "normalStrength")?;
     let transmission = params::number(params, "transmission")?;
     let ior = params::number(params, "ior")?;
+    let procedural = params::string(params, "procedural")?
+        .map(|value| serde_json::from_value::<kition_scene_model::scene::Procedural>(json!(value)).map_err(|_| bad("unknown procedural surface")))
+        .transpose()?;
     let alpha_mode = match params::string(params, "alphaMode")? {
         None => None,
         Some("opaque") => Some(kition_scene_model::AlphaMode::Opaque),
@@ -2097,6 +2102,9 @@ fn set_material(scene: &mut Scene, id: Id, params: &Value) -> Result<(), String>
     };
     let taken = name.as_ref().is_some_and(|name| scene.materials.iter().any(|material| &material.name == name && material.id != id));
     let material = scene.material_mut(id).map_err(|error| error.to_string())?;
+    if let Some(effect) = procedural {
+        material.procedural = effect;
+    }
     if let Some(normal_strength) = normal_strength {
         material.normal_strength = normal_strength.clamp(-10.0, 10.0);
     }
@@ -3169,6 +3177,9 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             Ok(json!({ "world": true }))
         }
         "render.set" => {
+            if let Some(on) = params::boolean(params, "landscape")? {
+                doc.scene.render.landscape = on;
+            }
             if let Some(size) = params::number(params, "filterScale")? {
                 if !(0.0..=4.).contains(&size) {
                     return Err(bad("filterScale must be between 0 and 4"));

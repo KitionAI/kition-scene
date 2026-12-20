@@ -601,10 +601,41 @@ impl Object {
     }
 }
 
+/// World-space surface detail for the fast camera's landscape treatment.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Procedural {
+    #[default]
+    None,
+    Rock,
+    Masonry,
+    Tiles,
+    Cloth,
+    Grass,
+    Foliage,
+    Flowers,
+    Mountain,
+    Waterfall,
+    River,
+    Lake,
+    Boulder,
+    Arch,
+}
+
+impl Procedural {
+    fn is_none(&self) -> bool {
+        *self == Self::None
+    }
+    pub const NAMES: [&'static str; 14] =
+        ["none", "rock", "masonry", "tiles", "cloth", "grass", "foliage", "flowers", "mountain", "waterfall", "river", "lake", "boulder", "arch"];
+}
+
 /// A surface material (the metallic-roughness model glTF uses).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Material {
+    #[serde(default, skip_serializing_if = "Procedural::is_none")]
+    pub procedural: Procedural,
     pub id: Id,
     pub name: String,
     /// Linear RGBA, stored as `kdm.Color` (`{"rgbFloat": [r, g, b], "alpha": a}`).
@@ -843,6 +874,7 @@ impl Material {
         Self {
             id,
             name: name.into(),
+            procedural: Procedural::None,
             base_color: [0.8, 0.8, 0.8, 1.0],
             metallic: 0.0,
             roughness: 0.5,
@@ -1073,6 +1105,9 @@ impl AmbientOcclusion {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RenderSettings {
+    /// Fast camera landscape lighting, sky and procedural surfaces.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub landscape: bool,
     pub width: u32,
     pub height: u32,
     /// Reconstruction radius in pixels for the fast camera. Zero keeps the box average.
@@ -1115,6 +1150,7 @@ impl Default for RenderSettings {
         Self {
             width: 1920,
             height: 1080,
+            landscape: false,
             filter_scale: 0.,
             compositor: None,
             compositing: true,

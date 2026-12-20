@@ -283,6 +283,7 @@ export type SceneMaterial = {
   emissionTexture?: string | null
   specularTexture?: string | null
   normalTexture?: string | null
+  procedural?: string
   normalStrength?: number
   transmission?: number
   ior?: number
@@ -335,6 +336,7 @@ export type SceneInfo = {
     ao: boolean
     aoDistance: number | null
     aoStrength: number
+    landscape: boolean
     filterScale: number
     /** Colour management: view transform, look, and exposure in stops. */
     view: 'standard' | 'agx' | 'khronosPbrNeutral'
@@ -523,6 +525,7 @@ export function describe(info: KitEngineInfo): SceneInfo {
       ao: raw.render?.ao !== false,
       aoDistance: typeof raw.render?.aoDistance === 'number' ? raw.render.aoDistance : null,
       aoStrength: Number(raw.render?.aoStrength ?? 1),
+      landscape: raw.render?.landscape === true,
       filterScale: Number(raw.render?.filterScale ?? 0),
       view: raw.render?.view === 'agx' || raw.render?.view === 'khronosPbrNeutral' ? raw.render.view : 'standard',
       look: ['punchy', 'greyscale', 'highContrast', 'lowContrast'].includes(raw.render?.look) ? raw.render.look : 'none',

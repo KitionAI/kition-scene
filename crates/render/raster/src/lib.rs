@@ -13,6 +13,7 @@ mod emitter;
 pub mod environment;
 mod filter;
 pub mod label;
+mod landscape;
 mod layers;
 mod local;
 pub mod peers;
@@ -706,10 +707,13 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     let display = (!hdr).then_some(&scene.render.color_management);
     let lens = dof::Lens::new(scene, &view);
     let size = scene.render.filter_scale;
-    if lens.is_none() && size <= 0.0 {
+    if !scene.render.landscape && lens.is_none() && size <= 0.0 {
         return Ok(downsample(canvas, samples, display, 0.));
     }
     let mut image = downsample(canvas, samples, None, size);
+    if scene.render.landscape {
+        landscape::finish(scene, &mut image, &view.fit(width, height, width, height), &meshes);
+    }
     if let Some(lens) = lens {
         lens.apply(&mut image);
     }

@@ -223,6 +223,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
             without_nulls(json!({
                 "id": material.id,
                 "name": material.name,
+                "procedural": material.procedural,
                 "baseColor": color(material.base_color),
                 "metallic": short(material.metallic),
                 "roughness": short(material.roughness),
@@ -285,6 +286,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
         "render": {
             "width": scene.render.width,
             "height": scene.render.height,
+            "landscape": scene.render.landscape,
             "filterScale": short(scene.render.filter_scale),
             "compositor": scene.render.compositor,
             "compositing": scene.render.compositing,

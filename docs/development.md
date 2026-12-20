@@ -165,3 +165,26 @@ A single export is limited to 120 seconds, 16,777,216 sampled pixels per frame, 
 sampled pixels in all, and 160 MiB compressed. Up to 128 cues can supply 64 MiB of base64
 and eight minutes of decoded sound in total. The mixer reads at most the first 120 seconds
 of each cue and encodes stereo AAC at 48 kHz.
+
+## Landscape in the fast camera
+
+Turn on **Landscape** in Render settings, then choose **Surface detail** for each
+material. Use the Render dialog's **Fast** option to preview the active camera.
+The same camera pass feeds PNGs, the compositor and MP4 frames. Modelling views
+and path tracing continue to show the underlying materials.
+
+The corresponding commands are `render.set` with `{"landscape":true}` and
+`material.set` with, for example, `{"material":"Stream","procedural":"river"}`.
+Switching landscape off retains the material choices. New scenes start with it off.
+
+- Rock, masonry, tiles, cloth, grass, foliage, flowers and mountain add detail in
+  world space. A material set to `none` retains its base shading under the same
+  sky and atmosphere. An environment image takes precedence over the sky.
+- Use separate meshes for a river, waterfall, boulder or arch. The flow runs
+  along negative Y, with Z up. The renderer derives spray, wakes and overhead
+  shade from the evaluated world bounds of the source meshes. For bounded
+  per-pixel work the first 8 waterfalls, 32 boulders and 8 arches in draw-list
+  order affect their surroundings. The other meshes still receive their surface detail.
+- Animation uses the scene frame rate. The shutter interval controls camera
+  motion blur and the camera's own depth of field controls focus. The effects
+  are procedural shading. Animate the geometry separately for waves or droplets.

@@ -1,0 +1,378 @@
+//! Animated, image-free detail in a fast camera render. All positions come
+//! from the camera and the evaluated mesh, independently of object names.
+use crate::{Canvas, NONE, Prepared, Projector, view};
+use Procedural::{Arch, Boulder, Cloth, Flowers, Foliage, Grass, Lake, Masonry, Mountain, None as Plain, River, Rock, Tiles, Waterfall};
+use glam::{Mat4, Vec3, vec3 as v};
+use kition_scene_model::{Bounds, Id, Object, Scene, scene::Procedural};
+use std::{collections::HashMap, sync::Arc};
+
+/// Small, bounded lists of effects which reach beyond their source mesh.
+/// A boulder disturbs the water, an arch shades its opening and a falling
+/// sheet scatters spray even when a different object is behind the mist.
+#[derive(Default)]
+struct Terrain {
+    surfaces: HashMap<Id, (Procedural, Bounds)>,
+    boulders: Vec<Bounds>,
+    falls: Vec<Bounds>,
+    arches: Vec<Bounds>,
+}
+
+impl Terrain {
+    fn gather(scene: &Scene, meshes: &[(&Object, Arc<Prepared>, Mat4)]) -> Self {
+        let mut terrain = Self::default();
+        let materials: HashMap<_, _> = scene.materials.iter().map(|m| (m.id, m.procedural)).collect();
+        for (object, prepared, world) in meshes {
+            let Some(&paint) = object.material.and_then(|id| materials.get(&id)) else { continue };
+            if paint == Plain {
+                continue;
+            }
+            let bounds = prepared.mesh.bounds(*world);
+            if bounds.is_empty() || !bounds.size().is_finite() {
+                continue;
+            }
+            terrain.surfaces.insert(object.id, (paint, bounds));
+            match paint {
+                Boulder if terrain.boulders.len() < 32 => terrain.boulders.push(bounds),
+                Waterfall if terrain.falls.len() < 8 => terrain.falls.push(bounds),
+                Arch if terrain.arches.len() < 8 => terrain.arches.push(bounds),
+                _ => {}
+            }
+        }
+        terrain
+    }
+}
+
+fn ramp(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+fn hash(x: u32, y: u32) -> f32 {
+    let mut n: u32 = x.wrapping_mul(1597334677) ^ y.wrapping_mul(3812015801);
+    n = (n ^ (n >> 16)).wrapping_mul(0x7feb352d);
+    n = (n ^ (n >> 15)).wrapping_mul(0x846ca68b);
+    (n >> 8) as f32 / 16777216.
+}
+fn noise(x: f32, y: f32) -> f32 {
+    let i = x.floor();
+    let j = y.floor();
+    let u = x - i;
+    let t = y - j;
+    let u = u * u * (3. - 2. * u);
+    let t = t * t * (3. - 2. * t);
+    let (i, j) = ((i as i32).wrapping_add(1000000) as u32, (j as i32).wrapping_add(1000000) as u32);
+    (hash(i, j) * (1. - u) + hash(i.wrapping_add(1), j) * u) * (1. - t)
+        + (hash(i, j.wrapping_add(1)) * (1. - u) + hash(i.wrapping_add(1), j.wrapping_add(1)) * u) * t
+}
+fn field(x: f32, y: f32) -> f32 {
+    0.55 * noise(x, y) + 0.26 * noise(-1.71 * y + 0.91 * x, 0.91 * y + 1.71 * x) + 0.13 * noise(4.67 * x, 4.67 * y) + 0.06 * noise(11. * x, 11. * y)
+}
+fn sky(ray: Vec3, time: f32) -> Vec3 {
+    let dir = ray.normalize();
+    let h = dir.z.max(0.035);
+    let mut c = v(0.33, 0.63, 1.12).lerp(v(0.003, 0.112, 0.51), ramp(-0.06, 0.32, h));
+    c = c.lerp(v(0.004, 0.042, 0.32), ramp(0.18, 0.78, h));
+    let x = dir.x * 1.54 / (h + 0.15) + time * 0.008 + 0.86;
+    let y = dir.y * 1.17 / (h + 0.15);
+    let base = field(x, y);
+    let profile = field(x * 3., y * 3.);
+    let vapor = 0.54 * base + 0.34 * profile + 0.12 * field(x * 14., y * 14.);
+    let density = ramp(0.603, 0.651, vapor) * ramp(0.045, 0.17, h) * ramp(0.82, 0.41, h);
+    let glow = ramp(0.50, 0.69, 0.56 * field(x + 0.17, y + 0.23) + 0.44 * profile);
+    let clouds = v(0.17, 0.36, 0.70).lerp(v(1.24, 1.31, 1.47), glow);
+    let haze = field(dir.x * 7. + time * 0.01, dir.z * 6.8 - dir.y * 2.19);
+    let detail = field(dir.x * 24. + dir.y * 7., dir.z * 27.);
+    let billow = haze * 0.65 + detail * 0.35 - ramp(0.13, 0.57, h) * 0.215;
+    let cumulus = ramp(0.506, 0.605, billow) * ramp(0.046, 0.14, h);
+    let sunlight = ramp(0.31, 0.65, detail + 0.15 * h);
+    c.lerp(clouds, density).lerp(v(0.23, 0.42, 0.73).lerp(v(1.28, 1.35, 1.47), sunlight), cumulus)
+}
+fn rush(p: Vec3, t: f32, c: Vec3, bounds: Bounds) -> Vec3 {
+    let drop = (bounds.max.z - p.z).max(0.);
+    let x = (p.x - bounds.center().x) / (1. + 0.12 * (drop / bounds.size().z.max(0.001)).min(1.));
+    // Time of fall from the crest, under constant acceleration.
+    let age = (drop / 4.905).sqrt();
+    let u = age - t;
+    let lane = x + 0.11 * (x * 1.74 + age * 4.).sin();
+    let foam = 0.39 * noise(lane * 1.38, u * 2.) + 0.18 * noise(lane * 4., u * 6.) + 0.43 * noise(lane * 0.95, 2.3);
+    let f = ramp(0.31, 0.72, foam + 0.043 * ramp(8., 0., drop));
+    let spray = ramp(0.57, 0.83, noise(17. * lane, u * 9.)) * 0.28;
+    let light = (0.58 + 0.34 * c.y).clamp(0.55, 1.1);
+    v(0.005, 0.081, 0.19).lerp(v(1.13, 1.71, 1.86), f * f + spray * f) * light + c * 0.125
+}
+fn water(p: Vec3, t: f32, c: Vec3, bounds: Bounds, terrain: &Terrain) -> Vec3 {
+    let x = p.x - bounds.center().x;
+    let y = p.y + t * 3.5;
+    let stripe = field(x * 2.75 + 0.26 * (1.65 * y).sin(), y * 1.11);
+    let flicker = ramp(0.78, 0.92, stripe);
+    let rapid = (x - 2.8 * (p.y * 0.18).sin() - 0.64 * (p.y * 0.37).cos() + 0.46 * (y * 2.).sin()).abs();
+    let braid = (rapid - 0.56 - 0.31 * noise(x * 3.1, y * 1.8)).abs();
+    let mut foam = (0.73 * ramp(0.31, 0.02, braid) + 0.41 * ramp(1.14, 0.03, rapid))
+        * ramp(0.41, 0.8, stripe)
+        * ramp(0.70, 0.54, (p.y - bounds.min.y) / bounds.size().y.max(0.001));
+
+    for obstacle in &terrain.boulders {
+        let k = (obstacle.size().y * 0.5).max(0.001);
+        if p.z < obstacle.min.z - k || p.z > obstacle.max.z + k {
+            continue;
+        }
+        let a = obstacle.center().x;
+        let b = obstacle.center().y;
+        let d = b - p.y;
+        if d < -2. * k || d > 6. * k || (p.x - a).abs() > 3. * k {
+            continue;
+        }
+        let bend = (p.x - a).abs() / k;
+        let wake = (bend - 1.24 - 0.096 * d / k - 0.12 * (4. * d + 1.6 * t).sin()).abs();
+        let arc = (v(bend / 1.42, d / k, 0.).length() - 1.14).abs();
+        let dist = arc.min(wake + (d.min(0.) / k).abs());
+        let width = 0.18 + 0.64 * stripe;
+        foam += ramp(width, 0.03, dist) * ramp(6., 0.4, d / k) * ramp(0.22, 0.62, stripe);
+    }
+    for fall in &terrain.falls {
+        let r = (fall.size().x * 0.5).max(0.001);
+        let impact = v(fall.center().x, fall.min.y, fall.min.z);
+        foam += ramp(1.5, 0., p.distance(impact) / r) * ramp(0.25, 0.65, stripe);
+    }
+    let caustic = 0.34 * noise(x * 3.1, y * 1.2) + 0.66 * stripe;
+    let colour = c * v(0.45, 1.07, 1.16) + v(0.0, 0.042, 0.052) * caustic + v(0.73, 1.25, 1.39) * flicker;
+    colour.lerp(v(1.13, 1.55, 1.72), foam.clamp(0., 1.))
+}
+fn surface(m: Procedural, p: Vec3, t: f32, c: Vec3, scale: f32, bounds: Bounds, terrain: &Terrain) -> Vec3 {
+    let x = p.x + 0.63 * p.y;
+    let y = p.z + 0.42 * p.y - 0.29 * p.x;
+    let close = ramp(0.22, 0.008, scale);
+    match m {
+        Rock | Boulder => {
+            let strata = field(x * 0.88 + p.z * 0.22, y * 0.28);
+            let f = field(x * 2.7, y * 2.);
+            let veins = ramp(0.028, 0.003, (strata - 0.47).abs()) * ramp(0.74, 0.39, f);
+            let green = ramp(0.64, 0.80, f) * ramp(0.75, 0.37, strata);
+            let a = c * v(1.02, 1., 1.03) * (0.27 + 1.08 * strata + 0.36 * f - 0.33 * veins) + v(0.014, 0.019, 0.046);
+            a.lerp(a * v(0.46, 0.97, 0.21), green * 0.85)
+        }
+        Masonry | Arch => {
+            let fleck = field(x * 2.4, y * 2.4);
+            let pore = noise(x * 20., y * 20.);
+            let course = (p.z + (0.03 * fleck)) / 0.78;
+            let joint = ramp(0.027, 0.002, (course - course.round()).abs());
+            let span = (x + course.floor() * 0.7) * 0.664;
+            let edge = ramp(0.024, 0.002, (span - span.round()).abs());
+            let seams = (edge + joint).min(1.);
+            let stain = noise(x * 0.72, p.z * 0.42);
+            let tone = (0.89 + 0.23 * (fleck - 0.5) + 0.13 * (pore - 0.5) * close - 0.15 * stain - 0.34 * seams * close) * v(1., 0.985, 0.96);
+            let moss = ramp(0.48, 0.81, fleck + seams * 0.19) * ramp(0.51, 0.82, stain);
+            (c * tone + v(0.011, 0.019, 0.039)) * v(1. - 0.72 * moss, 1. - 0.38 * moss, 1. - 0.87 * moss)
+        }
+        Tiles => {
+            let band = (p.z * 3.65).fract();
+            c * (0.68 + 0.57 * band + 0.18 * noise(x * 9., p.z * 7.)) + v(0.006, 0.013, 0.039)
+        }
+        Cloth => c * v(1.26, 0.8, 0.83),
+        Grass | Foliage | Flowers => {
+            let l = field(x * 0.98, y * 0.82);
+            let fleck = noise(x * 8.9, 7.4 * y);
+            let deep = noise(x * 0.44, y * 0.65);
+            let highlights = ramp(0.66, 0.92, 0.7 * fleck + 0.3 * l);
+            let shadow = ramp(0.52, 0.23, deep);
+            let a = if m == Flowers { v(1.12, 0.85, 1.18) } else { v(0.73, 0.94, 0.65) };
+            let green = c * a * (0.365 + 0.94 * l + (0.34 * fleck - 0.17) * (0.29 + 0.71 * close) + 0.25 * highlights - 0.24 * shadow)
+                + v(0.008, 0.022, 0.015) * (0.4 + shadow);
+            if m == Grass {
+                let blades = field(p.x * 21. - p.z * 12., p.y * 8. + p.z * 3.);
+                green * (1. + 0.77 * (blades - 0.5) * ramp(0.025, 0.004, scale))
+            } else {
+                green
+            }
+        }
+        Waterfall => rush(p, t, c, bounds),
+        River => water(p, t, c, bounds, terrain),
+        Lake => c * v(0.7, 1.23, 1.31) + v(0.005, 0.06, 0.07),
+        Mountain => {
+            let seam = field(x * 0.17 + p.z * 0.065, y * 0.092);
+            let crag = noise(x * 0.6, y * 0.45);
+            let snow = ramp(102., 128., p.z + (seam - 0.5) * 56. + 13. * crag);
+            let light = (0.25 + c.y + 0.62 * seam).min(1.32);
+            let stone = v(0.05, 0.145, 0.32) * (0.41 + 0.93 * seam);
+            let slope = v(0.037, 0.175, 0.09) * (0.53 + crag + 0.35 * seam);
+            slope.lerp(stone, ramp(20., 57., p.z + seam * 13.)).lerp(v(0.64, 0.8, 1.03), snow) * light
+        }
+        Plain => c,
+    }
+}
+fn mist(eye: Vec3, ray: Vec3, depth: f32, t: f32, fall: Bounds) -> f32 {
+    // Clip the ray to the splash volume and the first opaque surface. Samples
+    // drift upwards through the volume while the falling sheet travels down.
+    let width = fall.size().x.max(0.02);
+    let axes = v(0.56, 1.11, 1.46) / width;
+    let origin = v(fall.center().x, fall.min.y - 0.18 * width, fall.min.z + 0.23 * width);
+    let o = (eye - origin) * axes;
+    let d = ray * axes;
+    let a = d.length_squared();
+    let middle = -o.dot(d) / a;
+    let half_sq = (1. - (o + middle * d).length_squared()) / a;
+    if half_sq <= 0. {
+        return 0.;
+    }
+    let half = half_sq.sqrt();
+    let near = (middle - half).max(0.);
+    let far = depth.min(middle + half);
+    if near >= far {
+        return 0.;
+    }
+    let step = (far - near) / 6.;
+    let mut density = 0.;
+    for i in 0..6 {
+        let tau = near + (0.5 + i as f32) * step;
+        let p = eye + tau * ray;
+        let q = o + tau * d;
+        let billow = field(p.x * 0.17 + p.y * 0.12 - t * 0.23, p.z * 0.27 - t * 0.55);
+        let curls = noise(p.x * 0.58 - t * 0.31, p.z * 0.91 + p.y * 0.41 - t * 1.1);
+        let edge = q.length_squared() + (0.5 - billow) * 0.66 + (0.5 - curls) * 0.17;
+        density += ramp(0.89, 0.04, edge) * (0.074 + billow);
+    }
+    1. - (-2.22 * density * step * ray.length() / width).exp()
+}
+
+fn shelter(point: Vec3, arch: Bounds) -> f32 {
+    let delta = (point - arch.center()).abs();
+    let half = (0.5 * arch.size()).max(Vec3::splat(0.001));
+    ramp(1.34, 0.73, delta.x / half.x) * ramp(1.34, 0.73, delta.y / half.y) * ramp(1., 0.73, (point.z - arch.min.z) / half.z / 2.)
+}
+
+fn shade(terrain: &Terrain, id: Id, p: Vec3, ray: Vec3, depth: f32, scale: f32, time: f32, color: Vec3) -> Vec3 {
+    let (paint, bounds) = terrain.surfaces.get(&id).copied().unwrap_or((Plain, Bounds::EMPTY));
+    let mut c = surface(paint, p, time, color, scale, bounds, terrain);
+    let distance = ray.length() * depth;
+    if paint == Mountain {
+        let cloud = field(p.x * 0.034 + p.y * 0.017, p.z * 0.18);
+        c = c.lerp(v(0.023, 0.109, 0.234), 0.07 + 0.18 * ramp(76., 13., p.z));
+        c = c.lerp(v(0.69, 0.88, 1.07), ramp(0.52, 0.85, cloud) * ramp(71., 36., p.z) * 0.49);
+    } else if !matches!(paint, River | Lake | Waterfall) {
+        c += v(0.031, 0.042, 0.064) * ramp(53., 4., p.z) * ramp(0.55, 0.04, c.y);
+        let dim = ramp(11., 1., p.z) * ramp(14., 45., distance);
+        c *= v(1. - 0.28 * dim, 1. - 0.20 * dim, 1. - 0.03 * dim);
+    }
+    let cover = terrain.arches.iter().map(|&arch| shelter(p, arch)).fold(0., f32::max);
+    c *= Vec3::ONE - v(0.74, 0.66, 0.48) * cover;
+    let fog = if paint == Mountain {
+        ramp(130., 420., distance) * 0.24 + 0.04 + ramp(76., 4., p.z) * 0.08
+    } else {
+        1. - (-0.00078 * distance.max(0.)).exp()
+    };
+    let air = v(0.134, 0.35, 0.8).lerp(v(0.44, 0.67, 0.99), ramp(0.18, -0.18, ray.z) * 0.6);
+    c.lerp(air, fog.min(0.91))
+}
+
+// Reproject the same world point at both ends of the shutter. The picture
+// is independent of playback order, and the camera in the document never moves.
+fn shutter(scene: &Scene, width: u32, height: u32) -> Option<(Mat4, Mat4)> {
+    let camera = scene.camera?;
+    let timeline = scene.animation.timeline;
+    let (start, end) = scene.render.motion_blur.interval(timeline.frame as f32)?;
+    let mut sample = scene.clone();
+    let mut at = |frame: f32| {
+        sample.go_to_frame(frame);
+        Some(view::camera_view(&sample, camera)?.fit(width, height, width, height).view_projection())
+    };
+    let pair = (at(start)?, at(end)?);
+    (pair.0 != pair.1).then_some(pair)
+}
+
+fn smear(pixels: &[[f32; 4]], projection: &Projector, pair: (Mat4, Mat4), point: Vec3, x: usize, y: usize, base: Vec3) -> Vec3 {
+    let a = pair.0 * point.extend(1.);
+    let b = pair.1 * point.extend(1.);
+    if a.w < 0.0001 || b.w < 0.0001 {
+        return base;
+    }
+    let delta = (projection.to_screen(b) - projection.to_screen(a)).truncate() * 0.5;
+    if !delta.is_finite() || delta.length_squared() < 0.25 {
+        return base;
+    }
+    let span = delta.clamp_length_max(0.007 * projection.width as f32);
+    let taps = (span.abs().max_element().ceil() as u32).clamp(1, 9);
+    let mut sum = base;
+    let mut weight = 1.;
+    for i in 1..=taps {
+        let offset = span * (i as f32 / taps as f32);
+        for sign in [-1., 1.] {
+            let u = (x as f32 + offset.x * sign).round().clamp(0., projection.width.saturating_sub(1) as f32) as usize;
+            let v = (y as f32 + offset.y * sign).round().clamp(0., projection.height.saturating_sub(1) as f32) as usize;
+            if let Some(&[r, g, b, _]) = pixels.get(v * projection.width as usize + u) {
+                sum += Vec3::new(r, g, b);
+                weight += 1.;
+            }
+        }
+    }
+    sum / weight
+}
+
+/// Work in linear light after reconstruction, before depth of field, compositing
+/// and display conversion. Depth, face, object and coverage are left intact.
+pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, meshes: &[(&Object, Arc<Prepared>, Mat4)]) {
+    let terrain = Terrain::gather(scene, meshes);
+    let timeline = scene.animation.timeline;
+    let time = (timeline.frame as f32 - 1.) / timeline.fps.max(0.001);
+    let (width, height) = (canvas.width, canvas.height);
+    if width == 0 || height == 0 {
+        return;
+    }
+    let open = shutter(scene, width, height);
+    let world = view.view.inverse();
+    let eye = world.w_axis.truncate();
+    let focal = (0.5 * width as f32 * view.projection.x_axis.x).max(0.00001);
+    let across = world.x_axis.truncate() / focal;
+    let up = world.y_axis.truncate() / focal;
+    let forward = -world.z_axis.truncate();
+    let altitude = ramp(25., 70., eye.z);
+    let cover = terrain.arches.iter().map(|&arch| shelter(eye, arch)).fold(0., f32::max);
+    let gain = (1. - 0.225 * cover) * (1. + 0.34 * altitude) * v(1. + 0.10 * altitude, 1., 1. - 0.075 * altitude);
+    let w = width as usize;
+    let h = height as usize;
+    for (index, ((pixel, &depth), &id)) in canvas.color.iter_mut().zip(&canvas.depth).zip(&canvas.object).enumerate() {
+        let (x, y) = (index % w, index / w);
+        let offset = across * (x as f32 + 0.5 - 0.5 * width as f32) + up * (0.5 * height as f32 - 0.5 - y as f32);
+        let (origin, ray) = if view.perspective { (eye, forward + offset) } else { (eye + offset, forward) };
+        let [red, green, blue, alpha] = *pixel;
+        let mut c = if id == NONE || !depth.is_finite() {
+            if scene.world.image.is_some() {
+                continue;
+            }
+            sky(ray, time)
+        } else {
+            let p = origin + ray * depth;
+            let footprint = if view.perspective { depth / focal } else { 1. / focal };
+            let mut color = shade(&terrain, id, p, ray, depth, footprint, time, v(red, green, blue));
+            if x >= 3 && y >= 3 && x + 3 < w && y + 3 < h {
+                let mut contact = 0.;
+                for at in [index - 3, index + 3, index - 3 * w, index + 3 * w] {
+                    if let Some(near) = canvas.depth.get(at) {
+                        let diff = (depth - near) / footprint.max(0.00001);
+                        if (1.45..26.).contains(&diff) {
+                            contact += 0.122 * ramp(26., 2., diff)
+                        }
+                    }
+                }
+                color *= 1. - contact;
+            }
+            color
+        };
+        for &fall in &terrain.falls {
+            c = c.lerp(v(0.72, 0.968, 1.18), mist(origin, ray, depth, time, fall).clamp(0., 0.92));
+        }
+        let luminance = c.dot(v(0.2126, 0.7152, 0.0722));
+        let vignette = (1. - 0.052 * (ray.length_squared() - 1.)).max(0.81);
+        c = (Vec3::splat(luminance).lerp(c, 1.018) * gain * v(1.045, 1.012, 0.998) - Vec3::splat(0.008)) * vignette;
+        *pixel = c.max(Vec3::ZERO).extend(alpha).to_array();
+    }
+    if let Some(pair) = open {
+        let read = canvas.color.clone();
+        for (index, (pixel, &depth)) in canvas.color.iter_mut().zip(&canvas.depth).enumerate() {
+            let (x, y) = (index % w, index / w);
+            let offset = across * (x as f32 + 0.5 - 0.5 * width as f32) + up * (0.5 * height as f32 - 0.5 - y as f32);
+            let distance = depth.min(1000.);
+            let point = eye + forward * distance + offset * if view.perspective { distance } else { 1. };
+            let [r, g, b, a] = *pixel;
+            *pixel = smear(&read, view, pair, point, x, y, v(r, g, b)).extend(a).to_array();
+        }
+    }
+}

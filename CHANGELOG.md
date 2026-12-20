@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+## 0.2.6
+
 - Comments follow kition-sdk's one permission rule by the person's role (KitCommon CM-C12): the
   comment commands run with the session's comment role (`KitSession::comment_caller`), so a
   commenter deletes and moves only their own comments and a viewer changes none.

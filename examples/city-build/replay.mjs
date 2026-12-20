@@ -101,7 +101,7 @@ const build = async (steps, what) => {
   const refusal = JSON.stringify(answer.error ?? answer.result?.structuredContent ?? answer.result ?? '')
   if (named && (answer.error || answer.result?.isError) && refusal.includes('presence.agent')) {
     named = false
-    console.log('\n(This Scene names no agents: the build goes on without their cursors. Scene 0.2.5 shows them.)')
+    console.log('\n(This Scene names no agents: the build goes on without their cursors. Scene 0.2.6 shows them.)')
     return build(steps, what)
   }
   if (answer.error || answer.result?.isError) fail(`${what} failed: ${refusal.slice(0, 600)}`)

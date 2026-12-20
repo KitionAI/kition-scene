@@ -14,6 +14,7 @@ pub(super) struct Terrain {
     time: f32,
     environment: bool,
     surfaces: HashMap<Id, (Procedural, Bounds)>,
+    water_gloss: HashMap<Id, f32>,
     boulders: Vec<Bounds>,
     sheets: HashMap<Id, Sheet>,
     falls: Vec<Bounds>,
@@ -25,9 +26,10 @@ impl Terrain {
         let timeline = scene.animation.timeline;
         let time = (timeline.frame as f32 - 1.) / timeline.fps.max(0.001);
         let mut terrain = Self { time, environment: scene.world.image.is_some(), ..Self::default() };
-        let materials: HashMap<_, _> = scene.materials.iter().map(|m| (m.id, m.procedural)).collect();
+        let materials: HashMap<_, _> = scene.materials.iter().map(|m| (m.id, m)).collect();
         for (object, prepared, world) in meshes {
-            let Some(&paint) = object.material.and_then(|id| materials.get(&id)) else { continue };
+            let Some(&material) = object.material.and_then(|id| materials.get(&id)) else { continue };
+            let paint = material.procedural;
             if paint == Plain {
                 continue;
             }
@@ -44,6 +46,10 @@ impl Terrain {
                     if terrain.falls.len() < 8 {
                         terrain.falls.push(sheet.impact(bounds));
                     }
+                }
+                River | Lake => {
+                    let gloss = (1. - material.roughness.clamp(0., 1.)).powi(2);
+                    terrain.water_gloss.insert(object.id, gloss);
                 }
                 Arch if terrain.arches.len() < 8 => terrain.arches.push(bounds),
                 _ => {}
@@ -238,7 +244,7 @@ fn glints(x: f32, along: f32, scale: f32) -> f32 {
     visible * (0.42 * caustic + 0.68 * fine)
 }
 
-fn water(p: Vec3, t: f32, c: Vec3, bounds: Bounds, terrain: &Terrain, scale: f32) -> Vec3 {
+fn water(p: Vec3, t: f32, c: Vec3, bounds: Bounds, terrain: &Terrain, scale: f32, grazing: f32) -> Vec3 {
     let x = p.x - bounds.center().x;
     let y = p.y + t * 3.5;
     let stripe = field(x * 2.75 + 0.26 * (1.65 * y).sin(), y * 1.11);
@@ -262,10 +268,10 @@ fn water(p: Vec3, t: f32, c: Vec3, bounds: Bounds, terrain: &Terrain, scale: f32
     let streak = glints(x, y, scale) * (0.022 + 0.36 * ramp(1.68, 0.19, rapid) + 0.55 * foam.min(1.));
     let flicker = ramp(0.82, 0.97, stripe) + streak * ramp(0.39, 0.75, stripe);
     let caustic = 0.34 * noise(x * 3.1, y * 1.2) + 0.66 * stripe;
-    let colour = c * v(0.125, 1.02, 1.15) + v(0.0, 0.045, 0.066) * caustic + v(0.54, 1.12, 1.26) * flicker;
+    let colour = c * v(0.125, 1.02, 1.15).lerp(Vec3::ONE, grazing) + v(0.0, 0.045, 0.066) * caustic + v(0.54, 1.12, 1.26) * flicker;
     colour.lerp(v(1.13, 1.55, 1.72), foam.clamp(0., 1.))
 }
-fn surface(id: Id, p: Vec3, t: f32, c: Vec3, scale: f32, material: (Procedural, Bounds), terrain: &Terrain) -> Vec3 {
+fn surface(id: Id, p: Vec3, t: f32, c: Vec3, scale: f32, material: (Procedural, Bounds), terrain: &Terrain, grazing: f32) -> Vec3 {
     let (m, bounds) = material;
     let x = p.x + 0.63 * p.y;
     let y = p.z + 0.42 * p.y - 0.29 * p.x;
@@ -319,8 +325,8 @@ fn surface(id: Id, p: Vec3, t: f32, c: Vec3, scale: f32, material: (Procedural, 
             }
         }
         Waterfall => rush(p, t, c, bounds, terrain.sheets.get(&id)),
-        River => water(p, t, c, bounds, terrain, scale),
-        Lake => c * v(0.7, 1.23, 1.31) + v(0.005, 0.06, 0.07),
+        River => water(p, t, c, bounds, terrain, scale, grazing),
+        Lake => c * v(0.7, 1.23, 1.31).lerp(Vec3::ONE, grazing) + v(0.005, 0.06, 0.07),
         Mountain => {
             let seam = field(x * 0.17 + p.z * 0.065, y * 0.092);
             let crag = noise(x * 0.6, y * 0.45);
@@ -387,7 +393,18 @@ fn shelter(point: Vec3, arch: Bounds) -> f32 {
 
 fn shade(terrain: &Terrain, id: Id, p: Vec3, ray: Vec3, depth: f32, scale: f32, time: f32, color: Vec3) -> Vec3 {
     let (paint, bounds) = terrain.surfaces.get(&id).copied().unwrap_or((Plain, Bounds::EMPTY));
-    let mut c = surface(id, p, time, color, scale, (paint, bounds), terrain);
+    // The lighting pass already traces the reflection. Only the
+    // submerged part receives the water tint and the shelter darkening.
+    // Use the mean water plane and the angle term of Schlick's approximation.
+    let grazing = if matches!(paint, River | Lake) {
+        terrain.water_gloss.get(&id).map_or(0., |gloss| {
+            let cosine = ray.normalize_or_zero().z.abs().min(1.);
+            gloss * (1. - cosine).powi(5)
+        })
+    } else {
+        0.
+    };
+    let mut c = surface(id, p, time, color, scale, (paint, bounds), terrain, grazing);
     let distance = ray.length() * depth;
     if paint == Mountain {
         let cloud = field(p.x * 0.034 + p.y * 0.017, p.z * 0.18);
@@ -399,7 +416,7 @@ fn shade(terrain: &Terrain, id: Id, p: Vec3, ray: Vec3, depth: f32, scale: f32, 
         c *= v(1. - 0.28 * dim, 1. - 0.20 * dim, 1. - 0.03 * dim);
     }
     let cover = terrain.arches.iter().map(|&arch| shelter(p, arch)).fold(0., f32::max);
-    c *= Vec3::ONE - v(0.74, 0.66, 0.48) * cover;
+    c *= Vec3::ONE - v(0.74, 0.66, 0.48) * (cover * (1. - grazing));
     let fog = if paint == Mountain {
         ramp(130., 420., distance) * 0.24 + 0.04 + ramp(76., 4., p.z) * 0.08
     } else {
@@ -630,6 +647,35 @@ mod tests {
         let first = render(0.);
         assert_ne!(first, render(0.4));
         assert_eq!(first, render(0.));
+    }
+
+    #[test]
+    fn water_reflection_preserves_grazing_light_under_an_arch() {
+        let bounds = Bounds::EMPTY.with(v(-12., -9., 0.)).with(v(12., 9., 0.));
+        // Sheltered, clear water away from the main current.
+        let p = v(-9., 7., 0.);
+        let arch = Bounds::EMPTY.with(p - v(2., 2., 0.)).with(p + v(2., 2., 5.));
+        for paint in [River, Lake] {
+            let mut terrain = Terrain::default();
+            terrain.surfaces.insert(7, (paint, bounds));
+            terrain.arches.push(arch);
+            let sample = |t: &Terrain, ray| shade(t, 7, p, ray, 0., 0.02, 0., Vec3::ONE);
+            let matte = sample(&terrain, Vec3::X);
+            terrain.water_gloss.insert(7, 1.);
+            let overhead = sample(&terrain, -Vec3::Z);
+            let grazing = sample(&terrain, Vec3::X);
+            assert_eq!(overhead, matte);
+            assert!(grazing.x > overhead.x + 0.6);
+            assert!(grazing.y > overhead.y && grazing.z > overhead.z);
+            assert_eq!(grazing, sample(&terrain, 4. * Vec3::X));
+            let oblique = sample(&terrain, v(1., 0., -0.18));
+            assert!(matte.x < oblique.x && oblique.x < grazing.x);
+            terrain.water_gloss.insert(7, 0.25);
+            let satin = sample(&terrain, Vec3::X);
+            assert!(matte.x < satin.x && satin.x < grazing.x);
+            terrain.water_gloss.insert(7, 0.);
+            assert_eq!(sample(&terrain, Vec3::X), matte);
+        }
     }
 
     #[test]

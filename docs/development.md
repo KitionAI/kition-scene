@@ -222,6 +222,9 @@ Switching landscape off retains the material choices. New scenes start with it o
   The renderer measures both edges again after deformation.
 - On smooth reflective materials, local reflections show the animated sky,
   surface detail and spray, including objects outside the camera frame.
+  River and lake surfaces keep more of the reflected colour when viewed
+  near the horizon. The effect decreases with material roughness. Looking
+  straight down shows the full water tint and the shade cast by arches.
   A reflected ray stops at its first visible surface, so a pier in front of a
   waterfall hides the spray behind it. The fast camera traces one reflection
   for scenes of up to 524,288 triangles. Larger scenes use the world lighting.

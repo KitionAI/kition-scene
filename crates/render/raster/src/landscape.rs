@@ -76,12 +76,20 @@ fn sky(ray: Vec3, time: f32) -> Vec3 {
     let dir = ray.normalize();
     let h = dir.z.max(0.035);
     let horizon = v(0.33, 0.63, 1.04).lerp(v(0.003, 0.112, 0.51), ramp(-0.06, 0.30, h));
-    let clear = horizon.lerp(v(0.004, 0.042, 0.32), ramp(0.18, 0.78, h));
+    let blue = horizon.lerp(v(0.004, 0.042, 0.32), ramp(0.18, 0.78, h));
     // Perspective compresses the distant banks. Limit the projection at
     // low elevation to avoid thin, flickering streaks against the horizon.
     let spread = 1. / (h + 0.19);
     let x = dir.x * 1.38 * spread + time * 0.009 + 0.86;
     let y = dir.y * 1.08 * spread;
+    // High, wind-sheared ice clouds remain visible through the gaps in
+    // the lower cloud bank. Advect both the strands and their curvature.
+    let u = dir.x * spread + time * 0.027;
+    let w = y - time * 0.014;
+    let shear = noise(u * 1.6, w * 1.2);
+    let strands = noise(u * 3.2, w * 12. + 2.4 * shear);
+    let veil = ramp(0.39, 0.84, strands) * ramp(0.11, 0.25, h) * ramp(0.76, 0.43, h);
+    let clear = blue.lerp(v(0.61, 0.78, 1.), veil * 0.076);
     let vapor = cloud_field(x, y);
     let density = ramp(0.595, 0.651, vapor) * ramp(0.04, 0.14, h) * ramp(0.78, 0.34, h);
     if density <= 0. {

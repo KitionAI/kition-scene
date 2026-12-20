@@ -188,7 +188,9 @@ Switching landscape off retains the material choices. New scenes start with it o
   per-pixel work the first 8 waterfalls, 32 boulders and 8 arches in draw-list
   order affect their surroundings. The other meshes still receive their surface detail.
   A boulder's width and length shape its bow wave and two trailing wakes.
-  Foam fades as the boulder leaves the water. A waterfall's streaks follow
+  Foam fades as the boulder leaves the water. Small highlights follow
+  the current, strongest in broken water. They fade as their spacing
+  approaches a pixel. A waterfall's broad streaks follow
   the change in width and centre between its crest and foot. Model the
   sheet across X with the foot below the lip. The bottom edge locates
   the spray and foam, and the drop limits how high the spray rises.

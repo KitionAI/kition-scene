@@ -1,0 +1,16 @@
+format: 1
+id: scene.render.landscape/river-glints
+feature: scene.render.landscape
+intent: Highlights vary along the river, repeat at a given flow coordinate and fade without sparkling as a pixel covers more water.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/src/landscape.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, filter: river_glints }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-20"

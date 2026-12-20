@@ -190,11 +190,15 @@ fn rush(p: Vec3, t: f32, c: Vec3, bounds: Bounds, sheet: Option<&Sheet>) -> Vec3
     let age = (drop / 4.905).sqrt();
     let u = age - t;
     let lane = x + 0.11 * (x * 1.74 + age * 4.).sin();
-    let foam = 0.39 * noise(lane * 1.38, u * 2.) + 0.18 * noise(lane * 4., u * 6.) + 0.43 * noise(lane * 0.95, 2.3);
-    let f = ramp(0.31, 0.72, foam + 0.043 * ramp(8., 0., drop));
+    // Broad lanes start at persistent gaps in the lip. Smaller bursts
+    // travel down each lane with the water, in time-of-flight coordinates.
+    let flow = noise(lane * 0.76, u * 1.3);
+    let bubbles = noise(lane * 3.2, u * 4.9);
+    let foam = 0.19 * flow + 0.114 * bubbles + 0.696 * noise(lane * 0.44, 2.3);
+    let f = ramp(0.31, 0.71, foam + 0.053 * ramp(8., 0., drop));
     let spray = ramp(0.57, 0.83, noise(17. * lane, u * 9.)) * 0.28;
     let light = (0.58 + 0.34 * c.y).clamp(0.55, 1.1);
-    v(0.005, 0.081, 0.19).lerp(v(1.13, 1.71, 1.86), f * f + spray * f) * light + c * 0.125
+    v(0.001, 0.094, 0.244).lerp(v(1.22, 1.82, 2.06), f * f + spray * f) * light + c * 0.048
 }
 // In coordinates scaled by the two waterline radii, the upstream bow
 // joins a pair of diverging wakes. Travel increases down the river.
@@ -217,14 +221,30 @@ fn wake(p: Vec3, t: f32, obstacle: Bounds, turbulence: f32) -> f32 {
     contact * bow.max(crest) * (0.22 + 0.78 * ramp(0.25, 0.69, turbulence))
 }
 
-fn water(p: Vec3, t: f32, c: Vec3, bounds: Bounds, terrain: &Terrain) -> Vec3 {
+// Cross two trains of capillary waves on a moving patch of river. The
+// convergence bands travel with the water. Average out crests too narrow
+// for a projected pixel instead of flickering between white and dark.
+fn glints(x: f32, along: f32, scale: f32) -> f32 {
+    let visible = ramp(0.12, 0.012, scale);
+    if visible <= 0. {
+        return 0.;
+    }
+    let shear = 0.52 * (x * 2.8 + along * 1.33).sin();
+    let a = (x * 3.11 - along * 5.3 + shear).sin();
+    let b = (x * 5.61 + along * 4.31 - 1.6 * shear).sin();
+    let fringe = (a + b * 0.66).abs();
+    let caustic = ramp(0.23, 0.02, fringe) * ramp(-0.12, 0.56, b);
+    let fine = ramp(0.044, 0.009, scale) * ramp(0.89, 1.36, a + b * 0.52);
+    visible * (0.42 * caustic + 0.68 * fine)
+}
+
+fn water(p: Vec3, t: f32, c: Vec3, bounds: Bounds, terrain: &Terrain, scale: f32) -> Vec3 {
     let x = p.x - bounds.center().x;
     let y = p.y + t * 3.5;
     let stripe = field(x * 2.75 + 0.26 * (1.65 * y).sin(), y * 1.11);
-    let flicker = ramp(0.80, 0.96, stripe);
     let rapid = (x - 2.8 * (p.y * 0.18).sin() - 0.64 * (p.y * 0.37).cos() + 0.36 * (y * 1.4).sin()).abs();
     let braid = (rapid - 0.38 - 0.44 * noise(x * 1.7, y * 0.74)).abs();
-    let mut foam = (0.64 * ramp(0.22, 0.02, braid) + 0.18 * ramp(0.87, 0.03, rapid))
+    let mut foam = (0.81 * ramp(0.256, 0.02, braid) + 0.24 * ramp(0.94, 0.04, rapid))
         * ramp(0.37, 0.77, stripe)
         * ramp(0.70, 0.54, (p.y - bounds.min.y) / bounds.size().y.max(0.001));
 
@@ -238,8 +258,11 @@ fn water(p: Vec3, t: f32, c: Vec3, bounds: Bounds, terrain: &Terrain) -> Vec3 {
         let offset = (p - impact) / v(width, reach, reach);
         foam += ramp(0.75, 0., offset.length()) * ramp(0.25, 0.65, stripe);
     }
+    // Broken water catches much more light than the quiet banks.
+    let streak = glints(x, y, scale) * (0.022 + 0.36 * ramp(1.68, 0.19, rapid) + 0.55 * foam.min(1.));
+    let flicker = ramp(0.82, 0.97, stripe) + streak * ramp(0.39, 0.75, stripe);
     let caustic = 0.34 * noise(x * 3.1, y * 1.2) + 0.66 * stripe;
-    let colour = c * v(0.30, 1.04, 1.12) + v(0.0, 0.046, 0.056) * caustic + v(0.56, 1.12, 1.24) * flicker;
+    let colour = c * v(0.125, 1.02, 1.15) + v(0.0, 0.045, 0.066) * caustic + v(0.54, 1.12, 1.26) * flicker;
     colour.lerp(v(1.13, 1.55, 1.72), foam.clamp(0., 1.))
 }
 fn surface(id: Id, p: Vec3, t: f32, c: Vec3, scale: f32, material: (Procedural, Bounds), terrain: &Terrain) -> Vec3 {
@@ -296,7 +319,7 @@ fn surface(id: Id, p: Vec3, t: f32, c: Vec3, scale: f32, material: (Procedural, 
             }
         }
         Waterfall => rush(p, t, c, bounds, terrain.sheets.get(&id)),
-        River => water(p, t, c, bounds, terrain),
+        River => water(p, t, c, bounds, terrain, scale),
         Lake => c * v(0.7, 1.23, 1.31) + v(0.005, 0.06, 0.07),
         Mountain => {
             let seam = field(x * 0.17 + p.z * 0.065, y * 0.092);
@@ -607,6 +630,26 @@ mod tests {
         let first = render(0.);
         assert_ne!(first, render(0.4));
         assert_eq!(first, render(0.));
+    }
+
+    #[test]
+    fn river_glints_resolve_the_current_without_distant_sparkle() {
+        let mut visible = false;
+        let mut travelling = false;
+        for i in -32..=32 {
+            let x = i as f32 * 0.085;
+            for j in 0..16 {
+                let y = j as f32 * 0.125;
+                let close = glints(x, y, 0.004);
+                let middle = glints(x, y, 0.05);
+                assert!(close.is_finite() && close >= middle && middle >= 0.);
+                assert_eq!(glints(x, y, 0.15), 0.);
+                assert_eq!(glints(x, y, 0.004), close);
+                visible |= close > 0.25;
+                travelling |= (close - glints(x, y + 0.125, 0.004)).abs() > 0.1;
+            }
+        }
+        assert!(visible && travelling);
     }
 
     #[test]

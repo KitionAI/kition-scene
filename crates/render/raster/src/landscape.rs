@@ -75,17 +75,19 @@ fn cloud_field(x: f32, y: f32) -> f32 {
 fn sky(ray: Vec3, time: f32) -> Vec3 {
     let dir = ray.normalize();
     let h = dir.z.max(0.035);
-    let horizon = v(0.32, 0.62, 1.).lerp(v(0.013, 0.132, 0.57), ramp(-0.045, 0.24, h));
-    let clear = horizon.lerp(v(0.004, 0.045, 0.32), ramp(0.17, 0.66, h));
-    let spread = 2.8 / (h + 0.18);
-    let x = dir.x * spread + time * 0.018;
-    let y = dir.y * spread;
+    let horizon = v(0.33, 0.63, 1.04).lerp(v(0.003, 0.112, 0.51), ramp(-0.06, 0.30, h));
+    let clear = horizon.lerp(v(0.004, 0.042, 0.32), ramp(0.18, 0.78, h));
+    // Perspective compresses the distant banks. Limit the projection at
+    // low elevation to avoid thin, flickering streaks against the horizon.
+    let spread = 1. / (h + 0.19);
+    let x = dir.x * 1.38 * spread + time * 0.009 + 0.86;
+    let y = dir.y * 1.08 * spread;
     let vapor = cloud_field(x, y);
-    let density = ramp(0.55, 0.61, vapor) * ramp(0.04, 0.14, h) * ramp(0.8, 0.38, h);
+    let density = ramp(0.595, 0.651, vapor) * ramp(0.04, 0.14, h) * ramp(0.78, 0.34, h);
     if density <= 0. {
         return clear;
     }
-    let overhead = cloud_field(x * 0.972 - 0.048, y * 0.972);
+    let overhead = cloud_field(x * 0.957 - 0.048, y * 0.957);
     let light = ramp(-0.065, 0.13, vapor - overhead);
     let cloud = v(0.19, 0.33, 0.59).lerp(v(0.86, 0.93, 1.08), light);
     clear.lerp(cloud, density)

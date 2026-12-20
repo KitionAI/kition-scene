@@ -66,25 +66,29 @@ fn noise(x: f32, y: f32) -> f32 {
 fn field(x: f32, y: f32) -> f32 {
     0.55 * noise(x, y) + 0.26 * noise(-1.71 * y + 0.91 * x, 0.91 * y + 1.71 * x) + 0.13 * noise(4.67 * x, 4.67 * y) + 0.06 * noise(11. * x, 11. * y)
 }
+// Two scales of billows travel together. A second sample higher in the
+// cloud gives a darker base and a sunlit edge without clipping the whites.
+fn cloud_field(x: f32, y: f32) -> f32 {
+    0.62 * field(x, y) + 0.28 * field(x * 3.1, y * 3.1) + 0.10 * field(x * 12., y * 12.)
+}
+
 fn sky(ray: Vec3, time: f32) -> Vec3 {
     let dir = ray.normalize();
     let h = dir.z.max(0.035);
-    let mut c = v(0.33, 0.63, 1.12).lerp(v(0.003, 0.112, 0.51), ramp(-0.06, 0.32, h));
-    c = c.lerp(v(0.004, 0.042, 0.32), ramp(0.18, 0.78, h));
-    let x = dir.x * 1.54 / (h + 0.15) + time * 0.008 + 0.86;
-    let y = dir.y * 1.17 / (h + 0.15);
-    let base = field(x, y);
-    let profile = field(x * 3., y * 3.);
-    let vapor = 0.54 * base + 0.34 * profile + 0.12 * field(x * 14., y * 14.);
-    let density = ramp(0.603, 0.651, vapor) * ramp(0.045, 0.17, h) * ramp(0.82, 0.41, h);
-    let glow = ramp(0.50, 0.69, 0.56 * field(x + 0.17, y + 0.23) + 0.44 * profile);
-    let clouds = v(0.17, 0.36, 0.70).lerp(v(1.24, 1.31, 1.47), glow);
-    let haze = field(dir.x * 7. + time * 0.01, dir.z * 6.8 - dir.y * 2.19);
-    let detail = field(dir.x * 24. + dir.y * 7., dir.z * 27.);
-    let billow = haze * 0.65 + detail * 0.35 - ramp(0.13, 0.57, h) * 0.215;
-    let cumulus = ramp(0.506, 0.605, billow) * ramp(0.046, 0.14, h);
-    let sunlight = ramp(0.31, 0.65, detail + 0.15 * h);
-    c.lerp(clouds, density).lerp(v(0.23, 0.42, 0.73).lerp(v(1.28, 1.35, 1.47), sunlight), cumulus)
+    let horizon = v(0.32, 0.62, 1.).lerp(v(0.013, 0.132, 0.57), ramp(-0.045, 0.24, h));
+    let clear = horizon.lerp(v(0.004, 0.045, 0.32), ramp(0.17, 0.66, h));
+    let spread = 2.8 / (h + 0.18);
+    let x = dir.x * spread + time * 0.018;
+    let y = dir.y * spread;
+    let vapor = cloud_field(x, y);
+    let density = ramp(0.55, 0.61, vapor) * ramp(0.04, 0.14, h) * ramp(0.8, 0.38, h);
+    if density <= 0. {
+        return clear;
+    }
+    let overhead = cloud_field(x * 0.972 - 0.048, y * 0.972);
+    let light = ramp(-0.065, 0.13, vapor - overhead);
+    let cloud = v(0.19, 0.33, 0.59).lerp(v(0.86, 0.93, 1.08), light);
+    clear.lerp(cloud, density)
 }
 fn rush(p: Vec3, t: f32, c: Vec3, bounds: Bounds) -> Vec3 {
     let drop = (bounds.max.z - p.z).max(0.);
@@ -178,8 +182,13 @@ fn surface(m: Procedural, p: Vec3, t: f32, c: Vec3, scale: f32, bounds: Bounds, 
             let green = c * a * (0.365 + 0.94 * l + (0.34 * fleck - 0.17) * (0.29 + 0.71 * close) + 0.25 * highlights - 0.24 * shadow)
                 + v(0.008, 0.022, 0.015) * (0.4 + shadow);
             if m == Grass {
-                let blades = field(p.x * 21. - p.z * 12., p.y * 8. + p.z * 3.);
-                green * (1. + 0.77 * (blades - 0.5) * ramp(0.025, 0.004, scale))
+                // Vary the lean across clumps. The fine layer fades out as
+                // its spacing approaches the projected width of a pixel.
+                let gust = (p.x * 0.64 + p.y * 0.95 - t * 2.3).sin();
+                let along = p.x - 0.58 * p.z + 0.12 * p.y + 0.087 * deep + 0.017 * gust;
+                let blades = field(along * 24., p.y * 6. + p.z * 2.);
+                let tips = ramp(0.52, 0.84, blades) * ramp(0.032, 0.006, scale);
+                green * (1. + (blades - 0.5) * ramp(0.035, 0.006, scale)) + v(0.21, 0.18, 0.034) * tips
             } else {
                 green
             }
@@ -199,6 +208,7 @@ fn surface(m: Procedural, p: Vec3, t: f32, c: Vec3, scale: f32, bounds: Bounds, 
         Plain => c,
     }
 }
+
 fn mist(eye: Vec3, ray: Vec3, depth: f32, t: f32, fall: Bounds) -> f32 {
     // Clip the ray to the splash volume and the first opaque surface. Samples
     // drift upwards through the volume while the falling sheet travels down.
@@ -278,7 +288,29 @@ fn shutter(scene: &Scene, width: u32, height: u32) -> Option<(Mat4, Mat4)> {
     (pair.0 != pair.1).then_some(pair)
 }
 
-fn smear(pixels: &[[f32; 4]], projection: &Projector, pair: (Mat4, Mat4), point: Vec3, x: usize, y: usize, base: Vec3) -> Vec3 {
+// Depth is in camera space. Compare ratios so a uniformly scaled scene
+// keeps the same edge. Only sky samples may contribute to another sky pixel.
+fn shutter_weight(center: f32, sample: f32) -> f32 {
+    if center == sample {
+        return 1.;
+    }
+    if !center.is_finite() || !sample.is_finite() {
+        return 0.;
+    }
+    ramp(0.18, 0.025, (center - sample).abs() / center.min(sample).max(f32::EPSILON))
+}
+
+fn smear(
+    pixels: &[[f32; 4]],
+    depths: &[f32],
+    depth: f32,
+    projection: &Projector,
+    pair: (Mat4, Mat4),
+    point: Vec3,
+    x: usize,
+    y: usize,
+    base: Vec3,
+) -> Vec3 {
     let a = pair.0 * point.extend(1.);
     let b = pair.1 * point.extend(1.);
     if a.w < 0.0001 || b.w < 0.0001 {
@@ -297,9 +329,11 @@ fn smear(pixels: &[[f32; 4]], projection: &Projector, pair: (Mat4, Mat4), point:
         for sign in [-1., 1.] {
             let u = (x as f32 + offset.x * sign).round().clamp(0., projection.width.saturating_sub(1) as f32) as usize;
             let v = (y as f32 + offset.y * sign).round().clamp(0., projection.height.saturating_sub(1) as f32) as usize;
-            if let Some(&[r, g, b, _]) = pixels.get(v * projection.width as usize + u) {
-                sum += Vec3::new(r, g, b);
-                weight += 1.;
+            let at = v * projection.width as usize + u;
+            if let (Some(&[r, g, b, _]), Some(&sample)) = (pixels.get(at), depths.get(at)) {
+                let contribution = shutter_weight(depth, sample);
+                sum += Vec3::new(r, g, b) * contribution;
+                weight += contribution;
             }
         }
     }
@@ -372,7 +406,47 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, meshe
             let distance = depth.min(1000.);
             let point = eye + forward * distance + offset * if view.perspective { distance } else { 1. };
             let [r, g, b, a] = *pixel;
-            *pixel = smear(&read, view, pair, point, x, y, v(r, g, b)).extend(a).to_array();
+            *pixel = smear(&read, &canvas.depth, depth, view, pair, point, x, y, v(r, g, b)).extend(a).to_array();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shutter_preserves_depth_edges_but_blurs_the_same_surface() {
+        let projection = Projector { view: Mat4::IDENTITY, projection: Mat4::IDENTITY, width: 512, height: 1, frame: None, perspective: false };
+        let mut colors = vec![[0., 1., 0., 1.]; 512];
+        colors[256] = [1., 0., 0., 1.];
+        let shutter = (Mat4::IDENTITY, Mat4::from_translation(Vec3::X * 0.04));
+        let blurred = |center, neighbor| {
+            let mut depths = vec![neighbor; 512];
+            depths[256] = center;
+            smear(&colors, &depths, center, &projection, shutter, Vec3::ZERO, 256, 0, Vec3::X)
+        };
+        assert_eq!(blurred(2., 20.), Vec3::X);
+        assert_eq!(blurred(20., 2.), Vec3::X);
+        assert_eq!(blurred(f32::INFINITY, 10.), Vec3::X);
+        assert_eq!(blurred(10., f32::INFINITY), Vec3::X);
+        assert!(blurred(f32::INFINITY, f32::INFINITY).y > 0.5);
+        let slope = blurred(2., 2.2);
+        assert!(slope.y > 0. && slope.y < blurred(2., 2.).y);
+        assert!(slope.abs_diff_eq(blurred(20., 22.), 1e-5));
+    }
+
+    #[test]
+    fn sky_is_directional_and_repeatable_across_seeks() {
+        let ray = v(0.17, 0.93, 0.32);
+        let mut changed = false;
+        for i in -20..=20 {
+            let direction = ray + Vec3::X * (i as f32 * 0.04);
+            let first = sky(direction, 1.);
+            assert!(first.is_finite() && first.min_element() >= 0.);
+            changed |= first.distance(sky(direction, 6.)) > 0.01;
+            assert_eq!(first, sky(direction * 2., 1.));
+        }
+        assert!(changed);
     }
 }

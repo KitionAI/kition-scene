@@ -179,12 +179,16 @@ Switching landscape off retains the material choices. New scenes start with it o
 
 - Rock, masonry, tiles, cloth, grass, foliage, flowers and mountain add detail in
   world space. A material set to `none` retains its base shading under the same
-  sky and atmosphere. An environment image takes precedence over the sky.
+  sky and atmosphere. Clouds drift across the sky and shade one another.
+  An environment image takes precedence over the sky. Grass has a moving
+  highlight pattern that fades as individual blades become smaller than a pixel.
 - Use separate meshes for a river, waterfall, boulder or arch. The flow runs
   along negative Y, with Z up. The renderer derives spray, wakes and overhead
   shade from the evaluated world bounds of the source meshes. For bounded
   per-pixel work the first 8 waterfalls, 32 boulders and 8 arches in draw-list
   order affect their surroundings. The other meshes still receive their surface detail.
 - Animation uses the scene frame rate. The shutter interval controls camera
-  motion blur and the camera's own depth of field controls focus. The effects
-  are procedural shading. Animate the geometry separately for waves or droplets.
+  motion blur and the camera's own depth of field controls focus. The blur
+  weights samples by relative camera depth to preserve silhouettes. Sky pixels
+  sample only the sky. The effects are procedural shading. Animate the geometry
+  separately for waves or droplets.

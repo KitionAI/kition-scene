@@ -175,9 +175,11 @@ fn water(p: Vec3, t: f32, c: Vec3, bounds: Bounds, terrain: &Terrain) -> Vec3 {
         foam = foam.max(wake(p, t, *obstacle, stripe));
     }
     for fall in &terrain.falls {
-        let r = (fall.size().x * 0.5).max(0.001);
+        let width = fall.size().x.max(0.02);
+        let reach = splash_reach(*fall);
         let impact = v(fall.center().x, fall.min.y, fall.min.z);
-        foam += ramp(1.5, 0., p.distance(impact) / r) * ramp(0.25, 0.65, stripe);
+        let offset = (p - impact) / v(width, reach, reach);
+        foam += ramp(0.75, 0., offset.length()) * ramp(0.25, 0.65, stripe);
     }
     let caustic = 0.34 * noise(x * 3.1, y * 1.2) + 0.66 * stripe;
     let colour = c * v(0.30, 1.04, 1.12) + v(0.0, 0.046, 0.056) * caustic + v(0.56, 1.12, 1.24) * flicker;
@@ -251,12 +253,19 @@ fn surface(m: Procedural, p: Vec3, t: f32, c: Vec3, scale: f32, bounds: Bounds, 
     }
 }
 
+// The width sets the length of the impact line. The falling distance
+// limits how far spray from a shallow ledge can travel above and past it.
+fn splash_reach(fall: Bounds) -> f32 {
+    fall.size().x.min(fall.size().z * 1.2).max(0.02)
+}
+
 fn mist(eye: Vec3, ray: Vec3, depth: f32, t: f32, fall: Bounds) -> f32 {
     // Clip the ray to the splash volume and the first opaque surface. Samples
     // drift upwards through the volume while the falling sheet travels down.
     let width = fall.size().x.max(0.02);
-    let axes = v(0.54, 0.97, 1.37) / width;
-    let origin = v(fall.center().x, fall.min.y - 0.27 * width, fall.min.z + 0.24 * width);
+    let reach = splash_reach(fall);
+    let axes = v(0.54 / width, 0.97 / reach, 1.37 / reach);
+    let origin = v(fall.center().x, fall.min.y - 0.27 * reach, fall.min.z + 0.24 * reach);
     let o = (eye - origin) * axes;
     let d = ray * axes;
     let a = d.length_squared();
@@ -452,6 +461,17 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, terra
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wide_shallow_cascade_has_a_low_bank_of_spray() {
+        let ledge = Bounds { min: v(-6., 0., 0.), max: v(6., 1., 1.) };
+        let cliff = Bounds { max: v(6., 1., 17.), ..ledge };
+        let column = |fall, x, z| mist(v(x, -20., z), Vec3::Y, 30., 0., fall);
+        assert!(column(ledge, 4., 0.3) > 0.);
+        assert_eq!(column(ledge, 0., 3.), 0.);
+        assert!(column(cliff, 0., 3.) > 0.);
+        assert!(splash_reach(Bounds { min: Vec3::ZERO, max: Vec3::ZERO }) > 0.);
+    }
 
     #[test]
     fn landscape_reflection_stops_spray_at_the_first_hit() {

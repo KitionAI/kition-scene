@@ -188,7 +188,8 @@ Switching landscape off retains the material choices. New scenes start with it o
   per-pixel work the first 8 waterfalls, 32 boulders and 8 arches in draw-list
   order affect their surroundings. The other meshes still receive their surface detail.
   A boulder's width and length shape its bow wave and two trailing wakes.
-  Foam fades as the boulder leaves the water.
+  Foam fades as the boulder leaves the water. A waterfall's width sets the
+  width of its splash, while the drop limits spray height and downstream foam.
 - On smooth reflective materials, local reflections show the animated sky,
   surface detail and spray, including objects outside the camera frame.
   A reflected ray stops at its first visible surface, so a pier in front of a

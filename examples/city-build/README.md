@@ -50,7 +50,7 @@ Without an editor open, the same commands build the file headless.
 
 The video shows six cursors, one per district. They are the editor's multiplayer presence, driven
 by `tools/record.mjs` on the editor's development page (a source build of `kition-scene/web`),
-which also records the frames. The installed editor (Scene 0.2.6) shows the same six cursors:
+which also records the frames. The installed editor (Scene 0.2.7) shows the same six cursors:
 each action starts with `presence.agent {name, color}`, so the editor shows its agent's cursor at
 what it builds (KitAgent A20). A Scene without `presence.agent` shows the edits live, without
 cursors.

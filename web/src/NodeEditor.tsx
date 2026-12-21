@@ -761,10 +761,30 @@ export function GeometryNodesFields({ object, info, modifier, index }: { object:
         switch (input.kind) {
           case 'float':
           case 'int':
-            return <NumberInput key={input.name} label={input.name} value={Number(value ?? 0)} step={input.kind === 'int' ? 1 : 0.1} onCommit={(next) => setInput(input.name, input.kind === 'int' ? Math.round(next) : next)} testId={`scene-modifier-${index}-input-${input.name}`} />
+            return (
+              <NumberInput
+                key={input.name}
+                label={input.name}
+                value={Number(value ?? 0)}
+                step={input.kind === 'int' ? 1 : 0.1}
+                precision={input.kind === 'int' ? 0 : 4}
+                onCommit={(next) => setInput(input.name, input.kind === 'int' ? Math.round(next) : next)}
+                testId={`scene-modifier-${index}-input-${input.name}`}
+              />
+            )
           case 'vector':
           case 'rotation':
-            return <VectorRow key={input.name} label={input.name} value={(Array.isArray(value) ? value : [0, 0, 0]) as Vec3} step={0.1} onCommit={(next) => setInput(input.name, next)} testId={`scene-modifier-${index}-input-${input.name}`} />
+            return (
+              <VectorRow
+                key={input.name}
+                label={input.name}
+                value={(Array.isArray(value) ? value : [0, 0, 0]) as Vec3}
+                step={0.1}
+                precision={4}
+                onCommit={(next) => setInput(input.name, next)}
+                testId={`scene-modifier-${index}-input-${input.name}`}
+              />
+            )
           case 'bool':
             return <Checkbox key={input.name} label={input.name} checked={value === true} disabled={readOnly} onChange={(next) => setInput(input.name, next)} />
           case 'object':

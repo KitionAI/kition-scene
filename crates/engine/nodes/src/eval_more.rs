@@ -182,6 +182,15 @@ impl<'a> Evaluator<'a> {
                 let mesh = mesh_ops::boolean(first.as_ref(), &others, operation)?;
                 out.insert("Mesh".into(), geometry(Geometry::from_mesh(mesh)));
             }
+            "loft" => {
+                let mut source = self.owned(node, kind, "Mesh")?;
+                let mut result = Geometry::default();
+                if let Some(mesh) = source.mesh.take() {
+                    let smooth = self.single(node, kind, "Smooth")?.bool();
+                    result.mesh = Some(crate::loft::build(mesh, smooth, |socket| self.field(node, kind, socket))?);
+                }
+                out.insert("Mesh".into(), geometry(result));
+            }
             "dualMesh" => {
                 let source = self.geometry(node, kind, "Mesh")?;
                 let keep = self.single(node, kind, "Keep Boundaries")?.bool();

@@ -342,3 +342,78 @@ fn object_info_guide_weights_drive_points_and_realized_instances() {
         }
     }
 }
+
+#[test]
+fn loft_sections_keep_pieces_separate_and_scale_each_profile_locally() {
+    use kition_scene_model::VertexGroup;
+    let mut tree = Tree::new();
+    let loft = tree.add("loft", json!({"Profile Scale":[0.5,1.0,1.0],"Scale":[1.0,1.0,2.0],"Smooth":true}));
+    tree.link(INPUT, "Geometry", loft, "Mesh");
+    let mut input = Mesh {
+        positions: vec![
+            Vec3::ZERO,
+            Vec3::X * 4.,
+            Vec3::Y,
+            Vec3::Z,
+            Vec3::new(4., 0., 1.),
+            Vec3::new(0., 1., 1.),
+            Vec3::X * 8.,
+            Vec3::X * 10.,
+            Vec3::new(8., 0., 1.),
+            Vec3::new(10., 0., 1.),
+            Vec3::new(9., 0., 2.),
+        ],
+        ..Mesh::default()
+    };
+    for (name, active) in [("New Piece", vec![6]), ("New Section", vec![3, 8, 10]), ("Cyclic", vec![0]), ("Flip Faces", vec![6])] {
+        let field = tree.add("namedAttribute", json!({"Name":name}));
+        tree.link(field, "Attribute", loft, name);
+        let mut weights = vec![0.; 11];
+        for at in active {
+            weights[at] = 1.;
+        }
+        input.groups.push(VertexGroup { name: name.into(), weights });
+    }
+    tree.output(loft, "Mesh");
+    let mesh = tree.run(input.clone()).unwrap();
+    assert_eq!(
+        mesh.faces,
+        vec![vec![2, 1, 0], vec![0, 1, 4, 3], vec![1, 2, 5, 4], vec![2, 0, 3, 5], vec![3, 4, 5], vec![8, 9, 7, 6], vec![10, 9, 8]]
+    );
+    assert_eq!(mesh.positions[0], Vec3::new(1., 0., -0.5));
+    assert_eq!(mesh.positions[6], Vec3::new(8.5, 0., -1.));
+    assert_eq!(mesh.positions[10], Vec3::new(9., 0., 3.));
+    assert!(mesh.smooth && mesh.uvs.is_empty() && mesh.loose_edges.is_empty());
+    for group in &input.groups {
+        assert!(mesh.groups.contains(group));
+    }
+    // Moving the first break gives incompatible closed profiles.
+    input.groups[1].weights[3] = 0.;
+    input.groups[1].weights[4] = 1.;
+    assert!(tree.run(input).is_err());
+}
+
+#[test]
+fn loft_sections_join_tips_without_degenerate_quads() {
+    use kition_scene_model::VertexGroup;
+    let mut tree = Tree::new();
+    let loft = tree.add("loft", json!({}));
+    let split = tree.add("namedAttribute", json!({"Name":"ring"}));
+    tree.link(INPUT, "Geometry", loft, "Mesh");
+    tree.link(split, "Attribute", loft, "New Section");
+    tree.output(loft, "Mesh");
+    let mesh = Mesh {
+        positions: vec![-Vec3::Z, Vec3::X, Vec3::Y, -Vec3::X, Vec3::Z],
+        groups: vec![VertexGroup { name: "ring".into(), weights: vec![0., 1., 0., 0., 1.] }],
+        ..Mesh::default()
+    };
+    let result = tree.run(mesh.clone()).unwrap();
+    assert_eq!(result.faces.len(), 6);
+    assert_eq!(result.faces[0], [0, 2, 1]);
+    assert_eq!(result.faces[5], [3, 1, 4]);
+    assert!(result.faces.iter().all(|f| f.len() == 3));
+    let mut bad = mesh;
+    bad.groups[0].weights[2] = 1.;
+    assert!(tree.run(bad).is_err());
+    assert!(tree.run(Mesh::default()).unwrap().faces.is_empty());
+}

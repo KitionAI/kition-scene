@@ -15,6 +15,7 @@ pub mod eval;
 mod eval_more;
 pub mod field;
 pub mod geometry;
+mod loft;
 pub mod mesh_ops;
 pub mod ops;
 pub mod prims;

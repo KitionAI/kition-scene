@@ -821,6 +821,15 @@ features:
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     since: "2026-11-17"
+  - id: scene.nodes.loft
+    title: "Loft mesh sections with field-driven breaks, end caps and scaling"
+    dimension: [function]
+    priority: P1
+    status: has
+    commands: [node.addNode, node.link]
+    paths: [crates/engine/model/src/node_tree.rs, crates/engine/nodes/src/loft.rs, crates/engine/nodes/src/eval_more.rs, crates/engine/nodes/tests/eval.rs]
+    cases: [scene.nodes.loft/sections]
+    since: "2026-12-21"
   - id: scene.nodes.object-attributes
     title: "Object Info makes vertex groups available to fields on meshes and realized instances"
     dimension: [function]

@@ -233,3 +233,27 @@ Switching landscape off retains the material choices. New scenes start with it o
   weights samples by relative camera depth to preserve silhouettes. Sky pixels
   sample only the sky. The effects are procedural shading. Animate the geometry
   separately for waves or droplets.
+
+## Loft in Geometry Nodes
+
+Loft (`loft`, Mesh category) builds faces from the input mesh's point order.
+Use loose vertices, an animated guide or Mesh Line followed by Set Position.
+The first point starts a piece and its first section. Mark the first point
+of each further section with **New Section**, or start a separate surface
+with **New Piece**. Both take point fields, including named vertex weights.
+For example, feed Index modulo 12 equal to zero to New Section to connect
+successive rows of twelve points.
+
+- Adjacent sections have equal widths or meet at a single point. A tip
+  produces a triangle fan. Two consecutive tips are invalid.
+- **Cyclic** joins the last point of a section back to the first. A closed
+  section needs at least three points unless it is a tip. **Fill Caps**
+  closes the ends of a cyclic piece. A single closed section makes one
+  polygon when caps are enabled. **Flip Faces** reverses the winding.
+- **Profile Scale** acts about each section's bounding box centre. **Scale**
+  then acts about the resulting piece's bounding box centre. These fields
+  use the first point of the section and piece respectively. Cyclic, caps
+  and winding use each piece's first point. **Smooth** shades the whole mesh.
+- Output vertices keep their indices and point attributes. Loft replaces
+  the input topology and discards face, corner and edge data. It operates
+  on the mesh component. Realize instances first to include their points.

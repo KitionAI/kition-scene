@@ -302,3 +302,43 @@ fn hostile_curve_settings_fail_cleanly() {
     tree.output(fill, "Mesh");
     assert!(tree.run(cube()).is_err(), "a fill past its limit is an error");
 }
+
+#[test]
+fn object_info_guide_weights_drive_points_and_realized_instances() {
+    use kition_scene_model::{ObjectData, VertexGroup};
+    kition_scene_nodes::install();
+    for instance in [false, true] {
+        let mut tree = Tree::new();
+        let info = tree.add("objectInfo", json!({"As Instance": instance, "transformSpace":"relative"}));
+        let mut source = info;
+        if instance {
+            source = tree.add("realizeInstances", json!({}));
+            tree.link(info, "Geometry", source, "Geometry");
+        }
+        let curve = tree.add("meshToCurve", json!({}));
+        let points = tree.add("curveToPoints", json!({"mode":"evaluated"}));
+        let width = tree.add("namedAttribute", json!({"Name":"Width"}));
+        let offset = tree.add("combineXyz", json!({}));
+        let shift = tree.add("setPosition", json!({}));
+        tree.link(source, "Geometry", curve, "Mesh");
+        tree.link(curve, "Curve", points, "Curve");
+        tree.link(points, "Points", shift, "Geometry");
+        tree.link(width, "Attribute", offset, "X");
+        tree.link(offset, "Vector", shift, "Offset");
+        tree.output(shift, "Geometry");
+        let (mut scene, own) = tree.scene(Mesh::default());
+        let mut line = kition_scene_nodes::prims::line_points(3, Vec3::ZERO, Vec3::Y);
+        line.groups.push(VertexGroup { name: "Width".into(), weights: vec![0.0, 0.5, 1.0] });
+        let guide = scene.add_object("Guide", ObjectData::Mesh(line));
+        scene.object_mut(guide).unwrap().location = Vec3::Z;
+        scene.node_groups[0].node_mut(info).unwrap().values.insert("Object".into(), json!(guide));
+        scene.object_mut(own).unwrap().modifiers.push(common::modifier());
+        for weight in [0.5, 0.25] {
+            scene.object_mut(guide).unwrap().mesh_mut().unwrap().groups[0].weights[1] = weight;
+            let result = scene.object(own).unwrap().evaluated_mesh(&scene).unwrap();
+            assert_eq!(result.positions, vec![Vec3::Z, Vec3::new(weight, 1.0, 1.0), Vec3::new(1.0, 2.0, 1.0)]);
+            assert_eq!(result.groups, scene.object(guide).unwrap().mesh().unwrap().groups);
+            assert_eq!(scene.object(guide).unwrap().mesh().unwrap().positions[1], Vec3::Y);
+        }
+    }
+}

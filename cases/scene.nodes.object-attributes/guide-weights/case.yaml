@@ -1,0 +1,16 @@
+format: 1
+id: scene.nodes.object-attributes/guide-weights
+feature: scene.nodes.object-attributes
+intent: A guide's vertex weights drive point offsets through Object Info. Editing the weights updates both a direct mesh and a realized instance without moving the guide.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/nodes/tests/eval.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-nodes, filter: object_info_guide_weights }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-20"

@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-file-holds-snapshot
+feature: scene.file.content-only
+intent: >-
+  A .kscene whose content.json is a host's snapshot (it has a version) opened as a scene, on another
+  session's line of changes, and was forked. It is damaged: a file holds content (kition-sdk data
+  model 7.4, C10).
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/content_file.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: content_file, filter: a_file_that_holds_a_hosts_snapshot_is_damaged }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-22"

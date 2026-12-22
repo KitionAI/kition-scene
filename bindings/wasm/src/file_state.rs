@@ -4,15 +4,27 @@
 //! it: `content.json`, the document's content (its state, no history), with `meta.json` naming the
 //! document. Pure functions of the bytes.
 
-use kition_kit::kdm::{ActorId, KdmState};
+use kition_kit::kdm::{ActorId, KdmError, KdmState};
 
 /// `content.json`, or `None` for an empty file (one made for the kit before it saved a scene
-/// there). Bytes that are not a `.kscene` file are refused.
+/// there). Bytes that are not a `.kscene` file are refused, and so is one whose content does not
+/// read as a file's: a host's snapshot in its place is damage, as when the file is opened.
 pub fn embedded_kdm_state(file: &[u8]) -> Result<Option<Vec<u8>>, String> {
     if file.is_empty() {
         return Ok(None);
     }
-    Ok(Some(kition_scene_kscene::read(file).map_err(|error| error.to_string())?.content))
+    let content = kition_scene_kscene::read(file).map_err(|error| error.to_string())?.content;
+    load_content(&content)?;
+    Ok(Some(content))
+}
+
+/// The KDM state a `.kscene` file's `content.json` holds, on a new line of changes. A file holds
+/// content, never a host's snapshot (kition-sdk data model 7.4, C10).
+pub(crate) fn load_content(content: &[u8]) -> Result<KdmState, String> {
+    KdmState::load_content(kition_scene_kdm::schema(), content, ActorId::random()).map_err(|error| match error {
+        KdmError::NewerSchema { .. } => format!("too-new: {error}"),
+        other => format!("damaged: {other}"),
+    })
 }
 
 /// `file` holding `snapshot`'s content as `content.json` (its state alone, so none of the

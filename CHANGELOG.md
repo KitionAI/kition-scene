@@ -5,6 +5,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 ## Unreleased
 
 - The kit claims KHP conformance level `agent-ready`.
+- A `.kscene` whose content is a host's stored snapshot, not a file's content, is refused as damaged.
 - A preview without a target (`file.render`) draws its four views at half the render size each, so the
   picture is about one render's size and `scale` 2 doubles it; `maxSize` is 4096 without it (was 1024).
 - An MP4 export that names no `workers` renders on one a processor core, at most eight (was one), and

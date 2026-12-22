@@ -1321,10 +1321,7 @@ pub(crate) fn open_file(bytes: &[u8], blobs: &SharedBlobs) -> Result<(kition_sce
     for (hash, bytes) in kition_scene_kscene::packed_assets(&file.extra) {
         blobs.insert(&hash, &bytes)?;
     }
-    let loaded = kition_kit::kdm::KdmState::load(kition_scene_kdm::schema(), &file.content, ActorId::random()).map_err(|error| match error {
-        kition_kit::kdm::KdmError::NewerSchema { .. } => format!("too-new: {error}"),
-        other => format!("damaged: {other}"),
-    })?;
+    let loaded = file_state::load_content(&file.content)?;
     // Assets a session of this process still holds come as the host's store would hand them over
     // (a geometry's parts list first, then the parts it names).
     loop {

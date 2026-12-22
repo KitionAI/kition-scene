@@ -704,7 +704,7 @@ features:
     priority: P0
     status: has
     paths: [crates/formats/kscene/src/lib.rs, bindings/wasm/src/lib.rs, bindings/wasm/src/collab.rs, bindings/headless/src/lib.rs, bindings/wasm/tests/content_file.rs, bindings/headless/tests/content_file.rs, bindings/wasm/tests/samples.rs]
-    cases: [scene.file.content-only/no-history, scene.file.content-only/reopen-and-converge]
+    cases: [scene.file.content-only/no-history, scene.file.content-only/reopen-and-converge, regressions/issue-file-holds-snapshot]
     since: "2026-11-23"
   - id: scene.review.comments
     title: "Comment threads on objects or on the whole scene: the frame's comments panel and pins over the viewport (a press shows the thread beside its pin), New comment on what is selected or on an object pressed, for editors and people who may only comment, written as the caller, one undo step each, saved with the content, leased by the thread"

@@ -277,3 +277,21 @@ fn an_entry_the_kit_does_not_know_is_written_back() {
     let saved = kition_scene_kscene::read(&opened.save(Some(FILE)).unwrap()).unwrap();
     assert_eq!(saved.extra, vec![("extensions/notes.txt".to_owned(), b"kept as it came".to_vec())]);
 }
+
+/// A host's snapshot where a file keeps its content (kition-sdk data model 7.4, C10) is damage, to
+/// the editor and to `file.identity`, `file.fork` and the engine's `forkFile`: opened, it would keep
+/// another session's line of changes.
+#[test]
+fn a_file_that_holds_a_hosts_snapshot_is_damaged() {
+    let (doc, _) = scene_with_history_made_at();
+    let bytes = doc.save(Some(FILE)).unwrap();
+    assert!(kition_scene_kit::file_state::embedded_kdm_state(&bytes).unwrap().is_some(), "the control: the saved file");
+    let mut parts = kition_scene_kscene::read(&bytes).unwrap();
+    parts.content = __snapshot(&doc).unwrap();
+    assert!(contains(&parts.content, "\"version\""), "the control: a snapshot has a version");
+    let file = kition_scene_kscene::write(&parts).unwrap();
+    let refused = SceneDocument::open(FILE, &file).err().expect("not opened");
+    assert!(refused.starts_with("damaged: "), "{refused}");
+    let refused = kition_scene_kit::file_state::embedded_kdm_state(&file).unwrap_err();
+    assert!(refused.starts_with("damaged: "), "{refused}");
+}

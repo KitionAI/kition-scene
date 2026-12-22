@@ -1014,7 +1014,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             if range.and_then(|r| r.get("contact")).and_then(Value::as_bool) == Some(true) {
                 let mut seen = BTreeSet::new();
                 let mut queue = subjects.to_vec();
-                for id in rests.named("target").unwrap_or_default() {
+                for id in rests.named("mesh").unwrap_or_default() {
                     pose_shape(rests, id);
                     rests.bounds(id, true);
                     rests.of(id, &["mesh", "physics", "nla", "tweak"]);

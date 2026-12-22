@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-guide-closed-commands
+feature: scene.agent.one-way
+intent: >-
+  The agent guide names every command an agent can call and none that is kept for a person, so an
+  agent that follows it is never refused for doing so.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/headless/tests/one_way.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene
+      test: one_way
+      filter: the_guide_names_the_agents_commands_and_no_other
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-21"
+timeout_s: 60

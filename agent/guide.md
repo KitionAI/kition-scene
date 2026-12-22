@@ -106,7 +106,7 @@ draft of the scene and leave the file as it is.
 | Make an object | `mesh.add {shape, …}` (`plane`, `cube`, `circle`, `uvSphere`, `icoSphere`, `cylinder`, `cone`, `torus`, `grid`, `backdrop`), `light.add`, `camera.add`, `empty.add`, `curve.add {shape}`, `text.add`, `lattice.add`: each takes `location`, `rotation`, `scale`, `name` and `parent` (and `material` where it has a surface) in the same call |
 | Bring in a file | `file.import {path}` → `{ids}` |
 | Change objects | `object.set {ids, name?, hidden?, material?, lineArt?, smooth?, smoothAngle?}` (`name` with one id; `material: null` takes it off) |
-| Place them | `object.transform {ids, location?, rotation?, scale?}` (the values to have), `object.lookAt {id, target}`, `object.parent {ids, parent}` (`parent: null` takes them off), `object.applyTransform`, `object.originToGeometry` |
+| Place them | `object.transform {ids, location?, rotation?, scale?}` (the values to have), `object.lookAt {id, target}`, `object.parent {ids, parent}` (`parent: null` takes them off), `object.applyTransform`, `object.originToGeometry`, `object.convertToMesh {ids}` (curves and texts) |
 | Copy, delete | `edit.duplicate {ids, delta?}` → `{ids}`, `edit.delete {ids}` |
 | Shape a mesh | `mesh.setGeometry {id, positions, faces, smooth?}`; on its elements `{id, vertices?, faces?, …}`: `mesh.extrude`, `mesh.extrudeIndividual`, `mesh.inset`, `mesh.bevel`, `mesh.bevelVertices`, `mesh.loopCut {id, edge}`, `mesh.subdivide`, `mesh.bisect`, `mesh.spin`, `mesh.bridge`, `mesh.fill`, `mesh.merge`, `mesh.flip`, `mesh.deleteFaces`, `mesh.deleteVertices`, `mesh.dissolveVertices`, `mesh.dissolveEdges`, `mesh.dissolveFaces`, `mesh.separate`, `mesh.symmetrize`, `mesh.markSeam`, `mesh.clearSeam`, `mesh.edgeSlide`, `mesh.translate`, `mesh.rotate`, `mesh.scale`, `uv.unwrap`. Without `vertices` and `faces`, every vertex; on whole meshes `{ids}`: `mesh.recalculateNormals`, `uv.smartProject` |
 | Modifiers | `modifier.add {id, kind, …settings}` → `{id}`, `modifier.set {id, name?, enabled?, …}`, `modifier.move {id, to}` (from 1), `modifier.apply {id}`, `modifier.remove {id}` |
@@ -119,8 +119,9 @@ draft of the scene and leave the file as it is.
 
 `animation.setKey` keys `location`, `rotation` and `scale` (`[x, y, z]`) and `hidden` (true or
 false) of an object, `power` and `color` of a light, `lens` of a camera, and `baseColor` of a
-material (its `id` is the material's). Every other command of the catalogue is the person's: a step
-naming one is refused with the command to use.
+material (its `id` is the material's). Every other command of the catalogue (drivers,
+shape keys, rigs and their poses among them) is the person's: a step naming one is refused with
+what to use instead, if there is anything.
 
 For a strip reflection, use `light.add` with `{"lightKind":"area","radius":1,
 "scale":[3,0.25,1],"location":[0,0,4]}`. The light faces local −Z and measures
@@ -186,28 +187,13 @@ answers its `id`; `comment.reply {"id", "body"}` and `comment.resolve {"id"}` ta
 
 ## Timing a jump and its landing
 
-Use a scripted driver on a parent shared by the rig, mesh, goals and poles.
-Set location Z to `0.2+flightArc(frame,12,36,0.4)+flightArc(frame,52,84,0.6)`
-to rise twice above a base height of 0.2 metres. Set scale Z on a ground-level
-pivot to `1-0.08*smoothPulse(frame,34,38,49)` to compress on landing.
-Use `driver.set` with the whole expression to retime one window. Check the
-endpoints, peak and neighbouring frames with `frame.set`.
-For a local compression, drive a corrective shape key on the mesh with
-`springPulse(frame,36,40,18,0.55)`. The weight reaches 1 at frame 40,
-then rebounds and settles. Use damping 1 for a return without overshoot.
-If a second region should follow three frames later, shift both start and
-peak by three frames. Keep contact vertices outside the corrective shape.
-See [motion curves](../docs/features/motion-curves.md) for units and rig spaces.
-
-## Driving a correction from a moving control
-
-For a shape that should activate on one side of a joint, use
-[`axisDistance`](../docs/features/axis-distance.md) in `driver.add` or `driver.set`.
-A variable such as `{"name":"offset","kind":"axisDistance","a":{"object":"Rig","bone":"Joint"},"b":{"object":"Goal"},"axis":1}`
-reads the displacement from the posed joint head to Goal along the rig's local Y axis.
-Axis 0 selects X and 2 selects Z. An expression such as `smoothstep(0.1,-0.1,offset)`
-raises the weight from 0 to 1 as the control moves from 0.1 to −0.1 metres.
-The first object's transform must be invertible.
+`object.hop {ids, start, to, duration?, height?, impact?}` keys an arc to a point, or onto an object,
+and the squash as it lands, in one step. For your own timing, key an empty on the ground that is the
+`parent` of everything that jumps: its `location` with `animation.setKey` at the take-off, the peak
+and the landing, then its `scale`, for example `[1, 1, 1]` at frame 34, `[1, 1, 0.92]` at 38 and
+`[1, 1, 1]` at 49 to compress on landing. A key set again on its frame is replaced; to move one,
+`animation.deleteKey` it and set it on the new frame. Check the endpoints, the peak and the
+neighbouring frames in one picture with a preview's `range` and `frames`.
 
 ## Adding follow-through to a shape animation
 
@@ -216,41 +202,9 @@ Choose `vertexGroup` to restrict the effect. A null group covers the entire mesh
 Set `invertVertexGroup` to use the complement of a selected group. Start with
 `factor` 0.5, `frequency` 3 Hz and `damping` 0.8. Lower frequency gives more lag.
 A damping ratio of 1 removes overshoot after a step. The new layer goes above
-ordinary modifiers. Use the returned index or name for `modifier.set`. Keep
+ordinary modifiers. Use the returned `id` for `modifier.set`. Keep
 the layer live. Each layer reads keyed local offsets independently, before
 the rig or other modifiers. The spring starts at rest at the timeline start.
-
-## Editing a shape in the current pose
-
-Pose the rigs and use `shapeKey.add` with `space: "pose"`. Supply either a
-matching sculpt in `from` or a displacement vector per vertex in `offsets`.
-For an existing key, `shapeKey.offset` takes `name`, `vertices`, `space: "pose"`
-and at least one of `smoothing`, `scale`, `rotation` or `offset`. The edit is in
-object axes at weight 1 after the consecutive armatures and before later
-modifiers. Only Shape Inertia can
-precede those armatures. Set the key to 1 with `shapeKey.set` to inspect
-the full edit. In a driver, a `bendAngle` variable is in radians. Use
-`degrees(flex)` when comparing a variable named `flex` with degree limits.
-
-First, `smoothing` moves each point a fraction (0 to 1) of the way to its
-edge neighbours' mean. Set `iterations` to 1–32 passes (default 1) only
-with smoothing. Then apply `scale` (XYZ factors), `rotation` (XYZ Euler
-degrees) and `offset` in that order. Scale and rotation share an optional
-`origin` in object-local metres. The default is the selection's mean
-position before smoothing. These operations measure the centre and radius
-at weight 1. Local space uses the basis plus this key. Pose space keeps the
-other live shapes and inertia. Repeated edits accumulate at zero slider weight.
-
-To spread a `shapeKey.offset` edit, add a positive `radius` in object-local
-metres. Defaults are `connected: true` and `falloff: "smooth"`. Distances
-follow the shortest edge path from the selection. For translation alone,
-measure on the visible skinned mesh for `space: "pose"` and on the basis
-for `space: "local"`. Falloff reduces the strength of each smoothing pass,
-angles and offset. Each scale factor fades towards 1.
-Playback blends the saved vertex offsets linearly. For surfaces
-that should move together across a gap use `connected: false`. Omit all
-three options to move only the selected vertices. The receipt's `vertices`
-count includes followers.
 
 ## Relieving stretch around a joint
 
@@ -297,8 +251,3 @@ a `fix`: a step to run as it is, when it is what the person asked for.
 - `scene.noCamera` (warning), `scene.noLight` (warning): fix `camera.add`, `light.add`.
 - `scene.outOfShot` (info): a mesh outside the camera's view; fix `object.lookAt {id, target}`.
 - `scene.unusedMaterial` (info): fix `material.delete {id}`.
-
-For motion authoring through the editor command interface see
-[Edit motion on a rig](../docs/features/motion-edit.md). It covers matched
-key ranges, contact targets, spatial shape fields, additive driver edits,
-retiming and the read-only motion report.

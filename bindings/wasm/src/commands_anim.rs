@@ -513,7 +513,7 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
                 return Ok(receipt);
             }
             if params.get("root").is_some() || params.get("mesh").is_some() {
-                return Err(bad("root or target requires a range"));
+                return Err(bad("`root` and `mesh` need a `range`"));
             }
             let frame = frame_param(doc, params)?;
             if let Some(set) = crate::commands_drivers::keying_set_for(doc, params)? {

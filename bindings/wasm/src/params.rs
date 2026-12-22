@@ -243,10 +243,11 @@ pub fn indices(params: &Value, key: &str) -> Result<Option<Vec<u32>>, String> {
 }
 
 /// The parameters that name an object, a material, a node group or a node by its id (or name).
-const ID_KEYS: [&str; 16] = [
+const ID_KEYS: [&str; 17] = [
     "object",
     "objects",
     "material",
+    "mesh",
     "parent",
     "target",
     "operand",

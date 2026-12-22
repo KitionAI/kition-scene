@@ -65,6 +65,10 @@ fn motion_edit_locks_a_moving_child_and_preserves_the_rest_of_the_take() {
         d.execute("animation.insertKey", json!({"objects":["Cube"],"mesh":"Cube","range":{"start":1,"end":3,"contact":true,"expression":"0"}}))
             .is_err()
     );
+    for extra in ["mesh", "root"] {
+        let error = d.execute("animation.insertKey", json!({"objects":["Cube"],"properties":["location"],(extra):"Cube"})).unwrap_err();
+        assert!(error.contains("`root` and `mesh` need a `range`"), "{extra}: {error}");
+    }
     assert_eq!([1, 2, 3, 4, 5].map(|f| height(&mut d, f)), result);
 }
 #[test]

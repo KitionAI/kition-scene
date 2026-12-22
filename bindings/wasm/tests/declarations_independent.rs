@@ -1504,6 +1504,19 @@ const ROWS: &[Row] = &[
         "time",
         &[("$Child", "animation,constraints,nla,physics,tweak", "*"), ("$Rig", "animation,constraints,nla,physics,tweak", "*")],
     ),
+    // With `mesh`, the control ($Cube) is moved until a region of another object's mesh ($Child)
+    // stays planted: the mesh's evaluated geometry and its place, down from its parent ($Rig), held as its bounds are
+    // (`hidden` with them).
+    r(
+        "animation.insertKey",
+        r##"{"objects":["$Cube"],"mesh":"$Child","range":{"start":2,"end":4,"contact":true,"expression":"z<0"}}"##,
+        "time",
+        &[
+            ("$Cube", "animation,constraints,nla,physics,tweak", "*"),
+            ("$Child", "animation,constraints,hidden,mesh,modifiers,nla,physics,tweak", "*"),
+            ("$Rig", "animation,constraints,nla,physics,tweak", "*"),
+        ],
+    ),
     r(
         "frame.range",
         r##"{"objects":["$Cube"],"start":1,"end":50,"scale":0.5}"##,

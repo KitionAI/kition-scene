@@ -189,6 +189,17 @@ fn the_start_section_stays_within_its_budget() {
     }
 }
 
+/// The guide teaches what an agent can call: every command it names is the agent's, and it names
+/// every one of them.
+#[test]
+fn the_guide_names_the_agents_commands_and_no_other() {
+    let named: BTreeSet<&str> = GUIDE.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.')).map(|word| word.trim_matches('.')).collect();
+    let closed: Vec<String> = closed().into_iter().map(|(key, _)| key).filter(|key| named.contains(key.as_str())).collect();
+    assert!(closed.is_empty(), "the guide names commands closed to agents: {closed:?}");
+    let missing: Vec<&str> = kition_scene_kit::kept_commands().filter(|command| !named.contains(command)).collect();
+    assert!(missing.is_empty(), "the guide leaves out commands an agent has: {missing:?}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn every_example_in_the_guide_runs_as_written() {
     let blocks = examples();

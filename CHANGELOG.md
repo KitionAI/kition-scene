@@ -5,6 +5,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 ## Unreleased
 
 - `animation.insertKey` names the skinned mesh to plant by its contact region `mesh`; it was `target`.
+  What the call rests on includes that mesh and its parents again, so a change of them by someone else
+  is noticed.
+- The agent guide teaches only commands an agent can call: the parts on drivers and shape keys are gone.
 
 ## 0.2.7
 

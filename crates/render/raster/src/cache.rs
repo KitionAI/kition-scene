@@ -142,6 +142,8 @@ pub struct MeshCache {
     pub textures: crate::texture::TextureCache,
     /// One projection per active light, keyed by the casters and projection geometry.
     pub(crate) shadows: HashMap<Id, (u64, Arc<crate::shadow::ShadowMap>)>,
+    /// The finer maps near the camera of each sun in the last camera render, with their keys.
+    pub(crate) near_shadows: HashMap<Id, Vec<(u64, Arc<crate::shadow::Face>)>>,
     /// The world image prepared for lighting, with the image, strength, and turn it was made with.
     environment: Option<(EnvironmentKey, Option<Arc<crate::environment::Environment>>)>,
 }

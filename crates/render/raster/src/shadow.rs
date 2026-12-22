@@ -1,5 +1,6 @@
 //! Shadow maps: what each light sees, as depth, so shading can tell whether a point is lit.
-//! A sun gets one orthographic map fitted around the scene, a spot one perspective map along its
+//! A sun gets one orthographic map fitted around the scene (and, in a camera render of a wide
+//! scene, finer ones near the camera), a spot one perspective map along its
 //! cone, and point and area lights a cube of six perspective maps. Lookups use a slope-scaled
 //! bias, a normal offset, and percentage-closer filtering whose width follows the light's radius.
 //!
@@ -9,6 +10,7 @@
 
 mod clip;
 mod coverage;
+mod levels;
 mod penumbra;
 mod strands;
 
@@ -19,6 +21,7 @@ use kition_scene_model::{Bounds, LightKind};
 
 use crate::cache::Prepared;
 use crate::texture::Texture;
+pub(crate) use levels::Viewer;
 
 /// How a caster lets light through by its alpha.
 #[derive(Debug, Clone)]
@@ -48,7 +51,7 @@ impl CasterAlpha {
 
 /// One depth picture from a light: eye depth (distance in front of the light) per texel.
 #[derive(Debug, Clone)]
-struct Face {
+pub(crate) struct Face {
     view: Mat4,
     view_projection: Mat4,
     /// Eye depth as a dot product: `depth_row · (point, 1)`.
@@ -75,7 +78,8 @@ struct Face {
 /// The depth pictures of one light.
 #[derive(Debug, Clone)]
 pub struct ShadowMap {
-    faces: Vec<Face>,
+    /// The faces of a cube map, or one map; a sun's go from the finest to the one over the scene.
+    faces: Vec<Arc<Face>>,
     /// Where a cube map is centred (point and area lights).
     centre: Option<Vec3>,
     /// The light's radius in texels at one metre, for the filter width.
@@ -94,6 +98,11 @@ pub type Casters = [(Arc<Prepared>, Mat4)];
 /// The world box of the casters.
 pub fn caster_bounds(casters: &Casters) -> Bounds {
     casters.iter().fold(Bounds::EMPTY, |bounds, (prepared, world)| bounds.union(strands::bounds(&prepared.mesh, *world)))
+}
+
+/// Each caster's box in its own space.
+fn local_bounds(casters: &Casters) -> Vec<Bounds> {
+    casters.iter().map(|(prepared, _)| strands::bounds(&prepared.mesh, Mat4::IDENTITY)).collect()
 }
 
 /// The most faces a caster may have to be left out of a sun map's box (the check visits each).
@@ -586,7 +595,7 @@ impl ShadowMap {
         } else {
             0.0
         };
-        let local_bounds: Vec<_> = casters.iter().map(|(prepared, _)| strands::bounds(&prepared.mesh, Mat4::IDENTITY)).collect();
+        let local_bounds = local_bounds(casters);
         let faces = plan
             .faces
             .iter()
@@ -614,7 +623,7 @@ impl ShadowMap {
                 } else {
                     drawn.coverage.pack();
                 }
-                drawn
+                Arc::new(drawn)
             })
             .collect();
         Some(Self { faces, centre: plan.centre, softness: plan.softness, taps: plan.taps, source_radius, rectangle: None })
@@ -643,7 +652,7 @@ impl ShadowMap {
                 };
                 self.faces.get(index).and_then(|face| face.visibility(point, normal, to_light, self, phase)).unwrap_or(1.0)
             }
-            None => self.faces.first().and_then(|face| face.visibility(point, normal, to_light, self, phase)).unwrap_or(1.0),
+            None => self.nested(point, normal, to_light, phase),
         }
     }
 }

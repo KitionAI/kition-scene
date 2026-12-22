@@ -56,6 +56,16 @@ ray. At one or three samples per axis each visits the full disc. The
 positions stay fixed in light space across frames. A sun uses a fixed
 filter width with the same continuous coverage interpolation.
 
+A sun has one map over the whole scene. In a camera render of a scene so
+wide that a texel of this map is larger than a pixel, the sun gets up to
+eight finer maps. Each covers the picture from the camera to a distance
+that is half the one before, and a point reads the finest map that holds
+it, blended into the next one near the border. A ledge close to the camera
+therefore keeps its shadow in a landscape a kilometre wide. Map positions
+move by whole texels and their sizes by fixed steps, so shadow edges stay
+still while the camera moves. The nearest depth in the picture sets the
+finest map. The material viewport keeps the single map.
+
 The estimate uses a fixed pattern and a radius of at most 16 shadow texels.
 For shadows a rectangular light uses a square of equal world area. A thin
 part of a wider mesh can still fall between samples. Use tracing when

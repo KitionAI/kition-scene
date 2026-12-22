@@ -295,7 +295,7 @@ pub fn render_viewport_picture(
     let wires = viewport_meshes(scene, overlays, cache);
     let mut lights = Lights::of(scene, false);
     if shading == Shading::Material {
-        lights.cast_shadows(scene, &wires, VIEWPORT_SHADOW_SIZE, VIEWPORT_SHADOW_TAPS, false, cache);
+        lights.cast_shadows(scene, &wires, VIEWPORT_SHADOW_SIZE, VIEWPORT_SHADOW_TAPS, None, cache);
         lights.environment = cache.environment(scene);
         if let Some(environment) = &lights.environment {
             fill_environment(&mut canvas, &projector, environment);
@@ -609,7 +609,10 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     lights.environment = cache.environment(scene);
     let casters: Vec<(Id, Arc<Prepared>, Mat4)> = meshes.iter().map(|(object, prepared, world)| (object.id, Arc::clone(prepared), *world)).collect();
     if options.shadows {
-        lights.cast_shadows(scene, &casters, RENDER_SHADOW_SIZE, 4, true, cache);
+        let nearest =
+            if lights.lights.iter().any(|light| light.kind == LightKind::Sun) { nearest_depth(&view, width, height, &casters) } else { 0.0 };
+        let viewer = shadow::Viewer::new(&view.fit(width, height, width, height), height, nearest);
+        lights.cast_shadows(scene, &casters, RENDER_SHADOW_SIZE, 4, Some(&viewer), cache);
     }
     let eye = projector.eye();
     let studio = Studio::new(&projector);
@@ -722,6 +725,23 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
         apply_display(&mut image, display);
     }
     Ok(image)
+}
+
+/// The depth of the nearest thing in a camera's picture, read from a small one.
+fn nearest_depth(view: &view::CameraView, width: u32, height: u32, casters: &[(Id, Arc<Prepared>, Mat4)]) -> f32 {
+    let scale = (128.0 / width.max(height).max(1) as f32).min(1.0);
+    let (across, down) = (((width as f32 * scale) as u32).max(1), ((height as f32 * scale) as u32).max(1));
+    let projector = view.fit(across, down, width, height);
+    let mut canvas = Canvas::new(across, down, [0.0; 4]);
+    let mut nearest = f32::INFINITY;
+    let forward = projector.view.row(2);
+    for (id, prepared, world) in casters {
+        draw_mesh(&mut canvas, &projector, prepared, *world, *id, false, false, None, &mut |fragment, _| {
+            nearest = nearest.min(-forward.dot(fragment.position.extend(1.0)));
+            [0.0; 4]
+        });
+    }
+    if nearest.is_finite() { nearest } else { 0.0 }
 }
 
 /// The order to draw objects in: opaque ones first, then see-through ones (blended alpha,
@@ -1384,11 +1404,20 @@ impl Lights {
 
     /// Gives every light a shadow map of `casters`, `size` texels per side, reusing the maps in
     /// `cache` when neither the lights nor the casters moved.
-    /// Draws each light's shadow map. With `alpha` (final renders), casters with clipped or
-    /// blended alpha let light through by it (transparent shadows); the
-    /// viewport's maps (which the GPU viewport draws the same way) keep every caster solid.
-    fn cast_shadows(&mut self, scene: &Scene, casters: &[(Id, Arc<Prepared>, Mat4)], size: u32, taps: u32, alpha: bool, cache: &mut MeshCache) {
-        let alphas: Vec<Option<shadow::CasterAlpha>> = if alpha {
+    /// Draws each light's shadow map. For a `viewer` (final renders), casters with clipped or
+    /// blended alpha let light through by it (transparent shadows), and suns get finer maps near
+    /// the camera; the viewport's maps (which the GPU viewport draws the same way) keep every
+    /// caster solid and one map to a sun.
+    fn cast_shadows(
+        &mut self,
+        scene: &Scene,
+        casters: &[(Id, Arc<Prepared>, Mat4)],
+        size: u32,
+        taps: u32,
+        viewer: Option<&shadow::Viewer>,
+        cache: &mut MeshCache,
+    ) {
+        let alphas: Vec<Option<shadow::CasterAlpha>> = if viewer.is_some() {
             casters
                 .iter()
                 .map(|(id, _, _)| {
@@ -1432,6 +1461,7 @@ impl Lights {
         // lamp should not rebuild the maps of every other lamp in a shot.
         let caster_key = key.finish();
         let mut previous = std::mem::take(&mut cache.shadows);
+        let mut previous_near = std::mem::take(&mut cache.near_shadows);
         let mut geometry = None;
         for light in &mut self.lights {
             if light.power == Vec3::ZERO {
@@ -1454,14 +1484,15 @@ impl Lights {
             };
             let key = key.finish();
             let reusable = previous.remove(&light.id).filter(|(stored, _)| *stored == key);
+            let mut posed = || {
+                let meshes: Vec<_> = casters.iter().map(|(_, prepared, world)| (Arc::clone(prepared), *world)).collect();
+                let bounds = shadow::caster_bounds(&meshes);
+                (meshes, bounds)
+            };
             let map = match reusable {
                 Some((_, map)) => map,
                 None => {
-                    let (meshes, bounds) = geometry.get_or_insert_with(|| {
-                        let meshes: Vec<_> = casters.iter().map(|(_, prepared, world)| (Arc::clone(prepared), *world)).collect();
-                        let bounds = shadow::caster_bounds(&meshes);
-                        (meshes, bounds)
-                    });
+                    let (meshes, bounds) = geometry.get_or_insert_with(&mut posed);
                     let region = if light.kind == LightKind::Sun { shadow::sun_bounds(meshes, light.direction) } else { *bounds };
                     let Some(mut map) = shadow::ShadowMap::build(
                         light.kind,
@@ -1482,7 +1513,14 @@ impl Lights {
                 }
             };
             cache.shadows.insert(light.id, (key, Arc::clone(&map)));
-            light.shadow = Some(map);
+            let near = viewer.filter(|_| light.kind == LightKind::Sun).and_then(|viewer| {
+                let (meshes, _) = geometry.get_or_insert_with(&mut posed);
+                let mut kept = previous_near.remove(&light.id).unwrap_or_default();
+                let near = map.nearer(viewer, meshes, &alphas, key, &mut kept);
+                cache.near_shadows.insert(light.id, kept);
+                near
+            });
+            light.shadow = Some(near.map_or(map, Arc::new));
         }
     }
 

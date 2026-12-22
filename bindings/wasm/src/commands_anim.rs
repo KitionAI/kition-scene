@@ -85,16 +85,16 @@ static SPECS: &[Spec] = &[
         needs: Needs::Objects,
         schema: || {
             let mut fields = targets();
-            fields.push(("target", s::object("Optional skinned mesh to plant by its contact region instead of the control origin")));
+            fields.push(("mesh", s::object("Optional skinned mesh to plant by its contact region instead of the control origin")));
             fields.push(("root", s::object("Optional unparented root in objects to align on one translation axis for a range blend")));
             fields.push(("range",json!({"type":"object","additionalProperties":false,"description":"Bake whole frames from start through end. Use contact or supply actionStart for a blend. Omit properties and keyingSet.",
               "properties":{
                 "start":s::integer_quantity("First destination frame","frame"),
                 "end":s::integer_quantity("Last destination frame","frame"),
                 "contact":s::boolean("Hold one object or IK target at its world position on frame (default start)"),
-                "expression":s::string("With target, positive region over basis x, y, z. Hold its lowest Z at the anchor height"),
-                "center":s::string("With target, positive subset for horizontal centroid (whole region by default)"),
-                "threshold":s::quantity("With target, maximum residual error at each whole frame (default 0.00001)","m"),
+                "expression":s::string("With mesh, positive region over basis x, y, z. Hold its lowest Z at the anchor height"),
+                "center":s::string("With mesh, positive subset for horizontal centroid (whole region by default)"),
+                "threshold":s::quantity("With mesh, maximum residual error at each whole frame (default 0.00001)","m"),
                 "actionStart":s::quantity("Source frame matching the event at frame","frame"),
                 "scale":s::number("Source frames per frame before the event (1). After the event playback is 1:1"),
                 "interpolation":s::choice("Transition weight, smooth cubic (bezier) or constant rate (linear)",&["bezier","linear"]),
@@ -456,24 +456,25 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
                     {
                         return Err(bad("do not mix contact and blend fields"));
                     }
-                    let patch = if let Some(value) = params.get("target") {
+                    let patch = if let Some(value) = params.get("mesh") {
                         let target = params::resolve(&doc.scene, value)?;
-                        let mesh = doc.scene.object(target).ok().and_then(|o| o.mesh()).ok_or_else(|| bad("target needs a mesh"))?;
-                        let formula = params::string(range, "expression")?.ok_or_else(|| bad("target needs a contact expression"))?;
+                        let mesh =
+                            doc.scene.object(target).ok().and_then(|o| o.mesh()).ok_or_else(|| bad("`mesh` names an object without a mesh"))?;
+                        let formula = params::string(range, "expression")?.ok_or_else(|| bad("`mesh` needs a contact expression"))?;
                         let region =
                             motion::surface::Contact::new(&mesh.positions, String::new(), formula, params::string(range, "center")?).map_err(bad)?;
                         let threshold = params::number(range, "threshold")?.unwrap_or(0.00001);
                         Some((target, region, threshold))
                     } else {
                         if ["expression", "center", "threshold"].iter().any(|k| range.get(*k).is_some()) {
-                            return Err(bad("a contact region needs a target mesh"));
+                            return Err(bad("a contact region needs `mesh`"));
                         }
                         None
                     };
                     let (position, keys) = motion::lock_contact(&mut doc.scene, *id, start, end, frame, patch).map_err(bad)?;
                     json!({"object":id,"position":position,"frame":frame,"keys":keys})
                 } else {
-                    if params.get("target").is_some()
+                    if params.get("mesh").is_some()
                         || range.as_object().is_none_or(|r| {
                             r.keys().any(|k| {
                                 !matches!(
@@ -483,7 +484,7 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
                             })
                         })
                     {
-                        return Err(bad("unknown blend fields or contact target"));
+                        return Err(bad("unknown blend fields or contact mesh"));
                     }
                     let axis = params::integer(range, "axis")?.unwrap_or(1);
                     if axis > 2 || (range.get("axis").is_some() && params.get("root").is_none()) {
@@ -511,7 +512,7 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
                 doc.scene.go_to_frame(doc.scene.animation.timeline.frame as f32);
                 return Ok(receipt);
             }
-            if params.get("root").is_some() || params.get("target").is_some() {
+            if params.get("root").is_some() || params.get("mesh").is_some() {
                 return Err(bad("root or target requires a range"));
             }
             let frame = frame_param(doc, params)?;

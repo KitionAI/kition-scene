@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- `animation.insertKey` names the skinned mesh to plant by its contact region `mesh`; it was `target`.
+
 ## 0.2.7
 
 - Changes since 0.2.6.

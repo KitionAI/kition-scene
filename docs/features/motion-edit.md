@@ -44,7 +44,7 @@ modifiers first. Leave out `properties` and `keyingSet` for range operations.
 {
   "command": "animation.insertKey",
   "params": {
-    "objects": ["Foot target"], "frame": 13, "target": "Body",
+    "objects": ["Foot target"], "frame": 13, "mesh": "Body",
     "range": {"start": 12, "end": 18, "contact": true,
       "expression": "x > 0 and z < 0.08", "center": "x > 0 and z < 0.025",
       "threshold": 0.00001}

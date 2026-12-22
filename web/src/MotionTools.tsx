@@ -64,7 +64,7 @@ export function MotionTools({ info, active }: { info: SceneInfo; active: SceneOb
     setReport('')
     try {
       if (contact) {
-        await run('animation.insertKey', { objects: [active.id], frame: anchor, ...(target && { target: Number(target) }), range: { start, end, contact: true, ...(target && patch) } })
+        await run('animation.insertKey', { objects: [active.id], frame: anchor, ...(target && { mesh: Number(target) }), range: { start, end, contact: true, ...(target && patch) } })
       } else if (blend) {
         await run('animation.insertKey', { objects, frame: anchor, ...(root && { root: Number(root) }), range: { start, end, actionStart: source, scale, blendIn, interpolation, ...(root && { axis: Number(axis) }) } })
       } else if (sculpt) {

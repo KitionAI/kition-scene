@@ -58,11 +58,11 @@ fn motion_edit_locks_a_moving_child_and_preserves_the_rest_of_the_take() {
     assert_eq!(result, [original[0], original[2], original[2], original[2], original[4]]);
     run(&mut d, "edit.undo", json!({}));
     assert_eq!([1, 2, 3, 4, 5].map(|f| height(&mut d, f)), original);
-    let lock = json!({"objects":["Cube"],"frame":3,"target":"Cube","range":{"start":2,"end":4,"contact":true,"expression":"z<0"}});
+    let lock = json!({"objects":["Cube"],"frame":3,"mesh":"Cube","range":{"start":2,"end":4,"contact":true,"expression":"z<0"}});
     run(&mut d, "animation.insertKey", lock);
     assert_eq!([1, 2, 3, 4, 5].map(|f| height(&mut d, f)), result);
     assert!(
-        d.execute("animation.insertKey", json!({"objects":["Cube"],"target":"Cube","range":{"start":1,"end":3,"contact":true,"expression":"0"}}))
+        d.execute("animation.insertKey", json!({"objects":["Cube"],"mesh":"Cube","range":{"start":1,"end":3,"contact":true,"expression":"0"}}))
             .is_err()
     );
     assert_eq!([1, 2, 3, 4, 5].map(|f| height(&mut d, f)), result);

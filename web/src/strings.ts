@@ -1410,6 +1410,7 @@ export const PHRASES: Record<string, Record<string, string>> = {
     Auto: '自动',
     'Shade Flat': '平直着色',
     'Line Art Usage': '线条画用途',
+    'Cast Shadows': '投射阴影',
     Join: '合并',
     'Set Active Camera': '设为活动相机',
     'Look At': '朝向',

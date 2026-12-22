@@ -177,6 +177,7 @@
   "object.shadeFlat": ["mode", "selection"],
   "object.shadeSmooth": ["mode", "selection"],
   "object.shadeSmoothByAngle": ["mode", "selection"],
+  "object.shadow": ["selection"],
   "object.transform": ["selection"],
   "object.previewTransform": ["selection"],
   "object.translate": ["selection"],

@@ -428,6 +428,7 @@ impl SceneDocument {
                 "world": matrix(*world),
                 "material": material_json(scene, object),
                 "paint": paint.as_ref().map(|paint| paint.kind),
+                "castsShadow": object.casts_shadow,
                 "class": class,
                 "peer": peer,
             }));
@@ -460,6 +461,7 @@ impl SceneDocument {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             for (id, prepared, world) in &drawn {
                 id.hash(&mut hasher);
+                scene.object(*id).is_ok_and(|object| object.casts_shadow).hash(&mut hasher);
                 cache.key(*id).hash(&mut hasher);
                 (Arc::as_ptr(prepared) as usize).hash(&mut hasher);
                 world.to_cols_array().map(f32::to_bits).hash(&mut hasher);

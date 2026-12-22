@@ -130,6 +130,7 @@
         "set.scale.2": { "direct": true },
         "set.parentInverse": { "direct": true },
         "set.hidden": { "direct": true },
+        "set.castsShadow": { "direct": true },
         "set.lineArt": { "direct": true },
         "set.mesh": { "direct": true },
         "set.hair": { "direct": true },
@@ -326,6 +327,7 @@
           "description": "The inverse of the parent's world matrix when the parent was set, so parenting does not move the object; left out when it is the identity."
         },
         "hidden": { "kind": "boolean", "label": "hidden" },
+        "castsShadow": { "kind": "boolean", "optional": true, "description": "`false` when the object keeps no light from what is behind it; it is still drawn, lit and in the shadow of others. Left out when it casts a shadow." },
         "lineArt": { "kind": "string", "optional": true },
         "material": { "kind": "integer", "optional": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
         "text": { "kind": "text" },

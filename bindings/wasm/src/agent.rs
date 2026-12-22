@@ -327,7 +327,7 @@ static KEPT: &[Kept] = &[
     kept(
         "object.set",
         Names::Objects,
-        "Changes the objects `ids`: `name` (one id only), `hidden`, `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).",
+        "Changes the objects `ids`: `name` (one id only), `hidden`, `castsShadow` (whether they keep light from what is behind them), `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).",
     ),
     kept(
         "object.transform",
@@ -687,6 +687,10 @@ fn object_set_schema() -> Value {
         ("objects", s::required(s::objects("The objects"))),
         ("name", s::string("A new name; with one object only")),
         ("hidden", s::boolean("Hidden in the viewport and renders")),
+        (
+            "castsShadow",
+            s::boolean("Whether they keep light from what is behind them; without, they are still drawn, lit and in the shadow of others"),
+        ),
         ("material", material_ref()),
         ("lineArt", s::choice("How they take part in Freestyle lines", &["include", "occlusionOnly", "exclude"])),
         ("smooth", s::boolean("Meshes: smooth shading")),
@@ -877,6 +881,7 @@ fn object_set(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> 
     let ids = params::objects(&doc.scene, params, "objects")?.filter(|ids| !ids.is_empty()).ok_or_else(|| bad("`ids` is required"))?;
     let name = params::string(params, "name")?.map(str::trim);
     let hidden = params::boolean(params, "hidden")?;
+    let casts_shadow = params::boolean(params, "castsShadow")?;
     let line_art = match params::string(params, "lineArt")? {
         Some(name) => Some(
             kition_scene_model::LineArtUsage::from_name(name)
@@ -907,8 +912,15 @@ fn object_set(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> 
     if name.is_some_and(str::is_empty) {
         return Err(bad("`name` is empty"));
     }
-    if name.is_none() && hidden.is_none() && line_art.is_none() && material.is_none() && smooth.is_none() && smooth_angle.is_none() {
-        return Err(bad("give at least one of `name`, `hidden`, `material`, `lineArt`, `smooth`, `smoothAngle`"));
+    if name.is_none()
+        && hidden.is_none()
+        && casts_shadow.is_none()
+        && line_art.is_none()
+        && material.is_none()
+        && smooth.is_none()
+        && smooth_angle.is_none()
+    {
+        return Err(bad("give at least one of `name`, `hidden`, `castsShadow`, `material`, `lineArt`, `smooth`, `smoothAngle`"));
     }
     for id in &ids {
         if let Some(name) = name {
@@ -922,6 +934,9 @@ fn object_set(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> 
         let object = doc.scene.object_mut(*id).map_err(|error| error.to_string())?;
         if let Some(hidden) = hidden {
             object.hidden = hidden;
+        }
+        if let Some(casts) = casts_shadow {
+            object.casts_shadow = casts;
         }
         if let Some(usage) = line_art {
             object.line_art = usage;

@@ -300,6 +300,7 @@ const RULES: &[Rule] = &[
     rule(&["object.rename"], Who::Object, &["name"], At::Here, &[]),
     rule(&["object.hide"], Who::Objects, &["hidden"], At::Here, &[]),
     rule(&["object.lineArt"], Who::Objects, &["lineArt"], At::Here, &[]),
+    rule(&["object.shadow"], Who::Objects, &["castsShadow"], At::Here, &[]),
     // object.order moves the object to an index of the scene's objects. The list is held by the
     // insertion window `place::under` gives (a premise on the root's whole `objects` would refuse
     // every insertion elsewhere in the list).
@@ -759,6 +760,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             let fields: Vec<&str> = [
                 ("name", "name"),
                 ("hidden", "hidden"),
+                ("castsShadow", "castsShadow"),
                 ("lineArt", "lineArt"),
                 ("material", "material"),
                 ("smooth", "mesh"),

@@ -429,7 +429,8 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `resolution` object, Points along U, V and W, each 1 to 64: {u, v, w}
   - `rotation` number[], Rotation in degrees, XYZ Euler [x, y, z]
   - `scale` number[], Scale [x, y, z]
-- `object.set` (writes): Changes the objects `ids`: `name` (one id only), `hidden`, `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).
+- `object.set` (writes): Changes the objects `ids`: `name` (one id only), `hidden`, `castsShadow` (whether they keep light from what is behind them), `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).
+  - `castsShadow` boolean, Whether they keep light from what is behind them; without, they are still drawn, lit and in the shadow of others
   - `hidden` boolean, Hidden in the viewport and renders
   - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
   - `lineArt` string, one of `include` | `occlusionOnly` | `exclude`, How they take part in Freestyle lines

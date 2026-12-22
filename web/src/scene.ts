@@ -148,6 +148,7 @@ export type SceneObject = {
   scale: Vec3
   parent: number | null
   hidden: boolean
+  castsShadow: boolean
   material: number | null
   mesh: { vertices: number; edges: number; faces: number; smooth: boolean; smoothAngle?: number | null; evaluated: { vertices: number; faces: number }; multiresLevels?: number; faceSets?: number; hiddenFaces?: number } | null
   dimensions: Vec3 | null
@@ -444,6 +445,7 @@ function objectOf(raw: Raw): SceneObject {
     scale: vec(raw.scale),
     parent: typeof raw.parent === 'number' ? raw.parent : null,
     hidden: raw.hidden === true,
+    castsShadow: raw.castsShadow !== false,
     material: typeof raw.material === 'number' ? raw.material : null,
     mesh: raw.mesh ?? null,
     dimensions: raw.dimensions ? vec(raw.dimensions) : null,

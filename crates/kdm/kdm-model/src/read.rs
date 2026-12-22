@@ -182,6 +182,7 @@ pub fn read_scene(kdm_state: &KdmState, blobs: &dyn BlobSource, meshes: &mut Mes
             }
         };
         object.hidden = field(kdm_state, &id, "hidden").as_bool().unwrap_or(false);
+        object.casts_shadow = field(kdm_state, &id, "castsShadow").as_bool().unwrap_or(true);
         object.line_art = match field(kdm_state, &id, "lineArt") {
             Value::Null => kition_scene_model::LineArtUsage::Include,
             Value::String(usage) => {

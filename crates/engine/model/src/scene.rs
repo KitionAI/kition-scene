@@ -273,6 +273,10 @@ pub struct Object {
     pub parent_inverse: Mat4,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Whether it keeps light from what is behind it. Without, it is still drawn, lit, reflected and
+    /// in the shadow of others.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub casts_shadow: bool,
     /// How it takes part in Freestyle lines.
     #[serde(default, skip_serializing_if = "LineArtUsage::is_include")]
     pub line_art: LineArtUsage,
@@ -365,6 +369,7 @@ impl Object {
             parent: None,
             parent_inverse: Mat4::IDENTITY,
             hidden: false,
+            casts_shadow: true,
             line_art: LineArtUsage::Include,
             material: None,
             modifiers: Vec::new(),

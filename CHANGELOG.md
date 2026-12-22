@@ -4,6 +4,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- An object can keep light from passing or not: `object.shadow {objects, castsShadow}`, `castsShadow` in an
+  agent's `object.set`, and "Cast shadows" in the object panel. An object without a shadow is still drawn,
+  lit, reflected and in the shadow of others, in the fast renderer, the path tracer and the viewport.
+  Stored as `castsShadow: false`; left out when it casts one.
 - The kit claims KHP conformance level `agent-ready`.
 - A `.kscene` whose content is a host's stored snapshot, not a file's content, is refused as damaged.
 - A preview without a target (`file.render`) draws its four views at half the render size each, so the

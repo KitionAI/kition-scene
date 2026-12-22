@@ -134,6 +134,9 @@ fn describe(id: &str) -> &'static str {
         "object.lineArt" => {
             "Sets how `objects` (names or ids; the selection without it) take part in Freestyle lines: `include`, `occlusionOnly` or `exclude`."
         }
+        "object.shadow" => {
+            "Sets whether `objects` (names or ids; the selection without it) keep light from what is behind them (`castsShadow`). Without, they are still drawn, lit and in the shadow of others: far hills, clouds, a wall out of the picture."
+        }
         "object.hide" => "Hides `objects` (names or ids; the selection without it) in the viewport and renders.",
         "object.reveal" => "Shows `objects` (names or ids; the selection without it) again, or every hidden object without it.",
         "object.shadeSmooth" => "Shades the meshes of `objects` (names or ids; the selection without it) smooth.",

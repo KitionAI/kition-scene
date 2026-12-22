@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 use kition_kit::KitDocument;
+use kition_kit::session::KitSessionDocument;
 use kition_scene_kit::SceneDocument;
 use kition_scene_model::hdr;
 use serde_json::{Value, json};
@@ -106,6 +107,36 @@ fn freestyle_lines_are_render_settings() {
     assert_eq!(reopened.inspect().unwrap()["render"], shown);
     run(&mut doc, "edit.undo", json!({}));
     assert_eq!(render(&doc)["freestyle"], false);
+}
+
+#[test]
+fn casting_a_shadow_is_an_object_setting() {
+    let mut doc = starter();
+    let casts = |doc: &SceneDocument| {
+        doc.inspect().unwrap()["objects"].as_array().unwrap().iter().find(|object| object["name"] == "Cube").unwrap()["castsShadow"].clone()
+    };
+    assert_eq!(casts(&doc), Value::Null, "an object casts a shadow by default, and that goes unsaid");
+    let answer = run(&mut doc, "object.shadow", json!({ "objects": ["Cube"], "castsShadow": false }));
+    assert_eq!(answer["castsShadow"], false);
+    assert_eq!(casts(&doc), false);
+    assert!(doc.execute("object.shadow", json!({ "objects": ["Cube"] })).is_err(), "`castsShadow` is required");
+    assert!(doc.execute("object.shadow", json!({ "objects": ["Cube"], "castsShadow": "no" })).is_err());
+    let reopened = SceneDocument::open("t.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(reopened.inspect().unwrap()["objects"], doc.inspect().unwrap()["objects"]);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(casts(&doc), Value::Null);
+}
+
+#[test]
+fn an_agent_sets_whether_objects_cast_a_shadow() {
+    let mut doc = starter();
+    let agent = kition_kit::kdm::Origin::agent("agent:studio");
+    let id = doc.agent_inspect().unwrap()["objects"].as_array().unwrap().iter().find(|object| object["name"] == "Cube").unwrap()["id"].clone();
+    doc.execute_as("object.set", json!({ "ids": [id], "castsShadow": false }), &agent).unwrap();
+    assert!(!doc.scene().object_named("Cube").unwrap().casts_shadow);
+    doc.execute_as("object.set", json!({ "ids": [id], "castsShadow": true }), &agent).unwrap();
+    assert!(doc.scene().object_named("Cube").unwrap().casts_shadow);
+    assert!(doc.execute_as("object.set", json!({ "ids": [id], "castsShadow": 1 }), &agent).is_err());
 }
 
 #[test]

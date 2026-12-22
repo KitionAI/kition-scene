@@ -713,8 +713,8 @@ fn every_write_rests_on_what_its_handler_reads() {
     println!("LESS {less:?}");
     println!("MORE {more:?}");
     // 264, and the agent's nine: one make per kind (mesh, light, camera, empty, curve, text,
-    // lattice), object.set and animation.setKey.
-    assert_eq!(writes.len(), 273, "the write commands read");
+    // lattice), object.set and animation.setKey; and object.shadow.
+    assert_eq!(writes.len(), 274, "the write commands read");
     assert!(wrong.is_empty(), "{} rows differ from the readings", wrong.len());
 }
 
@@ -735,6 +735,7 @@ const ROWS: &[Row] = &[
     r("text.add", r##"{"text": "Hi"}"##, "", &[]),
     r("lattice.add", r##"{"resolution": {"u": 2, "v": 2, "w": 2}}"##, "", &[]),
     r("object.set", r##"{"objects": ["$Cube"], "name": "Box", "hidden": true}"##, "", &[("$Cube", "hidden,name", "-")]),
+    r("object.set", r##"{"objects": ["$Cube"], "castsShadow": false}"##, "", &[("$Cube", "castsShadow", "-")]),
     r("animation.setKey", r##"{"object": "$Cube", "property": "location", "frame": 1, "value": [0, 0, 0]}"##, "", &[("$Cube", "animation", "-")]),
     // ---- Comments: threads beside the content; a comment command writes only threads and holds
     // nothing of the scene's objects (the thread itself is the KDM state's, checked by its own lease).
@@ -909,6 +910,10 @@ const ROWS: &[Row] = &[
     r("object.lineArt", r##"{"objects": ["$Cube"], "usage": "occlusionOnly"}"##, "", &[("$Cube", "lineArt", "-")]),
     r("object.lineArt", r##"{"usage": "exclude"}"##, "selection", &[("$Cube", "lineArt", "-")]),
     r("object.lineArt", r##"{"objects": ["Cube"], "usage": "include"}"##, "", &[("$Cube", "lineArt,name", "-")]),
+    // object.shadow: objects else the selection; sets castsShadow (replaced).
+    r("object.shadow", r##"{"objects": ["$Cube"], "castsShadow": false}"##, "", &[("$Cube", "castsShadow", "-")]),
+    r("object.shadow", r##"{"castsShadow": false}"##, "selection", &[("$Cube", "castsShadow", "-")]),
+    r("object.shadow", r##"{"objects": ["Cube"], "castsShadow": true}"##, "", &[("$Cube", "castsShadow,name", "-")]),
     // object.reveal: objects (only the hidden ones among them) else every hidden object; reads hidden.
     r("object.reveal", r##"{"objects": ["$Cube"]}"##, "", &[("$Cube", "hidden", "-")]),
     r("object.reveal", r##"{"objects": ["Cube"]}"##, "", &[("$Cube", "hidden,name", "-")]),

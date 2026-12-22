@@ -415,6 +415,7 @@ tool id `object:` + `key`.
 | --- | --- | --- | --- |
 | `animation` | list | `Channel` |  |
 | `bones` | list | `Bone` |  |
+| `castsShadow` | boolean |  | optional, `false` when the object keeps no light from what is behind it; it is still drawn, lit and in the shadow of others. Left out when it casts a shadow. |
 | `constraints` | list | `Constraint` |  |
 | `data` | json | object tagged by `kind`: `mesh`, `light`, `camera`, `empty`, `armature`, `curve`, `text`, `lattice`, `surface`; members `power`, `radius`, `spotSize`, `lens`, `sensor`, `sensorHeight`, `clipStart`, `clipEnd` and 16 more | What the object is, told apart by `kind` (the same word as the object's `kind`). A mesh's geometry is the `mesh` asset, an armature's bones are its `bones` records and a text's letters its `text` field, so their data holds only `kind`. |
 | `hair` | blob | [`kdm.AssetRef`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmassetref) | optional |

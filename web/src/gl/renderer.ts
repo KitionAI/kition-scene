@@ -828,7 +828,7 @@ export class GlRenderer {
       gl.uniformMatrix4fv(this.uniform(this.depth, 'uViewProj'), false, new Float32Array(face.face.viewProj))
       gl.uniform4fv(this.uniform(this.depth, 'uDepthRow'), face.face.depthRow)
       for (const { object, mesh } of drawn) {
-        if (!mesh.corners) continue
+        if (!mesh.corners || !object.castsShadow) continue
         const world = new Float32Array(object.world)
         gl.uniformMatrix4fv(this.uniform(this.depth, 'uModel'), false, world)
         if (mesh.closed) {

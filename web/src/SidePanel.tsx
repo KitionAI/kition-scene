@@ -627,6 +627,7 @@ function ObjectSection({ object, info }: { object: SceneObject; info: SceneInfo 
               }
             />
           </Row>
+          <Checkbox label={t('castsShadow')} checked={object.castsShadow} disabled={readOnly} onChange={(castsShadow) => run('object.shadow', { objects, castsShadow })} testId="scene-casts-shadow" />
         </>
       ) : null}
     </PanelSection>

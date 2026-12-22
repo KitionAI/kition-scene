@@ -652,6 +652,15 @@ features:
     gap: The specular lobe approximates the projected emitter. Camera shadows project the rectangular emitter with a first-order approximation and limit filter reach to 16–64 map texels according to face resolution.
     cases: [regressions/issue-fast-light-footprint, scene.render.finite-lights/penumbra, regressions/issue-cube-shadow-seam, regressions/issue-light-plane, regressions/issue-wide-shadow, regressions/issue-sun-step, regressions/issue-filament-shadow, regressions/issue-subtexel-shadow, regressions/issue-wire-islands, regressions/issue-area-light-power, regressions/issue-layered-shadow, regressions/issue-surface-reflectance, regressions/issue-specular-mask, regressions/issue-fibre-sheen, regressions/issue-dense-ribbons, regressions/issue-area-shadow, regressions/issue-shadow-phases, regressions/issue-area-filter-width, regressions/issue-shadow-layers, regressions/issue-shadow-crossings, regressions/issue-hair-shadow-direction, regressions/issue-strand-section, regressions/issue-diffuse-fibre, regressions/issue-area-sheen, regressions/issue-panel-horizon, regressions/issue-dielectric-lobe, regressions/issue-normal-variance, regressions/issue-distant-shadow]
     since: "2026-12-13"
+  - id: scene.render.shadow-casting
+    title: An object keeps light from what is behind it, or lets it pass
+    dimension: [function, fidelity, conversion]
+    priority: P1
+    status: has
+    commands: [object.shadow, object.set, render.image, file.export]
+    paths: [crates/engine/model/src/scene.rs, crates/render/raster/src/lib.rs, crates/render/trace/src/lib.rs, bindings/wasm/src/gl.rs, bindings/wasm/src/commands.rs, bindings/wasm/src/agent.rs, web/src/gl/renderer.ts, web/src/SidePanel.tsx]
+    cases: [scene.render.shadow-casting/light-passes]
+    since: "2026-12-22"
   - id: scene.render.lights-world
     title: "Lights, cameras, world and render settings"
     dimension: [function]

@@ -71,6 +71,9 @@ pub fn inspect(doc: &SceneDocument) -> Value {
             if object.hidden {
                 map.insert("hidden".into(), json!(true));
             }
+            if !object.casts_shadow {
+                map.insert("castsShadow".into(), json!(false));
+            }
             if !object.line_art.is_include() {
                 map.insert("lineArt".into(), json!(object.line_art.name()));
             }

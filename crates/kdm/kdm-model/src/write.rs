@@ -163,6 +163,7 @@ fn object_fields(object: &Object) -> KdmResult<BTreeMap<&'static str, Value>> {
         },
     );
     fields.insert("hidden", Value::Bool(object.hidden));
+    fields.insert("castsShadow", if object.casts_shadow { Value::Null } else { Value::Bool(false) });
     fields.insert("lineArt", if object.line_art.is_include() { Value::Null } else { Value::String(object.line_art.name().to_owned()) });
     fields.insert("material", object.material.map_or(Value::Null, Value::from));
     fields.insert(

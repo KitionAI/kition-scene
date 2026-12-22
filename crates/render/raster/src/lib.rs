@@ -501,6 +501,11 @@ pub fn viewport_meshes(scene: &Scene, overlays: &Overlays, cache: &mut MeshCache
         .collect()
 }
 
+/// The drawn meshes that keep light from what is behind them.
+fn shadow_casters(scene: &Scene, meshes: &[(Id, Arc<Prepared>, Mat4)]) -> Vec<(Id, Arc<Prepared>, Mat4)> {
+    meshes.iter().filter(|(id, _, _)| scene.object(*id).is_ok_and(|object| object.casts_shadow)).cloned().collect()
+}
+
 /// One object's mesh as the viewport draws it (see [`viewport_meshes`]).
 pub fn viewport_mesh(scene: &Scene, object: &kition_scene_model::Object, overlays: &Overlays, cache: &mut MeshCache) -> Option<Arc<Prepared>> {
     // Edit mode and sculpt work on the object's own mesh: show that (one cache entry per
@@ -527,6 +532,7 @@ pub fn viewport_mesh(scene: &Scene, object: &kition_scene_model::Object, overlay
 /// lights), as plans: the GPU viewport draws them itself.
 pub fn viewport_shadow_plans(scene: &Scene, casters: &[(Id, Arc<Prepared>, Mat4)]) -> Vec<Option<shadow::ShadowPlan>> {
     let lights = Lights::of(scene, false);
+    let casters = &shadow_casters(scene, casters);
     if casters.is_empty() {
         return lights.lights.iter().map(|_| None).collect();
     }
@@ -1421,6 +1427,7 @@ impl Lights {
         viewer: Option<&shadow::Viewer>,
         cache: &mut MeshCache,
     ) {
+        let casters = &shadow_casters(scene, casters);
         let alphas: Vec<Option<shadow::CasterAlpha>> = if viewer.is_some() {
             casters
                 .iter()

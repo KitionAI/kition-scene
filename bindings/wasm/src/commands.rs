@@ -397,6 +397,17 @@ static SPECS: &[Spec] = &[
             ),
         ])
     }),
+    spec("object.shadow", "Cast Shadows", &["Object"], None, true, Needs::Selection, || {
+        s::of(vec![
+            ("objects", s::objects("The objects; the selection when left out")),
+            (
+                "castsShadow",
+                s::required(s::boolean(
+                    "Whether the objects keep light from what is behind them. Without, they are still drawn, lit and in the shadow of others",
+                )),
+            ),
+        ])
+    }),
     spec("object.reveal", "Show Hidden", &["Object", "Show/Hide"], Some("Alt+H"), true, Needs::ObjectMode, || {
         s::of(vec![("objects", s::objects("The hidden objects to show; every hidden object when left out"))])
     }),
@@ -2497,6 +2508,14 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 doc.scene.object_mut(*id).map_err(|error| error.to_string())?.line_art = usage;
             }
             Ok(json!({ "objects": ids, "usage": usage.name() }))
+        }
+        "object.shadow" => {
+            let ids = chosen(doc, params)?;
+            let casts = params::boolean(params, "castsShadow")?.ok_or_else(|| bad("`castsShadow` is required"))?;
+            for id in &ids {
+                doc.scene.object_mut(*id).map_err(|error| error.to_string())?.casts_shadow = casts;
+            }
+            Ok(json!({ "objects": ids, "castsShadow": casts }))
         }
         "object.hide" => {
             let ids = chosen(doc, params)?;

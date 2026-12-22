@@ -17,8 +17,8 @@ use crate::{Fragment, Lights, MeshCache, Prepared, Projector, Studio, Surface, S
 // Bound transient acceleration data in the web worker. A larger scene uses
 // the filtered world throughout, never a partial set of possible occluders.
 const MAX_TRIANGLES: usize = 524_288;
-const MIN_METAL: f32 = 0.18;
-const MAX_ROUGHNESS: f32 = 0.42;
+pub(super) const MIN_METAL: f32 = 0.18;
+pub(super) const MAX_ROUGHNESS: f32 = 0.42;
 
 struct Source {
     id: Id,
@@ -89,11 +89,13 @@ impl Reflections {
         terrain: Option<Arc<crate::landscape::Terrain>>,
     ) -> Option<Self> {
         let previous = cache.reflections.take();
-        let reflective = meshes.iter().any(|(object, _, _)| {
-            object
+        let reflective = meshes.iter().any(|(object, prepared, world)| match cache.programs.of(scene, object.material) {
+            Some(program) if program.varying() => program.metal(),
+            Some(_) => Surface::drawn(scene, object.material, prepared, *world, cache).glossy_metal(),
+            None => object
                 .material
                 .and_then(|id| scene.material(id).ok())
-                .is_some_and(|m| m.metallic > MIN_METAL && (m.roughness < MAX_ROUGHNESS || m.metallic_roughness_texture.is_some()))
+                .is_some_and(|m| m.metallic > MIN_METAL && (m.roughness < MAX_ROUGHNESS || m.metallic_roughness_texture.is_some())),
         });
         let diffuse = bounce_distance.and_then(|distance| bounce::Bounce::new(projector, samples, distance));
         if !reflective && diffuse.is_none() {
@@ -106,7 +108,7 @@ impl Reflections {
         let mut layout = Vec::new();
         let mut sources = Vec::new();
         for (object, prepared, world) in meshes {
-            let surface = Surface::of(scene, object.material, &mut cache.textures);
+            let surface = Surface::drawn(scene, object.material, prepared, *world, cache);
             if surface.see_through() || prepared.triangles.is_empty() {
                 continue;
             }
@@ -224,7 +226,7 @@ impl Geometry {
             let fragment = source.fragment(triangle as usize, hit, at, roughness)?;
             // The lighting sample belongs to the same camera subpixel.
             let mut fragment = Fragment { x: primary.x, y: primary.y, ..fragment };
-            let sample = source.surface.at(&fragment);
+            let sample = source.surface.at(&fragment, origin);
             if source.surface.coverage(&sample, &fragment, origin) <= 0.001 {
                 near = hit.distance;
                 continue;
@@ -266,6 +268,6 @@ impl Source {
             let density = (q - p).perp_dot(r - p).abs() / area.max(1e-12);
             hit.distance * roughness.powi(2) * density.sqrt()
         };
-        Some(Fragment { position, normal, x: 0, y: 0, uv, uv_per_pixel, tangent: Vec4::ZERO })
+        Some(Fragment { position, normal, x: 0, y: 0, uv, uv_per_pixel, tangent: Vec4::ZERO, face: self.normals * flat })
     }
 }

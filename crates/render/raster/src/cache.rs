@@ -144,6 +144,8 @@ pub struct MeshCache {
     pub(crate) shadows: HashMap<Id, (u64, Arc<crate::shadow::ShadowMap>)>,
     /// The finer maps near the camera of each sun in the last camera render, with their keys.
     pub(crate) near_shadows: HashMap<Id, Vec<(u64, Arc<crate::shadow::Face>)>>,
+    /// The materials' shader groups, compiled.
+    pub(crate) programs: crate::nodes::Programs,
     /// The world image prepared for lighting, with the image, strength, and turn it was made with.
     environment: Option<(EnvironmentKey, Option<Arc<crate::environment::Environment>>)>,
 }
@@ -246,6 +248,7 @@ impl MeshCache {
     pub fn retain(&mut self, scene: &Scene) {
         self.entries.retain(|id, _| scene.object(*id).is_ok());
         self.textures.retain(scene);
+        self.programs.retain(scene);
     }
 
     /// How many objects are cached.

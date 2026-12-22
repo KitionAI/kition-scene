@@ -175,6 +175,16 @@ struct Step {
     height: Vec<usize>,
 }
 
+impl Step {
+    /// A number input's constant, or `None` when it is linked.
+    fn input(&self, index: usize) -> Option<f32> {
+        match self.inputs.get(index) {
+            Some(Src::Const(value)) => Some(value.f()),
+            _ => None,
+        }
+    }
+}
+
 /// A compiled shader group.
 #[derive(Debug)]
 pub struct Program {
@@ -477,6 +487,22 @@ impl Program {
     /// volume has no surface: light passes its boundary unchanged).
     pub fn has_surface(&self) -> bool {
         self.surface.is_some()
+    }
+
+    /// Whether the surface may let light straight through somewhere: a Transparent BSDF, or a
+    /// Principled BSDF whose Alpha is linked or below 1.
+    pub fn passes_light(&self) -> bool {
+        self.steps.iter().any(|step| matches!(step.op, Op::Transparent) || matches!(step.op, Op::Principled) && step.input(4) != Some(1.0))
+    }
+
+    /// Whether the surface may be glass somewhere.
+    pub fn refracts(&self) -> bool {
+        self.steps.iter().any(|step| matches!(step.op, Op::Glass) || matches!(step.op, Op::Principled) && step.input(14) != Some(0.0))
+    }
+
+    /// Whether the surface may be metal somewhere.
+    pub fn metal(&self) -> bool {
+        self.steps.iter().any(|step| matches!(step.op, Op::Glossy) || matches!(step.op, Op::Principled) && step.input(1) != Some(0.0))
     }
 
     /// Whether something links into the Material Output's Volume.

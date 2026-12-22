@@ -160,6 +160,16 @@ features:
     gap: Rest detail requires the original mesh topology. Only simple smoothing with the original rest mesh is supported on import.
     cases: [scene.modifier.corrective-smooth/rest-detail, scene.modifier.corrective-smooth/settings, scene.modifier.corrective-smooth/import]
     since: "2026-12-18"
+  - id: scene.render.node-materials
+    title: Shader nodes drawn at each point of a fast camera render
+    dimension: [fidelity, function, ai]
+    priority: P1
+    status: partial
+    commands: [node.newGroup, node.addNode, node.link, node.setValue, material.set, render.image, file.export]
+    paths: [crates/render/raster/src/nodes.rs, crates/render/raster/src/lib.rs, crates/render/raster/src/local.rs, crates/engine/shader/src/**]
+    cases: [scene.render.node-materials/surface, scene.render.node-materials/openings]
+    gap: One representative surface stands for mixed shaders. Varying alpha does not open holes in shadows. Subsurface, coat and sheen inputs show in neither renderer. The material viewport uses the material's own fields.
+    since: "2026-12-22"
   - id: scene.render.brushed-metal
     title: Directional highlights on metal with a Principled or Glossy surface
     dimension: [function, fidelity]

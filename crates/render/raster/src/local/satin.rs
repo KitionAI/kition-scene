@@ -110,6 +110,7 @@ impl Filter {
         self.overflow = false;
         self.changed = false;
         surface.alpha_mode == AlphaMode::Opaque
+            && surface.graph.is_none()
             && surface.base_texture.is_none()
             && surface.specular_texture.is_none()
             && surface.emission_texture.is_none()

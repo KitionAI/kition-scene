@@ -16,6 +16,7 @@ pub mod label;
 mod landscape;
 mod layers;
 mod local;
+mod nodes;
 pub mod peers;
 pub mod shadow;
 pub mod texture;
@@ -307,7 +308,7 @@ pub fn render_viewport_picture(
     let flat_fill = !lights.shadowed() && !lit;
     let studio = Studio::new(&projector);
     let eye = projector.eye();
-    let order = if shading == Shading::Material { see_through_last(scene, &wires, eye, &mut cache.textures) } else { (0..wires.len()).collect() };
+    let order = if shading == Shading::Material { see_through_last(scene, &wires, eye, false, cache) } else { (0..wires.len()).collect() };
     for (id, prepared, world) in order.into_iter().filter_map(|index| wires.get(index)) {
         let Ok(object) = scene.object(*id) else { continue };
         let world = *world;
@@ -357,7 +358,7 @@ pub fn render_viewport_picture(
             draw_mesh(&mut canvas, &projector, prepared, world, object.id, flat_fill && !textured, bent, None, &mut |fragment, face| {
                 let (lit, coverage) = match shading {
                     Shading::Material => {
-                        let mut point = surface.at(&fragment);
+                        let mut point = surface.at(&fragment, eye);
                         let terms = memo.get(flat, face, |terms| {
                             lights.terms(scene, &studio, eye, surface.bend(fragment, eye, &mut point, 1), &point, terms, None, brush.as_ref())
                         });
@@ -616,7 +617,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     }
     let eye = projector.eye();
     let studio = Studio::new(&projector);
-    let order = see_through_last(scene, &casters, eye, &mut cache.textures);
+    let order = see_through_last(scene, &casters, eye, true, cache);
     let sky = [background.x, background.y, background.z, 1.0];
     let mut canvas = Canvas::new(big_width, big_height, sky);
     // Ambient occlusion needs the depth picture first: draw depth, estimate, then shade.
@@ -625,13 +626,13 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     let occlusion = if options.ambient_occlusion && settings.enabled && !meshes.is_empty() {
         for (object, prepared, world) in &meshes {
             // Only what hides the world gives occlusion.
-            let surface = Surface::of(scene, object.material, &mut cache.textures);
+            let surface = Surface::drawn(scene, object.material, prepared, *world, cache);
             if surface.see_through() {
                 continue;
             }
             let cutout = surface.alpha_mode == kition_scene_model::AlphaMode::Clip;
             draw_mesh(&mut canvas, &projector, prepared, *world, object.id, !cutout, false, None, &mut |fragment, _| {
-                let alpha = if cutout { surface.coverage(&surface.at(&fragment), &fragment, eye) } else { 1.0 };
+                let alpha = if cutout { surface.coverage(&surface.at(&fragment, eye), &fragment, eye) } else { 1.0 };
                 [0.0, 0.0, 0.0, alpha]
             });
         }
@@ -663,7 +664,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     let mut layers = layers::Layers::new(canvas.color.len());
     loop {
         for (object, prepared, world) in order.iter().filter_map(|index| meshes.get(*index)) {
-            let surface = Surface::of(scene, object.material, &mut cache.textures);
+            let surface = Surface::drawn(scene, object.material, prepared, *world, cache);
             let transparent = surface.see_through();
             if !transparent && layers.range.start > 0 {
                 continue;
@@ -671,7 +672,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
             // A final render lights every pixel: a point light's falloff and angle change across a
             // flat face too (the viewport works a flat face out once).
             let brush = brushing(scene, object.material, *world);
-            let bent = surface.normal_texture.is_some() || brush.is_some();
+            let bent = surface.normal_texture.is_some() || surface.graph.is_some() || brush.is_some();
             let fibre = prepared.mesh.hair_ribbons && !bent;
             let mut local = if transparent { None } else { reflections.as_mut() };
             if let Some(rays) = local.as_deref_mut() {
@@ -688,7 +689,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
                 transparent.then_some(&mut layers),
                 &mut |fragment, _face| {
                     let ambient = occlusion.as_ref().map_or(1.0, |occlusion| occlusion.at(fragment.x, fragment.y, samples));
-                    let mut point = surface.at(&fragment);
+                    let mut point = surface.at(&fragment, eye);
                     let shaded = if fibre { rounded_strand(fragment, eye) } else { surface.bend(fragment, eye, &mut point, samples) };
                     if ambient < 1.0
                         && let Some(rays) = local.as_deref_mut()
@@ -745,13 +746,16 @@ fn nearest_depth(view: &view::CameraView, width: u32, height: u32, casters: &[(I
 }
 
 /// The order to draw objects in: opaque ones first, then see-through ones (blended alpha,
-/// glass) from the farthest to the nearest, so each blends over what is behind it.
-fn see_through_last(scene: &Scene, meshes: &[(Id, Arc<Prepared>, Mat4)], eye: Vec3, textures: &mut texture::TextureCache) -> Vec<usize> {
+/// glass) from the farthest to the nearest, so each blends over what is behind it. A `camera`
+/// render sees what the materials' nodes let through.
+fn see_through_last(scene: &Scene, meshes: &[(Id, Arc<Prepared>, Mat4)], eye: Vec3, camera: bool, cache: &mut MeshCache) -> Vec<usize> {
     let mut opaque = Vec::new();
     let mut clear: Vec<(f32, usize)> = Vec::new();
     for (index, (id, prepared, world)) in meshes.iter().enumerate() {
         let material = scene.object(*id).ok().and_then(|object| object.material);
-        if Surface::of(scene, material, textures).see_through() {
+        let surface =
+            if camera { Surface::drawn(scene, material, prepared, *world, cache) } else { Surface::of(scene, material, &mut cache.textures) };
+        if surface.see_through() {
             let centre = prepared.mesh.bounds(*world).center();
             clear.push((centre.distance_squared(eye), index));
         } else {
@@ -1420,9 +1424,9 @@ impl Lights {
         let alphas: Vec<Option<shadow::CasterAlpha>> = if viewer.is_some() {
             casters
                 .iter()
-                .map(|(id, _, _)| {
+                .map(|(id, prepared, world)| {
                     let material = scene.object(*id).ok().and_then(|object| object.material);
-                    let surface = Surface::of(scene, material, &mut cache.textures);
+                    let surface = Surface::drawn(scene, material, prepared, *world, cache);
                     let cutoff = match surface.alpha_mode {
                         kition_scene_model::AlphaMode::Opaque => return None,
                         kition_scene_model::AlphaMode::Clip => Some(surface.alpha_cutoff),
@@ -1726,7 +1730,16 @@ fn rounded_strand(mut sample: Fragment, eye: Vec3) -> Fragment {
 fn strand_section_uses_opposite_slopes_and_a_round_centre() {
     let sample = |x| {
         rounded_strand(
-            Fragment { position: Vec3::ZERO, normal: Vec3::NEG_Z, x: 0, y: 0, uv: Vec2::ZERO, uv_per_pixel: 0., tangent: Vec3::X.extend(x) },
+            Fragment {
+                position: Vec3::ZERO,
+                normal: Vec3::NEG_Z,
+                x: 0,
+                y: 0,
+                uv: Vec2::ZERO,
+                uv_per_pixel: 0.,
+                face: Vec3::NEG_Z,
+                tangent: Vec3::X.extend(x),
+            },
             Vec3::Z,
         )
         .normal
@@ -1757,6 +1770,9 @@ struct SurfacePoint {
     emission: Vec3,
     /// The base colour's alpha times the image's.
     alpha: f32,
+    transmission: f32,
+    /// The normal the material's nodes give (zero without).
+    bent: Vec3,
 }
 
 /// An object's material, with its images decoded.
@@ -1777,9 +1793,51 @@ struct Surface {
     alpha_cutoff: f32,
     transmission: f32,
     reflectance: f32,
+    /// Nodes that give every value above point by point.
+    graph: Option<nodes::Graph>,
 }
 
 impl Surface {
+    /// The surface in a camera render: what the material's nodes give, if it has any.
+    fn drawn(scene: &Scene, material: Option<Id>, prepared: &Prepared, world: Mat4, cache: &mut MeshCache) -> Self {
+        let own = Self::of(scene, material, &mut cache.textures);
+        let Some(program) = cache.programs.of(scene, material) else { return own };
+        let (passes, refracts) = (program.passes_light(), program.refracts());
+        let graph = nodes::Graph::new(program, prepared, world);
+        let flat = graph.constant();
+        let clear = flat.map_or(passes, |flat| flat.alpha < 1.0);
+        let alpha_mode = match own.alpha_mode {
+            _ if !clear => kition_scene_model::AlphaMode::Opaque,
+            kition_scene_model::AlphaMode::Clip => kition_scene_model::AlphaMode::Clip,
+            _ => kition_scene_model::AlphaMode::Blend,
+        };
+        let shown = flat.unwrap_or_default();
+        Self {
+            base: shown.base,
+            metallic: shown.metallic,
+            roughness: shown.roughness,
+            emission: shown.emission,
+            sheen: Default::default(),
+            base_texture: None,
+            metallic_roughness_texture: None,
+            specular_texture: None,
+            emission_texture: None,
+            normal_texture: None,
+            normal_strength: 1.0,
+            alpha: shown.alpha,
+            alpha_mode,
+            alpha_cutoff: own.alpha_cutoff,
+            transmission: if flat.is_some() { shown.transmission } else { f32::from(u8::from(refracts)) },
+            reflectance: kition_scene_model::scene::dielectric_reflectance(shown.ior),
+            graph: flat.is_none().then_some(graph),
+        }
+    }
+
+    /// Whether the surface mirrors what is around it.
+    fn glossy_metal(&self) -> bool {
+        self.metallic > local::MIN_METAL && self.roughness < local::MAX_ROUGHNESS
+    }
+
     fn of(scene: &Scene, material: Option<Id>, textures: &mut texture::TextureCache) -> Self {
         let material = material.and_then(|id| scene.material(id).ok());
         let Some(material) = material else {
@@ -1800,6 +1858,7 @@ impl Surface {
                 alpha_cutoff: 0.5,
                 transmission: 0.0,
                 reflectance: 0.04,
+                graph: None,
             };
         };
         Self {
@@ -1819,6 +1878,7 @@ impl Surface {
             alpha_cutoff: material.alpha_cutoff,
             transmission: material.transmission.clamp(0.0, 1.0),
             reflectance: material.reflectance(),
+            graph: None,
         }
     }
 
@@ -1842,13 +1902,13 @@ impl Surface {
             }
             kition_scene_model::AlphaMode::Blend => point.alpha.clamp(0.0, 1.0),
         };
-        if self.transmission <= 0.0 {
+        if point.transmission <= 0.0 {
             return coverage;
         }
         let cosine = fragment.normal.dot((eye - fragment.position).normalize_or_zero()).abs();
-        let f0 = self.reflectance;
+        let f0 = if self.graph.is_some() { point.reflectance.x } else { self.reflectance };
         let fresnel = f0 + (1.0 - f0) * (1.0 - cosine).powi(5);
-        coverage * (1.0 - self.transmission * (1.0 - fresnel) * 0.9)
+        coverage * (1.0 - point.transmission * (1.0 - fresnel) * 0.9)
     }
 
     fn textured(&self) -> bool {
@@ -1863,6 +1923,10 @@ impl Surface {
     /// Y along the bitangent, Z along the normal; the strength scales X and Y, as glTF's
     /// `scale`). Unchanged without a map or a tangent.
     fn bend(&self, mut fragment: Fragment, eye: Vec3, point: &mut SurfacePoint, samples: u32) -> Fragment {
+        if point.bent != Vec3::ZERO {
+            fragment.normal = turned(fragment.normal, point.bent, eye - fragment.position);
+            return fragment;
+        }
         let Some(texture) = &self.normal_texture else { return fragment };
         let tangent = fragment.tangent.truncate();
         if tangent.length_squared() < 1e-12 {
@@ -1895,18 +1959,30 @@ impl Surface {
         let z = sample.z * 2.0 - 1.0;
         let bent = normal.lerp((tangent * x + bitangent * y + normal * z).normalize_or_zero(), tilt).normalize_or_zero();
         if bent != Vec3::ZERO {
-            // Only a change of the geometric side can turn the surface over.
-            // Fold a perturbation that crossed the horizon back towards the
-            // viewer, preserving its tangential component on either side.
-            let view = (eye - fragment.position).normalize_or_zero();
-            let cosine = bent.dot(view);
-            fragment.normal = if cosine * normal.dot(view) < 0. { bent - 2. * cosine * view } else { bent };
+            fragment.normal = turned(normal, bent, eye - fragment.position);
         }
         fragment
     }
 
-    /// The material at a fragment: images multiply the material's values.
-    fn at(&self, fragment: &Fragment) -> SurfacePoint {
+    /// The material at a fragment seen from `eye`: what its nodes give, or images multiplying
+    /// the material's values.
+    fn at(&self, fragment: &Fragment, eye: Vec3) -> SurfacePoint {
+        if let Some(graph) = &self.graph {
+            let flat = graph.at(fragment, eye);
+            return SurfacePoint {
+                scatter: 0.0,
+                unperturbed: fragment.normal,
+                sheen: self.sheen,
+                reflectance: Vec3::splat(kition_scene_model::scene::dielectric_reflectance(flat.ior)),
+                base: flat.base.clamp(Vec3::ZERO, Vec3::ONE),
+                metallic: flat.metallic.clamp(0.0, 1.0),
+                roughness: flat.roughness.clamp(0.0, 1.0),
+                emission: flat.emission,
+                alpha: flat.alpha,
+                transmission: flat.transmission.clamp(0.0, 1.0),
+                bent: flat.normal,
+            };
+        }
         let mut point = SurfacePoint {
             scatter: 0.,
             unperturbed: fragment.normal,
@@ -1917,6 +1993,8 @@ impl Surface {
             roughness: self.roughness,
             emission: self.emission,
             alpha: self.alpha,
+            transmission: self.transmission,
+            bent: Vec3::ZERO,
         };
         if let Some(texture) = &self.base_texture {
             let sample = texture.sample(fragment.uv, fragment.uv_per_pixel);
@@ -1937,6 +2015,15 @@ impl Surface {
         }
         point
     }
+}
+
+/// A normal bent from `normal` as the viewer along `view` sees it. Only a change of the geometric
+/// side can turn the surface over: a perturbation that crossed the horizon folds back towards
+/// the viewer, preserving its tangential component on either side.
+fn turned(normal: Vec3, bent: Vec3, view: Vec3) -> Vec3 {
+    let view = view.normalize_or_zero();
+    let cosine = bent.dot(view);
+    if cosine * normal.dot(view) < 0. { bent - 2. * cosine * view } else { bent }
 }
 
 /// A point's lighting before shadows and occlusion.

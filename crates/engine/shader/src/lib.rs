@@ -2,7 +2,7 @@
 //! [`Program`] and evaluated at surface points into a [`Closure`] (the lobes a renderer scatters
 //! light with, the light the surface sends out, and what it lets through). The tracer evaluates the group at the hit and
 //! draws a single representative surface ([`Closure::flatten`]). The software rasterizer
-//! can read constant direction settings without running the graph at every sample.
+//! does the same at each point a camera render shows, and reads constant direction settings once per object.
 //!
 //! The nodes' outputs are checked by the tests of each module and by the renderers' reference
 //! tests.

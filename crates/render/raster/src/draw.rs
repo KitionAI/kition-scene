@@ -76,6 +76,8 @@ pub struct Fragment {
     pub uv_per_pixel: f32,
     /// World tangent and bitangent sign, interpolated (zero without a normal map).
     pub tangent: Vec4,
+    /// The triangle's own normal, on either side.
+    pub face: Vec3,
 }
 
 impl Canvas {
@@ -174,6 +176,7 @@ impl Canvas {
         let (step0, step1) = ((b.y - c.y) * inverse_area, (c.y - a.y) * inverse_area);
         // Depth over w is linear in the picture too; so is 1 / w.
         let depth_w = [corners[0].depth * inverse_w[0], corners[1].depth * inverse_w[1], corners[2].depth * inverse_w[2]];
+        let across = (corners[1].position - corners[0].position).cross(corners[2].position - corners[0].position).normalize_or_zero();
         let width = self.width as usize;
         for y in min_y..max_y {
             let py = y as f32 + 0.5;
@@ -207,7 +210,7 @@ impl Canvas {
                         let normal = (corners[0].normal * p0 + corners[1].normal * p1 + corners[2].normal * p2).normalize_or_zero();
                         let uv = corners[0].uv * p0 + corners[1].uv * p1 + corners[2].uv * p2;
                         let tangent = corners[0].tangent * p0 + corners[1].tangent * p1 + corners[2].tangent * p2;
-                        let color = shade(Fragment { position, normal, x: x as u32, y: y as u32, uv, uv_per_pixel, tangent });
+                        let color = shade(Fragment { position, normal, x: x as u32, y: y as u32, uv, uv_per_pixel, tangent, face: across });
                         if flat {
                             *cached = Some(color);
                         }

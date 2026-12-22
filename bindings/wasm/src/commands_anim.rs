@@ -242,7 +242,7 @@ static SPECS: &[Spec] = &[
         schema: || {
             s::of(vec![
                 ("format", s::choice("A ZIP of PNGs (default) or an MP4 movie at the scene rate", &["zip", "mp4"])),
-                ("workers", s::integer("Number of render threads for MP4 export, 1 to 8 natively, 1 on the web (default 1)")),
+                ("workers", s::integer("Number of render threads for MP4 export, 1 to 8 natively (one a processor core), 1 on the web (1)")),
                 ("quality", s::integer("MP4 quantizer, 0 to 51, lower is finer (18)")),
                 ("scale", s::number("Render size multiplier, above zero up to 1 (1)")),
                 ("audio", crate::movie::audio_schema()),

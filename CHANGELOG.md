@@ -4,6 +4,13 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- The kit claims KHP conformance level `agent-ready`.
+- A preview without a target (`file.render`) draws its four views at half the render size each, so the
+  picture is about one render's size and `scale` 2 doubles it; `maxSize` is 4096 without it (was 1024).
+- An MP4 export that names no `workers` renders on one a processor core, at most eight (was one), and
+  makes the same movie sooner.
+- The descriptions of `driver.add` and `driver.set` and the format page say that a driver's angles are in
+  radians.
 - `animation.insertKey` names the skinned mesh to plant by its contact region `mesh`; it was `target`.
   What the call rests on includes that mesh and its parents again, so a change of them by someone else
   is noticed.

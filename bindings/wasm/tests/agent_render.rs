@@ -502,3 +502,23 @@ fn an_object_id_that_names_no_object_is_refused() {
     let schema = doc.commands().into_iter().find(|command| command.id == "file.render").unwrap().schema.unwrap();
     assert!(schema["target"]["properties"].get("objectId").is_some(), "the render command declares objectId");
 }
+
+/// Without a target the four views together are about one render's size, so scale 2 is drawn whole:
+/// twice the pixels, gaps included, and not the scale 1 picture enlarged (KHP A39).
+#[test]
+fn the_overview_is_twice_as_large_at_scale_2() {
+    let mut doc = scene();
+    let once = render(&mut doc, json!({}));
+    assert_eq!(size(&once), (322, 182), "four 160 x 90 cells, 2 px apart");
+    let twice = render(&mut doc, json!({ "scale": 2 }));
+    assert_eq!(size(&twice), (644, 364));
+    let (small, large) = (picture(&once), picture(&twice));
+    let enlarged = (0..182).flat_map(|y| (0..322).map(move |x| (x, y))).all(|(x, y)| {
+        let pixel = small.get_pixel(x, y);
+        [(0, 0), (1, 0), (0, 1), (1, 1)].iter().all(|(dx, dy)| large.get_pixel(2 * x + dx, 2 * y + dy) == pixel)
+    });
+    assert!(!enlarged, "scale 2 draws more detail");
+    // The starter's 1920 x 1080 render fits whole at scale 2, without `maxSize`.
+    doc.execute("render.set", json!({ "width": 1920, "height": 1080 })).unwrap();
+    assert_eq!(size(&render(&mut doc, json!({ "scale": 2 }))), (3844, 2164));
+}

@@ -680,12 +680,12 @@ Told apart by `kind`:
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `kind` | one of `average`, `sum`, `min`, `max`, `scripted` |  | required | How the driver combines its variables. |
-| `expression` | string |  |  | A scripted driver's expression. |
+| `expression` | string |  |  | A scripted driver's expression. Angles are in radians here, though the scene stores them in degrees: a variable that reads a rotation or an angle enters in radians, and a value that drives a rotation is radians. |
 | `variables` | array of [`DriverVariable`](#drivervariable) |  |  |  |
 
 ### `DriverVariable`
 
-A driver's variable, told apart by `kind`.
+A driver's variable, told apart by `kind`. One that reads a rotation or an angle gives the driver radians.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |

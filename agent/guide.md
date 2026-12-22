@@ -147,7 +147,8 @@ export. In this render, lifting a part from a surface softens its shadow.
   of that many times from one view.
 - `"pass"`: `color` (the default), `id` (a flat colour per object, with a `legend`), `depth` or
   `wireframe`.
-- `scale` (up to 2) and `maxSize` (16 to 4096) size the picture.
+- `scale` (up to 2) and `maxSize` (16 to 4096, the default) size the picture: at scale 1 a view is the
+  render size, and each of the four views without a target half of it.
 
 Previews use the fast rasteriser: no noise, the same call answers the same picture.
 

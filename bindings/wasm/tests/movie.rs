@@ -88,6 +88,15 @@ fn native_workers_preserve_frame_order() {
     assert_eq!(serial["base64"], parallel["base64"]);
 }
 
+/// A call that names no workers renders on several (one a processor core) and makes the same movie.
+#[test]
+fn a_movie_without_workers_is_the_same_movie() {
+    let mut doc = scene().unwrap();
+    let one = doc.execute("render.animation", json!({"format":"mp4","workers":1})).unwrap();
+    let unnamed = doc.execute("render.animation", json!({"format":"mp4"})).unwrap();
+    assert_eq!(one["base64"], unnamed["base64"]);
+}
+
 #[test]
 fn movie_export_uses_the_same_camera_and_sound() {
     let mut doc = scene().unwrap();

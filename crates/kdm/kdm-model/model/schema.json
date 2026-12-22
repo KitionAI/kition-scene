@@ -750,7 +750,7 @@
     "Driver": {
       "members": {
         "kind": { "values": ["average", "sum", "min", "max", "scripted"], "description": "How the driver combines its variables." },
-        "expression": { "kind": "string", "optional": true, "description": "A scripted driver's expression." },
+        "expression": { "kind": "string", "optional": true, "description": "A scripted driver's expression. Angles are in radians here, though the scene stores them in degrees: a variable that reads a rotation or an angle enters in radians, and a value that drives a rotation is radians." },
         "variables": {
           "items": { "type": "DriverVariable" },
           "optional": true
@@ -759,7 +759,7 @@
     },
     "DriverVariable": {
       "tag": "kind",
-      "description": "A driver's variable, told apart by `kind`.",
+      "description": "A driver's variable, told apart by `kind`. One that reads a rotation or an angle gives the driver radians.",
       "members": {
         "name": { "kind": "string" }
       },
@@ -781,7 +781,7 @@
           }
         },
         "bendAngle": {
-          "description": "The angle in degrees between a bone and its parent in armature space after constraints, ignoring twist.",
+          "description": "The angle between a bone and its parent in armature space after constraints, ignoring twist; the driver takes it in radians.",
           "members": {
             "target": { "type": "Target", "optional": true }
           }
@@ -795,7 +795,7 @@
           }
         },
         "rotationDifference": {
-          "description": "The angle between two world rotations, in degrees.",
+          "description": "The angle between two world rotations; the driver takes it in radians.",
           "members": {
             "a": { "type": "Target", "optional": true },
             "b": { "type": "Target", "optional": true }

@@ -178,7 +178,7 @@ features:
     commands: [file.export]
     paths: [bindings/wasm/src/commands.rs, bindings/wasm/src/movie.rs, web/src/RenderDialog.tsx, kit.json]
     gap: Recordings are local to a render dialog or export request.
-    cases: [scene.export.movie/host-camera]
+    cases: [scene.export.movie/host-camera, scene.export.movie/default-workers]
     since: "2026-12-14"
   - id: scene.render.movie
     title: Camera animation as MP4 with timed sound
@@ -351,6 +351,14 @@ features:
     requirements: [AX13]
     cases: [scene.agent.conversation/modifier-stack]
     since: "2026-11-17"
+  - id: scene.agent.ready
+    title: "The kit passes KHP's Agent-ready tier: schemas, act, verify, preview and files on the conformance fixtures"
+    dimension: [ai]
+    priority: P1
+    status: has
+    paths: [kit.json, agent/checks.json, conformance/**, bindings/headless/tests/agent_ready.rs, bindings/wasm/examples/conformance.rs]
+    cases: [scene.agent.ready/shared-check]
+    since: "2026-12-22"
   - id: scene.agent.preview
     title: An agent previews the scene from a named view or a camera at a time, in a pass, or a sheet of views or times, whatever the editor shows
     dimension: [ai]
@@ -358,7 +366,7 @@ features:
     status: has
     commands: [file.render]
     paths: [bindings/wasm/src/render.rs, crates/render/raster/src/label.rs, crates/render/raster/src/view.rs, bindings/headless/src/main.rs, kit.json, agent/guide.md]
-    cases: [scene.agent.preview/explicit-view, scene.agent.preview/headless-agent-view, regressions/issue-check-target-preview]
+    cases: [scene.agent.preview/explicit-view, scene.agent.preview/headless-agent-view, regressions/issue-check-target-preview, scene.agent.preview/overview-scale]
     since: "2026-11-17"
   - id: scene.agent.context
     title: An agent's call names the objects, time and mesh elements it acts on, and leaves the editor's selection, active object, mode, current frame and viewport as they were

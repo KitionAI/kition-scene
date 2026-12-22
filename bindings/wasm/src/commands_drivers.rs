@@ -74,7 +74,7 @@ fn driver_fields() -> Vec<(&'static str, Value)> {
         (
             "expression",
             s::string(
-                "scripted: Python-style arithmetic over the variables and `frame` (+ - * / // % **, comparisons, and, or, not, a if c else b, sin, cos, min, max, clamp, lerp, radians, ...). Angles use radians. flightArc(frame, start, end, height) and smoothPulse(frame, start, peak, end) are zero outside their frame ranges. Use start < end and place the pulse peak strictly inside. springPulse(frame, start, peak, period, damping) loads from start to peak and releases with a positive period in frames and damping from 0.2 to 1",
+                "scripted: Python-style arithmetic over the variables and `frame` (+ - * / // % **, comparisons, and, or, not, a if c else b, sin, cos, min, max, clamp, lerp, radians, degrees, ...). Angles are in radians here, though the scene stores and reads them in degrees: a variable that reads a rotation or an angle enters in radians, and a value that drives a rotation is radians (radians(45) is 45 degrees). flightArc(frame, start, end, height) and smoothPulse(frame, start, peak, end) are zero outside their frame ranges. Use start < end and place the pulse peak strictly inside. springPulse(frame, start, peak, period, damping) loads from start to peak and releases with a positive period in frames and damping from 0.2 to 1",
             ),
         ),
         (
@@ -104,7 +104,7 @@ fn driver_fields() -> Vec<(&'static str, Value)> {
                     "object": s::object("The second source object by id or name"),
                     "bone": s::string("A bone's name")
                 } }
-            } }, "description": "The variables, replacing any, as inspect reads them: { name, kind: singleProperty, target?, property, index, path? } | { name, kind: transform, target?: {object, bone?}, channel, axis, space } | { name, kind: bendAngle, target?: {object, bone} } (angle in radians between the solved bone and its parent, ignoring twist) | { name, kind: axisDistance, a?: {object, bone?}, b?: {object, bone?}, axis } (signed B minus A in metres on A’s object axes after constraints) | { name, kind: distance or rotationDifference, a?: {object, bone?}, b?: {object, bone?} }" }),
+            } }, "description": "The variables, replacing any, as inspect reads them. One that reads a rotation or an angle (singleProperty of a rotation, transform with channel rotation, rotationDifference, bendAngle) gives radians, whatever `kind` combines them: { name, kind: singleProperty, target?, property, index, path? } | { name, kind: transform, target?: {object, bone?}, channel, axis, space } | { name, kind: bendAngle, target?: {object, bone} } (angle in radians between the solved bone and its parent, ignoring twist) | { name, kind: axisDistance, a?: {object, bone?}, b?: {object, bone?}, axis } (signed B minus A in metres on A’s object axes after constraints) | { name, kind: distance or rotationDifference, a?: {object, bone?}, b?: {object, bone?} }" }),
         ),
     ]
 }

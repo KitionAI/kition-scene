@@ -669,7 +669,7 @@ static SPECS: &[Spec] = &[
             ),
             ("start", s::integer_quantity("Formats: mp4. First frame, inclusive (timeline start)", "frame")),
             ("end", s::integer_quantity("Formats: mp4. Last frame, inclusive (timeline end)", "frame")),
-            ("workers", s::integer("Formats: mp4. Render workers, 1 to 8 natively or 1 in the editor (1)")),
+            ("workers", s::integer("Formats: mp4. Render workers, 1 to 8 natively (one a processor core) or 1 in the editor (1)")),
             ("quality", s::integer("Formats: mp4. Quantizer from 0 to 51, lower is finer (18)")),
             ("audio", crate::movie::audio_schema()),
             (

@@ -811,7 +811,7 @@ Value: one of `free`, `aligned`, `vector`, `auto`.
 | `normalStrength` | number (≥ -10, ≤ 10) |  | `1` | How strongly the normal map bends the surface. |
 | `transmission` | number (≥ 0, ≤ 1) | fraction | `0` | How much light passes through the surface. |
 | `ior` | number (≥ 1, ≤ 10) |  | `1.5` | The index of refraction. |
-| `procedural` | one of `none`, `rock`, `masonry`, `tiles`, `cloth`, `grass`, `foliage`, `flowers`, `mountain`, `waterfall`, `river`, `lake` and 2 more |  | `"none"` | Surface detail and interactions in fast landscape renders. |
+| `procedural` | one of `none`, `rock`, `masonry`, `tiles`, `cloth`, `grass`, `foliage`, `flowers`, `mountain`, `waterfall`, `river`, `lake` and 3 more |  | `"none"` | Surface detail and interactions in fast landscape renders. |
 | `alphaMode` | one of `opaque`, `clip`, `blend` |  | `"opaque"` | How the base colour's alpha is used. |
 | `alphaCutoff` | number (≥ 0, ≤ 1) | fraction | `0.5` | With `clip`, the alpha below which the surface is not there. |
 | `shader` | integer (≥ 1, ≤ 4294967295, multiple of 1) |  |  | A shader node group (`NodeGroup.key`) that gives the surface in place of the values above. |

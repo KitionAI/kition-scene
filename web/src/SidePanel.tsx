@@ -1069,6 +1069,7 @@ function MaterialSection({ object, info }: { object: SceneObject; info: SceneInf
                   ['lake', t('surface_lake')],
                   ['boulder', t('surface_boulder')],
                   ['arch', t('surface_arch')],
+                  ['cloud', t('surface_cloud')],
                 ]}
                 testId="scene-procedural"
                 onChange={(procedural) => run('material.set', { material: material.id, procedural })}

@@ -1,8 +1,8 @@
 //! Animated, image-free detail in a fast camera render. All positions come
 //! from the camera and the evaluated mesh, independently of object names.
 use crate::{Canvas, NONE, Prepared, Projector, view};
-use Procedural::{Arch, Boulder, Cloth, Flowers, Foliage, Grass, Lake, Masonry, Mountain, None as Plain, River, Rock, Tiles, Waterfall};
-use glam::{Mat4, Vec3, vec3 as v};
+use Procedural::{Arch, Boulder, Cloth, Cloud, Flowers, Foliage, Grass, Lake, Masonry, Mountain, None as Plain, River, Rock, Tiles, Waterfall};
+use glam::{Mat4, Vec2, Vec3, vec3 as v};
 use kition_scene_model::{Bounds, Id, Object, Scene, scene::Procedural};
 use std::{collections::HashMap, sync::Arc};
 
@@ -15,10 +15,18 @@ pub(super) struct Terrain {
     environment: bool,
     surfaces: HashMap<Id, (Procedural, Bounds)>,
     water_gloss: HashMap<Id, f32>,
+    courses: HashMap<Id, Course>,
     boulders: Vec<Bounds>,
     sheets: HashMap<Id, Sheet>,
+    /// The scene has clouds of its own.
+    clouds: bool,
     falls: Vec<Bounds>,
     arches: Vec<Bounds>,
+}
+
+/// Clouds stand kilometres above the land: no shadow of theirs falls on it.
+pub(super) fn is_cloud(scene: &Scene, object: &Object) -> bool {
+    object.material.and_then(|id| scene.material(id).ok()).is_some_and(|material| material.procedural == Cloud)
 }
 
 impl Terrain {
@@ -50,12 +58,21 @@ impl Terrain {
                 River | Lake => {
                     let gloss = (1. - material.roughness.clamp(0., 1.)).powi(2);
                     terrain.water_gloss.insert(object.id, gloss);
+                    if let Some(course) = (paint == River).then(|| Course::measure(prepared, *world, bounds)).flatten() {
+                        terrain.courses.insert(object.id, course);
+                    }
                 }
+                Cloud => terrain.clouds = true,
                 Arch if terrain.arches.len() < 8 => terrain.arches.push(bounds),
                 _ => {}
             }
         }
         terrain
+    }
+
+    /// The sky in a direction. Where the scene has clouds of its own, no others are painted.
+    fn sky(&self, ray: Vec3) -> Vec3 {
+        if self.clouds { clear_sky(ray) } else { sky(ray, self.time) }
     }
 
     fn spray(&self, eye: Vec3, ray: Vec3, depth: f32, mut color: Vec3) -> Vec3 {
@@ -75,7 +92,7 @@ impl Terrain {
                 (distance, shade(self, id, origin + ray * distance, ray, distance, footprint, self.time, light))
             }
             None if self.environment => (f32::INFINITY, world),
-            None => (f32::INFINITY, sky(ray, self.time)),
+            None => (f32::INFINITY, self.sky(ray)),
         };
         self.spray(origin, ray, depth, color)
     }
@@ -111,6 +128,13 @@ fn cloud_field(x: f32, y: f32) -> f32 {
     0.62 * field(x, y) + 0.28 * field(x * 3.1, y * 3.1) + 0.10 * field(x * 12., y * 12.)
 }
 
+/// A cloudless day: pale at the horizon, deep blue overhead.
+fn clear_sky(ray: Vec3) -> Vec3 {
+    let h = ray.normalize_or(Vec3::Z).z;
+    let low = v(0.215, 0.470, 0.830).lerp(v(0.066, 0.212, 0.560), ramp(-0.02, 0.27, h));
+    let mid = low.lerp(v(0.018, 0.122, 0.430), ramp(0.14, 0.46, h));
+    mid.lerp(v(0.003, 0.092, 0.375), ramp(0.36, 0.80, h))
+}
 fn sky(ray: Vec3, time: f32) -> Vec3 {
     let dir = ray.normalize();
     let h = dir.z.max(0.035);
@@ -244,16 +268,95 @@ fn glints(x: f32, along: f32, scale: f32) -> f32 {
     visible * (0.42 * caustic + 0.68 * fine)
 }
 
-fn water(p: Vec3, t: f32, c: Vec3, bounds: Bounds, terrain: &Terrain, scale: f32, grazing: f32) -> Vec3 {
-    let x = p.x - bounds.center().x;
-    let y = p.y + t * 3.5;
+/// The way a river runs, from its mesh's texture coordinates where they are in metres: U is the
+/// distance across it from the middle of the current and V the distance up it. A small map of the ground.
+struct Course {
+    corner: Vec2,
+    cell: f32,
+    width: usize,
+    places: Vec<Option<Vec2>>,
+}
+
+impl Course {
+    /// The most cells along the longer side of the map.
+    const CELLS: f32 = 512.;
+
+    fn measure(prepared: &Prepared, world: Mat4, bounds: Bounds) -> Option<Self> {
+        if prepared.triangle_uvs.len() != prepared.triangles.len() || prepared.triangles.is_empty() {
+            return None;
+        }
+        let size = bounds.size();
+        let cell = (size.x.max(size.y) / Self::CELLS).max(0.01);
+        let (width, height) = ((size.x / cell).ceil() as usize + 2, (size.y / cell).ceil() as usize + 2);
+        let corner = bounds.min.truncate();
+        let mut places = vec![None; width * height];
+        let (mut mapped, mut ground) = (0., 0.);
+        for (([a, b, c], _), uv) in prepared.triangles.iter().zip(&prepared.triangle_uvs) {
+            let at = |i: &u32| prepared.mesh.positions.get(*i as usize).map(|p| (world.transform_point3(*p).truncate() - corner) / cell);
+            let (Some(a), Some(b), Some(c)) = (at(a), at(b), at(c)) else { continue };
+            let area = (b - a).perp_dot(c - a);
+            if area.abs() < 1e-9 {
+                continue;
+            }
+            mapped += (uv[1] - uv[0]).perp_dot(uv[2] - uv[0]).abs();
+            ground += area.abs() * cell * cell;
+            let low = a.min(b).min(c).floor().max(Vec2::ZERO);
+            let high = (a.max(b).max(c).ceil() + 1.).min(Vec2::new(width as f32 - 1., height as f32 - 1.));
+            for j in low.y as usize..=high.y as usize {
+                for i in low.x as usize..=high.x as usize {
+                    let p = Vec2::new(i as f32, j as f32);
+                    let (v, w) = ((p - a).perp_dot(c - a) / area, (b - a).perp_dot(p - a) / area);
+                    // reach a cell past the edge, so that the bank has neighbours on every side
+                    let slack = -1.5 * (b - a).length().max((c - a).length()) / area.abs();
+                    let inside = v >= 0. && w >= 0. && v + w <= 1.;
+                    if let Some(place) = places.get_mut(j * width + i)
+                        && (inside || (place.is_none() && v >= slack && w >= slack && v + w <= 1. - slack))
+                    {
+                        *place = Some(uv[0] * (1. - v - w) + uv[1] * v + uv[2] * w);
+                    }
+                }
+            }
+        }
+        // Coordinates in metres cover as much as the river does. Others are for a picture on it.
+        (0.5..2.).contains(&(mapped / ground.max(1e-9))).then_some(Self { corner, cell, width, places })
+    }
+
+    /// Across and up the river at a place on it.
+    fn place(&self, p: Vec3) -> Option<Vec2> {
+        let q = (p.truncate() - self.corner) / self.cell;
+        let base = q.floor();
+        let f = q - base;
+        let (i, j) = (base.x.max(0.) as usize, base.y.max(0.) as usize);
+        let mut sum = Vec2::ZERO;
+        let mut weight = 0.;
+        for (di, dj, w) in [(0, 0, (1. - f.x) * (1. - f.y)), (1, 0, f.x * (1. - f.y)), (0, 1, (1. - f.x) * f.y), (1, 1, f.x * f.y)] {
+            if let Some(Some(uv)) = self.places.get((j + dj) * self.width + i + di) {
+                sum += *uv * w;
+                weight += w;
+            }
+        }
+        (weight > 1e-4).then(|| sum / weight)
+    }
+}
+
+fn water(p: Vec3, t: f32, c: Vec3, bounds: Bounds, terrain: &Terrain, scale: f32, grazing: f32, course: Option<Vec2>) -> Vec3 {
+    let run = course.map_or(p.y, |at| at.y);
+    let x = course.map_or(p.x - bounds.center().x, |at| at.x);
+    let y = run + t * 3.5;
     let stripe = field(x * 2.75 + 0.26 * (1.65 * y).sin(), y * 1.11);
-    let rapid = (x - 2.8 * (p.y * 0.18).sin() - 0.64 * (p.y * 0.37).cos() + 0.36 * (y * 1.4).sin()).abs();
+    let rapid = (x - 2.8 * (run * 0.18).sin() - 0.64 * (run * 0.37).cos() + 0.36 * (y * 1.4).sin()).abs();
     let braid = (rapid - 0.38 - 0.44 * noise(x * 1.7, y * 0.74)).abs();
     let mut foam = (0.81 * ramp(0.256, 0.02, braid) + 0.24 * ramp(0.94, 0.04, rapid))
         * ramp(0.37, 0.77, stripe)
-        * ramp(0.70, 0.54, (p.y - bounds.min.y) / bounds.size().y.max(0.001));
+        * if course.is_some() { 1. } else { ramp(0.70, 0.54, (p.y - bounds.min.y) / bounds.size().y.max(0.001)) };
 
+    if course.is_some() {
+        // Wisps and patches of broken water ride on either side of the main current.
+        let wisp = field(x * 1.25 + 0.6 * (y * 0.31).sin(), y * 0.21);
+        let rough = ramp(0.36, 0.66, noise(run * 0.075 + 3., 0.6));
+        foam = foam.max(ramp(0.555, 0.665, wisp) * ramp(5.2, 0.7, rapid) * (0.12 + 0.76 * rough));
+        foam = foam.max(ramp(1.25, 0.30, rapid + 1.6 * (stripe - 0.5)) * rough * ramp(0.34, 0.56, wisp) * 0.9);
+    }
     for obstacle in &terrain.boulders {
         foam = foam.max(wake(p, t, *obstacle, stripe));
     }
@@ -325,7 +428,7 @@ fn surface(id: Id, p: Vec3, t: f32, c: Vec3, scale: f32, material: (Procedural, 
             }
         }
         Waterfall => rush(p, t, c, bounds, terrain.sheets.get(&id)),
-        River => water(p, t, c, bounds, terrain, scale, grazing),
+        River => water(p, t, c, bounds, terrain, scale, grazing, terrain.courses.get(&id).and_then(|course| course.place(p))),
         Lake => c * v(0.7, 1.23, 1.31).lerp(Vec3::ONE, grazing) + v(0.005, 0.06, 0.07),
         Mountain => {
             let seam = field(x * 0.17 + p.z * 0.065, y * 0.092);
@@ -336,7 +439,7 @@ fn surface(id: Id, p: Vec3, t: f32, c: Vec3, scale: f32, material: (Procedural, 
             let slope = v(0.037, 0.175, 0.09) * (0.53 + crag + 0.35 * seam);
             slope.lerp(stone, ramp(20., 57., p.z + seam * 13.)).lerp(v(0.64, 0.8, 1.03), snow) * light
         }
-        Plain => c,
+        Cloud | Plain => c,
     }
 }
 
@@ -406,6 +509,10 @@ fn shade(terrain: &Terrain, id: Id, p: Vec3, ray: Vec3, depth: f32, scale: f32, 
     };
     let mut c = surface(id, p, time, color, scale, (paint, bounds), terrain, grazing);
     let distance = ray.length() * depth;
+    if paint == Cloud {
+        // Low banks sink into the pale air at the horizon.
+        return c.lerp(clear_sky(ray), ramp(0.10, -0.02, ray.normalize_or(Vec3::Z).z) * 0.55);
+    }
     if paint == Mountain {
         let cloud = field(p.x * 0.034 + p.y * 0.017, p.z * 0.18);
         c = c.lerp(v(0.023, 0.109, 0.234), 0.07 + 0.18 * ramp(76., 13., p.z));
@@ -518,16 +625,20 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, terra
         let offset = across * (x as f32 + 0.5 - 0.5 * width as f32) + up * (0.5 * height as f32 - 0.5 - y as f32);
         let (origin, ray) = if view.perspective { (eye, forward + offset) } else { (eye + offset, forward) };
         let [red, green, blue, alpha] = *pixel;
-        let mut c = if id == NONE || !depth.is_finite() {
-            if scene.world.image.is_some() {
-                continue;
-            }
-            sky(ray, time)
+        // How much of the pixel things cover: the sky shows through the rest.
+        let covered = alpha.clamp(0., 1.);
+        let empty = id == NONE || !depth.is_finite();
+        let behind = (scene.world.image.is_none() && (empty || covered < 1.)).then(|| terrain.sky(ray));
+        let mut c = if empty {
+            let Some(sky) = behind else { continue };
+            sky * (1. - covered) + v(red, green, blue)
         } else {
+            let [red, green, blue] = [red, green, blue].map(|part| part / covered.max(0.001));
             let p = origin + ray * depth;
             let footprint = if view.perspective { depth / focal } else { 1. / focal };
             let mut color = shade(terrain, id, p, ray, depth, footprint, time, v(red, green, blue));
-            if x >= 3 && y >= 3 && x + 3 < w && y + 3 < h {
+            let cloud = terrain.surfaces.get(&id).is_some_and(|surface| surface.0 == Cloud);
+            if !cloud && x >= 3 && y >= 3 && x + 3 < w && y + 3 < h {
                 let mut contact = 0.;
                 for at in [index - 3, index + 3, index - 3 * w, index + 3 * w] {
                     if let Some(near) = canvas.depth.get(at) {
@@ -539,13 +650,13 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, terra
                 }
                 color *= 1. - contact;
             }
-            color
+            behind.map_or(color, |sky| sky.lerp(color, covered))
         };
         c = terrain.spray(origin, ray, depth, c);
         let luminance = c.dot(v(0.2126, 0.7152, 0.0722));
         let vignette = (1. - 0.052 * (ray.length_squared() - 1.)).max(0.81);
         c = (Vec3::splat(luminance).lerp(c, 1.018) * gain * v(1.045, 1.012, 0.998) - Vec3::splat(0.008)) * vignette;
-        *pixel = c.max(Vec3::ZERO).extend(alpha).to_array();
+        *pixel = c.max(Vec3::ZERO).extend(if scene.world.image.is_none() { 1. } else { alpha }).to_array();
     }
     if let Some(pair) = open {
         let read = canvas.color.clone();

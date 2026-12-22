@@ -350,6 +350,10 @@ impl Face {
         if !self.tile_rows.is_empty() {
             self.touch_tiles(min_x as usize..max_x as usize, min_y as usize..max_y as usize);
         }
+        // A few texels are quicker one by one.
+        if self.orthographic && alpha.is_none() && max_x - min_x > 6 {
+            return self.fill([a, b, c], area, min_x..max_x, min_y..max_y);
+        }
         let inverse_area = 1.0 / area;
         let (step0, step1) = ((b.y - c.y) * inverse_area, (c.y - a.y) * inverse_area);
         // Depth over w and 1 / w are linear across the picture.
@@ -404,6 +408,61 @@ impl Face {
                     && depth < *stored
                 {
                     *stored = depth;
+                }
+            }
+        }
+    }
+
+    /// An opaque triangle in a parallel light. Its depth is a plane, so each row is one run of texels
+    /// between two edges: only the texels at its ends need the edge rule.
+    fn fill(&mut self, [a, b, c]: [Vec3; 3], area: f32, columns: std::ops::Range<i64>, rows: std::ops::Range<i64>) {
+        let inverse_area = 1.0 / area;
+        let steps = [(b.y - c.y) * inverse_area, (c.y - a.y) * inverse_area, (a.y - b.y) * inverse_area];
+        let (rise_b, rise_c) = (b.z - a.z, c.z - a.z);
+        let slope = steps[1] * rise_b + steps[2] * rise_c;
+        let px = columns.start as f32 + 0.5;
+        let width = (columns.end - columns.start) as f32;
+        for y in rows {
+            let py = y as f32 + 0.5;
+            let starts = [
+                ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) * inverse_area,
+                ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) * inverse_area,
+                ((a.x - px) * (b.y - py) - (a.y - py) * (b.x - px)) * inverse_area,
+            ];
+            // Where the three weights are all above `limit`.
+            let run = |limit: f32| {
+                starts.iter().zip(&steps).fold((0.0f32, width), |(low, high), (&start, &step)| {
+                    let at = (limit - start) / step;
+                    match step.partial_cmp(&0.0) {
+                        Some(std::cmp::Ordering::Greater) => (low.max(at), high),
+                        Some(std::cmp::Ordering::Less) => (low, high.min(at)),
+                        _ if start < limit => (width, 0.0),
+                        _ => (low, high),
+                    }
+                })
+            };
+            let (outer, inner) = (run(-0.002), run(0.002));
+            let (first, last) = ((outer.0.floor() - 1.0).max(0.0) as i64, (outer.1.ceil() + 1.0).min(width) as i64);
+            let (from, to) = ((inner.0.ceil() + 1.0).min(width) as i64, (inner.1.floor() - 1.0).max(0.0) as i64);
+            let (from, to) = if from < to { (from, to) } else { (last, last) };
+            let depth_at = |k: i64| a.z + (starts[1] + k as f32 * steps[1]) * rise_b + (starts[2] + k as f32 * steps[2]) * rise_c;
+            let row = y * i64::from(self.size) + columns.start;
+            let slots = |range: std::ops::Range<i64>| (row + range.start) as usize..(row + range.end) as usize;
+            if from < to
+                && let Some(texels) = self.depth.get_mut(slots(from..to))
+            {
+                let start = depth_at(from);
+                for (k, stored) in (0u32..).zip(texels) {
+                    *stored = stored.min(start + k as f32 * slope);
+                }
+            }
+            for k in (first..from.min(last)).chain(to..last) {
+                let along = k as f32;
+                let weights = [starts[0] + along * steps[0], starts[1] + along * steps[1], starts[2] + along * steps[2]];
+                if crate::draw::owns_sample([a, b, c], area, Vec2::new(px + k as f32, py), weights)
+                    && let Some(stored) = self.depth.get_mut((row + k) as usize)
+                {
+                    *stored = stored.min(depth_at(k));
                 }
             }
         }
@@ -764,6 +823,40 @@ mod tests {
             let split = (0..4).map(|phase| map.sample(p, Vec3::Z, light, Some(phase))).sum::<f32>() * 0.25;
             assert!((full - split).abs() < 1e-6);
         }
+    }
+
+    #[test]
+    fn a_run_of_texels_draws_the_same_depths_as_the_texels_one_by_one() {
+        let mut seed = 7u32;
+        let mut random = |scale: f32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / 16_777_216.0 * scale
+        };
+        let mut covered = 0;
+        for number in 0..4000 {
+            let reach = [3.0, 14.0, 90.0, 400.0][number % 4];
+            let corner = Vec3::new(random(140.0) - 20.0, random(140.0) - 20.0, random(30.0));
+            let mut points = [0, 1, 2].map(|_| corner + Vec3::new(random(reach) - 0.5 * reach, random(reach) - 0.5 * reach, random(4.0)));
+            if number % 5 == 0 {
+                // Corners on texel centres and level edges.
+                points = points.map(|p| Vec3::new(p.x.floor() + 0.5, p.y.floor() + 0.5, p.z));
+                points[1].y = points[0].y;
+            }
+            let draw = |alpha| {
+                let mut face = Face::new(Mat4::IDENTITY, Mat4::IDENTITY, 100, true, 1.0);
+                face.depth = vec![f32::INFINITY; 100 * 100];
+                face.raster(points.map(|p| (p, 1.0)), alpha, &|_| 1.0);
+                face.depth
+            };
+            for (at, (run, single)) in draw(None).into_iter().zip(draw(Some((None, false)))).enumerate() {
+                assert_eq!(run.is_finite(), single.is_finite(), "triangle {number} {points:?} at {}, {}", at % 100, at / 100);
+                if run.is_finite() {
+                    covered += 1;
+                    assert!((run - single).abs() < 2e-3, "triangle {number} at {}, {}: {run}, {single}", at % 100, at / 100);
+                }
+            }
+        }
+        assert!(covered > 100_000, "{covered} texels");
     }
 
     #[test]

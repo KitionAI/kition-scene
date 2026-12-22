@@ -535,8 +535,9 @@ impl Program {
         let Some(Src::Slot(surface)) = output else { return Closure::default() };
         let mut slots = vec![Val::None; self.slots];
         let mut closures: Vec<Closure> = Vec::new();
+        let mut outputs = Vec::new();
         for index in 0..self.steps.len() {
-            self.run(index, point, space, &mut slots, &mut closures);
+            self.run(index, point, space, &mut slots, &mut closures, &mut outputs);
         }
         match slots.get(*surface) {
             Some(Val::S(index)) => closures.get(*index).cloned().unwrap_or_default(),
@@ -558,7 +559,8 @@ impl Program {
         }
     }
 
-    fn run(&self, index: usize, point: &Point, space: &Space, slots: &mut [Val], closures: &mut Vec<Closure>) {
+    /// Runs one step. `outputs` is room for its values, kept from step to step.
+    fn run(&self, index: usize, point: &Point, space: &Space, slots: &mut [Val], closures: &mut Vec<Closure>, outputs: &mut Vec<Val>) {
         let Some(step) = self.steps.get(index) else { return };
         let input = |at: usize| step.inputs.get(at).map_or(Val::None, |src| self.read(src, point, space, slots));
         let f = |at: usize| input(at).f();
@@ -572,7 +574,7 @@ impl Program {
             Val::S(index) => closures.get(index).cloned().unwrap_or_default(),
             _ => Closure::default(),
         };
-        let mut outputs: Vec<Val> = Vec::new();
+        outputs.clear();
         match &step.op {
             Op::Output | Op::Unknown => {}
             Op::Value => outputs.push(Val::F(f(0))),
@@ -846,9 +848,9 @@ impl Program {
                     let at = |offset: Vec3| {
                         let moved = point.moved(offset);
                         let mut scratch = slots.to_vec();
-                        let mut scratch_closures = Vec::new();
+                        let (mut scratch_closures, mut scratch_outputs) = (Vec::new(), Vec::new());
                         for dependency in &step.height {
-                            self.run(*dependency, &moved, space, &mut scratch, &mut scratch_closures);
+                            self.run(*dependency, &moved, space, &mut scratch, &mut scratch_closures, &mut scratch_outputs);
                         }
                         step.inputs.get(2).map_or(0.0, |src| self.read(src, &moved, space, &scratch).f())
                     };
@@ -880,9 +882,9 @@ impl Program {
                 outputs.push(Val::V(if out == Vec3::ZERO { normal } else { out }));
             }
         }
-        for (offset, value) in outputs.into_iter().enumerate() {
+        for (offset, value) in outputs.iter().enumerate() {
             if let Some(slot) = slots.get_mut(step.base + offset) {
-                *slot = value;
+                *slot = *value;
             }
         }
     }

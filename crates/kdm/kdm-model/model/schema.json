@@ -1693,7 +1693,7 @@
         "normalStrength": { "minimum": -10, "maximum": 10, "kind": "number", "default": 1, "description": "How strongly the normal map bends the surface." },
         "transmission": { "minimum": 0, "maximum": 1, "kind": "number", "unit": "ratio", "default": 0, "description": "How much light passes through the surface." },
         "ior": { "minimum": 1, "maximum": 10, "kind": "number", "default": 1.5, "description": "The index of refraction." },
-        "procedural": { "values": ["none", "rock", "masonry", "tiles", "cloth", "grass", "foliage", "flowers", "mountain", "waterfall", "river", "lake", "boulder", "arch"], "default": "none", "description": "Surface detail and interactions in fast landscape renders." },
+        "procedural": { "values": ["none", "rock", "masonry", "tiles", "cloth", "grass", "foliage", "flowers", "mountain", "waterfall", "river", "lake", "boulder", "arch", "cloud"], "default": "none", "description": "Surface detail and interactions in fast landscape renders." },
         "alphaMode": { "values": ["opaque", "clip", "blend"], "default": "opaque", "description": "How the base colour's alpha is used." },
         "alphaCutoff": { "minimum": 0, "maximum": 1, "kind": "number", "unit": "ratio", "default": 0.5, "description": "With `clip`, the alpha below which the surface is not there." },
         "shader": {

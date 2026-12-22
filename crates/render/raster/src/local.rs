@@ -5,6 +5,7 @@
 mod bounce;
 mod satin;
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
@@ -14,9 +15,9 @@ use kition_scene_shader::{Brush, Space};
 use crate::bvh::{Bvh, Hit, Triangle};
 use crate::{Fragment, Lights, MeshCache, Prepared, Projector, Studio, Surface, SurfacePoint, Terms};
 
-// Bound transient acceleration data in the web worker. A larger scene uses
-// the filtered world throughout, never a partial set of possible occluders.
-const MAX_TRIANGLES: usize = 524_288;
+// Bound transient acceleration data, more tightly in the web worker's 4 GiB. A larger
+// scene uses the filtered world throughout, never a partial set of possible occluders.
+const MAX_TRIANGLES: usize = if cfg!(target_pointer_width = "64") { 8_388_608 } else { 524_288 };
 pub(super) const MIN_METAL: f32 = 0.18;
 pub(super) const MAX_ROUGHNESS: f32 = 0.42;
 
@@ -36,37 +37,121 @@ struct Contact<'a> {
     brush: Option<&'a (Brush, Space)>,
 }
 
-/// A weak reference distinguishes replacements of the same mesh without
-/// keeping old vertex data alive. The source order is the triangle id space.
+/// A mesh and where it stands. A weak reference distinguishes replacements of the
+/// same mesh without keeping old vertex data alive.
+type Placed = (Weak<Prepared>, Mat4);
+
+/// Some of the scene's meshes in one hierarchy. Each triangle names its mesh and its place in it.
 #[derive(Debug)]
-pub(crate) struct Geometry {
-    layout: Vec<(Weak<Prepared>, Mat4)>,
-    tree: Bvh,
+pub(crate) struct Tree {
+    meshes: Vec<Placed>,
+    triangles: Bvh,
     indices: Vec<(u32, u32)>,
 }
 
-impl Geometry {
-    fn matches(&self, layout: &[(Weak<Prepared>, Mat4)]) -> bool {
-        self.layout.len() == layout.len() && self.layout.iter().zip(layout).all(|((a, x), (b, y))| a.ptr_eq(b) && x == y)
-    }
-
-    fn build(layout: Vec<(Weak<Prepared>, Mat4)>, sources: &[Source], count: usize) -> Option<Self> {
+impl Tree {
+    fn build(layout: &[Placed], sources: &[Source], slots: &[u32]) -> Option<Self> {
+        let count = size(sources, slots);
+        let mut meshes = Vec::with_capacity(slots.len());
         let mut triangles = Vec::with_capacity(count);
         let mut indices = Vec::with_capacity(count);
-        for (source, (item, (_, world))) in sources.iter().zip(&layout).enumerate() {
-            let prepared = &item.prepared;
-            let position = |i: u32| prepared.mesh.positions.get(i as usize).map(|p| world.transform_point3(*p)).filter(|p| p.is_finite());
-            for (index, ([a, b, c], _)) in prepared.triangles.iter().enumerate() {
+        for (mesh, &slot) in (0u32..).zip(slots) {
+            let (placed, source) = (layout.get(slot as usize)?, sources.get(slot as usize)?);
+            let prepared = &source.prepared;
+            let position = |i: u32| prepared.mesh.positions.get(i as usize).map(|p| placed.1.transform_point3(*p)).filter(|p| p.is_finite());
+            for (index, ([a, b, c], _)) in (0u32..).zip(&prepared.triangles) {
                 let (Some(a), Some(b), Some(c)) = (position(*a), position(*b), position(*c)) else { continue };
                 triangles.push(Triangle::new(a, b, c));
-                indices.push((source as u32, index as u32));
+                indices.push((mesh, index));
+            }
+            meshes.push(placed.clone());
+        }
+        (!triangles.is_empty()).then(|| Self { meshes, triangles: Bvh::build(triangles), indices })
+    }
+}
+
+/// The triangles of the sources at `slots`.
+fn size(sources: &[Source], slots: &[u32]) -> usize {
+    slots.iter().filter_map(|slot| sources.get(*slot as usize)).map(|source| source.prepared.triangles.len()).sum()
+}
+
+/// A tree, and which source each of its meshes is in this picture.
+#[derive(Debug)]
+struct Part {
+    tree: Arc<Tree>,
+    slots: Vec<u32>,
+}
+
+/// Every mesh a ray can meet. What stands still from one picture to the next keeps its
+/// hierarchy, so in a movie only what moves is sorted again.
+#[derive(Debug)]
+pub(crate) struct Geometry {
+    layout: Vec<Placed>,
+    still: Part,
+    moving: Option<Part>,
+}
+
+impl Geometry {
+    fn build(previous: Option<Arc<Self>>, layout: Vec<Placed>, sources: &[Source]) -> Option<Arc<Self>> {
+        let same = |(a, x): &Placed, (b, y): &Placed| a.ptr_eq(b) && x == y;
+        let Some(previous) = previous else { return Self::sorted(layout, sources, None) };
+        if previous.layout.len() == layout.len() && previous.layout.iter().zip(&layout).all(|(a, b)| same(a, b)) {
+            return Some(previous);
+        }
+        let places: HashMap<_, u32> = layout.iter().zip(0u32..).map(|((mesh, _), slot)| (mesh.as_ptr(), slot)).collect();
+        let place =
+            |placed: &Placed| places.get(&placed.0.as_ptr()).copied().filter(|slot| layout.get(*slot as usize).is_some_and(|now| same(now, placed)));
+        // The still part is in place, and the rest is little beside it.
+        if let Some(slots) = previous.still.tree.meshes.iter().map(place).collect::<Option<Vec<u32>>>() {
+            let rest = others(&slots, layout.len());
+            if size(sources, &rest) * 4 <= size(sources, &slots) {
+                let tree = Arc::clone(&previous.still.tree);
+                drop(previous);
+                let moving = Tree::build(&layout, sources, &rest).map(|tree| Part { tree: Arc::new(tree), slots: rest });
+                return Some(Arc::new(Self { layout, still: Part { tree, slots }, moving }));
             }
         }
-        if triangles.is_empty() {
-            return None;
-        }
-        Some(Self { layout, tree: Bvh::build(triangles), indices })
+        let mut unchanged: Vec<u32> = previous.layout.iter().filter_map(place).collect();
+        unchanged.sort_unstable();
+        // Drop the old hierarchy before allocating its replacement.
+        drop(previous);
+        Self::sorted(layout, sources, Some(unchanged).filter(|slots| !slots.is_empty()))
     }
+
+    /// New hierarchies: one for the sources at `still`, which are all of them by default, and one for the rest.
+    fn sorted(layout: Vec<Placed>, sources: &[Source], still: Option<Vec<u32>>) -> Option<Arc<Self>> {
+        let slots = still.unwrap_or_else(|| (0u32..).zip(&layout).map(|(slot, _)| slot).collect());
+        let rest = others(&slots, layout.len());
+        let part = |slots: Vec<u32>| Tree::build(&layout, sources, &slots).map(|tree| Part { tree: Arc::new(tree), slots });
+        let (still, moving) = match (part(slots), part(rest)) {
+            (Some(still), moving) => (still, moving),
+            (None, moving) => (moving?, None),
+        };
+        Some(Arc::new(Self { layout, still, moving }))
+    }
+
+    /// The nearest hit in (`near`, `far`), with its source and the triangle in that source's mesh.
+    fn hit(&self, origin: Vec3, direction: Vec3, near: f32, mut far: f32) -> Option<(Hit, u32, u32)> {
+        let mut nearest = None;
+        for part in std::iter::once(&self.still).chain(&self.moving) {
+            let Some(hit) = part.tree.triangles.intersect(origin, direction, near, far, false) else { continue };
+            far = hit.distance;
+            let &(mesh, triangle) = part.tree.indices.get(hit.triangle as usize)?;
+            nearest = Some((hit, *part.slots.get(mesh as usize)?, triangle));
+        }
+        nearest
+    }
+
+    #[cfg(test)]
+    pub(crate) fn still(&self) -> Arc<Tree> {
+        Arc::clone(&self.still.tree)
+    }
+}
+
+/// The numbers below `count` that are not in `slots`.
+fn others(slots: &[u32], count: usize) -> Vec<u32> {
+    let taken: HashSet<u32> = slots.iter().copied().collect();
+    (0u32..).take(count).filter(|slot| !taken.contains(slot)).collect()
 }
 
 pub(super) struct Reflections {
@@ -122,11 +207,7 @@ impl Reflections {
             let brush = crate::brushing(scene, object.material, *world).map(Box::new);
             sources.push(Source { id: object.id, prepared: Arc::clone(prepared), normals, surface, brush });
         }
-        // Drop the old hierarchy before allocating its replacement.
-        let geometry = match previous.filter(|g| g.matches(&layout)) {
-            Some(geometry) => geometry,
-            None => Arc::new(Geometry::build(layout, &sources, count)?),
-        };
+        let geometry = Geometry::build(previous, layout, &sources)?;
         cache.reflections = Some(Arc::clone(&geometry));
         Some(Self { terrain, geometry, sources, terms: Terms::default(), filter: satin::Filter::new(projector, samples), diffuse })
     }
@@ -219,8 +300,7 @@ impl Geometry {
         // A clipped texel does not block the next surface. Limit the work of
         // repeatedly crossing stacks of masked geometry.
         for _ in 0..8 {
-            let hit = self.tree.intersect(origin, direction, near, far, false)?;
-            let &(slot, triangle) = self.indices.get(hit.triangle as usize)?;
+            let (hit, slot, triangle) = self.hit(origin, direction, near, far)?;
             let source = sources.get(slot as usize)?;
             let at = origin + direction * hit.distance;
             let fragment = source.fragment(triangle as usize, hit, at, roughness)?;

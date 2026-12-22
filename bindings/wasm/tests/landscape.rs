@@ -42,3 +42,19 @@ fn landscape_camera() -> Result<(), String> {
     assert_eq!(png(&mut reopened, 1)?, plain);
     Ok(())
 }
+
+#[test]
+fn a_cloud_material_is_saved_and_offered() -> Result<(), String> {
+    let mut doc = SceneDocument::create("clouds.kscene", 1280, 720).unwrap();
+    doc.execute("render.set", json!({"width":96,"height":54,"landscape":true})).unwrap();
+    let painted = png(&mut doc, 1)?;
+    doc.execute("material.new", json!({"name":"Cumulus","procedural":"cloud"})).unwrap();
+    doc.execute("material.assign", json!({"material":"Cumulus","objects":["Cube"]})).unwrap();
+    let modelled = png(&mut doc, 1)?;
+    assert_ne!(painted, modelled);
+    let mut reopened = SceneDocument::open("clouds.kscene", &doc.save_package().unwrap()).unwrap();
+    let info = reopened.inspect().unwrap();
+    assert!(info["materials"].as_array().unwrap().iter().any(|m| m["name"] == "Cumulus" && m["procedural"] == "cloud"));
+    assert_eq!(modelled, png(&mut reopened, 1)?);
+    Ok(())
+}

@@ -619,12 +619,17 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
         let nearest =
             if lights.lights.iter().any(|light| light.kind == LightKind::Sun) { nearest_depth(&view, width, height, &casters) } else { 0.0 };
         let viewer = shadow::Viewer::new(&view.fit(width, height, width, height), height, nearest);
-        lights.cast_shadows(scene, &casters, RENDER_SHADOW_SIZE, 4, Some(&viewer), cache);
+        let clouds = |id: Id| scene.render.landscape && scene.object(id).is_ok_and(|object| landscape::is_cloud(scene, object));
+        let grounded: Vec<_> = casters.iter().filter(|(id, _, _)| !clouds(*id)).cloned().collect();
+        lights.cast_shadows(scene, &grounded, RENDER_SHADOW_SIZE, 4, Some(&viewer), cache);
     }
     let eye = projector.eye();
     let studio = Studio::new(&projector);
     let order = see_through_last(scene, &casters, eye, true, cache);
-    let sky = [background.x, background.y, background.z, 1.0];
+    // The landscape paints its sky last. Until then alpha holds how much of each pixel is covered,
+    // so that an edge mixes with that sky.
+    let painted_sky = scene.render.landscape && scene.world.image.is_none();
+    let sky = if painted_sky { [0.0; 4] } else { [background.x, background.y, background.z, 1.0] };
     let mut canvas = Canvas::new(big_width, big_height, sky);
     // Ambient occlusion needs the depth picture first: draw depth, estimate, then shade.
     let settings = scene.render.ambient_occlusion;

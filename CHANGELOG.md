@@ -4,6 +4,15 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Landscape: a material's surface detail can be `cloud`, for clouds modelled in the scene. They keep their
+  colour at any distance, cast no shadow on the land, and the sky behind them is clear.
+- Landscape: the edges of meshes mix with the sky behind them; they were jagged. A river whose texture
+  coordinates are in metres flows along them (U across, V up the river).
+- The fast camera's reflections and bounced light reach scenes of up to 8,388,608 triangles outside the
+  browser (was 524,288).
+- Movies of large scenes render faster: what stands still keeps its place in the reflections' search tree
+  while something else moves, a sun's shadow maps fill whole rows at a time, and shader nodes reuse their
+  working memory.
 - An object can keep light from passing or not: `object.shadow {objects, castsShadow}`, `castsShadow` in an
   agent's `object.set`, and "Cast shadows" in the object panel. An object without a shadow is still drawn,
   lit, reflected and in the shadow of others, in the fast renderer, the path tracer and the viewport.

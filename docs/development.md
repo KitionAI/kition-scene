@@ -205,10 +205,16 @@ Switching landscape off retains the material choices. New scenes start with it o
 - Rock, masonry, tiles, cloth, grass, foliage, flowers and mountain add detail in
   world space. A material set to `none` retains its base shading under the same
   sky and atmosphere. Clouds drift across the sky and shade one another.
+  Set meshes to `cloud` to make the clouds yourself: the painted ones then
+  give way to a clear sky. A cloud keeps its material's colour at any distance
+  and casts no shadow on the land. The edges of all meshes mix with the sky
+  behind them.
   An environment image takes precedence over the sky. Grass has a moving
   highlight pattern that fades as individual blades become smaller than a pixel.
 - Use separate meshes for a river, waterfall, boulder or arch. The flow runs
-  along negative Y, with Z up. The renderer derives spray, wakes and overhead
+  along negative Y, with Z up. A river that winds follows its texture
+  coordinates when they are in metres: U across from the middle of the
+  current, V up the river. The renderer derives spray, wakes and overhead
   shade from the evaluated world bounds of the source meshes. For bounded
   per-pixel work the first 8 waterfalls, 32 boulders and 8 arches in draw-list
   order affect their surroundings. The other meshes still receive their surface detail.
@@ -227,7 +233,8 @@ Switching landscape off retains the material choices. New scenes start with it o
   straight down shows the full water tint and the shade cast by arches.
   A reflected ray stops at its first visible surface, so a pier in front of a
   waterfall hides the spray behind it. The fast camera traces one reflection
-  for scenes of up to 524,288 triangles. Larger scenes use the world lighting.
+  for scenes of up to 8,388,608 triangles, or 524,288 in the browser. Larger
+  scenes use the world lighting.
 - Animation uses the scene frame rate. The shutter interval controls camera
   motion blur and the camera's own depth of field controls focus. The blur
   weights samples by relative camera depth to preserve silhouettes. Sky pixels

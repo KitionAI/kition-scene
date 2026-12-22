@@ -625,14 +625,31 @@ pub enum Procedural {
     Lake,
     Boulder,
     Arch,
+    /// Far above the land: keeps its colour at any distance and casts no shadow on it.
+    Cloud,
 }
 
 impl Procedural {
     fn is_none(&self) -> bool {
         *self == Self::None
     }
-    pub const NAMES: [&'static str; 14] =
-        ["none", "rock", "masonry", "tiles", "cloth", "grass", "foliage", "flowers", "mountain", "waterfall", "river", "lake", "boulder", "arch"];
+    pub const NAMES: [&'static str; 15] = [
+        "none",
+        "rock",
+        "masonry",
+        "tiles",
+        "cloth",
+        "grass",
+        "foliage",
+        "flowers",
+        "mountain",
+        "waterfall",
+        "river",
+        "lake",
+        "boulder",
+        "arch",
+        "cloud",
+    ];
 }
 
 /// A surface material (the metallic-roughness model glTF uses).

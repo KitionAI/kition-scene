@@ -58,6 +58,9 @@ impl Layers {
                 for (dst, src) in pixel.iter_mut().zip(layer.color).take(3) {
                     *dst += (src - *dst) * alpha;
                 }
+                if let Some(covered) = pixel.get_mut(3) {
+                    *covered += (1. - *covered) * alpha;
+                }
             }
             if alpha >= 0.5 && layer.object != super::draw::KEEP {
                 if let Some(id) = canvas.object.get_mut(slot) {

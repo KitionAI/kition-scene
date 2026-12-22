@@ -379,6 +379,7 @@ mod light_tests {
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod reflection_tests {
     use super::*;
     use crate::{RenderOptions, render_camera_passes};
@@ -419,5 +420,48 @@ mod reflection_tests {
         assert!(draw(&scene, &mut cache).is_some());
         scene.object_mut(cube).unwrap().hidden = true;
         assert!(draw(&scene, &mut cache).is_none());
+    }
+
+    #[test]
+    fn a_moving_object_leaves_the_hierarchy_of_the_still_ones_in_place() {
+        use kition_scene_model::{ObjectData, Primitive};
+        let mut scene = Scene::starter();
+        (scene.render.width, scene.render.height) = (80, 45);
+        let cube = scene.object_named("Cube").unwrap().id;
+        let metal = scene.add_material("Metal");
+        scene.object_mut(cube).unwrap().material = Some(metal);
+        let finish = scene.material_mut(metal).unwrap();
+        (finish.metallic, finish.roughness) = (1.0, 0.1);
+        let ground =
+            scene.add_object("Ground", ObjectData::Mesh(Primitive::Grid { size: 12.0, x_subdivisions: 20, y_subdivisions: 20 }.build().unwrap()));
+        scene.object_mut(ground).unwrap().location.z = -1.1;
+        let ball = scene.add_object("Ball", ObjectData::Mesh(Primitive::Cube { size: 0.6 }.build().unwrap()));
+        let options = RenderOptions { samples: 1, shadows: false, ambient_occlusion: false };
+        let mut cache = MeshCache::new();
+        let mut draw = |scene: &Scene| {
+            let warm = render_camera_passes(scene, &options, &mut cache).unwrap();
+            assert_eq!(warm.color, render_camera_passes(scene, &options, &mut MeshCache::new()).unwrap().color);
+            (cache.reflections.as_ref().unwrap().still(), warm.color)
+        };
+        let mut seen: Vec<Vec<[f32; 4]>> = Vec::new();
+        let mut still = Vec::new();
+        for x in 0..5 {
+            scene.object_mut(ball).unwrap().location = kition_scene_model::glam::Vec3::new(1.8, 0.4 * x as f32 - 1.0, 0.2);
+            let (tree, picture) = draw(&scene);
+            still.push(tree);
+            assert!(!seen.contains(&picture), "the ball and its reflection move");
+            seen.push(picture);
+        }
+        // The first picture cannot know what will move. From the second on only the ball is new.
+        assert!(!Arc::ptr_eq(&still[0], &still[1]));
+        assert!(still[2..].iter().all(|tree| Arc::ptr_eq(tree, &still[1])));
+        // Without the ball the still part stays, and so it does when the ball is back.
+        scene.object_mut(ball).unwrap().hidden = true;
+        assert!(Arc::ptr_eq(&draw(&scene).0, &still[1]));
+        scene.object_mut(ball).unwrap().hidden = false;
+        assert!(Arc::ptr_eq(&draw(&scene).0, &still[1]));
+        // When what stood still moves, it cannot stay in it.
+        scene.object_mut(ground).unwrap().location.z -= 0.2;
+        assert!(!Arc::ptr_eq(&draw(&scene).0, &still[1]));
     }
 }

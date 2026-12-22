@@ -18,6 +18,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   lit, reflected and in the shadow of others, in the fast renderer, the path tracer and the viewport.
   Stored as `castsShadow: false`; left out when it casts one.
 - The kit claims KHP conformance level `agent-ready`.
+- `scene_check` and `scene_inspect` list a stored value the schema does not allow as the warning
+  `scene.invalid-value`, with its object, what is stored and what is expected; the file still opens
+  and saves the same bytes. A tool call with an argument the tool does not have is refused.
 - A `.kscene` whose content is a host's stored snapshot, not a file's content, is refused as damaged.
 - A preview without a target (`file.render`) draws its four views at half the render size each, so the
   picture is about one render's size and `scale` 2 doubles it; `maxSize` is 4096 without it (was 1024).

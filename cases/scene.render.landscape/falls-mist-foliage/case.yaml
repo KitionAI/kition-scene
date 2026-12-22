@@ -1,0 +1,20 @@
+format: 1
+id: scene.render.landscape/falls-mist-foliage
+feature: scene.render.landscape
+intent: >-
+  A tall waterfall is mostly white water with clear channels that keep their place, and throws up a cloud the sun
+  lights from its own side. Water that runs further than it falls is broken all over. Foliage has a sunny and a
+  shaded side. Mist settles in low ground, the air close by is clear, outlines fade with distance and a high camera sees
+  the same colours.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/landscape.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: landscape }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-22"

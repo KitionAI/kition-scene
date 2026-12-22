@@ -8,6 +8,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   colour at any distance, cast no shadow on the land, and the sky behind them is clear.
 - Landscape: the edges of meshes mix with the sky behind them; they were jagged. A river whose texture
   coordinates are in metres flows along them (U across, V up the river).
+- Landscape: tall waterfalls come down in white ribbons and throw up a cloud of puffs lit by the sun; water
+  that runs much further than it falls is drawn as rapids; foliage stands in clumps with a sunny and a shaded
+  side; mist settles in low ground, the air close by is clear, outlines fade with distance, and a high
+  camera no longer brightens the picture.
 - The fast camera's reflections and bounced light reach scenes of up to 8,388,608 triangles outside the
   browser (was 524,288).
 - Movies of large scenes render faster: what stands still keeps its place in the reflections' search tree

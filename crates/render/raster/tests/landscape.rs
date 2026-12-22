@@ -221,3 +221,161 @@ fn a_large_scene_is_still_reflected() {
     let seen = at(&render_camera_passes(&scene, &options, &mut MeshCache::new()).unwrap(), 96, 54);
     assert!(seen.x > 1.5 && seen.y < 0.3, "{seen}");
 }
+
+/// A sun that stands in the direction (cos `down` · sin `side`, -sin `down`, cos `down` · cos `side`).
+fn sun(scene: &mut Scene, down: f32, side: f32) -> Id {
+    let id = scene.add_object("Sun", ObjectData::Light(Light { power: 3.0, ..Light::new(LightKind::Sun) }));
+    scene.object_mut(id).unwrap().rotation = Vec3::new(down, side, 0.0);
+    id
+}
+
+/// Falling water `width` across, whose lip stands `height` above its foot and `run` behind it.
+fn fall(width: f32, height: f32, run: f32) -> Mesh {
+    let mut mesh = Primitive::Grid { size: 1.0, x_subdivisions: 8, y_subdivisions: 40 }.build().unwrap();
+    for position in &mut mesh.positions {
+        let up = position.y + 0.5;
+        *position = Vec3::new(position.x * width, up * run, up * height);
+    }
+    mesh
+}
+
+/// The part of the pixels in a region whose green passes `test`.
+fn share(canvas: &Canvas, columns: std::ops::Range<u32>, rows: std::ops::Range<u32>, test: impl Fn(f32) -> bool) -> f32 {
+    let all = (columns.len() * rows.len()) as f32;
+    rows.flat_map(|y| columns.clone().map(move |x| (x, y))).filter(|&(x, y)| test(at(canvas, x, y).y)).count() as f32 / all
+}
+
+/// A black surface: a picture of it shows what is in the air and the little sky that it mirrors.
+fn black(scene: &mut Scene, size: f32, place: Vec3) -> Id {
+    let id = put(scene, "Black", Primitive::Plane { size }.build().unwrap(), Procedural::None, [0.0, 0.0, 0.0, 1.0]);
+    let object = scene.object_mut(id).unwrap();
+    (object.location, object.rotation) = (place, AHEAD);
+    id
+}
+
+#[test]
+fn a_tall_fall_is_mostly_white_water_with_clear_channels_that_keep_their_place() {
+    let mut scene = landscape(Vec3::new(0.0, -90.0, 60.0), AHEAD);
+    sun(&mut scene, 50.0, 0.0);
+    let id = put(&mut scene, "Fall", fall(28.0, 90.0, 0.5), Procedural::Waterfall, [0.8, 0.9, 0.95, 1.0]);
+    let canvas = picture(&scene, 1, false);
+    assert_eq!(canvas.object[(54 * 192 + 96) as usize], id);
+    let (white, clear) = (share(&canvas, 60..132, 5..70, |g| g > 0.6), share(&canvas, 60..132, 5..70, |g| g < 0.45));
+    assert!(white > 0.4, "white water: {white}");
+    assert!(clear > 0.05, "clear water: {clear}");
+    // What stands under a channel at the top of the picture is still a channel fifteen metres down.
+    let row = |y: u32| (60..132).map(|x| (y..y + 6).map(|y| at(&canvas, x, y).y).sum::<f32>() / 6.0).collect::<Vec<_>>();
+    let (high, low) = (row(10), row(55));
+    let mean = |row: &[f32]| row.iter().sum::<f32>() / row.len() as f32;
+    let (a, b) = (mean(&high), mean(&low));
+    let along = |p: &[f32], q: &[f32], a: f32, b: f32| p.iter().zip(q).map(|(p, q)| (p - a) * (q - b)).sum::<f32>();
+    let alike = along(&high, &low, a, b) / (along(&high, &high, a, a) * along(&low, &low, b, b)).sqrt();
+    assert!(alike > 0.45, "the two rows are alike by {alike}");
+}
+
+#[test]
+fn a_tall_fall_throws_up_a_cloud_that_the_sun_lights_from_its_own_side() {
+    let seen = |side: f32, water: bool| {
+        let mut scene = landscape(Vec3::new(0.0, -150.0, 30.0), AHEAD);
+        sun(&mut scene, 20.0, side);
+        black(&mut scene, 300.0, Vec3::new(0.0, 10.0, 60.0));
+        let id = put(&mut scene, "Fall", fall(28.0, 90.0, 0.5), Procedural::Waterfall, [0.8, 0.9, 0.95, 1.0]);
+        scene.object_mut(id).unwrap().hidden = !water;
+        picture(&scene, 1, false)
+    };
+    let (left, right, none) = (seen(-60.0, true), seen(60.0, true), seen(60.0, false));
+    // 0.5625 m to a pixel: the sheet covers 71..121, the ground lies at the bottom of the picture.
+    let spray = |columns: std::ops::Range<u32>, rows: std::ops::Range<u32>| {
+        let all = (columns.len() * rows.len()) as f32;
+        rows.flat_map(|y| columns.clone().map(move |x| (x, y))).map(|(x, y)| at(&right, x, y).y - at(&none, x, y).y).sum::<f32>() / all
+    };
+    assert!(spray(45..68, 90..104) > 0.1, "cloud to the left of the foot: {}", spray(45..68, 90..104));
+    assert!(spray(124..147, 90..104) > 0.1, "cloud to the right of the foot: {}", spray(124..147, 90..104));
+    assert!(spray(30..68, 0..12) < 0.02, "none beside the upper half: {}", spray(30..68, 0..12));
+    let turned = (45..147).flat_map(|x| (60..104).map(move |y| (x, y))).map(|(x, y)| (at(&left, x, y).y - at(&right, x, y).y).abs()).sum::<f32>();
+    assert!(turned / (102.0 * 44.0) > 0.02, "the light on it follows the sun: {}", turned / (102.0 * 44.0));
+}
+
+#[test]
+fn water_that_runs_further_than_it_falls_is_broken_all_over() {
+    let white = |height: f32| {
+        let mut scene = landscape(Vec3::new(0.0, 20.0, 60.0), Vec3::ZERO);
+        sun(&mut scene, 20.0, 0.0);
+        put(&mut scene, "Rapids", fall(40.0, height, 40.0), Procedural::Waterfall, [0.8, 0.9, 0.95, 1.0]);
+        let canvas = picture(&scene, 1, false);
+        // The least green among the pixels that are not the darkest tenth.
+        let mut green: Vec<_> = (20..172).flat_map(|x| (10..98).map(move |y| (x, y))).map(|(x, y)| at(&canvas, x, y).y).collect();
+        green.sort_by(f32::total_cmp);
+        green[green.len() / 10]
+    };
+    assert!(white(6.0) > 0.35, "rapids: {}", white(6.0));
+    assert!(white(6.0) > white(15.0) + 0.05, "rapids {}, a steep slide {}", white(6.0), white(15.0));
+}
+
+#[test]
+fn mist_settles_in_low_ground_and_the_air_close_by_is_clear() {
+    let air = |base: f32, distance: f32| {
+        let mut scene = landscape(Vec3::Z * base, AHEAD);
+        let camera = scene.camera.unwrap();
+        if let ObjectData::Camera(camera) = &mut scene.object_mut(camera).unwrap().data {
+            camera.clip_end = 10_000.0;
+        }
+        black(&mut scene, distance * 0.4, Vec3::new(0.0, distance, base));
+        at(&picture(&scene, 1, false), 96, 54)
+    };
+    assert!(air(-30.0, 500.0).z > air(30.0, 500.0).z * 1.15, "low {}, high {}", air(-30.0, 500.0), air(30.0, 500.0));
+    assert!(air(30.0, 1500.0).z > air(30.0, 500.0).z * 1.3, "distance still pales the land");
+    // The surface itself mirrors a little of the sky, as much at 5 m as at 35 m: the air must add no light to that.
+    assert!(air(0.0, 35.0).z < air(0.0, 5.0).z + 0.005, "at 35 m {}, at 5 m {}", air(0.0, 35.0), air(0.0, 5.0));
+}
+
+#[test]
+fn foliage_stands_in_clumps_that_the_sun_lights_from_its_own_side() {
+    let seen = |side: f32| {
+        let mut scene = landscape(Vec3::new(0.0, -30.0, 0.0), AHEAD);
+        sun(&mut scene, 30.0, side);
+        let id = put(&mut scene, "Hedge", Primitive::Plane { size: 30.0 }.build().unwrap(), Procedural::Foliage, [0.1, 0.3, 0.1, 1.0]);
+        scene.object_mut(id).unwrap().rotation = AHEAD;
+        picture(&scene, 1, false)
+    };
+    let (left, right) = (seen(-60.0), seen(60.0));
+    let mean = |canvas: &Canvas| canvas.color.iter().map(|pixel| pixel[1]).sum::<f32>() / canvas.color.len() as f32;
+    // The hedge is flat, so as a whole it is as bright either way.
+    assert!((mean(&left) / mean(&right) - 1.0).abs() < 0.12, "{} and {}", mean(&left), mean(&right));
+    assert!(difference(&left, &right) > 0.15 * mean(&left), "{} of {}", difference(&left, &right), mean(&left));
+}
+
+#[test]
+fn outlines_fade_with_distance() {
+    let beside = |scale: f32| {
+        let mut scene = landscape(Vec3::ZERO, AHEAD);
+        let camera = scene.camera.unwrap();
+        if let ObjectData::Camera(camera) = &mut scene.object_mut(camera).unwrap().data {
+            camera.clip_end = 10_000.0;
+        }
+        for (name, size, distance, color) in [("Bank", 40.0, 40.0, 0.8), ("Post", 2.0, 38.0, 0.1)] {
+            let id = put(&mut scene, name, Primitive::Plane { size: size * scale }.build().unwrap(), Procedural::None, [color, color, color, 1.0]);
+            let object = scene.object_mut(id).unwrap();
+            (object.location, object.rotation) = (Vec3::Y * distance * scale, AHEAD);
+        }
+        let canvas = picture(&scene, 1, false);
+        let bank = canvas.object[54 * 192 + 150];
+        let edge = (96..192).find(|x| canvas.object[(54 * 192 + x) as usize] == bank).unwrap();
+        at(&canvas, edge, 54).y / at(&canvas, edge + 8, 54).y
+    };
+    assert!(beside(1.0) < 0.97, "close by, the land beside a post is darker: {}", beside(1.0));
+    assert!((beside(15.0) - 1.0).abs() < 0.005, "six hundred metres away it is not: {}", beside(15.0));
+}
+
+#[test]
+fn a_high_camera_sees_the_same_colours() {
+    let seen = |height: f32| {
+        let mut scene = landscape(Vec3::Z * height, AHEAD);
+        let id = black(&mut scene, 30.0, Vec3::new(0.0, 20.0, height));
+        let material = scene.object(id).unwrap().material.unwrap();
+        let finish = scene.material_mut(material).unwrap();
+        (finish.emission, finish.emission_strength) = (Vec3::splat(0.4), 1.0);
+        at(&picture(&scene, 1, false), 96, 54).y
+    };
+    assert!((seen(100.0) / seen(0.0) - 1.0).abs() < 0.1, "{} from above, {} on the ground", seen(100.0), seen(0.0));
+}

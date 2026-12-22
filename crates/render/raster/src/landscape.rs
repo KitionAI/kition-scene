@@ -3,7 +3,7 @@
 use crate::{Canvas, NONE, Prepared, Projector, view};
 use Procedural::{Arch, Boulder, Cloth, Cloud, Flowers, Foliage, Grass, Lake, Masonry, Mountain, None as Plain, River, Rock, Tiles, Waterfall};
 use glam::{Mat4, Vec2, Vec3, vec3 as v};
-use kition_scene_model::{Bounds, Id, Object, Scene, scene::Procedural};
+use kition_scene_model::{Bounds, Id, LightKind, Object, ObjectData, Scene, scene::Procedural};
 use std::{collections::HashMap, sync::Arc};
 
 /// Small, bounded lists of effects which reach beyond their source mesh.
@@ -12,6 +12,8 @@ use std::{collections::HashMap, sync::Arc};
 #[derive(Default)]
 pub(super) struct Terrain {
     time: f32,
+    /// Towards the scene's sun.
+    sun: Vec3,
     environment: bool,
     surfaces: HashMap<Id, (Procedural, Bounds)>,
     water_gloss: HashMap<Id, f32>,
@@ -33,7 +35,13 @@ impl Terrain {
     pub(super) fn gather(scene: &Scene, meshes: &[(&Object, Arc<Prepared>, Mat4)]) -> Self {
         let timeline = scene.animation.timeline;
         let time = (timeline.frame as f32 - 1.) / timeline.fps.max(0.001);
-        let mut terrain = Self { time, environment: scene.world.image.is_some(), ..Self::default() };
+        let sun = scene
+            .objects
+            .iter()
+            .find(|object| !object.hidden && matches!(&object.data, ObjectData::Light(light) if light.kind == LightKind::Sun))
+            .and_then(|object| scene.world_matrix(object.id).ok())
+            .map_or(v(0.4, -0.5, 0.77), |world| world.transform_vector3(Vec3::Z).normalize_or(Vec3::Z));
+        let mut terrain = Self { time, sun, environment: scene.world.image.is_some(), ..Self::default() };
         let materials: HashMap<_, _> = scene.materials.iter().map(|m| (m.id, m)).collect();
         for (object, prepared, world) in meshes {
             let Some(&material) = object.material.and_then(|id| materials.get(&id)) else { continue };
@@ -77,7 +85,15 @@ impl Terrain {
 
     fn spray(&self, eye: Vec3, ray: Vec3, depth: f32, mut color: Vec3) -> Vec3 {
         for &fall in &self.falls {
-            color = color.lerp(v(0.72, 0.968, 1.18), mist(eye, ray, depth, self.time, fall).clamp(0., 0.92));
+            let tall = tallness(fall);
+            if tall < 1. {
+                let thick = mist(eye, ray, depth, self.time, fall).clamp(0., 0.92);
+                color = color.lerp(v(0.72, 0.968, 1.18), thick * (1. - tall));
+            }
+            if tall > 0. {
+                let (thick, lit) = puffs(eye, ray, depth, self.time, fall, self.sun);
+                color = color.lerp(v(0.36, 0.52, 0.71).lerp(v(0.86, 0.94, 1.03), lit), thick * tall);
+            }
         }
         color
     }
@@ -108,6 +124,39 @@ fn hash(x: u32, y: u32) -> f32 {
     n = (n ^ (n >> 15)).wrapping_mul(0x846ca68b);
     (n >> 8) as f32 / 16777216.
 }
+fn hash3(x: i32, y: i32, z: i32, k: u32) -> f32 {
+    hash(
+        (x as u32).wrapping_mul(73856093) ^ (z as u32).wrapping_mul(83492791),
+        (y as u32).wrapping_mul(19349663).wrapping_add(k.wrapping_mul(2654435761)),
+    )
+}
+// Nearest and second-nearest jittered cell in space. Returns both distances,
+// the offset from the nearest centre, and a stable number for that cell.
+fn cells(p: Vec3) -> (f32, f32, Vec3, f32) {
+    let base = p.floor();
+    let f = p - base;
+    let (bx, by, bz) = (base.x as i32, base.y as i32, base.z as i32);
+    let (mut near, mut next, mut from, mut id) = (f32::MAX, f32::MAX, Vec3::ZERO, 0.);
+    for k in -1..=1 {
+        for j in -1..=1 {
+            for i in -1..=1 {
+                let (x, y, z) = (bx + i, by + j, bz + k);
+                let centre =
+                    v(i as f32, j as f32, k as f32) + v(0.1 + 0.8 * hash3(x, y, z, 1), 0.1 + 0.8 * hash3(x, y, z, 2), 0.1 + 0.8 * hash3(x, y, z, 3));
+                let d = (f - centre).length();
+                if d < near {
+                    next = near;
+                    near = d;
+                    from = f - centre;
+                    id = hash3(x, y, z, 4);
+                } else if d < next {
+                    next = d;
+                }
+            }
+        }
+    }
+    (near, next, from, id)
+}
 fn noise(x: f32, y: f32) -> f32 {
     let i = x.floor();
     let j = y.floor();
@@ -131,8 +180,8 @@ fn cloud_field(x: f32, y: f32) -> f32 {
 /// A cloudless day: pale at the horizon, deep blue overhead.
 fn clear_sky(ray: Vec3) -> Vec3 {
     let h = ray.normalize_or(Vec3::Z).z;
-    let low = v(0.215, 0.470, 0.830).lerp(v(0.066, 0.212, 0.560), ramp(-0.02, 0.27, h));
-    let mid = low.lerp(v(0.018, 0.122, 0.430), ramp(0.14, 0.46, h));
+    let low = v(0.230, 0.490, 0.850).lerp(v(0.086, 0.246, 0.620), ramp(-0.02, 0.27, h));
+    let mid = low.lerp(v(0.024, 0.140, 0.480), ramp(0.16, 0.50, h));
     mid.lerp(v(0.003, 0.092, 0.375), ramp(0.36, 0.80, h))
 }
 fn sky(ray: Vec3, time: f32) -> Vec3 {
@@ -228,7 +277,44 @@ fn rush(p: Vec3, t: f32, c: Vec3, bounds: Bounds, sheet: Option<&Sheet>) -> Vec3
     let f = ramp(0.31, 0.71, foam + 0.053 * ramp(8., 0., drop));
     let spray = ramp(0.57, 0.83, noise(17. * lane, u * 9.)) * 0.28;
     let light = (0.58 + 0.34 * c.y).clamp(0.55, 1.1);
-    v(0.001, 0.094, 0.244).lerp(v(1.22, 1.82, 2.06), f * f + spray * f) * light + c * 0.048
+    // Water that runs much further than it falls is broken all over.
+    let run = ramp(2.5, 5., bounds.size().y / bounds.size().z.max(0.001));
+    let along = p.y + t * 4.;
+    let broken = 0.55 * noise(p.x * 0.55 + 0.8 * noise(p.x * 0.3, p.y * 0.2), along * 0.17) + 0.45 * noise(p.x * 1.9, along * 0.46);
+    let f = (f * (1. - run)).max(run * (0.14 + 0.58 * ramp(0.30, 0.60, broken)));
+    let clear = v(0.034, 0.240, 0.350).lerp(v(0.20, 0.42, 0.57), run);
+    let low = clear.lerp(v(1.22, 1.72, 1.94), f * f + spray * f) * light + c * 0.048;
+    let tall = tallness(bounds);
+    if tall <= 0. { low } else { low.lerp(ribbons(torn(x, drop, u, bounds.size().z), drop, u, light), tall) }
+}
+
+/// Where a point of a tall fall lies across it: `x` in metres, pushed about where the air tears at the water.
+fn torn(x: f32, drop: f32, u: f32, height: f32) -> f32 {
+    let size = (height / 16.).max(1.).sqrt();
+    let x = x / size;
+    let pull = 0.34 * (noise(x * 0.8 + 3.7, u * 1.5) - 0.5) + 0.26 * (noise(x * 2.3, u * 4.1) - 0.5) + 0.12 * (noise(x * 5.7, u * 9.7) - 0.5);
+    size * (x + (size - 1.).min(1.) * ramp(0., 6., drop) * pull)
+}
+
+/// A tall fall comes down in soft ribbons: each starts at its gap in the lip and keeps its place all the
+/// way, white threads with feathered edges over clear water. `x` is metres across at the lip.
+fn ribbons(x: f32, drop: f32, u: f32, light: f32) -> Vec3 {
+    let torn = ramp(0., 16., drop);
+    let thread = noise(x * 4.6, u * 0.30);
+    let hair = noise(x * 11., u * 0.55);
+    // One side of a ribbon stays clean, the other tears into tongues that trail behind the water.
+    let curl = noise(x * 1.1 + 1.7, u * 3.4);
+    let bite = ((curl * curl - 0.25) + 0.7 * (noise(x * 2.7 + 5., u * 7.3) - 0.5)) * torn;
+    let band = 0.46 * noise(x * 0.23 + 6.1, 5.1) + 0.54 * noise(x * 0.74 + 9., 1.3 + u * 0.05);
+    let pulse = 0.5 * noise(x * 0.6 + 2., u * 0.8) + 0.5 * noise(x * 0.24, u * 0.45 + 8.);
+    let edge = band + 0.19 * bite + 0.12 * (thread - 0.5) + 0.05 * (hair - 0.5);
+    let white = ramp(0.38, 0.56, edge) * (0.55 + 0.45 * ramp(0.28, 0.62, pulse));
+    let veil = ramp(0.35, 0.80, 0.6 * thread + 0.4 * hair) * (0.25 + 0.45 * ramp(0.3, 0.6, band));
+    let clear = v(0.055, 0.255, 0.410).lerp(v(0.30, 0.58, 0.76), veil);
+    let shadow = ramp(0.34, 0.70, 0.6 * noise(x * 1.7 + 3., u * 0.7) + 0.4 * thread) * 0.72;
+    let foam = v(0.92, 0.985, 1.05).lerp(v(0.50, 0.74, 0.89), shadow);
+    let c = clear.lerp(foam, white);
+    c.lerp(v(0.98, 1.01, 1.05), ramp(2.2, 0., drop) * 0.85) * light
 }
 // In coordinates scaled by the two waterline radii, the upstream bow
 // joins a pair of diverging wakes. Travel increases down the river.
@@ -406,7 +492,24 @@ fn surface(id: Id, p: Vec3, t: f32, c: Vec3, scale: f32, material: (Procedural, 
             c * (0.68 + 0.57 * band + 0.18 * noise(x * 9., p.z * 7.)) + v(0.006, 0.013, 0.039)
         }
         Cloth => c * v(1.26, 0.8, 0.83),
-        Grass | Foliage | Flowers => {
+        Foliage => {
+            let wobble = v(noise(p.y * 2.3, p.z * 2.3), noise(p.x * 2.3, p.z * 2.3 + 5.), noise(p.x * 2.3 + 9., p.y * 2.3)) - Vec3::splat(0.5);
+            let (n1, n2, from, clump) = cells(p * 0.72 + 0.32 * wobble);
+            let (l1, l2, leaf, id) = cells(p * 3.1 + 0.5 * wobble);
+            let near = ramp(0.16, 0.02, scale);
+            let bulge = from.normalize_or(Vec3::Z).dot(terrain.sun);
+            let tuft = leaf.normalize_or(Vec3::Z).dot(terrain.sun);
+            let sun = 0.60 * bulge + 0.13 * near * tuft + 0.24 * (clump - 0.5) + 0.07 * near * (id - 0.5);
+            let shade = ramp(-0.42, -0.10, sun);
+            let light = ramp(0.16, 0.38, sun);
+            let gap = ramp(0.10, 0.01, n2 - n1) * 0.20 + near * ramp(0.09, 0.01, l2 - l1) * 0.05;
+            let direct = ramp(0.03, 0.16, c.y);
+            let dark = c * v(0.52, 0.72, 0.84) + v(0.005, 0.026, 0.024);
+            let mid = c * v(0.94, 1.04, 0.74);
+            let bright = c * v(1.62, 1.34, 0.72) + v(0.045, 0.040, 0.) * direct;
+            dark.lerp(mid, shade).lerp(bright, light * (0.25 + 0.75 * direct)) * (1. - gap)
+        }
+        Grass | Flowers => {
             let l = field(x * 0.98, y * 0.82);
             let fleck = noise(x * 8.9, 7.4 * y);
             let deep = noise(x * 0.44, y * 0.65);
@@ -447,6 +550,67 @@ fn surface(id: Id, p: Vec3, t: f32, c: Vec3, scale: f32, material: (Procedural, 
 // limits how far spray from a shallow ledge can travel above and past it.
 fn splash_reach(fall: Bounds) -> f32 {
     fall.size().x.min(fall.size().z * 1.2).max(0.02)
+}
+
+/// How far a fall counts as a tall one: 0 up to 16 m, 1 from 34 m.
+fn tallness(fall: Bounds) -> f32 {
+    ramp(16., 34., fall.size().z)
+}
+
+/// The cloud a tall fall throws up: rounded puffs that swell and climb from the basin, thick at the water.
+/// Returns how much of the view they cover and how much of that is in the light.
+fn puffs(eye: Vec3, ray: Vec3, depth: f32, t: f32, fall: Bounds, sun: Vec3) -> (f32, f32) {
+    let width = fall.size().x.max(0.02);
+    let reach = splash_reach(fall);
+    let foot = v(fall.center().x, fall.min.y, fall.min.z);
+    let speed = ray.length().max(1e-6);
+    let ray = ray / speed;
+    let depth = depth * speed;
+    let middle = foot + v(0., -0.45 * reach, 0.45 * reach) - eye;
+    let along = middle.dot(ray);
+    let wide = 1.55 * width + 0.6 * reach;
+    if (middle - ray * along).length_squared() > wide * wide || along < -wide {
+        return (0., 0.);
+    }
+    let from = (foot - eye).length();
+    let (mut clear, mut lit, mut weight) = (1f32, 0., 1e-6);
+    for i in 0..68 {
+        let h = |k: u32| hash3(i, 7, 3, k);
+        let base = i < 27;
+        let phase = if base { 0.12 } else { (h(5) + t * 0.035).fract() };
+        let back = h(2).powf(1.25);
+        let r = reach * if base { 0.24 + 0.14 * h(3) } else { (0.15 + 0.20 * h(3)) * (0.75 + 0.75 * phase) };
+        let lift = if base { 0.05 * reach } else { reach * (0.05 + phase * (0.34 + 0.86 * h(4) * h(4))) };
+        let centre = foot
+            + v(
+                (h(1) * 2. - 1.) * width * 1.15 + if base { 0.12 * width } else { 0.75 * reach * phase * back },
+                -(0.03 + 1.05 * back) * reach,
+                lift + 0.3 * r,
+            );
+        let to = centre - eye;
+        let tau = to.dot(ray);
+        let near = (ray * tau - to) / r;
+        let body = 1. - near.length_squared();
+        if tau < 0. || body <= -0.25 {
+            continue;
+        }
+        let half = r * body.max(0.02).sqrt();
+        let front = ((depth - tau + half) / (2. * half)).clamp(0., 1.);
+        if front <= 0. {
+            continue;
+        }
+        let (x, z) = (near.x - 0.4 * near.y + 9. * h(6), near.z + 7. * h(7) - t * 0.05);
+        let curl = 0.52 * noise(x * 1.7, z * 1.7) + 0.31 * noise(x * 4.1, z * 4.1 - t * 0.12) + 0.17 * noise(x * 9.3, z * 9.3);
+        let fade = if base { 0.9 } else { ramp(0., 0.18, phase) * ramp(1., 0.50, phase) };
+        let part = ramp(-0.05, 0.62, body + 1.15 * (curl - 0.5)) * fade * (0.30 + 0.55 * body.max(0.)) * front;
+        let face = near - ray * body.max(0.).sqrt();
+        let glow = ramp(-0.66, 0.60, face.dot(sun) + 0.9 * (curl - 0.5));
+        let w = part * ((from - tau) / (0.30 * reach)).clamp(-4., 4.).exp();
+        lit += w * glow;
+        weight += w;
+        clear *= 1. - 0.86 * part;
+    }
+    (1. - clear, lit / weight)
 }
 
 fn mist(eye: Vec3, ray: Vec3, depth: f32, t: f32, fall: Bounds) -> f32 {
@@ -527,10 +691,21 @@ fn shade(terrain: &Terrain, id: Id, p: Vec3, ray: Vec3, depth: f32, scale: f32, 
     let fog = if paint == Mountain {
         ramp(130., 420., distance) * 0.24 + 0.04 + ramp(76., 4., p.z) * 0.08
     } else {
-        1. - (-0.00078 * distance.max(0.)).exp()
+        1. - (-0.00115 * (distance - 70.).max(0.)).exp()
     };
-    let air = v(0.134, 0.35, 0.8).lerp(v(0.44, 0.67, 0.99), ramp(0.18, -0.18, ray.z) * 0.6);
-    c.lerp(air, fog.min(0.91))
+    // Mist settles in low ground: its density falls by e every 24 m of height.
+    let settled = {
+        let thick = |z: f32| (-z.max(-70.) / 24.).exp();
+        let from = p.z - ray.z * depth;
+        let (low, high) = (p.z.min(from), p.z.max(from));
+        let mean = if high - low < 0.5 { thick(low) } else { 24. * (thick(low) - thick(high)) / (high - low) };
+        if paint == Mountain { 0. } else { 1. - (-0.0012 * (distance - 40.).max(0.) * mean).exp() }
+    };
+    let fog = 1. - (1. - fog.min(0.70)) * (1. - settled.min(0.72));
+    // Nearby air is a deep blue-green. It pales towards the horizon and with distance.
+    let air = v(0.050, 0.200, 0.540).lerp(v(0.20, 0.42, 0.74), ramp(0.10, -0.16, ray.z));
+    let air = v(0.036, 0.165, 0.300).lerp(air, ramp(550., 1900., distance));
+    c.lerp(air, fog.min(0.80))
 }
 
 // Reproject the same world point at both ends of the shutter. The picture
@@ -617,7 +792,7 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, terra
     let forward = -world.z_axis.truncate();
     let altitude = ramp(25., 70., eye.z);
     let cover = terrain.arches.iter().map(|&arch| shelter(eye, arch)).fold(0., f32::max);
-    let gain = (1. - 0.225 * cover) * (1. + 0.34 * altitude) * v(1. + 0.10 * altitude, 1., 1. - 0.075 * altitude);
+    let gain = (1. - 0.225 * cover) * (1. + 0.06 * altitude) * v(1. + 0.05 * altitude, 1., 1. - 0.03 * altitude);
     let w = width as usize;
     let h = height as usize;
     for (index, ((pixel, &depth), &id)) in canvas.color.iter_mut().zip(&canvas.depth).zip(&canvas.object).enumerate() {
@@ -638,7 +813,9 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, terra
             let footprint = if view.perspective { depth / focal } else { 1. / focal };
             let mut color = shade(terrain, id, p, ray, depth, footprint, time, v(red, green, blue));
             let cloud = terrain.surfaces.get(&id).is_some_and(|surface| surface.0 == Cloud);
-            if !cloud && x >= 3 && y >= 3 && x + 3 < w && y + 3 < h {
+            // Outlines only where they are wider than the clutter behind them.
+            let outline = if cloud { 0. } else { ramp(420., 90., depth) };
+            if outline > 0. && x >= 3 && y >= 3 && x + 3 < w && y + 3 < h {
                 let mut contact = 0.;
                 for at in [index - 3, index + 3, index - 3 * w, index + 3 * w] {
                     if let Some(near) = canvas.depth.get(at) {
@@ -648,7 +825,7 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, terra
                         }
                     }
                 }
-                color *= 1. - contact;
+                color *= 1. - contact * outline;
             }
             behind.map_or(color, |sky| sky.lerp(color, covered))
         };

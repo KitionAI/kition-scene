@@ -211,10 +211,17 @@ Switching landscape off retains the material choices. New scenes start with it o
   behind them.
   An environment image takes precedence over the sky. Grass has a moving
   highlight pattern that fades as individual blades become smaller than a pixel.
+  Foliage stands in clumps, each with a side to the scene's sun and a side in shade.
+- The air close to the camera is clear. Haze starts 70 m away, blue-green at first
+  and paler from about half a kilometre on. Mist settles in low ground: it is thickest
+  below Z 0 and thins out within some 50 m of height, so model with the valley floor
+  or the water near Z 0. The dark line where one thing stands before another fades
+  between 90 and 420 m.
 - Use separate meshes for a river, waterfall, boulder or arch. The flow runs
   along negative Y, with Z up. A river that winds follows its texture
   coordinates when they are in metres: U across from the middle of the
-  current, V up the river. The renderer derives spray, wakes and overhead
+  current, V up the river. Wisps and patches of white water ride beside
+  its current. The renderer derives spray, wakes and overhead
   shade from the evaluated world bounds of the source meshes. For bounded
   per-pixel work the first 8 waterfalls, 32 boulders and 8 arches in draw-list
   order affect their surroundings. The other meshes still receive their surface detail.
@@ -225,6 +232,10 @@ Switching landscape off retains the material choices. New scenes start with it o
   the change in width and centre between its crest and foot. Model the
   sheet across X with the foot below the lip. The bottom edge locates
   the spray and foam, and the drop limits how high the spray rises.
+  A fall of more than 16 m, and fully from 34 m, comes down in white
+  ribbons with clear channels between them, and throws up a cloud of
+  rounded puffs that the sun lights from its own side. Water that runs
+  more than 2.5 times as far as it falls is drawn as rapids, broken all over.
   The renderer measures both edges again after deformation.
 - On smooth reflective materials, local reflections show the animated sky,
   surface detail and spray, including objects outside the camera frame.

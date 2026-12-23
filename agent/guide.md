@@ -117,7 +117,9 @@ draft of the scene and leave the file as it is.
 | Curves, texts, lattices | `curve.set {id, …}`, `text.set {id, …}`, `lattice.set {id, …}` |
 | Keys | `animation.setKey {id, property, frame, value, interpolation?}`, `animation.deleteKey {id, property, frame?}`, `frame.range {start, end, fps?, ids?, scale?}`. Include both `ids` and `scale` to retime those objects around `start`. |
 | Keyed moves | `object.drop`, `object.hop`, `object.gather`, `object.wave`, `object.pop` `{ids, start, …}`; `camera.move {id, start, preset, …}`, `camera.shake {id, frame}`, `camera.handheld {id, start}`; `light.studio {target}`: each one step |
-| Physics | `physics.world.set {gravity?, frameStart?, frameEnd?, …}`, `physics.rigidBody.add {ids, kind, shape?, …}`, `physics.bakeToKeys {ids?}`, `physics.rigidBody.remove {ids}` (Physics) |
+| Physics | `physics.world.set {gravity?, frameStart?, frameEnd?, …}`; `physics.rigidBody.add {ids, kind, shape?, …}`, `physics.cloth.add {ids, pinGroup?, …}`, `physics.softBody.add {ids, …}`, `physics.collision.add {ids}`; `physics.field.new {kind, strength, …}` → `{id}`, `physics.field.add {ids, …}`; `physics.constraint.connect {ids, kind}` → `{ids}`, `physics.constraint.add {ids, …}`; `physics.bakeToKeys {ids?}` (Physics) |
+| Take physics off | `physics.rigidBody.remove`, `physics.cloth.remove`, `physics.softBody.remove`, `physics.collision.remove`, `physics.field.remove`, `physics.constraint.remove` `{ids}`; the keys and shapes of a bake stay |
+| Vertex groups | `vertexGroup.assign {id, name, vertices, weight?}`, `vertexGroup.remove {id, name}` |
 | Comments, undo | `comment.list`, `comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`; `edit.undo`, `edit.redo` (your own steps) |
 
 `animation.setKey` keys `location`, `rotation` and `scale` (`[x, y, z]`) and `hidden` (true or
@@ -208,7 +210,38 @@ scene_inspect {"path": "Slide.kscene", "preview": true, "target": {"view": "fron
 - A baked body is `passive` and moved by its keys, and still pushes active ones baked later. To
   simulate it again, `physics.rigidBody.add {ids, "kind": "active"}`: it starts
   from its first key, and `physics.bakeToKeys` replaces its keys.
+- `physics.constraint.connect {ids, kind}` joins bodies one to the next: `fixed`, `point` (a ball
+  joint), `hinge` (turns about its Z), `slider` (along its X), `genericSpring`, `motor`. Each joint is
+  an empty halfway between two bodies: place and turn it with `object.transform {ids}`, and set its
+  limits with `physics.constraint.add {ids, …}`. The first body may be `passive`: a wall, a hook.
 - `details.physics` lists the world's settings and each body's.
+
+Cloth falls, folds and lies on what has `physics.collision.add`; `physics.bakeToKeys` keeps its
+shapes in the mesh:
+
+```json
+scene_create {"path": "Cover.kscene"}
+scene_run {"path": "Cover.kscene", "steps": [
+  {"command": "mesh.add", "params": {"shape": "uvSphere", "radius": 0.6, "location": [0, 0, 0], "name": "Ball"}, "as": "ball"},
+  {"command": "mesh.add", "params": {"shape": "grid", "size": 2, "xSubdivisions": 16, "ySubdivisions": 16, "location": [0, 0, 0.9], "name": "Sheet"}, "as": "sheet"},
+  {"command": "physics.world.set", "params": {"frameStart": 1, "frameEnd": 48}},
+  {"command": "physics.collision.add", "params": {"ids": ["$ball"]}},
+  {"command": "physics.cloth.add", "params": {"ids": ["$sheet"], "quality": 6}},
+  {"command": "physics.bakeToKeys", "params": {}}
+]}
+scene_inspect {"path": "Cover.kscene", "preview": true, "target": {"view": "camera", "time": 1.9}}
+```
+
+- Cloth bends only at its vertices: a `grid` of 16 to 32 faces a side, with a `subdivision` modifier
+  over it for a smooth look. More `quality` holds fast or tightly folded cloth better.
+- To hold some of it, `vertexGroup.assign {id, name: "Pins", vertices}` and
+  `physics.cloth.add {ids, "pinGroup": "Pins"}`: a flag's edge, a curtain's rail.
+- `physics.field.new` adds wind, a vortex, turbulence or a push at a place. Wind blows along the
+  field's Z: `rotation` `[0, 90, 0]` sends it along X. Fields act on rigid bodies too.
+- `physics.softBody.add {ids}` makes a mesh wobble round its place; `"goal": false` lets it fall.
+- Cloth and soft bodies end as plain meshes whose shape keys, one for each frame that needs it, are
+  keyed. For a still picture, show the last frame. To simulate one again, add it as cloth or a soft
+  body again with its settings: it starts from its first shape, and the new shapes replace the old.
 
 ## Previews
 

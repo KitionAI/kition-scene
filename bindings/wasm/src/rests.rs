@@ -1224,18 +1224,17 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         }
         "physics.constraint.add" | "physics.constraint.set" => rests.exist(&["object1", "object2"]),
         // bakeToKeys: the keys and the body it replaces of each object it names; and what moves
-        // the bodies, each where its animation puts it: every rigid body's shape, every constraint
-        // and force field, and what those hang from.
+        // the bodies, each where its animation puts it: every rigid body's shape, every cloth, soft
+        // body and what they fall on, every constraint and force field, and what those hang from.
+        // Cloth and soft bodies start from their mesh, its groups and shape keys too.
         "physics.bakeToKeys" => {
             for id in rests.named("objects").unwrap_or_default() {
                 rests.placed(id, &["animation", "constraints", "nla", "physics", "tweak"]);
             }
-            let moving = |object: &&kition_scene_model::Object| {
-                object
-                    .physics
-                    .as_ref()
-                    .is_some_and(|physics| physics.rigid_body.is_some() || physics.rigid_constraint.is_some() || physics.field.is_some())
-            };
+            for object in crate::commands_physics::shaped_bodies(scene) {
+                rests.of(object.id, &["mesh"]);
+            }
+            let moving = |object: &&kition_scene_model::Object| object.physics.as_ref().is_some_and(|physics| !physics.is_empty());
             let mut seen = BTreeSet::new();
             let mut queue = Vec::new();
             for object in scene.objects.iter().filter(moving) {

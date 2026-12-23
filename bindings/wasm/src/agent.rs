@@ -581,11 +581,53 @@ static KEPT: &[Kept] = &[
         Names::Objects,
         "Makes the meshes `ids` rigid bodies, or changes those that are: `kind` active (the simulation moves them) or passive (others fall on them), with `shape` (mesh for uneven ground, passive only), `mass`, `friction`, `restitution`, damping. physics.bakeToKeys simulates them.",
     ),
-    kept("physics.rigidBody.remove", Names::Objects, "Takes the objects `ids` out of the physics; keys physics.bakeToKeys gave them stay."),
+    kept("physics.rigidBody.remove", Names::Objects, "Makes the objects `ids` rigid bodies no more; keys physics.bakeToKeys gave them stay."),
+    kept(
+        "physics.constraint.connect",
+        Names::Objects,
+        "Joins the rigid bodies `ids` one to the next, in order, each pair with a constraint of `kind` on a new empty halfway between them, and answers the empties' `ids`: place and turn one with object.transform, change its settings with physics.constraint.add.",
+    ),
+    kept(
+        "physics.constraint.add",
+        Names::Objects,
+        "Gives the objects `ids` (empties, as a rule) a rigid body constraint, or changes the one they have: `kind`, the two bodies `object1` and `object2` it joins, limits, springs, motors, the impulse that breaks it. It acts at the object's place, along its axes: a hinge turns about its Z, a slider and a motor go along its X.",
+    ),
+    kept("physics.constraint.remove", Names::Objects, "Takes the rigid body constraints off the objects `ids`; the objects stay."),
+    kept(
+        "physics.field.new",
+        Names::Scene,
+        "Adds an empty with a force field and answers its `id`: `kind` force (away from it, towards it with a negative `strength`), wind (along its Z: turn it with `rotation`), vortex (round its Z), turbulence or drag. It acts on rigid bodies, cloth and soft bodies while they are simulated.",
+    ),
+    kept("physics.field.add", Names::Objects, "Gives the objects `ids` a force field, or changes the one they have; see physics.field.new."),
+    kept("physics.field.remove", Names::Objects, "Takes the force fields off the objects `ids`; the objects stay."),
+    kept(
+        "physics.cloth.add",
+        Names::Objects,
+        "Makes the meshes `ids` cloth, or changes those that are: it falls, folds and lies on the objects with physics.collision.add. It needs vertices to fold at (mesh.add grid with subdivisions). `pinGroup`, a group of vertexGroup.assign, stays where it is: a flag on its pole, a curtain on its rail. `effectorWeights` say how much gravity and each kind of force field act on it. physics.bakeToKeys simulates it.",
+    ),
+    kept("physics.cloth.remove", Names::Objects, "Makes the meshes `ids` cloth no more; shapes physics.bakeToKeys gave them stay."),
+    kept(
+        "physics.softBody.add",
+        Names::Objects,
+        "Makes the meshes `ids` soft bodies, or changes those that are: they wobble, sag and spring back. With `goal` on (as it is at first) every vertex is drawn to where the mesh has it, by `goalDefault`; off, the body falls freely. `effectorWeights` say how much gravity and each kind of force field act on them. physics.bakeToKeys simulates them.",
+    ),
+    kept("physics.softBody.remove", Names::Objects, "Makes the meshes `ids` soft bodies no more; shapes physics.bakeToKeys gave them stay."),
+    kept(
+        "physics.collision.add",
+        Names::Objects,
+        "Makes cloth and soft bodies stop at the meshes `ids`, or changes how; rigid bodies stop at rigid bodies.",
+    ),
+    kept("physics.collision.remove", Names::Objects, "Lets cloth and soft bodies pass through the meshes `ids`."),
+    kept(
+        "vertexGroup.assign",
+        Names::Object,
+        "Gives `vertices` of mesh `id` the weight `weight` (1) in its vertex group `name`, made when it has none of that name; 0 takes them out. A cloth's `pinGroup` and a soft body's `goalGroup` name one.",
+    ),
+    kept("vertexGroup.remove", Names::Object, "Removes the vertex group `name` of mesh `id`."),
     kept(
         "physics.bakeToKeys",
         Names::Objects,
-        "Simulates the rigid bodies over the physics world's frames and keys the motion of the active ones (`ids`, or every one) as their `location` and `rotation`: saved, read in scene_inspect's `animation.channels`, exported. They end as passive bodies moved by those keys; to simulate again, set `kind` active.",
+        "Simulates the physics over its world's frames and keys what it does to `ids`, or to everything it moves: an active rigid body's `location` and `rotation` (read in scene_inspect's `animation.channels`), and the shapes of cloth and soft bodies as shape keys. The keys are saved, rendered and exported. The bodies end as passive ones moved by their keys, cloth and soft bodies as plain meshes; to simulate again, add them again.",
     ),
     // Compound moves, each one undo step from a given frame.
     timed(
@@ -1684,7 +1726,11 @@ fn build_schema(doc: &SceneDocument, kept: &Kept) -> Value {
         }
         Names::Objects => {
             // What the bodies to key are, when left out, is the command's own to say.
-            let text = if kept.id == "physics.bakeToKeys" { "The active bodies to key; every one when left out" } else { "The objects" };
+            let text = if kept.id == "physics.bakeToKeys" {
+                "The active rigid bodies, cloth and soft bodies to key; every one when left out"
+            } else {
+                "The objects"
+            };
             let mut node = typed_list_schema(Kind::Object, text);
             if !matches!(kept.id, "frame.range" | "physics.bakeToKeys") {
                 put(&mut node, "required", json!(true));
@@ -1795,6 +1841,13 @@ fn build_schema(doc: &SceneDocument, kept: &Kept) -> Value {
     }
     if kept.id == "animation.setKey" {
         out.remove("object");
+    }
+    // The editor's selection stands in for them there.
+    if kept.id == "vertexGroup.assign"
+        && let Some(node) = out.get_mut("vertices")
+    {
+        put(node, "description", json!("Vertex indexes from 0, as scene_inspect's mesh.positions lists them"));
+        put(node, "required", json!(true));
     }
     if kept.id == "animation.deleteKey" {
         out.remove("properties");
@@ -1999,8 +2052,15 @@ fn answer_of(doc: &SceneDocument, kept: &Kept, internal: &Value, answer: Value) 
             }
             return Value::Object(out);
         }
-        // Their settings are read in scene_inspect's `physics`.
-        "physics.rigidBody.add" | "physics.rigidBody.remove" => return json!({}),
+        "physics.field.new" => return json!({ "id": answer.get("object").and_then(number).map(|id| typed_as(Kind::Object, id)) }),
+        "physics.constraint.connect" => {
+            let made = answer.get("objects").and_then(Value::as_array).into_iter().flatten();
+            let ids: Vec<Value> = made.filter_map(|object| object.get("id").and_then(number)).map(|id| typed_as(Kind::Object, id)).collect();
+            return json!({ "ids": ids });
+        }
+        "physics.world.set" | "physics.bakeToKeys" => {}
+        // Their settings are read in scene_inspect's `physics`, and a mesh's groups with it.
+        id if id.starts_with("physics.") || id.starts_with("vertexGroup.") => return json!({}),
         "edit.duplicate" | "file.import" => {
             let ids: Vec<Value> = answer
                 .get("objects")

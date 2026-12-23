@@ -629,7 +629,7 @@ fn describe(id: &str) -> &'static str {
         }
         "physics.free" => "Frees the baked physics cache and answers its state.",
         "physics.bakeToKeys" => {
-            "Bakes the simulation and keys the motion of the active rigid bodies `objects` (names or ids; every one without it) on their location and rotation. They become passive bodies moved by those keys, which are saved and exported."
+            "Bakes the simulation and keys what it does to `objects` (names or ids; every object it moves without it): the motion of active rigid bodies on their location and rotation, the shapes of cloth and soft bodies as shape keys. The bodies become passive ones moved by those keys, and the cloth and soft bodies plain meshes; the keys are saved and exported."
         }
         "node.newGroup" => {
             "Creates a node group: geometry, for a modifier of `object`, or shader, for a `material` or the `world`, its first node with `values`."

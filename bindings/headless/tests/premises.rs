@@ -221,29 +221,53 @@ async fn an_agents_constraint_write_is_refused_as_not_in_this_round() {
     .await;
 }
 
-/// Vertex groups are not part of an agent's set this round: the agent's assignment of vertex 0 to
-/// group G is refused, saying so, after a subdivision or a rename and move alike.
+/// An assignment to a vertex group names vertices by index: the mesh subdivided is refused, the
+/// object renamed and moved applies.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_agents_vertex_group_assignment_is_refused_as_not_in_this_round() {
-    refused_family(
-        Family {
-            name: "vertex groups",
-            setup: |ids| vec![json!({ "command": "vertexGroup.add", "params": { "object": ids["C2"], "name": "G" } })],
-            write: |ids| json!({ "command": "vertexGroup.assign", "params": { "object": ids["C2"], "name": "G", "vertices": [0] } }),
-            // An assignment names vertices by index: their topology, not where they are
-            // (declarations_independent).
-            inside: |ids| vec![("mesh.subdivide", json!({ "elements": { "object": ids["C2"], "faces": [0] } }))],
-            on: "C2",
-            reason: "changed",
-            outside: |ids| {
-                vec![
-                    ("object.rename", json!({ "object": ids["C2"], "name": "Theirs" })),
-                    ("object.translate", json!({ "objects": [ids["C2"]], "offset": [0, 5, 0] })),
-                ]
-            },
+async fn vertex_groups_hold_the_mesh() {
+    check(Family {
+        name: "vertex groups",
+        setup: |ids| vec![json!({ "command": "vertexGroup.assign", "params": { "id": ids["C2"], "name": "G", "vertices": [1] } })],
+        write: |ids| json!({ "command": "vertexGroup.assign", "params": { "id": ids["C2"], "name": "G", "vertices": [0] } }),
+        // An assignment names vertices by index: their topology, not where they are
+        // (declarations_independent).
+        inside: |ids| vec![("mesh.subdivide", json!({ "elements": { "object": ids["C2"], "faces": [0] } }))],
+        on: "C2",
+        reason: "changed",
+        outside: |ids| {
+            vec![
+                ("object.rename", json!({ "object": ids["C2"], "name": "Theirs" })),
+                ("object.translate", json!({ "objects": [ids["C2"]], "offset": [0, 5, 0] })),
+            ]
         },
-        "(vertex groups)",
-    )
+    })
+    .await;
+}
+
+/// A bake shapes the cloth it names from its mesh, on the collision objects where they stand: the
+/// mesh subdivided is refused, another object moved applies.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cloth_bake_holds_the_mesh_it_shapes() {
+    check(Family {
+        name: "cloth bake",
+        setup: |ids| {
+            vec![
+                json!({ "command": "physics.world.set", "params": { "frameStart": 1, "frameEnd": 6 } }),
+                json!({ "command": "physics.collision.add", "params": { "ids": [ids["C1"]] } }),
+                json!({ "command": "physics.cloth.add", "params": { "ids": [ids["C2"]] } }),
+            ]
+        },
+        write: |ids| json!({ "command": "physics.bakeToKeys", "params": { "ids": [ids["C2"]] } }),
+        inside: |ids| vec![("mesh.subdivide", json!({ "elements": { "object": ids["C2"], "faces": [0] } }))],
+        on: "C2",
+        reason: "changed",
+        outside: |ids| {
+            vec![
+                ("object.rename", json!({ "object": ids["C2"], "name": "Theirs" })),
+                ("object.translate", json!({ "objects": [ids["C5"]], "offset": [0, 5, 0] })),
+            ]
+        },
+    })
     .await;
 }
 

@@ -889,14 +889,14 @@ features:
     cases: [scene.physics.simulation/bake-to-keys, regressions/issue-physics-mesh-candidates]
     since: "2026-11-17"
   - id: scene.physics.agent
-    title: "An agent simulates rigid bodies: named by id, keyed, read at any frame, exported"
+    title: "An agent simulates rigid bodies, joints, cloth, soft bodies and force fields: named by id, keyed, read at any frame, exported"
     dimension: [ai]
     priority: P1
     status: has
-    commands: [physics.world.set, physics.rigidBody.add, physics.rigidBody.remove, physics.bakeToKeys]
-    paths: [kit.json, agent/guide.md, bindings/wasm/src/agent.rs, bindings/wasm/src/rests.rs, bindings/headless/tests/physics.rs]
-    cases: [scene.physics.agent/blocks-on-slope]
-    gap: "Rigid bodies only: cloth, soft bodies, collision, force fields and constraints between bodies are the editor's."
+    commands: [physics.world.set, physics.rigidBody.add, physics.rigidBody.remove, physics.constraint.connect, physics.constraint.add, physics.constraint.remove, physics.field.new, physics.field.add, physics.field.remove, physics.cloth.add, physics.cloth.remove, physics.softBody.add, physics.softBody.remove, physics.collision.add, physics.collision.remove, vertexGroup.assign, vertexGroup.remove, physics.bakeToKeys]
+    paths: [kit.json, agent/guide.md, bindings/wasm/src/agent.rs, bindings/wasm/src/commands_physics.rs, bindings/wasm/src/rests.rs, crates/engine/physics/src/keys.rs, bindings/headless/tests/physics.rs, bindings/wasm/tests/agent_physics.rs]
+    cases: [scene.physics.agent/blocks-on-slope, scene.physics.agent/cloth-over-a-ball, scene.physics.agent/pins-wind-and-joints, scene.physics.agent/guarded]
+    gap: "The shapes a bake gives cloth and soft bodies are read as a list of shape keys, not vertex by vertex; an agent replaces them by baking again and cannot take them away. Rigid bodies and cloth do not push each other: cloth stops at collision objects, a keyed body among them."
     since: "2026-12-23"
   - id: scene.nodes.loft
     title: "Loft mesh sections with field-driven breaks, end caps and scaling"

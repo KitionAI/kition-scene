@@ -4,7 +4,8 @@
 //! bakes its own, and the solver is deterministic). A change to anything a bake depends on makes
 //! it out of date: it stops showing, and a new bake starts that the editor steps
 //! (`physics.bakeStep`) or `physics.bake` finishes. `physics.bakeToKeys` writes a bake into the scene:
-//! the rigid bodies' motion as their objects' own keys, which are saved, read and exported.
+//! the rigid bodies' motion as their objects' own keys, and the shapes of cloth and soft bodies as
+//! their meshes' own shape keys, which are saved, read and exported.
 
 use std::sync::{Arc, Mutex};
 
@@ -12,9 +13,10 @@ use kition_kit::KitCommand;
 use kition_scene_model::physics::{
     BodyKind, Cloth, Collision, CollisionShape, FieldKind, ForceField, JointKind, ObjectPhysics, PhysicsWorld, RigidBody, RigidConstraint, SoftBody,
 };
+use kition_scene_model::vertex_data::{ShapeKey, apply_shape_keys};
 use kition_scene_model::{Channel, Id, Interpolation, Keyframe, Object, ObjectData, Property, Scene};
 use kition_scene_physics::Bake;
-use kition_scene_physics::keys::body_keys;
+use kition_scene_physics::keys::{body_keys, shape_frames};
 use serde_json::{Value, json};
 
 use crate::SceneDocument;
@@ -46,6 +48,10 @@ impl std::fmt::Debug for PhysicsSession {
 
 /// Frames one `physics.bakeStep` runs when it is not told.
 const STEP_FRAMES: u32 = 4;
+/// What the shape keys `physics.bakeToKeys` writes are called, before the frame each is of.
+const BAKED_SHAPE: &str = "Physics ";
+/// The most vertices, over all its shapes, one object's bake may write.
+const MAX_SHAPE_VERTICES: usize = 2_000_000;
 
 struct Spec {
     id: &'static str,
@@ -258,7 +264,7 @@ fn step_schema() -> Value {
 }
 
 fn to_keys_schema() -> Value {
-    s::of(vec![("objects", s::objects("The active rigid bodies to key; every one the simulation moves when left out"))])
+    s::of(vec![("objects", s::objects("The active rigid bodies, cloth and soft bodies to key; every one the simulation moves when left out"))])
 }
 
 fn none() -> Value {
@@ -309,7 +315,7 @@ fn enabled(doc: &SceneDocument, id: &str) -> bool {
                 >= 2
         }
         "physics.bake" => doc.scene.simulated_objects().next().is_some(),
-        "physics.bakeToKeys" => moved_bodies(&doc.scene).next().is_some(),
+        "physics.bakeToKeys" => moved_bodies(&doc.scene).chain(shaped_bodies(&doc.scene)).next().is_some(),
         "physics.bakeStep" => doc.session.physics.running.is_some(),
         "physics.free" => doc.session.physics.baked.is_some() || doc.session.physics.running.is_some() || doc.session.physics.failure.is_some(),
         _ => !targets(doc).is_empty(),
@@ -953,25 +959,114 @@ fn rigid_body(object: &Object) -> Option<&RigidBody> {
     object.physics.as_ref()?.rigid_body.as_ref()
 }
 
-/// Bakes the scene over its physics frames and writes the motion of the named rigid bodies (every
-/// one the simulation moves without a name) as keys on their objects' location and rotation, in
-/// place of those they had. The keys move them from here on: each becomes a passive body moved by its
-/// animation, which still pushes the bodies left to the simulation.
+/// The cloth and soft bodies the simulation shapes, in scene order.
+pub(crate) fn shaped_bodies(scene: &Scene) -> impl Iterator<Item = &Object> {
+    scene
+        .objects
+        .iter()
+        .filter(|object| !object.hidden && object.physics.as_ref().is_some_and(|physics| physics.cloth.is_some() || physics.soft_body.is_some()))
+}
+
+/// Whether shape key `name` is one [`write_shapes`] gave.
+fn is_baked_shape(name: &str) -> bool {
+    name.strip_prefix(BAKED_SHAPE).is_some_and(|frame| frame.parse::<i32>().is_ok())
+}
+
+/// Refuses cloth or a soft body whose shapes could not be written as shape keys, or would be moved
+/// on top of them.
+fn check_shapes(scene: &Scene, object: &Object) -> Result<(), String> {
+    let name = &object.name;
+    if !matches!(object.data, ObjectData::Mesh(_)) {
+        return Err(bad(format!("{name} is not a mesh, and only a mesh keeps the shapes of a simulation: make it one first")));
+    }
+    let own = |channel: &&Channel| channel.target == object.id && channel.property == Property::ShapeKey && !is_baked_shape(&channel.path);
+    if let Some(channel) = scene.animation.channels.iter().find(own) {
+        return Err(bad(format!(
+            "the shape key {:?} of {name} is animated, which would move it again on top of the simulation: remove its keys first",
+            channel.path
+        )));
+    }
+    Ok(())
+}
+
+/// Gives mesh object `id` the shapes `frames` as shape keys, each on at its frame and off at those
+/// beside it, in place of the ones an earlier bake gave; answers how many keys that takes.
+fn write_shapes(scene: &mut Scene, id: Id, frames: &[(i32, Vec<kition_scene_model::glam::Vec3>)]) -> Result<usize, String> {
+    let object = scene.object_mut(id).map_err(|error| error.to_string())?;
+    let name = object.name.clone();
+    let ObjectData::Mesh(mesh) = &mut object.data else { return Err(bad(format!("{name} is not a mesh"))) };
+    if frames.len().saturating_mul(mesh.positions.len()) > MAX_SHAPE_VERTICES {
+        return Err(bad(format!(
+            "the motion of {name} takes {} shapes of {} vertices, over {MAX_SHAPE_VERTICES} together: simulate fewer frames (physics.world.set), or a mesh with fewer vertices and a subdivision modifier",
+            frames.len(),
+            mesh.positions.len(),
+        )));
+    }
+    mesh.shape_keys.retain(|key| !is_baked_shape(&key.name));
+    let mut rest = kition_scene_model::Mesh::clone(mesh);
+    apply_shape_keys(&mut rest);
+    let mut channels = Vec::new();
+    for (index, (frame, positions)) in frames.iter().enumerate() {
+        let offsets: Vec<_> = positions.iter().zip(&rest.positions).map(|(to, from)| *to - *from).collect();
+        if offsets.len() != mesh.positions.len() {
+            return Err(format!("failed: the shapes of {name} are of another mesh"));
+        }
+        // The shape it has anyway.
+        if offsets.iter().all(|offset| offset.abs().max_element() < 1e-5) {
+            continue;
+        }
+        let beside = |index: Option<usize>| index.and_then(|index| frames.get(index)).map(|(frame, _)| (*frame, 0.0));
+        let keys: Vec<Keyframe> = [beside(index.checked_sub(1)), Some((*frame, 1.0)), beside(index.checked_add(1))]
+            .into_iter()
+            .flatten()
+            .map(|(frame, value)| Keyframe { frame: frame as f32, value, interpolation: Interpolation::Linear })
+            .collect();
+        let path = format!("{BAKED_SHAPE}{frame}");
+        mesh.shape_keys.push(ShapeKey { name: path.clone(), offsets, value: 0.0 });
+        channels.push(Channel { target: id, property: Property::ShapeKey, index: 0, path, keys, driver: None, modifiers: Vec::new() });
+    }
+    let count = channels.iter().map(|channel| channel.keys.len()).sum();
+    let animation = &mut scene.animation;
+    animation.channels.retain(|channel| !(channel.target == id && channel.property == Property::ShapeKey && is_baked_shape(&channel.path)));
+    animation.channels.extend(channels);
+    Ok(count)
+}
+
+/// Bakes the scene over its physics frames and writes what it does to the named objects (every one
+/// it moves without a name) as keys, in place of those they had: the motion of rigid bodies on their
+/// objects' location and rotation, the shapes of cloth and soft bodies as shape keys. The keys move
+/// them from here on: a rigid body becomes a passive one moved by its animation, which still pushes
+/// the bodies left to the simulation, and cloth and soft bodies are simulated no more.
 fn bake_to_keys(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
     let ids = match params::objects(&doc.scene, params, "objects")? {
-        Some(ids) if ids.is_empty() => return Err(bad("name at least one rigid body, or leave it out for every one the simulation moves")),
+        Some(ids) if ids.is_empty() => {
+            return Err(bad("name at least one rigid body, cloth or soft body, or leave it out for every one the simulation moves"));
+        }
         Some(ids) => ids,
-        None => moved_bodies(&doc.scene).map(|object| object.id).collect(),
+        None => {
+            let simulated: Vec<Id> = moved_bodies(&doc.scene).chain(shaped_bodies(&doc.scene)).map(|object| object.id).collect();
+            doc.scene.objects.iter().map(|object| object.id).filter(|id| simulated.contains(id)).collect()
+        }
     };
     if ids.is_empty() {
-        return Err(bad("no rigid body here is moved by the simulation: make one with physics.rigidBody.add, its kind active"));
+        return Err(bad(
+            "nothing here is moved by the simulation: make a rigid body with physics.rigidBody.add, its kind active, or cloth with physics.cloth.add",
+        ));
     }
+    let moved: Vec<Id> = moved_bodies(&doc.scene).map(|object| object.id).filter(|id| ids.contains(id)).collect();
+    let shaped: Vec<Id> = shaped_bodies(&doc.scene).map(|object| object.id).filter(|id| ids.contains(id)).collect();
     for id in &ids {
         let object = doc.scene.object(*id).map_err(|error| format!("not-found: {error}"))?;
         let name = &object.name;
-        if !moved_bodies(&doc.scene).any(|moved| moved.id == *id) {
+        if shaped.contains(id) {
+            check_shapes(&doc.scene, object)?;
+        }
+        if !moved.contains(id) {
+            if shaped.contains(id) {
+                continue;
+            }
             return Err(bad(format!(
-                "{name} is not moved by the simulation: it takes a rigid body that is active and enabled, on an object that is not hidden"
+                "{name} is not moved by the simulation: it takes a rigid body that is active and enabled, cloth or a soft body, on an object that is not hidden"
             )));
         }
         // What would move it on top of its keys, or in their place.
@@ -993,9 +1088,9 @@ fn bake_to_keys(doc: &mut SceneDocument, params: &Value) -> Result<Value, String
         Some(baked) => baked,
         None => Arc::new(kition_scene_physics::bake(&doc.scene)?),
     };
-    let bodies = body_keys(&doc.scene, &baked, &ids).map_err(|error| error.to_string())?;
-    if bodies.len() != ids.len() {
-        let missing = ids.iter().find(|id| !bodies.iter().any(|body| body.id == **id));
+    let bodies = body_keys(&doc.scene, &baked, &moved).map_err(|error| error.to_string())?;
+    if bodies.len() != moved.len() {
+        let missing = moved.iter().find(|id| !bodies.iter().any(|body| body.id == **id));
         let name = missing.and_then(|id| doc.scene.object(*id).ok()).map(|object| object.name.clone()).unwrap_or_default();
         return Err(bad(format!("the simulation cannot move {name}: its mesh has no faces, or a scale of 0")));
     }
@@ -1031,13 +1126,21 @@ fn bake_to_keys(doc: &mut SceneDocument, params: &Value) -> Result<Value, String
             rigid.animated = true;
         }
     }
+    for id in &shaped {
+        let frames = shape_frames(&baked, *id);
+        if frames.is_empty() {
+            let name = doc.scene.object(*id).map(|object| object.name.clone()).unwrap_or_default();
+            return Err(bad(format!("the simulation cannot shape {name}: its mesh has no vertices")));
+        }
+        count += write_shapes(&mut doc.scene, *id, &frames)?;
+        let physics = physics_of(&mut doc.scene, *id)?;
+        (physics.cloth, physics.soft_body) = (None, None);
+    }
+    prune(&mut doc.scene);
     // The bake shown was of the bodies as they were; one is only worth following while something
     // is still simulated.
-    let simulated = moved_bodies(&doc.scene).next().is_some()
-        || doc.scene.simulated_objects().any(|object| {
-            object.physics.as_ref().is_some_and(|physics| physics.cloth.is_some() || physics.soft_body.is_some())
-                || object.particles.iter().any(|system| system.dynamics.is_some())
-        });
+    let simulated = moved_bodies(&doc.scene).chain(shaped_bodies(&doc.scene)).next().is_some()
+        || doc.scene.simulated_objects().any(|object| object.particles.iter().any(|system| system.dynamics.is_some()));
     if !simulated {
         doc.session.physics = PhysicsSession::default();
         install(doc);

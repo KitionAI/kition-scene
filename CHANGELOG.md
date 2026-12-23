@@ -28,6 +28,11 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   as they are. It was left out unless the landscape was on, and nothing said so.
 - Motion blur spreads moving objects in fast renders too, over the way they slide, turn or change shape while
   the shutter is open, as path-traced renders do. An object the camera goes along with stays sharp.
+- An agent simulates cloth, soft bodies, joints and force fields, not rigid bodies alone:
+  `physics.cloth.add`, `physics.softBody.add`, `physics.collision.add`, `physics.field.new`,
+  `physics.constraint.connect`, and `vertexGroup.assign` for the vertices that hold.
+- `physics.bakeToKeys` keeps the shapes of cloth and soft bodies as keyed shape keys, which are saved, rendered
+  and exported; it took rigid bodies alone.
 - A rigid body on a finely divided mesh is tested against the few triangles under it, not hundreds: a pile
   of blocks on a hillside bakes several times faster, with the same motion.
 - The Graph Editor's modifier commands say that values on a rotation curve are in radians.

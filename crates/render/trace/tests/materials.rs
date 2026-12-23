@@ -3,8 +3,10 @@
 
 use kition_scene_model::glam::Vec3;
 use kition_scene_model::hdr;
+use kition_scene_model::node_tree::{Link, Node, NodeGroup};
 use kition_scene_model::{AlphaMode, Image, ObjectData, Primitive, Scene};
 use kition_scene_trace::{TraceOptions, render};
+use serde_json::json;
 
 fn small(mut scene: Scene) -> Scene {
     scene.render.width = 64;
@@ -156,4 +158,25 @@ fn emission_map_colours_a_surface_in_the_dark() {
     let (image, width, height) = render(&scene, options(2)).unwrap();
     let [r, g, b] = pixel(&image, width, width / 2, height / 2);
     assert!(r > 220 && g < 5 && b < 5, "{r} {g} {b}");
+}
+
+#[test]
+fn time_of_the_scene_reaches_the_graph_of_a_material() {
+    let mut scene = with_wall(|_| {});
+    let (group, bsdf, output, time) = (scene.take_id(), scene.take_id(), scene.take_id(), scene.take_id());
+    let mut graph = NodeGroup::shader(group, "Pulse", bsdf, output);
+    graph.node_mut(bsdf).unwrap().values.insert("Emission Color".into(), json!([0.0, 0.0, 1.0, 1.0]));
+    graph.nodes.push(Node { id: time, kind: "sceneTime".into(), location: [0.0, 0.0], values: Default::default() });
+    graph.links.push(Link { from: time, from_socket: "Seconds".into(), to: bsdf, to_socket: "Emission Strength".into() });
+    scene.node_groups.push(graph);
+    let cube = scene.object_named("Cube").unwrap().id;
+    let material = scene.object(cube).unwrap().material.unwrap();
+    scene.material_mut(material).unwrap().shader = Some(group);
+    scene.animation.timeline.fps = 24.0;
+    let mut blue = |frame: f32| {
+        scene.go_to_frame(frame);
+        pixel(&render(&scene, options(8)).unwrap().0, 64, 32, 18)[2]
+    };
+    let (first, second) = (blue(0.0), blue(24.0));
+    assert!(second > 200 && first < 150, "blue {first} at the start, {second} a second later");
 }

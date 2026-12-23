@@ -213,7 +213,9 @@ Switching landscape off retains the material choices. New scenes start with it o
   highlight pattern that fades as individual blades become smaller than a pixel.
   Foliage stands in clumps, each with a side to the scene's sun and a side in shade.
 - The air close to the camera is clear. Haze starts 70 m away, blue-green at first
-  and paler from about half a kilometre on. Mist settles in low ground: it is thickest
+  and paler from about half a kilometre on. It thins above Z 60, to about a third for
+  each 100 m of height, so a peak keeps more of its colour than the land at its foot.
+  Mist settles in low ground: it is thickest
   below Z 0 and thins out within some 50 m of height, so model with the valley floor
   or the water near Z 0. The dark line where one thing stands before another fades
   between 90 and 420 m.

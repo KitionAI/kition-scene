@@ -12,10 +12,13 @@ use kition_scene_shader::{Flat, Pictures, Point, Program, Space};
 
 use crate::{Fragment, Prepared};
 
-/// The compiled shader groups of a scene, each with the group it was made from.
+/// The frame and the frames a second a group was compiled for, when it reads the scene's time.
+type Moment = Option<(f32, f32)>;
+
+/// The compiled shader groups of a scene, each with the group and the time it was made from.
 #[derive(Debug, Default)]
 pub(crate) struct Programs {
-    entries: HashMap<Id, (NodeGroup, Arc<Program>)>,
+    entries: HashMap<Id, (NodeGroup, Moment, Arc<Program>)>,
     pictures: Pictures,
 }
 
@@ -33,11 +36,12 @@ impl Programs {
         if group.tree != Tree::Shader || only_brushes(group) {
             return None;
         }
-        if let Some((_, program)) = self.entries.get(&group.id).filter(|(stored, _)| stored == group) {
+        let moment = group.nodes.iter().any(|node| node.kind == "sceneTime").then(|| (scene.nodes_frame(), scene.animation.timeline.fps));
+        if let Some((_, _, program)) = self.entries.get(&group.id).filter(|(stored, at, _)| *at == moment && stored == group) {
             return drawn(program);
         }
         let program = Arc::new(Program::new(scene, group, &mut self.pictures));
-        self.entries.insert(group.id, (group.clone(), Arc::clone(&program)));
+        self.entries.insert(group.id, (group.clone(), moment, Arc::clone(&program)));
         drawn(&program)
     }
 }

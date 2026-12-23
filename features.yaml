@@ -167,7 +167,7 @@ features:
     status: partial
     commands: [node.newGroup, node.addNode, node.link, node.setValue, material.set, render.image, file.export]
     paths: [crates/render/raster/src/nodes.rs, crates/render/raster/src/lib.rs, crates/render/raster/src/local.rs, crates/engine/shader/src/**]
-    cases: [scene.render.node-materials/surface, scene.render.node-materials/openings]
+    cases: [scene.render.node-materials/surface, scene.render.node-materials/openings, scene.render.node-materials/time]
     gap: One representative surface stands for mixed shaders. Varying alpha does not open holes in shadows. Subsurface, coat and sheen inputs show in neither renderer. The material viewport uses the material's own fields.
     since: "2026-12-22"
   - id: scene.render.brushed-metal

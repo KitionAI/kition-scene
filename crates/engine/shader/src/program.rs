@@ -98,6 +98,11 @@ enum Op {
         interpolation: String,
         clamp: bool,
     },
+    /// The scene's time when the group was compiled.
+    SceneTime {
+        seconds: f32,
+        frame: f32,
+    },
     TextureCoordinate,
     GeometryInfo,
     Fresnel,
@@ -266,6 +271,10 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
         "combineXyz" => Op::CombineXyz,
         "mapRange" => {
             Op::MapRange { vector: setting("dataType") == "floatVector", interpolation: setting("interpolationType"), clamp: flag("clamp") }
+        }
+        "sceneTime" => {
+            let (frame, fps) = (scene.nodes_frame(), scene.animation.timeline.fps);
+            Op::SceneTime { seconds: if fps > 0.0 { frame / fps } else { 0.0 }, frame }
         }
         "textureCoordinate" => Op::TextureCoordinate,
         "geometryInfo" => Op::GeometryInfo,
@@ -627,6 +636,7 @@ impl Program {
                     Val::V(reflection),
                 ]);
             }
+            Op::SceneTime { seconds, frame } => outputs.extend([Val::F(*seconds), Val::F(*frame)]),
             Op::GeometryInfo => outputs.extend([
                 Val::V(point.position),
                 Val::V(point.normal),

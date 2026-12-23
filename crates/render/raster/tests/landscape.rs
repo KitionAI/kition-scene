@@ -312,17 +312,27 @@ fn water_that_runs_further_than_it_falls_is_broken_all_over() {
     assert!(white(6.0) > white(15.0) + 0.05, "rapids {}, a steep slide {}", white(6.0), white(15.0));
 }
 
+/// What the air adds to a black surface `distance` ahead, both it and the camera `base` above the river.
+fn air(base: f32, distance: f32) -> Vec3 {
+    let mut scene = landscape(Vec3::Z * base, AHEAD);
+    let camera = scene.camera.unwrap();
+    if let ObjectData::Camera(camera) = &mut scene.object_mut(camera).unwrap().data {
+        camera.clip_end = 10_000.0;
+    }
+    black(&mut scene, distance * 0.4, Vec3::new(0.0, distance, base));
+    at(&picture(&scene, 1, false), 96, 54)
+}
+
+#[test]
+fn the_air_thins_with_height() {
+    let (low, high, peak) = (air(130.0, 1200.0).z, air(230.0, 1200.0).z, air(830.0, 1200.0).z);
+    assert!(high < low * 0.75 && peak < low * 0.35, "{low} at 130 m, {high} at 230 m, {peak} at 830 m");
+    // Below 60 m distance pales the land as much at any height, but for the mist in low ground.
+    assert!(air(55.0, 1200.0).z >= low, "{} at 55 m", air(55.0, 1200.0).z);
+}
+
 #[test]
 fn mist_settles_in_low_ground_and_the_air_close_by_is_clear() {
-    let air = |base: f32, distance: f32| {
-        let mut scene = landscape(Vec3::Z * base, AHEAD);
-        let camera = scene.camera.unwrap();
-        if let ObjectData::Camera(camera) = &mut scene.object_mut(camera).unwrap().data {
-            camera.clip_end = 10_000.0;
-        }
-        black(&mut scene, distance * 0.4, Vec3::new(0.0, distance, base));
-        at(&picture(&scene, 1, false), 96, 54)
-    };
     assert!(air(-30.0, 500.0).z > air(30.0, 500.0).z * 1.15, "low {}, high {}", air(-30.0, 500.0), air(30.0, 500.0));
     assert!(air(30.0, 1500.0).z > air(30.0, 500.0).z * 1.3, "distance still pales the land");
     // The surface itself mirrors a little of the sky, as much at 5 m as at 35 m: the air must add no light to that.

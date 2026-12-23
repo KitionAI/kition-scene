@@ -186,3 +186,29 @@ fn a_mirror_shows_the_colours_of_the_graph() {
     let (here, there) = (at(&image, 0.0, 0.0), at(&image, 0.4, 0.0));
     assert!((here.x - here.z) * (there.x - there.z) < -0.25, "{here} and {there}");
 }
+
+#[test]
+fn time_of_the_scene_reaches_the_graph_of_a_material() {
+    let (mut scene, principled) = plate();
+    scene.animation.timeline.fps = 20.0;
+    set(&mut scene, principled, "Base Color", json!([0.0, 0.0, 0.0, 1.0]));
+    set(&mut scene, principled, "Emission Color", json!([1.0, 1.0, 1.0, 1.0]));
+    set(&mut scene, principled, "IOR", json!(1.0));
+    let time = feed(&mut scene, "sceneTime", json!({}), "Seconds", principled, "Emission Strength");
+    // A movie's frames share what is kept from one to the next.
+    let mut kept = Default::default();
+    let options = RenderOptions { samples: 1, shadows: false, ambient_occlusion: false };
+    let mut shown = |scene: &mut Scene, frame: f32| {
+        scene.go_to_frame(frame);
+        at(&render_camera_passes(scene, &options, &mut kept).unwrap(), 0.3, 0.3).x
+    };
+    for (frame, seconds) in [(5.0, 0.25), (15.0, 0.75), (5.0, 0.25)] {
+        let light = shown(&mut scene, frame);
+        assert!((light - seconds).abs() < 2e-3, "{light} at frame {frame}");
+    }
+    // The other output counts frames.
+    let group = &mut scene.node_groups[0];
+    group.links.iter_mut().find(|link| link.from == time).unwrap().from_socket = "Frame".into();
+    let light = shown(&mut scene, 3.0);
+    assert!((light - 3.0).abs() < 2e-3, "{light} at frame 3");
+}

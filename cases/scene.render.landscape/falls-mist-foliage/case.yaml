@@ -4,8 +4,8 @@ feature: scene.render.landscape
 intent: >-
   A tall waterfall is mostly white water with clear channels that keep their place, and throws up a cloud the sun
   lights from its own side. Water that runs further than it falls is broken all over. Foliage has a sunny and a
-  shaded side. Mist settles in low ground, the air close by is clear, outlines fade with distance and a high camera sees
-  the same colours.
+  shaded side. Mist settles in low ground, the air close by is clear and thins with height, outlines fade with distance and
+  a high camera sees the same colours.
 layer: gate
 dimension: fidelity
 source:

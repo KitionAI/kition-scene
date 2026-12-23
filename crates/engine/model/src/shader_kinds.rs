@@ -381,7 +381,8 @@ pub static SHADER_KINDS: &[NodeKind] = &[
 
 /// Kinds of the other trees a shader group also takes: inputs, colour, and maths nodes that
 /// work the same on a surface point.
-pub const SHARED_WITH_SHADERS: &[&str] = &["value", "rgb", "mixColor", "invert", "math", "vectorMath", "separateXyz", "combineXyz", "mapRange"];
+pub const SHARED_WITH_SHADERS: &[&str] =
+    &["value", "rgb", "mixColor", "invert", "math", "vectorMath", "separateXyz", "combineXyz", "mapRange", "sceneTime"];
 
 #[cfg(test)]
 mod tests {

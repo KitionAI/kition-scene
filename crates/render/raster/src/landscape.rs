@@ -688,16 +688,20 @@ fn shade(terrain: &Terrain, id: Id, p: Vec3, ray: Vec3, depth: f32, scale: f32, 
     }
     let cover = terrain.arches.iter().map(|&arch| shelter(p, arch)).fold(0., f32::max);
     c *= Vec3::ONE - v(0.74, 0.66, 0.48) * (cover * (1. - grazing));
+    let from = p.z - ray.z * depth;
+    let (low, high) = (p.z.min(from), p.z.max(from));
     let fog = if paint == Mountain {
         ramp(130., 420., distance) * 0.24 + 0.04 + ramp(76., 4., p.z) * 0.08
     } else {
-        1. - (-0.00115 * (distance - 70.).max(0.)).exp()
+        // The air thins above 60 m: its density falls by e every 100 m. `above` sums it up to a height.
+        let above = |z: f32| if z < 60. { z } else { 160. - 100. * ((60. - z) / 100.).exp() };
+        let thin = |z: f32| ((60. - z.max(60.)) / 100.).exp();
+        let mean = if high - low < 0.5 { thin(low) } else { (above(high) - above(low)) / (high - low) };
+        1. - (-0.00115 * (distance - 70.).max(0.) * mean).exp()
     };
     // Mist settles in low ground: its density falls by e every 24 m of height.
     let settled = {
         let thick = |z: f32| (-z.max(-70.) / 24.).exp();
-        let from = p.z - ray.z * depth;
-        let (low, high) = (p.z.min(from), p.z.max(from));
         let mean = if high - low < 0.5 { thick(low) } else { 24. * (thick(low) - thick(high)) / (high - low) };
         if paint == Mountain { 0. } else { 1. - (-0.0012 * (distance - 40.).max(0.) * mean).exp() }
     };

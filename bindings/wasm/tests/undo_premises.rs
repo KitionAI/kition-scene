@@ -329,3 +329,23 @@ fn a_merge_the_repair_cancels_names_no_step() {
     assert_eq!(exact(&doc), deleted, "the redo gives back the exact state after the deletion");
     assert_eq!(label(&doc, "undo"), deletion);
 }
+
+/// `canUndo` and `canRedo` are the person's (engine rule E14a), as the labels beside them: after an
+/// agent's edit alone the editor offered an Undo that took nothing back. The agent's own undo works.
+#[test]
+fn what_the_person_can_undo_leaves_out_an_agents_steps() {
+    let mut doc = SceneDocument::create("Undo.kscene", 320, 180).unwrap();
+    let agent = Origin::agent("agent:test");
+    let can = |doc: &SceneDocument| {
+        let inspected = doc.inspect().unwrap();
+        (inspected["canUndo"].as_bool().unwrap(), inspected["canRedo"].as_bool().unwrap())
+    };
+    doc.execute_as("object.addCube", json!({ "name": "Theirs" }), &agent).unwrap();
+    assert_eq!(can(&doc), (false, false), "an agent's step is not the person's");
+    doc.execute("object.addCube", json!({ "name": "Mine" })).unwrap();
+    assert_eq!(can(&doc), (true, false));
+    doc.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(can(&doc), (false, true), "the person's one step is taken back");
+    doc.execute_as("edit.undo", json!({}), &agent).unwrap();
+    assert!(doc.scene().object_named("Theirs").is_none(), "the agent takes back its own");
+}

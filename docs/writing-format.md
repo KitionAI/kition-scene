@@ -18,7 +18,8 @@ Changes are steps of `scene_run`; each step is one command with its parameters a
 scene_run { "path": "<file>", "steps": [{ "command": "<command id>", "params": { … } }] }
 ```
 
-A run is one step in the document's history. `scene_commands` finds commands by words; the
+Each step is one undoable command: an undo takes back the last command, not the whole run. A run
+with a step that fails is taken back whole. `scene_commands` finds commands by words; the
 lists below are the whole catalogue. A parameter marked required must be given; a parameter left out
 takes the engine's default (listed where the engine states one). Commands marked (reads) answer
 without changing the document.

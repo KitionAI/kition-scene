@@ -4,6 +4,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Undo is offered to the person only while they have a step of their own: after an agent's edit alone
+  `inspect()` said `canUndo`, and Undo did nothing.
+- `light.studio` answers each light by its typed `id` (`object:<n>`), which the next command takes.
 - Landscape: the world's volume sets how thick the air is. Without one the air stays as it was; a thin volume
   clears the distance, a thick one hides it, and one that reads the scene's time changes as the scene plays.
 - A material's shader nodes can read the scene's time: the Scene Time node, with its seconds and its frame,

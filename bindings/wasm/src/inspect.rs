@@ -270,8 +270,10 @@ pub fn inspect(doc: &SceneDocument) -> Value {
         Mode::Edit(id) => ("edit", json!(id)),
     };
     json!({
-        "canUndo": doc.can_step(None, true),
-        "canRedo": doc.can_step(None, false),
+        // The person's own steps, as the labels beside them (E14a); the command list's `enabled`
+        // counts the agent's too.
+        "canUndo": doc.can_step(Some(kition_kit::kdm::UndoScope::Person), true),
+        "canRedo": doc.can_step(Some(kition_kit::kdm::UndoScope::Person), false),
         "undo": doc.step_label(kition_kit::kdm::UndoScope::Person, true),
         "redo": doc.step_label(kition_kit::kdm::UndoScope::Person, false),
         "objects": objects,

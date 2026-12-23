@@ -1689,12 +1689,24 @@ fn answer_of(doc: &SceneDocument, kept: &Kept, internal: &Value, answer: Value) 
     Value::Object(out)
 }
 
-/// Every whole number in `value` (or its list) as a typed id of `kind`.
+/// Every whole number in `value` (or its list) as a typed id of `kind`. An entry that names its
+/// object among other members (light.studio's lights) names it by its typed `id` too.
 fn typed_values(scene: &Scene, value: &Value, kind: Kind) -> Value {
-    let one = |value: &Value| match value.as_u64().and_then(|id| Id::try_from(id).ok()) {
-        Some(id) if kind == Kind::Object => typed(scene, id),
-        Some(id) => typed_as(kind, id),
-        None => value.clone(),
+    let number = |value: &Value| value.as_u64().and_then(|id| Id::try_from(id).ok());
+    let one = |value: &Value| match (number(value), value) {
+        (Some(id), _) if kind == Kind::Object => typed(scene, id),
+        (Some(id), _) => typed_as(kind, id),
+        (None, Value::Object(members)) if kind == Kind::Object => {
+            let mut entry = Map::new();
+            for (key, member) in members {
+                match number(member) {
+                    Some(id) if key == "id" || key == "object" => entry.insert("id".to_owned(), typed(scene, id)),
+                    _ => entry.insert(key.clone(), member.clone()),
+                };
+            }
+            Value::Object(entry)
+        }
+        _ => value.clone(),
     };
     match value {
         Value::Array(items) => Value::Array(items.iter().map(one).collect()),

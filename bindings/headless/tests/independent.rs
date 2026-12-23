@@ -126,6 +126,25 @@ async fn the_scene_camera_a_light_rig_is_aimed_from_is_held() {
     answer.unwrap_or_else(|error| panic!("an unrelated rename refused the light rig: {error}"));
 }
 
+/// `light.studio` answers each light by its typed id, which the next command takes as it is (it
+/// answered `{"object": 2525855744}`, a number no command of the agent's takes).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_light_rig_answers_typed_ids_the_next_command_takes() {
+    let f = Fixture::from_bytes(&scene_with(&[]), CallOptions::default());
+    let studio = json!({ "steps": [step("light.studio", json!({ "target": [0, 0, 0] }))] });
+    let ran = f.call("run", studio).await.unwrap_or_else(|error| panic!("{error}"));
+    let lights = ran["completed"][0]["result"]["lights"].as_array().unwrap_or_else(|| panic!("the lights: {ran}")).clone();
+    assert_eq!(lights.len(), 3, "{ran}");
+    for light in &lights {
+        assert!(light["id"].as_str().is_some_and(|id| id.starts_with("object:")), "{light}");
+        assert!(light.get("object").is_none(), "one name for the id: {light}");
+    }
+    let ids: Vec<&Value> = lights.iter().map(|light| &light["id"]).collect();
+    let moved = json!({ "steps": [step("object.transform", json!({ "ids": ids, "location": [1, 2, 3] }))] });
+    f.call("run", moved).await.unwrap_or_else(|error| panic!("the ids as answered: {error}"));
+    f.shutdown().await;
+}
+
 /// The knife by screen points (through the person's view, which `view.resize` sizes) is the
 /// editor's: an agent's run of it is refused at its first step, naming why, and the file is
 /// unchanged. (Premise: wasm `declarations_independent` row mesh.knife.)

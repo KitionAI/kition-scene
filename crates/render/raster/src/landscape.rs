@@ -98,6 +98,13 @@ impl Terrain {
         color
     }
 
+    /// The light of a see-through surface `depth` ahead: its detail and the air before it. The spray of
+    /// the falls is added once for all of them, by [`finish`].
+    pub(super) fn before(&self, sight: &Sight, x: f32, y: f32, depth: f32, id: Id, light: Vec3) -> Vec3 {
+        let (origin, ray) = sight.ray(x, y);
+        shade(self, id, origin + ray * depth, ray, depth, sight.footprint(depth), self.time, light)
+    }
+
     // The reflected ray starts at the mirror. Its first visible surface limits
     // spray just as camera depth does in the primary pass. Shade one hit only:
     // the camera's shutter, exposure and focus still run once on the final image.
@@ -779,21 +786,56 @@ fn smear(
     sum / weight
 }
 
+/// The rays of a picture `width` by `height`, one unit ahead for each unit of depth.
+pub(super) struct Sight {
+    eye: Vec3,
+    forward: Vec3,
+    across: Vec3,
+    up: Vec3,
+    focal: f32,
+    half: Vec2,
+    perspective: bool,
+}
+
+impl Sight {
+    pub(super) fn new(view: &Projector, width: u32, height: u32) -> Self {
+        let world = view.view.inverse();
+        let focal = (0.5 * width as f32 * view.projection.x_axis.x).max(0.00001);
+        Self {
+            eye: world.w_axis.truncate(),
+            forward: -world.z_axis.truncate(),
+            across: world.x_axis.truncate() / focal,
+            up: world.y_axis.truncate() / focal,
+            focal,
+            half: 0.5 * Vec2::new(width as f32, height as f32),
+            perspective: view.perspective,
+        }
+    }
+
+    /// Where the ray through a place of the picture starts, and its way.
+    fn ray(&self, x: f32, y: f32) -> (Vec3, Vec3) {
+        let offset = self.across * (x - self.half.x) + self.up * (self.half.y - y);
+        if self.perspective { (self.eye, self.forward + offset) } else { (self.eye + offset, self.forward) }
+    }
+
+    /// The width of one pixel at a distance.
+    fn footprint(&self, depth: f32) -> f32 {
+        if self.perspective { depth / self.focal } else { 1. / self.focal }
+    }
+}
+
 /// Work in linear light after reconstruction, before depth of field, compositing
-/// and display conversion. Depth, face, object and coverage are left intact.
-pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, terrain: &Terrain) {
+/// and display conversion. Depth and coverage are left intact. `veil` holds the
+/// see-through surfaces, which stand in the air of their own distance.
+pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, veil: Option<&Canvas>, view: &Projector, terrain: &Terrain) {
     let time = terrain.time;
     let (width, height) = (canvas.width, canvas.height);
     if width == 0 || height == 0 {
         return;
     }
     let open = shutter(scene, width, height);
-    let world = view.view.inverse();
-    let eye = world.w_axis.truncate();
-    let focal = (0.5 * width as f32 * view.projection.x_axis.x).max(0.00001);
-    let across = world.x_axis.truncate() / focal;
-    let up = world.y_axis.truncate() / focal;
-    let forward = -world.z_axis.truncate();
+    let sight = Sight::new(view, width, height);
+    let Sight { eye, forward, across, up, .. } = sight;
     let altitude = ramp(25., 70., eye.z);
     let cover = terrain.arches.iter().map(|&arch| shelter(eye, arch)).fold(0., f32::max);
     let gain = (1. - 0.225 * cover) * (1. + 0.06 * altitude) * v(1. + 0.05 * altitude, 1., 1. - 0.03 * altitude);
@@ -801,20 +843,29 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, terra
     let h = height as usize;
     for (index, ((pixel, &depth), &id)) in canvas.color.iter_mut().zip(&canvas.depth).zip(&canvas.object).enumerate() {
         let (x, y) = (index % w, index / w);
-        let offset = across * (x as f32 + 0.5 - 0.5 * width as f32) + up * (0.5 * height as f32 - 0.5 - y as f32);
-        let (origin, ray) = if view.perspective { (eye, forward + offset) } else { (eye + offset, forward) };
+        let (origin, ray) = sight.ray(x as f32 + 0.5, y as f32 + 0.5);
+        // What see-through surfaces show and hide here, with the spray before them.
+        let sheer = veil.and_then(|veil| Some((*veil.color.get(index)?, *veil.depth.get(index)?))).filter(|(light, _)| light[3] > 0.);
+        let through = |behind: Vec3| {
+            sheer.map_or(behind, |([red, green, blue, part], depth)| {
+                behind * (1. - part) + terrain.spray(origin, ray, depth, v(red, green, blue) / part) * part
+            })
+        };
         let [red, green, blue, alpha] = *pixel;
         // How much of the pixel things cover: the sky shows through the rest.
         let covered = alpha.clamp(0., 1.);
         let empty = id == NONE || !depth.is_finite();
         let behind = (scene.world.image.is_none() && (empty || covered < 1.)).then(|| terrain.sky(ray));
         let mut c = if empty {
-            let Some(sky) = behind else { continue };
+            let Some(sky) = behind else {
+                *pixel = through(v(red, green, blue)).extend(alpha).to_array();
+                continue;
+            };
             sky * (1. - covered) + v(red, green, blue)
         } else {
             let [red, green, blue] = [red, green, blue].map(|part| part / covered.max(0.001));
             let p = origin + ray * depth;
-            let footprint = if view.perspective { depth / focal } else { 1. / focal };
+            let footprint = sight.footprint(depth);
             let mut color = shade(terrain, id, p, ray, depth, footprint, time, v(red, green, blue));
             let cloud = terrain.surfaces.get(&id).is_some_and(|surface| surface.0 == Cloud);
             // Outlines only where they are wider than the clutter behind them.
@@ -833,11 +884,19 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, view: &Projector, terra
             }
             behind.map_or(color, |sky| sky.lerp(color, covered))
         };
-        c = terrain.spray(origin, ray, depth, c);
+        c = through(terrain.spray(origin, ray, depth, c));
         let luminance = c.dot(v(0.2126, 0.7152, 0.0722));
         let vignette = (1. - 0.052 * (ray.length_squared() - 1.)).max(0.81);
         c = (Vec3::splat(luminance).lerp(c, 1.018) * gain * v(1.045, 1.012, 0.998) - Vec3::splat(0.008)) * vignette;
         *pixel = c.max(Vec3::ZERO).extend(if scene.world.image.is_none() { 1. } else { alpha }).to_array();
+    }
+    // A see-through surface that hides more than it shows is what a pixel is said to be of.
+    if let Some(veil) = veil {
+        for (seen, over) in [(&mut canvas.object, &veil.object), (&mut canvas.face, &veil.face)] {
+            for (seen, over) in seen.iter_mut().zip(over).filter(|(_, over)| **over != NONE) {
+                *seen = *over;
+            }
+        }
     }
     if let Some(pair) = open {
         let read = canvas.color.clone();

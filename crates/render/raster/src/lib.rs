@@ -673,6 +673,14 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     let mut reflections = local::Reflections::build(scene, &meshes, cache, &projector, samples, bounce_distance, terrain.clone());
     let mut terms = Terms::default();
     let mut layers = layers::Layers::new(canvas.color.len());
+    // The landscape paints its air last too: what is see-through waits for it, each in the air of its own distance.
+    let sight = landscape::Sight::new(&view.fit(width, height, width, height), width, height);
+    let air = |slot: usize, depth: f32, object: Id, [r, g, b]: [f32; 3]| {
+        let (light, across) = (Vec3::new(r, g, b), big_width.max(1) as usize);
+        let [x, y] = [slot % across, slot / across].map(|place| (place as f32 + 0.5) / samples as f32);
+        terrain.as_deref().map_or(light, |terrain| terrain.before(&sight, x, y, depth, object, light)).to_array()
+    };
+    let mut veil = scene.render.landscape.then_some(layers::Veil { canvas: None, air: &air });
     loop {
         for (object, prepared, world) in order.iter().filter_map(|index| meshes.get(*index)) {
             let surface = Surface::drawn(scene, object.material, prepared, *world, cache);
@@ -716,7 +724,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
                 rays.finish(&mut canvas);
             }
         }
-        if !layers.resolve(&mut canvas)? {
+        if !layers.resolve(&mut canvas, veil.as_mut())? {
             break;
         }
     }
@@ -728,7 +736,8 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     }
     let mut image = downsample(canvas, samples, None, size);
     if let Some(terrain) = terrain.as_deref() {
-        landscape::finish(scene, &mut image, &view.fit(width, height, width, height), terrain);
+        let veil = veil.and_then(|veil| veil.canvas).map(|canvas| downsample(canvas, samples, None, size));
+        landscape::finish(scene, &mut image, veil.as_ref(), &view.fit(width, height, width, height), terrain);
     }
     if let Some(lens) = lens {
         lens.apply(&mut image);

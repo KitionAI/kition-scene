@@ -1,6 +1,9 @@
 //! Partial coverage is composited only once the nearest opaque sample is known.
 //! A single image can contain both transparent and opaque texels on overlapping
 //! faces, so sorting by object centre or even by triangle centre is insufficient.
+//!
+//! A picture whose air is painted after its surfaces keeps its layers apart, in a [`Veil`]: each
+//! stands in the air of its own distance, and the air behind it is painted without it.
 
 use super::Canvas;
 
@@ -10,6 +13,14 @@ struct Layer {
     color: [f32; 4],
     object: u32,
     face: u32,
+}
+
+/// See-through layers kept apart from the picture they lie on.
+pub(super) struct Veil<'a> {
+    /// Their light weighted by coverage, their coverage, and their mean distance.
+    pub canvas: Option<Canvas>,
+    /// A layer's light through the air before it: (sample, distance, object, its own light).
+    pub air: &'a dyn Fn(usize, f32, u32, [f32; 3]) -> [f32; 3],
 }
 
 pub(super) struct Layers {
@@ -41,7 +52,7 @@ impl Layers {
         self.entries.push(Layer { slot: slot as u32, depth, color, object, face });
     }
 
-    pub fn resolve(&mut self, canvas: &mut Canvas) -> Result<bool, String> {
+    pub fn resolve(&mut self, canvas: &mut Canvas, mut veil: Option<&mut Veil>) -> Result<bool, String> {
         if self.overflow {
             return Err("Too many translucent surfaces at one sample".into());
         }
@@ -53,9 +64,24 @@ impl Layers {
             if canvas.depth.get(slot).is_none_or(|z| layer.depth >= *z) {
                 continue;
             }
-            let [_, _, _, alpha] = layer.color;
+            let [red, green, blue, alpha] = layer.color;
+            let (canvas, color) = match veil.as_deref_mut() {
+                Some(veil) => {
+                    let color = (veil.air)(slot, layer.depth, layer.object, [red, green, blue]);
+                    let apart = veil.canvas.get_or_insert_with(|| Canvas::new(canvas.width, canvas.height, [0.; 4]));
+                    let before = apart.color.get(slot).map_or(0., |pixel| pixel[3]);
+                    let covered = before + (1. - before) * alpha;
+                    if covered > 0.
+                        && let Some(depth) = apart.depth.get_mut(slot)
+                    {
+                        *depth = if before > 0. { *depth + (layer.depth - *depth) * alpha / covered } else { layer.depth };
+                    }
+                    (apart, color)
+                }
+                None => (&mut *canvas, [red, green, blue]),
+            };
             if let Some(pixel) = canvas.color.get_mut(slot) {
-                for (dst, src) in pixel.iter_mut().zip(layer.color).take(3) {
+                for (dst, src) in pixel.iter_mut().zip(color) {
                     *dst += (src - *dst) * alpha;
                 }
                 if let Some(covered) = pixel.get_mut(3) {
@@ -89,7 +115,7 @@ fn layers_split_large_frames_without_repeating_samples() {
                 }
             }
         }
-        if !layers.resolve(&mut out).unwrap() {
+        if !layers.resolve(&mut out, None).unwrap() {
             break;
         }
     }

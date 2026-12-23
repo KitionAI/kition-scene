@@ -7,6 +7,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - A material's shader nodes can read the scene's time: the Scene Time node, with its seconds and its frame,
   is in shader groups too. A pattern can run, pulse or drift without a key on it, in the fast camera and
   the path tracer.
+- Landscape: a see-through surface stands in the air of its own distance. A sheet of mist close by took the
+  haze of what lay behind it, and turned into a cloud all at once where it hid more than half.
 - Landscape: haze thins with height, so peaks and towers far away keep more of their colour than the land
   at their foot.
 - Landscape: a material's surface detail can be `cloud`, for clouds modelled in the scene. They keep their

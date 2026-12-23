@@ -219,6 +219,9 @@ Switching landscape off retains the material choices. New scenes start with it o
   below Z 0 and thins out within some 50 m of height, so model with the valley floor
   or the water near Z 0. The dark line where one thing stands before another fades
   between 90 and 420 m.
+- See-through surfaces (alpha mode `blend`) are kept apart until the air is painted.
+  Each stands in the air of its own distance, so a sheet of mist can be modelled
+  at any strength without a hard edge where it hides more than half.
 - Use separate meshes for a river, waterfall, boulder or arch. The flow runs
   along negative Y, with Z up. A river that winds follows its texture
   coordinates when they are in metres: U across from the middle of the

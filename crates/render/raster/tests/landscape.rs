@@ -3,7 +3,7 @@
 
 use kition_scene_model::glam::Vec3;
 use kition_scene_model::scene::Procedural;
-use kition_scene_model::{Camera, Id, Light, LightKind, Mesh, ObjectData, Primitive, Scene};
+use kition_scene_model::{AlphaMode, Camera, Id, Light, LightKind, Mesh, ObjectData, Primitive, Scene};
 use kition_scene_raster::{Canvas, MeshCache, NONE, RenderOptions, render_camera_passes, render_camera_with};
 
 /// A landscape seen by a camera at `eye`, turned by `rotation`.
@@ -337,6 +337,52 @@ fn mist_settles_in_low_ground_and_the_air_close_by_is_clear() {
     assert!(air(30.0, 1500.0).z > air(30.0, 500.0).z * 1.3, "distance still pales the land");
     // The surface itself mirrors a little of the sky, as much at 5 m as at 35 m: the air must add no light to that.
     assert!(air(0.0, 35.0).z < air(0.0, 5.0).z + 0.005, "at 35 m {}, at 5 m {}", air(0.0, 35.0), air(0.0, 5.0));
+}
+
+/// The middle of a picture with a sheet 30 m ahead that covers `alpha` of what lies behind it: a wall far away, a tall fall or the sky.
+fn veiled(behind: &str, sheet: Option<(Procedural, f32)>, samples: u32) -> Vec3 {
+    let mut scene = landscape(Vec3::Z * 12.0, AHEAD);
+    let camera = scene.camera.unwrap();
+    if let ObjectData::Camera(camera) = &mut scene.object_mut(camera).unwrap().data {
+        camera.clip_end = 10_000.0;
+    }
+    match behind {
+        "wall" => _ = black(&mut scene, 900.0, Vec3::new(0.0, 1200.0, 12.0)),
+        "fall" => {
+            let id = put(&mut scene, "Fall", fall(40.0, 60.0, 4.0), Procedural::Waterfall, [0.8, 0.9, 1.0, 1.0]);
+            scene.object_mut(id).unwrap().location = Vec3::new(0.0, 90.0, 0.0);
+        }
+        // A cloud of the scene's own, out of the picture, so that the sky is clear with a sheet of cloud and without.
+        _ => {
+            let id = put(&mut scene, "Cloud", Primitive::Plane { size: 1.0 }.build().unwrap(), Procedural::Cloud, [1.0; 4]);
+            scene.object_mut(id).unwrap().location = Vec3::new(0.0, -50.0, 12.0);
+        }
+    }
+    if let Some((procedural, alpha)) = sheet {
+        let id = put(&mut scene, "Sheet", Primitive::Plane { size: 24.0 }.build().unwrap(), procedural, [0.8, 0.7, 0.6, alpha]);
+        let object = scene.object_mut(id).unwrap();
+        (object.location, object.rotation) = (Vec3::new(0.0, 30.0, 12.0), AHEAD);
+        let material = object.material.unwrap();
+        scene.material_mut(material).unwrap().alpha_mode = if alpha < 1.0 { AlphaMode::Blend } else { AlphaMode::Opaque };
+    }
+    at(&picture(&scene, samples, false), 96, 54)
+}
+
+#[test]
+fn a_see_through_sheet_stands_in_the_air_of_its_own_distance() {
+    for behind in ["wall", "fall", "sky"] {
+        for procedural in [Procedural::None, Procedural::Cloud] {
+            for samples in [1, 2] {
+                let (bare, solid) = (veiled(behind, None, samples), veiled(behind, Some((procedural, 1.0)), samples));
+                assert!(bare.distance(solid) > 0.1, "{behind}: {bare} and {solid}");
+                // The sheet hides what is behind it by its coverage, and nothing about the picture turns over at a half.
+                for alpha in [0.2, 0.49, 0.51, 0.8, 0.99] {
+                    let (seen, mixed) = (veiled(behind, Some((procedural, alpha)), samples), bare.lerp(solid, alpha));
+                    assert!(seen.distance(mixed) < 0.01, "{behind}, {procedural:?}, {alpha}: {seen} for {mixed}");
+                }
+            }
+        }
+    }
 }
 
 #[test]

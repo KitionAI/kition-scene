@@ -28,8 +28,8 @@ features:
     priority: P1
     status: has
     commands: [render.set, material.new, material.set, render.image, file.export]
-    paths: [crates/engine/model/src/scene.rs, crates/render/raster/src/landscape.rs, crates/render/raster/src/local.rs, crates/render/raster/src/lib.rs, crates/kdm/kdm-model/model/schema.json, bindings/wasm/src/commands.rs, bindings/wasm/src/inspect.rs, web/src/SidePanel.tsx, web/src/scene.ts, web/src/strings.ts]
-    cases: [scene.render.landscape/camera, scene.render.landscape/reflections, scene.render.landscape/waterfall-profile, scene.render.landscape/river-glints, scene.render.landscape/water-reflection, scene.render.landscape/sky-clouds-course, scene.render.landscape/falls-mist-foliage]
+    paths: [crates/engine/model/src/scene.rs, crates/render/raster/src/landscape.rs, crates/render/raster/src/layers.rs, crates/render/raster/src/local.rs, crates/render/raster/src/lib.rs, crates/kdm/kdm-model/model/schema.json, bindings/wasm/src/commands.rs, bindings/wasm/src/inspect.rs, web/src/SidePanel.tsx, web/src/scene.ts, web/src/strings.ts]
+    cases: [scene.render.landscape/camera, scene.render.landscape/reflections, scene.render.landscape/waterfall-profile, scene.render.landscape/river-glints, scene.render.landscape/water-reflection, scene.render.landscape/sky-clouds-course, scene.render.landscape/falls-mist-foliage, scene.render.landscape/see-through]
     gap: Applies to fast camera pictures and movies. The modelling viewport and path tracer use the underlying materials.
     since: "2026-12-19"
   - id: scene.modifier.relax

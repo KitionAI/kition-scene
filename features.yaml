@@ -233,6 +233,16 @@ features:
     gap: Fast renders use visible surface depth with a maximum blur radius of 24 pixels. Tracing can reveal surfaces hidden behind the nearest one.
     cases: [scene.render.fast-dof/aperture, regressions/issue-fast-camera-focus]
     since: "2026-12-13"
+  - id: scene.render.camera-blur
+    title: Motion blur of a moving camera in fast camera renders
+    dimension: [function, fidelity]
+    priority: P1
+    status: has
+    commands: [render.set, camera.move, render.image, file.export]
+    paths: [crates/render/raster/src/landscape.rs, crates/render/raster/src/lib.rs, bindings/wasm/src/param_types.json, web/src/SidePanel.tsx]
+    cases: [regressions/issue-camera-blur-without-landscape]
+    gap: "The camera's own move only: moving objects blur in path-traced renders. The blur reaches 0.7% of the picture's width to each side."
+    since: "2026-12-23"
   - id: scene.render.color-management
     title: Colour management of renders (view transform, look, exposure)
     dimension: [function, fidelity]

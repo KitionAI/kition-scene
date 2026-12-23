@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-camera-blur-without-landscape
+feature: scene.render.camera-blur
+intent: >-
+  With motion blur on and the landscape off, a fast render of a moving camera blurs along the camera's way.
+  Where nothing else stands beside a pixel its colour stays, and with a still camera the picture is the one
+  drawn without motion blur, bit for bit. The blur was part of the landscape's finish: without it the setting
+  was taken and did nothing.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: two frames of a fast camera move inside a room, exported with the fast engine
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: camera_blur, filter: a_moving_camera_blurs_along_its_way_and_keeps_the_colours }
+  - cargo-test: { package: kition-scene-raster, test: camera_blur, filter: a_still_camera_draws_the_same_picture }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 60

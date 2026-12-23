@@ -744,9 +744,10 @@ fn shade(terrain: &Terrain, id: Id, p: Vec3, ray: Vec3, depth: f32, scale: f32, 
     c.lerp(air, fog)
 }
 
-// Reproject the same world point at both ends of the shutter. The picture
-// is independent of playback order, and the camera in the document never moves.
-fn shutter(scene: &Scene, width: u32, height: u32) -> Option<(Mat4, Mat4)> {
+/// The camera's views at both ends of the shutter, where motion blur is on and the camera moves
+/// between them: [`blur`] reprojects the same world point through both. The picture is independent
+/// of playback order, and the camera in the document never moves.
+pub(super) fn shutter(scene: &Scene, width: u32, height: u32) -> Option<(Mat4, Mat4)> {
     let camera = scene.camera?;
     let timeline = scene.animation.timeline;
     let (start, end) = scene.render.motion_blur.interval(timeline.frame as f32)?;
@@ -858,9 +859,8 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, veil: Option<&Canvas>, 
     if width == 0 || height == 0 {
         return;
     }
-    let open = shutter(scene, width, height);
     let sight = Sight::new(view, width, height);
-    let Sight { eye, forward, across, up, .. } = sight;
+    let eye = sight.eye;
     let altitude = ramp(25., 70., eye.z);
     let cover = terrain.arches.iter().map(|&arch| shelter(eye, arch)).fold(0., f32::max);
     let gain = (1. - 0.225 * cover) * (1. + 0.06 * altitude) * v(1. + 0.05 * altitude, 1., 1. - 0.03 * altitude);
@@ -930,19 +930,28 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, veil: Option<&Canvas>, 
             }
         }
     }
-    if let Some(pair) = open {
-        let read = canvas.color.clone();
-        let depths = &canvas.depth;
-        let smudge = |x: usize, y: usize, pixel: &mut [f32; 4]| {
-            let Some(&depth) = depths.get(y * w + x) else { return };
-            let offset = across * (x as f32 + 0.5 - 0.5 * width as f32) + up * (0.5 * height as f32 - 0.5 - y as f32);
-            let distance = depth.min(1000.);
-            let point = eye + forward * distance + offset * if view.perspective { distance } else { 1. };
-            let [r, g, b, a] = *pixel;
-            *pixel = smear(&read, depths, depth, view, pair, point, x, y, v(r, g, b)).extend(a).to_array();
-        };
-        parallel::rows(&mut canvas.color, w, |y, row| row.iter_mut().enumerate().for_each(|(x, pixel)| smudge(x, y, pixel)));
+}
+
+/// Blurs a picture of the fast camera, in linear light, along the way the camera takes while the
+/// shutter is open (`pair`, from [`shutter`]). Every picture gets it, with the landscape or without.
+pub(super) fn blur(canvas: &mut Canvas, view: &Projector, pair: (Mat4, Mat4)) {
+    let (width, height) = (canvas.width, canvas.height);
+    if width == 0 || height == 0 {
+        return;
     }
+    let Sight { eye, forward, across, up, .. } = Sight::new(view, width, height);
+    let w = width as usize;
+    let read = canvas.color.clone();
+    let depths = &canvas.depth;
+    let smudge = |x: usize, y: usize, pixel: &mut [f32; 4]| {
+        let Some(&depth) = depths.get(y * w + x) else { return };
+        let offset = across * (x as f32 + 0.5 - 0.5 * width as f32) + up * (0.5 * height as f32 - 0.5 - y as f32);
+        let distance = depth.min(1000.);
+        let point = eye + forward * distance + offset * if view.perspective { distance } else { 1. };
+        let [r, g, b, a] = *pixel;
+        *pixel = smear(&read, depths, depth, view, pair, point, x, y, v(r, g, b)).extend(a).to_array();
+    };
+    parallel::rows(&mut canvas.color, w, |y, row| row.iter_mut().enumerate().for_each(|(x, pixel)| smudge(x, y, pixel)));
 }
 
 #[cfg(test)]

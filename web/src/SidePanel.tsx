@@ -1354,7 +1354,7 @@ function SceneSection({ info }: { info: SceneInfo }) {
         <NumberInput label={t('exposure')} defaultValue={described('render.set', 'exposure')} value={info.render.exposure} min={-32} max={32} step={0.1} onCommit={(exposure) => run('render.set', { exposure })} testId="scene-exposure" />
       </Row>
       <Row label={t('motionBlur')}>
-        <Checkbox label={t(info.render.landscape ? 'cameraBlur' : 'motionBlurOn')} checked={info.render.motionBlur} disabled={readOnly} onChange={(motionBlur) => run('render.set', { motionBlur })} testId="scene-motion-blur" />
+        <Checkbox label={t('cameraBlur')} checked={info.render.motionBlur} disabled={readOnly} onChange={(motionBlur) => run('render.set', { motionBlur })} testId="scene-motion-blur" />
       </Row>
       {info.render.motionBlur ? (
         <div className="scene-track">

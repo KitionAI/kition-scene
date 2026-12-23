@@ -102,7 +102,7 @@ static SPECS: &[Spec] = &[
                 ("scale", s::number("craneRise and reveal: how many times larger the target looks at the start (3, 2.5)")),
                 ("rise", s::quantity("craneRise: degrees the camera rises over the target (25)", "deg")),
                 ("to", target_schema("whip: what the camera swings to")),
-                ("motionBlur", s::boolean("whip: turn the scene's motion blur on with a 0.5-frame shutter (true); it shows in path-traced renders")),
+                ("motionBlur", s::boolean("whip: turn the scene's motion blur on with a 0.5-frame shutter (true)")),
                 (
                     "through",
                     s::boolean("zoomThrough: arrive at full speed instead of slowing to rest, for a cut on the colour that fills the frame (false)"),

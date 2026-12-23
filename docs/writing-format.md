@@ -518,7 +518,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `id` string, required, The camera: an object id, "object:<n>"
   - `lead` number, follow: seconds ahead of the object the camera aims, 0 to 10 (0.1)
   - `lens` number, Focal length in metres to reach by the end, 0.001 to 5 (unchanged)
-  - `motionBlur` boolean, whip: turn the scene's motion blur on with a 0.5-frame shutter (true); it shows in path-traced renders
+  - `motionBlur` boolean, whip: turn the scene's motion blur on with a 0.5-frame shutter (true)
   - `offset` number[], follow: where the camera keeps to, from the object's centre, in metres (the camera's offset at `start`) [x, y, z]
   - `position` number[], Where the camera is, instead of where it is at `start` (implies `from: "position"`) [x, y, z]
   - `preset` string, required, one of `pushIn` | `pushHover` | `orbit` | `craneRise` | `reveal` | `pullBack` | `whip` | `follow` | `zoomThrough` | `pullOut`, The move
@@ -712,7 +712,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `lineColor` object, Freestyle lines' colour (black): {rgbFloat: [r, g, b], alpha?}, linear, not clamped (a light or an emission may go above 1); alpha 0 to 1, left out when 1
   - `lineThickness` number, Freestyle lines' width in pixels at the render size, 0 to 64 (1)
   - `look` string, one of `none` | `punchy` | `greyscale` | `highContrast` | `lowContrast`, A grade after the view transform (none)
-  - `motionBlur` boolean, Blur camera movement in fast landscape renders and moving geometry in path-traced renders
+  - `motionBlur` boolean, Blur what the camera's own move passes in fast renders, and moving objects too in path-traced ones
   - `shutter` number, How long the shutter is open, in frames (0.5)
   - `shutterPosition` string, one of `center` | `start` | `end`, Where the shutter opens around the frame (center)
   - `view` string, one of `standard` | `agx` | `khronosPbrNeutral`, Colour management's view transform (standard): standard clips at white, agx and khronosPbrNeutral roll highlights off

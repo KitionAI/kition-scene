@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+## 0.2.8
+
 - An agent can make and change node groups, naming groups and nodes by id: `node.newGroup` with
   `world: true` and a `Density` sets how thick the air of a landscape is, a material takes a shader group,
   and a mesh a geometry group through `modifier.add`. `node.newGroup` takes its first node's `values`.

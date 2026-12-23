@@ -21,7 +21,7 @@
   ],
   "id": "kit.scene",
   "name": "Scene",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {

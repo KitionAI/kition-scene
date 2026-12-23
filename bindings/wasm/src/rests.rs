@@ -467,6 +467,9 @@ const RULES: &[Rule] = &[
         &[],
     ),
     rule(&["physics.world.set"], Who::Nobody, &[], At::Here, &["physics"]),
+    // bakeToKeys simulates every rigid body (`dynamic`) over the physics world's frames at the
+    // timeline's rate, whatever is selected.
+    rule(&["physics.bakeToKeys"], Who::Nobody, &[], At::Here, &["physics", "timeline"]),
     // connect: each new Empty sits between two bodies' world origins.
     rule(&["physics.constraint.connect"], Who::Objects, &["physics"], At::World, &[]),
     // drop and pop key from each object's local location and scale at `start`.
@@ -1220,6 +1223,33 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             }
         }
         "physics.constraint.add" | "physics.constraint.set" => rests.exist(&["object1", "object2"]),
+        // bakeToKeys: the keys and the body it replaces of each object it names; and what moves
+        // the bodies, each where its animation puts it: every rigid body's shape, every constraint
+        // and force field, and what those hang from.
+        "physics.bakeToKeys" => {
+            for id in rests.named("objects").unwrap_or_default() {
+                rests.placed(id, &["animation", "constraints", "nla", "physics", "tweak"]);
+            }
+            let moving = |object: &&kition_scene_model::Object| {
+                object
+                    .physics
+                    .as_ref()
+                    .is_some_and(|physics| physics.rigid_body.is_some() || physics.rigid_constraint.is_some() || physics.field.is_some())
+            };
+            let mut seen = BTreeSet::new();
+            let mut queue = Vec::new();
+            for object in scene.objects.iter().filter(moving) {
+                rests.bounds(object.id, true);
+                rests.of(object.id, &["physics", "tweak"]);
+                queue.push(object.id);
+            }
+            while let Some(id) = queue.pop() {
+                if seen.insert(id) {
+                    rests.placed(id, &["animation", "constraints", "nla", "tweak"]);
+                    queue.extend(rests.from(id));
+                }
+            }
+        }
         "node.newGroup"
         | "node.removeGroup"
         | "node.renameGroup"

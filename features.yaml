@@ -872,12 +872,22 @@ features:
     dimension: [function]
     priority: P1
     status: partial
-    commands: [physics.world.set, physics.rigidBody.add, physics.rigidBody.set, physics.rigidBody.remove, physics.cloth.remove, physics.softBody.remove, physics.collision.add, physics.collision.remove, physics.field.new, physics.field.add, physics.field.set, physics.field.remove, physics.constraint.remove]
-    paths: [bindings/wasm/src/commands_physics.rs, crates/engine/physics/src/shape.rs, crates/engine/physics/src/rigid.rs]
+    commands: [physics.world.set, physics.rigidBody.add, physics.rigidBody.set, physics.rigidBody.remove, physics.cloth.remove, physics.softBody.remove, physics.collision.add, physics.collision.remove, physics.field.new, physics.field.add, physics.field.set, physics.field.remove, physics.constraint.remove, physics.bakeToKeys]
+    paths: [bindings/wasm/src/commands_physics.rs, crates/engine/physics/src/keys.rs, crates/engine/physics/src/shape.rs, crates/engine/physics/src/rigid.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-physics-mesh-candidates]
+    cases: [scene.physics.simulation/bake-to-keys, regressions/issue-physics-mesh-candidates]
     since: "2026-11-17"
+  - id: scene.physics.agent
+    title: "An agent simulates rigid bodies: named by id, keyed, read at any frame, exported"
+    dimension: [ai]
+    priority: P1
+    status: has
+    commands: [physics.world.set, physics.rigidBody.add, physics.rigidBody.remove, physics.bakeToKeys]
+    paths: [kit.json, agent/guide.md, bindings/wasm/src/agent.rs, bindings/wasm/src/rests.rs, bindings/headless/tests/physics.rs]
+    cases: [scene.physics.agent/blocks-on-slope]
+    gap: "Rigid bodies only: cloth, soft bodies, collision, force fields and constraints between bodies are the editor's."
+    since: "2026-12-23"
   - id: scene.nodes.loft
     title: "Loft mesh sections with field-driven breaks, end caps and scaling"
     dimension: [function]

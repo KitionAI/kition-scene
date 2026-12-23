@@ -628,6 +628,9 @@ fn describe(id: &str) -> &'static str {
             "Bakes `frames` more frames of the simulation and answers the cache state; divergent cloth/soft-body motion fails and stops automatic baking."
         }
         "physics.free" => "Frees the baked physics cache and answers its state.",
+        "physics.bakeToKeys" => {
+            "Bakes the simulation and keys the motion of the active rigid bodies `objects` (names or ids; every one without it) on their location and rotation. They become passive bodies moved by those keys, which are saved and exported."
+        }
         "node.newGroup" => "Creates a node group (geometry, shader, compositor) for a modifier, material, world or as a library group.",
         "node.removeGroup" => "Deletes node group `group`.",
         "node.renameGroup" => "Renames node group `group`.",

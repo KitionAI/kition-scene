@@ -307,6 +307,7 @@ registerCommandIcons({
   'physics.bake': FlameIcon,
   'physics.bakeStep': StepForwardIcon,
   'physics.free': EraserIcon,
+  'physics.bakeToKeys': KeyframeIcon,
   'material.new': PaletteIcon,
   'material.clear': EraserIcon,
   'world.set': EarthIcon,

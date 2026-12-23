@@ -4,6 +4,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- An agent can simulate rigid bodies: `physics.world.set`, `physics.rigidBody.add` and
+  `physics.rigidBody.remove` take objects by id, and `physics.bakeToKeys` keys the simulated motion, so it is
+  read in `animation.channels`, kept in the file and exported. It is "Bake Physics to Keyframes" in the
+  editor's command search.
 - Text objects have letters for Chinese, Japanese and Korean, and wrap between ideographs in a text box. A
   character no font has still shows as `?`, and `scene_check` now says so (`scene.missingGlyphs`).
 - A command no longer takes longer with every mesh in the scene: a new name, a move or a key in a scene of

@@ -198,6 +198,7 @@
   "particle.remove": ["mode", "selection"],
   "particle.set": ["selection"],
   "particle.stats": ["selection"],
+  "physics.bakeToKeys": ["time"],
   "physics.cloth.add": ["selection"],
   "physics.cloth.remove": ["selection"],
   "physics.cloth.set": ["selection"],

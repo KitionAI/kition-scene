@@ -3,7 +3,8 @@
 //! stored in the KDM state; the bake is the session's (derived data, never saved: each KDM state
 //! bakes its own, and the solver is deterministic). A change to anything a bake depends on makes
 //! it out of date: it stops showing, and a new bake starts that the editor steps
-//! (`physics.bakeStep`) or `physics.bake` finishes.
+//! (`physics.bakeStep`) or `physics.bake` finishes. `physics.bakeToKeys` writes a bake into the scene:
+//! the rigid bodies' motion as their objects' own keys, which are saved, read and exported.
 
 use std::sync::{Arc, Mutex};
 
@@ -11,8 +12,9 @@ use kition_kit::KitCommand;
 use kition_scene_model::physics::{
     BodyKind, Cloth, Collision, CollisionShape, FieldKind, ForceField, JointKind, ObjectPhysics, PhysicsWorld, RigidBody, RigidConstraint, SoftBody,
 };
-use kition_scene_model::{Id, ObjectData, Scene};
+use kition_scene_model::{Channel, Id, Interpolation, Keyframe, Object, ObjectData, Property, Scene};
 use kition_scene_physics::Bake;
+use kition_scene_physics::keys::body_keys;
 use serde_json::{Value, json};
 
 use crate::SceneDocument;
@@ -255,6 +257,10 @@ fn step_schema() -> Value {
     s::of(vec![("frames", s::integer_quantity("Frames to bake now (default 4)", "frame"))])
 }
 
+fn to_keys_schema() -> Value {
+    s::of(vec![("objects", s::objects("The active rigid bodies to key; every one the simulation moves when left out"))])
+}
+
 fn none() -> Value {
     s::of(vec![])
 }
@@ -283,6 +289,7 @@ const SPECS: &[Spec] = &[
     Spec { id: "physics.bake", title: "Bake Physics", mutates: false, schema: bake_schema },
     Spec { id: "physics.bakeStep", title: "Bake Physics Step", mutates: false, schema: step_schema },
     Spec { id: "physics.free", title: "Free Physics Bake", mutates: false, schema: none },
+    Spec { id: "physics.bakeToKeys", title: "Bake Physics to Keyframes", mutates: true, schema: to_keys_schema },
 ];
 
 fn targets(doc: &SceneDocument) -> Vec<Id> {
@@ -302,6 +309,7 @@ fn enabled(doc: &SceneDocument, id: &str) -> bool {
                 >= 2
         }
         "physics.bake" => doc.scene.simulated_objects().next().is_some(),
+        "physics.bakeToKeys" => moved_bodies(&doc.scene).next().is_some(),
         "physics.bakeStep" => doc.session.physics.running.is_some(),
         "physics.free" => doc.session.physics.baked.is_some() || doc.session.physics.running.is_some() || doc.session.physics.failure.is_some(),
         _ => !targets(doc).is_empty(),
@@ -401,6 +409,9 @@ fn change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Valu
     }
     if command == "physics.constraint.connect" {
         return connect(doc, params);
+    }
+    if command == "physics.bakeToKeys" {
+        return bake_to_keys(doc, params);
     }
     let ids = chosen(doc, params)?;
     let ends = constraint_ends(&doc.scene, params)?;
@@ -931,6 +942,113 @@ fn bake_step(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
     let frames = params::integer(params, "frames")?.unwrap_or(STEP_FRAMES).clamp(1, 10_000);
     advance(doc, frames as usize)?;
     Ok(state_json(doc))
+}
+
+/// The rigid bodies the simulation moves: active, simulated and shown, in scene order.
+fn moved_bodies(scene: &Scene) -> impl Iterator<Item = &Object> {
+    scene.objects.iter().filter(|object| !object.hidden && rigid_body(object).is_some_and(|body| body.kind == BodyKind::Active && body.enabled))
+}
+
+fn rigid_body(object: &Object) -> Option<&RigidBody> {
+    object.physics.as_ref()?.rigid_body.as_ref()
+}
+
+/// Bakes the scene over its physics frames and writes the motion of the named rigid bodies (every
+/// one the simulation moves without a name) as keys on their objects' location and rotation, in
+/// place of those they had. The keys move them from here on: each becomes a passive body moved by its
+/// animation, which still pushes the bodies left to the simulation.
+fn bake_to_keys(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
+    let ids = match params::objects(&doc.scene, params, "objects")? {
+        Some(ids) if ids.is_empty() => return Err(bad("name at least one rigid body, or leave it out for every one the simulation moves")),
+        Some(ids) => ids,
+        None => moved_bodies(&doc.scene).map(|object| object.id).collect(),
+    };
+    if ids.is_empty() {
+        return Err(bad("no rigid body here is moved by the simulation: make one with physics.rigidBody.add, its kind active"));
+    }
+    for id in &ids {
+        let object = doc.scene.object(*id).map_err(|error| format!("not-found: {error}"))?;
+        let name = &object.name;
+        if !moved_bodies(&doc.scene).any(|moved| moved.id == *id) {
+            return Err(bad(format!(
+                "{name} is not moved by the simulation: it takes a rigid body that is active and enabled, on an object that is not hidden"
+            )));
+        }
+        // What would move it on top of its keys, or in their place.
+        if object.constraints.iter().any(|constraint| constraint.enabled) {
+            return Err(bad(format!("{name} has constraints, which would move it again on top of its keys: remove them first")));
+        }
+        if !object.nla.is_empty() {
+            return Err(bad(format!("{name} is animated by its NLA tracks, which would blend with its keys: remove them first")));
+        }
+        for (property, label) in [(Property::Location, "location"), (Property::Rotation, "rotation")] {
+            if (0..property.components()).any(|index| doc.scene.driver_of(*id, property, index, "").is_some()) {
+                return Err(bad(format!("a driver sets the {label} of {name}; it takes no keys")));
+            }
+        }
+    }
+    // The bake shown is this scene's when nothing changed since.
+    let done = doc.session.physics.running.is_none() && doc.scene.physics_cache.current;
+    let baked = match doc.session.physics.baked.clone().filter(|_| done) {
+        Some(baked) => baked,
+        None => Arc::new(kition_scene_physics::bake(&doc.scene)?),
+    };
+    let bodies = body_keys(&doc.scene, &baked, &ids).map_err(|error| error.to_string())?;
+    if bodies.len() != ids.len() {
+        let missing = ids.iter().find(|id| !bodies.iter().any(|body| body.id == **id));
+        let name = missing.and_then(|id| doc.scene.object(*id).ok()).map(|object| object.name.clone()).unwrap_or_default();
+        return Err(bad(format!("the simulation cannot move {name}: its mesh has no faces, or a scale of 0")));
+    }
+    let frame = doc.scene.animation.timeline.frame as f32;
+    let mut count = 0;
+    for body in &bodies {
+        for (property, keys) in [(Property::Location, &body.location), (Property::Rotation, &body.rotation)] {
+            count += keys.len();
+            doc.scene.clear_animation(body.id, Some(property));
+            for index in 0..property.components() {
+                let axis = usize::from(index);
+                let keys = keys
+                    .iter()
+                    .map(|(frame, value)| Keyframe {
+                        frame: *frame as f32,
+                        value: value.to_array().get(axis).copied().unwrap_or_default(),
+                        interpolation: Interpolation::Linear,
+                    })
+                    .collect();
+                doc.scene.animation.channels.push(Channel {
+                    target: body.id,
+                    property,
+                    index,
+                    path: String::new(),
+                    keys,
+                    driver: None,
+                    modifiers: Vec::new(),
+                });
+            }
+        }
+        if let Some(rigid) = physics_of(&mut doc.scene, body.id)?.rigid_body.as_mut() {
+            rigid.kind = BodyKind::Passive;
+            rigid.animated = true;
+        }
+    }
+    // The bake shown was of the bodies as they were; one is only worth following while something
+    // is still simulated.
+    let simulated = moved_bodies(&doc.scene).next().is_some()
+        || doc.scene.simulated_objects().any(|object| {
+            object.physics.as_ref().is_some_and(|physics| physics.cloth.is_some() || physics.soft_body.is_some())
+                || object.particles.iter().any(|system| system.dynamics.is_some())
+        });
+    if !simulated {
+        doc.session.physics = PhysicsSession::default();
+        install(doc);
+    }
+    doc.scene.go_to_frame(frame);
+    Ok(json!({
+        "objects": ids,
+        "frameStart": baked.start,
+        "frameEnd": baked.start + i32::try_from(baked.frames.saturating_sub(1)).unwrap_or(i32::MAX),
+        "keys": count,
+    }))
 }
 
 /// Puts the session's bake into the scene and checks it against the scene.

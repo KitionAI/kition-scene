@@ -115,6 +115,7 @@ draft of the scene and leave the file as it is.
 | Curves, texts, lattices | `curve.set {id, …}`, `text.set {id, …}`, `lattice.set {id, …}` |
 | Keys | `animation.setKey {id, property, frame, value, interpolation?}`, `animation.deleteKey {id, property, frame?}`, `frame.range {start, end, fps?, ids?, scale?}`. Include both `ids` and `scale` to retime those objects around `start`. |
 | Keyed moves | `object.drop`, `object.hop`, `object.gather`, `object.wave`, `object.pop` `{ids, start, …}`; `camera.move {id, start, preset, …}`, `camera.shake {id, frame}`, `camera.handheld {id, start}`; `light.studio {target}`: each one step |
+| Physics | `physics.world.set {gravity?, frameStart?, frameEnd?, …}`, `physics.rigidBody.add {ids, kind, shape?, …}`, `physics.bakeToKeys {ids?}`, `physics.rigidBody.remove {ids}` (Physics) |
 | Comments, undo | `comment.list`, `comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`; `edit.undo`, `edit.redo` (your own steps) |
 
 `animation.setKey` keys `location`, `rotation` and `scale` (`[x, y, z]`) and `hidden` (true or
@@ -143,6 +144,36 @@ To have them made:
   `size` metres. For walls, floors and steps under brick, wood or tiles.
 - `uv.unwrap {id}`: flat pieces, cut along the edges `mesh.markSeam` marked. For a drawn image.
 - `uv.smartProject {ids}`: flat pieces cut by angle, nothing to mark.
+
+## Physics
+
+Rigid bodies fall, slide, knock into each other and pile up. Make what stands still `passive`
+(`shape` `mesh` follows uneven ground; the default, `convexHull`, spans its hollows) and what moves
+`active`, then `physics.bakeToKeys` simulates them and keys each active body's `location` and
+`rotation`:
+
+```json
+scene_create {"path": "Slide.kscene"}
+scene_run {"path": "Slide.kscene", "steps": [
+  {"command": "mesh.add", "params": {"shape": "grid", "size": 12, "rotation": [0, 20, 0], "location": [0, 0, -3], "name": "Slope"}, "as": "slope"},
+  {"command": "mesh.add", "params": {"shape": "cube", "size": 0.6, "location": [-3, 0, 0], "name": "Brick"}, "as": "brick"},
+  {"command": "physics.world.set", "params": {"gravity": [0, 0, -9.81], "frameStart": 1, "frameEnd": 72}},
+  {"command": "physics.rigidBody.add", "params": {"ids": ["$slope"], "kind": "passive", "shape": "mesh", "friction": 0.2}},
+  {"command": "physics.rigidBody.add", "params": {"ids": ["$brick"], "kind": "active", "mass": 2, "friction": 0.2}},
+  {"command": "physics.bakeToKeys", "params": {}}
+]}
+scene_inspect {"path": "Slide.kscene", "preview": true, "target": {"view": "front", "time": 2}}
+```
+
+- The simulation runs over the physics world's frames (1 to 250 at first), not the timeline's: give
+  `frameEnd` the last frame you show. It starts from where the objects stand at `frameStart`.
+- The keys are the motion: `animation.channels` reads each body's place at its keys, straight
+  lines between them (within 0.1 mm and 0.01 degrees of the simulation), and the model formats and
+  the MP4 export them. They stay when the file is saved and opened again.
+- A baked body is `passive` and moved by its keys, and still pushes active ones baked later. To
+  simulate it again, `physics.rigidBody.add {ids, "kind": "active"}`: it starts
+  from its first key, and `physics.bakeToKeys` replaces its keys.
+- `details.physics` lists the world's settings and each body's.
 
 ## Previews
 

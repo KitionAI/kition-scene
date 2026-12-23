@@ -44,6 +44,7 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `interpolation` | `bezier`, `linear`, `constant` | `animation.setKey` |
 | `interpolation` | `bspline`, `linear` | `lattice.set` |
 | `kind` | `mirror`, `array`, `subdivision`, `solidify`, `triangulate`, `weld`, `inertia`, `smooth`, `relax`, `bevel`, `boolean`, `armature`, `screw`, `displace`, `decimate`, `wireframe`, `simpleDeform`, `cast`, `multires`, `shrinkwrap`, `lattice`, `geometryNodes` | `modifier.add`, `modifier.set` |
+| `kind` | `active`, `passive` | `physics.rigidBody.add` |
 | `lightKind` | `point`, `sun`, `spot`, `area` | `light.set`, `light.add` |
 | `lineArt` | `include`, `occlusionOnly`, `exclude` | `object.set` |
 | `look` | `none`, `punchy`, `greyscale`, `highContrast`, `lowContrast` | `render.set` |
@@ -59,6 +60,7 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `sensorFit` | `auto`, `horizontal`, `vertical` | `camera.set` |
 | `shape` | `bezier`, `circle`, `path` | `curve.add` |
 | `shape` | `plane`, `cube`, `circle`, `uvSphere`, `icoSphere`, `cylinder`, `cone`, `torus`, `grid`, `backdrop` | `mesh.add` |
+| `shape` | `box`, `sphere`, `capsule`, `cylinder`, `convexHull`, `mesh` | `physics.rigidBody.add` |
 | `shutterPosition` | `center`, `start`, `end` | `render.set` |
 | `slot` | `baseColor`, `metallicRoughness`, `specular`, `emission`, `normal` | `material.setTexture` |
 | `taperRadius` | `override`, `multiply`, `add` | `curve.set` |
@@ -72,7 +74,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ## Commands
 
-85 commands, by menu.
+89 commands, by menu.
 
 ### Edit
 
@@ -801,6 +803,36 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 - `object.convertToMesh` (writes): Converts the curves and texts `ids` into meshes.
   - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+
+### Object > Physics
+
+- `physics.world.set` (writes): Changes the physics world: `gravity` [x, y, z] in m/s², the frames it simulates (`frameStart`, `frameEnd`), `substeps` and `iterations` (more hold a pile steadier), `timeScale`.
+  - `frameEnd` integer, The last simulated frame
+  - `frameStart` integer, The first simulated frame
+  - `gravity` number[], Gravity in m/s² (default 0, 0, -9.81) [x, y, z]
+  - `iterations` integer, Solver iterations per step (1 to 100)
+  - `substeps` integer, Simulation steps per frame (1 to 100)
+  - `timeScale` number, How fast simulated time runs (0.01 to 100)
+- `physics.rigidBody.add` (writes): Makes the meshes `ids` rigid bodies, or changes those that are: `kind` active (the simulation moves them) or passive (others fall on them), with `shape` (mesh for uneven ground, passive only), `mass`, `friction`, `restitution`, damping. physics.bakeToKeys simulates them.
+  - `angularDamping` number, Angular damping, 0 to 1
+  - `animated` boolean, A passive body moved by its animation, pushing active ones
+  - `deactivateAngular` number, Below this spin (degrees per second) the body may fall asleep
+  - `deactivateLinear` number, Below this speed (m/s) the body may fall asleep
+  - `deactivation` boolean, The body may fall asleep when it barely moves (and wakes when something hits it)
+  - `enabled` boolean, Simulated (an active body that is not stays put)
+  - `friction` number, Friction, 0 to 10
+  - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+  - `kind` string, one of `active` | `passive`, Active bodies move; passive ones only collide
+  - `linearDamping` number, Linear damping, 0 to 1
+  - `margin` number, Collision margin in metres
+  - `mass` number, Mass in kg
+  - `restitution` number, Bounciness, 0 to 1
+  - `shape` string, one of `box` | `sphere` | `capsule` | `cylinder` | `convexHull` | `mesh`, The collision shape (mesh: passive bodies only)
+  - `startDeactivated` boolean, The body starts asleep, hanging where it is until something hits it
+- `physics.rigidBody.remove` (writes): Takes the objects `ids` out of the physics; keys physics.bakeToKeys gave them stay.
+  - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+- `physics.bakeToKeys` (writes): Simulates the rigid bodies over the physics world's frames and keys the motion of the active ones (`ids`, or every one) as their `location` and `rotation`: saved, read in scene_inspect's `animation.channels`, exported. They end as passive bodies moved by those keys; to simulate again, set `kind` active.
+  - `ids` string[], The active bodies to key; every one when left out: object ids, ["object:<n>", ...]
 
 ## Examples
 

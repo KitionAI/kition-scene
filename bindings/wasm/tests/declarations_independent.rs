@@ -453,6 +453,8 @@ const SCANNED: &[(&str, &str)] = &[
     ("lattice.add", "mode"),
     ("light.add", "selection"),
     ("animation.setKey", "time"),
+    // So does physics.bakeToKeys after writing its keys.
+    ("physics.bakeToKeys", "time"),
     ("object.convertToMesh", "mode"),
     ("sculpt.stroke", "selection"),
     ("sculpt.gesture", "selection"),
@@ -713,8 +715,8 @@ fn every_write_rests_on_what_its_handler_reads() {
     println!("LESS {less:?}");
     println!("MORE {more:?}");
     // 264, and the agent's nine: one make per kind (mesh, light, camera, empty, curve, text,
-    // lattice), object.set and animation.setKey; and object.shadow.
-    assert_eq!(writes.len(), 274, "the write commands read");
+    // lattice), object.set and animation.setKey; object.shadow; and physics.bakeToKeys.
+    assert_eq!(writes.len(), 275, "the write commands read");
     assert!(wrong.is_empty(), "{} rows differ from the readings", wrong.len());
 }
 
@@ -2883,6 +2885,20 @@ const ROWS: &[Row] = &[
     ),
     // was: {$Rig */*}
     r("physics.constraint.set", r##"{"objects": ["$Rig"], "enabled": false}"##, "", &[("$Rig", "physics", "-")]),
+    // physics.bakeToKeys: simulates every rigid body over scene.physics' frames at the timeline's fps, whatever is selected (the fixture has none: what the rows hold is what every call does); objects = id-or-name, each one's own keys, place and body replaced
+    r("physics.bakeToKeys", r##"{}"##, "", &[("scene", "physics,timeline", "-")]),
+    r(
+        "physics.bakeToKeys",
+        r##"{"objects": ["$Cube"]}"##,
+        "",
+        &[("$Cube", "animation,constraints,nla,physics,tweak", "*"), ("scene", "physics,timeline", "-")],
+    ),
+    r(
+        "physics.bakeToKeys",
+        r##"{"objects": ["Cube"]}"##,
+        "",
+        &[("$Cube", "animation,constraints,name,nla,physics,tweak", "*"), ("scene", "physics,timeline", "-")],
+    ),
     // physics.field.new: appends a new Empty with a field; location defaults to the origin (not the 3D cursor); the name is made unique (not held); reads no stored fact; sets the selection (write, not read)
     r("physics.field.new", r##"{"kind": "wind", "strength": 2, "location": [0, 0, 1], "name": "Wind"}"##, "", &[]),
     r("physics.field.new", r##"{}"##, "", &[]),

@@ -503,6 +503,23 @@ static KEPT: &[Kept] = &[
         Names::Objects,
         "Sets the scene's first and last frame (`start`, `end`) and its `fps`. Supply both `ids` and `scale` to retime active curves around `start`.",
     ),
+    // Physics: what the simulation moves, and its motion as keys.
+    kept(
+        "physics.world.set",
+        Names::Scene,
+        "Changes the physics world: `gravity` [x, y, z] in m/s², the frames it simulates (`frameStart`, `frameEnd`), `substeps` and `iterations` (more hold a pile steadier), `timeScale`.",
+    ),
+    kept(
+        "physics.rigidBody.add",
+        Names::Objects,
+        "Makes the meshes `ids` rigid bodies, or changes those that are: `kind` active (the simulation moves them) or passive (others fall on them), with `shape` (mesh for uneven ground, passive only), `mass`, `friction`, `restitution`, damping. physics.bakeToKeys simulates them.",
+    ),
+    kept("physics.rigidBody.remove", Names::Objects, "Takes the objects `ids` out of the physics; keys physics.bakeToKeys gave them stay."),
+    kept(
+        "physics.bakeToKeys",
+        Names::Objects,
+        "Simulates the rigid bodies over the physics world's frames and keys the motion of the active ones (`ids`, or every one) as their `location` and `rotation`: saved, read in scene_inspect's `animation.channels`, exported. They end as passive bodies moved by those keys; to simulate again, set `kind` active.",
+    ),
     // Compound moves, each one undo step from a given frame.
     timed(
         "object.drop",
@@ -1402,8 +1419,10 @@ fn build_schema(doc: &SceneDocument, kept: &Kept) -> Value {
             out.insert("id".into(), id(Kind::Object, "The camera"));
         }
         Names::Objects => {
-            let mut node = typed_list_schema(Kind::Object, "The objects");
-            if kept.id != "frame.range" {
+            // What the bodies to key are, when left out, is the command's own to say.
+            let text = if kept.id == "physics.bakeToKeys" { "The active bodies to key; every one when left out" } else { "The objects" };
+            let mut node = typed_list_schema(Kind::Object, text);
+            if !matches!(kept.id, "frame.range" | "physics.bakeToKeys") {
                 put(&mut node, "required", json!(true));
             }
             put(&mut node, kition_kit::schema::TYPES_KEYWORD, json!(["Object"]));
@@ -1850,6 +1869,19 @@ pub(crate) fn reads(doc: &SceneDocument, mut inspected: Value) -> Value {
         retype(render, "compositor", Kind::NodeGroup);
         if let Some(color) = render.get("lineColor").cloned() {
             render.insert("lineColor".into(), color_out(&color));
+        }
+    }
+    if let Some(physics) = top.get_mut("physics").and_then(Value::as_object_mut) {
+        // The bake a person watches is the session's: an agent's is physics.bakeToKeys' keys.
+        for key in ["bakeable", "state", "frames", "total", "error"] {
+            physics.remove(key);
+        }
+        for body in physics.get_mut("objects").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+            retype(body, "id", Kind::Object);
+            if let Some(joint) = body.get_mut("rigidConstraint").and_then(Value::as_object_mut) {
+                retype(joint, "object1", Kind::Object);
+                retype(joint, "object2", Kind::Object);
+            }
         }
     }
     if let Some(animation) = top.get_mut("animation").and_then(Value::as_object_mut) {

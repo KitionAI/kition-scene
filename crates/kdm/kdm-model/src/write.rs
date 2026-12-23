@@ -623,7 +623,7 @@ mod tests {
         let mut ids = Vec::new();
         for index in 0..objects {
             let mesh = Primitive::Cube { size: 0.2 }.build().unwrap();
-            let id = scene.add_object(&format!("C{index}"), kition_scene_model::ObjectData::Mesh(mesh));
+            let id = scene.add_object(&format!("C{index}"), kition_scene_model::ObjectData::mesh(mesh));
             for frame in 0..frames {
                 scene.object_mut(id).unwrap().location = Vec3::new(frame as f32, index as f32, 0.0);
                 scene.insert_key(id, Property::Location, frame as f32).unwrap();

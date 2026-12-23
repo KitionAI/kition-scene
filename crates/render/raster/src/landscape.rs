@@ -895,16 +895,20 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, veil: Option<&Canvas>, 
             let footprint = sight.footprint(depth);
             let mut color = shade(terrain, id, p, ray, depth, footprint, time, v(red, green, blue));
             let cloud = terrain.surfaces.get(&id).is_some_and(|surface| surface.0 == Cloud);
-            // Outlines only where they are wider than the clutter behind them.
+            // A dark line where one thing stands close before another, only where it is wider than the
+            // clutter behind it.
             let outline = if cloud { 0. } else { ramp(420., 90., depth) };
             if outline > 0. && x >= 3 && y >= 3 && x + 3 < w && y + 3 < h {
                 let mut contact = 0.;
-                for at in [index - 3, index + 3, index - 3 * w, index + 3 * w] {
-                    if let Some(near) = depths.get(at) {
-                        let diff = (depth - near) / footprint.max(0.00001);
-                        if (1.45..26.).contains(&diff) {
-                            contact += 0.122 * ramp(26., 2., diff)
-                        }
+                for (at, across) in [(index - 3, index + 3), (index + 3, index - 3), (index - 3 * w, index + 3 * w), (index + 3 * w, index - 3 * w)] {
+                    if let (Some(near), Some(far)) = (depths.get(at), depths.get(across)) {
+                        let pixels = |distance: f32| distance / footprint.max(0.00001);
+                        let diff = pixels(depth - near);
+                        // A surface that runs away from the camera goes on as far on the other side: only
+                        // what is nearer than its slope makes it stands before it. The line comes in
+                        // gradually, or its start would show as a step.
+                        let step = diff - pixels(far - depth).max(0.);
+                        contact += 0.122 * ramp(0.5, 2.5, step) * ramp(26., 2., diff);
                     }
                 }
                 color *= 1. - contact * outline;

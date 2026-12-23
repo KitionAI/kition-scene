@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-uv-change-not-drawn
+feature: scene.uv.agent
+intent: >-
+  A change of texture coordinates alone (a projection, an unwrap, an edited UV) is drawn at once, in the
+  picture and in edit mode's view of the mesh. The key that decides whether a mesh is prepared again
+  left the coordinates out, so an open scene went on showing the mesh without its image.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: uv.cubeProject on a mesh already read
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, filter: "cache::tests::the_cache_follows_texture_coordinates" }
+  - cargo-test: { package: kition-scene, test: mesh_images }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 60

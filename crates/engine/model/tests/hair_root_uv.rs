@@ -13,7 +13,7 @@ fn patch(children: Children, show: bool) -> Scene {
         shape_keys: vec![ShapeKey { name: "Lift".into(), offsets: vec![Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::Z * 4.], value: 0. }],
         ..Mesh::default()
     };
-    let id = scene.add_object("Patch", ObjectData::Mesh(mesh));
+    let id = scene.add_object("Patch", ObjectData::mesh(mesh));
     let mut system = ParticleSystem::new("Down", Kind::Hair);
     system.count = 12;
     system.children = children;

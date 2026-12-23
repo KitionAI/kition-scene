@@ -18,7 +18,7 @@ fn a_cut_out_cube_does_not_block_the_sky_above_the_floor() {
     material.alpha_mode = AlphaMode::Clip;
     material.alpha_cutoff = 0.5;
     material.base_color = [1.0, 0.0, 0.0, 0.0];
-    scene.add_object("Floor", ObjectData::Mesh(Primitive::Plane { size: 12.0 }.build().unwrap()));
+    scene.add_object("Floor", ObjectData::mesh(Primitive::Plane { size: 12.0 }.build().unwrap()));
     let options = RenderOptions { samples: 2, shadows: false, ambient_occlusion: true };
     let drawn = render_camera_with(&scene, &options).unwrap();
     scene.object_mut(cube).unwrap().hidden = true;
@@ -39,7 +39,7 @@ fn the_depth_draw_preserves_colour_and_picking_when_the_sky_is_unoccluded() {
     scene.render.height = 78;
     scene.render.ambient_occlusion.enabled = true;
     scene.render.ambient_occlusion.strength = 0.0;
-    scene.add_object("Floor", ObjectData::Mesh(Primitive::Plane { size: 12.0 }.build().unwrap()));
+    scene.add_object("Floor", ObjectData::mesh(Primitive::Plane { size: 12.0 }.build().unwrap()));
     for samples in [1, 2] {
         let draw = |ambient_occlusion| render_camera_with(&scene, &RenderOptions { samples, shadows: false, ambient_occlusion }).unwrap();
         let before = draw(false);

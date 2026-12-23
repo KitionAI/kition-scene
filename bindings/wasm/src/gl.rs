@@ -117,18 +117,13 @@ impl Paint {
 }
 
 /// The geometry key of an object as the GPU viewport draws it: the prepared mesh (its cache key
-/// and identity), the texture coordinates (which the evaluation key leaves out), and the paint.
+/// and identity) and the paint.
 fn mesh_key(cache: &MeshCache, object: &Object, prepared: &Arc<Prepared>, tangents: bool, paint: Option<&Paint>) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     cache.key(object.id).hash(&mut hasher);
     (Arc::as_ptr(prepared) as usize).hash(&mut hasher);
     prepared.mesh.positions.len().hash(&mut hasher);
     tangents.hash(&mut hasher);
-    if let Some(mesh) = object.mesh() {
-        for corner in mesh.uvs.iter().flatten() {
-            corner.to_array().map(f32::to_bits).hash(&mut hasher);
-        }
-    }
     if let Some(paint) = paint {
         paint.hash(&mut hasher);
     }

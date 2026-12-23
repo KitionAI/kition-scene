@@ -19,6 +19,19 @@ type EngineModule = { default: (init: { module_or_path: URL | WebAssembly.Module
 
 const scope = self as unknown as DedicatedWorkerGlobalScope
 
+/** Gives the engine the faces the scene's text wants, as the page's engine has them; answers whether it took any. */
+async function giveFonts(module: EngineModule, urls: string[]) {
+  const { addFont, wantsFonts } = module as { addFont?: (bytes: Uint8Array) => number; wantsFonts?: () => boolean }
+  if (!addFont || !wantsFonts?.()) return false
+  let added = 0
+  for (const url of urls) {
+    // A file that does not load is skipped, as on the page: its characters show as `?`.
+    const response = await fetch(url).catch(() => null)
+    if (response?.ok) added += addFont(new Uint8Array(await response.arrayBuffer()))
+  }
+  return added > 0
+}
+
 function post(reply: TraceReply, transfer: Transferable[] = []) {
   scope.postMessage(reply, transfer)
 }
@@ -39,6 +52,8 @@ scope.onmessage = async (event: MessageEvent<TraceRequest>) => {
     if (!documentClass) throw new Error(`${engine.module} has no ${engine.documentClass}`)
     const doc = documentClass.open('Scene.kscene', new Uint8Array(bytes))
     doc.traceShard(JSON.stringify(shard))
+    // Laying out the scene's text told whether it wants more faces: trace it again with them.
+    if (await giveFonts(module, engine.fonts)) doc.traceShard(JSON.stringify(shard))
     let sent = performance.now()
     for (;;) {
       const progress = JSON.parse(doc.traceStep(STEP_MS)) as { done: boolean }

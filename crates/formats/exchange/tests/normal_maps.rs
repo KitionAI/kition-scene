@@ -15,7 +15,7 @@ fn normal_png() -> Vec<u8> {
 
 fn bumpy_cube(strength: f32) -> Scene {
     let mut scene = Scene::empty();
-    let cube = scene.add_object("Cube", ObjectData::Mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
+    let cube = scene.add_object("Cube", ObjectData::mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
     let material = scene.add_material("Bumpy");
     let hash = scene.add_image(Image::new("bumps.png", normal_png()).unwrap());
     let found = scene.material_mut(material).unwrap();

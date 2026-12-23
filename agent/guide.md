@@ -108,7 +108,7 @@ draft of the scene and leave the file as it is.
 | Change objects | `object.set {ids, name?, hidden?, castsShadow?, material?, lineArt?, smooth?, smoothAngle?}` (`name` with one id; `material: null` takes it off) |
 | Place them | `object.transform {ids, location?, rotation?, scale?}` (the values to have), `object.lookAt {id, target}`, `object.parent {ids, parent}` (`parent: null` takes them off), `object.applyTransform`, `object.originToGeometry`, `object.convertToMesh {ids}` (curves and texts) |
 | Copy, delete | `edit.duplicate {ids, delta?}` → `{ids}`, `edit.delete {ids}` |
-| Shape a mesh | `mesh.setGeometry {id, positions, faces, smooth?}`; on its elements `{id, vertices?, faces?, …}`: `mesh.extrude`, `mesh.extrudeIndividual`, `mesh.inset`, `mesh.bevel`, `mesh.bevelVertices`, `mesh.loopCut {id, edge}`, `mesh.subdivide`, `mesh.bisect`, `mesh.spin`, `mesh.bridge`, `mesh.fill`, `mesh.merge`, `mesh.flip`, `mesh.deleteFaces`, `mesh.deleteVertices`, `mesh.dissolveVertices`, `mesh.dissolveEdges`, `mesh.dissolveFaces`, `mesh.separate`, `mesh.symmetrize`, `mesh.markSeam`, `mesh.clearSeam`, `mesh.edgeSlide`, `mesh.translate`, `mesh.rotate`, `mesh.scale`, `uv.unwrap`. Without `vertices` and `faces`, every vertex; on whole meshes `{ids}`: `mesh.recalculateNormals`, `uv.smartProject` |
+| Shape a mesh | `mesh.setGeometry {id, positions, faces, faceUvs?, smooth?}`; on its elements `{id, vertices?, faces?, …}`: `mesh.extrude`, `mesh.extrudeIndividual`, `mesh.inset`, `mesh.bevel`, `mesh.bevelVertices`, `mesh.loopCut {id, edge}`, `mesh.subdivide`, `mesh.bisect`, `mesh.spin`, `mesh.bridge`, `mesh.fill`, `mesh.merge`, `mesh.flip`, `mesh.deleteFaces`, `mesh.deleteVertices`, `mesh.dissolveVertices`, `mesh.dissolveEdges`, `mesh.dissolveFaces`, `mesh.separate`, `mesh.symmetrize`, `mesh.markSeam`, `mesh.clearSeam`, `mesh.edgeSlide`, `mesh.translate`, `mesh.rotate`, `mesh.scale`, `uv.unwrap`. Without `vertices` and `faces`, every vertex; on whole meshes `{ids}`: `mesh.recalculateNormals`, `uv.smartProject`, `uv.cubeProject {ids, size?}` |
 | Modifiers | `modifier.add {id, kind, …settings}` → `{id}`, `modifier.set {id, name?, enabled?, …}`, `modifier.move {id, to}` (from 1), `modifier.apply {id}`, `modifier.remove {id}` |
 | Materials | `material.new {name, …}` → `{id}`, `material.set {id, …}`, `material.setTexture {id, slot, path}`, `material.delete {id, force?}` |
 | Lights, cameras, world | `light.set {id, …}`, `camera.set {id, …}`, `object.setCamera {id}`, `world.set`, `world.setImage {path}`, `render.set` |
@@ -129,6 +129,20 @@ For a strip reflection, use `light.add` with `{"lightKind":"area","radius":1,
 with its `id` and `radius` to change the unscaled side length. For point and
 spot lights `radius` is the sphere radius. Check the result in a fast camera
 export. In this render, lifting a part from a surface softens its shadow.
+
+## Images on a mesh
+
+`material.setTexture` puts an image on a material; where it lies on a mesh is in the mesh's texture
+coordinates (UVs), one [u, v] for each corner of each face: [0, 0] is the image's lower left corner,
+[1, 1] its upper right, and past them it repeats. The shapes `mesh.add` makes have them.
+`mesh.setGeometry` keeps them while `faces` stay the same; new faces have the ones `faceUvs` gives,
+or none, and then an image shows as one colour (`mesh.uvs` reads false, and `scene_check` says so).
+To have them made:
+
+- `uv.cubeProject {ids, size}`: from the side of a box each face looks to, the image repeating every
+  `size` metres. For walls, floors and steps under brick, wood or tiles.
+- `uv.unwrap {id}`: flat pieces, cut along the edges `mesh.markSeam` marked. For a drawn image.
+- `uv.smartProject {ids}`: flat pieces cut by angle, nothing to mark.
 
 ## Previews
 
@@ -247,8 +261,11 @@ a `fix`: a step to run as it is, when it is what the person asked for.
   message as `warning`, and `modifier.apply` refuses it. An operand must be a closed solid.
 - `scene.emptyMesh`, `scene.degenerateFaces`, `scene.insideOut`, `scene.mixedNormals`: a mesh with
   nothing, with faces of no area, or facing inwards; fix `mesh.recalculateNormals {ids}`.
-- `scene.textureWithoutUvs` (warning): an image material on a mesh without UVs; fix
-  `uv.smartProject {ids}`.
+- `scene.missingGlyphs` (warning): a text has characters no font here has (an emoji, Arabic, …), so
+  they show as `?`; the message lists them. Latin, Greek, Cyrillic, Chinese, Japanese and Korean
+  are there.
+- `scene.textureWithoutUvs` (warning): an image material on a mesh without UVs, so it shows as one
+  colour; fix `uv.smartProject {ids}`, or see Images on a mesh.
 - `scene.noCamera` (warning), `scene.noLight` (warning): fix `camera.add`, `light.add`.
 - `scene.outOfShot` (info): a mesh outside the camera's view; fix `object.lookAt {id, target}`.
 - `scene.unusedMaterial` (info): fix `material.delete {id}`.

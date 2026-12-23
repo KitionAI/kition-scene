@@ -12,7 +12,7 @@ fn card(scene: &mut Scene, name: &str, x: f32, size: f32, emission: Vec3) -> (Id
     finish.roughness = 0.03;
     finish.emission = emission;
     finish.emission_strength = 1.0;
-    let id = scene.add_object(name, ObjectData::Mesh(Primitive::Plane { size }.build().unwrap()));
+    let id = scene.add_object(name, ObjectData::mesh(Primitive::Plane { size }.build().unwrap()));
     let object = scene.object_mut(id).unwrap();
     object.rotation.y = 90.0;
     object.location.x = x;

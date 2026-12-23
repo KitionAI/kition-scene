@@ -29,7 +29,7 @@ fn with_wall(edit: impl FnOnce(&mut kition_scene_model::Material)) -> Scene {
     let cube = scene.object_named("Cube").unwrap().id;
     let material = scene.object(cube).unwrap().material.unwrap();
     edit(scene.material_mut(material).unwrap());
-    let wall = scene.add_object("Wall", ObjectData::Mesh(Primitive::Plane { size: 30.0 }.build().unwrap()));
+    let wall = scene.add_object("Wall", ObjectData::mesh(Primitive::Plane { size: 30.0 }.build().unwrap()));
     let red = scene.add_material("Red");
     scene.material_mut(red).unwrap().base_color = [0.8, 0.02, 0.02, 1.0];
     scene.material_mut(red).unwrap().emission = Vec3::new(1.0, 0.0, 0.0);
@@ -114,7 +114,7 @@ fn the_denoiser_keeps_the_edge_between_two_emissive_surfaces() {
     let cube = scene.object_named("Cube").unwrap().id;
     scene.remove_objects(&[cube]).unwrap();
     for (name, x, emission) in [("Warm", -15.0, Vec3::new(0.9, 0.25, 0.2)), ("Cool", 15.0, Vec3::new(0.2, 0.42, 0.9))] {
-        let plane = scene.add_object(name, ObjectData::Mesh(Primitive::Plane { size: 30.0 }.build().unwrap()));
+        let plane = scene.add_object(name, ObjectData::mesh(Primitive::Plane { size: 30.0 }.build().unwrap()));
         let material = scene.add_material(name);
         let edit = scene.material_mut(material).unwrap();
         edit.base_color = [0.0, 0.0, 0.0, 1.0];

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use glam::{Mat3, Mat4, Vec3};
+use glam::{Mat3, Mat4, Vec2, Vec3};
 use kition_kit::KitCommand;
 use kition_scene_model::scene::{euler_matrix, matrix_euler};
 use kition_scene_model::{Camera, Id, Light, LightKind, Modifier, ModifierKind, Object, ObjectData, Primitive, Scene, ops};
@@ -511,6 +511,10 @@ static SPECS: &[Spec] = &[
                     json!({ "type": "array", "items": { "type": "json" }, "description": "Faces as lists of vertex indices, counter-clockwise seen from outside" }),
                 ),
             ),
+            (
+                "faceUvs",
+                json!({ "type": "array", "items": { "type": "json" }, "description": "Texture coordinates: for each face, in order, a list of one [u, v] for each of its corners. Left out, faces that stay as they were keep theirs and new faces have none" }),
+            ),
             ("smooth", s::boolean("Smooth shading")),
         ])
     }),
@@ -814,6 +818,31 @@ fn spec_of(id: &str) -> Option<&'static Spec> {
 
 fn has_selection(doc: &SceneDocument) -> bool {
     !doc.session.editor.selected.is_empty()
+}
+
+/// `faceUvs` of mesh.setGeometry: for each of `faces`, one finite [u, v] for each of its corners.
+fn face_uvs(params: &Value, faces: &[Vec<u32>]) -> Result<Option<Vec<Vec<Vec2>>>, String> {
+    let Some(value) = params.get("faceUvs").filter(|value| !value.is_null()) else { return Ok(None) };
+    let listed = value.as_array().ok_or_else(|| bad("`faceUvs` is a list with, for each face, a list of one [u, v] for each of its corners"))?;
+    if listed.len() != faces.len() {
+        return Err(bad(format!("`faceUvs` has {} faces and `faces` has {}: give one list of [u, v] for each face", listed.len(), faces.len())));
+    }
+    let mut uvs = Vec::with_capacity(faces.len());
+    for (index, (corners, face)) in listed.iter().zip(faces).enumerate() {
+        let corners = corners.as_array().ok_or_else(|| bad(format!("`faceUvs` of face {index} is not a list of [u, v]")))?;
+        if corners.len() != face.len() {
+            return Err(bad(format!("`faceUvs` of face {index} has {} [u, v] and the face has {} corners", corners.len(), face.len())));
+        }
+        let read = corners.iter().enumerate().map(|(corner, pair)| match pair.as_array().map(Vec::as_slice) {
+            Some([u, v]) => match (u.as_f64(), v.as_f64()) {
+                (Some(u), Some(v)) if u.abs() <= 1e6 && v.abs() <= 1e6 => Ok(Vec2::new(u as f32, v as f32)),
+                _ => Err(bad(format!("`faceUvs` of face {index}, corner {corner}, must be two finite numbers"))),
+            },
+            _ => Err(bad(format!("`faceUvs` of face {index}, corner {corner}, is not [u, v]"))),
+        });
+        uvs.push(read.collect::<Result<Vec<_>, _>>()?);
+    }
+    Ok(Some(uvs))
 }
 
 fn active_mesh(doc: &SceneDocument) -> Option<Id> {
@@ -2312,7 +2341,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 doc.session.vertices = made;
                 return Ok(json!({ "object": id, "vertices": count }));
             }
-            add_object(doc, shape.display_name(), ObjectData::Mesh(mesh), params)
+            add_object(doc, shape.display_name(), ObjectData::mesh(mesh), params)
         }
         "object.addBackdrop" => {
             let number = |key: &str, default: f32| -> Result<f32, String> { Ok(params::number(params, key)?.unwrap_or(default)) };
@@ -2325,7 +2354,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 segments,
             )
             .map_err(|error| error.to_string())?;
-            add_object(doc, "Backdrop", ObjectData::Mesh(mesh), params)
+            add_object(doc, "Backdrop", ObjectData::mesh(mesh), params)
         }
         "object.addLight" => {
             let kind = match params::string(params, "lightKind")?.unwrap_or("point") {
@@ -2821,9 +2850,11 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 mesh.faces
                     .push(params::indices(&json!({ "f": face }), "f")?.ok_or_else(|| bad(format!("face {index} is not a list of vertex indices")))?);
             }
+            let uvs = face_uvs(params, &mesh.faces)?;
             mesh.validate().map_err(|error| bad(error.to_string().replace("invalid-file: ", "")))?;
             let object = doc.scene.object_mut(id).map_err(|error| error.to_string())?;
             let current = object.mesh_mut().ok_or_else(|| bad("that object is not a mesh"))?;
+            let had_uvs = current.has_uvs();
             mesh.smooth = params::boolean(params, "smooth")?.unwrap_or(current.smooth);
             mesh.smooth_angle = current.smooth_angle.filter(|_| mesh.smooth);
             if mesh.faces == current.faces && mesh.positions.len() == current.positions.len() {
@@ -2836,11 +2867,19 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             } else {
                 *current = mesh;
             }
+            if let Some(uvs) = uvs {
+                current.uvs = uvs;
+            }
+            let lost_uvs = had_uvs && !current.has_uvs();
             // The edit selection indexes the edited mesh's old vertices.
             if doc.session.mode == Mode::Edit(id) {
                 doc.session.vertices.clear();
             }
-            Ok(json!({ "object": id, "vertices": positions.len(), "faces": faces.len() }))
+            let mut answer = json!({ "object": id, "vertices": positions.len(), "faces": faces.len() });
+            if lost_uvs && let Some(answer) = answer.as_object_mut() {
+                answer.insert("warning".into(), json!("The mesh had texture coordinates and its new faces have none, so an image on it shows as one colour: give `faceUvs`, or make them with uv.cubeProject, uv.smartProject or uv.unwrap"));
+            }
+            Ok(answer)
         }
         "modifier.add" => {
             // A named object wins; in edit mode the edited mesh is the default.

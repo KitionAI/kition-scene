@@ -5,7 +5,7 @@ use kition_scene_raster::{MeshCache, RenderOptions, render_camera_passes, render
 #[test]
 fn pixel_filter_integrates_neighbouring_samples_and_preserves_flat_fields() {
     let mut scene = Scene::empty();
-    let id = scene.add_object("Emitter", ObjectData::Mesh(Primitive::Plane { size: 2. }.build().unwrap()));
+    let id = scene.add_object("Emitter", ObjectData::mesh(Primitive::Plane { size: 2. }.build().unwrap()));
     let mat = scene.add_material("White");
     let surface = scene.material_mut(mat).unwrap();
     surface.base_color = [0., 0., 0., 1.];

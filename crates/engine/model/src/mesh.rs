@@ -2,6 +2,8 @@
 //! edges, the way a modeller keeps them. Triangles exist only for drawing and export.
 
 use std::collections::{BTreeSet, HashMap};
+use std::ops::{Deref, DerefMut};
+use std::sync::{Arc, OnceLock};
 
 use glam::{Mat4, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
@@ -64,6 +66,138 @@ pub struct Mesh {
     /// level in the surface's own frame there ([`crate::multires`]); empty without levels.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub multires: Vec<Vec<Vec3>>,
+}
+
+/// An object's mesh, shared by every copy of the scene until one of them changes it: a scene is
+/// copied for each step of a command, for its undo and to compare it with what is stored, and
+/// a copy costs nothing per vertex. Reads go straight to the [`Mesh`]; the first change through a
+/// copy that shares it takes a mesh of its own, so no other copy sees it. Two copies that still
+/// share a mesh are equal without a look at it, and what every command asks of every mesh (how many
+/// edges it has, whether it is valid, a key of its content) is worked out once for each version.
+#[derive(Debug, Clone, Default)]
+pub struct SharedMesh(Arc<Version>);
+
+/// One version of a mesh, with what was worked out of it.
+#[derive(Debug, Default)]
+struct Version {
+    mesh: Mesh,
+    known: Known,
+}
+
+#[derive(Debug, Default)]
+struct Known {
+    edges: OnceLock<usize>,
+    levels: OnceLock<u32>,
+    key: OnceLock<u64>,
+    valid: OnceLock<()>,
+}
+
+impl Clone for Version {
+    /// A copy is made to be changed: nothing is known of it.
+    fn clone(&self) -> Self {
+        Self { mesh: self.mesh.clone(), known: Known::default() }
+    }
+}
+
+impl SharedMesh {
+    /// The mesh, copied only when another copy still shares it.
+    pub fn into_mesh(self) -> Mesh {
+        Arc::unwrap_or_clone(self.0).mesh
+    }
+
+    /// Whether `other` is this very mesh, not one that is only equal to it.
+    pub fn shares(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// How many edges the mesh has ([`Mesh::edges`]).
+    pub fn edge_count(&self) -> usize {
+        *self.0.known.edges.get_or_init(|| self.0.mesh.edges().len())
+    }
+
+    /// How many multiresolution levels fit the mesh ([`crate::multires::levels`]).
+    pub fn multires_levels(&self) -> u32 {
+        *self.0.known.levels.get_or_init(|| crate::multires::levels(&self.0.mesh))
+    }
+
+    /// A key of what is drawn of the mesh: its shape, shading, texture coordinates and
+    /// multiresolution. Groups and shape keys are the object's to add.
+    pub fn content_key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        *self.0.known.key.get_or_init(|| {
+            let mesh = &self.0.mesh;
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            mesh.hair_ribbons.hash(&mut hasher);
+            mesh.smooth.hash(&mut hasher);
+            mesh.smooth_angle.map(f32::to_bits).hash(&mut hasher);
+            for point in &mesh.positions {
+                point.to_array().map(f32::to_bits).hash(&mut hasher);
+            }
+            mesh.faces.hash(&mut hasher);
+            mesh.loose_edges.hash(&mut hasher);
+            for corners in &mesh.uvs {
+                corners.len().hash(&mut hasher);
+                for uv in corners {
+                    uv.to_array().map(f32::to_bits).hash(&mut hasher);
+                }
+            }
+            for point in mesh.multires.iter().flatten() {
+                point.to_array().map(f32::to_bits).hash(&mut hasher);
+            }
+            hasher.finish()
+        })
+    }
+
+    /// [`Mesh::validate`], once for a mesh that passed.
+    pub fn validate(&self) -> Result<()> {
+        if self.0.known.valid.get().is_none() {
+            self.0.mesh.validate()?;
+            let _ = self.0.known.valid.set(());
+        }
+        Ok(())
+    }
+}
+
+impl From<Mesh> for SharedMesh {
+    fn from(mesh: Mesh) -> Self {
+        Self(Arc::new(Version { mesh, known: Known::default() }))
+    }
+}
+
+impl Deref for SharedMesh {
+    type Target = Mesh;
+
+    fn deref(&self) -> &Mesh {
+        &self.0.mesh
+    }
+}
+
+impl DerefMut for SharedMesh {
+    /// The mesh to change: this copy's own, with nothing known of it any more.
+    fn deref_mut(&mut self) -> &mut Mesh {
+        let version = Arc::make_mut(&mut self.0);
+        version.known = Known::default();
+        &mut version.mesh
+    }
+}
+
+impl PartialEq for SharedMesh {
+    fn eq(&self, other: &Self) -> bool {
+        self.shares(other) || self.0.mesh == other.0.mesh
+    }
+}
+
+// Written as the mesh itself.
+impl Serialize for SharedMesh {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        self.0.mesh.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for SharedMesh {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        Mesh::deserialize(deserializer).map(Self::from)
+    }
 }
 
 /// An axis-aligned box.
@@ -874,6 +1008,26 @@ fn ear_clip(points: &[Vec3], normal: Vec3) -> Vec<[usize; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_mesh_is_copied_by_its_first_change_and_nothing_known_of_it_stays() {
+        let first = SharedMesh::from(crate::Primitive::Cube { size: 2.0 }.build().unwrap());
+        let mut second = first.clone();
+        assert!(first.shares(&second) && first == second);
+        assert_eq!((first.edge_count(), second.edge_count()), (12, 12));
+        let key = second.content_key();
+        assert!(second.validate().is_ok());
+        second.positions.push(Vec3::new(3.0, 0.0, 0.0));
+        second.loose_edges.push([0, 8]);
+        assert!(!first.shares(&second) && first != second);
+        assert_eq!((first.positions.len(), first.edge_count(), first.content_key()), (8, 12, key), "the other copy has not changed");
+        assert_eq!(second.edge_count(), 13);
+        assert_ne!(second.content_key(), key);
+        second.loose_edges.push([0, 99]);
+        assert!(second.validate().is_err(), "an edge of no vertex, after it was valid");
+        // Equal without being shared.
+        assert!(first == SharedMesh::from(first.clone().into_mesh()));
+    }
 
     #[test]
     fn concave_faces_are_ear_clipped() {

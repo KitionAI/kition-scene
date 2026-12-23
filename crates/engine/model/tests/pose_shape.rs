@@ -20,7 +20,7 @@ fn limb(preserve_volume: bool) -> (Scene, Id, Id) {
     }
     mesh.groups[2].weights[0] = 0.0;
     mesh.shape_keys.push(ShapeKey { name: "Prior".into(), offsets: vec![Vec3::Z * 0.15; n], value: 0.5 });
-    let id = scene.add_object("Sleeve", ObjectData::Mesh(mesh));
+    let id = scene.add_object("Sleeve", ObjectData::mesh(mesh));
     let object = scene.object_mut(id).unwrap();
     object.location = Vec3::new(1.0, -0.4, -0.2);
     object.rotation.x = 17.0;

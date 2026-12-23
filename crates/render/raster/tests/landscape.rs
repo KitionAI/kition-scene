@@ -29,7 +29,7 @@ fn put(scene: &mut Scene, name: &str, mesh: Mesh, procedural: Procedural, color:
     let material = scene.add_material(name);
     let finish = scene.material_mut(material).unwrap();
     (finish.procedural, finish.base_color, finish.roughness) = (procedural, color, 1.0);
-    let id = scene.add_object(name, ObjectData::Mesh(mesh));
+    let id = scene.add_object(name, ObjectData::mesh(mesh));
     scene.object_mut(id).unwrap().material = Some(material);
     id
 }
@@ -476,6 +476,60 @@ fn outlines_fade_with_distance() {
     };
     assert!(beside(1.0) < 0.97, "close by, the land beside a post is darker: {}", beside(1.0));
     assert!((beside(15.0) - 1.0).abs() < 0.005, "six hundred metres away it is not: {}", beside(15.0));
+}
+
+/// The most neighbouring pixels of `rows` differ by, as a share of the brighter one, where all six pixels
+/// around the pair are of `id`: away from its silhouette.
+fn steepest(canvas: &Canvas, id: Id, rows: std::ops::Range<u32>) -> f32 {
+    let mut most = 0f32;
+    for y in rows {
+        for x in 2..189 {
+            if (x - 2..x + 4).all(|x| canvas.object[(y * 192 + x) as usize] == id) {
+                let (left, right) = (at(canvas, x, y), at(canvas, x + 1, y));
+                most = most.max((left - right).abs().max_element() / left.max(right).max_element());
+            }
+        }
+    }
+    most
+}
+
+#[test]
+fn a_smooth_surface_has_no_outline_of_its_own() {
+    // A ball that gives the same light everywhere: a step across it is none of its shading.
+    let ball = |landscape: bool| {
+        let mut scene = self::landscape(Vec3::new(0.0, -3.0, 0.0), AHEAD);
+        scene.render.landscape = landscape;
+        let mut mesh = Primitive::UvSphere { segments: 96, rings: 64, radius: 0.6 }.build().unwrap();
+        mesh.smooth = true;
+        let id = put(&mut scene, "Ball", mesh, Procedural::None, [0.0, 0.0, 0.0, 1.0]);
+        let material = scene.object(id).unwrap().material.unwrap();
+        let finish = scene.material_mut(material).unwrap();
+        (finish.emission, finish.emission_strength) = (Vec3::splat(0.4), 1.0);
+        (picture(&scene, 2, false), id)
+    };
+    let (plain, id) = ball(false);
+    let (seen, other) = ball(true);
+    assert_eq!(id, other);
+    assert!(steepest(&plain, id, 20..88) < 0.02, "without the landscape: {}", steepest(&plain, id, 20..88));
+    // A step of a twelfth stood here, where the ball's own slope was taken for a thing before another.
+    assert!(steepest(&seen, id, 20..88) < 0.02, "with it: {}", steepest(&seen, id, 20..88));
+}
+
+#[test]
+fn a_plain_seen_at_a_slant_keeps_its_light() {
+    // The ground runs away from the camera: no line of it stands before the next.
+    let ground = |tilt: f32| {
+        let mut scene = landscape(Vec3::new(0.0, 0.0, 2.0), Vec3::new(tilt, 0.0, 0.0));
+        let id = put(&mut scene, "Ground", Primitive::Plane { size: 200.0 }.build().unwrap(), Procedural::None, [0.0, 0.0, 0.0, 1.0]);
+        let material = scene.object(id).unwrap().material.unwrap();
+        let finish = scene.material_mut(material).unwrap();
+        (finish.emission, finish.emission_strength) = (Vec3::splat(0.4), 1.0);
+        let canvas = picture(&scene, 1, false);
+        assert_eq!(canvas.object[54 * 192 + 96], id);
+        at(&canvas, 96, 54).y
+    };
+    // Straight down, and 60 degrees up from it.
+    assert!((ground(60.0) / ground(0.0) - 1.0).abs() < 0.03, "{} at a slant, {} from above", ground(60.0), ground(0.0));
 }
 
 #[test]

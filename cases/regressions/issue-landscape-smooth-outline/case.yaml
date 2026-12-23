@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-landscape-smooth-outline
+feature: scene.render.landscape
+intent: >-
+  With the landscape on, a smooth ball against the sky has no steps in its shade and a plain seen at a slant
+  keeps its light: the outline is drawn where one thing ends in front of another, not where a surface slopes
+  away evenly.
+layer: gate
+dimension: fidelity
+source:
+  kind: issue
+  from: a dark ball rendered with landscape detail on
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: landscape, filter: a_smooth_surface_has_no_outline_of_its_own }
+  - cargo-test: { package: kition-scene-raster, test: landscape, filter: a_plain_seen_at_a_slant_keeps_its_light }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 60

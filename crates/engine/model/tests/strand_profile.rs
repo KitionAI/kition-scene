@@ -6,7 +6,7 @@ use serde_json::json;
 
 fn coat(settings: serde_json::Value) -> Result<(Scene, u32), Box<dyn std::error::Error>> {
     let mut scene = Scene::empty();
-    let id = scene.add_object("Patch", ObjectData::Mesh(Primitive::Plane { size: 2. }.build()?));
+    let id = scene.add_object("Patch", ObjectData::mesh(Primitive::Plane { size: 2. }.build()?));
     let mut data = serde_json::to_value(ParticleSystem::new("Coat", Kind::Hair))?;
     data.as_object_mut().ok_or("settings object")?.extend(settings.as_object().ok_or("profile overrides")?.clone());
     scene.object_mut(id)?.particles.push(serde_json::from_value(data)?);

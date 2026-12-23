@@ -63,7 +63,7 @@ impl Tree {
     pub fn scene(&self, mesh: Mesh) -> (Scene, Id) {
         let mut scene = Scene::empty();
         scene.node_groups.push(self.group.clone());
-        let object = scene.add_object("Object", ObjectData::Mesh(mesh));
+        let object = scene.add_object("Object", ObjectData::mesh(mesh));
         (scene, object)
     }
 

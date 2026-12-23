@@ -225,16 +225,34 @@ impl World {
             Shape::Mesh(mesh) => {
                 // Triangle by triangle, in the mesh's frame.
                 let inverse = body_a.rotation.inverse();
-                let local_centre = inverse * (body_b.position - body_a.position);
-                let reach = Vec3::splat(body_b.reach + margin);
-                let near = mesh.near(local_centre - reach, local_centre + reach);
+                let placed = match &body_b.shape {
+                    Shape::Poly(poly) => Some(WorldPoly::new(poly, body_b.position, body_b.rotation)),
+                    _ => None,
+                };
+                // The box the body spans there. A contact with a triangle is a point of the one within the
+                // margin of the other, so no triangle farther than that has one.
+                let (low, high) = match (&placed, &body_b.shape) {
+                    (Some(placed), _) => placed
+                        .vertices
+                        .iter()
+                        .map(|vertex| inverse * (*vertex - body_a.position))
+                        .fold((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)), |(low, high), point| (low.min(point), high.max(point))),
+                    (None, shape) => {
+                        let centre = inverse * (body_b.position - body_a.position);
+                        let (low, high) = shape.bounds();
+                        (centre + low, centre + high)
+                    }
+                };
+                // A little more than the margin: turning into the mesh's frame rounds.
+                let slack = Vec3::splat(margin + 1e-4 * (body_b.reach + (body_b.position - body_a.position).length()));
+                let near = mesh.near(low - slack, high + slack);
                 let mut found: Vec<Contact> = Vec::new();
                 for index in near {
                     let Some([p, q, r]) = mesh.triangles.get(index as usize).copied() else { continue };
                     let Some(triangle) = Poly::triangle(p, q, r) else { continue };
                     let world = WorldPoly::new(&triangle, body_a.position, body_a.rotation);
                     let more = match &body_b.shape {
-                        Shape::Poly(poly) => poly_poly(&world, &WorldPoly::new(poly, body_b.position, body_b.rotation), margin),
+                        Shape::Poly(_) => placed.as_ref().map(|placed| poly_poly(&world, placed, margin)).unwrap_or_default(),
                         Shape::Sphere { radius } => {
                             let corner = |slot: usize| world.vertices.get(slot).copied().unwrap_or(Vec3::ZERO);
                             let surface = crate::collide::closest_on_triangle(body_b.position, corner(0), corner(1), corner(2));

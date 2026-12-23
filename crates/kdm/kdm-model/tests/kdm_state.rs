@@ -65,7 +65,7 @@ fn merge_draft(live: &mut KdmState, blobs: &mut MemoryBlobs, drafted: impl FnOnc
 #[test]
 fn the_starter_scene_round_trips() {
     let mut starter = Scene::starter();
-    starter.add_object("Ball", ObjectData::Mesh(Primitive::UvSphere { segments: 8, rings: 4, radius: 1.0 }.build().unwrap()));
+    starter.add_object("Ball", ObjectData::mesh(Primitive::UvSphere { segments: 8, rings: 4, radius: 1.0 }.build().unwrap()));
     let (kdm_state, blobs) = create(&starter);
     let back = read(&kdm_state, &blobs);
     assert_eq!(back, stored_form(&starter, &starter));
@@ -91,7 +91,7 @@ fn edits_write_only_what_changed_and_read_back() {
     );
     let mut added = 0;
     edit(&mut kdm_state, &mut blobs, |scene| {
-        added = scene.add_object("Ball", ObjectData::Mesh(Primitive::IcoSphere { subdivisions: 2, radius: 1.0 }.build().unwrap()));
+        added = scene.add_object("Ball", ObjectData::mesh(Primitive::IcoSphere { subdivisions: 2, radius: 1.0 }.build().unwrap()));
         let light = scene.object_named("Light").unwrap().id;
         scene.remove_objects(&[light]).unwrap();
     });

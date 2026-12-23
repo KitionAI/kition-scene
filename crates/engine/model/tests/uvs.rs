@@ -148,8 +148,8 @@ fn edits_keep_coordinates_valid_and_untouched_faces_exact() {
 #[test]
 fn modifiers_carry_coordinates() {
     let mut scene = Scene::empty();
-    let id = scene.add_object("Cube", ObjectData::Mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
-    let cutter = scene.add_object("Cutter", ObjectData::Mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
+    let id = scene.add_object("Cube", ObjectData::mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
+    let cutter = scene.add_object("Cutter", ObjectData::mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
     scene.object_mut(cutter).unwrap().location = Vec3::splat(1.0);
     for kind in [
         ModifierKind::Mirror { axes: [true, false, false], merge: true, merge_threshold: 0.001 },

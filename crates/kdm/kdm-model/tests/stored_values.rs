@@ -245,9 +245,9 @@ fn every_feature() -> Scene {
             ]
         }),
     );
-    let sphere = scene.add_object("Sphere", ObjectData::Mesh(Primitive::UvSphere { segments: 16, rings: 8, radius: 1.0 }.build().unwrap()));
-    let sheet = scene.add_object("Sheet", ObjectData::Mesh(Primitive::Grid { x_subdivisions: 4, y_subdivisions: 4, size: 2.0 }.build().unwrap()));
-    let jelly = scene.add_object("Jelly", ObjectData::Mesh(Primitive::IcoSphere { subdivisions: 1, radius: 0.5 }.build().unwrap()));
+    let sphere = scene.add_object("Sphere", ObjectData::mesh(Primitive::UvSphere { segments: 16, rings: 8, radius: 1.0 }.build().unwrap()));
+    let sheet = scene.add_object("Sheet", ObjectData::mesh(Primitive::Grid { x_subdivisions: 4, y_subdivisions: 4, size: 2.0 }.build().unwrap()));
+    let jelly = scene.add_object("Jelly", ObjectData::mesh(Primitive::IcoSphere { subdivisions: 1, radius: 0.5 }.build().unwrap()));
 
     // The cube: parented to the target, hidden, with every modifier, constraint and the rest.
     {

@@ -66,7 +66,7 @@ pub use curve::{BezierPoint, ControlPoint, Curve, CurvePrimitive, HandleType, Sp
 pub use error::{Result, SceneError};
 pub use glam;
 pub use lattice::{Lattice, LatticeInterpolation};
-pub use mesh::{Bounds, Mesh};
+pub use mesh::{Bounds, Mesh, SharedMesh};
 pub use modifiers::{Modifier, ModifierKind};
 pub use node_tree::{GroupSocket, Link, Node, NodeGroup, SocketType};
 pub use primitives::{Fill, Primitive};

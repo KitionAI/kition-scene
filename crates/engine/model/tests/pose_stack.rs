@@ -25,7 +25,7 @@ fn body(shared: bool) -> (Scene, Id, Id) {
     weights[1] = 0.;
     mesh.groups.push(VertexGroup { name: "Mask".into(), weights });
     mesh.shape_keys.push(ShapeKey { name: "Prior".into(), value: 0.6, offsets: vec![Vec3::X * 0.15; count] });
-    let id = scene.add_object("Skin", ObjectData::Mesh(mesh));
+    let id = scene.add_object("Skin", ObjectData::mesh(mesh));
     let object = scene.object_mut(id).unwrap();
     object.location = Vec3::new(0.1, -0.3, 0.5);
     object.rotation.z = 15.;
@@ -145,7 +145,7 @@ fn shape_rotation_fades_the_angle_and_keeps_the_arc_radius() {
         shape_keys: vec![ShapeKey { name: "Turn".into(), value: 1., offsets: vec![Vec3::ZERO; 4] }],
         ..Default::default()
     };
-    let id = s.add_object("Strip", ObjectData::Mesh(mesh));
+    let id = s.add_object("Strip", ObjectData::mesh(mesh));
     let edit = ShapeEdit {
         rotation: Some(180. * Vec3::Z),
         origin: Some(Vec3::ZERO),
@@ -178,7 +178,7 @@ fn shape_smoothing_pins_the_boundary_and_scales_about_the_original_centre() {
         shape_keys: vec![ShapeKey { name: "Peak".into(), value: 0., offsets: vec![Vec3::ZERO, Vec3::Y * 2., Vec3::ZERO, Vec3::ZERO] }],
         ..Default::default()
     };
-    let id = scene.add_object("Strip", ObjectData::Mesh(mesh));
+    let id = scene.add_object("Strip", ObjectData::mesh(mesh));
     let edit = ShapeEdit {
         smoothing: Some(ShapeSmoothing { factor: 0.5, iterations: 2 }),
         scale: Some(Vec3::new(1., 2., 1.)),
@@ -213,7 +213,7 @@ fn shape_smoothing_fades_each_pass_and_interpolates_scale_from_identity() {
         shape_keys: vec![ShapeKey { name: "Tip".into(), value: 1., offsets: vec![Vec3::ZERO; 4] }],
         ..Default::default()
     };
-    let id = scene.add_object("Strip", ObjectData::Mesh(mesh));
+    let id = scene.add_object("Strip", ObjectData::mesh(mesh));
     let edit = ShapeEdit {
         smoothing: Some(ShapeSmoothing { factor: 0.5, iterations: 2 }),
         scale: Some(Vec3::splat(1.5)),

@@ -24,7 +24,7 @@ fn folded(segments: u32, angle: f32, preserve: bool, ease: f32) -> Vec<Vec3> {
     let group =
         |name: &str, lower: bool| VertexGroup { name: name.into(), weights: (0..=16).map(|i| if (i <= 8) == lower { 1. } else { 0. }).collect() };
     let mesh = Mesh { positions, groups: vec![group("Base", true), group("Top", false)], ..Mesh::default() };
-    let target = scene.add_object("Strip", ObjectData::Mesh(mesh.clone()));
+    let target = scene.add_object("Strip", ObjectData::mesh(mesh.clone()));
     armature::deform(&mesh, scene.object(target).unwrap(), &scene, rig, preserve).unwrap().positions
 }
 
@@ -72,7 +72,7 @@ fn twist(preserve: bool) -> Vec<Vec3> {
         groups: vec![VertexGroup { name: "Shaft".into(), weights: vec![1.; 3] }],
         ..Mesh::default()
     };
-    let id = scene.add_object("Tube", ObjectData::Mesh(mesh.clone()));
+    let id = scene.add_object("Tube", ObjectData::mesh(mesh.clone()));
     armature::deform(&mesh, scene.object(id).unwrap(), &scene, rig, preserve).unwrap().positions
 }
 

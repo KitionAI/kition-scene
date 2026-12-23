@@ -340,7 +340,7 @@ pub fn realize(scene: &Scene, view: View, cache: &mut Cache) -> Option<Realized>
             let id = out.next_id;
             out.next_id = out.next_id.saturating_add(1);
             let name = object.particles.get(index).map_or_else(String::new, |system| format!("{} {}", object.name, system.name));
-            let mut made = Object::new(id, name, ObjectData::Mesh(mesh));
+            let mut made = Object::new(id, name, ObjectData::mesh(mesh));
             made.material = material;
             out.objects.push(made);
             owners.insert(id, object.id);
@@ -409,7 +409,7 @@ mod tests {
 
     fn scene_with(kind: Kind) -> (Scene, Id) {
         let mut scene = Scene::empty();
-        let plane = scene.add_object("Plane", ObjectData::Mesh(Primitive::Plane { size: 2.0 }.build().unwrap()));
+        let plane = scene.add_object("Plane", ObjectData::mesh(Primitive::Plane { size: 2.0 }.build().unwrap()));
         scene.object_mut(plane).unwrap().particles.push(ParticleSystem::new("Particles", kind));
         (scene, plane)
     }
@@ -454,7 +454,7 @@ mod tests {
         let falling = field(&scene, plane, &system).colliders.len();
         assert_eq!(falling, 0);
         // A floor under the emitter, with collision physics but not named by the system.
-        let floor = scene.add_object("Floor", ObjectData::Mesh(Primitive::Plane { size: 20.0 }.build().unwrap()));
+        let floor = scene.add_object("Floor", ObjectData::mesh(Primitive::Plane { size: 20.0 }.build().unwrap()));
         scene.object_mut(floor).unwrap().location = Vec3::new(0.0, 0.0, -1.0);
         scene.object_mut(floor).unwrap().physics =
             Some(crate::physics::ObjectPhysics { collision: Some(crate::physics::Collision::default()), ..Default::default() });
@@ -467,7 +467,7 @@ mod tests {
     #[test]
     fn deleting_a_collider_lets_go_and_bad_systems_are_refused() {
         let (mut scene, plane) = scene_with(Kind::Emitter);
-        let floor = scene.add_object("Floor", ObjectData::Mesh(Primitive::Plane { size: 10.0 }.build().unwrap()));
+        let floor = scene.add_object("Floor", ObjectData::mesh(Primitive::Plane { size: 10.0 }.build().unwrap()));
         scene.object_mut(plane).unwrap().particles[0].colliders.push(floor);
         scene.object_mut(plane).unwrap().particles[0].instance_object = Some(floor);
         scene.remove_objects(&[floor]).unwrap();

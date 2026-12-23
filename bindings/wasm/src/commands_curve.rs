@@ -161,8 +161,11 @@ pub(crate) fn text_settings() -> Vec<(&'static str, Value)> {
         ("offsetY", s::quantity("Moves the text up", "m")),
         ("shear", s::number("Slants the letters: x moves by shear × y")),
         ("resolution", s::integer("Points per curved segment of each letter (12)")),
-        ("fontFamily", s::string("The font's name (only the bundled Inter is available)")),
-        ("boxWidth", s::quantity("The text box's width; lines wrap to it (0: no box)", "m")),
+        (
+            "fontFamily",
+            s::string("The font's name (only the bundled Inter is available; Chinese, Japanese and Korean are set in the fonts bundled for them)"),
+        ),
+        ("boxWidth", s::quantity("The text box's width; lines wrap to it, at spaces and between ideographs (0: no box)", "m")),
         ("boxHeight", s::quantity("The text box's height (0: no box)", "m")),
         ("boxX", s::quantity("Where the text box starts across, in the object's own space", "m")),
         ("boxY", s::quantity("Where the text box starts up, in the object's own space", "m")),
@@ -1099,7 +1102,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 // The mesh as it shows: with its modifiers, which it no longer needs.
                 let mesh = object.evaluated_mesh(&scene).unwrap_or_default();
                 let object = doc.scene.object_mut(id).map_err(|error| error.to_string())?;
-                object.data = ObjectData::Mesh(mesh);
+                object.data = ObjectData::mesh(mesh);
                 object.modifiers.clear();
                 converted.push(id);
             }

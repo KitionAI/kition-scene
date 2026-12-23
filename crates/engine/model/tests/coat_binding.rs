@@ -11,7 +11,7 @@ fn deformed_coat(children: Children, show_parents: bool) -> (usize, f32, f32) {
     let offsets = positions.iter().map(|p| move_root(*p) - *p).collect();
     let key = ShapeKey { name: "Fold".into(), offsets, value: 0. };
     let mesh = Mesh { positions, faces: vec![vec![0, 1, 2], vec![3, 4, 5]], shape_keys: vec![key], ..Mesh::default() };
-    let id = scene.add_object("Patches", ObjectData::Mesh(mesh));
+    let id = scene.add_object("Patches", ObjectData::mesh(mesh));
     let mut coat = ParticleSystem::new("Down", Kind::Hair);
     coat.count = 40;
     coat.children = children;

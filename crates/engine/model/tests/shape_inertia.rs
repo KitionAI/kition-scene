@@ -17,7 +17,7 @@ fn motion(interpolation: Interpolation) -> (Scene, Id) {
     weights[0] = 0.0;
     weights[1] = 0.25;
     mesh.groups.push(VertexGroup { name: "Tips".into(), weights });
-    let id = scene.add_object("Fin", ObjectData::Mesh(mesh));
+    let id = scene.add_object("Fin", ObjectData::mesh(mesh));
     let kind = ModifierKind::Inertia { factor: 1.0, frequency: 3.0, damping: 1.0, vertex_group: Some("Tips".into()), invert_vertex_group: false };
     scene.object_mut(id).unwrap().modifiers.push(Modifier::new(kind));
     scene.animation.channels.push(Channel {

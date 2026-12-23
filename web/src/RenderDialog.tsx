@@ -115,7 +115,7 @@ export function RenderDialog({
             const workersPool = new TracePool(split)
             pool.current = workersPool
             const manifest = engineManifest()
-            const kitEngine = { base: manifest.base ?? '', module: manifest.module ?? 'kition_scene_kit', documentClass: manifest.documentClass ?? 'SceneDocument' }
+            const kitEngine = { base: manifest.base ?? '', module: manifest.module ?? 'kition_scene_kit', documentClass: manifest.documentClass ?? 'SceneDocument', fonts: manifest.lazyFonts ?? [] }
             let shown = 0
             // The file holds no current frame (it is the person's view state): the workers trace
             // the frame the editor shows, as the engine's own render does.

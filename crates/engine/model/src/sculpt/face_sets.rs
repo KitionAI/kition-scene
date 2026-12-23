@@ -34,6 +34,11 @@ pub fn hidden(mesh: &Mesh) -> Vec<bool> {
     if mesh.hidden.len() == mesh.faces.len() { mesh.hidden.clone() } else { vec![false; mesh.faces.len()] }
 }
 
+/// How many faces are hidden.
+pub fn hidden_count(mesh: &Mesh) -> usize {
+    if mesh.hidden.len() == mesh.faces.len() { mesh.hidden.iter().filter(|hidden| **hidden).count() } else { 0 }
+}
+
 /// Whether each vertex is hidden: it has faces and every one of them is hidden.
 pub fn hidden_vertices(mesh: &Mesh) -> Vec<bool> {
     let count = mesh.positions.len();
@@ -273,7 +278,10 @@ pub fn color(id: u32) -> Option<[f32; 3]> {
 
 /// The face sets in use, ascending.
 pub fn ids(mesh: &Mesh) -> BTreeSet<u32> {
-    face_sets(mesh).into_iter().filter(|id| *id != 0).collect()
+    if mesh.face_sets.len() != mesh.faces.len() {
+        return BTreeSet::new();
+    }
+    mesh.face_sets.iter().copied().filter(|id| *id != 0).collect()
 }
 
 #[cfg(test)]

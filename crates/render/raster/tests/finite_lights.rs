@@ -11,7 +11,7 @@ fn plate(kind: LightKind, radius: f32, angle: f32, scale: Vec3, height: f32) -> 
     let metal = scene.material_mut(material).unwrap();
     metal.metallic = 1.0;
     metal.roughness = 0.135;
-    let plate = scene.add_object("Plate", ObjectData::Mesh(Primitive::Plane { size: 6.0 }.build().unwrap()));
+    let plate = scene.add_object("Plate", ObjectData::mesh(Primitive::Plane { size: 6.0 }.build().unwrap()));
     scene.object_mut(plate).unwrap().material = Some(material);
     let light = scene.add_object("Strip", ObjectData::Light(Light { radius, power: 10.0, spot_size: 90.0, ..Light::new(kind) }));
     let lamp = scene.object_mut(light).unwrap();
@@ -92,7 +92,7 @@ fn surface_reflectance_matches_the_dielectric_index() {
         let surface = scene.material_mut(material).unwrap();
         surface.base_color = [0., 0., 0., 1.];
         surface.ior = ior;
-        let target = scene.add_object("Sample", ObjectData::Mesh(Primitive::Plane { size: 4. }.build().unwrap()));
+        let target = scene.add_object("Sample", ObjectData::mesh(Primitive::Plane { size: 4. }.build().unwrap()));
         scene.object_mut(target).unwrap().material = Some(material);
         let light = scene.add_object("Source", ObjectData::Light(Light { radius: 0., power: 10., ..Light::new(LightKind::Point) }));
         scene.object_mut(light).unwrap().location = Vec3::Z * 2.;
@@ -122,7 +122,7 @@ fn fibre_sheen_scatter_is_coloured_and_needs_light() {
     data["sheenColor"] = serde_json::json!({"rgbFloat":[0.2,0.1,0.]});
     data["sheenRoughness"] = serde_json::json!(0.8);
     *surface = serde_json::from_value(data).unwrap();
-    let target = scene.add_object("Cloth", ObjectData::Mesh(Primitive::Plane { size: 4. }.build().unwrap()));
+    let target = scene.add_object("Cloth", ObjectData::mesh(Primitive::Plane { size: 4. }.build().unwrap()));
     scene.object_mut(target).unwrap().material = Some(material);
     let camera = scene.add_object("Lens", ObjectData::Camera(Camera::default()));
     scene.object_mut(camera).unwrap().location = Vec3::Z * 3.;
@@ -152,7 +152,7 @@ fn area_sheen_includes_light_away_from_the_optical_axis() {
     surface.base_color = [0., 0., 0., 1.];
     surface.sheen_color = Vec3::new(0.6, 0.3, 0.);
     surface.sheen_roughness = 0.86;
-    let target = scene.add_object("Panel", ObjectData::Mesh(Primitive::Plane { size: 2. }.build().unwrap()));
+    let target = scene.add_object("Panel", ObjectData::mesh(Primitive::Plane { size: 2. }.build().unwrap()));
     scene.object_mut(target).unwrap().material = Some(material);
     let camera = scene.add_object("Camera", ObjectData::Camera(Camera::default()));
     scene.object_mut(camera).unwrap().location = Vec3::Z * 3.;
@@ -201,7 +201,7 @@ fn panel_peak(normals: Option<[u8; 6]>, roughness: f32, width: f32) -> f32 {
         uv.x = (uv.x - 0.5) * 64. + 0.5;
         uv.y = (uv.y - 0.5) * 64. + 0.5;
     }
-    let plate = scene.add_object("Tile", ObjectData::Mesh(mesh));
+    let plate = scene.add_object("Tile", ObjectData::mesh(mesh));
     scene.object_mut(plate).unwrap().material = Some(id);
     let power = 4. * std::f32::consts::PI.powi(2);
     let lamp = scene.add_object("Panel", ObjectData::Light(Light { power, radius: width, ..Light::new(LightKind::Area) }));
@@ -278,7 +278,7 @@ fn hair_shadow_direction_is_independent_of_the_camera() {
     };
     use std::sync::Arc;
     let mut scene = Scene::empty();
-    let id = scene.add_object("Emitter", ObjectData::Mesh(Primitive::Plane { size: 2. }.build().unwrap()));
+    let id = scene.add_object("Emitter", ObjectData::mesh(Primitive::Plane { size: 2. }.build().unwrap()));
     let mut system = ParticleSystem::new("Strand", Kind::Hair);
     system.count = 1;
     system.segments = 2;
@@ -325,7 +325,7 @@ fn side_panel(height: f32, rotation: f32, width: f32) -> f32 {
     let m = scene.material_mut(id).unwrap();
     m.ior = 1.;
     m.base_color = [1.; 4];
-    let target = scene.add_object("Receiver", ObjectData::Mesh(Primitive::Plane { size: 2. }.build().unwrap()));
+    let target = scene.add_object("Receiver", ObjectData::mesh(Primitive::Plane { size: 2. }.build().unwrap()));
     scene.object_mut(target).unwrap().material = Some(id);
     let power = 4. * std::f32::consts::PI.powi(2);
     let source = scene.add_object("Panel", ObjectData::Light(Light { radius: 1., power, ..Light::new(LightKind::Area) }));

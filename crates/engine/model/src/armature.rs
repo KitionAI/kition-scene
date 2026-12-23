@@ -875,7 +875,7 @@ mod tests {
         }
         column.transform(Mat4::from_translation(Vec3::new(0.0, 0.0, 1.0)));
         let count = column.positions.len();
-        let mesh = scene.add_object("Column", ObjectData::Mesh(column));
+        let mesh = scene.add_object("Column", ObjectData::mesh(column));
         let groups = bind(&mut scene, mesh, rig, true).unwrap();
         assert_eq!(groups, vec!["Lower".to_string(), "Upper".to_string()]);
         let object = scene.object_mut(mesh).unwrap();

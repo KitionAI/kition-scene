@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-physics-mesh-candidates
+feature: scene.physics.simulation
+intent: >-
+  A small body on a finely divided mesh is tested against the triangles whose boxes its own box meets, not
+  against every triangle of the grid cells it touches: under ten for a block on a ground of 28,032
+  triangles, where it was hundreds, so a pile on a hillside bakes in a fraction of the time with the same
+  motion.
+layer: gate
+dimension: performance
+source:
+  kind: issue
+  from: a rigid body simulation of blocks on a hillside mesh
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-physics, filter: "shape::tests::a_small_box_on_a_fine_mesh_meets_the_few_triangles_under_it" }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 60

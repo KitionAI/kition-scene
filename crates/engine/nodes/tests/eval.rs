@@ -243,7 +243,7 @@ fn object_info_reads_another_object() {
     let info = tree.add("objectInfo", json!({ "transformSpace": "relative" }));
     tree.output(info, "Geometry");
     let (mut scene, own) = tree.scene(Mesh::default());
-    let other = scene.add_object("Other", kition_scene_model::ObjectData::Mesh(cube()));
+    let other = scene.add_object("Other", kition_scene_model::ObjectData::mesh(cube()));
     scene.object_mut(other).unwrap().location = Vec3::new(5.0, 0.0, 0.0);
     scene.node_groups[0].node_mut(info).unwrap().values.insert("Object".into(), json!(other));
     scene.object_mut(own).unwrap().modifiers.push(common::modifier());
@@ -329,7 +329,7 @@ fn object_info_guide_weights_drive_points_and_realized_instances() {
         let (mut scene, own) = tree.scene(Mesh::default());
         let mut line = kition_scene_nodes::prims::line_points(3, Vec3::ZERO, Vec3::Y);
         line.groups.push(VertexGroup { name: "Width".into(), weights: vec![0.0, 0.5, 1.0] });
-        let guide = scene.add_object("Guide", ObjectData::Mesh(line));
+        let guide = scene.add_object("Guide", ObjectData::mesh(line));
         scene.object_mut(guide).unwrap().location = Vec3::Z;
         scene.node_groups[0].node_mut(info).unwrap().values.insert("Object".into(), json!(guide));
         scene.object_mut(own).unwrap().modifiers.push(common::modifier());

@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-command-cost-scene-size
+feature: scene.agent.command-cost
+intent: >-
+  Renaming, moving and keying one object takes the same work, within three times, beside twenty
+  spheres of 16,000 vertices as beside twenty of 40. Every command walked every edge of every mesh of
+  the scene several times, so in a scene of 300,000 vertices a new name took seconds.
+layer: gate
+dimension: performance
+source:
+  kind: issue
+  from: a scene built by an agent, slower with each mesh
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: command_cost }
+  - cargo-test: { package: kition-scene-model, filter: a_shared_mesh_is_copied_by_its_first_change_and_nothing_known_of_it_stays }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 120

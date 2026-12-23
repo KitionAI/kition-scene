@@ -13,7 +13,7 @@ fn counts(mesh: &Mesh) -> (usize, usize, usize) {
 
 fn evaluated(primitive: Primitive, kind: &str) -> Mesh {
     let mut scene = Scene::empty();
-    let id = scene.add_object("Object", ObjectData::Mesh(primitive.build().unwrap()));
+    let id = scene.add_object("Object", ObjectData::mesh(primitive.build().unwrap()));
     scene.object_mut(id).unwrap().modifiers.push(Modifier::new(ModifierKind::default_of(kind).unwrap()));
     scene.object(id).unwrap().evaluated_mesh(&scene).unwrap()
 }
@@ -36,7 +36,7 @@ fn bevel_defaults_match_the_reference() {
 
 fn two_cubes(operation: Operation) -> (Scene, u32, u32) {
     let mut scene = Scene::empty();
-    let cube = || ObjectData::Mesh(Primitive::Cube { size: 2.0 }.build().unwrap());
+    let cube = || ObjectData::mesh(Primitive::Cube { size: 2.0 }.build().unwrap());
     let a = scene.add_object("A", cube());
     let b = scene.add_object("B", cube());
     scene.object_mut(b).unwrap().location = Vec3::ONE;
@@ -82,7 +82,7 @@ fn bad_operands_leave_the_mesh_alone() {
     let mesh = scene.object(a).unwrap().evaluated_mesh(&scene).unwrap();
     mesh.validate().unwrap();
     // An open operand (a plane) cannot cut.
-    let plane = scene.add_object("Plane", ObjectData::Mesh(Primitive::Plane { size: 2.0 }.build().unwrap()));
+    let plane = scene.add_object("Plane", ObjectData::mesh(Primitive::Plane { size: 2.0 }.build().unwrap()));
     scene.object_mut(a).unwrap().modifiers[0].kind = ModifierKind::Boolean { operation: Operation::Difference, object: Some(plane) };
     assert_eq!(counts(&scene.object(a).unwrap().evaluated_mesh(&scene).unwrap()), cube_counts);
 }
@@ -100,7 +100,7 @@ fn profile() -> Mesh {
 
 fn screwed(angle: f32, screw_offset: f32) -> Mesh {
     let mut scene = Scene::empty();
-    let id = scene.add_object("Profile", ObjectData::Mesh(profile()));
+    let id = scene.add_object("Profile", ObjectData::mesh(profile()));
     scene.object_mut(id).unwrap().modifiers.push(Modifier::new(ModifierKind::Screw { steps: 16, angle, screw_offset, axis: ScrewAxis::Z }));
     scene.object(id).unwrap().evaluated_mesh(&scene).unwrap()
 }
@@ -131,7 +131,7 @@ fn a_lathe_closes_on_the_axis() {
     let mut scene = Scene::empty();
     let id = scene.add_object(
         "Profile",
-        ObjectData::Mesh(Mesh { positions, loose_edges: (0..6).map(|step| [step, step + 1]).collect(), ..Default::default() }),
+        ObjectData::mesh(Mesh { positions, loose_edges: (0..6).map(|step| [step, step + 1]).collect(), ..Default::default() }),
     );
     scene.object_mut(id).unwrap().modifiers.push(Modifier::new(ModifierKind::default_of("screw").unwrap()));
     let mesh = scene.object(id).unwrap().evaluated_mesh(&scene).unwrap();

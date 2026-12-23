@@ -15,7 +15,7 @@ fn dropped() -> Scene {
     for (name, primitive, z, kind) in
         [("Ground", Primitive::Plane { size: 10.0 }, 0.0, BodyKind::Passive), ("Cube", Primitive::Cube { size: 1.0 }, 3.0, BodyKind::Active)]
     {
-        let id = scene.add_object(name, ObjectData::Mesh(primitive.build().unwrap()));
+        let id = scene.add_object(name, ObjectData::mesh(primitive.build().unwrap()));
         let object = scene.object_mut(id).unwrap();
         object.location = Vec3::new(0.0, 0.0, z);
         object.physics = Some(ObjectPhysics { rigid_body: Some(RigidBody { kind, ..RigidBody::default() }), ..ObjectPhysics::default() });

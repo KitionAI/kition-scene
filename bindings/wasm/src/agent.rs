@@ -362,7 +362,7 @@ static KEPT: &[Kept] = &[
     kept(
         "mesh.setGeometry",
         Names::Object,
-        "Replaces the mesh of `id` with `positions` ([x, y, z] in the object's own axes) and `faces` (lists of vertex indexes from 0, counter-clockwise seen from outside), optionally smooth: the form scene_inspect reads as `mesh.positions` and `mesh.faces`.",
+        "Replaces the mesh of `id` with `positions` ([x, y, z] in the object's own axes) and `faces` (lists of vertex indexes from 0, counter-clockwise seen from outside), optionally smooth: the form scene_inspect reads as `mesh.positions` and `mesh.faces`. `faceUvs` gives an image its place: for each face a list of one [u, v] for each corner; without it new faces have no UVs (`mesh.uvs` reads false).",
     ),
     kept(
         "mesh.extrude",
@@ -432,6 +432,11 @@ static KEPT: &[Kept] = &[
         "uv.smartProject",
         Names::Objects,
         "Projects every face of the meshes `ids` into UV islands by their angles (`angleLimit`), `margin` apart.",
+    ),
+    kept(
+        "uv.cubeProject",
+        Names::Objects,
+        "Projects every face of the meshes `ids` into UVs from the side of a box it faces, one repeat of the image every `size` metres: for walls, floors and steps a tiling image covers.",
     ),
     // Modifiers.
     kept(
@@ -788,7 +793,7 @@ fn change(doc: &mut SceneDocument, internal: &str, params: &Value) -> Result<Val
         | "object.addGrid" => {
             let shape = crate::commands::primitive(internal, params)?;
             let mesh = shape.build().map_err(|error| error.to_string())?;
-            crate::commands::add_object(doc, shape.display_name(), ObjectData::Mesh(mesh), params)
+            crate::commands::add_object(doc, shape.display_name(), ObjectData::mesh(mesh), params)
         }
         _ => crate::commands::run_change(doc, internal, params),
     }
@@ -1541,64 +1546,79 @@ fn clean(node: &Value) -> Value {
 /// name by id and nothing they read of the editor; every other command as the editor has it
 /// (Kition's tools do not list them to an agent).
 pub fn describe(doc: &SceneDocument, commands: &mut [KitCommand]) {
+    // The same for every document, and asked for with each command that runs.
+    static FORMS: std::sync::OnceLock<std::collections::HashMap<&'static str, Form>> = std::sync::OnceLock::new();
+    let forms = FORMS.get_or_init(|| {
+        let kept = |command: &KitCommand| kept_of(&command.id).filter(|kept| !kept.id.starts_with("comment."));
+        commands.iter().filter_map(|command| kept(command).map(|kept| (kept.id, form(doc, kept, command.schema.as_ref())))).collect()
+    });
     for command in commands.iter_mut() {
-        let Some(kept) = kept_of(&command.id) else { continue };
-        if kept.id.starts_with("comment.") {
-            continue;
-        }
-        let schema = agent_schema(doc, kept);
-        let mut objects: Vec<&'static str> = Vec::new();
-        let mut types: Vec<(&'static str, &'static [&'static str])> = Vec::new();
-        if let Value::Object(properties) = &schema {
-            // The members naming objects, one level into an object member (a camera's
-            // `dof.focusObject`) too.
-            let nested: Vec<(String, &Value)> = properties
-                .iter()
-                .flat_map(|(key, node)| {
-                    let inner: Vec<(String, &Value)> = node
-                        .get("properties")
-                        .and_then(Value::as_object)
-                        .map(|members| members.iter().map(|(member, inner)| (format!("{key}.{member}"), inner)).collect())
-                        .unwrap_or_default();
-                    std::iter::once((key.clone(), node)).chain(inner)
-                })
-                .collect();
-            for (key, node) in nested {
-                let Some(kinds) = node.get(kition_kit::schema::TYPES_KEYWORD).and_then(Value::as_array) else { continue };
-                let key: &'static str = Box::leak(key.into_boxed_str());
-                let kinds: Vec<&'static str> =
-                    kinds.iter().filter_map(Value::as_str).map(|kind| &*Box::leak(kind.to_owned().into_boxed_str())).collect();
-                // A point or an object: its coordinates are no ids, so it is not an object
-                // parameter; a typed id in it is a string, which Kition's guard reads as an id.
-                if !accepts_point(node) {
-                    objects.push(key);
-                }
-                types.push((key, Box::leak(kinds.into_boxed_slice())));
-            }
-        }
-        // The parameter schema keeps only what a `ParameterSchemaSpec` has; the kinds of ids are
-        // `object_types`, which hosts mark.
-        let declared_path = command.schema.as_ref().and_then(|schema| crate::params::parameters(schema).get("path")).cloned();
-        let mut schema = clean(&schema);
-        if let (Some(path), Some(properties)) = (declared_path, schema.as_object_mut())
-            && properties.contains_key("path")
-        {
-            properties.insert("path".into(), path);
-        }
-        command.schema = Some(schema);
+        let (Some(kept), Some(form)) = (kept_of(&command.id), forms.get(command.id.as_str())) else { continue };
+        command.schema = Some(form.schema.clone());
         command.description = kept.description.to_owned();
         command.targets = None;
         // The agent's form names everything it acts on: it reads no editor state (the editor's
         // forms that fall back to the selection stay in `acts::reads`).
         command.reads = &[];
         command.places = &[];
-        command.objects = Box::leak(objects.into_boxed_slice());
-        command.object_types = Box::leak(types.into_boxed_slice());
+        command.objects = form.objects;
+        command.object_types = form.types;
         command.name_field = None;
         command.name_params = &[];
         command.index = None;
         command.index_numbers = false;
     }
+}
+
+/// How an agent writes a kept command: its parameters, those that name objects, and the kinds of
+/// what each of them names.
+struct Form {
+    schema: Value,
+    objects: &'static [&'static str],
+    types: &'static [(&'static str, &'static [&'static str])],
+}
+
+/// The [`Form`] of `kept`, whose own schema is `own`.
+fn form(doc: &SceneDocument, kept: &Kept, own: Option<&Value>) -> Form {
+    let schema = agent_schema(doc, kept);
+    let mut objects: Vec<&'static str> = Vec::new();
+    let mut types: Vec<(&'static str, &'static [&'static str])> = Vec::new();
+    if let Value::Object(properties) = &schema {
+        // The members naming objects, one level into an object member (a camera's
+        // `dof.focusObject`) too.
+        let nested: Vec<(String, &Value)> = properties
+            .iter()
+            .flat_map(|(key, node)| {
+                let inner: Vec<(String, &Value)> = node
+                    .get("properties")
+                    .and_then(Value::as_object)
+                    .map(|members| members.iter().map(|(member, inner)| (format!("{key}.{member}"), inner)).collect())
+                    .unwrap_or_default();
+                std::iter::once((key.clone(), node)).chain(inner)
+            })
+            .collect();
+        for (key, node) in nested {
+            let Some(kinds) = node.get(kition_kit::schema::TYPES_KEYWORD).and_then(Value::as_array) else { continue };
+            let key: &'static str = Box::leak(key.into_boxed_str());
+            let kinds: Vec<&'static str> = kinds.iter().filter_map(Value::as_str).map(|kind| &*Box::leak(kind.to_owned().into_boxed_str())).collect();
+            // A point or an object: its coordinates are no ids, so it is not an object
+            // parameter; a typed id in it is a string, which Kition's guard reads as an id.
+            if !accepts_point(node) {
+                objects.push(key);
+            }
+            types.push((key, Box::leak(kinds.into_boxed_slice())));
+        }
+    }
+    // The parameter schema keeps only what a `ParameterSchemaSpec` has; the kinds of ids are
+    // `object_types`, which hosts mark.
+    let declared_path = own.and_then(|schema| crate::params::parameters(schema).get("path")).cloned();
+    let mut schema = clean(&schema);
+    if let (Some(path), Some(properties)) = (declared_path, schema.as_object_mut())
+        && properties.contains_key("path")
+    {
+        properties.insert("path".into(), path);
+    }
+    Form { schema, objects: Box::leak(objects.into_boxed_slice()), types: Box::leak(types.into_boxed_slice()) }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1649,6 +1669,8 @@ fn answer_of(doc: &SceneDocument, kept: &Kept, internal: &Value, answer: Value) 
             }
             return Value::Object(out);
         }
+        // Their settings are read in scene_inspect's `physics`.
+        "physics.rigidBody.add" | "physics.rigidBody.remove" => return json!({}),
         "edit.duplicate" | "file.import" => {
             let ids: Vec<Value> = answer
                 .get("objects")

@@ -24,7 +24,7 @@ fn brightness(map: Option<[u8; 3]>, flip_u: bool) -> f32 {
             uv.x = 1.0 - uv.x;
         }
     }
-    let plane = scene.add_object("Plane", ObjectData::Mesh(mesh));
+    let plane = scene.add_object("Plane", ObjectData::mesh(mesh));
     let material = scene.add_material("Bumpy");
     if let Some(rgb) = map {
         let hash = scene.add_image(Image::new("normal.png", png(rgb)).unwrap());
@@ -62,7 +62,7 @@ fn the_map_bends_the_surface_along_u() {
 #[test]
 fn grazing_normal_cannot_flip_a_front_lit_surface() {
     let mut scene = Scene::empty();
-    let plane = scene.add_object("Cloth", ObjectData::Mesh(Primitive::Plane { size: 3. }.build().unwrap()));
+    let plane = scene.add_object("Cloth", ObjectData::mesh(Primitive::Plane { size: 3. }.build().unwrap()));
     let material = scene.add_material("Woven");
     scene.object_mut(plane).unwrap().material = Some(material);
     scene.material_mut(material).unwrap().roughness = 1.;

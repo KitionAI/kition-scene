@@ -44,7 +44,7 @@ fn scene() -> Scene {
     let mut scene = Scene::empty();
     scene.world.color = Vec3::ZERO;
     let floor = scene.add_material("Floor");
-    let floor_object = scene.add_object("Floor", ObjectData::Mesh(Primitive::Plane { size: 40.0 }.build().unwrap()));
+    let floor_object = scene.add_object("Floor", ObjectData::mesh(Primitive::Plane { size: 40.0 }.build().unwrap()));
     scene.object_mut(floor_object).unwrap().material = Some(floor);
     let image = scene.add_image(Image::new("checker.png", checker()).unwrap());
     for (name, cube, alpha, x) in CASTERS {
@@ -60,7 +60,7 @@ fn scene() -> Scene {
             }
         }
         let mesh = if cube { Primitive::Cube { size: 1.0 } } else { Primitive::Plane { size: 1.0 } }.build().unwrap();
-        let id = scene.add_object(name, ObjectData::Mesh(mesh));
+        let id = scene.add_object(name, ObjectData::mesh(mesh));
         let object = scene.object_mut(id).unwrap();
         object.location = Vec3::new(x, -2.0, 2.0);
         object.material = Some(material);

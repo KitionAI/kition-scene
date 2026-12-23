@@ -16,7 +16,7 @@ fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
 /// A plane under a camera looking straight down, its material showing `image`.
 fn textured_plane(image: Vec<u8>) -> Scene {
     let mut scene = Scene::empty();
-    let plane = scene.add_object("Plane", ObjectData::Mesh(Primitive::Plane { size: 2.0 }.build().unwrap()));
+    let plane = scene.add_object("Plane", ObjectData::mesh(Primitive::Plane { size: 2.0 }.build().unwrap()));
     let material = scene.add_material("Checker");
     let hash = scene.add_image(Image::new("checker.png", image).unwrap());
     scene.material_mut(material).unwrap().base_color = [1.0; 4];
@@ -101,7 +101,7 @@ fn layers_in_one_mesh_blend_in_depth_order_across_opaque_texels() {
             sheet.uvs = vec![vec![Vec2::new((slot as f32 + 0.5) / 4., 0.5); 4]];
             mesh.append(&sheet);
         }
-        scene.object_mut(plane).unwrap().data = ObjectData::Mesh(mesh);
+        scene.object_mut(plane).unwrap().data = ObjectData::mesh(mesh);
         let canvas = render_camera_with(&scene, &RenderOptions { shadows: false, ambient_occlusion: false, samples: 1 }).unwrap();
         let sample = canvas.pixel(30, 32).unwrap();
         assert!(sample[0] > 0. && sample[1] > 0. && sample[2] > 0., "all layers visible {sample:?}");

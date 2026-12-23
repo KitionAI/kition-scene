@@ -14,6 +14,7 @@ use kition_headless::{FileIdentity, Headless, KitInfo};
 const VOLATILE: &[&str] = kition_scene_kit::EDITOR_STATE;
 
 fn main() -> std::process::ExitCode {
+    kition_scene::add_shipped_fonts();
     let kit = match KitInfo::from_manifest(include_str!("../../../kit.json"), kition_scene_kit::SANDBOXED, VOLATILE) {
         Ok(kit) => kit,
         Err(error) => {

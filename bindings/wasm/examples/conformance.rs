@@ -127,6 +127,7 @@ fn main() -> Result<(), String> {
                 ("uv.clear", json!({ "objects": "Cube" })),
             ])?,
         ),
+        ("check-missingGlyphs.kscene", scene(&[("object.addText", json!({ "text": "Rocket \u{1F680}", "location": [0, 0, 2], "name": "Label" }))])?),
         ("check-noCamera.kscene", scene(&[("edit.delete", json!({ "objects": "Camera" }))])?),
         ("check-noLight.kscene", scene(&[("edit.delete", json!({ "objects": "Light" }))])?),
         ("check-outOfShot.kscene", scene(&[("object.transform", json!({ "objects": "Cube", "location": [0, 0, 200] }))])?),

@@ -20,7 +20,7 @@ fn wall() -> Scene {
         m.emission = Vec3::ONE;
         m.emission_strength = 1.0;
     }
-    let wall = scene.add_object("Wall", ObjectData::Mesh(Primitive::Plane { size: 20.0 }.build().unwrap()));
+    let wall = scene.add_object("Wall", ObjectData::mesh(Primitive::Plane { size: 20.0 }.build().unwrap()));
     let object = scene.object_mut(wall).unwrap();
     object.location = Vec3::new(0.0, 4.0, 0.0);
     object.rotation = Vec3::new(90.0, 0.0, 0.0);
@@ -71,7 +71,7 @@ fn an_absorbing_volume_lets_through_e_to_the_minus_density_times_length() {
     let group = volume_group(&mut scene, "volumeAbsorption", json!({ "Color": [0.5, 0.2, 0.8, 1.0], "Density": 0.5 }));
     let ink = scene.add_material("Ink");
     scene.material_mut(ink).unwrap().shader = Some(group);
-    let cube = scene.add_object("Ink", ObjectData::Mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
+    let cube = scene.add_object("Ink", ObjectData::mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
     scene.object_mut(cube).unwrap().material = Some(ink);
     scene.validate().unwrap();
     let picture = render(&scene, 4);
@@ -104,7 +104,7 @@ fn a_scattering_volume_glows_with_its_emission_and_scatters_light() {
     let group = volume_group(&mut scene, "principledVolume", json!({ "Density": 0.5, "Emission Strength": 2.0 }));
     let glow = scene.add_material("Glow");
     scene.material_mut(glow).unwrap().shader = Some(group);
-    let cube = scene.add_object("Glow", ObjectData::Mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
+    let cube = scene.add_object("Glow", ObjectData::mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
     scene.object_mut(cube).unwrap().material = Some(glow);
     scene.validate().unwrap();
     let picture = render(&scene, 4);

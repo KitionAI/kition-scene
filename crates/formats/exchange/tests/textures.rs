@@ -32,7 +32,7 @@ fn png_bytes() -> Vec<u8> {
 
 fn textured_cube() -> Scene {
     let mut scene = Scene::empty();
-    let cube = scene.add_object("Cube", ObjectData::Mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
+    let cube = scene.add_object("Cube", ObjectData::mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
     let material = scene.add_material("Painted");
     let hash = scene.add_image(Image::new("paint.png", png_bytes()).unwrap());
     scene.material_mut(material).unwrap().base_color_texture = Some(hash);

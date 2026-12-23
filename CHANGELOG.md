@@ -4,6 +4,20 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Text objects have letters for Chinese, Japanese and Korean, and wrap between ideographs in a text box. A
+  character no font has still shows as `?`, and `scene_check` now says so (`scene.missingGlyphs`).
+- A command no longer takes longer with every mesh in the scene: a new name, a move or a key in a scene of
+  twenty large meshes takes about what it takes beside small ones.
+- An image on a mesh an agent writes: `mesh.setGeometry` takes `faceUvs`, one [u, v] for each corner of each
+  face, and warns when new faces have none; `uv.cubeProject {ids, size}` projects from the sides of a box, the
+  image repeating every `size` metres.
+- A change of texture coordinates alone (a projection, an unwrap, an edited UV) shows at once in pictures
+  and in the viewport; an open scene went on drawing the mesh with the coordinates it had before.
+- Landscape: a smooth round surface no longer has steps in its shade, and ground seen at a slant keeps its
+  light; both were taken for outlines.
+- A rigid body on a finely divided mesh is tested against the few triangles under it, not hundreds: a pile
+  of blocks on a hillside bakes several times faster, with the same motion.
+- The Graph Editor's modifier commands say that values on a rotation curve are in radians.
 - Undo is offered to the person only while they have a step of their own: after an agent's edit alone
   `inspect()` said `canUndo`, and Undo did nothing.
 - `light.studio` answers each light by its typed `id` (`object:<n>`), which the next command takes.

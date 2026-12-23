@@ -33,13 +33,13 @@ fn read(kdm_state: &KdmState, blobs: &MemoryBlobs) -> Scene {
 /// sphere.
 fn with_particles() -> Scene {
     let mut scene = Scene::starter();
-    let floor = scene.add_object("Floor", ObjectData::Mesh(Primitive::Plane { size: 10.0 }.build().unwrap()));
+    let floor = scene.add_object("Floor", ObjectData::mesh(Primitive::Plane { size: 10.0 }.build().unwrap()));
     let cube = scene.object_named("Cube").unwrap().id;
     let mut rain = ParticleSystem::new("Rain", Kind::Emitter);
     rain.colliders.push(floor);
     rain.seed = 7;
     scene.object_mut(cube).unwrap().particles.push(rain);
-    let sphere = scene.add_object("Sphere", ObjectData::Mesh(Primitive::UvSphere { segments: 16, rings: 8, radius: 1.0 }.build().unwrap()));
+    let sphere = scene.add_object("Sphere", ObjectData::mesh(Primitive::UvSphere { segments: 16, rings: 8, radius: 1.0 }.build().unwrap()));
     let mut fur = ParticleSystem::new("Fur", Kind::Hair);
     fur.count = 40;
     fur.hair_length = 0.3;

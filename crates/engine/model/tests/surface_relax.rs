@@ -24,7 +24,7 @@ fn surface_relax_follows_a_keyed_pose_and_protects_the_boundary() {
     offsets[0] = Vec3::new(0.26, 0.0, 0.1);
     mesh.shape_keys.push(ShapeKey { name: "Fold".into(), offsets, value: 1.0 });
     mesh.groups.push(VertexGroup { name: "Pin".into(), weights: vec![1.0, 0.0, 0.0, 0.0, 0.0] });
-    let mut object = Object::new(1, "Fan", ObjectData::Mesh(mesh));
+    let mut object = Object::new(1, "Fan", ObjectData::mesh(mesh));
     let scene = Scene::empty();
     let input = object.evaluated_mesh(&scene).unwrap();
     object.modifiers.push(relax(6, Some("Pin"), true));
@@ -47,7 +47,7 @@ fn surface_relax_respects_irregular_spacing_and_a_moving_local_plane() {
     mesh.positions[2] *= 1.7;
     mesh.positions[3] *= 0.8;
     let scene = Scene::empty();
-    let object = Object::new(1, "Patch", ObjectData::Mesh(mesh.clone()));
+    let object = Object::new(1, "Patch", ObjectData::mesh(mesh.clone()));
     let rotate = Quat::from_rotation_x(0.72) * Quat::from_rotation_y(1.4);
     let transform = |v: Vec3| rotate * (v * 3.0) + Vec3::new(2.0, -1.0, 7.0);
     let mut moved = mesh.clone();
@@ -67,7 +67,7 @@ fn surface_relax_respects_irregular_spacing_and_a_moving_local_plane() {
 fn surface_relax_limits_a_pinched_face_and_skips_invalid_fans() {
     let base = patch();
     let mut posed = base.clone();
-    let object = Object::new(1, "Patch", ObjectData::Mesh(base));
+    let object = Object::new(1, "Patch", ObjectData::mesh(base));
     let scene = Scene::empty();
     let step = relax(100, None, false);
     posed.positions[0] = 0.99 * Vec3::X;
@@ -84,7 +84,7 @@ fn surface_relax_limits_a_pinched_face_and_skips_invalid_fans() {
     assert_eq!(relax(2, Some("Gone"), false).apply(&posed, &object, &scene), posed);
     posed.faces.pop();
     assert_eq!(step.apply(&posed, &object, &scene), posed);
-    let open = Object::new(1, "Open", ObjectData::Mesh(posed.clone()));
+    let open = Object::new(1, "Open", ObjectData::mesh(posed.clone()));
     posed.positions[0] = 0.45 * Vec3::X;
     assert_eq!(step.apply(&posed, &open, &scene), posed);
 }
@@ -95,7 +95,7 @@ fn surface_relax_scales_the_step_by_the_painted_weight() {
     rest.groups.push(VertexGroup { name: "Seam".into(), weights: vec![0.25, 1.0, 1.0, 1.0, 1.0] });
     let mut posed = rest.clone();
     posed.positions[0] = Vec3::X * 0.09;
-    let object = Object::new(1, "Patch", ObjectData::Mesh(rest));
+    let object = Object::new(1, "Patch", ObjectData::mesh(rest));
     let scene = Scene::empty();
     let original = posed.positions[0];
     let full = relax(1, None, false).apply(&posed, &object, &scene).positions[0];

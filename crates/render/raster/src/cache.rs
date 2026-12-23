@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use kition_scene_model::parallel::{self, GRAIN};
-use kition_scene_model::{Bounds, Id, Mesh, Object, Scene};
+use kition_scene_model::{Bounds, Id, Mesh, Object, ObjectData, Scene};
 
 /// A mesh prepared for drawing.
 #[derive(Debug)]
@@ -31,6 +31,8 @@ pub struct Prepared {
     pub closed: bool,
     /// The mesh's box in its own space.
     pub(crate) bounds: Bounds,
+    /// How many edges the mesh has, counted when first asked for.
+    edges: std::sync::OnceLock<usize>,
     /// Disconnected parts used by soft shadows. Shared across position-only edits.
     parts: std::sync::OnceLock<Arc<[parts::Part]>>,
     /// Each triangle's corner tangents (object space) and bitangent signs, made the first time
@@ -39,6 +41,16 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    /// How many edges the mesh has.
+    pub fn edge_count(&self) -> usize {
+        *self.edges.get_or_init(|| self.mesh.edges().len())
+    }
+
+    /// The mesh's size along each axis after `scale`.
+    pub fn size_at(&self, scale: Vec3) -> Vec3 {
+        if self.bounds.is_empty() { Vec3::ZERO } else { (self.bounds.max * scale - self.bounds.min * scale).abs() }
+    }
+
     /// Prepares a mesh.
     pub fn new(mesh: Mesh) -> Self {
         let corner_triangles = mesh.corner_triangles();
@@ -66,6 +78,7 @@ impl Prepared {
             vertex_normals,
             split_normals,
             closed,
+            edges: std::sync::OnceLock::new(),
             parts: std::sync::OnceLock::new(),
             tangents: std::sync::OnceLock::new(),
         }
@@ -97,6 +110,7 @@ impl Prepared {
             triangles: earlier.triangles.clone(),
             triangle_uvs: earlier.triangle_uvs.clone(),
             closed: earlier.closed,
+            edges: earlier.edges.clone(),
             parts: earlier.parts.clone(),
             bounds: mesh.bounds(Mat4::IDENTITY),
             mesh,
@@ -237,11 +251,13 @@ impl MeshCache {
         let key = hash.0;
         if let Some((stored, prepared)) = self.entries.get(&id)
             && *stored == key
+            && prepared.mesh.uvs == mesh.uvs
         {
             return Arc::clone(prepared);
         }
-        let same_faces =
-            self.entries.get(&id).filter(|(_, earlier)| earlier.mesh.positions.len() == mesh.positions.len() && earlier.mesh.faces == mesh.faces);
+        let same_faces = self.entries.get(&id).filter(|(_, earlier)| {
+            earlier.mesh.positions.len() == mesh.positions.len() && earlier.mesh.faces == mesh.faces && earlier.mesh.uvs == mesh.uvs
+        });
         let prepared = Arc::new(match same_faces {
             Some((_, earlier)) => Prepared::moved(earlier, mesh.clone()),
             None => Prepared::new(mesh.clone()),
@@ -323,28 +339,10 @@ impl Fnv {
 fn raw_key(object: &Object) -> u64 {
     let mut hash = Fnv::new();
     hash.word(0x7261_7700);
-    if let Some(mesh) = object.mesh() {
-        hash.word(u32::from(mesh.hair_ribbons));
-        hash.word(u32::from(mesh.smooth));
-        hash.word(u32::try_from(mesh.positions.len()).unwrap_or(u32::MAX));
-        for point in &mesh.positions {
-            for value in point.to_array() {
-                hash.word(value.to_bits());
-            }
-        }
-        hash.word(u32::try_from(mesh.faces.len()).unwrap_or(u32::MAX));
-        for face in &mesh.faces {
-            hash.word(u32::try_from(face.len()).unwrap_or(u32::MAX));
-            for index in face {
-                hash.word(*index);
-            }
-        }
-        for [a, b] in &mesh.loose_edges {
-            hash.word(*a);
-            hash.word(*b);
-        }
+    if let ObjectData::Mesh(mesh) = &object.data {
+        hash.long(mesh.content_key());
     }
-    hash.0
+    hash.finish()
 }
 
 #[cfg(test)]
@@ -368,6 +366,23 @@ mod tests {
         scene.remove_objects(&[cube]).unwrap();
         cache.retain(&scene);
         assert!(cache.is_empty());
+    }
+
+    #[test]
+    fn the_cache_follows_texture_coordinates() {
+        let mut scene = Scene::starter();
+        let cube = scene.object_named("Cube").map(|object| object.id).unwrap();
+        // As objects are drawn, and as edit mode draws the mesh being edited.
+        for raw in [false, true] {
+            let mut cache = MeshCache::new();
+            let first = cache.get(&scene, scene.object(cube).unwrap(), raw).unwrap();
+            for corner in scene.object_mut(cube).unwrap().mesh_mut().unwrap().uvs.iter_mut().flatten() {
+                *corner *= 2.0;
+            }
+            let moved = cache.get(&scene, scene.object(cube).unwrap(), raw).unwrap();
+            assert_ne!(moved.triangle_uvs, first.triangle_uvs, "raw: {raw}");
+            assert_eq!(moved.triangle_uvs, Prepared::new(scene.object(cube).unwrap().mesh().unwrap().clone()).triangle_uvs, "raw: {raw}");
+        }
     }
 }
 
@@ -461,9 +476,9 @@ mod reflection_tests {
         let finish = scene.material_mut(metal).unwrap();
         (finish.metallic, finish.roughness) = (1.0, 0.1);
         let ground =
-            scene.add_object("Ground", ObjectData::Mesh(Primitive::Grid { size: 12.0, x_subdivisions: 20, y_subdivisions: 20 }.build().unwrap()));
+            scene.add_object("Ground", ObjectData::mesh(Primitive::Grid { size: 12.0, x_subdivisions: 20, y_subdivisions: 20 }.build().unwrap()));
         scene.object_mut(ground).unwrap().location.z = -1.1;
-        let ball = scene.add_object("Ball", ObjectData::Mesh(Primitive::Cube { size: 0.6 }.build().unwrap()));
+        let ball = scene.add_object("Ball", ObjectData::mesh(Primitive::Cube { size: 0.6 }.build().unwrap()));
         let options = RenderOptions { samples: 1, shadows: false, ambient_occlusion: false };
         let mut cache = MeshCache::new();
         let mut draw = |scene: &Scene| {

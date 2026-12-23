@@ -23,7 +23,7 @@ fn cube_on_a_floor() -> (Scene, Vec3) {
     let mut scene = Scene::starter();
     let cube = scene.object_named("Cube").unwrap().id;
     scene.object_mut(cube).unwrap().location = Vec3::new(0.0, 0.0, 1.0);
-    let floor = scene.add_object("Floor", ObjectData::Mesh(Primitive::Plane { size: 12.0 }.build().unwrap()));
+    let floor = scene.add_object("Floor", ObjectData::mesh(Primitive::Plane { size: 12.0 }.build().unwrap()));
     let _ = floor;
     let light = scene.object_named("Light").unwrap().id;
     scene.remove_objects(&[light]).unwrap();

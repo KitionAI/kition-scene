@@ -58,8 +58,8 @@ fn cases(kind: &str) -> Vec<Value> {
 fn shrinkwrap_lands_where_the_reference_does() {
     for case in cases("shrinkwrap") {
         let mut scene = Scene::empty();
-        let target = scene.add_object("Target", ObjectData::Mesh(mesh(&case["target"])));
-        let sphere = scene.add_object("Sphere", ObjectData::Mesh(mesh(&case["mesh"])));
+        let target = scene.add_object("Target", ObjectData::mesh(mesh(&case["target"])));
+        let sphere = scene.add_object("Sphere", ObjectData::mesh(mesh(&case["mesh"])));
         let method = match case["method"].as_str().unwrap() {
             "PROJECT" => WrapMethod::Project,
             "NEAREST_VERTEX" => WrapMethod::NearestVertex,
@@ -107,7 +107,7 @@ fn lattices_bend_meshes_as_the_reference_does() {
         let object = scene.object_mut(grid).unwrap();
         object.scale = Vec3::splat(case["scale"].as_f64().unwrap() as f32);
         object.location = vec3(&case["location"]);
-        let cube = scene.add_object("Cube", ObjectData::Mesh(mesh(&case["mesh"])));
+        let cube = scene.add_object("Cube", ObjectData::mesh(mesh(&case["mesh"])));
         scene
             .object_mut(cube)
             .unwrap()
@@ -132,7 +132,7 @@ fn decimation_matches_the_reference() {
             angle_limit: (settings["angle_limit"].as_f64().unwrap_or(0.0) as f32).to_degrees(),
         };
         let mut scene = Scene::empty();
-        let id = scene.add_object("Mesh", ObjectData::Mesh(mesh(&case["mesh"])));
+        let id = scene.add_object("Mesh", ObjectData::mesh(mesh(&case["mesh"])));
         scene.object_mut(id).unwrap().modifiers.push(Modifier::new(kind));
         let out = evaluate(&scene, id);
         out.validate().unwrap();
@@ -197,7 +197,7 @@ fn displace_reads_images_as_the_reference_does() {
             "global" => TextureCoordinates::Global,
             _ => TextureCoordinates::Local,
         };
-        let id = scene.add_object("Plane", ObjectData::Mesh(mesh(&case["mesh"])));
+        let id = scene.add_object("Plane", ObjectData::mesh(mesh(&case["mesh"])));
         let object = scene.object_mut(id).unwrap();
         object.location = vec3(&case["location"]);
         let mut kind = ModifierKind::default_of("displace").unwrap();

@@ -110,3 +110,46 @@ fn an_image_material_without_coordinates_is_reported() {
     run(&mut doc, &fix.command, fix.params.unwrap());
     assert!(doc.check().iter().all(|diagnostic| diagnostic.code != "scene.textureWithoutUvs"));
 }
+
+#[test]
+fn geometry_takes_the_coordinates_of_its_faces() {
+    let mut doc = starter();
+    let uvs = |doc: &SceneDocument| doc.inspect().unwrap()["objects"][0]["mesh"]["uvs"].clone();
+    let layout = |doc: &mut SceneDocument| {
+        run(doc, "mode.set", json!({ "mode": "edit" }));
+        let read = run(doc, "uv.layout", json!({}));
+        run(doc, "mode.set", json!({ "mode": "object" }));
+        read["faces"].as_array().unwrap().iter().map(|face| face["uvs"].clone()).collect::<Vec<_>>()
+    };
+    let positions = json!([[0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0], [1, 1, 1]]);
+    let faces = json!([[0, 1, 4], [3, 2, 1, 0]]);
+    let given = json!([[[0, 0], [1, 0], [0.5, 1]], [[0, 0.25], [1, 0.25], [1, 1], [0, 1]]]);
+    // A list that does not fit the faces is refused, and nothing changes.
+    let before = doc.save_file(None).unwrap();
+    for (wrong, says) in [
+        (json!([[[0, 0], [1, 0], [0.5, 1]]]), "1 faces"),
+        (json!([[[0, 0], [1, 0]], [[0, 0], [1, 0], [1, 1], [0, 1]]]), "face 0 has 2"),
+        (json!([[[0, 0], [1, 0], [0.5, 1]], [[0, 0], [1, 0], [1, 1], [0]]]), "face 1, corner 3"),
+        (json!([[[0, 0], [1, 0], [0.5, "1"]], [[0, 0], [1, 0], [1, 1], [0, 1]]]), "face 0, corner 2"),
+        (json!("cube"), "`faceUvs`"),
+    ] {
+        let params = json!({ "object": "Cube", "positions": positions, "faces": faces, "faceUvs": wrong });
+        let error = doc.execute("mesh.setGeometry", params).expect_err("refused");
+        assert!(error.starts_with("invalid-params") && error.contains(says), "{error}");
+    }
+    assert_eq!(doc.save_file(None).unwrap(), before);
+    // New faces without coordinates: the answer says they are gone.
+    let bare = run(&mut doc, "mesh.setGeometry", json!({ "object": "Cube", "positions": positions, "faces": faces }));
+    assert!(bare["warning"].as_str().is_some_and(|warning| warning.contains("faceUvs")), "{bare}");
+    assert_eq!(uvs(&doc), false);
+    // With them they are the mesh's, corner by corner, and nothing is said.
+    let with = run(&mut doc, "mesh.setGeometry", json!({ "object": "Cube", "positions": positions, "faces": faces, "faceUvs": given }));
+    assert!(with.get("warning").is_none(), "{with}");
+    let read = layout(&mut doc);
+    assert_eq!(json!(read), json!([[[0.0, 0.0], [1.0, 0.0], [0.5, 1.0]], [[0.0, 0.25], [1.0, 0.25], [1.0, 1.0], [0.0, 1.0]]]));
+    // The same faces in new places keep them.
+    let moved = json!([[0, 0, 0], [3, 0, 0], [3, 3, 0], [0, 3, 0], [1, 1, 2]]);
+    let kept = run(&mut doc, "mesh.setGeometry", json!({ "object": "Cube", "positions": moved, "faces": faces }));
+    assert!(kept.get("warning").is_none(), "{kept}");
+    assert_eq!(layout(&mut doc), read);
+}

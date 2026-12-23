@@ -1,10 +1,13 @@
-//! Text objects: a body of text set in a font (Inter, bundled with the engine), made into a mesh:
-//! glyph outlines flattened with `resolution` points
+//! Text objects: a body of text set in Inter, bundled with the engine, and, for characters it does
+//! not have (Chinese, Japanese, Korean), in the first face given with [`add_font`] that does. Made
+//! into a mesh: glyph outlines flattened with `resolution` points
 //! per curved segment (straight segments are not divided), filled, and optionally extruded and
 //! bevelled. A size of 1 maps the font's whole box (its highest
 //! ascender to its lowest descender) to one unit, and lines are `size × line spacing` apart.
 
-use std::sync::OnceLock;
+use std::borrow::Cow;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{OnceLock, RwLock};
 
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
@@ -32,6 +35,115 @@ fn face() -> Option<&'static ttf_parser::Face<'static>> {
         Some(face)
     })
     .as_ref()
+}
+
+/// A face text is set in: `scale` is what its units are multiplied by to be Inter's, so an em is as
+/// large in every face.
+#[derive(Clone, Copy)]
+struct Font {
+    face: &'static ttf_parser::Face<'static>,
+    scale: f32,
+}
+
+/// The faces after Inter, in the order they were given; a face stays for the process.
+static ADDED: RwLock<Vec<Font>> = RwLock::new(Vec::new());
+/// Text laid out since [`take_wanted`] last asked had a character no face has.
+static WANTED: AtomicBool = AtomicBool::new(false);
+
+/// Gives text objects a face for the characters the faces before it lack; answers how many faces
+/// were added: 0 for a file that is no font, or one it has. The engine carries only Inter: a
+/// face for thousands of ideographs is several times the engine's size, so whoever runs it brings
+/// one (the `kition-scene` executable has them built in, the editor loads them when a scene's text
+/// wants them).
+pub fn add_font(bytes: impl Into<Cow<'static, [u8]>>) -> usize {
+    let bytes: Cow<'static, [u8]> = bytes.into();
+    let Some(inter) = face() else { return 0 };
+    let known = |fonts: &[Font]| fonts.iter().any(|font| font.face.raw_face().data == &*bytes);
+    let Ok(mut fonts) = ADDED.write() else { return 0 };
+    if known(&fonts) || ttf_parser::Face::parse(&bytes, 0).is_err() {
+        return 0;
+    }
+    // Kept for the process, as Inter is: a face borrows its file.
+    let bytes: &'static [u8] = match bytes {
+        Cow::Borrowed(bytes) => bytes,
+        Cow::Owned(bytes) => Box::leak(bytes.into_boxed_slice()),
+    };
+    let Ok(face) = ttf_parser::Face::parse(bytes, 0) else { return 0 };
+    let scale = f32::from(inter.units_per_em()) / f32::from(face.units_per_em().max(1));
+    fonts.push(Font { face: Box::leak(Box::new(face)), scale });
+    1
+}
+
+/// Whether text laid out since the last call had a character no face has (it is drawn as `?`);
+/// the call clears it.
+pub fn take_wanted() -> bool {
+    WANTED.swap(false, Ordering::Relaxed)
+}
+
+/// How many faces text is set in: what a text's mesh depends on besides the text.
+pub fn font_count() -> usize {
+    fonts().len()
+}
+
+/// Inter, then the faces given.
+fn fonts() -> Vec<Font> {
+    let mut fonts: Vec<Font> = face().map(|face| Font { face, scale: 1.0 }).into_iter().collect();
+    if let Ok(added) = ADDED.read() {
+        fonts.extend(added.iter().copied());
+    }
+    fonts
+}
+
+/// The first of `fonts` with a glyph for `character`, and the glyph.
+fn glyph_in(fonts: &[Font], character: char) -> Option<(Font, ttf_parser::GlyphId)> {
+    fonts.iter().find_map(|font| Some((*font, font.face.glyph_index(character)?)))
+}
+
+/// Whether a line may wrap between two characters with no space there: beside an ideograph or a
+/// kana, as Chinese and Japanese are set, but not before a closing mark or a small kana, nor after an
+/// opening mark. Korean wraps at its spaces.
+fn wraps_between(before: char, after: char) -> bool {
+    let ideographic = |character: char| {
+        matches!(u32::from(character),
+            0x2E80..=0x2FDF | 0x3000..=0x312F | 0x31A0..=0x31FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF | 0x20000..=0x3FFFF)
+    };
+    let closes = |character: char| {
+        matches!(
+            character,
+            ')' | ']' | '}' | '.' | ',' | '!' | '?' | ':' | ';' | '%' | '\u{2019}' | '\u{201D}' | '\u{2025}' | '\u{2026}'
+            // Ideographic commas, stops and closing brackets, the marks that repeat or lengthen.
+            | '\u{3001}' | '\u{3002}' | '\u{3005}' | '\u{3009}' | '\u{300B}' | '\u{300D}' | '\u{300F}' | '\u{3011}' | '\u{3015}' | '\u{3017}'
+            | '\u{3019}' | '\u{301B}' | '\u{30FB}' | '\u{30FC}'
+            // Small kana.
+            | '\u{3041}' | '\u{3043}' | '\u{3045}' | '\u{3047}' | '\u{3049}' | '\u{3063}' | '\u{3083}' | '\u{3085}' | '\u{3087}' | '\u{308E}'
+            | '\u{30A1}' | '\u{30A3}' | '\u{30A5}' | '\u{30A7}' | '\u{30A9}' | '\u{30C3}' | '\u{30E3}' | '\u{30E5}' | '\u{30E7}' | '\u{30EE}'
+            | '\u{30F5}' | '\u{30F6}'
+            // Full-width marks.
+            | '\u{FF01}' | '\u{FF05}' | '\u{FF09}' | '\u{FF0C}' | '\u{FF0E}' | '\u{FF1A}' | '\u{FF1B}' | '\u{FF1F}' | '\u{FF3D}' | '\u{FF5D}'
+        )
+    };
+    let opens = |character: char| {
+        matches!(
+            character,
+            '(' | '['
+                | '{'
+                | '\u{2018}'
+                | '\u{201C}'
+                | '\u{3008}'
+                | '\u{300A}'
+                | '\u{300C}'
+                | '\u{300E}'
+                | '\u{3010}'
+                | '\u{3014}'
+                | '\u{3016}'
+                | '\u{3018}'
+                | '\u{301A}'
+                | '\u{FF08}'
+                | '\u{FF3B}'
+                | '\u{FF5B}'
+        )
+    };
+    (ideographic(before) || ideographic(after)) && !closes(after) && !opens(before)
 }
 
 /// Horizontal alignment of each line.
@@ -143,12 +255,14 @@ pub struct Text {
     pub shear: f32,
     #[serde(default = "twelve")]
     pub resolution: u32,
-    /// The font's name; only the bundled one is available, and any other name sets in it.
+    /// The font's name; only the bundled one is available, and any other name sets in it. A
+    /// character it lacks is set in the first added face that has it ([`add_font`]).
     #[serde(default = "inter", rename = "fontFamily")]
     pub font: String,
     #[serde(default, skip_serializing_if = "TextVerticalAlign::is_default", rename = "verticalAlign")]
     pub align_y: TextVerticalAlign,
-    /// The text box's width: lines wrap at spaces to fit it (0: no wrapping).
+    /// The text box's width: lines wrap at spaces, and between ideographs, to fit it (0: no
+    /// wrapping).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub box_width: f32,
     /// The text box's height, for vertical alignment and overflow (0: none).
@@ -512,18 +626,38 @@ impl Text {
         Some((scale, f32::from(face.ascender()) * scale, -f32::from(face.descender()) * scale))
     }
 
+    /// The body's characters no face has, each once, in the order they come: they are drawn as `?`.
+    pub fn missing_characters(&self) -> Vec<char> {
+        let fonts = fonts();
+        let mut missing = Vec::new();
+        for character in self.body.chars().filter(|character| *character != '\n') {
+            if !missing.contains(&character) && glyph_in(&fonts, character).is_none() {
+                missing.push(character);
+            }
+        }
+        if !missing.is_empty() {
+            WANTED.store(true, Ordering::Relaxed);
+        }
+        missing
+    }
+
     /// The characters of the body, line by line, wrapped to the text box's width, at `size`.
     fn lines(&self, size: f32) -> Vec<Line> {
-        let Some(face) = face() else { return Vec::new() };
-        let Some((scale, _, _)) = self.metrics(size) else { return Vec::new() };
+        let fonts = fonts();
+        let Some((inter_scale, _, _)) = self.metrics(size) else { return Vec::new() };
         let slot_of = |index: usize, character: char| -> Slot {
-            let glyph = face.glyph_index(character).or_else(|| face.glyph_index('?'));
-            let advance = glyph.and_then(|glyph| face.glyph_hor_advance(glyph)).map_or(0.0, f32::from) * scale;
+            let found = glyph_in(&fonts, character);
+            if found.is_none() {
+                WANTED.store(true, Ordering::Relaxed);
+            }
+            let glyph = found.or_else(|| glyph_in(&fonts, '?'));
+            let scale = inter_scale * glyph.map_or(1.0, |(font, _)| font.scale);
+            let advance = glyph.and_then(|(font, glyph)| font.face.glyph_hor_advance(glyph)).map_or(0.0, f32::from) * scale;
             let spacing = if character == ' ' { self.word_spacing } else { self.character_spacing };
             let mut contours = Vec::new();
-            if let Some(glyph) = glyph {
+            if let Some((font, glyph)) = glyph {
                 let mut flattener = Flattener::new(self.resolution);
-                if face.outline_glyph(glyph, &mut flattener).is_some() {
+                if font.face.outline_glyph(glyph, &mut flattener).is_some() {
                     flattener.finish();
                     contours = flattener.contours.into_iter().map(|contour| contour.into_iter().map(|point| point * scale).collect()).collect();
                 }
@@ -542,7 +676,7 @@ impl Text {
                 continue;
             }
             // Words, greedily: a word that would pass the box's edge starts a new line, and the
-            // space it wrapped at is dropped.
+            // space it wrapped at is dropped. An ideograph is a word with no space beside it.
             let width_of = |slots: &[Slot]| slots.iter().map(|slot| slot.advance).sum::<f32>();
             let mut words: Vec<Vec<Slot>> = vec![Vec::new()];
             let mut spaces: Vec<Option<Slot>> = Vec::new();
@@ -550,8 +684,15 @@ impl Text {
                 if slot.character == ' ' {
                     spaces.push(Some(slot));
                     words.push(Vec::new());
-                } else if let Some(word) = words.last_mut() {
-                    word.push(slot);
+                } else {
+                    let before = words.last().and_then(|word| word.last()).map(|slot| slot.character);
+                    if before.is_some_and(|before| wraps_between(before, slot.character)) {
+                        spaces.push(None);
+                        words.push(Vec::new());
+                    }
+                    if let Some(word) = words.last_mut() {
+                        word.push(slot);
+                    }
                 }
             }
             let mut line: Vec<Slot> = words.first().cloned().unwrap_or_default();
@@ -562,7 +703,10 @@ impl Text {
                     line.extend(space);
                     line.extend(word);
                 } else {
-                    let end = space.as_ref().map_or(paragraph_end, |space| space.index);
+                    // Where there was no space, the caret after the last character is before the
+                    // next line's first.
+                    let last = line.last().map_or(paragraph_end, |slot| slot.index);
+                    let end = space.as_ref().map_or(last, |space| space.index);
                     lines.push(Line { slots: std::mem::take(&mut line), end, baseline: 0.0, wrapped: true });
                     line = word;
                 }
@@ -953,6 +1097,41 @@ mod tests {
     #[test]
     fn the_bundled_font_loads() {
         assert!(face().is_some());
+    }
+
+    #[test]
+    fn a_character_no_face_has_is_told() {
+        let text = Text { body: "Go \u{1F384}, \u{1F384} \u{905}\nA".into(), ..Text::default() };
+        assert_eq!(text.missing_characters(), ['\u{1F384}', '\u{905}']);
+        assert!(Text { body: "\u{C5}ngstr\u{F6}m, \u{3A9} \u{416}".into(), ..Text::default() }.missing_characters().is_empty());
+        assert_eq!(add_font(b"no font".to_vec()), 0);
+        assert_eq!(add_font(INTER), 1, "a face");
+        assert_eq!(add_font(INTER.to_vec()), 0, "once");
+    }
+
+    #[test]
+    fn ideographs_wrap_without_spaces() {
+        // Whatever glyphs there are: the lines, by their characters.
+        let lines = |body: &str, width: f32| -> Vec<String> {
+            let text = Text { body: body.into(), box_width: width, ..Text::default() };
+            text.placed_lines().0.iter().map(|line| line.slots.iter().map(|slot| slot.character).collect()).collect()
+        };
+        let advance = {
+            let one = Text { body: "\u{5C71}".into(), ..Text::default() };
+            one.placed_lines().0.first().map_or(0.0, Line::width)
+        };
+        let four = "\u{5C71}\u{5DDD}\u{6D77}\u{7A7A}";
+        assert_eq!(lines(four, advance * 2.5), ["\u{5C71}\u{5DDD}", "\u{6D77}\u{7A7A}"]);
+        // A stop stays with the character before it, an opening bracket with the one after.
+        assert_eq!(lines("\u{5C71}\u{5DDD}\u{3002}\u{6D77}", advance * 2.5), ["\u{5C71}", "\u{5DDD}\u{3002}", "\u{6D77}"]);
+        assert_eq!(lines("\u{5C71}\u{300C}\u{5DDD}\u{6D77}", advance * 2.5), ["\u{5C71}", "\u{300C}\u{5DDD}", "\u{6D77}"]);
+        // Latin words and Hangul keep together.
+        assert_eq!(lines("word", advance * 0.5), ["word"]);
+        assert_eq!(lines("\u{D55C}\u{AD6D}\u{C5B4}", advance * 1.5), ["\u{D55C}\u{AD6D}\u{C5B4}"]);
+        // The caret before a wrapped character is at the start of its line.
+        let text = Text { body: four.into(), box_width: advance * 2.5, ..Text::default() };
+        assert_eq!(caret_position(&text, 2).x, 0.0);
+        assert!((caret_position(&text, 1).x - advance).abs() < 1e-6);
     }
 
     #[test]

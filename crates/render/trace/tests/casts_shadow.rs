@@ -6,7 +6,7 @@ use kition_scene_model::{Camera, Id, Light, LightKind, ObjectData, Primitive, Sc
 use kition_scene_trace::{TraceOptions, Tracer};
 
 fn block(scene: &mut Scene, name: &str, min: Vec3, max: Vec3) -> Id {
-    let id = scene.add_object(name, ObjectData::Mesh(Primitive::Cube { size: 1.0 }.build().unwrap()));
+    let id = scene.add_object(name, ObjectData::mesh(Primitive::Cube { size: 1.0 }.build().unwrap()));
     let object = scene.object_mut(id).unwrap();
     object.location = (min + max) / 2.0;
     object.scale = max - min;

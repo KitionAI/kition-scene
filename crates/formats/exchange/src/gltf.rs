@@ -1331,7 +1331,7 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
                     mesh.shape_keys.iter().map(|key| key.value).collect(),
                 ));
             }
-            ObjectData::Mesh(mesh)
+            ObjectData::mesh(mesh)
         } else if let Some(camera) = usize_of(node, "camera") {
             ObjectData::Camera(import_camera(document.item("cameras", camera)?))
         } else if let Some(light) =

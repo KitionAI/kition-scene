@@ -17,7 +17,7 @@ fn plate() -> (Scene, Id) {
     scene.object_mut(camera).unwrap().location.z = 5.0;
     scene.camera = Some(camera);
     let material = scene.add_material("Paint");
-    let id = scene.add_object("Plate", ObjectData::Mesh(Primitive::Plane { size: 4.0 }.build().unwrap()));
+    let id = scene.add_object("Plate", ObjectData::mesh(Primitive::Plane { size: 4.0 }.build().unwrap()));
     scene.object_mut(id).unwrap().material = Some(material);
     let (group, first, output) = (scene.take_id(), scene.take_id(), scene.take_id());
     scene.node_groups.push(NodeGroup::shader(group, "Paint", first, output));
@@ -178,7 +178,7 @@ fn a_mirror_shows_the_colours_of_the_graph() {
     let steel = scene.add_material("Steel");
     let finish = scene.material_mut(steel).unwrap();
     (finish.metallic, finish.roughness, finish.base_color) = (1.0, 0.03, [1.0; 4]);
-    let floor = scene.add_object("Floor", ObjectData::Mesh(Primitive::Plane { size: 4.0 }.build().unwrap()));
+    let floor = scene.add_object("Floor", ObjectData::mesh(Primitive::Plane { size: 4.0 }.build().unwrap()));
     scene.object_mut(floor).unwrap().material = Some(steel);
     scene.add_object("Dark", ObjectData::Light(Light { power: 0.0, ..Light::new(LightKind::Point) }));
     let image = draw(&scene);
@@ -226,7 +226,7 @@ fn a_see_through_surface_covers_by_its_alpha_once() {
         set(&mut scene, principled, "IOR", json!(1.0));
         let paint = scene.materials.iter().find(|material| material.name == "Paint").unwrap().id;
         scene.material_mut(paint).unwrap().alpha_mode = kition_scene_model::AlphaMode::Blend;
-        let wall = scene.add_object("Wall", ObjectData::Mesh(Primitive::Plane { size: 4.0 }.build().unwrap()));
+        let wall = scene.add_object("Wall", ObjectData::mesh(Primitive::Plane { size: 4.0 }.build().unwrap()));
         let grey = scene.add_material("Grey");
         scene.material_mut(grey).unwrap().base_color = [0.3, 0.3, 0.3, 1.0];
         let wall = scene.object_mut(wall).unwrap();

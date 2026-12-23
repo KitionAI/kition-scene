@@ -6,7 +6,7 @@ use glam::{Mat3, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, SceneError};
-use crate::mesh::{Bounds, Mesh};
+use crate::mesh::{Bounds, Mesh, SharedMesh};
 use crate::modifiers::Modifier;
 
 /// A stable object, material, or other id within one scene.
@@ -179,7 +179,7 @@ impl Default for Camera {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ObjectData {
-    Mesh(Mesh),
+    Mesh(SharedMesh),
     Light(Light),
     Camera(Camera),
     /// An empty: a transform with nothing in it, drawn as axes of `size`.
@@ -199,6 +199,11 @@ pub enum ObjectData {
 }
 
 impl ObjectData {
+    /// A mesh object's data.
+    pub fn mesh(mesh: impl Into<SharedMesh>) -> Self {
+        Self::Mesh(mesh.into())
+    }
+
     /// The kind's name as commands and inspect report it.
     pub fn kind(&self) -> &'static str {
         match self {
@@ -398,7 +403,7 @@ impl Object {
     /// curve or a text makes.
     pub fn base_mesh(&self, scene: &Scene) -> Option<Mesh> {
         match &self.data {
-            ObjectData::Mesh(mesh) => Some(mesh.clone()),
+            ObjectData::Mesh(mesh) => Some(Mesh::clone(mesh)),
             ObjectData::Curve(curve) => Some(curve.to_mesh_with(self.curve_shapes(scene))),
             ObjectData::Text(text) => {
                 let path = self.follow_path(scene);
@@ -507,21 +512,15 @@ impl Object {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         self.data.kind().hash(&mut hasher);
-        if let Some(mesh) = self.mesh() {
-            mesh.hair_ribbons.hash(&mut hasher);
-            mesh.smooth.hash(&mut hasher);
-            mesh.smooth_angle.map(f32::to_bits).hash(&mut hasher);
-            for point in &mesh.positions {
-                point.to_array().map(f32::to_bits).hash(&mut hasher);
-            }
-            mesh.faces.hash(&mut hasher);
-            mesh.loose_edges.hash(&mut hasher);
-            for point in mesh.multires.iter().flatten() {
-                point.to_array().map(f32::to_bits).hash(&mut hasher);
-            }
+        if let ObjectData::Mesh(mesh) = &self.data {
+            mesh.content_key().hash(&mut hasher);
         }
         if matches!(self.data, ObjectData::Curve(_) | ObjectData::Text(_) | ObjectData::Surface(_)) {
             serde_json::to_string(&self.data).unwrap_or_default().hash(&mut hasher);
+        }
+        // A face given later draws characters the ones before it lacked.
+        if matches!(self.data, ObjectData::Text(_)) {
+            crate::text::font_count().hash(&mut hasher);
         }
         // Bevel, taper, and followed curves: their data and scale.
         for source in self.shape_sources() {
@@ -1285,7 +1284,7 @@ impl Scene {
         let mut scene = Self::empty();
         let cube = crate::primitives::Primitive::Cube { size: 2.0 }.build().unwrap_or_default();
         let material = scene.add_material("Material");
-        let cube = scene.add_object("Cube", ObjectData::Mesh(cube));
+        let cube = scene.add_object("Cube", ObjectData::mesh(cube));
         if let Ok(object) = scene.object_mut(cube) {
             object.material = Some(material);
         }

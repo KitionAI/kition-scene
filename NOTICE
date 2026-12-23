@@ -8,6 +8,11 @@ Third-party material
   Rivergate, Copyright (c) 2026 Rivergate contributors, MIT License.
 - Inter (crates/engine/model/fonts/inter/Inter-Variable.ttf): Copyright 2020 The Inter Project
   Authors, SIL Open Font License 1.1 (text below).
+- Droid Sans Fallback (DroidSansFallbackFull.ttf, built into the kition-scene executable and shipped
+  in the editor's fonts folder): Copyright (c) 2005-2008, The Android Open Source Project, Apache
+  License 2.0 (LICENSE).
+- Nanum Gothic (NanumGothic-Regular.ttf, shipped the same way): Copyright (c) 2010, NHN
+  Corporation (http://www.nhncorp.com), SIL Open Font License 1.1 (text below).
 - Minimal AgX Implementation (https://iolite-engine.com/blog_posts/minimal_agx_implementation; in
   crates/engine/model/src/color.rs): Copyright (c) 2024 Missing Deadlines (Benjamin Wrensch),
   MIT License.
@@ -39,7 +44,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-SIL Open Font License 1.1 (Inter)
+SIL Open Font License 1.1 (Inter, Nanum Gothic)
+
+Copyright (c) 2010, NHN Corporation (http://www.nhncorp.com),
+with Reserved Font Name Nanum, Naver Nanum, NanumGothic, Naver
+NanumGothic, NanumMyeongjo, Naver NanumMyeongjo, NanumBrush, Naver
+NanumBrush, NanumPen, Naver NanumPen.
 
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
 -----------------------------------------------------------

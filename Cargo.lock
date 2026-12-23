@@ -1297,6 +1297,7 @@ dependencies = [
  "kition-scene-trace",
  "kition-scene-usd",
  "png 0.17.16",
+ "rustix",
  "serde",
  "serde_json",
  "zip 3.0.0",

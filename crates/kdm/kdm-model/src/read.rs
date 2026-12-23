@@ -166,7 +166,7 @@ pub fn read_scene(kdm_state: &KdmState, blobs: &dyn BlobSource, meshes: &mut Mes
         let Some(object_key) = key(&field(kdm_state, &id, "key")) else { continue };
         let name = field(kdm_state, &id, "name").as_str().unwrap_or("Object").to_owned();
         let data = match field(kdm_state, &id, "kind").as_str() {
-            Some("mesh") => ObjectData::Mesh(own.remove(&id).unwrap_or_default()),
+            Some("mesh") => ObjectData::mesh(own.remove(&id).unwrap_or_default()),
             kind => {
                 let mut data = field(kdm_state, &id, "data");
                 if let Some(members) = data.as_object_mut() {

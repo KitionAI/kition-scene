@@ -10,7 +10,7 @@ fn finite_extreme_motion_with_self_collision_returns_a_result_without_panicking(
     let mut scene = Scene::empty();
     scene.physics.frame_end = 12;
     scene.physics.gravity = Vec3::ZERO;
-    let id = scene.add_object("Soft", ObjectData::Mesh(Primitive::Plane { size: 1.0 }.build().unwrap()));
+    let id = scene.add_object("Soft", ObjectData::mesh(Primitive::Plane { size: 1.0 }.build().unwrap()));
     scene.object_mut(id).unwrap().physics = Some(ObjectPhysics {
         soft_body: Some(SoftBody {
             goal: false,

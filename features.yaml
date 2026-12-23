@@ -29,7 +29,7 @@ features:
     status: has
     commands: [render.set, material.new, material.set, render.image, file.export]
     paths: [crates/engine/model/src/scene.rs, crates/render/raster/src/landscape.rs, crates/render/raster/src/layers.rs, crates/render/raster/src/local.rs, crates/render/raster/src/lib.rs, crates/kdm/kdm-model/model/schema.json, bindings/wasm/src/commands.rs, bindings/wasm/src/inspect.rs, web/src/SidePanel.tsx, web/src/scene.ts, web/src/strings.ts]
-    cases: [scene.render.landscape/camera, scene.render.landscape/reflections, scene.render.landscape/waterfall-profile, scene.render.landscape/river-glints, scene.render.landscape/water-reflection, scene.render.landscape/sky-clouds-course, scene.render.landscape/falls-mist-foliage, scene.render.landscape/see-through, scene.render.landscape/world-air, regressions/issue-camera-cores]
+    cases: [scene.render.landscape/camera, scene.render.landscape/reflections, scene.render.landscape/waterfall-profile, scene.render.landscape/river-glints, scene.render.landscape/water-reflection, scene.render.landscape/sky-clouds-course, scene.render.landscape/falls-mist-foliage, scene.render.landscape/see-through, scene.render.landscape/world-air, regressions/issue-camera-cores, regressions/issue-landscape-smooth-outline]
     gap: Applies to fast camera pictures and movies. The modelling viewport and path tracer use the underlying materials.
     since: "2026-12-19"
   - id: scene.modifier.relax
@@ -337,6 +337,15 @@ features:
     requirements: [AX13]
     cases: [scene.agent.observe/under-the-light]
     since: "2026-11-17"
+  - id: scene.agent.command-cost
+    title: "A command costs what it changes: the meshes it leaves alone are shared, not copied, compared or counted again"
+    dimension: [ai, performance]
+    priority: P1
+    status: has
+    commands: [object.set, object.rename, object.transform, animation.setKey]
+    paths: [crates/engine/model/src/mesh.rs, crates/engine/model/src/scene.rs, bindings/wasm/src/inspect.rs, bindings/wasm/src/lib.rs, bindings/wasm/tests/command_cost.rs]
+    cases: [regressions/issue-command-cost-scene-size]
+    since: "2026-12-23"
   - id: scene.agent.act
     title: An agent replaces a material (assign, then delete the old one)
     dimension: [ai]
@@ -763,6 +772,16 @@ features:
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     cases: [regressions/issue-1, regressions/issue-2, regressions/issue-early-viewport-input]
     since: "2026-11-17"
+  - id: scene.uv.agent
+    title: "An image on a mesh an agent writes: UVs given for each face's corners, or made by a box projection, by angle or along seams"
+    dimension: [ai]
+    priority: P1
+    status: has
+    commands: [mesh.setGeometry, uv.cubeProject, uv.smartProject, uv.unwrap, mesh.markSeam, mesh.clearSeam, material.setTexture]
+    paths: [kit.json, agent/guide.md, bindings/wasm/src/agent.rs, bindings/wasm/src/commands.rs, bindings/wasm/src/commands_uv.rs, bindings/wasm/src/check.rs, crates/engine/model/src/mesh.rs, crates/render/raster/src/cache.rs, bindings/headless/tests/mesh_images.rs]
+    cases: [scene.uv.agent/coordinates-of-faces, regressions/issue-written-mesh-image, regressions/issue-uv-change-not-drawn]
+    gap: "Cylinder, sphere and planar projections and editing single UVs are the editor's."
+    since: "2026-12-23"
   - id: scene.uv.editing
     title: "UV projections and UV editing"
     dimension: [function]
@@ -838,15 +857,26 @@ features:
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     cases: [regressions/issue-named-object-modes]
     since: "2026-11-17"
+  - id: scene.text.fonts
+    title: "Text objects in Chinese, Japanese and Korean; characters no font has are told"
+    dimension: [function, ai]
+    priority: P1
+    status: has
+    commands: [text.add, text.set, object.addText]
+    paths: [crates/engine/model/src/text.rs, bindings/headless/build.rs, bindings/headless/src/lib.rs, bindings/wasm/src/check.rs, agent/checks.json, web/src/engine.ts, web/scripts/build-engine.sh]
+    cases: [scene.text.fonts/agent-letters, scene.text.fonts/wrap-ideographs, regressions/issue-text-missing-glyphs]
+    gap: "One face per script, regular weight. No emoji and no Arabic, Hebrew, Indic or Thai letters: scene_check names what is missing."
+    since: "2026-12-23"
   - id: scene.physics.simulation
     title: "Rigid bodies, cloth, soft bodies, fields and constraints"
     dimension: [function]
     priority: P1
     status: partial
     commands: [physics.world.set, physics.rigidBody.add, physics.rigidBody.set, physics.rigidBody.remove, physics.cloth.remove, physics.softBody.remove, physics.collision.add, physics.collision.remove, physics.field.new, physics.field.add, physics.field.set, physics.field.remove, physics.constraint.remove]
-    paths: [bindings/wasm/src/commands_physics.rs]
+    paths: [bindings/wasm/src/commands_physics.rs, crates/engine/physics/src/shape.rs, crates/engine/physics/src/rigid.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [regressions/issue-physics-mesh-candidates]
     since: "2026-11-17"
   - id: scene.nodes.loft
     title: "Loft mesh sections with field-driven breaks, end caps and scaling"

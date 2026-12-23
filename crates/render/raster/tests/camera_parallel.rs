@@ -22,12 +22,12 @@ fn balls(subdivisions: u32) -> Scene {
     scene.object_mut(sun).unwrap().rotation = Vec3::new(38.0, 21.0, 0.0);
     let plain = scene.add_material("Plain");
     let spotted = spotted(&mut scene);
-    let floor = scene.add_object("Floor", ObjectData::Mesh(Primitive::Grid { size: 30.0, x_subdivisions: 40, y_subdivisions: 40 }.build().unwrap()));
+    let floor = scene.add_object("Floor", ObjectData::mesh(Primitive::Grid { size: 30.0, x_subdivisions: 40, y_subdivisions: 40 }.build().unwrap()));
     scene.object_mut(floor).unwrap().material = Some(spotted);
     for i in 0..12 {
         let mut mesh = Primitive::IcoSphere { subdivisions, radius: 0.8 }.build().unwrap();
         mesh.smooth = i % 3 != 0;
-        let ball = scene.add_object("Ball", ObjectData::Mesh(mesh));
+        let ball = scene.add_object("Ball", ObjectData::mesh(mesh));
         let object = scene.object_mut(ball).unwrap();
         object.location = Vec3::new((i % 4) as f32 * 1.9 - 2.9, (i / 4) as f32 * 2.1 - 3.0, 0.7);
         object.material = Some(if i % 2 == 0 { spotted } else { plain });
@@ -66,7 +66,7 @@ fn finishes() -> Scene {
         }
     }
     for turn in [35.0, -50.0] {
-        let sheet = scene.add_object("Sheet", ObjectData::Mesh(Primitive::Plane { size: 5.0 }.build().unwrap()));
+        let sheet = scene.add_object("Sheet", ObjectData::mesh(Primitive::Plane { size: 5.0 }.build().unwrap()));
         let object = scene.object_mut(sheet).unwrap();
         (object.location, object.rotation) = (Vec3::new(0.0, -3.5, 1.0), Vec3::new(90.0, 0.0, turn));
         object.material = Some(glass);

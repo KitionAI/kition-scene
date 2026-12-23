@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-written-mesh-image
+feature: scene.uv.agent
+intent: >-
+  An image on a plane given its shape by mesh.setGeometry shows as on the plane mesh.add makes, with
+  the coordinates given as faceUvs or made by uv.cubeProject; with neither, the command's answer and
+  scene_check say it shows as one colour. There was no way to give them, and the answer said nothing.
+layer: gate
+dimension: ai
+source:
+  kind: issue
+  from: an image on a mesh an agent wrote
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene, test: mesh_images }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 60

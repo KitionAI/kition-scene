@@ -57,7 +57,7 @@ fn extrema_can_bake_finitely_and_divergence_discards_every_partial_frame() {
     for soft in [false, true] {
         let mut scene = Scene::empty();
         scene.physics.frame_end = 12;
-        let id = scene.add_object("Mesh", ObjectData::Mesh(Primitive::Plane { size: 1.0 }.build().unwrap()));
+        let id = scene.add_object("Mesh", ObjectData::mesh(Primitive::Plane { size: 1.0 }.build().unwrap()));
         let weights = EffectorWeights { all: -200.0, gravity: -200.0, force: -200.0, wind: -200.0, vortex: -200.0, turbulence: -200.0, drag: -200.0 };
         let physics = if soft {
             ObjectPhysics {

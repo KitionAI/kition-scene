@@ -187,7 +187,9 @@ fn describe(id: &str) -> &'static str {
         "mesh.scale" => {
             "Scales the selected elements by `factor` about `pivot`, in edit mode on the edited mesh's selected elements (`mode.set {mode: \"edit\"}` and `mesh.select` first)."
         }
-        "mesh.setGeometry" => "Replaces the mesh of `object` with `positions` and `faces` (vertex index lists), optionally smooth-shaded.",
+        "mesh.setGeometry" => {
+            "Replaces the mesh of `object` with `positions` and `faces` (vertex index lists), optionally with `faceUvs` (one [u, v] for each corner of each face) and smooth-shaded."
+        }
         "modifier.add" => "Adds a modifier (subdivision, mirror, array, bevel, solidify, boolean, displace, …) with its settings to `object`.",
         "modifier.set" => "Changes the settings of modifier `index` or `name` on `object`.",
         "modifier.remove" => "Removes modifier `index` or `name` from `object`.",
@@ -395,8 +397,12 @@ fn describe(id: &str) -> &'static str {
         "nla.setAction" => "Sets how `object`'s active action blends over the NLA (blend mode, extrapolation, influence).",
         "nla.tweak" => "Starts tweaking the action of NLA strip `strip` so keyframe edits go into it.",
         "nla.tweakExit" => "Stops tweaking the NLA strip's action.",
-        "graph.addModifier" => "Adds an F-curve modifier (cycles, noise, generator, …) to an animated property's curve.",
-        "graph.setModifier" => "Changes an F-curve modifier's settings.",
+        "graph.addModifier" => {
+            "Adds an F-curve modifier (cycles, noise, generator, …) to an animated property's curve. On a rotation curve its values (strength, amplitude, offset, limits) are in radians."
+        }
+        "graph.setModifier" => {
+            "Changes an F-curve modifier's settings. On a rotation curve its values (strength, amplitude, offset, limits) are in radians."
+        }
         "graph.removeModifier" => "Removes an F-curve modifier from a curve.",
         "object.addArmature" => "Adds an armature with one bone at `location` and answers its name and object id.",
         "mode.armature" => "Toggles the armature `object` (the active one without it) between object mode and bone edit mode.",

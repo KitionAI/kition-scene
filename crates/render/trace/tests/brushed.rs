@@ -30,7 +30,7 @@ fn plate(glossy: bool, strength: f32, rotation: f32, tangent: Vec3) -> Scene {
     m.shader = Some(group);
     m.roughness = 0.29;
     m.metallic = 1.0;
-    let plate = s.add_object("Plate", ObjectData::Mesh(Primitive::Plane { size: 6.0 }.build().unwrap()));
+    let plate = s.add_object("Plate", ObjectData::mesh(Primitive::Plane { size: 6.0 }.build().unwrap()));
     s.object_mut(plate).unwrap().material = Some(id);
     let light = s.add_object("Lamp", ObjectData::Light(Light { radius: 0.0, power: 10.0, ..Light::new(LightKind::Point) }));
     s.object_mut(light).unwrap().location = Vec3::Z * 4.0;

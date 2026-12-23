@@ -255,7 +255,7 @@ pub fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Res
                 return Err("not-allowed: nothing is selected".into());
             }
             let name = params::string(params, "name")?.map_or_else(|| original.name.clone(), str::to_string);
-            let new_id = doc.scene.add_object(&name, ObjectData::Mesh(part));
+            let new_id = doc.scene.add_object(&name, ObjectData::mesh(part));
             let object = doc.scene.object_mut(new_id).map_err(|error| error.to_string())?;
             object.location = original.location;
             object.rotation = original.rotation;

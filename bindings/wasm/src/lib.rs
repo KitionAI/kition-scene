@@ -73,6 +73,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use agent::{agent_reads, kept_commands, shared_commands};
+/// Gives text objects a face for the characters Inter lacks (engine contract E9: a web build has
+/// no system fonts), after those given before: the editor's `lazyFonts`, the headless kit's built
+/// in. Answers how many faces were added.
+pub use kition_scene_model::text::add_font;
+/// Whether text laid out since the last call had a character no face has, drawn as `?` (engine
+/// contract E9a: the editor loads its `lazyFonts` then); the call clears it.
+pub use kition_scene_model::text::take_wanted as wants_fonts;
 pub use tools::ToolState;
 
 /// Whether every save of this process is a package ([`saves_packages`]).
@@ -647,7 +654,7 @@ impl SceneDocument {
         for object in &mut self.scene.objects {
             if let kition_scene_model::ObjectData::Mesh(mesh) = &mut object.data
                 && !mesh.multires.is_empty()
-                && kition_scene_model::multires::levels(mesh) == 0
+                && mesh.multires_levels() == 0
             {
                 mesh.multires.clear();
             }
@@ -1456,6 +1463,20 @@ mod web {
     use kition_kit::wasm_bindgen::prelude::*;
 
     use crate::__kition_kit_export::WebDocument;
+
+    /// Gives text objects a font file's face for the characters those before it lack (engine
+    /// contract E9); answers how many faces were added.
+    #[wasm_bindgen(js_name = addFont, wasm_bindgen = kition_kit::wasm_bindgen)]
+    pub fn add_font(bytes: Vec<u8>) -> u32 {
+        u32::try_from(super::add_font(bytes)).unwrap_or(u32::MAX)
+    }
+
+    /// Whether text laid out since this was last asked had a character no face has (engine contract
+    /// E9a): the editor then gives the engine its `lazyFonts`.
+    #[wasm_bindgen(js_name = wantsFonts, wasm_bindgen = kition_kit::wasm_bindgen)]
+    pub fn wants_fonts() -> bool {
+        super::wants_fonts()
+    }
 
     #[wasm_bindgen(js_class = "SceneDocument", wasm_bindgen = kition_kit::wasm_bindgen)]
     impl WebDocument {

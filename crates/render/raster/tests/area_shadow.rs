@@ -6,11 +6,11 @@ use kition_scene_raster::{MeshCache, RenderOptions, render_camera_passes};
 #[test]
 fn penumbra_follows_the_long_axis_even_when_a_cached_lamp_turns() {
     let mut scene = Scene::empty();
-    let floor = scene.add_object("Floor", ObjectData::Mesh(Primitive::Plane { size: 3. }.build().unwrap()));
+    let floor = scene.add_object("Floor", ObjectData::mesh(Primitive::Plane { size: 3. }.build().unwrap()));
     let matte = scene.add_material("Matte");
     scene.material_mut(matte).unwrap().roughness = 1.;
     scene.object_mut(floor).unwrap().material = Some(matte);
-    let card = scene.add_object("Card", ObjectData::Mesh(Primitive::Plane { size: 0.38 }.build().unwrap()));
+    let card = scene.add_object("Card", ObjectData::mesh(Primitive::Plane { size: 0.38 }.build().unwrap()));
     scene.object_mut(card).unwrap().location.z = 0.4;
     let light = scene.add_object("Strip", ObjectData::Light(Light { radius: 1., power: 60., ..Light::new(LightKind::Area) }));
     let lamp = scene.object_mut(light).unwrap();

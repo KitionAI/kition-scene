@@ -97,7 +97,7 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
             _ => Vec::new().into_iter(),
         };
         let (slot, mut data) = match parts.next() {
-            Some((slot, mesh)) => (slot, ObjectData::Mesh(mesh)),
+            Some((slot, mesh)) => (slot, ObjectData::mesh(mesh)),
             None => (0, object_data(&file, &object).map_err(|error| invalid(format!("{name}: {error}")))?),
         };
         let mut material_for = |slot| {
@@ -118,7 +118,7 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
             }
             additional.push(ImportedObject {
                 name: format!("{name} · {}", slot + 1),
-                data: ObjectData::Mesh(part),
+                data: ObjectData::mesh(part),
                 location: Vec3::ZERO,
                 rotation: Vec3::ZERO,
                 scale: Vec3::ONE,
@@ -171,7 +171,7 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
     for object in &imported.objects {
         if let Some(slot) = object.material {
             let mesh = match &object.data {
-                ObjectData::Mesh(mesh) => Some(mesh),
+                ObjectData::Mesh(mesh) => Some(&**mesh),
                 _ => None,
             };
             surfaces.entry(slot).and_modify(|owner| *owner = None).or_insert(mesh);

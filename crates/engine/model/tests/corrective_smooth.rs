@@ -22,7 +22,7 @@ fn cube() -> Mesh {
 #[test]
 fn corrective_detail_rotates_with_the_surface() {
     let rest = cube();
-    let object = Object::new(1, "Hinge", ObjectData::Mesh(rest.clone()));
+    let object = Object::new(1, "Hinge", ObjectData::mesh(rest.clone()));
     let scene = Scene::empty();
     let correction = smooth(None, false);
     assert_eq!(correction.apply(&rest, &object, &scene), rest);
@@ -48,7 +48,7 @@ fn corrective_shape_keys_and_mask_are_evaluated_in_order() {
     weights[1] = 1.0;
     rest.groups.push(VertexGroup { name: "Joint".into(), weights: weights.clone() });
     let scene = Scene::empty();
-    let mut object = Object::new(1, "Joint", ObjectData::Mesh(rest.clone()));
+    let mut object = Object::new(1, "Joint", ObjectData::mesh(rest.clone()));
     let input = object.evaluated_mesh(&scene).unwrap();
     object.modifiers.push(smooth(None, false));
     let full = object.evaluated_mesh(&scene).unwrap();
@@ -72,7 +72,7 @@ fn corrective_shape_keys_and_mask_are_evaluated_in_order() {
 #[test]
 fn corrective_collapses_and_different_connectivity_are_safe() {
     let rest = cube();
-    let object = Object::new(1, "Fold", ObjectData::Mesh(rest.clone()));
+    let object = Object::new(1, "Fold", ObjectData::mesh(rest.clone()));
     let scene = Scene::empty();
     let correction = smooth(None, false);
     let mut mesh = rest.clone();
@@ -93,7 +93,7 @@ fn corrective_collapses_and_different_connectivity_are_safe() {
 fn corrective_options_default_to_the_original_smooth() {
     let kind = ModifierKind::default_of("smooth").unwrap();
     let rest = cube();
-    let obj = Object::new(1, "Cube", ObjectData::Mesh(rest.clone()));
+    let obj = Object::new(1, "Cube", ObjectData::mesh(rest.clone()));
     let result = Modifier::new(kind).apply(&rest, &obj, &Scene::empty());
     // Each cube corner has three neighbours. Averaging with their mean takes it two thirds of the way out from the centre.
     for (p, q) in rest.positions.iter().zip(result.positions) {
@@ -112,7 +112,7 @@ fn corrective_after_skinning_follows_pose_and_painted_weights() {
     let mut weights = vec![0.0; mesh.positions.len()];
     weights[0] = 1.0;
     mesh.groups.push(VertexGroup { name: "Bend".into(), weights });
-    let id = scene.add_object("Skin", ObjectData::Mesh(mesh));
+    let id = scene.add_object("Skin", ObjectData::mesh(mesh));
     let object = scene.object_mut(id).unwrap();
     object.modifiers.push(Modifier::new(ModifierKind::Armature { object: Some(rig), preserve_volume: true, deform: Default::default() }));
     let posed = scene.object(id).unwrap().evaluated_mesh(&scene).unwrap();

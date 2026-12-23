@@ -64,6 +64,10 @@ lockfile.
 
 `pnpm engine` (`web/scripts/build-engine.sh`) builds the engine to WebAssembly into
 `web/public/engine/`; `pnpm dev` serves the editor in the development host (`web/dev.html`).
+It also copies the fonts text objects take Chinese, Japanese and Korean from, and the headless
+executable builds them in (`bindings/headless/build.rs`): both read a
+[kition-fonts](https://github.com/KitionAI/kition-fonts) checkout beside this repository, or the one
+`KITION_FONTS_DIR` names.
 
 The headless executable serves the kit's tools to any MCP client through `kition mcp`, the MCP
 server of the Kition SDK's command line (`npm install -g @kition/cli`):

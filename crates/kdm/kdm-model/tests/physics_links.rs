@@ -32,9 +32,9 @@ fn read(kdm_state: &KdmState, blobs: &MemoryBlobs) -> Scene {
 fn joined() -> Scene {
     let mut scene = Scene::starter();
     let body = || Some(ObjectPhysics { rigid_body: Some(RigidBody::default()), ..ObjectPhysics::default() });
-    let first = scene.add_object("First", ObjectData::Mesh(Primitive::Cube { size: 1.0 }.build().unwrap()));
+    let first = scene.add_object("First", ObjectData::mesh(Primitive::Cube { size: 1.0 }.build().unwrap()));
     scene.object_mut(first).unwrap().physics = body();
-    let second = scene.add_object("Second", ObjectData::Mesh(Primitive::Cube { size: 1.0 }.build().unwrap()));
+    let second = scene.add_object("Second", ObjectData::mesh(Primitive::Cube { size: 1.0 }.build().unwrap()));
     scene.object_mut(second).unwrap().physics = body();
     let hinge = scene.add_object("Hinge", ObjectData::Empty { size: 1.0 });
     let constraint = RigidConstraint { kind: JointKind::Hinge, object1: Some(first), object2: Some(second), ..RigidConstraint::default() };

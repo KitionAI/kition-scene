@@ -1,0 +1,19 @@
+format: 1
+id: scene.text.fonts/agent-letters
+feature: scene.text.fonts
+intent: >-
+  Text objects in Chinese, Japanese and Korean have their letters in what the kition-scene executable draws:
+  two words of one length are two pictures, and scene_check has nothing to say of them.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/headless/tests/text_fonts.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene, test: text_fonts, filter: chinese_japanese_and_korean_have_their_letters }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 60

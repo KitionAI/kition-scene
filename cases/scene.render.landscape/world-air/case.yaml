@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.landscape/world-air
+feature: scene.render.landscape
+intent: >-
+  The volume of the world says how thick a landscape's air is in the fast camera's picture. An empty volume leaves a
+  black wall 1,200 m away black, a thin one pales it less than the landscape's own air and a thick one more, and a
+  volume that follows the scene's time thickens as the seconds pass.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/landscape.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: landscape }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"

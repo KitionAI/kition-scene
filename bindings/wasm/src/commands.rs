@@ -630,7 +630,7 @@ static SPECS: &[Spec] = &[
             ("rotation", s::quantity("Degrees the world image is turned about the up axis", "deg")),
             (
                 "volume",
-                json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A shader group (id or name) whose Volume fills the world in path-traced renders, or null for none" }),
+                json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A shader group (id or name) whose Volume fills the world in path-traced renders and sets how thick the air of a landscape is in fast ones, or null for none" }),
             ),
         ])
     }),

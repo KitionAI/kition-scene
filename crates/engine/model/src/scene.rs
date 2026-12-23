@@ -966,7 +966,8 @@ pub struct World {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rotation: f32,
     /// A shader group (`Tree::Shader`) whose Material Output's Volume fills the space between
-    /// surfaces (mist, haze, light shafts), in path-traced renders.
+    /// surfaces (mist, haze, light shafts), in path-traced renders. The fast camera takes the
+    /// thickness of a landscape's air from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<Id>,
 }

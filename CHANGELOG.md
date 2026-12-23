@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Landscape: the world's volume sets how thick the air is. Without one the air stays as it was; a thin volume
+  clears the distance, a thick one hides it, and one that reads the scene's time changes as the scene plays.
 - A material's shader nodes can read the scene's time: the Scene Time node, with its seconds and its frame,
   is in shader groups too. A pattern can run, pulse or drift without a key on it, in the fast camera and
   the path tracer.

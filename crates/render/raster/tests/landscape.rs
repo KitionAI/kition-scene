@@ -2,9 +2,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use kition_scene_model::glam::Vec3;
+use kition_scene_model::node_tree::{Link, Node, NodeGroup, Tree};
 use kition_scene_model::scene::Procedural;
 use kition_scene_model::{AlphaMode, Camera, Id, Light, LightKind, Mesh, ObjectData, Primitive, Scene};
 use kition_scene_raster::{Canvas, MeshCache, NONE, RenderOptions, render_camera_passes, render_camera_with};
+use serde_json::json;
 
 /// A landscape seen by a camera at `eye`, turned by `rotation`.
 fn landscape(eye: Vec3, rotation: Vec3) -> Scene {
@@ -337,6 +339,59 @@ fn mist_settles_in_low_ground_and_the_air_close_by_is_clear() {
     assert!(air(30.0, 1500.0).z > air(30.0, 500.0).z * 1.3, "distance still pales the land");
     // The surface itself mirrors a little of the sky, as much at 5 m as at 35 m: the air must add no light to that.
     assert!(air(0.0, 35.0).z < air(0.0, 5.0).z + 0.005, "at 35 m {}, at 5 m {}", air(0.0, 35.0), air(0.0, 5.0));
+}
+
+/// Fills the world with a volume that scatters `density` of the light a metre, times the scene's seconds when it `grows`.
+fn fill(scene: &mut Scene, density: f32, grows: bool) {
+    let ids = [(); 5].map(|()| scene.take_id());
+    let node = |id, kind: &str, values: serde_json::Value| Node {
+        id,
+        kind: kind.into(),
+        location: [0.0, 0.0],
+        values: serde_json::from_value(values).unwrap(),
+    };
+    let link = |from, socket: &str, to, end: &str| Link { from, from_socket: socket.into(), to, to_socket: end.into() };
+    let mut nodes =
+        vec![node(ids[1], "materialOutput", json!({})), node(ids[2], "volumeScatter", json!({ "Color": [1.0, 1.0, 1.0, 1.0], "Density": density }))];
+    let mut links = vec![link(ids[2], "Volume", ids[1], "Volume")];
+    if grows {
+        nodes.push(node(ids[3], "sceneTime", json!({})));
+        nodes.push(node(ids[4], "math", json!({ "operation": "multiply", "Value_001": density })));
+        links.push(link(ids[3], "Seconds", ids[4], "Value"));
+        links.push(link(ids[4], "Value", ids[2], "Density"));
+    }
+    let group = NodeGroup { id: ids[0], name: "Air".into(), tree: Tree::Shader, inputs: Vec::new(), outputs: Vec::new(), nodes, links };
+    group.validate(&scene.node_groups).unwrap();
+    scene.node_groups.push(group);
+    scene.world.volume = Some(ids[0]);
+}
+
+#[test]
+fn the_volume_of_the_world_sets_how_thick_the_air_is() {
+    // A black wall 1,200 m ahead, 30 m above the river: all it shows is the air before it.
+    let wall = |volume: Option<(f32, bool)>, frame: f32| {
+        let mut scene = landscape(Vec3::Z * 30.0, AHEAD);
+        let camera = scene.camera.unwrap();
+        if let ObjectData::Camera(camera) = &mut scene.object_mut(camera).unwrap().data {
+            camera.clip_end = 10_000.0;
+        }
+        black(&mut scene, 480.0, Vec3::new(0.0, 1200.0, 30.0));
+        if let Some((density, grows)) = volume {
+            fill(&mut scene, density, grows);
+        }
+        scene.animation.timeline.fps = 24.0;
+        scene.go_to_frame(frame);
+        at(&picture(&scene, 1, false), 96, 54).z
+    };
+    let plain = wall(None, 1.0);
+    let (none, thin, thick) = (wall(Some((0.0, false)), 1.0), wall(Some((0.0003, false)), 1.0), wall(Some((0.003, false)), 1.0));
+    assert!(
+        none < plain * 0.1 && thin > none * 1.5 && thin < plain * 0.55 && thick > plain * 1.05,
+        "{none}, {thin}, {plain} without a volume, {thick}"
+    );
+    // The volume follows the scene's time, as the surfaces do.
+    let (early, late) = (wall(Some((0.0003, true)), 1.0), wall(Some((0.0003, true)), 48.0));
+    assert!(late > early * 1.5, "{early} at the start, {late} after two seconds");
 }
 
 /// The middle of a picture with a sheet 30 m ahead that covers `alpha` of what lies behind it: a wall far away, a tall fall or the sky.

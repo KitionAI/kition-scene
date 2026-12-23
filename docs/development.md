@@ -219,6 +219,11 @@ Switching landscape off retains the material choices. New scenes start with it o
   below Z 0 and thins out within some 50 m of height, so model with the valley floor
   or the water near Z 0. The dark line where one thing stands before another fades
   between 90 and 420 m.
+- The world's volume says how thick that air is: `world.set` with a shader group whose
+  Volume Scatter or Volume Absorption has a density of 0.00115 a metre looks much like the
+  landscape's own air, a third of that is a clear day, and a node that reads the scene's
+  time lets mist come and go. Without a volume the air never hides the land; a dense volume may.
+  Only the density at the world's origin counts.
 - See-through surfaces (alpha mode `blend`) are kept apart until the air is painted.
   Each stands in the air of its own distance, so a sheet of mist can be modelled
   at any strength without a hard edge where it hides more than half.

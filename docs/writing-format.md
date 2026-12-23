@@ -676,7 +676,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `color` object, Background colour: {rgbFloat: [r, g, b], alpha?}, linear, not clamped (a light or an emission may go above 1); alpha 0 to 1, left out when 1
   - `rotation` number, Degrees the world image is turned about the up axis
   - `strength` number, How strongly it (or its image) lights the scene
-  - `volume` string, A shader group whose Volume fills the world in path-traced renders, or null for none: a node group id, "nodeGroup:<n>"
+  - `volume` string, A shader group whose Volume fills the world in path-traced renders and sets how thick the air of a landscape is in fast ones, or null for none: a node group id, "nodeGroup:<n>"
 - `render.set` (writes): Changes the render settings: size, motion blur, ambient occlusion, colour management, lines.
   - `ao` boolean, Ambient occlusion in fast renders: creases and covered places get less of the world's light (on)
   - `aoDistance` number or null, How far around a point surfaces occlude it, in metres (up to 1000); null works it out from the scene's size (6 % of its diagonal, 0.05 to 2 m)

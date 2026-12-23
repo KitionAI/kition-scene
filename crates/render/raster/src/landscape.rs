@@ -3,7 +3,8 @@
 use crate::{Canvas, NONE, Prepared, Projector, view};
 use Procedural::{Arch, Boulder, Cloth, Cloud, Flowers, Foliage, Grass, Lake, Masonry, Mountain, None as Plain, River, Rock, Tiles, Waterfall};
 use glam::{Mat4, Vec2, Vec3, vec3 as v};
-use kition_scene_model::{Bounds, Id, LightKind, Object, ObjectData, Scene, scene::Procedural};
+use kition_scene_model::{Bounds, Id, LightKind, Object, ObjectData, Scene, node_tree::Tree, scene::Procedural};
+use kition_scene_shader::{Pictures, Point, Program, Space};
 use std::{collections::HashMap, sync::Arc};
 
 /// Small, bounded lists of effects which reach beyond their source mesh.
@@ -24,6 +25,23 @@ pub(super) struct Terrain {
     clouds: bool,
     falls: Vec<Bounds>,
     arches: Vec<Bounds>,
+    /// How much light a metre of the world's volume takes, where the world has one.
+    haze: Option<f32>,
+}
+
+/// How much light a metre of the landscape's own air takes, up to 60 m above the ground.
+const AIR: f32 = 0.00115;
+
+/// The world's volume at the origin, at the scene's time: what a metre of it takes from the light.
+fn haze(scene: &Scene) -> Option<f32> {
+    let group = scene.node_group(scene.world.volume?).filter(|group| group.tree == Tree::Shader)?;
+    let program = Program::new(scene, group, &mut Pictures::default());
+    if !program.has_volume() {
+        return None;
+    }
+    let lobes = program.eval_volume(&Point::at(Vec3::ZERO, Vec3::Z), &Space::identity()).volume;
+    let taken = lobes.iter().map(|lobe| (lobe.absorption + lobe.scattering).element_sum() / 3.).sum::<f32>();
+    taken.is_finite().then_some(taken.max(0.))
 }
 
 /// Clouds stand kilometres above the land: no shadow of theirs falls on it.
@@ -41,7 +59,7 @@ impl Terrain {
             .find(|object| !object.hidden && matches!(&object.data, ObjectData::Light(light) if light.kind == LightKind::Sun))
             .and_then(|object| scene.world_matrix(object.id).ok())
             .map_or(v(0.4, -0.5, 0.77), |world| world.transform_vector3(Vec3::Z).normalize_or(Vec3::Z));
-        let mut terrain = Self { time, sun, environment: scene.world.image.is_some(), ..Self::default() };
+        let mut terrain = Self { time, sun, environment: scene.world.image.is_some(), haze: haze(scene), ..Self::default() };
         let materials: HashMap<_, _> = scene.materials.iter().map(|m| (m.id, m)).collect();
         for (object, prepared, world) in meshes {
             let Some(&material) = object.material.and_then(|id| materials.get(&id)) else { continue };
@@ -697,26 +715,33 @@ fn shade(terrain: &Terrain, id: Id, p: Vec3, ray: Vec3, depth: f32, scale: f32, 
     c *= Vec3::ONE - v(0.74, 0.66, 0.48) * (cover * (1. - grazing));
     let from = p.z - ray.z * depth;
     let (low, high) = (p.z.min(from), p.z.max(from));
+    // The world's volume, where it has one, says how thick this air is.
+    let thick = terrain.haze.map_or(1., |haze| haze / AIR);
     let fog = if paint == Mountain {
-        ramp(130., 420., distance) * 0.24 + 0.04 + ramp(76., 4., p.z) * 0.08
+        (ramp(130., 420., distance) * 0.24 + 0.04 + ramp(76., 4., p.z) * 0.08) * thick
     } else {
         // The air thins above 60 m: its density falls by e every 100 m. `above` sums it up to a height.
         let above = |z: f32| if z < 60. { z } else { 160. - 100. * ((60. - z) / 100.).exp() };
         let thin = |z: f32| ((60. - z.max(60.)) / 100.).exp();
         let mean = if high - low < 0.5 { thin(low) } else { (above(high) - above(low)) / (high - low) };
-        1. - (-0.00115 * (distance - 70.).max(0.) * mean).exp()
+        1. - (-AIR * thick * (distance - 70.).max(0.) * mean).exp()
     };
     // Mist settles in low ground: its density falls by e every 24 m of height.
     let settled = {
-        let thick = |z: f32| (-z.max(-70.) / 24.).exp();
-        let mean = if high - low < 0.5 { thick(low) } else { 24. * (thick(low) - thick(high)) / (high - low) };
-        if paint == Mountain { 0. } else { 1. - (-0.0012 * (distance - 40.).max(0.) * mean).exp() }
+        let dense = |z: f32| (-z.max(-70.) / 24.).exp();
+        let mean = if high - low < 0.5 { dense(low) } else { 24. * (dense(low) - dense(high)) / (high - low) };
+        if paint == Mountain { 0. } else { 1. - (-0.0012 * thick * (distance - 40.).max(0.) * mean).exp() }
     };
-    let fog = 1. - (1. - fog.min(0.70)) * (1. - settled.min(0.72));
+    // Its own air never hides the land. A volume may.
+    let fog = if terrain.haze.is_some() {
+        1. - (1. - fog.min(1.)) * (1. - settled)
+    } else {
+        (1. - (1. - fog.min(0.70)) * (1. - settled.min(0.72))).min(0.80)
+    };
     // Nearby air is a deep blue-green. It pales towards the horizon and with distance.
     let air = v(0.050, 0.200, 0.540).lerp(v(0.20, 0.42, 0.74), ramp(0.10, -0.16, ray.z));
     let air = v(0.036, 0.165, 0.300).lerp(air, ramp(550., 1900., distance));
-    c.lerp(air, fog.min(0.80))
+    c.lerp(air, fog)
 }
 
 // Reproject the same world point at both ends of the shutter. The picture

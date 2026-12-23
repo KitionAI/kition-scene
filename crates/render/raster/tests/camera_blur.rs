@@ -91,10 +91,15 @@ fn a_moving_camera_blurs_along_its_way_and_keeps_the_colours() {
 fn a_still_camera_draws_the_same_picture() {
     let (sharp, blurred) = pictures(wall());
     assert_eq!(sharp.color, blurred.color);
-    // The fast camera blurs its own move; what else moves is the path tracer's to blur.
+    // Before a still camera only what an object passes is blurred: the rest is the same picture.
     let mut scene = wall();
     let square = scene.object_named("Square").unwrap().id;
     slide(&mut scene, square);
     let (sharp, blurred) = pictures(scene);
-    assert_eq!(sharp.color, blurred.color);
+    let differs = |x: u32, y: u32| sharp.pixel(x, y).unwrap() != blurred.pixel(x, y).unwrap();
+    // The square is 22 pixels wide, and goes 83 while the shutter is open.
+    let passed = WIDTH / 2 - 56..WIDTH / 2 + 56;
+    let changed = (0..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| (x, y))).filter(|(x, y)| differs(*x, *y)).collect::<Vec<_>>();
+    assert!(changed.len() > 1_500, "{}", changed.len());
+    assert!(changed.iter().all(|(x, y)| passed.contains(x) && (18..42).contains(y)), "{changed:?}");
 }

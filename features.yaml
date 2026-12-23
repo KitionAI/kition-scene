@@ -234,14 +234,14 @@ features:
     cases: [scene.render.fast-dof/aperture, regressions/issue-fast-camera-focus]
     since: "2026-12-13"
   - id: scene.render.camera-blur
-    title: Motion blur of a moving camera in fast camera renders
+    title: Motion blur of a moving camera and of moving objects in fast camera renders
     dimension: [function, fidelity]
     priority: P1
     status: has
     commands: [render.set, camera.move, render.image, file.export]
-    paths: [crates/render/raster/src/landscape.rs, crates/render/raster/src/lib.rs, bindings/wasm/src/param_types.json, web/src/SidePanel.tsx]
-    cases: [regressions/issue-camera-blur-without-landscape]
-    gap: "The camera's own move only: moving objects blur in path-traced renders. The blur reaches 0.7% of the picture's width to each side."
+    paths: [crates/render/raster/src/motion.rs, crates/render/raster/src/landscape.rs, crates/render/raster/src/lib.rs, bindings/wasm/src/param_types.json, web/src/SidePanel.tsx]
+    cases: [scene.render.camera-blur/moving-objects, scene.render.camera-blur/moving-camera, regressions/issue-camera-blur-without-landscape]
+    gap: "What the camera's own move blurs reaches 0.7% of the picture's width to each side. The shadow, reflection and light of a moving object stay sharp, and so does what shows through mostly clear glass; what an object uncovers, and what is hidden of an object as it comes out, look as they do beside it. A pixel on the edge of a still or see-through object keeps its share of a moving one. A turn is followed through three moments: more than half a turn in one shutter needs a path-traced render."
     since: "2026-12-23"
   - id: scene.render.color-management
     title: Colour management of renders (view transform, look, exposure)

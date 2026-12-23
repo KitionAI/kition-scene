@@ -1,6 +1,6 @@
 //! Animated, image-free detail in a fast camera render. All positions come
 //! from the camera and the evaluated mesh, independently of object names.
-use crate::{Canvas, NONE, Prepared, Projector, view};
+use crate::{Canvas, NONE, Prepared, Projector};
 use Procedural::{Arch, Boulder, Cloth, Cloud, Flowers, Foliage, Grass, Lake, Masonry, Mountain, None as Plain, River, Rock, Tiles, Waterfall};
 use glam::{Mat4, Vec2, Vec3, vec3 as v};
 use kition_scene_model::{Bounds, Id, LightKind, Object, ObjectData, Scene, node_tree::Tree, parallel, scene::Procedural};
@@ -744,21 +744,8 @@ fn shade(terrain: &Terrain, id: Id, p: Vec3, ray: Vec3, depth: f32, scale: f32, 
     c.lerp(air, fog)
 }
 
-/// The camera's views at both ends of the shutter, where motion blur is on and the camera moves
-/// between them: [`blur`] reprojects the same world point through both. The picture is independent
-/// of playback order, and the camera in the document never moves.
-pub(super) fn shutter(scene: &Scene, width: u32, height: u32) -> Option<(Mat4, Mat4)> {
-    let camera = scene.camera?;
-    let timeline = scene.animation.timeline;
-    let (start, end) = scene.render.motion_blur.interval(timeline.frame as f32)?;
-    let mut sample = scene.clone();
-    let mut at = |frame: f32| {
-        sample.go_to_frame(frame);
-        Some(view::camera_view(&sample, camera)?.fit(width, height, width, height).view_projection())
-    };
-    let pair = (at(start)?, at(end)?);
-    (pair.0 != pair.1).then_some(pair)
-}
+/// How far the camera's own motion blur reaches to each side, as a share of the picture's width.
+pub(super) const CAMERA_REACH: f32 = 0.007;
 
 // Depth is in camera space. Compare ratios so a uniformly scaled scene
 // keeps the same edge. Only sky samples may contribute to another sky pixel.
@@ -792,7 +779,7 @@ fn smear(
     if !delta.is_finite() || delta.length_squared() < 0.25 {
         return base;
     }
-    let span = delta.clamp_length_max(0.007 * projection.width as f32);
+    let span = delta.clamp_length_max(CAMERA_REACH * projection.width as f32);
     let taps = (span.abs().max_element().ceil() as u32).clamp(1, 9);
     let mut sum = base;
     let mut weight = 1.;
@@ -839,7 +826,7 @@ impl Sight {
     }
 
     /// Where the ray through a place of the picture starts, and its way.
-    fn ray(&self, x: f32, y: f32) -> (Vec3, Vec3) {
+    pub(super) fn ray(&self, x: f32, y: f32) -> (Vec3, Vec3) {
         let offset = self.across * (x - self.half.x) + self.up * (self.half.y - y);
         if self.perspective { (self.eye, self.forward + offset) } else { (self.eye + offset, self.forward) }
     }
@@ -933,8 +920,11 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, veil: Option<&Canvas>, 
 }
 
 /// Blurs a picture of the fast camera, in linear light, along the way the camera takes while the
-/// shutter is open (`pair`, from [`shutter`]). Every picture gets it, with the landscape or without.
-pub(super) fn blur(canvas: &mut Canvas, view: &Projector, pair: (Mat4, Mat4)) {
+/// shutter is open (`pair`: its picture as it opens and as it closes, [`crate::motion::Shutter`]),
+/// which takes the same world point through both. Every picture gets it, with the landscape or
+/// without. `still` is the depth of what stands still, NaN where something moves of itself; without
+/// it all does.
+pub(super) fn blur(canvas: &mut Canvas, view: &Projector, pair: (Mat4, Mat4), still: Option<&[f32]>) {
     let (width, height) = (canvas.width, canvas.height);
     if width == 0 || height == 0 {
         return;
@@ -942,9 +932,9 @@ pub(super) fn blur(canvas: &mut Canvas, view: &Projector, pair: (Mat4, Mat4)) {
     let Sight { eye, forward, across, up, .. } = Sight::new(view, width, height);
     let w = width as usize;
     let read = canvas.color.clone();
-    let depths = &canvas.depth;
+    let depths = still.unwrap_or(&canvas.depth);
     let smudge = |x: usize, y: usize, pixel: &mut [f32; 4]| {
-        let Some(&depth) = depths.get(y * w + x) else { return };
+        let Some(&depth) = depths.get(y * w + x).filter(|depth| !depth.is_nan()) else { return };
         let offset = across * (x as f32 + 0.5 - 0.5 * width as f32) + up * (0.5 * height as f32 - 0.5 - y as f32);
         let distance = depth.min(1000.);
         let point = eye + forward * distance + offset * if view.perspective { distance } else { 1. };

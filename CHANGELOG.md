@@ -26,6 +26,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   light; both were taken for outlines.
 - Motion blur of a moving camera shows in fast renders without the landscape too, with the picture's colours
   as they are. It was left out unless the landscape was on, and nothing said so.
+- Motion blur spreads moving objects in fast renders too, over the way they slide, turn or change shape while
+  the shutter is open, as path-traced renders do. An object the camera goes along with stays sharp.
 - A rigid body on a finely divided mesh is tested against the few triangles under it, not hundreds: a pile
   of blocks on a hillside bakes several times faster, with the same motion.
 - The Graph Editor's modifier commands say that values on a rotation curve are in radians.

@@ -1,0 +1,30 @@
+format: 1
+id: scene.render.camera-blur/moving-objects
+feature: scene.render.camera-blur
+intent: >-
+  With motion blur on, a fast render spreads an object that slides, turns or changes its shape over the way
+  it goes while the shutter is open. The picture is compared with what the shutter sees, the average of
+  many sharp pictures of the moments it is open for: over a plain and a striped wall, for a shutter centred
+  on the frame, starting and ending at it, for two objects that cross and for a see-through one. What stands
+  in front of the way keeps every pixel, and with nothing moving the picture is the sharp one, bit for bit.
+layer: gate
+dimension: fidelity
+source:
+  kind: generated
+  from: glowing squares before a wall, keyed over three frames
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: object_blur, filter: a_sliding_object_is_spread_over_its_way }
+  - cargo-test: { package: kition-scene-raster, test: object_blur, filter: what_it_uncovers_is_like_what_is_beside_it }
+  - cargo-test: { package: kition-scene-raster, test: object_blur, filter: a_turning_object_is_spread_along_its_turn }
+  - cargo-test: { package: kition-scene-raster, test: object_blur, filter: an_object_that_changes_its_shape_is_spread_as_its_surface_goes }
+  - cargo-test: { package: kition-scene-raster, test: object_blur, filter: objects_that_cross_are_each_spread_their_own_way }
+  - cargo-test: { package: kition-scene-raster, test: object_blur, filter: a_see_through_object_is_spread_too }
+  - cargo-test: { package: kition-scene-raster, test: object_blur, filter: what_stands_in_front_stays_sharp }
+  - cargo-test: { package: kition-scene-raster, test: object_blur, filter: an_object_leaves_no_outline_where_it_was }
+  - cargo-test: { package: kition-scene-raster, test: object_blur, filter: the_picture_stays_when_nothing_moves }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 120

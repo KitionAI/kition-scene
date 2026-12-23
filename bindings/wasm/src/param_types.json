@@ -4,7 +4,7 @@
     "height": {"type": "integer", "description": "Pixels", "unit": "px"},
     "landscape": {"type": "boolean", "description": "Use the procedural sky, atmosphere and material detail in fast camera renders"},
     "filterScale": {"type": "number", "description": "Filter radius as a multiple of the output sample spacing, 0 to 4. Zero uses the box average", "unit": "ratio"},
-    "motionBlur": {"type": "boolean", "description": "Blur what the camera's own move passes in fast renders, and moving objects too in path-traced ones"},
+    "motionBlur": {"type": "boolean", "description": "Blur what moves while the shutter is open, the camera or an object, in fast and in path-traced renders"},
     "shutter": {"type": "number", "description": "How long the shutter is open, in frames (0.5)", "unit": "frame"},
     "shutterPosition": {"type": "string", "description": "Where the shutter opens around the frame (center)", "enum": ["center", "start", "end"]},
     "view": {"type": "string", "description": "Colour management's view transform (standard): standard clips at white, agx and khronosPbrNeutral roll highlights off"},

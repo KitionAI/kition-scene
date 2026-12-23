@@ -17,6 +17,7 @@ mod landscape;
 mod layers;
 mod local;
 mod meshes;
+mod motion;
 mod nodes;
 pub mod peers;
 pub mod shadow;
@@ -761,7 +762,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     let display = (!hdr).then_some(&scene.render.color_management);
     let lens = dof::Lens::new(scene, &view);
     let size = scene.render.filter_scale;
-    let shutter = landscape::shutter(scene, width, height);
+    let shutter = motion::Shutter::open(scene, &meshes, |index| surfaces.get(index).is_some_and(Surface::see_through), width, height);
     if !scene.render.landscape && lens.is_none() && shutter.is_none() && size <= 0.0 {
         return Ok(downsample(canvas, samples, display, 0.));
     }
@@ -770,8 +771,8 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
         let veil = veil.map(|canvas| downsample(canvas, samples, None, size));
         landscape::finish(scene, &mut image, veil.as_ref(), &view.fit(width, height, width, height), terrain);
     }
-    if let Some(pair) = shutter {
-        landscape::blur(&mut image, &view.fit(width, height, width, height), pair);
+    if let Some(shutter) = shutter {
+        shutter.blur(&mut image, &view.fit(width, height, width, height));
     }
     if let Some(lens) = lens {
         lens.apply(&mut image);

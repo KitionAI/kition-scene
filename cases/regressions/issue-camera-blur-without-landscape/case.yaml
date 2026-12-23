@@ -4,7 +4,7 @@ feature: scene.render.camera-blur
 intent: >-
   With motion blur on and the landscape off, a fast render of a moving camera blurs along the camera's way.
   Where nothing else stands beside a pixel its colour stays, and with a still camera the picture is the one
-  drawn without motion blur, bit for bit. The blur was part of the landscape's finish: without it the setting
+  drawn without motion blur, bit for bit, but for what a moving object passes. The blur was part of the landscape's finish: without it the setting
   was taken and did nothing.
 layer: gate
 dimension: function

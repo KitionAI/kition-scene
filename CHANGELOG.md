@@ -32,6 +32,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - One picture of the fast camera is drawn on every core outside the browser, with the same bits as on one:
   normals, tangents, shadow maps, the reflections' search tree and the picture itself. It was one core to a
   picture, so a still or a turn of an edit took as long on any machine.
+- Alpha from a material's shader nodes counts once in the fast camera. It counted twice: mist, thin water and other
+  see-through surfaces came out too dark.
 - Large files open faster: a package's assets are checked once instead of twice, and assets and meshes are
   read side by side.
 - An object can keep light from passing or not: `object.shadow {objects, castsShadow}`, `castsShadow` in an

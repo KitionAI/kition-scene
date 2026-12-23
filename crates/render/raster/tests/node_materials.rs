@@ -212,3 +212,34 @@ fn time_of_the_scene_reaches_the_graph_of_a_material() {
     let light = shown(&mut scene, 3.0);
     assert!((light - 3.0).abs() < 2e-3, "{light} at frame 3");
 }
+
+/// Alpha from the nodes counts once: a sheet over a wall is the wall and the solid sheet mixed by it, for the sheet's own light
+/// and for the light that falls on it.
+#[test]
+fn a_see_through_surface_covers_by_its_alpha_once() {
+    let sheet = |alpha: f32, glows: bool| {
+        let (mut scene, principled) = plate();
+        set(&mut scene, principled, "Alpha", json!(alpha));
+        set(&mut scene, principled, "Base Color", if glows { json!([0.0, 0.0, 0.0, 1.0]) } else { json!([0.7, 0.3, 0.1, 1.0]) });
+        set(&mut scene, principled, "Emission Color", json!([0.2, 0.5, 0.9, 1.0]));
+        set(&mut scene, principled, "Emission Strength", json!(if glows { 1.0 } else { 0.0 }));
+        set(&mut scene, principled, "IOR", json!(1.0));
+        let paint = scene.materials.iter().find(|material| material.name == "Paint").unwrap().id;
+        scene.material_mut(paint).unwrap().alpha_mode = kition_scene_model::AlphaMode::Blend;
+        let wall = scene.add_object("Wall", ObjectData::Mesh(Primitive::Plane { size: 4.0 }.build().unwrap()));
+        let grey = scene.add_material("Grey");
+        scene.material_mut(grey).unwrap().base_color = [0.3, 0.3, 0.3, 1.0];
+        let wall = scene.object_mut(wall).unwrap();
+        wall.material = Some(grey);
+        wall.location.z = -1.0;
+        at(&draw(&scene), 0.3, -1.2)
+    };
+    for glows in [true, false] {
+        let (wall, solid) = (sheet(0.0, glows), sheet(1.0, glows));
+        assert!((wall - solid).length() > 0.1, "the sheet and the wall differ: {wall:?} {solid:?}");
+        for alpha in [0.2, 0.5, 0.8] {
+            let (seen, expected) = (sheet(alpha, glows), wall.lerp(solid, alpha));
+            assert!((seen - expected).length() < 0.01, "alpha {alpha}, its own light {glows}: {seen:?} for {expected:?}");
+        }
+    }
+}

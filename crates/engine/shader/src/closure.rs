@@ -141,10 +141,13 @@ impl Closure {
     }
 
     /// One principled surface that stands for the lobes (their weighted average), for renderers
-    /// that draw one.
+    /// that draw one. Its colour and light are those of the part that is there: `alpha` says how
+    /// much that is, and the renderer covers the pixel by it.
     pub fn flatten(&self) -> Flat {
         let total: f32 = self.lobes.iter().map(|(weight, _)| *weight).sum();
-        let mut flat = Flat { emission: self.emission, alpha: self.coverage(), ..Flat::default() };
+        let alpha = self.coverage();
+        let there = if alpha > 0.0 { alpha } else { 1.0 };
+        let mut flat = Flat { emission: self.emission / there, alpha, ..Flat::default() };
         if total <= 0.0 {
             flat.base = Vec3::ZERO;
             return flat;
@@ -171,8 +174,8 @@ impl Closure {
             [(_, Lobe::Glossy { anisotropy, rotation, tangent, .. })] => Brush::new(*anisotropy, *rotation, *tangent),
             _ => None,
         };
-        // Lobes with less weight than the whole darken the surface.
-        flat.base = base * total.min(1.0);
+        // Lobes with less weight than what is there of the surface darken it.
+        flat.base = base * (total / there).min(1.0);
         flat.metallic = metallic;
         flat.roughness = roughness;
         flat.transmission = transmission;
@@ -235,5 +238,17 @@ mod tests {
         let clear = Closure { transparent: Vec3::ONE, ..Closure::default() };
         assert_eq!(clear.coverage(), 0.0);
         assert_eq!(clear.flatten().base, Vec3::ZERO);
+    }
+
+    #[test]
+    fn flattening_a_see_through_surface_keeps_its_own_colour_and_light() {
+        let mut solid = Closure::lobe(Lobe::Diffuse { color: Vec3::new(0.8, 0.4, 0.2), roughness: 0.0, normal: Vec3::Z });
+        solid.emission = Vec3::new(3.0, 2.0, 1.0);
+        let mut sheet = solid.clone().scaled(0.25);
+        sheet.transparent = Vec3::splat(0.75);
+        let (solid, sheet) = (solid.flatten(), sheet.flatten());
+        assert!((sheet.alpha - 0.25).abs() < 1e-6, "{sheet:?}");
+        assert!((sheet.base - solid.base).length() < 1e-6, "{sheet:?}");
+        assert!((sheet.emission - solid.emission).length() < 1e-5, "{sheet:?}");
     }
 }

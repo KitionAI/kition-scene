@@ -97,16 +97,19 @@ pub fn with_packed_assets(bytes: &[u8], assets: impl IntoIterator<Item = (String
     write(&container)
 }
 
+/// The entries a package names as assets (`assets/<sha256>`), as `(sha256, bytes)`, for a store
+/// that checks the bytes against their name when it takes them.
+pub fn packed(extra: &[(String, Vec<u8>)]) -> impl Iterator<Item = (&str, &[u8])> {
+    extra.iter().filter_map(|(name, bytes)| {
+        let hash = name.strip_prefix(PACKED).filter(|hash| is_asset_hash(hash))?;
+        Some((hash, bytes.as_slice()))
+    })
+}
+
 /// The assets a package carries (`assets/<sha256>`), as `(sha256, bytes)`; entries whose bytes do
 /// not hash to their name are left out.
 pub fn packed_assets(extra: &[(String, Vec<u8>)]) -> Vec<(String, Vec<u8>)> {
-    extra
-        .iter()
-        .filter_map(|(name, bytes)| {
-            let hash = name.strip_prefix(PACKED).filter(|hash| is_asset_hash(hash))?;
-            (sha256_hex(bytes) == hash).then(|| (hash.to_owned(), bytes.clone()))
-        })
-        .collect()
+    packed(extra).filter(|(hash, bytes)| sha256_hex(bytes) == *hash).map(|(hash, bytes)| (hash.to_owned(), bytes.to_vec())).collect()
 }
 
 #[cfg(test)]

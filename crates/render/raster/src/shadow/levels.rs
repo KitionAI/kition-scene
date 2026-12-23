@@ -10,6 +10,7 @@ use glam::{Mat4, Vec3};
 use super::{CasterAlpha, Casters, Face, ShadowMap, local_bounds};
 use crate::cache::Fnv;
 use crate::view::Projector;
+use kition_scene_model::parallel;
 
 /// The most maps added to a sun's own.
 const MOST: usize = 8;
@@ -138,25 +139,29 @@ impl ShadowMap {
     ) -> Option<Self> {
         let whole = self.faces.last()?;
         let previous = std::mem::take(kept);
-        let mut bounds = None;
-        for square in viewer.squares(whole) {
-            let mut own = Fnv::new();
-            own.long(key);
-            for value in [square.x, square.y, square.half] {
-                own.word(value.to_bits());
-            }
-            let own = own.finish();
-            let face = previous.iter().find(|(stored, _)| *stored == own).map_or_else(
-                || {
-                    let mut face = whole.over(square);
-                    face.draw(casters, alphas, bounds.get_or_insert_with(|| local_bounds(casters)));
-                    face.coverage.pack();
-                    Arc::new(face)
-                },
-                |(_, face)| Arc::clone(face),
-            );
-            kept.push((own, face));
-        }
+        let squares: Vec<_> = viewer
+            .squares(whole)
+            .into_iter()
+            .map(|square| {
+                let mut own = Fnv::new();
+                own.long(key);
+                for value in [square.x, square.y, square.half] {
+                    own.word(value.to_bits());
+                }
+                let own = own.finish();
+                (own, square, previous.iter().find(|(stored, _)| *stored == own).map(|(_, face)| Arc::clone(face)))
+            })
+            .collect();
+        let bounds = if squares.iter().any(|(_, _, face)| face.is_none()) { local_bounds(casters) } else { Vec::new() };
+        *kept = parallel::map(&squares, 1, |(own, square, face)| {
+            let face = face.clone().unwrap_or_else(|| {
+                let mut face = whole.over(*square);
+                face.draw(casters, alphas, &bounds);
+                face.coverage.pack();
+                Arc::new(face)
+            });
+            (*own, face)
+        });
         if kept.is_empty() {
             return None;
         }

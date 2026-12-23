@@ -29,6 +29,11 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Movies of large scenes render faster: what stands still keeps its place in the reflections' search tree
   while something else moves, a sun's shadow maps fill whole rows at a time, and shader nodes reuse their
   working memory.
+- One picture of the fast camera is drawn on every core outside the browser, with the same bits as on one:
+  normals, tangents, shadow maps, the reflections' search tree and the picture itself. It was one core to a
+  picture, so a still or a turn of an edit took as long on any machine.
+- Large files open faster: a package's assets are checked once instead of twice, and assets and meshes are
+  read side by side.
 - An object can keep light from passing or not: `object.shadow {objects, castsShadow}`, `castsShadow` in an
   agent's `object.set`, and "Cast shadows" in the object panel. An object without a shadow is still drawn,
   lit, reflected and in the shadow of others, in the fast renderer, the path tracer and the viewport.

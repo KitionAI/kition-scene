@@ -3,7 +3,7 @@
 use crate::{Canvas, NONE, Prepared, Projector, view};
 use Procedural::{Arch, Boulder, Cloth, Cloud, Flowers, Foliage, Grass, Lake, Masonry, Mountain, None as Plain, River, Rock, Tiles, Waterfall};
 use glam::{Mat4, Vec2, Vec3, vec3 as v};
-use kition_scene_model::{Bounds, Id, LightKind, Object, ObjectData, Scene, node_tree::Tree, scene::Procedural};
+use kition_scene_model::{Bounds, Id, LightKind, Object, ObjectData, Scene, node_tree::Tree, parallel, scene::Procedural};
 use kition_scene_shader::{Pictures, Point, Program, Space};
 use std::{collections::HashMap, sync::Arc};
 
@@ -866,8 +866,10 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, veil: Option<&Canvas>, 
     let gain = (1. - 0.225 * cover) * (1. + 0.06 * altitude) * v(1. + 0.05 * altitude, 1., 1. - 0.03 * altitude);
     let w = width as usize;
     let h = height as usize;
-    for (index, ((pixel, &depth), &id)) in canvas.color.iter_mut().zip(&canvas.depth).zip(&canvas.object).enumerate() {
-        let (x, y) = (index % w, index / w);
+    let (depths, objects) = (&canvas.depth, &canvas.object);
+    let paint = |x: usize, y: usize, pixel: &mut [f32; 4]| {
+        let index = y * w + x;
+        let (Some(&depth), Some(&id)) = (depths.get(index), objects.get(index)) else { return };
         let (origin, ray) = sight.ray(x as f32 + 0.5, y as f32 + 0.5);
         // What see-through surfaces show and hide here, with the spray before them.
         let sheer = veil.and_then(|veil| Some((*veil.color.get(index)?, *veil.depth.get(index)?))).filter(|(light, _)| light[3] > 0.);
@@ -884,7 +886,7 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, veil: Option<&Canvas>, 
         let mut c = if empty {
             let Some(sky) = behind else {
                 *pixel = through(v(red, green, blue)).extend(alpha).to_array();
-                continue;
+                return;
             };
             sky * (1. - covered) + v(red, green, blue)
         } else {
@@ -898,7 +900,7 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, veil: Option<&Canvas>, 
             if outline > 0. && x >= 3 && y >= 3 && x + 3 < w && y + 3 < h {
                 let mut contact = 0.;
                 for at in [index - 3, index + 3, index - 3 * w, index + 3 * w] {
-                    if let Some(near) = canvas.depth.get(at) {
+                    if let Some(near) = depths.get(at) {
                         let diff = (depth - near) / footprint.max(0.00001);
                         if (1.45..26.).contains(&diff) {
                             contact += 0.122 * ramp(26., 2., diff)
@@ -914,7 +916,8 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, veil: Option<&Canvas>, 
         let vignette = (1. - 0.052 * (ray.length_squared() - 1.)).max(0.81);
         c = (Vec3::splat(luminance).lerp(c, 1.018) * gain * v(1.045, 1.012, 0.998) - Vec3::splat(0.008)) * vignette;
         *pixel = c.max(Vec3::ZERO).extend(if scene.world.image.is_none() { 1. } else { alpha }).to_array();
-    }
+    };
+    parallel::rows(&mut canvas.color, w, |y, row| row.iter_mut().enumerate().for_each(|(x, pixel)| paint(x, y, pixel)));
     // A see-through surface that hides more than it shows is what a pixel is said to be of.
     if let Some(veil) = veil {
         for (seen, over) in [(&mut canvas.object, &veil.object), (&mut canvas.face, &veil.face)] {
@@ -925,14 +928,16 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, veil: Option<&Canvas>, 
     }
     if let Some(pair) = open {
         let read = canvas.color.clone();
-        for (index, (pixel, &depth)) in canvas.color.iter_mut().zip(&canvas.depth).enumerate() {
-            let (x, y) = (index % w, index / w);
+        let depths = &canvas.depth;
+        let smudge = |x: usize, y: usize, pixel: &mut [f32; 4]| {
+            let Some(&depth) = depths.get(y * w + x) else { return };
             let offset = across * (x as f32 + 0.5 - 0.5 * width as f32) + up * (0.5 * height as f32 - 0.5 - y as f32);
             let distance = depth.min(1000.);
             let point = eye + forward * distance + offset * if view.perspective { distance } else { 1. };
             let [r, g, b, a] = *pixel;
-            *pixel = smear(&read, &canvas.depth, depth, view, pair, point, x, y, v(r, g, b)).extend(a).to_array();
-        }
+            *pixel = smear(&read, depths, depth, view, pair, point, x, y, v(r, g, b)).extend(a).to_array();
+        };
+        parallel::rows(&mut canvas.color, w, |y, row| row.iter_mut().enumerate().for_each(|(x, pixel)| smudge(x, y, pixel)));
     }
 }
 

@@ -3,12 +3,12 @@
 //! never become part of the reflection filter.
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use kition_scene_model::AlphaMode;
+use kition_scene_model::{AlphaMode, parallel};
 
 use crate::{Canvas, Fragment, Projector, Surface};
 
 const MAX_RADIUS: f32 = 16.0;
-const MAX_PIXELS: usize = 2_097_152;
+pub(super) const MAX_PIXELS: usize = 2_097_152;
 
 /// Factor a projected ellipse into a horizontal tent followed by a tilted
 /// tent. Their two outer products sum to the desired covariance, including
@@ -46,6 +46,7 @@ struct Pixel {
 }
 
 /// World-space steps for one pixel at unit eye depth.
+#[derive(Clone, Copy)]
 struct Footprint {
     eye: Vec3,
     right: Vec3,
@@ -63,6 +64,8 @@ pub(crate) struct Filter {
     radius: f32,
     overflow: bool,
     changed: bool,
+    /// The pixels this filter holds: the whole picture's, or one strip's.
+    held: std::ops::Range<usize>,
     // Zero is an empty slot. Only touched slots need clearing between meshes.
     lookup: Vec<u32>,
     pixels: Vec<Pixel>,
@@ -95,11 +98,55 @@ impl Filter {
             radius: 0.0,
             overflow: false,
             changed: false,
+            held: 0..count,
             lookup: Vec::new(),
             pixels: Vec::new(),
             horizontal: Vec::new(),
             kernels: Vec::new(),
         }
+    }
+
+    /// An empty filter for `rows` rows of the picture from row `first`, counted in samples.
+    pub(super) fn strip(&self, first: u32, rows: u32) -> Self {
+        let row = |sample: u32| (sample as usize / self.samples).saturating_mul(self.width).min(self.count);
+        Self {
+            held: row(first)..row(first.saturating_add(rows)),
+            lookup: Vec::new(),
+            pixels: Vec::new(),
+            horizontal: Vec::new(),
+            kernels: Vec::new(),
+            ..*self
+        }
+    }
+
+    /// Takes over what a strip stored for the mesh begun in both.
+    pub(super) fn join(&mut self, strip: &mut Self) {
+        self.changed |= std::mem::take(&mut strip.changed);
+        self.overflow |= std::mem::take(&mut strip.overflow);
+        if strip.pixels.is_empty() {
+            return;
+        }
+        if self.lookup.is_empty() {
+            self.lookup.resize(self.count, 0);
+        }
+        if !strip.kernels.is_empty() {
+            self.kernels.resize(self.pixels.len(), Kernel::round(self.radius));
+            self.kernels.append(&mut strip.kernels);
+        }
+        for pixel in strip.pixels.drain(..) {
+            if let Some(id) = pixel.slot.checked_sub(strip.held.start).and_then(|slot| strip.lookup.get_mut(slot)) {
+                *id = 0;
+            }
+            if let Some(id) = self.lookup.get_mut(pixel.slot) {
+                *id = self.pixels.len() as u32 + 1;
+            }
+            self.pixels.push(pixel);
+        }
+    }
+
+    /// The place of a pixel of the picture among those held.
+    fn place(&self, slot: usize) -> Option<usize> {
+        slot.checked_sub(self.held.start)
     }
 
     fn reset(&mut self, surface: &Surface) -> bool {
@@ -180,7 +227,7 @@ impl Filter {
             return false;
         }
         let (slot, bit) = self.address(fragment);
-        let Some(index) = self.lookup.get(slot).and_then(|id| id.checked_sub(1)) else { return false };
+        let Some(index) = self.place(slot).and_then(|place| self.lookup.get(place)).and_then(|id| id.checked_sub(1)) else { return false };
         let Some(pixel) = self.pixels.get_mut(index as usize) else { return false };
         let depth = self.depth.dot(fragment.position.extend(1.0));
         if pixel.mask & bit != 0 || pixel.normal.dot(normal) < 0.9998 || (pixel.depth - depth).abs() > 0.005 * depth {
@@ -197,9 +244,9 @@ impl Filter {
         self.changed |= delta != Vec3::ZERO;
         let (slot, bit) = self.address(fragment);
         if self.lookup.is_empty() {
-            self.lookup.resize(self.count, 0);
+            self.lookup.resize(self.held.len(), 0);
         }
-        let Some(id) = self.lookup.get_mut(slot) else { return false };
+        let Some(id) = self.place(slot).and_then(|place| self.lookup.get_mut(place)) else { return false };
         if let Some(index) = id.checked_sub(1) {
             let Some(pixel) = self.pixels.get_mut(index as usize) else { return false };
             if pixel.mask & bit != 0 || pixel.normal.dot(normal) < 0.9998 {
@@ -325,27 +372,30 @@ impl Filter {
         }
     }
 
+    /// What `work` makes of every pixel stored, on every core.
+    fn each(&self, work: impl Fn(usize, &Pixel) -> Vec3 + Sync + Send) -> Vec<Vec3> {
+        let runs = parallel::runs(&self.pixels, 1024, |first, pixels| (first..).zip(pixels).map(|(i, p)| work(i, p)).collect::<Vec<_>>());
+        runs.into_iter().flatten().collect()
+    }
+
     fn resolve(&mut self, canvas: &mut Canvas) {
         if !self.overflow {
-            self.horizontal.clear();
-            for (i, p) in self.pixels.iter().enumerate() {
+            self.horizontal = self.each(|i, p| {
                 let radius = self.kernels.get(i).map_or(self.radius, |k| k.horizontal);
-                let line = self.gather(i, p, true, radius);
-                self.horizontal.push(line);
-            }
+                self.gather(i, p, true, radius)
+            });
         }
-        let n = self.samples;
-        for (i, p) in self.pixels.iter().enumerate() {
-            if p.mask == 0 {
-                continue;
-            }
-            let filtered = if self.overflow {
+        let filtered = self.each(|i, p| {
+            if self.overflow || p.mask == 0 {
                 p.delta
             } else if let Some(kernel) = self.kernels.get(i) {
                 self.tilted(i, p, kernel.second)
             } else {
                 self.gather(i, p, false, self.radius)
-            };
+            }
+        });
+        let n = self.samples;
+        for (p, filtered) in self.pixels.iter().zip(filtered) {
             let start = (p.slot / self.width * canvas.width as usize + p.slot % self.width) * n;
             let mut bits = p.mask;
             while bits != 0 {

@@ -178,6 +178,8 @@ Start and end are inclusive. The encoder consumes one camera frame at a time at 
 whole frame rate (1–240 fps). Dimensions after scaling must be even. Scale is greater than
 zero and at most one. Quality is the quantizer (0–51, smaller gives more detail).
 Native hosts may set `workers` to 1–8 (default 1) to render camera frames in parallel.
+All frames share one pool of threads (`kition_scene_model::parallel`), which also draws a single
+picture on every core.
 The web engine uses one worker. The result includes `base64`, `mime`, `extension`, `width`, `height`, `frames` and `fps`.
 The SDK mixes mono or stereo recordings at their scene frame, including sound already
 playing at the start of an excerpt. Gain is linear (0–8, default 1). Supply either `wav` or

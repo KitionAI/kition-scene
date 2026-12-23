@@ -44,6 +44,8 @@ glam = { version = "0.30", default-features = false, features = ["std", "serde"]
 # glyph outlines for text objects
 ttf-parser = { version = "0.25", default-features = false, features = ["std", "variable-fonts"] }
 serde = { version = "1", features = ["derive"] }
+# one pool of threads for the software renderer (native; the web engine has one thread)
+rayon = "1"
 serde_json = "1"
 thiserror = "2"
 zip = { version = "3", default-features = false, features = ["deflate"] }

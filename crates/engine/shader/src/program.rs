@@ -514,6 +514,16 @@ impl Program {
         self.steps.iter().any(|step| matches!(step.op, Op::Glossy) || matches!(step.op, Op::Principled) && step.input(1) != Some(0.0))
     }
 
+    /// Whether the surface depends on which way the texture coordinates run along it.
+    pub fn follows_tangent(&self) -> bool {
+        self.steps.iter().any(|step| match step.op {
+            Op::GeometryInfo | Op::Bump { .. } | Op::NormalMap { .. } => true,
+            Op::Principled => step.input(11) != Some(0.0),
+            Op::Glossy => step.input(2) != Some(0.0),
+            _ => false,
+        })
+    }
+
     /// Whether something links into the Material Output's Volume.
     pub fn has_volume(&self) -> bool {
         self.volume.is_some()

@@ -1319,6 +1319,7 @@ dependencies = [
  "glam",
  "kition-scene-particles",
  "png 0.17.16",
+ "rayon",
  "serde",
  "serde_json",
  "sha2",
@@ -1364,6 +1365,7 @@ dependencies = [
  "kition-scene-model",
  "kition-scene-shader",
  "png 0.17.16",
+ "rayon",
  "serde",
  "serde_json",
 ]

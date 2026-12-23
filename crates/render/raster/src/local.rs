@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
+use kition_scene_model::parallel::{self, GRAIN};
 use kition_scene_model::{Id, Object, Scene};
 use kition_scene_shader::{Brush, Space};
 
@@ -52,19 +53,25 @@ pub(crate) struct Tree {
 impl Tree {
     fn build(layout: &[Placed], sources: &[Source], slots: &[u32]) -> Option<Self> {
         let count = size(sources, slots);
-        let mut meshes = Vec::with_capacity(slots.len());
-        let mut triangles = Vec::with_capacity(count);
-        let mut indices = Vec::with_capacity(count);
-        for (mesh, &slot) in (0u32..).zip(slots) {
-            let (placed, source) = (layout.get(slot as usize)?, sources.get(slot as usize)?);
+        let named: Vec<_> =
+            (0u32..).zip(slots).map(|(mesh, &slot)| Some((mesh, layout.get(slot as usize)?, sources.get(slot as usize)?))).collect::<Option<_>>()?;
+        let meshes = named.iter().map(|(_, placed, _)| (*placed).clone()).collect();
+        let parts = parallel::map(&named, 1, |(mesh, placed, source)| {
             let prepared = &source.prepared;
-            let position = |i: u32| prepared.mesh.positions.get(i as usize).map(|p| placed.1.transform_point3(*p)).filter(|p| p.is_finite());
+            let points = parallel::map(&prepared.mesh.positions, GRAIN, |point| placed.1.transform_point3(*point));
+            let position = |i: u32| points.get(i as usize).copied().filter(|p| p.is_finite());
+            let mut part = Vec::with_capacity(prepared.triangles.len());
             for (index, ([a, b, c], _)) in (0u32..).zip(&prepared.triangles) {
                 let (Some(a), Some(b), Some(c)) = (position(*a), position(*b), position(*c)) else { continue };
-                triangles.push(Triangle::new(a, b, c));
-                indices.push((mesh, index));
+                part.push((Triangle::new(a, b, c), (*mesh, index)));
             }
-            meshes.push(placed.clone());
+            part
+        });
+        let mut triangles = Vec::with_capacity(count);
+        let mut indices = Vec::with_capacity(count);
+        for (triangle, index) in parts.into_iter().flatten() {
+            triangles.push(triangle);
+            indices.push(index);
         }
         (!triangles.is_empty()).then(|| Self { meshes, triangles: Bvh::build(triangles), indices })
     }
@@ -154,19 +161,31 @@ fn others(slots: &[u32], count: usize) -> Vec<u32> {
     (0u32..).take(count).filter(|slot| !taken.contains(slot)).collect()
 }
 
+/// What the rays of a picture can meet.
 pub(super) struct Reflections {
     terrain: Option<Arc<crate::landscape::Terrain>>,
     geometry: Arc<Geometry>,
     sources: Vec<Source>,
+    bounce: Option<bounce::Bounce>,
+    /// Whether strips of the picture can be drawn on their own: nothing may run out of storage
+    /// in the middle of a mesh.
+    pub(super) divisible: bool,
+}
+
+/// The rays of one mesh at a time, from the whole picture or from a strip of it, and the light
+/// they bring back.
+pub(super) struct Rays<'a> {
+    near: &'a Reflections,
     terms: Terms,
     filter: satin::Filter,
-    diffuse: Option<bounce::Bounce>,
+    diffuse: Option<satin::Filter>,
 }
 
 impl Reflections {
     pub(super) fn build(
         scene: &Scene,
         meshes: &[(&Object, Arc<Prepared>, Mat4)],
+        surfaces: &[Surface],
         cache: &mut MeshCache,
         projector: &Projector,
         samples: u32,
@@ -174,16 +193,16 @@ impl Reflections {
         terrain: Option<Arc<crate::landscape::Terrain>>,
     ) -> Option<Self> {
         let previous = cache.reflections.take();
-        let reflective = meshes.iter().any(|(object, prepared, world)| match cache.programs.of(scene, object.material) {
+        let reflective = meshes.iter().zip(surfaces).any(|((object, _, _), surface)| match cache.programs.of(scene, object.material) {
             Some(program) if program.varying() => program.metal(),
-            Some(_) => Surface::drawn(scene, object.material, prepared, *world, cache).glossy_metal(),
+            Some(_) => surface.glossy_metal(),
             None => object
                 .material
                 .and_then(|id| scene.material(id).ok())
                 .is_some_and(|m| m.metallic > MIN_METAL && (m.roughness < MAX_ROUGHNESS || m.metallic_roughness_texture.is_some())),
         });
-        let diffuse = bounce_distance.and_then(|distance| bounce::Bounce::new(projector, samples, distance));
-        if !reflective && diffuse.is_none() {
+        let bounce = bounce_distance.and_then(|distance| bounce::Bounce::new(projector, samples, distance));
+        if !reflective && bounce.is_none() {
             return None;
         }
         let count = meshes.iter().try_fold(0usize, |total, (_, mesh, _)| total.checked_add(mesh.triangles.len()))?;
@@ -192,8 +211,7 @@ impl Reflections {
         }
         let mut layout = Vec::new();
         let mut sources = Vec::new();
-        for (object, prepared, world) in meshes {
-            let surface = Surface::drawn(scene, object.material, prepared, *world, cache);
+        for ((object, prepared, world), surface) in meshes.iter().zip(surfaces) {
             if surface.see_through() || prepared.triangles.is_empty() {
                 continue;
             }
@@ -205,24 +223,47 @@ impl Reflections {
             // Material edits can reuse the triangle hierarchy. Keep the evaluated
             // finish with this frame's sources, outside the cached geometry.
             let brush = crate::brushing(scene, object.material, *world).map(Box::new);
-            sources.push(Source { id: object.id, prepared: Arc::clone(prepared), normals, surface, brush });
+            sources.push(Source { id: object.id, prepared: Arc::clone(prepared), normals, surface: surface.clone(), brush });
         }
         let geometry = Geometry::build(previous, layout, &sources)?;
         cache.reflections = Some(Arc::clone(&geometry));
-        Some(Self { terrain, geometry, sources, terms: Terms::default(), filter: satin::Filter::new(projector, samples), diffuse })
+        let pixels = ((projector.width / samples) as usize).saturating_mul((projector.height / samples) as usize);
+        Some(Self { terrain, geometry, sources, bounce, divisible: pixels <= satin::MAX_PIXELS })
+    }
+
+    /// The rays of the whole picture.
+    pub(super) fn rays(&self, projector: &Projector, samples: u32) -> Rays<'_> {
+        let filter = || satin::Filter::new(projector, samples);
+        Rays { near: self, terms: Terms::default(), filter: filter(), diffuse: self.bounce.as_ref().map(|_| filter()) }
+    }
+}
+
+impl Rays<'_> {
+    /// The rays of `rows` rows from row `first`, counted in samples.
+    pub(super) fn strip(&self, first: u32, rows: u32) -> Self {
+        let diffuse = self.diffuse.as_ref().map(|filter| filter.strip(first, rows));
+        Self { near: self.near, terms: Terms::default(), filter: self.filter.strip(first, rows), diffuse }
+    }
+
+    /// Takes over what a strip's rays brought back for the mesh begun in both.
+    pub(super) fn join(&mut self, strip: &mut Self) {
+        self.filter.join(&mut strip.filter);
+        if let (Some(all), Some(part)) = (&mut self.diffuse, &mut strip.diffuse) {
+            all.join(part);
+        }
     }
 
     pub(super) fn begin(&mut self, surface: &Surface) {
         self.filter.begin(surface);
-        if let Some(bounce) = &mut self.diffuse {
-            bounce.filter.begin_diffuse(surface);
+        if let Some(filter) = &mut self.diffuse {
+            filter.begin_diffuse(surface);
         }
     }
 
     pub(super) fn finish(&mut self, canvas: &mut crate::Canvas) {
         self.filter.finish(canvas, true);
-        if let Some(bounce) = &mut self.diffuse {
-            bounce.filter.finish(canvas, false);
+        if let Some(filter) = &mut self.diffuse {
+            filter.finish(canvas, false);
         }
     }
 
@@ -251,7 +292,7 @@ impl Reflections {
         let bias = origin_bias(position);
         let origin = position + normal * bias;
         let contact = if let Some(Contact { id, fragment, point: mut sample, brush, distance }) =
-            self.geometry.nearest(&self.sources, primary, origin, direction, bias, f32::INFINITY, point.roughness)
+            self.near.geometry.nearest(&self.near.sources, primary, origin, direction, bias, f32::INFINITY, point.roughness)
         {
             // The secondary gloss is seen through both finishes.
             sample.roughness = (sample.roughness.powi(2) + point.roughness.powi(2)).sqrt().min(1.0);
@@ -261,7 +302,7 @@ impl Reflections {
         } else {
             None
         };
-        let reflected = match &self.terrain {
+        let reflected = match &self.near.terrain {
             Some(terrain) => Some(terrain.reflected(origin, direction, contact, point.roughness, world)),
             None => contact.map(|(_, _, light)| light),
         };

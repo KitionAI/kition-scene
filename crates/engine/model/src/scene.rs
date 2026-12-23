@@ -1574,14 +1574,20 @@ impl Scene {
     /// The world-space box of visible mesh objects (after modifiers), lattices' points, and the
     /// origins of other visible objects.
     pub fn bounds(&self, only: Option<&[Id]>) -> Bounds {
+        self.bounds_with(only, |object, world| object.evaluated_mesh(self).filter(|mesh| !mesh.positions.is_empty()).map(|mesh| mesh.bounds(world)))
+    }
+
+    /// [`Scene::bounds`] with the world box of an object's evaluated mesh, unless it is empty,
+    /// from one who has it.
+    pub fn bounds_with(&self, only: Option<&[Id]>, mesh: impl Fn(&Object, Mat4) -> Option<Bounds>) -> Bounds {
         let mut bounds = Bounds::EMPTY;
         for object in &self.objects {
             if object.hidden || only.is_some_and(|ids| !ids.contains(&object.id)) {
                 continue;
             }
             let Ok(world) = self.world_matrix(object.id) else { continue };
-            match (object.evaluated_mesh(self), &object.data) {
-                (Some(mesh), _) if !mesh.positions.is_empty() => bounds = bounds.union(mesh.bounds(world)),
+            match (mesh(object, world), &object.data) {
+                (Some(mesh), _) => bounds = bounds.union(mesh),
                 (_, ObjectData::Lattice(lattice)) => {
                     bounds = lattice.points.iter().fold(bounds, |bounds, point| bounds.with(world.transform_point3(*point)));
                 }

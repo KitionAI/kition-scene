@@ -121,10 +121,55 @@ impl Canvas {
         flat: bool,
         shade: &mut dyn FnMut(Fragment) -> [f32; 4],
     ) {
-        self.triangle_layers(projector, corners, object, face, flat, None, shade);
+        self.whole().triangle(projector, corners, object, face, flat, None, shade);
     }
 
-    pub(super) fn triangle_layers(
+    /// The whole picture as one strip.
+    pub(crate) fn whole(&mut self) -> Strip<'_> {
+        let Self { width, height, color, depth, object, face } = self;
+        Strip { width: *width, height: *height, first: 0, color, depth, object, face }
+    }
+
+    /// The picture cut into strips of `rows` rows (the last may have fewer).
+    pub(crate) fn strips(&mut self, rows: u32) -> Vec<Strip<'_>> {
+        let (width, height) = (self.width, self.height);
+        let size = (width as usize).saturating_mul(rows as usize).max(1);
+        let buffers = self.color.chunks_mut(size).zip(self.depth.chunks_mut(size));
+        let marks = self.object.chunks_mut(size).zip(self.face.chunks_mut(size));
+        let parts = (0u32..).zip(buffers.zip(marks));
+        parts
+            .map(|(index, ((color, depth), (object, face)))| Strip { width, height, first: index.saturating_mul(rows), color, depth, object, face })
+            .collect()
+    }
+}
+
+/// Some rows of a picture, drawn on their own: the part of it that one thread draws.
+pub(crate) struct Strip<'a> {
+    /// The whole picture's size.
+    width: u32,
+    height: u32,
+    /// The strip's first row.
+    first: u32,
+    pub(crate) color: &'a mut [[f32; 4]],
+    pub(crate) depth: &'a mut [f32],
+    pub(crate) object: &'a mut [u32],
+    pub(crate) face: &'a mut [u32],
+}
+
+impl Strip<'_> {
+    /// How many rows the strip has.
+    fn rows(&self) -> u32 {
+        (self.depth.len() / self.width.max(1) as usize) as u32
+    }
+
+    /// The number of the strip's first pixel in the picture.
+    pub(crate) fn start(&self) -> usize {
+        self.first as usize * self.width as usize
+    }
+
+    /// [`Canvas::triangle`] on this strip's rows. With `layers`, what covers a pixel in part is
+    /// kept there.
+    pub(crate) fn triangle(
         &mut self,
         projector: &Projector,
         corners: [Corner; 3],
@@ -164,8 +209,9 @@ impl Canvas {
         }
         let min_x = a.x.min(b.x).min(c.x).floor().max(0.0) as i64;
         let max_x = a.x.max(b.x).max(c.x).ceil().min(self.width as f32) as i64;
-        let min_y = a.y.min(b.y).min(c.y).floor().max(0.0) as i64;
-        let max_y = a.y.max(b.y).max(c.y).ceil().min(self.height as f32) as i64;
+        let first = i64::from(self.first);
+        let min_y = (a.y.min(b.y).min(c.y).floor().max(0.0) as i64).max(first);
+        let max_y = (a.y.max(b.y).max(c.y).ceil().min(self.height as f32) as i64).min(first + i64::from(self.rows()));
         if min_x >= max_x || min_y >= max_y {
             return;
         }
@@ -183,7 +229,7 @@ impl Canvas {
             let px = min_x as f32 + 0.5;
             let mut w0 = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) * inverse_area;
             let mut w1 = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) * inverse_area;
-            let row = y as usize * width;
+            let row = (y - first) as usize * width;
             for x in min_x..max_x {
                 let (u0, u1) = (w0, w1);
                 w0 += step0;
@@ -261,7 +307,9 @@ impl Canvas {
             }
         }
     }
+}
 
+impl Canvas {
     /// Draws a world-space line, `width` pixels wide. With `depth_test`, parts behind drawn
     /// surfaces are hidden (a small tolerance lets edges show on their own faces).
     pub fn line(&mut self, projector: &Projector, from: Vec3, to: Vec3, color: [f32; 3], alpha: f32, width: u32, depth_test: bool) {

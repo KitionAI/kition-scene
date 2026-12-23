@@ -35,6 +35,7 @@ pub mod node_tree;
 pub mod ops;
 pub mod ops_topology;
 pub mod outline;
+pub mod parallel;
 pub mod particles;
 pub mod physics;
 mod physics_weights;

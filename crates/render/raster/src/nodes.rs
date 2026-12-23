@@ -70,7 +70,7 @@ pub(crate) struct Graph {
 
 impl Graph {
     pub(crate) fn new(program: Arc<Program>, prepared: &Prepared, world: Mat4) -> Self {
-        let bounds = prepared.mesh.bounds(Mat4::IDENTITY);
+        let bounds = prepared.bounds;
         Self { program, space: Space::new(world, bounds.min, bounds.max) }
     }
 

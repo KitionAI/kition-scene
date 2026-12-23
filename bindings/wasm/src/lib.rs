@@ -1318,9 +1318,7 @@ pub(crate) fn typed(error: String) -> String {
 /// the docId `meta.json` names); the assets a package carries put in `blobs`.
 pub(crate) fn open_file(bytes: &[u8], blobs: &SharedBlobs) -> Result<(kition_scene_kscene::Container, KitSession<SceneModel>), String> {
     let file = kition_scene_kscene::read(bytes).map_err(|error| error.to_string())?;
-    for (hash, bytes) in kition_scene_kscene::packed_assets(&file.extra) {
-        blobs.insert(&hash, &bytes)?;
-    }
+    blobs.insert_all(&kition_scene_kscene::packed(&file.extra).collect::<Vec<_>>());
     let loaded = file_state::load_content(&file.content)?;
     // Assets a session of this process still holds come as the host's store would hand them over
     // (a geometry's parts list first, then the parts it names).

@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::csg::Operation;
 use crate::error::{Result, SceneError};
 use crate::mesh::{Mesh, face_edges};
+use crate::parallel;
 use crate::scene::{Id, Object, Scene};
 
 /// One modifier on an object.
@@ -1032,21 +1033,45 @@ fn triangulate(mesh: &Mesh) -> Mesh {
 
 /// The edges used by exactly one face (the boundary), in their face's direction.
 pub fn boundary_edges(mesh: &Mesh) -> Vec<(u32, u32)> {
-    let mut count: HashMap<(u32, u32), usize> = HashMap::new();
-    for face in &mesh.faces {
-        for (a, b) in face_edges(face) {
-            *count.entry((a.min(b), a.max(b))).or_default() += 1;
+    // The far ends of the edges by their lower end, each lower end's sorted.
+    let edges = || mesh.faces.iter().flat_map(|face| face_edges(face)).map(|(a, b)| (a.min(b) as usize, a.max(b)));
+    let size = edges().map(|(low, _)| low + 1).max().unwrap_or(0);
+    let mut starts = vec![0usize; size + 1];
+    for (low, _) in edges() {
+        if let Some(count) = starts.get_mut(low + 1) {
+            *count += 1;
         }
     }
-    let mut out = Vec::new();
-    for face in &mesh.faces {
-        for (a, b) in face_edges(face) {
-            if count.get(&(a.min(b), a.max(b))) == Some(&1) {
-                out.push((a, b));
+    let mut total = 0;
+    for start in &mut starts {
+        total += *start;
+        *start = total;
+    }
+    let mut next = starts.clone();
+    let mut ends = vec![0u32; total];
+    for (low, high) in edges() {
+        if let Some(at) = next.get_mut(low) {
+            if let Some(end) = ends.get_mut(*at) {
+                *end = high;
             }
+            *at += 1;
         }
     }
-    out
+    let range = |low: usize| starts.get(low).copied().unwrap_or(0)..starts.get(low + 1).copied().unwrap_or(0);
+    for low in 0..size {
+        if let Some(ends) = ends.get_mut(range(low)) {
+            ends.sort_unstable();
+        }
+    }
+    let once = |a: u32, b: u32| {
+        let (ends, high) = (ends.get(range(a.min(b) as usize)).unwrap_or(&[]), a.max(b));
+        let at = ends.partition_point(|end| *end < high);
+        ends.get(at) == Some(&high) && ends.get(at + 1) != Some(&high)
+    };
+    let found = parallel::runs(&mesh.faces, 1024, |_, faces| {
+        faces.iter().flat_map(|face| face_edges(face)).filter(|(a, b)| once(*a, *b)).collect::<Vec<_>>()
+    });
+    found.into_iter().flatten().collect()
 }
 
 fn solidify(mesh: &Mesh, thickness: f32, offset: f32, rim: bool) -> Mesh {
@@ -1257,6 +1282,18 @@ mod tests {
 
     fn cube() -> Mesh {
         Primitive::Cube { size: 2.0 }.build().unwrap()
+    }
+
+    #[test]
+    fn boundary_edges_are_those_of_one_face() {
+        // Two triangles and a folded quad on one edge, and a face that runs along an edge twice.
+        let faces = vec![vec![0, 1, 2], vec![2, 1, 3], vec![1, 2, 4, 5], vec![6, 7, 6, 8], vec![9, 8, 6]];
+        let mesh = Mesh { positions: vec![Vec3::ZERO; 10], faces, ..Default::default() };
+        let edges: Vec<(u32, u32)> = mesh.faces.iter().flat_map(|face| face_edges(face)).collect();
+        let once = |a: u32, b: u32| edges.iter().filter(|edge| **edge == (a, b) || **edge == (b, a)).count() == 1;
+        let expected: Vec<(u32, u32)> = edges.iter().copied().filter(|(a, b)| once(*a, *b)).collect();
+        assert_eq!(boundary_edges(&mesh), expected);
+        assert!(expected.len() > 6 && !expected.contains(&(1, 2)) && !expected.contains(&(6, 7)));
     }
 
     #[test]

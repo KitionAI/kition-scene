@@ -17,7 +17,13 @@ impl Prepared {
         if self.triangles.len() < 2 {
             return &[];
         }
-        self.parts.get_or_init(|| split(self).unwrap_or_default().into())
+        if self.parts.get().is_none() {
+            // Not under the lock: the work is shared out, and a thread that waits for it may take
+            // up another piece that asks for these parts.
+            let made = split(self).unwrap_or_default().into();
+            return self.parts.get_or_init(|| made);
+        }
+        self.parts.get().map_or(&[], |parts| parts)
     }
 }
 

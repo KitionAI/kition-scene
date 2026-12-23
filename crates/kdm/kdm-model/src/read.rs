@@ -1,7 +1,7 @@
 //! The scene a KDM state holds (`docs/architecture.md` section 7.1), as stored: animated properties at
 //! their stored values and the timeline at frame 1 (the current frame is each person's own).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use kition_kit::kdm::asset::{AssetRef, asset_hash_of};
@@ -9,6 +9,7 @@ use kition_kit::kdm::{KdmState, ObjectId};
 use kition_kit::session::BlobSource;
 use kition_scene_model::animation::{Animation, Channel, Timeline};
 use kition_scene_model::glam::{Mat4, Vec3};
+use kition_scene_model::parallel;
 use kition_scene_model::particles::ParticleSystem;
 use kition_scene_model::{Id, Image, ImageFormat, Material, Mesh, Modifier, Object, ObjectData, RenderSettings, Scene, World};
 use serde::de::DeserializeOwned;
@@ -109,6 +110,32 @@ pub fn object_ids(kdm_state: &KdmState) -> std::collections::BTreeMap<Id, Object
         .collect()
 }
 
+/// The meshes of the mesh objects among `ids`, by object, and the keys their geometries have. A
+/// mesh whose bytes have not all arrived is left out. The meshes a scene opens with are decoded
+/// side by side.
+fn read_meshes(
+    kdm_state: &KdmState,
+    ids: &[ObjectId],
+    blobs: &dyn BlobSource,
+    meshes: &mut MeshCache,
+) -> Result<(HashMap<ObjectId, Mesh>, BTreeSet<String>), String> {
+    let wanted: Vec<(&ObjectId, geometry::Manifest)> = ids
+        .iter()
+        .filter(|id| field(kdm_state, id, "kind").as_str() == Some("mesh"))
+        .filter_map(|id| Some((id, geometry::manifest(&field(kdm_state, id, "mesh"), blobs)?)))
+        .collect();
+    meshes.decode_ahead(wanted.iter().map(|(_, manifest)| manifest), blobs);
+    let mut decoded = Vec::with_capacity(wanted.len());
+    for (id, manifest) in &wanted {
+        if let Some(mesh) = meshes.get(&manifest.key, || manifest.assemble(blobs)) {
+            decoded.push(((*id).clone(), mesh.map_err(|error| error.to_string())?));
+        }
+    }
+    let copies = parallel::map(&decoded, 1, |(_, mesh)| mesh.as_ref().clone());
+    let own = decoded.into_iter().map(|(id, _)| id).zip(copies).collect();
+    Ok((own, wanted.into_iter().map(|(_, manifest)| manifest.key).collect()))
+}
+
 /// The scene the KDM state holds. A mesh or image whose bytes (a part of them) have not arrived yet
 /// reads as empty; it fills in when they come (the document reads the KDM state again then).
 pub fn read_scene(kdm_state: &KdmState, blobs: &dyn BlobSource, meshes: &mut MeshCache) -> Result<Scene, String> {
@@ -132,25 +159,14 @@ pub fn read_scene(kdm_state: &KdmState, blobs: &dyn BlobSource, meshes: &mut Mes
         _ => Timeline::default(),
     };
     let mut channels: Vec<Channel> = Vec::new();
-    let mut named = BTreeSet::new();
+    let ids = kdm_state.list(&root, "objects").map_err(|error| error.to_string())?;
+    let (mut own, named) = read_meshes(kdm_state, &ids, blobs, meshes)?;
 
-    for id in kdm_state.list(&root, "objects").map_err(|error| error.to_string())? {
+    for id in ids {
         let Some(object_key) = key(&field(kdm_state, &id, "key")) else { continue };
         let name = field(kdm_state, &id, "name").as_str().unwrap_or("Object").to_owned();
         let data = match field(kdm_state, &id, "kind").as_str() {
-            Some("mesh") => {
-                let mesh = match geometry::manifest(&field(kdm_state, &id, "mesh"), blobs) {
-                    Some(manifest) => {
-                        named.insert(manifest.key.clone());
-                        match meshes.get(&manifest.key, || manifest.assemble(blobs)) {
-                            Some(mesh) => mesh.map_err(|error| error.to_string())?.as_ref().clone(),
-                            None => Mesh::default(),
-                        }
-                    }
-                    None => Mesh::default(),
-                };
-                ObjectData::Mesh(mesh)
-            }
+            Some("mesh") => ObjectData::Mesh(own.remove(&id).unwrap_or_default()),
             kind => {
                 let mut data = field(kdm_state, &id, "data");
                 if let Some(members) = data.as_object_mut() {

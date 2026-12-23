@@ -12,6 +12,7 @@ mod clip;
 mod coverage;
 mod levels;
 mod penumbra;
+mod solid;
 mod strands;
 
 use std::sync::Arc;
@@ -21,7 +22,9 @@ use kition_scene_model::{Bounds, LightKind};
 
 use crate::cache::Prepared;
 use crate::texture::Texture;
+use kition_scene_model::parallel;
 pub(crate) use levels::Viewer;
+use solid::texels;
 
 /// How a caster lets light through by its alpha.
 #[derive(Debug, Clone)]
@@ -97,12 +100,17 @@ pub type Casters = [(Arc<Prepared>, Mat4)];
 
 /// The world box of the casters.
 pub fn caster_bounds(casters: &Casters) -> Bounds {
-    casters.iter().fold(Bounds::EMPTY, |bounds, (prepared, world)| bounds.union(strands::bounds(&prepared.mesh, *world)))
+    world_bounds(casters).into_iter().fold(Bounds::EMPTY, Bounds::union)
 }
 
 /// Each caster's box in its own space.
 fn local_bounds(casters: &Casters) -> Vec<Bounds> {
-    casters.iter().map(|(prepared, _)| strands::bounds(&prepared.mesh, Mat4::IDENTITY)).collect()
+    parallel::map(casters, 1, |(prepared, _)| strands::bounds(&prepared.mesh, Mat4::IDENTITY))
+}
+
+/// Each caster's box in the world.
+fn world_bounds(casters: &Casters) -> Vec<Bounds> {
+    parallel::map(casters, 1, |(prepared, world)| strands::bounds(&prepared.mesh, *world))
 }
 
 /// The most faces a caster may have to be left out of a sun map's box (the check visits each).
@@ -115,12 +123,12 @@ const MAX_RECEIVER_FACES: usize = 20_000;
 /// over 400 m, and every shadow would turn to blocks. Points of the left-out casters outside the
 /// map are lit, which they are (nothing else can shadow them there).
 pub fn sun_bounds(casters: &Casters, direction: Vec3) -> Bounds {
-    let all = caster_bounds(casters);
+    let boxes = world_bounds(casters);
+    let all = boxes.iter().copied().fold(Bounds::EMPTY, Bounds::union);
     let to_sun = -direction.normalize_or_zero();
     if to_sun == Vec3::ZERO || casters.len() < 2 || all.is_empty() {
         return all;
     }
-    let boxes: Vec<Bounds> = casters.iter().map(|(prepared, world)| strands::bounds(&prepared.mesh, *world)).collect();
     let diagonal = all.size().length();
     let mut kept = Bounds::EMPTY;
     let mut left_out = false;
@@ -236,6 +244,10 @@ impl Face {
             let rotated = strands::facing(&prepared.mesh, eye, self.orthographic);
             let positions = rotated.as_deref().unwrap_or(&prepared.mesh.positions);
             let soft = !self.tile_rows.is_empty();
+            if self.orthographic && !soft && alpha.is_none() {
+                self.draw_solid(prepared, positions, matrix, eye, world.determinant() < 0.0);
+                continue;
+            }
             let ribbons = if soft { strips(prepared) } else { None };
             let parts = if soft && ribbons.is_none() { prepared.shadow_parts() } else { &[] };
             let mut eyes = Vec::new();
@@ -334,7 +346,7 @@ impl Face {
     /// blends), `opacity` gives the alpha at a point: clipped casters leave texels below their
     /// cutoff (`opacity` answers 0 there). Only partial transmission needs the second layer.
     fn raster(&mut self, corners: [(Vec3, f32); 3], alpha: Option<(Option<[Vec2; 3]>, bool)>, opacity: &dyn Fn(Option<Vec2>) -> f32) {
-        let [(a, wa), (b, wb), (c, wc)] = corners;
+        let [(a, _), (b, _), (c, _)] = corners;
         let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
         if !area.is_finite() || area.abs() < 1e-12 {
             return;
@@ -350,122 +362,40 @@ impl Face {
         if !self.tile_rows.is_empty() {
             self.touch_tiles(min_x as usize..max_x as usize, min_y as usize..max_y as usize);
         }
-        // A few texels are quicker one by one.
-        if self.orthographic && alpha.is_none() && max_x - min_x > 6 {
-            return self.fill([a, b, c], area, min_x..max_x, min_y..max_y);
-        }
-        let inverse_area = 1.0 / area;
-        let (step0, step1) = ((b.y - c.y) * inverse_area, (c.y - a.y) * inverse_area);
-        // Depth over w and 1 / w are linear across the picture.
-        let (da, db, dc) = (a.z * wa, b.z * wb, c.z * wc);
-        for y in min_y..max_y {
-            let py = y as f32 + 0.5;
-            let px = min_x as f32 + 0.5;
-            let mut w0 = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) * inverse_area;
-            let mut w1 = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) * inverse_area;
-            let row = y as usize * self.size as usize;
-            for x in min_x..max_x {
-                let (u0, u1) = (w0, w1);
-                w0 += step0;
-                w1 += step1;
-                let u2 = 1.0 - u0 - u1;
-                if !crate::draw::owns_sample([a, b, c], area, Vec2::new(x as f32 + 0.5, py), [u0, u1, u2]) {
-                    continue;
-                }
-                let inverse = u0 * wa + u1 * wb + u2 * wc;
-                if inverse <= 0.0 {
-                    continue;
-                }
-                let depth = (u0 * da + u1 * db + u2 * dc) / inverse;
-                let slot = row + x as usize;
-                if let Some((uvs, blended)) = alpha {
-                    // Texture coordinates over w are linear across the picture too.
-                    let uv = uvs.map(|[ta, tb, tc]| (ta * (u0 * wa) + tb * (u1 * wb) + tc * (u2 * wc)) / inverse);
-                    let opacity = opacity(uv);
-                    if opacity <= 0.0 {
-                        continue;
-                    }
-                    // Opaque texels keep their own depth even under a faint translucent layer.
-                    if blended && opacity < 1.0 {
-                        if let (Some(near), Some(pass)) = (self.near.get_mut(slot), self.pass.get_mut(slot)) {
-                            let (mut z, mut transmission) = (depth, 1. - opacity);
-                            if z < *near {
-                                std::mem::swap(&mut z, near);
-                                std::mem::swap(&mut transmission, pass);
-                            }
-                            // Keep coincident crossings together. Only overdraw
-                            // between distinct depths needs extra storage.
-                            if z.is_finite()
-                                && (z == *near || !self.coverage.crossing(self.size as usize, x as usize, y as usize, z, 1. - transmission))
-                            {
-                                *pass *= transmission;
-                            }
-                        }
-                        continue;
-                    }
-                }
-                if let Some(stored) = self.depth.get_mut(slot)
-                    && depth < *stored
-                {
-                    *stored = depth;
-                }
+        let Some((uvs, blended)) = alpha else {
+            let orthographic = self.orthographic;
+            return self.rows().triangle(corners, area, min_x..max_x, min_y..max_y, orthographic);
+        };
+        texels(corners, area, min_x..max_x, min_y..max_y, |x, y, depth, [pa, pb, pc], inverse| {
+            let slot = (y * size + x) as usize;
+            // Texture coordinates over w are linear across the picture too.
+            let uv = uvs.map(|[ta, tb, tc]| (ta * pa + tb * pb + tc * pc) / inverse);
+            let opacity = opacity(uv);
+            if opacity <= 0.0 {
+                return;
             }
-        }
-    }
-
-    /// An opaque triangle in a parallel light. Its depth is a plane, so each row is one run of texels
-    /// between two edges: only the texels at its ends need the edge rule.
-    fn fill(&mut self, [a, b, c]: [Vec3; 3], area: f32, columns: std::ops::Range<i64>, rows: std::ops::Range<i64>) {
-        let inverse_area = 1.0 / area;
-        let steps = [(b.y - c.y) * inverse_area, (c.y - a.y) * inverse_area, (a.y - b.y) * inverse_area];
-        let (rise_b, rise_c) = (b.z - a.z, c.z - a.z);
-        let slope = steps[1] * rise_b + steps[2] * rise_c;
-        let px = columns.start as f32 + 0.5;
-        let width = (columns.end - columns.start) as f32;
-        for y in rows {
-            let py = y as f32 + 0.5;
-            let starts = [
-                ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) * inverse_area,
-                ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) * inverse_area,
-                ((a.x - px) * (b.y - py) - (a.y - py) * (b.x - px)) * inverse_area,
-            ];
-            // Where the three weights are all above `limit`.
-            let run = |limit: f32| {
-                starts.iter().zip(&steps).fold((0.0f32, width), |(low, high), (&start, &step)| {
-                    let at = (limit - start) / step;
-                    match step.partial_cmp(&0.0) {
-                        Some(std::cmp::Ordering::Greater) => (low.max(at), high),
-                        Some(std::cmp::Ordering::Less) => (low, high.min(at)),
-                        _ if start < limit => (width, 0.0),
-                        _ => (low, high),
+            // Opaque texels keep their own depth even under a faint translucent layer.
+            if blended && opacity < 1.0 {
+                if let (Some(near), Some(pass)) = (self.near.get_mut(slot), self.pass.get_mut(slot)) {
+                    let (mut z, mut transmission) = (depth, 1. - opacity);
+                    if z < *near {
+                        std::mem::swap(&mut z, near);
+                        std::mem::swap(&mut transmission, pass);
                     }
-                })
-            };
-            let (outer, inner) = (run(-0.002), run(0.002));
-            let (first, last) = ((outer.0.floor() - 1.0).max(0.0) as i64, (outer.1.ceil() + 1.0).min(width) as i64);
-            let (from, to) = ((inner.0.ceil() + 1.0).min(width) as i64, (inner.1.floor() - 1.0).max(0.0) as i64);
-            let (from, to) = if from < to { (from, to) } else { (last, last) };
-            let depth_at = |k: i64| a.z + (starts[1] + k as f32 * steps[1]) * rise_b + (starts[2] + k as f32 * steps[2]) * rise_c;
-            let row = y * i64::from(self.size) + columns.start;
-            let slots = |range: std::ops::Range<i64>| (row + range.start) as usize..(row + range.end) as usize;
-            if from < to
-                && let Some(texels) = self.depth.get_mut(slots(from..to))
+                    // Keep coincident crossings together. Only overdraw
+                    // between distinct depths needs extra storage.
+                    if z.is_finite() && (z == *near || !self.coverage.crossing(self.size as usize, x as usize, y as usize, z, 1. - transmission)) {
+                        *pass *= transmission;
+                    }
+                }
+                return;
+            }
+            if let Some(stored) = self.depth.get_mut(slot)
+                && depth < *stored
             {
-                let start = depth_at(from);
-                for (k, stored) in (0u32..).zip(texels) {
-                    *stored = stored.min(start + k as f32 * slope);
-                }
+                *stored = depth;
             }
-            for k in (first..from.min(last)).chain(to..last) {
-                let along = k as f32;
-                let weights = [starts[0] + along * steps[0], starts[1] + along * steps[1], starts[2] + along * steps[2]];
-                if crate::draw::owns_sample([a, b, c], area, Vec2::new(px + k as f32, py), weights)
-                    && let Some(stored) = self.depth.get_mut((row + k) as usize)
-                {
-                    *stored = stored.min(depth_at(k));
-                }
-            }
-        }
+        });
     }
 
     /// The share of a point's filter footprint that the light reaches, or `None` when the point
@@ -654,37 +584,37 @@ impl ShadowMap {
         } else {
             0.0
         };
+        if source_radius > 0.0 {
+            // Every face asks for the casters' parts: make them once.
+            parallel::map(casters, 1, |(prepared, _)| prepared.shadow_parts().len());
+        }
         let local_bounds = local_bounds(casters);
-        let faces = plan
-            .faces
-            .iter()
-            .map(|face| {
-                // Overlap cube faces so the whole filter footprint sees actual
-                // geometry at a seam. Keep the allocation per face unchanged.
-                let mut projection = face.projection;
-                let mut texel = face.texel;
-                // A fixed texel limit makes area shadows sharper as the map
-                // resolution rises. Reserve the same angular span per face.
-                let filter_radius = if kind == LightKind::Area { (face.size as usize / 16).clamp(penumbra::TILE, 64) } else { penumbra::TILE };
-                if source_radius > 0.0 && plan.centre.is_some() {
-                    let scale = 1.0 - 2.0 * (filter_radius as f32 + 2.0) / face.size as f32;
-                    projection = Mat4::from_scale(Vec3::new(scale, scale, 1.0)) * projection;
-                    texel /= scale;
-                }
-                let mut drawn = Face::new(face.view, projection, face.size, face.orthographic, texel);
-                if source_radius > 0.0 {
-                    drawn.filter_radius = filter_radius;
-                    drawn.begin_footprints();
-                }
-                drawn.draw(casters, alphas, &local_bounds);
-                if source_radius > 0.0 {
-                    drawn.prepare_footprints();
-                } else {
-                    drawn.coverage.pack();
-                }
-                Arc::new(drawn)
-            })
-            .collect();
+        let faces = parallel::map(&plan.faces, 1, |face| {
+            // Overlap cube faces so the whole filter footprint sees actual
+            // geometry at a seam. Keep the allocation per face unchanged.
+            let mut projection = face.projection;
+            let mut texel = face.texel;
+            // A fixed texel limit makes area shadows sharper as the map
+            // resolution rises. Reserve the same angular span per face.
+            let filter_radius = if kind == LightKind::Area { (face.size as usize / 16).clamp(penumbra::TILE, 64) } else { penumbra::TILE };
+            if source_radius > 0.0 && plan.centre.is_some() {
+                let scale = 1.0 - 2.0 * (filter_radius as f32 + 2.0) / face.size as f32;
+                projection = Mat4::from_scale(Vec3::new(scale, scale, 1.0)) * projection;
+                texel /= scale;
+            }
+            let mut drawn = Face::new(face.view, projection, face.size, face.orthographic, texel);
+            if source_radius > 0.0 {
+                drawn.filter_radius = filter_radius;
+                drawn.begin_footprints();
+            }
+            drawn.draw(casters, alphas, &local_bounds);
+            if source_radius > 0.0 {
+                drawn.prepare_footprints();
+            } else {
+                drawn.coverage.pack();
+            }
+            Arc::new(drawn)
+        });
         Some(Self { faces, centre: plan.centre, softness: plan.softness, taps: plan.taps, source_radius, rectangle: None })
     }
 

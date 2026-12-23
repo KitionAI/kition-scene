@@ -1479,7 +1479,11 @@ impl Scene {
                 if self.is_ancestor(child, parent) {
                     return Err(SceneError::params("an object cannot be parented to itself or its own child"));
                 }
-                self.world_matrix(parent)?.inverse()
+                // Its last row is 0, 0, 0, 1, which a general inverse gives only but for rounding: a file
+                // and Undo keep the other rows alone, so the object is the same after both.
+                let mut inverse = self.world_matrix(parent)?.inverse();
+                (inverse.x_axis.w, inverse.y_axis.w, inverse.z_axis.w, inverse.w_axis.w) = (0.0, 0.0, 0.0, 1.0);
+                inverse
             }
             None => Mat4::IDENTITY,
         };

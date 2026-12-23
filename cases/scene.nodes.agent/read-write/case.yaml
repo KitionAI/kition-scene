@@ -1,0 +1,22 @@
+format: 1
+id: scene.nodes.agent/read-write
+feature: scene.nodes.agent
+intent: >-
+  Shader and geometry groups with a colour, a ramp, an object, a material and another group among their
+  values read with typed ids and `kdm.Color` colours; each value, link and modifier written back as it is
+  read changes nothing, and a new node takes a node's values whole. Nodes, links, a group's interface and a
+  zone's items are changed by typed id; another spelling, or nodes of two groups in one call, is refused
+  saying the one form, and changes nothing.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/agent_nodes.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: agent_nodes }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 60

@@ -75,8 +75,9 @@ draft of the scene and leave the file as it is.
 ## Ids and values
 
 - **Ids.** `details.objects[].id` is `object:<n>`, `details.materials[].id` `material:<n>`, a
-  modifier's `id` (in its object's `modifiers`) `modifier:<n>`, a node group's `nodeGroup:<n>`; an
-  image is its asset reference `kition-asset:<sha256>`. Receipts, answers and diagnostics name them
+  modifier's `id` (in its object's `modifiers`) `modifier:<n>`, a node group's `nodeGroup:<n>`, a
+  node's (in its group's `nodes`) `node:<n>`; an image is its asset reference
+  `kition-asset:<sha256>`. Receipts, answers and diagnostics name them
   the same way. A command that makes something answers `{"id"}` (`edit.duplicate` and
   `file.import` answer `{"ids"}`).
 - **What a command acts on** is its `id` or `ids` parameter, never the selection, the active object,
@@ -112,6 +113,7 @@ draft of the scene and leave the file as it is.
 | Modifiers | `modifier.add {id, kind, …settings}` → `{id}`, `modifier.set {id, name?, enabled?, …}`, `modifier.move {id, to}` (from 1), `modifier.apply {id}`, `modifier.remove {id}` |
 | Materials | `material.new {name, …}` → `{id}`, `material.set {id, …}`, `material.setTexture {id, slot, path}`, `material.delete {id, force?}` |
 | Lights, cameras, world | `light.set {id, …}`, `camera.set {id, …}`, `object.setCamera {id}`, `world.set`, `world.setImage {path}`, `render.set` |
+| Node groups | `node.newGroup {tree, world?, material?, values?}` → `{id, node, output}`, `node.addNode {id, kind, values?}` → `{id}`, `node.setValue {id, socket, value}`, `node.link {from, fromSocket, to, toSocket}`, `node.unlink {to, toSocket}`, `node.removeNodes {ids}`, `node.renameGroup {id, name}`, `node.removeGroup {id}`, `node.describe {tree}` or `{kind}`; what a geometry group takes and gives: `node.addInput`, `node.removeInput`, `node.addOutput`, `node.removeOutput` `{id, name, …}`, and its zones `node.addZoneItem`, `node.removeZoneItem` `{id, name, …}` (Air and node groups) |
 | Curves, texts, lattices | `curve.set {id, …}`, `text.set {id, …}`, `lattice.set {id, …}` |
 | Keys | `animation.setKey {id, property, frame, value, interpolation?}`, `animation.deleteKey {id, property, frame?}`, `frame.range {start, end, fps?, ids?, scale?}`. Include both `ids` and `scale` to retime those objects around `start`. |
 | Keyed moves | `object.drop`, `object.hop`, `object.gather`, `object.wave`, `object.pop` `{ids, start, …}`; `camera.move {id, start, preset, …}`, `camera.shake {id, frame}`, `camera.handheld {id, start}`; `light.studio {target}`: each one step |
@@ -144,6 +146,39 @@ To have them made:
   `size` metres. For walls, floors and steps under brick, wood or tiles.
 - `uv.unwrap {id}`: flat pieces, cut along the edges `mesh.markSeam` marked. For a drawn image.
 - `uv.smartProject {ids}`: flat pieces cut by angle, nothing to mark.
+
+## Air and node groups
+
+A landscape (`render.set {"landscape": true}`) has thin air of its own, so far hills pale. The world's
+volume sets how thick it is: a node group whose first node has a `Density`, what a metre of air takes
+from the light. 0 is none, 0.001 about the landscape's own, 0.004 a misty morning:
+
+```json
+scene_create {"path": "Valley.kscene"}
+scene_run {"path": "Valley.kscene", "steps": [
+  {"command": "render.set", "params": {"landscape": true}},
+  {"command": "node.newGroup", "params": {"tree": "shader", "world": true, "name": "Air", "values": {"Density": 0.004}}, "as": "air"},
+  {"command": "material.new", "params": {"name": "Rust", "roughness": 0.8}, "as": "rust"},
+  {"command": "node.newGroup", "params": {"tree": "shader", "material": "$rust", "name": "Rust"}, "as": "look"},
+  {"command": "node.addNode", "params": {"id": "$look", "kind": "colorRamp", "values": {"ramp": {"stops": [
+    {"position": 0.3, "color": {"rgbFloat": [0.1, 0.03, 0.01]}}, {"position": 0.7, "color": {"rgbFloat": [0.5, 0.2, 0.08]}}]}}}, "as": "ramp"},
+  {"command": "node.addNode", "params": {"id": "$look", "kind": "noiseTexture", "values": {"Scale": 6}}, "as": "noise"},
+  {"command": "node.link", "params": {"from": "$noise", "fromSocket": "Fac", "to": "$ramp", "toSocket": "Fac"}}
+]}
+```
+
+- Change the air later with `node.setValue {id, "socket": "Density", "value": 0}`, `id` the `node` that
+  `node.newGroup` answered. `node.removeGroup {id}` gives the landscape its own air back. The path
+  tracer fills the whole scene with the same volume.
+- `details.nodeGroups` lists each group's `nodes` and `links`. A node's `inputs` and `settings` have the
+  `id`, `kind` and default or `choices` that `node.addNode`'s `values` and `node.setValue`'s `socket`
+  take; its `outputs` are for `fromSocket`. `values` holds what is set, in the form it is written.
+- A group's own nodes come with it. To link into them (a colour into the Principled BSDF's
+  `Base Color`), take their ids from the answer, in the next `scene_run`.
+- `node.describe {"tree": "shader"}` lists the kinds of node, `node.describe {"kind": "noiseTexture"}`
+  one kind's sockets. A material's nodes show in camera pictures of both engines; a volume of its own
+  only in the path tracer's.
+- A `geometry` group changes a mesh: `modifier.add {id, "kind": "geometryNodes", group, inputs}`.
 
 ## Physics
 

@@ -1,0 +1,20 @@
+format: 1
+id: scene.nodes.agent/guarded
+feature: scene.nodes.agent
+intent: >-
+  Through the kit's tools with `basis`: a node or modifier value naming an object deleted since is refused,
+  naming the object, while the same number in a float input is no object; a node changed by others since is
+  refused, naming the node, and a change of another object lets the write through with both changes kept.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/headless/tests/premise_guards.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene, test: premise_guards, filter: node }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 60

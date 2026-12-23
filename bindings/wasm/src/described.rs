@@ -631,11 +631,13 @@ fn describe(id: &str) -> &'static str {
         "physics.bakeToKeys" => {
             "Bakes the simulation and keys the motion of the active rigid bodies `objects` (names or ids; every one without it) on their location and rotation. They become passive bodies moved by those keys, which are saved and exported."
         }
-        "node.newGroup" => "Creates a node group (geometry, shader, compositor) for a modifier, material, world or as a library group.",
+        "node.newGroup" => {
+            "Creates a node group: geometry, for a modifier of `object`, or shader, for a `material` or the `world`, its first node with `values`."
+        }
         "node.removeGroup" => "Deletes node group `group`.",
         "node.renameGroup" => "Renames node group `group`.",
         "node.addNode" => "Adds a node of `kind` (see `node.describe`) to `group` at `location` with input `values`.",
-        "node.removeNodes" => "Removes nodes by index from `group`.",
+        "node.removeNodes" => "Removes the nodes `nodes` (ids) from `group`, with their links.",
         "node.moveNodes" => "Moves nodes of `group` to `location` or by `offset` in the node editor.",
         "node.setValue" => "Sets input or property `id` of node `node` in `group` to `value`.",
         "node.link" => "Links output socket `fromSocket` of node `from` to input socket `toSocket` of node `to` in `group`.",

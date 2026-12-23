@@ -926,6 +926,16 @@ features:
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     since: "2026-11-17"
+  - id: scene.nodes.agent
+    title: "An agent makes and changes node groups: the air of a landscape, materials, geometry"
+    dimension: [ai]
+    priority: P1
+    status: has
+    commands: [node.newGroup, node.removeGroup, node.renameGroup, node.addNode, node.removeNodes, node.setValue, node.link, node.unlink, node.addInput, node.removeInput, node.addOutput, node.removeOutput, node.addZoneItem, node.removeZoneItem, node.describe]
+    paths: [kit.json, agent/guide.md, bindings/wasm/src/agent.rs, bindings/wasm/src/commands_nodes.rs, bindings/wasm/src/rests.rs, bindings/headless/tests/premise_guards.rs]
+    cases: [scene.nodes.agent/air, scene.nodes.agent/read-write, scene.nodes.agent/guarded, regressions/issue-image-node-added-with-image]
+    gap: "Compositing groups are made in the editor; an agent changes the nodes of one there is. Linking into the nodes a new group starts with takes a second call, with the ids the first answers."
+    since: "2026-12-23"
   - id: scene.compositor.nodes
     title: "Compositor"
     dimension: [function]

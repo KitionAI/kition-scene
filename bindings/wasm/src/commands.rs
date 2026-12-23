@@ -124,7 +124,7 @@ fn material_fields() -> Vec<(&'static str, Value)> {
         ("normalTexture", texture_slot("The normal map")),
         (
             "shader",
-            json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A shader group (id or name) giving the surface and volume in path-traced renders, or null to let go of it" }),
+            json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A shader group (id or name) giving the surface in camera renders and the volume in path-traced ones, or null to let go of it" }),
         ),
     ]
 }

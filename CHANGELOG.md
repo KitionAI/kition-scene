@@ -4,6 +4,11 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- An agent can make and change node groups, naming groups and nodes by id: `node.newGroup` with
+  `world: true` and a `Density` sets how thick the air of a landscape is, a material takes a shader group,
+  and a mesh a geometry group through `modifier.add`. `node.newGroup` takes its first node's `values`.
+- An image node added with its image (`node.addNode` with `values: {Image}`) shows it; it showed none.
+- What a node does not take is refused with the inputs it has, or the form the value takes.
 - An agent can simulate rigid bodies: `physics.world.set`, `physics.rigidBody.add` and
   `physics.rigidBody.remove` take objects by id, and `physics.bakeToKeys` keys the simulated motion, so it is
   read in `animation.channels`, kept in the file and exported. It is "Bake Physics to Keyframes" in the

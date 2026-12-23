@@ -46,6 +46,8 @@ ttf-parser = { version = "0.25", default-features = false, features = ["std", "v
 serde = { version = "1", features = ["derive"] }
 # one pool of threads for the software renderer (native; the web engine has one thread)
 rayon = "1"
+# the processor time of a thread (tests)
+rustix = { version = "1", default-features = false, features = ["std", "time"] }
 serde_json = "1"
 thiserror = "2"
 zip = { version = "3", default-features = false, features = ["deflate"] }

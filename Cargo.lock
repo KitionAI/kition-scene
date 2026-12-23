@@ -1366,6 +1366,7 @@ dependencies = [
  "kition-scene-shader",
  "png 0.17.16",
  "rayon",
+ "rustix",
  "serde",
  "serde_json",
 ]

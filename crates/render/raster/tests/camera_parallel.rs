@@ -2,8 +2,6 @@
 //! bits however many threads draw it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-use std::time::{Duration, Instant};
-
 use kition_scene_model::glam::Vec3;
 use kition_scene_model::node_tree::{Link, Node, NodeGroup};
 use kition_scene_model::{AlphaMode, Camera, Id, Light, LightKind, ObjectData, Primitive, Scene};
@@ -80,14 +78,27 @@ fn options(samples: u32) -> RenderOptions {
     RenderOptions { samples, shadows: true, ambient_occlusion: true }
 }
 
-/// The picture drawn by `threads` threads, and how long it took.
-fn drawn(scene: &Scene, samples: u32, threads: usize) -> (Canvas, Duration) {
+/// The picture drawn by `threads` threads.
+fn drawn(scene: &Scene, samples: u32, threads: usize) -> Canvas {
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-    pool.install(|| {
-        let started = Instant::now();
-        let canvas = render_camera_passes(scene, &options(samples), &mut MeshCache::new()).unwrap();
-        (canvas, started.elapsed())
-    })
+    pool.install(|| render_camera_passes(scene, &options(samples), &mut MeshCache::new()).unwrap())
+}
+
+/// The seconds a processor has spent on the thread that asks.
+#[cfg(unix)]
+fn worked() -> f64 {
+    let spent = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
+    spent.tv_sec as f64 + spent.tv_nsec as f64 * 1e-9
+}
+
+/// The part of a picture's work that its busiest thread did, 1 when one thread drew it all.
+#[cfg(unix)]
+fn busiest(scene: &Scene, samples: u32, threads: usize) -> f64 {
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+    let before = pool.broadcast(|_| worked());
+    pool.install(|| render_camera_passes(scene, &options(samples), &mut MeshCache::new()).unwrap());
+    let work: Vec<f64> = pool.broadcast(|_| worked()).iter().zip(&before).map(|(after, before)| after - before).collect();
+    work.iter().copied().fold(0.0, f64::max) / work.iter().sum::<f64>()
 }
 
 fn bits(canvas: &Canvas) -> Vec<[u32; 4]> {
@@ -95,10 +106,10 @@ fn bits(canvas: &Canvas) -> Vec<[u32; 4]> {
 }
 
 fn assert_same(scene: &Scene, samples: u32, what: &str) {
-    let (one, _) = drawn(scene, samples, 1);
+    let one = drawn(scene, samples, 1);
     assert!(one.object.iter().any(|id| *id != kition_scene_raster::NONE), "{what}: something is drawn");
     for threads in [2, 5, 16] {
-        let (many, _) = drawn(scene, samples, threads);
+        let many = drawn(scene, samples, threads);
         let differ = bits(&one).iter().zip(bits(&many)).filter(|(a, b)| **a != *b).count();
         assert_eq!(differ, 0, "{what}: pixels that differ with {threads} threads");
         assert_eq!(one.depth, many.depth, "{what}: depth with {threads} threads");
@@ -120,16 +131,15 @@ fn a_camera_render_is_the_same_bits_on_any_number_of_threads() {
     assert_same(&lens, 1, "a wide pixel filter");
 }
 
+/// The work is counted by the processor time of each thread, not by the clock: what else runs on the
+/// machine slows a picture down but does not move its work to another thread. A picture whose busiest
+/// thread does less than 0.6 of the work takes less than 0.6 of the time on cores of its own.
+#[cfg(unix)]
 #[test]
 fn a_camera_render_uses_the_cores_it_is_given() {
-    let cores = std::thread::available_parallelism().map_or(1, |cores| cores.get());
-    if cores < 4 {
-        return;
-    }
     let mut scene = balls(6);
     (scene.render.width, scene.render.height) = (480, 270);
-    // The fastest of three: other work on the machine only makes a render slower.
-    let fastest = |threads| (0..3).map(|_| drawn(&scene, 2, threads).1).min().unwrap();
-    let (one, all) = (fastest(1), fastest(cores));
-    assert!(all.as_secs_f64() < one.as_secs_f64() * 0.6, "{cores} cores took {all:?}, one {one:?}");
+    // The most even of three: on a busy machine a thread that has to wait leaves its work to the others.
+    let share = (0..3).map(|_| busiest(&scene, 2, 4)).fold(f64::MAX, f64::min);
+    assert!(share < 0.6, "one of 4 threads did {share:.2} of the work");
 }

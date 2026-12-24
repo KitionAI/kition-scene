@@ -1008,6 +1008,16 @@ impl KitDocument for SceneDocument {
         self.session.height
     }
 
+    /// What is in the scene: its objects (cameras and lights among them) and materials, `empty`
+    /// with no object.
+    fn summary(&self) -> String {
+        let count = |n: usize, one: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") };
+        match self.scene.objects.len() {
+            0 => "empty".to_owned(),
+            objects => format!("{}, {}", count(objects, "object"), count(self.scene.materials.len(), "material")),
+        }
+    }
+
     fn revision(&self) -> u64 {
         self.revision
     }
@@ -1376,13 +1386,15 @@ impl KitSessionDocument for SceneDocument {
         if by_agent && agent::reads_for_agent() {
             agent::refuse_unoffered(self, command).map_err(typed)?;
         }
+        // An agent's call, and a host's through the tools, is in the agent's forms (typed ids, one
+        // form per value); a command that is not offered has the editor's form alone.
+        let listed = kition_kit::dispatch::takes_listed_form(origin.kind);
         let previous = std::mem::replace(&mut self.origin, origin.clone());
         let kept = (origin.kind != kition_kit::kdm::OriginKind::Person
-            && ((by_agent && agent::offered(command)) || acts::names_what_or_when(&params))
+            && ((listed && agent::offered(command)) || acts::names_what_or_when(&params))
             && !acts::moves_the_editor(command))
         .then(|| self.snapshot());
-        // An agent's call is in the agent's forms (typed ids, one form per value).
-        let result = if by_agent || agent::in_agent_form(self, command, &params) {
+        let result = if listed || agent::in_agent_form(self, command, &params) {
             agent::execute(self, command, &params)
         } else {
             commands::execute(self, command, &params)

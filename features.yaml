@@ -345,7 +345,7 @@ features:
     priority: P0
     status: has
     requirements: [AX13]
-    cases: [scene.agent.observe/under-the-light]
+    cases: [scene.agent.observe/under-the-light, regressions/issue-summary-is-a-size]
     since: "2026-11-17"
   - id: scene.agent.command-cost
     title: "A command costs what it changes: the meshes it leaves alone are shared, not copied, compared or counted again"
@@ -362,7 +362,7 @@ features:
     priority: P0
     status: has
     requirements: [AX13]
-    cases: [scene.agent.act/red-material, regressions/issue-deterministic-save]
+    cases: [scene.agent.act/red-material, regressions/issue-deterministic-save, regressions/issue-host-steps-refused]
     since: "2026-11-17"
   - id: scene.agent.recover
     title: An agent fixes what the check reports

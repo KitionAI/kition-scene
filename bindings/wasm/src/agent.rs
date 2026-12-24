@@ -57,9 +57,10 @@ pub(crate) fn reads_for_agent() -> bool {
     AGENT_READS.load(Ordering::Relaxed)
 }
 
-/// Whether the running command is an agent's.
+/// Whether the running command is in the form `scene_commands` lists: an agent's, or a host's
+/// through the tools (`origin: "system"`), on a closed scene and on an open one.
 pub(crate) fn is_agent(doc: &SceneDocument) -> bool {
-    doc.origin.kind == kition_kit::kdm::OriginKind::Agent
+    kition_kit::dispatch::takes_listed_form(doc.origin.kind)
 }
 
 // ---------------------------------------------------------------------------------------------

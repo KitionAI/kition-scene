@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- A host's steps through the tools (`origin: "system"`) take the parameters and ids `scene_commands` lists, on a file that is open too, and answer the same ids. The kit read them as its editor's own calls and refused what the guide shows, such as `mesh.add`.
+- The summary of a scene says what is in it (`6 objects, 2 materials`). It was the size of the picture.
 - The specular level and tint of a material's shader nodes set how much of the world a surface reflects, in fast
   renders and in path-traced ones. They were left out, so a surface with no specular part still took on the colour
   of the sky.

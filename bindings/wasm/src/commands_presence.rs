@@ -149,7 +149,7 @@ fn scene_point(doc: &SceneDocument, x: f32, y: f32) -> Option<Vec3> {
     if let Some(hit) = doc.pick_rays().at(&projector, x, y) {
         return Some(hit.point);
     }
-    (direction.z.abs() > 1e-6).then(|| -origin.z / direction.z).filter(|t| *t > 0.0).map(|t| origin + direction * t)
+    (direction.z.abs() > 1e-6).then_some(-origin.z / direction.z).filter(|t| *t > 0.0).map(|t| origin + direction * t)
 }
 
 /// What this person shares now.

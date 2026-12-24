@@ -4,6 +4,7 @@
 use std::f32::consts::PI;
 
 use glam::{Vec2, Vec3};
+use kition_scene_shader::grazing_reflectance;
 
 use crate::sampling::{cosine_hemisphere, cosine_pdf};
 
@@ -28,9 +29,10 @@ pub struct Sample {
     pub pdf: f32,
 }
 
-fn schlick(f0: Vec3, cos: f32) -> Vec3 {
+/// Schlick's approximation between the reflectance head on (`f0`) and at a grazing angle.
+fn schlick(f0: Vec3, grazing: f32, cos: f32) -> Vec3 {
     let m = (1.0 - cos.clamp(0.0, 1.0)).powi(5);
-    f0 + (Vec3::ONE - f0) * m
+    f0 + (Vec3::splat(grazing) - f0).max(Vec3::ZERO) * m
 }
 
 fn luminance(c: Vec3) -> f32 {
@@ -71,9 +73,19 @@ impl Surface {
         self.reflectance.lerp(self.base, self.metallic.clamp(0.0, 1.0))
     }
 
+    fn fresnel(&self, cos: f32) -> Vec3 {
+        schlick(self.f0(), grazing_reflectance(self.reflectance, self.metallic), cos)
+    }
+
+    /// The mean of [`Self::fresnel`] over the hemisphere, weighted by the cosine.
+    fn fresnel_average(&self) -> Vec3 {
+        let f0 = self.f0();
+        f0 + (Vec3::splat(grazing_reflectance(self.reflectance, self.metallic)) - f0).max(Vec3::ZERO) / 21.0
+    }
+
     /// The share of samples spent on the specular lobe.
     fn specular_chance(&self, cos_out: f32) -> f32 {
-        let spec = luminance(schlick(self.f0(), cos_out));
+        let spec = luminance(self.fresnel(cos_out));
         let diffuse = luminance(self.base) * (1.0 - self.metallic.clamp(0.0, 1.0));
         (spec / (spec + diffuse).max(1e-6)).clamp(0.1, 0.9)
     }
@@ -101,12 +113,11 @@ impl Surface {
             return Vec3::ZERO;
         }
         let half = (outgoing + incoming).normalize_or_zero();
-        let f0 = self.f0();
-        let fresnel = schlick(f0, outgoing.dot(half));
+        let fresnel = self.fresnel(outgoing.dot(half));
         let single = fresnel * (self.distribution(half) * self.masking(outgoing) * self.masking(incoming) / (4.0 * cos_o * cos_i));
         let (e_o, e_i, e_avg) =
             (directional_albedo(cos_o, self.roughness), directional_albedo(cos_i, self.roughness), average_albedo(self.roughness));
-        let f_avg = f0 + (Vec3::ONE - f0) / 21.0;
+        let f_avg = self.fresnel_average();
         let multiple = if e_avg < 0.999 {
             let lobe = (1.0 - e_o) * (1.0 - e_i) / (PI * (1.0 - e_avg));
             f_avg * f_avg * e_avg / (Vec3::ONE - f_avg * (1.0 - e_avg)) * lobe
@@ -141,7 +152,7 @@ impl Surface {
     /// passes).
     pub fn glossy_color(&self, cos_out: f32) -> Vec3 {
         let fibre = self.sheen.albedo(cos_out);
-        fibre + (Vec3::ONE - fibre) * schlick(self.f0(), cos_out) * directional_albedo(cos_out.max(0.02), self.roughness)
+        fibre + (Vec3::ONE - fibre) * self.fresnel(cos_out) * directional_albedo(cos_out.max(0.02), self.roughness)
     }
 
     /// The density [`Surface::sample`] draws `incoming` with.
@@ -206,7 +217,7 @@ fn average_albedo(roughness: f32) -> f32 {
 fn dielectric_albedo(cos_out: f32, roughness: f32) -> f32 {
     static TABLE_DATA: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
     let table = TABLE_DATA.get_or_init(|| {
-        tabulate(|outgoing, half, incoming, alpha| schlick(Vec3::splat(0.04), outgoing.dot(half)).x * Surface::smith_g1(alpha, incoming.z))
+        tabulate(|outgoing, half, incoming, alpha| schlick(Vec3::splat(0.04), 1.0, outgoing.dot(half)).x * Surface::smith_g1(alpha, incoming.z))
     });
     lookup(table, cos_out, roughness)
 }

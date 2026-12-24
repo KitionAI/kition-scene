@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-large-scene-reflections
+feature: scene.render.local-reflections
+intent: >-
+  A scene of nine million triangles keeps its reflections in fast renders. Water and metal showed the world alone once
+  a scene had more than eight million, see-through meshes that no reflection shows among them, and nothing said so.
+layer: gate
+dimension: fidelity
+source:
+  kind: issue
+  from: Kition Scene regression suite
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, filter: "a_large_landscape_fits_the_reflections" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-23"

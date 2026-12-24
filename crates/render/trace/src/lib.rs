@@ -1316,6 +1316,7 @@ fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direct
     let mut base = material.base;
     let (mut metallic, mut roughness) = (material.metallic, material.roughness);
     let (mut emission, mut transmission, mut ior) = (material.emission, material.transmission, material.ior);
+    let mut of_nodes = None;
     if let Some(program) = &material.program {
         // The shader group's surface, as one principled surface standing for its lobes.
         let entering = outward.dot(direction) < 0.0;
@@ -1328,6 +1329,7 @@ fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direct
         roughness = flat.roughness;
         emission = flat.emission;
         transmission = flat.transmission.clamp(0.0, 1.0);
+        of_nodes = Some(flat.reflectance);
         ior = if flat.ior.is_finite() && flat.ior > 0.0 { flat.ior } else { 1.5 };
         if flat.normal != Vec3::ZERO {
             shading = flat.normal;
@@ -1371,7 +1373,7 @@ fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direct
     let metallic = metallic.clamp(0.0, 1.0);
     let axes = brush.and_then(|b| b.axes(shading, Vec3::ZERO, roughness));
     let (wide, aspect) = axes.map_or((None, 1.0), |(t, a)| (Some(t), a));
-    let mut reflectance = Vec3::splat(kition_scene_model::scene::dielectric_reflectance(ior));
+    let mut reflectance = of_nodes.unwrap_or_else(|| Vec3::splat(kition_scene_model::scene::dielectric_reflectance(ior)));
     if material.program.is_none()
         && let Some(texture) = &material.specular_texture
     {

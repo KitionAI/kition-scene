@@ -180,3 +180,31 @@ fn time_of_the_scene_reaches_the_graph_of_a_material() {
     let (first, second) = (blue(0.0), blue(24.0));
     assert!(second > 200 && first < 150, "blue {first} at the start, {second} a second later");
 }
+
+/// The specular level of the nodes sets how much of the world a surface reflects; without it a black surface is black.
+#[test]
+fn the_specular_level_of_the_nodes_sets_how_much_a_surface_reflects() {
+    let shown = |level: f32| {
+        let mut scene = small(Scene::starter());
+        let lamps: Vec<_> = scene.objects.iter().filter(|object| matches!(object.data, ObjectData::Light(_))).map(|object| object.id).collect();
+        for lamp in lamps {
+            let ObjectData::Light(light) = &mut scene.object_mut(lamp).unwrap().data else { continue };
+            light.power = 0.0;
+        }
+        scene.world.color = Vec3::ONE;
+        scene.world.strength = 1.0;
+        let (group, bsdf, output) = (scene.take_id(), scene.take_id(), scene.take_id());
+        let mut graph = NodeGroup::shader(group, "Black", bsdf, output);
+        let values = &mut graph.node_mut(bsdf).unwrap().values;
+        values.insert("Base Color".into(), json!([0.0, 0.0, 0.0, 1.0]));
+        values.insert("Specular IOR Level".into(), json!(level));
+        scene.node_groups.push(graph);
+        let cube = scene.object_named("Cube").unwrap().id;
+        let material = scene.object(cube).unwrap().material.unwrap();
+        scene.material_mut(material).unwrap().shader = Some(group);
+        pixel(&render(&scene, options(16)).unwrap().0, 64, 32, 18)[1]
+    };
+    let (none, usual, twice) = (shown(0.0), shown(0.5), shown(1.0));
+    assert_eq!(none, 0, "a black surface without a specular part");
+    assert!(usual > 20 && twice > usual + 10, "level 0.5 gives {usual}, level 1 {twice}");
+}

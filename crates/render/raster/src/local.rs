@@ -18,7 +18,7 @@ use crate::{Fragment, Lights, MeshCache, Prepared, Projector, Studio, Surface, S
 
 // Bound transient acceleration data, more tightly in the web worker's 4 GiB. A larger
 // scene uses the filtered world throughout, never a partial set of possible occluders.
-const MAX_TRIANGLES: usize = if cfg!(target_pointer_width = "64") { 8_388_608 } else { 524_288 };
+const MAX_TRIANGLES: usize = if cfg!(target_pointer_width = "64") { 33_554_432 } else { 524_288 };
 pub(super) const MIN_METAL: f32 = 0.18;
 pub(super) const MAX_ROUGHNESS: f32 = 0.42;
 
@@ -75,6 +75,11 @@ impl Tree {
         }
         (!triangles.is_empty()).then(|| Self { meshes, triangles: Bvh::build(triangles), indices })
     }
+}
+
+/// Whether a hierarchy over meshes of these many triangles each stays within its bound.
+fn fits(meshes: impl IntoIterator<Item = usize>) -> bool {
+    meshes.into_iter().try_fold(0usize, usize::checked_add).is_some_and(|count| (1..=MAX_TRIANGLES).contains(&count))
 }
 
 /// The triangles of the sources at `slots`.
@@ -205,10 +210,6 @@ impl Reflections {
         if !reflective && bounce.is_none() {
             return None;
         }
-        let count = meshes.iter().try_fold(0usize, |total, (_, mesh, _)| total.checked_add(mesh.triangles.len()))?;
-        if count == 0 || count > MAX_TRIANGLES {
-            return None;
-        }
         let mut layout = Vec::new();
         let mut sources = Vec::new();
         for ((object, prepared, world), surface) in meshes.iter().zip(surfaces) {
@@ -224,6 +225,9 @@ impl Reflections {
             // finish with this frame's sources, outside the cached geometry.
             let brush = crate::brushing(scene, object.material, *world).map(Box::new);
             sources.push(Source { id: object.id, prepared: Arc::clone(prepared), normals, surface: surface.clone(), brush });
+        }
+        if !fits(sources.iter().map(|source| source.prepared.triangles.len())) {
+            return None;
         }
         let geometry = Geometry::build(previous, layout, &sources)?;
         cache.reflections = Some(Arc::clone(&geometry));
@@ -390,5 +394,18 @@ impl Source {
             hit.distance * roughness.powi(2) * density.sqrt()
         };
         Some(Fragment { position, normal, x: 0, y: 0, uv, uv_per_pixel, tangent: Vec4::ZERO, face: self.normals * flat })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fits;
+
+    /// A landscape of nine million triangles, as an animated film has, keeps its reflections on a computer.
+    #[test]
+    fn a_large_landscape_fits_the_reflections() {
+        assert!(fits([5_000_000, 4_000_000]));
+        assert!(!fits([]));
+        assert!(!fits([usize::MAX, 1]));
     }
 }

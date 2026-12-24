@@ -243,3 +243,71 @@ fn a_see_through_surface_covers_by_its_alpha_once() {
         }
     }
 }
+
+/// The plate with a lamp that sends out nothing, so the world alone lights it (a scene without lamps gets studio light).
+fn lit_plate() -> (Scene, Id) {
+    let (mut scene, principled) = plate();
+    scene.add_object("Dark", ObjectData::Light(Light { power: 0.0, ..Light::new(LightKind::Point) }));
+    (scene, principled)
+}
+
+/// The specular level and tint of the nodes set how much of the world a surface reflects: 0.5 is the IOR's own reflectance.
+#[test]
+fn the_specular_level_sets_how_much_of_the_world_a_surface_reflects() {
+    let shown = |level: f32, tint: Value, varies: bool| {
+        let (mut scene, principled) = lit_plate();
+        set(&mut scene, principled, "Base Color", json!([0.0, 0.0, 0.0, 1.0]));
+        if varies {
+            feed(&mut scene, "noiseTexture", json!({}), "Fac", principled, "Roughness");
+        }
+        set(&mut scene, principled, "Specular IOR Level", json!(level));
+        set(&mut scene, principled, "Specular Tint", tint);
+        at(&draw(&scene), 0.3, 0.3)
+    };
+    let white = json!([1.0, 1.0, 1.0, 1.0]);
+    for varies in [false, true] {
+        // The IOR 1.5 reflects 4% of a world of 0.5.
+        for (level, expected) in [(0.0, 0.0), (0.25, 0.01), (0.5, 0.02), (1.0, 0.04)] {
+            let seen = shown(level, white.clone(), varies);
+            assert!(seen.abs_diff_eq(Vec3::splat(expected), 5e-4), "level {level}: {seen}, not {expected}");
+        }
+        let tinted = shown(0.5, json!([1.0, 0.5, 0.0, 1.0]), varies);
+        assert!(tinted.abs_diff_eq(Vec3::new(0.02, 0.01, 0.0), 5e-4), "{tinted}");
+    }
+}
+
+/// A surface without a specular part has no sheen at grazing angles either.
+#[test]
+fn a_surface_without_a_specular_part_stays_black_at_grazing_angles() {
+    let shown = |level: f32| {
+        let (mut scene, principled) = lit_plate();
+        set(&mut scene, principled, "Base Color", json!([0.0, 0.0, 0.0, 1.0]));
+        set(&mut scene, principled, "Roughness", json!(0.05));
+        set(&mut scene, principled, "Specular IOR Level", json!(level));
+        // 5° above the plate.
+        let eye = scene.camera.unwrap();
+        let eye = scene.object_mut(eye).unwrap();
+        (eye.location, eye.rotation) = (Vec3::new(0.0, -5.0 * 85f32.to_radians().sin(), 5.0 * 85f32.to_radians().cos()), Vec3::new(85.0, 0.0, 0.0));
+        at(&draw(&scene), 0.0, 0.0)
+    };
+    let (shiny, dull) = (shown(0.5), shown(0.0));
+    assert!(shiny.x > 0.2, "{shiny}");
+    assert!(dull.max_element() < 1e-3, "{dull}");
+}
+
+/// Surfaces that only send out light or only scatter it reflect nothing of the world.
+#[test]
+fn light_and_diffuse_nodes_reflect_nothing() {
+    for (kind, values, expected) in [
+        ("emission", json!({ "Color": [0.1, 0.2, 0.3, 1.0], "Strength": 1.0 }), Vec3::new(0.1, 0.2, 0.3)),
+        ("diffuseBsdf", json!({ "Color": [0.0, 0.0, 0.0, 1.0] }), Vec3::ZERO),
+    ] {
+        let (mut scene, principled) = lit_plate();
+        let link = scene.node_groups[0].links.iter().position(|link| link.from == principled).unwrap();
+        let link = scene.node_groups[0].links.remove(link);
+        let output = if kind == "emission" { "Emission" } else { "BSDF" };
+        feed(&mut scene, kind, values, output, link.to, &link.to_socket);
+        let seen = at(&draw(&scene), 0.3, 0.3);
+        assert!(seen.abs_diff_eq(expected, 1e-3), "{kind}: {seen}, not {expected}");
+    }
+}

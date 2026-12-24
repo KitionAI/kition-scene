@@ -37,10 +37,22 @@ impl Principled {
     /// The dielectric reflectance at normal incidence: the IOR's, scaled by twice the specular
     /// level and tinted by the specular tint.
     pub fn f0(&self) -> Vec3 {
-        let ior = if self.ior.is_finite() && self.ior > 0.0 { self.ior } else { 1.5 };
-        let f0 = ((ior - 1.0) / (ior + 1.0)).powi(2);
-        (self.specular_tint * f0 * (2.0 * self.specular_level).max(0.0)).min(Vec3::ONE)
+        (self.specular_tint * normal_reflectance(self.ior) * (2.0 * self.specular_level).max(0.0)).min(Vec3::ONE)
     }
+}
+
+/// The reflectance at normal incidence of a dielectric with index of refraction `ior` in air (1.5 for a value that is none).
+fn normal_reflectance(ior: f32) -> f32 {
+    let ior = if ior.is_finite() && ior > 0.0 { ior } else { 1.5 };
+    ((ior - 1.0) / (ior + 1.0)).powi(2)
+}
+
+/// How much a surface reflects at a grazing angle: all of it, except that the dielectric part's
+/// reflection fades out as its `reflectance` goes below 2% (no real dielectric is under that, so
+/// such a surface has its specular part turned down).
+pub fn grazing_reflectance(reflectance: Vec3, metallic: f32) -> f32 {
+    let dielectric = (50.0 * reflectance.max_element()).clamp(0.0, 1.0);
+    dielectric + (1.0 - dielectric) * metallic.clamp(0.0, 1.0)
 }
 
 /// One scattering lobe.
@@ -150,16 +162,18 @@ impl Closure {
         let mut flat = Flat { emission: self.emission / there, alpha, ..Flat::default() };
         if total <= 0.0 {
             flat.base = Vec3::ZERO;
+            flat.reflectance = Vec3::ZERO;
             return flat;
         }
         let (mut base, mut metallic, mut roughness, mut transmission, mut ior, mut normal) = (Vec3::ZERO, 0.0, 0.0, 0.0, 0.0, Vec3::ZERO);
+        let mut reflectance = Vec3::ZERO;
         for (weight, lobe) in &self.lobes {
             let share = weight / total;
-            let (b, m, r, t, i, n) = match lobe {
-                Lobe::Principled(p) => (p.base, p.metallic, p.roughness, p.transmission, p.ior, p.normal),
-                Lobe::Diffuse { color, normal, .. } => (*color, 0.0, 1.0, 0.0, 1.5, *normal),
-                Lobe::Glossy { color, roughness, normal, .. } => (*color, 1.0, *roughness, 0.0, 1.5, *normal),
-                Lobe::Glass { color, roughness, ior, normal } => (*color, 0.0, *roughness, 1.0, *ior, *normal),
+            let (b, m, r, t, i, n, f) = match lobe {
+                Lobe::Principled(p) => (p.base, p.metallic, p.roughness, p.transmission, p.ior, p.normal, p.f0()),
+                Lobe::Diffuse { color, normal, .. } => (*color, 0.0, 1.0, 0.0, 1.5, *normal, Vec3::ZERO),
+                Lobe::Glossy { color, roughness, normal, .. } => (*color, 1.0, *roughness, 0.0, 1.5, *normal, Vec3::ZERO),
+                Lobe::Glass { color, roughness, ior, normal } => (*color, 0.0, *roughness, 1.0, *ior, *normal, Vec3::splat(normal_reflectance(*ior))),
             };
             base += b * share;
             metallic += m * share;
@@ -167,6 +181,8 @@ impl Closure {
             transmission += t * share;
             ior += i * share;
             normal += n * share;
+            // A metal part reflects by its colour, so it has no say here.
+            reflectance += f * share * (1.0 - m.clamp(0.0, 1.0));
         }
         // A sum of differently oriented distributions has no single axis.
         flat.brush = match self.lobes.as_slice() {
@@ -180,6 +196,9 @@ impl Closure {
         flat.roughness = roughness;
         flat.transmission = transmission;
         flat.ior = ior;
+        if metallic < 1.0 {
+            flat.reflectance = (reflectance / (1.0 - metallic.max(0.0))).clamp(Vec3::ZERO, Vec3::ONE);
+        }
         flat.normal = normal.normalize_or_zero();
         flat
     }
@@ -196,6 +215,8 @@ pub struct Flat {
     pub alpha: f32,
     pub transmission: f32,
     pub ior: f32,
+    /// What the dielectric part reflects at normal incidence.
+    pub reflectance: Vec3,
     /// World normal (zero when the lobes have none).
     pub normal: Vec3,
 }
@@ -211,6 +232,7 @@ impl Default for Flat {
             alpha: 1.0,
             transmission: 0.0,
             ior: 1.5,
+            reflectance: Vec3::splat(0.04),
             normal: Vec3::ZERO,
         }
     }
@@ -250,5 +272,58 @@ mod tests {
         assert!((sheet.alpha - 0.25).abs() < 1e-6, "{sheet:?}");
         assert!((sheet.base - solid.base).length() < 1e-6, "{sheet:?}");
         assert!((sheet.emission - solid.emission).length() < 1e-5, "{sheet:?}");
+    }
+
+    #[test]
+    fn flattening_keeps_what_the_dielectric_part_reflects() {
+        let flat = |level: f32, tint: Vec3, metallic: f32| {
+            let paint = Principled { specular_level: level, specular_tint: tint, metallic, ..principled() };
+            Closure::lobe(Lobe::Principled(paint)).flatten().reflectance
+        };
+        assert!(flat(0.5, Vec3::ONE, 0.0).abs_diff_eq(Vec3::splat(0.04), 1e-6));
+        assert_eq!(flat(0.0, Vec3::ONE, 0.0), Vec3::ZERO);
+        assert!(flat(1.0, Vec3::X, 0.5).abs_diff_eq(Vec3::new(0.08, 0.0, 0.0), 1e-6), "the metal part has no say");
+        let matt = Closure::lobe(Lobe::Diffuse { color: Vec3::ONE, roughness: 0.0, normal: Vec3::Z });
+        assert_eq!(matt.flatten().reflectance, Vec3::ZERO);
+        assert_eq!(Closure { emission: Vec3::ONE, ..Closure::default() }.flatten().reflectance, Vec3::ZERO);
+        let glass = Closure::lobe(Lobe::Glass { color: Vec3::ONE, roughness: 0.0, ior: 1.5, normal: Vec3::Z });
+        let half = matt.scaled(0.5) + glass.scaled(0.5);
+        assert!(half.flatten().reflectance.abs_diff_eq(Vec3::splat(0.02), 1e-6));
+    }
+
+    #[test]
+    fn a_reflection_turned_down_below_any_dielectric_fades_at_grazing_angles() {
+        assert_eq!(grazing_reflectance(Vec3::splat(0.04), 0.0), 1.0);
+        assert_eq!(grazing_reflectance(Vec3::splat(0.02), 0.0), 1.0);
+        assert!((grazing_reflectance(Vec3::splat(0.01), 0.0) - 0.5).abs() < 1e-6);
+        assert_eq!(grazing_reflectance(Vec3::ZERO, 0.0), 0.0);
+        assert_eq!(grazing_reflectance(Vec3::ZERO, 1.0), 1.0);
+    }
+
+    fn principled() -> Principled {
+        Principled {
+            base: Vec3::ONE,
+            metallic: 0.0,
+            roughness: 0.5,
+            ior: 1.5,
+            normal: Vec3::Z,
+            subsurface: 0.0,
+            subsurface_radius: Vec3::ONE,
+            subsurface_scale: 0.0,
+            specular_level: 0.5,
+            specular_tint: Vec3::ONE,
+            anisotropic: 0.0,
+            anisotropic_rotation: 0.0,
+            tangent: Vec3::X,
+            transmission: 0.0,
+            coat: 0.0,
+            coat_roughness: 0.0,
+            coat_ior: 1.5,
+            coat_tint: Vec3::ONE,
+            coat_normal: Vec3::Z,
+            sheen: 0.0,
+            sheen_roughness: 0.0,
+            sheen_tint: Vec3::ONE,
+        }
     }
 }

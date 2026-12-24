@@ -4,6 +4,12 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- The specular level and tint of a material's shader nodes set how much of the world a surface reflects, in fast
+  renders and in path-traced ones. They were left out, so a surface with no specular part still took on the colour
+  of the sky.
+- A large scene keeps its reflections in fast renders, up to 33 million triangles. Above eight million, water and
+  metal showed the world alone.
+
 ## 0.2.8
 
 - An agent can make and change node groups, naming groups and nodes by id: `node.newGroup` with

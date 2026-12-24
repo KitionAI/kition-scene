@@ -19,7 +19,7 @@ pub mod voronoi;
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 
 pub use brush::Brush;
-pub use closure::{Closure, Flat, Lobe, Phase, Principled, VolumeLobe};
+pub use closure::{Closure, Flat, Lobe, Phase, Principled, VolumeLobe, grazing_reflectance};
 pub use program::Program;
 pub use textures::{Picture, Pictures};
 

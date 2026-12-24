@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 use kition_scene_model::{Bounds, Id, LightKind, Mesh, ObjectData, Scene, parallel};
-use kition_scene_shader::{Brush, Space};
+use kition_scene_shader::{Brush, Space, grazing_reflectance};
 use serde::{Deserialize, Serialize};
 
 pub use cache::{MeshCache, Prepared};
@@ -1555,6 +1555,7 @@ impl Lights {
         let unperturbed = if point.unperturbed.dot(to_eye) < 0. { -point.unperturbed } else { point.unperturbed };
         let diffuse_color = base * (1.0 - metallic);
         let specular_color = point.reflectance.lerp(base, metallic);
+        let edge = Vec3::splat(grazing_reflectance(point.reflectance, metallic));
         let shininess = 2.0 / (roughness.clamp(0.03, 1.0).powi(4)) - 2.0;
         let ambient = match &self.environment {
             // The world image: diffuse light from all around, and the world seen in the surface
@@ -1570,7 +1571,7 @@ impl Lights {
                     diffuse_light.lerp(environment.radiance(reflected), gloss)
                 };
                 let cosine = normal.dot(to_eye).max(0.0);
-                let fresnel = specular_color + (Vec3::ONE - specular_color) * (1.0 - cosine).powi(5) * gloss;
+                let fresnel = specular_color + (edge - specular_color).max(Vec3::ZERO) * (1.0 - cosine).powi(5) * gloss;
                 let specular_light = match local {
                     Some((local, ambient)) => {
                         local.incident(scene, self, studio, fragment, normal, reflected, point, specular_light, fresnel * ambient, axes)
@@ -1586,7 +1587,7 @@ impl Lights {
                 let light = scene.world.color * scene.world.strength;
                 let gloss = (1.0 - roughness.clamp(0.0, 1.0)).powi(2);
                 let cosine = normal.dot(to_eye).max(0.0);
-                let fresnel = specular_color + (Vec3::ONE - specular_color) * (1.0 - cosine).powi(5) * gloss;
+                let fresnel = specular_color + (edge - specular_color).max(Vec3::ZERO) * (1.0 - cosine).powi(5) * gloss;
                 match local {
                     Some((local, ambient)) => {
                         let incident =
@@ -1775,7 +1776,7 @@ struct Surface {
     alpha_mode: kition_scene_model::AlphaMode,
     alpha_cutoff: f32,
     transmission: f32,
-    reflectance: f32,
+    reflectance: Vec3,
     /// Nodes that give every value above point by point.
     graph: Option<nodes::Graph>,
 }
@@ -1811,7 +1812,7 @@ impl Surface {
             alpha_mode,
             alpha_cutoff: own.alpha_cutoff,
             transmission: if flat.is_some() { shown.transmission } else { f32::from(u8::from(refracts)) },
-            reflectance: kition_scene_model::scene::dielectric_reflectance(shown.ior),
+            reflectance: shown.reflectance,
             graph: flat.is_none().then_some(graph),
         }
     }
@@ -1840,7 +1841,7 @@ impl Surface {
                 alpha_mode: kition_scene_model::AlphaMode::Opaque,
                 alpha_cutoff: 0.5,
                 transmission: 0.0,
-                reflectance: 0.04,
+                reflectance: Vec3::splat(0.04),
                 graph: None,
             };
         };
@@ -1860,7 +1861,7 @@ impl Surface {
             alpha_mode: material.alpha_mode,
             alpha_cutoff: material.alpha_cutoff,
             transmission: material.transmission.clamp(0.0, 1.0),
-            reflectance: material.reflectance(),
+            reflectance: Vec3::splat(material.reflectance()),
             graph: None,
         }
     }
@@ -1889,7 +1890,7 @@ impl Surface {
             return coverage;
         }
         let cosine = fragment.normal.dot((eye - fragment.position).normalize_or_zero()).abs();
-        let f0 = if self.graph.is_some() { point.reflectance.x } else { self.reflectance };
+        let f0 = if self.graph.is_some() { point.reflectance.x } else { self.reflectance.x };
         let fresnel = f0 + (1.0 - f0) * (1.0 - cosine).powi(5);
         coverage * (1.0 - point.transmission * (1.0 - fresnel) * 0.9)
     }
@@ -1956,7 +1957,7 @@ impl Surface {
                 scatter: 0.0,
                 unperturbed: fragment.normal,
                 sheen: self.sheen,
-                reflectance: Vec3::splat(kition_scene_model::scene::dielectric_reflectance(flat.ior)),
+                reflectance: flat.reflectance,
                 base: flat.base.clamp(Vec3::ZERO, Vec3::ONE),
                 metallic: flat.metallic.clamp(0.0, 1.0),
                 roughness: flat.roughness.clamp(0.0, 1.0),
@@ -1970,7 +1971,7 @@ impl Surface {
             scatter: 0.,
             unperturbed: fragment.normal,
             sheen: self.sheen,
-            reflectance: Vec3::splat(self.reflectance),
+            reflectance: self.reflectance,
             base: self.base,
             metallic: self.metallic,
             roughness: self.roughness,
@@ -1989,7 +1990,7 @@ impl Surface {
         }
         if let Some(texture) = &self.specular_texture {
             let level = texture.sample(fragment.uv, fragment.uv_per_pixel).truncate();
-            point.reflectance = (level * (2.0 * self.reflectance)).min(Vec3::ONE);
+            point.reflectance = (2.0 * level * self.reflectance).min(Vec3::ONE);
         }
         if let Some(texture) = &self.metallic_roughness_texture {
             let sample = texture.sample(fragment.uv, fragment.uv_per_pixel);

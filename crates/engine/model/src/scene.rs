@@ -518,9 +518,9 @@ impl Object {
         if matches!(self.data, ObjectData::Curve(_) | ObjectData::Text(_) | ObjectData::Surface(_)) {
             serde_json::to_string(&self.data).unwrap_or_default().hash(&mut hasher);
         }
-        // A face given later draws characters the ones before it lacked.
+        // A face that came later draws characters that had only room before.
         if matches!(self.data, ObjectData::Text(_)) {
-            crate::text::font_count().hash(&mut hasher);
+            crate::text::font_revision().hash(&mut hasher);
         }
         // Bevel, taper, and followed curves: their data and scale.
         for source in self.shape_sources() {

@@ -873,8 +873,8 @@ features:
     priority: P1
     status: has
     commands: [text.add, text.set, object.addText]
-    paths: [crates/engine/model/src/text.rs, bindings/headless/build.rs, bindings/headless/src/lib.rs, bindings/wasm/src/check.rs, agent/checks.json, web/src/engine.ts, web/scripts/build-engine.sh]
-    cases: [scene.text.fonts/agent-letters, scene.text.fonts/wrap-ideographs, regressions/issue-text-missing-glyphs]
+    paths: [crates/engine/model/src/text.rs, crates/engine/model/tests/package_fonts.rs, bindings/wasm/tests/package_fonts.rs, web/src/trace/traceWorker.ts, bindings/headless/build.rs, bindings/headless/src/lib.rs, bindings/wasm/src/check.rs, agent/checks.json, web/src/engine.ts, web/scripts/build-engine.sh]
+    cases: [scene.text.fonts/agent-letters, scene.text.fonts/wrap-ideographs, scene.text.fonts/package-fonts, regressions/issue-text-missing-glyphs]
     gap: "One face per script, regular weight. No emoji and no Arabic, Hebrew, Indic or Thai letters: scene_check names what is missing."
     since: "2026-12-23"
   - id: scene.physics.simulation

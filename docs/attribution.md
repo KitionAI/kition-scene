@@ -25,7 +25,7 @@ No code of another application is in this kit, and no GPL, AGPL or LGPL code.
 | Font | Licence | Used for |
 |---|---|---|
 | Inter (`crates/engine/model/fonts/inter/Inter-Variable.ttf`), copyright 2020 The Inter Project Authors (https://github.com/rsms/inter), from kition-fonts | OFL-1.1 (`crates/engine/model/fonts/inter/OFL.txt`) | text objects' letters, compiled into the engine |
-| Droid Sans Fallback (`DroidSansFallbackFull.ttf`), copyright 2005-2008 The Android Open Source Project, from kition-fonts | Apache-2.0 | text objects in Chinese and Japanese: built into `kition-scene`, given to the editor's engine once a scene has some |
+| Droid Sans Fallback (`DroidSansFallbackFull.ttf`), copyright 2005-2008 The Android Open Source Project, from kition-fonts | Apache-2.0 | text objects in Chinese and Japanese: built into `kition-scene`, read by the editor's engine once a scene has some |
 | Nanum Gothic (`NanumGothic-Regular.ttf`), copyright 2010 NHN Corporation (http://www.nhncorp.com), from kition-fonts | OFL-1.1 | text objects in Korean, the same way |
 
 | Library | Licence | Through |

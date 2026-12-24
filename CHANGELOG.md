@@ -15,6 +15,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   over what stands behind them. They were missing from every reflection.
 - Motion blur keeps the holes of a moving object open, and a moving floor behind what stands on it. A moving net of
   leaves closed into a sheet.
+- The editor reads the font a text object's characters need and no other: 2 MB less for a scene with
+  Chinese text, 4 MB less for one with Korean. A character whose font is on its way keeps its place
+  empty; it showed as ?.
 
 ## 0.2.8
 

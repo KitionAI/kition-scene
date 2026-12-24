@@ -13,23 +13,28 @@ type ShardDocument = {
   traceShard(json: string): string
   traceStep(budget: number): string
   traceSums(): Uint8Array
+  packageFonts(): string
   free(): void
+}
+type ShardClass = {
+  open(name: string, bytes: Uint8Array): ShardDocument
+  addPackageFont(file: string, bytes: Uint8Array): number
 }
 type EngineModule = { default: (init: { module_or_path: URL | WebAssembly.Module }) => Promise<unknown> } & Record<string, unknown>
 
 const scope = self as unknown as DedicatedWorkerGlobalScope
 
-/** Gives the engine the faces the scene's text wants, as the page's engine has them; answers whether it took any. */
-async function giveFonts(module: EngineModule, urls: string[]) {
-  const { addFont, wantsFonts } = module as { addFont?: (bytes: Uint8Array) => number; wantsFonts?: () => boolean }
-  if (!addFont || !wantsFonts?.()) return false
-  let added = 0
-  for (const url of urls) {
-    // A file that does not load is skipped, as on the page: its characters show as `?`.
-    const response = await fetch(url).catch(() => null)
-    if (response?.ok) added += addFont(new Uint8Array(await response.arrayBuffer()))
+/** Gives the engine the font files the scene's text needs, as the page's engine has them, before anything is traced. */
+async function giveFonts(documentClass: ShardClass, doc: ShardDocument, folder: string) {
+  for (;;) {
+    const files = JSON.parse(doc.packageFonts()) as string[]
+    if (!files.length) return
+    for (const file of files) {
+      // A file that does not load is told as empty, as on the page: its characters show as `?`.
+      const response = await fetch(new URL(file, folder)).catch(() => null)
+      documentClass.addPackageFont(file, response?.ok ? new Uint8Array(await response.arrayBuffer()) : new Uint8Array(0))
+    }
   }
-  return added > 0
 }
 
 function post(reply: TraceReply, transfer: Transferable[] = []) {
@@ -48,12 +53,11 @@ scope.onmessage = async (event: MessageEvent<TraceRequest>) => {
     const base = new URL(engine.base.endsWith('/') ? engine.base : `${engine.base}/`)
     const module = (await import(/* @vite-ignore */ new URL(`${engine.module}.js`, base).href)) as EngineModule
     await module.default({ module_or_path: compiled ?? new URL(`${engine.module}_bg.wasm`, base) })
-    const documentClass = module[engine.documentClass] as { open(name: string, bytes: Uint8Array): ShardDocument } | undefined
+    const documentClass = module[engine.documentClass] as ShardClass | undefined
     if (!documentClass) throw new Error(`${engine.module} has no ${engine.documentClass}`)
     const doc = documentClass.open('Scene.kscene', new Uint8Array(bytes))
+    await giveFonts(documentClass, doc, engine.fonts)
     doc.traceShard(JSON.stringify(shard))
-    // Laying out the scene's text told whether it wants more faces: trace it again with them.
-    if (await giveFonts(module, engine.fonts)) doc.traceShard(JSON.stringify(shard))
     let sent = performance.now()
     for (;;) {
       const progress = JSON.parse(doc.traceStep(STEP_MS)) as { done: boolean }

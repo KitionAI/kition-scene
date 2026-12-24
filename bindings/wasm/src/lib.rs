@@ -73,13 +73,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use agent::{agent_reads, kept_commands, shared_commands};
-/// Gives text objects a face for the characters Inter lacks (engine contract E9: a web build has
-/// no system fonts), after those given before: the editor's `lazyFonts`, the headless kit's built
-/// in. Answers how many faces were added.
+/// Gives text objects a face for the characters Inter lacks, after those given before: the headless
+/// kit's built in. A page reads the files of its package once text needs them (engine contract E9c).
+/// Answers how many faces were added.
 pub use kition_scene_model::text::add_font;
-/// Whether text laid out since the last call had a character no face has, drawn as `?` (engine
-/// contract E9a: the editor loads its `lazyFonts` then); the call clears it.
-pub use kition_scene_model::text::take_wanted as wants_fonts;
 pub use tools::ToolState;
 
 /// Whether every save of this process is a package ([`saves_packages`]).
@@ -965,6 +962,28 @@ pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, Strin
     Ok(out)
 }
 
+/// Asks for the package's fonts that the strings in `value` need, and adds their families.
+fn want_fonts_for_strings(value: &Value, families: &mut BTreeSet<&'static str>) {
+    match value {
+        Value::String(text) => families.extend(kition_scene_model::text::want_fonts_for(text)),
+        Value::Array(items) => items.iter().for_each(|item| want_fonts_for_strings(item, families)),
+        Value::Object(fields) => fields.values().for_each(|item| want_fonts_for_strings(item, families)),
+        _ => {}
+    }
+}
+
+impl SceneDocument {
+    /// The families of the package's fonts that the scene's text objects need and whose files have
+    /// not come; it asks for those.
+    fn fonts_to_come(&self) -> BTreeSet<&'static str> {
+        if !kition_scene_model::text::awaits_fonts() {
+            return BTreeSet::new();
+        }
+        let texts = self.scene().objects.iter().filter_map(|object| if let ObjectData::Text(text) = &object.data { Some(text) } else { None });
+        texts.flat_map(|text| kition_scene_model::text::want_fonts_for(&text.body)).collect()
+    }
+}
+
 impl KitDocument for SceneDocument {
     /// Opens a `.kscene` file: its content (the same document, the same object ids) as a KDM state
     /// on a new line of changes.
@@ -1079,6 +1098,26 @@ impl KitDocument for SceneDocument {
     /// labels ([`agent::reads`]). The editor's own reads stay [`KitDocument::inspect`].
     fn agent_inspect(&self) -> Result<Value, String> {
         Ok(agent::reads(self, inspect::whole(self)))
+    }
+
+    fn package_fonts(&self) -> Vec<String> {
+        self.fonts_to_come();
+        kition_scene_model::text::wanted_files()
+    }
+
+    fn add_package_font(file: &str, bytes: Vec<u8>) -> usize {
+        kition_scene_model::text::add_package_font(file, bytes)
+    }
+
+    /// Only fonts of the package, in a page: a command may store what it reads of a text's letters
+    /// (their mesh, an origin, a bake; also of the text a step before it in a batch adds), so it waits
+    /// for the fonts the scene's texts and its own are set in.
+    fn command_fonts(&self, _command: &str, params: &Value) -> Vec<kition_kit::fonts::FontUse> {
+        let mut families = self.fonts_to_come();
+        if kition_scene_model::text::awaits_fonts() {
+            want_fonts_for_strings(params, &mut families);
+        }
+        families.into_iter().map(kition_kit::fonts::FontUse::family).collect()
     }
 
     fn commands(&self) -> Vec<KitCommand> {
@@ -1475,20 +1514,6 @@ mod web {
     use kition_kit::wasm_bindgen::prelude::*;
 
     use crate::__kition_kit_export::WebDocument;
-
-    /// Gives text objects a font file's face for the characters those before it lack (engine
-    /// contract E9); answers how many faces were added.
-    #[wasm_bindgen(js_name = addFont, wasm_bindgen = kition_kit::wasm_bindgen)]
-    pub fn add_font(bytes: Vec<u8>) -> u32 {
-        u32::try_from(super::add_font(bytes)).unwrap_or(u32::MAX)
-    }
-
-    /// Whether text laid out since this was last asked had a character no face has (engine contract
-    /// E9a): the editor then gives the engine its `lazyFonts`.
-    #[wasm_bindgen(js_name = wantsFonts, wasm_bindgen = kition_kit::wasm_bindgen)]
-    pub fn wants_fonts() -> bool {
-        super::wants_fonts()
-    }
 
     #[wasm_bindgen(js_class = "SceneDocument", wasm_bindgen = kition_kit::wasm_bindgen)]
     impl WebDocument {

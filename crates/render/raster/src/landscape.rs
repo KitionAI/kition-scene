@@ -123,19 +123,30 @@ impl Terrain {
         shade(self, id, origin + ray * depth, ray, depth, sight.footprint(depth), self.time, light)
     }
 
-    // The reflected ray starts at the mirror. Its first visible surface limits
-    // spray just as camera depth does in the primary pass. Shade one hit only:
-    // the camera's shutter, exposure and focus still run once on the final image.
-    pub(super) fn reflected(&self, origin: Vec3, ray: Vec3, hit: Option<(Id, f32, Vec3)>, roughness: f32, world: Vec3) -> Vec3 {
+    /// The light of a surface that a reflected ray meets: its detail and the air before it, without the spray.
+    pub(super) fn air(&self, id: Id, origin: Vec3, ray: Vec3, distance: f32, roughness: f32, light: Vec3) -> Vec3 {
+        shade(self, id, origin + ray * distance, ray, distance, distance * roughness * roughness, self.time, light)
+    }
+
+    // The reflected ray starts at the mirror. Its first solid surface limits
+    // spray just as camera depth does in the primary pass, after the see-through
+    // ones before it: their light, and how much they leave of what is behind. Shade
+    // one solid hit: the camera's shutter, exposure and focus still run once on the final image.
+    pub(super) fn reflected(
+        &self,
+        origin: Vec3,
+        ray: Vec3,
+        hit: Option<(Id, f32, Vec3)>,
+        (veil, clear): (Vec3, f32),
+        roughness: f32,
+        world: Vec3,
+    ) -> Vec3 {
         let (depth, color) = match hit {
-            Some((id, distance, light)) => {
-                let footprint = distance * roughness * roughness;
-                (distance, shade(self, id, origin + ray * distance, ray, distance, footprint, self.time, light))
-            }
+            Some((id, distance, light)) => (distance, self.air(id, origin, ray, distance, roughness, light)),
             None if self.environment => (f32::INFINITY, world),
             None => (f32::INFINITY, self.sky(ray)),
         };
-        self.spray(origin, ray, depth, color)
+        self.spray(origin, ray, depth, veil + color * clear)
     }
 }
 
@@ -1001,13 +1012,14 @@ mod tests {
         let fall = Bounds { min: v(-2., 0., 0.), max: v(2., 2., 9.) };
         let plain = Terrain::default();
         let wet = Terrain { falls: vec![fall], ..Terrain::default() };
-        let reflected = |terrain: &Terrain, distance| terrain.reflected(origin, Vec3::Y, Some((1, distance, Vec3::ZERO)), 0.07, Vec3::ZERO);
+        let reflected =
+            |terrain: &Terrain, distance| terrain.reflected(origin, Vec3::Y, Some((1, distance, Vec3::ZERO)), (Vec3::ZERO, 1.), 0.07, Vec3::ZERO);
         assert_eq!(reflected(&plain, 2.), reflected(&wet, 2.));
         assert!(reflected(&wet, 14.).y > reflected(&plain, 14.).y);
         let ray = v(0., -0.8, 0.6);
-        assert_eq!(wet.reflected(origin, ray, None, 0.07, Vec3::ZERO), sky(ray, 0.));
+        assert_eq!(wet.reflected(origin, ray, None, (Vec3::ZERO, 1.), 0.07, Vec3::ZERO), sky(ray, 0.));
         let environment = Terrain { environment: true, ..wet };
-        assert_eq!(environment.reflected(origin, ray, None, 0.07, Vec3::X), Vec3::X);
+        assert_eq!(environment.reflected(origin, ray, None, (Vec3::ZERO, 1.), 0.07, Vec3::X), Vec3::X);
     }
 
     #[test]
@@ -1022,7 +1034,7 @@ mod tests {
                 let ray = v(i as f32 * 0.028, 1., 0.).normalize();
                 let distance = 5. / ray.y;
                 let hit = Some((3, distance, Vec3::Y));
-                let color = terrain.reflected(origin, ray, hit, 0.05, Vec3::ZERO);
+                let color = terrain.reflected(origin, ray, hit, (Vec3::ZERO, 1.), 0.05, Vec3::ZERO);
                 assert_eq!(color, shade(&terrain, 3, origin + ray * distance, ray, distance, 0., time, Vec3::Y));
                 samples.push(color);
             }

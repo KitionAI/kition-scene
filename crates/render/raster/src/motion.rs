@@ -376,12 +376,14 @@ fn keep(tile: &mut Vec<Pass>, pass: Pass) {
     }
 }
 
-/// The pixels an object covers in the picture, those something in front hides too.
+/// The pixels an object covers in the picture, those something in front hides too, and how far away
+/// it is in each.
 struct Cover {
     left: usize,
     top: usize,
     width: usize,
-    filled: Vec<bool>,
+    /// Infinite where it is not.
+    depths: Vec<f32>,
 }
 
 impl Cover {
@@ -389,6 +391,7 @@ impl Cover {
     /// behind the eye is left out.
     fn new(mover: &Mover, view: &Projector, width: usize, height: usize) -> Self {
         let to_clip = view.view_projection() * mover.world;
+        let sight = Sight::new(view, width as u32, height as u32);
         let corners: Vec<Option<Vec2>> = mover
             .mesh
             .mesh
@@ -405,30 +408,42 @@ impl Cover {
         let (low, high) = (low.max(Vec2::ZERO).floor(), high.min(size).ceil());
         let (left, top) = (low.x as usize, low.y as usize);
         let (across, down) = ((high.x - low.x).max(0.0) as usize, (high.y - low.y).max(0.0) as usize);
-        let mut filled = vec![false; across * down];
-        for ([a, b, c], _) in &mover.mesh.triangles {
-            let corner = |index: &u32| corners.get(*index as usize).copied().flatten().map(|place| place - low);
-            let (Some(a), Some(b), Some(c)) = (corner(a), corner(b), corner(c)) else { continue };
+        let mut depths = vec![f32::INFINITY; across * down];
+        for (triangle, _) in &mover.mesh.triangles {
+            let corner = |index: u32| corners.get(index as usize).copied().flatten().map(|place| place - low);
+            let [Some(a), Some(b), Some(c)] = triangle.map(corner) else { continue };
             let range = |low: f32, high: f32, count: usize| (low - 0.5).ceil().max(0.0) as usize..((high + 0.5).floor().max(0.0) as usize).min(count);
-            for y in range(a.y.min(b.y).min(c.y), a.y.max(b.y).max(c.y), down) {
-                for x in range(a.x.min(b.x).min(c.x), a.x.max(b.x).max(c.x), across) {
+            let (rows, columns) =
+                (range(a.y.min(b.y).min(c.y), a.y.max(b.y).max(c.y), down), range(a.x.min(b.x).min(c.x), a.x.max(b.x).max(c.x), across));
+            if rows.is_empty() || columns.is_empty() {
+                continue;
+            }
+            let point = |index: u32| mover.mesh.mesh.positions.get(index as usize).map(|point| mover.world.transform_point3(*point));
+            let [Some(first), Some(second), Some(third)] = triangle.map(point) else { continue };
+            let normal = (second - first).cross(third - first);
+            for y in rows {
+                for x in columns.clone() {
                     let here = vec2(x as f32 + 0.5, y as f32 + 0.5);
                     let sides = [(b - a).perp_dot(here - a), (c - b).perp_dot(here - b), (a - c).perp_dot(here - c)];
                     if (sides.iter().all(|side| *side >= 0.0) || sides.iter().all(|side| *side <= 0.0))
-                        && let Some(pixel) = filled.get_mut(y * across + x)
+                        && let Some(nearest) = depths.get_mut(y * across + x)
                     {
-                        *pixel = true;
+                        let (from, along) = sight.ray(here.x + low.x, here.y + low.y);
+                        let depth = (first - from).dot(normal) / along.dot(normal);
+                        if depth > 0.0 && depth < *nearest {
+                            *nearest = depth;
+                        }
                     }
                 }
             }
         }
-        Self { left, top, width: across, filled }
+        Self { left, top, width: across, depths }
     }
 
-    /// Whether the pixel (`x`, `y`) of the picture is covered.
-    fn has(&self, x: usize, y: usize) -> bool {
-        let (Some(x), Some(y)) = (x.checked_sub(self.left), y.checked_sub(self.top)) else { return false };
-        x < self.width && self.filled.get(y * self.width + x).copied().unwrap_or(false)
+    /// How far away it is in the pixel (`x`, `y`) of the picture; `None` where it is not.
+    fn depth(&self, x: usize, y: usize) -> Option<f32> {
+        let (x, y) = (x.checked_sub(self.left)?, y.checked_sub(self.top)?);
+        (x < self.width).then(|| self.depths.get(y * self.width + x).copied())?.filter(|depth| depth.is_finite())
     }
 }
 
@@ -508,17 +523,15 @@ impl Seen<'_> {
                     way = theirs;
                     continue;
                 }
-                if self
-                    .covers
-                    .get(pass.mover as usize)
-                    .and_then(Option::as_ref)
-                    .is_some_and(|cover| cover.has(found % self.width, found / self.width))
-                {
+                let cover = self.covers.get(pass.mover as usize).and_then(Option::as_ref);
+                let there = cover.and_then(|cover| cover.depth(found % self.width, found / self.width));
+                // In front of what is seen there it has a hole.
+                if let Some(depth) = there.filter(|there| *there > depth) {
                     // It is there, behind something: it looks as it does beside that.
-                    if front.is_none_or(|(nearest, _)| pass.depth < nearest)
+                    if front.is_none_or(|(nearest, _)| depth < nearest)
                         && let Some(beside) = self.beside(from, way, |found| self.movers.get(found) == Some(&pass.mover))
                     {
-                        front = Some((pass.depth, beside));
+                        front = Some((depth, beside));
                     }
                 } else if pass.mover == own.mover && uncovered.is_none() {
                     // It has left the pixel, or has yet to come: what lies beside it shows.

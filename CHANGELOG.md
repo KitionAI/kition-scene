@@ -11,6 +11,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   of the sky.
 - A large scene keeps its reflections in fast renders, up to 33 million triangles. Above eight million, water and
   metal showed the world alone.
+- Water and metal in a landscape reflect see-through things too: mist, foam and blended leaves, over each other and
+  over what stands behind them. They were missing from every reflection.
+- Motion blur keeps the holes of a moving object open, and a moving floor behind what stands on it. A moving net of
+  leaves closed into a sheet.
 
 ## 0.2.8
 

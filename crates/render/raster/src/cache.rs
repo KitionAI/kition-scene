@@ -170,6 +170,8 @@ pub struct MeshCache {
     entries: HashMap<Id, (u64, Arc<Prepared>)>,
     /// One world-space hierarchy. Materials and lights belong to the current frame.
     pub(crate) reflections: Option<Arc<crate::local::Geometry>>,
+    /// The same for what is see-through.
+    pub(crate) veils: Option<Arc<crate::local::Geometry>>,
     /// Decoded images.
     pub textures: crate::texture::TextureCache,
     /// One projection per active light, keyed by the casters and projection geometry.

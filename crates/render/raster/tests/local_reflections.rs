@@ -246,3 +246,54 @@ fn camera_samples_keep_the_nearest_surface_identity_at_a_silhouette() {
         }
     }
 }
+
+// Bright greens: the landscape lifts dark ones, and a mean is then no longer the mean of two pictures.
+const CYAN: Vec3 = Vec3::new(0.0, 1.0, 1.0);
+const YELLOW: Vec3 = Vec3::new(1.0, 1.0, 0.0);
+
+/// Lets half of what is behind the card through.
+fn veil(scene: &mut Scene, material: Id) {
+    let finish = scene.material_mut(material).unwrap();
+    finish.alpha_mode = AlphaMode::Blend;
+    finish.base_color[3] = 0.5;
+}
+
+fn close(found: [f32; 4], expected: [f32; 3]) {
+    assert!(found.iter().zip(expected).all(|(a, b)| (a - b).abs() < 0.02), "{found:?}, not {expected:?}");
+}
+
+#[test]
+fn a_landscape_reflects_what_is_behind_a_blended_card_through_it() {
+    let mut scene = setup();
+    scene.render.landscape = true;
+    card(&mut scene, "Plate", 0.0, 8.0, Vec3::ZERO);
+    let mut cache = MeshCache::new();
+    let centre = |s: &Scene, c: &mut MeshCache| picture(s, c).pixel(80, 45).unwrap();
+    card(&mut scene, "Cyan", 8.0, 2.0, CYAN);
+    let behind = centre(&scene, &mut cache);
+    let (yellow, finish) = card(&mut scene, "Yellow", 6.0, 2.0, YELLOW);
+    let solid = centre(&scene, &mut cache);
+    veil(&mut scene, finish);
+    close(centre(&scene, &mut cache), std::array::from_fn(|c| (solid[c] + behind[c]) * 0.5));
+    // Behind the solid card it is hidden, and nothing of it stays in a warm render.
+    scene.object_mut(yellow).unwrap().location.x = 9.0;
+    assert_eq!(centre(&scene, &mut cache), behind);
+    assert_eq!(centre(&scene, &mut MeshCache::new()), behind);
+}
+
+#[test]
+fn a_landscape_reflects_blended_cards_over_each_other_and_over_the_sky() {
+    let mut scene = setup();
+    scene.render.landscape = true;
+    card(&mut scene, "Plate", 0.0, 8.0, Vec3::ZERO);
+    let mut cache = MeshCache::new();
+    let centre = |s: &Scene, c: &mut MeshCache| picture(s, c).pixel(80, 45).unwrap();
+    let sky = centre(&scene, &mut cache);
+    let (_, far) = card(&mut scene, "Cyan", 8.0, 2.0, CYAN);
+    let cyan = centre(&scene, &mut cache);
+    let (_, near) = card(&mut scene, "Yellow", 6.0, 2.0, YELLOW);
+    let yellow = centre(&scene, &mut cache);
+    veil(&mut scene, far);
+    veil(&mut scene, near);
+    close(centre(&scene, &mut cache), std::array::from_fn(|c| yellow[c] * 0.5 + cyan[c] * 0.25 + sky[c] * 0.25));
+}

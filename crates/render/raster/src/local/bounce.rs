@@ -53,7 +53,7 @@ impl Rays<'_> {
         let mut incoming = Vec3::ZERO;
         for direction in [up + side, up - side] {
             let Some(Contact { fragment: hit, point: paint, distance, .. }) =
-                self.near.geometry.nearest(&self.near.sources, primary, origin, direction, bias, bounce.distance, 1.0)
+                self.near.solid.nearest(primary, origin, direction, bias, bounce.distance, 1.0)
             else {
                 continue;
             };

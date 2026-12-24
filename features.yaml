@@ -29,7 +29,7 @@ features:
     status: has
     commands: [render.set, material.new, material.set, render.image, file.export]
     paths: [crates/engine/model/src/scene.rs, crates/render/raster/src/landscape.rs, crates/render/raster/src/layers.rs, crates/render/raster/src/local.rs, crates/render/raster/src/lib.rs, crates/kdm/kdm-model/model/schema.json, bindings/wasm/src/commands.rs, bindings/wasm/src/inspect.rs, web/src/SidePanel.tsx, web/src/scene.ts, web/src/strings.ts]
-    cases: [scene.render.landscape/camera, scene.render.landscape/reflections, scene.render.landscape/waterfall-profile, scene.render.landscape/river-glints, scene.render.landscape/water-reflection, scene.render.landscape/sky-clouds-course, scene.render.landscape/falls-mist-foliage, scene.render.landscape/see-through, scene.render.landscape/world-air, regressions/issue-camera-cores, regressions/issue-landscape-smooth-outline]
+    cases: [scene.render.landscape/camera, scene.render.landscape/reflections, scene.render.landscape/waterfall-profile, scene.render.landscape/river-glints, scene.render.landscape/water-reflection, scene.render.landscape/sky-clouds-course, scene.render.landscape/falls-mist-foliage, scene.render.landscape/see-through, scene.render.landscape/see-through-reflections, scene.render.landscape/world-air, regressions/issue-camera-cores, regressions/issue-landscape-smooth-outline]
     gap: Applies to fast camera pictures and movies. The modelling viewport and path tracer use the underlying materials.
     since: "2026-12-19"
   - id: scene.modifier.relax
@@ -240,7 +240,7 @@ features:
     status: has
     commands: [render.set, camera.move, render.image, file.export]
     paths: [crates/render/raster/src/motion.rs, crates/render/raster/src/landscape.rs, crates/render/raster/src/lib.rs, bindings/wasm/src/param_types.json, web/src/SidePanel.tsx]
-    cases: [scene.render.camera-blur/moving-objects, scene.render.camera-blur/moving-camera, regressions/issue-camera-blur-without-landscape]
+    cases: [scene.render.camera-blur/moving-objects, scene.render.camera-blur/moving-camera, regressions/issue-camera-blur-without-landscape, regressions/issue-moving-object-holes]
     gap: "What the camera's own move blurs reaches 0.7% of the picture's width to each side. The shadow, reflection and light of a moving object stay sharp, and so does what shows through mostly clear glass; what an object uncovers, and what is hidden of an object as it comes out, look as they do beside it. A pixel on the edge of a still or see-through object keeps its share of a moving one. A turn is followed through three moments: more than half a turn in one shutter needs a path-traced render."
     since: "2026-12-23"
   - id: scene.render.color-management
@@ -648,7 +648,7 @@ features:
     status: has
     commands: [material.set, render.image, render.animation]
     paths: [crates/render/raster/src/local.rs, crates/render/raster/src/local/satin.rs, crates/render/raster/src/lib.rs, crates/render/raster/src/bvh.rs, crates/render/raster/src/cache.rs]
-    gap: A single bounce on opaque metal. Blended and transmitting objects are omitted. A scene above 33 million triangles (half a million in a browser) uses world reflections.
+    gap: A single bounce on opaque metal. Blended and transmitting objects are reflected in a landscape only, up to eight layers of them. A scene above 33 million triangles (half a million in a browser) uses world reflections.
     cases: [scene.render.local-reflections/off-camera, regressions/issue-satin-strip, regressions/issue-strip-centre, regressions/issue-camera-sample-id, regressions/issue-large-scene-reflections, scene.render.local-reflections/geometry-cache]
     since: "2026-12-13"
   - id: scene.render.studio

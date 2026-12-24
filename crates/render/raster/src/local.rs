@@ -21,6 +21,8 @@ use crate::{Fragment, Lights, MeshCache, Prepared, Projector, Studio, Surface, S
 const MAX_TRIANGLES: usize = if cfg!(target_pointer_width = "64") { 33_554_432 } else { 524_288 };
 pub(super) const MIN_METAL: f32 = 0.18;
 pub(super) const MAX_ROUGHNESS: f32 = 0.42;
+/// The see-through surfaces lit along one ray. What is left over shows what stands behind them all.
+const MAX_VEILS: usize = 8;
 
 struct Source {
     id: Id,
@@ -35,6 +37,8 @@ struct Contact<'a> {
     fragment: Fragment,
     point: SurfacePoint,
     distance: f32,
+    /// How much of what is behind it the surface covers.
+    cover: f32,
     brush: Option<&'a (Brush, Space)>,
 }
 
@@ -166,11 +170,25 @@ fn others(slots: &[u32], count: usize) -> Vec<u32> {
     (0u32..).take(count).filter(|slot| !taken.contains(slot)).collect()
 }
 
+/// Meshes sorted for rays, with their finish in this picture.
+struct Group {
+    geometry: Arc<Geometry>,
+    sources: Vec<Source>,
+}
+
+impl Group {
+    fn build(previous: Option<Arc<Geometry>>, layout: Vec<Placed>, sources: Vec<Source>) -> Option<Self> {
+        Some(Self { geometry: Geometry::build(previous, layout, &sources)?, sources })
+    }
+}
+
 /// What the rays of a picture can meet.
 pub(super) struct Reflections {
     terrain: Option<Arc<crate::landscape::Terrain>>,
-    geometry: Arc<Geometry>,
-    sources: Vec<Source>,
+    /// What stops a ray.
+    solid: Group,
+    /// What a ray goes on through: blended alpha and glass.
+    veils: Option<Group>,
     bounce: Option<bounce::Bounce>,
     /// Whether strips of the picture can be drawn on their own: nothing may run out of storage
     /// in the middle of a mesh.
@@ -197,7 +215,7 @@ impl Reflections {
         bounce_distance: Option<f32>,
         terrain: Option<Arc<crate::landscape::Terrain>>,
     ) -> Option<Self> {
-        let previous = cache.reflections.take();
+        let (before, veiled) = (cache.reflections.take(), cache.veils.take());
         let reflective = meshes.iter().zip(surfaces).any(|((object, _, _), surface)| match cache.programs.of(scene, object.material) {
             Some(program) if program.varying() => program.metal(),
             Some(_) => surface.glossy_metal(),
@@ -210,29 +228,32 @@ impl Reflections {
         if !reflective && bounce.is_none() {
             return None;
         }
-        let mut layout = Vec::new();
-        let mut sources = Vec::new();
+        let (mut solid, mut veils) = ((Vec::new(), Vec::new()), (Vec::new(), Vec::new()));
         for ((object, prepared, world), surface) in meshes.iter().zip(surfaces) {
-            if surface.see_through() || prepared.triangles.is_empty() {
+            // A landscape lays what is see-through over its reflections. Elsewhere it stays out of them.
+            if prepared.triangles.is_empty() || (surface.see_through() && terrain.is_none()) {
                 continue;
             }
             let normals = Mat3::from_mat4(*world).inverse().transpose();
             if !normals.is_finite() {
                 continue;
             }
+            let (layout, sources) = if surface.see_through() { &mut veils } else { &mut solid };
             layout.push((Arc::downgrade(prepared), *world));
             // Material edits can reuse the triangle hierarchy. Keep the evaluated
             // finish with this frame's sources, outside the cached geometry.
             let brush = crate::brushing(scene, object.material, *world).map(Box::new);
             sources.push(Source { id: object.id, prepared: Arc::clone(prepared), normals, surface: surface.clone(), brush });
         }
-        if !fits(sources.iter().map(|source| source.prepared.triangles.len())) {
+        if !fits(solid.1.iter().chain(&veils.1).map(|source| source.prepared.triangles.len())) {
             return None;
         }
-        let geometry = Geometry::build(previous, layout, &sources)?;
-        cache.reflections = Some(Arc::clone(&geometry));
+        let solid = Group::build(before, solid.0, solid.1)?;
+        let veils = Group::build(veiled, veils.0, veils.1);
+        cache.reflections = Some(Arc::clone(&solid.geometry));
+        cache.veils = veils.as_ref().map(|group| Arc::clone(&group.geometry));
         let pixels = ((projector.width / samples) as usize).saturating_mul((projector.height / samples) as usize);
-        Some(Self { terrain, geometry, sources, bounce, divisible: pixels <= satin::MAX_PIXELS })
+        Some(Self { terrain, solid, veils, bounce, divisible: pixels <= satin::MAX_PIXELS })
     }
 
     /// The rays of the whole picture.
@@ -295,19 +316,36 @@ impl Rays<'_> {
         let (position, direction) = self.filter.ray(primary, normal, direction);
         let bias = origin_bias(position);
         let origin = position + normal * bias;
-        let contact = if let Some(Contact { id, fragment, point: mut sample, brush, distance }) =
-            self.near.geometry.nearest(&self.near.sources, primary, origin, direction, bias, f32::INFINITY, point.roughness)
-        {
+        let near = self.near;
+        let mut lit = |Contact { fragment, point: mut sample, brush, .. }: Contact<'_>| {
             // The secondary gloss is seen through both finishes.
             sample.roughness = (sample.roughness.powi(2) + point.roughness.powi(2)).sqrt().min(1.0);
             lights.terms(scene, studio, origin, fragment, &sample, &mut self.terms, None, brush);
-            let local = Vec3::from(lights.resolve(&self.terms, fragment, 1.0));
-            Some((id, distance, local))
-        } else {
-            None
+            Vec3::from(lights.resolve(&self.terms, fragment, 1.0))
         };
-        let reflected = match &self.near.terrain {
-            Some(terrain) => Some(terrain.reflected(origin, direction, contact, point.roughness, world)),
+        let solid = near.solid.nearest(primary, origin, direction, bias, f32::INFINITY, point.roughness);
+        let depth = solid.as_ref().map_or(f32::INFINITY, |contact| contact.distance);
+        let contact = solid.map(|contact| (contact.id, contact.distance, lit(contact)));
+        // What is see-through lies over that, the nearest first, each in the air of its own distance.
+        let (mut veil, mut clear, mut from) = (Vec3::ZERO, 1.0, bias);
+        for _ in 0..MAX_VEILS {
+            let Some(contact) = near.veils.as_ref().and_then(|veils| veils.nearest(primary, origin, direction, from, depth, point.roughness)) else {
+                break;
+            };
+            let (id, distance, cover) = (contact.id, contact.distance, contact.cover);
+            let light = lit(contact);
+            let light = near.terrain.as_ref().map_or(light, |terrain| terrain.air(id, origin, direction, distance, point.roughness, light));
+            if light.is_finite() {
+                veil += light * (cover * clear);
+                clear *= 1.0 - cover;
+            }
+            from = distance;
+            if clear < 0.01 {
+                break;
+            }
+        }
+        let reflected = match &near.terrain {
+            Some(terrain) => Some(terrain.reflected(origin, direction, contact, (veil, clear), point.roughness, world)),
             None => contact.map(|(_, _, light)| light),
         };
         let incident = if let Some(color) = reflected.filter(|c| c.is_finite()) {
@@ -330,29 +368,21 @@ fn origin_bias(position: Vec3) -> f32 {
     position.abs().max_element().max(1.0) * 2.0e-6
 }
 
-impl Geometry {
-    fn nearest<'a>(
-        &self,
-        sources: &'a [Source],
-        primary: Fragment,
-        origin: Vec3,
-        direction: Vec3,
-        bias: f32,
-        far: f32,
-        roughness: f32,
-    ) -> Option<Contact<'a>> {
+impl Group {
+    fn nearest(&self, primary: Fragment, origin: Vec3, direction: Vec3, bias: f32, far: f32, roughness: f32) -> Option<Contact<'_>> {
         let mut near = bias;
         // A clipped texel does not block the next surface. Limit the work of
         // repeatedly crossing stacks of masked geometry.
         for _ in 0..8 {
-            let (hit, slot, triangle) = self.hit(origin, direction, near, far)?;
-            let source = sources.get(slot as usize)?;
+            let (hit, slot, triangle) = self.geometry.hit(origin, direction, near, far)?;
+            let source = self.sources.get(slot as usize)?;
             let at = origin + direction * hit.distance;
             let fragment = source.fragment(triangle as usize, hit, at, roughness)?;
             // The lighting sample belongs to the same camera subpixel.
             let mut fragment = Fragment { x: primary.x, y: primary.y, ..fragment };
             let sample = source.surface.at(&fragment, origin);
-            if source.surface.coverage(&sample, &fragment, origin) <= 0.001 {
+            let cover = source.surface.coverage(&sample, &fragment, origin);
+            if cover <= 0.001 {
                 near = hit.distance;
                 continue;
             }
@@ -362,11 +392,11 @@ impl Geometry {
             {
                 // Match the primary pass: transform each UV tangent before
                 // interpolation. A missing UV leaves the object's own fallback.
-                let turn = Mat3::from_mat4(self.layout.get(slot as usize)?.1);
+                let turn = Mat3::from_mat4(self.geometry.layout.get(slot as usize)?.1);
                 let [a, b, c] = corners.map(|t| (turn * t.truncate()).normalize_or_zero());
                 fragment.tangent = (a * (1.0 - hit.u - hit.v) + b * hit.u + c * hit.v).extend(0.0);
             }
-            return Some(Contact { id: source.id, fragment, point: sample, distance: hit.distance, brush });
+            return Some(Contact { id: source.id, fragment, point: sample, distance: hit.distance, cover, brush });
         }
         None
     }

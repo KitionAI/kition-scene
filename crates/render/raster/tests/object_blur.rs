@@ -2,7 +2,7 @@
 //! of many sharp pictures, in linear light, of the moments it is open for.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
-use kition_scene_model::{AlphaMode, Id, Mesh, ObjectData, Primitive, Property, Scene, ShapeKey, ShutterPosition, glam::Vec3};
+use kition_scene_model::{AlphaMode, Id, Image, Mesh, ObjectData, Primitive, Property, Scene, ShapeKey, ShutterPosition, glam::Vec3};
 use kition_scene_raster::{Canvas, MeshCache, RenderOptions, render_camera_passes};
 
 const WIDTH: u32 = 320;
@@ -179,6 +179,20 @@ fn objects_that_cross_are_each_spread_their_own_way() {
     close("cross", &scene, 0.11, 0.22);
 }
 
+/// A floor comes nearer than the board that stands on it, and goes on behind it: there it is farther.
+#[test]
+fn a_floor_stays_behind_what_stands_on_it() {
+    let mut scene = wall();
+    let floor = square(&mut scene, "Floor", 1.0, Vec3::new(0.0, -0.15, -2.4), RED);
+    let object = scene.object_mut(floor).unwrap();
+    object.rotation.x = -90.0;
+    object.scale = Vec3::new(4.0, 2.4, 1.0);
+    let board = square(&mut scene, "Board", 0.4, Vec3::new(0.0, 0.05, -1.9), BLUE);
+    pass(&mut scene, floor, Property::Location, Vec3::X * 0.4);
+    pass(&mut scene, board, Property::Location, Vec3::X * 0.4);
+    close("floor", &scene, 0.06, 0.05);
+}
+
 #[test]
 fn a_see_through_object_is_spread_too() {
     let mut scene = wall();
@@ -190,6 +204,25 @@ fn a_see_through_object_is_spread_too() {
     pass(&mut scene, id, Property::Location, Vec3::X * 0.7);
     // An edge pixel the square half covers may count as the wall, and keep its colour.
     close("see-through", &scene, 0.07, 0.12);
+}
+
+/// A net of 4 by 4 fields, every other one a hole.
+#[test]
+fn the_holes_of_a_moving_object_stay_open() {
+    let mut scene = wall();
+    let mut file = Vec::new();
+    let mut encoder = png::Encoder::new(&mut file, 4, 4);
+    encoder.set_color(png::ColorType::Rgba);
+    let fields: Vec<u8> = (0..16).flat_map(|field| [255, 255, 255, if (field % 4 + field / 4) % 2 == 0 { 255 } else { 0 }]).collect();
+    encoder.write_header().unwrap().write_image_data(&fields).unwrap();
+    let net = scene.add_image(Image::new("net.png", file).unwrap());
+    let id = square(&mut scene, "Net", 0.8, Vec3::new(0.0, 0.0, -3.9), RED);
+    let material = scene.object(id).unwrap().material.unwrap();
+    let material = scene.material_mut(material).unwrap();
+    material.base_color_texture = Some(net);
+    material.alpha_mode = AlphaMode::Clip;
+    pass(&mut scene, id, Property::Location, Vec3::new(0.3, 0.0, 0.0));
+    close("net", &scene, 0.08, 0.05);
 }
 
 #[test]

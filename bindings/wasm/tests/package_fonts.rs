@@ -10,6 +10,26 @@ use serde_json::{Value, json};
 
 const DROID: &str = "DroidSansFallbackFull.ttf";
 
+/// The font files a document needs of the kit's package, by name.
+trait FontsWanted {
+    fn fonts_wanted(&self) -> Vec<String>;
+}
+
+impl FontsWanted for SceneDocument {
+    fn fonts_wanted(&self) -> Vec<String> {
+        font_files(self.package_resources())
+    }
+}
+
+fn font_files(paths: Vec<String>) -> Vec<String> {
+    paths.iter().map(|path| kition_kit::resources::file_of(kition_kit::resources::FONTS, path).unwrap_or_default().to_owned()).collect()
+}
+
+/// Gives the engine a font file of the kit's package: whether it has something new.
+fn give_font(file: &str, bytes: Vec<u8>) -> bool {
+    SceneDocument::add_package_resource(&format!("{}/{file}", kition_kit::resources::FONTS), bytes)
+}
+
 fn read(file: &str) -> Option<Vec<u8>> {
     std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../kition-fonts/fonts/droid-sans-fallback").join(file)).ok()
 }
@@ -29,19 +49,19 @@ fn a_command_waits_for_the_fonts_of_the_text_it_works_on() {
     let latin = json!({ "text": "Harbour" });
     assert!(families(&doc, "object.addText", &latin).is_empty());
     doc.execute("object.addText", latin).unwrap();
-    assert!(doc.package_fonts().is_empty(), "a scene in Latin needs none");
+    assert!(doc.fonts_wanted().is_empty(), "a scene in Latin needs none");
     // A batch's steps are asked about one by one: the text's own step names its font.
     let chinese = json!({ "text": "\u{5C71}\u{5DDD}" });
     assert_eq!(families(&doc, "object.addText", &chinese), ["Droid Sans Fallback"]);
     doc.execute("object.addText", chinese).unwrap();
     assert_eq!(families(&doc, "object.convertToMesh", &json!({})), ["Droid Sans Fallback"]);
-    assert_eq!(doc.package_fonts(), [DROID]);
+    assert_eq!(doc.fonts_wanted(), [DROID]);
 
     // Saved and opened again, the scene names it before it is drawn.
     let file = doc.save(None).unwrap();
     as_in_a_page();
     let opened = SceneDocument::open("Text.kscene", &file).unwrap();
-    assert_eq!(opened.package_fonts(), [DROID]);
-    assert_eq!(SceneDocument::add_package_font(DROID, droid), 1);
-    assert!(opened.package_fonts().is_empty() && families(&opened, "object.convertToMesh", &json!({})).is_empty());
+    assert_eq!(opened.fonts_wanted(), [DROID]);
+    assert!(give_font(DROID, droid));
+    assert!(opened.fonts_wanted().is_empty() && families(&opened, "object.convertToMesh", &json!({})).is_empty());
 }

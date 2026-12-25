@@ -12,7 +12,7 @@ export type TraceShard = {
 }
 
 /** Where the engine is: its folder (a full URL), module, and document class, and the folder of the font files (a full URL) it asks for once a scene's text needs them. */
-export type TraceEngine = { base: string; module: string; documentClass: string; fonts: string }
+export type TraceEngine = { base: string; module: string; documentClass: string }
 
 /**
  * Page to worker: open the scene's bytes with the engine and trace a shard. `compiled` is the

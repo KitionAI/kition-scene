@@ -413,7 +413,7 @@ export function useGpuViewport(region: RefObject<HTMLDivElement | null>, enabled
   }, [change, enabled])
   useEffect(() => repaints.subscribe(() => void refreshRef.current()), [repaints])
   // The engine was given a face (Chinese, Japanese, Korean): text objects it had no letters for change.
-  useEffect(() => doc?.onFonts(() => void refreshRef.current()), [doc])
+  useEffect(() => doc?.onResources(() => void refreshRef.current()), [doc])
 
   return {
     active,

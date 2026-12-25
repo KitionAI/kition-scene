@@ -8,7 +8,7 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-/// What a page reads once a scene's text needs it (`packageFonts` in `web/src/engine.ts`).
+/// What a page reads once a scene's text needs it (`packageResources`).
 const FONTS: &[&str] = &["fonts/droid-sans-fallback/DroidSansFallbackFull.ttf", "fonts/nanum-gothic/NanumGothic-Regular.ttf"];
 
 fn main() {

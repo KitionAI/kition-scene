@@ -131,7 +131,7 @@ pub fn add_font(bytes: impl Into<Cow<'static, [u8]>>) -> usize {
     1
 }
 
-/// Adds a file of the package's `fonts/` folder in its place among the faces; `bytes` is empty when
+/// Adds a file of the package's `resources/fonts/` folder in its place among the faces; `bytes` is empty when
 /// it could not be read, and text does without it then. Answers how many faces it added.
 pub fn add_package_font(file: &str, bytes: Vec<u8>) -> usize {
     let Some(place) = files().settle(file) else { return 0 };

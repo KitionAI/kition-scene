@@ -19,13 +19,13 @@ rm -f "$web/public/engine/.gitignore" "$web/public/engine/package.json"
 # Japanese) or Nanum Gothic (Korean) once a scene's text has such characters. Both come from the
 # kition-fonts checkout next to the repository (or KITION_FONTS_DIR).
 fonts="${KITION_FONTS_DIR:-$repo/../kition-fonts}/fonts"
-rm -rf "$web/public/fonts"
+rm -rf "$web/public/resources/fonts"
 if [ -f "$fonts/droid-sans-fallback/DroidSansFallbackFull.ttf" ] && [ -f "$fonts/nanum-gothic/NanumGothic-Regular.ttf" ]; then
-  mkdir -p "$web/public/fonts"
-  cp "$fonts/droid-sans-fallback/DroidSansFallbackFull.ttf" "$web/public/fonts/"
-  cp "$fonts/droid-sans-fallback/NOTICE" "$web/public/fonts/DroidSansFallback-NOTICE.txt"
-  cp "$fonts/nanum-gothic/NanumGothic-Regular.ttf" "$web/public/fonts/"
-  cp "$fonts/nanum-gothic/OFL.txt" "$web/public/fonts/NanumGothic-OFL.txt"
+  mkdir -p "$web/public/resources/fonts"
+  cp "$fonts/droid-sans-fallback/DroidSansFallbackFull.ttf" "$web/public/resources/fonts/"
+  cp "$fonts/droid-sans-fallback/NOTICE" "$web/public/resources/fonts/DroidSansFallback-NOTICE.txt"
+  cp "$fonts/nanum-gothic/NanumGothic-Regular.ttf" "$web/public/resources/fonts/"
+  cp "$fonts/nanum-gothic/OFL.txt" "$web/public/resources/fonts/NanumGothic-OFL.txt"
 else
   echo "warning: no kition-fonts checkout at $fonts; Chinese, Japanese and Korean text objects show as ?" >&2
 fi

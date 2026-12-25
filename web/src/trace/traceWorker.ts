@@ -13,26 +13,26 @@ type ShardDocument = {
   traceShard(json: string): string
   traceStep(budget: number): string
   traceSums(): Uint8Array
-  packageFonts(): string
+  packageResources(): string
   free(): void
 }
 type ShardClass = {
   open(name: string, bytes: Uint8Array): ShardDocument
-  addPackageFont(file: string, bytes: Uint8Array): number
+  addPackageResource(path: string, bytes: Uint8Array): boolean
 }
 type EngineModule = { default: (init: { module_or_path: URL | WebAssembly.Module }) => Promise<unknown> } & Record<string, unknown>
 
 const scope = self as unknown as DedicatedWorkerGlobalScope
 
-/** Gives the engine the font files the scene's text needs, as the page's engine has them, before anything is traced. */
-async function giveFonts(documentClass: ShardClass, doc: ShardDocument, folder: string) {
+/** Gives the engine the files of the package the scene needs (the fonts of its text), as the page's engine has them, before anything is traced. */
+async function giveResources(documentClass: ShardClass, doc: ShardDocument, folder: URL) {
   for (;;) {
-    const files = JSON.parse(doc.packageFonts()) as string[]
+    const files = JSON.parse(doc.packageResources()) as string[]
     if (!files.length) return
     for (const file of files) {
       // A file that does not load is told as empty, as on the page: its characters show as `?`.
       const response = await fetch(new URL(file, folder)).catch(() => null)
-      documentClass.addPackageFont(file, response?.ok ? new Uint8Array(await response.arrayBuffer()) : new Uint8Array(0))
+      documentClass.addPackageResource(file, response?.ok ? new Uint8Array(await response.arrayBuffer()) : new Uint8Array(0))
     }
   }
 }
@@ -56,7 +56,7 @@ scope.onmessage = async (event: MessageEvent<TraceRequest>) => {
     const documentClass = module[engine.documentClass] as ShardClass | undefined
     if (!documentClass) throw new Error(`${engine.module} has no ${engine.documentClass}`)
     const doc = documentClass.open('Scene.kscene', new Uint8Array(bytes))
-    await giveFonts(documentClass, doc, engine.fonts)
+    await giveResources(documentClass, doc, new URL('../resources/', base))
     doc.traceShard(JSON.stringify(shard))
     let sent = performance.now()
     for (;;) {

@@ -1100,13 +1100,14 @@ impl KitDocument for SceneDocument {
         Ok(agent::reads(self, inspect::whole(self)))
     }
 
-    fn package_fonts(&self) -> Vec<String> {
+    fn package_resources(&self) -> Vec<String> {
         self.fonts_to_come();
-        kition_scene_model::text::wanted_files()
+        kition_kit::resources::paths(kition_kit::resources::FONTS, kition_scene_model::text::wanted_files())
     }
 
-    fn add_package_font(file: &str, bytes: Vec<u8>) -> usize {
-        kition_scene_model::text::add_package_font(file, bytes)
+    fn add_package_resource(path: &str, bytes: Vec<u8>) -> bool {
+        kition_kit::resources::file_of(kition_kit::resources::FONTS, path)
+            .is_some_and(|file| kition_scene_model::text::add_package_font(file, bytes) > 0)
     }
 
     /// Only fonts of the package, in a page: a command may store what it reads of a text's letters

@@ -2,7 +2,7 @@
 node_modules/
 dist/
 public/engine/
-public/fonts/
+public/resources/
 test-results/
 playwright-report/
 # kition-kit:end

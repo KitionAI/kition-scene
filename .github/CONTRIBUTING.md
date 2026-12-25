@@ -34,8 +34,8 @@ kition-sdk and kition-tessera checkouts next to this repository (or the ones `KI
 packages and rewrites `web/pnpm-lock.yaml`, which must not be committed.
 
 `pnpm engine` and the build of the headless program copy the fonts `resources.lock.json` lists from a
-[kition-fonts](https://github.com/KitionAI/kition-fonts) checkout next to this repository (or the one
-`KITION_FONTS_DIR` names), and the tests read them there.
+[kition-resources](https://github.com/KitionAI/kition-resources) checkout next to this repository (or the one
+`KITION_RESOURCES_DIR` names), and the tests read them there.
 
 Before you open a pull request, run the check; it must exit 0:
 

@@ -31,8 +31,8 @@ fn give_font(file: &str, bytes: Vec<u8>) -> bool {
 }
 
 fn read(file: &str) -> Option<Vec<u8>> {
-    let beside = || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../kition-fonts");
-    let fonts = std::env::var_os("KITION_FONTS_DIR").map_or_else(beside, std::path::PathBuf::from);
+    let beside = || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../kition-resources");
+    let fonts = std::env::var_os("KITION_RESOURCES_DIR").map_or_else(beside, std::path::PathBuf::from);
     std::fs::read(fonts.join("fonts").join(file)).ok()
 }
 
@@ -43,7 +43,7 @@ fn families(doc: &SceneDocument, command: &str, params: &Value) -> Vec<String> {
 #[test]
 fn a_command_waits_for_the_fonts_of_the_text_it_works_on() {
     let Some(droid) = read(DROID) else {
-        eprintln!("skipped: no kition-fonts checkout beside the repository");
+        eprintln!("skipped: no kition-resources checkout beside the repository");
         return;
     };
     fonts_from_package();

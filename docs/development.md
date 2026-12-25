@@ -68,8 +68,8 @@ lockfile.
 The engine holds Inter; the fonts text objects take Chinese, Japanese and Korean from are in neither the
 engine nor the executable. `kit.json` names their groups (`resources`), and `resources.lock.json` lists
 their files with their SHA-256, license and npm package; kition-sdk's `tools/resources.mjs lock --kit .`
-writes it from a [kition-fonts](https://github.com/KitionAI/kition-fonts) checkout beside this
-repository, or the one `KITION_FONTS_DIR` names. `pnpm engine` copies them into `web/public/resources/`,
+writes it from a [kition-resources](https://github.com/KitionAI/kition-resources) checkout beside this
+repository, or the one `KITION_RESOURCES_DIR` names. `pnpm engine` copies them into `web/public/resources/`,
 and `bindings/headless/build.rs` beside the executable it builds, each named by its SHA-256; the packages
 have the list and not the fonts, which the host lends.
 

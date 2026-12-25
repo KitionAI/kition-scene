@@ -10,8 +10,8 @@ const DROID: &str = "droid-sans-fallback/DroidSansFallbackFull.ttf";
 const NANUM: &str = "nanum-gothic/NanumGothic-Regular.ttf";
 
 fn read(file: &str) -> Option<Vec<u8>> {
-    let beside = || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../kition-fonts");
-    let fonts = std::env::var_os("KITION_FONTS_DIR").map_or_else(beside, std::path::PathBuf::from);
+    let beside = || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../kition-resources");
+    let fonts = std::env::var_os("KITION_RESOURCES_DIR").map_or_else(beside, std::path::PathBuf::from);
     std::fs::read(fonts.join("fonts").join(file)).ok()
 }
 
@@ -22,7 +22,7 @@ fn text(body: &str) -> Text {
 #[test]
 fn a_text_asks_for_the_file_of_its_characters_and_no_other() {
     let (Some(droid), Some(nanum)) = (read(DROID), read(NANUM)) else {
-        eprintln!("skipped: no kition-fonts checkout beside the repository");
+        eprintln!("skipped: no kition-resources checkout beside the repository");
         return;
     };
     let (chinese, korean) = (text("A\u{5C71}\u{5DDD}"), text("\u{D55C}\u{AD6D}"));

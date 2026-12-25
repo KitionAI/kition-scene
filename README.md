@@ -183,7 +183,7 @@ and objects outside the shot. The agent's guide is [agent/guide.md](agent/guide.
 
 ## Maturity
 
-Version 0.2.8 · KHP 202612, conformance level `agent-ready`.
+Version 0.2.2026122601 · KHP 202612, conformance level `agent-ready`.
 
 | Works today | Partly there | Not yet |
 | --- | --- | --- |

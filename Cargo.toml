@@ -28,6 +28,8 @@ kition-scene-usd = { path = "crates/formats/usd" }
 
 # kition-sdk, pinned by commit (one revision for every crate of it)
 kition-kit = { git = "https://github.com/KitionAI/kition-sdk", rev = "f3dc504d4378b342100db0bffa99a5fab1244fea" }
+# The files the kit brings, beside the executable a build writes.
+kition-resources = { git = "https://github.com/KitionAI/kition-sdk", rev = "f3dc504d4378b342100db0bffa99a5fab1244fea" }
 kition-fontbook = { git = "https://github.com/KitionAI/kition-sdk", rev = "f3dc504d4378b342100db0bffa99a5fab1244fea" }
 kition-media-assembly = { git = "https://github.com/KitionAI/kition-sdk", rev = "f3dc504d4378b342100db0bffa99a5fab1244fea" }
 kition-convergence = { git = "https://github.com/KitionAI/kition-sdk", rev = "f3dc504d4378b342100db0bffa99a5fab1244fea" }

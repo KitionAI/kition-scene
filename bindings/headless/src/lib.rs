@@ -6,15 +6,6 @@ use std::sync::Arc;
 use kition_kit::kdm::Schema;
 use kition_kit_server::{ErrorReason, RpcError};
 
-include!(concat!(env!("OUT_DIR"), "/shipped_fonts.rs"));
-
-/// Gives text objects the faces the editor loads for the characters Inter lacks (Chinese,
-/// Japanese, Korean), built into the executable (`build.rs`), so a render, an export and a check
-/// here have the letters the editor has; answers how many were added.
-pub fn add_shipped_fonts() -> usize {
-    SHIPPED.iter().map(|bytes| kition_scene_kit::add_font(*bytes)).sum()
-}
-
 /// Where a `.kscene` file keeps the scene's KDM state (`docs/architecture.md` section 7.5): `content.json`,
 /// the document's content (its state, no history), naming its meshes and images by asset
 /// references (the host keeps their bytes). A fork's file holds the copy's content there and

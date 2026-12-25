@@ -15,17 +15,8 @@ export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$sysroot=/rust --remap-path
 cd "$repo"
 wasm-pack build bindings/wasm --target web --release --no-typescript --out-dir "$web/public/engine"
 rm -f "$web/public/engine/.gitignore" "$web/public/engine/package.json"
-# The engine carries Inter for text objects; it asks for Droid Sans Fallback (Chinese and
-# Japanese) or Nanum Gothic (Korean) once a scene's text has such characters. Both come from the
-# kition-fonts checkout next to the repository (or KITION_FONTS_DIR).
-fonts="${KITION_FONTS_DIR:-$repo/../kition-fonts}/fonts"
-rm -rf "$web/public/resources/fonts"
-if [ -f "$fonts/droid-sans-fallback/DroidSansFallbackFull.ttf" ] && [ -f "$fonts/nanum-gothic/NanumGothic-Regular.ttf" ]; then
-  mkdir -p "$web/public/resources/fonts"
-  cp "$fonts/droid-sans-fallback/DroidSansFallbackFull.ttf" "$web/public/resources/fonts/"
-  cp "$fonts/droid-sans-fallback/NOTICE" "$web/public/resources/fonts/DroidSansFallback-NOTICE.txt"
-  cp "$fonts/nanum-gothic/NanumGothic-Regular.ttf" "$web/public/resources/fonts/"
-  cp "$fonts/nanum-gothic/OFL.txt" "$web/public/resources/fonts/NanumGothic-OFL.txt"
-else
-  echo "warning: no kition-fonts checkout at $fonts; Chinese, Japanese and Korean text objects show as ?" >&2
-fi
+# The files the kit brings that are not in the engine (kit.json `resources`), and their lock, where a
+# page reads them that no host keeps them for. The engine carries Inter for text objects; it asks for
+# Droid Sans Fallback (Chinese and Japanese) or Nanum Gothic (Korean) once a scene's text has such
+# characters.
+node "${KITION_SDK_DIR:-$repo/../kition-sdk}/tools/resources.mjs" folder --kit "$repo" --out "$web/public"

@@ -1,7 +1,8 @@
 //! Text objects outside Latin through the `kition-scene` executable, as an agent works: Chinese,
-//! Japanese and Korean are set in the faces built into it (`build.rs`), and a character no face has
-//! is told by `scene_check` with its code point. Drawn as `?`, two words of one length were the
-//! same picture, and nothing said so.
+//! Japanese and Korean are set in fonts the kit brings, files its lock lists that the executable reads
+//! beside itself or in the machine's folder for all kits and holds none of, and a character no face has
+//! is told by `scene_check` with its code point. Drawn as `?`, two words of one length were the same
+//! picture, and nothing said so.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
@@ -50,4 +51,16 @@ async fn a_character_no_font_has_is_told() {
     assert!(found["target"]["objectId"].as_str().unwrap().starts_with("object:"), "{found}");
     let (_, _, told) = drawn("Go \u{416}\u{3A9} caf\u{E9}").await;
     assert!(told.is_empty(), "{told:?}");
+}
+
+#[test]
+fn the_executable_holds_no_font_of_the_lock() {
+    let program = std::fs::read(env!("CARGO_BIN_EXE_kition-scene")).unwrap();
+    let files = kition_resources::RepositoryFiles::of(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap();
+    for path in files.paths() {
+        let font = files.read(path).unwrap();
+        // A stretch from its middle, where outlines are: no other file has the same.
+        let part = &font[font.len() / 2..font.len() / 2 + 64];
+        assert!(!program.windows(part.len()).any(|window| window == part), "{path} is compiled in");
+    }
 }

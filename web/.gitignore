@@ -3,6 +3,7 @@ node_modules/
 dist/
 public/engine/
 public/resources/
+public/resources.lock.json
 test-results/
 playwright-report/
 # kition-kit:end

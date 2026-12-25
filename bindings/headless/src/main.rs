@@ -14,8 +14,12 @@ use kition_headless::{FileIdentity, Headless, KitInfo};
 const VOLATILE: &[&str] = kition_scene_kit::EDITOR_STATE;
 
 fn main() -> std::process::ExitCode {
-    kition_scene::add_shipped_fonts();
-    let kit = match KitInfo::from_manifest(include_str!("../../../kit.json"), kition_scene_kit::SANDBOXED, VOLATILE) {
+    // The faces for the characters Inter lacks are files the kit brings, asked of the host once a
+    // scene's text needs one: the editor has the same.
+    kition_scene_kit::fonts_from_package();
+    let kit = KitInfo::from_manifest(include_str!("../../../kit.json"), kition_scene_kit::SANDBOXED, VOLATILE)
+        .and_then(|kit| kit.with_resources(include_str!("../../../resources.lock.json")));
+    let kit = match kit {
         Ok(kit) => kit,
         Err(error) => {
             eprintln!("kit: {error}");

@@ -32,6 +32,9 @@
     "crate": "kition-scene-kit",
     "editorState": ["/selection", "/view", "/mode", "/transform", "/tool", "/animation/frame", "/animation/selectedKeyFrames", "keyedNow"]
   },
+  "resources": {
+    "kit": ["fonts/droid-sans-fallback", "fonts/nanum-gothic"]
+  },
   "formats": [
     {
       "id": "kscene",

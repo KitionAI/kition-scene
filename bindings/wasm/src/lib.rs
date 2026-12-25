@@ -73,10 +73,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use agent::{agent_reads, kept_commands, shared_commands};
-/// Gives text objects a face for the characters Inter lacks, after those given before: the headless
-/// kit's built in. A page reads the files of its package once text needs them (engine contract E9c).
-/// Answers how many faces were added.
-pub use kition_scene_model::text::add_font;
+/// Has the headless kit set text in the fonts the kit brings, read once text needs them, as a page does
+/// by itself (engine contract E9c).
+pub use kition_scene_model::text::fonts_from_package;
 pub use tools::ToolState;
 
 /// Whether every save of this process is a package ([`saves_packages`]).
@@ -1110,7 +1109,7 @@ impl KitDocument for SceneDocument {
             .is_some_and(|file| kition_scene_model::text::add_package_font(file, bytes) > 0)
     }
 
-    /// Only fonts of the package, in a page: a command may store what it reads of a text's letters
+    /// Only the kit's own fonts: a command may store what it reads of a text's letters
     /// (their mesh, an origin, a bake; also of the text a step before it in a batch adds), so it waits
     /// for the fonts the scene's texts and its own are set in.
     fn command_fonts(&self, _command: &str, params: &Value) -> Vec<kition_kit::fonts::FontUse> {

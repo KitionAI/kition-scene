@@ -1,14 +1,14 @@
-//! A scene in a page asks for the font files its text objects need (Kition platform E9c), and a command
-//! waits for them: "Convert to Mesh" stores the letters. A test binary of its own, in one test: the
+//! A scene asks for the font files its text objects need (Kition platform E9c), and a command waits for
+//! them: "Convert to Mesh" stores the letters. A test binary of its own, in one test: the
 //! faces are the process's.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use kition_kit::KitDocument;
 use kition_scene_kit::SceneDocument;
-use kition_scene_model::text::as_in_a_page;
+use kition_scene_model::text::fonts_from_package;
 use serde_json::{Value, json};
 
-const DROID: &str = "DroidSansFallbackFull.ttf";
+const DROID: &str = "droid-sans-fallback/DroidSansFallbackFull.ttf";
 
 /// The font files a document needs of the kit's package, by name.
 trait FontsWanted {
@@ -31,7 +31,9 @@ fn give_font(file: &str, bytes: Vec<u8>) -> bool {
 }
 
 fn read(file: &str) -> Option<Vec<u8>> {
-    std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../kition-fonts/fonts/droid-sans-fallback").join(file)).ok()
+    let beside = || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../kition-fonts");
+    let fonts = std::env::var_os("KITION_FONTS_DIR").map_or_else(beside, std::path::PathBuf::from);
+    std::fs::read(fonts.join("fonts").join(file)).ok()
 }
 
 fn families(doc: &SceneDocument, command: &str, params: &Value) -> Vec<String> {
@@ -44,7 +46,7 @@ fn a_command_waits_for_the_fonts_of_the_text_it_works_on() {
         eprintln!("skipped: no kition-fonts checkout beside the repository");
         return;
     };
-    as_in_a_page();
+    fonts_from_package();
     let mut doc = SceneDocument::create("Text.kscene", 0, 0).unwrap();
     let latin = json!({ "text": "Harbour" });
     assert!(families(&doc, "object.addText", &latin).is_empty());
@@ -59,7 +61,7 @@ fn a_command_waits_for_the_fonts_of_the_text_it_works_on() {
 
     // Saved and opened again, the scene names it before it is drawn.
     let file = doc.save(None).unwrap();
-    as_in_a_page();
+    fonts_from_package();
     let opened = SceneDocument::open("Text.kscene", &file).unwrap();
     assert_eq!(opened.fonts_wanted(), [DROID]);
     assert!(give_font(DROID, droid));

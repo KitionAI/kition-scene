@@ -3,7 +3,8 @@ id: scene.text.fonts/agent-letters
 feature: scene.text.fonts
 intent: >-
   Text objects in Chinese, Japanese and Korean have their letters in what the kition-scene executable draws:
-  two words of one length are two pictures, and scene_check has nothing to say of them.
+  two words of one length are two pictures, and scene_check has nothing to say of them. The executable holds
+  neither font: they are files its lock lists, read once a text needs them.
 layer: gate
 dimension: ai
 source:

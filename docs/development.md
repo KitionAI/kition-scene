@@ -64,10 +64,14 @@ lockfile.
 
 `pnpm engine` (`web/scripts/build-engine.sh`) builds the engine to WebAssembly into
 `web/public/engine/`; `pnpm dev` serves the editor in the development host (`web/dev.html`).
-It also copies the fonts text objects take Chinese, Japanese and Korean from, and the headless
-executable builds them in (`bindings/headless/build.rs`): both read a
-[kition-fonts](https://github.com/KitionAI/kition-fonts) checkout beside this repository, or the one
-`KITION_FONTS_DIR` names.
+
+The engine holds Inter; the fonts text objects take Chinese, Japanese and Korean from are in neither the
+engine nor the executable. `kit.json` names their groups (`resources`), and `resources.lock.json` lists
+their files with their SHA-256, license and npm package; kition-sdk's `tools/resources.mjs lock --kit .`
+writes it from a [kition-fonts](https://github.com/KitionAI/kition-fonts) checkout beside this
+repository, or the one `KITION_FONTS_DIR` names. `pnpm engine` copies them into `web/public/resources/`,
+and `bindings/headless/build.rs` beside the executable it builds, each named by its SHA-256; the packages
+have the list and not the fonts, which the host lends.
 
 The headless executable serves the kit's tools to any MCP client through `kition mcp`, the MCP
 server of the Kition SDK's command line (`npm install -g @kition/cli`):
@@ -148,7 +152,7 @@ path tracer's noise stays small). `made-1.png` … `made-4.png` are copies of sh
 ## Publish
 
 The kit is published on npm as `@kition/scene` (the editor package: the folder `scene-ui/`, with
-the editor, the engine, the fonts and `kit.json`) and `@kition/scene-<platform>` (`kit.json`
+the editor, the engine, `resources.lock.json` and `kit.json`) and `@kition/scene-<platform>` (`kit.json`
 and the headless executable `kition-scene` for darwin-arm64, darwin-x64, linux-arm64, linux-x64
 and win32-x64). The packages are built on GitHub, never on a developer machine, and only a
 maintainer starts the build: the Package workflow (`.github/workflows/package.yml`, which calls Kition's

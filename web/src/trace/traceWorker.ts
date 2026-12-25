@@ -24,15 +24,21 @@ type EngineModule = { default: (init: { module_or_path: URL | WebAssembly.Module
 
 const scope = self as unknown as DedicatedWorkerGlobalScope
 
-/** Gives the engine the files of the package the scene needs (the fonts of its text), as the page's engine has them, before anything is traced. */
-async function giveResources(documentClass: ShardClass, doc: ShardDocument, folder: URL) {
+/**
+ * Gives the engine the files the scene needs (the fonts of its text) from `resources`, before anything
+ * is traced. A file that cannot be read stops this worker: the page's engine, which has the files of
+ * the picture on screen, renders instead.
+ */
+async function giveResources(documentClass: ShardClass, doc: ShardDocument, resources: Record<string, string>) {
   for (;;) {
     const files = JSON.parse(doc.packageResources()) as string[]
     if (!files.length) return
     for (const file of files) {
-      // A file that does not load is told as empty, as on the page: its characters show as `?`.
-      const response = await fetch(new URL(file, folder)).catch(() => null)
-      documentClass.addPackageResource(file, response?.ok ? new Uint8Array(await response.arrayBuffer()) : new Uint8Array(0))
+      const address = resources[file]
+      if (!address) throw new Error(`the kit's resources.lock.json does not list ${file}`)
+      const response = await fetch(address)
+      if (!response.ok) throw new Error(`${file}: ${response.status}`)
+      documentClass.addPackageResource(file, new Uint8Array(await response.arrayBuffer()))
     }
   }
 }
@@ -56,7 +62,7 @@ scope.onmessage = async (event: MessageEvent<TraceRequest>) => {
     const documentClass = module[engine.documentClass] as ShardClass | undefined
     if (!documentClass) throw new Error(`${engine.module} has no ${engine.documentClass}`)
     const doc = documentClass.open('Scene.kscene', new Uint8Array(bytes))
-    await giveResources(documentClass, doc, new URL('../resources/', base))
+    await giveResources(documentClass, doc, engine.resources)
     doc.traceShard(JSON.stringify(shard))
     let sent = performance.now()
     for (;;) {

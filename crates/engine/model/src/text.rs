@@ -1,7 +1,6 @@
 //! Text objects: a body of text set in Inter, bundled with the engine, and, for characters it does
-//! not have (Chinese, Japanese, Korean), in the first face after it that does: those built into the
-//! executable ([`add_font`]), in a page the files of the kit's package, read once text needs them
-//! ([`add_package_font`]). Made into a mesh: glyph outlines flattened with `resolution` points
+//! not have (Chinese, Japanese, Korean), in the first face after it that does: files the kit brings,
+//! read once text needs them ([`fonts_from_package`], [`add_package_font`]). Made into a mesh: glyph outlines flattened with `resolution` points
 //! per curved segment (straight segments are not divided), filled, and optionally extruded and
 //! bevelled. A size of 1 maps the font's whole box (its highest
 //! ascender to its lowest descender) to one unit, and lines are `size × line spacing` apart.
@@ -49,16 +48,16 @@ struct Font {
     scale: f32,
 }
 
-/// A face after Inter: one that is here, or a font of the kit's package whose file is still to
-/// come, with its place there.
+/// A face after Inter: one that is here, or a font of the kit's whose file is still to come, with its
+/// place in [`PACKAGE`].
 #[derive(Clone, Copy)]
 enum After {
     Here(Font),
     ToCome(usize, &'static PackagedFont),
 }
 
-/// The fonts that are files of the package in a page (Kition platform E9c), in the order they are
-/// tried: Chinese and Japanese, then Korean. Each is several times the engine's size.
+/// The fonts the kit brings as files (Kition platform E9c, `kit.json` `resources`), in the order they
+/// are tried: Chinese and Japanese, then Korean. Each is several times the engine's size.
 pub static PACKAGE: [&PackagedFont; 2] = [&DROID_SANS_FALLBACK_FULL, &NANUM_GOTHIC_REGULAR];
 
 /// The faces after Inter, in the order they are tried; a face that came stays for the process.
@@ -71,8 +70,8 @@ struct Faces {
 static FACES: RwLock<Faces> = RwLock::new(Faces { after: Vec::new(), revision: 0 });
 /// Which files of the package text needs, and which came.
 static FILES: Mutex<Package> = Mutex::new(Package::new(&PACKAGE));
-/// Whether the package's fonts are among the faces: in a page.
-static IN_A_PAGE: AtomicBool = AtomicBool::new(false);
+/// Whether the package's fonts are among the faces ([`fonts_from_package`]).
+static FROM_PACKAGE: AtomicBool = AtomicBool::new(false);
 
 fn files() -> MutexGuard<'static, Package> {
     FILES.lock().unwrap_or_else(PoisonError::into_inner)
@@ -82,20 +81,20 @@ fn files() -> MutexGuard<'static, Package> {
 fn faces() -> RwLockReadGuard<'static, Faces> {
     static LISTED: Once = Once::new();
     if cfg!(target_arch = "wasm32") {
-        LISTED.call_once(as_in_a_page);
+        LISTED.call_once(fonts_from_package);
     }
     FACES.read().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Has text set in what a page has: Inter, and the package's fonts as files still to come. For the
-/// tests; a page does it by itself.
-#[doc(hidden)]
-pub fn as_in_a_page() {
+/// Has this process set text in Inter and in the kit's fonts, their files still to come: what a page
+/// does by itself, and `kition-scene` before it serves. Without it a process has, after Inter, the
+/// faces it is given ([`add_font`]).
+pub fn fonts_from_package() {
     let mut faces = FACES.write().unwrap_or_else(PoisonError::into_inner);
     faces.after = PACKAGE.iter().enumerate().map(|(at, font)| After::ToCome(at, font)).collect();
     faces.revision += 1;
     *files() = Package::new(&PACKAGE);
-    IN_A_PAGE.store(true, Ordering::Relaxed);
+    FROM_PACKAGE.store(true, Ordering::Relaxed);
 }
 
 /// The face of a font file, kept for the process, as Inter is: a face borrows its file.
@@ -116,9 +115,8 @@ fn face_of_inter() -> Option<u16> {
 }
 
 /// Gives text objects a face for the characters the faces before it lack; answers how many faces
-/// were added: 0 for a file that is no font, or one it has. For the `kition-scene` executable, which
-/// has the fonts of the package built in; a page reads them once text needs them
-/// ([`add_package_font`]).
+/// were added: 0 for a file that is no font, or one it has. For a process that has no fonts of the
+/// package ([`fonts_from_package`]).
 pub fn add_font(bytes: impl Into<Cow<'static, [u8]>>) -> usize {
     let bytes: Cow<'static, [u8]> = bytes.into();
     let mut faces = FACES.write().unwrap_or_else(PoisonError::into_inner);
@@ -131,8 +129,8 @@ pub fn add_font(bytes: impl Into<Cow<'static, [u8]>>) -> usize {
     1
 }
 
-/// Adds a file of the package's `resources/fonts/` folder in its place among the faces; `bytes` is empty when
-/// it could not be read, and text does without it then. Answers how many faces it added.
+/// Adds a file the kit brings in its place among the faces; `bytes` is empty when it could not be
+/// read, and text does without it then. Answers how many faces it added.
 pub fn add_package_font(file: &str, bytes: Vec<u8>) -> usize {
     let Some(place) = files().settle(file) else { return 0 };
     let font = kept(bytes.into());
@@ -149,10 +147,10 @@ pub fn wanted_files() -> Vec<String> {
     files().wanted().into_iter().map(str::to_owned).collect()
 }
 
-/// Whether a file of the package is still to come; false where they are built in.
+/// Whether a file of the package is still to come; false in a process that has none of them.
 pub fn awaits_fonts() -> bool {
     drop(faces());
-    IN_A_PAGE.load(Ordering::Relaxed) && files().fonts().any(|(_, _, to_come)| to_come)
+    FROM_PACKAGE.load(Ordering::Relaxed) && files().fonts().any(|(_, _, to_come)| to_come)
 }
 
 /// Asks for the files of the package the characters of `body` need. Answers their families; cheap
@@ -193,13 +191,6 @@ fn set_in(character: char) -> Option<Set> {
             After::ToCome(at, font) => font.covers(character).then_some(Set::ToCome(at, font)),
         })
     })
-}
-
-/// The width a character gets until its font came, in ems: a full one for the scripts whose
-/// characters fill a square, half a one for the others.
-fn guessed_width(character: char) -> f32 {
-    let character = u32::from(character);
-    if character >= 0x1100 && !(0xFF61..=0xFFDC).contains(&character) { 1.0 } else { 0.5 }
 }
 
 /// Whether a line may wrap between two characters with no space there: beside an ideograph or a
@@ -748,9 +739,9 @@ impl Text {
             let spacing = if character == ' ' { self.word_spacing } else { self.character_spacing };
             let glyph = match set_in(character).or_else(|| set_in('?')) {
                 Some(Set::Glyph(font, glyph)) => Some((font, glyph)),
-                Some(Set::ToCome(at, _)) => {
+                Some(Set::ToCome(at, font)) => {
                     files().want(at);
-                    let advance = guessed_width(character) * em * inter_scale;
+                    let advance = f32::from(font.room_for(u32::from(character))) / 1000.0 * em * inter_scale;
                     return Slot { index, character, pen: 0.0, advance: advance * spacing, contours: Vec::new() };
                 }
                 None => None,

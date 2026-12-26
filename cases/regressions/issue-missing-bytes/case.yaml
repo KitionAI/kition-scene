@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-missing-bytes
+feature: scene.collab.geometry-assets
+intent: >-
+  A scene whose meshes, hair or images this session has no bytes of (it was sent without them, or the host
+  has not handed them over yet) is not taken for an empty one: a command that would read, change, draw or
+  write the missing geometry is refused before it changes anything, naming the object or the image and how
+  to get it (join leaves the reference in place); a rename, a move and a delete run; the check says once
+  per object and image what is missing (scene.missingAsset) instead of an empty mesh. Before, joining a part
+  whose mesh had not come wrote the empty reading over it, and the mesh was gone from the file.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/missing_bytes.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: missing_bytes }
+  - cargo-test: { package: kition-scene-kit, test: checks }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-25"

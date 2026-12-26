@@ -136,8 +136,8 @@ impl SceneDocument {
 
     /// The scene read again after bytes it lacked came; what the person was doing stays.
     fn reread_attachments(&mut self) -> Result<(), String> {
-        let stored = read::read_scene(self.kdm_state.kdm_state(), &self.blobs, &mut kition_scene_kdm::mesh_blob::MeshCache::default())?;
-        self.kdm_state.model_mut().adopt(stored);
+        let read = read::read(self.kdm_state.kdm_state(), &self.blobs, &mut kition_scene_kdm::mesh_blob::MeshCache::default())?;
+        self.kdm_state.model_mut().take(read);
         let content = self.content;
         self.follow_remote();
         self.content = content;
@@ -159,6 +159,15 @@ impl SceneDocument {
     /// The references of the attachments the scene names whose bytes this session lacks.
     pub fn wanted_assets(&self) -> Vec<String> {
         self.kdm_state.model().missing_assets(self.kdm_state.kdm_state(), &self.blobs).iter().map(|hash| asset_ref(hash)).collect()
+    }
+
+    /// The names of what the scene shows without its bytes: the objects whose mesh or hair this
+    /// session lacks, and the images.
+    pub fn missing_names(&self) -> Vec<String> {
+        let absent = self.absent();
+        let objects = self.scene.objects.iter().filter(|object| absent.object(object.id)).map(|object| object.name.clone());
+        let images = self.scene.images.iter().filter(|image| absent.images.contains(&image.hash)).map(|image| image.name.clone());
+        objects.chain(images).collect()
     }
 
     /// Takes an attachment's bytes from the host's asset store (not an edit: nothing is recorded and

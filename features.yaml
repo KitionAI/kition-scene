@@ -760,7 +760,7 @@ features:
     priority: P1
     status: has
     paths: [crates/kdm/kdm-model/src/geometry.rs, crates/kdm/kdm-model/src/read.rs, crates/kdm/kdm-model/src/write.rs, bindings/wasm/src/collab.rs, bindings/wasm/tests/geometry_assets.rs, web/src/assets.ts]
-    cases: [scene.collab.geometry-assets/sculpt-stroke]
+    cases: [scene.collab.geometry-assets/sculpt-stroke, regressions/issue-missing-bytes]
     since: "2026-12-04"
   - id: scene.view.state
     title: "The person's view (viewport, shading, grid, overlays, current frame, UV options; no selection, so a scene opens with nothing selected) is their view state, kept by the host (Kit UI protocol 7n, capability view-state), never in the .kscene: two sessions that open the same file and save without an edit write the same bytes"

@@ -999,6 +999,9 @@ pub fn execute(doc: &mut SceneDocument, command: &str, params: &Value) -> Result
     let params = &crate::place::resolve_pick(&doc.scene, schema_of(doc, command), params)?;
     refuse_unknown(doc, command, params)?;
     let params = &params::ids_as_numbers(&doc.scene, schema_of(doc, command), params);
+    // Geometry and images whose bytes are not here read as empty: nothing works on them as if they
+    // were, whoever asks.
+    crate::absent::refuse(doc, command, params)?;
     // A transform under way ends (cancelled) before any other change: the scene that change
     // starts from is the scene as it was. The view, presence and the transform's own commands
     // leave it running.
@@ -1650,7 +1653,7 @@ fn export(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
 }
 
 /// `ids` and every descendant of them, in scene order.
-fn with_descendants(scene: &Scene, ids: &[Id]) -> Vec<Id> {
+pub(crate) fn with_descendants(scene: &Scene, ids: &[Id]) -> Vec<Id> {
     let mut wanted: BTreeSet<Id> = ids.iter().copied().collect();
     // Parents come before or after children in the list: repeat until nothing is added (at most
     // one pass per level of the hierarchy).

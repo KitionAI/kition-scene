@@ -4,6 +4,15 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- A mesh, hair or image whose data has not come is never taken for an empty one. Joining, editing or exporting it worked on nothing, and the next save wrote that. Such a command is refused before it changes anything, naming the object and what to do, and `scene_check` reports `scene.missingAsset`.
+- A save waits until the workspace has kept all the meshes and pictures the scene names, and fails with the reason when it refuses one. It answered success, and the meshes were gone the next time.
+- A `.gltf` picked in the editor imports with the `.bin` and pictures beside it. It was refused.
+- Triangle strips, triangle fans, line strips and line loops of a glTF file are imported; they were dropped without a word. Nodes that show one mesh share it, so a large file takes less memory.
+- When another program saves the open file, the scene takes all of it and shows no unsaved changes nobody made.
+- An FBX or USD export of the selection holds the selection only. The parents it hangs on went out with their meshes and materials, hidden ones too.
+- Apply Transform refuses a location, rotation or scale that has keys, naming it. The mesh took the shown frame's values while the keys went on playing over them.
+- A small damaged USD file cannot use up the editor's memory.
+
 ## 0.2.2026122601
 
 - A host's steps through the tools (`origin: "system"`) take the parameters and ids `scene_commands` lists, on a file that is open too, and answer the same ids. The kit read them as its editor's own calls and refused what the guide shows, such as `mesh.add`.

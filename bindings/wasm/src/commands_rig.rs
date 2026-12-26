@@ -852,7 +852,8 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
                 renamed = armature.unique_name(&name);
                 armature.rename(&bone_name, &renamed);
                 rename_groups(&mut doc.scene, object, &bone_name, &renamed);
-                rename_channels(&mut doc.scene, object, &bone_name, &renamed);
+                rename_animation_targets(&mut doc.scene, object, &bone_name, &renamed);
+                rename_constraint_targets(&mut doc.scene, object, &bone_name, &renamed);
             }
             let armature = armature_mut(&mut doc.scene, object).ok_or("not-found: the armature")?;
             let bone = armature.bone_mut(&renamed).ok_or("not-found: the bone")?;
@@ -1312,9 +1313,36 @@ fn rename_groups(scene: &mut Scene, rig: Id, from: &str, to: &str) {
     }
 }
 
-fn rename_channels(scene: &mut Scene, rig: Id, from: &str, to: &str) {
-    for channel in scene.animation.channels.iter_mut().filter(|channel| channel.target == rig && channel.property.named() && channel.path == from) {
-        channel.path = to.to_string();
+fn rename_animation_targets(scene: &mut Scene, rig: Id, from: &str, to: &str) {
+    for channel in &mut scene.animation.channels {
+        if channel.target == rig && channel.property.named() && channel.path == from {
+            channel.path = to.to_string();
+        }
+        // A driver on another object can read this bone too.
+        if let Some(driver) = &mut channel.driver {
+            for variable in &mut driver.variables {
+                variable.source.rename_bone_target(rig, from, to);
+            }
+        }
+    }
+    for set in &mut scene.animation.keying_sets.sets {
+        for path in &mut set.paths {
+            if path.target == rig && path.property.named() && path.path == from {
+                path.path = to.to_string();
+            }
+        }
+    }
+}
+
+fn rename_constraint_targets(scene: &mut Scene, rig: Id, from: &str, to: &str) {
+    for object in &mut scene.objects {
+        let bones: &mut [Bone] = match &mut object.data {
+            ObjectData::Armature(armature) => &mut armature.bones,
+            _ => &mut [],
+        };
+        for constraint in object.constraints.iter_mut().chain(bones.iter_mut().flat_map(|bone| &mut bone.constraints)) {
+            constraint.kind.rename_bone_target(rig, from, to);
+        }
     }
 }
 

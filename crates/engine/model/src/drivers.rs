@@ -112,6 +112,26 @@ impl Source {
         }
     }
 
+    /// Keep the variable attached to the same bone on the same armature.
+    pub fn rename_bone_target(&mut self, rig: Id, from: &str, to: &str) {
+        match self {
+            Self::SingleProperty { target, property, path, .. } => {
+                if *target == Some(rig) && property.named() && *property != Property::ShapeKey && path == from {
+                    to.clone_into(path);
+                }
+            }
+            Self::Transform { target, .. } | Self::BendAngle { target } => {
+                let Some(target) = target else { return };
+                target.rename_bone(rig, from, to);
+            }
+            Self::RotationDifference { a, b } | Self::Distance { a, b } | Self::AxisDistance { a, b, .. } => {
+                for target in a.iter_mut().chain(b) {
+                    target.rename_bone(rig, from, to);
+                }
+            }
+        }
+    }
+
     /// Lets go of objects in `gone`.
     pub fn forget(&mut self, gone: &[Id]) {
         let lost = |slot: &mut Option<Target>| {

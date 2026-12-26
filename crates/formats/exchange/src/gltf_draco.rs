@@ -9,7 +9,7 @@ use draco_core::{DataType, DecodeLimits, DracoError, ErrorKind, MeshDecoder};
 use kition_scene_model::SceneError;
 use serde_json::{Value, json};
 
-use super::{Document, FLOAT, TRIANGLES, UNSIGNED_BYTE, UNSIGNED_INT, UNSIGNED_SHORT, usize_of};
+use super::{Document, FLOAT, UNSIGNED_BYTE, UNSIGNED_INT, UNSIGNED_SHORT, usize_of};
 use crate::{MAX_ITEMS, invalid};
 
 pub(super) const EXTENSION: &str = "KHR_draco_mesh_compression";
@@ -44,6 +44,11 @@ struct Unpacked {
     points_left: u64,
     faces_left: u64,
     bytes_left: u64,
+}
+
+/// Whether `primitive` is compressed: once its file is unpacked, a list of triangles ([`unpack`]).
+pub(super) fn is_compressed(primitive: &Value) -> bool {
+    primitive.get("extensions").is_some_and(|extensions| extensions.get(EXTENSION).is_some())
 }
 
 fn too_large() -> SceneError {
@@ -82,9 +87,10 @@ impl Unpacked {
         let points = mesh.num_points();
         less(&mut self.points_left, points)?;
         less(&mut self.faces_left, mesh.num_faces())?;
-        let corners: Vec<u8> = mesh.faces().iter().flatten().flat_map(|corner| corner.0.to_le_bytes()).collect();
-        less(&mut self.bytes_left, corners.len())?;
-        let corners = self.accessor(corners, UNSIGNED_INT, "SCALAR", mesh.num_faces().saturating_mul(3));
+        let count = mesh.num_faces().saturating_mul(3);
+        less(&mut self.bytes_left, count.saturating_mul(4))?;
+        let corners = mesh.faces().iter().flatten().flat_map(|corner| corner.0.to_le_bytes()).collect();
+        let corners = self.accessor(corners, UNSIGNED_INT, "SCALAR", count);
         let mut attributes = HashMap::new();
         for index in 0..mesh.num_attributes() {
             let attribute = mesh.try_attribute(index).map_err(|error| damaged(&error))?;
@@ -122,7 +128,8 @@ fn append(json: &mut Value, key: &str, values: Vec<Value>) {
 }
 
 /// Gives every compressed primitive of a glTF file's `json` plain accessors, over buffers added to
-/// the file's own. Primitives that name one stream share what it unpacks to.
+/// the file's own. Primitives that name one stream share what it unpacks to. Each keeps its `mode`,
+/// though a stream holds a list of triangles also for what was a strip.
 pub(super) fn unpack(json: &mut Value, buffers: &mut Vec<Vec<u8>>) -> Result<(), SceneError> {
     let document = Document { json, buffers: std::mem::take(buffers), resolve: &|_| None };
     let mut unpacked = Unpacked {
@@ -169,8 +176,6 @@ pub(super) fn unpack(json: &mut Value, buffers: &mut Vec<Vec<u8>>) -> Result<(),
             own.remove("faceTriangles");
         }
         let Some(primitive) = json.pointer_mut(&format!("/meshes/{mesh}/primitives/{primitive}")).and_then(Value::as_object_mut) else { continue };
-        // A stream holds triangles, whatever they were before (a strip, `mode` 5).
-        primitive.insert("mode".into(), json!(TRIANGLES));
         primitive.insert("indices".into(), json!(corners));
         if let Some(named) = primitive.entry("attributes").or_insert_with(|| json!({})).as_object_mut() {
             named.extend(attributes.into_iter().map(|(name, accessor)| (name, json!(accessor))));

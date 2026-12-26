@@ -4,8 +4,10 @@ feature: scene.file.import-export
 intent: >-
   A glTF file whose geometry is compressed (`KHR_draco_mesh_compression`) comes in with the vertices, normals,
   texture coordinates and joint weights its streams hold, and one with WebP pictures (`EXT_texture_webp`) with
-  those pictures, or the PNG or JPEG beside one that cannot be read. A file that requires an extension Scene
-  does not read is refused by the extension's name, and a damaged stream is refused. Before, a compressed
+  those pictures, or the PNG or JPEG beside one that cannot be read. A file that requires another extension
+  for its geometry, or one Scene does not know, is refused by the extension's name; one that only says how
+  surfaces look or how the scene is lit keeps nothing out. A damaged stream is refused, and what the streams
+  unpack to counts in the memory an import may take. Before, a compressed
   file was refused as damaged (`accessor 0 has no buffer view`) and WebP pictures were left out without a word.
 layer: gate
 dimension: conversion

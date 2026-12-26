@@ -45,9 +45,22 @@ const UNSIGNED_INT: u64 = 5125;
 
 /// The texture extension that names a WebP picture, beside the PNG or JPEG the texture may have.
 const WEBP: &str = "EXT_texture_webp";
-/// The extensions this reader knows. A file that requires another one cannot be read right without it.
-const EXTENSIONS: [&str; 6] =
-    ["KHR_lights_punctual", "KHR_materials_emissive_strength", "KHR_materials_transmission", "KHR_materials_ior", draco::EXTENSION, WEBP];
+/// The extensions a file may require: those this reader reads, and those the model comes in without,
+/// since they say how its surfaces look, where their pictures lie, how the scene is lit, or something
+/// about the file. Every `KHR_materials_` one is such ([`comes_in`]).
+const EXTENSIONS: [&str; 11] = [
+    draco::EXTENSION,
+    WEBP,
+    "KHR_lights_punctual",
+    "KHR_texture_transform",
+    "KHR_texture_basisu",
+    "MSFT_texture_dds",
+    "EXT_texture_avif",
+    "EXT_lights_image_based",
+    "EXT_lights_ies",
+    "KHR_animation_pointer",
+    "KHR_xmp_json_ld",
+];
 
 fn is_oriented(data: &ObjectData) -> bool {
     matches!(data, ObjectData::Camera(_) | ObjectData::Light(_))
@@ -1022,6 +1035,17 @@ const TRIANGLES: u64 = 4;
 const TRIANGLE_STRIP: u64 = 5;
 const TRIANGLE_FAN: u64 = 6;
 
+/// What `primitive` says its indices join.
+fn mode_of(primitive: &Value) -> u64 {
+    primitive.get("mode").and_then(Value::as_u64).unwrap_or(TRIANGLES)
+}
+
+/// What the indices read for `primitive` join: a compressed one's are the triangles its stream
+/// holds, whatever they were before.
+fn mode_read(primitive: &Value) -> u64 {
+    if draco::is_compressed(primitive) { TRIANGLES } else { mode_of(primitive) }
+}
+
 /// A glTF mesh as one polygon mesh in scene space, and its material: a mesh has one, that of the
 /// first triangle list with one; without a triangle list, that of the first strip or fan with one.
 fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Result<(Mesh, Option<usize>), SceneError> {
@@ -1038,7 +1062,7 @@ fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Resu
     // Joints, weights, and morph offsets per file vertex.
     let mut vertex_extras = skin::Extras::default();
     for primitive in mesh.get("primitives").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
-        let mode = primitive.get("mode").and_then(Value::as_u64).unwrap_or(TRIANGLES);
+        let mode = mode_read(primitive);
         // Points have nothing in a mesh to be: it is faces and edges.
         if mode == POINTS {
             continue;
@@ -1100,11 +1124,12 @@ fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Resu
         if positions.len() > MAX_ITEMS {
             return Err(invalid("the mesh is too large"));
         }
-        if mode == TRIANGLES {
+        // A strip stays one here when it was compressed.
+        if matches!(mode_of(primitive), TRIANGLE_STRIP | TRIANGLE_FAN) {
+            joined = joined.or_else(|| usize_of(primitive, "material"));
+        } else if mode == TRIANGLES {
             listed = true;
             material = material.or_else(|| usize_of(primitive, "material"));
-        } else if matches!(mode, TRIANGLE_STRIP | TRIANGLE_FAN) {
-            joined = joined.or_else(|| usize_of(primitive, "material"));
         }
         match mode {
             TRIANGLES => triangles.extend(indices.as_chunks::<3>().0.iter().map(|corners| corners.map(|corner| base + corner))),
@@ -1261,10 +1286,16 @@ fn polygon_of(triangles: &[[u32; 3]]) -> Option<Vec<u32>> {
     (polygon.len() == boundary.len() && polygon.len() >= 3).then_some(polygon)
 }
 
-/// Refuses a file that requires an extension this reader does not know, by the extension's name.
+/// Whether the model of a file that requires extension `name` comes in ([`EXTENSIONS`]).
+fn comes_in(name: &str) -> bool {
+    name.starts_with("KHR_materials_") || EXTENSIONS.contains(&name)
+}
+
+/// Refuses a file that requires an extension its model cannot be read right without (one that packs
+/// or adds geometry) or that this reader does not know, by the extension's name.
 fn check_required(json: &Value) -> Result<(), SceneError> {
     let required = json.get("extensionsRequired").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-    let unknown: Vec<&str> = required.iter().filter_map(Value::as_str).filter(|name| !EXTENSIONS.contains(name)).collect();
+    let unknown: Vec<&str> = required.iter().filter_map(Value::as_str).filter(|name| !comes_in(name)).collect();
     if unknown.is_empty() {
         return Ok(());
     }

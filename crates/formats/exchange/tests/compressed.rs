@@ -4,15 +4,18 @@
 //! `fixtures/compressed.glb` was made for these tests with the encoders of the two formats' own
 //! projects (draco3d 1.5.9, cwebp 1.6): a 2 × 4 × 6 box of 24 vertices with normals and texture
 //! coordinates (EdgeBreaker), a skinned band of six vertices (sequential), and a 16 × 16 lossy
-//! picture of four colours. Its accessors have no buffer view: the geometry is in the streams alone.
+//! picture of four colours. `fixtures/compressed-smooth.glb` is a roof of six vertices whose slopes
+//! share the normals of the ridge (EdgeBreaker). Their accessors have no buffer view: the geometry is
+//! in the streams alone.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 use kition_scene_exchange::{Format, Imported, import, place};
-use kition_scene_model::glam::Vec3;
+use kition_scene_model::glam::{Vec2, Vec3};
 use kition_scene_model::{ImageFormat, Mesh, ObjectData, Scene};
 use serde_json::{Value, json};
 
 const FILE: &[u8] = include_bytes!("fixtures/compressed.glb");
+const SMOOTH: &[u8] = include_bytes!("fixtures/compressed-smooth.glb");
 
 /// The JSON and the binary chunk of a `.glb`.
 fn parts(bytes: &[u8]) -> (Value, Vec<u8>) {
@@ -40,7 +43,11 @@ fn glb(json: &Value, bin: &[u8]) -> Vec<u8> {
 
 /// The file with its JSON changed.
 fn changed(change: impl FnOnce(&mut Value)) -> Vec<u8> {
-    let (mut json, bin) = parts(FILE);
+    changed_from(FILE, change)
+}
+
+fn changed_from(file: &[u8], change: impl FnOnce(&mut Value)) -> Vec<u8> {
+    let (mut json, bin) = parts(file);
     change(&mut json);
     glb(&json, &bin)
 }
@@ -51,7 +58,19 @@ fn mesh<'a>(imported: &'a Imported, name: &str) -> &'a Mesh {
     mesh
 }
 
-/// The box: its eight corners and twelve triangles, each facing out with a whole picture's corners.
+/// The sides of the box in the file's axes: the way each faces, and the ways its picture's right and
+/// top edges lie.
+const SIDES: [[Vec3; 3]; 6] = [
+    [Vec3::X, Vec3::NEG_Z, Vec3::Y],
+    [Vec3::NEG_X, Vec3::Z, Vec3::Y],
+    [Vec3::Y, Vec3::X, Vec3::NEG_Z],
+    [Vec3::NEG_Y, Vec3::X, Vec3::Z],
+    [Vec3::Z, Vec3::X, Vec3::Y],
+    [Vec3::NEG_Z, Vec3::NEG_X, Vec3::Y],
+];
+
+/// The box: its eight corners and twelve triangles, each facing out with its side's corners of the
+/// picture.
 fn is_the_box(mesh: &Mesh) {
     assert_eq!((mesh.positions.len(), mesh.faces.len()), (8, 12));
     assert!(!mesh.smooth, "each side has its own normal");
@@ -59,13 +78,19 @@ fn is_the_box(mesh: &Mesh) {
         // Y up in the file, Z up in the scene.
         assert!(point.abs().distance(Vec3::new(1.0, 3.0, 2.0)) < 1e-3, "{point}");
     }
+    assert_eq!(mesh.uvs.len(), 12, "every triangle has its texture coordinates");
+    let in_file = |point: Vec3| Vec3::new(point.x, point.z, -point.y);
     for (index, face) in mesh.faces.iter().enumerate() {
-        assert_eq!(face.len(), 3);
+        assert_eq!((face.len(), mesh.uvs[index].len()), (3, 3));
         let centre = face.iter().map(|vertex| mesh.positions[*vertex as usize]).sum::<Vec3>() / 3.0;
-        assert!(mesh.face_normal(face).dot(centre) > 0.5, "face {index} faces out");
-        for corner in 0..3 {
-            let uv = mesh.corner_uv(index, corner);
-            assert!([uv.x, uv.y].iter().all(|value| value.abs() < 1e-3 || (value - 1.0).abs() < 1e-3), "{uv}");
+        let normal = mesh.face_normal(face);
+        assert!(normal.dot(centre) > 0.5, "face {index} faces out");
+        let [_, right, up] = SIDES.into_iter().find(|[out, ..]| in_file(normal).dot(*out) > 0.9).unwrap();
+        for (corner, vertex) in face.iter().enumerate() {
+            let point = in_file(mesh.positions[*vertex as usize]) / Vec3::new(1.0, 2.0, 3.0);
+            let expected = Vec2::new((point.dot(right) + 1.0) / 2.0, (point.dot(up) + 1.0) / 2.0);
+            let uv = mesh.uvs[index][corner];
+            assert!(uv.distance(expected) < 2e-3, "corner {corner} of face {index}: {uv}, not {expected}");
         }
     }
 }
@@ -101,6 +126,25 @@ fn compressed_geometry_and_webp_pictures_come_in() {
     let mut scene = Scene::empty();
     place(&mut scene, imported).unwrap();
     scene.validate().unwrap();
+}
+
+/// A surface is smooth when the file's normals are those of its vertices. Without them it is flat, so
+/// this says that they came, and [`is_the_box`] that each went to its own corner.
+#[test]
+fn compressed_normals_make_a_surface_smooth() {
+    let roof = |file: &[u8]| {
+        let imported = import(file, Format::Glb).unwrap();
+        let roof = mesh(&imported, "Roof");
+        assert_eq!((roof.positions.len(), roof.faces.len()), (6, 4));
+        roof.smooth
+    };
+    assert!(roof(SMOOTH));
+    let without = changed_from(SMOOTH, |json| {
+        let primitive = &mut json["meshes"][0]["primitives"][0];
+        primitive["attributes"].as_object_mut().unwrap().remove("NORMAL");
+        primitive["extensions"]["KHR_draco_mesh_compression"]["attributes"].as_object_mut().unwrap().remove("NORMAL");
+    });
+    assert!(!roof(&without));
 }
 
 #[test]
@@ -152,14 +196,38 @@ fn a_webp_picture_that_cannot_be_read_gives_way_to_the_files_png() {
     assert_eq!(shown(&bin), (1, 1, vec![1, 2, 3, 255]), "the PNG beside the damaged one");
 }
 
+/// One that packs or adds geometry, or that nobody here knows.
 #[test]
-fn a_required_extension_that_is_not_read_is_refused_by_its_name() {
-    let requires = |name: &str| changed(|json| json["extensionsRequired"].as_array_mut().unwrap().push(json!(name)));
-    let error = import(&requires("KHR_texture_basisu"), Format::Glb).unwrap_err().to_string();
-    assert!(error.starts_with("unsupported:") && error.contains("needs KHR_texture_basisu, which Scene does not read"), "{error}");
-    // One a file only uses can be left out.
-    let uses = changed(|json| json["extensionsUsed"].as_array_mut().unwrap().push(json!("KHR_texture_basisu")));
-    import(&uses, Format::Glb).unwrap();
+fn a_required_extension_the_model_needs_is_refused_by_its_name() {
+    for name in ["EXT_meshopt_compression", "KHR_mesh_quantization", "EXT_mesh_gpu_instancing", "ACME_own_format"] {
+        let requires = changed(|json| json["extensionsRequired"].as_array_mut().unwrap().push(json!(name)));
+        let error = import(&requires, Format::Glb).unwrap_err().to_string();
+        assert!(error.starts_with("unsupported:") && error.contains(&format!("needs {name}, which Scene does not read")), "{error}");
+        // One a file only uses can be left out.
+        let uses = changed(|json| json["extensionsUsed"].as_array_mut().unwrap().push(json!(name)));
+        assert_eq!(import(&uses, Format::Glb).unwrap(), import(FILE, Format::Glb).unwrap(), "{name}");
+    }
+}
+
+/// One that says how surfaces look, where their pictures lie or how the scene is lit: the model comes
+/// in without it.
+#[test]
+fn a_required_extension_that_only_changes_the_look_keeps_nothing_out() {
+    let looks = [
+        "KHR_texture_transform",
+        "KHR_texture_basisu",
+        "KHR_materials_unlit",
+        "KHR_materials_pbrSpecularGlossiness",
+        "KHR_materials_variants",
+        "KHR_lights_punctual",
+    ];
+    for name in looks {
+        let requires = changed(|json| {
+            json["extensionsRequired"].as_array_mut().unwrap().push(json!(name));
+            json["materials"][0]["extensions"][name] = json!({});
+        });
+        assert_eq!(import(&requires, Format::Glb).unwrap(), import(FILE, Format::Glb).unwrap(), "{name}");
+    }
 }
 
 #[test]

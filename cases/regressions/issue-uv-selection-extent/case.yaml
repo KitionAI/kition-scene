@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-uv-selection-extent
+feature: scene.uv.editing
+intent: >-
+  UV Stitch must leave a shared edge alone when two unrelated faces merely include its endpoints.
+  Selecting that edge or one of its faces stitches it. An explicitly empty list of faces must
+  not overwrite the entire UV map during Unwrap.
+dimension: function
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/uvstitch.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: uvstitch, filter: uv_selection_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

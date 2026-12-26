@@ -795,7 +795,7 @@ features:
     since: "2026-12-23"
   - id: scene.uv.editing
     title: "UV projections and UV editing"
-    cases: [regressions/issue-uv-named-faces]
+    cases: [regressions/issue-uv-named-faces, regressions/issue-uv-selection-extent]
     dimension: [function]
     priority: P1
     status: partial

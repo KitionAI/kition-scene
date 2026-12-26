@@ -75,3 +75,47 @@ fn unwrap_methods_and_stitching_two_islands() {
     run(&mut doc, "edit.undo", json!({}));
     assert!(corners_at(&mut doc, 0).len() >= 3);
 }
+
+#[test]
+fn uv_selection_stitches_only_the_requested_edges() {
+    let mut doc = SceneDocument::create("Stitch.kscene", 400, 300).unwrap();
+    // Only faces 0 and 1 share an edge. Faces 2 and 3 touch opposite ends of it.
+    let geometry = json!({
+        "object": "Cube",
+        "positions": [[0,0,0],[1,0,0],[0,1,0],[1,-1,0],[-1,0,0],[-1,-1,0],[2,0,0],[2,1,0]],
+        "faces": [[0,1,2],[1,0,3],[0,4,5],[1,6,7]],
+        "faceUvs": [[[0,0],[1,0],[0,1]],[[4,0],[3,0],[4,-1]],[[0,0],[-1,0],[-1,-1]],[[1,0],[2,0],[2,1]]]
+    });
+    run(&mut doc, "mesh.setGeometry", geometry);
+    let uvs = |doc: &SceneDocument| doc.scene().object_named("Cube").unwrap().mesh().unwrap().uvs.clone();
+    let before = uvs(&doc);
+    let mut params = json!({"elements": {"object": "Cube", "faces": [2,3]}});
+    assert!(doc.execute("uv.stitch", params.clone()).is_err(), "stitched an unrelated edge between selected faces");
+    assert_eq!(uvs(&doc), before);
+    params["elements"]["vertices"] = json!([0, 1]);
+    for request in [params, json!({"elements": {"object": "Cube", "faces": [0]}})] {
+        assert_eq!(run(&mut doc, "uv.stitch", request)["edges"], 1);
+        let after = uvs(&doc);
+        assert_eq!(after[0][0], after[1][1]);
+        assert_eq!(after[0][1], after[1][0]);
+        assert_eq!(after[2..], before[2..]);
+        let opened = SceneDocument::open("Stitch.kscene", &doc.save_file(None).unwrap()).unwrap();
+        assert_eq!(uvs(&opened), after);
+        run(&mut doc, "edit.undo", json!({}));
+        assert_eq!(uvs(&doc), before);
+    }
+}
+
+#[test]
+fn uv_selection_empty_faces_do_not_unwrap_the_whole_mesh() {
+    let mut doc = editing_cube();
+    run(&mut doc, "mesh.markSeam", json!({}));
+    let before = doc.save_file(None).unwrap();
+    let empty = json!({"elements": {"object": "Cube", "faces": []}});
+    assert!(doc.execute("uv.unwrap", empty).is_err(), "unwrapped six faces for an empty list");
+    assert_eq!(doc.save_file(None).unwrap(), before);
+    let all = run(&mut doc, "uv.unwrap", json!({"elements": {"object": "Cube"}}));
+    assert_eq!(all["faces"], 6);
+    let one = run(&mut doc, "uv.unwrap", json!({"elements": {"object": "Cube", "faces": [], "vertices": [0,1,2,3]}}));
+    assert_eq!(one["faces"], 1);
+}

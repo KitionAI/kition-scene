@@ -120,6 +120,24 @@ fn node_names(json: &Value) -> Vec<String> {
     json["nodes"].as_array().unwrap().iter().map(|node| node["name"].as_str().unwrap().to_string()).collect()
 }
 
+/// The rest of the file comes in, and the answer says which picture did not and why.
+#[test]
+fn an_import_answers_what_it_left_out() {
+    let mut doc = doc();
+    let exported = run(&mut doc, "file.export", json!({ "format": "gltf" }));
+    let mut file: Value = serde_json::from_slice(&unbase64(exported["base64"].as_str().unwrap())).unwrap();
+    let import =
+        |doc: &mut SceneDocument, file: &Value| run(doc, "file.import", json!({ "base64": base64(file.to_string().as_bytes()), "format": "gltf" }));
+    let whole = import(&mut doc, &file);
+    assert!(whole.get("warning").is_none(), "{whole}");
+    file["images"] = json!([{ "name": "Banner", "uri": "data:image/gif;base64,R0lGODlhAQABAAAAACw=" }]);
+    file["textures"] = json!([{ "source": 0 }]);
+    file["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"] = json!({ "index": 0 });
+    let answer = import(&mut doc, &file);
+    assert_eq!(answer["objects"].as_array().unwrap().len(), 3);
+    assert!(answer["warning"].as_str().unwrap().contains("Banner (it is not a PNG, JPEG or WebP picture)"), "{answer}");
+}
+
 #[test]
 fn exporting_a_parent_takes_its_descendants_only_when_asked() {
     let mut doc = doc();

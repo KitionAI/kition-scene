@@ -13,7 +13,7 @@ use kition_scene_model::scene::matrix_euler;
 use kition_scene_model::{Camera, Id, Image, Light, LightKind, Material, Mesh, ObjectData, Scene, SceneError};
 use serde_json::{Map, Value, json};
 
-use crate::{Imported, ImportedObject, MAX_ITEMS, base64, chosen, from_y_up, invalid, to_y_up, weld_exact, y_up};
+use crate::{Imported, ImportedObject, MAX_ITEMS, base64, chosen, from_y_up, invalid, to_y_up, y_up};
 
 #[path = "gltf_anim.rs"]
 mod anim;
@@ -1070,7 +1070,7 @@ fn import_mesh(document: &Document<'_>, index: usize) -> Result<(Mesh, Option<us
             }
         }
     }
-    let (welded, remap) = weld_exact(&positions);
+    let (welded, remap) = skin::weld(&positions, &vertex_extras);
     let map = |index: u32| remap.get(index as usize).copied().unwrap_or(u32::MAX);
     // Faces split by normal mean flat shading; normals less than a degree apart where a
     // texture seam splits a smooth surface's vertices are the same normal.

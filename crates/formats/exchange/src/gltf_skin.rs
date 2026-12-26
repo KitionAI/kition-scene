@@ -16,6 +16,7 @@
 //! node transforms. Weights become vertex groups named after the bones, morph targets shape keys.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::{Hash, Hasher};
 
 use kition_scene_model::armature::{Armature, Bone, armature_of, roll_towards};
 use kition_scene_model::glam::{Mat3, Mat4, Quat, Vec3};
@@ -465,6 +466,47 @@ pub(super) fn read_extras(document: &Document<'_>, primitive: &Value, count: usi
         }
     }
     Ok(extras)
+}
+
+/// The data that can make coincident vertices move apart. Borrow the columns so
+/// the weld table does not need another copy of every morph target.
+struct Deformation<'a> {
+    extras: &'a Extras,
+    vertex: usize,
+}
+
+impl Deformation<'_> {
+    fn joints(&self) -> Option<([u32; 4], [u32; 4])> {
+        self.extras.joints.get(self.vertex).copied().flatten().map(|(joints, weights)| (joints, weights.map(crate::float_key)))
+    }
+
+    fn offsets(&self) -> impl Iterator<Item = [u32; 3]> {
+        self.extras.targets.iter().map(|target| target.get(self.vertex).copied().unwrap_or_default().to_array().map(crate::float_key))
+    }
+}
+
+impl PartialEq for Deformation<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.joints() == other.joints() && self.offsets().eq(other.offsets())
+    }
+}
+
+impl Eq for Deformation<'_> {}
+
+impl Hash for Deformation<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.joints().hash(state);
+        for offset in self.offsets() {
+            offset.hash(state);
+        }
+    }
+}
+
+pub(super) fn weld(positions: &[Vec3], extras: &Extras) -> (Vec<Vec3>, Vec<u32>) {
+    if extras.targets.is_empty() && extras.joints.iter().all(Option::is_none) {
+        return crate::weld_exact(positions);
+    }
+    crate::weld_by(positions, |vertex| Deformation { extras, vertex })
 }
 
 /// The groups (named `joint <k>` until the skin is known) and shape keys of a mesh welded from

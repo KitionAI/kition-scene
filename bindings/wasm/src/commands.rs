@@ -2297,17 +2297,20 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                     Ok(json!({ "objects": made }))
                 }
                 Mode::Edit(_) => {
-                    let selection = doc.session.vertices.clone();
                     let made = edit_mesh(doc, |mesh, vertices| {
-                        let faces = selected_faces(mesh, vertices);
-                        let mut part = mesh.part(vertices, &faces).map_err(|error| error.to_string())?;
+                        // Named faces are exact. For a vertex selection, copy edges outside
+                        // the copied faces as loose edges, just as Separate does.
+                        let mut part = if vertices.faces.is_some() {
+                            mesh.part(vertices, &selected_faces(mesh, vertices)).map_err(|error| error.to_string())?
+                        } else {
+                            kition_scene_model::ops_topology::split_off(mesh, vertices)
+                        };
                         for point in &mut part.positions {
                             *point += offset;
                         }
                         let first = mesh.append(&part);
                         Ok((first..first + part.vertex_count()).collect::<BTreeSet<u32>>())
                     })?;
-                    let _ = selection;
                     doc.session.vertices = made.clone();
                     Ok(json!({ "vertices": made }))
                 }

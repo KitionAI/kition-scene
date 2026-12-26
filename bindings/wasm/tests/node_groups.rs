@@ -167,6 +167,44 @@ fn removing_a_group_lets_the_group_nodes_using_it_go() {
     assert!((height(&doc) - 6.0).abs() < 1e-4);
 }
 
+fn check_removed_item(kind: &str, from_input: bool) {
+    let mut doc = SceneDocument::create("Zones.kscene", 1280, 720).unwrap();
+    let group = run(&mut doc, "node.newGroup", json!({ "object": "Cube" }))["group"].as_u64().unwrap();
+    let zone = add(&mut doc, group, kind, json!({}));
+    let (start, end) = (zone["node"].as_u64().unwrap(), zone["output"].as_u64().unwrap());
+    for name in ["Count", "Other"] {
+        run(&mut doc, "node.addZoneItem", json!({ "group": group, "node": start, "name": name, "kind": "int" }));
+    }
+    for (node, count) in [(start, 5), (end, 9)] {
+        run(&mut doc, "node.setValue", json!({ "group": group, "node": node, "id": "Count", "value": count }));
+        run(&mut doc, "node.setValue", json!({ "group": group, "node": node, "id": "Other", "value": 7 }));
+    }
+    let node = if from_input { start } else { end };
+    run(&mut doc, "node.removeZoneItem", json!({ "group": group, "node": node, "name": "Count" }));
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(node_of(&doc, group, start)["values"]["Count"], 5);
+    assert_eq!(node_of(&doc, group, end)["values"]["Count"], 9);
+    run(&mut doc, "edit.redo", json!({}));
+    let mut back = SceneDocument::open("Zones.kscene", &doc.save_file(None).unwrap()).unwrap();
+    run(&mut back, "node.addZoneItem", json!({ "group": group, "node": end, "name": "Count", "kind": "int" }));
+    for id in [start, end] {
+        let shown = node_of(&back, group, id);
+        assert!(shown["values"].get("Count").is_none(), "{kind} retained a removed item at node {id}");
+        assert_eq!(shown["values"]["Other"], 7);
+    }
+    assert_eq!(node_of(&back, group, start)["zone"]["pair"], end);
+}
+
+#[test]
+fn removed_zone_item_repeat() {
+    check_removed_item("repeatInput", true);
+}
+
+#[test]
+fn removed_zone_item_simulation() {
+    check_removed_item("simulationInput", false);
+}
+
 #[test]
 fn zones_come_in_pairs_with_their_items() {
     let mut doc = SceneDocument::create("Zones.kscene", 1280, 720).unwrap();

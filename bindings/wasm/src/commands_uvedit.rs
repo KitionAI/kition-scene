@@ -311,19 +311,23 @@ fn transform_mesh(mesh: &mut Mesh, session: &Session, change: impl Fn(Vec2, Vec2
     Ok(json!({ "corners": corners.len(), "charts": charts }))
 }
 
+/// Only the edges of the named faces and edges between explicitly named vertices.
+fn selected_edges(mesh: &Mesh, session: &Session) -> Vec<(u32, u32)> {
+    let Some(faces) = &session.faces else {
+        return kition_scene_model::ops_topology::selected_edges(mesh, &session.vertices);
+    };
+    let mut edges = kition_scene_model::ops_topology::selected_edges(mesh, &session.named_vertices);
+    for face in faces.iter().filter_map(|index| mesh.faces.get(*index as usize)) {
+        edges.extend(kition_scene_model::mesh::face_edges(face));
+    }
+    edges
+}
+
 fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, String> {
     match command {
         "mesh.markSeam" | "mesh.clearSeam" => {
             let (mesh, session) = mesh_and_session(doc)?;
-            let edges = if let Some(faces) = &session.faces {
-                let mut edges = kition_scene_model::ops_topology::selected_edges(mesh, &session.named_vertices);
-                for face in faces.iter().filter_map(|index| mesh.faces.get(*index as usize)) {
-                    edges.extend(kition_scene_model::mesh::face_edges(face));
-                }
-                edges
-            } else {
-                kition_scene_model::ops_topology::selected_edges(mesh, &session.vertices)
-            };
+            let edges = selected_edges(mesh, session);
             if edges.is_empty() {
                 return Err("not-allowed: select edges".into());
             }
@@ -334,11 +338,12 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
             let margin = params::number(params, "margin")?.unwrap_or(0.02);
             let method = parse_method(params)?.unwrap_or(Method::AngleBased);
             let iterations = iterations(params)?.unwrap_or(30);
-            let (vertices, named) = (doc.session.vertices.clone(), doc.session.faces.clone());
-            let mesh = mesh_mut(doc)?;
-            let mut faces = crate::commands::named_or_within(mesh, &vertices, named.as_ref());
-            if faces.is_empty() {
-                faces = (0..u32::try_from(mesh.faces.len()).unwrap_or(0)).collect();
+            let (mesh, session) = mesh_and_session(doc)?;
+            let faces = crate::commands::faces_selected(session, mesh);
+            // An empty set means all faces to the solver. Preserve that default only
+            // when the caller did not name a face selection.
+            if session.faces.is_some() && faces.is_empty() {
+                return Err("not-allowed: select faces to unwrap".into());
             }
             let done = if method == Method::MinimumStretch {
                 kition_scene_model::unwrap::minimum_stretch(mesh, &faces, margin, iterations)
@@ -351,9 +356,14 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
             Ok(json!({ "charts": done.charts, "faces": done.faces }))
         }
         "uv.stitch" => {
-            let vertices = doc.session.vertices.clone();
-            let mesh = mesh_mut(doc)?;
-            let stitched = kition_scene_model::stitch::stitch(mesh, &vertices).map_err(|error| error.to_string())?;
+            let (mesh, session) = mesh_and_session(doc)?;
+            let stitched = if session.faces.is_some() {
+                let edges = selected_edges(mesh, session);
+                kition_scene_model::stitch::stitch_edges(mesh, &edges)
+            } else {
+                kition_scene_model::stitch::stitch(mesh, &session.vertices)
+            }
+            .map_err(|error| error.to_string())?;
             Ok(json!({ "edges": stitched }))
         }
         "uv.pin" | "uv.unpin" => {

@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- GLB and glTF keep the material on a mesh made of loose edges, such as an unfilled circle.
+  For a mesh with faces, the surface still determines the imported material.
 - A mesh, hair or image whose data has not come is never taken for an empty one. Joining, editing or exporting it worked on nothing, and the next save wrote that. Such a command is refused before it changes anything, naming the object and what to do, a picture only for the frames that show it, and `scene_check` reports `scene.missingAsset`.
 - A save waits until the workspace has kept all the meshes and pictures the scene names, and fails with the reason when it refuses one; a scene opened from a sent copy carries them itself and waits for nothing. It answered success, and the meshes were gone the next time.
 - A `.gltf` picked in the editor imports with the `.bin` and pictures beside it, up to 256 files and 512 MB. It was refused.
@@ -12,8 +14,12 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - An FBX or USD export of the selection holds the selection only. The parents it hangs on went out with their meshes and materials, hidden ones too.
 - Apply Transform refuses a location, rotation or scale that keys, strips or a driver would play over once it is in the mesh, naming it. The mesh took the shown frame's values, and the animation then applied them a second time.
 - A small damaged USD file cannot use up the editor's memory.
-- GLB and glTF keep the material on a mesh made of loose edges, such as an unfilled circle.
-  For a mesh with faces, the surface still determines the imported material.
+- The camera's switch for depth of field no longer says that it is for path tracing: fast renders blur what is out of focus too.
+- The commands that read a file tell an agent that `path` is the file's path in the workspace. They said it starts at the
+  scene's folder, which found nothing for a scene in a folder of its own.
+- glTF files with compressed geometry (`KHR_draco_mesh_compression`) and WebP pictures (`EXT_texture_webp`) come in. The
+  first were refused as damaged, and the pictures were left out. A file that needs another extension for its
+  geometry, or one Scene does not know, is refused by the extension's name.
 
 ## 0.2.2026122601
 

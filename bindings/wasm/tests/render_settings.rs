@@ -156,3 +156,27 @@ fn line_art_usage_is_an_object_setting() {
     run(&mut doc, "edit.undo", json!({}));
     assert_eq!(usage(&doc), Value::Null);
 }
+
+#[test]
+fn duplicate_camera_focus_follows_the_selected_subject() {
+    let mut doc = starter();
+    run(&mut doc, "camera.set", json!({ "object": "Camera", "dof": { "enabled": true, "focusObject": "Cube" } }));
+    run(&mut doc, "edit.duplicate", json!({ "objects": ["Camera", "Cube"], "offset": [0, 3, 0] }));
+    run(&mut doc, "edit.undo", json!({}));
+    run(&mut doc, "edit.redo", json!({}));
+    let mut doc = SceneDocument::open("shot.kscene", &doc.save_file(None).unwrap()).unwrap();
+    let focus = |doc: &SceneDocument, name: &str| {
+        let objects = &doc.inspect().unwrap()["objects"];
+        let camera = objects.as_array().unwrap().iter().find(|object| object["name"] == name).unwrap();
+        camera["camera"]["dof"]["focusObject"].clone()
+    };
+    let original = json!(doc.scene().object_named("Cube").unwrap().id);
+    let copy = json!(doc.scene().object_named("Cube.001").unwrap().id);
+    assert_eq!(focus(&doc, "Camera.001"), copy, "the copied camera still focuses on the original");
+    assert_eq!(focus(&doc, "Camera"), original);
+    run(&mut doc, "edit.duplicate", json!({ "objects": "Camera" }));
+    assert_eq!(focus(&doc, "Camera.002"), original);
+    run(&mut doc, "edit.delete", json!({ "objects": "Cube" }));
+    assert_eq!(focus(&doc, "Camera.001"), copy);
+    assert_eq!(focus(&doc, "Camera.002"), Value::Null);
+}

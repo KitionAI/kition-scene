@@ -138,8 +138,25 @@ impl Reads {
         }
     }
 
+    /// What `command` on one modifier reads beside what it rests on; `false` when that is all it
+    /// reads. It finds the modifier as the command does, by name or index; when there is none, the
+    /// command refuses by itself.
+    fn one_modifier(&mut self, doc: &SceneDocument, command: &str, params: &Value) -> bool {
+        let Ok((id, index)) = commands::find_modifier(doc, params) else { return false };
+        if command == "modifier.apply" {
+            let Ok(object) = doc.scene.object(id) else { return false };
+            let steps: BTreeSet<usize> = commands::applied(object, index).map(|(slot, _)| slot).collect();
+            self.surface(&doc.scene, id, Some(&steps));
+            return false;
+        }
+        true
+    }
+
     /// What `command` reads to change the scene: the fields it rests on that are geometry.
     fn change(&mut self, doc: &SceneDocument, command: &str, params: &Value) {
+        if leaves(doc, command, params) {
+            return;
+        }
         let scene = &doc.scene;
         // They rest on nothing of the mesh, and write it.
         const WRITE_ONLY: [&str; 6] =
@@ -152,15 +169,9 @@ impl Reads {
             self.meshes.extend(named.or(session).unwrap_or(picked));
             return;
         }
-        if command.starts_with("modifier.") && command != "modifier.add" {
-            // The one the command finds, by name or index; when it finds none it refuses by itself.
-            let Ok((id, index)) = commands::find_modifier(doc, params) else { return };
-            if command == "modifier.apply" {
-                let Ok(object) = scene.object(id) else { return };
-                let steps: BTreeSet<usize> = commands::applied(object, index).map(|(slot, _)| slot).collect();
-                self.surface(scene, id, Some(&steps));
-                return;
-            }
+        // Every one but `modifier.add` works on a modifier there is.
+        if command.strip_prefix("modifier.").is_some_and(|does| does != "add") && !self.one_modifier(doc, command, params) {
+            return;
         }
         for (on, need) in rests::rests(scene, doc.rests_editor(), command, params).unwrap_or_default() {
             let On::Id(id) = on else { continue };
@@ -300,7 +311,7 @@ fn refusal(missing: &[String], drawing: bool) -> Option<String> {
 pub fn refuse(doc: &SceneDocument, command: &str, params: &Value) -> Result<(), String> {
     let absent = doc.absent();
     // Undo and redo put back what the KDM state keeps, by reference.
-    if absent.is_empty() || matches!(command, "edit.undo" | "edit.redo") || leaves(doc, command, params) {
+    if absent.is_empty() || matches!(command, "edit.undo" | "edit.redo") {
         return Ok(());
     }
     let scene = &doc.scene;

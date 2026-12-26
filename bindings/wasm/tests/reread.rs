@@ -6,7 +6,7 @@
 
 use kition_kit::KitDocument;
 use kition_kit::kdm::Origin;
-use kition_kit::session::KitSessionDocument;
+use kition_kit::session::{__snapshot, KitSessionDocument};
 use kition_scene_kit::SceneDocument;
 use serde_json::{Value, json};
 
@@ -168,8 +168,8 @@ fn a_reread_takes_the_files_unknown_entries() {
 /// nothing is refused any more, and nothing is unsaved.
 #[test]
 fn a_reread_takes_the_bytes_that_were_missing() {
-    let (mut other, mine, theirs) = scene();
-    let mut live = SceneDocument::open(FILE, &store(&mut other)).unwrap();
+    let (other, mine, theirs) = scene();
+    let mut live = SceneDocument::open_with_kdm_state(FILE, &[], &__snapshot(&other).unwrap(), &[]).unwrap();
     assert_eq!(live.missing_names(), ["Cube", "Mine", "Theirs"]);
     assert!(!live.carries_assets());
     live.execute("select.objects", json!({ "objects": [mine] })).unwrap();

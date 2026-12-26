@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-duplicate-constraint-targets
+feature: scene.edit.history
+intent: >-
+  When duplicating a selection, object and bone constraints follow the copies
+  of their targets, including IK poles and weighted armature targets.
+  Unselected targets stay connected and the original objects keep their own links.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/world_results.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: world_results, filter: duplicate_constraints_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

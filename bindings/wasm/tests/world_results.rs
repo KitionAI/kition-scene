@@ -191,6 +191,55 @@ fn duplicating_a_hierarchy_moves_each_copy_once() {
 }
 
 #[test]
+fn duplicate_constraints_follow_the_copied_object_after_reopening() {
+    let mut doc = new_doc();
+    run(&mut doc, "object.addEmpty", json!({ "name": "Goal", "location": [2, 0, 0] }));
+    run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "copyLocation", "target": "Goal" }));
+    run(&mut doc, "edit.duplicate", json!({ "objects": ["Cube", "Goal"], "offset": [0, 3, 0] }));
+    run(&mut doc, "edit.undo", json!({}));
+    run(&mut doc, "edit.redo", json!({}));
+    let mut doc = doc.reopen("Follow.kscene").unwrap();
+    run(&mut doc, "object.translate", json!({ "objects": "Goal.001", "offset": [4, 0, 0] }));
+    near(world_at(&doc, "Cube.001"), [6.0, 3.0, 0.0], "copy still follows the original goal");
+    near(world_at(&doc, "Cube"), [2.0, 0.0, 0.0], "original");
+    run(&mut doc, "edit.duplicate", json!({ "objects": "Cube" }));
+    run(&mut doc, "object.translate", json!({ "objects": "Goal", "offset": [0, 0, 1] }));
+    near(world_at(&doc, "Cube.002"), [2.0, 0.0, 1.0], "unselected target");
+}
+
+#[test]
+fn duplicate_constraints_keep_the_ik_goal_and_pole_with_their_rig() {
+    let mut doc = new_doc();
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    run(&mut doc, "object.addEmpty", json!({ "name": "Goal", "location": [0, 0, 1] }));
+    run(&mut doc, "object.addEmpty", json!({ "name": "Pole", "location": [1, 0, 0] }));
+    run(&mut doc, "constraint.add", json!({ "object": "Rig", "bone": "Bone", "kind": "ik", "target": "Goal", "pole": "Pole", "chain": 1 }));
+    run(&mut doc, "edit.duplicate", json!({ "objects": ["Goal", "Rig", "Pole"] }));
+    let rig = id_of(&doc, "Rig.001");
+    let armature = kition_scene_model::armature::armature_of(doc.scene(), rig).unwrap();
+    let targets = armature.bone("Bone").unwrap().constraints[0].kind.targets();
+    assert_eq!(targets[0].object, id_of(&doc, "Goal.001"), "IK still reaches for the original goal");
+    assert_eq!(targets[1].object, id_of(&doc, "Pole.001"));
+    run(&mut doc, "object.transform", json!({ "objects": "Goal.001", "location": [0, 1, 0] }));
+    let pose = kition_scene_model::constraints::bone_matrices(doc.scene(), rig, 0);
+    near(pose["Bone"].transform_point3(Vec3::Y), [0.0, 1.0, 0.0], "copied tip");
+}
+
+#[test]
+fn duplicate_constraints_leave_external_weighted_targets_alone() {
+    let mut doc = new_doc();
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    run(&mut doc, "object.addArmature", json!({ "name": "External" }));
+    let targets = json!([{ "object": "Rig", "bone": "Bone", "weight": 0.75 }, { "object": "External", "bone": "Bone", "weight": 0.25 }]);
+    run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "armature", "targets": targets }));
+    run(&mut doc, "edit.duplicate", json!({ "objects": ["Rig", "Cube"] }));
+    let targets = doc.scene().object_named("Cube.001").unwrap().constraints[0].kind.targets();
+    assert_eq!(targets[0].object, id_of(&doc, "Rig.001"), "weighted target still names the original rig");
+    assert_eq!(targets[0].bone.as_deref(), Some("Bone"));
+    assert_eq!(targets[1].object, id_of(&doc, "External"));
+}
+
+#[test]
 fn reparent_keeps_the_world_place() {
     let mut doc = under_a_moved_parent();
     run(&mut doc, "object.parent", json!({ "objects": ["Cube"], "parent": "P2" }));

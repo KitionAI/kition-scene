@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-shared-bone-joint
+feature: scene.rigging.armature
+intent: >-
+  Moving two connected siblings in armature edit mode moves their shared joint once.
+  An unselected sibling follows at the head only. One undo restores the whole joint.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/rig.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: rig
+      filter: shared_joint_moves_once
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

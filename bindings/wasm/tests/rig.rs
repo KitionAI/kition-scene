@@ -101,6 +101,38 @@ fn bones_are_edited_deleted_and_undone() {
 }
 
 #[test]
+fn shared_joint_moves_once_when_two_connected_children_move() {
+    let mut doc = SceneDocument::create("Fork.kscene", 800, 600).unwrap();
+    run(&mut doc, "object.addArmature", json!({}));
+    run(&mut doc, "mode.armature", json!({}));
+    for (name, x) in [("Left", -1), ("Right", 1), ("Middle", 0)] {
+        run(&mut doc, "bone.add", json!({ "name": name, "tail": [x, 0, 2], "parent": "Bone", "connected": true }));
+    }
+    run(&mut doc, "bone.select", json!({ "bones": ["Left", "Right"] }));
+    let bones = |doc: &SceneDocument| object(&doc.inspect().unwrap(), "Armature")["armature"]["bones"].clone();
+    let before = bones(&doc);
+    run(&mut doc, "modal.begin", json!({ "kind": "move" }));
+    for key in ["x", "2"] {
+        run(&mut doc, "modal.key", json!({ "key": key }));
+    }
+    run(&mut doc, "modal.confirm", json!({}));
+
+    let moved = bones(&doc);
+    assert_eq!(moved[0]["head"], before[0]["head"]);
+    assert_eq!(moved[0]["tail"], json!([2.0, 0.0, 1.0]), "the shared joint moves two metres");
+    for child in 1..=3 {
+        assert_eq!(moved[child]["head"], moved[0]["tail"]);
+    }
+    assert_eq!(moved[1]["tail"], json!([1.0, 0.0, 2.0]));
+    assert_eq!(moved[2]["tail"], json!([3.0, 0.0, 2.0]));
+    assert_eq!(moved[3]["tail"], before[3]["tail"]);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(bones(&doc), before);
+    run(&mut doc, "edit.redo", json!({}));
+    assert_eq!(bones(&doc), moved);
+}
+
+#[test]
 fn the_pose_tool_rotates_a_bone_in_one_step() {
     let mut doc = rigged();
     run(&mut doc, "view.resize", json!({ "width": 640, "height": 480 }));

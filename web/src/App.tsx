@@ -220,26 +220,68 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   useSceneLeases(host, doc, t)
   // The scene's attachments (images, the parts of meshes and hair) in the host's asset store
   // (assets.ts): kept there once, and the engine handed the bytes of those it names and lacks, at
-  // open and after every change.
+  // open and after every change, and again a few times for what the host did not take or give.
+  const [missing, setMissing] = useState<string[]>([])
   const sceneAssets = useMemo(
     () =>
       doc
-        ? new SceneAssets(hostAssetStore(host), {
-            assets: async () => JSON.parse(await doc.invoke<string>('assets')) as AssetRef[],
-            bytes: (ref) => doc.invoke<Uint8Array>('assetBytes', ref),
-            wanted: async () => JSON.parse(await doc.invoke<string>('wantedAssets')) as string[],
-            give: (bundle) => doc.invoke<boolean>('addAssets', bundle),
-          })
+        ? new SceneAssets(
+            hostAssetStore(host),
+            {
+              assets: async () => JSON.parse(await doc.invoke<string>('assets')) as AssetRef[],
+              bytes: (ref) => doc.invoke<Uint8Array>('assetBytes', ref),
+              wanted: async () => JSON.parse(await doc.invoke<string>('wantedAssets')) as string[],
+              give: (bundle) => doc.invoke<boolean>('addAssets', bundle),
+            },
+            (news) => {
+              // Bytes handed over change what the viewport shows: it draws again.
+              if (news.took) void latest.current.editor.session.run('view.state', {}, null, { refresh: 'repaint' }).catch(() => undefined)
+              const names = news.missing ? doc.invoke<string>('missingNames').then((json) => JSON.parse(json) as string[]) : Promise.resolve([])
+              void names.then((next) => setMissing((before) => (before.join('\n') === next.join('\n') ? before : next)), () => undefined)
+            },
+          )
         : null,
     [doc, host],
   )
   useEffect(() => {
-    // Bytes handed over change what the viewport shows: it draws again.
-    if (!sceneAssets) return
-    void sceneAssets.sync().then((took) => {
-      if (took) void latest.current.editor.session.run('view.state', {}, null, { refresh: 'repaint' }).catch(() => undefined)
-    })
+    void sceneAssets?.sync()
   }, [change.revision, sceneAssets])
+  useEffect(
+    () => () => {
+      sceneAssets?.close()
+      setMissing([])
+    },
+    [sceneAssets],
+  )
+  // What did not come is said for as long as it is not there, with how to get it (closing the
+  // notice keeps it closed until something else is missing).
+  useEffect(() => {
+    if (!missing.length) return
+    const id = 'scene-missing-assets'
+    toast.warning(t('assetsMissingTitle', { count: missing.length }), {
+      id,
+      duration: Number.POSITIVE_INFINITY,
+      description: t('assetsMissing', { names: missing.slice(0, 3).join(', ') + (missing.length > 3 ? '…' : '') }),
+    })
+    return () => toast.dismiss(id)
+  }, [missing, t])
+  // A saved file names its attachments: it is taken once the host keeps them all. A host that
+  // keeps none gets a file that carries them.
+  useEffect(() => {
+    if (!doc || !sceneAssets || host.readOnly) return
+    if (!hostAssetStore(host).keeps()) {
+      void doc.invoke('savesPackages').catch((error: unknown) => console.warn('[kition-scene] this scene saves without its meshes and images', error))
+      return
+    }
+    const { serialize, saveWithKdmState } = doc
+    const notKept = (count: number) => t('assetsNotKept', { count })
+    doc.serialize = () => sceneAssets.saved(() => serialize.call(doc), notKept)
+    doc.saveWithKdmState = () => sceneAssets.saved(() => saveWithKdmState.call(doc), notKept)
+    return () => {
+      doc.serialize = serialize
+      doc.saveWithKdmState = saveWithKdmState
+    }
+  }, [doc, host, sceneAssets, t])
   // A read-only document runs none of the reads that change the scene, whoever asks.
   useEffect(() => {
     if (!doc || !host.readOnly) return

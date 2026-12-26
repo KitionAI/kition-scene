@@ -273,6 +273,18 @@ mod web {
             serde_json::Value::from(self.0.wanted_assets()).to_string()
         }
 
+        /// The names of the objects and images shown without their bytes, as JSON.
+        #[wasm_bindgen(js_name = missingNames)]
+        pub fn missing_names(&self) -> String {
+            serde_json::Value::from(self.0.missing_names()).to_string()
+        }
+
+        /// The page's host keeps no assets: every save is a package from now on ([`crate::saves_packages`]).
+        #[wasm_bindgen(js_name = savesPackages)]
+        pub fn saves_packages(&self) {
+            crate::saves_packages(true);
+        }
+
         #[wasm_bindgen(js_name = addAsset)]
         pub fn add_asset(&mut self, reference: &str, bytes: &[u8]) -> Result<bool, JsError> {
             self.0.add_asset(reference, bytes).map_err(error)

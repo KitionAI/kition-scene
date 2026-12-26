@@ -1,0 +1,182 @@
+// The scene's attachments and the host's asset store, without a browser: node tests/assets.mjs.
+// A saved scene names its meshes and images, so the file is taken only once the host keeps every
+// one of them, and the save fails with the person's sentence while one is not; what the host did
+// not take, or did not have yet (a collaborator's bytes), is tried again by a timer, and once the
+// tries have ended the editor is told that something is missing (web/src/assets.ts).
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { mock } from 'node:test'
+import { AssetsNotKept, SceneAssets } from '../src/assets.ts'
+
+let failures = 0
+const step = (name, ok, detail = '') => {
+  if (!ok) failures += 1
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` - ${detail}` : ''}`)
+}
+
+mock.timers.enable({ apis: ['setTimeout'] })
+/** Lets every promise that can go on do so. */
+const settle = async () => {
+  for (let i = 0; i < 200; i += 1) await Promise.resolve()
+}
+const after = async (ms) => {
+  mock.timers.tick(ms)
+  await settle()
+}
+
+const part = (text) => {
+  const bytes = new TextEncoder().encode(text)
+  return { ref: `kition-asset:${createHash('sha256').update(bytes).digest('hex')}`, bytes }
+}
+
+/** A host's store: `fails()` puts fail, `keeps: false` offers no assets. */
+function host({ keeps = true, fails = () => false } = {}) {
+  const kept = new Map()
+  const calls = { put: 0, get: 0 }
+  return {
+    kept,
+    calls,
+    store: {
+      keeps: () => keeps,
+      put: async (bytes) => {
+        calls.put += 1
+        if (fails()) throw new Error('the disk is full')
+        const ref = `kition-asset:${createHash('sha256').update(bytes).digest('hex')}`
+        kept.set(ref, bytes.slice())
+        return ref
+      },
+      get: async (ref) => {
+        calls.get += 1
+        const bytes = kept.get(ref)
+        return bytes ? { bytes: bytes.slice().buffer, mime: 'application/octet-stream' } : null
+      },
+    },
+  }
+}
+
+/** An engine that names `named` and holds the bytes of `held`. */
+function engine(named, held) {
+  const bytes = new Map(held.map((item) => [item.ref, item.bytes]))
+  return {
+    bytes,
+    engine: {
+      assets: async () => named.map(({ ref }) => ({ asset: ref, mime: 'application/octet-stream' })),
+      bytes: async (ref) => bytes.get(ref) ?? new Uint8Array(),
+      wanted: async () => named.map(({ ref }) => ref).filter((ref) => !bytes.has(ref)),
+      give: async () => {
+        for (const { ref, bytes: data } of named) if (!bytes.has(ref)) bytes.set(ref, data)
+        return true
+      },
+    },
+  }
+}
+
+const cube = part('a cube')
+const wood = part('a wood picture')
+const notKept = (count) => `${count} not kept`
+
+// A save waits for the puts it needs.
+{
+  const { store, kept } = host()
+  const slow = { ...store, put: async (...args) => {
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    return store.put(...args)
+  } }
+  const assets = new SceneAssets(slow, engine([cube, wood], [cube, wood]).engine)
+  let saved = null
+  void assets.saved(async () => 'the file', notKept).then((file) => (saved = file))
+  await settle()
+  step('a save waits while the host is still taking a mesh', saved === null)
+  await after(1000)
+  step('the file is given once the host keeps all it names', saved === 'the file' && kept.size === 2, `${saved}, ${kept.size} kept`)
+}
+
+// A put that fails fails the save, and is tried again without a further edit.
+{
+  let full = true
+  const { store, kept, calls } = host({ fails: () => full })
+  const assets = new SceneAssets(store, engine([cube, wood], [cube, wood]).engine)
+  const error = await assets.saved(async () => 'the file', notKept).then(() => null, (thrown) => thrown)
+  step('a save whose mesh the host did not take fails', error instanceof AssetsNotKept && error.message === '2 not kept', String(error))
+  await assets.sync()
+  const tried = calls.put
+  full = false
+  await after(60_000)
+  step('what the host did not take is put again by a timer', kept.size === 2 && calls.put === tried + 2, `${kept.size} kept, ${calls.put - tried} puts`)
+  step('the next save goes through', (await assets.saved(async () => 'the file', notKept)) === 'the file')
+  const done = calls.put
+  await after(600_000)
+  step('nothing is put twice', calls.put === done)
+  assets.close()
+}
+
+// The timer goes on while the host takes nothing, and stops with the document.
+{
+  const { store, calls } = host({ fails: () => true })
+  const assets = new SceneAssets(store, engine([cube], [cube]).engine)
+  await assets.sync()
+  for (let i = 0; i < 10; i += 1) await after(60_000)
+  step('a refused mesh is tried for as long as it is not kept', calls.put === 11, `${calls.put} puts`)
+  assets.close()
+  await after(600_000)
+  step('a closed document tries no more', calls.put === 11, `${calls.put} puts`)
+}
+
+// Bytes that are nowhere here do not hold a save up: the file named them before.
+{
+  const { store } = host()
+  const assets = new SceneAssets(store, engine([cube, wood], [cube]).engine)
+  step('a scene opened without a picture still saves', (await assets.saved(async () => 'the file', notKept)) === 'the file')
+}
+
+// A host that keeps no assets: the file carries them, nothing waits.
+{
+  const { store, calls } = host({ keeps: false })
+  const assets = new SceneAssets(store, engine([cube], [cube]).engine)
+  step('a host without assets is handed the file', (await assets.saved(async () => 'the package', notKept)) === 'the package' && calls.put === 0)
+}
+
+// A collaborator's mesh that reaches the host after the change that names it.
+{
+  const { store, kept } = host()
+  const heard = []
+  const assets = new SceneAssets(store, engine([cube], []).engine, (news) => heard.push(news))
+  await assets.sync()
+  step('nothing is said while the tries go on', heard.length === 1 && !heard[0].missing && !heard[0].took, JSON.stringify(heard))
+  kept.set(cube.ref, cube.bytes)
+  await after(2_000)
+  step('a mesh that came to the host later is read by a timer', heard.length === 2 && heard[1].took && !heard[1].missing, JSON.stringify(heard))
+  await after(600_000)
+  step('and asked for no more', heard.length === 2)
+}
+
+// Bytes that never come.
+{
+  const { store, calls } = host()
+  const heard = []
+  const assets = new SceneAssets(store, engine([cube, wood], [cube]).engine, (news) => heard.push(news))
+  await assets.sync()
+  for (let i = 0; i < 5; i += 1) await after(20_000)
+  step('the tries to read end, and then the editor is told', heard.at(-1).missing && heard.slice(0, -1).every((news) => !news.missing), JSON.stringify(heard))
+  const tries = calls.get
+  step('a few tries, not more', tries === 4, `${tries} gets`)
+  await after(600_000)
+  step('the host is not asked over and over', calls.get === tries)
+  await assets.sync()
+  step('an edit asks once more and still says so', calls.get === tries + 1 && heard.at(-1).missing)
+}
+
+// A host with no assets at all: a scene that names bytes is told of too.
+{
+  const heard = []
+  const assets = new SceneAssets(host({ keeps: false }).store, engine([cube], []).engine, (news) => heard.push(news))
+  await assets.sync()
+  for (let i = 0; i < 5; i += 1) await after(20_000)
+  step('a scene opened where no assets are kept says what is missing', heard.at(-1).missing)
+}
+
+const strings = readFileSync(new URL('../src/strings.ts', import.meta.url), 'utf8')
+for (const key of ['assetsMissingTitle', 'assetsMissing', 'assetsNotKept'])
+  step(`${key} is said in both of the editor's languages`, strings.match(new RegExp(`^  ${key}: '.+',$`, 'gm'))?.length === 2)
+
+if (failures) process.exit(1)

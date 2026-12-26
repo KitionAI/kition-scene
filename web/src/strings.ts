@@ -40,6 +40,10 @@ const enUS: Catalog = {
   peerSelected: 'Selected by {name}',
   editedObjectDeleted: 'The object you were editing was deleted.',
   imagesUnavailable: 'Images cannot be added here: this host keeps no attachments',
+  // Bytes the scene names that are not here (assets.ts): a lasting notice, and a save refused.
+  assetsMissingTitle: 'Objects or pictures not on this computer: {count}',
+  assetsMissing: '{names} — the scene shows without them. Ask whoever gave you this scene for a copy made with Send a copy: it carries them.',
+  assetsNotKept: 'The meshes and pictures this scene uses could not be stored (not stored yet: {count}), so the scene was not saved. This is tried again on its own; save again in a moment.',
   commentOn: 'On {name}',
   commentScene: 'The whole scene',
   // New comment in the viewport's menu; the hint while it asks for a place; the viewport's label while a thread on the whole scene is selected.
@@ -684,6 +688,9 @@ const zhCN: Catalog = {
   peerSelected: '{name} 已选中',
   editedObjectDeleted: '你正在编辑的物体已被删除。',
   imagesUnavailable: '这里不能添加图片：宿主不保存附件',
+  assetsMissingTitle: '有 {count} 个物体或图片不在这台电脑上',
+  assetsMissing: '{names}：场景中暂时看不到它们。请让给你场景的人用“发送副本”重新发一份，副本里会带上它们。',
+  assetsNotKept: '这个场景用到的网格和图片没能存好（还有 {count} 份没存），所以场景没有保存。系统会自动重试，请稍后再保存。',
   commentOn: '在 {name} 上',
   commentScene: '整个场景',
   commentNew: '新建批注',

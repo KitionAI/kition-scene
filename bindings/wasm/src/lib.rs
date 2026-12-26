@@ -83,7 +83,8 @@ pub use tools::ToolState;
 static SAVES_PACKAGES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Makes every save of this process a package ([`SceneDocument::save_package`]): for a process
-/// that no host with an asset store serves, as the headless `kition-scene` that `kition mcp` runs.
+/// that no host with an asset store serves, as the headless `kition-scene` that `kition mcp` runs
+/// and an editor's page in a host that keeps none.
 /// Its saves otherwise name meshes, hair and images whose bytes leave with the process, and the
 /// editor opens the file with none of them.
 pub fn saves_packages(on: bool) {

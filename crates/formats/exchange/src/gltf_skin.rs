@@ -476,8 +476,18 @@ struct Deformation<'a> {
 }
 
 impl Deformation<'_> {
-    fn joints(&self) -> Option<([u32; 4], [u32; 4])> {
-        self.extras.joints.get(self.vertex).copied().flatten().map(|(joints, weights)| (joints, weights.map(crate::float_key)))
+    // A joint and its weight can occupy any slot. Empty slots have no influence.
+    fn joints(&self) -> [(u32, u32); 4] {
+        let mut influences = [(0, 0); 4];
+        if let Some(Some((joints, weights))) = self.extras.joints.get(self.vertex) {
+            for ((joint, weight), slot) in joints.iter().zip(weights).zip(&mut influences) {
+                if *weight > 0.0 {
+                    *slot = (*joint, weight.to_bits());
+                }
+            }
+            influences.sort_unstable();
+        }
+        influences
     }
 
     fn offsets(&self) -> impl Iterator<Item = [u32; 3]> {

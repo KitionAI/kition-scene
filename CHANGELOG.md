@@ -19,7 +19,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   first were refused as damaged, and the pictures were left out. A file that needs another extension for its
   geometry, or one Scene does not know, is refused by the extension's name.
 - Importing glTF or GLB keeps vertices that touch at rest separate when their bones, weights or
-  shape key offsets make them move differently.
+  shape key offsets make them move differently. Shared edges stay joined when the same joint weights
+  appear in a different order or only zero-weight slots differ.
 
 ## 0.2.2026122601
 

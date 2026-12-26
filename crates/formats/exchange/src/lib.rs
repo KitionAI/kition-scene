@@ -8,6 +8,7 @@
 mod base64;
 mod gltf;
 pub use gltf::{Resolver, relative_path};
+pub mod left_out;
 mod obj;
 mod stl;
 
@@ -77,6 +78,8 @@ pub struct Imported {
     pub clips: Vec<ImportedClip>,
     /// Meshes deformed by armatures: (mesh object, armature object), indices into `objects`.
     pub deforms: Vec<(usize, usize)>,
+    /// What of the file is not among these; whoever asked for the import is told.
+    pub left_out: left_out::LeftOut,
 }
 
 /// One named animation of a file: the keys of every object it animates.

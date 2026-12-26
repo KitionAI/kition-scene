@@ -8,7 +8,7 @@
 use kition_kit::KitDocument;
 use kition_kit::diagnostics::Severity;
 use kition_kit::kdm::Origin;
-use kition_kit::session::{__snapshot, KitSessionDocument};
+use kition_kit::session::{__export_changes, __snapshot, __version, KitSessionDocument};
 use kition_scene_kit::SceneDocument;
 use serde_json::{Value, json};
 
@@ -178,6 +178,130 @@ fn a_modifier_that_reads_a_missing_mesh_is_not_applied() {
     assert_eq!(sent.scene().object_named("Part").unwrap().modifiers.len(), 1);
 }
 
+/// The check reads what the command does: it finds the modifier by its place, its name or its id,
+/// and takes the ones above it that are on, and that one itself, on or off.
+#[test]
+fn a_modifier_is_checked_as_it_is_applied() {
+    let mut doc = scene();
+    run(&mut doc, "modifier.add", json!({ "object": "Body", "kind": "triangulate" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Body", "kind": "displace", "strength": 0.2 }));
+    run(&mut doc, "modifier.setImage", json!({ "object": "Body", "index": 1, "base64": base64(&png(90)), "imageName": "bumps.png" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Body", "kind": "triangulate" }));
+    let modifiers = doc.scene().object_named("Body").unwrap().modifiers.clone();
+    let agent = Origin::agent("agent:test");
+    for enabled in [true, false] {
+        run(&mut doc, "modifier.set", json!({ "object": "Body", "index": 1, "enabled": enabled }));
+        let mut sent = without(&doc, &["Part mesh", "Body mesh"]);
+        let error = refused(&mut sent, "modifier.apply", json!({ "object": "Body", "index": u32::MAX }));
+        assert!(error.contains("Body has no modifier 4294967295"), "{error}");
+        for params in [json!({ "object": "Body", "index": 1 }), json!({ "object": "Body", "name": modifiers[1].name })] {
+            let error = refused(&mut sent, "modifier.apply", params);
+            assert!(error.contains("the image \"bumps.png\""), "enabled: {enabled}: {error}");
+        }
+        let error = sent.execute_as("modifier.apply", json!({ "id": format!("modifier:{}", modifiers[1].key.unwrap()) }), &agent).unwrap_err();
+        assert!(error.contains("the image \"bumps.png\""), "enabled: {enabled}: {error}");
+        // The one under it takes it along only when it is on.
+        let under = sent.execute("modifier.apply", json!({ "object": "Body", "name": modifiers[2].name }));
+        assert_eq!(under.is_ok(), !enabled, "{under:?}");
+        // The one above it does not read it.
+        for params in [json!({ "object": "Body", "index": 0 }), json!({ "object": "Body", "name": modifiers[0].name })] {
+            let mut sent = without(&doc, &["Part mesh", "Body mesh"]);
+            run(&mut sent, "modifier.apply", params);
+            assert_eq!(sent.scene().object_named("Body").unwrap().modifiers.len(), 2);
+        }
+        let mut sent = without(&doc, &["Part mesh", "Body mesh"]);
+        sent.execute_as("modifier.apply", json!({ "id": format!("modifier:{}", modifiers[0].key.unwrap()) }), &agent).unwrap();
+        assert_eq!(sent.scene().object_named("Body").unwrap().modifiers.len(), 2);
+    }
+}
+
+/// `doc` takes a change another person made with `command`, whose bytes are not here.
+fn take_change(doc: &mut SceneDocument, command: &str, params: Value) {
+    let mut peer = SceneDocument::open_with_kdm_state("Sent.kscene", &[], &__snapshot(doc).unwrap(), &doc.asset_bundle()).unwrap();
+    let version = __version(&peer);
+    run(&mut peer, command, params);
+    KitSessionDocument::import_changes(doc, &__export_changes(&peer, &version).unwrap()).unwrap();
+    assert_eq!(doc.missing_names(), ["Body"], "{command}");
+}
+
+fn take_mesh(doc: &mut SceneDocument) {
+    take_change(doc, "mesh.setGeometry", json!({ "object": "Body", "positions": [[0, 0, 0], [1, 0, 0], [0, 1, 0]], "faces": [[0, 1, 2]] }));
+}
+
+/// A copy that a transform moves, and an operation of edit mode, are made when they begin, not by
+/// the command they end with.
+#[test]
+fn what_is_begun_by_hand_on_a_missing_mesh_is_refused_at_its_start() {
+    let doc = scene();
+    let mut sent = without(&doc, &["Part mesh"]);
+    let named = assets(&sent, "Body mesh");
+    run(&mut sent, "select.objects", json!({ "objects": ["Body"] }));
+    let objects = sent.scene().objects.len();
+    let error = refused(&mut sent, "modal.begin", json!({ "kind": "move", "duplicate": true, "at": [100, 60] }));
+    assert!(error.starts_with("not-allowed: the mesh of \"Body\" is not on this computer"), "{error}");
+    assert_eq!(sent.scene().objects.len(), objects);
+    assert_eq!(run(&mut sent, "modal.state", json!({}))["active"], false);
+    // Moving the object itself reads no mesh, and one that is here is copied.
+    run(&mut sent, "modal.begin", json!({ "kind": "move", "at": [100, 60] }));
+    run(&mut sent, "modal.pointer", json!({ "at": [160, 60] }));
+    run(&mut sent, "modal.confirm", json!({}));
+    assert_eq!(assets(&sent, "Body mesh"), named);
+    run(&mut sent, "select.objects", json!({ "objects": ["Part"] }));
+    run(&mut sent, "modal.begin", json!({ "kind": "move", "duplicate": true, "at": [100, 60] }));
+    run(&mut sent, "modal.cancel", json!({}));
+    assert_eq!(sent.scene().objects.len(), objects + 1);
+
+    let mut edited = scene();
+    run(&mut edited, "mode.set", json!({ "object": "Body", "mode": "edit" }));
+    take_mesh(&mut edited);
+    let named = assets(&edited, "Body mesh");
+    for kind in ["extrude", "inset", "bevel", "loopCut"] {
+        let error = edited.execute("modal.begin", json!({ "kind": kind, "at": [100, 60] })).unwrap_err();
+        assert!(error.contains("the mesh of \"Body\""), "{kind}: {error}");
+        assert_eq!(run(&mut edited, "modal.state", json!({}))["active"], false, "{kind}");
+    }
+    assert_eq!(assets(&edited, "Body mesh"), named);
+}
+
+/// Whoever is in a mode when the bytes of what it works on go away can leave it.
+#[test]
+fn a_mode_is_left_whatever_is_missing() {
+    let (body, edit) = (json!({ "object": "Body" }), json!({ "object": "Body", "mode": "edit" }));
+    let leaving = [
+        ("mode.sculpt", &body, "mode.sculpt", json!({ "on": false })),
+        ("mode.sculpt", &body, "mode.sculpt", json!({})),
+        ("mode.weightPaint", &body, "mode.weightPaint", json!({ "on": false })),
+        ("mode.weightPaint", &body, "mode.weightPaint", json!({ "object": "Body" })),
+        ("mode.set", &edit, "mode.set", json!({ "mode": "object" })),
+        ("mode.set", &edit, "mode.toggle", json!({})),
+    ];
+    let modes = |doc: &SceneDocument| {
+        let session = doc.session();
+        [session.sculpt.is_some(), session.paint.is_some(), session.particle_edit.is_some(), session.mode != kition_scene_kit::Mode::Object]
+    };
+    for (enter, how, leave, params) in leaving {
+        let mut doc = scene();
+        run(&mut doc, "select.objects", json!({ "objects": ["Body"] }));
+        run(&mut doc, enter, how.clone());
+        take_mesh(&mut doc);
+        assert!(modes(&doc).contains(&true), "{enter}");
+        run(&mut doc, leave, params);
+        assert_eq!(modes(&doc), [false; 4], "{leave}");
+        let error = doc.execute(enter, how.clone()).unwrap_err();
+        assert!(error.contains("the mesh of \"Body\""), "{enter}: {error}");
+    }
+    for params in [json!({ "on": false }), json!({})] {
+        let mut doc = scene();
+        run(&mut doc, "particle.add", json!({ "object": "Body", "kind": "hair", "count": 40, "name": "Fur" }));
+        run(&mut doc, "select.objects", json!({ "objects": ["Body"] }));
+        run(&mut doc, "mode.particleEdit", json!({}));
+        take_mesh(&mut doc);
+        assert!(modes(&doc)[2]);
+        run(&mut doc, "mode.particleEdit", params);
+        assert_eq!(modes(&doc), [false; 4]);
+    }
+}
+
 /// A bake works the motion out from the meshes, so it waits for them.
 #[test]
 fn a_simulation_of_a_missing_mesh_is_not_baked() {
@@ -214,6 +338,69 @@ fn pictures_and_exports_are_refused_for_what_they_draw() {
     run(&mut sent, "object.hide", json!({ "objects": "Body" }));
     run(&mut sent, "file.export", json!({ "format": "glb" }));
     run(&mut sent, "file.render", json!({ "target": { "view": "front" } }));
+}
+
+/// An object that keys, a strip or a driver show from frame 20 is in the pictures from there on.
+#[test]
+fn a_picture_is_refused_for_the_frames_that_show_what_is_missing() {
+    for by in ["keys", "strip", "driver"] {
+        let mut doc = scene();
+        run(&mut doc, "render.set", json!({ "width": 32, "height": 18 }));
+        if by == "driver" {
+            run(&mut doc, "driver.add", json!({ "object": "Body", "property": "hidden", "expression": "1 if frame < 20 else 0" }));
+        } else {
+            run(&mut doc, "object.hide", json!({ "objects": "Body" }));
+            run(&mut doc, "animation.insertKey", json!({ "objects": "Body", "properties": ["hidden"], "frame": 1 }));
+            run(&mut doc, "object.reveal", json!({ "objects": "Body" }));
+            run(&mut doc, "animation.insertKey", json!({ "objects": "Body", "properties": ["hidden"], "frame": 20 }));
+        }
+        if by == "strip" {
+            run(&mut doc, "nla.pushDown", json!({ "object": "Body", "name": "Appear" }));
+        }
+        let mut sent = without(&doc, &["Part mesh"]);
+        let at = |frame: u32| json!({ "target": { "view": "front", "time": f64::from(frame - 1) / 24.0 } });
+        for (command, params) in [
+            ("file.export", json!({ "format": "png", "samples": 1, "frame": 1 })),
+            ("render.image", json!({ "samples": 1, "frame": 19 })),
+            ("render.animation", json!({ "start": 1, "end": 21, "step": 9 })),
+            ("file.render", json!({ "target": { "view": "front" } })),
+            ("file.render", at(19)),
+            ("file.export", json!({ "format": "glb" })),
+        ] {
+            sent.execute(command, params.clone()).unwrap_or_else(|error| panic!("{by}: {command} {params}: {error}"));
+        }
+        for (command, params) in [
+            ("file.export", json!({ "format": "png", "samples": 1, "frame": 20 })),
+            ("render.image", json!({ "samples": 1, "frame": 25 })),
+            ("render.trace.start", json!({ "samples": 1, "frame": 20 })),
+            ("render.animation", json!({ "start": 1, "end": 21, "step": 10 })),
+            ("file.export", json!({ "format": "mp4", "start": 18, "end": 21 })),
+            ("file.render", at(20)),
+            ("file.render", json!({ "target": { "view": "front", "range": { "start": 0, "duration": 2 } } })),
+        ] {
+            let error = refused(&mut sent, command, params);
+            assert!(error.starts_with("not-allowed: the mesh of \"Body\" is not on this computer"), "{by}: {command}: {error}");
+        }
+        // A range the render refuses itself is refused for that.
+        let error = refused(&mut sent, "render.animation", json!({ "start": 1, "end": 100_000 }));
+        assert!(error.contains("too long"), "{by}: {error}");
+    }
+}
+
+/// A hidden object that is named goes into the files that hold it whole, and stays out of the others.
+#[test]
+fn a_named_hidden_object_is_missed_only_where_it_is_written() {
+    let mut doc = scene();
+    run(&mut doc, "object.hide", json!({ "objects": "Body" }));
+    let mut sent = without(&doc, &["Part mesh"]);
+    let both = json!([id(&sent, "Part"), id(&sent, "Body")]);
+    for format in ["glb", "obj", "stl"] {
+        run(&mut sent, "file.export", json!({ "format": format, "ids": both }));
+    }
+    for format in ["fbx", "usda"] {
+        let error = refused(&mut sent, "file.export", json!({ "format": format, "ids": both }));
+        assert!(error.contains("the mesh of \"Body\""), "{format}: {error}");
+    }
 }
 
 #[test]

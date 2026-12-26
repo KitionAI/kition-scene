@@ -18,7 +18,7 @@ use kition_scene_model::{Id, Object, Property, Scene};
 use serde_json::Value;
 
 use crate::rests::{self, On};
-use crate::{SceneDocument, params};
+use crate::{Mode, SceneDocument, commands, params};
 
 /// How a person or an agent gets what is not there.
 const HOW: &str = "Ask for a copy of the scene made with Send a copy: it carries them.";
@@ -26,7 +26,7 @@ const HOW: &str = "Ask for a copy of the scene made with Send a copy: it carries
 const NAMED: usize = 3;
 
 /// What a command reads.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Reads {
     meshes: BTreeSet<Id>,
     hair: BTreeSet<Id>,
@@ -127,26 +127,13 @@ impl Reads {
         }
     }
 
-    /// What a picture of the scene reads: every object shown at some frame, and with `look` the
-    /// world's image, the compositing group's and the image strips'.
-    fn picture(&mut self, scene: &Scene, look: bool) {
-        let blinks = |id: Id| scene.animation.channels.iter().any(|channel| channel.target == id && channel.property == Property::Hidden);
-        for object in scene.objects.iter().filter(|object| !object.hidden || blinks(object.id)) {
-            self.drawn(scene, object, look);
-        }
-        if look {
-            self.images.extend(scene.world.image.clone());
-            if let Some(group) = scene.render.active_compositor() {
-                self.group(scene, group);
-            }
-            self.images.extend(scene.sequence.images().cloned());
-        }
-    }
-
-    /// What an exchange file of `ids` (every visible object, when `None`) reads; `look`: its
-    /// materials' images go in it.
-    fn exported(&mut self, scene: &Scene, ids: Option<&[Id]>, look: bool) {
-        for object in scene.objects.iter().filter(|object| ids.map_or(!object.hidden, |ids| ids.contains(&object.id))) {
+    /// What the exchange file `format` of `ids` (every visible object, when `None`) reads.
+    fn exported(&mut self, scene: &Scene, ids: Option<&[Id]>, format: &str) {
+        let look = matches!(format, "glb" | "gltf" | "fbx" | "usdz");
+        // Named, a hidden object goes into an FBX or USD file; the others leave its mesh out.
+        let whole = format == "fbx" || format.starts_with("usd");
+        let written = |object: &&Object| ids.map_or(!object.hidden, |ids| ids.contains(&object.id) && (whole || !object.hidden));
+        for object in scene.objects.iter().filter(written) {
             self.drawn(scene, object, look);
         }
     }
@@ -164,6 +151,16 @@ impl Reads {
             let picked = if command == "uv.clear" { editor.selected.to_vec() } else { editor.active.into_iter().collect() };
             self.meshes.extend(named.or(session).unwrap_or(picked));
             return;
+        }
+        if command.starts_with("modifier.") && command != "modifier.add" {
+            // The one the command finds, by name or index; when it finds none it refuses by itself.
+            let Ok((id, index)) = commands::find_modifier(doc, params) else { return };
+            if command == "modifier.apply" {
+                let Ok(object) = scene.object(id) else { return };
+                let steps: BTreeSet<usize> = commands::applied(object, index).map(|(slot, _)| slot).collect();
+                self.surface(scene, id, Some(&steps));
+                return;
+            }
         }
         for (on, need) in rests::rests(scene, doc.rests_editor(), command, params).unwrap_or_default() {
             let On::Id(id) = on else { continue };
@@ -213,20 +210,73 @@ impl Reads {
     }
 }
 
-/// What the parameters of `file.export` have it read; the parameters are checked by the command.
-fn export(reads: &mut Reads, doc: &SceneDocument, params: &Value) {
-    match params.get("format").and_then(Value::as_str) {
-        Some("png" | "mp4") => reads.picture(&doc.scene, true),
-        Some(format) => {
-            let mut ids = params::objects(&doc.scene, params, "ids").ok().flatten();
-            if let Some(ids) = ids.as_mut()
-                && params.get("includeChildren").and_then(Value::as_bool) == Some(true)
-            {
-                *ids = crate::commands::with_descendants(&doc.scene, ids);
-            }
-            reads.exported(&doc.scene, ids.as_deref(), matches!(format, "glb" | "gltf" | "fbx" | "usdz"));
+/// What the picture drawn at `frames` (`None`: the scene as it stands) lacks at the first of them
+/// that lacks something: what the objects shown there read, and with `look` the world's image and
+/// the compositing group's. An object is shown as the render finds it at that frame, by keys,
+/// strips and drivers alike.
+fn pictured(scene: &Scene, absent: &Absent, frames: &[Option<f32>], look: bool) -> Vec<String> {
+    let mut around = Reads::default();
+    if look {
+        around.images.extend(scene.world.image.clone());
+        if let Some(group) = scene.render.active_compositor() {
+            around.group(scene, group);
         }
-        None => {}
+    }
+    let lacks = |object: &&Object| {
+        let mut reads = Reads::default();
+        reads.drawn(scene, object, look);
+        !reads.absent(scene, absent).is_empty()
+    };
+    let lacking: BTreeSet<Id> = scene.objects.iter().filter(lacks).map(|object| object.id).collect();
+    // With none of them ever shown or hidden by the animation, one frame answers for all.
+    let blinks = !lacking.is_empty() && scene.animated_paths().iter().any(|(_, property, ..)| *property == Property::Hidden);
+    for frame in frames.iter().take(if blinks { frames.len() } else { 1 }) {
+        let posed = frame.filter(|_| blinks).map(|frame| scene.at_frame(frame));
+        let mut reads = around.clone();
+        for object in posed.as_ref().unwrap_or(scene).objects.iter().filter(|object| !object.hidden && lacking.contains(&object.id)) {
+            reads.drawn(scene, object, look);
+        }
+        let missing = reads.absent(scene, absent);
+        if !missing.is_empty() {
+            return missing;
+        }
+    }
+    Vec::new()
+}
+
+/// The frames a picture command draws and whether it draws materials; `None` for the others.
+fn picture(doc: &SceneDocument, command: &str, params: &Value) -> Option<(Vec<Option<f32>>, bool)> {
+    let still = || vec![params::number(params, "frame").ok().flatten().filter(|frame| frame.is_finite())];
+    let range = || crate::commands_anim::frames_drawn(doc, params).into_iter().map(|frame| Some(frame as f32)).collect();
+    match (command, params.get("format").and_then(Value::as_str)) {
+        (crate::render::RENDER, _) => {
+            let (frames, look) = crate::render::frames_drawn(doc, params).unwrap_or_default();
+            Some((frames.into_iter().map(|frame| Some(frame as f32)).collect(), look))
+        }
+        ("render.image" | "render.trace.start", _) | ("file.export", Some("png")) => Some((still(), true)),
+        ("render.animation", _) | ("file.export", Some("mp4")) => Some((range(), true)),
+        ("compositor.preview", _) => Some((vec![None], true)),
+        ("compositor.pickMatte", _) => Some((vec![None], false)),
+        _ => None,
+    }
+}
+
+/// Whether `command` ends the mode the editor is in. That reads nothing, whatever is not here.
+fn leaves(doc: &SceneDocument, command: &str, params: &Value) -> bool {
+    let session = &doc.session;
+    let off = |on: bool| !params::boolean(params, "on").ok().flatten().unwrap_or(!on);
+    match command {
+        "mode.sculpt" => off(session.sculpt.is_some()),
+        "mode.particleEdit" => off(session.particle_edit.is_some()),
+        "mode.weightPaint" => {
+            let named = params.get("object").filter(|value| !value.is_null()).and_then(|value| params::resolve(&doc.scene, value).ok());
+            off(session.paint.as_ref().is_some_and(|paint| named.is_none_or(|named| named == paint.object)))
+        }
+        "mode.toggle" => matches!(session.mode, Mode::Edit(_)),
+        "mode.set" => params.get("mode").and_then(Value::as_str) == Some("object"),
+        // Bones, a curve's points and a text's characters are in the scene itself.
+        "mode.armature" | "mode.pose" | "mode.shape" => true,
+        _ => false,
     }
 }
 
@@ -249,35 +299,41 @@ fn refusal(missing: &[String], drawing: bool) -> Option<String> {
 /// Refuses `command` when it reads what the scene names and this session has no bytes for.
 pub fn refuse(doc: &SceneDocument, command: &str, params: &Value) -> Result<(), String> {
     let absent = doc.absent();
-    if absent.is_empty() {
+    // Undo and redo put back what the KDM state keeps, by reference.
+    if absent.is_empty() || matches!(command, "edit.undo" | "edit.redo") || leaves(doc, command, params) {
         return Ok(());
     }
     let scene = &doc.scene;
+    if let Some((frames, look)) = picture(doc, command, params) {
+        return refusal(&pictured(scene, absent, &frames, look), true).map_or(Ok(()), Err);
+    }
     let mut reads = Reads::default();
-    let mut drawing = true;
     match command {
-        // They put back what the KDM state keeps, by reference.
-        "edit.undo" | "edit.redo" => return Ok(()),
-        "file.export" => export(&mut reads, doc, params),
-        crate::render::RENDER => {
-            let pass = params.pointer("/target/pass").and_then(Value::as_str);
-            reads.picture(scene, pass.is_none_or(|pass| pass == "color"));
+        "file.export" => {
+            let mut ids = params::objects(scene, params, "ids").ok().flatten();
+            if let Some(ids) = ids.as_mut()
+                && params.get("includeChildren").and_then(Value::as_bool) == Some(true)
+            {
+                *ids = commands::with_descendants(scene, ids);
+            }
+            reads.exported(scene, ids.as_deref(), params.get("format").and_then(Value::as_str).unwrap_or_default());
         }
-        "render.image" | "render.animation" | "render.trace.start" | "compositor.preview" => reads.picture(scene, true),
-        "compositor.pickMatte" => reads.picture(scene, false),
         "physics.bake" => {
-            drawing = false;
             for object in scene.simulated_objects() {
                 reads.surface(scene, object.id, None);
                 reads.hair.insert(object.id);
             }
         }
-        _ => {
-            drawing = false;
-            reads.change(doc, command, params);
-        }
+        _ => reads.change(doc, command, params),
     }
-    refusal(&reads.absent(scene, absent), drawing).map_or(Ok(()), Err)
+    refusal(&reads.absent(scene, absent), command == "file.export").map_or(Ok(()), Err)
+}
+
+/// Refuses an operation on `object`'s mesh, begun by hand, when the mesh is not here.
+pub fn refuse_mesh(doc: &SceneDocument, object: Id) -> Result<(), String> {
+    let mut reads = Reads::default();
+    reads.meshes.insert(object);
+    refusal(&reads.absent(&doc.scene, doc.absent()), false).map_or(Ok(()), Err)
 }
 
 /// Whether `after` holds a mesh or hair for an object whose own is not here: a change made without

@@ -2,12 +2,14 @@ format: 1
 id: regressions/issue-missing-bytes
 feature: scene.collab.geometry-assets
 intent: >-
-  A scene whose meshes, hair or images this session has no bytes of (it was sent without them, or the host
-  has not handed them over yet) is not taken for an empty one: a command that would read, change, draw or
-  write the missing geometry is refused before it changes anything, naming the object or the image and how
-  to get it (join leaves the reference in place); a rename, a move and a delete run; the check says once
-  per object and image what is missing (scene.missingAsset) instead of an empty mesh. Before, joining a part
-  whose mesh had not come wrote the empty reading over it, and the mesh was gone from the file.
+  A scene whose meshes, hair or images this session has no bytes of (it was sent without them, or the host has
+  not handed them over yet) is not taken for an empty one: a command that would read, change, draw or write
+  the missing geometry is refused before it changes anything, naming the object or the image and how to get it
+  (join leaves the reference in place); a rename, a move and a delete run; the check says once per object and
+  image what is missing (scene.missingAsset) instead of an empty mesh. A picture is refused for the frames
+  that show what is missing, a copy moved by hand and an operation of edit mode when they begin, and a mode
+  can be left whatever is missing. Before, joining a part whose mesh had not come wrote the empty reading over
+  it, and the mesh was gone from the file.
 layer: gate
 dimension: data-safety
 source:

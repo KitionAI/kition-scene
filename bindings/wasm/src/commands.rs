@@ -1902,6 +1902,12 @@ pub(crate) fn find_modifier(doc: &SceneDocument, params: &Value) -> Result<(Id, 
     Ok((id, index))
 }
 
+/// The modifiers that applying the one at `index` takes into the mesh, with their places: the ones
+/// above it that are on, and itself, on or off.
+pub(crate) fn applied(object: &Object, index: usize) -> impl Iterator<Item = (usize, &Modifier)> {
+    object.modifiers.iter().enumerate().take(index.saturating_add(1)).filter(move |(slot, modifier)| *slot == index || modifier.enabled)
+}
+
 /// What a camera's `lens` is, for a refusal.
 pub(crate) const LENS_IS: &str = "a focal length in metres (0.05 is a 50 mm lens)";
 
@@ -2976,7 +2982,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let mut stack = kition_scene_model::modifiers::Stack::default();
             // Applying consumes everything up to this modifier. Never discard a skipped
             // correction or bake only the basis of an animated mesh.
-            for (slot, step) in object.modifiers.iter().enumerate().take(index + 1).filter(|(slot, m)| *slot == index || m.enabled) {
+            for (slot, step) in applied(object, index) {
                 if step.is_inertia() {
                     return Err(format!("not-allowed: keep {} live to evaluate animated shape keys", step.name));
                 }

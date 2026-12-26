@@ -566,7 +566,7 @@ features:
     paths: [bindings/wasm/src/commands_rig.rs, bindings/wasm/examples/bench.rs, bindings/wasm/src/commands_curve.rs, bindings/wasm/examples/conformance.rs, web/tests/drafts.mjs, bindings/headless/tests/drafts.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-undo-holds-its-step, regressions/issue-undo-passed-over-history, regressions/issue-merge-restore-undo-labels, regressions/issue-batch-undo-labels, regressions/issue-draft-preview-repaired, regressions/issue-merge-cancelled-by-repair, regressions/issue-duplicate-hierarchy, regressions/issue-duplicate-rig-binding, regressions/issue-duplicate-constraint-targets, regressions/issue-duplicate-object-links, regressions/issue-duplicate-tweaked-strip, regressions/issue-duplicate-camera-focus, regressions/issue-duplicate-simulation-links]
+    cases: [regressions/issue-undo-holds-its-step, regressions/issue-undo-passed-over-history, regressions/issue-merge-restore-undo-labels, regressions/issue-batch-undo-labels, regressions/issue-draft-preview-repaired, regressions/issue-merge-cancelled-by-repair, regressions/issue-duplicate-hierarchy, regressions/issue-duplicate-rig-binding, regressions/issue-duplicate-constraint-targets, regressions/issue-duplicate-object-links, regressions/issue-duplicate-tweaked-strip, regressions/issue-duplicate-camera-focus, regressions/issue-duplicate-simulation-links, regressions/issue-duplicate-shape-links]
     since: "2026-11-17"
   - id: scene.object.add
     title: "Add meshes, curves, lights, cameras and empties"

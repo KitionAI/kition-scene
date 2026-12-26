@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-duplicate-shape-links
+feature: scene.edit.history
+intent: >-
+  Duplicate curves and text with their shape sources. Removing the original
+  objects must leave a copied curve with its copied bevel and taper and the
+  copied text following its copied path. An unselected profile stays shared.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/duplicate_shapes.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: duplicate_shapes, filter: duplicate_shape_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 120

@@ -1194,11 +1194,31 @@ fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Resu
     let fits = |more: u64| room.check(reading.saturating_add(more));
     let (groups, shape_keys) = skin::welded_extras(&vertex_extras, &remap, welded.len(), &names, &weights, &fits)?;
     let mut out = Mesh { positions: welded, faces, loose_edges, smooth, uvs, groups, shape_keys, ..Default::default() };
-    // Unused vertices go; groups and shape keys follow by position.
-    let data = kition_scene_model::vertex_data::snapshot(&out);
+    // remove_unused_vertices keeps the referenced vertices in order. Follow those indices
+    // for the deformation data too: coincident vertices can have different weights or offsets.
+    if !out.groups.is_empty() || !out.shape_keys.is_empty() {
+        let mut used = vec![false; out.positions.len()];
+        for vertex in out.faces.iter().flatten().chain(out.loose_edges.iter().flatten()) {
+            if let Some(flag) = used.get_mut(*vertex as usize) {
+                *flag = true;
+            }
+        }
+        if used.contains(&false) {
+            for group in &mut out.groups {
+                keep_used(&mut group.weights, &used);
+            }
+            for key in &mut out.shape_keys {
+                keep_used(&mut key.offsets, &used);
+            }
+        }
+    }
     out.remove_unused_vertices();
-    kition_scene_model::vertex_data::carry(data.as_ref(), &mut out);
     Ok((out, if listed { material } else { joined }))
+}
+
+fn keep_used<T>(values: &mut Vec<T>, used: &[bool]) {
+    let mut flags = used.iter();
+    values.retain(|_| flags.next().copied().unwrap_or(false));
 }
 
 /// The outline of a triangulated polygon: its boundary edges chained from the first corner.

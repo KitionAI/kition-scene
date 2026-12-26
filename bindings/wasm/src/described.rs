@@ -224,7 +224,7 @@ fn describe(id: &str) -> &'static str {
             "Reads the scene's facts (objects by kind, vertices and faces, materials, images, the frame range, the render size, the units) as `facts`; a scene has no `metadata` to change. Does not change the scene."
         }
         "file.import" => {
-            "Imports a glTF/GLB, OBJ, STL, FBX, USD or .blend file from the workspace (`path`) or base64 into the scene and answers the new root objects. Each glTF animation becomes an action per object it animates (named after the animation) stashed on that object's NLA as a muted track; the answer's `actions` lists them, and the first plays as the objects' own keys. Play another with `action.assign {objects, action}`."
+            "Imports a glTF/GLB, OBJ, STL, FBX, USD or .blend file from the workspace (`path`) or base64 into the scene and answers the new root objects, with a `warning` that names what of the file was left out, when something was (a picture that cannot be read, points, an object's materials beyond one). Each glTF animation becomes an action per object it animates (named after the animation) stashed on that object's NLA as a muted track; the answer's `actions` lists them, and the first plays as the objects' own keys. Play another with `action.assign {objects, action}`."
         }
         "view.shading" => "Sets the viewport shading to wireframe, solid, material preview or rendered.",
         "view.wireframe" => "Sets the viewport shading to wireframe.",

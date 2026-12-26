@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use kition_scene_exchange::left_out;
 use kition_scene_exchange::{Imported, ImportedChannel, ImportedObject};
 use kition_scene_model::glam::{DMat4, DQuat, DVec3, Mat4, Vec2, Vec3};
 use kition_scene_model::{Camera, Interpolation, Light, LightKind, Material, Mesh, ObjectData, Property, SceneError};
@@ -357,6 +358,14 @@ fn walk(
         Some(data) => read_data(stage, data, &data_path, imported)?,
         None => (ObjectData::Empty { size: 1.0 }, None),
     };
+    if let Some(data_prim) = data_prim {
+        let others = part_materials(stage, data_prim, &data_path);
+        if !others.is_empty() {
+            let shown =
+                data.1.and_then(|material| imported.materials.get(material)).map_or("the default material", |material| material.name.as_str());
+            imported.left_out.materials(object_name(prim), shown, others);
+        }
+    }
     let index = imported.objects.len();
     if data_prim.is_some_and(|data| data.type_name == "Skeleton") {
         stage.skeletons.insert(data_path.clone(), index);
@@ -506,6 +515,22 @@ fn bound_skeleton(prims: &HashMap<String, &Prim>, prim: &Prim, path: &str) -> Op
         at = parent.to_string();
     }
     None
+}
+
+/// The materials that parts of the mesh at `path` are bound to, other than the mesh's own, which all
+/// its faces show.
+fn part_materials(stage: &Stage<'_>, mesh: &Prim, path: &str) -> Vec<String> {
+    let own = material_binding(mesh, path);
+    let faces = mesh.value("faceVertexCounts").map_or(0, |counts| counts.numbers().len());
+    // A part of points or edges, or one with no face of the mesh, shows nothing that could be lost.
+    let has_faces = |part: &&Prim| {
+        part.value("elementType").and_then(Value::as_str).is_none_or(|kind| kind == "face")
+            && part.value("indices").is_some_and(|indices| indices.numbers().iter().any(|index| (0.0..faces as f64).contains(index)))
+    };
+    let parts = mesh.children.iter().filter(|child| child.type_name == "GeomSubset").filter(has_faces);
+    let bound: BTreeSet<String> = parts.filter_map(|part| material_binding(part, &format!("{path}/{}", part.name))).collect();
+    let others = bound.iter().filter(|material| own.as_ref() != Some(*material));
+    others.filter_map(|material| stage.prims.get(material)).map(|material| object_name(material)).collect()
 }
 
 fn material_binding(prim: &Prim, path: &str) -> Option<String> {
@@ -733,8 +758,15 @@ fn texture(stage: &Stage<'_>, shader: &Prim, input: &str, imported: &mut Importe
     // "package.usdz[textures/a.png]").
     let file = file.rsplit_once('[').map_or(file, |(_, inner)| inner.trim_end_matches(']'));
     let file = file.trim_start_matches("./").replace('\\', "/");
-    let (name, bytes) = stage.assets.iter().find(|(name, _)| name.trim_start_matches("./") == file)?;
-    let image = kition_scene_model::Image::new(name.rsplit('/').next().unwrap_or(name), bytes.to_vec()).ok()?;
+    let name = file.rsplit('/').next().unwrap_or(&file);
+    let Some((_, bytes)) = stage.assets.iter().find(|(name, _)| name.trim_start_matches("./") == file) else {
+        imported.left_out.picture(name, left_out::NOT_IN_FILE);
+        return None;
+    };
+    let Ok(image) = kition_scene_model::Image::new(name, bytes.to_vec()) else {
+        imported.left_out.picture(name, left_out::refused(bytes.len()));
+        return None;
+    };
     let hash = image.hash.clone();
     if !imported.images.iter().any(|known| known.hash == hash) {
         imported.images.push(image);

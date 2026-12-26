@@ -7,10 +7,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use kition_scene_exchange::left_out::{self, LeftOut};
 use kition_scene_exchange::{Imported, ImportedChannel, ImportedObject};
 use kition_scene_model::armature::{Armature, Bone, roll_towards};
 use kition_scene_model::glam::{DMat3, DMat4, DVec3, Mat4, Vec2, Vec3};
-use kition_scene_model::scene::matrix_euler;
+use kition_scene_model::scene::{matrix_euler, unique_name};
 use kition_scene_model::vertex_data::{ShapeKey, VertexGroup};
 use kition_scene_model::{Camera, Image, Interpolation, Light, LightKind, Material, Mesh, ObjectData, Property, SceneError};
 
@@ -370,7 +371,6 @@ fn curves_of(document: &Document<'_>, model: i64) -> ModelCurves {
 
 /// What a model became.
 struct Made {
-    model: i64,
     /// Index into the imported objects.
     index: usize,
     /// The scene-space world matrix at rest.
@@ -403,7 +403,7 @@ pub fn import(nodes: &[Node]) -> Result<Imported, SceneError> {
     for (id, node) in &document.objects {
         if node.name == "Material" {
             material_index.insert(*id, imported.materials.len());
-            let material = read_material(&document, *id, node, &mut imported.images);
+            let material = read_material(&document, *id, node, &mut imported.images, &mut imported.left_out);
             imported.materials.push(material);
         }
     }
@@ -471,6 +471,10 @@ pub fn import(nodes: &[Node]) -> Result<Imported, SceneError> {
             .children(*id)
             .find_map(|(child, _)| (child.name == "Material").then(|| child.prop(0).and_then(Prop::as_i64)).flatten())
             .and_then(|material| material_index.get(&material).copied());
+        let others = geometry.map(|geometry| other_materials(&document, *id, geometry)).unwrap_or_default();
+        if let Some(shown) = material.and_then(|material| imported.materials.get(material)).filter(|_| !others.is_empty()) {
+            imported.left_out.materials(object_name(node), &shown.name, others);
+        }
         let index = imported.objects.len();
         imported.objects.push(ImportedObject {
             name: object_name(node),
@@ -482,14 +486,23 @@ pub fn import(nodes: &[Node]) -> Result<Imported, SceneError> {
             parent_inverse,
             material,
         });
-        made.insert(*id, Made { model: *id, index, world: scene_world, turn });
+        made.insert(*id, Made { index, world: scene_world, turn });
     }
-    build_armatures(&document, &bones, &file_world, &mut made, &mut imported)?;
-    read_animation(&document, &bones, &made, &file_world, &mut imported);
+    let armature_of_bone = build_armatures(&document, &bones, &file_world, &made, &mut imported)?;
+    read_animation(&document, &bones, &made, &armature_of_bone, &file_world, &mut imported);
     Ok(imported)
 }
 
-fn read_material(document: &Document<'_>, id: i64, node: &Node, images: &mut Vec<Image>) -> Material {
+/// The materials that faces of `geometry` have beyond the first of the object `model`, which all its
+/// faces show.
+fn other_materials(document: &Document<'_>, model: i64, geometry: &Node) -> Vec<String> {
+    let materials: Vec<&Node> = document.children(model).filter(|(child, _)| child.name == "Material").map(|(child, _)| child).collect();
+    let slots = geometry.child("LayerElementMaterial").and_then(|element| element.child("Materials")).and_then(|node| node.prop(0));
+    let used: BTreeSet<i64> = slots.and_then(Prop::as_i64s).unwrap_or_default().into_iter().filter(|slot| *slot > 0).collect();
+    used.into_iter().filter_map(|slot| materials.get(usize::try_from(slot).ok()?).map(|material| object_name(material))).collect()
+}
+
+fn read_material(document: &Document<'_>, id: i64, node: &Node, images: &mut Vec<Image>, left_out: &mut LeftOut) -> Material {
     let props = properties(node);
     let mut material = Material::new(0, object_name(node));
     let diffuse = vec3_of(&props, "DiffuseColor", vec3_of(&props, "Diffuse", DVec3::splat(0.8)));
@@ -513,7 +526,16 @@ fn read_material(document: &Document<'_>, id: i64, node: &Node, images: &mut Vec
         if texture.name != "Texture" {
             continue;
         }
-        let Some(image) = texture_image(document, texture) else { continue };
+        let shown = matches!(property, Some("DiffuseColor" | "Maya|baseColor" | "Maya|TEX_color_map" | "NormalMap" | "Bump"));
+        let image = match texture_image(document, texture) {
+            Ok(image) => image,
+            Err((name, why)) => {
+                if shown {
+                    left_out.picture(name, why);
+                }
+                continue;
+            }
+        };
         let hash = image.hash.clone();
         if !images.iter().any(|other| other.hash == hash) {
             images.push(image);
@@ -527,22 +549,24 @@ fn read_material(document: &Document<'_>, id: i64, node: &Node, images: &mut Vec
     material
 }
 
-/// A texture's embedded image (its Video's `Content`); textures that only name a file on disk
-/// are skipped.
-fn texture_image(document: &Document<'_>, texture: &Node) -> Option<Image> {
-    let id = texture.prop(0).and_then(Prop::as_i64)?;
-    let (video, _) = document.children(id).find(|(child, _)| child.name == "Video")?;
-    let bytes = match video.child("Content")?.prop(0)? {
-        Prop::Raw(bytes) => bytes.clone(),
-        _ => return None,
-    };
-    let name = video
+/// A texture's embedded image (its Video's `Content`), or its name and why it does not come in: a
+/// texture may only name a file on disk.
+fn texture_image(document: &Document<'_>, texture: &Node) -> Result<Image, (String, &'static str)> {
+    let video = texture.prop(0).and_then(Prop::as_i64).and_then(|id| document.children(id).find(|(child, _)| child.name == "Video"));
+    let video = video.map(|(video, _)| video);
+    let node = video.unwrap_or(texture);
+    let name = node
         .child("RelativeFilename")
         .and_then(|node| node.prop(0))
         .and_then(Prop::as_str)
         .map(|path| path.rsplit(['/', '\\']).next().unwrap_or(path).to_string())
-        .unwrap_or_else(|| object_name(video));
-    Image::new(name, bytes).ok()
+        .unwrap_or_else(|| object_name(node));
+    let bytes = match video.and_then(|video| video.child("Content")).and_then(|content| content.prop(0)) {
+        Some(Prop::Raw(bytes)) if !bytes.is_empty() => bytes.clone(),
+        _ => return Err((name, left_out::NOT_IN_FILE)),
+    };
+    let size = bytes.len();
+    Image::new(name.clone(), bytes).map_err(|_| (name, left_out::refused(size)))
 }
 
 /// A layer element's per-corner values: `mapping` and `reference` decide where each comes from.
@@ -571,6 +595,41 @@ fn per_corner<T: Copy>(element: &Node, values: &[T], corners: &[(usize, usize, u
         out.push(lookup(slot)?);
     }
     Some(out)
+}
+
+/// One shape key of a mesh as the file has it: a channel (its value) over a shape (its offsets).
+struct ShapeChannel<'a> {
+    id: i64,
+    /// The key's name in the scene, which its animation names too.
+    name: String,
+    channel: &'a Node,
+    shape: &'a Node,
+}
+
+/// The shape keys under the blend shapes of `geometry`. A key is named as its channel, or as its
+/// shape when the channel has no name, and unlike the mesh's other keys: an animation finds its key
+/// by the name.
+fn shape_channels<'a>(document: &Document<'a>, geometry: i64) -> Vec<ShapeChannel<'a>> {
+    let mut out: Vec<ShapeChannel<'a>> = Vec::new();
+    let mut used: BTreeSet<String> = BTreeSet::new();
+    for (deformer, _) in document.children(geometry) {
+        if object_class(deformer) != "BlendShape" {
+            continue;
+        }
+        let deformer_id = deformer.prop(0).and_then(Prop::as_i64).unwrap_or_default();
+        for (channel, _) in document.children(deformer_id) {
+            if object_class(channel) != "BlendShapeChannel" {
+                continue;
+            }
+            let id = channel.prop(0).and_then(Prop::as_i64).unwrap_or_default();
+            let Some((shape, _)) = document.children(id).find(|(child, _)| child.name == "Geometry") else { continue };
+            let named = [object_name(channel), object_name(shape)].into_iter().find(|name| !name.trim().is_empty());
+            let name = unique_name(&named.unwrap_or_else(|| format!("Key {}", out.len() + 1)), |taken| used.contains(taken));
+            used.insert(name.clone());
+            out.push(ShapeChannel { id, name, channel, shape });
+        }
+    }
+    out
 }
 
 fn read_mesh(document: &Document<'_>, geometry: &Node, model: &HashMap<String, Vec<Prop>>) -> Result<Mesh, SceneError> {
@@ -667,35 +726,18 @@ fn read_mesh(document: &Document<'_>, geometry: &Node, model: &HashMap<String, V
             mesh.smooth = total > 0 && differ * 2 > total;
         }
     }
-    // Shape keys: Shape geometries under BlendShapeChannel deformers.
     let id = geometry.prop(0).and_then(Prop::as_i64).unwrap_or_default();
-    for (deformer, _) in document.children(id) {
-        if object_class(deformer) != "BlendShape" {
-            continue;
-        }
-        let deformer_id = deformer.prop(0).and_then(Prop::as_i64).unwrap_or_default();
-        for (channel, _) in document.children(deformer_id) {
-            if object_class(channel) != "BlendShapeChannel" {
-                continue;
+    for ShapeChannel { name, channel, shape, .. } in shape_channels(document, id) {
+        let percent = channel.child("DeformPercent").and_then(|node| node.prop(0)).and_then(Prop::as_f64).unwrap_or(0.0);
+        let indexes = shape.child("Indexes").and_then(|node| node.prop(0)).and_then(Prop::as_i64s).unwrap_or_default();
+        let offsets = shape.child("Vertices").and_then(|node| node.prop(0)).and_then(Prop::as_f64s).unwrap_or_default();
+        let mut key = vec![Vec3::ZERO; count];
+        for (index, offset) in indexes.iter().zip(offsets.as_chunks::<3>().0) {
+            if let Some(slot) = usize::try_from(*index).ok().and_then(|index| key.get_mut(index)) {
+                *slot = geometric.transform_vector3(DVec3::from_array(*offset)).as_vec3();
             }
-            let channel_id = channel.prop(0).and_then(Prop::as_i64).unwrap_or_default();
-            let percent = channel.child("DeformPercent").and_then(|node| node.prop(0)).and_then(Prop::as_f64).unwrap_or(0.0);
-            let Some((shape, _)) = document.children(channel_id).find(|(child, _)| child.name == "Geometry") else { continue };
-            let indexes = shape.child("Indexes").and_then(|node| node.prop(0)).and_then(Prop::as_i64s).unwrap_or_default();
-            let offsets = shape.child("Vertices").and_then(|node| node.prop(0)).and_then(Prop::as_f64s).unwrap_or_default();
-            let mut key = vec![Vec3::ZERO; count];
-            for (index, offset) in indexes.iter().zip(offsets.as_chunks::<3>().0) {
-                if let Some(slot) = usize::try_from(*index).ok().and_then(|index| key.get_mut(index)) {
-                    *slot = geometric.transform_vector3(DVec3::from_array(*offset)).as_vec3();
-                }
-            }
-            let name = object_name(channel);
-            mesh.shape_keys.push(ShapeKey {
-                name: if name.is_empty() { object_name(shape) } else { name },
-                offsets: key,
-                value: (percent / 100.0).clamp(-10.0, 10.0) as f32,
-            });
         }
+        mesh.shape_keys.push(ShapeKey { name, offsets: key, value: (percent / 100.0).clamp(-10.0, 10.0) as f32 });
     }
     mesh.validate()?;
     Ok(mesh)
@@ -773,16 +815,17 @@ fn document_order(document: &Document<'_>, bones: &BTreeSet<i64>) -> Vec<i64> {
 }
 
 /// Bones into armatures (one per skeleton owner), skin clusters into vertex groups and
-/// Armature modifiers.
+/// Armature modifiers. Gives the armature object each bone went into, and its name there: two
+/// skeletons can name their bones alike.
 fn build_armatures(
     document: &Document<'_>,
     bones: &BTreeSet<i64>,
     file_world: &HashMap<i64, DMat4>,
-    made: &mut HashMap<i64, Made>,
+    made: &HashMap<i64, Made>,
     imported: &mut Imported,
-) -> Result<(), SceneError> {
+) -> Result<HashMap<i64, (usize, String)>, SceneError> {
     if bones.is_empty() {
-        return Ok(());
+        return Ok(HashMap::new());
     }
     // Bind matrices (file space) from the clusters, where they are given.
     let mut bind: HashMap<i64, DMat4> = HashMap::new();
@@ -870,7 +913,8 @@ fn build_armatures(
             let mut made_bone = Bone::new(object_name(node), head.as_vec3(), tail.as_vec3());
             made_bone.roll = roll_towards(axis.as_vec3(), (rotation * DVec3::Z).as_vec3());
             if let Some(parent) = document.model_parent(*bone).filter(|parent| members.contains(parent) && !ends.contains(parent)) {
-                made_bone.parent = document.object(parent).map(object_name);
+                // By the name it has here (parents come first): the file can name two bones alike.
+                made_bone.parent = armature_of_bone.get(&parent).map(|(_, name)| name.clone());
                 made_bone.connected = rests.get(&parent).is_some_and(|(parent_head, parent_rotation)| {
                     let parent_axis = *parent_rotation * DVec3::Y;
                     let parent_length = (head - *parent_head).dot(parent_axis);
@@ -885,7 +929,6 @@ fn build_armatures(
         if let Some(object) = imported.objects.get_mut(index) {
             object.data = ObjectData::Armature(armature);
         }
-        made.insert(-1 - i64::try_from(index).unwrap_or(0), Made { model: *owner, index, world: armature_world, turn: DMat4::IDENTITY });
     }
     // Skins: each mesh's clusters become vertex groups named after their bones.
     for (model, model_made) in made.iter() {
@@ -941,7 +984,7 @@ fn build_armatures(
             imported.deforms.push((model_made.index, rig));
         }
     }
-    Ok(())
+    Ok(armature_of_bone)
 }
 
 fn dmat4(values: &[f64]) -> Option<DMat4> {
@@ -956,11 +999,12 @@ fn read_animation(
     document: &Document<'_>,
     bones: &BTreeSet<i64>,
     made: &HashMap<i64, Made>,
+    armature_of_bone: &HashMap<i64, (usize, String)>,
     file_world: &HashMap<i64, DMat4>,
     imported: &mut Imported,
 ) {
     // Every model's curves.
-    let mut animated: HashMap<i64, ModelCurves> = HashMap::new();
+    let mut animated: BTreeMap<i64, ModelCurves> = BTreeMap::new();
     for id in document.objects.keys() {
         if document.object(*id).is_some_and(Document::is_model) {
             let curves = curves_of(document, *id);
@@ -993,47 +1037,54 @@ fn read_animation(
         }
         local_matrix(&props, trs)
     };
-    let world_at = |id: i64, time: f64| -> DMat4 {
-        let mut chain = vec![id];
+    // A model and what it hangs on in the file, up to the root.
+    let line = |id: i64| -> Vec<i64> {
+        let mut line = vec![id];
         let mut current = document.model_parent(id);
         while let Some(parent) = current {
-            if chain.len() > document.objects.len() {
+            if line.len() > document.objects.len() {
                 break;
             }
-            chain.push(parent);
+            line.push(parent);
             current = document.model_parent(parent);
         }
-        chain.iter().rev().fold(DMat4::IDENTITY, |world, model| world * local_at(*model, Some(time)))
+        line
     };
-    let made_by_model: HashMap<i64, &Made> = made.values().map(|entry| (entry.model, entry)).collect();
+    let world_at = |id: i64, time: f64| -> DMat4 { line(id).iter().rev().fold(DMat4::IDENTITY, |world, model| world * local_at(*model, Some(time))) };
+    // The model each object came from.
+    let model_of: HashMap<usize, i64> = made.iter().map(|(id, made)| (made.index, *id)).collect();
     // Objects whose transform (or an ancestor's, for the world) is animated.
     for (id, curves) in &animated {
+        // What it hangs on in the scene, which for a mesh with a skin is its rig and not the file's root.
+        // A rig made for loose bones is no model of the file: it stands where what it hangs on does.
+        let object = made.get(id).and_then(|entry| imported.objects.get(entry.index));
+        let hangs_on = object.and_then(|object| object.parent).and_then(|parent| {
+            let model = model_of.get(&parent).or_else(|| model_of.get(&imported.objects.get(parent)?.parent?))?;
+            Some((*model, made.get(model)?.turn))
+        });
+        // Hung on another model than in the file, it moves against that one at the keys of both as well.
+        let mut moving = vec![curves];
+        let (in_file, in_scene) = (document.model_parent(*id), hangs_on.map(|(parent, _)| parent));
+        if object.is_some() && in_file != in_scene {
+            let lines = [in_file, in_scene].into_iter().flatten().flat_map(&line);
+            moving.extend(lines.filter_map(|model| animated.get(&model)));
+        }
+        let moving = || moving.iter().flat_map(|curves| curves.curves.values());
         let mut times: BTreeSet<i64> = BTreeSet::new();
-        for curve in curves.curves.values() {
+        for curve in moving() {
             times.extend(curve.keys.iter().map(|(time, _)| (time * 1e6).round() as i64));
         }
         let samples: Vec<f64> = times.iter().map(|time| *time as f64 / 1e6).collect();
         if samples.len() > budget {
-            break;
+            imported.left_out.animation(document.object(*id).map(object_name).unwrap_or_default());
+            continue;
         }
         budget -= samples.len();
-        let interpolation = if curves.curves.values().all(|curve| curve.modes.iter().all(|mode| mode.0 == 0)) {
-            Interpolation::Constant
-        } else {
-            Interpolation::Linear
-        };
+        let interpolation =
+            if moving().all(|curve| curve.modes.iter().all(|mode| mode.0 == 0)) { Interpolation::Constant } else { Interpolation::Linear };
         if bones.contains(id) {
             // A pose bone: its local matrix against its rest local matrix.
-            let Some(node) = document.object(*id) else { continue };
-            let Some(armature) = made.values().find(|entry| {
-                imported
-                    .objects
-                    .get(entry.index)
-                    .is_some_and(|object| matches!(&object.data, ObjectData::Armature(armature) if armature.bone(&object_name(node)).is_some()))
-            }) else {
-                continue;
-            };
-            let name = object_name(node);
+            let Some((armature, name)) = armature_of_bone.get(id) else { continue };
             let rest = local_at(*id, None);
             let mut values: Vec<[f32; 9]> = Vec::new();
             for time in &samples {
@@ -1045,11 +1096,12 @@ fn read_animation(
             push_channels(
                 imported,
                 document.offset,
-                armature.index,
-                &name,
+                *armature,
+                name,
                 &[Property::BoneLocation, Property::BoneRotation, Property::BoneScale],
                 &samples,
                 &values,
+                [Vec3::ZERO, Vec3::ZERO, Vec3::ONE],
                 interpolation,
             );
             continue;
@@ -1057,16 +1109,15 @@ fn read_animation(
         if curves.curves.keys().any(|(property, _)| *property == "D") {
             continue;
         }
-        let Some(entry) = made_by_model.get(id) else { continue };
-        let parent_world = |time: f64| document.model_parent(*id).map_or(DMat4::IDENTITY, |parent| world_at(parent, time));
-        let parent_turn = document.model_parent(*id).and_then(|parent| made_by_model.get(&parent)).map_or(DMat4::IDENTITY, |parent| parent.turn);
+        let Some(entry) = made.get(id) else { continue };
+        let Some(object) = imported.objects.get(entry.index) else { continue };
+        let still = [object.location, object.rotation, object.scale];
+        let parent_inverse = object.parent_inverse.as_dmat4();
         let mut values: Vec<[f32; 9]> = Vec::new();
         for time in &samples {
-            let parent_scene = document.to_scene * parent_world(*time) * parent_turn.inverse();
+            let parent_scene = hangs_on.map_or(DMat4::IDENTITY, |(parent, turn)| document.to_scene * world_at(parent, *time) * turn.inverse());
             let world = document.to_scene * world_at(*id, *time) * entry.turn.inverse();
-            let object = imported.objects.get(entry.index);
-            let parent_inverse = object.map_or(DMat4::IDENTITY, |object| object.parent_inverse.as_dmat4());
-            let local = if object.is_some_and(|object| object.parent.is_some()) { (parent_scene * parent_inverse).inverse() * world } else { world };
+            let local = (parent_scene * parent_inverse).inverse() * world;
             let (location, rotation, scale) = decompose(local.as_mat4()).unwrap_or((Vec3::ZERO, Vec3::ZERO, Vec3::ONE));
             values.push([location.x, location.y, location.z, rotation.x, rotation.y, rotation.z, scale.x, scale.y, scale.z]);
         }
@@ -1079,30 +1130,40 @@ fn read_animation(
             &[Property::Location, Property::Rotation, Property::Scale],
             &samples,
             &values,
+            still,
             interpolation,
         );
     }
-    // Shape key values (DeformPercent on a BlendShapeChannel).
-    for node in document.objects.values() {
-        if object_class(node) != "BlendShapeChannel" {
+    // Shape key values (DeformPercent on a BlendShapeChannel), on every object that shows the mesh.
+    for (geometry, node) in &document.objects {
+        let shown: Vec<usize> = if node.name == "Geometry" {
+            document.parents(*geometry).filter_map(|(model, _)| made.get(&model).map(|model| model.index)).collect()
+        } else {
+            Vec::new()
+        };
+        if shown.is_empty() {
             continue;
         }
-        let id = node.prop(0).and_then(Prop::as_i64).unwrap_or_default();
-        let curves = curves_of(document, id);
-        let Some(curve) = curves.curves.get(&("D", 0)) else { continue };
-        // The mesh the channel's blend shape deforms.
-        let Some(geometry) = document.parents(id).find_map(|(deformer, _)| document.parents(deformer).map(|(geometry, _)| geometry).next()) else {
-            continue;
-        };
-        let Some(model) = document.parents(geometry).find_map(|(model, _)| made_by_model.get(&model).copied()) else { continue };
-        imported.animation.push(ImportedChannel {
-            object: model.index,
-            property: Property::ShapeKey,
-            index: 0,
-            path: object_name(node),
-            keys: curve.keys.iter().map(|(time, value)| ((*time + document.offset) as f32, (*value / 100.0) as f32)).collect(),
-            interpolation: Interpolation::Linear,
-        });
+        for shape in shape_channels(document, *geometry) {
+            let curves = curves_of(document, shape.id);
+            let Some(curve) = curves.curves.get(&("D", 0)) else { continue };
+            for object in &shown {
+                // The keys are taken once for each object that shows the mesh.
+                if curve.keys.len() > budget {
+                    imported.left_out.animation(imported.objects.get(*object).map(|object| object.name.clone()).unwrap_or_default());
+                    continue;
+                }
+                budget -= curve.keys.len();
+                imported.animation.push(ImportedChannel {
+                    object: *object,
+                    property: Property::ShapeKey,
+                    index: 0,
+                    path: shape.name.clone(),
+                    keys: curve.keys.iter().map(|(time, value)| ((*time + document.offset) as f32, (*value / 100.0) as f32)).collect(),
+                    interpolation: Interpolation::Linear,
+                });
+            }
+        }
     }
     let _ = file_world;
 }
@@ -1130,6 +1191,8 @@ fn unwrap_rotations(values: &mut [[f32; 9]], start: usize) {
     }
 }
 
+/// Adds a channel for each value that changes, and for one that is held at another than the `still`
+/// object has.
 fn push_channels(
     imported: &mut Imported,
     offset: f64,
@@ -1138,17 +1201,23 @@ fn push_channels(
     properties: &[Property; 3],
     samples: &[f64],
     values: &[[f32; 9]],
+    still: [Vec3; 3],
     interpolation: Interpolation,
 ) {
-    for (slot, property) in properties.iter().enumerate() {
-        for component in 0..3 {
+    for (slot, (property, still)) in properties.iter().zip(still).enumerate() {
+        for (component, still) in still.to_array().into_iter().enumerate() {
             let column = slot * 3 + component;
-            let keys: Vec<(f32, f32)> =
+            let mut keys: Vec<(f32, f32)> =
                 samples.iter().zip(values).map(|(time, row)| ((*time + offset) as f32, row.get(column).copied().unwrap_or(0.0))).collect();
-            // Channels that never move are left out.
             let first = keys.first().map_or(0.0, |key| key.1);
             if keys.iter().all(|key| (key.1 - first).abs() < 1e-6) && keys.len() > 1 {
-                continue;
+                // Degrees come out of matrices less exact than metres and scales.
+                let near = if slot == 1 { 1e-3 } else { 1e-5 * still.abs().max(1.0) };
+                if (first - still).abs() <= near {
+                    continue;
+                }
+                // One key holds it.
+                keys.truncate(1);
             }
             imported.animation.push(ImportedChannel {
                 object,

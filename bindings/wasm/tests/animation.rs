@@ -158,6 +158,22 @@ fn apply_transform_goes_by_what_the_animation_meets() {
 }
 
 #[test]
+fn apply_transform_measures_a_move_where_it_is_and_not_by_the_longest_side() {
+    // A cube flat along x and a kilometre along y: its metre along x is two kilometres in the mesh.
+    let mut doc = doc();
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "scale": [0.0005, 1000, 1] }));
+    for (frame, x) in [(21, 2), (1, 1)] {
+        run(&mut doc, "frame.set", json!({ "frame": frame }));
+        run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [x, 0, 0] }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": frame }));
+    }
+    let before = [1, 21].map(|frame| world_corners(&doc, frame));
+    let error = doc.execute("object.applyTransform", json!({ "objects": "Cube", "location": true, "rotation": false, "scale": false })).unwrap_err();
+    assert!(error.starts_with("not-allowed: Cube's location is animated"), "{error}");
+    assert_eq!([1, 21].map(|frame| world_corners(&doc, frame)), before);
+}
+
+#[test]
 fn apply_transform_keeps_playing_the_parts_it_leaves() {
     let mut doc = doc();
     run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location", "rotation"], "frame": 1 }));

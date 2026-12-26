@@ -4,6 +4,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Duplicate a Geometry Nodes modifier with the guide picked on it and the copy now reads the new guide. Shared node group defaults stay unchanged.
 - Duplicating a parent and child together now attaches the child copy to the parent copy.
   Moving the original parent used to move both children. A copied mesh also follows the pose
   of its copied armature. Object and bone constraints follow the copied targets, including

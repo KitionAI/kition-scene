@@ -877,6 +877,15 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             (None, None) => {
                 for id in subjects {
                     rests.add(On::Id(*id), Need::all());
+                    if let Ok(object) = scene.object(*id) {
+                        for modifier in &object.modifiers {
+                            if let kition_scene_model::ModifierKind::GeometryNodes { group: Some(group), inputs } = &modifier.kind
+                                && !inputs.is_empty()
+                            {
+                                rests.of(*group, &["inputs"]);
+                            }
+                        }
+                    }
                 }
             }
         },

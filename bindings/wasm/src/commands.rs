@@ -2302,6 +2302,20 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                         copy.name = doc.scene.unique_object_name(&copy.name);
                         for modifier in &mut copy.modifiers {
                             modifier.kind.remap_object(|target| Some(copied_or_original(target)));
+                            // Only this instance's object sockets follow the copies. The group and its defaults stay shared.
+                            if let ModifierKind::GeometryNodes { group: Some(group), inputs } = &mut modifier.kind
+                                && !inputs.is_empty()
+                                && let Some(tree) = doc.scene.node_group(*group)
+                            {
+                                for socket in tree.inputs.iter().filter(|socket| socket.kind == kition_scene_model::SocketType::Object) {
+                                    if let Some(value) = inputs.get_mut(&socket.name)
+                                        && let Some(id) = value.as_u64().and_then(|id| Id::try_from(id).ok())
+                                        && let Some(target) = copies.get(&id)
+                                    {
+                                        *value = json!(target);
+                                    }
+                                }
+                            }
                         }
                         for constraint in &mut copy.constraints {
                             constraint.kind.retarget_copies(&copies);

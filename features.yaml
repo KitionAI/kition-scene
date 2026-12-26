@@ -472,6 +472,7 @@ features:
       - scene.files.usdc/typed-values
       - scene.files.usdc/table-compression
       - regressions/issue-usdc-counts
+      - regressions/issue-usd-skel-names
     since: "2026-11-17"
   - id: scene.viewport.rendered
     title: Progressive rendered shading in the viewport

@@ -286,6 +286,74 @@ fn skeletons_skins_and_blend_shapes_read_back() {
 }
 
 #[test]
+fn distinct_skel_names_keep_a_child_on_the_second_joint() {
+    use kition_scene_model::armature::{Armature, Bone};
+    let mut scene = Scene::empty();
+    let first = Bone::new("Arm.L", Vec3::ZERO, Vec3::Z);
+    let second = Bone::new("Arm_L", Vec3::X, Vec3::X + Vec3::Z);
+    let mut child = Bone::new("Hand", second.tail, second.tail + Vec3::Z);
+    child.parent = Some(second.name.clone());
+    scene.add_object("Rig", ObjectData::Armature(Armature { bones: vec![first, second, child] }));
+    for bytes in [kition_scene_usd::write(&scene, None).unwrap(), kition_scene_usd::write_binary(&scene, None).unwrap()] {
+        let back = placed(kition_scene_usd::read(&bytes).unwrap());
+        let ObjectData::Armature(rig) = &by_name(&back, "Rig").data else { panic!() };
+        assert_eq!(rig.bones[2].parent.as_deref(), Some(rig.bones[1].name.as_str()), "the hand belongs to the second arm");
+    }
+}
+
+#[test]
+fn distinct_skel_names_keep_blend_shape_offsets_and_weights() {
+    use kition_scene_model::{Primitive, ShapeKey};
+    let mut scene = Scene::empty();
+    let mut mesh = Primitive::Plane { size: 1.0 }.build().unwrap();
+    for (name, offset, value) in [("Smile.L", Vec3::X, 0.25), ("Smile_L", Vec3::Y, 0.75), ("Smile_L_1", Vec3::Z, 0.5)] {
+        mesh.shape_keys.push(ShapeKey { name: name.into(), offsets: vec![offset; mesh.positions.len()], value });
+    }
+    scene.add_object("Face", ObjectData::mesh(mesh));
+    let text = kition_scene_usd::write(&scene, None).unwrap();
+    let layer = std::str::from_utf8(&text).unwrap();
+    let prims: std::collections::BTreeSet<_> = layer.lines().filter_map(|line| line.trim().strip_prefix("def BlendShape ")).collect();
+    assert_eq!(prims.len(), 3, "each blend shape needs a distinct target");
+    for bytes in [text, kition_scene_usd::write_binary(&scene, None).unwrap()] {
+        let back = placed(kition_scene_usd::read(&bytes).unwrap());
+        let keys = &by_name(&back, "Face").mesh().unwrap().shape_keys;
+        assert_eq!(keys.len(), 3);
+        for (key, (offset, value)) in keys.iter().zip([(Vec3::X, 0.25), (Vec3::Y, 0.75), (Vec3::Z, 0.5)]) {
+            assert_eq!(key.offsets[0], offset);
+            assert!((key.value - value).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn distinct_skel_names_keep_weights_separate_across_meshes_on_one_rig() {
+    use kition_scene_model::armature::{Armature, Bone};
+    use kition_scene_model::{Modifier, ModifierKind, Primitive, ShapeKey};
+    let mut scene = Scene::empty();
+    let armature = Armature { bones: vec![Bone::new("Root", Vec3::ZERO, Vec3::Z)] };
+    let rig = scene.add_object("Rig", ObjectData::Armature(armature));
+    let eyes = [("Left", 0.25), ("Right", 0.75)];
+    for (name, value) in eyes {
+        let mut mesh = Primitive::Plane { size: 1.0 }.build().unwrap();
+        mesh.shape_keys.push(ShapeKey { name: "Blink".into(), offsets: vec![Vec3::Z; mesh.positions.len()], value });
+        let id = scene.add_object(name, ObjectData::mesh(mesh));
+        scene.object_mut(id).unwrap().modifiers.push(Modifier {
+            key: None,
+            name: "Armature".into(),
+            enabled: true,
+            kind: ModifierKind::Armature { object: Some(rig), preserve_volume: false, deform: Default::default() },
+        });
+    }
+    for bytes in [kition_scene_usd::write(&scene, None).unwrap(), kition_scene_usd::write_binary(&scene, None).unwrap()] {
+        let back = placed(kition_scene_usd::read(&bytes).unwrap());
+        for (name, expected) in eyes {
+            let key = &by_name(&back, name).mesh().unwrap().shape_keys[0];
+            assert!((key.value - expected).abs() < 1e-6, "sharing a rig must not link the blink weights");
+        }
+    }
+}
+
+#[test]
 fn packages_carry_their_materials_images() {
     let mut scene = Scene::starter();
     let base = scene.add_image(kition_scene_model::Image::new("Bricks.png", b"\x89PNG\r\n\x1a\nbricks".to_vec()).unwrap());

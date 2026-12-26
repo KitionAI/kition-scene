@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-usd-skel-names
+feature: scene.files.usdc
+intent: >-
+  A USD round trip keeps a child on the correct joint and each shape key on its own
+  offsets and weights when names become the same USD identifier. Two meshes on the
+  same rig can give different weights to shape keys of the same name.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/formats/usd/tests/usd.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-usd, test: usd, filter: distinct_skel_names_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

@@ -886,7 +886,7 @@ features:
     paths: [bindings/wasm/src/commands_physics.rs, crates/engine/physics/src/keys.rs, crates/engine/physics/src/shape.rs, crates/engine/physics/src/rigid.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [scene.physics.simulation/bake-to-keys, regressions/issue-physics-mesh-candidates]
+    cases: [scene.physics.simulation/bake-to-keys, regressions/issue-physics-mesh-candidates, regressions/issue-10]
     since: "2026-11-17"
   - id: scene.physics.agent
     title: "An agent simulates rigid bodies, joints, cloth, soft bodies and force fields: named by id, keyed, read at any frame, exported"

@@ -555,7 +555,7 @@ features:
     commands: [mesh.select, mesh.inset, mesh.extrude]
     paths: [bindings/wasm/src/commands.rs, crates/engine/model/src/mesh.rs, bindings/wasm/tests/round_trip.rs]
     target: Blender
-    cases: [scene.mesh.basics/save-reopen, regressions/issue-extrude-offset]
+    cases: [scene.mesh.basics/save-reopen, regressions/issue-extrude-offset, regressions/issue-extruded-vertex-attributes]
     since: "2026-11-17"
   - id: scene.edit.history
     title: "Undo, redo, delete, duplicate and selection"

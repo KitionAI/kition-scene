@@ -630,7 +630,7 @@ features:
     paths: [bindings/wasm/examples/conformance.rs, bindings/wasm/src/check.rs, bindings/wasm/src/commands_uv.rs, bindings/wasm/src/files.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-4, regressions/issue-set-material-deleted-material, regressions/issue-emission-map]
+    cases: [regressions/issue-4, regressions/issue-set-material-deleted-material, regressions/issue-emission-map, regressions/issue-node-material-cleanup]
     since: "2026-11-17"
   - id: scene.render.diffuse-bounce
     title: Nearby diffuse colour in occluded areas of fast camera renders

@@ -9,7 +9,7 @@ use kition_scene_model::vertex_data::{ShapeKey, VertexGroup};
 use kition_scene_model::{Mesh, SceneError, SharedMesh};
 use serde_json::Value;
 
-use super::{Document, LINES, POINTS, TRIANGLE_FAN, TRIANGLE_STRIP, TRIANGLES, import_mesh, usize_of};
+use super::{Document, LINES, POINTS, TRIANGLE_FAN, TRIANGLE_STRIP, TRIANGLES, import_mesh, mode_read, usize_of};
 use crate::{MAX_ITEMS, invalid};
 
 /// The most memory a file's meshes may take together. A page's engine has 4 GB in all.
@@ -22,17 +22,23 @@ fn size<T>(count: usize) -> u64 {
     (count as u64).saturating_mul(size_of::<T>() as u64)
 }
 
-/// The memory the meshes of one file may take, and what those read so far take of it.
+/// The memory the meshes of one file may take, and what is taken of it: by what its compressed meshes
+/// unpacked to, which stays until the file is read, and by the meshes read so far.
 pub(super) struct Room {
     most: u64,
     held: u64,
 }
 
 impl Room {
-    fn of(document: &Document<'_>) -> Self {
-        let brought = document.buffers.iter().map(|buffer| buffer.len() as u64).sum::<u64>();
+    /// The room for `document`: `most`, or more for a large file.
+    fn of(document: &Document<'_>, most: u64) -> Self {
+        // The buffers the file lists: what its compressed meshes unpacked to comes after them.
+        let own = document.list("buffers").len();
+        let bytes = |buffers: &[Vec<u8>]| buffers.iter().map(|buffer| buffer.len() as u64).sum::<u64>();
+        let brought = bytes(document.buffers.get(..own).unwrap_or_default());
+        let unpacked = bytes(document.buffers.get(own..).unwrap_or_default());
         // An address of 32 bits reaches no further, however large the file.
-        Self { most: if cfg!(target_pointer_width = "64") { MOST.max(brought.saturating_mul(TIMES)) } else { MOST }, held: 0 }
+        Self { most: if cfg!(target_pointer_width = "64") { most.max(brought.saturating_mul(TIMES)) } else { most }, held: unpacked }
     }
 
     /// Refuses `more` bytes beside those held when they do not fit.
@@ -66,7 +72,7 @@ pub(super) fn reading(document: &Document<'_>, mesh: &Value) -> u64 {
     let vertex = size::<(Vec3, u32)>(1) + size::<Option<Vec3>>(1) + size::<Option<Vec2>>(1) + size::<Option<([u32; 4], [f32; 4])>>(1);
     let (mut vertices, mut targets, mut taken) = (0usize, 0usize, 0u64);
     for primitive in mesh.get("primitives").and_then(Value::as_array).into_iter().flatten() {
-        let mode = primitive.get("mode").and_then(Value::as_u64).unwrap_or(TRIANGLES);
+        let mode = mode_read(primitive);
         let attribute = |name: &str| primitive.get("attributes").and_then(|attributes| usize_of(attributes, name));
         let Some(position) = attribute("POSITION").filter(|_| mode != POINTS) else { continue };
         let points = count(position);
@@ -157,7 +163,7 @@ impl<'a> Meshes<'a> {
                 });
             }
         }
-        Self { document, uses, kept: HashMap::new(), room: Room::of(document) }
+        Self { document, uses, kept: HashMap::new(), room: Room::of(document, MOST) }
     }
 
     /// Mesh `index` for the next node that shows it, with its material.
@@ -176,5 +182,30 @@ impl<'a> Meshes<'a> {
             self.kept.insert(index, (mesh.clone(), material, left - 1));
         }
         Ok((mesh, material))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn what_compressed_meshes_unpacked_to_takes_room_and_makes_none() {
+        let json = json!({ "buffers": [{ "byteLength": 10 }] });
+        let room = |own: usize, unpacked: &[usize], most: u64| {
+            let buffers = std::iter::once(&own).chain(unpacked).map(|length| vec![0; *length]).collect();
+            Room::of(&Document { json: &json, buffers, resolve: &|_| None }, most)
+        };
+        let takes = |room: &Room, bytes: u64| room.check(bytes).is_ok() && room.check(bytes + 1).is_err();
+        assert!(takes(&room(10, &[], 4_000), 4_000));
+        assert!(takes(&room(10, &[1_000, 500], 4_000), 2_500), "the unpacked meshes are there while the others are read");
+        assert!(room(10, &[4_001], 4_000).check(0).is_err());
+        // A large file may take more, by the bytes it brings itself.
+        if cfg!(target_pointer_width = "64") {
+            assert!(takes(&room(100, &[], 4_000), 6_400));
+            assert!(takes(&room(100, &[1_000], 4_000), 5_400));
+        }
     }
 }

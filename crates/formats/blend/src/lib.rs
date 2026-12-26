@@ -188,6 +188,7 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
     }
     let used: std::collections::HashSet<_> = imported.materials.iter().flat_map(|m| m.images()).collect();
     imported.images = images.values.into_iter().filter(|image| used.contains(&image.hash)).collect();
+    imported.left_out = images.left_out;
     for &(index, slot, operand) in &booleans {
         if matches!(modifiers.get(index).and_then(|list| list.get(slot)).map(|m| &m.kind), Some(ModifierKind::Armature { .. }))
             && matches!(imported.objects.get(operand).map(|object| &object.data), Some(ObjectData::Armature(_)))

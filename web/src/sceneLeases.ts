@@ -168,6 +168,8 @@ export function useSceneLeases(host: HostConnection, doc: KitEngine | null, t: (
       await close?.()
     }
     type Agent = Parameters<KitEngine['execute']>[3]
+    /** What a caller states after a command and its parameters: whose step it is, an agent's state, its form. */
+    type Stated = Parameters<KitEngine['execute']> extends [unknown, unknown?, ...infer Rest] ? Rest : never
     async function acquire(command: string, params: Record<string, unknown>, agent?: Agent) {
       const context = agent ? JSON.stringify({ state: agent.state.state, set: agent.set }) : ''
       let scopes: Scope[]
@@ -183,8 +185,10 @@ export function useSceneLeases(host: HostConnection, doc: KitEngine | null, t: (
       return reserve(scopes, command.startsWith('comment.') ? { permission: 'comment' } : undefined)
     }
     gestures.set(doc, acquire)
-    doc.execute = async (command, params = {}, origin, agent) => {
-      const send = () => execute(command, params, origin, agent)
+    doc.execute = async (command, params = {}, ...stated: Stated) => {
+      // All of it goes on to the engine: without the form, it reads a host's step as the editor's own.
+      const send = () => execute(command, params, ...stated)
+      const [origin, agent] = stated
       const isMode = command.startsWith('mode.')
       const starts = command === 'modal.begin' ? 'modal' : command === 'object.previewTransform' && !params.end ? 'field' : isMode ? 'mode' : undefined
       const ends = command === 'modal.confirm' || command === 'modal.cancel' ? 'modal'

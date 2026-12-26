@@ -12,6 +12,31 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - An FBX or USD export of the selection holds the selection only. The parents it hangs on went out with their meshes and materials, hidden ones too.
 - Apply Transform refuses a location, rotation or scale that keys, strips or a driver would play over once it is in the mesh, naming it. The mesh took the shown frame's values, and the animation then applied them a second time.
 - A small damaged USD file cannot use up the editor's memory.
+- The camera's switch for depth of field no longer says that it is for path tracing: fast renders blur what is out of focus too.
+- The commands that read a file tell an agent that `path` is the file's path in the workspace. They said it starts at the
+  scene's folder, which found nothing for a scene in a folder of its own.
+- glTF files with compressed geometry (`KHR_draco_mesh_compression`) and WebP pictures (`EXT_texture_webp`) come in. The
+  first were refused as damaged, and the pictures were left out. A file that needs another extension for its
+  geometry, or one Scene does not know, is refused by the extension's name.
+- Origin to Geometry refuses an object whose animation would play from the new origin and put it elsewhere, naming
+  what is animated. The mesh moved back for a new location that the keys then wrote over, and the object jumped.
+- In an FBX file every shape key and every bone plays its own animation when several objects name theirs alike. All
+  keys of one name went to the first object that had one, and of two characters one moved for both. A bone hangs on
+  its own parent when two bones of a skeleton have one name.
+- A place or a bend that an FBX animation holds from its first key to its last is kept when the still file has
+  another. The object stood, and the bone bent, as in the still file.
+- A mesh with a skeleton that has an animation of its own plays it from where it stands, in an FBX file Scene writes and
+  in one it reads, also between its own keys. It jumped away from its skeleton.
+- An import says which pictures it left out and why, in the editor and in the answer an agent gets: a damaged one, one
+  over 64 MB or in a format Scene does not read, and one the file only names. The model came in without them and
+  nothing said so. A `.gltf` that shows only WebP pictures beside it comes in with them in the editor.
+- An import of a glTF, FBX, OBJ or USD file says which objects had faces of several materials and show one, how many
+  points of a glTF file were left out, which extensions a glTF file requires that Scene comes in without, and which
+  objects of a very large FBX file came in without their animation. All went without a word.
+- A save fails with the reason when the workspace has not answered for half a minute (longer for a large picture), and
+  can be run again. It waited for ever.
+- In a scene edited with others, a step of the program that hosts Scene runs in the form the kit's tools list. The
+  leases dropped that form, and the step was read and answered as the editor's own.
 
 ## 0.2.2026122601
 

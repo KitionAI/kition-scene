@@ -158,11 +158,14 @@ KDM state.
 
 The `.kscene` file round-trips everything above. The interchange formats are read into a scene
 (placed into the scene open) and written from it; what is not under a format's row is lost on the
-way:
+way. An import says what it left out: the pictures and why, a glTF file's points, the glTF
+extensions a file requires that say only how it looks and are not read, and the materials an
+object's faces had beyond its one (a scene's object has one material). The editor shows it, and the
+answer of `file.import` has it as `warning`.
 
 | Format | Read | Written |
 | --- | --- | --- |
-| glTF, GLB | meshes with UVs, materials with their embedded images (base colour, metallic-roughness, normal map), alpha mode and cutoff, transmission and IOR, animation sampled per frame | the same; driven transforms are baked per frame |
+| glTF, GLB | meshes with UVs, materials with their embedded images (base colour, metallic-roughness, normal map), alpha mode and cutoff, transmission and IOR, animation sampled per frame; geometry compressed with `KHR_draco_mesh_compression` and WebP images (`EXT_texture_webp`), and a file that requires another extension that packs or adds geometry, or one Scene does not know, is refused by its name | the same, not compressed; driven transforms are baked per frame |
 | OBJ | meshes with UVs | meshes with UVs |
 | STL | meshes | meshes |
 | FBX (binary 7.x and ASCII in, binary 7.4 out) | hierarchy, pivots and rotation orders, meshes with UVs, materials with embedded textures, cameras, lights, armatures with skin weights, shape keys, animation | the same |

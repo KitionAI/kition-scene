@@ -172,3 +172,33 @@ fn formats_name_themselves() {
     assert_eq!(Format::from_extension(".GLB"), Some(Format::Glb));
     assert_eq!(Format::from_extension("fbx"), None);
 }
+
+#[test]
+fn gltf_keeps_the_material_of_a_wire_ring() {
+    use serde_json::{Value, json};
+
+    let mut scene = Scene::empty();
+    let ring = Primitive::Circle { vertices: 6, radius: 1.0, fill: Fill::Nothing }.build().unwrap();
+    let id = scene.add_object("Wire", ObjectData::mesh(ring));
+    let material = scene.add_material("Copper");
+    scene.object_mut(id).unwrap().material = Some(material);
+
+    for format in [Format::Gltf, Format::Glb] {
+        let back = reimport(&scene, format);
+        let wire = back.object_named("Wire").unwrap();
+        assert_eq!(wire.mesh().unwrap().loose_edges.len(), 6);
+        assert!(wire.material.is_some(), "{format:?} line primitive lost its material");
+        assert_eq!(back.material(wire.material.unwrap()).unwrap().name, "Copper");
+    }
+
+    // A mixed mesh has one material in Scene. Its triangles still take precedence
+    // even when a file puts the line primitive first.
+    let mut file: Value = serde_json::from_slice(&export(&scene, Format::Gltf, None).unwrap()).unwrap();
+    file["materials"].as_array_mut().unwrap().push(json!({"name": "Paint"}));
+    let primitives = file["meshes"][0]["primitives"].as_array_mut().unwrap();
+    assert_eq!(primitives[0]["material"], 0);
+    let attributes = primitives[0]["attributes"].clone();
+    primitives.push(json!({"attributes": attributes, "mode": 4, "material": 1}));
+    let mixed = import(&serde_json::to_vec(&file).unwrap(), Format::Gltf).unwrap();
+    assert_eq!(mixed.objects[0].material, Some(1));
+}

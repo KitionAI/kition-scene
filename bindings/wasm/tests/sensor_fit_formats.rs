@@ -130,6 +130,10 @@ fn perspective_scene(aspect: Option<f64>) -> Scene {
     if let Some(ratio) = aspect {
         perspective["aspectRatio"] = Value::from(ratio);
     }
+    import_perspective(perspective)
+}
+
+fn import_perspective(perspective: Value) -> Scene {
     let doc = serde_json::json!({
         "asset": { "version": "2.0" },
         "cameras": [{ "type": "perspective", "perspective": perspective }],
@@ -171,5 +175,23 @@ fn gltf_perspective_with_an_authored_aspect_keeps_auto_fit() {
         let (x, y) = camera.frame_half_size(aspect as f32);
         assert!((y - 1.0).abs() < 1e-6);
         assert!((f64::from(x) - aspect).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn gltf_camera_clip_planes_survive_a_round_trip() {
+    for (near, far, expected) in [(1500.0, None, 3000.0), (1000.0, None, 2000.0), (1.0, None, 1000.0), (1500.0, Some(1600.0), 1600.0)] {
+        let mut perspective = serde_json::json!({ "yfov": 0.7, "znear": near });
+        if let Some(distance) = far {
+            perspective["zfar"] = Value::from(distance);
+        }
+        let scene = import_perspective(perspective);
+        let bytes = kition_scene_exchange::export(&scene, kition_scene_exchange::Format::Gltf, None).unwrap();
+        let written: Value = serde_json::from_slice(&bytes).unwrap();
+        let camera = &written["cameras"][0]["perspective"];
+        let end = camera["zfar"].as_f64().unwrap();
+        assert_eq!(camera["znear"], near);
+        assert!(end > near, "exported zfar {end} is not beyond znear {near}");
+        assert_eq!(end, expected);
     }
 }

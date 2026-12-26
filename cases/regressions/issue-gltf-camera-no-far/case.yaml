@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-gltf-camera-no-far
+feature: scene.file.import-export
+intent: >-
+  A perspective camera imported without zfar keeps a finite far plane beyond
+  znear on export, even when the near plane is a kilometre away or farther.
+  An authored far plane stays as written.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/sensor_fit_formats.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: sensor_fit_formats, filter: gltf_camera_clip_planes }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

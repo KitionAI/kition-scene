@@ -99,6 +99,55 @@ fn a_group_runs_inside_another_with_its_interface_as_sockets() {
 }
 
 #[test]
+fn removing_a_group_input_drops_instance_overrides() {
+    let mut doc = SceneDocument::create("Groups.kscene", 1280, 720).unwrap();
+    let (outer, inner) = two_groups(&mut doc);
+    let tree = doc.scene().node_groups.iter().find(|tree| u64::from(tree.id) == inner.0).unwrap();
+    let combine = tree.nodes.iter().find(|node| node.kind == "combineXyz").unwrap().id;
+    // The same group scales the cube twice, once as a nested node and once as a modifier.
+    let node = add(&mut doc, outer.0, "group", json!({ "group": inner.0, "Height": 3.0 }))["node"].as_u64().unwrap();
+    link(&mut doc, outer.0, outer.1, "Geometry", node, "Geometry");
+    link(&mut doc, outer.0, node, "Geometry", outer.2, "Geometry");
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "geometryNodes", "group": inner.0, "inputs": { "Height": 4.0 } }));
+    run(&mut doc, "node.addInput", json!({ "group": outer.0, "name": "Height", "kind": "float" }));
+    run(&mut doc, "modifier.set", json!({ "object": "Cube", "index": 0, "inputs": { "Height": 7.0 } }));
+    assert!((height(&doc) - 24.0).abs() < 1e-3);
+
+    run(&mut doc, "node.removeInput", json!({ "group": inner.0, "name": "Height" }));
+    run(&mut doc, "edit.undo", json!({}));
+    assert!((height(&doc) - 24.0).abs() < 1e-3, "undo restores both overrides and their links");
+    run(&mut doc, "edit.redo", json!({}));
+    let mut back = SceneDocument::open("Groups.kscene", &doc.save_file(None).unwrap()).unwrap();
+    run(&mut back, "node.addInput", json!({ "group": inner.0, "name": "Height", "kind": "float", "default": 2.0 }));
+    link(&mut back, inner.0, inner.1, "Height", u64::from(combine), "Z");
+    assert!((height(&back) - 8.0).abs() < 1e-3, "a new input must use its own default on both instances, got {}", height(&back));
+    assert_eq!(cube(&back)["modifiers"][0]["inputs"]["Height"], 7.0, "the other group's override stays");
+}
+
+#[test]
+fn removing_a_group_drops_instance_overrides() {
+    let mut doc = SceneDocument::create("Groups.kscene", 1280, 720).unwrap();
+    let (outer, inner) = two_groups(&mut doc);
+    let old = run(&mut doc, "node.newGroup", json!({ "name": "Old" }))["group"].as_u64().unwrap();
+    run(&mut doc, "node.addInput", json!({ "group": old, "name": "Height", "kind": "float" }));
+    let node = add(&mut doc, outer.0, "group", json!({ "group": old, "Height": 3.0 }))["node"].as_u64().unwrap();
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "geometryNodes", "group": old, "inputs": { "Height": 4.0 } }));
+
+    run(&mut doc, "node.removeGroup", json!({ "group": old }));
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(node_of(&doc, outer.0, node)["values"]["Height"], 3.0);
+    assert_eq!(cube(&doc)["modifiers"][1]["inputs"]["Height"], 4.0);
+    run(&mut doc, "edit.redo", json!({}));
+
+    // Give both instances to Inner. Its Height defaults to 1, so neither should scale the cube.
+    run(&mut doc, "node.setValue", json!({ "group": outer.0, "node": node, "id": "group", "value": inner.0 }));
+    link(&mut doc, outer.0, outer.1, "Geometry", node, "Geometry");
+    link(&mut doc, outer.0, node, "Geometry", outer.2, "Geometry");
+    run(&mut doc, "modifier.set", json!({ "object": "Cube", "index": 1, "group": inner.0 }));
+    assert!((height(&doc) - 2.0).abs() < 1e-3, "a replacement group inherited old overrides, got {}", height(&doc));
+}
+
+#[test]
 fn removing_a_group_lets_the_group_nodes_using_it_go() {
     let mut doc = SceneDocument::create("Groups.kscene", 1280, 720).unwrap();
     let (outer, inner) = two_groups(&mut doc);

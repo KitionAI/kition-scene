@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-removed-group-input-overrides
+feature: scene.nodes.geometry
+intent: >-
+  Removing a geometry group input clears its overrides on Group nodes and modifiers.
+  Undo restores both. After redo, save and reopen, a new input with the same name
+  uses its own default. Another group's input of that name keeps its value.
+  Deleting the whole group also releases its input values before either instance
+  is reassigned to another group with an input of the same name.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/node_groups.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: node_groups
+      filter: drops_instance_overrides
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

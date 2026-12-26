@@ -362,7 +362,7 @@ features:
     priority: P0
     status: has
     requirements: [AX13]
-    cases: [scene.agent.act/red-material, regressions/issue-deterministic-save, regressions/issue-host-steps-refused]
+    cases: [scene.agent.act/red-material, regressions/issue-deterministic-save, regressions/issue-host-steps-refused, regressions/issue-files-by-workspace-path]
     since: "2026-11-17"
   - id: scene.agent.recover
     title: An agent fixes what the check reports

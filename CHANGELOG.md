@@ -13,6 +13,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Apply Transform refuses a location, rotation or scale that keys, strips or a driver would play over once it is in the mesh, naming it. The mesh took the shown frame's values, and the animation then applied them a second time.
 - A small damaged USD file cannot use up the editor's memory.
 - The camera's switch for depth of field no longer says that it is for path tracing: fast renders blur what is out of focus too.
+- The commands that read a file tell an agent that `path` is the file's path in the workspace. They said it starts at the
+  scene's folder, which found nothing for a scene in a folder of its own.
 
 ## 0.2.2026122601
 

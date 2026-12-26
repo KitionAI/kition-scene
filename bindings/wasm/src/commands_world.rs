@@ -13,7 +13,7 @@ const TITLE: &str = "World Image";
 
 fn schema() -> Value {
     s::of(vec![
-        ("path", s::string("An equirectangular .hdr, .png, or .jpg, relative to this scene's folder")),
+        ("path", s::string("An equirectangular .hdr, .png, or .jpg, by its path in the workspace")),
         ("base64", s::string("The image's bytes, instead of a path")),
         ("name", s::string("The image's name, with base64")),
         ("rotation", s::quantity("Degrees the image is turned about the up axis", "deg")),

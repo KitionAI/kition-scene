@@ -42,4 +42,17 @@ mod tests {
         let problems = kition_kit::files::check(&doc.commands(), FILES, NOT_FILES);
         assert!(problems.is_empty(), "{problems:#?}");
     }
+
+    /// The agent names a file by its path in the workspace, and its host turns that into the path
+    /// the kit reads: a description that says anything else has it write a path nothing is at.
+    #[test]
+    fn a_file_parameter_says_its_path_is_the_workspaces() {
+        let doc = crate::SceneDocument::create("Untitled.kscene", 64, 64).unwrap_or_else(|error| panic!("{error}"));
+        let commands = doc.commands();
+        for file in FILES {
+            let command = commands.iter().find(|command| command.id == file.command).unwrap_or_else(|| panic!("no {}", file.command));
+            let says = command.schema.as_ref().and_then(|schema| schema[file.param]["description"].as_str()).unwrap_or_default();
+            assert!(says.contains("path in the workspace"), "{}: {says}", file.command);
+        }
+    }
 }

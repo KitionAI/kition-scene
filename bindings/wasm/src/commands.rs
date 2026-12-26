@@ -2298,6 +2298,14 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                         let mut copy = doc.scene.object(id).map_err(|error| error.to_string())?.clone();
                         copy.id = copied;
                         copy.name = doc.scene.unique_object_name(&copy.name);
+                        // Parent to Armature also binds the mesh through a modifier.
+                        for modifier in &mut copy.modifiers {
+                            if let ModifierKind::Armature { object: Some(rig), .. } = &mut modifier.kind
+                                && let Some(&target) = copies.get(rig)
+                            {
+                                *rig = target;
+                            }
+                        }
                         // A copied parent carries the child by the offset already.
                         let offset = if let Some(&parent) = copy.parent.and_then(|id| copies.get(&id)) {
                             copy.parent = Some(parent);

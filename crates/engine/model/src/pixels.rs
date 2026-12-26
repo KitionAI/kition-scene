@@ -18,6 +18,57 @@ pub fn decode_rgba8(image: &Image) -> Option<(usize, usize, Vec<u8>)> {
     }
 }
 
+/// A WebP picture as a PNG of the same pixels, since a scene keeps PNG and JPEG pictures; `None` for
+/// other formats, animations, damaged files and pictures larger than [`decode_rgba8`] takes.
+pub fn webp_to_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    if !bytes.starts_with(b"RIFF") {
+        return None;
+    }
+    let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+    let (width, height) = decoder.dimensions();
+    let (columns, rows) = (width as usize, height as usize);
+    if decoder.is_animated() || columns == 0 || rows == 0 || columns > MAX_SIDE || rows > MAX_SIDE || columns.saturating_mul(rows) > MAX_PIXELS {
+        return None;
+    }
+    let mut pixels = vec![0; decoder.output_buffer_size()?];
+    decoder.read_image(&mut pixels).ok()?;
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, width, height);
+    encoder.set_color(if decoder.has_alpha() { png::ColorType::Rgba } else { png::ColorType::Rgb });
+    // The setting and filter that go together in this encoder for pictures: a large texture takes a moment.
+    encoder.set_compression(png::Compression::Fast);
+    encoder.set_filter(png::FilterType::Paeth);
+    encoder.write_header().ok()?.write_image_data(&pixels).ok()?;
+    Some(out)
+}
+
+/// Whether a PNG or JPEG picture is plainly damaged: its head cannot be read, or a PNG ends in the
+/// middle of a part. Quick, since it reads no pixels, so it says nothing of those.
+pub fn is_damaged(image: &Image) -> bool {
+    match image.format {
+        ImageFormat::Png => png::Decoder::new(std::io::Cursor::new(image.bytes.as_slice())).read_info().is_err() || png_is_cut(&image.bytes),
+        ImageFormat::Jpeg => zune_jpeg::JpegDecoder::new(image.bytes.as_slice()).decode_headers().is_err(),
+        ImageFormat::Hdr => false,
+    }
+}
+
+/// Whether a part of a PNG runs past the end of the file. After the signature it is parts: a length,
+/// a name, that many bytes, and a checksum.
+fn png_is_cut(bytes: &[u8]) -> bool {
+    let mut rest = bytes.get(8..).unwrap_or_default();
+    while let [a, b, c, d, part @ ..] = rest {
+        if part.starts_with(b"IEND") {
+            return false;
+        }
+        let length = u32::from_be_bytes([*a, *b, *c, *d]) as usize;
+        match part.get(length.saturating_add(8)..) {
+            Some(next) => rest = next,
+            None => return true,
+        }
+    }
+    false
+}
+
 fn decode_png(bytes: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);

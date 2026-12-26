@@ -38,6 +38,7 @@ import { DEFAULT_TAB, HOST_FILE_COMMANDS, MENU_ORDER, VIEW_MENUS, describe } fro
 import { useSceneLeases } from './sceneLeases'
 import { SceneAssets, type AssetRef } from './assets'
 import { hostAssetStore } from './hostAssets'
+import { importModel } from './importFile'
 import { PeersProvider, useScenePresence } from './Presence'
 import { SceneViewport } from './Viewport'
 import { commentPlace } from './CommentPins'
@@ -76,12 +77,6 @@ const MODEL_FORMATS = ['glb', 'gltf', 'obj', 'stl', 'fbx', 'usda', 'usdc', 'usdz
 /** The export formats' names, by the kit's string keys. */
 const FORMAT_LABELS: Record<string, string> = { glb: 'formatGlb', gltf: 'formatGltf', obj: 'formatObj', stl: 'formatStl', fbx: 'formatFbx', usda: 'formatUsda', usdc: 'formatUsdc', usdz: 'formatUsdz', png: 'formatPng' }
 const IMPORT_FORMATS = ['glb', 'gltf', 'obj', 'stl', 'fbx', 'usd', 'usda', 'usdc', 'usdz', 'blend']
-
-function encodeBase64(bytes: Uint8Array) {
-  let binary = ''
-  for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000))
-  return btoa(binary)
-}
 
 /** The keys a transform under way takes, as `modal.key` names them, by the key's code. */
 const MODAL_KEYS: Record<string, string> = {
@@ -389,12 +384,15 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
 
   const importFile = useCallback(async () => {
     const { editor: current, host: connection } = latest.current
+    const open = current.session.doc
     try {
       const path = await connection.pick('import', IMPORT_FORMATS)
-      if (!path) return
-      const { bytes } = await connection.files.read(path)
-      const format = path.split('.').pop()?.toLowerCase() ?? ''
-      await current.run('file.import', { base64: encodeBase64(new Uint8Array(bytes)), format })
+      if (!path || !open) return
+      await importModel(path, {
+        read: async (file) => (await connection.files.read(file)).bytes,
+        lend: (name, bytes) => open.lendHandle(name, bytes),
+        run: (file) => current.session.run('file.import', { path: file }),
+      })
     } catch (error) {
       current.report(t('importFailed'), error)
     }

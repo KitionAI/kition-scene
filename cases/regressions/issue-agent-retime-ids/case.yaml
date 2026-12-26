@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-agent-retime-ids
+feature: scene.agent.one-way
+intent: >-
+  The frame range command offers agents typed ids for retiming. Ordinary range edits need no objects.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/headless/tests/one_way.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene, test: one_way, filter: agent_retimes_by_id }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-19"

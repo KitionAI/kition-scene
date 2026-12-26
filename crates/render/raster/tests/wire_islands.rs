@@ -122,3 +122,19 @@ fn a_contact_strip_fills_the_cells_between_its_edges() {
         }
     }
 }
+
+#[test]
+fn dense_ribbons_still_cover_fractions_of_a_texel() {
+    // A short strip across the map centre and many disconnected strips well to the right.
+    let mut pieces = vec![strip(0., 0.25, 2.)];
+    for i in 0..9000 {
+        let mut other = strip(50. + (i % 60) as f32 * 0.5, 0.25, 2.);
+        for v in &mut other.positions {
+            v.y = v.y * 0.002 + ((i / 60) as f32 - 75.) * 0.01;
+        }
+        pieces.push(other);
+    }
+    let map = shadow(&[join(&pieces)], None);
+    let sum = integral(&map);
+    assert!((sum - 0.25).abs() < 0.002, "integral {sum}");
+}

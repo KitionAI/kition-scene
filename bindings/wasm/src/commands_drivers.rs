@@ -74,14 +74,14 @@ fn driver_fields() -> Vec<(&'static str, Value)> {
         (
             "expression",
             s::string(
-                "scripted: Python-style arithmetic over the variables and `frame` (+ - * / // % **, comparisons, and, or, not, a if c else b, sin, cos, min, max, clamp, lerp, radians, ...); angles in radians, as variables that read a rotation give them and as a rotation takes the value",
+                "scripted: Python-style arithmetic over the variables and `frame` (+ - * / // % **, comparisons, and, or, not, a if c else b, sin, cos, min, max, clamp, lerp, radians, degrees, ...). Angles are in radians here, though the scene stores and reads them in degrees: a variable that reads a rotation or an angle enters in radians, and a value that drives a rotation is radians (radians(45) is 45 degrees). flightArc(frame, start, end, height) and smoothPulse(frame, start, peak, end) are zero outside their frame ranges. Use start < end and place the pulse peak strictly inside. springPulse(frame, start, peak, period, damping) loads from start to peak and releases with a positive period in frames and damping from 0.2 to 1",
             ),
         ),
         (
             "variables",
             json!({ "type": "array", "items": { "type": "object", "additionalProperties": false, "properties": {
                 "name": s::string("The variable's name, as the expression uses it"),
-                "kind": s::choice("What the variable reads", &["singleProperty", "transform", "distance", "rotationDifference"]),
+                "kind": s::choice("What the variable reads", &["singleProperty", "transform", "distance", "axisDistance", "rotationDifference", "bendAngle"]),
                 "target": { "oneOf": [
                     { "type": "integer", "description": "singleProperty: the object's id (a material's id for a material's property)" },
                     { "type": "string", "description": "singleProperty: the object's (or material's) name" },
@@ -89,22 +89,22 @@ fn driver_fields() -> Vec<(&'static str, Value)> {
                         "object": s::object("The source object by id or name"),
                         "bone": s::string("A bone's name")
                     } }
-                ], "description": "singleProperty: the object (or, for a material's property, the material) by id or name; transform: {object, bone?}" },
+                ], "description": "singleProperty: the object (or, for a material's property, the material) by id or name; transform: {object, bone?}, bendAngle: {object, bone} naming a child bone" },
                 "property": s::string("singleProperty: the property read (location, rotation, scale, baseColor, ...)"),
                 "index": s::integer("singleProperty: the component, from 0"),
                 "path": s::string("singleProperty: the bone or the shape key whose property it reads"),
                 "channel": s::choice("transform: the channel read", &["location", "rotation", "scale"]),
-                "axis": s::integer("transform: 0 (x), 1 (y), 2 (z), or for scale 3, the average of the three"),
+                "axis": s::integer("axisDistance and transform: 0 (x), 1 (y), 2 (z), or for scale 3, the average of the three"),
                 "space": s::choice("transform: the space it is read in", &["world", "transform", "local"]),
-                "a": { "type": "object", "additionalProperties": false, "description": "distance and rotationDifference: the first object and, for an armature, a bone", "properties": {
+                "a": { "type": "object", "additionalProperties": false, "description": "distance, axisDistance and rotationDifference: the first object and, for an armature, a bone", "properties": {
                     "object": s::object("The first source object by id or name"),
                     "bone": s::string("A bone's name")
                 } },
-                "b": { "type": "object", "additionalProperties": false, "description": "distance and rotationDifference: the second object and, for an armature, a bone", "properties": {
+                "b": { "type": "object", "additionalProperties": false, "description": "distance, axisDistance and rotationDifference: the second object and, for an armature, a bone", "properties": {
                     "object": s::object("The second source object by id or name"),
                     "bone": s::string("A bone's name")
                 } }
-            } }, "description": "The variables, replacing any, as inspect reads them: { name, kind: singleProperty, target?, property, index, path? } | { name, kind: transform, target?: {object, bone?}, channel, axis, space } | { name, kind: distance or rotationDifference, a?: {object, bone?}, b?: {object, bone?} }" }),
+            } }, "description": "The variables, replacing any, as inspect reads them. One that reads a rotation or an angle (singleProperty of a rotation, transform with channel rotation, rotationDifference, bendAngle) gives radians, whatever `kind` combines them: { name, kind: singleProperty, target?, property, index, path? } | { name, kind: transform, target?: {object, bone?}, channel, axis, space } | { name, kind: bendAngle, target?: {object, bone} } (angle in radians between the solved bone and its parent, ignoring twist) | { name, kind: axisDistance, a?: {object, bone?}, b?: {object, bone?}, axis } (signed B minus A in metres on A’s object axes after constraints) | { name, kind: distance or rotationDifference, a?: {object, bone?}, b?: {object, bone?} }" }),
         ),
     ]
 }
@@ -129,6 +129,8 @@ static SPECS: &[Spec] = &[
         schema: || {
             let mut fields = driven_fields();
             fields.extend(driver_fields());
+            fields
+                .push(("additive", s::boolean("Add an expression to an existing scripted driver. Keep its variables and append new, distinct ones")));
             s::of(fields)
         },
     },
@@ -369,8 +371,14 @@ fn variable_from(doc: &SceneDocument, item: &Value) -> Result<Variable, String> 
     let members: &[&str] = match kind {
         "singleProperty" => &["name", "kind", "target", "property", "index", "path"],
         "transform" => &["name", "kind", "target", "channel", "axis", "space"],
+        "bendAngle" => &["name", "kind", "target"],
+        "axisDistance" => &["name", "kind", "a", "b", "axis"],
         "distance" | "rotationDifference" => &["name", "kind", "a", "b"],
-        other => return Err(bad(format!("a variable's `kind` got `{other}`: it is one of singleProperty, transform, distance, rotationDifference"))),
+        other => {
+            return Err(bad(format!(
+                "a variable's `kind` got `{other}`: it is one of singleProperty, transform, distance, axisDistance, rotationDifference, bendAngle"
+            )));
+        }
     };
     if let Some(other) = item.as_object().and_then(|fields| fields.keys().find(|member| !members.contains(&member.as_str()))) {
         return Err(bad(format!("a {kind} variable has no member `{other}`: its members are {}", members.join(", "))));
@@ -386,6 +394,23 @@ fn variable_from(doc: &SceneDocument, item: &Value) -> Result<Variable, String> 
             };
             let index = item.get("index").and_then(Value::as_u64).unwrap_or(0).min(3) as u8;
             Source::SingleProperty { target, property, index, path }
+        }
+        "axisDistance" => {
+            let axis = match item.get("axis") {
+                None => 0,
+                Some(value) => value.as_u64().filter(|axis| *axis <= 2).ok_or_else(|| bad("axisDistance needs axis 0 (X), 1 (Y) or 2 (Z)"))? as u8,
+            };
+            Source::AxisDistance { a: target_from(doc, item, "a")?, b: target_from(doc, item, "b")?, axis }
+        }
+        "bendAngle" => {
+            let target = target_from(doc, item, "target")?;
+            if let Some(target) = &target {
+                let child = target.bone.as_deref().and_then(|name| kition_scene_model::armature::armature_of(&doc.scene, target.object)?.bone(name));
+                if child.and_then(|bone| bone.parent.as_ref()).is_none() {
+                    return Err(bad("bendAngle needs a bone with a parent"));
+                }
+            }
+            Source::BendAngle { target }
         }
         "transform" => {
             let channel = match item.get("channel").and_then(Value::as_str).unwrap_or("location") {
@@ -510,7 +535,29 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
                         }
                     }
                 };
-                configure(doc, &mut driver, params)?;
+                if params::boolean(params, "additive")?.unwrap_or(false) {
+                    if command != "driver.set" || driver.kind != DriverKind::Scripted || params.get("kind").is_some() {
+                        return Err(bad("additive requires driver.set on a scripted driver without a change of kind"));
+                    }
+                    let extra = params::string(params, "expression")?.ok_or_else(|| bad("give the expression to add"))?;
+                    driver.expression = format!("({})+({extra})", driver.expression);
+                    if let Some(value) = params.get("variables") {
+                        for item in value.as_array().ok_or_else(|| bad("variables must be a list"))? {
+                            driver.variables.push(variable_from(doc, item)?);
+                        }
+                    }
+                    driver.check().map_err(|e| bad(e.to_string()))?;
+                    for name in kition_scene_model::expression::parse(extra).map_err(bad)?.names() {
+                        if !matches!(name.as_str(), "pi" | "e" | "True" | "False" | "frame")
+                            && !driver.variables.iter().any(|variable| variable.name == name)
+                        {
+                            return Err(bad(format!("unknown variable {name} in the added expression")));
+                        }
+                    }
+                } else {
+                    configure(doc, &mut driver, params)?;
+                }
+
                 match existing.and_then(|slot| doc.scene.animation.channels.get_mut(slot)) {
                     Some(channel) => channel.driver = Some(driver),
                     None => doc.scene.animation.channels.push(Channel {

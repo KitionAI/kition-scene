@@ -32,7 +32,7 @@ fn png_bytes() -> Vec<u8> {
 
 fn textured_cube() -> Scene {
     let mut scene = Scene::empty();
-    let cube = scene.add_object("Cube", ObjectData::Mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
+    let cube = scene.add_object("Cube", ObjectData::mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
     let material = scene.add_material("Painted");
     let hash = scene.add_image(Image::new("paint.png", png_bytes()).unwrap());
     scene.material_mut(material).unwrap().base_color_texture = Some(hash);
@@ -149,4 +149,23 @@ fn a_gltf_with_separate_files_reads_them_from_its_folder() {
     assert_eq!(relative_path("/etc/passwd"), None);
     assert_eq!(relative_path("https://example.com/a.png"), None);
     assert_eq!(relative_path("C:/a.png"), None);
+}
+
+#[test]
+fn emission_map_round_trips_with_its_radiance_and_without_a_base_image() {
+    let mut scene = textured_cube();
+    let painted = &mut scene.materials[0];
+    painted.emission_texture = painted.base_color_texture.take();
+    painted.emission = Vec3::new(0.5, 0.75, 1.);
+    painted.emission_strength = 3.;
+    for format in [Format::Glb, Format::Gltf] {
+        let bytes = export(&scene, format, None).unwrap();
+        let mut back = Scene::empty();
+        place(&mut back, import(&bytes, format).unwrap()).unwrap();
+        let material = &back.materials[0];
+        let hash = material.emission_texture.as_deref().expect("emission texture");
+        assert_eq!(back.image(hash).unwrap().bytes.as_slice(), png_bytes().as_slice());
+        assert!(material.base_color_texture.is_none());
+        assert_eq!(material.emission * material.emission_strength, Vec3::new(1.5, 2.25, 3.));
+    }
 }

@@ -210,3 +210,79 @@ fn particles_show_in_pictures_and_exports_and_select_their_emitter() {
     let png = doc.render_png(1).unwrap();
     assert!(png.len() > 100);
 }
+
+#[test]
+fn strand_material_round_trips_and_counts_as_in_use() {
+    let mut doc = plane();
+    let slot = run(&mut doc, "material.new", json!({"name":"Velvet","assign":false,"sheenColor":[0.2,0.1,0.0],"sheenRoughness":0.7}));
+    let added = run(&mut doc, "particle.add", json!({"kind":"hair","material":"Velvet","count":4,"lengthGroup":"Short"}));
+    assert_eq!(added["material"], slot["material"]);
+    let mut doc = reopen(&mut doc);
+    let particles = &doc.inspect().unwrap()["particles"][0];
+    assert_eq!(particles["material"], slot["material"]);
+    assert_eq!(particles["lengthGroup"], "Short");
+    let material = doc.scene().materials.iter().find(|m| m.name == "Velvet").unwrap();
+    assert_eq!(material.sheen_color.to_array(), [0.2, 0.1, 0.]);
+    assert_eq!(material.sheen_roughness, 0.7);
+    assert!(doc.execute("material.delete", json!({"material":"Velvet"})).is_err());
+    run(&mut doc, "material.delete", json!({"material":"Velvet","force":true}));
+    assert!(doc.inspect().unwrap()["particles"][0]["material"].is_null());
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(doc.inspect().unwrap()["particles"][0]["material"], slot["material"]);
+}
+
+#[test]
+fn hair_profile_and_camera_filter_round_trip_through_commands() {
+    let mut doc = plane();
+    run(
+        &mut doc,
+        "particle.add",
+        json!({
+            "kind":"hair", "count":4, "children":"interpolated", "childCount":3,
+            "showParents":false, "tipWidth":0.001, "closeTip":false,
+            "childLengthFactor":0.7, "childLengthThreshold":0.4, "strandShape":-0.2,
+            "clumpShape":0.35, "strandRoughness":0.01, "roughnessScale":0.5
+        }),
+    );
+    run(&mut doc, "render.set", json!({"filterScale":1.5}));
+    let mut again = reopen(&mut doc);
+    let state = again.inspect().unwrap();
+    assert_eq!(state["render"]["filterScale"], 1.5);
+    let system = &state["particles"][0];
+    assert_eq!(system["showParents"], false);
+    assert_eq!(system["closeTip"], false);
+    assert_eq!(system["roughnessScale"], 0.5);
+    assert!((system["tipWidth"].as_f64().unwrap() - 0.001).abs() < 1e-8);
+    run(&mut again, "select.objects", json!({"objects":"Plane"}));
+    assert_eq!(run(&mut again, "particle.stats", json!({}))["strands"], 12);
+    run(&mut again, "particle.set", json!({"showParents":true}));
+    assert_eq!(run(&mut again, "particle.stats", json!({}))["strands"], 16);
+    assert!(again.execute("render.set", json!({"filterScale":-1})).is_err());
+    assert_eq!(again.inspect().unwrap()["render"]["filterScale"], 1.5);
+    assert!(again.execute("particle.set", json!({"roughnessScale":0})).is_err());
+    assert_eq!(again.inspect().unwrap()["particles"][0]["roughnessScale"], 0.5);
+}
+
+#[test]
+fn posed_growth_round_trips_and_can_be_switched_off() {
+    let mut doc = plane();
+    run(&mut doc, "particle.add", json!({"kind":"hair","count":4,"useModifierStack":true}));
+    let mut doc = reopen(&mut doc);
+    assert_eq!(doc.inspect().unwrap()["particles"][0]["useModifierStack"], true);
+    run(&mut doc, "select.objects", json!({"objects":"Plane"}));
+    run(&mut doc, "particle.set", json!({"useModifierStack":false}));
+    assert_eq!(reopen(&mut doc).inspect().unwrap()["particles"][0]["useModifierStack"], false);
+}
+
+#[test]
+fn hair_root_uv_round_trips_on_the_system() {
+    let mut doc = plane();
+    run(&mut doc, "particle.add", json!({"kind":"hair","count":3}));
+    assert_eq!(doc.inspect().unwrap()["particles"][0]["useEmitterUv"], false);
+    run(&mut doc, "particle.set", json!({"useEmitterUv":true}));
+    let mut opened = reopen(&mut doc);
+    assert_eq!(opened.inspect().unwrap()["particles"][0]["useEmitterUv"], true);
+    run(&mut opened, "select.objects", json!({"objects":"Plane"}));
+    run(&mut opened, "particle.set", json!({"useEmitterUv":false}));
+    assert_eq!(reopen(&mut opened).inspect().unwrap()["particles"][0]["useEmitterUv"], false);
+}

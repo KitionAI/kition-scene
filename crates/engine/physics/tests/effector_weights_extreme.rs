@@ -8,7 +8,7 @@ fn an_unstable_weighted_cloth_bake_returns_an_error_instead_of_nonfinite_vertice
     let mut scene = Scene::empty();
     scene.physics.frame_end = 12;
     scene.physics.gravity = Vec3::ZERO;
-    let cloth = scene.add_object("Cloth", ObjectData::Mesh(Primitive::Plane { size: 1.0 }.build().unwrap()));
+    let cloth = scene.add_object("Cloth", ObjectData::mesh(Primitive::Plane { size: 1.0 }.build().unwrap()));
     scene.object_mut(cloth).unwrap().physics = Some(ObjectPhysics {
         cloth: Some(Cloth { effector_weights: EffectorWeights { all: 200.0, vortex: 200.0, ..Default::default() }, ..Default::default() }),
         ..Default::default()

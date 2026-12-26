@@ -1,0 +1,21 @@
+format: 1
+id: scene.physics.agent/guarded
+feature: scene.physics.agent
+intent: >-
+  A vertex group assignment names vertices by index and a cloth bake shapes the mesh it starts from: when a
+  colleague has subdivided that mesh since the agent read it, both are refused as changed; when the object was
+  only renamed, or another one moved, both apply.
+layer: gate
+dimension: robustness
+source:
+  kind: synthetic
+  from: bindings/headless/tests/premises.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene, test: premises, filter: vertex_groups_hold_the_mesh }
+  - cargo-test: { package: kition-scene, test: premises, filter: a_cloth_bake_holds_the_mesh_it_shapes }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 120

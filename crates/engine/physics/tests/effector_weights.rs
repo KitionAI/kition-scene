@@ -25,7 +25,7 @@ fn simulated(case: &Value) -> Vec<Vec3> {
         faces: vec![vec![0, 1, 2, 3]],
         ..Default::default()
     };
-    let id = scene.add_object("Probe", ObjectData::Mesh(mesh));
+    let id = scene.add_object("Probe", ObjectData::mesh(mesh));
     let weights: EffectorWeights = serde_json::from_value(case["weights"].clone()).unwrap();
     let physics = if case["system"] == "cloth" {
         ObjectPhysics { cloth: Some(Cloth { air_damping: 0.0, effector_weights: weights, ..Default::default() }), ..Default::default() }

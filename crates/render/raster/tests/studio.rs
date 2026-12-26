@@ -11,7 +11,7 @@ fn plate(size: f32) -> Scene {
     finish.base_color = [0.85, 0.85, 0.85, 1.0];
     finish.metallic = 1.0;
     finish.roughness = 0.03;
-    let plane = scene.add_object("Plate", ObjectData::Mesh(Primitive::Plane { size }.build().unwrap()));
+    let plane = scene.add_object("Plate", ObjectData::mesh(Primitive::Plane { size }.build().unwrap()));
     let surface = scene.object_mut(plane).unwrap();
     surface.rotation.y = 90.0;
     surface.material = Some(metal);
@@ -97,7 +97,7 @@ fn cached_shadows_follow_lights_and_casters() {
     let mut scene = Scene::starter();
     scene.render.width = 96;
     scene.render.height = 54;
-    let floor = scene.add_object("Floor", ObjectData::Mesh(Primitive::Plane { size: 12.0 }.build().unwrap()));
+    let floor = scene.add_object("Floor", ObjectData::mesh(Primitive::Plane { size: 12.0 }.build().unwrap()));
     scene.object_mut(floor).unwrap().location.z = -1.1;
     let lamp = scene.object_named("Light").unwrap().id;
     let cube = scene.object_named("Cube").unwrap().id;

@@ -265,9 +265,9 @@ async function pressObject(recordId, name) {
 /** Gives the keyboard to the editor, as a click on its empty top bar would. */
 const focusEditor = () => kit.locator('.kui-app').first().focus()
 async function openScene(role) {
-  // `replica=1`: the development host keeps each document's replica, as a real host does; a
+  // `kdm-state=1`: the development host keeps each document's KDM state, as a real host does; a
   // commenter's comments live there alone (a read-only document's file is never written).
-  const query = new URLSearchParams({ locale: 'en-US', replica: '1', ...(role ? { role } : {}) })
+  const query = new URLSearchParams({ locale: 'en-US', 'kdm-state': '1', ...(role ? { role } : {}) })
   if (page.url().startsWith(origin)) {
     await page.evaluate(async (search) => {
       history.replaceState(null, '', `${location.pathname}?${search}`)

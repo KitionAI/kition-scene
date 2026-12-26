@@ -8,7 +8,7 @@ use kition_scene_model::modifiers_reshape::{DeformMode, DisplaceDirection, Textu
 use kition_scene_model::{Mesh, Modifier, Object, ObjectData, Primitive, Scene};
 
 fn apply(mesh: Mesh, kind: ModifierKind) -> Mesh {
-    let object = Object::new(1, "Test", ObjectData::Mesh(mesh.clone()));
+    let object = Object::new(1, "Test", ObjectData::mesh(mesh.clone()));
     Modifier::new(kind).apply(&mesh, &object, &Scene::empty())
 }
 

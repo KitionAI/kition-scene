@@ -1,4 +1,4 @@
-//! Images are attachments (the kit asset standard): the replica names an image
+//! Images are attachments (the kit asset standard): the KDM state names an image
 //! `kition-asset:<sha256>` with its MIME type and never holds its bytes, so no change and no blob
 //! bundle carries them; the session keeps the bytes, the editor hands it those it lacks from the
 //! host's asset store (`wantedAssets`, `addAsset`). The `.kscene` file holds no bytes either; a
@@ -41,7 +41,7 @@ fn an_image_is_a_reference_and_its_bytes_travel_through_the_asset_store() {
     let mut doc = SceneDocument::create("Asset.kscene", 320, 240).unwrap();
     doc.execute("material.setTexture", json!({ "material": "Material", "base64": base64(&png), "name": "Red" })).unwrap();
 
-    // The replica names the image and holds no bytes; neither do its changes' blob bundles.
+    // The KDM state names the image and holds no bytes; neither do its changes' blob bundles.
     let assets: Value = doc.asset_list();
     // The starter cube's mesh (one part) comes first: geometry is an attachment too (E3).
     let listed = assets.as_array().unwrap();
@@ -51,13 +51,13 @@ fn an_image_is_a_reference_and_its_bytes_travel_through_the_asset_store() {
     assert_eq!(doc.asset_bytes(&reference), png, "the session keeps the bytes");
     assert!(doc.wanted_assets().is_empty());
     let snapshot = __snapshot(&doc).unwrap();
-    assert!(!snapshot.windows(png.len()).any(|window| window == png.as_slice()), "the replica holds no image bytes");
+    assert!(!snapshot.windows(png.len()).any(|window| window == png.as_slice()), "the KDM state holds no image bytes");
     let bundle = doc.blobs_bundle();
     assert!(!bundle.windows(png.len()).any(|window| window == png.as_slice()), "a blob bundle carries no image bytes");
 
-    // A collaborator who opens the replica without the file lacks the bytes until the host's
+    // A collaborator who opens the KDM state without the file lacks the bytes until the host's
     // store hands them over; that is not an edit.
-    let mut peer = SceneDocument::open_with_replica("Asset.kscene", &[], &snapshot, &bundle).unwrap();
+    let mut peer = SceneDocument::open_with_kdm_state("Asset.kscene", &[], &snapshot, &bundle).unwrap();
     // The starter cube's mesh is an attachment too: the store hands it over first.
     let cube: Vec<String> = doc
         .asset_list()

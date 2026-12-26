@@ -1,0 +1,17 @@
+format: 1
+id: scene.modifier.corrective-smooth/settings
+feature: scene.modifier.corrective-smooth
+intent: >-
+  Set corrective smoothing and a group, undo and redo the edit, save, reopen, inspect, clear the mask and refuse unsafe factors.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/commands_model.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: commands_model, filter: corrective_smooth_settings }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-text-missing-glyphs
+feature: scene.text.fonts
+intent: >-
+  A text object with characters no font has (an emoji, a script the kit has no face for) is reported by
+  scene_check as scene.missingGlyphs, each character once with its code point; they were drawn as ? and
+  nothing said so.
+layer: gate
+dimension: ai
+source:
+  kind: issue
+  from: a text object outside Latin
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene, test: text_fonts, filter: a_character_no_font_has_is_told }
+  - cargo-test: { package: kition-scene-model, filter: "text::tests::a_character_no_face_has_is_told" }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 60

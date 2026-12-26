@@ -39,7 +39,11 @@ fn motor_commands_are_described_typed_and_mutating() {
         assert!(command.mutates);
         assert!(!command.description.is_empty());
         let schema = command.schema.unwrap();
-        let params = json!({"kind":"motor", "linearMotor":true,"angularMotor":false,"linearTargetVelocity":-2,"angularTargetVelocity":171.88734,"linearMaxImpulse":4,"angularMaxImpulse":5});
+        let mut params = json!({"kind":"motor", "linearMotor":true,"angularMotor":false,"linearTargetVelocity":-2,"angularTargetVelocity":171.88734,"linearMaxImpulse":4,"angularMaxImpulse":5});
+        // An agent has this one, and names what it changes.
+        if id == "physics.constraint.add" {
+            params["ids"] = json!([format!("object:{}", doc.scene().object_named("Motor").unwrap().id)]);
+        }
         kition_kit::schema::check_params(&schema, params.as_object().unwrap()).unwrap();
         for key in ["linearMotor", "angularMotor", "linearTargetVelocity", "angularTargetVelocity", "linearMaxImpulse", "angularMaxImpulse"] {
             assert!(schema[key].is_object(), "{key}");

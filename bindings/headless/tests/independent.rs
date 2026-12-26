@@ -126,6 +126,25 @@ async fn the_scene_camera_a_light_rig_is_aimed_from_is_held() {
     answer.unwrap_or_else(|error| panic!("an unrelated rename refused the light rig: {error}"));
 }
 
+/// `light.studio` answers each light by its typed id, which the next command takes as it is (it
+/// answered `{"object": 2525855744}`, a number no command of the agent's takes).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_light_rig_answers_typed_ids_the_next_command_takes() {
+    let f = Fixture::from_bytes(&scene_with(&[]), CallOptions::default());
+    let studio = json!({ "steps": [step("light.studio", json!({ "target": [0, 0, 0] }))] });
+    let ran = f.call("run", studio).await.unwrap_or_else(|error| panic!("{error}"));
+    let lights = ran["completed"][0]["result"]["lights"].as_array().unwrap_or_else(|| panic!("the lights: {ran}")).clone();
+    assert_eq!(lights.len(), 3, "{ran}");
+    for light in &lights {
+        assert!(light["id"].as_str().is_some_and(|id| id.starts_with("object:")), "{light}");
+        assert!(light.get("object").is_none(), "one name for the id: {light}");
+    }
+    let ids: Vec<&Value> = lights.iter().map(|light| &light["id"]).collect();
+    let moved = json!({ "steps": [step("object.transform", json!({ "ids": ids, "location": [1, 2, 3] }))] });
+    f.call("run", moved).await.unwrap_or_else(|error| panic!("the ids as answered: {error}"));
+    f.shutdown().await;
+}
+
 /// The knife by screen points (through the person's view, which `view.resize` sizes) is the
 /// editor's: an agent's run of it is refused at its first step, naming why, and the file is
 /// unchanged. (Premise: wasm `declarations_independent` row mesh.knife.)
@@ -151,21 +170,20 @@ async fn an_agents_knife_through_the_view_is_refused() {
     assert_eq!(object["mesh"]["faces"], json!(6), "nothing cut: {object}");
 }
 
-/// Physics is not part of an agent's set this round: an agent's rigid body is refused, saying so,
-/// after a colleague's rename, move or rigid body alike, and nothing is written. (Premise: wasm
-/// `declarations_independent` rows physics.*; effect: wasm `physics.rs`.)
+/// Held more than read: a rigid body's settings rest on the object's `physics` alone, not on its
+/// name or where it is; a colleague's rename or move of it refused the write for nothing.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_agents_rigid_body_is_refused_as_not_in_this_round() {
+async fn a_physics_setting_is_not_refused_for_a_rename_or_a_move() {
     let bytes = scene_with(&[]);
     let c0 = id_of(&bytes, "C0");
-    let body = step("physics.rigidBody.add", json!({ "objects": [c0], "mass": 2 }));
+    let body = step("physics.rigidBody.add", json!({ "ids": [typed(c0)], "mass": 2 }));
     let (answer, object) = after(&bytes, &[("object.rename", json!({ "object": c0, "name": "Theirs" }))], body.clone(), "C0").await;
-    assert_names_the_kept_way(&answer.unwrap_err(), "(physics)");
+    answer.unwrap_or_else(|error| panic!("a rename refused the rigid body: {error}"));
     assert_eq!(object["name"], "Theirs");
     let (answer, _) = after(&bytes, &[("object.translate", json!({ "objects": [c0], "offset": [0, 0, 1] }))], body.clone(), "C0").await;
-    assert_names_the_kept_way(&answer.unwrap_err(), "(physics)");
+    answer.unwrap_or_else(|error| panic!("a move refused the rigid body: {error}"));
     let (answer, _) = after(&bytes, &[("physics.rigidBody.add", json!({ "objects": [c0], "mass": 5 }))], body, "C0").await;
-    assert_names_the_kept_way(&answer.unwrap_err(), "(physics)");
+    refused_for(&answer, c0, "changed");
 }
 
 /// An `elements` edit works on the positions of the vertices it names, but
@@ -411,7 +429,7 @@ async fn an_undo_holds_the_objects_its_step_wrote() {
 /// kition-sdk reads the file again when another program changed it (kition-headless
 /// `reload` replaces the open document): the agent's undo history is gone, the undo has nothing
 /// to take back and the rename stays. Missing: a reload that keeps the document's undo history
-/// (the file's changes merged into the open replica), or the history kept with the file.
+/// (the file's changes merged into the open KDM state), or the history kept with the file.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "waiting for kition-sdk: a document read again after another program's change keeps its undo history"]
 async fn waiting_for_sdk_an_undo_after_a_colleagues_change_takes_back_the_agents_step() {

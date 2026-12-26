@@ -169,9 +169,8 @@ export function DisplaceImageFields({ object, info, modifier, index }: Props) {
   )
 }
 
-/** An Armature modifier: dual quaternions, what binds vertices to bones (their groups, the bones'
- * envelopes), its own vertex group, and Multi Modifier. */
-function ArmatureFields({ object, modifier, index }: Props) {
+/** Blend a modifier by a vertex group's weights. */
+export function ModifierGroup({ object, modifier, index }: Omit<Props, 'info'>) {
   const { t } = useKitEditor()
   const readOnly = useReadOnly()
   const run = useRun()
@@ -179,14 +178,6 @@ function ArmatureFields({ object, modifier, index }: Props) {
   const group = typeof modifier.vertexGroup === 'string' ? modifier.vertexGroup : ''
   return (
     <>
-      <Row label={t('armatureBind')}>
-        <div className="scene-checks-column">
-          <Checkbox label={t('preserveVolume')} checked={modifier.preserveVolume === true} disabled={readOnly} onChange={(preserveVolume) => set({ preserveVolume })} />
-          <Checkbox label={t('bindVertexGroups')} checked={modifier.vertexGroups !== false} disabled={readOnly} onChange={(vertexGroups) => set({ vertexGroups })} />
-          <Checkbox label={t('bindEnvelopes')} checked={modifier.envelopes === true} disabled={readOnly} onChange={(envelopes) => set({ envelopes })} testId={`scene-modifier-${index}-envelopes`} />
-          <Checkbox label={t('multiModifier')} checked={modifier.multiModifier === true} disabled={readOnly} onChange={(multiModifier) => set({ multiModifier })} />
-        </div>
-      </Row>
       <Row label={t('paintGroup')}>
         <Choice
           label={t('paintGroup')}
@@ -203,6 +194,28 @@ function ArmatureFields({ object, modifier, index }: Props) {
           <Checkbox label={t('invert')} checked={modifier.invertVertexGroup === true} disabled={readOnly} onChange={(invertVertexGroup) => set({ invertVertexGroup })} />
         </Row>
       ) : null}
+    </>
+  )
+}
+
+/** An Armature modifier: dual quaternions, what binds vertices to bones (their groups, the bones'
+ * envelopes), its own vertex group, and Multi Modifier. */
+function ArmatureFields({ object, modifier, index }: Props) {
+  const { t } = useKitEditor()
+  const readOnly = useReadOnly()
+  const run = useRun()
+  const set = (values: Record<string, unknown>) => run('modifier.set', { object: object.id, index, ...values })
+  return (
+    <>
+      <Row label={t('armatureBind')}>
+        <div className="scene-checks-column">
+          <Checkbox label={t('preserveVolume')} checked={modifier.preserveVolume === true} disabled={readOnly} onChange={(preserveVolume) => set({ preserveVolume })} />
+          <Checkbox label={t('bindVertexGroups')} checked={modifier.vertexGroups !== false} disabled={readOnly} onChange={(vertexGroups) => set({ vertexGroups })} />
+          <Checkbox label={t('bindEnvelopes')} checked={modifier.envelopes === true} disabled={readOnly} onChange={(envelopes) => set({ envelopes })} testId={`scene-modifier-${index}-envelopes`} />
+          <Checkbox label={t('multiModifier')} checked={modifier.multiModifier === true} disabled={readOnly} onChange={(multiModifier) => set({ multiModifier })} />
+        </div>
+      </Row>
+      <ModifierGroup object={object} modifier={modifier} index={index} />
     </>
   )
 }

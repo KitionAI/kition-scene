@@ -263,12 +263,11 @@ async fn references_points_do_not_name_objects_but_scalar_references_do() {
     }
 }
 
-/// Node groups are not part of an agent's set this round, and a modifier is named by its own id:
-/// an agent's node writes are refused, saying so, its modifier writes by `object` and `index`
-/// are refused, naming `id`, and the file is unchanged. (The values' premises: wasm
-/// `declarations_independent` rows node.*, modifier.*.)
+/// An object a node's or a modifier's value names is stored by id: it has to exist
+/// (declarations_independent), so a write after a colleague deleted it is refused, naming it. A
+/// number is no object, whatever object has that id.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_agents_node_values_and_modifier_writes_by_object_are_refused() {
+async fn references_typed_node_values_hold_ids_without_treating_numbers_as_ids() {
     use kition_kit::KitDocument;
     for command in ["node.setValue", "node.addNode", "node.addInput", "modifier.set", "modifier.add"] {
         let mut doc = scene_doc(2);
@@ -280,31 +279,89 @@ async fn an_agents_node_values_and_modifier_writes_by_object_are_refused() {
         // (kition-sdk call-context.md, "Session Continuity On Reread"), and C1 would be selected.
         doc.execute("edit.deselectAll", json!({})).unwrap();
         let f = Fixture::from_bytes(&doc.save_package().unwrap(), Default::default());
-        let (_, basis) = f.inspect().await;
-        // An object a value names is stored by id: it has to exist (declarations_independent).
+        let (details, basis) = f.inspect().await;
+        let (c0, c1) = (typed(ids["C0"]), typed(ids["C1"]));
+        let modifier = entry(&details["objects"], &c0)["modifiers"][0]["id"].clone();
+        let (group, node) = (format!("nodeGroup:{group}"), format!("node:{node}"));
         f.colleague(&[("edit.delete", json!({"objects":[ids["C1"]]}))]);
         let params = match command {
-            "node.setValue" => json!({"group":group,"node":node,"id":"Object","value":ids["C1"]}),
-            "node.addNode" => json!({"group":group,"kind":"objectInfo","values":{"Object":ids["C1"]}}),
-            "node.addInput" => json!({"group":group,"name":"Other","kind":"object","default":ids["C1"]}),
-            "modifier.set" => json!({"object":ids["C0"],"index":0,"inputs":{"Source":ids["C1"]}}),
-            _ => json!({"object":ids["C0"],"kind":"geometryNodes","group":group,"inputs":{"Source":ids["C1"]}}),
+            "node.setValue" => json!({"id":node,"socket":"Object","value":c1}),
+            "node.addNode" => json!({"id":group,"kind":"objectInfo","values":{"Object":c1}}),
+            "node.addInput" => json!({"id":group,"name":"Other","kind":"object","default":c1}),
+            "modifier.set" => json!({"id":modifier,"inputs":{"Source":c1}}),
+            _ => json!({"id":c0,"kind":"geometryNodes","group":group,"inputs":{"Source":c1}}),
         };
         let before = std::fs::read(f.file()).unwrap();
         let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":command,"params":params}]})).await;
-        assert_names_the_kept_way(&refused, if command.starts_with("node.") { "(node groups)" } else { "`id`" });
+        assert_conflict(&refused, &c1, "deleted");
         assert_eq!(std::fs::read(f.file()).unwrap(), before);
-        // A float socket is a node write too.
-        let refused = f
-            .refused(
-                "run",
-                json!({"basis":basis,"steps":[{"command":"node.addInput","params":{
-                    "group":group,"name":"Number","kind":"float","default":ids["C1"]
-                }}]}),
-            )
-            .await;
-        assert_names_the_kept_way(&refused, "(node groups)");
+        // A float socket with exactly the same number has no object premise.
+        f.ok(
+            "run",
+            json!({"basis":basis,"steps":[{"command":"node.addInput","params":{
+                "id":group,"name":"Number","kind":"float","default":ids["C1"]
+            }}]}),
+        )
+        .await;
+        f.shutdown().await;
+    }
+}
+
+/// A modifier is named by its own id: an agent's modifier writes by `object` and `index` are
+/// refused, naming `id`, and the file is unchanged.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agents_modifier_writes_by_object_are_refused() {
+    use kition_kit::KitDocument;
+    let mut doc = scene_doc(2);
+    let ids = ids_by_name(&doc.inspect().unwrap());
+    let group = doc.execute("node.newGroup", json!({"name":"G","object":ids["C0"]})).unwrap()["group"].clone();
+    doc.execute("node.addInput", json!({"group":group,"name":"Source","kind":"object"})).unwrap();
+    let f = Fixture::from_bytes(&doc.save_package().unwrap(), Default::default());
+    let (_, basis) = f.inspect().await;
+    let before = std::fs::read(f.file()).unwrap();
+    for (command, params) in [
+        ("modifier.set", json!({"object":ids["C0"],"index":0,"inputs":{"Source":ids["C1"]}})),
+        ("modifier.add", json!({"object":ids["C0"],"kind":"geometryNodes","group":group,"inputs":{"Source":ids["C1"]}})),
+    ] {
+        let refused = f.refused("run", json!({"basis":basis,"steps":[{"command":command,"params":params}]})).await;
+        assert_names_the_kept_way(&refused, "`id`");
         assert_eq!(std::fs::read(f.file()).unwrap(), before);
+    }
+    f.shutdown().await;
+}
+
+/// A node write holds its node and the group's interface it reads: a colleague's change of the
+/// same node refuses it, naming the node, and a change elsewhere lets it through.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agents_node_write_holds_the_node_and_no_other_object() {
+    use kition_kit::KitDocument;
+    for same in [true, false] {
+        let mut doc = scene_doc(2);
+        let ids = ids_by_name(&doc.inspect().unwrap());
+        let made = doc.execute("node.newGroup", json!({"tree":"shader","world":true})).unwrap();
+        doc.execute("edit.deselectAll", json!({})).unwrap();
+        let f = Fixture::from_bytes(&doc.save_package().unwrap(), Default::default());
+        let (details, basis) = f.inspect().await;
+        let air = format!("node:{}", made["node"]);
+        assert_eq!(details["world"]["volume"], json!(format!("nodeGroup:{}", made["group"])));
+        f.colleague(&if same {
+            [("node.setValue", json!({"group":made["group"],"node":made["node"],"id":"Density","value":0.01}))]
+        } else {
+            [("object.transform", json!({"objects":[ids["C1"]],"location":[0,0,5]}))]
+        });
+        let before = std::fs::read(f.file()).unwrap();
+        let write = json!({"basis":basis,"steps":[{"command":"node.setValue","params":{"id":air,"socket":"Density","value":0.002}}]});
+        if same {
+            let refused = f.refused("run", write).await;
+            assert_conflict(&refused, &air, "changed");
+            assert_eq!(std::fs::read(f.file()).unwrap(), before);
+        } else {
+            f.ok("run", write).await;
+            let (details, _) = f.inspect().await;
+            let group = entry(&details["nodeGroups"], details["world"]["volume"].as_str().unwrap()).clone();
+            assert_eq!(entry(&group["nodes"], &air)["values"]["Density"], 0.002, "{group}");
+            assert_eq!(entry(&details["objects"], &typed(ids["C1"]))["location"], json!([0.0, 0.0, 5.0]));
+        }
         f.shutdown().await;
     }
 }

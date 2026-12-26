@@ -1,5 +1,5 @@
 //! `file.identity` and `file.fork` (Kit Process Protocol section 5.6, KitModel M7a)
-//! through the real `kition-scene` process: a `.kscene` embeds its replica as the document's
+//! through the real `kition-scene` process: a `.kscene` embeds its KDM state as the document's
 //! content (`content.json`, the state with no history, `docs/architecture.md` section 7.5), so a
 //! byte copy of a file is the same document. A host reads the identity a file carries without parsing the scene, and forks a file
 //! into a new document: a new docId, the same objects, ids and values, no history, no asset bytes
@@ -84,7 +84,7 @@ async fn a_scene_tells_its_identity_and_forks_into_a_new_document_without_histor
     // The identity the file carries, read without opening it, and the same for a byte copy.
     let source_id = kit.identity("Plan.kscene", LIMIT).await.unwrap().doc_id.expect("a scene file has an identity");
     let source_bytes = std::fs::read(dir.join("Plan.kscene")).unwrap();
-    assert_eq!(SceneDocument::open("Plan.kscene", &source_bytes).unwrap().doc_id(), source_id, "the replica's own id");
+    assert_eq!(SceneDocument::open("Plan.kscene", &source_bytes).unwrap().doc_id(), source_id, "the KDM state's own id");
     std::fs::copy(dir.join("Plan.kscene"), dir.join("Copy.kscene")).unwrap();
     assert_eq!(kit.identity("Copy.kscene", LIMIT).await.unwrap().doc_id.as_deref(), Some(source_id.as_str()), "a byte copy is the same document");
 
@@ -99,7 +99,7 @@ async fn a_scene_tells_its_identity_and_forks_into_a_new_document_without_histor
     assert_eq!(std::fs::read(dir.join("Plan.kscene")).unwrap(), source_bytes, "the source's bytes are unchanged");
     assert_eq!(objects(&kit, "Fork.kscene").await, objects(&kit, "Plan.kscene").await, "the same objects, ids and values");
 
-    // The fork's replica travels as a whole (an agent's draft of it: `model.export`, then
+    // The fork's KDM state travels as a whole (an agent's draft of it: `model.export`, then
     // `model.open`), though it starts at the fork and has no earlier changes.
     let state = kit.open("Fork.kscene", true, LIMIT).await.unwrap();
     let exported = kit.request("model.export", json!({ "documentId": state["documentId"] }), LIMIT).await.unwrap();
@@ -153,19 +153,19 @@ async fn a_scene_tells_its_identity_and_forks_into_a_new_document_without_histor
 async fn an_unsaved_scene_has_no_identity_and_bytes_that_are_no_scene_are_refused() {
     let dir = workspace("plain");
     let kit = launch(&dir).await;
-    // An empty `.kscene` (a file made for the kit before it saved one) holds no replica.
+    // An empty `.kscene` (a file made for the kit before it saved one) holds no KDM state.
     std::fs::write(dir.join("New.kscene"), b"").unwrap();
     assert_eq!(kit.identity("New.kscene", LIMIT).await.unwrap().doc_id, None);
     let fork = kit.fork("New.kscene", "NewCopy.kscene", LIMIT).await.unwrap();
     assert_eq!(fork.doc_id, None);
-    assert_eq!(std::fs::read(dir.join("NewCopy.kscene")).unwrap(), b"", "a file without a replica forks unchanged");
+    assert_eq!(std::fs::read(dir.join("NewCopy.kscene")).unwrap(), b"", "a file without a KDM state forks unchanged");
 
-    // Bytes that are not a scene, and a scene whose replica is damaged, are refused, never
+    // Bytes that are not a scene, and a scene whose KDM state is damaged, are refused, never
     // answered with no identity.
     std::fs::write(dir.join("Text.kscene"), b"words a person wrote elsewhere").unwrap();
     let damaged = kition_scene_kscene::Container {
         meta: kition_scene_kscene::Meta { kdm: 1, schema_version: 1, doc_id: "damaged".into(), ..Default::default() },
-        content: b"not a replica".to_vec(),
+        content: b"not a KDM state".to_vec(),
         extra: Vec::new(),
     };
     std::fs::write(dir.join("Damaged.kscene"), kition_scene_kscene::write(&damaged).unwrap()).unwrap();

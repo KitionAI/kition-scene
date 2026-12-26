@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-normal-variance
+feature: scene.render.finite-lights
+intent: >-
+  Opposite slopes within a single pixel spread the reflected light even when their mean normal points straight up.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/finite_lights.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: finite_lights, filter: normal_variance }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

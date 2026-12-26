@@ -1,19 +1,77 @@
-//! The solver of the IK constraint: selectively damped least squares on a bone chain (see
+//! IK on straight limbs and selectively damped least squares on general bone chains (see
 //! [`solve_chain`]).
 
 use glam::{Mat3, Mat4, Quat, Vec3};
+
+/// A straight two-link limb has no bend plane. At axial compression the error
+/// is also perpendicular to every available rotation derivative. Intersect the
+/// two reach spheres in the plane of the pole, choosing the pole side throughout
+/// a crossing. Without a pole, keep the iterative solver's off-axis bend.
+fn straight_pair(worlds: &[Mat4], tip_length: f32, goal: Vec3, pole: Option<Vec3>, angle: f32) -> Option<[Mat4; 2]> {
+    let [first, second] = worlds else { return None };
+    let root = first.w_axis.truncate();
+    let upper = second.w_axis.truncate() - root;
+    let lower = second.y_axis.truncate() * tip_length;
+    let start = upper.try_normalize()?;
+    const TOLERANCE: f32 = 1e-5;
+    if start.distance(lower.try_normalize()?) > TOLERANCE || start.distance(first.y_axis.truncate().try_normalize()?) > TOLERANCE {
+        return None;
+    }
+    let towards = goal - root;
+    let axis = towards.try_normalize().unwrap_or(start);
+    if pole.is_none() && start.cross(axis).length() > TOLERANCE {
+        return None;
+    }
+    let perpendicular = |v: Vec3, normal: Vec3| {
+        let unit = v.try_normalize()?;
+        let projected = normal.cross(unit).cross(normal);
+        (projected.length() > TOLERANCE).then(|| projected.normalize())
+    };
+    let side = perpendicular(first.x_axis.truncate(), start)?;
+    let normal = side.cross(start);
+    let bend = match pole.and_then(|p| perpendicular(p - root, axis)) {
+        Some(direction) => Quat::from_axis_angle(axis, angle) * direction,
+        None => perpendicular(side, axis).or_else(|| perpendicular(normal, axis))?,
+    };
+    // Work in double precision near full extension and complete folding.
+    let a = upper.as_dvec3().length();
+    let b = lower.as_dvec3().length();
+    let distance = towards.as_dvec3().length().clamp((a - b).abs(), a + b);
+    let along = if distance == 0.0 { 0.0 } else { 0.5 * (distance + (a - b) * (a + b) / distance) };
+    let height = ((a - along) * (a + along)).max(0.0).sqrt();
+    let offset = axis.as_dvec3() * along + bend.as_dvec3() * height;
+    let upper_y = offset.as_vec3().try_normalize()?;
+    let lower_y = (axis.as_dvec3() * distance - offset).as_vec3().try_normalize()?;
+    // Rotate both original bases, preserving scale and the lower bone's roll.
+    let inverse = Mat3::from_cols(side, start, normal).transpose();
+    let hinge = bend.cross(axis).try_normalize()?;
+    let turn = |matrix: Mat4, y: Vec3, head: Vec3| {
+        let rotation = Mat3::from_cols(y.cross(hinge), y, hinge) * inverse;
+        let mut out = Mat4::from_mat3(rotation) * matrix;
+        out.w_axis = head.extend(1.0);
+        out
+    };
+    let pair = [turn(*first, upper_y, root), turn(*second, lower_y, root + offset.as_vec3())];
+    pair.iter().all(|m| m.is_finite()).then_some(pair)
+}
 
 /// Bends a chain (world matrices, root first, each bone's head at its origin and its Y axis
 /// along it) so the tip's tail (`tip_length` along the last bone's Y) reaches `goal`, starting
 /// from the current pose; then turns it about the root→goal line for a pole. Returns the new
 /// world matrices.
 ///
-/// The solver is selectively damped least squares (Buss and Kim, 2005) on three rotations per
+/// A straight pair under axial load or with a pole uses a geometric solve.
+/// The general solver is selectively damped least squares (Buss and Kim, 2005) on three rotations per
 /// bone about the bone's own axes, with the goal error clamped to a fifth of the chain's length
 /// per step and a one-radian step limit: from the same starting pose it lands on the
 /// reference poses of `tests/constraints_reference.rs` (the bend side, and for longer chains how
 /// the bend is shared), and an unreachable goal straightens the chain towards it.
 pub fn solve_chain(worlds: &[Mat4], tip_length: f32, goal: Vec3, pole: Option<Vec3>, pole_angle: f32, iterations: u32) -> Vec<Mat4> {
+    if iterations > 0
+        && let Some(pair) = straight_pair(worlds, tip_length, goal, pole, pole_angle)
+    {
+        return pair.to_vec();
+    }
     let count = worlds.len();
     let mut rotations: Vec<Quat> = Vec::with_capacity(count);
     let mut scales: Vec<Vec3> = Vec::with_capacity(count);

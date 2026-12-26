@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-ik-straight-pole
+feature: scene.rigging.armature
+intent: >-
+  A straight two-bone limb bends towards its pole through an axial compression and re-extension. Reach is clamped without stretching.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/ik_contact.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: ik_contact, filter: straight_limb_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"
+timeout_s: 300

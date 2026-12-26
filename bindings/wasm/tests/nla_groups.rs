@@ -113,7 +113,7 @@ fn invalid_group_edits_leave_the_document_unchanged() {
 
 #[test]
 fn transition_and_group_commands_count_nested_descendants() {
-    use kition_kit::kdm::{ActorId, DocId, Origin, Replica};
+    use kition_kit::kdm::{ActorId, DocId, KdmState, Origin};
     use kition_scene_model::animation::Action;
     use kition_scene_model::nla::{NlaStrip, NlaTrack};
     use kition_scene_model::{ObjectData, Scene};
@@ -125,8 +125,8 @@ fn transition_and_group_commands_count_nested_descendants() {
     scene.object_mut(object).unwrap().nla.tracks.push(NlaTrack { name: "Track".into(), strips, muted: false, solo: false });
     scene.nla_make_meta(object, 0, 0, 1021).unwrap();
     scene.validate().unwrap();
-    let (replica, _) =
-        Replica::create_with(kition_scene_kdm::schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("create"), |tx| {
+    let (kdm_state, _) =
+        KdmState::create_with(kition_scene_kdm::schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("create"), |tx| {
             kition_scene_kdm::write::write_scene(tx, &scene)
         })
         .unwrap();
@@ -134,10 +134,10 @@ fn transition_and_group_commands_count_nested_descendants() {
         meta: kition_scene_kscene::Meta {
             kdm: kition_kit::kdm::KDM_VERSION,
             schema_version: 1,
-            doc_id: replica.doc_id().to_string(),
+            doc_id: kdm_state.doc_id().to_string(),
             ..Default::default()
         },
-        content: replica.content_snapshot().unwrap(),
+        content: kdm_state.content_snapshot().unwrap(),
         ..Default::default()
     };
     let mut doc = SceneDocument::open("Full.kscene", &kition_scene_kscene::write(&file).unwrap()).unwrap();
@@ -186,7 +186,7 @@ fn transitions_follow_moved_and_resized_neighbors() {
 /// merged; one person now reaches the same state through the command.)
 #[test]
 fn removing_an_action_takes_its_nested_strips_away() {
-    use kition_kit::kdm::{ActorId, DocId, Origin, Replica};
+    use kition_kit::kdm::{ActorId, DocId, KdmState, Origin};
     use kition_scene_model::animation::{Action, ActionChannel, Property};
     use kition_scene_model::{Interpolation, Keyframe, ObjectData, Scene};
     let mut scene = Scene::empty();
@@ -212,8 +212,8 @@ fn removing_an_action_takes_its_nested_strips_away() {
     scene.nla_make_meta(id, 0, 0, 2).unwrap();
     scene.nla_make_meta(id, 0, 0, 0).unwrap();
     scene.validate().unwrap();
-    let (replica, _) =
-        Replica::create_with(kition_scene_kdm::schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("create"), |tx| {
+    let (kdm_state, _) =
+        KdmState::create_with(kition_scene_kdm::schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("create"), |tx| {
             kition_scene_kdm::write::write_scene(tx, &scene)
         })
         .unwrap();
@@ -221,10 +221,10 @@ fn removing_an_action_takes_its_nested_strips_away() {
         meta: kition_scene_kscene::Meta {
             kdm: kition_kit::kdm::KDM_VERSION,
             schema_version: 1,
-            doc_id: replica.doc_id().to_string(),
+            doc_id: kdm_state.doc_id().to_string(),
             ..Default::default()
         },
-        content: replica.content_snapshot().unwrap(),
+        content: kdm_state.content_snapshot().unwrap(),
         ..Default::default()
     };
     let mut doc = SceneDocument::open("Nested.kscene", &kition_scene_kscene::write(&file).unwrap()).unwrap();

@@ -1,6 +1,6 @@
 // An agent's draft and a restored version in the editor (Kit UI protocol sections 7d and 7m; merge
 // rules D1 to D9 of kition-sdk's docs/platform/data-model.md section 6.6), through the development
-// host with the replica and checkpoints kept (`?replica=1&checkpoints=1`) and the sample scene
+// host with the KDM state and checkpoints kept (`?kdm-state=1&checkpoints=1`) and the sample scene
 // (Cube, Light, Camera). The person's edits are made by hand in the outliner (a double click renames,
 // Delete deletes); the agent's on its draft (`ai/run` with `draft: true`); the host compares, merges
 // and discards the draft and records and restores the checkpoint, as Kition's own panels would.
@@ -50,10 +50,10 @@ const named = async (name, draft = false) => (await details(draft)).objects.find
 const objects = async () => JSON.stringify((await details()).objects)
 /** The label of the person's next Undo (null when there is none). */
 const nextUndo = async () => (await details()).undo ?? null
-/** The replica's version, base64. */
+/** The KDM state's version, base64. */
 const version = () =>
   page.evaluate(async () => {
-    const bytes = new Uint8Array(await window.devHost.connection().replica.version())
+    const bytes = new Uint8Array(await window.devHost.connection().kdmState.version())
     return btoa(String.fromCharCode(...bytes))
   })
 /** Runs one command on the agent's draft; answers its result. */
@@ -101,7 +101,7 @@ const isEmpty = (summary) => Object.values(summary ?? {}).every((value) => !Arra
 let failures = 0
 
 try {
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html?locale=en-US&replica=1&checkpoints=1`)
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html?locale=en-US&kdm-state=1&checkpoints=1`)
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 90000 })
   await kit.locator('[data-testid="scene-viewport"][data-ready="true"]').waitFor({ timeout: 60000 })
   await until(async () => JSON.stringify(await rows()) === JSON.stringify(['Camera', 'Cube', 'Light']), async () => `the outliner lists the sample scene: ${JSON.stringify(await rows())}`)
@@ -191,7 +191,7 @@ try {
   const saved = await fileVersion()
   await page.evaluate(() => window.devHost.connection().save())
   await until(async () => (await fileVersion()) > saved, 'saved through the host')
-  await until(() => page.evaluate((name) => window.devHost.history.replica(name) !== null, file), 'the replica is stored with the save')
+  await until(() => page.evaluate((name) => window.devHost.history.kdmState(name) !== null, file), 'the KDM state is stored with the save')
   const checkpoint = await page.evaluate(() => window.devHost.recordCheckpoint({ origin: 'save', label: 'Before the lamp' }))
   assert.ok(checkpoint?.id, 'a checkpoint is recorded')
   const listed = await page.evaluate((name) => window.devHost.history.checkpoints(name), file)

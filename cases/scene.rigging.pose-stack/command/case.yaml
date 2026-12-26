@@ -1,0 +1,16 @@
+format: 1
+id: scene.rigging.pose-stack/command
+feature: scene.rigging.pose-stack
+intent: >-
+  Add posed vertex offsets through consecutive armatures and edit one vertex at half weight. Reject invalid inputs and verify undo, redo and reopening.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/rig.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: rig, filter: pose_stack_commands_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

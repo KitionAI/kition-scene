@@ -1,0 +1,16 @@
+format: 1
+id: scene.render.landscape/reflections
+feature: scene.render.landscape
+intent: An animated surface outside the camera frame changes its reflection in a stationary mirror. Seeking back reproduces the first frame, and disabling landscape restores the original render.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/local_reflections.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: local_reflections, filter: landscape_reflects_animated_detail_outside_the_camera }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-20"

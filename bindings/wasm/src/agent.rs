@@ -1,11 +1,12 @@
-//! The agent's side of the kit: one way per thing (kition-plan `standards/agent-interface.md`).
+//! The agent's side of the kit: one way per thing (the agent interface standard, kition-sdk
+//! `docs/standards/agent-interface.md`).
 //!
 //! An agent is offered a small set of commands ([`KEPT`]); every other command is the editor's
 //! (`kit.json` `agent.editorOnly`, which Kition's tools refuse, naming the kept way). In the kept
 //! commands an agent names everything by one typed id, the one `scene_inspect`, `scene_query`,
-//! receipts and answers give: `object:<n>`, `material:<n>`, `modifier:<n>`, `nodeGroup:<n>`. A
-//! name, a bare number, a world point (`pick`), a step's `on` and the selection or active object
-//! name nothing for an agent. A command names what it acts on in `id` (one) or `ids` (a list).
+//! receipts and answers give: `object:<n>`, `material:<n>`, `modifier:<n>`, `nodeGroup:<n>`,
+//! `node:<n>`. A name, a bare number, a world point (`pick`), a step's `on` and the selection or
+//! active object name nothing for an agent. A command names what it acts on in `id` (one) or `ids` (a list).
 //! Values have one written form each: vectors `[x, y, z]`, colours the shared `kdm.Color`
 //! `{rgbFloat: [r, g, b], alpha?}` (linear, not clamped), times whole frames.
 //!
@@ -16,14 +17,17 @@
 //! the headless kit ([`agent_reads`], [`reads`]) and through the person's open editor
 //! (`agent_inspect`).
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use kition_kit::KitCommand;
-use kition_scene_model::{Id, Interpolation, ObjectData, Property, Scene};
+use kition_scene_model::node_tree::{Node, NodeGroup, SocketType};
+use kition_scene_model::{Id, Interpolation, ModifierKind, ObjectData, Property, Scene};
 use serde_json::{Map, Value, json};
 
 use crate::SceneDocument;
 use crate::commands::{Needs, Spec, spec};
+use crate::commands_nodes::{self, Holds};
 use crate::params::{self, bad, schema as s};
 
 static AGENT_READS: AtomicBool = AtomicBool::new(false);
@@ -53,9 +57,10 @@ pub(crate) fn reads_for_agent() -> bool {
     AGENT_READS.load(Ordering::Relaxed)
 }
 
-/// Whether the running command is an agent's.
+/// Whether the running command is in the form `scene_commands` lists: an agent's, or a host's
+/// through the tools (`origin: "system"`), on a closed scene and on an open one.
 pub(crate) fn is_agent(doc: &SceneDocument) -> bool {
-    doc.origin.kind == kition_kit::kdm::OriginKind::Agent
+    kition_kit::dispatch::takes_listed_form(doc.origin.kind)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -260,6 +265,14 @@ enum Names {
     Elements,
     /// `id`: the camera (internal `camera`).
     Camera,
+    /// `id`: a node group (internal `group`).
+    Group,
+    /// `id`: a node (internal `node`, and the `group` it is in).
+    Node,
+    /// `ids`: nodes of one group (internal `nodes`, and their `group`).
+    Nodes,
+    /// `from` and `to`: the nodes a link joins (and the `group` they are in).
+    Link,
 }
 
 struct Kept {
@@ -326,7 +339,7 @@ static KEPT: &[Kept] = &[
     kept(
         "object.set",
         Names::Objects,
-        "Changes the objects `ids`: `name` (one id only), `hidden`, `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).",
+        "Changes the objects `ids`: `name` (one id only), `hidden`, `castsShadow` (whether they keep light from what is behind them), `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).",
     ),
     kept(
         "object.transform",
@@ -361,7 +374,7 @@ static KEPT: &[Kept] = &[
     kept(
         "mesh.setGeometry",
         Names::Object,
-        "Replaces the mesh of `id` with `positions` ([x, y, z] in the object's own axes) and `faces` (lists of vertex indexes from 0, counter-clockwise seen from outside), optionally smooth: the form scene_inspect reads as `mesh.positions` and `mesh.faces`.",
+        "Replaces the mesh of `id` with `positions` ([x, y, z] in the object's own axes) and `faces` (lists of vertex indexes from 0, counter-clockwise seen from outside), optionally smooth: the form scene_inspect reads as `mesh.positions` and `mesh.faces`. `faceUvs` gives an image its place: for each face a list of one [u, v] for each corner; without it new faces have no UVs (`mesh.uvs` reads false).",
     ),
     kept(
         "mesh.extrude",
@@ -432,6 +445,11 @@ static KEPT: &[Kept] = &[
         Names::Objects,
         "Projects every face of the meshes `ids` into UV islands by their angles (`angleLimit`), `margin` apart.",
     ),
+    kept(
+        "uv.cubeProject",
+        Names::Objects,
+        "Projects every face of the meshes `ids` into UVs from the side of a box it faces, one repeat of the image every `size` metres: for walls, floors and steps a tiling image covers.",
+    ),
     // Modifiers.
     kept(
         "modifier.add",
@@ -473,6 +491,62 @@ static KEPT: &[Kept] = &[
     kept("world.set", Names::Scene, "Changes the world: its `color`, `strength`, `rotation`, `image`, `volume`."),
     kept("world.setImage", Names::Scene, "Loads the image `path` (an .hdr, .png or .jpg in the workspace) as the world's light, or clears it."),
     kept("render.set", Names::Scene, "Changes the render settings: size, motion blur, ambient occlusion, colour management, lines."),
+    // Node groups: a material's surface, the world's air, a mesh's modifier.
+    kept(
+        "node.newGroup",
+        Names::Scene,
+        "Makes a node group and answers its `id` and its nodes' ids. `tree` shader: the air of the whole scene (`world: true`: a Principled Volume, `node`, into the group's `output`) or a material's look (`material`: a Principled BSDF, `node`, into `output`), its first node with `values`. `tree` geometry: a mesh changed by nodes (answers its `input` and `output` nodes); modifier.add {id, kind: geometryNodes, group} puts it on a mesh.",
+    ),
+    kept(
+        "node.removeGroup",
+        Names::Group,
+        "Deletes node group `id`; the world, materials, modifiers and groups that use it let go of it. Without its group the world has the air it had before one.",
+    ),
+    kept("node.renameGroup", Names::Group, "Renames node group `id`."),
+    kept(
+        "node.addNode",
+        Names::Group,
+        "Adds a node of `kind` to node group `id`, with its `values` by input or setting, and answers the node's `id` (a repeat or simulation zone's `output` node too). node.describe tells what a kind takes; node.link joins the node to others.",
+    ),
+    kept("node.removeNodes", Names::Nodes, "Deletes the nodes `ids`, all of one group, with their links (a zone's two nodes go together)."),
+    kept(
+        "node.setValue",
+        Names::Node,
+        "Sets the input or setting `socket` of node `id` to `value`; null puts back its default. An input with a link takes the link's value instead.",
+    ),
+    kept(
+        "node.link",
+        Names::Link,
+        "Links output `fromSocket` of node `from` to input `toSocket` of node `to`, both of one group, in place of the link the input had.",
+    ),
+    kept(
+        "node.unlink",
+        Names::Link,
+        "Takes away the links into input `toSocket` of node `to` (only the one from `from` and `fromSocket`, when given).",
+    ),
+    kept(
+        "node.addInput",
+        Names::Group,
+        "Gives geometry node group `id` an input `name` of `kind` with a `default`: an output of its Group Input node, set for each modifier in modifier.set's `inputs`.",
+    ),
+    kept("node.removeInput", Names::Group, "Takes input `name` from node group `id`, with the links to it."),
+    kept(
+        "node.addOutput",
+        Names::Group,
+        "Gives geometry node group `id` an output `name` of `kind`: an input of its Group Output node, and an output of the `group` nodes that use it.",
+    ),
+    kept("node.removeOutput", Names::Group, "Takes output `name` from node group `id`, with the links to it."),
+    kept(
+        "node.addZoneItem",
+        Names::Node,
+        "Carries an item `name` of `kind` through the repeat or simulation zone of node `id`: a socket on both its nodes.",
+    ),
+    kept("node.removeZoneItem", Names::Node, "Takes item `name` from the zone of node `id`, with the links to it."),
+    kept(
+        "node.describe",
+        Names::Scene,
+        "Lists the node kinds a group of `tree` takes; with `kind`, that kind's inputs, outputs and settings: the ids node.addNode's `values`, node.setValue's `socket` and node.link name.",
+    ),
     // Texts, curves, lattices.
     kept(
         "text.set",
@@ -492,7 +566,70 @@ static KEPT: &[Kept] = &[
         "Keys `property` of `id` at whole frame `frame` to `value`: location, rotation (degrees) and scale [x, y, z] and hidden (true or false) of an object; power and color of a light; lens of a camera; baseColor of a material (`id` a material id). Replaces a key on that frame.",
     ),
     kept("animation.deleteKey", Names::Scene, "Deletes the keys of `property` of `id` on frame `frame`, or every key of it without `frame`."),
-    kept("frame.range", Names::Scene, "Sets the scene's first and last frame (`start`, `end`) and its `fps`."),
+    kept(
+        "frame.range",
+        Names::Objects,
+        "Sets the scene's first and last frame (`start`, `end`) and its `fps`. Supply both `ids` and `scale` to retime active curves around `start`.",
+    ),
+    // Physics: what the simulation moves, and its motion as keys.
+    kept(
+        "physics.world.set",
+        Names::Scene,
+        "Changes the physics world: `gravity` [x, y, z] in m/s², the frames it simulates (`frameStart`, `frameEnd`), `substeps` and `iterations` (more hold a pile steadier), `timeScale`.",
+    ),
+    kept(
+        "physics.rigidBody.add",
+        Names::Objects,
+        "Makes the meshes `ids` rigid bodies, or changes those that are: `kind` active (the simulation moves them) or passive (others fall on them), with `shape` (mesh for uneven ground, passive only), `mass`, `friction`, `restitution`, damping. physics.bakeToKeys simulates them.",
+    ),
+    kept("physics.rigidBody.remove", Names::Objects, "Makes the objects `ids` rigid bodies no more; keys physics.bakeToKeys gave them stay."),
+    kept(
+        "physics.constraint.connect",
+        Names::Objects,
+        "Joins the rigid bodies `ids` one to the next, in order, each pair with a constraint of `kind` on a new empty halfway between them, and answers the empties' `ids`: place and turn one with object.transform, change its settings with physics.constraint.add.",
+    ),
+    kept(
+        "physics.constraint.add",
+        Names::Objects,
+        "Gives the objects `ids` (empties, as a rule) a rigid body constraint, or changes the one they have: `kind`, the two bodies `object1` and `object2` it joins, limits, springs, motors, the impulse that breaks it. It acts at the object's place, along its axes: a hinge turns about its Z, a slider and a motor go along its X.",
+    ),
+    kept("physics.constraint.remove", Names::Objects, "Takes the rigid body constraints off the objects `ids`; the objects stay."),
+    kept(
+        "physics.field.new",
+        Names::Scene,
+        "Adds an empty with a force field and answers its `id`: `kind` force (away from it, towards it with a negative `strength`), wind (along its Z: turn it with `rotation`), vortex (round its Z), turbulence or drag. It acts on rigid bodies, cloth and soft bodies while they are simulated.",
+    ),
+    kept("physics.field.add", Names::Objects, "Gives the objects `ids` a force field, or changes the one they have; see physics.field.new."),
+    kept("physics.field.remove", Names::Objects, "Takes the force fields off the objects `ids`; the objects stay."),
+    kept(
+        "physics.cloth.add",
+        Names::Objects,
+        "Makes the meshes `ids` cloth, or changes those that are: it falls, folds and lies on the objects with physics.collision.add. It needs vertices to fold at (mesh.add grid with subdivisions). `pinGroup`, a group of vertexGroup.assign, stays where it is: a flag on its pole, a curtain on its rail. `effectorWeights` say how much gravity and each kind of force field act on it. physics.bakeToKeys simulates it.",
+    ),
+    kept("physics.cloth.remove", Names::Objects, "Makes the meshes `ids` cloth no more; shapes physics.bakeToKeys gave them stay."),
+    kept(
+        "physics.softBody.add",
+        Names::Objects,
+        "Makes the meshes `ids` soft bodies, or changes those that are: they wobble, sag and spring back. With `goal` on (as it is at first) every vertex is drawn to where the mesh has it, by `goalDefault`; off, the body falls freely. `effectorWeights` say how much gravity and each kind of force field act on them. physics.bakeToKeys simulates them.",
+    ),
+    kept("physics.softBody.remove", Names::Objects, "Makes the meshes `ids` soft bodies no more; shapes physics.bakeToKeys gave them stay."),
+    kept(
+        "physics.collision.add",
+        Names::Objects,
+        "Makes cloth and soft bodies stop at the meshes `ids`, or changes how; rigid bodies stop at rigid bodies.",
+    ),
+    kept("physics.collision.remove", Names::Objects, "Lets cloth and soft bodies pass through the meshes `ids`."),
+    kept(
+        "vertexGroup.assign",
+        Names::Object,
+        "Gives `vertices` of mesh `id` the weight `weight` (1) in its vertex group `name`, made when it has none of that name; 0 takes them out. A cloth's `pinGroup` and a soft body's `goalGroup` name one.",
+    ),
+    kept("vertexGroup.remove", Names::Object, "Removes the vertex group `name` of mesh `id`."),
+    kept(
+        "physics.bakeToKeys",
+        Names::Objects,
+        "Simulates the physics over its world's frames and keys what it does to `ids`, or to everything it moves: an active rigid body's `location` and `rotation` (read in scene_inspect's `animation.channels`), and the shapes of cloth and soft bodies as shape keys. The keys are saved, rendered and exported. The bodies end as passive ones moved by their keys, cloth and soft bodies as plain meshes; to simulate again, add them again.",
+    ),
     // Compound moves, each one undo step from a given frame.
     timed(
         "object.drop",
@@ -682,6 +819,10 @@ fn object_set_schema() -> Value {
         ("objects", s::required(s::objects("The objects"))),
         ("name", s::string("A new name; with one object only")),
         ("hidden", s::boolean("Hidden in the viewport and renders")),
+        (
+            "castsShadow",
+            s::boolean("Whether they keep light from what is behind them; without, they are still drawn, lit and in the shadow of others"),
+        ),
         ("material", material_ref()),
         ("lineArt", s::choice("How they take part in Freestyle lines", &["include", "occlusionOnly", "exclude"])),
         ("smooth", s::boolean("Meshes: smooth shading")),
@@ -779,7 +920,7 @@ fn change(doc: &mut SceneDocument, internal: &str, params: &Value) -> Result<Val
         | "object.addGrid" => {
             let shape = crate::commands::primitive(internal, params)?;
             let mesh = shape.build().map_err(|error| error.to_string())?;
-            crate::commands::add_object(doc, shape.display_name(), ObjectData::Mesh(mesh), params)
+            crate::commands::add_object(doc, shape.display_name(), ObjectData::mesh(mesh), params)
         }
         _ => crate::commands::run_change(doc, internal, params),
     }
@@ -872,6 +1013,7 @@ fn object_set(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> 
     let ids = params::objects(&doc.scene, params, "objects")?.filter(|ids| !ids.is_empty()).ok_or_else(|| bad("`ids` is required"))?;
     let name = params::string(params, "name")?.map(str::trim);
     let hidden = params::boolean(params, "hidden")?;
+    let casts_shadow = params::boolean(params, "castsShadow")?;
     let line_art = match params::string(params, "lineArt")? {
         Some(name) => Some(
             kition_scene_model::LineArtUsage::from_name(name)
@@ -902,8 +1044,15 @@ fn object_set(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> 
     if name.is_some_and(str::is_empty) {
         return Err(bad("`name` is empty"));
     }
-    if name.is_none() && hidden.is_none() && line_art.is_none() && material.is_none() && smooth.is_none() && smooth_angle.is_none() {
-        return Err(bad("give at least one of `name`, `hidden`, `material`, `lineArt`, `smooth`, `smoothAngle`"));
+    if name.is_none()
+        && hidden.is_none()
+        && casts_shadow.is_none()
+        && line_art.is_none()
+        && material.is_none()
+        && smooth.is_none()
+        && smooth_angle.is_none()
+    {
+        return Err(bad("give at least one of `name`, `hidden`, `castsShadow`, `material`, `lineArt`, `smooth`, `smoothAngle`"));
     }
     for id in &ids {
         if let Some(name) = name {
@@ -917,6 +1066,9 @@ fn object_set(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> 
         let object = doc.scene.object_mut(*id).map_err(|error| error.to_string())?;
         if let Some(hidden) = hidden {
             object.hidden = hidden;
+        }
+        if let Some(casts) = casts_shadow {
+            object.casts_shadow = casts;
         }
         if let Some(usage) = line_art {
             object.line_art = usage;
@@ -1050,7 +1202,9 @@ pub(crate) fn refuse_unoffered(doc: &SceneDocument, command: &str) -> Result<(),
 pub(crate) fn in_agent_form(doc: &SceneDocument, command: &str, params: &Value) -> bool {
     let Some(kept) = kept_of(command).filter(|kept| !kept.id.starts_with("comment.")) else { return false };
     let internal = crate::commands::schema_of(doc, kept.id).map(crate::params::parameters).cloned().unwrap_or(Value::Null);
-    params.as_object().is_some_and(|given| given.keys().any(|key| matches!(key.as_str(), "id" | "ids" | "delta") && internal.get(key).is_none()))
+    params
+        .as_object()
+        .is_some_and(|given| given.keys().any(|key| matches!(key.as_str(), "id" | "ids" | "delta" | "socket") && internal.get(key).is_none()))
 }
 
 /// Runs an agent's `command`: checks its parameters against the agent's form, writes them into
@@ -1106,6 +1260,9 @@ fn translate(doc: &SceneDocument, kept: &Kept, params: &Value) -> Result<Value, 
             return Err(bad(format!("`{key}` is required: {}", node.get("description").and_then(Value::as_str).unwrap_or_default())));
         }
     }
+    if kept.id == "frame.range" && given.contains_key("ids") != given.contains_key("scale") {
+        return Err(bad("retiming requires both `ids` and `scale`"));
+    }
     let internal_schema = crate::commands::schema_of(doc, internal_command(kept, params)).cloned().unwrap_or(Value::Null);
     let mut out = Map::new();
     let mut elements = Map::new();
@@ -1130,6 +1287,23 @@ fn translate(doc: &SceneDocument, kept: &Kept, params: &Value) -> Result<Value, 
                 out.insert("object".into(), json!(object));
                 out.insert("index".into(), json!(index));
             }
+            ("id", Names::Group) => {
+                out.insert("group".into(), json!(parse(scene, value, Kind::NodeGroup, "id")?));
+            }
+            ("id", Names::Node) => {
+                let node = parse(scene, value, Kind::Node, "id")?;
+                out.insert("node".into(), json!(node));
+                in_group(scene, &mut out, "id", &[node])?;
+            }
+            ("ids", Names::Nodes) => {
+                let nodes = parse_list(scene, value, Kind::Node, "ids")?;
+                in_group(scene, &mut out, "ids", &nodes)?;
+                out.insert("nodes".into(), json!(nodes));
+            }
+            ("socket", Names::Node) => {
+                out.insert("id".into(), value.clone());
+            }
+            ("value" | "values" | "default" | "inputs", _) if holds_node_values(kept.id, key) => {}
             ("id", Names::Elements) => {
                 elements.insert("object".into(), json!(parse(scene, value, Kind::Object, "id")?));
             }
@@ -1178,6 +1352,20 @@ fn translate(doc: &SceneDocument, kept: &Kept, params: &Value) -> Result<Value, 
     if !elements.is_empty() {
         out.insert("elements".into(), Value::Object(elements));
     }
+    if names_of(doc, kept) == Names::Link {
+        let ends: Vec<Id> = ["from", "to"].iter().filter_map(|end| out.get(*end)?.as_u64()).filter_map(|id| Id::try_from(id).ok()).collect();
+        in_group(scene, &mut out, "to", &ends)?;
+    }
+    if kept.id == "node.setValue" && !given.contains_key("value") {
+        return Err(bad("`value` is required: what the input or setting becomes; null puts back its default"));
+    }
+    // What a node's or a modifier's value names or colours is known by its socket.
+    for key in ["value", "values", "default", "inputs"] {
+        if let Some(value) = given.get(key).filter(|_| holds_node_values(kept.id, key)) {
+            let value = node_values_in(scene, kept.id, key, &out, value)?;
+            out.insert(key.into(), value);
+        }
+    }
     // `parent: null` runs object.clearParent, which takes the objects alone.
     if kept.id == "object.parent" && given.get("parent").is_some_and(Value::is_null) {
         out.remove("parent");
@@ -1188,6 +1376,154 @@ fn translate(doc: &SceneDocument, kept: &Kept, params: &Value) -> Result<Value, 
         return Err(bad(format!("`{when}` is required: the frame it starts on, a whole number")));
     }
     Ok(Value::Object(out))
+}
+
+/// Gives `out` the `group` the nodes `nodes` (the parameter `param`) are in: one group.
+fn in_group(scene: &Scene, out: &mut Map<String, Value>, param: &str, nodes: &[Id]) -> Result<(), String> {
+    let mut group: Option<Id> = None;
+    for node in nodes {
+        // Only the guard asks about a node the scene no longer has.
+        let Some(of) = scene.node_groups.iter().find(|group| group.node(*node).is_some()).map(|group| group.id) else { continue };
+        if group.is_some_and(|group| group != of) {
+            return Err(bad(format!("`{param}` got node:{node}, a node of nodeGroup:{of}: the nodes of one call are of one group")));
+        }
+        group = Some(of);
+    }
+    if let Some(group) = group {
+        out.insert("group".into(), json!(group));
+    }
+    Ok(())
+}
+
+/// Whether `command`'s parameter `key` holds values of a node or of a node group's inputs.
+fn holds_node_values(command: &str, key: &str) -> bool {
+    matches!(
+        (command, key),
+        ("node.setValue", "value")
+            | ("node.addNode" | "node.newGroup", "values")
+            | ("node.addInput", "default")
+            | ("modifier.add" | "modifier.set", "inputs")
+    )
+}
+
+/// `value`, the parameter `param` of `command` (see [`holds_node_values`]), in the editor's form;
+/// `out` has the rest of the parameters so.
+fn node_values_in(scene: &Scene, command: &str, param: &str, out: &Map<String, Value>, value: &Value) -> Result<Value, String> {
+    let id = |key: &str| out.get(key).and_then(Value::as_u64).and_then(|id| Id::try_from(id).ok());
+    let text = |key: &str| out.get(key).and_then(Value::as_str).unwrap_or_default();
+    match command {
+        "node.setValue" => {
+            // A node the scene no longer has: its value's kind is not known (the guard refuses it).
+            let Some((group, node)) = id("group").and_then(|group| scene.node_group(group)).and_then(|group| Some((group, group.node(id("node")?)?)))
+            else {
+                return Ok(value.clone());
+            };
+            socket_value_in(scene, commands_nodes::value_holds(group, &scene.node_groups, node, text("id")), param, value)
+        }
+        "node.addInput" => {
+            let kind = serde_json::from_value(json!(text("kind"))).unwrap_or(SocketType::Any);
+            socket_value_in(scene, commands_nodes::holds(kind), param, value)
+        }
+        "modifier.add" | "modifier.set" => {
+            let current = id("object").zip(id("index")).and_then(|(object, index)| scene.object(object).ok()?.modifiers.get(index as usize));
+            let group = id("group").or_else(|| match current.map(|modifier| &modifier.kind) {
+                Some(ModifierKind::GeometryNodes { group, .. }) => *group,
+                _ => None,
+            });
+            let sockets = group.and_then(|group| scene.node_group(group)).map(|group| group.inputs.as_slice()).unwrap_or_default();
+            members_in(value, param, |key, value| {
+                let holds = sockets.iter().find(|socket| socket.name == key).map_or(Holds::Plain, |socket| commands_nodes::holds(socket.kind));
+                socket_value_in(scene, holds, key, value)
+            })
+        }
+        _ => {
+            let kind = match command {
+                "node.newGroup" if out.get("world").and_then(Value::as_bool) == Some(true) => "principledVolume",
+                "node.newGroup" => "principledBsdf",
+                _ => text("kind"),
+            };
+            let of = id("group").and_then(|group| scene.node_group(group)).cloned().unwrap_or_else(|| NodeGroup::shader(0, "", 0, 0));
+            // The settings and the group a node uses decide what its other values are.
+            let mut node = Node { id: 0, kind: kind.to_owned(), location: [0.0, 0.0], values: BTreeMap::new() };
+            for (key, value) in value.as_object().into_iter().flatten() {
+                let value = if kind == "group" && key == "group" { json!(parse(scene, value, Kind::NodeGroup, key)?) } else { value.clone() };
+                node.values.insert(key.clone(), value);
+            }
+            members_in(value, param, |key, value| {
+                socket_value_in(scene, commands_nodes::value_holds(&of, &scene.node_groups, &node, key), key, value)
+            })
+        }
+    }
+}
+
+/// Each member of the object `value` through `one`.
+fn members_in(value: &Value, param: &str, one: impl Fn(&str, &Value) -> Result<Value, String>) -> Result<Value, String> {
+    match value {
+        Value::Null => Ok(Value::Null),
+        Value::Object(members) => {
+            members.iter().map(|(key, value)| Ok((key.clone(), one(key, value)?))).collect::<Result<Map<_, _>, String>>().map(Value::Object)
+        }
+        _ => Err(bad(format!("`{param}` got {value}: it is an object of values by name, {{\"Density\": 0.01}}"))),
+    }
+}
+
+/// A socket's value as the agent writes it, in the editor's form.
+fn socket_value_in(scene: &Scene, holds: Holds, key: &str, value: &Value) -> Result<Value, String> {
+    if value.is_null() {
+        return Ok(Value::Null);
+    }
+    Ok(match holds {
+        Holds::Object => json!(parse(scene, value, Kind::Object, key)?),
+        Holds::Material => json!(parse(scene, value, Kind::Material, key)?),
+        Holds::Group => json!(parse(scene, value, Kind::NodeGroup, key)?),
+        Holds::Color => color_in(value, key)?,
+        Holds::Ramp => ramp_in(value, key)?,
+        Holds::Plain => value.clone(),
+    })
+}
+
+/// A socket's value as the scene keeps it, as the agent reads and writes it.
+fn socket_value_out(holds: Holds, value: &Value) -> Value {
+    let id = |kind: Kind| value.as_u64().and_then(|id| Id::try_from(id).ok()).map_or_else(|| value.clone(), |id| typed_as(kind, id));
+    match holds {
+        Holds::Object => id(Kind::Object),
+        Holds::Material => id(Kind::Material),
+        Holds::Group => id(Kind::NodeGroup),
+        Holds::Color => color_out(value),
+        Holds::Ramp => ramp_out(value),
+        Holds::Plain => value.clone(),
+    }
+}
+
+/// A Color Ramp's `{stops: [{position, color}]}` as the scene keeps it.
+fn ramp_in(value: &Value, key: &str) -> Result<Value, String> {
+    let form = || {
+        bad(format!(
+            "`{key}` got {value}: a ramp is {{\"stops\": [{{\"position\": 0, \"color\": {{\"rgbFloat\": [r, g, b]}}}}, ...]}}, positions from 0 to 1"
+        ))
+    };
+    let members = value.as_object().filter(|members| members.keys().all(|member| member == "stops")).ok_or_else(form)?;
+    let stops = members.get("stops").and_then(Value::as_array).ok_or_else(form)?;
+    let mut elements: Vec<Value> = Vec::new();
+    for stop in stops {
+        let stop = stop.as_object().filter(|stop| stop.keys().all(|member| member == "position" || member == "color")).ok_or_else(form)?;
+        let (position, color) = stop.get("position").zip(stop.get("color")).ok_or_else(form)?;
+        elements.push(json!([position, color_in(color, "color")?]));
+    }
+    Ok(json!({ "elements": elements }))
+}
+
+/// A Color Ramp's stops as the agent reads them ([`ramp_in`]).
+fn ramp_out(value: &Value) -> Value {
+    let Some(elements) = value.get("elements").and_then(Value::as_array) else { return value.clone() };
+    let stops: Vec<Value> = elements
+        .iter()
+        .filter_map(|element| match element.as_array()?.as_slice() {
+            [position, color] => Some(json!({ "position": position, "color": color_out(color) })),
+            _ => None,
+        })
+        .collect();
+    json!({ "stops": stops })
 }
 
 /// What a key's `id` names: an object, or for a material's colour the material.
@@ -1313,8 +1649,7 @@ fn ref_kind_of(command: &str, key: &str) -> Kind {
     match key {
         "material" => Kind::Material,
         "shader" | "volume" | "group" => Kind::NodeGroup,
-        "node" | "nodes" => Kind::Node,
-        _ if command.starts_with("node.") => Kind::Node,
+        "from" | "to" if command.starts_with("node.") => Kind::Node,
         _ => Kind::Object,
     }
 }
@@ -1352,6 +1687,23 @@ fn agent_schema(doc: &SceneDocument, kept: &Kept) -> Value {
     SCHEMAS.get_or_init(|| KEPT.iter().map(|kept| (kept.id, build_schema(doc, kept))).collect()).get(kept.id).cloned().unwrap_or(Value::Null)
 }
 
+/// What an agent's node values are, by the command that takes them (see [`holds_node_values`]).
+fn node_values_are(command: &str) -> String {
+    const FORMS: &str = "a number, true or false, a text, [x, y, z] (degrees where the input's `unit` is deg), one of a setting's `choices`, a colour {rgbFloat: [r, g, b]}, a ramp {stops: [{position, color}]}, an object's, a material's, an image's or a node group's id";
+    match command {
+        "node.setValue" => format!("The value: {FORMS}; null puts back the default"),
+        "node.newGroup" => {
+            "shader: values of its first node, by input: a Principled Volume's (world) or a Principled BSDF's, as node.setValue's `value`".into()
+        }
+        "node.addNode" => format!("Its inputs and settings by id, each {FORMS}"),
+        "node.addInput" => {
+            "The value a modifier that sets none has, as `kind` says: a number, true or false, a text, [x, y, z], an object's or a material's id"
+                .into()
+        }
+        _ => "geometryNodes: values of the group's inputs by name; what an object or a material input takes is its id".into(),
+    }
+}
+
 fn build_schema(doc: &SceneDocument, kept: &Kept) -> Value {
     let internal = crate::commands::schema_of(doc, kept.id).cloned().unwrap_or_else(|| s::of(vec![]));
     let properties = match crate::params::parameters(&internal) {
@@ -1374,8 +1726,16 @@ fn build_schema(doc: &SceneDocument, kept: &Kept) -> Value {
             out.insert("id".into(), id(Kind::Object, "The camera"));
         }
         Names::Objects => {
-            let mut node = typed_list_schema(Kind::Object, "The objects");
-            put(&mut node, "required", json!(true));
+            // What the bodies to key are, when left out, is the command's own to say.
+            let text = if kept.id == "physics.bakeToKeys" {
+                "The active rigid bodies, cloth and soft bodies to key; every one when left out"
+            } else {
+                "The objects"
+            };
+            let mut node = typed_list_schema(Kind::Object, text);
+            if !matches!(kept.id, "frame.range" | "physics.bakeToKeys") {
+                put(&mut node, "required", json!(true));
+            }
             put(&mut node, kition_kit::schema::TYPES_KEYWORD, json!(["Object"]));
             out.insert("ids".into(), node);
         }
@@ -1397,7 +1757,19 @@ fn build_schema(doc: &SceneDocument, kept: &Kept) -> Value {
                 out.insert("faces".into(), s::indices("Face indexes from 0, as scene_inspect's mesh.faces lists them"));
             }
         }
-        Names::Scene => {}
+        Names::Group => {
+            out.insert("id".into(), id(Kind::NodeGroup, "The node group"));
+        }
+        Names::Node => {
+            out.insert("id".into(), id(Kind::Node, "The node"));
+        }
+        Names::Nodes => {
+            let mut node = typed_list_schema(Kind::Node, "The nodes");
+            put(&mut node, "required", json!(true));
+            put(&mut node, kition_kit::schema::TYPES_KEYWORD, json!([Kind::Node.type_name()]));
+            out.insert("ids".into(), node);
+        }
+        Names::Link | Names::Scene => {}
     }
     for (key, node) in properties {
         match (key.as_str(), names) {
@@ -1409,6 +1781,21 @@ fn build_schema(doc: &SceneDocument, kept: &Kept) -> Value {
             ("material", Names::Material) => {}
             ("object" | "index", Names::Modifier) => {}
             ("name", Names::Modifier) => {}
+            ("group" | "node" | "nodes", Names::Group | Names::Node | Names::Nodes | Names::Link) => {}
+            ("group", _) if kept.id == "node.describe" => {}
+            // A mesh takes the group by modifier.add {id, kind, group}, or modifier.set {id, group}.
+            ("object" | "modifier", _) if kept.id == "node.newGroup" => {}
+            ("id", Names::Node) => {
+                out.insert(
+                    "socket".into(),
+                    s::required(s::string("The input or setting to set, by its `id` in the node scene_inspect reads (\"Density\")")),
+                );
+            }
+            ("value" | "values" | "default" | "inputs", _) if holds_node_values(kept.id, &key) => {
+                let mut node = node;
+                put(&mut node, "description", json!(node_values_are(kept.id)));
+                out.insert(key.clone(), node);
+            }
             ("rename", Names::Modifier) => {
                 out.insert("name".into(), s::string("A new name"));
             }
@@ -1456,6 +1843,13 @@ fn build_schema(doc: &SceneDocument, kept: &Kept) -> Value {
     if kept.id == "animation.setKey" {
         out.remove("object");
     }
+    // The editor's selection stands in for them there.
+    if kept.id == "vertexGroup.assign"
+        && let Some(node) = out.get_mut("vertices")
+    {
+        put(node, "description", json!("Vertex indexes from 0, as scene_inspect's mesh.positions lists them"));
+        put(node, "required", json!(true));
+    }
     if kept.id == "animation.deleteKey" {
         out.remove("properties");
         out.remove("objects");
@@ -1480,6 +1874,13 @@ fn build_schema(doc: &SceneDocument, kept: &Kept) -> Value {
         put(node, "unit", json!("frame"));
     }
     if kept.id == "frame.range" {
+        if let Some(node) = out.get_mut("scale") {
+            put(
+                node,
+                "description",
+                json!("Stretch active keys and scripted time for `ids` around `start`. Set `end` explicitly. 0.5 doubles speed."),
+            );
+        }
         for key in ["start", "end"] {
             if let Some(node) = out.get_mut(key) {
                 put(node, "type", json!("integer"));
@@ -1509,64 +1910,79 @@ fn clean(node: &Value) -> Value {
 /// name by id and nothing they read of the editor; every other command as the editor has it
 /// (Kition's tools do not list them to an agent).
 pub fn describe(doc: &SceneDocument, commands: &mut [KitCommand]) {
+    // The same for every document, and asked for with each command that runs.
+    static FORMS: std::sync::OnceLock<std::collections::HashMap<&'static str, Form>> = std::sync::OnceLock::new();
+    let forms = FORMS.get_or_init(|| {
+        let kept = |command: &KitCommand| kept_of(&command.id).filter(|kept| !kept.id.starts_with("comment."));
+        commands.iter().filter_map(|command| kept(command).map(|kept| (kept.id, form(doc, kept, command.schema.as_ref())))).collect()
+    });
     for command in commands.iter_mut() {
-        let Some(kept) = kept_of(&command.id) else { continue };
-        if kept.id.starts_with("comment.") {
-            continue;
-        }
-        let schema = agent_schema(doc, kept);
-        let mut objects: Vec<&'static str> = Vec::new();
-        let mut types: Vec<(&'static str, &'static [&'static str])> = Vec::new();
-        if let Value::Object(properties) = &schema {
-            // The members naming objects, one level into an object member (a camera's
-            // `dof.focusObject`) too.
-            let nested: Vec<(String, &Value)> = properties
-                .iter()
-                .flat_map(|(key, node)| {
-                    let inner: Vec<(String, &Value)> = node
-                        .get("properties")
-                        .and_then(Value::as_object)
-                        .map(|members| members.iter().map(|(member, inner)| (format!("{key}.{member}"), inner)).collect())
-                        .unwrap_or_default();
-                    std::iter::once((key.clone(), node)).chain(inner)
-                })
-                .collect();
-            for (key, node) in nested {
-                let Some(kinds) = node.get(kition_kit::schema::TYPES_KEYWORD).and_then(Value::as_array) else { continue };
-                let key: &'static str = Box::leak(key.into_boxed_str());
-                let kinds: Vec<&'static str> =
-                    kinds.iter().filter_map(Value::as_str).map(|kind| &*Box::leak(kind.to_owned().into_boxed_str())).collect();
-                // A point or an object: its coordinates are no ids, so it is not an object
-                // parameter; a typed id in it is a string, which Kition's guard reads as an id.
-                if !accepts_point(node) {
-                    objects.push(key);
-                }
-                types.push((key, Box::leak(kinds.into_boxed_slice())));
-            }
-        }
-        // The parameter schema keeps only what a `ParameterSchemaSpec` has; the kinds of ids are
-        // `object_types`, which hosts mark.
-        let declared_path = command.schema.as_ref().and_then(|schema| crate::params::parameters(schema).get("path")).cloned();
-        let mut schema = clean(&schema);
-        if let (Some(path), Some(properties)) = (declared_path, schema.as_object_mut())
-            && properties.contains_key("path")
-        {
-            properties.insert("path".into(), path);
-        }
-        command.schema = Some(schema);
+        let (Some(kept), Some(form)) = (kept_of(&command.id), forms.get(command.id.as_str())) else { continue };
+        command.schema = Some(form.schema.clone());
         command.description = kept.description.to_owned();
         command.targets = None;
         // The agent's form names everything it acts on: it reads no editor state (the editor's
         // forms that fall back to the selection stay in `acts::reads`).
         command.reads = &[];
         command.places = &[];
-        command.objects = Box::leak(objects.into_boxed_slice());
-        command.object_types = Box::leak(types.into_boxed_slice());
+        command.objects = form.objects;
+        command.object_types = form.types;
         command.name_field = None;
         command.name_params = &[];
         command.index = None;
         command.index_numbers = false;
     }
+}
+
+/// How an agent writes a kept command: its parameters, those that name objects, and the kinds of
+/// what each of them names.
+struct Form {
+    schema: Value,
+    objects: &'static [&'static str],
+    types: &'static [(&'static str, &'static [&'static str])],
+}
+
+/// The [`Form`] of `kept`, whose own schema is `own`.
+fn form(doc: &SceneDocument, kept: &Kept, own: Option<&Value>) -> Form {
+    let schema = agent_schema(doc, kept);
+    let mut objects: Vec<&'static str> = Vec::new();
+    let mut types: Vec<(&'static str, &'static [&'static str])> = Vec::new();
+    if let Value::Object(properties) = &schema {
+        // The members naming objects, one level into an object member (a camera's
+        // `dof.focusObject`) too.
+        let nested: Vec<(String, &Value)> = properties
+            .iter()
+            .flat_map(|(key, node)| {
+                let inner: Vec<(String, &Value)> = node
+                    .get("properties")
+                    .and_then(Value::as_object)
+                    .map(|members| members.iter().map(|(member, inner)| (format!("{key}.{member}"), inner)).collect())
+                    .unwrap_or_default();
+                std::iter::once((key.clone(), node)).chain(inner)
+            })
+            .collect();
+        for (key, node) in nested {
+            let Some(kinds) = node.get(kition_kit::schema::TYPES_KEYWORD).and_then(Value::as_array) else { continue };
+            let key: &'static str = Box::leak(key.into_boxed_str());
+            let kinds: Vec<&'static str> = kinds.iter().filter_map(Value::as_str).map(|kind| &*Box::leak(kind.to_owned().into_boxed_str())).collect();
+            // A point or an object: its coordinates are no ids, so it is not an object
+            // parameter; a typed id in it is a string, which Kition's guard reads as an id.
+            if !accepts_point(node) {
+                objects.push(key);
+            }
+            types.push((key, Box::leak(kinds.into_boxed_slice())));
+        }
+    }
+    // The parameter schema keeps only what a `ParameterSchemaSpec` has; the kinds of ids are
+    // `object_types`, which hosts mark.
+    let declared_path = own.and_then(|schema| crate::params::parameters(schema).get("path")).cloned();
+    let mut schema = clean(&schema);
+    if let (Some(path), Some(properties)) = (declared_path, schema.as_object_mut())
+        && properties.contains_key("path")
+    {
+        properties.insert("path".into(), path);
+    }
+    Form { schema, objects: Box::leak(objects.into_boxed_slice()), types: Box::leak(types.into_boxed_slice()) }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1610,6 +2026,26 @@ fn answer_of(doc: &SceneDocument, kept: &Kept, internal: &Value, answer: Value) 
             }
             return out;
         }
+        "node.newGroup" | "node.addNode" => {
+            let mut out = Map::new();
+            let (made, kind) = if kept.id == "node.newGroup" { ("group", Kind::NodeGroup) } else { ("node", Kind::Node) };
+            out.insert("id".into(), answer.get(made).and_then(number).map_or(Value::Null, |id| typed_as(kind, id)));
+            for key in ["node", "input", "output"].into_iter().filter(|key| *key != made) {
+                if let Some(id) = answer.get(key).and_then(number) {
+                    out.insert(key.into(), typed_as(Kind::Node, id));
+                }
+            }
+            return Value::Object(out);
+        }
+        "node.removeNodes" => {
+            let removed: Vec<Value> =
+                answer.get("removed").and_then(Value::as_array).into_iter().flatten().filter_map(number).map(|id| typed_as(Kind::Node, id)).collect();
+            return json!({ "removed": removed });
+        }
+        "node.unlink" => return json!({ "removed": answer.get("removed").cloned().unwrap_or(json!(0)) }),
+        "node.describe" => return kinds_read(answer, internal.get("kind").is_none_or(Value::is_null)),
+        // What they changed is read in scene_inspect's `nodeGroups`.
+        id if id.starts_with("node.") => return json!({}),
         "modifier.set" | "modifier.remove" | "modifier.apply" | "modifier.move" => {
             let mut out = Map::new();
             if let Some(warning) = answer.get("warning") {
@@ -1617,6 +2053,15 @@ fn answer_of(doc: &SceneDocument, kept: &Kept, internal: &Value, answer: Value) 
             }
             return Value::Object(out);
         }
+        "physics.field.new" => return json!({ "id": answer.get("object").and_then(number).map(|id| typed_as(Kind::Object, id)) }),
+        "physics.constraint.connect" => {
+            let made = answer.get("objects").and_then(Value::as_array).into_iter().flatten();
+            let ids: Vec<Value> = made.filter_map(|object| object.get("id").and_then(number)).map(|id| typed_as(Kind::Object, id)).collect();
+            return json!({ "ids": ids });
+        }
+        "physics.world.set" | "physics.bakeToKeys" => {}
+        // Their settings are read in scene_inspect's `physics`, and a mesh's groups with it.
+        id if id.starts_with("physics.") || id.starts_with("vertexGroup.") => return json!({}),
         "edit.duplicate" | "file.import" => {
             let ids: Vec<Value> = answer
                 .get("objects")
@@ -1657,12 +2102,92 @@ fn answer_of(doc: &SceneDocument, kept: &Kept, internal: &Value, answer: Value) 
     Value::Object(out)
 }
 
-/// Every whole number in `value` (or its list) as a typed id of `kind`.
+/// node.describe's answer as an agent reads it: one kind with its sockets, or, in a `list` of
+/// every kind of a tree, what each is called.
+fn kinds_read(answer: Value, list: bool) -> Value {
+    let kind_read = |mut kind: Value| {
+        if list {
+            return json!({ "id": kind.get("id"), "title": kind.get("title"), "category": kind.get("category") });
+        }
+        defaults_read(&mut kind);
+        kind
+    };
+    match answer.get("kinds").and_then(Value::as_array) {
+        Some(kinds) => json!({ "kinds": kinds.iter().cloned().map(kind_read).collect::<Vec<_>>() }),
+        None => kind_read(answer),
+    }
+}
+
+/// The defaults of `node`'s inputs as an agent writes values.
+fn defaults_read(node: &mut Value) {
+    for socket in node.get_mut("inputs").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+        let kind = socket.get("kind").cloned().and_then(|kind| serde_json::from_value(kind).ok()).unwrap_or(SocketType::Any);
+        if let Some(default) = socket.get("default").map(|value| socket_value_out(commands_nodes::holds(kind), &decimal(value))) {
+            socket.insert("default".into(), default);
+        }
+    }
+}
+
+/// `value` with the numbers of a node kind's own defaults (kept as `f32`) as they are written:
+/// 0.8, not 0.800000011920929.
+fn decimal(value: &Value) -> Value {
+    match value {
+        Value::Array(items) => Value::Array(items.iter().map(decimal).collect()),
+        Value::Number(number) if number.is_f64() => number.as_f64().map_or(Value::Null, |number| json!(crate::short(number as f32))),
+        other => other.clone(),
+    }
+}
+
+/// Node group `read`, of the scene's `group`, as an agent reads it: every id typed, every value
+/// as node.setValue takes it.
+fn group_read(scene: &Scene, group: &NodeGroup, read: &mut Map<String, Value>) {
+    retype(read, "id", Kind::NodeGroup);
+    for node in read.get_mut("nodes").and_then(Value::as_array_mut).into_iter().flatten() {
+        defaults_read(node);
+        let Some(node) = node.as_object_mut() else { continue };
+        let stored = node.get("id").and_then(Value::as_u64).and_then(|id| Id::try_from(id).ok()).and_then(|id| group.node(id));
+        if let (Some(stored), Some(values)) = (stored, node.get_mut("values").and_then(Value::as_object_mut)) {
+            for (key, value) in values.iter_mut() {
+                *value = socket_value_out(commands_nodes::value_holds(group, &scene.node_groups, stored, key), value);
+            }
+            // A zone's pair and items are read in `zone`; they are no values to set.
+            if kition_scene_model::node_tree::has_dynamic_sockets(&stored.kind) {
+                values.retain(|key, _| !matches!(key.as_str(), "output" | "items"));
+            }
+        }
+        if let Some(zone) = node.get_mut("zone").and_then(Value::as_object_mut) {
+            retype(zone, "pair", Kind::Node);
+        }
+        retype(node, "id", Kind::Node);
+    }
+    for link in read.get_mut("links").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+        retype(link, "from", Kind::Node);
+        retype(link, "to", Kind::Node);
+    }
+    for (socket, input) in group.inputs.iter().zip(read.get_mut("inputs").and_then(Value::as_array_mut).into_iter().flatten()) {
+        let default = socket_value_out(commands_nodes::holds(socket.kind), &socket.default);
+        put(input, "default", default);
+    }
+}
+
+/// Every whole number in `value` (or its list) as a typed id of `kind`. An entry that names its
+/// object among other members (light.studio's lights) names it by its typed `id` too.
 fn typed_values(scene: &Scene, value: &Value, kind: Kind) -> Value {
-    let one = |value: &Value| match value.as_u64().and_then(|id| Id::try_from(id).ok()) {
-        Some(id) if kind == Kind::Object => typed(scene, id),
-        Some(id) => typed_as(kind, id),
-        None => value.clone(),
+    let number = |value: &Value| value.as_u64().and_then(|id| Id::try_from(id).ok());
+    let one = |value: &Value| match (number(value), value) {
+        (Some(id), _) if kind == Kind::Object => typed(scene, id),
+        (Some(id), _) => typed_as(kind, id),
+        (None, Value::Object(members)) if kind == Kind::Object => {
+            let mut entry = Map::new();
+            for (key, member) in members {
+                match number(member) {
+                    Some(id) if key == "id" || key == "object" => entry.insert("id".to_owned(), typed(scene, id)),
+                    _ => entry.insert(key.clone(), member.clone()),
+                };
+            }
+            Value::Object(entry)
+        }
+        _ => value.clone(),
     };
     match value {
         Value::Array(items) => Value::Array(items.iter().map(one).collect()),
@@ -1712,6 +2237,14 @@ pub(crate) fn reads(doc: &SceneDocument, mut inspected: Value) -> Value {
                     ordered.append(modifier);
                     *modifier = ordered;
                     retype(modifier, "object", Kind::Object);
+                    // Its inputs, by what the group's interface says each is.
+                    let group = modifier.get("group").and_then(Value::as_u64).and_then(|id| Id::try_from(id).ok());
+                    let sockets = group.and_then(|group| scene.node_group(group)).map(|group| group.inputs.as_slice()).unwrap_or_default();
+                    for (name, value) in modifier.get_mut("inputs").and_then(Value::as_object_mut).into_iter().flatten() {
+                        if let Some(socket) = sockets.iter().find(|socket| socket.name == *name) {
+                            *value = socket_value_out(commands_nodes::holds(socket.kind), value);
+                        }
+                    }
                     retype(modifier, "group", Kind::NodeGroup);
                 }
             }
@@ -1756,7 +2289,7 @@ pub(crate) fn reads(doc: &SceneDocument, mut inspected: Value) -> Value {
         for material in materials.iter_mut().filter_map(Value::as_object_mut) {
             retype(material, "id", Kind::Material);
             retype(material, "shader", Kind::NodeGroup);
-            for key in ["baseColor", "emission"] {
+            for key in ["baseColor", "sheenColor", "emission"] {
                 if let Some(color) = material.get(key).cloned() {
                     material.insert(key.into(), color_out(&color));
                 }
@@ -1764,13 +2297,8 @@ pub(crate) fn reads(doc: &SceneDocument, mut inspected: Value) -> Value {
         }
     }
     if let Some(groups) = top.get_mut("nodeGroups").and_then(Value::as_array_mut) {
-        for group in groups.iter_mut().filter_map(Value::as_object_mut) {
-            retype(group, "id", Kind::NodeGroup);
-            if let Some(nodes) = group.get_mut("nodes").and_then(Value::as_array_mut) {
-                for node in nodes.iter_mut().filter_map(Value::as_object_mut) {
-                    retype(node, "id", Kind::Node);
-                }
-            }
+        for (read, group) in groups.iter_mut().filter_map(Value::as_object_mut).zip(&scene.node_groups) {
+            group_read(scene, group, read);
         }
     }
     retype(top, "camera", Kind::Object);
@@ -1784,6 +2312,19 @@ pub(crate) fn reads(doc: &SceneDocument, mut inspected: Value) -> Value {
         retype(render, "compositor", Kind::NodeGroup);
         if let Some(color) = render.get("lineColor").cloned() {
             render.insert("lineColor".into(), color_out(&color));
+        }
+    }
+    if let Some(physics) = top.get_mut("physics").and_then(Value::as_object_mut) {
+        // The bake a person watches is the session's: an agent's is physics.bakeToKeys' keys.
+        for key in ["bakeable", "state", "frames", "total", "error"] {
+            physics.remove(key);
+        }
+        for body in physics.get_mut("objects").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+            retype(body, "id", Kind::Object);
+            if let Some(joint) = body.get_mut("rigidConstraint").and_then(Value::as_object_mut) {
+                retype(joint, "object1", Kind::Object);
+                retype(joint, "object2", Kind::Object);
+            }
         }
     }
     if let Some(animation) = top.get_mut("animation").and_then(Value::as_object_mut) {

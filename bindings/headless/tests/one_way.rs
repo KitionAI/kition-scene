@@ -1,5 +1,6 @@
-//! One way per thing (kition-plan `standards/agent-interface.md`, section 4), through the
-//! `kition-scene` executable and the kits' MCP server's tools, as an agent drives them:
+//! One way per thing (the agent interface standard, kition-sdk `docs/standards/agent-interface.md`,
+//! tests T1-T6), through the `kition-scene` executable and the kits' MCP server's tools, as an
+//! agent drives them:
 //!
 //! - The guide's start section stays within 3,500 characters, and every example in the guide runs
 //!   as written from a new scene; the start example also runs with `basis` on every write.
@@ -186,6 +187,17 @@ fn the_start_section_stays_within_its_budget() {
     for gone in ["scene_batch", "#rrggbb", "\"on\"", "object.add", "pick"] {
         assert!(!GUIDE.contains(gone), "the guide no longer teaches `{gone}`");
     }
+}
+
+/// The guide teaches what an agent can call: every command it names is the agent's, and it names
+/// every one of them.
+#[test]
+fn the_guide_names_the_agents_commands_and_no_other() {
+    let named: BTreeSet<&str> = GUIDE.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.')).map(|word| word.trim_matches('.')).collect();
+    let closed: Vec<String> = closed().into_iter().map(|(key, _)| key).filter(|key| named.contains(key.as_str())).collect();
+    assert!(closed.is_empty(), "the guide names commands closed to agents: {closed:?}");
+    let missing: Vec<&str> = kition_scene_kit::kept_commands().filter(|command| !named.contains(command)).collect();
+    assert!(missing.is_empty(), "the guide leaves out commands an agent has: {missing:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -410,6 +422,40 @@ async fn each_command_kept_for_a_person_is_refused_naming_the_kept_way() {
         assert!(refused.contains("is the editor's, not an agent's parameter") && refused.contains(instead.as_str()), "{key}: {refused}");
     }
     assert_eq!(ws.bytes("Plan.kscene"), before);
+    ws.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_retimes_by_id() {
+    let ws = Workspace::new("retime-by-id");
+    let path = "Range.kscene";
+    ws.ok("scene_create", json!({ "path": path })).await;
+    let listed = members(&ws.listed(path, "frame.range").await.unwrap());
+    assert!(listed.contains("ids") && !listed.contains("objects"));
+    let (details, _) = ws.inspect(path).await;
+    let cube = id_named(&details, "Cube");
+    let ran = ws
+        .ok(
+            "scene_run",
+            json!({ "path":path, "steps":[
+                {"command":"frame.range","params":{"start":1,"end":24}},
+                {"command":"animation.setKey","params":{"id":cube,"frame":5,"property":"location","value":[0,0,1]}},
+                {"command":"frame.range","params":{"ids":[cube],"scale":2,"start":1,"end":48}}
+            ]}),
+        )
+        .await;
+    assert_eq!(ran["completed"].as_array().unwrap().len(), 3);
+    let (details, _) = ws.inspect(path).await;
+    let track = details["animation"]["channels"].as_array().unwrap().iter().find(|track| track["id"] == cube).unwrap();
+    assert_eq!(track["keys"][0]["frame"], 9);
+    let before = ws.bytes(path);
+    for bad in [json!({"objects":[cube],"scale":2}), json!({"scale":2}), json!({"ids":[cube]}), json!({"ids":["Cube"],"scale":2})] {
+        let mut params = bad;
+        params["start"] = json!(1);
+        params["end"] = json!(48);
+        ws.refused_step(path, "frame.range", params).await;
+        assert_eq!(ws.bytes(path), before);
+    }
     ws.close().await;
 }
 

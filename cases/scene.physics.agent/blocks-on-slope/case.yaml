@@ -1,0 +1,22 @@
+format: 1
+id: scene.physics.agent/blocks-on-slope
+feature: scene.physics.agent
+intent: >-
+  An agent names a slope mesh and blocks above it by id, makes them rigid bodies, sets gravity and keys the
+  simulation in one scene_run, with no selection. Where each block is at any frame is read from its keys, is
+  the same in the saved file opened again, and is in the exported glb; with other gravity the bodies are
+  simulated again from where they started; a scene with nothing to simulate and the editor's own bake are
+  refused naming the call to make.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/headless/tests/physics.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene, test: physics }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 60

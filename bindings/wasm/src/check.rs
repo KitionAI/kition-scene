@@ -15,6 +15,18 @@ fn id(id: u32) -> serde_json::Value {
     crate::agent::typed_as(crate::agent::Kind::Object, id)
 }
 
+/// The first characters of `missing`, each with its code point (some draw nothing in a message),
+/// and how many more there are.
+fn listed(missing: &[char]) -> String {
+    const SHOWN: usize = 8;
+    let named = missing.iter().take(SHOWN).map(|character| {
+        let shown = if character.is_control() || character.is_whitespace() { String::new() } else { format!("{character} ") };
+        format!("{shown}(U+{:04X})", u32::from(*character))
+    });
+    let named = named.collect::<Vec<_>>().join(", ");
+    if missing.len() > SHOWN { format!("{named} and {} more", missing.len() - SHOWN) } else { named }
+}
+
 /// The signed volume of a mesh (positive when its faces point outwards).
 fn volume(mesh: &Mesh) -> f32 {
     mesh.faces
@@ -51,6 +63,16 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
                     .on(on(object.id)),
             );
         }
+        if let Some(error) = kition_scene_model::modifiers::inertia_error(object, scene) {
+            warnings.push(
+                Diagnostic::new("scene.inertiaError", Severity::Warning, format!("{} skips shape inertia in {error}", object.name)).on(on(object.id)),
+            );
+        }
+        if let Some(error) = kition_scene_model::modifiers::smooth_error(object, scene) {
+            warnings.push(
+                Diagnostic::new("scene.smoothError", Severity::Warning, format!("{} skips smoothing in {error}", object.name)).on(on(object.id)),
+            );
+        }
         if let Some(error) = kition_scene_model::modifiers::boolean_error(object, scene) {
             warnings.push(
                 Diagnostic::new(
@@ -60,6 +82,19 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
                 )
                 .on(on(object.id)),
             );
+        }
+        if let ObjectData::Text(text) = &object.data {
+            let missing = text.missing_characters();
+            if !missing.is_empty() {
+                warnings.push(
+                    Diagnostic::new(
+                        "scene.missingGlyphs",
+                        Severity::Warning,
+                        format!("{}'s text has characters no font here has, so they show as ?: {}", object.name, listed(&missing)),
+                    )
+                    .on(on(object.id)),
+                );
+            }
         }
         let ObjectData::Mesh(mesh) = &object.data else { continue };
         if mesh.positions.is_empty() {
@@ -151,7 +186,7 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
         }
     }
     for material in &scene.materials {
-        if !scene.objects.iter().any(|object| object.material == Some(material.id)) {
+        if !scene.objects.iter().any(|object| object.uses_material(material.id)) {
             notes.push(
                 Diagnostic::new("scene.unusedMaterial", Severity::Info, format!("Material {} is not used by any object", material.name))
                     .fix("material.delete", Some(json!({ "id": crate::agent::typed_as(crate::agent::Kind::Material, material.id) }))),

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-driver-scrub
+feature: scene.animation.timeline
+intent: >-
+  Scrubbing in either direction gives the same small displacement and the same amplified downstream motion.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/driver_scrub.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: driver_scrub, filter: driver_scrub_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

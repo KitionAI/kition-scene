@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-surface-reflectance
+feature: scene.render.finite-lights
+intent: >-
+  The normal-incidence reflection of a dark dielectric follows its index of refraction.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/finite_lights.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: finite_lights, filter: surface_reflectance }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

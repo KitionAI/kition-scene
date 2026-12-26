@@ -98,6 +98,11 @@ enum Op {
         interpolation: String,
         clamp: bool,
     },
+    /// The scene's time when the group was compiled.
+    SceneTime {
+        seconds: f32,
+        frame: f32,
+    },
     TextureCoordinate,
     GeometryInfo,
     Fresnel,
@@ -173,6 +178,16 @@ struct Step {
     base: usize,
     /// For Bump: the steps its Height reads, in order, to run again at nearby points.
     height: Vec<usize>,
+}
+
+impl Step {
+    /// A number input's constant, or `None` when it is linked.
+    fn input(&self, index: usize) -> Option<f32> {
+        match self.inputs.get(index) {
+            Some(Src::Const(value)) => Some(value.f()),
+            _ => None,
+        }
+    }
 }
 
 /// A compiled shader group.
@@ -256,6 +271,10 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
         "combineXyz" => Op::CombineXyz,
         "mapRange" => {
             Op::MapRange { vector: setting("dataType") == "floatVector", interpolation: setting("interpolationType"), clamp: flag("clamp") }
+        }
+        "sceneTime" => {
+            let (frame, fps) = (scene.nodes_frame(), scene.animation.timeline.fps);
+            Op::SceneTime { seconds: if fps > 0.0 { frame / fps } else { 0.0 }, frame }
         }
         "textureCoordinate" => Op::TextureCoordinate,
         "geometryInfo" => Op::GeometryInfo,
@@ -479,6 +498,32 @@ impl Program {
         self.surface.is_some()
     }
 
+    /// Whether the surface may let light straight through somewhere: a Transparent BSDF, or a
+    /// Principled BSDF whose Alpha is linked or below 1.
+    pub fn passes_light(&self) -> bool {
+        self.steps.iter().any(|step| matches!(step.op, Op::Transparent) || matches!(step.op, Op::Principled) && step.input(4) != Some(1.0))
+    }
+
+    /// Whether the surface may be glass somewhere.
+    pub fn refracts(&self) -> bool {
+        self.steps.iter().any(|step| matches!(step.op, Op::Glass) || matches!(step.op, Op::Principled) && step.input(14) != Some(0.0))
+    }
+
+    /// Whether the surface may be metal somewhere.
+    pub fn metal(&self) -> bool {
+        self.steps.iter().any(|step| matches!(step.op, Op::Glossy) || matches!(step.op, Op::Principled) && step.input(1) != Some(0.0))
+    }
+
+    /// Whether the surface depends on which way the texture coordinates run along it.
+    pub fn follows_tangent(&self) -> bool {
+        self.steps.iter().any(|step| match step.op {
+            Op::GeometryInfo | Op::Bump { .. } | Op::NormalMap { .. } => true,
+            Op::Principled => step.input(11) != Some(0.0),
+            Op::Glossy => step.input(2) != Some(0.0),
+            _ => false,
+        })
+    }
+
     /// Whether something links into the Material Output's Volume.
     pub fn has_volume(&self) -> bool {
         self.volume.is_some()
@@ -509,8 +554,9 @@ impl Program {
         let Some(Src::Slot(surface)) = output else { return Closure::default() };
         let mut slots = vec![Val::None; self.slots];
         let mut closures: Vec<Closure> = Vec::new();
+        let mut outputs = Vec::new();
         for index in 0..self.steps.len() {
-            self.run(index, point, space, &mut slots, &mut closures);
+            self.run(index, point, space, &mut slots, &mut closures, &mut outputs);
         }
         match slots.get(*surface) {
             Some(Val::S(index)) => closures.get(*index).cloned().unwrap_or_default(),
@@ -532,7 +578,8 @@ impl Program {
         }
     }
 
-    fn run(&self, index: usize, point: &Point, space: &Space, slots: &mut [Val], closures: &mut Vec<Closure>) {
+    /// Runs one step. `outputs` is room for its values, kept from step to step.
+    fn run(&self, index: usize, point: &Point, space: &Space, slots: &mut [Val], closures: &mut Vec<Closure>, outputs: &mut Vec<Val>) {
         let Some(step) = self.steps.get(index) else { return };
         let input = |at: usize| step.inputs.get(at).map_or(Val::None, |src| self.read(src, point, space, slots));
         let f = |at: usize| input(at).f();
@@ -546,7 +593,7 @@ impl Program {
             Val::S(index) => closures.get(index).cloned().unwrap_or_default(),
             _ => Closure::default(),
         };
-        let mut outputs: Vec<Val> = Vec::new();
+        outputs.clear();
         match &step.op {
             Op::Output | Op::Unknown => {}
             Op::Value => outputs.push(Val::F(f(0))),
@@ -599,6 +646,7 @@ impl Program {
                     Val::V(reflection),
                 ]);
             }
+            Op::SceneTime { seconds, frame } => outputs.extend([Val::F(*seconds), Val::F(*frame)]),
             Op::GeometryInfo => outputs.extend([
                 Val::V(point.position),
                 Val::V(point.normal),
@@ -820,9 +868,9 @@ impl Program {
                     let at = |offset: Vec3| {
                         let moved = point.moved(offset);
                         let mut scratch = slots.to_vec();
-                        let mut scratch_closures = Vec::new();
+                        let (mut scratch_closures, mut scratch_outputs) = (Vec::new(), Vec::new());
                         for dependency in &step.height {
-                            self.run(*dependency, &moved, space, &mut scratch, &mut scratch_closures);
+                            self.run(*dependency, &moved, space, &mut scratch, &mut scratch_closures, &mut scratch_outputs);
                         }
                         step.inputs.get(2).map_or(0.0, |src| self.read(src, &moved, space, &scratch).f())
                     };
@@ -854,9 +902,9 @@ impl Program {
                 outputs.push(Val::V(if out == Vec3::ZERO { normal } else { out }));
             }
         }
-        for (offset, value) in outputs.into_iter().enumerate() {
+        for (offset, value) in outputs.iter().enumerate() {
             if let Some(slot) = slots.get_mut(step.base + offset) {
-                *slot = value;
+                *slot = *value;
             }
         }
     }

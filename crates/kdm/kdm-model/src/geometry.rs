@@ -1,6 +1,6 @@
 //! Meshes and groomed hair as attachments (owner decision E3, 2026-12-03; the kit asset standard):
 //! a geometry's bytes ([`crate::mesh_blob`], [`crate::hair_blob`]) are cut into parts, and each
-//! part is an asset the host keeps, named `kition-asset:<sha256>`. The replica holds only an asset
+//! part is an asset the host keeps, named `kition-asset:<sha256>`. The KDM state holds only an asset
 //! reference (`KitModel` M30, what a `blob` field holds), so a change carries a reference, never
 //! geometry bytes, and every reference names bytes the host keeps:
 //!
@@ -19,6 +19,7 @@
 //! them are new and every other part is the same asset as before.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use kition_kit::kdm::asset::AssetRef;
 use kition_kit::session::{BlobSource, sha256_hex};
@@ -163,11 +164,18 @@ impl Manifest {
     /// The whole geometry from its parts in `blobs`: `None` while one has not arrived. Each part was
     /// checked against its hash when it was stored; the whole must have the manifest's size.
     pub fn assemble(&self, blobs: &dyn BlobSource) -> Option<Vec<u8>> {
-        let mut out = Vec::with_capacity(usize::try_from(self.size).unwrap_or(0));
-        for part in &self.parts {
-            out.extend_from_slice(&blobs.get(part)?);
-        }
-        (out.len() as u64 == self.size).then_some(out)
+        self.join(&self.held(blobs)?)
+    }
+
+    /// The parts' bytes as `blobs` holds them: `None` while one has not arrived.
+    pub fn held(&self, blobs: &dyn BlobSource) -> Option<Vec<Arc<[u8]>>> {
+        self.parts.iter().map(|part| blobs.get(part)).collect()
+    }
+
+    /// The whole geometry from the parts' bytes ([`Self::held`]).
+    pub fn join(&self, parts: &[Arc<[u8]>]) -> Option<Vec<u8>> {
+        let whole = parts.concat();
+        (whole.len() as u64 == self.size).then_some(whole)
     }
 }
 

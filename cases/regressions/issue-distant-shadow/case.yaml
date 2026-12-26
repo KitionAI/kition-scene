@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-distant-shadow
+feature: scene.render.finite-lights
+intent: >-
+  A ledge near the camera keeps its sun shadow in a scene a kilometre wide, through a perspective and an orthographic camera.
+  A long kerb keeps its shadow from near to far, and a moving camera moves each sun map by whole texels.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/distant_shadows.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: distant_shadows }
+  - cargo-test: { package: kition-scene-raster, filter: "shadow::levels" }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-22"

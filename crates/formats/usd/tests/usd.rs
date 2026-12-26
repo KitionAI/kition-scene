@@ -239,7 +239,7 @@ fn skeletons_skins_and_blend_shapes_read_back() {
     let rig = scene.add_object("Rig", ObjectData::Armature(rig));
     let wide = column.positions.iter().map(|point| Vec3::new(point.x, point.y, 0.0) * 0.5).collect();
     column.shape_keys.push(ShapeKey { name: "Wide".into(), offsets: wide, value: 0.0 });
-    let body = scene.add_object("Column", ObjectData::Mesh(column));
+    let body = scene.add_object("Column", ObjectData::mesh(column));
     bind(&mut scene, body, rig, false).unwrap();
     scene.object_mut(body).unwrap().modifiers.push(Modifier {
         key: None,
@@ -250,7 +250,7 @@ fn skeletons_skins_and_blend_shapes_read_back() {
     let flat = Primitive::Plane { size: 1.0 }.build().unwrap();
     let mut flag = flat.clone();
     flag.shape_keys.push(ShapeKey { name: "Lift".into(), offsets: flat.positions.iter().map(|point| Vec3::Z * point.x).collect(), value: 0.2 });
-    let flag = scene.add_object("Flag", ObjectData::Mesh(flag));
+    let flag = scene.add_object("Flag", ObjectData::mesh(flag));
     scene.insert_key_at(body, Property::ShapeKey, "Wide", 1.0).unwrap();
     scene.insert_key_at(rig, Property::BoneRotation, "Upper", 1.0).unwrap();
     scene.insert_key_at(flag, Property::ShapeKey, "Lift", 1.0).unwrap();

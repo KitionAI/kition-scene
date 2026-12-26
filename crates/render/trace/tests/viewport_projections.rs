@@ -20,7 +20,7 @@ fn scene() -> Scene {
         let material = scene.add_material(name);
         scene.material_mut(material).unwrap().base_color = color;
         scene.material_mut(material).unwrap().roughness = roughness;
-        let id = scene.add_object(name, ObjectData::Mesh(primitive.build().unwrap()));
+        let id = scene.add_object(name, ObjectData::mesh(primitive.build().unwrap()));
         scene.object_mut(id).unwrap().location = at;
         scene.object_mut(id).unwrap().material = Some(material);
     }

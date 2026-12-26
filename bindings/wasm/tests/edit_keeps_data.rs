@@ -402,7 +402,7 @@ fn set_material_lets_go_of_a_deleted_material() {
 fn delete_object_references_dangling_ones_are_refused() {
     use kition_scene_model::{Curve, Modifier, ModifierKind, Scene};
     let mut scene = Scene::empty();
-    let cube = scene.add_object("Cube", ObjectData::Mesh(Mesh::default()));
+    let cube = scene.add_object("Cube", ObjectData::mesh(Mesh::default()));
     let curve = scene.add_object("Curve", ObjectData::Curve(Curve::default()));
     let missing = scene.next_id + 5;
     scene.validate().unwrap();

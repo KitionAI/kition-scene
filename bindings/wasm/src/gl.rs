@@ -117,18 +117,13 @@ impl Paint {
 }
 
 /// The geometry key of an object as the GPU viewport draws it: the prepared mesh (its cache key
-/// and identity), the texture coordinates (which the evaluation key leaves out), and the paint.
+/// and identity) and the paint.
 fn mesh_key(cache: &MeshCache, object: &Object, prepared: &Arc<Prepared>, tangents: bool, paint: Option<&Paint>) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     cache.key(object.id).hash(&mut hasher);
     (Arc::as_ptr(prepared) as usize).hash(&mut hasher);
     prepared.mesh.positions.len().hash(&mut hasher);
     tangents.hash(&mut hasher);
-    if let Some(mesh) = object.mesh() {
-        for corner in mesh.uvs.iter().flatten() {
-            corner.to_array().map(f32::to_bits).hash(&mut hasher);
-        }
-    }
     if let Some(paint) = paint {
         paint.hash(&mut hasher);
     }
@@ -189,6 +184,8 @@ fn material_json(scene: &Scene, object: &Object) -> Value {
         "ior": material.ior,
         "baseColorTexture": crate::image_id_value(material.base_color_texture.as_deref()),
         "metallicRoughnessTexture": crate::image_id_value(material.metallic_roughness_texture.as_deref()),
+        "specularTexture": crate::image_id_value(material.specular_texture.as_deref()),
+        "emissionTexture": crate::image_id_value(material.emission_texture.as_deref()),
         "normalTexture": crate::image_id_value(material.normal_texture.as_deref()),
         "normalStrength": material.normal_strength,
     })
@@ -426,6 +423,7 @@ impl SceneDocument {
                 "world": matrix(*world),
                 "material": material_json(scene, object),
                 "paint": paint.as_ref().map(|paint| paint.kind),
+                "castsShadow": object.casts_shadow,
                 "class": class,
                 "peer": peer,
             }));
@@ -458,6 +456,7 @@ impl SceneDocument {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             for (id, prepared, world) in &drawn {
                 id.hash(&mut hasher);
+                scene.object(*id).is_ok_and(|object| object.casts_shadow).hash(&mut hasher);
                 cache.key(*id).hash(&mut hasher);
                 (Arc::as_ptr(prepared) as usize).hash(&mut hasher);
                 world.to_cols_array().map(f32::to_bits).hash(&mut hasher);

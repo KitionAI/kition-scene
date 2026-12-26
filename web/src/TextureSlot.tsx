@@ -45,10 +45,10 @@ export function useImageUrl(hash: string | null) {
  * One image slot of a material: a thumbnail, a button that picks a PNG or JPEG from the
  * workspace (`material.setTexture` with its bytes), and one that takes the image out.
  */
-export function TextureSlot({ material, info, slot, label }: { material: SceneMaterial; info: SceneInfo; slot: 'baseColor' | 'metallicRoughness' | 'normal'; label: string }) {
+export function TextureSlot({ material, info, slot, label }: { material: SceneMaterial; info: SceneInfo; slot: 'baseColor' | 'metallicRoughness' | 'normal' | 'emission' | 'specular'; label: string }) {
   const { host, run, report, t } = useKitEditor()
   const readOnly = useReadOnly()
-  const hash = (slot === 'baseColor' ? material.baseColorTexture : slot === 'normal' ? material.normalTexture : material.metallicRoughnessTexture) ?? null
+  const hash = material[`${slot}Texture`] ?? null
   const image = hash ? info.images.find((item) => item.asset === hash) : undefined
   const url = useImageUrl(hash)
   const choose = async () => {

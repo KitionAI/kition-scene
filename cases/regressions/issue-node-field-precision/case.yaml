@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-node-field-precision
+feature: scene.editor.fields-animation
+intent: Geometry Nodes modifier fields show fractional values up to four decimal places on scalar and vector inputs. An edited value remains visible after commit. Counts remain integers.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: web/tests/fields.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/fields.mjs, chromium] }
+  - exec: { cmd: [node, web/tests/fields.mjs, webkit] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+tags: [browser]
+requires: [chromium, webkit]
+since: "2026-12-20"
+timeout_s: 300

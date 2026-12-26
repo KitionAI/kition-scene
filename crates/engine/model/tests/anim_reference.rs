@@ -509,7 +509,7 @@ fn armature_deformation_matches_the_reference() {
             ],
             ..Mesh::default()
         };
-        let id = scene.add_object("Cylinder", ObjectData::Mesh(mesh.clone()));
+        let id = scene.add_object("Cylinder", ObjectData::mesh(mesh.clone()));
         let object = scene.object_mut(id).unwrap();
         object.location = v(0.5, 0.2, 0.1);
         object.rotation = v(11.459156, 0.0, 22.918312);

@@ -1,0 +1,16 @@
+format: 1
+id: scene.platform.templates/conformance
+feature: scene.platform.templates
+intent: >-
+  The SDK's template conformance check (kition_headless::template_ready) on two sample templates through template.instantiate as a host calls it: a .kscene package with a comment, and a plain .kscene whose meshes are attachments (written as a template package). Each new scene has a new id that refuses the template's changes, no history, no comments unless comments "keep" (then all of them), a package's home comments part only with keep; the package's objects go with the new scene, a missing one is reported, and the refusals (unsupported, invalid, an existing target) write nothing.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/headless/tests/templates.rs (scene_instantiates_templates_by_the_rules)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene, test: templates, filter: scene_instantiates_templates_by_the_rules }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-19"

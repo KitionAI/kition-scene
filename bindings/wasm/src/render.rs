@@ -27,21 +27,24 @@ use crate::SceneDocument;
 pub const RENDER: &str = "file.render";
 
 /// What the command does, for the catalogue.
-pub const DESCRIPTION: &str = "Renders a preview of the scene as a PNG without changing anything: from `target.view` (`camera`, the scene's active camera; `front`, `back`, `left`, `right`, `top`, `bottom` or `persp`, framed to fit the scene or the object `target.id`, \"object:<n>\"; a scene_check target `{objectId}` as given frames its object the same way) or `target.camera` (another camera, by its id \"object:<n>\"), at `target.time` (seconds from the first frame; the frame showing then; the first frame without it), in `target.pass` (`color`, `id` with a legend of object colours, `depth` or `wireframe`). `target.views` (2 to 6) draws one labelled sheet of views; `target.range` {start, duration} (seconds) with `target.frames` (2 to 12) one labelled sheet of times from one view. Without a target it answers four views (the camera or `persp`, then front, right and top). It never reads or moves the viewport, the current frame, the mode or the selection.";
+pub const DESCRIPTION: &str = "Renders a preview of the scene as a PNG without changing anything: from `target.view` (`camera`, the scene's active camera; `front`, `back`, `left`, `right`, `top`, `bottom` or `persp`, framed to fit the scene or the object `target.id`, \"object:<n>\"; a scene_check target `{objectId}` as given frames its object the same way) or `target.camera` (another camera, by its id \"object:<n>\"), at `target.time` (seconds from the first frame; the frame showing then; the first frame without it), in `target.pass` (`color`, `id` with a legend of object colours, `depth` or `wireframe`). `target.views` (2 to 6) draws one labelled sheet of views; `target.range` {start, duration} (seconds) with `target.frames` (2 to 12) one labelled sheet of times from one view. Without a target it answers four views (the camera or `persp`, then front, right and top), each half the render size. It never reads or moves the viewport, the current frame, the mode or the selection.";
 
 /// The largest `scale` (picture pixels per render pixel), and `maxSize`'s range and default.
 const MAX_SCALE: f64 = 2.0;
 const MIN_SIZE: u64 = 16;
 const MAX_SIZE: u64 = 4096;
-const DEFAULT_SIZE: u64 = 1024;
+const DEFAULT_SIZE: u64 = MAX_SIZE;
 /// How many frames a sheet over time holds, and how many views a sheet of views.
 const MIN_FRAMES: u64 = 2;
 const MAX_FRAMES: u64 = 12;
 const SHEET_FRAMES: u64 = 6;
 const MIN_VIEWS: usize = 2;
 const MAX_VIEWS: usize = 6;
-/// Black pixels between a sheet's cells.
-const GAP: u32 = 2;
+/// Black pixels between a sheet's cells, at scale 1.
+const GAP: f64 = 2.0;
+/// Render pixels to a cell's side in the overview a call without a target answers: its four views
+/// together are the size of one render (two cells across and down, each half as large).
+const OVERVIEW: f64 = 0.5;
 /// Seconds an agent may name (well beyond any animation).
 const MAX_SECONDS: f64 = 1.0e7;
 /// What a fitted view leaves round what it frames (a tenth on each side).
@@ -67,13 +70,13 @@ pub fn command() -> KitCommand {
         menu: None,
         shortcut: None,
         params: Some(
-            "{target?: {view?: camera|front|back|left|right|top|bottom|persp, views?: [2-6 views or {camera}], camera?: \"object:<n>\", id?: \"object:<n>\", objectId?: \"object:<n>\" (a scene_check target), time?: seconds, range?: {start, duration} seconds, frames?: 2-12, pass?: color|id|depth|wireframe}, scale?: >0-2 (default 1), maxSize?: 16-4096 (default 1024)} → {png (base64), mimeType, width, height, scale, frames: [{time, frame, label, view, camera?}], columns, rows, legend?: [{id, name, color}]}".to_owned(),
+            "{target?: {view?: camera|front|back|left|right|top|bottom|persp, views?: [2-6 views or {camera}], camera?: \"object:<n>\", id?: \"object:<n>\", objectId?: \"object:<n>\" (a scene_check target), time?: seconds, range?: {start, duration} seconds, frames?: 2-12, pass?: color|id|depth|wireframe}, scale?: >0-2 (default 1), maxSize?: 16-4096 (default 4096)} → {png (base64), mimeType, width, height, scale, frames: [{time, frame, label, view, camera?}], columns, rows, legend?: [{id, name, color}]}".to_owned(),
         ),
         schema: Some(json!({
             "target": {
                 "type": "object",
                 "additionalProperties": false,
-                "description": "What to show. One view (`view` or `camera`) at one `time`; a sheet of `views`; or a sheet over `range` from one view. Without a target, four views at the first frame.",
+                "description": "What to show. One view (`view` or `camera`) at one `time`; a sheet of `views`; or a sheet over `range` from one view. Without a target, four views at the first frame, each half the render size.",
                 "properties": {
                     "view": { "type": "string", "enum": VIEWS, "description": format!("{view}. `camera` is the scene's active camera; the others are framed to fit the scene's visible meshes (or the object `id`): the six along the axes orthographically, `persp` from front right, above.") },
                     "views": { "type": "array", "items": { "type": "json" }, "description": "2 to 6 views for one sheet, each a view name or {\"camera\": id or name}; each cell is labelled with its view." },
@@ -86,8 +89,8 @@ pub fn command() -> KitCommand {
                     "pass": { "type": "string", "enum": PASSES, "description": "color (default): the materials lit by the scene's lights. id: each object in a flat colour of its own on black, named in `legend`. depth: grey, nearer is lighter, nothing is black. wireframe: the edges." },
                 },
             },
-            "scale": { "type": "number", "description": "Picture pixels per render pixel (the scene's render size), above 0 and at most 2 (default 1). Each cell of a sheet is drawn at it. Reduced so the picture fits `maxSize`." },
-            "maxSize": { "type": "integer", "description": "The most pixels on the picture's longer side, 16 to 4096 (default 1024)." },
+            "scale": { "type": "number", "description": "Picture pixels per render pixel (the scene's render size), above 0 and at most 2 (default 1). Each cell of a sheet is drawn at it (the four views without a target, at half of it). Reduced so the picture fits `maxSize`." },
+            "maxSize": { "type": "integer", "description": "The most pixels on the picture's longer side, 16 to 4096 (default 4096)." },
         })),
         output_schema: Some(json!({
             "type": "object",
@@ -196,6 +199,8 @@ struct Request {
     pass: Pass,
     /// The object named views frame, instead of the scene.
     fit: Option<Id>,
+    /// No target was given: the four views of the whole scene.
+    overview: bool,
 }
 
 /// The scene's cameras, by id and name, for a refusal.
@@ -491,7 +496,7 @@ fn request(scene: &Scene, params: &Value, agent: bool) -> Result<Request, String
             }
         },
     };
-    Ok(Request { looks, frames, pass, fit })
+    Ok(Request { looks, frames, pass, fit, overview: target.values().all(Value::is_null) })
 }
 
 fn scale_of(params: &Value) -> Result<f64, String> {
@@ -658,18 +663,20 @@ pub fn render(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
     let scene = &doc.scene;
     let request = request(scene, params, crate::agent::is_agent(doc))?;
     let timeline = Timeline::of(scene);
-    let (rw, rh) = (f64::from(scene.render.width.max(1)), f64::from(scene.render.height.max(1)));
+    let unit = if request.overview { OVERVIEW } else { 1.0 };
+    let (rw, rh) = (f64::from(scene.render.width.max(1)) * unit, f64::from(scene.render.height.max(1)) * unit);
     let count = request.looks.len().max(request.frames.len()).max(1);
     let sheet = count > 1;
     let columns = if sheet { (count as f64).sqrt().ceil().max(1.0) as usize } else { 1 };
     let rows = count.div_ceil(columns);
     // Room for the gaps, and a pixel per cell for rounding, within maxSize.
-    let room = |cells: usize| max_size - f64::from(GAP) * cells.saturating_sub(1) as f64 - if sheet { cells as f64 } else { 0.0 };
+    let room = |cells: usize| max_size - GAP * scale.max(1.0) * cells.saturating_sub(1) as f64 - if sheet { cells as f64 } else { 0.0 };
     let fitted = scale.min(room(columns) / (columns as f64 * rw)).min(room(rows) / (rows as f64 * rh));
     if !(fitted.is_finite() && fitted > 0.0) {
         return Err(wrong("/maxSize", format!("`maxSize` {max_size} is too small for {count} cells: give a larger one"), "a larger maxSize"));
     }
     let (cw, ch) = (((rw * fitted).round() as u32).max(1), ((rh * fitted).round() as u32).max(1));
+    let gap = (GAP * fitted).round().max(1.0) as u32;
     // The scene at each frame asked for, as a render sees it (the current frame stays as it is).
     let mut scenes: BTreeMap<i32, Scene> = BTreeMap::new();
     for frame in &request.frames {
@@ -715,12 +722,12 @@ pub fn render(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
         infos.push(info);
         cells.push(pixels);
     }
-    let width = cw.saturating_mul(columns as u32).saturating_add(GAP.saturating_mul(columns as u32 - 1));
-    let height = ch.saturating_mul(rows as u32).saturating_add(GAP.saturating_mul(rows as u32 - 1));
+    let width = cw.saturating_mul(columns as u32).saturating_add(gap.saturating_mul(columns as u32 - 1));
+    let height = ch.saturating_mul(rows as u32).saturating_add(gap.saturating_mul(rows as u32 - 1));
     let rgba = if sheet {
         let mut picture = [0u8, 0, 0, 255].repeat(width as usize * height as usize);
         for (index, pixels) in cells.iter().enumerate() {
-            let (x0, y0) = ((index % columns) as u32 * (cw + GAP), (index / columns) as u32 * (ch + GAP));
+            let (x0, y0) = ((index % columns) as u32 * (cw + gap), (index / columns) as u32 * (ch + gap));
             for y in 0..ch.min(height.saturating_sub(y0)) {
                 let row = (y * cw * 4) as usize;
                 let take = (cw.min(width.saturating_sub(x0)) * 4) as usize;

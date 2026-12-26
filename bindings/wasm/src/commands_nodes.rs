@@ -57,6 +57,10 @@ static ENTRIES: &[Entry] = &[
                 json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }], "description": "shader: the material (id or name) the group gives its surface (a Principled BSDF into the Material Output's Surface)" }),
             ),
             ("world", s::boolean("shader: the group is the world's volume (a Principled Volume into the Material Output's Volume)")),
+            (
+                "values",
+                json!({ "type": "object", "additionalProperties": true, "description": "shader: values of its first node (the Principled BSDF, or the Principled Volume of the world), by socket, as node.setValue takes them" }),
+            ),
         ])
     }),
     ("node.removeGroup", "Remove Node Group", false, true, || s::of(vec![group_ref()])),
@@ -350,6 +354,23 @@ fn location(params: &Value, key: &str) -> Result<Option<[f32; 2]>, String> {
     }
 }
 
+/// How a value of `kind` is written; `None` for a socket that is only linked.
+fn written(kind: SocketType) -> Option<&'static str> {
+    Some(match kind {
+        SocketType::Float | SocketType::Int => "a number",
+        SocketType::Bool => "true or false",
+        SocketType::Vector => "[x, y, z]",
+        SocketType::Rotation => "[x, y, z] in degrees",
+        SocketType::String => "a text",
+        SocketType::Object => "an object's id",
+        SocketType::Material => "a material's id",
+        SocketType::Color => "a colour",
+        SocketType::Curves => "curves",
+        SocketType::Ramp => "a ramp's stops",
+        SocketType::Geometry | SocketType::Any | SocketType::Shader => return None,
+    })
+}
+
 /// Checks a node value: a setting takes one of its choices, a socket (its kind's, or one its
 /// group's interface or its zone's items give it) a value of its type, and a Group node's
 /// `group` a geometry group that does not use the group the node is in.
@@ -383,7 +404,14 @@ fn checked_value(group: &NodeGroup, groups: &[NodeGroup], node: &Node, kind: &No
         Some(socket) => node_tree::socket_type(node, kind, socket),
         None => match group.inputs_of(node, groups).into_iter().find(|(socket, _, _)| socket == id) {
             Some((_, kind_of, _)) => kind_of,
-            None => return Err(bad(format!("{} has no input or setting {id}", kind.title))),
+            None => {
+                let mut has: Vec<String> = kind.settings.iter().map(|setting| format!("`{}`", setting.id)).collect();
+                has.extend(
+                    group.inputs_of(node, groups).into_iter().filter(|(_, kind, _)| written(*kind).is_some()).map(|(id, _, _)| format!("`{id}`")),
+                );
+                let has = if has.is_empty() { "nothing to set".to_owned() } else { has.join(", ") };
+                return Err(bad(format!("{} has no input or setting `{id}`: it has {has}", kind.title)));
+            }
         },
     };
     let number = |value: &Value| value.as_f64().filter(|number| number.is_finite() && number.abs() < 1e9);
@@ -403,7 +431,10 @@ fn checked_value(group: &NodeGroup, groups: &[NodeGroup], node: &Node, kind: &No
         SocketType::Geometry | SocketType::Any | SocketType::Shader => false,
     };
     if !ok {
-        return Err(bad(format!("`{id}` of {} takes a {kind_of:?} value", kind.title).to_lowercase()));
+        return Err(bad(match written(kind_of) {
+            Some(form) => format!("`{id}` of {} got {value}: it takes {form}", kind.title),
+            None => format!("`{id}` of {} holds no value of its own: it is linked (node.link)", kind.title),
+        }));
     }
     if kind_of == SocketType::Color
         && let Some([r, g, b]) = value.as_array().map(Vec::as_slice)
@@ -411,6 +442,56 @@ fn checked_value(group: &NodeGroup, groups: &[NodeGroup], node: &Node, kind: &No
         return Ok(json!([r, g, b, 1.0]));
     }
     Ok(value.clone())
+}
+
+/// `node`'s values with the `values` given to it when it is made, each checked. Settings and the
+/// used group come first: they decide the sockets the other values set.
+fn given_values(
+    images: &[String],
+    group: &NodeGroup,
+    groups: &[NodeGroup],
+    mut node: Node,
+    kind: &NodeKind,
+    values: &serde_json::Map<String, Value>,
+) -> Result<BTreeMap<String, Value>, String> {
+    let first = |key: &str| key == "group" || kind.settings.iter().any(|setting| setting.id == key);
+    let (settings, sockets): (Vec<_>, Vec<_>) = values.iter().partition(|(key, _)| first(key));
+    // A value left null is the default.
+    for (key, value) in settings.into_iter().chain(sockets).filter(|(_, value)| !value.is_null()) {
+        let value = checked_value(group, groups, &node, kind, key, &picture(images, &node, key, value)?)?;
+        node.values.insert(key.clone(), value);
+    }
+    Ok(node.values)
+}
+
+/// What a value of a node is: a reference, a colour, a ramp of colours, or as it is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Holds {
+    Object,
+    Material,
+    Group,
+    Color,
+    Ramp,
+    Plain,
+}
+
+/// What a socket of `kind` holds.
+pub(crate) fn holds(kind: SocketType) -> Holds {
+    match kind {
+        SocketType::Object => Holds::Object,
+        SocketType::Material => Holds::Material,
+        SocketType::Color => Holds::Color,
+        SocketType::Ramp => Holds::Ramp,
+        _ => Holds::Plain,
+    }
+}
+
+/// What the value `key` of `node`, a node of `group`, holds.
+pub(crate) fn value_holds(group: &NodeGroup, groups: &[NodeGroup], node: &Node, key: &str) -> Holds {
+    if node.kind == "group" && key == "group" {
+        return Holds::Group;
+    }
+    group.inputs_of(node, groups).into_iter().find(|(id, _, _)| id == key).map_or(Holds::Plain, |(_, kind, _)| holds(kind))
 }
 
 /// Drops the group's links that no longer join sockets its nodes have (after a node's sockets
@@ -431,8 +512,27 @@ fn zone_output(group: &NodeGroup, id: Id) -> Result<Id, String> {
     group.zone_output_of(node).map(|output| output.id).ok_or_else(|| bad(format!("node {id} is not a zone's node")))
 }
 
-fn scene_has_image<'a>(hashes: &'a [String], hash: &str) -> Option<&'a String> {
-    hashes.iter().find(|item| item.as_str() == hash)
+fn image_hashes(scene: &Scene) -> Vec<String> {
+    scene.images.iter().map(|image| image.hash.clone()).collect()
+}
+
+/// `value` as it is kept: an image node's picture is given by the image's id and kept by its hash
+/// (`images` are the scene's); every other value stays as it is given.
+fn picture(images: &[String], node: &Node, key: &str, value: &Value) -> Result<Value, String> {
+    if !matches!(node.kind.as_str(), "image" | "imageTexture") || key != "Image" {
+        return Ok(value.clone());
+    }
+    let image = match value {
+        Value::Null => return Ok(Value::Null),
+        Value::String(image) if image.is_empty() => return Ok(value.clone()),
+        Value::String(image) => image,
+        _ => return Err(bad(format!("`Image` got {value}: it takes an image's id, `kition-asset:<sha256>`"))),
+    };
+    let hash = crate::image_hash(image)?;
+    if !images.contains(&hash) {
+        return Err(format!("not-found: the scene has no image {image}; inspect's `images` lists the ones it has"));
+    }
+    Ok(json!(hash))
 }
 
 /// Checks RGB Curves' curves: `c`, `r`, `g`, and `b` (any of them), each 2 to 64 `[x, y]`
@@ -514,6 +614,14 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
                 group.links = vec![Link { from: first, from_socket: "Volume".into(), to: output, to_socket: "Volume".into() }];
                 scene.world.volume = Some(id);
             }
+            if let Some(values) = params.get("values").and_then(Value::as_object) {
+                let node = group.node(first).cloned().ok_or("failed: the group has no first node")?;
+                let kind = node_tree::node_kind(&node.kind).ok_or("failed: the node's kind is unknown")?;
+                let given = given_values(&image_hashes(scene), &group, &scene.node_groups, node, kind, values)?;
+                if let Some(node) = group.node_mut(first) {
+                    node.values = given;
+                }
+            }
             scene.node_groups.push(group);
             if let Some(material) = material {
                 scene.material_mut(material).map_err(|error| error.to_string())?.shader = Some(id);
@@ -523,6 +631,9 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
         "node.newGroup" => {
             if !matches!(params::string(params, "tree")?, None | Some("geometry")) {
                 return Err(bad("`tree` is geometry or shader"));
+            }
+            if params.get("values").is_some_and(|values| !values.is_null()) {
+                return Err(bad("`values` are a shader group's first node's; a new geometry group has none to set"));
             }
             let name = params::string(params, "name")?.unwrap_or("Geometry Nodes");
             let name = kition_scene_model::scene::unique_name(name, |candidate| scene.node_groups.iter().any(|group| group.name == candidate));
@@ -612,6 +723,7 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
             let id = scene.take_id();
             let output_kind = node_tree::zone_output_kind(kind_id);
             let output_id = output_kind.map(|_| scene.take_id());
+            let images = image_hashes(scene);
             let groups = scene.node_groups.clone();
             let group = group_mut(scene, params)?;
             if !node_tree::in_tree(kind_id, group.tree) {
@@ -629,18 +741,12 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
                 group.links.push(Link { from: id, from_socket: "Geometry".into(), to: output_id, to_socket: "Geometry".into() });
             }
             if let Some(values) = params.get("values").and_then(Value::as_object) {
-                // Settings and the used group first: they decide the sockets the other values set.
-                let first = |key: &str| key == "group" || kind.settings.iter().any(|setting| setting.id == key);
-                let (settings, sockets): (Vec<_>, Vec<_>) = values.iter().partition(|(key, _)| first(key));
                 let probe = {
                     let mut probe = group.clone();
                     probe.nodes.extend(extra.iter().cloned());
                     probe
                 };
-                for (key, value) in settings.into_iter().chain(sockets) {
-                    let value = checked_value(&probe, &groups, &node, kind, key, value)?;
-                    node.values.insert(key.clone(), value);
-                }
+                node.values = given_values(&images, &probe, &groups, node.clone(), kind, values)?;
             }
             group.nodes.push(node);
             group.nodes.extend(extra);
@@ -695,31 +801,19 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
             Ok(json!({ "group": group.id, "moved": ids.len() }))
         }
         "node.setValue" => {
-            let doc_images: Vec<String> = scene.images.iter().map(|image| image.hash.clone()).collect();
             let id = need_node(params, "node")?;
             let key = params::string(params, "id")?.ok_or_else(|| bad("`id` is required"))?.to_owned();
-            let mut value = params.get("value").cloned().unwrap_or(Value::Null);
+            let value = params.get("value").cloned().unwrap_or(Value::Null);
+            let images = image_hashes(scene);
             let groups = scene.node_groups.clone();
             let group = group_mut(scene, params)?;
             let node = group.node(id).ok_or_else(|| format!("not-found: node {id}"))?.clone();
-            // An image node's picture is given by the image's id and kept by its hash.
-            if matches!(node.kind.as_str(), "image" | "imageTexture")
-                && key == "Image"
-                && let Some(image) = value.as_str().filter(|image| !image.is_empty())
-            {
-                value = json!(crate::image_hash(image)?);
-            }
+            let value = picture(&images, &node, &key, &value)?;
             let kind = node_tree::node_kind(&node.kind).ok_or("failed: the node's kind is unknown")?;
             if value.is_null() && node_tree::has_dynamic_sockets(&node.kind) && matches!(key.as_str(), "items" | "output") {
                 return Err(bad("a zone's pair and items change through node.addNode, node.addZoneItem, and node.removeZoneItem"));
             }
             let checked = if value.is_null() { Value::Null } else { checked_value(group, &groups, &node, kind, &key, &value)? };
-            if matches!(node.kind.as_str(), "image" | "imageTexture")
-                && key == "Image"
-                && checked.as_str().is_some_and(|hash| !hash.is_empty() && scene_has_image(&doc_images, hash).is_none())
-            {
-                return Err(format!("not-found: image {checked} (compositor.setImage and shader.setImage add one)"));
-            }
             let node = group.node_mut(id).ok_or_else(|| format!("not-found: node {id}"))?;
             if checked.is_null() {
                 node.values.remove(&key);

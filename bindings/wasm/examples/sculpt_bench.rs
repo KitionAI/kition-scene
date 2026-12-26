@@ -1,4 +1,4 @@
-//! Times sculpt strokes through the engine on a 200k-vertex grid (the replica commit included):
+//! Times sculpt strokes through the engine on a 200k-vertex grid (the KDM state commit included):
 //! `cargo run --release -p kition-scene-kit --example sculpt_bench`.
 #![allow(clippy::indexing_slicing)]
 

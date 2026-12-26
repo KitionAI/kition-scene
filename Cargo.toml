@@ -4,7 +4,7 @@ members = ["crates/*/*", "bindings/*", "tools/xtask"]
 default-members = ["crates/*/*", "bindings/headless", "tools/xtask"]
 
 [workspace.package]
-version = "0.2.4"
+version = "0.2.2026122601"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.95"
@@ -27,23 +27,30 @@ kition-scene-fbx = { path = "crates/formats/fbx" }
 kition-scene-usd = { path = "crates/formats/usd" }
 
 # kition-sdk, pinned by commit (one revision for every crate of it)
-kition-kit = { git = "https://github.com/KitionAI/kition-sdk", rev = "7c1068a49a6e60dc180cef224ed2f75c6c2935ff" }
-kition-media-assembly = { git = "https://github.com/KitionAI/kition-sdk", rev = "7c1068a49a6e60dc180cef224ed2f75c6c2935ff" }
-kition-convergence = { git = "https://github.com/KitionAI/kition-sdk", rev = "7c1068a49a6e60dc180cef224ed2f75c6c2935ff" }
-kition-headless = { git = "https://github.com/KitionAI/kition-sdk", rev = "7c1068a49a6e60dc180cef224ed2f75c6c2935ff" }
-kition-kit-server = { git = "https://github.com/KitionAI/kition-sdk", rev = "7c1068a49a6e60dc180cef224ed2f75c6c2935ff" }
+kition-kit = { git = "https://github.com/KitionAI/kition-sdk", rev = "b6981ae870786dd3dd09aa4994b91ae332477340" }
+# The files the kit brings, beside the executable a build writes.
+kition-resources = { git = "https://github.com/KitionAI/kition-sdk", rev = "b6981ae870786dd3dd09aa4994b91ae332477340" }
+kition-fontbook = { git = "https://github.com/KitionAI/kition-sdk", rev = "b6981ae870786dd3dd09aa4994b91ae332477340" }
+kition-media-assembly = { git = "https://github.com/KitionAI/kition-sdk", rev = "b6981ae870786dd3dd09aa4994b91ae332477340" }
+kition-convergence = { git = "https://github.com/KitionAI/kition-sdk", rev = "b6981ae870786dd3dd09aa4994b91ae332477340" }
+kition-headless = { git = "https://github.com/KitionAI/kition-sdk", rev = "b6981ae870786dd3dd09aa4994b91ae332477340" }
+kition-kit-server = { git = "https://github.com/KitionAI/kition-sdk", rev = "b6981ae870786dd3dd09aa4994b91ae332477340" }
 # A host of kit processes (`HeadlessKit`), for the `file.identity` tests.
-kition-kit-host = { git = "https://github.com/KitionAI/kition-sdk", rev = "7c1068a49a6e60dc180cef224ed2f75c6c2935ff" }
+kition-kit-host = { git = "https://github.com/KitionAI/kition-sdk", rev = "b6981ae870786dd3dd09aa4994b91ae332477340" }
 # The kits' MCP server's tools (the library `kition mcp` serves), for the headless kit's end-to-end tests.
-kition-kits = { git = "https://github.com/KitionAI/kition-sdk", rev = "7c1068a49a6e60dc180cef224ed2f75c6c2935ff" }
+kition-kits = { git = "https://github.com/KitionAI/kition-sdk", rev = "b6981ae870786dd3dd09aa4994b91ae332477340" }
 # The Kition document file (KitModel M25 to M27), the `.kscene` file's container.
-kition-container = { git = "https://github.com/KitionAI/kition-sdk", rev = "7c1068a49a6e60dc180cef224ed2f75c6c2935ff" }
+kition-container = { git = "https://github.com/KitionAI/kition-sdk", rev = "b6981ae870786dd3dd09aa4994b91ae332477340" }
 
 # foundation
 glam = { version = "0.30", default-features = false, features = ["std", "serde"] }
 # glyph outlines for text objects
 ttf-parser = { version = "0.25", default-features = false, features = ["std", "variable-fonts"] }
 serde = { version = "1", features = ["derive"] }
+# one pool of threads for the software renderer (native; the web engine has one thread)
+rayon = "1"
+# the processor time of a thread (tests)
+rustix = { version = "1", default-features = false, features = ["std", "time"] }
 serde_json = "1"
 thiserror = "2"
 zip = { version = "3", default-features = false, features = ["deflate"] }

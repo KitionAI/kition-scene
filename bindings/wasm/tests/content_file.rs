@@ -3,7 +3,7 @@
 //! lineage, actor or origin, and none of the deleted or overwritten content; an unchanged scene
 //! saves to the same bytes; a file opened without a store is the same document, with the same
 //! object ids, and edits; undo after a save takes back the last edit; and a file opens on top of a
-//! stored replica, as it is when both hold the same state and by the file's state otherwise. The
+//! stored KDM state, as it is when both hold the same state and by the file's state otherwise. The
 //! file holds nothing of a person's session: two sessions that open the same file and save it
 //! without an edit write the same bytes, whatever each one's view, selection and frame (those are
 //! the person's view state, which the host keeps).
@@ -54,7 +54,7 @@ fn version(doc: &SceneDocument) -> Version {
 }
 
 fn state(doc: &SceneDocument) -> Value {
-    KitSessionDocument::session(doc).replica().state_json().unwrap()
+    KitSessionDocument::session(doc).kdm_state().state_json().unwrap()
 }
 
 fn id(doc: &SceneDocument, name: &str) -> u32 {
@@ -174,19 +174,19 @@ fn undo_after_a_save_takes_back_the_last_edit() {
 }
 
 #[test]
-fn a_file_opens_on_the_stored_replica_that_holds_its_state() {
+fn a_file_opens_on_the_stored_kdm_state_that_holds_its_state() {
     let mut doc = scene_with_history();
     let bytes = host_save(&mut doc);
     doc.mark_saved();
     let stored = __snapshot(&doc).unwrap();
-    let mut opened = SceneDocument::open_with_replica(FILE, &bytes, &stored, &doc.blobs_bundle()).unwrap();
-    assert_eq!(version(&opened), version(&doc), "the stored replica, as it was");
+    let mut opened = SceneDocument::open_with_kdm_state(FILE, &bytes, &stored, &doc.blobs_bundle()).unwrap();
+    assert_eq!(version(&opened), version(&doc), "the stored KDM state, as it was");
     assert_eq!(ids(&opened), ids(&doc));
     assert_eq!(host_save(&mut opened), bytes, "and saves the document it opened, writing nothing new");
 }
 
 #[test]
-fn a_file_saved_elsewhere_opens_on_the_stored_replica_by_its_state() {
+fn a_file_saved_elsewhere_opens_on_the_stored_kdm_state_by_its_state() {
     let mut doc = scene_with_history();
     let stored = __snapshot(&doc).unwrap();
     let bytes = host_save(&mut doc);
@@ -197,11 +197,11 @@ fn a_file_saved_elsewhere_opens_on_the_stored_replica_by_its_state() {
     elsewhere.execute("object.rename", json!({ "object": kept, "name": "Elsewhere" })).unwrap();
     elsewhere.execute("object.addCube", json!({ "name": "New", "location": [0, -4, 0] })).unwrap();
     let edited = host_save(&mut elsewhere);
-    let opened = SceneDocument::open_with_replica(FILE, &edited, &stored, &elsewhere.blobs_bundle()).unwrap();
+    let opened = SceneDocument::open_with_kdm_state(FILE, &edited, &stored, &elsewhere.blobs_bundle()).unwrap();
     assert_eq!(opened.doc_id(), doc.doc_id());
     assert_eq!(state(&opened), state(&elsewhere), "the file's state, by object id");
     assert_eq!(ids(&opened), ids(&elsewhere));
-    assert!(version(&opened).includes(&version(&doc)), "on the stored replica's line of changes");
+    assert!(version(&opened).includes(&version(&doc)), "on the stored KDM state's line of changes");
     assert_ne!(version(&opened), version(&doc), "one change further: the file's state");
 }
 
@@ -276,4 +276,22 @@ fn an_entry_the_kit_does_not_know_is_written_back() {
     opened.execute("object.rename", json!({ "object": "Cube", "name": "Box" })).unwrap();
     let saved = kition_scene_kscene::read(&opened.save(Some(FILE)).unwrap()).unwrap();
     assert_eq!(saved.extra, vec![("extensions/notes.txt".to_owned(), b"kept as it came".to_vec())]);
+}
+
+/// A host's snapshot where a file keeps its content (kition-sdk data model 7.4, C10) is damage, to
+/// the editor and to `file.identity`, `file.fork` and the engine's `forkFile`: opened, it would keep
+/// another session's line of changes.
+#[test]
+fn a_file_that_holds_a_hosts_snapshot_is_damaged() {
+    let (doc, _) = scene_with_history_made_at();
+    let bytes = doc.save(Some(FILE)).unwrap();
+    assert!(kition_scene_kit::file_state::embedded_kdm_state(&bytes).unwrap().is_some(), "the control: the saved file");
+    let mut parts = kition_scene_kscene::read(&bytes).unwrap();
+    parts.content = __snapshot(&doc).unwrap();
+    assert!(contains(&parts.content, "\"version\""), "the control: a snapshot has a version");
+    let file = kition_scene_kscene::write(&parts).unwrap();
+    let refused = SceneDocument::open(FILE, &file).err().expect("not opened");
+    assert!(refused.starts_with("damaged: "), "{refused}");
+    let refused = kition_scene_kit::file_state::embedded_kdm_state(&file).unwrap_err();
+    assert!(refused.starts_with("damaged: "), "{refused}");
 }

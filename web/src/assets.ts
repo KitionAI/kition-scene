@@ -2,7 +2,7 @@
  * The scene's attachments in the host's asset store (Kit UI protocol section 7k, `asset.put` and
  * `asset.get`; the kit asset standard): its images, and the parts of its meshes and groomed hair
  * (owner decision E3; kition-scene-kdm `geometry.rs`, a mesh's bytes cut where their content says,
- * so a sculpt stroke makes a few new parts). The replica names each by its asset reference
+ * so a sculpt stroke makes a few new parts). The KDM state names each by its asset reference
  * (`KitModel` M30: `{ asset: "kition-asset:<sha256>", mime, name?, size? }`), and a change carries
  * only that reference, never the bytes: the host keeps the bytes
  * (on the person's machine in the workspace's `.kition/objects/`, on Kition One in its object store).

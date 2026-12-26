@@ -12,6 +12,12 @@
 //! them) that deforms vertices in no bone's group when the modifier uses envelopes, and may be
 //! drawn as another object's mesh (a custom shape, [`BoneShape`]).
 
+mod corrective;
+mod curve;
+
+pub(crate) use corrective::pose_edit_positions;
+pub use corrective::{pose_armatures, pose_shape_deltas, pose_shape_offsets, pose_shape_positions};
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{Mat3, Mat4, Quat, Vec3};
@@ -30,11 +36,22 @@ pub struct BonePose {
     /// XYZ Euler angles in degrees.
     pub rotation: Vec3,
     pub scale: Vec3,
+    /// Upper triangular shear coefficients applied between scale and rotation.
+    #[serde(default, skip_serializing_if = "no_shear")]
+    pub shear_xy: f32,
+    #[serde(default, skip_serializing_if = "no_shear")]
+    pub shear_xz: f32,
+    #[serde(default, skip_serializing_if = "no_shear")]
+    pub shear_yz: f32,
+}
+
+fn no_shear(v: &f32) -> bool {
+    *v == 0.
 }
 
 impl Default for BonePose {
     fn default() -> Self {
-        Self { location: Vec3::ZERO, rotation: Vec3::ZERO, scale: Vec3::ONE }
+        Self { location: Vec3::ZERO, rotation: Vec3::ZERO, scale: Vec3::ONE, shear_xy: 0., shear_xz: 0., shear_yz: 0. }
     }
 }
 
@@ -47,7 +64,12 @@ impl BonePose {
     /// The pose as a matrix in the bone's rest space.
     pub fn matrix(&self, connected: bool) -> Mat4 {
         let location = if connected { Vec3::ZERO } else { self.location };
-        Mat4::from_translation(location) * Mat4::from_mat3(euler_matrix(self.rotation)) * Mat4::from_scale(self.scale)
+        let basis = Mat4::from_translation(location) * Mat4::from_mat3(euler_matrix(self.rotation));
+        let mut stretch = Mat4::from_scale(self.scale);
+        stretch.y_axis.x = self.shear_xy * self.scale.y;
+        stretch.z_axis.x = self.shear_xz * self.scale.z;
+        stretch.z_axis.y = self.shear_yz * self.scale.z;
+        basis * stretch
     }
 }
 
@@ -70,6 +92,19 @@ pub struct Bone {
     /// The bone deforms meshes (through the vertex group of its name).
     #[serde(default = "yes")]
     pub deform: bool,
+    /// Number of deformation segments. One leaves the bone rigid.
+    #[serde(default = "one_segment", skip_serializing_if = "is_rigid")]
+    pub segments: u32,
+    /// Relative lengths of the two curve handles. Zero collapses a handle.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub head_ease: f32,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub tail_ease: f32,
+    /// Explicit end controls can be outside the parent chain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head_handle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tail_handle: Option<String>,
     #[serde(default, skip_serializing_if = "BonePose::is_rest")]
     pub pose: BonePose,
     /// Constraints, evaluated after the bone's pose (IK after the others), in order.
@@ -93,6 +128,15 @@ pub struct Bone {
     /// Drawn as another object's mesh instead of an octahedron.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape: Option<BoneShape>,
+}
+
+pub const MAX_SEGMENTS: u32 = 32;
+pub const MAX_EASE: f32 = 5.;
+fn one_segment() -> u32 {
+    1
+}
+fn is_rigid(count: &u32) -> bool {
+    *count == 1
 }
 
 fn yes() -> bool {
@@ -196,6 +240,11 @@ impl Bone {
             parent: None,
             connected: false,
             deform: true,
+            segments: 1,
+            head_ease: 1.,
+            tail_ease: 1.,
+            head_handle: None,
+            tail_handle: None,
             pose: BonePose::default(),
             constraints: Vec::new(),
             head_radius: head_radius(),
@@ -309,12 +358,25 @@ impl Armature {
             if bone.name.is_empty() || !names.insert(bone.name.as_str()) {
                 return Err(SceneError::InvalidFile(format!("bone name `{}` is empty or repeated", bone.name)));
             }
-            let numbers = [bone.head, bone.tail, bone.pose.location, bone.pose.rotation, bone.pose.scale];
+            let numbers = [
+                bone.head,
+                bone.tail,
+                bone.pose.location,
+                bone.pose.rotation,
+                bone.pose.scale,
+                Vec3::new(bone.pose.shear_xy, bone.pose.shear_xz, bone.pose.shear_yz),
+            ];
             if !(numbers.iter().all(|value| value.is_finite()) && bone.roll.is_finite()) {
                 return Err(SceneError::InvalidFile(format!("bone `{}` is not finite", bone.name)));
             }
             if bone.length() < 1e-6 {
                 return Err(SceneError::InvalidFile(format!("bone `{}` has no length", bone.name)));
+            }
+            if !(1..=MAX_SEGMENTS).contains(&bone.segments) {
+                return Err(SceneError::InvalidFile(format!("bone `{}` has an invalid segment count", bone.name)));
+            }
+            if ![bone.head_ease, bone.tail_ease].into_iter().all(|v| (0.0..=MAX_EASE).contains(&v)) {
+                return Err(SceneError::InvalidFile(format!("bone `{}` has an invalid curve handle", bone.name)));
             }
             let envelope = [bone.head_radius, bone.tail_radius, bone.envelope_distance, bone.envelope_weight];
             if !envelope.iter().all(|value| value.is_finite() && (0.0..=MAX_ENVELOPE).contains(value)) {
@@ -401,8 +463,10 @@ impl Armature {
             if bone.name == from {
                 bone.name = to.to_string();
             }
-            if bone.parent.as_deref() == Some(from) {
-                bone.parent = Some(to.to_string());
+            for link in [&mut bone.parent, &mut bone.head_handle, &mut bone.tail_handle] {
+                if link.as_deref() == Some(from) {
+                    *link = Some(to.to_string());
+                }
             }
         }
     }
@@ -423,6 +487,11 @@ impl Armature {
         };
         self.bones.retain(|bone| !names.contains(&bone.name));
         for bone in &mut self.bones {
+            for handle in [&mut bone.head_handle, &mut bone.tail_handle] {
+                if handle.as_ref().is_some_and(|name| names.contains(name)) {
+                    *handle = None;
+                }
+            }
             if bone.parent.as_ref().is_some_and(|parent| names.contains(parent)) {
                 bone.parent = lift(bone.parent.clone());
                 bone.connected = false;
@@ -600,12 +669,14 @@ pub fn deformed_positions(
     // Mesh space to armature space and back.
     let to_rig = rig_world.inverse() * mesh_world;
     let from_rig = to_rig.inverse();
-    let skins = armature.skin_matrices_from(&crate::constraints::bone_matrices(scene, rig, 0));
+    let poses = crate::constraints::bone_matrices(scene, rig, 0);
+    let skins = armature.skin_matrices_from(&poses);
     // The deforming bones, each with its skinning matrix, dual-quaternion part, and group.
     struct Deformer<'a> {
         bone: &'a Bone,
         skin: Mat4,
         part: Option<crate::dual_quat::Part>,
+        curve: Option<curve::Curve>,
         weights: Option<&'a [f32]>,
     }
     let deformers: Vec<Deformer> = armature
@@ -619,7 +690,8 @@ pub fn deformed_positions(
                 .flatten()
                 .map(|group| group.weights.as_slice());
             let part = preserve_volume.then(|| crate::dual_quat::part(skin, bone.rest_matrix()));
-            Some(Deformer { bone, skin, part, weights })
+            let curve = curve::Curve::new(armature, bone, &poses, preserve_volume);
+            Some(Deformer { bone, skin, part, weights, curve })
         })
         .collect();
     let mut out = mesh.positions.clone();
@@ -645,8 +717,15 @@ pub fn deformed_positions(
             }
         }
         if preserve_volume {
-            let blended: Vec<(f32, crate::dual_quat::Part)> =
-                chosen.iter().filter_map(|(weight, slot)| Some((*weight, deformers.get(*slot)?.part?))).collect();
+            let mut blended = Vec::with_capacity(chosen.len());
+            for &(weight, slot) in &chosen {
+                let Some(deformer) = deformers.get(slot) else { continue };
+                if let Some(curve) = &deformer.curve {
+                    blended.extend(curve.samples(local).filter_map(|(share, _, part)| Some((weight * share, part?))));
+                } else if let Some(part) = deformer.part {
+                    blended.push((weight, part));
+                }
+            }
             if let Some(blend) = crate::dual_quat::blend(&blended) {
                 *point = from_rig.transform_point3(blend.rigid.transform_point3(blend.scale.transform_point3(local)));
             }
@@ -656,7 +735,11 @@ pub fn deformed_positions(
         let mut total = 0.0;
         for (weight, slot) in &chosen {
             let Some(deformer) = deformers.get(*slot) else { continue };
-            sum += deformer.skin.transform_point3(local) * *weight;
+            let moved = match &deformer.curve {
+                Some(curve) => curve.samples(local).map(|(share, skin, _)| skin.transform_point3(local) * share).sum(),
+                None => deformer.skin.transform_point3(local),
+            };
+            sum += moved * *weight;
             total += *weight;
         }
         if total > 1e-6 {
@@ -792,7 +875,7 @@ mod tests {
         }
         column.transform(Mat4::from_translation(Vec3::new(0.0, 0.0, 1.0)));
         let count = column.positions.len();
-        let mesh = scene.add_object("Column", ObjectData::Mesh(column));
+        let mesh = scene.add_object("Column", ObjectData::mesh(column));
         let groups = bind(&mut scene, mesh, rig, true).unwrap();
         assert_eq!(groups, vec!["Lower".to_string(), "Upper".to_string()]);
         let object = scene.object_mut(mesh).unwrap();

@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-dense-ribbons
+feature: scene.render.finite-lights
+intent: >-
+  A mesh with thousands of disconnected ribbons retains the fractional shadow of each thin strand.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/wire_islands.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: wire_islands, filter: dense_ribbons }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

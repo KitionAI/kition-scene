@@ -1,0 +1,16 @@
+format: 1
+id: scene.modifier.relax/settings
+feature: scene.modifier.relax
+intent: >-
+  Create a surface relaxation layer, edit, undo and reopen it. Report missing groups and topology changes, reject invalid settings and protect live shapes from applying the stack.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/commands_model.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: commands_model, filter: surface_relax_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

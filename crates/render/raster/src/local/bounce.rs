@@ -4,11 +4,10 @@
 
 use glam::Vec3;
 
-use super::{Contact, Reflections, origin_bias, satin::Filter};
+use super::{Contact, Rays, origin_bias};
 use crate::{Fragment, Lights, Projector, SurfacePoint};
 
 pub(super) struct Bounce {
-    pub(super) filter: Filter,
     distance: f32,
     samples: u32,
     directions: [Vec3; 16],
@@ -26,14 +25,14 @@ impl Bounce {
             let (y, x) = (((i * 7) % 16) as f32 * std::f32::consts::PI / 16.0).sin_cos();
             Vec3::new(x * r2.sqrt(), y * r2.sqrt(), (1.0 - r2).sqrt())
         });
-        Some(Self { filter: Filter::new(projector, samples), distance, samples, directions })
+        Some(Self { distance, samples, directions })
     }
 }
 
-impl Reflections {
+impl Rays<'_> {
     pub(crate) fn bounce(&mut self, lights: &Lights, eye: Vec3, primary: Fragment, point: &SurfacePoint, ambient: f32) {
-        let Some(bounce) = &mut self.diffuse else { return };
-        if !bounce.filter.active() || !primary.normal.is_normalized() {
+        let (Some(bounce), Some(filter)) = (&self.near.bounce, &mut self.diffuse) else { return };
+        if !filter.active() || !primary.normal.is_normalized() {
             return;
         }
         let (x, y) = (primary.x / bounce.samples, primary.y / bounce.samples);
@@ -41,7 +40,7 @@ impl Reflections {
         if normal.dot(eye - primary.position) < 0.0 {
             normal = -normal;
         }
-        if bounce.filter.share(primary, normal) {
+        if filter.share(primary, normal) {
             return;
         }
         let phase = (x & 1) * 8 + (y & 1) * 4 + (x & 2) + ((y & 2) >> 1);
@@ -54,7 +53,7 @@ impl Reflections {
         let mut incoming = Vec3::ZERO;
         for direction in [up + side, up - side] {
             let Some(Contact { fragment: hit, point: paint, distance, .. }) =
-                self.geometry.nearest(&self.sources, primary, origin, direction, bias, bounce.distance, 1.0)
+                self.near.solid.nearest(primary, origin, direction, bias, bounce.distance, 1.0)
             else {
                 continue;
             };
@@ -84,6 +83,6 @@ impl Reflections {
         let contact = ((1.0 - ambient) * 4.0).clamp(0.0, 1.0);
         let albedo = point.base * (1.0 - point.metallic);
         // Average the two directions and return at most half their light.
-        bounce.filter.store(primary, normal, albedo * incoming * (0.25 * contact), None);
+        filter.store(primary, normal, albedo * incoming * (0.25 * contact), None);
     }
 }

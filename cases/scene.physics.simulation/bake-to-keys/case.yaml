@@ -1,0 +1,21 @@
+format: 1
+id: scene.physics.simulation/bake-to-keys
+feature: scene.physics.simulation
+intent: >-
+  Bake Physics to Keyframes moves every body as the bake does at each frame, turned, scaled and parented
+  bodies included, with a key only where a straight line does not do; it is one undo step, survives saving
+  and opening again and goes into the model formats, and a body baked again starts from its first key. What
+  the simulation does not move, or something else moves too, is refused and nothing changes.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/physics_keys.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: physics_keys }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 60

@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-posed-growth
+feature: scene.particles.hair
+intent: >-
+  Growing hair after surface deformation keeps each root on the same face and
+  uses the posed normal with the emitter's own velocity. Hidden guides still
+  steer interpolated children. The option survives import and reopening.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/particles/tests/posed_growth.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-particles, test: posed_growth, filter: posed_growth }
+  - cargo-test: { package: kition-scene-blend, test: synthetic, filter: posed_growth }
+  - cargo-test: { package: kition-scene-kit, test: particles, filter: posed_growth }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

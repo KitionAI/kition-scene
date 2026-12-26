@@ -2,7 +2,8 @@
 node_modules/
 dist/
 public/engine/
-public/fonts/
+public/resources/
+public/resources.lock.json
 test-results/
 playwright-report/
 # kition-kit:end

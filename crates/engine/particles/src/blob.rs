@@ -1,4 +1,4 @@
-//! Groomed hair as bytes (an object's hair blob in the replica): for each system with groomed
+//! Groomed hair as bytes (an object's hair blob in the KDM state): for each system with groomed
 //! strands, its name, then its strands' points, little-endian.
 
 use glam::Vec3;

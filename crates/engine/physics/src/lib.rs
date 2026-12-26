@@ -7,6 +7,7 @@ pub mod cloth;
 pub mod collide;
 pub mod hair;
 pub mod joint;
+pub mod keys;
 pub mod rigid;
 pub mod shape;
 pub mod soft;

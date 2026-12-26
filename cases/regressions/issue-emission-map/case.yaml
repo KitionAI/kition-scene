@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-emission-map
+feature: scene.material.manage
+intent: >-
+  An image scales emitted radiance in linear light while coverage stays independent.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/textures.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-exchange, test: textures, filter: emission_map }
+  - cargo-test: { package: kition-scene-trace, test: materials, filter: emission_map }
+  - cargo-test: { package: kition-scene-kit, test: read_write_back, filter: emission_map }
+  - cargo-test: { package: kition-scene-raster, test: textures, filter: emission_map }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

@@ -221,3 +221,18 @@ fn narrow_strip_outside_the_disc_does_not_spread_a_contact_shadow() {
     assert_eq!(visible(&map, 0.0), 1.0);
     assert_eq!(visible(&map, 5.0 * texel), 0.0);
 }
+
+#[test]
+fn layered_shadow_keeps_the_solid_sample_at_its_own_depth() {
+    let plane = Arc::new(Prepared::new(Primitive::Plane { size: 3.0 }.build().unwrap()));
+    let layer = |alpha| Some(CasterAlpha { alpha, texture: None, cutoff: None });
+    let mut casters = [(plane.clone(), Mat4::from_translation(Vec3::Z * 2.0)), (plane, Mat4::IDENTITY)];
+    let mut alpha = [layer(0.25), layer(1.0)];
+    for _ in 0..2 {
+        let map = ShadowMap::build(LightKind::Point, SOURCE, Vec3::NEG_Z, 1.0, 0.0, caster_bounds(&casters), &casters, &alpha, 512, 4).unwrap();
+        assert!((map.visibility(Vec3::Z, Vec3::Z, Vec3::Z) - 0.75).abs() < 0.001);
+        assert_eq!(map.visibility(-Vec3::Z, Vec3::Z, Vec3::Z), 0.0);
+        casters.reverse();
+        alpha.reverse();
+    }
+}

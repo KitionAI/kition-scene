@@ -15,6 +15,7 @@ pub mod eval;
 mod eval_more;
 pub mod field;
 pub mod geometry;
+mod loft;
 pub mod mesh_ops;
 pub mod ops;
 pub mod prims;
@@ -42,15 +43,21 @@ pub fn evaluate(call: &NodesCall<'_>) -> Result<Mesh, String> {
         return Err("objects read each other's geometry too deeply".into());
     }
     let group = call.scene.node_group(call.group).ok_or("the node group is missing")?;
-    let mut input = MeshComponent::new(call.mesh.clone());
+    let output = eval::Evaluator::new(call, group, object_geometry(call.mesh.clone())).run()?;
+    let mesh = finish(output);
+    mesh.validate().map_err(|error| error.to_string())?;
+    Ok(mesh)
+}
+
+/// Both the modifier input and Object Info read evaluated meshes. Expose their
+/// vertex groups as point fields before any transforms or instancing.
+fn object_geometry(mesh: Mesh) -> Geometry {
+    let mut input = MeshComponent::new(mesh);
     // Shape keys are already mixed in; the mask is for sculpting only.
     input.mesh.shape_keys.clear();
     input.mesh.mask.clear();
     ops::groups_to_attributes(&mut input);
-    let output = eval::Evaluator::new(call, group, Geometry { mesh: Some(input), ..Geometry::default() }).run()?;
-    let mesh = finish(output);
-    mesh.validate().map_err(|error| error.to_string())?;
-    Ok(mesh)
+    Geometry { mesh: Some(input), ..Geometry::default() }
 }
 
 /// The group's output as a mesh.

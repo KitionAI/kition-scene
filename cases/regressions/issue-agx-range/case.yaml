@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-agx-range
+feature: scene.render.color-management
+intent: >-
+  Neutral light stays neutral throughout the exposure range and middle grey stays at its pivot.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/agx_range.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: agx_range, filter: agx_preserves }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

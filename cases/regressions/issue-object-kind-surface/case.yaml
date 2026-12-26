@@ -1,7 +1,7 @@
 format: 1
 id: regressions/issue-object-kind-surface
 feature: scene.object.basics
-intent: A NURBS surface object is written to the replica with the kind the engine gives it (`surface`), which the schema's `Object.kind` enum declares, and reads back unchanged.
+intent: A NURBS surface object is written to the KDM state with the kind the engine gives it (`surface`), which the schema's `Object.kind` enum declares, and reads back unchanged.
 layer: gate
 dimension: function
 source:

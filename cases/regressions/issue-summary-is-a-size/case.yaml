@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-summary-is-a-size
+feature: scene.agent.observe
+intent: >-
+  The one line `scene_inspect` sums a scene up with says what is in it (`6 objects, 2 materials`, `3
+  objects, 1 material` for a new one). It was the size of the picture (`960 × 540`).
+layer: gate
+dimension: ai
+source: { kind: issue, from: "an app that writes into open and closed files through the gateway", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: host_steps, filter: a_scene_is_summed_up_by_what_is_in_it }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-24"
+timeout_s: 900

@@ -37,7 +37,7 @@ fn strands(case: Case, settings: impl FnOnce(&mut HairDynamics)) -> Value {
         scene.physics.gravity = Vec3::ZERO;
     }
     if let Some(height) = case.floor {
-        let floor = scene.add_object("Floor", ObjectData::Mesh(Primitive::Plane { size: 10.0 }.build().unwrap()));
+        let floor = scene.add_object("Floor", ObjectData::mesh(Primitive::Plane { size: 10.0 }.build().unwrap()));
         let object = scene.object_mut(floor).unwrap();
         object.location = Vec3::new(0.0, 0.0, height);
         object.physics = Some(ObjectPhysics { collision: Some(Collision::default()), ..ObjectPhysics::default() });
@@ -53,7 +53,7 @@ fn strands(case: Case, settings: impl FnOnce(&mut HairDynamics)) -> Value {
         }
         object.physics = Some(ObjectPhysics { field: Some(ForceField::new(kind)), ..ObjectPhysics::default() });
     }
-    let id = scene.add_object("Emitter", ObjectData::Mesh(Primitive::Plane { size: 0.1 }.build().unwrap()));
+    let id = scene.add_object("Emitter", ObjectData::mesh(Primitive::Plane { size: 0.1 }.build().unwrap()));
     let mut dynamics = HairDynamics::default();
     settings(&mut dynamics);
     let mut system = ParticleSystem::new("Hair", Kind::Hair);

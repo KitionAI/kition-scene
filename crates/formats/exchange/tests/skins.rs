@@ -29,7 +29,7 @@ fn rigged() -> Scene {
         offsets: column.positions.iter().map(|point| Vec3::new(point.x, point.y, 0.0) * 0.5).collect(),
         value: 0.0,
     }];
-    let mesh = scene.add_object("Column", ObjectData::Mesh(column));
+    let mesh = scene.add_object("Column", ObjectData::mesh(column));
     for id in [rig, mesh] {
         let object = scene.object_mut(id).unwrap();
         object.location = Vec3::new(1.0, 0.0, 0.0);

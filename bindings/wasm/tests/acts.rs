@@ -51,7 +51,7 @@ const MODE: &[&str] = &[
 ];
 /// The document's bookkeeping every command goes through (the undo step, putting back a failed
 /// command, tidying the session after a change, the picture's revision): no command's own reading.
-const BOOKKEEPING: &[&str] = &["step", "restore", "committed", "tidy_session", "touched", "view_from_replica", "replica_changed", "tidy"];
+const BOOKKEEPING: &[&str] = &["step", "restore", "committed", "tidy_session", "touched", "view_from_kdm_state", "kdm_state_changed", "tidy"];
 /// The dispatchers that route a command to its code (and the catalogue's gates, read through the
 /// spec's `Needs`): a call to one is not the command's own reading.
 const DISPATCH: &[&str] = &[

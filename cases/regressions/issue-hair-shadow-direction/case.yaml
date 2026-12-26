@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-hair-shadow-direction
+feature: scene.render.finite-lights
+intent: >-
+  A strand casts the same shadow as the camera moves around a stationary lamp.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/finite_lights.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: finite_lights, filter: hair_shadow_direction }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

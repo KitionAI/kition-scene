@@ -1,7 +1,6 @@
 //! `inspect()`: the scene as an agent or the editor's panels read it. Rotations are in degrees;
 //! `selection`, `view`, `mode`, and `tool` describe the session, not the file.
 
-use glam::Mat4;
 use kition_scene_model::{LightKind, ObjectData};
 use kition_scene_raster::Shading;
 use serde_json::{Map, Value, json};
@@ -71,6 +70,9 @@ pub fn inspect(doc: &SceneDocument) -> Value {
             if object.hidden {
                 map.insert("hidden".into(), json!(true));
             }
+            if !object.casts_shadow {
+                map.insert("castsShadow".into(), json!(false));
+            }
             if !object.line_art.is_include() {
                 map.insert("lineArt".into(), json!(object.line_art.name()));
             }
@@ -84,12 +86,12 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                 ObjectData::Mesh(mesh) => {
                     let prepared = evaluated(doc, object);
                     let evaluated = prepared.as_deref().map_or(&empty, |prepared| &prepared.mesh);
-                    let size = evaluated.bounds(Mat4::from_scale(object.scale)).size();
+                    let size = prepared.as_deref().map_or(glam::Vec3::ZERO, |prepared| prepared.size_at(object.scale));
                     map.insert(
                         "mesh".into(),
                         without_nulls(json!({
                             "vertices": mesh.positions.len(),
-                            "edges": mesh.edges().len(),
+                            "edges": mesh.edge_count(),
                             "faces": mesh.faces.len(),
                             "smooth": mesh.smooth,
                             "smoothAngle": mesh.smooth_angle.map(short),
@@ -98,7 +100,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                         })),
                     );
                     if let Some(fields) = map.get_mut("mesh").and_then(Value::as_object_mut) {
-                        let levels = kition_scene_model::multires::levels(mesh);
+                        let levels = mesh.multires_levels();
                         if levels > 0 {
                             fields.insert("multiresLevels".into(), json!(levels));
                         }
@@ -106,7 +108,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                         if !sets.is_empty() {
                             fields.insert("faceSets".into(), json!(sets.len()));
                         }
-                        let hidden = kition_scene_model::sculpt::face_sets::hidden(mesh).iter().filter(|flag| **flag).count();
+                        let hidden = kition_scene_model::sculpt::face_sets::hidden_count(mesh);
                         if hidden > 0 {
                             fields.insert("hiddenFaces".into(), json!(hidden));
                         }
@@ -125,9 +127,9 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                     map.insert("summary".into(), crate::commands_curve::curve_summary(curve));
                     map.insert(
                         "evaluated".into(),
-                        json!({ "vertices": evaluated.positions.len(), "edges": evaluated.edges().len(), "faces": evaluated.faces.len() }),
+                        json!({ "vertices": evaluated.positions.len(), "edges": prepared.as_deref().map_or(0, |prepared| prepared.edge_count()), "faces": evaluated.faces.len() }),
                     );
-                    map.insert("dimensions".into(), triple(evaluated.bounds(Mat4::from_scale(object.scale)).size()));
+                    map.insert("dimensions".into(), triple(prepared.as_deref().map_or(glam::Vec3::ZERO, |prepared| prepared.size_at(object.scale))));
                     if !object.modifiers.is_empty() {
                         map.insert("modifiers".into(), Value::Array(object.modifiers.iter().map(crate::commands::modifier_json).collect()));
                     }
@@ -139,7 +141,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                     // counts are beside it.
                     map.insert("text".into(), crate::commands_curve::text_json(text));
                     map.insert("evaluated".into(), json!({ "vertices": evaluated.positions.len(), "faces": evaluated.faces.len() }));
-                    map.insert("dimensions".into(), triple(evaluated.bounds(Mat4::from_scale(object.scale)).size()));
+                    map.insert("dimensions".into(), triple(prepared.as_deref().map_or(glam::Vec3::ZERO, |prepared| prepared.size_at(object.scale))));
                     if !object.modifiers.is_empty() {
                         map.insert("modifiers".into(), Value::Array(object.modifiers.iter().map(crate::commands::modifier_json).collect()));
                     }
@@ -162,7 +164,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                         })
                         .collect();
                     map.insert("surface".into(), json!({ "patches": Value::Array(patches), "smooth": surface.smooth, "faces": evaluated.faces.len() }));
-                    map.insert("dimensions".into(), triple(evaluated.bounds(Mat4::from_scale(object.scale)).size()));
+                    map.insert("dimensions".into(), triple(prepared.as_deref().map_or(glam::Vec3::ZERO, |prepared| prepared.size_at(object.scale))));
                     if !object.modifiers.is_empty() {
                         map.insert("modifiers".into(), Value::Array(object.modifiers.iter().map(crate::commands::modifier_json).collect()));
                     }
@@ -223,13 +225,18 @@ pub fn inspect(doc: &SceneDocument) -> Value {
             without_nulls(json!({
                 "id": material.id,
                 "name": material.name,
+                "procedural": material.procedural,
                 "baseColor": color(material.base_color),
                 "metallic": short(material.metallic),
                 "roughness": short(material.roughness),
+                "sheenColor": triple(material.sheen_color),
+                "sheenRoughness":short(material.sheen_roughness),
                 "emission": triple(material.emission),
                 "emissionStrength": short(material.emission_strength),
                 "baseColorTexture": crate::image_id_value(material.base_color_texture.as_deref()),
                 "metallicRoughnessTexture": crate::image_id_value(material.metallic_roughness_texture.as_deref()),
+                "specularTexture": crate::image_id_value(material.specular_texture.as_deref()),
+                "emissionTexture": crate::image_id_value(material.emission_texture.as_deref()),
                 "normalTexture": crate::image_id_value(material.normal_texture.as_deref()),
                 "normalStrength": material.normal_strength,
                 "transmission": short(material.transmission),
@@ -241,7 +248,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                 },
                 "alphaCutoff": short(material.alpha_cutoff),
                 "shader": material.shader,
-                "users": scene.objects.iter().filter(|object| object.material == Some(material.id)).count(),
+                "users": scene.objects.iter().filter(|object| object.uses_material(material.id)).count(),
             }))
         })
         .collect();
@@ -262,8 +269,10 @@ pub fn inspect(doc: &SceneDocument) -> Value {
         Mode::Edit(id) => ("edit", json!(id)),
     };
     json!({
-        "canUndo": doc.can_step(None, true),
-        "canRedo": doc.can_step(None, false),
+        // The person's own steps, as the labels beside them (E14a); the command list's `enabled`
+        // counts the agent's too.
+        "canUndo": doc.can_step(Some(kition_kit::kdm::UndoScope::Person), true),
+        "canRedo": doc.can_step(Some(kition_kit::kdm::UndoScope::Person), false),
         "undo": doc.step_label(kition_kit::kdm::UndoScope::Person, true),
         "redo": doc.step_label(kition_kit::kdm::UndoScope::Person, false),
         "objects": objects,
@@ -281,6 +290,8 @@ pub fn inspect(doc: &SceneDocument) -> Value {
         "render": {
             "width": scene.render.width,
             "height": scene.render.height,
+            "landscape": scene.render.landscape,
+            "filterScale": short(scene.render.filter_scale),
             "compositor": scene.render.compositor,
             "compositing": scene.render.compositing,
             "motionBlur": scene.render.motion_blur.enabled,

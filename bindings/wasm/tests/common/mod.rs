@@ -1,10 +1,10 @@
 //! The Scene kit's adapter for kition-sdk's `kition_convergence` performance mode (`perf.rs`):
-//! replicas of a scene edited through the engine's own commands.
+//! KDM states of a scene edited through the engine's own commands.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use kition_convergence::{Blobs, KitAdapter, Result, Rng, Script};
 use kition_kit::KitDocument;
-use kition_kit::kdm::{ActorId, Replica};
+use kition_kit::kdm::{ActorId, KdmState};
 use kition_kit::session::KitSessionDocument;
 use kition_scene_kit::SceneDocument;
 use serde_json::{Value, json};
@@ -123,7 +123,7 @@ impl KitAdapter for SceneKit {
     }
 
     fn join(&self, snapshot: &[u8], blobs: &Blobs) -> Result<SceneDocument> {
-        SceneDocument::open_with_replica(NAME, &[], snapshot, &encode_blobs(blobs))
+        SceneDocument::open_with_kdm_state(NAME, &[], snapshot, &encode_blobs(blobs))
     }
 
     fn version(&self, doc: &mut SceneDocument) -> Result<Vec<u8>> {
@@ -144,8 +144,8 @@ impl KitAdapter for SceneKit {
 
     fn state(&self, doc: &mut SceneDocument) -> Result<Value> {
         let snapshot = kition_kit::session::__snapshot(doc)?;
-        let replica = Replica::load(kition_scene_kdm::schema(), &snapshot, ActorId::random()).map_err(|error| error.to_string())?;
-        replica.state_json().map_err(|error| error.to_string())
+        let kdm_state = KdmState::load(kition_scene_kdm::schema(), &snapshot, ActorId::random()).map_err(|error| error.to_string())?;
+        kdm_state.state_json().map_err(|error| error.to_string())
     }
 
     fn undo(&self, doc: &mut SceneDocument) -> Result<bool> {
@@ -313,15 +313,15 @@ impl KitAdapter for SceneKit {
         Ok(true)
     }
 
-    /// The view matches a fresh replica of the same state (ids are the scene's own keys, the
-    /// same on every replica).
+    /// The view matches a fresh KDM state of the same state (ids are the scene's own keys, the
+    /// same on every KDM state).
     fn check_view(&self, doc: &mut SceneDocument) -> Result<()> {
         let snapshot = kition_kit::session::__snapshot(doc)?;
         let blobs = self.blobs(doc)?;
         let fresh = self.join(&snapshot, &blobs)?;
         let (mine, theirs) = (content(doc), content(&fresh));
         if mine != theirs {
-            return Err(format!("the view differs from a fresh replica's: {mine} against {theirs}"));
+            return Err(format!("the view differs from a fresh KDM state's: {mine} against {theirs}"));
         }
         Ok(())
     }

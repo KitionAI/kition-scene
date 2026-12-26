@@ -27,7 +27,7 @@ fn target() -> Scene {
     let glow = scene.material_mut(material).unwrap();
     glow.emission = Vec3::X;
     glow.emission_strength = 1.0;
-    let id = scene.add_object("Emitter", ObjectData::Mesh(Primitive::Plane { size: 0.02 }.build().unwrap()));
+    let id = scene.add_object("Emitter", ObjectData::mesh(Primitive::Plane { size: 0.02 }.build().unwrap()));
     let emitter = scene.object_mut(id).unwrap();
     emitter.location.z = -2.0;
     emitter.material = Some(material);
@@ -132,7 +132,7 @@ fn a_sharp_highlight_is_clipped_only_for_display_at_each_sampling_rate() {
 #[test]
 fn a_far_highlight_cannot_overwrite_a_sharp_silhouette() {
     let mut scene = target();
-    let wall = scene.add_object("Background", ObjectData::Mesh(Primitive::Plane { size: 10.0 }.build().unwrap()));
+    let wall = scene.add_object("Background", ObjectData::mesh(Primitive::Plane { size: 10.0 }.build().unwrap()));
     let blue = scene.add_material("Blue");
     scene.material_mut(blue).unwrap().emission = Vec3::Z;
     scene.material_mut(blue).unwrap().emission_strength = 5.0;

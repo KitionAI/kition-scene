@@ -1,0 +1,22 @@
+format: 1
+id: scene.physics.agent/pins-wind-and-joints
+feature: scene.physics.agent
+intent: >-
+  An agent holds one edge of a flag by a vertex group it assigns, blows it with a wind field it adds, and hangs
+  a weight from a hook by a joint it connects and places. The pinned vertices stay at every frame while the
+  free side goes with the wind, and the weight swings at its distance from the hook. What each command makes is
+  answered by its typed id, and settings are read by id.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/agent_physics.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: agent_physics, filter: a_flag_holds_at_its_pins_and_blows_in_the_wind }
+  - cargo-test: { package: kition-scene-kit, test: agent_physics, filter: bodies_swing_on_a_joint }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 120

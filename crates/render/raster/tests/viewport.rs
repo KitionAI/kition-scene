@@ -62,7 +62,7 @@ fn sculpt_mode_tints_face_sets_and_leaves_hidden_faces_out() {
     let mut scene = Scene::empty();
     let mesh = Primitive::Grid { x_subdivisions: 20, y_subdivisions: 20, size: 4.0 }.build().unwrap();
     let centres: Vec<f32> = mesh.faces.iter().map(|face| mesh.face_center(face).x).collect();
-    let clay = scene.add_object("Clay", ObjectData::Mesh(mesh));
+    let clay = scene.add_object("Clay", ObjectData::mesh(mesh));
     let sculpt = kition_scene_raster::SculptOverlay {
         object: clay,
         face_sets: centres.iter().map(|x| u32::from(*x > 0.0)).collect(),
@@ -99,7 +99,7 @@ fn a_custom_shape_draws_a_bone_with_its_faces_or_as_wire() {
     use kition_scene_model::glam::Vec3;
     use kition_scene_model::{Armature, Bone, BoneShape, ObjectData, Primitive};
     let mut scene = Scene::empty();
-    let shape = scene.add_object("Shape", ObjectData::Mesh(Primitive::Plane { size: 1.0 }.build().unwrap()));
+    let shape = scene.add_object("Shape", ObjectData::mesh(Primitive::Plane { size: 1.0 }.build().unwrap()));
     let object = scene.object_mut(shape).unwrap();
     object.location = Vec3::new(30.0, 30.0, 30.0);
     object.hidden = true;

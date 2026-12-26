@@ -1,0 +1,19 @@
+format: 1
+id: scene.agent.preview/overview-scale
+feature: scene.agent.preview
+intent: >-
+  Without a target, file.render's four views together are about one render's size: at scale 2 the
+  picture has twice the pixels each way, gaps included, drawn anew and not enlarged, for a
+  1920 x 1080 render too.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: KHP A39
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: agent_render, filter: the_overview_is_twice_as_large_at_scale_2 }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-22"

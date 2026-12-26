@@ -152,7 +152,7 @@ None. Every member is the scene's own, and an editor or an agent reads and write
 A link to a `.kscene` names the whole scene: the kit understands no `view` member in a link
 (`KitLinks` LR-S2) and stores no links. Inside the scene, objects, materials and node groups are
 named by their `key` (their tool id), which stays the same for an object's life and on every
-replica.
+KDM state.
 
 ## Round trip
 
@@ -277,6 +277,7 @@ tool id `comment:` + `$id`.
 | `author` | string |  |  |
 | `body` | text | plain text |  |
 | `created` | string |  |  |
+| `mentions` | json | [`kdm.CommentMentions`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentmentions) | optional, The people the comment's text mentions, each where its body says `@` and their name; left out: none. |
 | `name` | string |  | optional |
 
 ### `CommentThread`
@@ -285,7 +286,7 @@ tool id `thread:` + `$id`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
-| `anchor` | json | [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor) | On objects, `ids` (the `Object` records' ids; the pin follows the first object's origin); on the whole scene, `page` `scene`. `label` names the place; `comment.list` reads a thread on the whole scene stored without one as "The whole scene". |
+| `anchor` | json | [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor) | On objects, `ids` (the `Object` records' ids; the pin follows the first object's origin); on the whole scene, `page` `scene`. `label` names the place. |
 | `comments` | list | `Comment` |  |
 | `resolved` | boolean |  | optional |
 
@@ -331,7 +332,7 @@ tool id `material:` + `key`.
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
 | `animation` | list | `Channel` |  |
-| `data` | json | [`MaterialData`](#materialdata); members `metallic`, `roughness`, `transmission`, `alphaCutoff`, `ior`, `normalStrength`, `emissionStrength`, `shader` | A metallic-roughness surface. An image slot names an `Image` of the scene by the asset reference its `asset` holds (`kition-asset:<sha256>`). |
+| `data` | json | [`MaterialData`](#materialdata); members `metallic`, `roughness`, `sheenRoughness`, `transmission`, `alphaCutoff`, `ior`, `normalStrength`, `emissionStrength` and 1 more | A metallic-roughness surface. An image slot names an `Image` of the scene by the asset reference its `asset` holds (`kition-asset:<sha256>`). |
 | `key` | integer |  | optional, read-only, ≥ 1, ≤ 4294967295 |
 | `name` | string |  |  |
 
@@ -341,6 +342,7 @@ tool id `material:` + `key`.
 | --- | --- | --- | --- | --- |
 | `metallic` | number (≥ 0, ≤ 1) |  | required |  |
 | `roughness` | number (≥ 0, ≤ 1) |  | required |  |
+| `sheenRoughness` | number (≥ 0, ≤ 1) |  |  |  |
 | `transmission` | number (≥ 0, ≤ 1) |  |  |  |
 | `alphaCutoff` | number (≥ 0, ≤ 1) |  |  |  |
 | `ior` | number (≥ 1, ≤ 10) |  |  |  |
@@ -413,6 +415,7 @@ tool id `object:` + `key`.
 | --- | --- | --- | --- |
 | `animation` | list | `Channel` |  |
 | `bones` | list | `Bone` |  |
+| `castsShadow` | boolean |  | optional, `false` when the object keeps no light from what is behind it; it is still drawn, lit and in the shadow of others. Left out when it casts a shadow. |
 | `constraints` | list | `Constraint` |  |
 | `data` | json | object tagged by `kind`: `mesh`, `light`, `camera`, `empty`, `armature`, `curve`, `text`, `lattice`, `surface`; members `power`, `radius`, `spotSize`, `lens`, `sensor`, `sensorHeight`, `clipStart`, `clipEnd` and 16 more | What the object is, told apart by `kind` (the same word as the object's `kind`). A mesh's geometry is the `mesh` asset, an armature's bones are its `bones` records and a text's letters its `text` field, so their data holds only `kind`. |
 | `hair` | blob | [`kdm.AssetRef`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmassetref) | optional |
@@ -588,7 +591,12 @@ A bone without its name and constraints (the record's `name` and `constraints`).
 | `parent` | string |  |  | The parent bone's name. |
 | `connected` | boolean |  | `false` |  |
 | `deform` | boolean |  | required |  |
-| `pose` | object: `location`, `rotation`, `scale` |  |  | The bone's pose in its rest space; left out at rest. |
+| `pose` | object: `location`, `rotation`, `shearXy`, `shearXz`, `shearYz`, `scale` |  |  | The bone's pose in its rest space; left out at rest. |
+| `segments` | integer (≥ 1, ≤ 32) |  | `1` | Number of deformation segments along the bone. |
+| `headHandle` | string |  |  | Bone controlling the tangent at the head. |
+| `tailHandle` | string |  |  | Bone controlling the tangent and twist at the tail. |
+| `headEase` | number (≥ 0, ≤ 5) |  | `1` | Relative curve handle length at the bone head. |
+| `tailEase` | number (≥ 0, ≤ 5) |  | `1` | Relative curve handle length at the bone tail. |
 | `headRadius` | number | metres | `0.1` |  |
 | `tailRadius` | number | metres | `0.05` |  |
 | `envelopeDistance` | number | metres | `0.25` |  |
@@ -602,6 +610,9 @@ A bone without its name and constraints (the record's `name` and `constraints`).
 | --- | --- | --- | --- | --- |
 | `location` | [`Vector`](#vector) |  | required | Metres. |
 | `rotation` | [`Vector`](#vector) | degrees | required | XYZ Euler angles. |
+| `shearXy` | number |  | `0` | Shear along X per unit of scaled Y before rotation. |
+| `shearXz` | number |  | `0` | Shear along X per unit of scaled Z before rotation. |
+| `shearYz` | number |  | `0` | Shear along Y per unit of scaled Z before rotation. |
 | `scale` | [`Vector`](#vector) |  | required |  |
 
 `BoneData.shape` members:
@@ -670,12 +681,12 @@ Told apart by `kind`:
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `kind` | one of `average`, `sum`, `min`, `max`, `scripted` |  | required | How the driver combines its variables. |
-| `expression` | string |  |  | A scripted driver's expression. |
+| `expression` | string |  |  | A scripted driver's expression. Angles are in radians here, though the scene stores them in degrees: a variable that reads a rotation or an angle enters in radians, and a value that drives a rotation is radians. |
 | `variables` | array of [`DriverVariable`](#drivervariable) |  |  |  |
 
 ### `DriverVariable`
 
-A driver's variable, told apart by `kind`.
+A driver's variable, told apart by `kind`. One that reads a rotation or an angle gives the driver radians.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -685,6 +696,8 @@ Told apart by `kind`:
 
 - `singleProperty`: `target`: integer (optional); `property`: [`AnimatedProperty`](#animatedproperty); `index`: integer; `path`: string (optional)
 - `transform`: `target`: [`Target`](#target) (optional); `channel`: [`TransformChannel`](#transformchannel); `axis`: integer; `space`: one of `world`, `transform`, `local`
+- `bendAngle`: `target`: [`Target`](#target) (optional)
+- `axisDistance`: `a`: [`Target`](#target) (optional); `b`: [`Target`](#target) (optional); `axis`: integer
 - `rotationDifference`: `a`: [`Target`](#target) (optional); `b`: [`Target`](#target) (optional)
 - `distance`: `a`: [`Target`](#target) (optional); `b`: [`Target`](#target) (optional)
 
@@ -786,14 +799,19 @@ Value: one of `free`, `aligned`, `vector`, `auto`.
 | `baseColor` | [`Rgba`](#rgba) |  | required | The base colour, linear, with its alpha. |
 | `metallic` | number (≥ 0, ≤ 1) | fraction | required |  |
 | `roughness` | number (≥ 0, ≤ 1) | fraction | required |  |
+| `sheenColor` | [`Rgb`](#rgb) |  |  | Linear fibre colour including its weight. Black disables sheen. |
+| `sheenRoughness` | number (≥ 0, ≤ 1) | fraction | `0.5` | Roughness of the fibre layer. |
 | `emission` | [`Rgb`](#rgb) |  | required | The emitted colour, linear. |
 | `emissionStrength` | number (≥ 0) |  | required |  |
 | `baseColorTexture` | string |  |  | The base colour image (sRGB), multiplied by `baseColor`: an `Image` of the scene by its asset reference (`kition-asset:<sha256>`). |
 | `metallicRoughnessTexture` | string |  |  | Roughness in the green channel and metallic in the blue one, multiplying `roughness` and `metallic`: an `Image` of the scene by its asset reference. |
+| `specularTexture` | string |  |  | Linear RGB specular levels by image asset reference. Each channel scales dielectric reflectance from zero to twice its value at the material's index of refraction. |
+| `emissionTexture` | string |  |  | Image asset reference. Its colour multiplies the emitted light in linear RGB. |
 | `normalTexture` | string |  |  | A tangent-space normal map: an `Image` of the scene by its asset reference. |
 | `normalStrength` | number (≥ -10, ≤ 10) |  | `1` | How strongly the normal map bends the surface. |
 | `transmission` | number (≥ 0, ≤ 1) | fraction | `0` | How much light passes through the surface. |
 | `ior` | number (≥ 1, ≤ 10) |  | `1.5` | The index of refraction. |
+| `procedural` | one of `none`, `rock`, `masonry`, `tiles`, `cloth`, `grass`, `foliage`, `flowers`, `mountain`, `waterfall`, `river`, `lake` and 3 more |  | `"none"` | Surface detail and interactions in fast landscape renders. |
 | `alphaMode` | one of `opaque`, `clip`, `blend` |  | `"opaque"` | How the base colour's alpha is used. |
 | `alphaCutoff` | number (≥ 0, ≤ 1) | fraction | `0.5` | With `clip`, the alpha below which the surface is not there. |
 | `shader` | integer (≥ 1, ≤ 4294967295, multiple of 1) |  |  | A shader node group (`NodeGroup.key`) that gives the surface in place of the values above. |
@@ -825,7 +843,9 @@ Told apart by `kind`:
 - `solidify`: `thickness`: number; `offset`: number; `rim`: boolean
 - `triangulate`: no further members
 - `weld`: `distance`: number
-- `smooth`: `factor`: number; `iterations`: integer
+- `inertia`: `factor`: number; `frequency`: number; `damping`: number; `vertexGroup`: string (optional); `invertVertexGroup`: boolean (optional)
+- `relax`: `factor`: number; `iterations`: integer; `vertexGroup`: string (optional); `invertVertexGroup`: boolean (optional)
+- `smooth`: `factor`: number; `iterations`: integer; `preserveVolume`: boolean (optional); `vertexGroup`: string (optional); `invertVertexGroup`: boolean (optional)
 - `bevel`: `width`: number; `segments`: integer; `angleLimit`: number
 - `boolean`: `operation`: one of `difference`, `union`, `intersect`; `operand`: integer (optional)
 - `armature`: `operand`: integer (optional); `preserveVolume`: boolean (optional); `vertexGroups`: boolean (optional); `envelopes`: boolean (optional); `vertexGroup`: string (optional); `invertVertexGroup`: boolean (optional); `multiModifier`: boolean (optional)
@@ -1013,7 +1033,7 @@ A particle system without its name (the record's `name`). Velocities in metres p
 | `emitFrom` | one of `faces`, `verts`, `volume` |  | required |  |
 | `distribution` | one of `jittered`, `random` |  | required |  |
 | `normalVelocity` | number |  | required |  |
-| `objectVelocity` | [`Vector`](#vector) |  | required |  |
+| `objectVelocity` | [`Vector`](#vector) |  | required | Velocity in emitter space. A generated hair tip follows this velocity for four seconds of growth, scaled by its length group. |
 | `randomVelocity` | number |  | required |  |
 | `gravity` | number | fraction | required | How strongly the scene's gravity pulls. |
 | `drag` | number | fraction | required | The share of speed lost per second. |
@@ -1031,7 +1051,24 @@ A particle system without its name (the record's `name`). Velocities in metres p
 | `children` | one of `none`, `simple`, `interpolated` |  | required |  |
 | `childCount` | integer |  | required |  |
 | `childRadius` | number | metres | required |  |
+| `clump` | number | fraction | `0` | Fraction by which child tips gather toward their guide. |
+| `tipSpread` | number | metres | `0` | Maximum random displacement at a child tip. |
+| `tipShape` | number |  | `1` | Exponent of tip spread along the strand. |
+| `useModifierStack` | boolean |  | `false` | Grow procedural hair on the deformed surface with velocity in emitter space. |
+| `useEmitterUv` | boolean |  | `false` | Use the emitter UV at each face hair root instead of a lengthwise ramp. |
+| `showParents` | boolean |  | `true` | Show guide strands together with their children. |
+| `childLengthFactor` | number (≥ 0, ≤ 1) | fraction | `1` | Fraction of guide length retained by shorter children. |
+| `childLengthThreshold` | number (≥ 0, ≤ 1) | fraction | `0` | Fraction of children left at full length. |
+| `clumpShape` | number (≥ -1, ≤ 1) |  | `0` | Guide attraction along the strand. Negative values concentrate it near the tip. |
+| `clumpNoiseScale` | number (≥ 0) | metres | `0` | Spatial scale of the noise that varies guide attraction. Zero disables variation. |
+| `strandRoughness` | number (≥ 0) | metres | `0` | Amplitude of coherent bends in child strands. |
+| `roughnessScale` | number (≥ 0.000001) | metres | `1` | Spatial scale of the bends in emitter space. |
+| `tipWidth` | number (≥ 0) | metres | `0` | Strand width at its tip before closing. |
+| `closeTip` | boolean |  | `true` | Taper the last segment to a point. |
+| `strandShape` | number (≥ -1, ≤ 1) |  | `0` | Width profile from root to tip. Negative values narrow the strand earlier. |
 | `strandWidth` | number | metres | required |  |
+| `material` | integer |  |  | Strand material (Material.key). Omit to use the emitter material. |
+| `lengthGroup` | string |  |  | Vertex group scaling strand length at the root. |
 | `densityGroup` | string |  |  | The vertex group whose weights set how densely particles start. |
 | `dynamics` | object: `quality`, `mass`, `stiffness`, `damping`, `airDamping`, `pinStiffness`, `collision`, `collisionDistance` |  |  | Hair dynamics. |
 
@@ -1098,6 +1135,8 @@ A range's lower and upper ends.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `landscape` | boolean |  | `false` | Fast camera landscape lighting, animated sky and procedural surfaces. |
+| `filterScale` | number (≥ 0, ≤ 4) | fraction | `0` | Fast camera filter radius divided by output pixel pitch. Zero keeps the box average. |
 | `width` | integer (≥ 1, ≤ 8192, multiple of 1) | pixels | required |  |
 | `height` | integer (≥ 1, ≤ 8192, multiple of 1) | pixels | required |  |
 | `compositor` | integer (≥ 1, ≤ 4294967295, multiple of 1) |  |  | The compositing node group (`NodeGroup.key`) renders pass through. |
@@ -1247,6 +1286,7 @@ The units of the kit's domain the schema declares (`units`), beside KitModel M29
 The shared types this format stores, defined in kition-sdk:
 
 - [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor)
+- [`kdm.CommentMentions`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentmentions)
 
 ## Not yet described
 

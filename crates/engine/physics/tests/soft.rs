@@ -18,7 +18,7 @@ fn scene(end: i32) -> Scene {
 }
 
 fn add(scene: &mut Scene, mesh: Mesh, location: Vec3, physics: ObjectPhysics) -> Id {
-    let id = scene.add_object("Object", ObjectData::Mesh(mesh));
+    let id = scene.add_object("Object", ObjectData::mesh(mesh));
     let object = scene.object_mut(id).unwrap();
     object.location = location;
     object.physics = Some(physics);

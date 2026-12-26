@@ -1,0 +1,17 @@
+format: 1
+id: scene.modifier.corrective-smooth/import
+feature: scene.modifier.corrective-smooth
+intent: >-
+  Recover the simple correction, group and inversion from a .blend and skip settings that require a bound mesh or pinned boundary.
+layer: unit
+source:
+  kind: synthetic
+  from: crates/formats/blend/tests/synthetic.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-blend, test: synthetic, filter: corrective_smooth_imports_original_rest_and_group_settings }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

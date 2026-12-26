@@ -1,7 +1,7 @@
-//! NLA tracks and F-curve modifiers through a replica: written, read back and edited.
+//! NLA tracks and F-curve modifiers through a KDM state: written, read back and edited.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
-use kition_kit::kdm::{ActorId, DocId, Origin, Replica};
+use kition_kit::kdm::{ActorId, DocId, KdmState, Origin};
 use kition_kit::session::{BlobSink, MemoryBlobs};
 use kition_scene_kdm::mesh_blob::MeshCache;
 use kition_scene_kdm::read::read_scene;
@@ -18,28 +18,28 @@ fn keep(blobs: &mut MemoryBlobs, written: Written) {
     }
 }
 
-fn create(scene: &Scene) -> (Replica, MemoryBlobs) {
+fn create(scene: &Scene) -> (KdmState, MemoryBlobs) {
     let mut blobs = MemoryBlobs::default();
-    let (replica, written) =
-        Replica::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, scene)).unwrap();
+    let (kdm_state, written) =
+        KdmState::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, scene)).unwrap();
     keep(&mut blobs, written);
-    (replica, blobs)
+    (kdm_state, blobs)
 }
 
-fn read(replica: &Replica, blobs: &MemoryBlobs) -> Scene {
-    read_scene(replica, blobs, &mut MeshCache::default()).unwrap()
+fn read(kdm_state: &KdmState, blobs: &MemoryBlobs) -> Scene {
+    read_scene(kdm_state, blobs, &mut MeshCache::default()).unwrap()
 }
 
-/// Runs `edit` on what `replica` holds and records it, as the document's bridge does.
-fn edit(replica: &mut Replica, blobs: &mut MemoryBlobs, edit: impl FnOnce(&mut Scene)) {
-    let before = read(replica, blobs);
+/// Runs `edit` on what `kdm_state` holds and records it, as the document's bridge does.
+fn edit(kdm_state: &mut KdmState, blobs: &mut MemoryBlobs, edit: impl FnOnce(&mut Scene)) {
+    let before = read(kdm_state, blobs);
     let mut after = before.clone();
-    ids::allocate(replica, replica.actor(), &mut after);
+    ids::allocate(kdm_state, kdm_state.actor(), &mut after);
     edit(&mut after);
     let next = after.allocator.0.map(|(next, _)| next);
     let after = stored_form(&after, &before);
-    let key = ids::key_of(replica.actor());
-    let written = replica.transact(&Origin::person("p"), |tx| write_changes(tx, &before, &after, next.map(|next| (key.as_str(), next)))).unwrap();
+    let key = ids::key_of(kdm_state.actor());
+    let written = kdm_state.transact(&Origin::person("p"), |tx| write_changes(tx, &before, &after, next.map(|next| (key.as_str(), next)))).unwrap();
     keep(blobs, written);
 }
 
@@ -68,8 +68,8 @@ fn layered() -> Scene {
 fn tracks_and_modifiers_round_trip() {
     assert!(kition_scene_kdm::SCHEMA.contains("\"schemaVersion\": 1"));
     let scene = layered();
-    let (replica, blobs) = create(&scene);
-    let back = read(&replica, &blobs);
+    let (kdm_state, blobs) = create(&scene);
+    let back = read(&kdm_state, &blobs);
     let cube = scene.object_named("Cube").unwrap();
     assert_eq!(back.object_named("Cube").unwrap().nla, cube.nla);
     assert_eq!(back.animation.actions, scene.animation.actions);
@@ -79,14 +79,14 @@ fn tracks_and_modifiers_round_trip() {
 
 #[test]
 fn an_nla_edit_is_one_register_and_frames_stay_local() {
-    let (mut replica, mut blobs) = create(&layered());
-    edit(&mut replica, &mut blobs, |scene| {
+    let (mut kdm_state, mut blobs) = create(&layered());
+    edit(&mut kdm_state, &mut blobs, |scene| {
         let cube = scene.object_named("Cube").unwrap().id;
         scene.object_mut(cube).unwrap().nla.tracks[0].strips[0].scale = 2.0;
-        // The view shows the NLA's values at the local frame; the replica keeps the stored ones.
+        // The view shows the NLA's values at the local frame; the KDM state keeps the stored ones.
         scene.go_to_frame(11.0);
     });
-    let back = read(&replica, &blobs);
+    let back = read(&kdm_state, &blobs);
     let cube = back.object_named("Cube").unwrap();
     assert_eq!(cube.nla.tracks[0].strips[0].scale, 2.0);
     assert_eq!(cube.location, layered().object_named("Cube").unwrap().location, "animated values are stored as they were");

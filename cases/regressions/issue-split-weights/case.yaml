@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-split-weights
+feature: scene.mesh.edit
+intent: >-
+  Separating coincident surfaces preserves each side's skin weights,
+  shape offsets, face sets, UV coordinates and loose edges by vertex index.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/ops_topology.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: ops_topology, filter: separate_weights }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

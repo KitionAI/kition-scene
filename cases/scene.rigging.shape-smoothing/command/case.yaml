@@ -1,0 +1,16 @@
+format: 1
+id: scene.rigging.shape-smoothing/command
+feature: scene.rigging.shape-smoothing
+intent: >-
+  Smooth between skinned neighbours, scale the edited shape while its weight is zero and check invalid inputs, undo, redo and reopening.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/rig.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: rig, filter: shape_smoothing_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-19"

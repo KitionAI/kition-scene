@@ -103,8 +103,11 @@ struct MaterialData {
     metallic: f32,
     roughness: f32,
     emission: Vec3,
+    sheen: kition_scene_shader::Sheen,
     base_texture: Option<Arc<Texture>>,
     metallic_roughness_texture: Option<Arc<Texture>>,
+    specular_texture: Option<Arc<Texture>>,
+    emission_texture: Option<Arc<Texture>>,
     normal_texture: Option<Arc<Texture>>,
     normal_strength: f32,
     alpha: f32,
@@ -131,8 +134,11 @@ impl MaterialData {
             metallic: 0.0,
             roughness: 0.5,
             emission: Vec3::ZERO,
+            sheen: Default::default(),
             base_texture: None,
             metallic_roughness_texture: None,
+            specular_texture: None,
+            emission_texture: None,
             normal_texture: None,
             normal_strength: 1.0,
             alpha: 1.0,
@@ -254,6 +260,9 @@ struct World {
     objects: Vec<Id>,
     /// How each object (by its index in `spaces`) takes part in Freestyle lines.
     line_art: Vec<kition_scene_model::LineArtUsage>,
+    /// Whether each object keeps light from what is behind it, and whether any does not.
+    casts_shadow: Vec<bool>,
+    all_cast: bool,
     /// The material each material slot is (none for the fallback surface).
     material_ids: Vec<Option<Id>>,
     /// The world's volume.
@@ -777,6 +786,11 @@ impl World {
         (oa.lerp(ob, share), da.lerp(db, share).normalize_or_zero())
     }
 
+    /// Whether the object of triangle `index` keeps light from what is behind it.
+    fn casts_shadow_at(&self, index: u32) -> bool {
+        self.all_cast || self.shading.get(index as usize).and_then(|data| self.casts_shadow.get(data.object as usize)).is_none_or(|casts| *casts)
+    }
+
     /// The nearest triangle along a ray at `time`, still or moving.
     fn intersect(&self, origin: Vec3, direction: Vec3, far: f32, any: bool, time: f32) -> Option<bvh::Hit> {
         let still = self.bvh.intersect(origin, direction, 0.0, far, any);
@@ -910,6 +924,7 @@ fn compile(
     let mut spaces = Vec::new();
     let mut objects = Vec::new();
     let mut line_art = Vec::new();
+    let mut casts_shadow = Vec::new();
     let mut material_ids = Vec::new();
     // Moving triangles, kept apart until the still ones are all in.
     let mut moving_shading: Vec<Shading> = Vec::new();
@@ -938,6 +953,7 @@ fn compile(
         spaces.push(space);
         objects.push(object.id);
         line_art.push(object.line_art);
+        casts_shadow.push(object.casts_shadow);
         let slot = *material_slots.entry(object.material).or_insert_with(|| {
             material_ids.push(object.material);
             let mut data = object.material.and_then(|id| scene.material(id).ok()).map_or_else(MaterialData::fallback, |material| MaterialData {
@@ -945,8 +961,11 @@ fn compile(
                 metallic: material.metallic,
                 roughness: material.roughness,
                 emission: material.emission * material.emission_strength,
+                sheen: kition_scene_shader::Sheen::new(material),
                 base_texture: material.base_color_texture.as_ref().and_then(|hash| textures.get(scene, hash, true)),
                 metallic_roughness_texture: material.metallic_roughness_texture.as_ref().and_then(|hash| textures.get(scene, hash, false)),
+                specular_texture: material.specular_texture.as_ref().and_then(|hash| textures.get(scene, hash, false)),
+                emission_texture: material.emission_texture.as_ref().and_then(|hash| textures.get(scene, hash, true)),
                 normal_texture: material.normal_texture.as_ref().and_then(|hash| textures.get(scene, hash, false)),
                 normal_strength: material.normal_strength,
                 alpha: material.base_color[3],
@@ -1088,6 +1107,8 @@ fn compile(
         spaces,
         objects,
         line_art,
+        all_cast: casts_shadow.iter().all(|casts| *casts),
+        casts_shadow,
         material_ids,
         medium,
         media,
@@ -1243,7 +1264,7 @@ fn bounds_medium(world: &World, triangle: u32) -> bool {
 /// How much light gets from `origin` along `direction` for `reach` metres, through the volumes
 /// it starts `inside` and those it passes.
 fn transmittance(world: &World, mut origin: Vec3, direction: Vec3, reach: f32, time: f32, inside: &Inside, rng: &mut Rng) -> Vec3 {
-    if !world.alpha && !world.media {
+    if !world.alpha && !world.media && world.all_cast {
         return if world.intersect(origin, direction, reach, true, time).is_none() { Vec3::ONE } else { Vec3::ZERO };
     }
     let mut inside = inside.clone();
@@ -1261,11 +1282,14 @@ fn transmittance(world: &World, mut origin: Vec3, direction: Vec3, reach: f32, t
             }
         }
         let Some(hit) = found else { return through };
-        if rng.uniform() < coverage_at(world, hit.triangle, hit.u, hit.v, origin, direction, hit.distance) {
+        let casts = world.casts_shadow_at(hit.triangle);
+        if casts && rng.uniform() < coverage_at(world, hit.triangle, hit.u, hit.v, origin, direction, hit.distance) {
             return Vec3::ZERO;
         }
         let geometric = world.shading.get(hit.triangle as usize).map_or(direction, |data| world.normals_at(hit.triangle, data, time).0);
-        cross(world, &mut inside, hit.triangle, direction, time);
+        if casts {
+            cross(world, &mut inside, hit.triangle, direction, time);
+        }
         let next = offset(origin + direction * hit.distance, geometric, direction);
         left -= next.distance(origin);
         origin = next;
@@ -1292,6 +1316,7 @@ fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direct
     let mut base = material.base;
     let (mut metallic, mut roughness) = (material.metallic, material.roughness);
     let (mut emission, mut transmission, mut ior) = (material.emission, material.transmission, material.ior);
+    let mut of_nodes = None;
     if let Some(program) = &material.program {
         // The shader group's surface, as one principled surface standing for its lobes.
         let entering = outward.dot(direction) < 0.0;
@@ -1304,6 +1329,7 @@ fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direct
         roughness = flat.roughness;
         emission = flat.emission;
         transmission = flat.transmission.clamp(0.0, 1.0);
+        of_nodes = Some(flat.reflectance);
         ior = if flat.ior.is_finite() && flat.ior > 0.0 { flat.ior } else { 1.5 };
         if flat.normal != Vec3::ZERO {
             shading = flat.normal;
@@ -1311,6 +1337,9 @@ fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direct
     } else if let Some(uv) = uv {
         if let Some(texture) = &material.base_texture {
             base *= texture.sample(uv, 0.0).truncate();
+        }
+        if let Some(texture) = &material.emission_texture {
+            emission *= texture.sample(uv, 0.0).truncate();
         }
         if let Some(texture) = &material.metallic_roughness_texture {
             let sample = texture.sample(uv, 0.0);
@@ -1344,7 +1373,15 @@ fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direct
     let metallic = metallic.clamp(0.0, 1.0);
     let axes = brush.and_then(|b| b.axes(shading, Vec3::ZERO, roughness));
     let (wide, aspect) = axes.map_or((None, 1.0), |(t, a)| (Some(t), a));
-    let surface = Surface { base: base.clamp(Vec3::ZERO, Vec3::ONE), metallic, roughness: roughness.clamp(0.0, 1.0), aspect };
+    let mut reflectance = of_nodes.unwrap_or_else(|| Vec3::splat(kition_scene_model::scene::dielectric_reflectance(ior)));
+    if material.program.is_none()
+        && let Some(texture) = &material.specular_texture
+    {
+        let level = texture.sample(uv.unwrap_or_default(), 0.0).truncate();
+        reflectance = (reflectance * level * 2.0).min(Vec3::ONE);
+    }
+    let sheen = if material.program.is_some() { Default::default() } else { material.sheen };
+    let surface = Surface { sheen, reflectance, base: base.clamp(Vec3::ZERO, Vec3::ONE), metallic, roughness: roughness.clamp(0.0, 1.0), aspect };
     // Glass is the dielectric part's transmission, tinted by the base colour.
     let glass = Dielectric { eta: if entering { ior } else { 1.0 / ior }, roughness: surface.roughness, tint: surface.base };
     let share = (transmission * (1.0 - metallic)).clamp(0.0, 1.0);

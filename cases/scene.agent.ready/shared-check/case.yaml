@@ -1,0 +1,21 @@
+format: 1
+id: scene.agent.ready/shared-check
+feature: scene.agent.ready
+intent: >-
+  The kit claims KHP's Agent-ready tier (kit.json level), so its headless backend passes the
+  SDK's shared in-process check on the files in conformance/: every command has a schema, the
+  edit survives a save and a reopen, failed calls leave the file as it was, the check is clean on
+  basic.kscene and reports each fixture's code, the preview is a real picture, and new files and
+  exports are written.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: KHP spec/conformance.md, tier Agent-ready
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene, test: agent_ready, filter: passes_the_shared_agent_ready_check }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-22"

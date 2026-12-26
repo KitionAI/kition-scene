@@ -81,8 +81,9 @@ fn the_agent_builds_a_table() {
     let png = agent(&mut doc, "render.image", json!({ "samples": 1 }));
     assert_eq!(png["width"], 320);
 
-    // Everything undoes back to the starter scene.
-    while doc.inspect().unwrap()["canUndo"] == true {
+    // Everything undoes back to the starter scene. The steps are the agent's; `inspect()`'s
+    // `canUndo` tells of the person's.
+    while kition_kit::session::KitSessionDocument::session(&doc).can_undo_in(kition_kit::kdm::UndoScope::Agent) {
         agent(&mut doc, "edit.undo", json!({}));
     }
     let names: Vec<String> =

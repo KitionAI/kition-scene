@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-coat-binding
+feature: scene.particles.hair
+intent: >-
+  Changing the relative areas of two patches keeps each generated hair on its
+  original triangle. Turning a patch carries the lean and curl of its hairs with it.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/coat_binding.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: coat_binding, filter: coat_binding }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

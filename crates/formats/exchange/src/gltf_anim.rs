@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use kition_scene_model::glam::{Mat3, Mat4, Quat, Vec3};
 use kition_scene_model::scene::matrix_euler;
-use kition_scene_model::{Id, Interpolation, Mesh, ObjectData, Property, Scene, SceneError};
+use kition_scene_model::{Id, Interpolation, ObjectData, Property, Scene, SceneError, SharedMesh};
 use serde_json::{Value, json};
 
 use super::{Document, FLOAT, View, Writer, is_oriented, read_u32, to_gltf_world, usize_of, y_up};
@@ -410,7 +410,7 @@ pub(super) fn export(scene: &Scene, ids: &[Id], exported: &HashMap<Id, usize>, w
     let mut stepper = scene.clone();
     for object in &mut stepper.objects {
         if let ObjectData::Mesh(mesh) = &mut object.data {
-            *mesh = Mesh::default();
+            *mesh = SharedMesh::default();
         }
         object.modifiers.clear();
     }

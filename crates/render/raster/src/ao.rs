@@ -5,6 +5,7 @@
 use glam::{Mat4, Vec3};
 
 use crate::view::Projector;
+use kition_scene_model::parallel;
 
 /// Fixed directions in the upper hemisphere (z up), spread and of varied length.
 const KERNEL: [[f32; 3]; 12] = [
@@ -69,8 +70,9 @@ pub fn occlusion(depth: &[f32], projector: &Projector, scale: u32, width: u32, h
     };
     let mut raw = vec![1.0f32; (width as usize).saturating_mul(height as usize)];
     let projection: Mat4 = projector.projection;
-    for y in 0..height {
-        for x in 0..width {
+    parallel::rows(&mut raw, width as usize, |y, row| {
+        let y = y as u32;
+        for (x, slot) in (0u32..).zip(row) {
             let (bx, by) = (x * scale + scale / 2, y * scale + scale / 2);
             let d = depth_at(i64::from(bx), i64::from(by));
             if !d.is_finite() {
@@ -127,15 +129,14 @@ pub fn occlusion(depth: &[f32], projector: &Projector, scale: u32, width: u32, h
                     occluded += range;
                 }
             }
-            if let Some(slot) = raw.get_mut(y as usize * width as usize + x as usize) {
-                *slot = 1.0 - occluded / KERNEL.len() as f32;
-            }
+            *slot = 1.0 - occluded / KERNEL.len() as f32;
         }
-    }
+    });
     // A 4 × 4 box blur hides the rotation pattern.
     let mut factor = raw.clone();
-    for y in 0..height as i64 {
-        for x in 0..width as i64 {
+    parallel::rows(&mut factor, width as usize, |y, row| {
+        let y = y as i64;
+        for (x, slot) in (0i64..).zip(row) {
             let mut sum = 0.0;
             let mut count = 0.0;
             for dy in -2..2 {
@@ -150,12 +151,10 @@ pub fn occlusion(depth: &[f32], projector: &Projector, scale: u32, width: u32, h
                     }
                 }
             }
-            if let Some(slot) = factor.get_mut(y as usize * width as usize + x as usize)
-                && count > 0.0
-            {
+            if count > 0.0 {
                 *slot = sum / count;
             }
         }
-    }
+    });
     Occlusion { width, height, factor }
 }

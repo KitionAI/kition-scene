@@ -95,3 +95,18 @@
   min-width: 120px;
   max-width: 180px;
 }
+
+.scene-motion-fields summary {
+  cursor: pointer;
+  font-size: var(--kui-font-size-sm);
+}
+
+.scene-motion-preview {
+  overflow-wrap: anywhere;
+  font-family: var(--kit-font-mono);
+  font-size: var(--kui-font-size-sm);
+}
+
+.scene-motion-preview[data-error] {
+  color: var(--kit-danger);
+}

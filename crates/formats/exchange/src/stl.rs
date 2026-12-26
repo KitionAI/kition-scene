@@ -114,7 +114,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
     Ok(Imported {
         objects: vec![ImportedObject {
             name: "STL".into(),
-            data: ObjectData::Mesh(mesh),
+            data: ObjectData::mesh(mesh),
             location: Vec3::ZERO,
             rotation: Vec3::ZERO,
             scale: Vec3::ONE,

@@ -32,7 +32,7 @@ fn traced_asymmetric_plane_matches_the_recorded_projection() {
         glow.base_color = [0.0, 0.0, 0.0, 1.0];
         glow.emission = Vec3::ONE;
         glow.emission_strength = 1.0;
-        let plane = scene.add_object("Plane", ObjectData::Mesh(Primitive::Plane { size: 1.0 }.build().unwrap()));
+        let plane = scene.add_object("Plane", ObjectData::mesh(Primitive::Plane { size: 1.0 }.build().unwrap()));
         let plane = scene.object_mut(plane).unwrap();
         plane.location = Vec3::new(0.2, -0.15, -4.0);
         plane.scale = Vec3::new(0.6, 0.8, 1.0);

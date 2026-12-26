@@ -13,7 +13,7 @@ fn sample() -> Scene {
         ("Veil", Primitive::UvSphere { segments: 16, rings: 8, radius: 1.0 }),
         ("Leaf", Primitive::Plane { size: 2.0 }),
     ] {
-        let object = scene.add_object(name, ObjectData::Mesh(primitive.build().unwrap()));
+        let object = scene.add_object(name, ObjectData::mesh(primitive.build().unwrap()));
         let material = scene.add_material(name);
         let found = scene.material_mut(material).unwrap();
         match name {

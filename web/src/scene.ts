@@ -90,7 +90,24 @@ export type ParticleSystemInfo = {
   children: 'none' | 'simple' | 'interpolated'
   childCount: number
   childRadius: number
+  material?: number
+  lengthGroup?: string
+  useModifierStack: boolean
+  useEmitterUv: boolean
+  showParents: boolean
+  childLengthFactor: number
+  childLengthThreshold: number
+  clump: number
+  clumpShape: number
+  clumpNoiseScale: number
+  strandRoughness: number
+  roughnessScale: number
+  tipSpread: number
+  tipShape: number
   strandWidth: number
+  tipWidth: number
+  closeTip: boolean
+  strandShape: number
   groomed: boolean
   /** Hair: simulated in the physics bake (absent: the strands hold their shape). */
   dynamics?: HairDynamicsInfo
@@ -131,6 +148,7 @@ export type SceneObject = {
   scale: Vec3
   parent: number | null
   hidden: boolean
+  castsShadow: boolean
   material: number | null
   mesh: { vertices: number; edges: number; faces: number; smooth: boolean; smoothAngle?: number | null; evaluated: { vertices: number; faces: number }; multiresLevels?: number; faceSets?: number; hiddenFaces?: number } | null
   dimensions: Vec3 | null
@@ -261,7 +279,12 @@ export type SceneMaterial = {
   /** The ids of the images in the material's slots (`kition-asset:<sha256>`). */
   baseColorTexture?: string | null
   metallicRoughnessTexture?: string | null
+  emission?: [number, number, number]
+  emissionStrength?: number
+  emissionTexture?: string | null
+  specularTexture?: string | null
   normalTexture?: string | null
+  procedural?: string
   normalStrength?: number
   transmission?: number
   ior?: number
@@ -314,6 +337,8 @@ export type SceneInfo = {
     ao: boolean
     aoDistance: number | null
     aoStrength: number
+    landscape: boolean
+    filterScale: number
     /** Colour management: view transform, look, and exposure in stops. */
     view: 'standard' | 'agx' | 'khronosPbrNeutral'
     look: 'none' | 'punchy' | 'greyscale' | 'highContrast' | 'lowContrast'
@@ -420,6 +445,7 @@ function objectOf(raw: Raw): SceneObject {
     scale: vec(raw.scale),
     parent: typeof raw.parent === 'number' ? raw.parent : null,
     hidden: raw.hidden === true,
+    castsShadow: raw.castsShadow !== false,
     material: typeof raw.material === 'number' ? raw.material : null,
     mesh: raw.mesh ?? null,
     dimensions: raw.dimensions ? vec(raw.dimensions) : null,
@@ -501,6 +527,8 @@ export function describe(info: KitEngineInfo): SceneInfo {
       ao: raw.render?.ao !== false,
       aoDistance: typeof raw.render?.aoDistance === 'number' ? raw.render.aoDistance : null,
       aoStrength: Number(raw.render?.aoStrength ?? 1),
+      landscape: raw.render?.landscape === true,
+      filterScale: Number(raw.render?.filterScale ?? 0),
       view: raw.render?.view === 'agx' || raw.render?.view === 'khronosPbrNeutral' ? raw.render.view : 'standard',
       look: ['punchy', 'greyscale', 'highContrast', 'lowContrast'].includes(raw.render?.look) ? raw.render.look : 'none',
       exposure: Number(raw.render?.exposure ?? 0),

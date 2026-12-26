@@ -45,7 +45,7 @@ fn the_hierarchy_finds_what_testing_every_triangle_finds() {
 #[test]
 fn a_white_furnace_stays_uniform() {
     let mut scene = Scene::empty();
-    let sphere = scene.add_object("Sphere", ObjectData::Mesh(Primitive::UvSphere { segments: 32, rings: 16, radius: 1.0 }.build().unwrap()));
+    let sphere = scene.add_object("Sphere", ObjectData::mesh(Primitive::UvSphere { segments: 32, rings: 16, radius: 1.0 }.build().unwrap()));
     let material = scene.add_material("White");
     {
         let m = scene.material_mut(material).unwrap();
@@ -147,7 +147,7 @@ fn the_starter_cube_is_lit_and_the_world_is_dim() {
 fn an_area_light_and_a_sun_both_light_a_floor() {
     for kind in [LightKind::Area, LightKind::Sun, LightKind::Spot] {
         let mut scene = Scene::empty();
-        let floor = scene.add_object("Floor", ObjectData::Mesh(Primitive::Plane { size: 20.0 }.build().unwrap()));
+        let floor = scene.add_object("Floor", ObjectData::mesh(Primitive::Plane { size: 20.0 }.build().unwrap()));
         let _ = floor;
         let mut light = Light::new(kind);
         light.radius = 1.0;

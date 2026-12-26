@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use glam::{Mat3, Mat4, Quat, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 
 pub use kition_scene_particles::{
     Boids, Cache, Children, Distribution, EmitFrom, Field, GroomBrush, GroomDab, HairDynamics, Kind, Particle, ParticlePhysics, ParticleSystem,
@@ -26,32 +26,39 @@ pub fn any(scene: &Scene) -> bool {
 
 /// The object's surface after modifiers as triangles, in world space (`world`) or its own.
 pub fn surface(scene: &Scene, id: Id, world: bool) -> Option<Surface> {
+    weighted_surface(scene, id, world, None)
+}
+
+/// Read the density and length weights from the same evaluated mesh as the roots.
+pub fn system_surface(scene: &Scene, id: Id, system: &ParticleSystem, world: bool) -> Option<Surface> {
+    weighted_surface(scene, id, world, Some(system))
+}
+
+fn weighted_surface(scene: &Scene, id: Id, world: bool, system: Option<&ParticleSystem>) -> Option<Surface> {
     let object = scene.object(id).ok()?;
     let mesh = object.evaluated_mesh(scene)?;
     let matrix = if world { scene.world_matrix(id).ok()? } else { Mat4::IDENTITY };
+    Some(mesh_surface(&mesh, matrix, system))
+}
+
+fn mesh_surface(mesh: &Mesh, matrix: Mat4, system: Option<&ParticleSystem>) -> Surface {
     let normal_matrix = Mat3::from_mat4(matrix).inverse().transpose();
     let normals = mesh.vertex_normals().into_iter().map(|normal| (normal_matrix * normal).normalize_or_zero()).collect();
-    Some(Surface {
+    let group = |name: &str| mesh.groups.iter().find(|g| g.name == name);
+    // Missing density suppresses emission. Missing length leaves strands at full length.
+    let weights = system.and_then(|s| s.density_group.as_deref()).map_or_else(Vec::new, |name| {
+        let mut weights = group(name).map_or_else(Vec::new, |g| g.weights.clone());
+        weights.resize(mesh.positions.len(), 0.);
+        weights
+    });
+    let lengths = system.and_then(|s| s.length_group.as_deref()).and_then(group).map_or_else(Vec::new, |g| g.weights.clone());
+    Surface {
         positions: mesh.positions.iter().map(|point| matrix.transform_point3(*point)).collect(),
         normals,
         triangles: mesh.triangles().into_iter().map(|(triangle, _)| triangle).collect(),
-        weights: Vec::new(),
-    })
-}
-
-/// The surface system `system` of object `id` starts from: [`surface`] with the weights of the
-/// system's density group (when the mesh has it after modifiers).
-pub fn system_surface(scene: &Scene, id: Id, system: &ParticleSystem, world: bool) -> Option<Surface> {
-    let mut found = surface(scene, id, world)?;
-    if let Some(name) = &system.density_group {
-        let mesh = scene.object(id).ok()?.evaluated_mesh(scene)?;
-        // A group the mesh lacks weighs nothing: no particles.
-        found.weights = match mesh.groups.iter().find(|group| &group.name == name) {
-            Some(group) => (0..found.positions.len()).map(|index| group.weights.get(index).copied().unwrap_or(0.0)).collect(),
-            None => vec![0.0; found.positions.len()],
-        };
+        weights,
+        lengths,
     }
-    Some(found)
 }
 
 /// What system `system` of object `id` flies through: the emitter's world surface and axes, and
@@ -120,16 +127,54 @@ pub fn particles(scene: &Scene, id: Id, index: usize, cache: &mut Cache) -> Arc<
 /// in the object's own space: its parents as the shown physics bake moves them when it does (hair
 /// dynamics), else as groomed or grown, then the children, which follow the parents either way.
 pub fn shown_strands(scene: &Scene, id: Id, index: usize, system: &ParticleSystem, local: &Surface) -> Vec<Strand> {
+    strands_with_uvs(scene, id, index, system, local, None).0
+}
+
+fn strands_with_uvs(
+    scene: &Scene,
+    id: Id,
+    index: usize,
+    system: &ParticleSystem,
+    local: &Surface,
+    source: Option<&Mesh>,
+) -> (Vec<Strand>, Vec<Vec2>) {
+    let coordinates = |mesh: &Mesh, surface: &Surface| {
+        if source.is_none() || !system.use_emitter_uv || system.emit_from != EmitFrom::Faces || !mesh.has_uvs() || !mesh.uvs_aligned() {
+            return Vec::new();
+        }
+        let corners: Vec<_> =
+            mesh.corner_triangles().into_iter().map(|(slots, face)| slots.map(|i| mesh.corner_uv(face as usize, i as usize))).collect();
+        hair::root_uvs(system, surface, &corners)
+    };
+    let bake = scene.simulated_hair(id, index);
+    // Bind procedural face hair when vertex identities survive evaluation.
+    // Authored and simulated points already live in the posed object space.
+    if system.emit_from == EmitFrom::Faces
+        && system.dynamics.is_none()
+        && bake.is_none()
+        && system.groomed.is_empty()
+        && let Ok(object) = scene.object(id)
+        && let Some(mesh) = object.mesh()
+        && mesh.positions.len() == local.positions.len()
+        && mesh.positions != local.positions
+        && object.modifiers.iter().filter(|m| m.enabled).all(|m| matches!(m.kind, crate::modifiers::ModifierKind::Armature { .. }))
+    {
+        let rest = Surface {
+            positions: mesh.positions.clone(),
+            normals: mesh.vertex_normals(),
+            triangles: mesh.triangles().into_iter().map(|(vertices, _)| vertices).collect(),
+            weights: local.weights.clone(),
+            lengths: local.lengths.clone(),
+        };
+        return (hair::bound_strands(system, &rest, local), coordinates(mesh, &rest));
+    }
     let starts = hair::roots(system, local);
     let rest = hair::parents(system, local);
-    let parents = match scene.simulated_hair(id, index) {
+    let parents = match bake {
         Some(baked) if baked.len() == rest.len() && baked.iter().zip(&rest).all(|(moved, still)| moved.len() == still.len()) => baked,
         _ => rest,
     };
-    let children = hair::children(system, local, &starts, &parents);
-    let mut out = parents;
-    out.extend(children);
-    out
+    (hair::visible(system, local, &starts, parents), source.map_or_else(Vec::new, |mesh| coordinates(mesh, local)))
 }
 
 /// Every strand of hair system `index` of object `id` (parents, then children) as shown now, in
@@ -197,9 +242,8 @@ fn halo(mesh: &mut Mesh, center: Vec3, radius: f32) {
     }
 }
 
-/// A strand as a ribbon tapering from `width` at the root to nothing at the tip, turned to face
-/// `view`'s eye (or across `normal` without one).
-fn ribbon(mesh: &mut Mesh, strand: &[Vec3], width: f32, normal: Vec3, view: View) {
+/// A tapered ribbon facing the eye or, without one, across the root normal.
+fn ribbon(mesh: &mut Mesh, strand: &[Vec3], system: &ParticleSystem, scale: f32, normal: Vec3, view: View, root_uv: Option<Vec2>) {
     let count = strand.len();
     if count < 2 {
         return;
@@ -215,13 +259,17 @@ fn ribbon(mesh: &mut Mesh, strand: &[Vec3], width: f32, normal: Vec3, view: View
             side = tangent.any_orthonormal_vector();
         }
         let share = 1.0 - step as f32 / (count - 1) as f32;
-        let half = (width * 0.5 * share).max(view.least_half(*point));
+        let profile = if system.strand_shape == 0. { share } else { share.powf((-2. * system.strand_shape).exp2()) };
+        let width = if system.close_tip && step + 1 == count { 0. } else { system.strand_width * profile + system.tip_width * (1. - profile) };
+        let half = (width * scale * 0.5).max(view.least_half(*point));
         mesh.positions.push(*point - side * half);
         mesh.positions.push(*point + side * half);
     }
     for step in 0..count as u32 - 1 {
         let (a, b) = (base + step * 2, base + step * 2 + 1);
         mesh.faces.push(vec![a, a + 2, b + 2, b]);
+        let u = |n: u32| root_uv.unwrap_or_else(|| Vec2::new(n as f32 / (count - 1) as f32, 0.5));
+        mesh.uvs.push(vec![u(step), u(step + 1), u(step + 1), u(step)]);
     }
 }
 
@@ -255,18 +303,21 @@ fn system_mesh(scene: &Scene, object: &Object, index: usize, view: View, cache: 
             }
         }
         Kind::Hair => {
-            let local = system_surface(scene, object.id, system, false)?;
+            mesh.hair_ribbons = view.eye.is_some() || view.orthographic.is_some();
+            let evaluated = object.evaluated_mesh(scene)?;
+            let local = mesh_surface(&evaluated, Mat4::IDENTITY, Some(system));
+            let (strands, uvs) = strands_with_uvs(scene, object.id, index, system, &local, Some(&evaluated));
             let starts = hair::roots(system, &local);
             let matrix = scene.world_matrix(object.id).ok()?;
             let normal_matrix = Mat3::from_mat4(matrix).inverse().transpose();
             let scale = (matrix.x_axis.truncate().length() + matrix.y_axis.truncate().length() + matrix.z_axis.truncate().length()) / 3.0;
-            for (strand_index, strand) in shown_strands(scene, object.id, index, system, &local).into_iter().enumerate() {
+            for (strand_index, strand) in strands.into_iter().enumerate() {
                 let world: Vec<Vec3> = strand.iter().map(|point| matrix.transform_point3(*point)).collect();
                 let root_normal =
                     starts.get(strand_index % starts.len().max(1)).map_or(Vec3::Z, |start| (normal_matrix * start.normal).normalize_or_zero());
-                ribbon(&mut mesh, &world, system.strand_width * scale, root_normal, view);
+                ribbon(&mut mesh, &world, system, scale, root_normal, view, uvs.get(strand_index).copied());
             }
-            Some((mesh, object.material))
+            Some((mesh, system.material.or(object.material)))
         }
     }
 }
@@ -289,7 +340,7 @@ pub fn realize(scene: &Scene, view: View, cache: &mut Cache) -> Option<Realized>
             let id = out.next_id;
             out.next_id = out.next_id.saturating_add(1);
             let name = object.particles.get(index).map_or_else(String::new, |system| format!("{} {}", object.name, system.name));
-            let mut made = Object::new(id, name, ObjectData::Mesh(mesh));
+            let mut made = Object::new(id, name, ObjectData::mesh(mesh));
             made.material = material;
             out.objects.push(made);
             owners.insert(id, object.id);
@@ -311,6 +362,9 @@ pub fn validate(scene: &Scene) -> Result<()> {
         let mut names = BTreeSet::new();
         for system in &object.particles {
             system.check().map_err(|error| SceneError::InvalidFile(format!("{}'s particle system {}: {error}", object.name, system.name)))?;
+            if let Some(id) = system.material {
+                scene.material(id)?;
+            }
             let missing = |id: &Id| scene.object(*id).is_err() || *id == object.id;
             if system.colliders.iter().any(missing)
                 || system.instance_object.as_ref().is_some_and(missing)
@@ -355,7 +409,7 @@ mod tests {
 
     fn scene_with(kind: Kind) -> (Scene, Id) {
         let mut scene = Scene::empty();
-        let plane = scene.add_object("Plane", ObjectData::Mesh(Primitive::Plane { size: 2.0 }.build().unwrap()));
+        let plane = scene.add_object("Plane", ObjectData::mesh(Primitive::Plane { size: 2.0 }.build().unwrap()));
         scene.object_mut(plane).unwrap().particles.push(ParticleSystem::new("Particles", kind));
         (scene, plane)
     }
@@ -400,7 +454,7 @@ mod tests {
         let falling = field(&scene, plane, &system).colliders.len();
         assert_eq!(falling, 0);
         // A floor under the emitter, with collision physics but not named by the system.
-        let floor = scene.add_object("Floor", ObjectData::Mesh(Primitive::Plane { size: 20.0 }.build().unwrap()));
+        let floor = scene.add_object("Floor", ObjectData::mesh(Primitive::Plane { size: 20.0 }.build().unwrap()));
         scene.object_mut(floor).unwrap().location = Vec3::new(0.0, 0.0, -1.0);
         scene.object_mut(floor).unwrap().physics =
             Some(crate::physics::ObjectPhysics { collision: Some(crate::physics::Collision::default()), ..Default::default() });
@@ -413,7 +467,7 @@ mod tests {
     #[test]
     fn deleting_a_collider_lets_go_and_bad_systems_are_refused() {
         let (mut scene, plane) = scene_with(Kind::Emitter);
-        let floor = scene.add_object("Floor", ObjectData::Mesh(Primitive::Plane { size: 10.0 }.build().unwrap()));
+        let floor = scene.add_object("Floor", ObjectData::mesh(Primitive::Plane { size: 10.0 }.build().unwrap()));
         scene.object_mut(plane).unwrap().particles[0].colliders.push(floor);
         scene.object_mut(plane).unwrap().particles[0].instance_object = Some(floor);
         scene.remove_objects(&[floor]).unwrap();

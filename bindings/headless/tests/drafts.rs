@@ -1,7 +1,7 @@
 //! The agent's drafts without an open editor (KHP A12 to A15; kition-kits `drafts.rs`, the path
 //! `kition mcp` and `kition gateway` take): `kit.json` declares `agent.drafts`, so the kit offers
 //! the draft tools, and the `kition-scene` executable holds the draft over the Kit Process
-//! Protocol. The draft forks from the file's replica (`model.export`, then `model.open`), takes
+//! Protocol. The draft forks from the file's KDM state (`model.export`, then `model.open`), takes
 //! the agent's commands while the file stays as it was, is compared object by object
 //! (`model.describe`) with both sides drawn, and is merged (`model.save` of the draft) or
 //! discarded; a draft whose file changed since it forked is not merged over that change.
@@ -92,13 +92,14 @@ async fn a_draft_forks_compares_merges_and_discards_through_the_headless_kit() {
     let c0 = typed_ids_by_name(&seen["details"])["C0"].clone();
     let original = std::fs::read(f.file()).unwrap();
 
-    // The agent's edit goes to its draft, a replica the headless kit forked; the file is as it was.
+    // The agent's edit goes to its draft, a KDM state the headless kit forked; the file is as it was.
     let ran = f.raise_in_draft(&c0, 1.0).await;
-    assert_eq!(ran["draft"], true, "{ran}");
+    assert_eq!(ran["draft"]["state"], "open", "{ran}");
+    assert!(ran["draft"]["version"].as_str().is_some_and(|version| !version.is_empty()), "{ran}");
     assert_eq!(std::fs::read(f.file()).unwrap(), original, "a draft leaves the file as it is");
     let listed = drafts::list(&f.workspace);
     assert_eq!(listed.len(), 1, "{listed:?}");
-    assert_eq!(listed[0]["mode"], "replica", "the draft is a fork of the file's replica: {listed:?}");
+    assert_eq!(listed[0]["mode"], "kdmState", "the draft is a fork of the file's KDM state: {listed:?}");
     assert_eq!(listed[0]["stale"], false, "{listed:?}");
     let in_draft = f.ok("inspect", json!({ "draft": true })).await;
     assert_eq!(height(object_named(&in_draft["details"], "C0")), 1.0, "{in_draft}");
@@ -106,7 +107,7 @@ async fn a_draft_forks_compares_merges_and_discards_through_the_headless_kit() {
 
     // The review: object by object, by the ids inspect lists, with both sides drawn.
     let compared = f.compare().await;
-    assert_eq!(compared["mode"], "replica", "{compared}");
+    assert_eq!(compared["mode"], "kdmState", "{compared}");
     assert_eq!(compared["stale"], false, "{compared}");
     assert!(compared.get("diffUnavailable").is_none(), "{compared}");
     assert_eq!(ids(&compared["diff"]["changed"]), std::slice::from_ref(&c0), "{compared}");
@@ -123,7 +124,7 @@ async fn a_draft_forks_compares_merges_and_discards_through_the_headless_kit() {
     // Ready for review, then merged: the file holds the draft, and the draft is gone.
     assert_eq!(f.ok("draft_ready", json!({})).await["state"], "ready");
     assert_eq!(f.compare().await["state"], "ready");
-    let merged = drafts::merge(&f.kits, FILE, false).await.unwrap_or_else(|error| panic!("merge: {}", error.message));
+    let merged = drafts::merge(&f.kits, FILE, false, None).await.unwrap_or_else(|error| panic!("merge: {}", error.message));
     assert_eq!(merged["merged"], true, "{merged}");
     assert_eq!(height(&typed_object_on_disk(&f.file(), &c0).unwrap()), 1.0, "the merged file holds the draft's move");
     assert!(drafts::list(&f.workspace).is_empty());
@@ -141,7 +142,7 @@ async fn a_draft_forks_compares_merges_and_discards_through_the_headless_kit() {
     f.raise_in_draft(&c0, 3.0).await;
     colleague(&f.file(), &[("object.rename", json!({ "object": c0, "name": "Renamed" }))]);
     let changed = std::fs::read(f.file()).unwrap();
-    let refused = drafts::merge(&f.kits, FILE, false).await.expect_err("a stale draft is not merged");
+    let refused = drafts::merge(&f.kits, FILE, false, None).await.expect_err("a stale draft is not merged");
     assert_eq!(refused.code, "stale", "{}", refused.message);
     assert_eq!(std::fs::read(f.file()).unwrap(), changed, "the refused merge leaves the file as it is");
     drafts::discard(&f.kits, FILE).await.unwrap_or_else(|error| panic!("discard: {}", error.message));

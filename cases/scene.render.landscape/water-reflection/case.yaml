@@ -1,0 +1,16 @@
+format: 1
+id: scene.render.landscape/water-reflection
+feature: scene.render.landscape
+intent: Smooth rivers and lakes keep more reflected light under an arch at grazing angles. Rough water and views from above keep the water tint and shade.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/src/landscape.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, filter: water_reflection_preserves_grazing_light }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-20"

@@ -1,0 +1,21 @@
+format: 1
+id: scene.nodes.agent/air
+feature: scene.nodes.agent
+intent: >-
+  A black wall 1,200 m from the camera shows only the air before it. An agent gives the world a volume of
+  density 0 in one command and the wall turns dark; density 0.003 makes it paler than the landscape's own
+  air does; the saved scene opened again draws the same picture; without the group the landscape has its own
+  air back, to the pixel.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/agent_nodes.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: agent_nodes, filter: an_agent_sets_how_thick_the_air_of_a_landscape_is }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 60

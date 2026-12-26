@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-ik-rig-scale
+feature: scene.rigging.bend-angle
+intent: >-
+  IK keeps the rig's own scaled link lengths while removing shared parent stretch. A bend driver reads the resulting joint in pose space.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/bend_angle.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: bend_angle, filter: bend_angle_reads_the_solved_joint_and_ignores_twist }
+  - cargo-test: { package: kition-scene-model, test: motion_curves, filter: scaled_parent_keeps_contact_and_bend_in_rig_space }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-19"

@@ -1,0 +1,16 @@
+format: 1
+id: scene.rigging.shape-smoothing/region
+feature: scene.rigging.shape-smoothing
+intent: >-
+  Keep the boundary fixed on every smoothing pass, scale about the original centre and attenuate the scale and each pass by edge distance.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/pose_stack.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: pose_stack, filter: shape_smoothing_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-19"

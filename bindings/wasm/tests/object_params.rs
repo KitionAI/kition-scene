@@ -60,6 +60,12 @@ fn takes_integer(node: &Value) -> bool {
         || node.get("oneOf").and_then(Value::as_array).is_some_and(|branches| branches.iter().any(takes_integer))
 }
 
+/// Whether an agent writes a typed id here (`"object:<n>"`, or a list of them): it names an object
+/// whatever its name is.
+fn takes_typed_id(node: &Value) -> bool {
+    node.get("description").and_then(Value::as_str).is_some_and(|text| text.contains(":<n>\""))
+}
+
 /// Words that say a parameter may name an object, a material, a node group or a node.
 fn reads_like_an_id(name: &str, node: &Value) -> bool {
     const WORDS: [&str; 22] = [
@@ -96,6 +102,8 @@ fn every_parameter_that_takes_an_id_is_marked_as_naming_objects() {
     let allow: Vec<_> = [("sculpt.faceSetVisibility", "faceSet")].into_iter().chain(CONDITIONAL_OBJECTS).collect();
     kition_kit::testing::check_id_params(&doc.commands(), &allow).unwrap();
     let not_ids: BTreeSet<&str> = NOT_IDS.iter().map(|(name, _)| *name).collect();
+    // The commands whose agent's form is the kit's own (comments, renders and exports are kition-sdk's).
+    let kept: BTreeSet<&str> = kition_scene_kit::kept_commands().filter(|id| !id.starts_with("comment.")).collect();
     let mut missed = Vec::new();
     let mut marked = 0;
     for command in doc.commands() {
@@ -119,7 +127,10 @@ fn every_parameter_that_takes_an_id_is_marked_as_naming_objects() {
                 .collect();
             let wanted = std::iter::once((name.clone(), node.clone()))
                 .chain(members)
-                .filter(|(path, node)| takes_integer(node) && reads_like_an_id(path.rsplit('.').next().unwrap(), node))
+                .filter(|(path, node)| {
+                    kept.contains(command.id.as_str()) && takes_typed_id(node)
+                        || takes_integer(node) && reads_like_an_id(path.rsplit('.').next().unwrap(), node)
+                })
                 .filter(|(path, _)| !not_ids.contains(path.as_str()))
                 .filter(|(path, _)| !INDEXES.iter().any(|(id, parameter, _)| *id == command.id && parameter == path))
                 .map(|(path, _)| path)
@@ -136,7 +147,7 @@ fn every_parameter_that_takes_an_id_is_marked_as_naming_objects() {
     }
     assert!(missed.is_empty(), "{} parameters take an id and are not marked (`KitCommand::objects`):\n{}", missed.len(), missed.join("\n"));
     println!("{marked} parameters marked as naming objects");
-    assert!(marked > 50, "{marked}");
+    assert!(marked > 120, "{marked}");
 }
 
 #[test]
@@ -170,7 +181,9 @@ fn nested_object_members_are_marked_at_the_member() {
         ("constraint.add", "targets[].object"),
         ("node.link", "from"),
         ("node.link", "to"),
-        ("node.link", "group"),
+        ("node.moveNodes", "group"),
+        ("node.addNode", "id"),
+        ("node.removeNodes", "ids"),
     ] {
         let command = commands.iter().find(|command| command.id == id).unwrap_or_else(|| panic!("no {id}"));
         assert!(command.objects.contains(&path), "{id} misses {path}: {:?}", command.objects);

@@ -6,7 +6,7 @@ use glam::{Mat3, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, SceneError};
-use crate::mesh::{Bounds, Mesh};
+use crate::mesh::{Bounds, Mesh, SharedMesh};
 use crate::modifiers::Modifier;
 
 /// A stable object, material, or other id within one scene.
@@ -179,7 +179,7 @@ impl Default for Camera {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ObjectData {
-    Mesh(Mesh),
+    Mesh(SharedMesh),
     Light(Light),
     Camera(Camera),
     /// An empty: a transform with nothing in it, drawn as axes of `size`.
@@ -199,6 +199,11 @@ pub enum ObjectData {
 }
 
 impl ObjectData {
+    /// A mesh object's data.
+    pub fn mesh(mesh: impl Into<SharedMesh>) -> Self {
+        Self::Mesh(mesh.into())
+    }
+
     /// The kind's name as commands and inspect report it.
     pub fn kind(&self) -> &'static str {
         match self {
@@ -273,6 +278,10 @@ pub struct Object {
     pub parent_inverse: Mat4,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Whether it keeps light from what is behind it. Without, it is still drawn, lit, reflected and
+    /// in the shadow of others.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub casts_shadow: bool,
     /// How it takes part in Freestyle lines.
     #[serde(default, skip_serializing_if = "LineArtUsage::is_include")]
     pub line_art: LineArtUsage,
@@ -348,6 +357,11 @@ pub fn degrees(angles: Vec3) -> Vec3 {
 }
 
 impl Object {
+    /// An emitter may share a material with its strands or use independent slots.
+    pub fn uses_material(&self, id: Id) -> bool {
+        self.material == Some(id) || self.particles.iter().any(|system| system.material == Some(id))
+    }
+
     /// A new object at the origin.
     pub fn new(id: Id, name: impl Into<String>, data: ObjectData) -> Self {
         Self {
@@ -360,6 +374,7 @@ impl Object {
             parent: None,
             parent_inverse: Mat4::IDENTITY,
             hidden: false,
+            casts_shadow: true,
             line_art: LineArtUsage::Include,
             material: None,
             modifiers: Vec::new(),
@@ -388,7 +403,7 @@ impl Object {
     /// curve or a text makes.
     pub fn base_mesh(&self, scene: &Scene) -> Option<Mesh> {
         match &self.data {
-            ObjectData::Mesh(mesh) => Some(mesh.clone()),
+            ObjectData::Mesh(mesh) => Some(Mesh::clone(mesh)),
             ObjectData::Curve(curve) => Some(curve.to_mesh_with(self.curve_shapes(scene))),
             ObjectData::Text(text) => {
                 let path = self.follow_path(scene);
@@ -497,20 +512,15 @@ impl Object {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         self.data.kind().hash(&mut hasher);
-        if let Some(mesh) = self.mesh() {
-            mesh.smooth.hash(&mut hasher);
-            mesh.smooth_angle.map(f32::to_bits).hash(&mut hasher);
-            for point in &mesh.positions {
-                point.to_array().map(f32::to_bits).hash(&mut hasher);
-            }
-            mesh.faces.hash(&mut hasher);
-            mesh.loose_edges.hash(&mut hasher);
-            for point in mesh.multires.iter().flatten() {
-                point.to_array().map(f32::to_bits).hash(&mut hasher);
-            }
+        if let ObjectData::Mesh(mesh) = &self.data {
+            mesh.content_key().hash(&mut hasher);
         }
         if matches!(self.data, ObjectData::Curve(_) | ObjectData::Text(_) | ObjectData::Surface(_)) {
             serde_json::to_string(&self.data).unwrap_or_default().hash(&mut hasher);
+        }
+        // A face that came later draws characters that had only room before.
+        if matches!(self.data, ObjectData::Text(_)) {
+            crate::text::font_revision().hash(&mut hasher);
         }
         // Bevel, taper, and followed curves: their data and scale.
         for source in self.shape_sources() {
@@ -520,6 +530,7 @@ impl Object {
             }
         }
         crate::armature::hash_deformation(self, scene, &mut hasher);
+        crate::modifiers::hash_history(self, scene, &mut hasher);
         serde_json::to_string(&self.modifiers).unwrap_or_default().hash(&mut hasher);
         for modifier in self.modifiers.iter().filter(|modifier| modifier.enabled) {
             let crate::modifiers::ModifierKind::Boolean { object: Some(operand), .. } = modifier.kind else { continue };
@@ -594,10 +605,58 @@ impl Object {
     }
 }
 
+/// World-space surface detail for the fast camera's landscape treatment.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Procedural {
+    #[default]
+    None,
+    Rock,
+    Masonry,
+    Tiles,
+    Cloth,
+    Grass,
+    Foliage,
+    Flowers,
+    Mountain,
+    Waterfall,
+    River,
+    Lake,
+    Boulder,
+    Arch,
+    /// Far above the land: keeps its colour at any distance and casts no shadow on it.
+    Cloud,
+}
+
+impl Procedural {
+    fn is_none(&self) -> bool {
+        *self == Self::None
+    }
+    pub const NAMES: [&'static str; 15] = [
+        "none",
+        "rock",
+        "masonry",
+        "tiles",
+        "cloth",
+        "grass",
+        "foliage",
+        "flowers",
+        "mountain",
+        "waterfall",
+        "river",
+        "lake",
+        "boulder",
+        "arch",
+        "cloud",
+    ];
+}
+
 /// A surface material (the metallic-roughness model glTF uses).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Material {
+    #[serde(default, skip_serializing_if = "Procedural::is_none")]
+    pub procedural: Procedural,
     pub id: Id,
     pub name: String,
     /// Linear RGBA, stored as `kdm.Color` (`{"rgbFloat": [r, g, b], "alpha": a}`).
@@ -605,6 +664,11 @@ pub struct Material {
     pub base_color: [f32; 4],
     pub metallic: f32,
     pub roughness: f32,
+    /// Linear colour of the fibre layer, including its weight.
+    #[serde(default, with = "crate::stored_forms::rgb", skip_serializing_if = "black")]
+    pub sheen_color: Vec3,
+    #[serde(default = "half", skip_serializing_if = "is_half")]
+    pub sheen_roughness: f32,
     #[serde(default, with = "crate::stored_forms::rgb")]
     pub emission: Vec3,
     #[serde(default)]
@@ -616,6 +680,12 @@ pub struct Material {
     /// `roughness` and `metallic`, as glTF keeps them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metallic_roughness_texture: Option<String>,
+    /// Linear RGB specular level. A half-grey texel keeps the dielectric reflection set by IOR.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub specular_texture: Option<String>,
+    /// The emitted colour image, decoded to linear RGB and multiplied by the emission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emission_texture: Option<String>,
     /// A tangent-space normal map (linear; X right along U, Y up along V, Z out of the surface),
     /// as glTF and MikkTSpace bakers write them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -668,6 +738,14 @@ fn glass_ior() -> f32 {
     1.5
 }
 
+/// The Fresnel term at normal incidence in air.
+pub fn dielectric_reflectance(ior: f32) -> f32 {
+    if ior == 1.5 || !ior.is_finite() || ior < 1.0 {
+        return 0.04;
+    }
+    ((ior - 1.0) / (ior + 1.0)).powi(2)
+}
+
 fn is_glass_ior(value: &f32) -> bool {
     *value == 1.5
 }
@@ -676,11 +754,20 @@ fn half() -> f32 {
     0.5
 }
 
+fn black(color: &Vec3) -> bool {
+    *color == Vec3::ZERO
+}
+
 fn is_half(value: &f32) -> bool {
     *value == 0.5
 }
 
 impl Material {
+    /// Normal-incidence reflectance of the dielectric part of a surface in air.
+    pub fn reflectance(&self) -> f32 {
+        dielectric_reflectance(self.ior)
+    }
+
     /// How much of the surface is there at a point, from the base colour's alpha times the
     /// image's: 1 for opaque materials, 0 or 1 for clipped ones.
     pub fn coverage(&self, alpha: f32) -> f32 {
@@ -707,6 +794,8 @@ fn is_one(value: &f32) -> bool {
 pub enum TextureSlot {
     BaseColor,
     MetallicRoughness,
+    Specular,
+    Emission,
     Normal,
 }
 
@@ -716,6 +805,8 @@ impl TextureSlot {
         match name {
             "baseColor" => Some(Self::BaseColor),
             "metallicRoughness" => Some(Self::MetallicRoughness),
+            "specular" => Some(Self::Specular),
+            "emission" => Some(Self::Emission),
             "normal" => Some(Self::Normal),
             _ => None,
         }
@@ -804,13 +895,18 @@ impl Material {
         Self {
             id,
             name: name.into(),
+            procedural: Procedural::None,
             base_color: [0.8, 0.8, 0.8, 1.0],
             metallic: 0.0,
             roughness: 0.5,
+            sheen_color: Vec3::ZERO,
+            sheen_roughness: 0.5,
             emission: Vec3::ZERO,
             emission_strength: 0.0,
             base_color_texture: None,
             metallic_roughness_texture: None,
+            specular_texture: None,
+            emission_texture: None,
             normal_texture: None,
             normal_strength: 1.0,
             transmission: 0.0,
@@ -823,7 +919,9 @@ impl Material {
 
     /// The images the material uses, by hash.
     pub fn images(&self) -> impl Iterator<Item = &String> {
-        [&self.base_color_texture, &self.metallic_roughness_texture, &self.normal_texture].into_iter().flatten()
+        [&self.base_color_texture, &self.metallic_roughness_texture, &self.specular_texture, &self.emission_texture, &self.normal_texture]
+            .into_iter()
+            .flatten()
     }
 
     /// The image hash in a slot.
@@ -831,6 +929,8 @@ impl Material {
         match slot {
             TextureSlot::BaseColor => self.base_color_texture.as_deref(),
             TextureSlot::MetallicRoughness => self.metallic_roughness_texture.as_deref(),
+            TextureSlot::Specular => self.specular_texture.as_deref(),
+            TextureSlot::Emission => self.emission_texture.as_deref(),
             TextureSlot::Normal => self.normal_texture.as_deref(),
         }
     }
@@ -840,6 +940,8 @@ impl Material {
         match slot {
             TextureSlot::BaseColor => self.base_color_texture = image,
             TextureSlot::MetallicRoughness => self.metallic_roughness_texture = image,
+            TextureSlot::Specular => self.specular_texture = image,
+            TextureSlot::Emission => self.emission_texture = image,
             TextureSlot::Normal => self.normal_texture = image,
         }
     }
@@ -863,7 +965,8 @@ pub struct World {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rotation: f32,
     /// A shader group (`Tree::Shader`) whose Material Output's Volume fills the space between
-    /// surfaces (mist, haze, light shafts), in path-traced renders.
+    /// surfaces (mist, haze, light shafts), in path-traced renders. The fast camera takes the
+    /// thickness of a landscape's air from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<Id>,
 }
@@ -1024,8 +1127,14 @@ impl AmbientOcclusion {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RenderSettings {
+    /// Fast camera landscape lighting, sky and procedural surfaces.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub landscape: bool,
     pub width: u32,
     pub height: u32,
+    /// Reconstruction radius in pixels for the fast camera. Zero keeps the box average.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub filter_scale: f32,
     /// The compositing node group renders pass through, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compositor: Option<Id>,
@@ -1063,6 +1172,8 @@ impl Default for RenderSettings {
         Self {
             width: 1920,
             height: 1080,
+            landscape: false,
+            filter_scale: 0.,
             compositor: None,
             compositing: true,
             sequencer: true,
@@ -1112,7 +1223,7 @@ pub struct Scene {
     /// The physics bake the scene shows (session state, never saved).
     #[serde(skip)]
     pub physics_cache: crate::physics::PhysicsCache,
-    /// Where this replica mints new ids, when it shares the scene with others (each replica its
+    /// Where this KDM state mints new ids, when it shares the scene with others (each KDM state its
     /// own range, so two people adding at once never mint the same id). Not part of the scene.
     #[serde(skip)]
     pub allocator: IdAllocator,
@@ -1124,7 +1235,7 @@ pub struct Scene {
     pub sequence: crate::sequencer::Sequence,
 }
 
-/// A range of ids a replica mints from: `[next, end)`. Never part of a scene's content: two
+/// A range of ids a KDM state mints from: `[next, end)`. Never part of a scene's content: two
 /// scenes that differ only in it are equal.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct IdAllocator(pub Option<(Id, Id)>);
@@ -1173,7 +1284,7 @@ impl Scene {
         let mut scene = Self::empty();
         let cube = crate::primitives::Primitive::Cube { size: 2.0 }.build().unwrap_or_default();
         let material = scene.add_material("Material");
-        let cube = scene.add_object("Cube", ObjectData::Mesh(cube));
+        let cube = scene.add_object("Cube", ObjectData::mesh(cube));
         if let Ok(object) = scene.object_mut(cube) {
             object.material = Some(material);
         }
@@ -1257,6 +1368,11 @@ impl Scene {
         self.material(id)?;
         self.materials.retain(|material| material.id != id);
         for object in &mut self.objects {
+            for system in &mut object.particles {
+                if system.material == Some(id) {
+                    system.material = None;
+                }
+            }
             if object.material == Some(id) {
                 object.material = None;
             }
@@ -1363,7 +1479,11 @@ impl Scene {
                 if self.is_ancestor(child, parent) {
                     return Err(SceneError::params("an object cannot be parented to itself or its own child"));
                 }
-                self.world_matrix(parent)?.inverse()
+                // Its last row is 0, 0, 0, 1, which a general inverse gives only but for rounding: a file
+                // and Undo keep the other rows alone, so the object is the same after both.
+                let mut inverse = self.world_matrix(parent)?.inverse();
+                (inverse.x_axis.w, inverse.y_axis.w, inverse.z_axis.w, inverse.w_axis.w) = (0.0, 0.0, 0.0, 1.0);
+                inverse
             }
             None => Mat4::IDENTITY,
         };
@@ -1457,14 +1577,20 @@ impl Scene {
     /// The world-space box of visible mesh objects (after modifiers), lattices' points, and the
     /// origins of other visible objects.
     pub fn bounds(&self, only: Option<&[Id]>) -> Bounds {
+        self.bounds_with(only, |object, world| object.evaluated_mesh(self).filter(|mesh| !mesh.positions.is_empty()).map(|mesh| mesh.bounds(world)))
+    }
+
+    /// [`Scene::bounds`] with the world box of an object's evaluated mesh, unless it is empty,
+    /// from one who has it.
+    pub fn bounds_with(&self, only: Option<&[Id]>, mesh: impl Fn(&Object, Mat4) -> Option<Bounds>) -> Bounds {
         let mut bounds = Bounds::EMPTY;
         for object in &self.objects {
             if object.hidden || only.is_some_and(|ids| !ids.contains(&object.id)) {
                 continue;
             }
             let Ok(world) = self.world_matrix(object.id) else { continue };
-            match (object.evaluated_mesh(self), &object.data) {
-                (Some(mesh), _) if !mesh.positions.is_empty() => bounds = bounds.union(mesh.bounds(world)),
+            match (mesh(object, world), &object.data) {
+                (Some(mesh), _) => bounds = bounds.union(mesh),
                 (_, ObjectData::Lattice(lattice)) => {
                     bounds = lattice.points.iter().fold(bounds, |bounds, point| bounds.with(world.transform_point3(*point)));
                 }
@@ -1689,6 +1815,9 @@ impl Scene {
                 }
                 _ => {}
             }
+        }
+        if !(0.0..=4.).contains(&self.render.filter_scale) {
+            return Err(SceneError::InvalidFile("the camera filter size is out of range".into()));
         }
         if self.render.width == 0 || self.render.height == 0 || self.render.width > MAX_RENDER_SIDE || self.render.height > MAX_RENDER_SIDE {
             return Err(SceneError::InvalidFile("the render size is out of range".into()));

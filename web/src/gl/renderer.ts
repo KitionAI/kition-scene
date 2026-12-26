@@ -156,6 +156,10 @@ uniform float uTransmission;
 uniform float uIor;
 uniform bool uHasBaseTex;
 uniform sampler2D uBaseTex;
+uniform bool uHasEmissionTex;
+uniform sampler2D uEmissionTex;
+uniform bool uHasSpecularTex;
+uniform sampler2D uSpecularTex;
 uniform bool uHasMrTex;
 uniform sampler2D uMrTex;
 uniform bool uHasNormalTex;
@@ -246,7 +250,9 @@ void main() {
     } else {
       vec3 n = dot(normal, toEye) < 0.0 ? -normal : normal;
       vec3 diffuse = base * (1.0 - metallic);
-      vec3 specular = mix(vec3(0.04), base, metallic);
+      float dielectric = pow((uIor - 1.0) / (uIor + 1.0), 2.0);
+      vec3 level = uHasSpecularTex ? texture(uSpecularTex, vUv).rgb * 2.0 : vec3(1.0);
+      vec3 specular = mix(min(level * dielectric, vec3(1.0)), base, metallic);
       float r = clamp(roughness, 0.03, 1.0);
       float shininess = 2.0 / (r * r * r * r) - 2.0;
       if (uHasEnv) {
@@ -292,8 +298,8 @@ void main() {
         float visible = uShadows ? shadowVisibility(index, vWorld, surface, toLight) : 1.0;
         lit += (diffuse + specular * gloss) * irradiance * lambert * visible;
       }
-      lit += uEmission;
     }
+    lit += uEmission * (uHasEmissionTex ? texture(uEmissionTex, vUv).rgb : vec3(1.0));
   }
   if (uEditFaces) {
     int width = textureSize(uFaceSel, 0).x;
@@ -822,7 +828,7 @@ export class GlRenderer {
       gl.uniformMatrix4fv(this.uniform(this.depth, 'uViewProj'), false, new Float32Array(face.face.viewProj))
       gl.uniform4fv(this.uniform(this.depth, 'uDepthRow'), face.face.depthRow)
       for (const { object, mesh } of drawn) {
-        if (!mesh.corners) continue
+        if (!mesh.corners || !object.castsShadow) continue
         const world = new Float32Array(object.world)
         gl.uniformMatrix4fv(this.uniform(this.depth, 'uModel'), false, world)
         if (mesh.closed) {
@@ -1013,6 +1019,8 @@ export class GlRenderer {
     }
     bind(0, 'uBaseTex', 'uHasBaseTex', material?.baseColorTexture ? this.texture(material.baseColorTexture, material.baseColorTexture) : null)
     bind(1, 'uMrTex', 'uHasMrTex', material?.metallicRoughnessTexture ? this.texture(`data:${material.metallicRoughnessTexture}`, material.metallicRoughnessTexture) : null)
+    bind(7, 'uEmissionTex', 'uHasEmissionTex', material?.emissionTexture ? this.texture(material.emissionTexture, material.emissionTexture) : null)
+    bind(8, 'uSpecularTex', 'uHasSpecularTex', material?.specularTexture ? this.texture(`data:${material.specularTexture}`, material.specularTexture) : null)
     bind(2, 'uNormalTex', 'uHasNormalTex', material?.normalTexture ? this.texture(`data:${material.normalTexture}`, material.normalTexture) : null)
     gl.uniform1f(this.uniform(p, 'uNormalStrength'), material?.normalStrength ?? 1)
     const lights = frame.lights.slice(0, 8)

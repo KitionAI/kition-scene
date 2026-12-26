@@ -269,6 +269,7 @@ export const PHYSICS_PHRASES_ZH: Record<string, string> = {
   'Bake Physics': '烘焙物理',
   'Bake Physics Step': '烘焙物理一步',
   'Free Physics Bake': '释放物理烘焙',
+  'Bake Physics to Keyframes': '把物理烘焙成关键帧',
   'New Force Field': '新建力场',
   'Add Force Field': '添加力场',
   'Force Field Settings': '力场设置',

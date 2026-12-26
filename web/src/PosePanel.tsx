@@ -3,7 +3,11 @@ import { DiamondIcon, PlusIcon, TrashIcon } from '@kition/tessera/icons/react'
 import { ListBox } from '@kition/tessera/ui'
 import { Button, Checkbox, Choice, IconButton, PanelSection, Segmented, useKitEditor, useReadOnly } from '@kition/sdk/editor'
 import { NumberInput, Row, VectorRow, leaveSelectAll, useRun } from './SidePanel'
+import type { VariableTarget } from './AnimationData'
+import { AxisDistanceFields, validPair, type AxisDistance } from './AxisDistanceFields'
+import { BendTarget } from './BendTarget'
 import { ConstraintsSection } from './Constraints'
+import { FALLOFFS } from './Proportional'
 import type { SceneBone, SceneInfo, SceneObject } from './scene'
 
 /** The armature's mode switch, its bones, and the active bone's rest shape or pose. */
@@ -245,32 +249,187 @@ function GroupsSection({ object, info }: { object: SceneObject; info: SceneInfo 
   )
 }
 
-/** A mesh's shape keys: the basis, each key's value, and keying it on this frame. */
+/** The same consecutive armature block that pose capture inverts. */
+function poseLayers(object: SceneObject) {
+  const layers: string[] = []
+  for (const step of object.modifiers) {
+    if (!step.enabled || (!layers.length && step.kind === 'inertia')) continue
+    if (step.kind !== 'armature') break
+    layers.push(step.name)
+  }
+  return layers
+}
+
+function PoseShape({ object, info, layers }: { object: SceneObject; info: SceneInfo; layers: string[] }) {
+  const { t } = useKitEditor()
+  const readOnly = useReadOnly()
+  const run = useRun()
+  const [picked, setPicked] = useState('')
+  const sources = info.objects.filter((o) => o.id !== object.id && o.mesh && o.mesh.vertices === object.mesh?.vertices && o.mesh.faces === object.mesh?.faces)
+  const source = sources.find((o) => String(o.id) === picked)
+  return (
+    <>
+      <Row label={t('posedMesh')}>
+        <Choice
+          label={t('posedMesh')}
+          quiet
+          value={source ? picked : ''}
+          choices={[['', t('noTarget')], ...sources.map((o) => [String(o.id), o.name] as const)]}
+          onChange={setPicked}
+          disabled={readOnly || !sources.length}
+          testId="scene-pose-source"
+        />
+      </Row>
+      <div className="scene-bone-actions">
+        <Button size="sm" disabled={readOnly || !source} onClick={() => source && run('shapeKey.add', { object: object.id, space: 'pose', from: source.id, name: source.name })} data-testid="scene-pose-capture">
+          {t('captureCorrection')}
+        </Button>
+      </div>
+      <p className="kui-muted scene-empty">{t('poseShapeHint')}</p>
+      {layers.length > 1 ? <p className="kui-muted scene-anim-status">{layers.join(' → ')}</p> : null}
+    </>
+  )
+}
+
+/** Keep existing key tracks and drivers intact when binding a shape. */
+function availableShapes(object: SceneObject, info: SceneInfo, picked: string) {
+  const used = new Set(info.animation.channels.filter((ch) => ch.object === object.id && ch.property === 'shapeKey').map((ch) => ch.path))
+  const keys = object.shapeKeys.filter((key) => !used.has(key.name))
+  const name = keys.find((key) => key.name === picked)?.name ?? keys.at(-1)?.name
+  return { keys, name }
+}
+
+/** A standard driver, editable afterwards in Drivers. Descending limits activate on extension. */
+function BendCorrection({ object, info }: { object: SceneObject; info: SceneInfo }) {
+  const { t } = useKitEditor()
+  const run = useRun()
+  const readOnly = useReadOnly()
+  const [open, setOpen] = useState(false)
+  const [picked, setPicked] = useState('')
+  const [joint, setJoint] = useState<VariableTarget>()
+  const [start, setStart] = useState(45)
+  const [full, setFull] = useState(110)
+  if (!info.objects.some((rig) => rig.bones.some((bone) => bone.parent))) return null
+  const { keys, name } = availableShapes(object, info, picked)
+  if (!name) return null
+  const valid = joint && info.objects.find((rig) => rig.id === joint.object)?.bones.some((bone) => bone.name === joint.bone && bone.parent)
+  if (!open) {
+    return (
+      <div className="scene-bone-actions">
+        <Button size="sm" disabled={readOnly} onClick={() => setOpen(true)} data-testid="scene-bend-show">{t('driveByBend')}</Button>
+      </div>
+    )
+  }
+  return (
+    <>
+      <Row label={t('shapeKey')}>
+        <Choice label={t('shapeKey')} quiet disabled={readOnly} choices={keys.map((key) => [key.name, key.name] as const)} value={name} onChange={setPicked} testId="scene-bend-key" />
+      </Row>
+      <Row label={t('targetBone')}>
+        <BendTarget info={info} target={joint} onChange={setJoint} testId="scene-bend-joint" />
+      </Row>
+      <Row label={t('bendStart')}>
+        <NumberInput label={t('bendStart')} value={start} min={0} max={180} unit="°" step={1} onCommit={setStart} testId="scene-bend-start" />
+      </Row>
+      <Row label={t('bendFull')}>
+        <NumberInput label={t('bendFull')} value={full} min={0} max={180} unit="°" step={1} onCommit={setFull} testId="scene-bend-full" />
+      </Row>
+      <p className="kui-muted scene-empty">{t(start === full ? 'bendEqual' : 'bendHint')}</p>
+      <div className="scene-bone-actions">
+        <Button size="sm" disabled={readOnly || !valid || start === full} onClick={() => {
+          run('driver.add', {
+            object: object.id, property: 'shapeKey', shapeKey: name,
+            expression: `smoothstep(${start},${full},degrees(bend))`,
+            variables: [{ name: 'bend', kind: 'bendAngle', target: joint }],
+          })
+          setOpen(false)
+        }} data-testid="scene-bend-bind">{t('driveByBend')}</Button>
+        <Button size="sm" onClick={() => setOpen(false)}>{t('cancel')}</Button>
+      </div>
+    </>
+  )
+}
+
+function DistanceCorrection({ object, info }: { object: SceneObject; info: SceneInfo }) {
+  const { t } = useKitEditor()
+  const readOnly = useReadOnly()
+  const run = useRun()
+  const [open, setOpen] = useState(false)
+  const [picked, setPicked] = useState('')
+  const [points, setPoints] = useState<AxisDistance>({ axis: 0 })
+  const [start, setStart] = useState(0)
+  const [full, setFull] = useState(0.1)
+  const { keys, name } = availableShapes(object, info, picked)
+  if (!name) return null
+  if (!open) {
+    return (
+      <div className="scene-bone-actions">
+        <Button size="sm" disabled={readOnly} onClick={() => setOpen(true)} data-testid="scene-distance-show">{t('driveByDistance')}</Button>
+      </div>
+    )
+  }
+  return (
+    <>
+      <Row label={t('shapeKey')}>
+        <Choice label={t('shapeKey')} quiet disabled={readOnly} choices={keys.map((key) => [key.name, key.name] as const)} value={name} onChange={setPicked} testId="scene-distance-key" />
+      </Row>
+      <AxisDistanceFields info={info} value={points} onChange={setPoints} testId="scene-distance" />
+      <Row label={t('distanceStart')}>
+        <NumberInput label={t('distanceStart')} value={start} unit="m" step={0.01} precision={4} onCommit={setStart} testId="scene-distance-start" />
+      </Row>
+      <Row label={t('distanceFull')}>
+        <NumberInput label={t('distanceFull')} value={full} unit="m" step={0.01} precision={4} onCommit={setFull} testId="scene-distance-full" />
+      </Row>
+      {start === full ? <p className="kui-muted scene-empty">{t('distanceEqual')}</p> : null}
+      <div className="scene-bone-actions">
+        <Button size="sm" disabled={readOnly || !validPair(info, points) || start === full} onClick={() => {
+          run('driver.add', {
+            object: object.id, property: 'shapeKey', shapeKey: name,
+            expression: `smoothstep(${start},${full},offset)`,
+            variables: [{ name: 'offset', kind: 'axisDistance', ...points }],
+          })
+          setOpen(false)
+        }} data-testid="scene-distance-bind">{t('driveByDistance')}</Button>
+        <Button size="sm" onClick={() => setOpen(false)}>{t('cancel')}</Button>
+      </div>
+    </>
+  )
+}
+
 function ShapeKeysSection({ object, info }: { object: SceneObject; info: SceneInfo }) {
   const { phrase: p, t } = useKitEditor()
   const readOnly = useReadOnly()
   const run = useRun()
   const editing = info.mode === 'edit' && info.editing === object.id
+  const layers = poseLayers(object)
+  const driven = new Set(info.animation.drivers.filter((d) => d.object === object.id && d.property === 'shapeKey').map((d) => d.path))
   return (
     <PanelSection
       title={p('Shape Keys')}
       testId="scene-shape-keys"
       actions={<IconButton icon={PlusIcon} label={p('Add Shape Key')} disabled={readOnly} onClick={() => run('shapeKey.add', { object: object.id })} data-testid="scene-shape-add" />}
     >
+      {layers.length ? <PoseShape key={object.id} object={object} info={info} layers={layers} /> : null}
       {object.shapeKeys.length ? (
         <>
+          {info.mode === 'object' ? <BendCorrection key={object.id} object={object} info={info} /> : null}
+          {info.mode === 'object' ? <DistanceCorrection key={`distance-${object.id}`} object={object} info={info} /> : null}
           <div className="scene-key-row scene-basis">
             <span>{t('basis')}</span>
           </div>
           {object.shapeKeys.map((key) => (
             <div key={key.name} className="scene-key-row" data-testid="scene-shape-item" data-name={key.name}>
               <span className="scene-key-name">{key.name}</span>
-              <NumberInput label={key.name} value={key.value} min={0} max={1} step={0.05} track onCommit={(value) => run('shapeKey.set', { object: object.id, name: key.name, value })} testId={`scene-shape-value-${key.name}`} />
-              <IconButton icon={DiamondIcon} label={p('Key Shape Value')} disabled={readOnly} onClick={() => run('shapeKey.insertKey', { object: object.id, name: key.name })} />
+              {driven.has(key.name) ? (
+                <output title={p('Drivers')} data-testid={`scene-shape-driven-${key.name}`}>{key.value.toFixed(3)}</output>
+              ) : (
+                <NumberInput label={key.name} value={key.value} min={0} max={1} step={0.05} track onCommit={(value) => run('shapeKey.set', { object: object.id, name: key.name, value })} testId={`scene-shape-value-${key.name}`} />
+              )}
+              <IconButton icon={DiamondIcon} label={p('Key Shape Value')} disabled={readOnly || driven.has(key.name)} onClick={() => run('shapeKey.insertKey', { object: object.id, name: key.name })} />
               <IconButton icon={TrashIcon} label={p('Remove Shape Key')} disabled={readOnly} onClick={() => run('shapeKey.remove', { object: object.id, name: key.name })} />
             </div>
           ))}
-          {editing ? <ShapeNudge object={object} info={info} /> : null}
+          {editing ? <ShapeNudge key={`nudge-${object.id}`} object={object} info={info} canPose={layers.length > 0} /> : null}
         </>
       ) : (
         <p className="kui-muted scene-empty">{t('noShapeKeys')}</p>
@@ -279,23 +438,94 @@ function ShapeKeysSection({ object, info }: { object: SceneObject; info: SceneIn
   )
 }
 
-/** Moves the selected vertices in one shape key (the shape is sculpted by offsets). */
-function ShapeNudge({ object, info }: { object: SceneObject; info: SceneInfo }) {
+/** Edits the selected part of a key without moving the basis or changing its weight. */
+function ShapeNudge({ object, info, canPose }: { object: SceneObject; info: SceneInfo; canPose: boolean }) {
   const { phrase: p, t } = useKitEditor()
   const readOnly = useReadOnly()
   const run = useRun()
   const [key, setKey] = useState(object.shapeKeys[0]?.name ?? '')
-  const [offset, setOffset] = useState<[number, number, number]>([0, 0, 0.1])
+  const [posed, setPosed] = useState(false)
+  const localOffset = useState<[number, number, number]>([0, 0, 0.1])
+  const poseOffset = useState<[number, number, number]>([0, 0, 0.001])
+  const [turn, setTurn] = useState(false)
+  const [soften, setSoften] = useState(false)
+  const [smoothing, setSmoothing] = useState(0.5)
+  const [iterations, setIterations] = useState(2)
+  const [resize, setResize] = useState(false)
+  const [scale, setScale] = useState<[number, number, number]>([1, 1, 1])
+  const [rotation, setRotation] = useState<[number, number, number]>([0, 0, 0])
+  const [customOrigin, setCustomOrigin] = useState(false)
+  const [origin, setOrigin] = useState<[number, number, number]>([0, 0, 0])
+  const afterEdit = useState<[number, number, number]>([0, 0, 0])
+  const [spread, setSpread] = useState(false)
+  const [radius, setRadius] = useState(0.05)
+  const [connected, setConnected] = useState(true)
+  const [falloff, setFalloff] = useState('smooth')
+  const inPose = canPose && posed
+  const transform = soften || turn || resize
+  const [offset, setOffset] = transform ? afterEdit : inPose ? poseOffset : localOffset
+  const changed = offset.some(v => v !== 0) || (turn && rotation.some(v => v !== 0))
+    || (resize && scale.some(v => v !== 1)) || (soften && smoothing > 0)
   const name = object.shapeKeys.some((item) => item.name === key) ? key : (object.shapeKeys[0]?.name ?? '')
+  const move = () => run('shapeKey.offset', {
+    name, offset, space: inPose ? 'pose' : 'local',
+    ...(soften ? { smoothing, iterations } : {}),
+    ...(resize ? { scale } : {}),
+    ...(turn ? { rotation } : {}),
+    ...((turn || resize) && customOrigin ? { origin } : {}),
+    ...(spread ? { radius, connected, falloff } : {}),
+  })
   return (
     <>
       <Row label={t('shapeKey')}>
         <Choice label={t('shapeKey')} quiet value={name} choices={object.shapeKeys.map((item) => [item.name, item.name] as const)} onChange={setKey} />
       </Row>
-      <VectorRow label={t('offset')} value={offset} unit="m" step={0.05} onCommit={setOffset} testId="scene-shape-offset" />
+      {canPose ? (
+        <>
+          <Checkbox label={t('poseOffset')} checked={posed} disabled={readOnly} onChange={setPosed} testId="scene-shape-pose-offset" />
+          {posed ? <p className="kui-muted scene-empty">{t('poseOffsetHint')}</p> : null}
+        </>
+      ) : null}
+      <Checkbox label={t('shapeSoften')} checked={soften} disabled={readOnly} onChange={setSoften} testId="scene-shape-soften" />
+      {soften ? (
+        <>
+          <Row label={t('shapeSmoothing')}>
+            <NumberInput label={t('shapeSmoothing')} value={smoothing} min={0} max={1} step={0.05} precision={2} onCommit={setSmoothing} testId="scene-shape-smoothing" />
+          </Row>
+          <Row label={t('iterations')}>
+            <NumberInput label={t('iterations')} value={iterations} min={1} max={32} step={1} precision={0} onCommit={v => setIterations(Math.round(v))} testId="scene-shape-iterations" />
+          </Row>
+          <p className="kui-muted scene-empty">{t('shapeSoftenHint')}</p>
+        </>
+      ) : null}
+      <Checkbox label={t('shapeResize')} checked={resize} disabled={readOnly} onChange={setResize} testId="scene-shape-resize" />
+      {resize ? <VectorRow label={t('scale')} value={scale} step={0.01} precision={3} defaults={[1, 1, 1]} onCommit={setScale} testId="scene-shape-scale" /> : null}
+      <Checkbox label={t('shapeTurn')} checked={turn} disabled={readOnly} onChange={setTurn} testId="scene-shape-turn" />
+      {turn ? <VectorRow label={t('rotation')} value={rotation} unit="°" step={1} onCommit={setRotation} testId="scene-shape-rotation" /> : null}
+      {turn || resize ? (
+        <>
+          <Checkbox label={t('shapeCustomOrigin')} checked={customOrigin} disabled={readOnly} onChange={setCustomOrigin} testId="scene-shape-custom-origin" />
+          {customOrigin ? <VectorRow label={t('shapeOrigin')} value={origin} unit="m" step={0.001} precision={4} onCommit={setOrigin} testId="scene-shape-origin" /> : null}
+          <p className="kui-muted scene-empty">{t('shapeTurnHint')}</p>
+        </>
+      ) : null}
+      <VectorRow label={t('offset')} value={offset} unit="m" step={inPose || transform ? 0.001 : 0.05} precision={inPose || transform ? 4 : undefined} onCommit={setOffset} testId="scene-shape-offset" />
+      <Checkbox label={t('shapeSpread')} checked={spread} disabled={readOnly} onChange={setSpread} testId="scene-shape-spread" />
+      {spread ? (
+        <>
+          <Row label={t('shapeRadius')}>
+            <NumberInput label={t('shapeRadius')} value={radius} min={0.0001} unit="m" step={0.001} precision={4} onCommit={setRadius} testId="scene-shape-radius" />
+          </Row>
+          <Row label={t('falloff')}>
+            <Choice label={t('falloff')} quiet value={falloff} choices={FALLOFFS.map((item) => [item, t(`falloff_${item}`)] as const)} disabled={readOnly} onChange={setFalloff} testId="scene-shape-falloff" />
+          </Row>
+          <Checkbox label={t('connectedOnly')} checked={connected} disabled={readOnly} onChange={setConnected} testId="scene-shape-connected" />
+          <p className="kui-muted scene-empty">{t(connected ? 'shapeEdgeRadius' : 'shapeDirectRadius')}</p>
+        </>
+      ) : null}
       <div className="scene-bone-actions">
-        <Button size="sm" disabled={readOnly || info.vertices.length === 0 || !name} onClick={() => run('shapeKey.offset', { name, offset })} data-testid="scene-shape-move">
-          {p('Move in Shape Key')}
+        <Button size="sm" disabled={readOnly || info.vertices.length === 0 || !name || !changed} onClick={move} data-testid="scene-shape-move">
+          {transform ? t('shapeApplyEdit') : p('Move in Shape Key')}
         </Button>
       </div>
     </>

@@ -1,0 +1,17 @@
+format: 1
+id: scene.render.landscape/camera
+feature: scene.render.landscape
+intent: A fast camera can shade a material by its stored procedural type. The setting survives a rename and a save. Seeking gives the same picture and switching the treatment off restores the ordinary render.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/landscape.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: landscape }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-19"
+timeout_s: 60

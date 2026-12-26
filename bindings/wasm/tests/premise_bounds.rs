@@ -15,10 +15,10 @@ fn material_json_members_refuse_out_of_range_path_and_whole_writes_atomically() 
     let mut doc = SceneDocument::create("Scene.kscene", 320, 180).unwrap();
     let material = doc.execute("material.new", json!({"name":"M","assign":false})).unwrap()["material"].clone();
     let record = KitSessionDocument::session(&doc)
-        .replica()
+        .kdm_state()
         .objects_of_type("Material")
         .into_iter()
-        .find(|id| KitSessionDocument::session(&doc).replica().get(id, "key").unwrap() == material)
+        .find(|id| KitSessionDocument::session(&doc).kdm_state().get(id, "key").unwrap() == material)
         .unwrap();
     let mut exchange = Exchange::new();
     for (member, values) in [
@@ -33,7 +33,7 @@ fn material_json_members_refuse_out_of_range_path_and_whole_writes_atomically() 
         for value in values {
             for whole in [false, true] {
                 let before = doc.save_file(None).unwrap();
-                let data = KitSessionDocument::session(&doc).replica().get(&record, "data").unwrap();
+                let data = KitSessionDocument::session(&doc).kdm_state().get(&record, "data").unwrap();
                 let (field, value) = if whole {
                     let mut data = data;
                     data[member] = value.clone();
@@ -63,10 +63,10 @@ fn direct_batch_delete_refreshes_the_cache_before_the_next_command() {
     let mut doc = SceneDocument::create("Scene.kscene", 320, 180).unwrap();
     let group = doc.execute("node.newGroup", json!({"name":"G","tree":"shader"})).unwrap()["group"].clone();
     let record = KitSessionDocument::session(&doc)
-        .replica()
+        .kdm_state()
         .objects_of_type("NodeGroup")
         .into_iter()
-        .find(|id| KitSessionDocument::session(&doc).replica().get(id, "key").unwrap() == group)
+        .find(|id| KitSessionDocument::session(&doc).kdm_state().get(id, "key").unwrap() == group)
         .unwrap();
     session_batch(&mut doc, &json!({"ops":[{"op":"delete","target":record.to_string()}]}), false).unwrap();
     assert!(doc.scene().node_groups.is_empty(), "the cached scene still holds the deleted group");
@@ -118,7 +118,7 @@ fn every_declared_json_member_bound_accepts_its_edges_and_refuses_values_beyond_
             }
         }
     }
-    assert_eq!(count, 47);
+    assert_eq!(count, 48);
 }
 
 #[test]

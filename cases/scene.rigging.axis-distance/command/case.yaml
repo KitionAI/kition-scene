@@ -1,0 +1,16 @@
+format: 1
+id: scene.rigging.axis-distance/command
+feature: scene.rigging.axis-distance
+intent: >-
+  Use two bone heads to drive a shape with reversed limits, round-trip an inspected variable through commands, reject malformed targets and axes, reopen the file and undo an edit.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/rig.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: rig, filter: axis_distance_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-strand-alignment
+feature: scene.particles.hair
+intent: >-
+  Hair keeps the emitter-local direction as well as normal growth. Root weights scale the complete offset.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/particles/tests/strand_alignment.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-particles, test: strand_alignment, filter: weighted_alignment }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

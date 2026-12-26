@@ -1,0 +1,16 @@
+format: 1
+id: scene.nodes.loft/sections
+feature: scene.nodes.loft
+intent: Ordered profiles make independent open strips, capped solids and pointed ends. Piece and section scaling must respect local centres, preserve point data and reject ambiguous joins.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/nodes/tests/eval.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-nodes, filter: loft_sections }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-21"

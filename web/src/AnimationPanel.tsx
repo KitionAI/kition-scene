@@ -1,6 +1,10 @@
+import { MotionTools } from './MotionTools'
 import { LeaseFields } from './LeaseFields'
 import { PlusIcon, TrashIcon } from '@kition/tessera/icons/react'
 import { Button, Choice, IconButton, MenuButton, MenuItem, PanelSection, TextInput, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { AxisDistanceFields } from './AxisDistanceFields'
+import { MotionCurveFields } from './MotionCurveFields'
+import { BendTarget } from './BendTarget'
 import type { DriverInfo, DriverVariable } from './AnimationData'
 import { Row, useRun } from './SidePanel'
 import type { SceneInfo, SceneObject } from './scene'
@@ -102,6 +106,19 @@ function VariableRow({ info, variable, index, onChange, onRemove, testId }: { in
         </>
       )
       break
+    case 'axisDistance':
+      fields = <AxisDistanceFields info={info} value={variable} onChange={(points) => onChange({ name: variable.name, kind: 'axisDistance', ...points })} testId={testId} />
+      break
+    case 'bendAngle':
+      fields = (
+        <BendTarget
+          info={info}
+          target={typeof variable.target === 'object' ? variable.target : undefined}
+          onChange={(target) => onChange({ name: variable.name, kind: variable.kind, ...(target ? { target } : {}) })}
+          testId={`${testId}-bend`}
+        />
+      )
+      break
     case 'transform':
       fields = (
         <>
@@ -139,7 +156,7 @@ function VariableRow({ info, variable, index, onChange, onRemove, testId }: { in
           quiet
           value={variable.kind}
           disabled={readOnly}
-          choices={(['singleProperty', 'transform', 'distance', 'rotationDifference'] as const).map((type) => [type, t(`var_${type}`)] as const)}
+          choices={(['singleProperty', 'transform', 'distance', 'axisDistance', 'rotationDifference', 'bendAngle'] as const).map((type) => [type, t(`var_${type}`)] as const)}
           onChange={(type) => onChange({ name: variable.name, kind: type })}
           testId={`${testId}-type`}
         />
@@ -160,7 +177,7 @@ function DriverCard({ info, driver, owner, index }: { info: SceneInfo; driver: D
   const where = { object: owner.id, property: driver.property, index: driver.index, ...(driver.path ? (driver.property === 'shapeKey' ? { shapeKey: driver.path } : { bone: driver.path }) : {}) }
   const set = (values: Record<string, unknown>) => run('driver.set', { ...where, ...values })
   const variables = driver.variables.map(variableParam)
-  const label = `${t(`prop_${driver.property}`)}${driver.path ? ` (${driver.path})` : ''} ${COMPONENT[driver.index] ?? ''}`
+  const label = `${t(`prop_${driver.property}`)}${driver.path ? ` (${driver.path})` : ''}${driver.property === 'shapeKey' ? '' : ` ${COMPONENT[driver.index] ?? ''}`}`
   return (
     <div className="scene-modifier scene-anim-driver" data-testid={testId} data-error={driver.error ? true : undefined}>
       <div className="scene-modifier-header">
@@ -174,9 +191,12 @@ function DriverCard({ info, driver, owner, index }: { info: SceneInfo; driver: D
           <Choice label={t('driverKind')} quiet value={driver.kind} disabled={readOnly} choices={(['scripted', 'average', 'sum', 'min', 'max'] as const).map((kind) => [kind, t(`kind_${kind}`)] as const)} onChange={(kind) => set({ kind })} testId={`${testId}-kind`} />
         </Row>
         {driver.kind === 'scripted' ? (
-          <Row label={t('expression')}>
-            <TextField label={t('expression')} value={driver.expression} onCommit={(expression) => set({ expression })} testId={`${testId}-expression`} mono />
-          </Row>
+          <>
+            <Row label={t('expression')}>
+              <TextField label={t('expression')} value={driver.expression} onCommit={(expression) => set({ expression })} testId={`${testId}-expression`} mono />
+            </Row>
+            <MotionCurveFields key={`${owner.id}:${driver.expression}`} expression={driver.expression} testId={`${testId}-motion`} apply={(expression) => set({ expression })} />
+          </>
         ) : null}
         <div className="scene-anim-variables">
           {driver.variables.map((variable, at) => (
@@ -274,6 +294,7 @@ export function ActionsSection({ info }: { info: SceneInfo }) {
         />
       }
     >
+      {active && info.mode === 'object' && <MotionTools key={active.id} info={info} active={active} />}
       {actions.length ? (
         <div className="scene-anim-list">
           {actions.map((action, index) => (

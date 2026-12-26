@@ -153,3 +153,63 @@ fn the_gradient_and_sample_weight_tools() {
     assert!((brush["weight"].as_f64().unwrap() - 0.35).abs() < 1e-6, "{brush}");
     assert!(doc.execute("paint.sample", json!({ "at": [2.0, 2.0] })).is_err(), "nothing to sample in the corner");
 }
+
+#[test]
+fn segmented_bones_are_editable_and_persistent() {
+    let mut doc = SceneDocument::create("Arc.kscene", 320, 180).unwrap();
+    run(&mut doc, "object.addArmature", json!({}));
+    run(&mut doc, "bone.set", json!({"bone":"Bone","segments":8}));
+    let saved = doc.save_package().unwrap();
+    let mut opened = SceneDocument::open("Arc.kscene", &saved).unwrap();
+    for invalid in [0, 33] {
+        assert!(opened.execute("bone.set", json!({"object":"Armature","bone":"Bone","segments":invalid})).is_err());
+    }
+    assert_eq!(object(&opened.inspect().unwrap(), "Armature")["armature"]["bones"][0]["segments"], 8);
+}
+
+#[test]
+fn joint_ease_keeps_both_ends_independent() {
+    let mut doc = SceneDocument::create("Arc.kscene", 320, 180).unwrap();
+    run(&mut doc, "object.addArmature", json!({}));
+    run(&mut doc, "bone.set", json!({"bone":"Bone","segments":8,"headEase":0.}));
+    run(&mut doc, "bone.set", json!({"bone":"Bone","tailEase":0.75}));
+    assert!(doc.execute("bone.set", json!({"bone":"Bone","tailEase":-0.1})).is_err());
+    let opened = SceneDocument::open("Arc.kscene", &doc.save_package().unwrap()).unwrap();
+    let inspected = opened.inspect().unwrap();
+    let bone = &object(&inspected, "Armature")["armature"]["bones"][0];
+    assert_eq!(bone["headEase"].as_f64(), Some(0.));
+    assert_eq!(bone["tailEase"].as_f64(), Some(0.75));
+}
+
+#[test]
+fn pose_shear_keeps_the_rest_space_axes() {
+    let mut doc = SceneDocument::create("Frame.kscene", 320, 180).unwrap();
+    run(&mut doc, "object.addArmature", json!({}));
+    run(&mut doc, "mode.pose", json!({"object":"Armature","on":true}));
+    run(&mut doc, "pose.set", json!({"bones":"Bone","shearXy":0.25,"shearXz":-0.5,"shearYz":0.75}));
+    run(&mut doc, "pose.set", json!({"bones":"Bone","rotation":[1,0,0]}));
+    let opened = SceneDocument::open("Frame.kscene", &doc.save_package().unwrap()).unwrap();
+    let inspected = opened.inspect().unwrap();
+    let pose = &object(&inspected, "Armature")["armature"]["bones"][0]["pose"];
+    assert_eq!(pose["shearXy"].as_f64(), Some(0.25));
+    assert_eq!(pose["shearXz"].as_f64(), Some(-0.5));
+    assert_eq!(pose["shearYz"].as_f64(), Some(0.75));
+    run(&mut doc, "pose.clear", json!({"all":true}));
+    assert_eq!(object(&doc.inspect().unwrap(), "Armature")["armature"]["bones"][0]["pose"]["shearXy"].as_f64(), Some(0.));
+}
+
+#[test]
+fn bone_twist_references_follow_a_rename() {
+    let mut doc = SceneDocument::create("Handles.kscene", 320, 180).unwrap();
+    run(&mut doc, "object.addArmature", json!({}));
+    run(&mut doc, "mode.armature", json!({"object":"Armature"}));
+    run(&mut doc, "bone.add", json!({"name":"Guide","head":[0,0,1],"tail":[0,0,2]}));
+    run(&mut doc, "bone.set", json!({"bone":"Bone","segments":8,"tailHandle":"Guide"}));
+    run(&mut doc, "bone.set", json!({"bone":"Guide","name":"Tip"}));
+    assert!(doc.execute("bone.set", json!({"bone":"Bone","headHandle":"Missing"})).is_err());
+    let saved = SceneDocument::open("Handles.kscene", &doc.save_package().unwrap()).unwrap();
+    let inspected = saved.inspect().unwrap();
+    let bone = &object(&inspected, "Armature")["armature"]["bones"][0];
+    assert_eq!(bone["tailHandle"], "Tip");
+    assert!(bone["parent"].is_null());
+}

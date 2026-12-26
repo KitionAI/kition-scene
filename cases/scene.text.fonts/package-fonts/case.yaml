@@ -1,0 +1,23 @@
+format: 1
+id: scene.text.fonts/package-fonts
+feature: scene.text.fonts
+intent: >-
+  The editor's engine asks for the font file a text object's characters need, one by one (engine contract
+  E9c; one Chinese character brought the Korean file too). Until it came the characters have room and no
+  letters, and scene_check does not call them missing; then the text is the mesh of an engine that had
+  every file. A command waits for the fonts of the texts it may turn into geometry, and a file that cannot
+  be read leaves its characters as ?.
+layer: unit
+dimension: function
+source:
+  kind: synthetic
+  from: kition-sdk issue 16
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: package_fonts }
+  - cargo-test: { package: kition-scene-kit, test: package_fonts }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-24"
+timeout_s: 60

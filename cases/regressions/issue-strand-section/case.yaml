@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-strand-section
+feature: scene.render.finite-lights
+intent: >-
+  The normal follows a circular strand from one edge across the centre to the other edge, including small rounding errors at the silhouette.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/src/lib.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, filter: strand_section }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

@@ -1,0 +1,16 @@
+format: 1
+id: scene.rigging.shape-rotation/command
+feature: scene.rigging.shape-rotation
+intent: >-
+  Combine two turns about a custom origin at zero shape weight. Check invalid requests, undo, redo and reopening the full shape.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/rig.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: rig, filter: shape_rotation_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

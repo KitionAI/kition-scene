@@ -19,9 +19,9 @@ fn recorded() -> Value {
 /// Our statistics, in the shape of the fixture.
 fn ours() -> Value {
     let mut scene = Scene::empty();
-    let plane = scene.add_object("Plane", ObjectData::Mesh(Primitive::Plane { size: 2.0 }.build().unwrap()));
+    let plane = scene.add_object("Plane", ObjectData::mesh(Primitive::Plane { size: 2.0 }.build().unwrap()));
     scene.object_mut(plane).unwrap().particles.push(ParticleSystem::new("Particles", Kind::Emitter));
-    let sphere = scene.add_object("Sphere", ObjectData::Mesh(Primitive::UvSphere { segments: 32, rings: 16, radius: 1.0 }.build().unwrap()));
+    let sphere = scene.add_object("Sphere", ObjectData::mesh(Primitive::UvSphere { segments: 32, rings: 16, radius: 1.0 }.build().unwrap()));
     scene.object_mut(sphere).unwrap().location.x = 10.0;
     scene.object_mut(sphere).unwrap().particles.push(ParticleSystem::new("Hair", Kind::Hair));
     let mut cache = Cache::new();

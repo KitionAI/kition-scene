@@ -5,14 +5,57 @@
 //! perpendicular to the normal, and its sign says whether the bitangent is N × T or its
 //! opposite (mirrored UVs).
 
-use std::collections::HashMap;
-
 use glam::{Vec2, Vec3, Vec4};
 
 use crate::mesh::Mesh;
+use crate::parallel;
 
-/// Corners sharing a frame: the vertex, and the bits of the texture coordinate and the normal.
-type FrameKey = (u32, [u32; 2], [u32; 3]);
+/// Corners of a vertex sharing a frame: the bits of the texture coordinate and the normal.
+type FrameKey = ([u32; 2], [u32; 3]);
+
+/// The sums of the frames, those of one vertex in a chain: a vertex has few.
+struct Frames {
+    /// Each vertex's first frame, plus one; 0 for none.
+    first: Vec<u32>,
+    frames: Vec<Frame>,
+}
+
+struct Frame {
+    key: FrameKey,
+    tangent: Vec3,
+    bitangent: Vec3,
+    /// The vertex's next frame, plus one; 0 for none.
+    next: u32,
+}
+
+impl Frames {
+    fn find(&self, vertex: u32, key: &FrameKey) -> Option<usize> {
+        let mut at = self.first.get(vertex as usize).copied()?;
+        loop {
+            let slot = at.checked_sub(1)? as usize;
+            let frame = self.frames.get(slot)?;
+            if frame.key == *key {
+                return Some(slot);
+            }
+            at = frame.next;
+        }
+    }
+
+    fn add(&mut self, vertex: u32, key: FrameKey, tangent: Vec3, bitangent: Vec3) {
+        let slot = self.find(vertex, &key).unwrap_or_else(|| {
+            let slot = self.frames.len();
+            if let Some(first) = self.first.get_mut(vertex as usize) {
+                self.frames.push(Frame { key, tangent: Vec3::ZERO, bitangent: Vec3::ZERO, next: *first });
+                *first = slot as u32 + 1;
+            }
+            slot
+        });
+        if let Some(frame) = self.frames.get_mut(slot) {
+            frame.tangent += tangent;
+            frame.bitangent += bitangent;
+        }
+    }
+}
 
 /// Per face, per corner: the tangent (xyz, unit, perpendicular to the corner's normal) and the
 /// bitangent sign (w, ±1). Empty when the mesh has no texture coordinates.
@@ -20,7 +63,7 @@ pub fn corner_tangents(mesh: &Mesh) -> Vec<Vec<Vec4>> {
     if !mesh.has_uvs() || !mesh.uvs_aligned() {
         return Vec::new();
     }
-    let face_normals: Vec<Vec3> = mesh.faces.iter().map(|face| mesh.face_normal(face)).collect();
+    let face_normals = parallel::map(&mesh.faces, 1024, |face| mesh.face_normal(face));
     let vertex_normals = if mesh.smooth { mesh.vertex_normals() } else { Vec::new() };
     // Smooth by angle: corners have normals of their own.
     let split = if mesh.smooth && mesh.smooth_angle.is_some() { mesh.corner_normals() } else { Vec::new() };
@@ -34,9 +77,9 @@ pub fn corner_tangents(mesh: &Mesh) -> Vec<Vec<Vec4>> {
     let key = |face: usize, corner: usize, vertex: u32| -> FrameKey {
         let uv = mesh.corner_uv(face, corner);
         let normal = normal_at(face, corner, vertex);
-        (vertex, [uv.x.to_bits(), uv.y.to_bits()], normal.to_array().map(|value| (value + 0.0).to_bits()))
+        ([uv.x.to_bits(), uv.y.to_bits()], normal.to_array().map(|value| (value + 0.0).to_bits()))
     };
-    let mut sums: HashMap<FrameKey, (Vec3, Vec3)> = HashMap::new();
+    let mut sums = Frames { first: vec![0; mesh.positions.len()], frames: Vec::with_capacity(mesh.positions.len()) };
     for (corners, face) in mesh.corner_triangles() {
         let face = face as usize;
         let Some(vertices) = mesh.faces.get(face) else { continue };
@@ -57,32 +100,29 @@ pub fn corner_tangents(mesh: &Mesh) -> Vec<Vec<Vec4>> {
             if !weight.is_finite() {
                 continue;
             }
-            let entry = sums.entry(key(face, corner as usize, vertex(corner))).or_insert((Vec3::ZERO, Vec3::ZERO));
-            entry.0 += tangent.normalize_or_zero() * weight;
-            entry.1 += bitangent.normalize_or_zero() * weight;
+            let key = key(face, corner as usize, vertex(corner));
+            sums.add(vertex(corner), key, tangent.normalize_or_zero() * weight, bitangent.normalize_or_zero() * weight);
         }
     }
-    mesh.faces
-        .iter()
-        .enumerate()
-        .map(|(face, vertices)| {
-            vertices
-                .iter()
-                .enumerate()
-                .map(|(corner, vertex)| {
-                    let normal = normal_at(face, corner, *vertex);
-                    let (tangent, bitangent) = sums.get(&key(face, corner, *vertex)).copied().unwrap_or((Vec3::ZERO, Vec3::ZERO));
-                    let mut tangent = (tangent - normal * normal.dot(tangent)).normalize_or_zero();
-                    if tangent == Vec3::ZERO {
-                        // No texture direction here: any perpendicular will do.
-                        tangent = normal.any_orthonormal_vector();
-                    }
-                    let sign = if normal.cross(tangent).dot(bitangent) < 0.0 { -1.0 } else { 1.0 };
-                    tangent.extend(sign)
-                })
-                .collect()
-        })
-        .collect()
+    let faces: Vec<(usize, &Vec<u32>)> = mesh.faces.iter().enumerate().collect();
+    parallel::map(&faces, 1024, |(face, vertices)| {
+        vertices
+            .iter()
+            .enumerate()
+            .map(|(corner, vertex)| {
+                let normal = normal_at(*face, corner, *vertex);
+                let frame = sums.find(*vertex, &key(*face, corner, *vertex)).and_then(|slot| sums.frames.get(slot));
+                let (tangent, bitangent) = frame.map_or((Vec3::ZERO, Vec3::ZERO), |frame| (frame.tangent, frame.bitangent));
+                let mut tangent = (tangent - normal * normal.dot(tangent)).normalize_or_zero();
+                if tangent == Vec3::ZERO {
+                    // No texture direction here: any perpendicular will do.
+                    tangent = normal.any_orthonormal_vector();
+                }
+                let sign = if normal.cross(tangent).dot(bitangent) < 0.0 { -1.0 } else { 1.0 };
+                tangent.extend(sign)
+            })
+            .collect()
+    })
 }
 
 #[cfg(test)]

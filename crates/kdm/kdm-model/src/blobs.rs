@@ -3,7 +3,7 @@
 //!
 //! Ported from Kition Board's `crates/kdm/kdm-model/src/blobs.rs`.
 //!
-//! The bundle is kition-sdk's blob encoding (`ReplicaPort::model_open_replica`):
+//! The bundle is kition-sdk's blob encoding (`KdmStatePort::model_open_kdm_state`):
 //! `(64-char hex SHA-256, u64 LE length, bytes) * N`.
 
 use std::collections::{BTreeMap, HashMap};
@@ -11,9 +11,10 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 use kition_kit::kdm::asset::{AssetRef, is_asset_hash};
 use kition_kit::session::{BlobSink, BlobSource, sha256_hex};
+use kition_scene_model::parallel;
 
 /// The asset bytes some session of this process holds, by hash, as long as one does: a scene file
-/// opened again in the same process (a reopened `.kscene`, a replica opened beside its file) finds
+/// opened again in the same process (a reopened `.kscene`, a KDM state opened beside its file) finds
 /// them here, as it would in the host's store, before the editor hands them over.
 fn held() -> &'static Mutex<HashMap<String, Weak<[u8]>>> {
     static HELD: OnceLock<Mutex<HashMap<String, Weak<[u8]>>>> = OnceLock::new();
@@ -24,14 +25,27 @@ fn held() -> &'static Mutex<HashMap<String, Weak<[u8]>>> {
 /// held. One lock for both, so two sessions that take the same bytes at once share one copy and
 /// either keeps it findable while it holds it.
 fn share(hash: &str, bytes: &[u8]) -> Arc<[u8]> {
-    let Ok(mut held) = held().lock() else { return Arc::from(bytes) };
-    if let Some(known) = held.get(hash).and_then(Weak::upgrade) {
+    if let Some(known) = recall(hash) {
         return known;
     }
+    let mut kept = [(hash, Arc::from(bytes))];
+    share_all(&mut kept);
+    let [(_, bytes)] = kept;
+    bytes
+}
+
+/// [`share`] for many assets at once: each one's bytes become the copy some session holds.
+fn share_all(assets: &mut [(&str, Arc<[u8]>)]) {
+    let Ok(mut held) = held().lock() else { return };
     held.retain(|_, known| known.strong_count() > 0);
-    let kept: Arc<[u8]> = Arc::from(bytes);
-    held.insert(hash.to_owned(), Arc::downgrade(&kept));
-    kept
+    for (hash, bytes) in assets {
+        match held.get(*hash).and_then(Weak::upgrade) {
+            Some(known) => *bytes = known,
+            None => {
+                held.insert((*hash).to_owned(), Arc::downgrade(bytes));
+            }
+        }
+    }
 }
 
 /// The bytes of the asset `hash`, when some session of this process still holds them.
@@ -66,6 +80,20 @@ impl SharedBlobs {
         }
         store.insert(hash.to_owned(), share(hash, bytes));
         Ok(true)
+    }
+
+    /// Adds many blobs at once, each checked as [`Self::insert`] checks it; those that do not hash
+    /// to their name are left out. Answers how many the store now holds of them.
+    pub fn insert_all(&self, blobs: &[(&str, &[u8])]) -> usize {
+        let checked = parallel::map(blobs, 1, |(hash, bytes)| (sha256_hex(bytes) == *hash).then(|| (*hash, Arc::from(*bytes))));
+        let mut taken: Vec<(&str, Arc<[u8]>)> = checked.into_iter().flatten().collect();
+        share_all(&mut taken);
+        let count = taken.len();
+        let mut store = self.lock();
+        for (hash, bytes) in taken {
+            store.entry(hash.to_owned()).or_insert(bytes);
+        }
+        count
     }
 
     pub fn contains(&self, hash: &str) -> bool {
@@ -175,5 +203,21 @@ mod tests {
         assert_eq!(store.get(hash).unwrap().as_ref(), b"bytes");
         assert!(!store.insert(hash, b"bytes").unwrap(), "already there");
         assert!(store.insert(hash, b"other").is_err());
+    }
+
+    #[test]
+    fn many_blobs_go_in_at_once_and_damaged_ones_are_left_out() {
+        let store = SharedBlobs::default();
+        let bytes: Vec<Vec<u8>> = (0..200u32).map(|index| index.to_le_bytes().repeat(50)).collect();
+        let hashes: Vec<String> = bytes.iter().map(|bytes| sha256_hex(bytes)).collect();
+        store.insert(&hashes[3], &bytes[3]).unwrap();
+        let mut blobs: Vec<(&str, &[u8])> = hashes.iter().map(String::as_str).zip(bytes.iter().map(Vec::as_slice)).collect();
+        blobs[7].1 = b"other";
+        assert_eq!(store.insert_all(&blobs), 199);
+        assert_eq!(store.len(), 199);
+        assert!(!store.contains(&hashes[7]));
+        for index in (0..200).filter(|index| *index != 7) {
+            assert_eq!(store.get(&hashes[index]).unwrap().as_ref(), bytes[index].as_slice());
+        }
     }
 }

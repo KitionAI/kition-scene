@@ -2,7 +2,7 @@
 //! run) and what each does. Commands that change the scene run on the document and become one
 //! undo step each; a failing command leaves everything as it was. Rotations are in degrees.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{Mat3, Mat4, Vec2, Vec3};
 use kition_kit::KitCommand;
@@ -2291,14 +2291,21 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             match doc.session.mode {
                 Mode::Object => {
                     let ids = chosen(doc, params)?;
-                    let mut made = Vec::new();
-                    for id in ids {
+                    // A child can come before its parent in the selection.
+                    let made: Vec<_> = ids.iter().map(|_| doc.scene.take_id()).collect();
+                    let copies: BTreeMap<_, _> = ids.iter().copied().zip(made.iter().copied()).collect();
+                    for (id, &copied) in ids.into_iter().zip(&made) {
                         let mut copy = doc.scene.object(id).map_err(|error| error.to_string())?.clone();
-                        copy.id = doc.scene.take_id();
+                        copy.id = copied;
                         copy.name = doc.scene.unique_object_name(&copy.name);
+                        // A copied parent carries the child by the offset already.
+                        let offset = if let Some(&parent) = copy.parent.and_then(|id| copies.get(&id)) {
+                            copy.parent = Some(parent);
+                            Vec3::ZERO
+                        } else {
+                            offset
+                        };
                         copy.location += offset;
-                        made.push(copy.id);
-                        let copied = copy.id;
                         doc.scene.objects.push(copy);
                         doc.scene.copy_animation(id, copied);
                     }

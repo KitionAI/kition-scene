@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-gltf-primitives
+feature: scene.file.import-export
+intent: >-
+  A glTF file's triangle strips and fans come in as triangles facing the way the format says, its line
+  strips and loops as edges; a mode the format does not have is refused. Nodes that show one mesh share its
+  geometry, and a file whose meshes would be too large together is refused before they are read. Before,
+  strips and fans left the mesh empty without a word, and every node read the mesh again.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/exchange/tests/primitives.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-exchange, test: primitives }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-25"

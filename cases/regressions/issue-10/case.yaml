@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-10
+feature: scene.physics.simulation
+intent: >-
+  A box dropped onto the flat top of a tapered stand rests there for 48, 64 and 96
+  vertices per ring. All vertices stay on the inner side of every hull face within
+  the collision margin.
+layer: gate
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition-scene/issues/10
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-physics
+      test: hull_drop
+      filter: a_box_rests_on_a_tapered_hull
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

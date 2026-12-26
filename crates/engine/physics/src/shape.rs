@@ -157,18 +157,26 @@ fn quickhull(points: &[Vec3], epsilon: f32) -> Option<Vec<[usize; 3]>> {
     };
     let mut faces: Vec<[usize; 3]> =
         vec![outward([first, second, third]), outward([first, second, fourth]), outward([first, third, fourth]), outward([second, third, fourth])];
-    let distance = |face: &[usize; 3], point: Vec3| {
-        let [a, b, c] = *face;
-        let normal = (at(b) - at(a)).cross(at(c) - at(a)).normalize_or_zero();
-        (point - at(a)).dot(normal)
-    };
     for index in 0..points.len() {
         if [first, second, third, fourth].contains(&index) {
             continue;
         }
-        let point = at(index);
-        let visible: Vec<usize> = faces.iter().enumerate().filter(|(_, face)| distance(face, point) > epsilon).map(|(slot, _)| slot).collect();
-        if visible.is_empty() {
+        // The tolerance decides whether the point extends the hull. Once it does, remove
+        // the entire visible patch: leaving a nearly coplanar face in it can fold the fan
+        // back through the hull. Test the sign in double precision for shallow bevels.
+        let point = at(index).as_dvec3();
+        let mut visible = Vec::new();
+        let mut outside = false;
+        for (slot, &[a, b, c]) in faces.iter().enumerate() {
+            let origin = at(a).as_dvec3();
+            let normal = (at(b).as_dvec3() - origin).cross(at(c).as_dvec3() - origin);
+            let side = (point - origin).dot(normal);
+            if side > 0.0 {
+                visible.push(slot);
+                outside |= side > f64::from(epsilon) * normal.length();
+            }
+        }
+        if !outside {
             continue;
         }
         // The horizon: edges of visible faces whose reverse is not on a visible face.

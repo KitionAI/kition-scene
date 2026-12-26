@@ -12,6 +12,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - An FBX or USD export of the selection holds the selection only. The parents it hangs on went out with their meshes and materials, hidden ones too.
 - Apply Transform refuses a location, rotation or scale that keys, strips or a driver would play over once it is in the mesh, naming it. The mesh took the shown frame's values, and the animation then applied them a second time.
 - A small damaged USD file cannot use up the editor's memory.
+- A falling rigid body now lands on a convex stand with a shallow bevel. Some high-sided stands
+  developed inward-facing triangles that let the body pass through the top.
 
 ## 0.2.2026122601
 

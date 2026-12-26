@@ -4,6 +4,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Deleting a bone while tweaking an NLA strip also removes its stashed pose keys. Leaving tweak mode restores only the surviving bones’ keys.
 - Renaming a bone keeps constraints, driver variables and keying sets attached to it. IK poles, weighted Armature targets and the pose keys set aside while tweaking an NLA strip follow the new name too. Bones with the same name on other armatures stay separate.
 - A mesh, hair or image whose data has not come is never taken for an empty one. Joining, editing or exporting it worked on nothing, and the next save wrote that. Such a command is refused before it changes anything, naming the object and what to do, a picture only for the frames that show it, and `scene_check` reports `scene.missingAsset`.
 - A save waits until the workspace has kept all the meshes and pictures the scene names, and fails with the reason when it refuses one; a scene opened from a sent copy carries them itself and waits for nothing. It answered success, and the meshes were gone the next time.

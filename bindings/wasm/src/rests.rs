@@ -51,6 +51,8 @@ pub struct Editor<'a> {
     pub rig: Option<Id>,
     /// The session's active bone when a bone edit names none.
     pub active_bone: Option<&'a str>,
+    /// All bones selected for deletion, including those other than the active bone.
+    pub selected_bones: Option<&'a BTreeSet<String>>,
     /// The armature in pose mode, and whether it has an active bone (a constraint command's
     /// bone when it names none).
     pub posed: Option<(Id, bool)>,
@@ -892,7 +894,15 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                         rests.of(shape, &["data"]);
                     }
                 }
-                (None, Some(rig)) => rests.of(rig, &["animation", "data"]),
+                (None, Some(rig)) => {
+                    rests.of(rig, &["animation", "data"]);
+                    if let Some(selected) = rests.editor.selected_bones
+                        && let Some(tweak) = scene.object(rig).ok().and_then(|object| object.nla.tweak.as_ref())
+                        && tweak.stash.iter().any(|channel| channel.property.named() && selected.contains(&channel.path))
+                    {
+                        rests.of(rig, &["tweak"]);
+                    }
+                }
                 (None, None) => {}
             }
         }

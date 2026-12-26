@@ -1366,6 +1366,10 @@ fn delete_bones(doc: &mut SceneDocument) -> Result<Value, String> {
     }
     let armature = armature_mut(&mut doc.scene, rig.object).ok_or("not-found: the armature")?;
     armature.remove(&rig.selected);
+    // The rig's own keys are outside the live channels while tweaking an action.
+    if let Some(tweak) = doc.scene.object_mut(rig.object).map_err(|error| error.to_string())?.nla.tweak.as_mut() {
+        tweak.stash.retain(|channel| !channel.property.named() || !rig.selected.contains(&channel.path));
+    }
     doc.scene.prune_animation();
     if let Some(session) = doc.session.rig.as_mut() {
         session.selected.clear();

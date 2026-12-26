@@ -915,13 +915,20 @@ fn bones_poses_vertex_groups_shape_keys_and_constraints_survive_save_and_reopen(
         let arm = &bones[1];
         assert_eq!((arm["head"].clone(), arm["tail"].clone()), (json!([0.5, 0.0, 0.0]), json!([1.5, 0.0, 0.0])));
         assert_eq!((arm["parent"].clone(), arm["connected"].clone()), (json!("Bone"), json!(false)));
-        let posed = json!({ "location": [0.0, 0.2, 0.0], "rotation": [0.0, 0.0, 45.0], "scale": [1.0, 2.0, 1.0] });
+        let posed = json!({
+            "location": [0.0, 0.2, 0.0], "rotation": [0.0, 0.0, 45.0], "scale": [1.0, 2.0, 1.0],
+            "shearXy": 0.0, "shearXz": 0.0, "shearYz": 0.0
+        });
         assert_eq!(arm["pose"], posed);
         let neck = &bones[2];
         assert_eq!((neck["head"].clone(), neck["tail"].clone()), (json!([0.0, 0.0, 1.0]), json!([0.0, 0.0, 1.5])));
         assert_eq!((neck["parent"].clone(), neck["connected"].clone()), (json!("Bone"), json!(true)));
         assert_eq!((neck["roll"].clone(), neck["deform"].clone()), (json!(30.0), json!(false)));
-        assert_eq!(neck["pose"], json!({ "location": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0] }));
+        let rest = json!({
+            "location": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0],
+            "shearXy": 0.0, "shearXz": 0.0, "shearYz": 0.0
+        });
+        assert_eq!(neck["pose"], rest);
         let channels = scene["animation"]["channels"].as_array().unwrap();
         let keyed: Vec<&Value> = channels.iter().filter(|channel| channel["path"] == "Arm").collect();
         assert_eq!(keyed.len(), 9, "{}", scene["animation"]["channels"]);

@@ -176,3 +176,48 @@ fn texts_are_typed_into_and_converted() {
     run(&mut doc, "edit.undo", json!({}));
     assert_eq!(object(&doc, "Text")["kind"], "text");
 }
+
+fn two_splines(cyclic: bool) -> SceneDocument {
+    let mut doc = SceneDocument::create("Segments.kscene", 1280, 720).unwrap();
+    run(&mut doc, "object.addCurveBezier", json!({}));
+    run(
+        &mut doc,
+        "curve.setSplines",
+        json!({ "splines": [
+            { "kind": "bezier", "points": [{ "co": [0, 0, 0] }, { "co": [2, 0, 0] }] },
+            { "kind": "poly", "cyclic": cyclic, "points": [{ "co": [0, 2, 0] }, { "co": [2, 2, 0] }, { "co": [2, 6, 0] }] }
+        ] }),
+    );
+    run(&mut doc, "mode.shape", json!({}));
+    doc
+}
+
+#[test]
+fn subdivide_across_splines_keeps_the_selected_segment() {
+    let mut doc = two_splines(false);
+    let before = object(&doc, "BezierCurve")["curve"].clone();
+    // Select the Bezier span and only the vertical segment of the polyline.
+    run(&mut doc, "curve.select", json!({ "points": [0, 1, 3, 4] }));
+    assert_eq!(run(&mut doc, "curve.subdivide", json!({}))["added"], 2);
+    let curve = object(&doc, "BezierCurve")["curve"].clone();
+    let points = &curve["splines"][1]["points"];
+    assert_eq!(points[2]["co"], json!([2.0, 4.0, 0.0]), "the vertical segment must get the midpoint");
+    assert_eq!(points[1], before["splines"][1]["points"][1]);
+    assert_eq!(curve["splines"][0]["points"].as_array().unwrap().len(), 3);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(object(&doc, "BezierCurve")["curve"], before);
+    run(&mut doc, "edit.redo", json!({}));
+    assert_eq!(object(&doc, "BezierCurve")["curve"], curve);
+    let back = SceneDocument::open("Segments.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(object(&back, "BezierCurve")["curve"], curve);
+}
+
+#[test]
+fn subdivide_across_splines_includes_the_closing_segment() {
+    let mut doc = two_splines(true);
+    run(&mut doc, "edit.selectAll", json!({}));
+    let result = run(&mut doc, "curve.subdivide", json!({}));
+    assert_eq!(result["added"], 4, "split the Bezier span and all three sides of the triangle");
+    let curve = object(&doc, "BezierCurve")["curve"].clone();
+    assert_eq!(curve["splines"][1]["points"][5]["co"], json!([1.0, 4.0, 0.0]));
+}

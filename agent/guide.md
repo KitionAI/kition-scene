@@ -96,7 +96,8 @@ draft of the scene and leave the file as it is.
   (with its `id`) to `modifier.set`; a light's `light` to `light.set`, a camera's `camera` to
   `camera.set`, a curve's `curve` to `curve.set`, a text's `text` to `text.set`, a material to
   `material.set`; a key of `animation.channels` (`{id, property, keys: [{frame, value}]}`) to
-  `animation.setKey`. Each changes nothing written back unchanged.
+  `animation.setKey`. Each changes nothing written back unchanged. A material's `users` count can
+  travel with it. Only object assignments determine that count, so `material.set` ignores its value.
 
 ## Commands
 

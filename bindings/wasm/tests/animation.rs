@@ -50,6 +50,26 @@ fn keys_move_the_cube_between_frames() {
 }
 
 #[test]
+fn key_navigation_moves_past_subframes_that_round_to_the_playhead() {
+    let mut doc = doc();
+    for frame in [1.25, 4.5, 5.25, 9.75] {
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": frame }));
+    }
+    let mut doc = doc.reopen("subframes.kscene").unwrap();
+    run(&mut doc, "frame.set", json!({ "frame": 1 }));
+    // Both middle keys take the playhead to frame 5. Visit it once in each direction.
+    assert_eq!(run(&mut doc, "animation.nextKey", json!({}))["frame"], 5, "next key stalled on a fractional frame");
+    assert_eq!(run(&mut doc, "animation.nextKey", json!({}))["frame"], 10);
+    assert!(doc.execute("animation.nextKey", json!({})).is_err());
+    assert_eq!(run(&mut doc, "animation.previousKey", json!({}))["frame"], 5);
+    assert_eq!(run(&mut doc, "animation.previousKey", json!({}))["frame"], 1);
+    assert!(doc.execute("animation.previousKey", json!({})).is_err());
+    let animation = doc.inspect().unwrap()["animation"].clone();
+    assert_eq!(animation["frame"], 1);
+    assert_eq!(animation["keyFrames"], json!([1.25, 4.5, 5.25, 9.75]));
+}
+
+#[test]
 fn animation_saves_and_reopens_at_its_frame() {
     let mut doc = doc();
     run(&mut doc, "animation.insertKey", json!({ "objects": "Light", "properties": ["power", "color"], "frame": 1 }));

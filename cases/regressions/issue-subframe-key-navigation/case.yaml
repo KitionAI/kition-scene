@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-subframe-key-navigation
+feature: scene.animation.timeline
+intent: >-
+  After reopening a scene, Next and Previous Keyframe move to a different whole
+  frame or report the end of the keys. Fractional keys retain their original times.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/animation.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: animation
+      filter: key_navigation_moves_past_subframes_that_round_to_the_playhead
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

@@ -187,8 +187,11 @@ impl Bake {
         let world_settings = base.physics.clone();
         let start = world_settings.frame_start;
         let end = world_settings.frame_end.min(start + MAX_FRAMES);
-        let fps = base.animation.timeline.fps.max(1.0);
+        let fps = base.animation.timeline.fps;
         let frame_time = world_settings.time_scale / fps;
+        if !fps.is_finite() || fps <= 0.0 || !frame_time.is_finite() {
+            return Err("failed: the physics time step is out of range. Check the frame rate and time scale".into());
+        }
         let key = base.physics_key();
         let first = base.at_frame(start as f32);
         let mut world = World::new(world_settings.gravity, world_settings.iterations);

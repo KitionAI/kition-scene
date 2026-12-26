@@ -2294,17 +2294,13 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                     // A child can come before its parent in the selection.
                     let made: Vec<_> = ids.iter().map(|_| doc.scene.take_id()).collect();
                     let copies: BTreeMap<_, _> = ids.iter().copied().zip(made.iter().copied()).collect();
+                    let first_channel = doc.scene.animation.channels.len();
                     for (id, &copied) in ids.into_iter().zip(&made) {
                         let mut copy = doc.scene.object(id).map_err(|error| error.to_string())?.clone();
                         copy.id = copied;
                         copy.name = doc.scene.unique_object_name(&copy.name);
-                        // Parent to Armature also binds the mesh through a modifier.
                         for modifier in &mut copy.modifiers {
-                            if let ModifierKind::Armature { object: Some(rig), .. } = &mut modifier.kind
-                                && let Some(&target) = copies.get(rig)
-                            {
-                                *rig = target;
-                            }
+                            modifier.kind.remap_object(|target| Some(copies.get(&target).copied().unwrap_or(target)));
                         }
                         for constraint in &mut copy.constraints {
                             constraint.kind.retarget_copies(&copies);
@@ -2324,6 +2320,10 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                         copy.location += offset;
                         doc.scene.objects.push(copy);
                         doc.scene.copy_animation(id, copied);
+                    }
+                    // Only the newly appended channels follow the copies.
+                    for driver in doc.scene.animation.channels.iter_mut().skip(first_channel).filter_map(|channel| channel.driver.as_mut()) {
+                        driver.retarget_copies(&copies);
                     }
                     select_only(doc, made.clone());
                     Ok(json!({ "objects": made }))

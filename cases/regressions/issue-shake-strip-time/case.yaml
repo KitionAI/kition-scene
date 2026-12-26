@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-shake-strip-time
+feature: scene.animation.timeline
+intent: >-
+  Shake in NLA tweak mode reads surrounding keys in scene time and writes them in action time.
+  A moved, stretched shot keeps its action range. A reversed shot stays still until the impact
+  and replaces old interior keys just as a forward shot does.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/world_results.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: world_results, filter: shake_strip_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

@@ -77,6 +77,42 @@ fn drivers_follow_their_sources_and_survive_saving() {
 }
 
 #[test]
+fn unkeyed_driver_modifiers_affect_the_object_and_driver_readout() {
+    fn check(doc: &SceneDocument, property: &str, expected: f64) {
+        let seen = doc.inspect().unwrap();
+        let actual = number(&object(&seen, "Cube")[property][0]);
+        assert!((actual - expected).abs() < 1e-4, "driver ignored the modifier on {property}: got {actual}, expected {expected}");
+        let shown = number(&seen["animation"]["drivers"][0]["value"]);
+        assert!((shown - expected).abs() < 1e-4, "driver readout showed {shown}, expected {expected}");
+    }
+
+    let mut doc = SceneDocument::create("A.kscene", 1280, 720).unwrap();
+    let id = object(&doc.inspect().unwrap(), "Cube")["id"].clone();
+    run(&mut doc, "driver.add", json!({"object":"Cube","property":"location","index":0,"expression":"frame"}));
+    run(&mut doc, "graph.addModifier", json!({"id":id,"property":"location","index":0,"kind":"limits","maxY":3}));
+    run(&mut doc, "frame.set", json!({"frame":10}));
+    check(&doc, "location", 3.0);
+
+    let mut back = reopen(&mut doc);
+    run(&mut back, "frame.set", json!({"frame":17}));
+    check(&back, "location", 3.0);
+    run(&mut back, "graph.setModifier", json!({"id":id,"property":"location","modifier":0,"muted":true}));
+    check(&back, "location", 17.0);
+    run(&mut back, "graph.setModifier", json!({"id":id,"property":"location","modifier":0,"muted":false,"influence":0.5}));
+    check(&back, "location", 10.0);
+    run(&mut back, "graph.removeModifier", json!({"id":id,"property":"location","modifier":0}));
+    check(&back, "location", 17.0);
+
+    // The driver and its modifiers work in radians, the object and readout in degrees.
+    let mut doc = SceneDocument::create("B.kscene", 1280, 720).unwrap();
+    let id = object(&doc.inspect().unwrap(), "Cube")["id"].clone();
+    run(&mut doc, "driver.add", json!({"object":"Cube","property":"rotation","index":0,"expression":"radians(120)"}));
+    let limit = json!({"id":id,"property":"rotation","index":0,"kind":"limits","maxY":std::f32::consts::FRAC_PI_2});
+    run(&mut doc, "graph.addModifier", limit);
+    check(&doc, "rotation", 90.0);
+}
+
+#[test]
 fn keying_sets_choose_what_insert_keyframe_keys() {
     let mut doc = SceneDocument::create("A.kscene", 1280, 720).unwrap();
     run(&mut doc, "select.objects", json!({ "objects": "Cube" }));

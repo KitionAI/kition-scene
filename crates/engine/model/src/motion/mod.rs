@@ -304,9 +304,9 @@ pub fn retime(scene: &mut Scene, ids: &BTreeSet<Id>, anchor: i32, scale: f32) ->
             if driver.kind != crate::drivers::DriverKind::Scripted {
                 continue;
             }
-            let speed = 1. / scale;
-            let bias = anchor as f32 * (1. - speed);
-            let clock = format!("(frame*{speed}{bias:+})");
+            // Invert the key transform directly. Rounding a reciprocal and bias separately
+            // can move a whole frame just below a step in floor(frame).
+            let clock = format!("((frame{:+})/{scale}{anchor:+})", -anchor);
             let mut text = String::new();
             let mut token = String::new();
             for ch in driver.expression.chars().chain(std::iter::once(' ')) {

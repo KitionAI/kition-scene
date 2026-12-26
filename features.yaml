@@ -454,7 +454,7 @@ features:
     commands: [object.translate, object.rename, object.hide, material.assign, material.set, modifier.set, constraint.set, vertexGroup.assign, animation.insertKey, light.set, camera.set, object.parent, mesh.extrude]
     paths: [bindings/wasm/src/place.rs, bindings/wasm/src/rests.rs, bindings/wasm/src/reads.json, bindings/wasm/src/params.rs, bindings/wasm/src/lib.rs, bindings/wasm/src/commands_drivers.rs, bindings/wasm/src/commands_nodes.rs, crates/kdm/kdm-model/model/schema.json, bindings/headless/tests/premises.rs, bindings/headless/tests/premise_guards.rs, bindings/wasm/tests/object_params.rs, bindings/wasm/tests/saved.rs, bindings/wasm/src/collab.rs, bindings/wasm/src/context.rs, bindings/wasm/tests/reread.rs, agent/guide.md]
     requirements: [AX13]
-    cases: [scene.agent.premises/per-call, scene.agent.premises/object-parameters, scene.agent.premises/independent-reading, scene.agent.premises/independent-writes, scene.agent.places/outside-changes, regressions/issue-premise-guards, regressions/issue-premise-guarded-references, regressions/issue-premise-names, regressions/issue-premise-bounds-destinations, regressions/issue-file-reread, regressions/issue-driven-value-sources, regressions/issue-session-object-held, regressions/issue-contact-mesh-rests]
+    cases: [scene.agent.premises/per-call, scene.agent.premises/object-parameters, scene.agent.premises/independent-reading, scene.agent.premises/independent-writes, scene.agent.places/outside-changes, regressions/issue-premise-guards, regressions/issue-premise-guarded-references, regressions/issue-premise-names, regressions/issue-premise-bounds-destinations, regressions/issue-file-reread, regressions/issue-driven-value-sources, regressions/issue-session-object-held, regressions/issue-contact-mesh-rests, regressions/issue-reread-entries]
     since: "2026-11-17"
   - id: scene.files.usdc
     title: Export binary USD layers with typed scene data
@@ -471,6 +471,7 @@ features:
       - scene.files.usdc/editor-export
       - scene.files.usdc/typed-values
       - scene.files.usdc/table-compression
+      - regressions/issue-usdc-counts
     since: "2026-11-17"
   - id: scene.viewport.rendered
     title: Progressive rendered shading in the viewport
@@ -585,7 +586,7 @@ features:
     status: partial
     commands: [object.translate, object.rotate, object.scale, object.applyTransform, object.originToGeometry, object.order, object.rename, object.parent, object.clearParent, object.hide, object.reveal, object.join, object.setCamera, object.lookAt, object.parentArmature, object.convertToMesh]
     paths: [bindings/wasm/src/check.rs, bindings/wasm/examples/conformance.rs, bindings/wasm/src/commands_curve.rs, bindings/wasm/src/commands_rig.rs]
-    cases: [regressions/issue-origin-to-geometry, regressions/issue-gates-named-objects, regressions/issue-parent-frame, regressions/issue-reparent-keeps-world, regressions/issue-clear-parent-own-constraints, regressions/issue-scale-selected-children, regressions/issue-promo-parent-space, regressions/issue-append-keeps-data, regressions/issue-apply-transform-keys, scene.object.transform/save-reopen]
+    cases: [regressions/issue-origin-to-geometry, regressions/issue-gates-named-objects, regressions/issue-parent-frame, regressions/issue-reparent-keeps-world, regressions/issue-clear-parent-own-constraints, regressions/issue-scale-selected-children, regressions/issue-promo-parent-space, regressions/issue-append-keeps-data, regressions/issue-apply-transform-keys, regressions/issue-apply-animated-transform, scene.object.transform/save-reopen]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     since: "2026-11-17"
@@ -701,7 +702,7 @@ features:
     paths: [bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs, crates/formats/exchange/src/**, crates/formats/blend/src/**]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. FBX takes (animation stacks) still come in as one set of keys."
-    cases: [regressions/issue-glb-animation-clips, regressions/issue-export-include-children, regressions/issue-packed-surfaces, regressions/issue-saved-pose, regressions/issue-bone-action, regressions/issue-strand-import, regressions/issue-lamp-power, regressions/issue-noise-bump, regressions/issue-object-bump, regressions/issue-bump-sampling]
+    cases: [regressions/issue-glb-animation-clips, regressions/issue-export-include-children, regressions/issue-packed-surfaces, regressions/issue-saved-pose, regressions/issue-bone-action, regressions/issue-strand-import, regressions/issue-lamp-power, regressions/issue-noise-bump, regressions/issue-object-bump, regressions/issue-bump-sampling, regressions/issue-import-gltf-parts, regressions/issue-export-parents, regressions/issue-gltf-primitives]
     since: "2026-11-17"
   - id: scene.platform.color-scheme
     title: "The viewport's background, grid and frame shade follow the host's light or dark color scheme, live; the scene's colours, the file and renders do not"
@@ -762,7 +763,7 @@ features:
     priority: P1
     status: has
     paths: [crates/kdm/kdm-model/src/geometry.rs, crates/kdm/kdm-model/src/read.rs, crates/kdm/kdm-model/src/write.rs, bindings/wasm/src/collab.rs, bindings/wasm/tests/geometry_assets.rs, web/src/assets.ts]
-    cases: [scene.collab.geometry-assets/sculpt-stroke]
+    cases: [scene.collab.geometry-assets/sculpt-stroke, regressions/issue-missing-bytes, regressions/issue-save-before-store]
     since: "2026-12-04"
   - id: scene.view.state
     title: "The person's view (viewport, shading, grid, overlays, current frame, UV options; no selection, so a scene opens with nothing selected) is their view state, kept by the host (Kit UI protocol 7n, capability view-state), never in the .kscene: two sessions that open the same file and save without an edit write the same bytes"

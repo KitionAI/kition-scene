@@ -247,7 +247,9 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
     let mut model_ids: HashMap<Id, i64> = HashMap::new();
     let mut material_ids: HashMap<Id, i64> = HashMap::new();
     let mut bone_ids: HashMap<(Id, String), (i64, DMat4)> = HashMap::new();
-    let mut shape_ids = HashMap::new();
+    // The object each node hangs from in the file, and the channel of each shape key.
+    let mut parents: HashMap<Id, Id> = HashMap::new();
+    let mut shape_ids: HashMap<(Id, String), i64> = HashMap::new();
     for id in &ids {
         let object = scene.object(*id)?;
         let world = scene.world_matrix(*id)?.as_dmat4() * turn(object, &content);
@@ -257,6 +259,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
         // moves them through the skin).
         let skinned = content.contains(id) && matches!(written_mesh(scene, *id), Some((_, Some(_))));
         let parent = object.parent.filter(|parent| ids.contains(parent) && !skinned);
+        parents.extend(parent.map(|parent| (*id, parent)));
         let parent_world = parent.and_then(|parent| fbx_world.get(&parent).copied()).unwrap_or(DMat4::IDENTITY);
         let local = parent_world.inverse() * file_world;
         let model = writer.ids.take();
@@ -276,7 +279,9 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
                 let geometry = writer.ids.take();
                 writer.object("Geometry", geometry_node(geometry, &object.name, &mesh));
                 writer.link(geometry, model);
-                write_shape_keys(&mut writer, geometry, &mesh, *id, &mut shape_ids);
+                for (name, channel) in write_shape_keys(&mut writer, geometry, &mesh) {
+                    shape_ids.entry((*id, name)).or_insert(channel);
+                }
                 let material = object.material.and_then(|material| scene.material(material).ok());
                 if let Some(material) = material {
                     let material_id = match material_ids.get(&material.id) {
@@ -470,7 +475,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
         let name = scene.object(*id).map(|object| object.name.clone()).unwrap_or_default();
         writer.object("Pose", Node::new("Pose", vec![Prop::I64(pose), class_name(&name, "Pose"), s("BindPose")]).with(children));
     }
-    write_animation(&mut writer, scene, &ids, &content, &model_ids, &bone_ids, &shape_ids)?;
+    write_animation(&mut writer, scene, &ids, &content, &model_ids, &parents, &bone_ids, &shape_ids)?;
     Ok(crate::node::write_binary(&document(scene, writer)))
 }
 
@@ -493,9 +498,11 @@ fn parents_first(armature: &kition_scene_model::armature::Armature) -> Vec<&kiti
     bones
 }
 
-fn write_shape_keys(writer: &mut Writer, geometry: i64, mesh: &Mesh, object: Id, shape_ids: &mut HashMap<(Id, String), i64>) {
+/// Writes a mesh's shape keys, and gives the channel of each by the key's name.
+fn write_shape_keys(writer: &mut Writer, geometry: i64, mesh: &Mesh) -> Vec<(String, i64)> {
+    let mut channels = Vec::with_capacity(mesh.shape_keys.len());
     if mesh.shape_keys.is_empty() {
-        return;
+        return channels;
     }
     let blend = writer.ids.take();
     writer.object(
@@ -524,8 +531,6 @@ fn write_shape_keys(writer: &mut Writer, geometry: i64, mesh: &Mesh, object: Id,
             ]),
         );
         writer.link(channel, blend);
-        // Shape key names are unique only within a mesh.
-        shape_ids.insert((object, key.name.clone()), channel);
         let shape = writer.ids.take();
         writer.object(
             "Geometry",
@@ -537,7 +542,9 @@ fn write_shape_keys(writer: &mut Writer, geometry: i64, mesh: &Mesh, object: Id,
             ]),
         );
         writer.link(shape, channel);
+        channels.push((key.name.clone(), channel));
     }
+    channels
 }
 
 fn write_material(writer: &mut Writer, scene: &Scene, material: &kition_scene_model::Material) -> i64 {
@@ -610,6 +617,7 @@ fn write_animation(
     ids: &[Id],
     content: &BTreeSet<Id>,
     model_ids: &HashMap<Id, i64>,
+    parents: &HashMap<Id, Id>,
     bone_ids: &HashMap<(Id, String), (i64, DMat4)>,
     shape_ids: &HashMap<(Id, String), i64>,
 ) -> Result<(), SceneError> {
@@ -661,10 +669,10 @@ fn write_animation(
                 })
             {
                 let world = from_scene * stepper.world_matrix(*id)?.as_dmat4() * turn(object, content);
-                let parent_world = object.parent.filter(|parent| ids.contains(parent)).map_or(Ok(DMat4::IDENTITY), |parent| {
+                let parent_world = parents.get(id).map_or(Ok(DMat4::IDENTITY), |parent| {
                     stepper
-                        .object(parent)
-                        .and_then(|parent_object| Ok(from_scene * stepper.world_matrix(parent)?.as_dmat4() * turn(parent_object, content)))
+                        .object(*parent)
+                        .and_then(|parent_object| Ok(from_scene * stepper.world_matrix(*parent)?.as_dmat4() * turn(parent_object, content)))
                 })?;
                 if let Some(model) = model_ids.get(id) {
                     transforms.entry(*model).or_default().push(trs(parent_world.inverse() * world));
@@ -767,8 +775,8 @@ fn write_animation(
             curve(writer, node, "d|Z", values.iter().map(|value| value.z).collect());
         }
     }
-    for (target, values) in percents {
-        let Some(&channel) = shape_ids.get(&target) else { continue };
+    for (key, values) in percents {
+        let Some(channel) = shape_ids.get(&key).copied() else { continue };
         let node = writer.ids.take();
         writer.object(
             "AnimationCurveNode",

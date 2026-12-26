@@ -172,6 +172,29 @@ fn a_strip_does_not_take_the_material_of_the_triangle_list() {
     }
 }
 
+/// What a mesh cannot show is said of the first object with it: its points, and the materials of its
+/// faces other than the one it has.
+#[test]
+fn points_and_other_materials_left_out_are_said() {
+    let list: &[u16] = &[0, 1, 2];
+    let faces: [(Option<u64>, &[u16]); 2] = [(Some(4), list), (Some(5), &[2, 3, 4, 5])];
+    assert_eq!(import(&file(&BAND, &faces, 1), Format::Glb).unwrap().left_out.said(), None);
+    // Two lists of points: four that indices name, and the band's six as they are.
+    let shown: [(Option<u64>, &[u16]); 5] = [faces[0], faces[1], (Some(4), &[1, 3, 2]), (Some(0), &[0, 1, 2, 3]), (Some(0), &[])];
+    let (mut json, bin) = parts(&BAND, &shown, 2);
+    json["materials"] = json!([{ "name": "Red" }, { "name": "Blue" }]);
+    for (primitive, material) in [(0, 0), (1, 1), (3, 1)] {
+        json["meshes"][0]["primitives"][primitive]["material"] = json!(material);
+    }
+    let imported = import(&glb(json, bin), Format::Glb).unwrap();
+    assert_eq!(imported.objects[0].material, Some(0));
+    assert_eq!(
+        imported.left_out.said().unwrap(),
+        "An object here has one material, so all its faces show the same: Node 0 shows Red, not the default material, Blue. To keep them, give the \
+         faces of each material an object of their own in the file. Points left out, since a mesh here is faces and edges: 10 of Node 0."
+    );
+}
+
 /// A compressed box, and the ids of its attributes (`tests/compressed.rs` says where it is from).
 fn stream() -> (Vec<u8>, Value) {
     let file = include_bytes!("fixtures/compressed.glb");

@@ -4,6 +4,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- `edit.duplicate` keeps the requested offset throughout a keyed move. The copy used to jump back onto
+  the original when the frame changed or the scene reopened.
+
 ## 0.2.2026122601
 
 - A host's steps through the tools (`origin: "system"`) take the parameters and ids `scene_commands` lists, on a file that is open too, and answer the same ids. The kit read them as its editor's own calls and refused what the guide shows, such as `mesh.add`.

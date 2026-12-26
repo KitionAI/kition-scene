@@ -113,3 +113,34 @@ fn the_material_viewport_shows_shadows() {
     let (lx, ly) = screen(&scene, Vec3::new(3.5, 0.0, 0.0));
     assert!(brightness(&material, bx, by) < brightness(&material, lx, ly) * 0.6);
 }
+
+#[test]
+fn a_preview_shadow_stays_dark_across_a_cube_face_boundary() {
+    let mut scene = Scene::starter();
+    let cube = scene.object_named("Cube").unwrap().id;
+    let cube = scene.object_mut(cube).unwrap();
+    cube.location.z = 1.6;
+    cube.scale = Vec3::splat(0.64);
+    scene.add_object("Floor", ObjectData::mesh(Primitive::Plane { size: 18.0 }.build().unwrap()));
+    let light = scene.object_named("Light").unwrap().id;
+    let light = scene.object_mut(light).unwrap();
+    light.location = Vec3::new(-3.0, -4.0, 5.8);
+    light.data = ObjectData::Light(Light { radius: 1.0, power: 1600.0, ..Light::new(LightKind::Point) });
+    let camera = scene.object_mut(scene.camera.unwrap()).unwrap();
+    camera.location = Vec3::new(0.0, -5.0, 9.0);
+    // The camera in #7 looks at (0.5, 1, 0.3).
+    camera.rotation = Vec3::new(34.685_005, 0.0, -4.763_641);
+    let view = ViewState { camera: scene.camera, ..ViewState::default() };
+    let overlays = Overlays { hide_extras: true, ..Overlays::default() };
+    let preview = render_viewport(&scene, &view, 640, 360, Shading::Material, &overlays);
+    save("preview-shadow-seam", &preview);
+
+    // This short column crosses the seam within the cube's shadow.
+    let pixels = preview.to_rgba8();
+    let red = |x: usize, y: usize| pixels[4 * (640 * y + x)];
+    let dark = red(410, 134);
+    assert!(red(510, 134) > dark + 30);
+    for y in 135..=140 {
+        assert!(red(410, y).abs_diff(dark) <= 5, "preview seam at row {y}: {} vs {dark}", red(410, y));
+    }
+}

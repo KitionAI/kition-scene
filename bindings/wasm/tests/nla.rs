@@ -175,3 +175,33 @@ fn modifiers_reshape_a_channel_and_survive_saving() {
     run(&mut doc, "edit.undo", json!({}));
     assert!((at(&mut doc, 16.0)[0] - 3.0).abs() < 1e-4);
 }
+
+#[test]
+fn stashed_keys_keep_their_channels_when_adding_a_driver() {
+    let mut doc = rising();
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "scale": [2, 3, 4] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["scale"] }));
+    let own = doc.scene().animation.channels.clone();
+    assert_eq!(own.len(), 3);
+    run(&mut doc, "nla.tweak", json!({ "object": "Cube", "track": 0, "strip": 0 }));
+    let mut doc = reopen(&mut doc);
+    let before = doc.inspect().unwrap();
+    let add = doc.execute("driver.add", json!({ "object": "Cube", "property": "scale", "index": 1, "expression": "2" }));
+    if add.is_ok() {
+        let exit = doc.execute("nla.tweakExit", json!({ "object": "Cube" }));
+        panic!("a driver took a stashed scale channel, leaving tweak mode returned {exit:?}");
+    }
+    assert!(add.unwrap_err().contains("keyframes"));
+    assert_eq!(doc.inspect().unwrap(), before, "a refused driver leaves the strip alone");
+    run(&mut doc, "driver.add", json!({ "object": "Cube", "property": "rotation", "index": 1, "expression": "0.25" }));
+    run(&mut doc, "nla.tweakExit", json!({ "object": "Cube" }));
+    run(&mut doc, "edit.undo", json!({}));
+    run(&mut doc, "edit.redo", json!({}));
+    let mut doc = reopen(&mut doc);
+    assert_eq!(doc.scene().animation.channels.len(), 4);
+    for channel in own {
+        assert!(doc.scene().animation.channels.contains(&channel));
+    }
+    assert!((at(&mut doc, 6.0)[2] - 1.0).abs() < 1e-4);
+    assert_eq!(object(&doc.inspect().unwrap(), "Cube")["scale"], json!([2.0, 3.0, 4.0]));
+}

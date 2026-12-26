@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-driver-stashed-keys
+feature: scene.animation.timeline
+intent: >-
+  Adding a driver cannot take a property whose keys are put aside while
+  tweaking an NLA strip. Other properties still take drivers, and leaving
+  tweak mode restores the object's keys without duplicating a channel.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/nla.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: nla, filter: stashed_keys_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

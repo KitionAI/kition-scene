@@ -834,7 +834,7 @@ features:
     paths: [bindings/wasm/src/commands_sculpt.rs, bindings/wasm/src/commands_sculpt_topology.rs, bindings/wasm/src/commands_constraints.rs, bindings/wasm/src/commands_multires.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-paint-named-mesh-group, regressions/issue-dyntopo-multires-levels]
+    cases: [regressions/issue-paint-named-mesh-group, regressions/issue-dyntopo-multires-levels, regressions/issue-mirror-centre-weights]
     since: "2026-11-17"
   - id: scene.particles.hair
     title: "Particle systems and grooming"

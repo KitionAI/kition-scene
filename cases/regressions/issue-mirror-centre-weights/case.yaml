@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-mirror-centre-weights
+feature: scene.sculpt.paint
+intent: >-
+  Two triangles meeting at the mirror plane can own separate vertices at
+  the same position. A weight dab on one centre vertex must leave the other
+  alone, both by position and by topology, including in a mirrored group.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/mirror_centre_weights.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: mirror_centre_weights }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

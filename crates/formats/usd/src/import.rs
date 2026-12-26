@@ -474,7 +474,7 @@ fn read_data(stage: &mut Stage<'_>, prim: &Prim, path: &str, imported: &mut Impo
                 stage.bindings.push((object, skeleton));
             }
             let material = material_binding(prim, path).and_then(|target| read_material(stage, &target, imported));
-            (ObjectData::Mesh(mesh), material)
+            (ObjectData::mesh(mesh), material)
         }
         "Camera" => (ObjectData::Camera(read_camera(prim, meters)), None),
         "Skeleton" => (ObjectData::Armature(crate::skel::read_skeleton(prim)?), None),

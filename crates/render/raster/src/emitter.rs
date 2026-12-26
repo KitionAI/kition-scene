@@ -43,6 +43,106 @@ impl Emitter {
         }
     }
 
+    /// Project the visible solid angle of a rectangle onto the receiving
+    /// hemisphere. Return a multiplier for the centre's incident power, which
+    /// already contains the lamp cosine and the inverse squared distance.
+    pub(super) fn diffuse(self, normal: Vec3, light: Vec3, distance_squared: f32) -> f32 {
+        let centre = normal.dot(light);
+        let Self::Rectangle { u, v } = self else { return centre.max(0.) };
+        let r = distance_squared.sqrt();
+        let height = centre * r;
+        let span = normal.dot(u).abs() + normal.dot(v).abs();
+        if height + span <= 0. {
+            return 0.;
+        }
+        let projected = light.dot(u.cross(v)).abs();
+        let axis = light * r;
+        // A vanishing solid angle makes the edge sum ill-conditioned. Two
+        // Gauss points per axis also suffice for small, fully visible lamps.
+        if projected < 1e-5 * distance_squared || (height >= span && u.length_squared() + v.length_squared() < 0.012 * distance_squared) {
+            let a = (u + v) / 3_f32.sqrt();
+            let b = (u - v) / 3_f32.sqrt();
+            let mut sum = 0.;
+            for d in [axis + a, axis - a, axis + b, axis - b] {
+                let ratio = distance_squared / d.length_squared().max(1e-6);
+                sum += normal.dot(d).max(0.) * ratio * ratio;
+            }
+            return sum / (4. * r);
+        }
+        // Each directed edge contributes half its spherical arc angle
+        // about its pole. Clipping adds the arc along the horizon, too.
+        let mut total = 0.;
+        let mut first = None;
+        let mut last = None;
+        let edge = |p: Vec3, q: Vec3| {
+            let pole = p.cross(q);
+            let length = pole.length();
+            if length > 0. { normal.dot(pole) * (length.atan2(p.dot(q)) / length) } else { 0. }
+        };
+        let mut add = |p: Vec3| {
+            if let Some(prev) = last {
+                total += edge(prev, p);
+            } else {
+                first = Some(p);
+            }
+            last = Some(p);
+        };
+        let mut previous = axis - u + v;
+        let mut side = normal.dot(previous);
+        for corner in [axis - u - v, axis + u - v, axis + u + v, axis - u + v] {
+            let next = normal.dot(corner);
+            if (side > 0.) != (next > 0.) {
+                add(previous.lerp(corner, side / (side - next)));
+            }
+            if next > 0. {
+                add(corner);
+            }
+            previous = corner;
+            side = next;
+        }
+        if let (Some(a), Some(b)) = (last, first) {
+            total += edge(a, b);
+        }
+        let value = total.abs() * distance_squared / (8. * projected);
+        if value.is_finite() { value } else { 0. }
+    }
+
+    /// Isotropic dielectric reflection, expressed relative to a unit Lambertian.
+    /// Integrate the lamp approximately by adding its projected spread to the
+    /// squared GGX slope parameter. Keep both axes for long thin panels.
+    pub(super) fn dielectric(self, normal: Vec3, eye: Vec3, light: Vec3, distance_squared: f32, roughness: f32) -> f32 {
+        let view = normal.dot(eye).clamp(0., 1.);
+        let incoming = normal.dot(light).clamp(0., 1.);
+        let sum = light + eye;
+        let half = sum.normalize_or_zero();
+        let cosine = normal.dot(half).clamp(0., 1.);
+        let alpha2 = roughness.clamp(0.03, 1.).powi(4);
+        let projected = distance_squared * sum.length_squared();
+        let (width, across) = match self {
+            Self::Centre => (alpha2, alpha2),
+            Self::Sphere { radius } => {
+                let spread = alpha2 + (radius * radius / projected.max(1e-12)).min(1.) * 0.5;
+                (spread, spread)
+            }
+            Self::Rectangle { u, v } => {
+                let a = project_axis(u, half, 2., projected);
+                let b = project_axis(v, half, 2., projected);
+                let det = alpha2 * (alpha2 + a.length_squared() + b.length_squared()) + a.cross(b).length_squared();
+                let perpendicular = half.cross(normal).normalize_or_zero();
+                let minor = alpha2 + perpendicular.dot(a).powi(2) + perpendicular.dot(b).powi(2);
+                (det.sqrt(), det / minor)
+            }
+        };
+        let cos2 = cosine * cosine;
+        let slope = cos2 + (1. - cos2) / across;
+        // Height-correlated Smith visibility. The incident power already
+        // contains 1 / pi, which cancels the distribution's normalization.
+        let smith = |c: f32| (alpha2 + (1. - alpha2) * c * c).sqrt();
+        let visibility = 0.5 / (incoming * smith(view) + view * smith(incoming)).max(1e-6);
+        let result = visibility / (width * slope * slope);
+        if result.is_finite() { result } else { 0. }
+    }
+
     pub(super) fn gloss(self, normal: Vec3, directions: Vec3, distance_squared: f32, power: f32, axes: Option<(Vec3, f32)>) -> f32 {
         let half = directions.normalize_or_zero();
         let alignment = normal.dot(half).max(0.0);

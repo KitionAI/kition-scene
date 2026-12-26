@@ -4,12 +4,15 @@
 use std::f32::consts::PI;
 
 use glam::{Vec2, Vec3};
+use kition_scene_shader::grazing_reflectance;
 
 use crate::sampling::{cosine_hemisphere, cosine_pdf};
 
 /// A surface point's material.
 #[derive(Debug, Clone, Copy)]
 pub struct Surface {
+    pub sheen: kition_scene_shader::Sheen,
+    pub reflectance: Vec3,
     pub base: Vec3,
     pub metallic: f32,
     pub roughness: f32,
@@ -26,9 +29,10 @@ pub struct Sample {
     pub pdf: f32,
 }
 
-fn schlick(f0: Vec3, cos: f32) -> Vec3 {
+/// Schlick's approximation between the reflectance head on (`f0`) and at a grazing angle.
+fn schlick(f0: Vec3, grazing: f32, cos: f32) -> Vec3 {
     let m = (1.0 - cos.clamp(0.0, 1.0)).powi(5);
-    f0 + (Vec3::ONE - f0) * m
+    f0 + (Vec3::splat(grazing) - f0).max(Vec3::ZERO) * m
 }
 
 fn luminance(c: Vec3) -> f32 {
@@ -66,12 +70,22 @@ impl Surface {
     }
 
     fn f0(&self) -> Vec3 {
-        Vec3::splat(0.04).lerp(self.base, self.metallic.clamp(0.0, 1.0))
+        self.reflectance.lerp(self.base, self.metallic.clamp(0.0, 1.0))
+    }
+
+    fn fresnel(&self, cos: f32) -> Vec3 {
+        schlick(self.f0(), grazing_reflectance(self.reflectance, self.metallic), cos)
+    }
+
+    /// The mean of [`Self::fresnel`] over the hemisphere, weighted by the cosine.
+    fn fresnel_average(&self) -> Vec3 {
+        let f0 = self.f0();
+        f0 + (Vec3::splat(grazing_reflectance(self.reflectance, self.metallic)) - f0).max(Vec3::ZERO) / 21.0
     }
 
     /// The share of samples spent on the specular lobe.
     fn specular_chance(&self, cos_out: f32) -> f32 {
-        let spec = luminance(schlick(self.f0(), cos_out));
+        let spec = luminance(self.fresnel(cos_out));
         let diffuse = luminance(self.base) * (1.0 - self.metallic.clamp(0.0, 1.0));
         (spec / (spec + diffuse).max(1e-6)).clamp(0.1, 0.9)
     }
@@ -99,12 +113,11 @@ impl Surface {
             return Vec3::ZERO;
         }
         let half = (outgoing + incoming).normalize_or_zero();
-        let f0 = self.f0();
-        let fresnel = schlick(f0, outgoing.dot(half));
+        let fresnel = self.fresnel(outgoing.dot(half));
         let single = fresnel * (self.distribution(half) * self.masking(outgoing) * self.masking(incoming) / (4.0 * cos_o * cos_i));
         let (e_o, e_i, e_avg) =
             (directional_albedo(cos_o, self.roughness), directional_albedo(cos_i, self.roughness), average_albedo(self.roughness));
-        let f_avg = f0 + (Vec3::ONE - f0) / 21.0;
+        let f_avg = self.fresnel_average();
         let multiple = if e_avg < 0.999 {
             let lobe = (1.0 - e_o) * (1.0 - e_i) / (PI * (1.0 - e_avg));
             f_avg * f_avg * e_avg / (Vec3::ONE - f_avg * (1.0 - e_avg)) * lobe
@@ -113,7 +126,8 @@ impl Surface {
         };
         let coat = dielectric_albedo(cos_o, self.roughness);
         let diffuse = self.base * (1.0 - self.metallic.clamp(0.0, 1.0)) * (1.0 - coat) / PI;
-        (single + multiple + diffuse) * cos_i
+        let through = Vec3::ONE - self.sheen.albedo(cos_o);
+        (through * (single + multiple + diffuse) + self.sheen.response(cos_o, cos_i, half.z) / PI) * cos_i
     }
 
     /// The diffuse base's part of [`Surface::eval`].
@@ -122,19 +136,23 @@ impl Surface {
         if cos_o <= 0.0 || cos_i <= 0.0 {
             return Vec3::ZERO;
         }
-        self.base * (1.0 - self.metallic.clamp(0.0, 1.0)) * (1.0 - dielectric_albedo(cos_o, self.roughness)) / PI * cos_i
+        self.diffuse_color(cos_o) / PI * cos_i
     }
 
     /// The diffuse base's colour seen at `cos_out`: what the specular layer over it lets
     /// through.
     pub fn diffuse_color(&self, cos_out: f32) -> Vec3 {
-        self.base * (1.0 - self.metallic.clamp(0.0, 1.0)) * (1.0 - dielectric_albedo(cos_out.max(0.0), self.roughness))
+        (Vec3::ONE - self.sheen.albedo(cos_out))
+            * self.base
+            * (1.0 - self.metallic.clamp(0.0, 1.0))
+            * (1.0 - dielectric_albedo(cos_out.max(0.0), self.roughness))
     }
 
     /// How much the specular layer reflects seen at `cos_out` (its colour, for the glossy
     /// passes).
     pub fn glossy_color(&self, cos_out: f32) -> Vec3 {
-        schlick(self.f0(), cos_out) * directional_albedo(cos_out.max(0.02), self.roughness)
+        let fibre = self.sheen.albedo(cos_out);
+        fibre + (Vec3::ONE - fibre) * self.fresnel(cos_out) * directional_albedo(cos_out.max(0.02), self.roughness)
     }
 
     /// The density [`Surface::sample`] draws `incoming` with.
@@ -199,7 +217,7 @@ fn average_albedo(roughness: f32) -> f32 {
 fn dielectric_albedo(cos_out: f32, roughness: f32) -> f32 {
     static TABLE_DATA: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
     let table = TABLE_DATA.get_or_init(|| {
-        tabulate(|outgoing, half, incoming, alpha| schlick(Vec3::splat(0.04), outgoing.dot(half)).x * Surface::smith_g1(alpha, incoming.z))
+        tabulate(|outgoing, half, incoming, alpha| schlick(Vec3::splat(0.04), 1.0, outgoing.dot(half)).x * Surface::smith_g1(alpha, incoming.z))
     });
     lookup(table, cos_out, roughness)
 }
@@ -276,7 +294,8 @@ mod tests {
     fn a_white_surface_never_reflects_more_than_it_gets() {
         for roughness in [0.05, 0.3, 0.5, 1.0] {
             for metallic in [0.0, 1.0] {
-                let surface = Surface { base: Vec3::ONE, metallic, roughness, aspect: 1.0 };
+                let surface =
+                    Surface { sheen: Default::default(), reflectance: Vec3::splat(0.04), base: Vec3::ONE, metallic, roughness, aspect: 1.0 };
                 for cos in [0.2f32, 0.6, 1.0] {
                     let outgoing = Vec3::new((1.0 - cos * cos).sqrt(), 0.0, cos);
                     let a = albedo(&surface, outgoing, 40_000);
@@ -290,7 +309,8 @@ mod tests {
     #[test]
     fn sampling_density_matches_eval() {
         // E[eval / pdf] over the sampler equals the sampler's own weight average.
-        let surface = Surface { base: Vec3::splat(0.5), metallic: 0.3, roughness: 0.4, aspect: 1.0 };
+        let surface =
+            Surface { sheen: Default::default(), reflectance: Vec3::splat(0.04), base: Vec3::splat(0.5), metallic: 0.3, roughness: 0.4, aspect: 1.0 };
         let outgoing = Vec3::new(0.3, 0.1, 0.95).normalize();
         let mut rng = Rng::for_sample(3, 2, 1);
         for _ in 0..1000 {
@@ -305,7 +325,14 @@ mod tests {
     fn brushed_sampling_agrees_with_hemisphere_quadrature() {
         // Integrate density and second moments independently of the sampler.
         // Count rejected lower-hemisphere reflections as zero in both integrals.
-        let metal = Surface { base: Vec3::splat(0.75), metallic: 1.0, roughness: 0.52, aspect: 0.48 };
+        let metal = Surface {
+            sheen: Default::default(),
+            reflectance: Vec3::splat(0.04),
+            base: Vec3::splat(0.75),
+            metallic: 1.0,
+            roughness: 0.52,
+            aspect: 0.48,
+        };
         let moment = |v: Vec3| Vec3::new(1.0, v.x * v.x, v.y * v.y);
         for outgoing in [Vec3::Z, Vec3::new(0.65, -0.62, 0.44).normalize()] {
             let mut integral = Vec3::ZERO;

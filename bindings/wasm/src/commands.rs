@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use glam::{Mat3, Mat4, Vec3};
+use glam::{Mat3, Mat4, Vec2, Vec3};
 use kition_kit::KitCommand;
 use kition_scene_model::scene::{euler_matrix, matrix_euler};
 use kition_scene_model::{Camera, Id, Light, LightKind, Modifier, ModifierKind, Object, ObjectData, Primitive, Scene, ops};
@@ -81,12 +81,35 @@ fn with_placement(mut fields: Vec<(&'static str, Value)>) -> Value {
     s::of(fields)
 }
 
+/// Keep the units in the source the SDK reads too. A filter's scale is a ratio
+/// even when the distances used to describe it are expressed in pixels.
+fn render_settings_schema() -> Value {
+    static SETTINGS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    SETTINGS
+        .get_or_init(|| {
+            let mut params: Value = serde_json::from_str(include_str!("param_types.json")).unwrap_or_default();
+            let mut settings = params.get_mut("render.set").map(Value::take).unwrap_or_default();
+            for (key, names) in
+                [("view", kition_scene_model::color::ViewTransform::NAMES.as_slice()), ("look", kition_scene_model::color::Look::NAMES.as_slice())]
+            {
+                if let Some(field) = settings.get_mut(key).and_then(Value::as_object_mut) {
+                    field.insert("enum".to_owned(), json!(names));
+                }
+            }
+            settings
+        })
+        .clone()
+}
+
 /// A material's members, as material.set changes them and material.new takes them.
 fn material_fields() -> Vec<(&'static str, Value)> {
     vec![
+        ("procedural", s::choice("Surface in fast camera renders when landscape is on", &kition_scene_model::scene::Procedural::NAMES)),
         ("baseColor", s::color("Base colour")),
         ("metallic", s::quantity("0 to 1", "ratio")),
         ("roughness", s::quantity("0 to 1", "ratio")),
+        ("sheenColor", s::color("Linear fibre colour including its weight (black disables sheen)")),
+        ("sheenRoughness", s::quantity("Fibre roughness from 0 to 1", "ratio")),
         ("emission", s::color("Emission colour")),
         ("emissionStrength", s::number("Emission strength")),
         ("normalStrength", s::number("How strongly the normal map bends the surface (1)")),
@@ -96,10 +119,12 @@ fn material_fields() -> Vec<(&'static str, Value)> {
         ("alphaCutoff", s::number("clip: the alpha below which the surface is not there (0.5)")),
         ("baseColorTexture", texture_slot("The base colour image")),
         ("metallicRoughnessTexture", texture_slot("The metallic (blue) and roughness (green) image")),
+        ("specularTexture", texture_slot("Linear RGB dielectric specular levels (0.5 keeps the IOR reflection)")),
+        ("emissionTexture", texture_slot("Colour image multiplying the emitted light in linear RGB")),
         ("normalTexture", texture_slot("The normal map")),
         (
             "shader",
-            json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A shader group (id or name) giving the surface and volume in path-traced renders, or null to let go of it" }),
+            json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A shader group (id or name) giving the surface in camera renders and the volume in path-traced ones, or null to let go of it" }),
         ),
     ]
 }
@@ -129,8 +154,15 @@ fn modifier_settings() -> Vec<(&'static str, Value)> {
         ("offset", s::number("solidify: -1 grows inwards, 1 outwards; wireframe: -1 to 1; shrinkwrap: metres kept from the surface")),
         ("rim", s::boolean("solidify: close the open edges")),
         ("distance", s::quantity("weld: the distance that joins vertices", "m")),
-        ("factor", s::number("smooth: how far each vertex moves towards its neighbours")),
-        ("iterations", s::integer("smooth: repeats")),
+        (
+            "factor",
+            s::number(
+                "smooth: step towards neighbours, 0 to 1 with preserveVolume. Inertia: follow-through, 0 to 1. Relax: tangential correction per pass, 0 to 1",
+            ),
+        ),
+        ("frequency", s::quantity("inertia: natural frequency, 0.1 to 120 (3). Higher follows faster", "hz")),
+        ("damping", s::number("inertia: damping ratio, 0.2 to 1 (0.8). At 1 there is no spring overshoot")),
+        ("iterations", s::integer("smooth or relax: repeats, 0 to 100")),
         ("width", s::quantity("bevel: the bevel's width in metres", "m")),
         ("segments", s::integer("bevel: segments across each bevel (1 is a flat chamfer)")),
         (
@@ -164,11 +196,14 @@ fn modifier_settings() -> Vec<(&'static str, Value)> {
                 &["twist", "bend", "taper", "stretch", "collapse", "unsubdivide", "planar"],
             ),
         ),
-        ("preserveVolume", s::boolean("armature: blend the bones as dual quaternions, so joints keep their volume (false)")),
+        (
+            "preserveVolume",
+            s::boolean("armature: blend bones as dual quaternions. Smooth: restore rest detail after deformation on matching topology (false)"),
+        ),
         ("vertexGroups", s::boolean("armature: vertices follow the bones of their groups (true)")),
         ("envelopes", s::boolean("armature: vertices in no bone's group follow the bones whose envelopes reach them (false)")),
-        ("vertexGroup", s::string("armature: a group whose weights say how much of the deformation each vertex takes; null for all")),
-        ("invertVertexGroup", s::boolean("armature: use one minus that group's weights")),
+        ("vertexGroup", s::string("armature, inertia, relax or smooth: blend the result by this group’s weights, null for all vertices")),
+        ("invertVertexGroup", s::boolean("armature, inertia, relax or smooth: use one minus that group's weights")),
         ("multiModifier", s::boolean("armature: deform what the Armature modifier above got and mix over its result by the group")),
         ("group", s::integer("geometryNodes: the node group's id (node.newGroup makes one)")),
         ("inputs", json!({ "type": "object", "additionalProperties": true, "description": "geometryNodes: the group's inputs by name" })),
@@ -362,6 +397,17 @@ static SPECS: &[Spec] = &[
             ),
         ])
     }),
+    spec("object.shadow", "Cast Shadows", &["Object"], None, true, Needs::Selection, || {
+        s::of(vec![
+            ("objects", s::objects("The objects; the selection when left out")),
+            (
+                "castsShadow",
+                s::required(s::boolean(
+                    "Whether the objects keep light from what is behind them. Without, they are still drawn, lit and in the shadow of others",
+                )),
+            ),
+        ])
+    }),
     spec("object.reveal", "Show Hidden", &["Object", "Show/Hide"], Some("Alt+H"), true, Needs::ObjectMode, || {
         s::of(vec![("objects", s::objects("The hidden objects to show; every hidden object when left out"))])
     }),
@@ -464,6 +510,10 @@ static SPECS: &[Spec] = &[
                 s::required(
                     json!({ "type": "array", "items": { "type": "json" }, "description": "Faces as lists of vertex indices, counter-clockwise seen from outside" }),
                 ),
+            ),
+            (
+                "faceUvs",
+                json!({ "type": "array", "items": { "type": "json" }, "description": "Texture coordinates: for each face, in order, a list of one [u, v] for each of its corners. Left out, faces that stay as they were keep theirs and new faces have none" }),
             ),
             ("smooth", s::boolean("Smooth shading")),
         ])
@@ -584,38 +634,11 @@ static SPECS: &[Spec] = &[
             ("rotation", s::quantity("Degrees the world image is turned about the up axis", "deg")),
             (
                 "volume",
-                json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A shader group (id or name) whose Volume fills the world in path-traced renders, or null for none" }),
+                json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A shader group (id or name) whose Volume fills the world in path-traced renders and sets how thick the air of a landscape is in fast ones, or null for none" }),
             ),
         ])
     }),
-    spec("render.set", "Render Settings", &["Render"], None, true, Needs::Always, || {
-        s::of(vec![
-            ("width", s::integer_quantity("Pixels", "px")),
-            ("height", s::integer_quantity("Pixels", "px")),
-            ("motionBlur", s::boolean("Blur what moves while the shutter is open, in path-traced renders")),
-            ("shutter", s::quantity("How long the shutter is open, in frames (0.5)", "frame")),
-            ("shutterPosition", s::choice("Where the shutter opens around the frame (center)", &["center", "start", "end"])),
-            (
-                "view",
-                s::choice(
-                    "Colour management's view transform (standard): standard clips at white, agx and khronosPbrNeutral roll highlights off",
-                    &kition_scene_model::color::ViewTransform::NAMES,
-                ),
-            ),
-            ("look", s::choice("A grade after the view transform (none)", &kition_scene_model::color::Look::NAMES)),
-            ("ao", s::boolean("Ambient occlusion in fast renders: creases and covered places get less of the world's light (on)")),
-            (
-                "aoDistance",
-                json!({ "oneOf": [{ "type": "number" }, { "type": "null" }], "description": "How far around a point surfaces occlude it, in metres (up to 1000); null works it out from the scene's size (6 % of its diagonal, 0.05 to 2 m)" }),
-            ),
-            ("aoStrength", s::number("How much of the occlusion shows, 0 to 4 (1)")),
-            ("exposure", s::number("Stops of exposure before the view transform, -32 to 32 (0)")),
-            ("freestyle", s::boolean("Freestyle: draw lines over path-traced renders at silhouettes, borders and creases (off)")),
-            ("lineThickness", s::quantity("Freestyle lines' width in pixels at the render size, 0 to 64 (1)", "px")),
-            ("lineColor", s::color("Freestyle lines' colour (black)")),
-            ("creaseAngle", s::quantity("Folds with a dihedral angle below this many degrees are creases and get a line, 0 to 180 (134.43)", "deg")),
-        ])
-    }),
+    spec("render.set", "Render Settings", &["Render"], None, true, Needs::Always, render_settings_schema),
     spec("render.image", "Render Image", &["Render"], Some("F12"), false, Needs::Camera, || {
         s::of(vec![
             ("samples", s::integer("Samples per pixel side, 1 to 4 (2)")),
@@ -661,7 +684,7 @@ static SPECS: &[Spec] = &[
             ),
             ("start", s::integer_quantity("Formats: mp4. First frame, inclusive (timeline start)", "frame")),
             ("end", s::integer_quantity("Formats: mp4. Last frame, inclusive (timeline end)", "frame")),
-            ("workers", s::integer("Formats: mp4. Render workers, 1 to 8 natively or 1 in the editor (1)")),
+            ("workers", s::integer("Formats: mp4. Render workers, 1 to 8 natively (one a processor core) or 1 in the editor (1)")),
             ("quality", s::integer("Formats: mp4. Quantizer from 0 to 51, lower is finer (18)")),
             ("audio", crate::movie::audio_schema()),
             (
@@ -681,6 +704,12 @@ static SPECS: &[Spec] = &[
     }),
     spec("file.import", "Import", &["File"], None, true, Needs::ObjectMode, || {
         s::of(vec![
+            (
+                "action",
+                s::string(
+                    "Also keep this single-slot .blend bone action on a muted track (local position, quaternion or Euler rotation and scale, without constraints)",
+                ),
+            ),
             ("path", s::string("A .glb, .gltf, .obj, .stl, .fbx, .usd, .usda, .usdc, .usdz, or .blend file, relative to this scene's folder")),
             ("base64", s::string("The file's bytes, instead of a path")),
             ("format", s::choice("The format of base64 bytes", &["glb", "gltf", "obj", "stl", "fbx", "usd", "usda", "usdc", "usdz", "blend"])),
@@ -789,6 +818,31 @@ fn spec_of(id: &str) -> Option<&'static Spec> {
 
 fn has_selection(doc: &SceneDocument) -> bool {
     !doc.session.editor.selected.is_empty()
+}
+
+/// `faceUvs` of mesh.setGeometry: for each of `faces`, one finite [u, v] for each of its corners.
+fn face_uvs(params: &Value, faces: &[Vec<u32>]) -> Result<Option<Vec<Vec<Vec2>>>, String> {
+    let Some(value) = params.get("faceUvs").filter(|value| !value.is_null()) else { return Ok(None) };
+    let listed = value.as_array().ok_or_else(|| bad("`faceUvs` is a list with, for each face, a list of one [u, v] for each of its corners"))?;
+    if listed.len() != faces.len() {
+        return Err(bad(format!("`faceUvs` has {} faces and `faces` has {}: give one list of [u, v] for each face", listed.len(), faces.len())));
+    }
+    let mut uvs = Vec::with_capacity(faces.len());
+    for (index, (corners, face)) in listed.iter().zip(faces).enumerate() {
+        let corners = corners.as_array().ok_or_else(|| bad(format!("`faceUvs` of face {index} is not a list of [u, v]")))?;
+        if corners.len() != face.len() {
+            return Err(bad(format!("`faceUvs` of face {index} has {} [u, v] and the face has {} corners", corners.len(), face.len())));
+        }
+        let read = corners.iter().enumerate().map(|(corner, pair)| match pair.as_array().map(Vec::as_slice) {
+            Some([u, v]) => match (u.as_f64(), v.as_f64()) {
+                (Some(u), Some(v)) if u.abs() <= 1e6 && v.abs() <= 1e6 => Ok(Vec2::new(u as f32, v as f32)),
+                _ => Err(bad(format!("`faceUvs` of face {index}, corner {corner}, must be two finite numbers"))),
+            },
+            _ => Err(bad(format!("`faceUvs` of face {index}, corner {corner}, is not [u, v]"))),
+        });
+        uvs.push(read.collect::<Result<Vec<_>, _>>()?);
+    }
+    Ok(Some(uvs))
 }
 
 fn active_mesh(doc: &SceneDocument) -> Option<Id> {
@@ -1815,12 +1869,15 @@ fn factor3(params: &Value) -> Result<Vec3, String> {
     }
 }
 
-/// Adds `warning` to a modifier command's answer when one of the object's Boolean modifiers
-/// cannot be made (it then leaves the mesh as it is; `scene_check` reports `scene.booleanError`).
-fn boolean_warning(doc: &SceneDocument, id: Id, answer: &mut Value) {
+/// Surface the same skipped operations as the scene diagnostics.
+fn modifier_warning(doc: &SceneDocument, id: Id, answer: &mut Value) {
     let Ok(object) = doc.scene.object(id) else { return };
     if let Some(error) = kition_scene_model::modifiers::boolean_error(object, &doc.scene) {
         answer["warning"] = json!(format!("{}'s boolean cannot be made, so it leaves the mesh as it is: {error}", object.name));
+    } else if let Some(error) = kition_scene_model::modifiers::inertia_error(object, &doc.scene) {
+        answer["warning"] = json!(format!("{} skips shape inertia in {error}", object.name));
+    } else if let Some(error) = kition_scene_model::modifiers::smooth_error(object, &doc.scene) {
+        answer["warning"] = json!(format!("{} skips smoothing in {error}", object.name));
     }
 }
 
@@ -1853,7 +1910,9 @@ const MODIFIER_KINDS: &[&str] = &[
     "solidify",
     "triangulate",
     "weld",
+    "inertia",
     "smooth",
+    "relax",
     "bevel",
     "boolean",
     "armature",
@@ -1891,8 +1950,14 @@ fn configure(scene: &Scene, target: Id, kind: &ModifierKind, params: &Value) -> 
         if matches!(kind, ModifierKind::Displace { .. }) {
             known.push("image".into());
         }
+        if matches!(kind, ModifierKind::Armature { .. } | ModifierKind::Smooth { .. }) {
+            known.push("preserveVolume".into());
+        }
+        if matches!(kind, ModifierKind::Armature { .. } | ModifierKind::Smooth { .. } | ModifierKind::Inertia { .. } | ModifierKind::Relax { .. }) {
+            known.extend(["vertexGroup", "invertVertexGroup"].map(String::from));
+        }
         if matches!(kind, ModifierKind::Armature { .. }) {
-            known.extend(["preserveVolume", "vertexGroups", "envelopes", "vertexGroup", "invertVertexGroup", "multiModifier"].map(String::from));
+            known.extend(["vertexGroups", "envelopes", "multiModifier"].map(String::from));
         }
         for (key, setting) in given {
             if key == "kind" || key == "object" || key == "operand" {
@@ -2018,6 +2083,8 @@ fn texture_slots(scene: &Scene, params: &Value) -> Result<Vec<(kition_scene_mode
     for (key, slot) in [
         ("baseColorTexture", TextureSlot::BaseColor),
         ("metallicRoughnessTexture", TextureSlot::MetallicRoughness),
+        ("specularTexture", TextureSlot::Specular),
+        ("emissionTexture", TextureSlot::Emission),
         ("normalTexture", TextureSlot::Normal),
     ] {
         match params.get(key) {
@@ -2042,11 +2109,16 @@ fn set_material(scene: &mut Scene, id: Id, params: &Value) -> Result<(), String>
     let base = params::color(params, "baseColor")?;
     let metallic = params::number(params, "metallic")?;
     let roughness = params::number(params, "roughness")?;
+    let sheen = params::color(params, "sheenColor")?;
+    let sheen_roughness = params::number(params, "sheenRoughness")?;
     let emission = params::radiance(params, "emission")?;
     let strength = params::number(params, "emissionStrength")?;
     let normal_strength = params::number(params, "normalStrength")?;
     let transmission = params::number(params, "transmission")?;
     let ior = params::number(params, "ior")?;
+    let procedural = params::string(params, "procedural")?
+        .map(|value| serde_json::from_value::<kition_scene_model::scene::Procedural>(json!(value)).map_err(|_| bad("unknown procedural surface")))
+        .transpose()?;
     let alpha_mode = match params::string(params, "alphaMode")? {
         None => None,
         Some("opaque") => Some(kition_scene_model::AlphaMode::Opaque),
@@ -2061,6 +2133,9 @@ fn set_material(scene: &mut Scene, id: Id, params: &Value) -> Result<(), String>
     };
     let taken = name.as_ref().is_some_and(|name| scene.materials.iter().any(|material| &material.name == name && material.id != id));
     let material = scene.material_mut(id).map_err(|error| error.to_string())?;
+    if let Some(effect) = procedural {
+        material.procedural = effect;
+    }
     if let Some(normal_strength) = normal_strength {
         material.normal_strength = normal_strength.clamp(-10.0, 10.0);
     }
@@ -2090,6 +2165,12 @@ fn set_material(scene: &mut Scene, id: Id, params: &Value) -> Result<(), String>
     }
     if let Some(roughness) = roughness {
         material.roughness = roughness.clamp(0.0, 1.0);
+    }
+    if let Some([r, g, b, _]) = sheen {
+        material.sheen_color = Vec3::new(r, g, b);
+    }
+    if let Some(roughness) = sheen_roughness {
+        material.sheen_roughness = roughness.clamp(0., 1.);
     }
     if let Some([r, g, b, _]) = emission {
         material.emission = Vec3::new(r, g, b);
@@ -2260,7 +2341,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 doc.session.vertices = made;
                 return Ok(json!({ "object": id, "vertices": count }));
             }
-            add_object(doc, shape.display_name(), ObjectData::Mesh(mesh), params)
+            add_object(doc, shape.display_name(), ObjectData::mesh(mesh), params)
         }
         "object.addBackdrop" => {
             let number = |key: &str, default: f32| -> Result<f32, String> { Ok(params::number(params, key)?.unwrap_or(default)) };
@@ -2273,7 +2354,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 segments,
             )
             .map_err(|error| error.to_string())?;
-            add_object(doc, "Backdrop", ObjectData::Mesh(mesh), params)
+            add_object(doc, "Backdrop", ObjectData::mesh(mesh), params)
         }
         "object.addLight" => {
             let kind = match params::string(params, "lightKind")?.unwrap_or("point") {
@@ -2456,6 +2537,14 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 doc.scene.object_mut(*id).map_err(|error| error.to_string())?.line_art = usage;
             }
             Ok(json!({ "objects": ids, "usage": usage.name() }))
+        }
+        "object.shadow" => {
+            let ids = chosen(doc, params)?;
+            let casts = params::boolean(params, "castsShadow")?.ok_or_else(|| bad("`castsShadow` is required"))?;
+            for id in &ids {
+                doc.scene.object_mut(*id).map_err(|error| error.to_string())?.casts_shadow = casts;
+            }
+            Ok(json!({ "objects": ids, "castsShadow": casts }))
         }
         "object.hide" => {
             let ids = chosen(doc, params)?;
@@ -2761,9 +2850,11 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 mesh.faces
                     .push(params::indices(&json!({ "f": face }), "f")?.ok_or_else(|| bad(format!("face {index} is not a list of vertex indices")))?);
             }
+            let uvs = face_uvs(params, &mesh.faces)?;
             mesh.validate().map_err(|error| bad(error.to_string().replace("invalid-file: ", "")))?;
             let object = doc.scene.object_mut(id).map_err(|error| error.to_string())?;
             let current = object.mesh_mut().ok_or_else(|| bad("that object is not a mesh"))?;
+            let had_uvs = current.has_uvs();
             mesh.smooth = params::boolean(params, "smooth")?.unwrap_or(current.smooth);
             mesh.smooth_angle = current.smooth_angle.filter(|_| mesh.smooth);
             if mesh.faces == current.faces && mesh.positions.len() == current.positions.len() {
@@ -2776,11 +2867,19 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             } else {
                 *current = mesh;
             }
+            if let Some(uvs) = uvs {
+                current.uvs = uvs;
+            }
+            let lost_uvs = had_uvs && !current.has_uvs();
             // The edit selection indexes the edited mesh's old vertices.
             if doc.session.mode == Mode::Edit(id) {
                 doc.session.vertices.clear();
             }
-            Ok(json!({ "object": id, "vertices": positions.len(), "faces": faces.len() }))
+            let mut answer = json!({ "object": id, "vertices": positions.len(), "faces": faces.len() });
+            if lost_uvs && let Some(answer) = answer.as_object_mut() {
+                answer.insert("warning".into(), json!("The mesh had texture coordinates and its new faces have none, so an image on it shows as one colour: give `faceUvs`, or make them with uv.cubeProject, uv.smartProject or uv.unwrap"));
+            }
+            Ok(answer)
         }
         "modifier.add" => {
             // A named object wins; in edit mode the edited mesh is the default.
@@ -2811,9 +2910,10 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let mut modifier = Modifier::new(kind);
             modifier.name = kition_scene_model::scene::unique_name(&modifier.name, |name| object.modifiers.iter().any(|other| other.name == name));
             let name = modifier.name.clone();
-            object.modifiers.push(modifier);
-            let mut answer = json!({ "object": id, "index": object.modifiers.len() - 1, "name": name });
-            boolean_warning(doc, id, &mut answer);
+            let index = if modifier.is_inertia() { object.modifiers.iter().take_while(|m| m.is_inertia()).count() } else { object.modifiers.len() };
+            object.modifiers.insert(index, modifier);
+            let mut answer = json!({ "object": id, "index": index, "name": name });
+            modifier_warning(doc, id, &mut answer);
             Ok(answer)
         }
         "modifier.set" => {
@@ -2850,7 +2950,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 modifier.name = name;
             }
             let mut answer = json!({ "object": id, "index": index });
-            boolean_warning(doc, id, &mut answer);
+            modifier_warning(doc, id, &mut answer);
             Ok(answer)
         }
         "modifier.remove" => {
@@ -2869,8 +2969,23 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             // A modifier applies to the mesh as the ones above it leave it.
             let mut mesh = object.mesh().cloned().ok_or("unsupported: not a mesh")?;
             let mut stack = kition_scene_model::modifiers::Stack::default();
-            for earlier in object.modifiers.iter().take(index).filter(|modifier| modifier.enabled) {
-                mesh = stack.apply(earlier, mesh, object, &snapshot, 0);
+            // Applying consumes everything up to this modifier. Never discard a skipped
+            // correction or bake only the basis of an animated mesh.
+            for (slot, step) in object.modifiers.iter().enumerate().take(index + 1).filter(|(slot, m)| *slot == index || m.enabled) {
+                if step.is_inertia() {
+                    return Err(format!("not-allowed: keep {} live to evaluate animated shape keys", step.name));
+                }
+                if let Some(reason) = step.smooth_input_error(&mesh, object) {
+                    return Err(format!("not-allowed: {} cannot be applied: {reason}", step.name));
+                }
+                if matches!(step.kind, ModifierKind::Smooth { preserve_volume: true, .. } | ModifierKind::Relax { .. })
+                    && object.mesh().is_some_and(|base| !base.shape_keys.is_empty())
+                {
+                    return Err(format!("not-allowed: keep {} live while the mesh has shape keys", step.name));
+                }
+                if slot < index {
+                    mesh = stack.apply(step, mesh, object, &snapshot, 0);
+                }
             }
             mesh = match &modifier.kind {
                 // A boolean that cannot be made is refused, not applied as no change.
@@ -2899,7 +3014,11 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             }
             let modifier = object.modifiers.remove(index);
             object.modifiers.insert(to, modifier);
-            Ok(json!({ "object": id, "index": to }))
+            let mut answer = json!({ "object": id, "index": to });
+            if object.modifiers.iter().any(|m| m.enabled && m.is_inertia()) {
+                modifier_warning(doc, id, &mut answer);
+            }
+            Ok(answer)
         }
         "material.new" => {
             let name = params::string(params, "name")?.unwrap_or("Material").to_string();
@@ -2942,7 +3061,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
         }
         "material.delete" => {
             let id = material_ref(&doc.scene, params)?;
-            let users: Vec<Id> = doc.scene.objects.iter().filter(|object| object.material == Some(id)).map(|object| object.id).collect();
+            let users: Vec<Id> = doc.scene.objects.iter().filter(|object| object.uses_material(id)).map(|object| object.id).collect();
             if !users.is_empty() && !params::boolean(params, "force")?.unwrap_or(false) {
                 let name = doc.scene.material(id).map_err(|error| error.to_string())?.name.clone();
                 return Err(format!("not-allowed: {name} is used by {} object(s); pass force: true to delete it anyway", users.len()));
@@ -3107,6 +3226,15 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             Ok(json!({ "world": true }))
         }
         "render.set" => {
+            if let Some(on) = params::boolean(params, "landscape")? {
+                doc.scene.render.landscape = on;
+            }
+            if let Some(size) = params::number(params, "filterScale")? {
+                if !(0.0..=4.).contains(&size) {
+                    return Err(bad("filterScale must be between 0 and 4"));
+                }
+                doc.scene.render.filter_scale = size;
+            }
             if let Some(width) = params::integer(params, "width")? {
                 doc.scene.render.width = width;
             }
@@ -3202,11 +3330,14 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 (None, Some(text)) => unbase64(text)?,
                 (None, None) => return Err(bad("give `path` or `base64`")),
             };
-            let ids = crate::commands_model::import_blend(doc, &bytes)?;
+            let ids = crate::commands_model::import_blend(doc, &bytes, params::string(params, "action")?)?;
             select_only(doc, ids.clone());
             Ok(json!({ "objects": ids }))
         }
         "file.import" => {
+            if params.get("action").is_some() {
+                return Err(bad("`action` requires a .blend file"));
+            }
             let path = params::string(params, "path")?;
             let (bytes, format) = match (path, params::string(params, "base64")?) {
                 (Some(path), _) => {
@@ -3357,6 +3488,16 @@ mod tests {
         }
         assert_eq!(base64(b"Man"), "TWFu");
         assert_eq!(base64(b"Ma"), "TWE=");
+    }
+
+    #[test]
+    fn render_settings_keep_units_and_view_options() {
+        let schema = render_settings_schema();
+        assert_eq!(schema["filterScale"]["unit"], "ratio");
+        assert_eq!(schema["width"]["unit"], "px");
+        assert_eq!(schema["landscape"]["type"], "boolean");
+        assert_eq!(schema["look"]["enum"], json!(kition_scene_model::color::Look::NAMES));
+        assert_eq!(schema["view"]["enum"], json!(kition_scene_model::color::ViewTransform::NAMES));
     }
 
     #[test]

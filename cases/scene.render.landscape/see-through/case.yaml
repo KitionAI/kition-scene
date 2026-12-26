@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.landscape/see-through
+feature: scene.render.landscape
+intent: >-
+  A see-through surface stands in the air of its own distance. Before a far wall, a tall fall and the sky, for land
+  and for cloud, a sheet close by hides what is behind it by its coverage: the picture is the mean of the one without
+  it and the one where it is solid, and nothing turns over where it hides more than it shows.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/landscape.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: landscape }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-22"

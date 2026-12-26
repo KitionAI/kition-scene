@@ -1,7 +1,7 @@
 format: 1
 id: regressions/issue-file-reread
 feature: scene.agent.premises
-intent: A clean scene whose file another program saved imports only the file's difference into its live replica, outside both undo histories, so the agent's own step still undoes and keeps the file's edit; an unchanged file writes nothing; a reread that deleted the selected object is refused by name and changes nothing; raw batches run only what the schema's batchOps premise contract declares.
+intent: A clean scene whose file another program saved imports only the file's difference into its live KDM state, outside both undo histories, so the agent's own step still undoes and keeps the file's edit; an unchanged file writes nothing; a reread that deleted the selected object is refused by name and changes nothing; raw batches run only what the schema's batchOps premise contract declares.
 layer: gate
 dimension: collab
 source:

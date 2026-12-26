@@ -7,9 +7,13 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use kition_kit::session::BlobSource;
 use kition_scene_model::glam::{Vec2, Vec3};
+use kition_scene_model::parallel;
 use kition_scene_model::{Mesh, SceneError};
 use serde::{Deserialize, Serialize};
+
+use crate::geometry::Manifest;
 
 /// A mesh blob's media type.
 pub const MIME: &str = "application/vnd.kition.scene.mesh";
@@ -264,7 +268,7 @@ pub fn decode(bytes: &[u8]) -> Result<Mesh, SceneError> {
     Ok(mesh)
 }
 
-/// Decoded meshes by blob hash, so reading a replica again decodes only meshes that changed.
+/// Decoded meshes by blob hash, so reading a KDM state again decodes only meshes that changed.
 #[derive(Debug, Clone, Default)]
 pub struct MeshCache(HashMap<String, Arc<Mesh>>);
 
@@ -283,6 +287,23 @@ impl MeshCache {
         Some(Ok(mesh))
     }
 
+    /// Decodes the meshes `wanted` names that are not decoded yet and whose bytes are all in `blobs`,
+    /// side by side. One that is damaged is left for [`Self::get`] to report.
+    pub fn decode_ahead<'a>(&mut self, wanted: impl IntoIterator<Item = &'a Manifest>, blobs: &dyn BlobSource) {
+        let mut named = std::collections::HashSet::new();
+        let missing: Vec<_> = wanted
+            .into_iter()
+            .filter(|manifest| !self.0.contains_key(&manifest.key) && named.insert(&manifest.key))
+            .filter_map(|manifest| Some((manifest, manifest.held(blobs)?)))
+            .collect();
+        let decoded = parallel::map(&missing, 1, |(manifest, parts)| decode(&manifest.join(parts)?).ok().map(Arc::new));
+        for ((manifest, _), mesh) in missing.iter().zip(decoded) {
+            if let Some(mesh) = mesh {
+                self.0.insert(manifest.key.clone(), mesh);
+            }
+        }
+    }
+
     /// Forgets meshes no longer named.
     pub fn retain(&mut self, keep: &std::collections::BTreeSet<String>) {
         self.0.retain(|hash, _| keep.contains(hash));
@@ -292,6 +313,7 @@ impl MeshCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kition_kit::session::BlobSink;
     use kition_scene_model::Primitive;
 
     #[test]
@@ -316,6 +338,28 @@ mod tests {
         let mut longer = bytes.clone();
         longer.push(0);
         assert!(decode(&longer).is_err());
+    }
+
+    #[test]
+    fn meshes_are_decoded_ahead_once_and_damaged_or_missing_ones_are_left() {
+        let mut blobs = crate::blobs::SharedBlobs::default();
+        let mut keep = |bytes: &[u8]| {
+            let hash = blobs.put(bytes, MIME).hash().unwrap().to_owned();
+            Manifest { key: hash.clone(), mime: MIME.into(), size: bytes.len() as u64, parts: vec![hash] }
+        };
+        let balls: Vec<Mesh> = (3..40).map(|segments| Primitive::UvSphere { segments, rings: 4, radius: 1.0 }.build().unwrap()).collect();
+        let mut wanted: Vec<Manifest> = balls.iter().map(|ball| keep(&encode(ball))).collect();
+        wanted.push(wanted[0].clone());
+        let damaged = keep(b"KSMB damaged");
+        let absent = Manifest { key: "0".repeat(64), mime: MIME.into(), size: 4, parts: vec!["0".repeat(64)] };
+        let mut meshes = MeshCache::default();
+        meshes.decode_ahead(wanted.iter().chain([&damaged, &absent]), &blobs);
+        for (manifest, ball) in wanted.iter().zip(&balls) {
+            let mesh = meshes.get(&manifest.key, || panic!("decoded already")).unwrap().unwrap();
+            assert_eq!(mesh.as_ref(), ball);
+        }
+        assert!(meshes.get(&damaged.key, || damaged.assemble(&blobs)).unwrap().is_err());
+        assert!(meshes.get(&absent.key, || absent.assemble(&blobs)).is_none());
     }
 
     #[test]

@@ -241,6 +241,16 @@ fn the_material_view_carries_shadow_plans_and_the_world_image() {
     assert_eq!(doc.gl_scene()["shadowKey"], key);
     run(&mut doc, "object.translate", json!({ "offset": [0, 0, 1] }));
     assert_ne!(doc.gl_scene()["shadowKey"], key);
+    // An object that casts no shadow is drawn, but not into the shadow pictures.
+    let frame = doc.gl_scene();
+    let cube = |frame: &Value| frame["objects"].as_array().unwrap()[0]["castsShadow"].clone();
+    assert_eq!(cube(&frame), true);
+    run(&mut doc, "object.shadow", json!({ "castsShadow": false }));
+    let without = doc.gl_scene();
+    assert_eq!(cube(&without), false);
+    assert_eq!(without["objects"].as_array().unwrap().len(), frame["objects"].as_array().unwrap().len());
+    assert_ne!(without["shadowKey"], frame["shadowKey"]);
+    run(&mut doc, "edit.undo", json!({}));
     // A world image: its irradiance and turn in the frame, its texels from glWorld.
     assert!(frame["environment"].is_null());
     assert!(doc.gl_world().is_empty());

@@ -1,0 +1,16 @@
+format: 1
+id: scene.rigging.shape-falloff/command
+feature: scene.rigging.shape-falloff
+intent: >-
+  Edit a shape with proportional falloff before and after skinning. Verify undo, reopening, selection, weights and invalid inputs.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/rig.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: rig, filter: shape_falloff_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

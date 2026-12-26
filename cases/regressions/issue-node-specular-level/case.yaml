@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-node-specular-level
+feature: scene.render.node-materials
+intent: >-
+  The specular level and tint of a material's shader nodes set how much of the world a surface reflects, in the fast
+  camera and in the path tracer: 0.5 is the IOR's own reflectance, and 0 reflects nothing, not even at grazing angles.
+  Nodes that only send out light or only scatter it reflect nothing. The level was left out, so surfaces painted by
+  light alone took on the colour of the sky.
+layer: gate
+dimension: fidelity
+source:
+  kind: issue
+  from: Kition Scene regression suite
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: node_materials, filter: "the_specular_level_sets_how_much_of_the_world_a_surface_reflects" }
+  - cargo-test: { package: kition-scene-raster, test: node_materials, filter: "a_surface_without_a_specular_part_stays_black_at_grazing_angles" }
+  - cargo-test: { package: kition-scene-raster, test: node_materials, filter: "light_and_diffuse_nodes_reflect_nothing" }
+  - cargo-test: { package: kition-scene-trace, test: materials, filter: "the_specular_level_of_the_nodes_sets_how_much_a_surface_reflects" }
+  - cargo-test: { package: kition-scene-shader, filter: "flattening_keeps_what_the_dielectric_part_reflects" }
+  - cargo-test: { package: kition-scene-shader, filter: "a_reflection_turned_down_below_any_dielectric_fades_at_grazing_angles" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-23"

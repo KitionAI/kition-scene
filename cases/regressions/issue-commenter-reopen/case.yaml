@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-commenter-reopen
+feature: scene.review.comments
+intent: >-
+  A commenter's thread survives reopening: a person who may only comment writes the thread into the
+  stored KDM state alone (the file of a read-only scene is never written), and opening the scene
+  again while the file is unchanged since that KDM state was stored keeps the thread beside the
+  file's own; once the file has changed, the file wins with its comments. Before, opening took the
+  file in with take_file and deleted the commenter's thread (comments-by-hand-1216 D8). The browser
+  path is web/tests/comments-by-hand.mjs step 8-reopen (case scene.review.comments/by-hand).
+layer: gate
+dimension: function
+source: { kind: synthetic, from: bindings/wasm/tests/comments.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: comments, filter: a_commenters_thread_in_the_stored_kdm_state_stays_while_the_file_is_unchanged }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-18"
+timeout_s: 60

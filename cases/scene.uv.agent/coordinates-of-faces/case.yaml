@@ -1,0 +1,20 @@
+format: 1
+id: scene.uv.agent/coordinates-of-faces
+feature: scene.uv.agent
+intent: >-
+  mesh.setGeometry stores one [u, v] for each corner of each face, refuses a list that does not fit
+  the faces naming the face and the corner, keeps the coordinates while the faces stay the same, and
+  answers a warning when new faces lose them.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/uv.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: uv, filter: geometry_takes_the_coordinates_of_its_faces }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 60

@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-panel-horizon
+feature: scene.render.finite-lights
+intent: >-
+  A diffuse surface lit from the side receives energy from the visible part of
+  an area light even when its centre is below the horizon. Integrate only the
+  front of the panel and preserve its power under rotation.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/finite_lights.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: finite_lights, filter: panel_horizon }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.camera-blur/moving-camera
+feature: scene.render.camera-blur
+intent: >-
+  With motion blur on, a fast render of a camera that goes along with a moving object keeps the object as
+  sharp as without it: it is the background that passes.
+layer: gate
+dimension: fidelity
+source:
+  kind: generated
+  from: a glowing square before a wall, keyed over three frames with the camera
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: object_blur, filter: an_object_the_camera_goes_along_with_stays_sharp }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 60

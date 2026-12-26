@@ -7,8 +7,9 @@ mod parts;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glam::{Vec2, Vec3, Vec4};
-use kition_scene_model::{Id, Mesh, Object, Scene};
+use glam::{Mat4, Vec2, Vec3, Vec4};
+use kition_scene_model::parallel::{self, GRAIN};
+use kition_scene_model::{Bounds, Id, Mesh, Object, ObjectData, Scene};
 
 /// A mesh prepared for drawing.
 #[derive(Debug)]
@@ -28,6 +29,10 @@ pub struct Prepared {
     pub split_normals: Vec<[Vec3; 3]>,
     /// Every edge has a face on each side: back faces are hidden behind front ones.
     pub closed: bool,
+    /// The mesh's box in its own space.
+    pub(crate) bounds: Bounds,
+    /// How many edges the mesh has, counted when first asked for.
+    edges: std::sync::OnceLock<usize>,
     /// Disconnected parts used by soft shadows. Shared across position-only edits.
     parts: std::sync::OnceLock<Arc<[parts::Part]>>,
     /// Each triangle's corner tangents (object space) and bitangent signs, made the first time
@@ -36,25 +41,36 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    /// How many edges the mesh has.
+    pub fn edge_count(&self) -> usize {
+        *self.edges.get_or_init(|| self.mesh.edges().len())
+    }
+
+    /// The mesh's size along each axis after `scale`.
+    pub fn size_at(&self, scale: Vec3) -> Vec3 {
+        if self.bounds.is_empty() { Vec3::ZERO } else { (self.bounds.max * scale - self.bounds.min * scale).abs() }
+    }
+
     /// Prepares a mesh.
     pub fn new(mesh: Mesh) -> Self {
         let corner_triangles = mesh.corner_triangles();
         let uvs = mesh.has_uvs() && mesh.uvs_aligned();
-        let mut triangles = Vec::with_capacity(corner_triangles.len());
-        let mut triangle_uvs = Vec::with_capacity(if uvs { corner_triangles.len() } else { 0 });
-        for &(corners, face) in &corner_triangles {
-            let Some(vertices) = mesh.faces.get(face as usize) else { continue };
-            let vertex = |corner: u32| vertices.get(corner as usize).copied().unwrap_or(0);
-            triangles.push(([vertex(corners[0]), vertex(corners[1]), vertex(corners[2])], face));
-            if uvs {
-                triangle_uvs.push(corners.map(|corner| mesh.corner_uv(face as usize, corner as usize)));
-            }
-        }
-        let face_normals = mesh.faces.iter().map(|face| mesh.face_normal(face)).collect();
+        let cut: Vec<_> = corner_triangles.iter().copied().filter(|(_, face)| mesh.faces.get(*face as usize).is_some()).collect();
+        let triangles = parallel::map(&cut, GRAIN, |&(corners, face)| {
+            let vertices = mesh.faces.get(face as usize).map_or(&[][..], Vec::as_slice);
+            (corners.map(|corner| vertices.get(corner as usize).copied().unwrap_or(0)), face)
+        });
+        let triangle_uvs = if uvs {
+            parallel::map(&cut, GRAIN, |&(corners, face)| corners.map(|corner| mesh.corner_uv(face as usize, corner as usize)))
+        } else {
+            Vec::new()
+        };
+        let face_normals = parallel::map(&mesh.faces, 1024, |face| mesh.face_normal(face));
         let vertex_normals = if mesh.smooth { mesh.vertex_normals() } else { Vec::new() };
         let split_normals = split_normals(&mesh, &corner_triangles);
         let closed = !mesh.faces.is_empty() && kition_scene_model::modifiers::boundary_edges(&mesh).is_empty();
         Self {
+            bounds: mesh.bounds(Mat4::IDENTITY),
             mesh,
             triangles,
             triangle_uvs,
@@ -62,8 +78,24 @@ impl Prepared {
             vertex_normals,
             split_normals,
             closed,
+            edges: std::sync::OnceLock::new(),
             parts: std::sync::OnceLock::new(),
             tangents: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// Prepares a mesh that stands where `earlier` stood. When only its vertices moved (a sculpt
+    /// stroke, a grab, a shape key), the topology is kept.
+    fn after(earlier: Option<&Prepared>, mesh: Mesh) -> Self {
+        let same_faces = earlier.filter(|earlier| {
+            earlier.mesh.positions.len() == mesh.positions.len()
+                && earlier.mesh.faces == mesh.faces
+                && earlier.mesh.uvs == mesh.uvs
+                && earlier.mesh.loose_edges == mesh.loose_edges
+        });
+        match same_faces {
+            Some(earlier) => Self::moved(earlier, mesh),
+            None => Self::new(mesh),
         }
     }
 
@@ -71,14 +103,16 @@ impl Prepared {
     /// sculpt stroke moves them): its triangles, texture coordinates, and closedness are kept,
     /// and only the normals are worked out again.
     pub fn moved(earlier: &Prepared, mesh: Mesh) -> Self {
-        let face_normals = mesh.faces.iter().map(|face| mesh.face_normal(face)).collect();
+        let face_normals = parallel::map(&mesh.faces, 1024, |face| mesh.face_normal(face));
         let vertex_normals = if mesh.smooth { mesh.vertex_normals() } else { Vec::new() };
         let split_normals = if splits(&mesh) { split_normals(&mesh, &mesh.corner_triangles()) } else { Vec::new() };
         Self {
             triangles: earlier.triangles.clone(),
             triangle_uvs: earlier.triangle_uvs.clone(),
             closed: earlier.closed,
+            edges: earlier.edges.clone(),
             parts: earlier.parts.clone(),
+            bounds: mesh.bounds(Mat4::IDENTITY),
             mesh,
             face_normals,
             vertex_normals,
@@ -90,19 +124,21 @@ impl Prepared {
     /// Each triangle's corner tangents and bitangent signs, in the same order as `triangles`
     /// (empty when the mesh has no texture coordinates).
     pub fn triangle_tangents(&self) -> &[[Vec4; 3]] {
-        self.tangents.get_or_init(|| {
-            let corners = kition_scene_model::tangents::corner_tangents(&self.mesh);
-            if corners.is_empty() {
-                return Vec::new();
-            }
-            self.mesh
-                .corner_triangles()
-                .into_iter()
-                .filter(|(_, face)| self.mesh.faces.get(*face as usize).is_some())
-                .map(|(triangle, face)| {
-                    triangle.map(|corner| corners.get(face as usize).and_then(|list| list.get(corner as usize)).copied().unwrap_or(Vec4::ZERO))
-                })
-                .collect()
+        if self.tangents.get().is_none() {
+            // Not under the lock, as for the parts of a shadow.
+            let made = self.make_tangents();
+            return self.tangents.get_or_init(|| made);
+        }
+        self.tangents.get().map_or(&[], Vec::as_slice)
+    }
+
+    fn make_tangents(&self) -> Vec<[Vec4; 3]> {
+        let corners = kition_scene_model::tangents::corner_tangents(&self.mesh);
+        if corners.is_empty() {
+            return Vec::new();
+        }
+        parallel::map(&self.mesh.corner_triangles(), GRAIN, |(triangle, face)| {
+            triangle.map(|corner| corners.get(*face as usize).and_then(|list| list.get(corner as usize)).copied().unwrap_or(Vec4::ZERO))
         })
     }
 }
@@ -119,14 +155,10 @@ fn split_normals(mesh: &Mesh, triangles: &[([u32; 3], u32)]) -> Vec<[Vec3; 3]> {
         return Vec::new();
     }
     let corners = mesh.corner_normals();
-    triangles
-        .iter()
-        .filter(|(_, face)| mesh.faces.get(*face as usize).is_some())
-        .map(|(triangle, face)| {
-            let normals = corners.get(*face as usize);
-            triangle.map(|corner| normals.and_then(|list| list.get(corner as usize)).copied().unwrap_or(Vec3::Z))
-        })
-        .collect()
+    parallel::map(triangles, GRAIN, |(triangle, face)| {
+        let normals = corners.get(*face as usize);
+        triangle.map(|corner| normals.and_then(|list| list.get(corner as usize)).copied().unwrap_or(Vec3::Z))
+    })
 }
 
 /// What a prepared world image was made from: the image's hash, and the strength and turn bits.
@@ -138,10 +170,16 @@ pub struct MeshCache {
     entries: HashMap<Id, (u64, Arc<Prepared>)>,
     /// One world-space hierarchy. Materials and lights belong to the current frame.
     pub(crate) reflections: Option<Arc<crate::local::Geometry>>,
+    /// The same for what is see-through.
+    pub(crate) veils: Option<Arc<crate::local::Geometry>>,
     /// Decoded images.
     pub textures: crate::texture::TextureCache,
     /// One projection per active light, keyed by the casters and projection geometry.
     pub(crate) shadows: HashMap<Id, (u64, Arc<crate::shadow::ShadowMap>)>,
+    /// The finer maps near the camera of each sun in the last camera render, with their keys.
+    pub(crate) near_shadows: HashMap<Id, Vec<(u64, Arc<crate::shadow::Face>)>>,
+    /// The materials' shader groups, compiled.
+    pub(crate) programs: crate::nodes::Programs,
     /// The world image prepared for lighting, with the image, strength, and turn it was made with.
     environment: Option<(EnvironmentKey, Option<Arc<crate::environment::Environment>>)>,
 }
@@ -150,6 +188,26 @@ impl MeshCache {
     /// An empty cache.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// What [`MeshCache::get`] gives for each of `objects` with its modifiers. Meshes that
+    /// changed are prepared side by side.
+    pub fn get_all(&mut self, scene: &Scene, objects: &[&Object]) -> Vec<Option<Arc<Prepared>>> {
+        let entries = &self.entries;
+        let made = parallel::map(objects, 1, |object| {
+            let key = object.has_geometry().then(|| object.evaluation_key(scene))?;
+            let earlier = entries.get(&object.id);
+            if let Some((_, prepared)) = earlier.filter(|(stored, _)| *stored == key) {
+                return Some((key, Arc::clone(prepared)));
+            }
+            Some((key, Arc::new(Prepared::after(earlier.map(|(_, prepared)| prepared.as_ref()), object.evaluated_mesh(scene)?))))
+        });
+        for (object, made) in objects.iter().zip(&made) {
+            if let Some(made) = made {
+                self.entries.insert(object.id, made.clone());
+            }
+        }
+        made.into_iter().map(|made| Some(made?.1)).collect()
     }
 
     /// The object's mesh after its modifiers (or, with `raw`, the mesh being edited without
@@ -168,17 +226,7 @@ impl MeshCache {
             return Some(Arc::clone(prepared));
         }
         let mesh = if raw { object.mesh().cloned()? } else { object.evaluated_mesh(scene)? };
-        // Only the vertices moved (a sculpt stroke, a grab): keep the topology.
-        let same_faces = self.entries.get(&object.id).filter(|(_, earlier)| {
-            earlier.mesh.positions.len() == mesh.positions.len()
-                && earlier.mesh.faces == mesh.faces
-                && earlier.mesh.uvs == mesh.uvs
-                && earlier.mesh.loose_edges == mesh.loose_edges
-        });
-        let prepared = Arc::new(match same_faces {
-            Some((_, earlier)) => Prepared::moved(earlier, mesh),
-            None => Prepared::new(mesh),
-        });
+        let prepared = Arc::new(Prepared::after(self.entries.get(&object.id).map(|(_, earlier)| earlier.as_ref()), mesh));
         self.entries.insert(object.id, (key, Arc::clone(&prepared)));
         Some(prepared)
     }
@@ -188,6 +236,7 @@ impl MeshCache {
     pub fn given(&mut self, id: Id, mesh: &kition_scene_model::Mesh) -> Arc<Prepared> {
         let mut hash = Fnv::new();
         hash.word(0x6c76_6c00);
+        hash.word(u32::from(mesh.hair_ribbons));
         hash.word(u32::from(mesh.smooth));
         hash.word(mesh.smooth_angle.map_or(u32::MAX, f32::to_bits));
         for point in &mesh.positions {
@@ -204,11 +253,13 @@ impl MeshCache {
         let key = hash.0;
         if let Some((stored, prepared)) = self.entries.get(&id)
             && *stored == key
+            && prepared.mesh.uvs == mesh.uvs
         {
             return Arc::clone(prepared);
         }
-        let same_faces =
-            self.entries.get(&id).filter(|(_, earlier)| earlier.mesh.positions.len() == mesh.positions.len() && earlier.mesh.faces == mesh.faces);
+        let same_faces = self.entries.get(&id).filter(|(_, earlier)| {
+            earlier.mesh.positions.len() == mesh.positions.len() && earlier.mesh.faces == mesh.faces && earlier.mesh.uvs == mesh.uvs
+        });
         let prepared = Arc::new(match same_faces {
             Some((_, earlier)) => Prepared::moved(earlier, mesh.clone()),
             None => Prepared::new(mesh.clone()),
@@ -243,6 +294,7 @@ impl MeshCache {
     pub fn retain(&mut self, scene: &Scene) {
         self.entries.retain(|id, _| scene.object(*id).is_ok());
         self.textures.retain(scene);
+        self.programs.retain(scene);
     }
 
     /// How many objects are cached.
@@ -289,27 +341,10 @@ impl Fnv {
 fn raw_key(object: &Object) -> u64 {
     let mut hash = Fnv::new();
     hash.word(0x7261_7700);
-    if let Some(mesh) = object.mesh() {
-        hash.word(u32::from(mesh.smooth));
-        hash.word(u32::try_from(mesh.positions.len()).unwrap_or(u32::MAX));
-        for point in &mesh.positions {
-            for value in point.to_array() {
-                hash.word(value.to_bits());
-            }
-        }
-        hash.word(u32::try_from(mesh.faces.len()).unwrap_or(u32::MAX));
-        for face in &mesh.faces {
-            hash.word(u32::try_from(face.len()).unwrap_or(u32::MAX));
-            for index in face {
-                hash.word(*index);
-            }
-        }
-        for [a, b] in &mesh.loose_edges {
-            hash.word(*a);
-            hash.word(*b);
-        }
+    if let ObjectData::Mesh(mesh) = &object.data {
+        hash.long(mesh.content_key());
     }
-    hash.0
+    hash.finish()
 }
 
 #[cfg(test)]
@@ -333,6 +368,23 @@ mod tests {
         scene.remove_objects(&[cube]).unwrap();
         cache.retain(&scene);
         assert!(cache.is_empty());
+    }
+
+    #[test]
+    fn the_cache_follows_texture_coordinates() {
+        let mut scene = Scene::starter();
+        let cube = scene.object_named("Cube").map(|object| object.id).unwrap();
+        // As objects are drawn, and as edit mode draws the mesh being edited.
+        for raw in [false, true] {
+            let mut cache = MeshCache::new();
+            let first = cache.get(&scene, scene.object(cube).unwrap(), raw).unwrap();
+            for corner in scene.object_mut(cube).unwrap().mesh_mut().unwrap().uvs.iter_mut().flatten() {
+                *corner *= 2.0;
+            }
+            let moved = cache.get(&scene, scene.object(cube).unwrap(), raw).unwrap();
+            assert_ne!(moved.triangle_uvs, first.triangle_uvs, "raw: {raw}");
+            assert_eq!(moved.triangle_uvs, Prepared::new(scene.object(cube).unwrap().mesh().unwrap().clone()).triangle_uvs, "raw: {raw}");
+        }
     }
 }
 
@@ -372,6 +424,7 @@ mod light_tests {
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod reflection_tests {
     use super::*;
     use crate::{RenderOptions, render_camera_passes};
@@ -412,5 +465,48 @@ mod reflection_tests {
         assert!(draw(&scene, &mut cache).is_some());
         scene.object_mut(cube).unwrap().hidden = true;
         assert!(draw(&scene, &mut cache).is_none());
+    }
+
+    #[test]
+    fn a_moving_object_leaves_the_hierarchy_of_the_still_ones_in_place() {
+        use kition_scene_model::{ObjectData, Primitive};
+        let mut scene = Scene::starter();
+        (scene.render.width, scene.render.height) = (80, 45);
+        let cube = scene.object_named("Cube").unwrap().id;
+        let metal = scene.add_material("Metal");
+        scene.object_mut(cube).unwrap().material = Some(metal);
+        let finish = scene.material_mut(metal).unwrap();
+        (finish.metallic, finish.roughness) = (1.0, 0.1);
+        let ground =
+            scene.add_object("Ground", ObjectData::mesh(Primitive::Grid { size: 12.0, x_subdivisions: 20, y_subdivisions: 20 }.build().unwrap()));
+        scene.object_mut(ground).unwrap().location.z = -1.1;
+        let ball = scene.add_object("Ball", ObjectData::mesh(Primitive::Cube { size: 0.6 }.build().unwrap()));
+        let options = RenderOptions { samples: 1, shadows: false, ambient_occlusion: false };
+        let mut cache = MeshCache::new();
+        let mut draw = |scene: &Scene| {
+            let warm = render_camera_passes(scene, &options, &mut cache).unwrap();
+            assert_eq!(warm.color, render_camera_passes(scene, &options, &mut MeshCache::new()).unwrap().color);
+            (cache.reflections.as_ref().unwrap().still(), warm.color)
+        };
+        let mut seen: Vec<Vec<[f32; 4]>> = Vec::new();
+        let mut still = Vec::new();
+        for x in 0..5 {
+            scene.object_mut(ball).unwrap().location = kition_scene_model::glam::Vec3::new(1.8, 0.4 * x as f32 - 1.0, 0.2);
+            let (tree, picture) = draw(&scene);
+            still.push(tree);
+            assert!(!seen.contains(&picture), "the ball and its reflection move");
+            seen.push(picture);
+        }
+        // The first picture cannot know what will move. From the second on only the ball is new.
+        assert!(!Arc::ptr_eq(&still[0], &still[1]));
+        assert!(still[2..].iter().all(|tree| Arc::ptr_eq(tree, &still[1])));
+        // Without the ball the still part stays, and so it does when the ball is back.
+        scene.object_mut(ball).unwrap().hidden = true;
+        assert!(Arc::ptr_eq(&draw(&scene).0, &still[1]));
+        scene.object_mut(ball).unwrap().hidden = false;
+        assert!(Arc::ptr_eq(&draw(&scene).0, &still[1]));
+        // When what stood still moves, it cannot stay in it.
+        scene.object_mut(ground).unwrap().location.z -= 0.2;
+        assert!(!Arc::ptr_eq(&draw(&scene).0, &still[1]));
     }
 }

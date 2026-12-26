@@ -7,7 +7,7 @@ use kition_scene_model::{Fill, LightKind, Mesh, Modifier, ModifierKind, ObjectDa
 
 fn sample() -> Scene {
     let mut scene = Scene::starter();
-    let add = |scene: &mut Scene, name: &str, primitive: Primitive| scene.add_object(name, ObjectData::Mesh(primitive.build().unwrap()));
+    let add = |scene: &mut Scene, name: &str, primitive: Primitive| scene.add_object(name, ObjectData::mesh(primitive.build().unwrap()));
     let sphere = add(&mut scene, "Sphere", Primitive::UvSphere { segments: 12, rings: 6, radius: 0.75 });
     let cylinder = add(&mut scene, "Cylinder", Primitive::Cylinder { vertices: 10, radius: 0.5, depth: 1.5, fill: Fill::Ngon });
     let ring = add(&mut scene, "Ring", Primitive::Circle { vertices: 8, radius: 0.4, fill: Fill::Nothing });
@@ -133,7 +133,7 @@ fn obj_keeps_polygons_in_world_space() {
 #[test]
 fn stl_keeps_triangles_in_world_space() {
     let mut scene = Scene::empty();
-    let cube = scene.add_object("Cube", ObjectData::Mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
+    let cube = scene.add_object("Cube", ObjectData::mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
     scene.object_mut(cube).unwrap().location = Vec3::new(1.0, 2.0, 3.0);
     let bytes = export(&scene, Format::Stl, None).unwrap();
     assert_eq!(bytes.len(), 84 + 12 * 50);

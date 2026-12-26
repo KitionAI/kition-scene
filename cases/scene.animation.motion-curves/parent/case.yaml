@@ -1,0 +1,16 @@
+format: 1
+id: scene.animation.motion-curves/parent
+feature: scene.animation.motion-curves
+intent: >-
+  Keep a two-link chain connected and on the pole side as its parent pitches, compresses or reflects the rig and its targets.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/motion_curves.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: motion_curves, filter: scaled_parent_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-19"

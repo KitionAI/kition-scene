@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-camera-cores
+feature: scene.render.landscape
+intent: >-
+  A fast camera render outside the web page draws on every core: preparing the meshes, the shadow
+  maps, the reflections' search tree and the picture itself. The picture is the same bit for bit on
+  one thread and on many, with see-through surfaces, soft lights and reflections in it.
+layer: gate
+dimension: performance
+source:
+  kind: issue
+  from: Kition Scene regression suite
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: camera_parallel }
+  - cargo-test: { package: kition-scene-raster, test: hierarchy }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-23"

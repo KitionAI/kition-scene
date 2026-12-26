@@ -34,7 +34,7 @@ fn recorded() -> Value {
 }
 
 fn add(scene: &mut Scene, primitive: Primitive, location: Vec3, physics: ObjectPhysics) -> Id {
-    let id = scene.add_object("Object", ObjectData::Mesh(primitive.build().unwrap()));
+    let id = scene.add_object("Object", ObjectData::mesh(primitive.build().unwrap()));
     let object = scene.object_mut(id).unwrap();
     object.location = location;
     object.physics = Some(physics);

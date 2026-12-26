@@ -1,6 +1,7 @@
 # Attribution
 
 The Scene kit is Kition's own code (Apache-2.0, [LICENSE](../LICENSE)).
+The fast camera adapts procedural shading from Rivergate under its MIT licence ([NOTICE](../NOTICE)).
 The engine links these libraries; every one is shipped inside the kit's WebAssembly module and the
 headless `kition-scene` executable.
 
@@ -19,11 +20,13 @@ headless `kition-scene` executable.
 
 No code of another application is in this kit, and no GPL, AGPL or LGPL code.
 
-## Bundled font
+## Bundled fonts
 
 | Font | Licence | Used for |
 |---|---|---|
-| Inter (`crates/engine/model/fonts/inter/Inter-Variable.ttf`), copyright 2020 The Inter Project Authors (https://github.com/rsms/inter), from kition-fonts | OFL-1.1 (`crates/engine/model/fonts/inter/OFL.txt`) | text objects' letters, compiled into the engine |
+| Inter (`crates/engine/model/fonts/inter/Inter-Variable.ttf`), copyright 2020 The Inter Project Authors (https://github.com/rsms/inter), from kition-resources | OFL-1.1 (`crates/engine/model/fonts/inter/OFL.txt`) | text objects' letters, compiled into the engine |
+| Droid Sans Fallback (`DroidSansFallbackFull.ttf`), copyright 2005-2008 The Android Open Source Project, from kition-resources | Apache-2.0 | text objects in Chinese and Japanese: not in the kit's packages; `resources.lock.json` lists it and the host lends it once a scene has some |
+| Nanum Gothic (`NanumGothic-Regular.ttf`), copyright 2010 NHN Corporation (http://www.nhncorp.com), from kition-resources | OFL-1.1 | text objects in Korean, the same way |
 
 | Library | Licence | Through |
 |---|---|---|

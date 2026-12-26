@@ -368,6 +368,23 @@ try {
   await kit.getByTestId('scene-base-color').waitFor()
   passed('a mesh without a material gets one from its swatch')
 
+  // The label drag step does not determine how many decimal places a group input can show.
+  const group = 'Spacing'
+  await run([
+    { command: 'node.newGroup', params: { object: cylinder.id, name: group } },
+    { command: 'node.addInput', params: { group, name: 'Width', kind: 'float', default: 1.625 } },
+    { command: 'node.addInput', params: { group, name: 'Offset', kind: 'vector', default: [0.0625, 0, 0] } },
+    { command: 'node.addInput', params: { group, name: 'Count', kind: 'int', default: 3 } },
+  ])
+  const width = 'scene-modifier-0-input-Width'
+  assert.equal(await field(width).inputValue(), '1.625')
+  assert.equal(await field('scene-modifier-0-input-Offset-x').inputValue(), '0.0625')
+  assert.equal(await field('scene-modifier-0-input-Count').inputValue(), '3')
+  await type(width, '1.375')
+  await until(async () => (await named('Cylinder'))?.modifiers?.[0]?.inputs?.Width === 1.375, 'modifier input committed')
+  assert.equal(await field(width).inputValue(), '1.375')
+  passed('geometry node modifier inputs keep fractional values')
+
   assert.deepEqual(errors, [], 'no page errors')
 } catch (error) {
   console.log(said.slice(-40).join('\n'))

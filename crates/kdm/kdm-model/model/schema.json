@@ -27,6 +27,8 @@
         "set.world.rotation": { "direct": true },
         "set.render.width": { "direct": true },
         "set.render.height": { "direct": true },
+        "set.render.landscape": { "direct": true },
+        "set.render.filterScale": { "direct": true },
         "set.render.compositing": { "direct": true },
         "set.render.sequencer": { "direct": true },
         "set.render.motionBlur": { "direct": true },
@@ -128,6 +130,7 @@
         "set.scale.2": { "direct": true },
         "set.parentInverse": { "direct": true },
         "set.hidden": { "direct": true },
+        "set.castsShadow": { "direct": true },
         "set.lineArt": { "direct": true },
         "set.mesh": { "direct": true },
         "set.hair": { "direct": true },
@@ -324,6 +327,7 @@
           "description": "The inverse of the parent's world matrix when the parent was set, so parenting does not move the object; left out when it is the identity."
         },
         "hidden": { "kind": "boolean", "label": "hidden" },
+        "castsShadow": { "kind": "boolean", "optional": true, "description": "`false` when the object keeps no light from what is behind it; it is still drawn, lit and in the shadow of others. Left out when it casts a shadow." },
         "lineArt": { "kind": "string", "optional": true },
         "material": { "kind": "integer", "optional": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
         "text": { "kind": "text" },
@@ -361,6 +365,7 @@
     "Material": {
       "batchOps": {
         "set.name": { "direct": true },
+        "set.data.procedural": { "direct": true },
         "set.data.metallic": { "direct": true },
         "set.data.roughness": { "direct": true },
         "set.data.transmission": { "direct": true },
@@ -385,6 +390,7 @@
           "members": {
             "metallic": { "minimum": 0, "maximum": 1 },
             "roughness": { "minimum": 0, "maximum": 1 },
+            "sheenRoughness": { "minimum": 0, "maximum": 1, "optional": true },
             "transmission": { "minimum": 0, "maximum": 1, "optional": true },
             "alphaCutoff": { "minimum": 0, "maximum": 1, "optional": true },
             "ior": { "minimum": 1, "maximum": 10, "optional": true },
@@ -577,7 +583,13 @@
         "author": { "kind": "string" },
         "name": { "kind": "string", "optional": true },
         "body": { "kind": "text" },
-        "created": { "kind": "string" }
+        "created": { "kind": "string" },
+        "mentions": {
+          "kind": "json",
+          "type": "kdm.CommentMentions",
+          "optional": true,
+          "description": "The people the comment's text mentions, each where its body says `@` and their name; left out: none."
+        }
       }
     }
   },
@@ -740,7 +752,7 @@
     "Driver": {
       "members": {
         "kind": { "values": ["average", "sum", "min", "max", "scripted"], "description": "How the driver combines its variables." },
-        "expression": { "kind": "string", "optional": true, "description": "A scripted driver's expression." },
+        "expression": { "kind": "string", "optional": true, "description": "A scripted driver's expression. Angles are in radians here, though the scene stores them in degrees: a variable that reads a rotation or an angle enters in radians, and a value that drives a rotation is radians." },
         "variables": {
           "items": { "type": "DriverVariable" },
           "optional": true
@@ -749,7 +761,7 @@
     },
     "DriverVariable": {
       "tag": "kind",
-      "description": "A driver's variable, told apart by `kind`.",
+      "description": "A driver's variable, told apart by `kind`. One that reads a rotation or an angle gives the driver radians.",
       "members": {
         "name": { "kind": "string" }
       },
@@ -770,8 +782,22 @@
             "space": { "values": ["world", "transform", "local"] }
           }
         },
+        "bendAngle": {
+          "description": "The angle between a bone and its parent in armature space after constraints, ignoring twist; the driver takes it in radians.",
+          "members": {
+            "target": { "type": "Target", "optional": true }
+          }
+        },
+        "axisDistance": {
+          "description": "Signed displacement from a to b in metres along a local axis of the first object. Bones use solved heads and the axes of their armature.",
+          "members": {
+            "a": { "type": "Target", "optional": true },
+            "b": { "type": "Target", "optional": true },
+            "axis": { "kind": "integer", "description": "0 to 2 (X, Y, Z)." }
+          }
+        },
         "rotationDifference": {
-          "description": "The angle between two world rotations, in degrees.",
+          "description": "The angle between two world rotations; the driver takes it in radians.",
           "members": {
             "a": { "type": "Target", "optional": true },
             "b": { "type": "Target", "optional": true }
@@ -1021,10 +1047,30 @@
             "distance": { "kind": "number", "unit": "m" }
           }
         },
+        "inertia": {
+          "members": {
+            "factor": { "kind": "number" },
+            "frequency": { "kind": "number", "unit": "hz" },
+            "damping": { "kind": "number" },
+            "vertexGroup": { "kind": "string", "optional": true },
+            "invertVertexGroup": { "kind": "boolean", "default": false }
+          }
+        },
+        "relax": {
+          "members": {
+            "factor": { "kind": "number" },
+            "iterations": { "kind": "integer" },
+            "vertexGroup": { "kind": "string", "optional": true },
+            "invertVertexGroup": { "kind": "boolean", "default": false }
+          }
+        },
         "smooth": {
           "members": {
             "factor": { "kind": "number" },
-            "iterations": { "kind": "integer" }
+            "iterations": { "kind": "integer" },
+            "preserveVolume": { "kind": "boolean", "default": false },
+            "vertexGroup": { "kind": "string", "optional": true },
+            "invertVertexGroup": { "kind": "boolean", "default": false }
           }
         },
         "bevel": {
@@ -1169,7 +1215,7 @@
         "emitFrom": { "values": ["faces", "verts", "volume"] },
         "distribution": { "values": ["jittered", "random"] },
         "normalVelocity": { "kind": "number" },
-        "objectVelocity": { "type": "Vector" },
+        "objectVelocity": { "type": "Vector", "description": "Velocity in emitter space. A generated hair tip follows this velocity for four seconds of growth, scaled by its length group." },
         "randomVelocity": { "kind": "number" },
         "gravity": { "kind": "number", "unit": "ratio", "description": "How strongly the scene's gravity pulls." },
         "drag": { "kind": "number", "unit": "ratio", "description": "The share of speed lost per second." },
@@ -1191,7 +1237,24 @@
         "children": { "values": ["none", "simple", "interpolated"] },
         "childCount": { "kind": "integer" },
         "childRadius": { "kind": "number", "unit": "m" },
+        "clump": { "kind": "number", "unit": "ratio", "default": 0, "description": "Fraction by which child tips gather toward their guide." },
+        "tipSpread": { "kind": "number", "unit": "m", "default": 0, "description": "Maximum random displacement at a child tip." },
+        "tipShape": { "kind": "number", "default": 1, "description": "Exponent of tip spread along the strand." },
+        "useModifierStack": { "kind": "boolean", "default": false, "description": "Grow procedural hair on the deformed surface with velocity in emitter space." },
+        "useEmitterUv": { "kind": "boolean", "default": false, "description": "Use the emitter UV at each face hair root instead of a lengthwise ramp." },
+        "showParents": { "kind": "boolean", "default": true, "description": "Show guide strands together with their children." },
+        "childLengthFactor": { "kind": "number", "unit": "ratio", "minimum": 0, "maximum": 1, "default": 1, "description": "Fraction of guide length retained by shorter children." },
+        "childLengthThreshold": { "kind": "number", "unit": "ratio", "minimum": 0, "maximum": 1, "default": 0, "description": "Fraction of children left at full length." },
+        "clumpShape": { "kind": "number", "minimum": -1, "maximum": 1, "default": 0, "description": "Guide attraction along the strand. Negative values concentrate it near the tip." },
+        "clumpNoiseScale": { "kind": "number", "unit": "m", "minimum": 0, "default": 0, "description": "Spatial scale of the noise that varies guide attraction. Zero disables variation." },
+        "strandRoughness": { "kind": "number", "unit": "m", "minimum": 0, "default": 0, "description": "Amplitude of coherent bends in child strands." },
+        "roughnessScale": { "kind": "number", "unit": "m", "minimum": 0.000001, "default": 1, "description": "Spatial scale of the bends in emitter space." },
+        "tipWidth": { "kind": "number", "unit": "m", "minimum": 0, "default": 0, "description": "Strand width at its tip before closing." },
+        "closeTip": { "kind": "boolean", "default": true, "description": "Taper the last segment to a point." },
+        "strandShape": { "kind": "number", "minimum": -1, "maximum": 1, "default": 0, "description": "Width profile from root to tip. Negative values narrow the strand earlier." },
         "strandWidth": { "kind": "number", "unit": "m" },
+        "material": { "kind": "integer", "optional": true, "description": "Strand material (Material.key). Omit to use the emitter material." },
+        "lengthGroup": { "kind": "string", "optional": true, "description": "Vertex group scaling strand length at the root." },
         "densityGroup": { "kind": "string", "optional": true, "description": "The vertex group whose weights set how densely particles start." },
         "dynamics": {
           "optional": true,
@@ -1388,9 +1451,17 @@
           "members": {
             "location": { "type": "Vector", "description": "Metres." },
             "rotation": { "type": "Vector", "unit": "deg", "description": "XYZ Euler angles." },
+            "shearXy": { "kind": "number", "default": 0, "description": "Shear along X per unit of scaled Y before rotation." },
+            "shearXz": { "kind": "number", "default": 0, "description": "Shear along X per unit of scaled Z before rotation." },
+            "shearYz": { "kind": "number", "default": 0, "description": "Shear along Y per unit of scaled Z before rotation." },
             "scale": { "type": "Vector" }
           }
         },
+        "segments": { "kind": "integer", "default": 1, "minimum": 1, "maximum": 32, "description": "Number of deformation segments along the bone." },
+        "headHandle": { "kind": "string", "optional": true, "description": "Bone controlling the tangent at the head." },
+        "tailHandle": { "kind": "string", "optional": true, "description": "Bone controlling the tangent and twist at the tail." },
+        "headEase": { "kind": "number", "default": 1, "minimum": 0, "maximum": 5, "description": "Relative curve handle length at the bone head." },
+        "tailEase": { "kind": "number", "default": 1, "minimum": 0, "maximum": 5, "description": "Relative curve handle length at the bone tail." },
         "headRadius": { "kind": "number", "unit": "m", "default": 0.1 },
         "tailRadius": { "kind": "number", "unit": "m", "default": 0.05 },
         "envelopeDistance": { "kind": "number", "unit": "m", "default": 0.25 },
@@ -1520,6 +1591,8 @@
     },
     "RenderSettings": {
       "members": {
+        "landscape": { "kind": "boolean", "default": false, "description": "Fast camera landscape lighting, animated sky and procedural surfaces." },
+        "filterScale": { "kind": "number", "unit": "ratio", "minimum": 0, "maximum": 4, "default": 0, "description": "Fast camera filter radius divided by output pixel pitch. Zero keeps the box average." },
         "width": { "minimum": 1, "maximum": 8192, "multipleOf": 1, "kind": "integer", "unit": "px" },
         "height": { "minimum": 1, "maximum": 8192, "multipleOf": 1, "kind": "integer", "unit": "px" },
         "compositor": {
@@ -1608,14 +1681,19 @@
         "baseColor": { "type": "Rgba", "description": "The base colour, linear, with its alpha." },
         "metallic": { "minimum": 0, "maximum": 1, "kind": "number", "unit": "ratio" },
         "roughness": { "minimum": 0, "maximum": 1, "kind": "number", "unit": "ratio" },
+        "sheenColor": { "type": "Rgb", "optional": true, "description": "Linear fibre colour including its weight. Black disables sheen." },
+        "sheenRoughness": { "minimum": 0, "maximum": 1, "kind": "number", "unit": "ratio", "default": 0.5, "description": "Roughness of the fibre layer." },
         "emission": { "type": "Rgb", "description": "The emitted colour, linear." },
         "emissionStrength": { "minimum": 0, "kind": "number" },
         "baseColorTexture": { "kind": "string", "optional": true, "description": "The base colour image (sRGB), multiplied by `baseColor`: an `Image` of the scene by its asset reference (`kition-asset:<sha256>`)." },
         "metallicRoughnessTexture": { "kind": "string", "optional": true, "description": "Roughness in the green channel and metallic in the blue one, multiplying `roughness` and `metallic`: an `Image` of the scene by its asset reference." },
+        "specularTexture": { "kind": "string", "optional": true, "description": "Linear RGB specular levels by image asset reference. Each channel scales dielectric reflectance from zero to twice its value at the material's index of refraction." },
+        "emissionTexture": { "kind": "string", "optional": true, "description": "Image asset reference. Its colour multiplies the emitted light in linear RGB." },
         "normalTexture": { "kind": "string", "optional": true, "description": "A tangent-space normal map: an `Image` of the scene by its asset reference." },
         "normalStrength": { "minimum": -10, "maximum": 10, "kind": "number", "default": 1, "description": "How strongly the normal map bends the surface." },
         "transmission": { "minimum": 0, "maximum": 1, "kind": "number", "unit": "ratio", "default": 0, "description": "How much light passes through the surface." },
         "ior": { "minimum": 1, "maximum": 10, "kind": "number", "default": 1.5, "description": "The index of refraction." },
+        "procedural": { "values": ["none", "rock", "masonry", "tiles", "cloth", "grass", "foliage", "flowers", "mountain", "waterfall", "river", "lake", "boulder", "arch", "cloud"], "default": "none", "description": "Surface detail and interactions in fast landscape renders." },
         "alphaMode": { "values": ["opaque", "clip", "blend"], "default": "opaque", "description": "How the base colour's alpha is used." },
         "alphaCutoff": { "minimum": 0, "maximum": 1, "kind": "number", "unit": "ratio", "default": 0.5, "description": "With `clip`, the alpha below which the surface is not there." },
         "shader": {

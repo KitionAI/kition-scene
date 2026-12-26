@@ -1,0 +1,16 @@
+format: 1
+id: scene.rigging.shape-rotation/arc
+feature: scene.rigging.shape-rotation
+intent: >-
+  Rotate the full shape through two armatures while keeping other shapes live. Scale angles along connected edges and keep points on their arcs.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/pose_stack.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: pose_stack, filter: shape_rotation_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

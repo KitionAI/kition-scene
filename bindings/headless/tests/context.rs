@@ -22,7 +22,7 @@ fn params(value: Value) -> Map<String, Value> {
 /// The headless kit as the `kition-scene` executable makes it.
 fn kit() -> Headless<SceneDocument> {
     let info = KitInfo::from_manifest(MANIFEST, kition_scene_kit::SANDBOXED, kition_scene_kit::EDITOR_STATE).unwrap();
-    Headless::<SceneDocument>::with_replica_port(info)
+    Headless::<SceneDocument>::with_kdm_state_port(info)
 }
 
 /// A workspace holding `Scene.kscene`: the starter scene (Cube selected and active) with two more

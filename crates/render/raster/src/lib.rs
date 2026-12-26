@@ -11,19 +11,25 @@ mod dof;
 pub mod draw;
 mod emitter;
 pub mod environment;
+mod filter;
 pub mod label;
+mod landscape;
+mod layers;
 mod local;
+mod meshes;
+mod motion;
+mod nodes;
 pub mod peers;
 pub mod shadow;
 pub mod texture;
 pub mod view;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
-use kition_scene_model::{Id, LightKind, Mesh, ObjectData, Scene};
-use kition_scene_shader::{Brush, Space};
+use kition_scene_model::{Bounds, Id, LightKind, Mesh, ObjectData, Scene, parallel};
+use kition_scene_shader::{Brush, Space, grazing_reflectance};
 use serde::{Deserialize, Serialize};
 
 pub use cache::{MeshCache, Prepared};
@@ -31,6 +37,7 @@ pub use draw::{Canvas, NONE};
 pub use view::{Axis, Projector, ViewState};
 
 use draw::{Corner, Fragment, hex};
+use meshes::{Lanes, Placed, draw_mesh};
 
 /// How surfaces are drawn.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -292,7 +299,7 @@ pub fn render_viewport_picture(
     let wires = viewport_meshes(scene, overlays, cache);
     let mut lights = Lights::of(scene, false);
     if shading == Shading::Material {
-        lights.cast_shadows(scene, &wires, VIEWPORT_SHADOW_SIZE, VIEWPORT_SHADOW_TAPS, false, cache);
+        lights.cast_shadows(scene, &wires, VIEWPORT_SHADOW_SIZE, VIEWPORT_SHADOW_TAPS, None, cache);
         lights.environment = cache.environment(scene);
         if let Some(environment) = &lights.environment {
             fill_environment(&mut canvas, &projector, environment);
@@ -304,7 +311,14 @@ pub fn render_viewport_picture(
     let flat_fill = !lights.shadowed() && !lit;
     let studio = Studio::new(&projector);
     let eye = projector.eye();
-    let order = if shading == Shading::Material { see_through_last(scene, &wires, eye, &mut cache.textures) } else { (0..wires.len()).collect() };
+    let order = if shading == Shading::Material {
+        see_through_last(&wires, eye, |index| {
+            let material = wires.get(index).and_then(|(id, _, _)| scene.object(*id).ok()).and_then(|object| object.material);
+            Surface::of(scene, material, &mut cache.textures).see_through()
+        })
+    } else {
+        (0..wires.len()).collect()
+    };
     for (id, prepared, world) in order.into_iter().filter_map(|index| wires.get(index)) {
         let Ok(object) = scene.object(*id) else { continue };
         let world = *world;
@@ -351,12 +365,14 @@ pub fn render_viewport_picture(
                 });
                 continue;
             }
-            draw_mesh(&mut canvas, &projector, prepared, world, object.id, flat_fill && !textured, bent, &mut |fragment, face| {
+            let placed = Placed::new(&projector, prepared, world, object.id, flat_fill && !textured, bent);
+            draw_mesh(&mut canvas, &projector, &placed, &mut |fragment, face| {
                 let (lit, coverage) = match shading {
                     Shading::Material => {
-                        let point = surface.at(&fragment);
-                        let terms = memo
-                            .get(flat, face, |terms| lights.terms(scene, &studio, eye, surface.bend(fragment), &point, terms, None, brush.as_ref()));
+                        let mut point = surface.at(&fragment, eye);
+                        let terms = memo.get(flat, face, |terms| {
+                            lights.terms(scene, &studio, eye, surface.bend(fragment, eye, &mut point, 1), &point, terms, None, brush.as_ref())
+                        });
                         (lights.resolve(terms, fragment, 1.0), surface.coverage(&point, &fragment, eye))
                     }
                     _ => (studio.shade(fragment, base), 1.0),
@@ -496,6 +512,11 @@ pub fn viewport_meshes(scene: &Scene, overlays: &Overlays, cache: &mut MeshCache
         .collect()
 }
 
+/// The drawn meshes that keep light from what is behind them.
+fn shadow_casters(scene: &Scene, meshes: &[(Id, Arc<Prepared>, Mat4)]) -> Vec<(Id, Arc<Prepared>, Mat4)> {
+    meshes.iter().filter(|(id, _, _)| scene.object(*id).is_ok_and(|object| object.casts_shadow)).cloned().collect()
+}
+
 /// One object's mesh as the viewport draws it (see [`viewport_meshes`]).
 pub fn viewport_mesh(scene: &Scene, object: &kition_scene_model::Object, overlays: &Overlays, cache: &mut MeshCache) -> Option<Arc<Prepared>> {
     // Edit mode and sculpt work on the object's own mesh: show that (one cache entry per
@@ -522,6 +543,7 @@ pub fn viewport_mesh(scene: &Scene, object: &kition_scene_model::Object, overlay
 /// lights), as plans: the GPU viewport draws them itself.
 pub fn viewport_shadow_plans(scene: &Scene, casters: &[(Id, Arc<Prepared>, Mat4)]) -> Vec<Option<shadow::ShadowPlan>> {
     let lights = Lights::of(scene, false);
+    let casters = &shadow_casters(scene, casters);
     if casters.is_empty() {
         return lights.lights.iter().map(|_| None).collect();
     }
@@ -579,8 +601,8 @@ pub fn render_camera_cached(scene: &Scene, options: &RenderOptions, cache: &mut 
 }
 
 /// [`render_camera_cached`], keeping light brighter than white and the depth, object and
-/// face of the nearest sample in each pixel. A plain render without
-/// depth of field applies the display transform before averaging the samples.
+/// face of the nearest sample in each pixel. Filtered reconstruction precedes the
+/// display transform. The default box average keeps the per-sample display transform.
 pub fn render_camera_passes(scene: &Scene, options: &RenderOptions, cache: &mut MeshCache) -> Result<Canvas, String> {
     render_camera_light(scene, options, cache, true)
 }
@@ -594,41 +616,55 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     let projector = view.fit(big_width, big_height, width, height);
     let background = scene.world.color * scene.world.strength;
     cache.retain(scene);
-    let mut meshes: Vec<(&kition_scene_model::Object, Arc<Prepared>, Mat4)> = Vec::new();
-    for object in scene.objects.iter().filter(|object| !object.hidden) {
-        let Ok(world) = scene.world_matrix(object.id) else { continue };
-        let Some(prepared) = cache.get(scene, object, false) else { continue };
-        meshes.push((object, prepared, world));
-    }
+    let shown: Vec<_> =
+        scene.objects.iter().filter(|object| !object.hidden).filter_map(|object| Some((object, scene.world_matrix(object.id).ok()?))).collect();
+    let objects: Vec<_> = shown.iter().map(|(object, _)| *object).collect();
+    let prepared = cache.get_all(scene, &objects);
+    let meshes: Vec<(&kition_scene_model::Object, Arc<Prepared>, Mat4)> =
+        shown.into_iter().zip(prepared).filter_map(|((object, world), prepared)| Some((object, prepared?, world))).collect();
+    let surfaces: Vec<Surface> =
+        meshes.iter().map(|(object, prepared, world)| Surface::drawn(scene, object.material, prepared, *world, cache)).collect();
     let mut lights = Lights::of(scene, true);
-    lights.split_shadow_samples = samples == 2 || samples == 4;
+    lights.sample_grid = samples;
     lights.environment = cache.environment(scene);
     let casters: Vec<(Id, Arc<Prepared>, Mat4)> = meshes.iter().map(|(object, prepared, world)| (object.id, Arc::clone(prepared), *world)).collect();
     if options.shadows {
-        lights.cast_shadows(scene, &casters, RENDER_SHADOW_SIZE, 4, true, cache);
+        let nearest =
+            if lights.lights.iter().any(|light| light.kind == LightKind::Sun) { nearest_depth(&view, width, height, &casters) } else { 0.0 };
+        let viewer = shadow::Viewer::new(&view.fit(width, height, width, height), height, nearest);
+        let clouds = |id: Id| scene.render.landscape && scene.object(id).is_ok_and(|object| landscape::is_cloud(scene, object));
+        let grounded: Vec<_> = casters.iter().filter(|(id, _, _)| !clouds(*id)).cloned().collect();
+        lights.cast_shadows(scene, &grounded, RENDER_SHADOW_SIZE, 4, Some(&viewer), cache);
     }
     let eye = projector.eye();
     let studio = Studio::new(&projector);
-    let order = see_through_last(scene, &casters, eye, &mut cache.textures);
-    let sky = [background.x, background.y, background.z, 1.0];
+    // What the materials' nodes let through counts here.
+    let order = see_through_last(&casters, eye, |index| surfaces.get(index).is_some_and(Surface::see_through));
+    // The landscape paints its sky last. Until then alpha holds how much of each pixel is covered,
+    // so that an edge mixes with that sky.
+    let painted_sky = scene.render.landscape && scene.world.image.is_none();
+    let sky = if painted_sky { [0.0; 4] } else { [background.x, background.y, background.z, 1.0] };
     let mut canvas = Canvas::new(big_width, big_height, sky);
     // Ambient occlusion needs the depth picture first: draw depth, estimate, then shade.
     let settings = scene.render.ambient_occlusion;
     let mut bounce_distance = None;
     let occlusion = if options.ambient_occlusion && settings.enabled && !meshes.is_empty() {
-        for (object, prepared, world) in &meshes {
+        let mut lanes = Lanes::new(big_width, big_height, samples, false, |_, _| ());
+        for ((object, prepared, world), surface) in meshes.iter().zip(&surfaces) {
             // Only what hides the world gives occlusion.
-            let surface = Surface::of(scene, object.material, &mut cache.textures);
             if surface.see_through() {
                 continue;
             }
             let cutout = surface.alpha_mode == kition_scene_model::AlphaMode::Clip;
-            draw_mesh(&mut canvas, &projector, prepared, *world, object.id, !cutout, false, &mut |fragment, _| {
-                let alpha = if cutout { surface.coverage(&surface.at(&fragment), &fragment, eye) } else { 1.0 };
+            let placed = Placed::new(&projector, prepared, *world, object.id, !cutout, false);
+            lanes.draw(&mut canvas, &projector, &placed, false, |(), fragment, _| {
+                let alpha = if cutout { surface.coverage(&surface.at(&fragment, eye), &fragment, eye) } else { 1.0 };
                 [0.0, 0.0, 0.0, alpha]
             });
         }
-        let radius = settings.distance_for(scene.bounds(None).size().length());
+        let boxes = parallel::map(&meshes, 1, |(object, prepared, world)| (object.id, prepared.mesh.bounds(*world)));
+        let boxes: HashMap<Id, Bounds> = boxes.into_iter().filter(|(_, bounds)| !bounds.is_empty()).collect();
+        let radius = settings.distance_for(scene.bounds_with(None, |object, _| boxes.get(&object.id).copied()).size().length());
         let mut occlusion = ao::occlusion(&canvas.depth, &projector, samples, width, height, radius);
         for factor in &mut occlusion.factor {
             *factor = settings.weaken(*factor);
@@ -650,63 +686,143 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     if let Some(environment) = &lights.environment {
         fill_environment(&mut canvas, &projector, environment);
     }
-    let mut reflections = local::Reflections::build(scene, &meshes, cache, &projector, samples, bounce_distance);
-    let mut terms = Terms::default();
-    for (object, prepared, world) in order.into_iter().filter_map(|index| meshes.get(index)) {
-        let surface = Surface::of(scene, object.material, &mut cache.textures);
-        // A final render lights every pixel: a point light's falloff and angle change across a
-        // flat face too (the viewport works a flat face out once).
-        let brush = brushing(scene, object.material, *world);
-        let bent = surface.normal_texture.is_some() || brush.is_some();
-        let mut local = if surface.see_through() { None } else { reflections.as_mut() };
-        if let Some(rays) = local.as_deref_mut() {
-            rays.begin(&surface);
-        }
-        draw_mesh(&mut canvas, &projector, prepared, *world, object.id, false, bent, &mut |fragment, _face| {
-            let ambient = occlusion.as_ref().map_or(1.0, |occlusion| occlusion.at(fragment.x, fragment.y, samples));
-            let point = surface.at(&fragment);
-            let shaded = surface.bend(fragment);
-            if ambient < 1.0
-                && let Some(rays) = local.as_deref_mut()
-            {
-                rays.bounce(&lights, eye, shaded, &point, ambient);
+    let terrain = scene.render.landscape.then(|| Arc::new(landscape::Terrain::gather(scene, &meshes)));
+    let reflections = local::Reflections::build(scene, &meshes, &surfaces, cache, &projector, samples, bounce_distance, terrain.clone());
+    let mut rays = reflections.as_ref().map(|near| near.rays(&projector, samples));
+    let whole = reflections.as_ref().is_some_and(|near| !near.divisible);
+    let mut lanes = Lanes::new(big_width, big_height, samples, whole, |first, rows| Stroke {
+        terms: Terms::default(),
+        rays: rays.as_ref().map(|rays| rays.strip(first, rows)),
+    });
+    // Which meshes are lit along their texture coordinates.
+    let turned: Vec<bool> = meshes
+        .iter()
+        .zip(&surfaces)
+        .map(|((object, _, world), surface)| {
+            surface.normal_texture.is_some()
+                || surface.graph.as_ref().is_some_and(|graph| graph.program.follows_tangent())
+                || brushing(scene, object.material, *world).is_some()
+        })
+        .collect();
+    let turning: Vec<_> = meshes.iter().zip(&turned).filter(|(_, turned)| **turned).map(|((_, prepared, _), _)| prepared).collect();
+    parallel::map(&turning, 1, |prepared| prepared.triangle_tangents().len());
+    // The landscape paints its air last too: what is see-through waits for it, each in the air of its own distance.
+    let sight = landscape::Sight::new(&view.fit(width, height, width, height), width, height);
+    let air = |slot: usize, depth: f32, object: Id, [r, g, b]: [f32; 3]| {
+        let (light, across) = (Vec3::new(r, g, b), big_width.max(1) as usize);
+        let [x, y] = [slot % across, slot / across].map(|place| (place as f32 + 0.5) / samples as f32);
+        terrain.as_deref().map_or(light, |terrain| terrain.before(&sight, x, y, depth, object, light)).to_array()
+    };
+    let mut veil = (scene.render.landscape && surfaces.iter().any(Surface::see_through)).then(|| Canvas::new(big_width, big_height, [0.0; 4]));
+    for turn in 0.. {
+        for (index, (object, prepared, world)) in order.iter().filter_map(|index| Some((*index, meshes.get(*index)?))) {
+            let Some(surface) = surfaces.get(index) else { continue };
+            let transparent = surface.see_through();
+            if !transparent && turn > 0 {
+                continue;
             }
-            lights.terms(scene, &studio, eye, shaded, &point, &mut terms, local.as_deref_mut().map(|rays| (rays, ambient)), brush.as_ref());
-            let [r, g, b] = lights.resolve(&terms, fragment, ambient);
-            [r, g, b, surface.coverage(&point, &fragment, eye)]
-        });
-        if let Some(rays) = local {
-            rays.finish(&mut canvas);
+            // A final render lights every pixel: a point light's falloff and angle change across a
+            // flat face too (the viewport works a flat face out once).
+            let brush = brushing(scene, object.material, *world);
+            let bent = surface.normal_texture.is_some() || surface.graph.is_some() || brush.is_some();
+            let fibre = prepared.mesh.hair_ribbons && !bent;
+            let mut near = rays.as_mut().filter(|_| !transparent);
+            if let Some(near) = &mut near {
+                near.begin(surface);
+                for rays in lanes.lanes.iter_mut().filter_map(|lane| lane.state.rays.as_mut()) {
+                    rays.begin(surface);
+                }
+            }
+            let placed = Placed::new(&projector, prepared, *world, object.id, false, turned.get(index).copied().unwrap_or(bent));
+            lanes.draw(&mut canvas, &projector, &placed, transparent, |Stroke { terms, rays }, fragment, _face| {
+                let mut local = rays.as_mut().filter(|_| !transparent);
+                let ambient = occlusion.as_ref().map_or(1.0, |occlusion| occlusion.at(fragment.x, fragment.y, samples));
+                let mut point = surface.at(&fragment, eye);
+                let shaded = if fibre { rounded_strand(fragment, eye) } else { surface.bend(fragment, eye, &mut point, samples) };
+                if ambient < 1.0
+                    && let Some(rays) = &mut local
+                {
+                    rays.bounce(&lights, eye, shaded, &point, ambient);
+                }
+                lights.terms(scene, &studio, eye, shaded, &point, terms, local.map(|rays| (rays, ambient)), brush.as_ref());
+                let [r, g, b] = lights.resolve(terms, fragment, ambient);
+                [r, g, b, surface.coverage(&point, &fragment, eye)]
+            });
+            if let Some(near) = near {
+                for rays in lanes.lanes.iter_mut().filter_map(|lane| lane.state.rays.as_mut()) {
+                    near.join(rays);
+                }
+                near.finish(&mut canvas);
+            }
+        }
+        if !lanes.resolve(&mut canvas, veil.as_mut(), &air)? {
+            break;
         }
     }
     let display = (!hdr).then_some(&scene.render.color_management);
-    let Some(lens) = dof::Lens::new(scene, &view) else {
-        return Ok(downsample(canvas, samples, display));
-    };
-    let mut image = downsample(canvas, samples, None);
-    lens.apply(&mut image);
+    let lens = dof::Lens::new(scene, &view);
+    let size = scene.render.filter_scale;
+    let shutter = motion::Shutter::open(scene, &meshes, |index| surfaces.get(index).is_some_and(Surface::see_through), width, height);
+    if !scene.render.landscape && lens.is_none() && shutter.is_none() && size <= 0.0 {
+        return Ok(downsample(canvas, samples, display, 0.));
+    }
+    let mut image = downsample(canvas, samples, None, size);
+    if let Some(terrain) = terrain.as_deref() {
+        let veil = veil.map(|canvas| downsample(canvas, samples, None, size));
+        landscape::finish(scene, &mut image, veil.as_ref(), &view.fit(width, height, width, height), terrain);
+    }
+    if let Some(shutter) = shutter {
+        shutter.blur(&mut image, &view.fit(width, height, width, height));
+    }
+    if let Some(lens) = lens {
+        lens.apply(&mut image);
+    }
     if let Some(display) = display {
         apply_display(&mut image, display);
     }
     Ok(image)
 }
 
-/// The order to draw objects in: opaque ones first, then see-through ones (blended alpha,
+/// The depth of the nearest thing in a camera's picture, read from a small one.
+fn nearest_depth(view: &view::CameraView, width: u32, height: u32, casters: &[(Id, Arc<Prepared>, Mat4)]) -> f32 {
+    let scale = (128.0 / width.max(height).max(1) as f32).min(1.0);
+    let (across, down) = (((width as f32 * scale) as u32).max(1), ((height as f32 * scale) as u32).max(1));
+    let projector = view.fit(across, down, width, height);
+    let mut canvas = Canvas::new(across, down, [0.0; 4]);
+    let mut lanes = Lanes::new(across, down, 1, false, |_, _| f32::INFINITY);
+    let forward = projector.view.row(2);
+    for (id, prepared, world) in casters {
+        let placed = Placed::new(&projector, prepared, *world, *id, false, false);
+        lanes.draw(&mut canvas, &projector, &placed, false, |nearest, fragment, _| {
+            *nearest = nearest.min(-forward.dot(fragment.position.extend(1.0)));
+            [0.0; 4]
+        });
+    }
+    let nearest = lanes.lanes.iter().map(|lane| lane.state).fold(f32::INFINITY, f32::min);
+    if nearest.is_finite() { nearest } else { 0.0 }
+}
+
+/// What a strip of the picture needs to light its points, kept so that nothing is allocated for each.
+struct Stroke<'a> {
+    terms: Terms,
+    rays: Option<local::Rays<'a>>,
+}
+
+/// The order to draw objects in: opaque ones first, then those `clear` (blended alpha,
 /// glass) from the farthest to the nearest, so each blends over what is behind it.
-fn see_through_last(scene: &Scene, meshes: &[(Id, Arc<Prepared>, Mat4)], eye: Vec3, textures: &mut texture::TextureCache) -> Vec<usize> {
+fn see_through_last(meshes: &[(Id, Arc<Prepared>, Mat4)], eye: Vec3, mut clear: impl FnMut(usize) -> bool) -> Vec<usize> {
     let mut opaque = Vec::new();
-    let mut clear: Vec<(f32, usize)> = Vec::new();
-    for (index, (id, prepared, world)) in meshes.iter().enumerate() {
-        let material = scene.object(*id).ok().and_then(|object| object.material);
-        if Surface::of(scene, material, textures).see_through() {
+    let mut last: Vec<(f32, usize)> = Vec::new();
+    for (index, (_, prepared, world)) in meshes.iter().enumerate() {
+        if clear(index) {
             let centre = prepared.mesh.bounds(*world).center();
-            clear.push((centre.distance_squared(eye), index));
+            last.push((centre.distance_squared(eye), index));
         } else {
             opaque.push(index);
         }
     }
-    clear.sort_by(|a, b| b.0.total_cmp(&a.0));
-    opaque.extend(clear.into_iter().map(|(_, index)| index));
+    last.sort_by(|a, b| b.0.total_cmp(&a.0));
+    opaque.extend(last.into_iter().map(|(_, index)| index));
     opaque
 }
 
@@ -714,10 +830,11 @@ fn see_through_last(scene: &Scene, meshes: &[(Id, Arc<Prepared>, Mat4)], eye: Ve
 fn fill_environment(canvas: &mut Canvas, projector: &Projector, environment: &environment::Environment) {
     let inverse = projector.view_projection().inverse();
     let (width, height) = (canvas.width.max(1) as f32, canvas.height.max(1) as f32);
-    for y in 0..canvas.height {
-        for x in 0..canvas.width {
-            let index = y as usize * canvas.width as usize + x as usize;
-            if canvas.depth.get(index).is_some_and(|z| z.is_finite()) {
+    let Canvas { width: across, color, depth, .. } = canvas;
+    let across = *across as usize;
+    parallel::rows(color, across, |y, row| {
+        for (x, pixel) in row.iter_mut().enumerate() {
+            if depth.get(y * across + x).is_some_and(|z| z.is_finite()) {
                 continue;
             }
             let ndc_x = (x as f32 + 0.5) / width * 2.0 - 1.0;
@@ -726,11 +843,9 @@ fn fill_environment(canvas: &mut Canvas, projector: &Projector, environment: &en
             let far = inverse * glam::Vec4::new(ndc_x, ndc_y, 0.5, 1.0);
             let direction = (far.truncate() / far.w - near.truncate() / near.w).normalize_or_zero();
             let radiance = environment.radiance(direction);
-            if let Some(pixel) = canvas.color.get_mut(index) {
-                *pixel = [radiance.x, radiance.y, radiance.z, 1.0];
-            }
+            *pixel = [radiance.x, radiance.y, radiance.z, 1.0];
         }
-    }
+    });
 }
 
 /// What is under pixel (`x`, `y`) of a drawn viewport.
@@ -825,71 +940,6 @@ fn draw_mesh_weights(
         }
         let face = *face;
         canvas.triangle(projector, [a, b, c], id, face, false, &mut |fragment| shade(fragment, face));
-    }
-}
-
-fn draw_mesh(
-    canvas: &mut Canvas,
-    projector: &Projector,
-    prepared: &Prepared,
-    world: Mat4,
-    id: Id,
-    flat_fill: bool,
-    tangents: bool,
-    shade: &mut dyn FnMut(Fragment, u32) -> [f32; 4],
-) {
-    let mesh = &prepared.mesh;
-    // World tangents (object tangents turned by the object's rotation and scale; a mirroring
-    // transform flips the bitangent's sign).
-    let turn = Mat3::from_mat4(world);
-    let mirror = if world.determinant() < 0.0 { -1.0 } else { 1.0 };
-    let triangle_tangents = if tangents { prepared.triangle_tangents() } else { &[] };
-    let matrix = projector.view_projection() * world;
-    let eye_matrix = projector.view * world;
-    let normal_matrix = Mat3::from_mat4(world).inverse().transpose();
-    let flat_normals: Vec<Vec3> = prepared.face_normals.iter().map(|normal| (normal_matrix * *normal).normalize_or_zero()).collect();
-    let smooth_normals: Vec<Vec3> = prepared.vertex_normals.iter().map(|normal| (normal_matrix * *normal).normalize_or_zero()).collect();
-    // Each vertex goes to the screen once.
-    let clips: Vec<glam::Vec4> = mesh.positions.iter().map(|point| matrix * point.extend(1.0)).collect();
-    let depths: Vec<f32> = mesh.positions.iter().map(|point| -eye_matrix.transform_point3(*point).z).collect();
-    let worlds: Vec<Vec3> = mesh.positions.iter().map(|point| world.transform_point3(*point)).collect();
-    let eye = projector.eye();
-    let view_direction = Mat3::from_mat4(projector.view.inverse()) * Vec3::NEG_Z;
-    for (index, (triangle, face)) in prepared.triangles.iter().enumerate() {
-        let face = *face;
-        let uvs = prepared.triangle_uvs.get(index).copied().unwrap_or([Vec2::ZERO; 3]);
-        let flat = flat_normals.get(face as usize).copied().unwrap_or(Vec3::Z);
-        let corner = |index: u32| -> Option<Corner> {
-            let slot = index as usize;
-            let normal = if mesh.smooth { smooth_normals.get(slot).copied().unwrap_or(flat) } else { flat };
-            Some(Corner {
-                clip: *clips.get(slot)?,
-                depth: *depths.get(slot)?,
-                position: *worlds.get(slot)?,
-                normal,
-                uv: Vec2::ZERO,
-                tangent: Vec4::ZERO,
-            })
-        };
-        let (Some(mut a), Some(mut b), Some(mut c)) = (corner(triangle[0]), corner(triangle[1]), corner(triangle[2])) else { continue };
-        (a.uv, b.uv, c.uv) = (uvs[0], uvs[1], uvs[2]);
-        if let Some(normals) = prepared.split_normals.get(index) {
-            let turn = |normal: Vec3| (normal_matrix * normal).normalize_or_zero();
-            (a.normal, b.normal, c.normal) = (turn(normals[0]), turn(normals[1]), turn(normals[2]));
-        }
-        if let Some(object_tangents) = triangle_tangents.get(index) {
-            let world_tangent = |tangent: Vec4| (turn * tangent.truncate()).normalize_or_zero().extend(tangent.w * mirror);
-            (a.tangent, b.tangent, c.tangent) =
-                (world_tangent(object_tangents[0]), world_tangent(object_tangents[1]), world_tangent(object_tangents[2]));
-        }
-        // A closed mesh's faces turned away from the eye are hidden behind its front: skip them.
-        if prepared.closed {
-            let toward = if projector.perspective { a.position - eye } else { view_direction };
-            if flat.dot(toward) > 0.0 {
-                continue;
-            }
-        }
-        canvas.triangle(projector, [a, b, c], id, face, flat_fill && !mesh.smooth, &mut |fragment| shade(fragment, face));
     }
 }
 
@@ -1249,6 +1299,37 @@ struct LightInfo {
 }
 
 impl LightInfo {
+    /// The centre of a broad emitter can be at the zero of a fibre
+    /// lobe while the rest of its surface is visible. Integrate the
+    /// projected lobe at two Gauss points on each axis of a rectangle.
+    fn fibre_response(&self, sheen: kition_scene_shader::Sheen, normal: Vec3, eye: Vec3, to_light: Vec3, distance_squared: f32) -> Vec3 {
+        let outgoing = normal.dot(eye).clamp(0., 1.);
+        let projected = |direction: Vec3| {
+            let cosine = normal.dot(direction).max(0.);
+            if cosine <= 0. {
+                return Vec3::ZERO;
+            }
+            let halfway = normal.dot((eye + direction).normalize_or_zero());
+            sheen.response(outgoing, cosine, halfway) * cosine
+        };
+        let emitter::Emitter::Rectangle { u, v } = self.emitter else { return projected(to_light) };
+        let centre = to_light * distance_squared.sqrt();
+        if normal.dot(centre) + normal.dot(u).abs() + normal.dot(v).abs() <= 0. {
+            return Vec3::ZERO;
+        }
+        // The emitter cosine contributes an extra inverse distance.
+        // Bound a sample by the projected hemisphere of its quarter panel.
+        let floor = (u.cross(v).length() / std::f32::consts::PI).max(1e-6);
+        let a = (u + v) / 3_f32.sqrt();
+        let b = (u - v) / 3_f32.sqrt();
+        let mut sum = Vec3::ZERO;
+        for d in [centre + a, centre - a, centre + b, centre - b] {
+            let ratio = distance_squared / d.length_squared().max(floor);
+            sum += projected(d.normalize_or_zero()) * (ratio * ratio.sqrt());
+        }
+        sum * 0.25
+    }
+
     /// Direction, irradiance and squared distance before surface and shadow terms.
     fn incident(&self, position: Vec3) -> (Vec3, Vec3, f32) {
         match self.kind {
@@ -1264,7 +1345,9 @@ impl LightInfo {
                     strength *= ((cosine - edge) / (1.0 - edge).max(1e-3)).clamp(0.0, 1.0);
                 }
                 if kind == LightKind::Area {
-                    strength *= (-to_light).dot(self.direction).max(0.0);
+                    // A one-sided diffuse emitter distributes its power over a projected
+                    // hemisphere (π), while an isotropic source covers a sphere (4π).
+                    strength *= 4.0 * (-to_light).dot(self.direction).max(0.0);
                 }
                 (to_light, strength, distance_squared)
             }
@@ -1275,7 +1358,7 @@ impl LightInfo {
 /// The scene's lights, ready for shading.
 struct Lights {
     camera: bool,
-    split_shadow_samples: bool,
+    sample_grid: u32,
     lights: Vec<LightInfo>,
     /// The world image, lighting surfaces in place of the world colour.
     environment: Option<Arc<environment::Environment>>,
@@ -1301,21 +1384,31 @@ impl Lights {
                 shadow: None,
             });
         }
-        Self { lights, camera, split_shadow_samples: false, environment: None }
+        Self { lights, camera, sample_grid: 1, environment: None }
     }
 
     /// Gives every light a shadow map of `casters`, `size` texels per side, reusing the maps in
     /// `cache` when neither the lights nor the casters moved.
-    /// Draws each light's shadow map. With `alpha` (final renders), casters with clipped or
-    /// blended alpha let light through by it (transparent shadows); the
-    /// viewport's maps (which the GPU viewport draws the same way) keep every caster solid.
-    fn cast_shadows(&mut self, scene: &Scene, casters: &[(Id, Arc<Prepared>, Mat4)], size: u32, taps: u32, alpha: bool, cache: &mut MeshCache) {
-        let alphas: Vec<Option<shadow::CasterAlpha>> = if alpha {
+    /// Draws each light's shadow map. For a `viewer` (final renders), casters with clipped or
+    /// blended alpha let light through by it (transparent shadows), and suns get finer maps near
+    /// the camera; the viewport's maps (which the GPU viewport draws the same way) keep every
+    /// caster solid and one map to a sun.
+    fn cast_shadows(
+        &mut self,
+        scene: &Scene,
+        casters: &[(Id, Arc<Prepared>, Mat4)],
+        size: u32,
+        taps: u32,
+        viewer: Option<&shadow::Viewer>,
+        cache: &mut MeshCache,
+    ) {
+        let casters = &shadow_casters(scene, casters);
+        let alphas: Vec<Option<shadow::CasterAlpha>> = if viewer.is_some() {
             casters
                 .iter()
-                .map(|(id, _, _)| {
+                .map(|(id, prepared, world)| {
                     let material = scene.object(*id).ok().and_then(|object| object.material);
-                    let surface = Surface::of(scene, material, &mut cache.textures);
+                    let surface = Surface::drawn(scene, material, prepared, *world, cache);
                     let cutoff = match surface.alpha_mode {
                         kition_scene_model::AlphaMode::Opaque => return None,
                         kition_scene_model::AlphaMode::Clip => Some(surface.alpha_cutoff),
@@ -1354,6 +1447,7 @@ impl Lights {
         // lamp should not rebuild the maps of every other lamp in a shot.
         let caster_key = key.finish();
         let mut previous = std::mem::take(&mut cache.shadows);
+        let mut previous_near = std::mem::take(&mut cache.near_shadows);
         let mut geometry = None;
         for light in &mut self.lights {
             if light.power == Vec3::ZERO {
@@ -1365,18 +1459,28 @@ impl Lights {
             for value in [light.position, light.direction].into_iter().flat_map(|v| v.to_array()).chain([light.spot_size, light.radius]) {
                 key.word(value.to_bits());
             }
+            // A lamp can turn about its normal without changing its area, direction or centre.
+            let rectangle = if let emitter::Emitter::Rectangle { u, v } = light.emitter {
+                for component in u.to_array().into_iter().chain(v.to_array()) {
+                    key.word(component.to_bits());
+                }
+                Some([u, v])
+            } else {
+                None
+            };
             let key = key.finish();
             let reusable = previous.remove(&light.id).filter(|(stored, _)| *stored == key);
+            let mut posed = || {
+                let meshes: Vec<_> = casters.iter().map(|(_, prepared, world)| (Arc::clone(prepared), *world)).collect();
+                let bounds = shadow::caster_bounds(&meshes);
+                (meshes, bounds)
+            };
             let map = match reusable {
                 Some((_, map)) => map,
                 None => {
-                    let (meshes, bounds) = geometry.get_or_insert_with(|| {
-                        let meshes: Vec<_> = casters.iter().map(|(_, prepared, world)| (Arc::clone(prepared), *world)).collect();
-                        let bounds = shadow::caster_bounds(&meshes);
-                        (meshes, bounds)
-                    });
+                    let (meshes, bounds) = geometry.get_or_insert_with(&mut posed);
                     let region = if light.kind == LightKind::Sun { shadow::sun_bounds(meshes, light.direction) } else { *bounds };
-                    let Some(map) = shadow::ShadowMap::build(
+                    let Some(mut map) = shadow::ShadowMap::build(
                         light.kind,
                         light.position,
                         light.direction,
@@ -1390,11 +1494,19 @@ impl Lights {
                     ) else {
                         continue;
                     };
+                    map.rectangle = rectangle;
                     Arc::new(map)
                 }
             };
             cache.shadows.insert(light.id, (key, Arc::clone(&map)));
-            light.shadow = Some(map);
+            let near = viewer.filter(|_| light.kind == LightKind::Sun).and_then(|viewer| {
+                let (meshes, _) = geometry.get_or_insert_with(&mut posed);
+                let mut kept = previous_near.remove(&light.id).unwrap_or_default();
+                let near = map.nearer(viewer, meshes, &alphas, key, &mut kept);
+                cache.near_shadows.insert(light.id, kept);
+                near
+            });
+            light.shadow = Some(near.map_or(map, Arc::new));
         }
     }
 
@@ -1403,8 +1515,9 @@ impl Lights {
         self.lights.iter().any(|light| light.shadow.is_some())
     }
 
-    /// Diffuse plus a glossy highlight from every light, with world light as ambient. Point,
-    /// spot, and area power spreads as `power / (4π² d²)`; a sun's strength is irradiance, which
+    /// Diffuse plus a glossy highlight from every light, with world light as ambient. Point
+    /// and spot power spread as `power / (4π² d²)`, area power as `power cos(θ) / (π² d²)`.
+    /// A sun's strength is irradiance, which
     /// a Lambertian surface sends back as `strength / π` per unit albedo.
     /// These are a point's lighting before shadows and occlusion: what varies slowly across a flat face,
     /// so it can be worked out once per face.
@@ -1416,14 +1529,14 @@ impl Lights {
         fragment: Fragment,
         point: &SurfacePoint,
         terms: &mut Terms,
-        local: Option<(&mut local::Reflections, f32)>,
+        local: Option<(&mut local::Rays, f32)>,
         brush: Option<&(Brush, Space)>,
     ) {
         let SurfacePoint { base, metallic, roughness, emission, .. } = *point;
         terms.lights.clear();
         if self.lights.is_empty() && self.environment.is_none() {
             terms.ambient = Vec3::from(studio.shade(fragment, base.into())) * 1.4;
-            terms.emission = Vec3::ZERO;
+            terms.emission = emission;
             return;
         }
         let to_eye = (eye - fragment.position).normalize_or_zero();
@@ -1435,8 +1548,14 @@ impl Lights {
             let fallback = space.surface_tangent(fragment.position, normal, fragment.tangent.truncate());
             brush.axes(normal, fallback, roughness)
         });
+        let cos_o = normal.dot(to_eye).clamp(0., 1.);
+        let broad = if point.scatter > 0. { point.sheen.diffuse_albedo() } else { Vec3::ZERO };
+        let fibre = point.sheen.albedo(cos_o).lerp(broad, point.scatter);
+        let through = Vec3::ONE - fibre;
+        let unperturbed = if point.unperturbed.dot(to_eye) < 0. { -point.unperturbed } else { point.unperturbed };
         let diffuse_color = base * (1.0 - metallic);
-        let specular_color = Vec3::splat(0.04).lerp(base, metallic);
+        let specular_color = point.reflectance.lerp(base, metallic);
+        let edge = Vec3::splat(grazing_reflectance(point.reflectance, metallic));
         let shininess = 2.0 / (roughness.clamp(0.03, 1.0).powi(4)) - 2.0;
         let ambient = match &self.environment {
             // The world image: diffuse light from all around, and the world seen in the surface
@@ -1452,14 +1571,14 @@ impl Lights {
                     diffuse_light.lerp(environment.radiance(reflected), gloss)
                 };
                 let cosine = normal.dot(to_eye).max(0.0);
-                let fresnel = specular_color + (Vec3::ONE - specular_color) * (1.0 - cosine).powi(5) * gloss;
+                let fresnel = specular_color + (edge - specular_color).max(Vec3::ZERO) * (1.0 - cosine).powi(5) * gloss;
                 let specular_light = match local {
                     Some((local, ambient)) => {
                         local.incident(scene, self, studio, fragment, normal, reflected, point, specular_light, fresnel * ambient, axes)
                     }
                     None => specular_light,
                 };
-                diffuse_color * diffuse_light + fresnel * specular_light
+                through * (diffuse_color * diffuse_light + fresnel * specular_light) + fibre * diffuse_light
             }
             // A plain world colour is the same light from every direction: diffuse light, and
             // the same colour seen in the surface (so metals reflect it and plastics have their
@@ -1468,14 +1587,14 @@ impl Lights {
                 let light = scene.world.color * scene.world.strength;
                 let gloss = (1.0 - roughness.clamp(0.0, 1.0)).powi(2);
                 let cosine = normal.dot(to_eye).max(0.0);
-                let fresnel = specular_color + (Vec3::ONE - specular_color) * (1.0 - cosine).powi(5) * gloss;
+                let fresnel = specular_color + (edge - specular_color).max(Vec3::ZERO) * (1.0 - cosine).powi(5) * gloss;
                 match local {
                     Some((local, ambient)) => {
                         let incident =
                             local.incident(scene, self, studio, fragment, normal, (-to_eye).reflect(normal), point, light, fresnel * ambient, axes);
-                        diffuse_color * light + fresnel * incident
+                        through * (diffuse_color * light + fresnel * incident) + fibre * light
                     }
-                    None => (diffuse_color + fresnel) * light,
+                    None => (through * (diffuse_color + fresnel) + fibre) * light,
                 }
             }
         };
@@ -1486,12 +1605,40 @@ impl Lights {
                 continue;
             }
             let (to_light, irradiance, distance_squared) = light.incident(fragment.position);
-            let lambert = normal.dot(to_light).max(0.0);
-            if lambert <= 0.0 {
-                continue;
+            let cosine = normal.dot(to_light).max(0.);
+            let lambert = if metallic < 1. { light.emitter.diffuse(normal, to_light, distance_squared) } else { 0. };
+            let mut direct = if fibre == Vec3::ZERO {
+                Vec3::ZERO
+            } else {
+                let response = light.fibre_response(point.sheen, normal, to_eye, to_light, distance_squared);
+                if point.scatter > 0. {
+                    let soft = light.emitter.diffuse(unperturbed, to_light, distance_squared);
+                    response.lerp(broad * soft, point.scatter)
+                } else {
+                    response
+                }
+            };
+            if lambert > 0. || cosine > 0. {
+                // The gloss models already integrate the lamp's spread. Only
+                // the diffuse term uses the projected area of the panel.
+                let reflected = if axes.is_none() && metallic < 1. {
+                    let specular = light.emitter.dielectric(normal, to_eye, to_light, distance_squared, roughness);
+                    let dielectric = (Vec3::ONE - point.reflectance) * base * lambert + point.reflectance * (specular * cosine);
+                    if metallic == 0. {
+                        dielectric
+                    } else {
+                        let gloss = light.emitter.gloss(normal, to_light + to_eye, distance_squared, shininess, None);
+                        dielectric.lerp(base * (gloss * cosine), metallic)
+                    }
+                } else {
+                    diffuse_color * lambert
+                        + specular_color * (light.emitter.gloss(normal, to_light + to_eye, distance_squared, shininess, axes) * cosine)
+                };
+                direct += reflected * through;
             }
-            let gloss = light.emitter.gloss(normal, to_light + to_eye, distance_squared, shininess, axes);
-            terms.lights.push((index, (diffuse_color + specular_color * gloss) * irradiance * lambert, to_light));
+            if direct != Vec3::ZERO {
+                terms.lights.push((index, direct * irradiance, to_light));
+            }
         }
     }
 
@@ -1499,8 +1646,7 @@ impl Lights {
     /// and the world's light as far as `ambient` (occlusion) does.
     fn resolve(&self, terms: &Terms, fragment: Fragment, ambient: f32) -> [f32; 3] {
         let mut total = terms.ambient * ambient + terms.emission;
-        // Every complete 2 × 2 group visits all four parts of the light disc.
-        let phase = self.split_shadow_samples.then_some(((fragment.x & 1) + 2 * (fragment.y & 1)) as usize);
+        let phase = shadow_phase(self.sample_grid, fragment.x, fragment.y);
         for (index, contribution, to_light) in &terms.lights {
             let visible = self
                 .lights
@@ -1513,6 +1659,80 @@ impl Lights {
     }
 }
 
+/// Distribute the light samples within a camera pixel. On an odd grid the
+/// centre sees the whole light. Each quarter gets one edge and one corner
+/// so it also has equal weight under separable, symmetric pixel filtering.
+fn shadow_phase(grid: u32, x: u32, y: u32) -> Option<usize> {
+    match grid {
+        2 | 4 => Some(((x & 1) + 2 * (y & 1)) as usize),
+        3 => match (x % 3, y % 3) {
+            (1, 0) | (2, 2) => Some(0),
+            (2, 1) | (0, 2) => Some(1),
+            (1, 2) | (0, 0) => Some(2),
+            (0, 1) | (2, 0) => Some(3),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[test]
+fn balanced_shadow_phases_cover_corners_and_edges_equally() {
+    let grid = shadow_phase;
+    assert_eq!(grid(1, 0, 0), None);
+    for base in [0, 3, 6, 9] {
+        assert_eq!(grid(3, base + 1, base + 1), None);
+        for ring in [[(0, 0), (0, 2), (2, 0), (2, 2)], [(1, 0), (0, 1), (2, 1), (1, 2)]] {
+            let mut phases = ring.map(|(x, y)| grid(3, base + x, base + y));
+            phases.sort_unstable();
+            assert_eq!(phases, [Some(0), Some(1), Some(2), Some(3)]);
+        }
+    }
+    for samples in [2, 4] {
+        for x in 0..samples {
+            for y in 0..samples {
+                assert_eq!(grid(samples, x, y), Some(((x % 2) + 2 * (y % 2)) as usize));
+            }
+        }
+    }
+}
+
+// The projected cross section of a fibre is a circle. Recover its
+// surface normal without adding vertices to the camera silhouette.
+fn rounded_strand(mut sample: Fragment, eye: Vec3) -> Fragment {
+    let view = eye - sample.position;
+    let front = if sample.normal.dot(view) < 0. { -sample.normal } else { sample.normal };
+    let side = sample.tangent.truncate();
+    let side = (side - front * front.dot(side)).normalize_or_zero();
+    let u = sample.tangent.w.clamp(-1., 1.);
+    sample.normal = (front * (1. - u * u).sqrt() + side * u).normalize_or(front);
+    sample
+}
+
+#[test]
+fn strand_section_uses_opposite_slopes_and_a_round_centre() {
+    let sample = |x| {
+        rounded_strand(
+            Fragment {
+                position: Vec3::ZERO,
+                normal: Vec3::NEG_Z,
+                x: 0,
+                y: 0,
+                uv: Vec2::ZERO,
+                uv_per_pixel: 0.,
+                face: Vec3::NEG_Z,
+                tangent: Vec3::X.extend(x),
+            },
+            Vec3::Z,
+        )
+        .normal
+    };
+    assert_eq!(sample(0.), Vec3::Z);
+    assert!((sample(-0.6) - Vec3::new(-0.6, 0., 0.8)).length() < 1e-6);
+    assert!((sample(0.6) - Vec3::new(0.6, 0., 0.8)).length() < 1e-6);
+    assert!(sample(1.00001).is_finite());
+}
+
 /// Compile the constant direction once per object. Colour, textures and roughness
 /// still come from the fast material. Only the object's transform is used here.
 fn brushing(scene: &Scene, material: Option<Id>, world: Mat4) -> Option<(Brush, Space)> {
@@ -1523,32 +1743,85 @@ fn brushing(scene: &Scene, material: Option<Id>, world: Mat4) -> Option<(Brush, 
 /// What a material gives a point: its colour, metal and roughness, and light.
 #[derive(Debug, Clone, Copy)]
 struct SurfacePoint {
+    scatter: f32,
+    unperturbed: Vec3,
+    sheen: kition_scene_shader::Sheen,
+    reflectance: Vec3,
     base: Vec3,
     metallic: f32,
     roughness: f32,
     emission: Vec3,
     /// The base colour's alpha times the image's.
     alpha: f32,
+    transmission: f32,
+    /// The normal the material's nodes give (zero without).
+    bent: Vec3,
 }
 
 /// An object's material, with its images decoded.
+#[derive(Clone)]
 struct Surface {
     base: Vec3,
     metallic: f32,
     roughness: f32,
     emission: Vec3,
+    sheen: kition_scene_shader::Sheen,
     base_texture: Option<Arc<texture::Texture>>,
     metallic_roughness_texture: Option<Arc<texture::Texture>>,
+    specular_texture: Option<Arc<texture::Texture>>,
+    emission_texture: Option<Arc<texture::Texture>>,
     normal_texture: Option<Arc<texture::Texture>>,
     normal_strength: f32,
     alpha: f32,
     alpha_mode: kition_scene_model::AlphaMode,
     alpha_cutoff: f32,
     transmission: f32,
-    ior: f32,
+    reflectance: Vec3,
+    /// Nodes that give every value above point by point.
+    graph: Option<nodes::Graph>,
 }
 
 impl Surface {
+    /// The surface in a camera render: what the material's nodes give, if it has any.
+    fn drawn(scene: &Scene, material: Option<Id>, prepared: &Prepared, world: Mat4, cache: &mut MeshCache) -> Self {
+        let own = Self::of(scene, material, &mut cache.textures);
+        let Some(program) = cache.programs.of(scene, material) else { return own };
+        let (passes, refracts) = (program.passes_light(), program.refracts());
+        let graph = nodes::Graph::new(program, prepared, world);
+        let flat = graph.constant();
+        let clear = flat.map_or(passes, |flat| flat.alpha < 1.0);
+        let alpha_mode = match own.alpha_mode {
+            _ if !clear => kition_scene_model::AlphaMode::Opaque,
+            kition_scene_model::AlphaMode::Clip => kition_scene_model::AlphaMode::Clip,
+            _ => kition_scene_model::AlphaMode::Blend,
+        };
+        let shown = flat.unwrap_or_default();
+        Self {
+            base: shown.base,
+            metallic: shown.metallic,
+            roughness: shown.roughness,
+            emission: shown.emission,
+            sheen: Default::default(),
+            base_texture: None,
+            metallic_roughness_texture: None,
+            specular_texture: None,
+            emission_texture: None,
+            normal_texture: None,
+            normal_strength: 1.0,
+            alpha: shown.alpha,
+            alpha_mode,
+            alpha_cutoff: own.alpha_cutoff,
+            transmission: if flat.is_some() { shown.transmission } else { f32::from(u8::from(refracts)) },
+            reflectance: shown.reflectance,
+            graph: flat.is_none().then_some(graph),
+        }
+    }
+
+    /// Whether the surface mirrors what is around it.
+    fn glossy_metal(&self) -> bool {
+        self.metallic > local::MIN_METAL && self.roughness < local::MAX_ROUGHNESS
+    }
+
     fn of(scene: &Scene, material: Option<Id>, textures: &mut texture::TextureCache) -> Self {
         let material = material.and_then(|id| scene.material(id).ok());
         let Some(material) = material else {
@@ -1557,15 +1830,19 @@ impl Surface {
                 metallic: 0.0,
                 roughness: 0.5,
                 emission: Vec3::ZERO,
+                sheen: Default::default(),
                 base_texture: None,
                 metallic_roughness_texture: None,
+                specular_texture: None,
+                emission_texture: None,
                 normal_texture: None,
                 normal_strength: 1.0,
                 alpha: 1.0,
                 alpha_mode: kition_scene_model::AlphaMode::Opaque,
                 alpha_cutoff: 0.5,
                 transmission: 0.0,
-                ior: 1.5,
+                reflectance: Vec3::splat(0.04),
+                graph: None,
             };
         };
         Self {
@@ -1573,15 +1850,19 @@ impl Surface {
             metallic: material.metallic,
             roughness: material.roughness,
             emission: material.emission * material.emission_strength,
+            sheen: kition_scene_shader::Sheen::new(material),
             base_texture: material.base_color_texture.as_deref().and_then(|hash| textures.get(scene, hash, true)),
             metallic_roughness_texture: material.metallic_roughness_texture.as_deref().and_then(|hash| textures.get(scene, hash, false)),
+            specular_texture: material.specular_texture.as_deref().and_then(|hash| textures.get(scene, hash, false)),
+            emission_texture: material.emission_texture.as_deref().and_then(|hash| textures.get(scene, hash, true)),
             normal_texture: material.normal_texture.as_deref().and_then(|hash| textures.get(scene, hash, false)),
             normal_strength: material.normal_strength,
             alpha: material.base_color[3],
             alpha_mode: material.alpha_mode,
             alpha_cutoff: material.alpha_cutoff,
             transmission: material.transmission.clamp(0.0, 1.0),
-            ior: material.ior,
+            reflectance: Vec3::splat(material.reflectance()),
+            graph: None,
         }
     }
 
@@ -1605,23 +1886,31 @@ impl Surface {
             }
             kition_scene_model::AlphaMode::Blend => point.alpha.clamp(0.0, 1.0),
         };
-        if self.transmission <= 0.0 {
+        if point.transmission <= 0.0 {
             return coverage;
         }
         let cosine = fragment.normal.dot((eye - fragment.position).normalize_or_zero()).abs();
-        let f0 = ((self.ior - 1.0) / (self.ior + 1.0)).powi(2);
+        let f0 = if self.graph.is_some() { point.reflectance.x } else { self.reflectance.x };
         let fresnel = f0 + (1.0 - f0) * (1.0 - cosine).powi(5);
-        coverage * (1.0 - self.transmission * (1.0 - fresnel) * 0.9)
+        coverage * (1.0 - point.transmission * (1.0 - fresnel) * 0.9)
     }
 
     fn textured(&self) -> bool {
-        self.base_texture.is_some() || self.metallic_roughness_texture.is_some() || self.normal_texture.is_some()
+        self.base_texture.is_some()
+            || self.specular_texture.is_some()
+            || self.emission_texture.is_some()
+            || self.metallic_roughness_texture.is_some()
+            || self.normal_texture.is_some()
     }
 
     /// The fragment with its normal bent by the normal map (tangent space: X along the tangent,
     /// Y along the bitangent, Z along the normal; the strength scales X and Y, as glTF's
     /// `scale`). Unchanged without a map or a tangent.
-    fn bend(&self, mut fragment: Fragment) -> Fragment {
+    fn bend(&self, mut fragment: Fragment, eye: Vec3, point: &mut SurfacePoint, samples: u32) -> Fragment {
+        if point.bent != Vec3::ZERO {
+            fragment.normal = turned(fragment.normal, point.bent, eye - fragment.position);
+            return fragment;
+        }
         let Some(texture) = &self.normal_texture else { return fragment };
         let tangent = fragment.tangent.truncate();
         if tangent.length_squared() < 1e-12 {
@@ -1630,25 +1919,78 @@ impl Surface {
         let normal = fragment.normal;
         let tangent = (tangent - normal * normal.dot(tangent)).normalize_or_zero();
         let bitangent = normal.cross(tangent) * if fragment.tangent.w < 0.0 { -1.0 } else { 1.0 };
-        let sample = texture.sample(fragment.uv, fragment.uv_per_pixel);
+        // The filter measures a whole output pixel, even with a
+        // finer coverage grid. The sample position still varies per ray.
+        let sample = texture.sample(fragment.uv, fragment.uv_per_pixel * samples as f32);
+        // A mean of opposing unit normals is short. Conserve the spread
+        // when normalizing the mean, so distant grooves cannot turn into
+        // a mirror. Allow for the half-step error of an 8-bit normal.
+        let length = (sample.truncate() * 2. - Vec3::ONE).length();
+        let mut tilt = 1.;
+        let spread = 1. - length - 3_f32.sqrt() / 255.;
+        if spread > 0. && self.normal_strength != 0. {
+            let variance = spread / length.max(1e-4) * self.normal_strength.powi(2);
+            // A spherical Gaussian with first moment r attenuates its
+            // second and third angular bands by r³ and r⁶. Let the
+            // directional fibre term tend to its diffuse albedo.
+            let coherence = (1. + variance).recip();
+            point.scatter = 1. - coherence.powi(6);
+            tilt = coherence.powi(3);
+            point.roughness = (point.roughness.powi(4) + variance).min(1.).sqrt().sqrt();
+        }
         let x = (sample.x * 2.0 - 1.0) * self.normal_strength;
         let y = (sample.y * 2.0 - 1.0) * self.normal_strength;
         let z = sample.z * 2.0 - 1.0;
-        let bent = (tangent * x + bitangent * y + normal * z).normalize_or_zero();
+        let bent = normal.lerp((tangent * x + bitangent * y + normal * z).normalize_or_zero(), tilt).normalize_or_zero();
         if bent != Vec3::ZERO {
-            fragment.normal = bent;
+            fragment.normal = turned(normal, bent, eye - fragment.position);
         }
         fragment
     }
 
-    /// The material at a fragment: images multiply the material's values.
-    fn at(&self, fragment: &Fragment) -> SurfacePoint {
-        let mut point =
-            SurfacePoint { base: self.base, metallic: self.metallic, roughness: self.roughness, emission: self.emission, alpha: self.alpha };
+    /// The material at a fragment seen from `eye`: what its nodes give, or images multiplying
+    /// the material's values.
+    fn at(&self, fragment: &Fragment, eye: Vec3) -> SurfacePoint {
+        if let Some(graph) = &self.graph {
+            let flat = graph.at(fragment, eye);
+            return SurfacePoint {
+                scatter: 0.0,
+                unperturbed: fragment.normal,
+                sheen: self.sheen,
+                reflectance: flat.reflectance,
+                base: flat.base.clamp(Vec3::ZERO, Vec3::ONE),
+                metallic: flat.metallic.clamp(0.0, 1.0),
+                roughness: flat.roughness.clamp(0.0, 1.0),
+                emission: flat.emission,
+                alpha: flat.alpha,
+                transmission: flat.transmission.clamp(0.0, 1.0),
+                bent: flat.normal,
+            };
+        }
+        let mut point = SurfacePoint {
+            scatter: 0.,
+            unperturbed: fragment.normal,
+            sheen: self.sheen,
+            reflectance: self.reflectance,
+            base: self.base,
+            metallic: self.metallic,
+            roughness: self.roughness,
+            emission: self.emission,
+            alpha: self.alpha,
+            transmission: self.transmission,
+            bent: Vec3::ZERO,
+        };
         if let Some(texture) = &self.base_texture {
             let sample = texture.sample(fragment.uv, fragment.uv_per_pixel);
             point.base *= sample.truncate();
             point.alpha *= sample.w;
+        }
+        if let Some(texture) = &self.emission_texture {
+            point.emission *= texture.sample(fragment.uv, fragment.uv_per_pixel).truncate();
+        }
+        if let Some(texture) = &self.specular_texture {
+            let level = texture.sample(fragment.uv, fragment.uv_per_pixel).truncate();
+            point.reflectance = (2.0 * level * self.reflectance).min(Vec3::ONE);
         }
         if let Some(texture) = &self.metallic_roughness_texture {
             let sample = texture.sample(fragment.uv, fragment.uv_per_pixel);
@@ -1657,6 +1999,15 @@ impl Surface {
         }
         point
     }
+}
+
+/// A normal bent from `normal` as the viewer along `view` sees it. Only a change of the geometric
+/// side can turn the surface over: a perturbation that crossed the horizon folds back towards
+/// the viewer, preserving its tangential component on either side.
+fn turned(normal: Vec3, bent: Vec3, view: Vec3) -> Vec3 {
+    let view = view.normalize_or_zero();
+    let cosine = bent.dot(view);
+    if cosine * normal.dot(view) < 0. { bent - 2. * cosine * view } else { bent }
 }
 
 /// A point's lighting before shadows and occlusion.
@@ -1691,18 +2042,21 @@ impl FaceTerms {
 /// A single sample still needs the display transform. Standard clips at white,
 /// even when averaging and depth of field are both off.
 fn apply_display(canvas: &mut Canvas, display: &kition_scene_model::color::ColorManagement) {
-    for pixel in &mut canvas.color {
-        let [r, g, b, a] = *pixel;
-        let [r, g, b] = display.apply([r, g, b]);
-        *pixel = [r, g, b, a];
-    }
+    parallel::rows(&mut canvas.color, parallel::GRAIN, |_, pixels| {
+        for pixel in pixels {
+            let [r, g, b, a] = *pixel;
+            let [r, g, b] = display.apply([r, g, b]);
+            *pixel = [r, g, b, a];
+        }
+    });
 }
 
 /// A picture `samples` times as large averaged down. With `display`, each sample goes through
 /// the render's colour management first (Standard clips it at white), so the average is of what
 /// is shown; without it, light brighter than white is kept (the passes compositing reads).
-fn downsample(mut canvas: Canvas, samples: u32, display: Option<&kition_scene_model::color::ColorManagement>) -> Canvas {
-    if samples <= 1 {
+fn downsample(mut canvas: Canvas, samples: u32, display: Option<&kition_scene_model::color::ColorManagement>, filter_scale: f32) -> Canvas {
+    let filtered = filter_scale > 0.;
+    if samples <= 1 && !filtered {
         if let Some(display) = display {
             apply_display(&mut canvas, display);
         }
@@ -1712,15 +2066,20 @@ fn downsample(mut canvas: Canvas, samples: u32, display: Option<&kition_scene_mo
     let most = if display.is_none() { f32::MAX } else { 1.0 };
     let (width, height) = (canvas.width / samples, canvas.height / samples);
     let mut out = Canvas::new(width, height, [0.0; 4]);
+    if filtered {
+        filter::reconstruct(&canvas, &mut out, samples, filter_scale);
+    }
+    // Only the colour is filtered. Picking and Z keep the nearest sample within the pixel.
     let count = (samples * samples) as f32;
-    for y in 0..height {
+    parallel::each(&mut out.strips(1), |y, out| {
+        let y = y as u32;
         for x in 0..width {
             let mut sum = [0.0f32; 4];
             let mut nearest = f32::INFINITY;
             let mut visible = None;
             for sy in 0..samples {
                 for sx in 0..samples {
-                    if let Some(pixel) = canvas.pixel(x * samples + sx, y * samples + sy) {
+                    if !filtered && let Some(pixel) = canvas.pixel(x * samples + sx, y * samples + sy) {
                         let pixel = match display {
                             Some(display) if !standard => {
                                 let [r, g, b] = display.apply([pixel[0], pixel[1], pixel[2]]);
@@ -1741,8 +2100,8 @@ fn downsample(mut canvas: Canvas, samples: u32, display: Option<&kition_scene_mo
                     }
                 }
             }
-            let slot = y as usize * width as usize + x as usize;
-            if let Some(pixel) = out.color.get_mut(slot) {
+            let slot = x as usize;
+            if !filtered && let Some(pixel) = out.color.get_mut(slot) {
                 *pixel = sum.map(|value| value / count);
             }
             if let Some(depth) = out.depth.get_mut(slot) {
@@ -1757,6 +2116,6 @@ fn downsample(mut canvas: Canvas, samples: u32, display: Option<&kition_scene_mo
                 }
             }
         }
-    }
+    });
     out
 }

@@ -13,13 +13,17 @@ workspace = true
 [dependencies]
 kition-scene-kit = { path = "../wasm" }
 kition-headless = { workspace = true }
-# The scene container's replica (`SceneFiles`, file.identity): its schema, blobs and error type.
+# The scene container's KDM state (`SceneFiles`, file.identity): its schema, blobs and error type.
 kition-kit = { workspace = true, features = ["session"] }
 kition-kit-server = { workspace = true }
 kition-scene-kdm = { workspace = true }
 kition-scene-kscene = { workspace = true }
 
+[build-dependencies]
+kition-resources = { workspace = true }
+
 [dev-dependencies]
+kition-resources = { workspace = true }
 serde_json = { workspace = true }
 # ids.rs and outside.rs drive the kit through the kits' MCP server's tools, as an agent does.
 kition-kits = { workspace = true }

@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-segmented-bones
+feature: scene.rigging.armature
+intent: >-
+  Keep the number of deformation segments across save and reopen. A folded
+  two-bone chain bends through the shared joint and holds its end positions.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/armature_options.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: armature_options, filter: segmented_bones }
+  - cargo-test: { package: kition-scene-model, test: segmented_bones, filter: segmented_bones }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

@@ -58,7 +58,7 @@ pub fn weight(falloff: Falloff, distance: f32, radius: f32) -> f32 {
 }
 
 /// Distances along edges from the selection (Dijkstra), within the radius.
-fn connected_weights(mesh: &Mesh, selected: &BTreeSet<u32>, settings: Proportional) -> Vec<(u32, f32)> {
+fn connected_weights(mesh: &Mesh, positions: &[Vec3], selected: &BTreeSet<u32>, settings: Proportional) -> Vec<(u32, f32)> {
     use std::cmp::Ordering;
     use std::collections::BinaryHeap;
     #[derive(PartialEq)]
@@ -79,7 +79,7 @@ fn connected_weights(mesh: &Mesh, selected: &BTreeSet<u32>, settings: Proportion
         neighbours.entry(a).or_default().push(b);
         neighbours.entry(b).or_default().push(a);
     }
-    let position = |vertex: u32| mesh.positions.get(vertex as usize).copied().unwrap_or(Vec3::ZERO);
+    let position = |vertex: u32| positions.get(vertex as usize).copied().unwrap_or(Vec3::ZERO);
     let mut best: HashMap<u32, f32> = selected.iter().map(|vertex| (*vertex, 0.0)).collect();
     let mut queue: BinaryHeap<Next> = selected.iter().map(|vertex| Next(0.0, *vertex)).collect();
     while let Some(Next(distance, vertex)) = queue.pop() {
@@ -106,23 +106,29 @@ fn connected_weights(mesh: &Mesh, selected: &BTreeSet<u32>, settings: Proportion
 
 /// The unselected vertices within `settings.radius` of a selected one, with their weights.
 pub fn weights(mesh: &Mesh, selected: &BTreeSet<u32>, settings: Proportional) -> Vec<(u32, f32)> {
+    weights_at(mesh, &mesh.positions, selected, settings)
+}
+
+/// Use the mesh's topology but measure on another surface with the same vertex
+/// order, for example the mixed, skinned positions before surface modifiers.
+pub fn weights_at(mesh: &Mesh, positions: &[Vec3], selected: &BTreeSet<u32>, settings: Proportional) -> Vec<(u32, f32)> {
     let radius = settings.radius;
-    if !(radius.is_finite() && radius > 0.0) || selected.is_empty() {
+    if !(radius.is_finite() && radius > 0.0) || selected.is_empty() || positions.len() != mesh.positions.len() {
         return Vec::new();
     }
     if settings.connected {
-        return connected_weights(mesh, selected, settings);
+        return connected_weights(mesh, positions, selected, settings);
     }
     // Selected vertices in a grid of cells one radius wide.
     let cell = |point: Vec3| ((point.x / radius).floor() as i64, (point.y / radius).floor() as i64, (point.z / radius).floor() as i64);
     let mut grid: HashMap<(i64, i64, i64), Vec<Vec3>> = HashMap::new();
     for vertex in selected {
-        if let Some(point) = mesh.positions.get(*vertex as usize) {
+        if let Some(point) = positions.get(*vertex as usize) {
             grid.entry(cell(*point)).or_default().push(*point);
         }
     }
     let mut out = Vec::new();
-    for (at, point) in mesh.positions.iter().enumerate() {
+    for (at, point) in positions.iter().enumerate() {
         let vertex = u32::try_from(at).unwrap_or(u32::MAX);
         if selected.contains(&vertex) {
             continue;
@@ -132,7 +138,8 @@ pub fn weights(mesh: &Mesh, selected: &BTreeSet<u32>, settings: Proportional) ->
         for dx in -1..=1 {
             for dy in -1..=1 {
                 for dz in -1..=1 {
-                    for other in grid.get(&(x + dx, y + dy, z + dz)).map_or(&[][..], Vec::as_slice) {
+                    let neighbour = (x.saturating_add(dx), y.saturating_add(dy), z.saturating_add(dz));
+                    for other in grid.get(&neighbour).map_or(&[][..], Vec::as_slice) {
                         nearest = nearest.min(point.distance(*other));
                     }
                 }

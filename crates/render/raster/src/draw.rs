@@ -76,6 +76,8 @@ pub struct Fragment {
     pub uv_per_pixel: f32,
     /// World tangent and bitangent sign, interpolated (zero without a normal map).
     pub tangent: Vec4,
+    /// The triangle's own normal, on either side.
+    pub face: Vec3,
 }
 
 impl Canvas {
@@ -119,12 +121,70 @@ impl Canvas {
         flat: bool,
         shade: &mut dyn FnMut(Fragment) -> [f32; 4],
     ) {
+        self.whole().triangle(projector, corners, object, face, flat, None, shade);
+    }
+
+    /// The whole picture as one strip.
+    pub(crate) fn whole(&mut self) -> Strip<'_> {
+        let Self { width, height, color, depth, object, face } = self;
+        Strip { width: *width, height: *height, first: 0, color, depth, object, face }
+    }
+
+    /// The picture cut into strips of `rows` rows (the last may have fewer).
+    pub(crate) fn strips(&mut self, rows: u32) -> Vec<Strip<'_>> {
+        let (width, height) = (self.width, self.height);
+        let size = (width as usize).saturating_mul(rows as usize).max(1);
+        let buffers = self.color.chunks_mut(size).zip(self.depth.chunks_mut(size));
+        let marks = self.object.chunks_mut(size).zip(self.face.chunks_mut(size));
+        let parts = (0u32..).zip(buffers.zip(marks));
+        parts
+            .map(|(index, ((color, depth), (object, face)))| Strip { width, height, first: index.saturating_mul(rows), color, depth, object, face })
+            .collect()
+    }
+}
+
+/// Some rows of a picture, drawn on their own: the part of it that one thread draws.
+pub(crate) struct Strip<'a> {
+    /// The whole picture's size.
+    width: u32,
+    height: u32,
+    /// The strip's first row.
+    first: u32,
+    pub(crate) color: &'a mut [[f32; 4]],
+    pub(crate) depth: &'a mut [f32],
+    pub(crate) object: &'a mut [u32],
+    pub(crate) face: &'a mut [u32],
+}
+
+impl Strip<'_> {
+    /// How many rows the strip has.
+    fn rows(&self) -> u32 {
+        (self.depth.len() / self.width.max(1) as usize) as u32
+    }
+
+    /// The number of the strip's first pixel in the picture.
+    pub(crate) fn start(&self) -> usize {
+        self.first as usize * self.width as usize
+    }
+
+    /// [`Canvas::triangle`] on this strip's rows. With `layers`, what covers a pixel in part is
+    /// kept there.
+    pub(crate) fn triangle(
+        &mut self,
+        projector: &Projector,
+        corners: [Corner; 3],
+        object: u32,
+        face: u32,
+        flat: bool,
+        mut layers: Option<&mut crate::layers::Layers>,
+        shade: &mut dyn FnMut(Fragment) -> [f32; 4],
+    ) {
         let polygon = clip_near(&corners);
         let Some(first) = polygon.first().copied() else { return };
         let mut cached = None;
         for pair in polygon.windows(2).skip(1) {
             if let [b, c] = pair {
-                self.raster(projector, [first, *b, *c], object, face, flat, &mut cached, shade);
+                self.raster(projector, [first, *b, *c], object, face, flat, &mut cached, layers.as_deref_mut(), shade);
             }
         }
     }
@@ -137,6 +197,7 @@ impl Canvas {
         face: u32,
         flat: bool,
         cached: &mut Option<[f32; 4]>,
+        mut layers: Option<&mut crate::layers::Layers>,
         shade: &mut dyn FnMut(Fragment) -> [f32; 4],
     ) {
         let screen = corners.map(|corner| projector.to_screen(corner.clip));
@@ -148,8 +209,9 @@ impl Canvas {
         }
         let min_x = a.x.min(b.x).min(c.x).floor().max(0.0) as i64;
         let max_x = a.x.max(b.x).max(c.x).ceil().min(self.width as f32) as i64;
-        let min_y = a.y.min(b.y).min(c.y).floor().max(0.0) as i64;
-        let max_y = a.y.max(b.y).max(c.y).ceil().min(self.height as f32) as i64;
+        let first = i64::from(self.first);
+        let min_y = (a.y.min(b.y).min(c.y).floor().max(0.0) as i64).max(first);
+        let max_y = (a.y.max(b.y).max(c.y).ceil().min(self.height as f32) as i64).min(first + i64::from(self.rows()));
         if min_x >= max_x || min_y >= max_y {
             return;
         }
@@ -160,13 +222,14 @@ impl Canvas {
         let (step0, step1) = ((b.y - c.y) * inverse_area, (c.y - a.y) * inverse_area);
         // Depth over w is linear in the picture too; so is 1 / w.
         let depth_w = [corners[0].depth * inverse_w[0], corners[1].depth * inverse_w[1], corners[2].depth * inverse_w[2]];
+        let across = (corners[1].position - corners[0].position).cross(corners[2].position - corners[0].position).normalize_or_zero();
         let width = self.width as usize;
         for y in min_y..max_y {
             let py = y as f32 + 0.5;
             let px = min_x as f32 + 0.5;
             let mut w0 = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) * inverse_area;
             let mut w1 = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) * inverse_area;
-            let row = y as usize * width;
+            let row = (y - first) as usize * width;
             for x in min_x..max_x {
                 let (u0, u1) = (w0, w1);
                 w0 += step0;
@@ -181,7 +244,7 @@ impl Canvas {
                 }
                 let depth = (u0 * depth_w[0] + u1 * depth_w[1] + u2 * depth_w[2]) / sum;
                 let slot = row + x as usize;
-                if self.depth.get(slot).is_none_or(|stored| depth >= *stored) {
+                if layers.as_ref().is_some_and(|l| !l.range.contains(&slot)) || self.depth.get(slot).is_none_or(|stored| depth >= *stored) {
                     continue;
                 }
                 let color = match (flat, *cached) {
@@ -193,7 +256,7 @@ impl Canvas {
                         let normal = (corners[0].normal * p0 + corners[1].normal * p1 + corners[2].normal * p2).normalize_or_zero();
                         let uv = corners[0].uv * p0 + corners[1].uv * p1 + corners[2].uv * p2;
                         let tangent = corners[0].tangent * p0 + corners[1].tangent * p1 + corners[2].tangent * p2;
-                        let color = shade(Fragment { position, normal, x: x as u32, y: y as u32, uv, uv_per_pixel, tangent });
+                        let color = shade(Fragment { position, normal, x: x as u32, y: y as u32, uv, uv_per_pixel, tangent, face: across });
                         if flat {
                             *cached = Some(color);
                         }
@@ -207,6 +270,10 @@ impl Canvas {
                     continue;
                 }
                 if coverage < 0.999 {
+                    if let Some(layers) = layers.as_deref_mut() {
+                        layers.push(slot, depth, color, object, face);
+                        continue;
+                    }
                     if let Some(pixel) = self.color.get_mut(slot) {
                         for (value, source) in pixel.iter_mut().zip(color).take(3) {
                             *value += (source - *value) * coverage;
@@ -240,7 +307,9 @@ impl Canvas {
             }
         }
     }
+}
 
+impl Canvas {
     /// Draws a world-space line, `width` pixels wide. With `depth_test`, parts behind drawn
     /// surfaces are hidden (a small tolerance lets edges show on their own faces).
     pub fn line(&mut self, projector: &Projector, from: Vec3, to: Vec3, color: [f32; 3], alpha: f32, width: u32, depth_test: bool) {

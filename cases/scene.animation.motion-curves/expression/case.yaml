@@ -1,0 +1,16 @@
+format: 1
+id: scene.animation.motion-curves/expression
+feature: scene.animation.motion-curves
+intent: >-
+  Check signed arcs and asymmetric pulses at fractional frames, reject invalid windows and preserve names of existing variables.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/motion_curves.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: motion_curves, filter: motion_curve_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-19"

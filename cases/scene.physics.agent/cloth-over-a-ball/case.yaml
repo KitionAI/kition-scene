@@ -1,0 +1,24 @@
+format: 1
+id: scene.physics.agent/cloth-over-a-ball
+feature: scene.physics.agent
+intent: >-
+  An agent makes a sheet cloth and a ball a collision object by id and keys the simulation, with no selection.
+  The sheet's shapes at every frame are the simulated ones, it lies on the ball without going through it, the
+  saved file opened again moves alike with nothing to simulate, and the exported model has the shapes.
+  Simulated again it starts from its first shape and the new shapes replace the old; each is one undo step.
+  A soft body falls on the ground the same way, and what cannot be simulated is refused with the reason.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/agent_physics.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: agent_physics, filter: cloth_falls_over_a_ball_and_keeps_its_shapes }
+  - cargo-test: { package: kition-scene-kit, test: agent_physics, filter: a_soft_body_falls_and_is_pressed_by_the_ground }
+  - cargo-test: { package: kition-scene-kit, test: agent_physics, filter: what_cannot_be_simulated_is_refused_with_the_way }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 120

@@ -1,5 +1,5 @@
 //! Session continuity on reread (kition-sdk call-context.md, "Session Continuity On Reread"): a
-//! clean scene whose file another program saved takes the file's difference into its live replica,
+//! clean scene whose file another program saved takes the file's difference into its live KDM state,
 //! keeping both undo histories, the editor state and the blobs; an unchanged file writes nothing;
 //! a reread that removed what the editor state names is refused by name and changes nothing.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]

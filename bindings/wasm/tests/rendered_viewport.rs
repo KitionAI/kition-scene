@@ -118,7 +118,7 @@ fn imported_edits_invalidate_samples() {
     let middle = __version(&author);
     run(&mut author, "light.set", json!({"object":"Light","power":100}));
     let second = __export_changes(&author, &middle).unwrap();
-    let mut viewer = rendered(SceneDocument::open_with_replica("Peer.kscene", &[], &base, &blobs).unwrap());
+    let mut viewer = rendered(SceneDocument::open_with_kdm_state("Peer.kscene", &[], &base, &blobs).unwrap());
     complete(&mut viewer, 1);
     let original = rgba(&viewer);
     for changes in [&first, &second] {

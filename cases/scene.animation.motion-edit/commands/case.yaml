@@ -1,0 +1,16 @@
+format: 1
+id: scene.animation.motion-edit/commands
+feature: scene.animation.motion-edit
+intent: >-
+  Blend overlapping keys, retime drivers, hold a parented target, detect a subframe crossing and retain edits after undo and reload.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/motion_edit.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: motion_edit, filter: motion_edit_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-19"

@@ -1,8 +1,8 @@
-//! Envelopes, the Armature modifier's options, and custom bone shapes through a replica: written
+//! Envelopes, the Armature modifier's options, and custom bone shapes through a KDM state: written
 //! and read back.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
-use kition_kit::kdm::{ActorId, DocId, Origin, Replica};
+use kition_kit::kdm::{ActorId, DocId, KdmState, Origin};
 use kition_kit::session::{BlobSink, MemoryBlobs};
 use kition_scene_kdm::mesh_blob::MeshCache;
 use kition_scene_kdm::read::read_scene;
@@ -17,8 +17,8 @@ fn keep(blobs: &mut MemoryBlobs, written: Written) {
     }
 }
 
-fn read(replica: &Replica, blobs: &MemoryBlobs) -> Scene {
-    read_scene(replica, blobs, &mut MeshCache::default()).unwrap()
+fn read(kdm_state: &KdmState, blobs: &MemoryBlobs) -> Scene {
+    read_scene(kdm_state, blobs, &mut MeshCache::default()).unwrap()
 }
 
 /// The starter scene with an armature whose bone has an envelope and is drawn by the cube, and
@@ -40,11 +40,11 @@ fn rigged() -> Scene {
     scene
 }
 
-/// A replica of the rigged scene.
-fn create() -> (Replica, MemoryBlobs) {
+/// A KDM state of the rigged scene.
+fn create() -> (KdmState, MemoryBlobs) {
     let mut blobs = MemoryBlobs::default();
     let (a, written) =
-        Replica::create_with(schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("create"), |tx| write_scene(tx, &rigged()))
+        KdmState::create_with(schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("create"), |tx| write_scene(tx, &rigged()))
             .unwrap();
     keep(&mut blobs, written);
     (a, blobs)

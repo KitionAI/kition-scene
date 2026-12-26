@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-moving-object-holes
+feature: scene.render.camera-blur
+intent: >-
+  The holes of a moving object stay open under motion blur, and a moving floor stays behind the thing that stands
+  on it. Another moving surface seen through a hole or beside an edge was taken for a part of the object in front,
+  so a net closed as it moved and a floor ran over what stood on it.
+layer: gate
+dimension: fidelity
+source:
+  kind: issue
+  from: Kition Scene regression suite
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: object_blur, filter: the_holes_of_a_moving_object_stay_open }
+  - cargo-test: { package: kition-scene-raster, test: object_blur, filter: a_floor_stays_behind_what_stands_on_it }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-24"

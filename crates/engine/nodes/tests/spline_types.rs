@@ -17,7 +17,7 @@ const FIXTURE: &str = include_str!("fixtures/spline-types-reference.json");
 fn evaluate(group: &NodeGroup) -> Result<Geometry, String> {
     let mut scene = Scene::empty();
     let mesh = Mesh::default();
-    let object = scene.add_object("Spline types", ObjectData::Mesh(mesh.clone()));
+    let object = scene.add_object("Spline types", ObjectData::mesh(mesh.clone()));
     scene.node_groups.push(group.clone());
     let values = BTreeMap::new();
     let call = NodesCall { mesh: &mesh, scene: &scene, object: scene.object(object).unwrap(), group: group.id, inputs: &values, depth: 0 };

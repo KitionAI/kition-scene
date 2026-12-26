@@ -944,7 +944,7 @@ try {
   // when the script says (no timing): the editor answers a request before it draws the new frame,
   // so a pause keeps the frame shown when it came, whether a request is still on its way or has
   // landed and is not drawn yet (once on the CI runner the scene ended at 20 after a pause at 18).
-  const orderings = await frame.evaluate(async () => {
+  const { seeks, orderings } = await frame.evaluate(async () => {
     const { FrameRequests } = await import('/src/playback.ts')
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
     const order = async (script) => {
@@ -977,7 +977,18 @@ try {
       while (waiting.length) await land()
       return { sent, engine, pausedAt }
     }
-    return {
+    // A final playback frame is drawn during the pause request. The user
+    // confirms this very frame before or after the pause reaches the engine.
+    const seekAfterPause = (before) => order(async ({ requests, land, draw, pause }) => {
+      requests.goTo(20)
+      pause()
+      await land()
+      draw()
+      if (!before) await land()
+      requests.goTo(20)
+    })
+    const seeks = [await seekAfterPause(true), await seekAfterPause(false)]
+    const orderings = {
       inFlight: await order(async ({ requests, land, pause }) => {
         requests.goTo(20)
         pause()
@@ -1002,7 +1013,11 @@ try {
       }),
       nothingSent: await order(async ({ pause }) => pause()),
     }
+    return { seeks, orderings }
   })
+  for (const seek of seeks) {
+    assert.deepEqual(seek, { sent: [20, 18, 20], engine: 20, pausedAt: 18 }, 'confirming the visible frame overrides the pause request')
+  }
   assert.deepEqual(
     orderings,
     {

@@ -1,5 +1,5 @@
 //! Live editor state: the scene graph supplies the host with durable identities and the
-//! viewport supplies the geometry. Neither set of answers writes to the replica.
+//! viewport supplies the geometry. Neither set of answers writes to the KDM state.
 use std::collections::{BTreeMap, BTreeSet};
 
 use glam::Vec3;
@@ -28,8 +28,8 @@ impl SceneDocument {
     /// scene. Cancel and confirm must both start from the latest agreed remote changes.
     pub(crate) fn follow_remote(&mut self) {
         let frame = self.scene.animation.timeline.frame;
-        let mut fresh = self.replica.model().stored.clone();
-        kition_scene_kdm::ids::allocate(self.replica.replica(), self.actor(), &mut fresh);
+        let mut fresh = self.kdm_state.model().stored.clone();
+        kition_scene_kdm::ids::allocate(self.kdm_state.kdm_state(), self.actor(), &mut fresh);
         fresh.go_to_frame(frame as f32);
         if let Some(ShapeSession::Text(edit)) = self.session.shape.as_mut()
             && let (Some(before), Some(after)) = (body(&self.scene, edit.object), body(&fresh, edit.object))
@@ -38,7 +38,7 @@ impl SceneDocument {
         }
         let selected = self.session.editor.selected.clone();
         let mut preview = selected.clone();
-        // A duplicate modal has objects minted locally that are still absent from the replica.
+        // A duplicate modal has objects minted locally that are still absent from the KDM state.
         let copies = self.modal.as_ref().is_some_and(|modal| modal.duplicates());
         let survives = selected.iter().all(|id| fresh.object(*id).is_ok() || copies);
         let mut carry_data = false;
@@ -83,11 +83,11 @@ impl SceneDocument {
     }
 
     fn records(&self) -> BTreeMap<Id, (String, String)> {
-        let replica = self.replica.replica();
+        let kdm_state = self.kdm_state.kdm_state();
         let mut records = BTreeMap::new();
         for (ty, list) in [("Object", OBJECTS), ("Material", "scene.materials"), ("NodeGroup", "scene.nodeGroups"), ("Node", "scene.nodes")] {
-            for id in replica.objects_of_type(ty) {
-                if let Some(key) = replica.get(&id, "key").ok().and_then(|v| v.as_u64()).and_then(|i| Id::try_from(i).ok()) {
+            for id in kdm_state.objects_of_type(ty) {
+                if let Some(key) = kdm_state.get(&id, "key").ok().and_then(|v| v.as_u64()).and_then(|i| Id::try_from(i).ok()) {
                     records.insert(key, (list.into(), id.as_str().into()));
                 }
             }
@@ -106,28 +106,28 @@ impl SceneDocument {
         Ok(scope_values(scopes))
     }
 
-    /// What `request` writes, run on a private fork of the replica (the trial run): the scope of
+    /// What `request` writes, run on a private fork of the KDM state (the trial run): the scope of
     /// every existing record it changes. `Ok(Err(..))` when the request itself fails there (it
     /// writes nothing then); `Err` with `unplanned:` when it changes a record no scope covers, so
     /// the editor refuses the edit rather than write it uncoordinated (lease gap L4).
     fn written_scopes(&self, request: &Value) -> Result<Result<Scopes, Value>, String> {
         let blobs = self.blobs.fork();
-        let fork = self.replica.fork(ActorId::random(), Box::new(blobs.clone())).map_err(|e| e.to_string())?;
+        let fork = self.kdm_state.fork(ActorId::random(), Box::new(blobs.clone())).map_err(|e| e.to_string())?;
         let mut draft = Self::attach(fork, blobs, self.session.editor.clone());
         draft.session = self.session.clone();
-        let start = draft.replica.version();
+        let start = draft.kdm_state.version();
         if let Err(error) = kition_kit::session::model::session_batch(&mut draft, request, false) {
             return Ok(Err(error.to_json()));
         }
-        let bytes = draft.replica.export_changes(&start).map_err(|e| e.to_string())?;
+        let bytes = draft.kdm_state.export_changes(&start).map_err(|e| e.to_string())?;
         let batch: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
         let mut scopes = BTreeSet::new();
-        let replica = self.replica.replica();
+        let kdm_state = self.kdm_state.kdm_state();
         let owners = self.record_owners();
         for op in batch.get("changes").and_then(Value::as_array).into_iter().flatten().flat_map(|c| c["ops"].as_array().into_iter().flatten()) {
             let Some(id) = op["id"].as_str() else { continue };
             let id = ObjectId::from_string(id.to_owned());
-            if !replica.exists(&id) || op["field"] == "text" {
+            if !kdm_state.exists(&id) || op["field"] == "text" {
                 continue;
             }
             if id == root_id() {
@@ -152,24 +152,24 @@ impl SceneDocument {
     // Top-level assets have independent ids. Stack entries belong to the object, material
     // or action containing them. Shader nodes have their own ids within the group's page.
     fn record_owners(&self) -> BTreeMap<ObjectId, (String, ObjectId)> {
-        let replica = self.replica.replica();
+        let kdm_state = self.kdm_state.kdm_state();
         let mut owners = BTreeMap::new();
         for field in ["objects", "materials", "images", "nodeGroups", "actions", "keyingSets"] {
-            for id in replica.list(&root_id(), field).unwrap_or_default() {
+            for id in kdm_state.list(&root_id(), field).unwrap_or_default() {
                 owners.insert(id.clone(), (format!("scene.{field}"), id.clone()));
                 if field == "nodeGroups" {
-                    for node in replica.list(&id, "nodes").unwrap_or_default() {
+                    for node in kdm_state.list(&id, "nodes").unwrap_or_default() {
                         owners.insert(node.clone(), (format!("nodes.{id}"), node));
                     }
-                    for link in replica.list(&id, "links").unwrap_or_default() {
+                    for link in kdm_state.list(&id, "links").unwrap_or_default() {
                         owners.insert(link, (format!("scene.{field}"), id.clone()));
                     }
                 }
             }
         }
         // A thread and its comments are the thread's.
-        for thread in replica.objects_of_type(kition_kit::kdm::comment::COMMENT_THREAD_TYPE) {
-            for comment in replica.list(&thread, "comments").unwrap_or_default() {
+        for thread in kdm_state.objects_of_type(kition_kit::kdm::comment::COMMENT_THREAD_TYPE) {
+            for comment in kdm_state.list(&thread, "comments").unwrap_or_default() {
                 owners.insert(comment, (COMMENTS.into(), thread.clone()));
             }
             owners.insert(thread.clone(), (COMMENTS.into(), thread));
@@ -178,9 +178,9 @@ impl SceneDocument {
             if ty == "Scene" {
                 continue;
             }
-            for parent in replica.objects_of_type(ty) {
+            for parent in kdm_state.objects_of_type(ty) {
                 if let Some(owner) = owners.get(&parent).cloned() {
-                    for child in replica.list(&parent, field).unwrap_or_default() {
+                    for child in kdm_state.list(&parent, field).unwrap_or_default() {
                         owners.insert(child, owner.clone());
                     }
                 }
@@ -192,7 +192,7 @@ impl SceneDocument {
     /// The visible editor panels identify their controls by these values. Owned stack
     /// entries share their owner's affordance even when they have no separate control.
     pub fn panel_ids(&self) -> BTreeMap<String, String> {
-        let replica = self.replica.replica();
+        let kdm_state = self.kdm_state.kdm_state();
         let mut tags = BTreeMap::new();
         for (id, (page, owner)) in self.record_owners() {
             let (kind, field) = match page.as_str() {
@@ -204,7 +204,7 @@ impl SceneDocument {
                 "scene.keyingSets" => ("keyingSet", "name"),
                 _ => ("node", "key"),
             };
-            if let Ok(v) = replica.get(&owner, field) {
+            if let Ok(v) = kdm_state.get(&owner, field) {
                 let value = v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string());
                 tags.insert(id.to_string(), format!("{kind}.{value}"));
             }
@@ -213,7 +213,7 @@ impl SceneDocument {
     }
 
     fn expand_containers(&self, scopes: &mut BTreeSet<(String, Option<String>)>) {
-        let records = read::object_ids(self.replica.replica());
+        let records = read::object_ids(self.kdm_state.kdm_state());
         let mut todo: Vec<_> =
             records.iter().filter(|(_, id)| scopes.contains(&(OBJECTS.into(), Some(id.to_string())))).map(|(key, _)| *key).collect();
         while let Some(parent) = todo.pop() {
@@ -225,7 +225,7 @@ impl SceneDocument {
                 }
             }
         }
-        for group in self.replica.replica().objects_of_type("NodeGroup") {
+        for group in self.kdm_state.kdm_state().objects_of_type("NodeGroup") {
             if scopes.contains(&("scene.nodeGroups".into(), Some(group.to_string()))) {
                 scopes.insert((format!("nodes.{group}"), None));
             }
@@ -245,12 +245,12 @@ impl SceneDocument {
             let thread = id.and_then(|id| match id.split_once(':') {
                 Some(("thread", record)) => Some(record.to_owned()),
                 Some(("comment", record)) => {
-                    let replica = self.replica.replica();
+                    let kdm_state = self.kdm_state.kdm_state();
                     let comment = kition_kit::kdm::ObjectId::from_string(record);
-                    replica
+                    kdm_state
                         .objects_of_type(kition_kit::kdm::comment::COMMENT_THREAD_TYPE)
                         .into_iter()
-                        .find(|thread| replica.list(thread, "comments").unwrap_or_default().contains(&comment))
+                        .find(|thread| kdm_state.list(thread, "comments").unwrap_or_default().contains(&comment))
                         .map(|thread| thread.as_str().to_owned())
                 }
                 _ => None,
@@ -345,8 +345,8 @@ impl SceneDocument {
         for id in ids {
             if let Some((page, record)) = records.get(&id) {
                 if page == "scene.nodes" {
-                    for group in self.replica.replica().objects_of_type("NodeGroup") {
-                        if self.replica.replica().list(&group, "nodes").unwrap_or_default().iter().any(|n| n.as_str() == record) {
+                    for group in self.kdm_state.kdm_state().objects_of_type("NodeGroup") {
+                        if self.kdm_state.kdm_state().list(&group, "nodes").unwrap_or_default().iter().any(|n| n.as_str() == record) {
                             scopes.insert((format!("nodes.{group}"), Some(record.clone())));
                         }
                     }
@@ -387,14 +387,14 @@ impl SceneDocument {
                     rests::On::Scene => {
                         for field in need.fields.into_iter().flatten().filter(|f| f != "objects") {
                             if matches!(field.as_str(), "actions" | "keyingSets") {
-                                let replica = self.replica.replica();
+                                let kdm_state = self.kdm_state.kdm_state();
                                 let name = params.get("action").or_else(|| params.get("name")).and_then(Value::as_str);
                                 let list = format!("scene.{field}");
-                                let record = replica
+                                let record = kdm_state
                                     .list(&root_id(), &field)
                                     .unwrap_or_default()
                                     .into_iter()
-                                    .find(|id| name.is_some() && replica.get(id, "name").ok().as_ref().and_then(Value::as_str) == name);
+                                    .find(|id| name.is_some() && kdm_state.get(id, "name").ok().as_ref().and_then(Value::as_str) == name);
                                 scopes.insert((list, record.map(|id| id.as_str().to_owned())));
                             } else {
                                 scopes.insert(("scene".into(), Some(format!("scene.{field}"))));
@@ -429,7 +429,7 @@ impl SceneDocument {
     }
 
     pub fn collaboration_places(&self, targets: Vec<Value>) -> Value {
-        let objects = read::object_ids(self.replica.replica()).into_iter().map(|(key, id)| (id, key)).collect::<BTreeMap<_, _>>();
+        let objects = read::object_ids(self.kdm_state.kdm_state()).into_iter().map(|(key, id)| (id, key)).collect::<BTreeMap<_, _>>();
         let projector = self.session.editor.view.projector(&self.scene, self.session.width, self.session.height);
         let screen = |point: Vec3| {
             let clip = projector.view_projection() * point.extend(1.);
@@ -516,19 +516,19 @@ impl SceneDocument {
     }
 
     fn visible_owners(&self, id: &str) -> Vec<Id> {
-        let replica = self.replica.replica();
-        let names = replica.tool_ids();
-        let Ok(target) = names.resolve(id, |k| replica.exists(k)) else { return vec![] };
+        let kdm_state = self.kdm_state.kdm_state();
+        let names = kdm_state.tool_ids();
+        let Ok(target) = names.resolve(id, |k| kdm_state.exists(k)) else { return vec![] };
         let owners = self.record_owners();
         let Some((page, owner)) = owners.get(&target) else { return vec![] };
-        let key = |id: &ObjectId| replica.get(id, "key").ok().and_then(|v| v.as_u64()).and_then(|k| Id::try_from(k).ok());
+        let key = |id: &ObjectId| kdm_state.get(id, "key").ok().and_then(|v| v.as_u64()).and_then(|k| Id::try_from(k).ok());
         let mut group = (page == "scene.nodeGroups").then(|| key(owner)).flatten();
         if let Some(parent) = page.strip_prefix("nodes.") {
             group = key(&ObjectId::from_string(parent.to_owned()));
         }
-        let asset = replica.get(owner, "asset").ok();
+        let asset = kdm_state.get(owner, "asset").ok();
         let hash = asset.as_ref().and_then(Value::as_str).and_then(asset_hash_of);
-        let action = replica.get(owner, "name").ok();
+        let action = kdm_state.get(owner, "name").ok();
         self.scene
             .objects
             .iter()

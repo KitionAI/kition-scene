@@ -143,7 +143,7 @@ try {
     await page.mouse.move(label.x + label.width / 2 + step * 10, label.y + label.height / 2)
     await page.waitForTimeout(30)
   }
-  // The editor's own state shows the preview (the host's inspect reads the saved replica).
+  // The editor's own state shows the preview (the host's inspect reads the saved KDM state).
   const shown = () => frame.evaluate(() => window.kitScene.state().objects.find((item) => item.name === 'Cube').location[0])
   await until(async () => (await shown()) > 2, 'the cube follows the label drag at once')
   assert.equal((await details()).undo, undoBefore, 'a drag in progress is no undo step')

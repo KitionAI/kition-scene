@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-contact-mesh-rests
+feature: scene.agent.premises
+intent: >-
+  animation.insertKey that plants a control by a region of another object's `mesh` rests on that
+  mesh's shape, pose, physics and place and on its parent, so a change of either by someone else is
+  not written over unnoticed.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/declarations_independent.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: declarations_independent
+      filter: every_write_rests_on_what_its_handler_reads
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-21"
+timeout_s: 60

@@ -14,7 +14,7 @@ try {
     const post = MessagePort.prototype.postMessage
     window.liveMessages = []
     MessagePort.prototype.postMessage = function (message, ...rest) {
-      if (['replica/changed', 'host/notify', 'host/leaseAcquire', 'host/leaseRelease'].includes(message?.method)) window.liveMessages.push(message)
+      if (['kdmState/changed', 'host/notify', 'host/leaseAcquire', 'host/leaseRelease'].includes(message?.method)) window.liveMessages.push(message)
       return post.call(this, message, ...rest)
     }
   })
@@ -33,8 +33,8 @@ try {
     starter.free()
     const conn = window.devHost.connection()
     await conn.save()
-    const { snapshot, blobs } = window.devHost.history.replica('Together.kscene')
-    const other = mod.SceneDocument.openWithReplica('Together.kscene', new Uint8Array(), new Uint8Array(snapshot), new Uint8Array(blobs))
+    const { snapshot, blobs } = window.devHost.history.kdmState('Together.kscene')
+    const other = mod.SceneDocument.openWithKdmState('Together.kscene', new Uint8Array(), new Uint8Array(snapshot), new Uint8Array(blobs))
     other.startLive(0n)
     let seq = 0
     window.remote = async (command, params) => {
@@ -209,12 +209,12 @@ try {
   assert.match(status, /Together\.kscene open in /, 'the current document stays visible alongside notices')
   assert.doesNotMatch(status, /Sample\.kscene/, 'the last document left the header')
   await page.evaluate(() => window.devHost.connection().save())
-  const version = () => page.evaluate(async () => Array.from(new Uint8Array(await window.devHost.connection().replica.version())))
+  const version = () => page.evaluate(async () => Array.from(new Uint8Array(await window.devHost.connection().kdmState.version())))
   const saved = await version()
   await page.evaluate(() => window.devHost.reload())
   assert.deepEqual(await version(), saved)
   assert.equal(await page.evaluate(async () => (await window.devHost.connection().live.export()).changes.byteLength), 0)
-  assert.equal(await kit.locator('body').evaluate(() => window.liveMessages.filter(m => m.method === 'replica/changed').length), 0)
+  assert.equal(await kit.locator('body').evaluate(() => window.liveMessages.filter(m => m.method === 'kdmState/changed').length), 0)
   await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/dev.html?role=viewer&presence=1&checkpoints=1')
   await page.waitForFunction(() => document.querySelector('#status').textContent.includes(' open in '))
   const viewer = page.frames().find(f => f.url().includes('/index.html'))

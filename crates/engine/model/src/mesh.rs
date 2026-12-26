@@ -2,16 +2,26 @@
 //! edges, the way a modeller keeps them. Triangles exist only for drawing and export.
 
 use std::collections::{BTreeSet, HashMap};
+use std::ops::{Deref, DerefMut};
+use std::sync::{Arc, OnceLock};
 
 use glam::{Mat4, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, SceneError};
+use crate::parallel;
+
+/// Faces a thread works on at a time.
+const FACES: usize = 1024;
 
 /// A polygon mesh in its object's local space (Z up).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Mesh {
+    /// Temporary, view-facing particle geometry, never part of a stored mesh.
+    /// Each pair of vertices spans the width of one strand cross section.
+    #[serde(skip)]
+    pub hair_ribbons: bool,
     /// Vertex positions.
     pub positions: Vec<Vec3>,
     /// Faces as vertex indices, counter-clockwise seen from the side their normal points to.
@@ -56,6 +66,138 @@ pub struct Mesh {
     /// level in the surface's own frame there ([`crate::multires`]); empty without levels.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub multires: Vec<Vec<Vec3>>,
+}
+
+/// An object's mesh, shared by every copy of the scene until one of them changes it: a scene is
+/// copied for each step of a command, for its undo and to compare it with what is stored, and
+/// a copy costs nothing per vertex. Reads go straight to the [`Mesh`]; the first change through a
+/// copy that shares it takes a mesh of its own, so no other copy sees it. Two copies that still
+/// share a mesh are equal without a look at it, and what every command asks of every mesh (how many
+/// edges it has, whether it is valid, a key of its content) is worked out once for each version.
+#[derive(Debug, Clone, Default)]
+pub struct SharedMesh(Arc<Version>);
+
+/// One version of a mesh, with what was worked out of it.
+#[derive(Debug, Default)]
+struct Version {
+    mesh: Mesh,
+    known: Known,
+}
+
+#[derive(Debug, Default)]
+struct Known {
+    edges: OnceLock<usize>,
+    levels: OnceLock<u32>,
+    key: OnceLock<u64>,
+    valid: OnceLock<()>,
+}
+
+impl Clone for Version {
+    /// A copy is made to be changed: nothing is known of it.
+    fn clone(&self) -> Self {
+        Self { mesh: self.mesh.clone(), known: Known::default() }
+    }
+}
+
+impl SharedMesh {
+    /// The mesh, copied only when another copy still shares it.
+    pub fn into_mesh(self) -> Mesh {
+        Arc::unwrap_or_clone(self.0).mesh
+    }
+
+    /// Whether `other` is this very mesh, not one that is only equal to it.
+    pub fn shares(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// How many edges the mesh has ([`Mesh::edges`]).
+    pub fn edge_count(&self) -> usize {
+        *self.0.known.edges.get_or_init(|| self.0.mesh.edges().len())
+    }
+
+    /// How many multiresolution levels fit the mesh ([`crate::multires::levels`]).
+    pub fn multires_levels(&self) -> u32 {
+        *self.0.known.levels.get_or_init(|| crate::multires::levels(&self.0.mesh))
+    }
+
+    /// A key of what is drawn of the mesh: its shape, shading, texture coordinates and
+    /// multiresolution. Groups and shape keys are the object's to add.
+    pub fn content_key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        *self.0.known.key.get_or_init(|| {
+            let mesh = &self.0.mesh;
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            mesh.hair_ribbons.hash(&mut hasher);
+            mesh.smooth.hash(&mut hasher);
+            mesh.smooth_angle.map(f32::to_bits).hash(&mut hasher);
+            for point in &mesh.positions {
+                point.to_array().map(f32::to_bits).hash(&mut hasher);
+            }
+            mesh.faces.hash(&mut hasher);
+            mesh.loose_edges.hash(&mut hasher);
+            for corners in &mesh.uvs {
+                corners.len().hash(&mut hasher);
+                for uv in corners {
+                    uv.to_array().map(f32::to_bits).hash(&mut hasher);
+                }
+            }
+            for point in mesh.multires.iter().flatten() {
+                point.to_array().map(f32::to_bits).hash(&mut hasher);
+            }
+            hasher.finish()
+        })
+    }
+
+    /// [`Mesh::validate`], once for a mesh that passed.
+    pub fn validate(&self) -> Result<()> {
+        if self.0.known.valid.get().is_none() {
+            self.0.mesh.validate()?;
+            let _ = self.0.known.valid.set(());
+        }
+        Ok(())
+    }
+}
+
+impl From<Mesh> for SharedMesh {
+    fn from(mesh: Mesh) -> Self {
+        Self(Arc::new(Version { mesh, known: Known::default() }))
+    }
+}
+
+impl Deref for SharedMesh {
+    type Target = Mesh;
+
+    fn deref(&self) -> &Mesh {
+        &self.0.mesh
+    }
+}
+
+impl DerefMut for SharedMesh {
+    /// The mesh to change: this copy's own, with nothing known of it any more.
+    fn deref_mut(&mut self) -> &mut Mesh {
+        let version = Arc::make_mut(&mut self.0);
+        version.known = Known::default();
+        &mut version.mesh
+    }
+}
+
+impl PartialEq for SharedMesh {
+    fn eq(&self, other: &Self) -> bool {
+        self.shares(other) || self.0.mesh == other.0.mesh
+    }
+}
+
+// Written as the mesh itself.
+impl Serialize for SharedMesh {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        self.0.mesh.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for SharedMesh {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        Mesh::deserialize(deserializer).map(Self::from)
+    }
 }
 
 /// An axis-aligned box.
@@ -113,7 +255,12 @@ impl Mesh {
 
     /// The face's normal by Newell's method (unit length, or zero for a degenerate face).
     pub fn face_normal(&self, face: &[u32]) -> Vec3 {
-        newell_normal(&self.face_positions(face))
+        self.face_vector(face).normalize_or_zero()
+    }
+
+    /// The face's normal by Newell's method, as long as twice the face's area.
+    fn face_vector(&self, face: &[u32]) -> Vec3 {
+        newell(face.iter().filter_map(|index| self.positions.get(*index as usize).copied()))
     }
 
     /// The face's centre (the mean of its corners).
@@ -151,10 +298,9 @@ impl Mesh {
 
     /// Per-vertex normals: the area-weighted mean of the normals of the faces around a vertex.
     pub fn vertex_normals(&self) -> Vec<Vec3> {
+        let weighted = parallel::map(&self.faces, FACES, |face| self.face_vector(face));
         let mut normals = vec![Vec3::ZERO; self.positions.len()];
-        for face in &self.faces {
-            let points = self.face_positions(face);
-            let weighted = newell_vector(&points);
+        for (face, weighted) in self.faces.iter().zip(weighted) {
             for index in face {
                 if let Some(normal) = normals.get_mut(*index as usize) {
                     *normal += weighted;
@@ -183,95 +329,23 @@ impl Mesh {
                 })
                 .collect();
         };
-        let weighted: Vec<Vec3> = self.faces.iter().map(|face| newell_vector(&self.face_positions(face))).collect();
+        let weighted = parallel::map(&self.faces, FACES, |face| self.face_vector(face));
         let unit: Vec<Vec3> = weighted.iter().map(|normal| normal.normalize_or_zero()).collect();
-        // The faces on each edge, and the faces (with the corner) around each vertex.
-        let mut edge_faces: HashMap<[u32; 2], Vec<usize>> = HashMap::new();
-        let mut vertex_faces: Vec<Vec<usize>> = vec![Vec::new(); self.positions.len()];
-        for (index, face) in self.faces.iter().enumerate() {
-            for (a, b) in face_edges(face) {
-                let key = if a < b { [a, b] } else { [b, a] };
-                let list = edge_faces.entry(key).or_default();
-                if !list.contains(&index) {
-                    list.push(index);
-                }
-            }
-            for vertex in face {
-                if let Some(list) = vertex_faces.get_mut(*vertex as usize)
-                    && !list.contains(&index)
-                {
-                    list.push(index);
-                }
-            }
-        }
-        let limit = angle.clamp(0.0, std::f32::consts::PI).cos();
-        let smooth_edge = |a: u32, b: u32| -> Option<(usize, usize)> {
-            let key = if a < b { [a, b] } else { [b, a] };
-            match edge_faces.get(&key).map(Vec::as_slice) {
-                Some([first, second]) => {
-                    let (n1, n2) = (unit.get(*first).copied().unwrap_or(Vec3::ZERO), unit.get(*second).copied().unwrap_or(Vec3::ZERO));
-                    (n1.dot(n2) >= limit - 1e-6).then_some((*first, *second))
-                }
-                _ => None,
-            }
-        };
-        // Per vertex, the fan each face around it belongs to: faces joined across smooth edges
-        // at the vertex share one.
-        let mut fans: Vec<Vec<(usize, Vec3)>> = vec![Vec::new(); self.positions.len()];
-        for (vertex, around) in vertex_faces.iter().enumerate() {
-            let vertex = u32::try_from(vertex).unwrap_or(u32::MAX);
-            let mut label: Vec<usize> = (0..around.len()).collect();
-            let find = |label: &[usize], mut at: usize| {
-                while let Some(next) = label.get(at).copied().filter(|next| *next != at) {
-                    at = next;
-                }
-                at
-            };
-            for (slot, face) in around.iter().enumerate() {
-                let Some(corners) = self.faces.get(*face) else { continue };
-                let Some(position) = corners.iter().position(|corner| *corner == vertex) else { continue };
-                let count = corners.len();
-                let neighbours = [corners.get((position + count - 1) % count), corners.get((position + 1) % count)];
-                for neighbour in neighbours.into_iter().flatten() {
-                    let Some((first, second)) = smooth_edge(vertex, *neighbour) else { continue };
-                    let other = if first == *face { second } else { first };
-                    let Some(other_slot) = around.iter().position(|candidate| *candidate == other) else { continue };
-                    let (root, other_root) = (find(&label, slot), find(&label, other_slot));
-                    if let Some(entry) = label.get_mut(root.max(other_root)) {
-                        *entry = root.min(other_root);
-                    }
-                }
-            }
-            let mut sums: Vec<Vec3> = vec![Vec3::ZERO; around.len()];
-            for (slot, face) in around.iter().enumerate() {
-                if let Some(sum) = sums.get_mut(find(&label, slot)) {
-                    *sum += weighted.get(*face).copied().unwrap_or(Vec3::ZERO);
-                }
-            }
-            if let Some(list) = fans.get_mut(vertex as usize) {
-                *list = around
-                    .iter()
-                    .enumerate()
-                    .map(|(slot, face)| (*face, sums.get(find(&label, slot)).copied().unwrap_or(Vec3::ZERO).normalize_or_zero()))
-                    .collect();
-            }
-        }
-        self.faces
-            .iter()
-            .enumerate()
-            .map(|(index, face)| {
-                let flat = unit.get(index).copied().unwrap_or(Vec3::ZERO);
-                face.iter()
-                    .map(|vertex| {
-                        let normal = fans
-                            .get(*vertex as usize)
-                            .and_then(|fan| fan.iter().find(|(owner, _)| *owner == index))
-                            .map_or(flat, |(_, normal)| *normal);
-                        if normal == Vec3::ZERO { flat } else { normal }
-                    })
-                    .collect()
-            })
-            .collect()
+        let around = Around::of(self);
+        let fans = Fans { mesh: self, around: &around, weighted: &weighted, unit: &unit, limit: angle.clamp(0.0, std::f32::consts::PI).cos() - 1e-6 };
+        let normals = fans.normals();
+        let faces: Vec<(u32, &Vec<u32>)> = (0u32..).zip(&self.faces).collect();
+        parallel::map(&faces, FACES, |(index, face)| {
+            let flat = unit.get(*index as usize).copied().unwrap_or(Vec3::ZERO);
+            face.iter()
+                .map(|vertex| {
+                    let range = around.range(*vertex);
+                    let owners = around.faces.get(range.clone()).unwrap_or(&[]);
+                    let own = owners.binary_search(index).ok().and_then(|slot| normals.get(range.start + slot)).copied();
+                    own.filter(|normal| *normal != Vec3::ZERO).unwrap_or(flat)
+                })
+                .collect()
+        })
     }
 
     /// The faces cut into triangles (a fan for convex faces, ear clipping for concave ones),
@@ -290,14 +364,22 @@ impl Mesh {
     /// The faces cut into triangles as corner positions within their face (so per-corner data
     /// such as texture coordinates can follow), each with the index of the face.
     pub fn corner_triangles(&self) -> Vec<([u32; 3], u32)> {
-        let mut out = Vec::new();
-        for (face_index, face) in self.faces.iter().enumerate() {
-            let face_index = u32::try_from(face_index).unwrap_or(u32::MAX);
-            let slots: Vec<u32> = (0..u32::try_from(face.len()).unwrap_or(0)).collect();
-            for triangle in triangulate(&self.face_positions(face), &slots) {
-                out.push((triangle, face_index));
+        let cut = parallel::runs(&self.faces, FACES, |first, faces| {
+            let mut out = Vec::with_capacity(faces.len() * 2);
+            for (number, face) in (first..).zip(faces) {
+                let number = u32::try_from(number).unwrap_or(u32::MAX);
+                let points = self.face_positions(face);
+                if let ([_, _, _], [_, _, _]) = (face.as_slice(), points.as_slice()) {
+                    out.push(([0, 1, 2], number));
+                    continue;
+                }
+                let slots: Vec<u32> = (0..u32::try_from(face.len()).unwrap_or(0)).collect();
+                out.extend(triangulate(&points, &slots).into_iter().map(|triangle| (triangle, number)));
             }
-        }
+            out
+        });
+        let mut out = Vec::with_capacity(cut.iter().map(Vec::len).sum());
+        out.extend(cut.into_iter().flatten());
         out
     }
 
@@ -679,10 +761,153 @@ pub fn face_edges(face: &[u32]) -> impl Iterator<Item = (u32, u32)> + '_ {
     face.iter().zip(face.iter().cycle().skip(1)).map(|(a, b)| (*a, *b))
 }
 
+/// The faces around each vertex, each once and in order, in one list: a table to look up instead
+/// of a map to hash into.
+struct Around {
+    /// Where each vertex's faces begin, and the end of the last one's.
+    starts: Vec<usize>,
+    faces: Vec<u32>,
+}
+
+impl Around {
+    fn of(mesh: &Mesh) -> Self {
+        // A face that names a vertex twice counts once.
+        let corners = || {
+            (0u32..).zip(&mesh.faces).flat_map(|(number, face)| {
+                face.iter()
+                    .enumerate()
+                    .filter(|(place, vertex)| !face.iter().take(*place).any(|other| other == *vertex))
+                    .map(move |(_, vertex)| (*vertex, number))
+            })
+        };
+        let mut starts = vec![0usize; mesh.positions.len() + 1];
+        for (vertex, _) in corners() {
+            if let Some(count) = starts.get_mut(vertex as usize + 1) {
+                *count += 1;
+            }
+        }
+        let mut total = 0;
+        for start in &mut starts {
+            total += *start;
+            *start = total;
+        }
+        let mut next = starts.clone();
+        let mut faces = vec![0u32; total];
+        for (vertex, number) in corners() {
+            if vertex as usize + 1 < starts.len()
+                && let Some(at) = next.get_mut(vertex as usize)
+            {
+                if let Some(slot) = faces.get_mut(*at) {
+                    *slot = number;
+                }
+                *at += 1;
+            }
+        }
+        Self { starts, faces }
+    }
+
+    /// Where the faces of `vertex` are in the list.
+    fn range(&self, vertex: u32) -> std::ops::Range<usize> {
+        let at = vertex as usize;
+        match (self.starts.get(at), self.starts.get(at + 1)) {
+            (Some(start), Some(end)) => *start..*end,
+            _ => 0..0,
+        }
+    }
+}
+
+/// The fans of faces around each vertex: faces joined at it across smooth edges share one.
+struct Fans<'a> {
+    mesh: &'a Mesh,
+    around: &'a Around,
+    /// Each face's normal, as long as twice its area, and unit.
+    weighted: &'a [Vec3],
+    unit: &'a [Vec3],
+    /// The least cosine between two faces that meet at a smooth edge.
+    limit: f32,
+}
+
+impl Fans<'_> {
+    /// For each face in the list around the vertices, the normal of the fan it belongs to there.
+    fn normals(&self) -> Vec<Vec3> {
+        let parts = parallel::runs(&self.mesh.positions, FACES, |first, positions| {
+            let mut normals = Vec::new();
+            // The far end of each edge at the vertex with the place of its face, sorted; and which
+            // face stands for the fan of each.
+            let (mut spokes, mut label): (Vec<(u32, usize)>, Vec<usize>) = (Vec::new(), Vec::new());
+            for vertex in first..first + positions.len() {
+                self.at(u32::try_from(vertex).unwrap_or(u32::MAX), &mut spokes, &mut label, &mut normals);
+            }
+            normals
+        });
+        parts.into_iter().flatten().collect()
+    }
+
+    fn at(&self, vertex: u32, spokes: &mut Vec<(u32, usize)>, label: &mut Vec<usize>, normals: &mut Vec<Vec3>) {
+        let around = self.around.faces.get(self.around.range(vertex)).unwrap_or(&[]);
+        let face = |slot: usize| around.get(slot).and_then(|number| self.mesh.faces.get(*number as usize)).map_or(&[][..], Vec::as_slice);
+        let normal = |slot: usize| around.get(slot).and_then(|number| self.unit.get(*number as usize)).copied().unwrap_or(Vec3::ZERO);
+        spokes.clear();
+        for slot in 0..around.len() {
+            spokes.extend(face_edges(face(slot)).filter_map(|(a, b)| if a == vertex { Some((b, slot)) } else { (b == vertex).then_some((a, slot)) }));
+        }
+        spokes.sort_unstable();
+        spokes.dedup();
+        label.clear();
+        label.extend(0..around.len());
+        let find = |label: &[usize], mut at: usize| {
+            while let Some(next) = label.get(at).copied().filter(|next| *next != at) {
+                at = next;
+            }
+            at
+        };
+        for slot in 0..around.len() {
+            let corners = face(slot);
+            let Some(place) = corners.iter().position(|corner| *corner == vertex) else { continue };
+            let count = corners.len();
+            for neighbour in [corners.get((place + count - 1) % count), corners.get((place + 1) % count)].into_iter().flatten() {
+                let from = spokes.partition_point(|(far, _)| far < neighbour);
+                // Smooth only where exactly two faces meet.
+                let Some(&[(a, first), (b, second)]) = spokes.get(from..from + 2) else { continue };
+                if a != *neighbour || b != *neighbour || spokes.get(from + 2).is_some_and(|(far, _)| far == neighbour) {
+                    continue;
+                }
+                // Normals that are not numbers stay apart.
+                let smooth = normal(first).dot(normal(second)) >= self.limit;
+                if !smooth {
+                    continue;
+                }
+                let (root, other) = (find(label, first), find(label, second));
+                if let Some(entry) = label.get_mut(root.max(other)) {
+                    *entry = root.min(other);
+                }
+            }
+        }
+        let base = normals.len();
+        normals.resize(base + around.len(), Vec3::ZERO);
+        for (slot, number) in around.iter().enumerate() {
+            if let Some(sum) = normals.get_mut(base + find(label, slot)) {
+                *sum += self.weighted.get(*number as usize).copied().unwrap_or(Vec3::ZERO);
+            }
+        }
+        // A fan's sum is kept at its first face, so the others can take it before that one changes.
+        for slot in (0..around.len()).rev() {
+            let sum = normals.get(base + find(label, slot)).copied().unwrap_or(Vec3::ZERO).normalize_or_zero();
+            if let Some(normal) = normals.get_mut(base + slot) {
+                *normal = sum;
+            }
+        }
+    }
+}
+
 /// Newell's (unnormalised) polygon normal; its length is twice the polygon's area.
 pub fn newell_vector(points: &[Vec3]) -> Vec3 {
+    newell(points.iter().copied())
+}
+
+fn newell(points: impl Iterator<Item = Vec3> + Clone) -> Vec3 {
     let mut normal = Vec3::ZERO;
-    for (a, b) in points.iter().zip(points.iter().cycle().skip(1)) {
+    for (a, b) in points.clone().zip(points.cycle().skip(1)) {
         normal.x += (a.y - b.y) * (a.z + b.z);
         normal.y += (a.z - b.z) * (a.x + b.x);
         normal.z += (a.x - b.x) * (a.y + b.y);
@@ -785,6 +1010,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_shared_mesh_is_copied_by_its_first_change_and_nothing_known_of_it_stays() {
+        let first = SharedMesh::from(crate::Primitive::Cube { size: 2.0 }.build().unwrap());
+        let mut second = first.clone();
+        assert!(first.shares(&second) && first == second);
+        assert_eq!((first.edge_count(), second.edge_count()), (12, 12));
+        let key = second.content_key();
+        assert!(second.validate().is_ok());
+        second.positions.push(Vec3::new(3.0, 0.0, 0.0));
+        second.loose_edges.push([0, 8]);
+        assert!(!first.shares(&second) && first != second);
+        assert_eq!((first.positions.len(), first.edge_count(), first.content_key()), (8, 12, key), "the other copy has not changed");
+        assert_eq!(second.edge_count(), 13);
+        assert_ne!(second.content_key(), key);
+        second.loose_edges.push([0, 99]);
+        assert!(second.validate().is_err(), "an edge of no vertex, after it was valid");
+        // Equal without being shared.
+        assert!(first == SharedMesh::from(first.clone().into_mesh()));
+    }
+
+    #[test]
     fn concave_faces_are_ear_clipped() {
         // An L shape: six corners, four triangles, total area 3.
         let mesh = Mesh {
@@ -849,6 +1094,59 @@ mod tests {
         // Past the rims' 90°, every edge is smooth again: the plain smooth normals.
         can.smooth_angle = Some(180.0);
         assert_eq!(can.corner_normals(), smooth);
+    }
+
+    /// Faces at random over few vertices: edges with one, two and more faces, vertices named twice.
+    fn tangle(seed: u32) -> Mesh {
+        let mut state = seed;
+        let mut random = |size: u32| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) % size
+        };
+        let positions = (0..40).map(|_| Vec3::new(random(9) as f32, random(9) as f32, random(5) as f32 * 0.3)).collect();
+        let faces = (0..90).map(|_| (0..3 + random(3)).map(|_| random(40)).collect()).collect();
+        Mesh { positions, faces, smooth: true, smooth_angle: Some(50.0), ..Default::default() }
+    }
+
+    #[test]
+    fn corner_normals_follow_the_faces_joined_across_smooth_edges() {
+        for seed in 0..60 {
+            let mut mesh = if seed == 0 { cylinder() } else { tangle(seed) };
+            (mesh.smooth, mesh.smooth_angle) = (true, Some(35.0 + seed as f32));
+            let limit = mesh.smooth_angle.unwrap().to_radians().cos() - 1e-6;
+            let weighted: Vec<Vec3> = mesh.faces.iter().map(|face| newell_vector(&mesh.face_positions(face))).collect();
+            let joined = |a: u32, b: u32| {
+                let on: Vec<usize> =
+                    (0..mesh.faces.len()).filter(|face| face_edges(&mesh.faces[*face]).any(|edge| edge == (a, b) || edge == (b, a))).collect();
+                let [first, second] = on[..] else { return None };
+                (weighted[first].normalize_or_zero().dot(weighted[second].normalize_or_zero()) >= limit).then_some([first, second])
+            };
+            for ((number, face), normals) in mesh.faces.iter().enumerate().zip(mesh.corner_normals()) {
+                for (vertex, normal) in face.iter().zip(normals) {
+                    // Grow the fan from this face until nothing joins it.
+                    let mut fan = BTreeSet::from([number]);
+                    loop {
+                        let before = fan.len();
+                        for (other, corners) in mesh.faces.iter().enumerate() {
+                            let Some(place) = corners.iter().position(|corner| corner == vertex) else { continue };
+                            for step in [corners.len() - 1, 1] {
+                                if let Some(pair) = joined(*vertex, corners[(place + step) % corners.len()])
+                                    && pair.iter().any(|face| fan.contains(face) || *face == other && fan.contains(&other))
+                                {
+                                    fan.extend(pair);
+                                }
+                            }
+                        }
+                        if fan.len() == before {
+                            break;
+                        }
+                    }
+                    let sum = fan.iter().fold(Vec3::ZERO, |sum, face| sum + weighted[*face]).normalize_or_zero();
+                    let expected = if sum == Vec3::ZERO { weighted[number].normalize_or_zero() } else { sum };
+                    assert_eq!(normal, expected, "mesh {seed}, face {number}, vertex {vertex}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-joint-ease
+feature: scene.rigging.armature
+intent: >-
+  A segmented bone with both handles collapsed follows its straight axis.
+  Store each handle length independently and reject invalid lengths.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/armature_options.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: armature_options, filter: joint_ease }
+  - cargo-test: { package: kition-scene-model, test: segmented_bones, filter: joint_ease }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

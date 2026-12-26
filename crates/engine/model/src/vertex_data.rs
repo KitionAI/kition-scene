@@ -3,6 +3,10 @@
 //! their values). Both stay parallel to the positions: an edit that adds, removes, or moves
 //! vertices carries them over by position ([`carry`]).
 
+mod shape_edit;
+
+pub use shape_edit::{ShapeEdit, ShapeSmoothing};
+
 use std::collections::HashMap;
 
 use glam::Vec3;
@@ -93,10 +97,15 @@ pub fn group_mut<'a>(mesh: &'a mut Mesh, name: &str) -> Option<&'a mut VertexGro
 
 /// Mixes the shape keys into the positions (and drops them: the result is a plain shape).
 pub fn apply_shape_keys(mesh: &mut Mesh) {
-    let keys = std::mem::take(&mut mesh.shape_keys);
-    let count = mesh.positions.len();
+    mix_shape_keys(&mut mesh.positions, &mesh.shape_keys);
+    mesh.shape_keys.clear();
+}
+
+/// Mix into a position buffer without making a copy of every inactive key.
+pub(crate) fn mix_shape_keys(positions: &mut [Vec3], keys: &[ShapeKey]) {
+    let count = positions.len();
     for key in keys.iter().filter(|key| key.value != 0.0 && key.offsets.len() == count) {
-        for (point, offset) in mesh.positions.iter_mut().zip(&key.offsets) {
+        for (point, offset) in positions.iter_mut().zip(&key.offsets) {
             *point += *offset * key.value;
         }
     }

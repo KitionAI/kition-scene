@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.node-materials/surface
+feature: scene.render.node-materials
+intent: >-
+  A fast camera render shows at each point the colour, light and bent normal that the material's shader group gives there.
+  A pattern in object space moves with its object, a constant set on the group replaces the material's own field,
+  and a mirror shows the group's colours.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/node_materials.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: node_materials, filter: "a_" }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-22"

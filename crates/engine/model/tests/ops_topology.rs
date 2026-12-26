@@ -157,3 +157,51 @@ fn splitting_a_selection_off() {
     ops_topology::remove_split(&mut mesh, &top);
     assert_eq!(counts(&mesh), (8, 12, 5, vec![4; 5]), "the shared vertices stay with the sides");
 }
+
+#[test]
+fn separate_weights_keep_the_two_sides_of_a_coincident_surface_distinct() {
+    use kition_scene_model::{ShapeKey, VertexGroup, glam::Vec2};
+    let mesh = Mesh {
+        positions: [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z].repeat(2),
+        faces: vec![vec![0, 1, 2], vec![4, 5, 6]],
+        loose_edges: vec![[0, 3], [4, 7]],
+        groups: vec![VertexGroup { name: "Lid".into(), weights: vec![0., 0., 0., 0., 1., 0.75, 0.5, 0.25] }],
+        shape_keys: vec![ShapeKey {
+            name: "Blink".into(),
+            value: 0.25,
+            offsets: vec![Vec3::X, Vec3::X, Vec3::X, Vec3::X, Vec3::Y, Vec3::Y, Vec3::Y, Vec3::Y],
+        }],
+        uvs: vec![vec![Vec2::X; 3], vec![Vec2::Y; 3]],
+        pinned: vec![1, 6],
+        seams: vec![[0, 1], [5, 6]],
+        face_sets: vec![4, 9],
+        mask: vec![0., 0., 0., 0., 1., 1., 1., 1.],
+        ..Mesh::default()
+    };
+    for selected in [set(&[0, 1, 2, 3]), set(&[4, 5, 6, 7])] {
+        let mut remainder = mesh.clone();
+        let part = ops_topology::split_off(&mesh, &selected);
+        ops_topology::remove_split(&mut remainder, &selected);
+        let (a, b) = if selected.contains(&0) { (part, remainder) } else { (remainder, part) };
+        for side in [&a, &b] {
+            side.validate().unwrap();
+            assert_eq!(side.loose_edges, [[0, 3]]);
+            assert_eq!(side.shape_keys[0].value, 0.25);
+            assert_eq!(side.groups[0].name, "Lid");
+        }
+        assert_eq!(a.groups[0].weights, [0.; 4]);
+        assert_eq!(b.groups[0].weights, [1., 0.75, 0.5, 0.25]);
+        assert_eq!(a.shape_keys[0].offsets, [Vec3::X; 4]);
+        assert_eq!(b.shape_keys[0].offsets, [Vec3::Y; 4]);
+        assert_eq!(a.mask, [0.; 4]);
+        assert_eq!(b.mask, [1.; 4]);
+        assert_eq!(a.pinned, [1]);
+        assert_eq!(b.pinned, [2]);
+        assert_eq!(a.seams, [[0, 1]]);
+        assert_eq!(b.seams, [[1, 2]]);
+        assert_eq!(a.face_sets, [4]);
+        assert_eq!(b.face_sets, [9]);
+        assert_eq!(a.uvs[0], [Vec2::X; 3]);
+        assert_eq!(b.uvs[0], [Vec2::Y; 3]);
+    }
+}

@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-image-node-added-with-image
+feature: scene.nodes.agent
+intent: >-
+  An image node added with `values: {Image: <the image's id>}` keeps the same value as one given the image
+  afterwards by node.setValue; it kept the id itself, which names no picture. An image the scene does not
+  have is refused.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/agent_nodes.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: agent_nodes, filter: an_image_node_added_with_its_image_has_it }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 60

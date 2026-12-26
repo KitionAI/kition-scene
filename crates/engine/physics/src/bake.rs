@@ -696,7 +696,7 @@ mod tests {
 
     fn add(scene: &mut Scene, name: &str, primitive: Primitive, location: Vec3, physics: ObjectPhysics) -> Id {
         let mesh = primitive.build().unwrap();
-        let id = scene.add_object(name, ObjectData::Mesh(mesh));
+        let id = scene.add_object(name, ObjectData::mesh(mesh));
         let object = scene.objects.iter_mut().find(|object| object.id == id).unwrap();
         object.location = location;
         object.physics = Some(physics);
@@ -752,7 +752,7 @@ mod tests {
     fn dynamic_hair_bakes_shows_and_goes_out_of_date_with_its_settings() {
         let mut scene = Scene::empty();
         scene.physics.frame_end = 24;
-        let id = scene.add_object("Head", ObjectData::Mesh(Primitive::Plane { size: 0.1 }.build().unwrap()));
+        let id = scene.add_object("Head", ObjectData::mesh(Primitive::Plane { size: 0.1 }.build().unwrap()));
         let mut system = kition_scene_model::particles::ParticleSystem::new("Hair", kition_scene_model::particles::Kind::Hair);
         system.count = 4;
         system.segments = 4;

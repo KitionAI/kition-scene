@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use kition_kit::kdm::{KdmError, ObjectId, Replica, Tx};
+use kition_kit::kdm::{KdmError, KdmState, ObjectId, Tx};
 use serde_json::{Map, Value};
 
 use crate::{KdmResult, kdm_err};
@@ -78,17 +78,17 @@ pub static LISTS: [(&str, &str, &Shape); 12] = [
     ("Bone", "constraints", &CONSTRAINT),
 ];
 
-/// The most items one held list reads (a hostile replica's list is cut there).
+/// The most items one held list reads (a hostile KDM state's list is cut there).
 pub const MAX_ITEMS: usize = 100_000;
 
-/// What reads records: a replica, or a transaction.
+/// What reads records: a KDM state, or a transaction.
 pub trait Records {
     fn register(&self, id: &ObjectId, field: &str) -> Value;
     fn items(&self, id: &ObjectId, field: &str) -> KdmResult<Vec<ObjectId>>;
     fn alive(&self, id: &ObjectId) -> bool;
 }
 
-impl Records for Replica {
+impl Records for KdmState {
     fn register(&self, id: &ObjectId, field: &str) -> Value {
         self.get(id, field).unwrap_or(Value::Null)
     }
@@ -238,7 +238,7 @@ pub fn entries(records: &dyn Records, owner: &ObjectId, field: &str, shape: &Sha
 }
 
 /// How new records get their ids: random (a person's command), or derived from where they go,
-/// so every replica's repair makes the same record.
+/// so every KDM state's repair makes the same record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mint {
     Random,

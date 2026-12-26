@@ -2,6 +2,16 @@
 //! what a modeller expects from Add Modifier (a mirror across X, two array copies one width
 //! apart, one subdivision level, ...).
 
+mod inertia;
+mod relax;
+mod smooth;
+
+pub(crate) use inertia::hash_history;
+pub use inertia::inertia_error;
+
+pub use smooth::smooth_error;
+pub(crate) use smooth::smooth_selection;
+
 use std::collections::{BTreeSet, HashMap};
 
 use glam::Vec3;
@@ -10,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::csg::Operation;
 use crate::error::{Result, SceneError};
 use crate::mesh::{Mesh, face_edges};
+use crate::parallel;
 use crate::scene::{Id, Object, Scene};
 
 /// One modifier on an object.
@@ -83,12 +94,44 @@ pub enum ModifierKind {
         #[serde(default = "weld_distance")]
         distance: f32,
     },
+    /// Add damped follow-through from local shape key animation before skinning.
+    Inertia {
+        #[serde(default = "half")]
+        factor: f32,
+        #[serde(default = "inertia::frequency")]
+        frequency: f32,
+        #[serde(default = "inertia::damping")]
+        damping: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vertex_group: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        invert_vertex_group: bool,
+    },
+    /// Redistribute uneven edge stretch in the posed tangent plane.
+    Relax {
+        #[serde(default = "half")]
+        factor: f32,
+        #[serde(default = "one_level")]
+        iterations: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vertex_group: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        invert_vertex_group: bool,
+    },
     /// Moves each vertex towards the mean of its neighbours.
     Smooth {
         #[serde(default = "half")]
         factor: f32,
         #[serde(default = "one_level")]
         iterations: u32,
+        /// Transport the original surface detail into the smoothed pose.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        preserve_volume: bool,
+        /// Blend the result over the input by these weights.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vertex_group: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        invert_vertex_group: bool,
     },
     /// Rounds off edges sharper than `angle_limit`.
     Bevel {
@@ -336,7 +379,9 @@ pub const KINDS: &[(&str, &str)] = &[
     ("solidify", "Solidify"),
     ("triangulate", "Triangulate"),
     ("weld", "Weld"),
+    ("inertia", "Shape Inertia"),
     ("smooth", "Smooth"),
+    ("relax", "Surface Relax"),
     ("bevel", "Bevel"),
     ("boolean", "Boolean"),
     ("screw", "Screw"),
@@ -420,7 +465,9 @@ impl ModifierKind {
             Self::Solidify { .. } => "solidify",
             Self::Triangulate => "triangulate",
             Self::Weld { .. } => "weld",
+            Self::Inertia { .. } => "inertia",
             Self::Smooth { .. } => "smooth",
+            Self::Relax { .. } => "relax",
             Self::Bevel { .. } => "bevel",
             Self::Boolean { .. } => "boolean",
             Self::Armature { .. } => "armature",
@@ -464,8 +511,32 @@ impl ModifierKind {
             }
             Self::Triangulate => Ok(()),
             Self::Weld { distance } => finite("distance", *distance),
-            Self::Smooth { factor, iterations } => {
+            Self::Inertia { factor, frequency, damping, .. } => {
+                if !(0.0..=1.0).contains(factor) {
+                    return Err(SceneError::params("factor must be between 0 and 1"));
+                }
+                if !(0.1..=120.0).contains(frequency) {
+                    return Err(SceneError::params("frequency must be between 0.1 and 120 Hz"));
+                }
+                if !(0.2..=1.0).contains(damping) {
+                    return Err(SceneError::params("damping must be between 0.2 and 1"));
+                }
+                Ok(())
+            }
+            Self::Relax { factor, iterations, .. } => {
+                if !(0.0..=1.0).contains(factor) {
+                    return Err(SceneError::params("factor must be between 0 and 1"));
+                }
+                if *iterations > 100 {
+                    return Err(SceneError::params("iterations must be between 0 and 100"));
+                }
+                Ok(())
+            }
+            Self::Smooth { factor, iterations, preserve_volume, .. } => {
                 finite("factor", *factor)?;
+                if *preserve_volume && !(0.0..=1.0).contains(factor) {
+                    return Err(SceneError::params("factor must be between 0 and 1 when preserving volume"));
+                }
                 if *iterations > 100 {
                     return Err(SceneError::params("iterations must be between 0 and 100"));
                 }
@@ -614,7 +685,17 @@ impl Modifier {
                 out.weld(distance.abs());
                 out
             }
-            ModifierKind::Smooth { factor, iterations } => smooth(mesh, *factor, *iterations),
+            ModifierKind::Inertia { .. } => {
+                let mut out = mesh.clone();
+                self.add_inertia(&mut out.positions, object, scene);
+                out
+            }
+            ModifierKind::Relax { factor, iterations, vertex_group, invert_vertex_group } => {
+                relax::apply(mesh, object, *factor, *iterations, vertex_group.as_deref(), *invert_vertex_group)
+            }
+            ModifierKind::Smooth { factor, iterations, preserve_volume, vertex_group, invert_vertex_group } => {
+                smooth::apply(mesh, object, *factor, *iterations, *preserve_volume, vertex_group.as_deref(), *invert_vertex_group)
+            }
             ModifierKind::Bevel { width, segments, angle_limit } => bevel(mesh, *width, *segments, angle_limit.to_radians()),
             ModifierKind::Armature { object: rig, preserve_volume, deform } => {
                 rig.and_then(|rig| crate::armature::deform_with(mesh, object, scene, rig, *preserve_volume, deform)).unwrap_or_else(|| mesh.clone())
@@ -693,6 +774,11 @@ impl Stack {
     pub fn apply(&mut self, modifier: &Modifier, mesh: Mesh, object: &Object, scene: &Scene, depth: u32) -> Mesh {
         let ModifierKind::Armature { object: rig, preserve_volume, deform } = &modifier.kind else {
             self.armature_input = None;
+            if modifier.is_inertia() {
+                let mut out = mesh;
+                modifier.add_inertia(&mut out.positions, object, scene);
+                return out;
+            }
             return modifier.apply_at(&mesh, object, scene, depth);
         };
         let shared = self.armature_input.take().filter(|input| deform.multi_modifier && input.positions.len() == mesh.positions.len());
@@ -945,59 +1031,47 @@ fn triangulate(mesh: &Mesh) -> Mesh {
     }
 }
 
-/// The neighbours of each vertex along edges.
-fn neighbours(mesh: &Mesh) -> Vec<Vec<u32>> {
-    let mut out = vec![Vec::new(); mesh.positions.len()];
-    for [a, b] in mesh.edges() {
-        if let Some(list) = out.get_mut(a as usize) {
-            list.push(b);
-        }
-        if let Some(list) = out.get_mut(b as usize) {
-            list.push(a);
-        }
-    }
-    out
-}
-
-fn smooth(mesh: &Mesh, factor: f32, iterations: u32) -> Mesh {
-    let around = neighbours(mesh);
-    let mut out = mesh.clone();
-    for _ in 0..iterations {
-        let next: Vec<Vec3> = out
-            .positions
-            .iter()
-            .enumerate()
-            .map(|(index, point)| {
-                let list = around.get(index).map_or(&[][..], Vec::as_slice);
-                if list.is_empty() {
-                    return *point;
-                }
-                let mean = list.iter().filter_map(|other| out.positions.get(*other as usize)).copied().sum::<Vec3>() / list.len() as f32;
-                point.lerp(mean, factor)
-            })
-            .collect();
-        out.positions = next;
-    }
-    out
-}
-
 /// The edges used by exactly one face (the boundary), in their face's direction.
 pub fn boundary_edges(mesh: &Mesh) -> Vec<(u32, u32)> {
-    let mut count: HashMap<(u32, u32), usize> = HashMap::new();
-    for face in &mesh.faces {
-        for (a, b) in face_edges(face) {
-            *count.entry((a.min(b), a.max(b))).or_default() += 1;
+    // The far ends of the edges by their lower end, each lower end's sorted.
+    let edges = || mesh.faces.iter().flat_map(|face| face_edges(face)).map(|(a, b)| (a.min(b) as usize, a.max(b)));
+    let size = edges().map(|(low, _)| low + 1).max().unwrap_or(0);
+    let mut starts = vec![0usize; size + 1];
+    for (low, _) in edges() {
+        if let Some(count) = starts.get_mut(low + 1) {
+            *count += 1;
         }
     }
-    let mut out = Vec::new();
-    for face in &mesh.faces {
-        for (a, b) in face_edges(face) {
-            if count.get(&(a.min(b), a.max(b))) == Some(&1) {
-                out.push((a, b));
+    let mut total = 0;
+    for start in &mut starts {
+        total += *start;
+        *start = total;
+    }
+    let mut next = starts.clone();
+    let mut ends = vec![0u32; total];
+    for (low, high) in edges() {
+        if let Some(at) = next.get_mut(low) {
+            if let Some(end) = ends.get_mut(*at) {
+                *end = high;
             }
+            *at += 1;
         }
     }
-    out
+    let range = |low: usize| starts.get(low).copied().unwrap_or(0)..starts.get(low + 1).copied().unwrap_or(0);
+    for low in 0..size {
+        if let Some(ends) = ends.get_mut(range(low)) {
+            ends.sort_unstable();
+        }
+    }
+    let once = |a: u32, b: u32| {
+        let (ends, high) = (ends.get(range(a.min(b) as usize)).unwrap_or(&[]), a.max(b));
+        let at = ends.partition_point(|end| *end < high);
+        ends.get(at) == Some(&high) && ends.get(at + 1) != Some(&high)
+    };
+    let found = parallel::runs(&mesh.faces, 1024, |_, faces| {
+        faces.iter().flat_map(|face| face_edges(face)).filter(|(a, b)| once(*a, *b)).collect::<Vec<_>>()
+    });
+    found.into_iter().flatten().collect()
 }
 
 fn solidify(mesh: &Mesh, thickness: f32, offset: f32, rim: bool) -> Mesh {
@@ -1208,6 +1282,18 @@ mod tests {
 
     fn cube() -> Mesh {
         Primitive::Cube { size: 2.0 }.build().unwrap()
+    }
+
+    #[test]
+    fn boundary_edges_are_those_of_one_face() {
+        // Two triangles and a folded quad on one edge, and a face that runs along an edge twice.
+        let faces = vec![vec![0, 1, 2], vec![2, 1, 3], vec![1, 2, 4, 5], vec![6, 7, 6, 8], vec![9, 8, 6]];
+        let mesh = Mesh { positions: vec![Vec3::ZERO; 10], faces, ..Default::default() };
+        let edges: Vec<(u32, u32)> = mesh.faces.iter().flat_map(|face| face_edges(face)).collect();
+        let once = |a: u32, b: u32| edges.iter().filter(|edge| **edge == (a, b) || **edge == (b, a)).count() == 1;
+        let expected: Vec<(u32, u32)> = edges.iter().copied().filter(|(a, b)| once(*a, *b)).collect();
+        assert_eq!(boundary_edges(&mesh), expected);
+        assert!(expected.len() > 6 && !expected.contains(&(1, 2)) && !expected.contains(&(6, 7)));
     }
 
     #[test]

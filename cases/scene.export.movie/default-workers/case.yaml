@@ -1,0 +1,19 @@
+format: 1
+id: scene.export.movie/default-workers
+feature: scene.export.movie
+intent: >-
+  A movie whose caller names no render workers is drawn by one a processor core (at most eight) and
+  is the same bytes as one worker's, so a new scene's whole animation is exported before a tool
+  call times out.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: KHP A41, the default mp4 export of conformance/basic.kscene took over 60 s
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: movie, filter: a_movie_without_workers_is_the_same_movie }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-22"

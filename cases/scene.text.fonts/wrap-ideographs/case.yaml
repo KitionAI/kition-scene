@@ -1,0 +1,20 @@
+format: 1
+id: scene.text.fonts/wrap-ideographs
+feature: scene.text.fonts
+intent: >-
+  In a text box, Chinese and Japanese wrap between ideographs with no space there, a closing mark staying
+  with the character before it and an opening one with the character after; Latin words and Korean wrap at
+  spaces, and the caret before a wrapped character is at the start of its line.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/model/src/text.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, filter: "text::tests::ideographs_wrap_without_spaces" }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 60

@@ -8,7 +8,7 @@ use kition_scene_model::physics::{BodyKind, Cloth, Collision, ObjectPhysics, Rig
 use kition_scene_model::{Id, ObjectData, Primitive, Scene};
 
 fn add(scene: &mut Scene, name: &str, primitive: Primitive, location: Vec3, rotation: Vec3, scale: Vec3, physics: ObjectPhysics) -> Id {
-    let id = scene.add_object(name, ObjectData::Mesh(primitive.build().unwrap()));
+    let id = scene.add_object(name, ObjectData::mesh(primitive.build().unwrap()));
     let object = scene.object_mut(id).unwrap();
     object.location = location;
     object.rotation = rotation;

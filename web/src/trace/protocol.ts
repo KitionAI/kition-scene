@@ -11,8 +11,11 @@ export type TraceShard = {
   frame?: number
 }
 
-/** Where the engine is: its folder (a full URL), module, and document class. */
-export type TraceEngine = { base: string; module: string; documentClass: string }
+/**
+ * Where the engine is: its folder (a full URL), module, and document class; and the address of each
+ * file the kit brings, by its path, of which it asks for those a scene's text needs.
+ */
+export type TraceEngine = { base: string; module: string; documentClass: string; resources: Record<string, string> }
 
 /**
  * Page to worker: open the scene's bytes with the engine and trace a shard. `compiled` is the

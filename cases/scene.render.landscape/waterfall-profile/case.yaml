@@ -1,0 +1,16 @@
+format: 1
+id: scene.render.landscape/waterfall-profile
+feature: scene.render.landscape
+intent: Water streaks follow the changing width and centre of a falling sheet. The bottom edge locates the splash. Widening the sheet cannot lift spray to its crest.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/src/landscape.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, filter: waterfall_profile }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-20"

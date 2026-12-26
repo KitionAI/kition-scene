@@ -66,7 +66,7 @@ pub static SPECS: &[Spec] = &[
         s::of(vec![
             ("on", s::boolean("On or off; toggles when left out")),
             ("radius", s::quantity("How far, in metres, unselected vertices follow (1)", "m")),
-            ("falloff", s::choice("How the pull fades with distance", &["smooth", "sphere", "root", "linear", "sharp", "constant"])),
+            ("falloff", falloff_schema()),
             ("connected", s::boolean("Only vertices joined to the selection by edges follow, by their distance along the edges")),
         ])
     }),
@@ -142,19 +142,7 @@ pub fn run_view(doc: &mut SceneDocument, command: &str, params: &Value) -> Resul
     match command {
         "mesh.proportional" => {
             let on = params::boolean(params, "on")?.unwrap_or(doc.session.proportional.is_none());
-            let mut settings = doc.session.proportional.unwrap_or_default();
-            if let Some(radius) = params::number(params, "radius")? {
-                if radius <= 0.0 {
-                    return Err(bad("`radius` must be positive"));
-                }
-                settings.radius = radius;
-            }
-            if let Some(name) = params::string(params, "falloff")? {
-                settings.falloff = serde_json::from_value::<Falloff>(json!(name)).map_err(|_| bad(format!("unknown falloff {name}")))?;
-            }
-            if let Some(connected) = params::boolean(params, "connected")? {
-                settings.connected = connected;
-            }
+            let settings = proportional_settings(params, doc.session.proportional.unwrap_or_default())?;
             doc.session.proportional = on.then_some(settings);
             // A transform under way follows the new radius at once (the wheel resizes it mid-drag).
             doc.modal_refollow();
@@ -163,6 +151,27 @@ pub fn run_view(doc: &mut SceneDocument, command: &str, params: &Value) -> Resul
         }
         other => Err(format!("unknown-command: {other}")),
     }
+}
+
+/// Shared radius and falloff validation for mesh transforms and shape edits.
+pub(crate) fn proportional_settings(params: &Value, mut settings: Proportional) -> Result<Proportional, String> {
+    if let Some(radius) = params::number(params, "radius")? {
+        if radius <= 0.0 {
+            return Err(bad("`radius` must be positive"));
+        }
+        settings.radius = radius;
+    }
+    if let Some(name) = params::string(params, "falloff")? {
+        settings.falloff = serde_json::from_value::<Falloff>(json!(name)).map_err(|_| bad(format!("unknown falloff {name}")))?;
+    }
+    if let Some(connected) = params::boolean(params, "connected")? {
+        settings.connected = connected;
+    }
+    Ok(settings)
+}
+
+pub(crate) fn falloff_schema() -> Value {
+    s::choice("How the pull fades with distance", &["smooth", "sphere", "root", "linear", "sharp", "constant"])
 }
 
 /// Proportional settings as inspect shows them.
@@ -246,7 +255,7 @@ pub fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Res
                 return Err("not-allowed: nothing is selected".into());
             }
             let name = params::string(params, "name")?.map_or_else(|| original.name.clone(), str::to_string);
-            let new_id = doc.scene.add_object(&name, ObjectData::Mesh(part));
+            let new_id = doc.scene.add_object(&name, ObjectData::mesh(part));
             let object = doc.scene.object_mut(new_id).map_err(|error| error.to_string())?;
             object.location = original.location;
             object.rotation = original.rotation;
@@ -327,7 +336,11 @@ pub fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Res
 
 /// Reads a `.blend` file's objects into the scene (with their modifiers). Returns the new
 /// top-level objects.
-pub fn import_blend(doc: &mut SceneDocument, bytes: &[u8]) -> Result<Vec<kition_scene_model::Id>, String> {
-    let file = kition_scene_blend::read(bytes).map_err(|error| error.to_string())?;
+pub fn import_blend(doc: &mut SceneDocument, bytes: &[u8], action: Option<&str>) -> Result<Vec<kition_scene_model::Id>, String> {
+    let file = match action {
+        Some(name) => kition_scene_blend::read_with_action(bytes, name),
+        None => kition_scene_blend::read(bytes),
+    }
+    .map_err(|error| error.to_string())?;
     kition_scene_blend::place(&mut doc.scene, file).map_err(|error| error.to_string())
 }

@@ -16,6 +16,8 @@ pub struct Surface {
     /// How densely particles start near each position, 0 to 1 (a density vertex group); empty
     /// for everywhere alike.
     pub weights: Vec<f32>,
+    /// Optional strand length multiplier at each vertex.
+    pub lengths: Vec<f32>,
 }
 
 /// A start point: where, and the surface normal there.
@@ -23,6 +25,7 @@ pub struct Surface {
 pub struct Start {
     pub position: Vec3,
     pub normal: Vec3,
+    pub length_scale: f32,
 }
 
 // Random channels.
@@ -30,6 +33,12 @@ const PICK: u32 = 1;
 const ALONG_A: u32 = 2;
 const ALONG_B: u32 = 3;
 const VOLUME: u32 = 10;
+
+/// Fold the random pair into the triangle for both geometry and attributes.
+pub(crate) fn barycentric(u: f32, v: f32) -> [f32; 3] {
+    let (u, v) = if u + v > 1.0 { (1.0 - u, 1.0 - v) } else { (u, v) };
+    [1. - u - v, u, v]
+}
 
 impl Surface {
     fn corner(&self, index: u32) -> (Vec3, Vec3) {
@@ -46,6 +55,10 @@ impl Surface {
         self.weights.get(index as usize).copied().unwrap_or(0.0).clamp(0.0, 1.0)
     }
 
+    fn length_scale(&self, index: usize) -> f32 {
+        self.lengths.get(index).copied().unwrap_or(1.0).clamp(0.0, 1.0)
+    }
+
     /// Each triangle's area (times its corners' mean density weight), and their running total.
     fn areas(&self) -> (Vec<f32>, f32) {
         let mut running = Vec::with_capacity(self.triangles.len());
@@ -59,16 +72,35 @@ impl Surface {
         (running, total)
     }
 
+    /// Keep the vertex indices and coordinates separate from the evaluated position.
+    /// A deformed emitter can use the very same sample as its rest mesh.
+    pub(crate) fn face_samples(&self, distribution: Distribution, count: u32, seed: u32) -> impl Iterator<Item = ([u32; 3], f32, f32)> {
+        self.indexed_face_samples(distribution, count, seed).filter_map(move |(index, u, v)| Some((*self.triangles.get(index)?, u, v)))
+    }
+
+    /// Preserve the exact triangle for per-corner attributes, including UV seams.
+    pub(crate) fn indexed_face_samples(&self, distribution: Distribution, count: u32, seed: u32) -> impl Iterator<Item = (usize, f32, f32)> {
+        let (running, total) = self.areas();
+        let count_f = count.max(1) as f32;
+        let samples = if total > 0. && total.is_finite() { count } else { 0 };
+        (0..samples).map(move |index| {
+            let random = rng::unit(seed, index, PICK);
+            let share = match distribution {
+                Distribution::Jittered => (index as f32 + random) / count_f,
+                Distribution::Random => random,
+            };
+            (pick(&running, share * total), rng::unit(seed, index, ALONG_A), rng::unit(seed, index, ALONG_B))
+        })
+    }
+
     /// The point at barycentric `(u, v)` of triangle `triangle`.
-    fn on_triangle(&self, triangle: usize, u: f32, v: f32) -> Option<Start> {
-        let [a, b, c] = *self.triangles.get(triangle)?;
-        // A uniform point: fold (u, v) into the triangle.
-        let (u, v) = if u + v > 1.0 { (1.0 - u, 1.0 - v) } else { (u, v) };
-        let w = 1.0 - u - v;
+    pub(crate) fn on_triangle(&self, [a, b, c]: [u32; 3], u: f32, v: f32) -> Start {
+        let [w, u, v] = barycentric(u, v);
         let ((pa, na), (pb, nb), (pc, nc)) = (self.corner(a), self.corner(b), self.corner(c));
         let normal = (na * w + nb * u + nc * v).normalize_or_zero();
         let flat = (pb - pa).cross(pc - pa).normalize_or_zero();
-        Some(Start { position: pa * w + pb * u + pc * v, normal: if normal == Vec3::ZERO { flat } else { normal } })
+        let length_scale = self.length_scale(a as usize) * w + self.length_scale(b as usize) * u + self.length_scale(c as usize) * v;
+        Start { length_scale, position: pa * w + pb * u + pc * v, normal: if normal == Vec3::ZERO { flat } else { normal } }
     }
 
     /// Whether `point` is inside the (closed) surface: a ray along +X crosses it an odd number of
@@ -126,22 +158,7 @@ fn pick(running: &[f32], target: f32) -> usize {
 pub fn starts(surface: &Surface, from: EmitFrom, distribution: Distribution, count: u32, seed: u32) -> Vec<Start> {
     let count_f = count.max(1) as f32;
     match from {
-        EmitFrom::Faces => {
-            let (running, total) = surface.areas();
-            if surface.triangles.is_empty() || total <= 0.0 {
-                return Vec::new();
-            }
-            (0..count)
-                .filter_map(|index| {
-                    // Jittered: each particle has its own share of the area, jittered within it.
-                    let share = match distribution {
-                        Distribution::Jittered => (index as f32 + rng::unit(seed, index, PICK)) / count_f,
-                        Distribution::Random => rng::unit(seed, index, PICK),
-                    };
-                    surface.on_triangle(pick(&running, share * total), rng::unit(seed, index, ALONG_A), rng::unit(seed, index, ALONG_B))
-                })
-                .collect()
-        }
+        EmitFrom::Faces => surface.face_samples(distribution, count, seed).map(|(face, u, v)| surface.on_triangle(face, u, v)).collect(),
         EmitFrom::Verts => {
             let vertices = surface.positions.len();
             if vertices == 0 {
@@ -166,7 +183,7 @@ pub fn starts(surface: &Surface, from: EmitFrom, distribution: Distribution, cou
                         };
                         let slot = pick(&running, share * total);
                         let (position, normal) = surface.corner(u32::try_from(slot).unwrap_or(0));
-                        Start { position, normal }
+                        Start { position, normal, length_scale: surface.length_scale(slot) }
                     })
                     .collect();
             }
@@ -178,7 +195,7 @@ pub fn starts(surface: &Surface, from: EmitFrom, distribution: Distribution, cou
                     }
                     .min(vertices - 1);
                     let (position, normal) = surface.corner(u32::try_from(slot).unwrap_or(0));
-                    Start { position, normal }
+                    Start { position, normal, length_scale: surface.length_scale(slot) }
                 })
                 .collect()
         }
@@ -200,7 +217,7 @@ pub fn starts(surface: &Surface, from: EmitFrom, distribution: Distribution, cou
                                     rng::unit(seed, index, channel + 1),
                                     rng::unit(seed, index, channel + 2),
                                 );
-                        surface.contains(point).then_some(Start { position: point, normal: Vec3::Z })
+                        surface.contains(point).then_some(Start { length_scale: 1.0, position: point, normal: Vec3::Z })
                     })
                 })
                 .collect()
@@ -219,6 +236,7 @@ mod tests {
             normals: vec![Vec3::Z; 4],
             triangles: vec![[0, 1, 2], [0, 2, 3]],
             weights: Vec::new(),
+            lengths: Vec::new(),
         }
     }
 

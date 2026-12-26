@@ -443,7 +443,7 @@ pub fn import(nodes: &[Node]) -> Result<Imported, SceneError> {
         let attribute = document.children(*id).find(|(child, _)| child.name == "NodeAttribute").map(|(child, _)| child);
         let geometry = document.children(*id).find(|(child, property)| child.name == "Geometry" && property.is_none()).map(|(child, _)| child);
         let (data, turn) = match (class, geometry, attribute) {
-            (_, Some(geometry), _) => (ObjectData::Mesh(read_mesh(&document, geometry, &props)?), DMat4::IDENTITY),
+            (_, Some(geometry), _) => (ObjectData::mesh(read_mesh(&document, geometry, &props)?), DMat4::IDENTITY),
             ("Camera", _, attribute) => (ObjectData::Camera(read_camera(attribute, &document)), DMat4::from_rotation_y(std::f64::consts::FRAC_PI_2)),
             ("Light", _, attribute) => (ObjectData::Light(read_light(attribute)), DMat4::from_rotation_x(std::f64::consts::FRAC_PI_2)),
             _ => {

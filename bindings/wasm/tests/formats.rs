@@ -176,7 +176,7 @@ fn clip_file() -> String {
         groups: vec![kition_scene_model::VertexGroup { name: "Arm".into(), weights: vec![1.0; 3] }],
         ..Mesh::default()
     };
-    let face = scene.add_object("Face", ObjectData::Mesh(face));
+    let face = scene.add_object("Face", ObjectData::mesh(face));
     scene.object_mut(face).unwrap().modifiers.push(kition_scene_model::Modifier::new(kition_scene_model::ModifierKind::Armature {
         object: Some(rig),
         preserve_volume: false,

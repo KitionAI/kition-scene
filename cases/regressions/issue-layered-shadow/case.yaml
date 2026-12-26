@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-layered-shadow
+feature: scene.render.finite-lights
+intent: >-
+  A fully opaque sample of a blended surface casts its shadow only behind that surface, even with a translucent layer in front.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/penumbra.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: penumbra, filter: layered_shadow }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

@@ -5,7 +5,8 @@
 //! - **Standard** clips at white. With no look and no
 //!   exposure it is exactly what renders did before colour management existed.
 //! - **AgX** rolls highlights off towards white and desaturates them, after Troy Sobotka's AgX.
-//!   The curve is Benjamin Wrensch's published polynomial fit with its inset and outset matrices
+//!   It uses the sigmoid parameters published by Eary Chow in AgX_LUT_Gen and the inset and
+//!   outset matrices from Benjamin Wrensch
 //!   ("Minimal AgX Implementation", 2024; MIT License, Copyright (c) 2024 Missing Deadlines
 //!   (Benjamin Wrensch); permission is hereby granted, free of charge, to any person obtaining a
 //!   copy of this software and associated documentation files, to deal in the software without
@@ -145,8 +146,7 @@ impl ColorManagement {
             }
             ViewTransform::Agx => {
                 let encoded = agx_encode(rgb);
-                let pivot = agx_encode([MIDDLE_GREY; 3]);
-                agx_decode(look(self.look, encoded, pivot.iter().sum::<f32>() / 3.0))
+                agx_decode(look(self.look, encoded, MIDDLE_GREY.powf(1. / AGX_POWER)))
             }
         };
         out.map(|value| if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 })
@@ -178,9 +178,9 @@ fn look(look: Look, rgb: [f32; 3], pivot: f32) -> [f32; 3] {
     }
 }
 
-/// `matrix` (rows) times `rgb`.
+/// Adapt each row to unit white so rounding in the matrices cannot tint the neutral axis.
 fn mul(matrix: [[f32; 3]; 3], rgb: [f32; 3]) -> [f32; 3] {
-    matrix.map(|row| row.iter().zip(rgb).map(|(weight, value)| weight * value).sum())
+    matrix.map(|row| row.iter().zip(rgb).map(|(weight, value)| weight * value).sum::<f32>() / row.iter().sum::<f32>())
 }
 
 /// AgX's inset: primaries pulled towards white so bright saturated colours desaturate.
@@ -189,24 +189,30 @@ const AGX_INSET: [[f32; 3]; 3] =
 /// The inverse of the inset, applied after the curve.
 const AGX_OUTSET: [[f32; 3]; 3] =
     [[1.196_879, -0.098_020_88, -0.099_029_74], [-0.052_896_852, 1.151_903_1, -0.098_961_18], [-0.052_971_636, -0.098_043_45, 1.151_073_7]];
-/// The stops the log encoding spans (about 16.5 around middle grey).
-const AGX_MIN_EV: f32 = -12.473_93;
-const AGX_MAX_EV: f32 = 4.026_069;
+// Parameters of the analytic AgX sigmoid, from Eary Chow's AgXBaseRec2020:
+// https://github.com/EaryChow/AgX_LUT_Gen/blob/main/AgXBaseRec2020.py
+const AGX_POWER: f32 = 2.4;
 
-/// Scene-linear light as AgX's display encoding: inset, log2 between the two exposures, and the
-/// sigmoid (a sixth-degree polynomial fit).
+/// Measure signed distance from middle grey in stops. Both halves have the same
+/// slope at the pivot. The denominator bounds each half exactly at its endpoint
+/// (black or white) without fitting a polynomial through the shadows.
 fn agx_encode(rgb: [f32; 3]) -> [f32; 3] {
+    const TOE: f32 = 10.;
+    const SHOULDER: f32 = 6.5;
+    let pivot = MIDDLE_GREY.powf(1. / AGX_POWER);
+    let power = |x: f32| x * x.sqrt();
     mul(AGX_INSET, rgb).map(|value| {
-        let stops = value.max(1e-10).log2().clamp(AGX_MIN_EV, AGX_MAX_EV);
-        let x = (stops - AGX_MIN_EV) / (AGX_MAX_EV - AGX_MIN_EV);
-        let (x2, x4) = (x * x, x * x * x * x);
-        15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232
+        let stops = (value / MIDDLE_GREY).log2().clamp(-TOE, SHOULDER);
+        let (span, headroom) = if stops < 0. { (TOE, pivot) } else { (SHOULDER, 1. - pivot) };
+        let rise = stops * (AGX_POWER / (TOE + SHOULDER));
+        let compression = power(rise.abs() / headroom) - power(stops.abs() / span);
+        pivot + rise / (1. + compression).powf(2. / 3.)
     })
 }
 
-/// AgX's display encoding back to display-linear light: outset, then the 2.2 power.
+/// Return to display-linear light for the gamut expansion.
 fn agx_decode(rgb: [f32; 3]) -> [f32; 3] {
-    mul(AGX_OUTSET, rgb).map(|value| value.max(0.0).powf(DISPLAY_GAMMA))
+    mul(AGX_OUTSET, rgb.map(|value| value.max(0.).powf(AGX_POWER)))
 }
 
 /// The Khronos PBR Neutral tone mapper.

@@ -1,0 +1,5 @@
+{
+  "maxChannelDelta": 2,
+  "maxDifferentPixels": 2000,
+  "note": "The engine's own software rasteriser draws the preview; anti-aliased edges may differ by a step between platforms and SIMD paths, on at most 0.1% of the 1922 x 1082 picture's pixels."
+}

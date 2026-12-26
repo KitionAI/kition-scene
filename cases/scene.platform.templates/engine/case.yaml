@@ -1,0 +1,16 @@
+format: 1
+id: scene.platform.templates/engine
+feature: scene.platform.templates
+intent: >-
+  The engine's own forkFile and instantiateFormat, which the page runs: a .kscene forks under a new id, its comments are left out by default (the scene still opens) and kept byte for byte with comments "keep".
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/headless/tests/templates.rs (the_engine_forks_and_drops_comments_as_headless_does)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene, test: templates, filter: the_engine_forks_and_drops_comments_as_headless_does }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-19"

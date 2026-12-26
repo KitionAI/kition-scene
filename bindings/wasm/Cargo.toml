@@ -47,3 +47,7 @@ kition-kit = { workspace = true, features = ["session", "reproducible-ids"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 kition-convergence = { workspace = true }
 png = { workspace = true }
+
+# The processor time a command takes (tests/command_cost.rs).
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { workspace = true }

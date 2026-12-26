@@ -522,7 +522,7 @@ impl Nla {
         self.tracks.get(tweak.track)?.strips.get(tweak.strip).filter(|strip| strip.action == tweak.action)
     }
 
-    /// The NLA without tweak mode (what the replica's `nla` register holds; tweak mode, with the
+    /// The NLA without tweak mode (what the KDM state's `nla` register holds; tweak mode, with the
     /// keys put aside, is a register of its own).
     pub fn without_tweak(&self) -> Nla {
         Nla { tweak: None, ..self.clone() }

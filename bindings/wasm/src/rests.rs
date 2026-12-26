@@ -300,6 +300,7 @@ const RULES: &[Rule] = &[
     rule(&["object.rename"], Who::Object, &["name"], At::Here, &[]),
     rule(&["object.hide"], Who::Objects, &["hidden"], At::Here, &[]),
     rule(&["object.lineArt"], Who::Objects, &["lineArt"], At::Here, &[]),
+    rule(&["object.shadow"], Who::Objects, &["castsShadow"], At::Here, &[]),
     // object.order moves the object to an index of the scene's objects. The list is held by the
     // insertion window `place::under` gives (a premise on the root's whole `objects` would refuse
     // every insertion elsewhere in the list).
@@ -320,7 +321,7 @@ const RULES: &[Rule] = &[
     rule(&["mesh.setGeometry"], Who::ObjectOrEdited, &["mesh"], At::Here, &[]),
     // modifier.move reorders the stack (`to` checked against its length).
     rule(&["modifier.move"], Who::Object, &["modifiers"], At::Here, &[]),
-    // modifier.add appends a modifier (a unique name; operand and group stored by id: `dynamic`).
+    // modifier.add normally appends. Inertia inserts before deformation, so it reads the stack.
     rule(&["modifier.add"], Who::ObjectOrEdited, &[], At::Here, &[]),
     rule(&["material.clear"], Who::Objects, &["material"], At::Here, &[]),
     // A light's or a camera's settings merge into its data.
@@ -466,6 +467,9 @@ const RULES: &[Rule] = &[
         &[],
     ),
     rule(&["physics.world.set"], Who::Nobody, &[], At::Here, &["physics"]),
+    // bakeToKeys simulates every rigid body (`dynamic`) over the physics world's frames at the
+    // timeline's rate, whatever is selected.
+    rule(&["physics.bakeToKeys"], Who::Nobody, &[], At::Here, &["physics", "timeline"]),
     // connect: each new Empty sits between two bodies' world origins.
     rule(&["physics.constraint.connect"], Who::Objects, &["physics"], At::World, &[]),
     // drop and pop key from each object's local location and scale at `start`.
@@ -759,6 +763,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             let fields: Vec<&str> = [
                 ("name", "name"),
                 ("hidden", "hidden"),
+                ("castsShadow", "castsShadow"),
                 ("lineArt", "lineArt"),
                 ("material", "material"),
                 ("smooth", "mesh"),
@@ -782,7 +787,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         // Undo and redo: the objects and the scene's fields the steps they may
         // take back (or replay) wrote, every field and position; an object such a step created
         // and that is gone now (or deleted and not back) is not there to hold. Not known (the
-        // replica keeps steps the kit recorded nothing of): the whole scene.
+        // KDM state keeps steps the kit recorded nothing of): the whole scene.
         "edit.undo" | "edit.redo" => {
             let scope = if rests.text("scope") == Some("person") { kition_kit::kdm::UndoScope::Person } else { kition_kit::kdm::UndoScope::Agent };
             match rests.editor.history.and_then(|history| history.steps(scope, command == "edit.undo")) {
@@ -928,7 +933,14 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                 }
             }
         }
-        "modifier.add" => rests.exist(&["operand", "group"]),
+        "modifier.add" => {
+            if params.get("kind").and_then(Value::as_str) == Some("inertia") {
+                for id in subjects {
+                    rests.of(*id, &["modifiers"]);
+                }
+            }
+            rests.exist(&["operand", "group"]);
+        }
         // material.new assigns the new material (by default) to the edited mesh, else to the
         // selection's objects with geometry.
         "material.new" if params::boolean(params, "assign").ok().flatten().unwrap_or(true) => {
@@ -965,6 +977,9 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             rests.exist(&["material"]);
             for object in &scene.objects {
                 rests.of(object.id, &["material"]);
+                if !object.particles.is_empty() {
+                    rests.of(object.id, &["particles"]);
+                }
             }
         }
         "material.setTexture" => rests.exist(&["material"]),
@@ -997,6 +1012,37 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         "multires.reshape" => {
             for id in rests.named("from").unwrap_or_default() {
                 rests.of(id, &["mesh"]);
+            }
+        }
+        "animation.insertKey" if rests.has("range") => {
+            let range = params.get("range");
+            if range.and_then(|r| r.get("contact")).and_then(Value::as_bool) == Some(true) {
+                let mut seen = BTreeSet::new();
+                let mut queue = subjects.to_vec();
+                for id in rests.named("mesh").unwrap_or_default() {
+                    pose_shape(rests, id);
+                    rests.bounds(id, true);
+                    rests.of(id, &["mesh", "physics", "nla", "tweak"]);
+                    queue.push(id);
+                }
+                while let Some(id) = queue.pop() {
+                    if seen.insert(id) {
+                        rests.placed(id, &["animation", "constraints", "nla", "physics", "tweak"]);
+                        queue.extend(rests.from(id));
+                    }
+                }
+            } else {
+                if range.and_then(|r| r.get("follow")).and_then(Value::as_bool) == Some(true) {
+                    rests.scene(&["camera"]);
+                }
+                for id in subjects {
+                    rests.placed(*id, &["animation", "nla", "tweak"]);
+                }
+            }
+        }
+        "frame.range" if rests.has("scale") => {
+            for id in rests.named("objects").unwrap_or_default() {
+                rests.of(id, &["animation", "nla", "tweak"]);
             }
         }
         "animation.insertKey" => insert_key(rests, subjects),
@@ -1090,10 +1136,25 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         "shapeKey.add" => {
             let from = rests.named("from").unwrap_or_default();
             for id in subjects {
-                rests.of(*id, if from.is_empty() { &["~topology"] } else { &["mesh"] });
+                rests.of(
+                    *id,
+                    if from.is_empty() && rests.text("space") != Some("pose") && !rests.has("expression") && !rests.has("protect") {
+                        &["~topology"]
+                    } else {
+                        &["mesh"]
+                    },
+                );
+                if rests.text("space") == Some("pose") {
+                    pose_shape(rests, *id);
+                }
             }
             for id in from {
                 rests.of(id, &["mesh"]);
+            }
+        }
+        "shapeKey.offset" if rests.text("space") == Some("pose") => {
+            for id in subjects {
+                pose_shape(rests, *id);
             }
         }
         // set: a value, or a rename (which renames the key's channels).
@@ -1114,6 +1175,9 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             for id in subjects {
                 rests.of(*id, &[]);
             }
+            if let Some(id) = rests.material("material") {
+                rests.of(id, &[]);
+            }
             rests.exist(&["instanceObject", "colliders", "boids.rules[].target"]);
         }
         // set: system by index (0 by default) or name, its settings merged; a change of how the
@@ -1121,12 +1185,15 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         "particle.set" | "particle.remove" => {
             let path = system_path(params);
             let regroom = command == "particle.set"
-                && ["kind", "seed", "count", "emitFrom", "distribution", "segments", "densityGroup"].iter().any(|key| rests.has(key));
+                && ["kind", "seed", "count", "emitFrom", "distribution", "segments", "densityGroup", "lengthGroup"].iter().any(|key| rests.has(key));
             for id in subjects {
                 rests.of(*id, &[path.as_str()]);
                 if regroom {
                     rests.of(*id, &["hair"]);
                 }
+            }
+            if let Some(id) = rests.material("material") {
+                rests.of(id, &[]);
             }
             rests.exist(&["instanceObject", "colliders", "boids.rules[].target"]);
         }
@@ -1156,6 +1223,32 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             }
         }
         "physics.constraint.add" | "physics.constraint.set" => rests.exist(&["object1", "object2"]),
+        // bakeToKeys: the keys and the body it replaces of each object it names; and what moves
+        // the bodies, each where its animation puts it: every rigid body's shape, every cloth, soft
+        // body and what they fall on, every constraint and force field, and what those hang from.
+        // Cloth and soft bodies start from their mesh, its groups and shape keys too.
+        "physics.bakeToKeys" => {
+            for id in rests.named("objects").unwrap_or_default() {
+                rests.placed(id, &["animation", "constraints", "nla", "physics", "tweak"]);
+            }
+            for object in crate::commands_physics::shaped_bodies(scene) {
+                rests.of(object.id, &["mesh"]);
+            }
+            let moving = |object: &&kition_scene_model::Object| object.physics.as_ref().is_some_and(|physics| !physics.is_empty());
+            let mut seen = BTreeSet::new();
+            let mut queue = Vec::new();
+            for object in scene.objects.iter().filter(moving) {
+                rests.bounds(object.id, true);
+                rests.of(object.id, &["physics", "tweak"]);
+                queue.push(object.id);
+            }
+            while let Some(id) = queue.pop() {
+                if seen.insert(id) {
+                    rests.placed(id, &["animation", "constraints", "nla", "tweak"]);
+                    queue.extend(rests.from(id));
+                }
+            }
+        }
         "node.newGroup"
         | "node.removeGroup"
         | "node.renameGroup"
@@ -1364,6 +1457,35 @@ fn sculpt(rests: &mut Rests, command: &str, subjects: &[Id]) {
     }
     if picture {
         rests.picture(subjects.first().copied());
+    }
+}
+
+/// A posed shape depends on the current skinned mesh, its rig, and the
+/// objects and bones that the rig's constraints read (including IK poles).
+fn pose_shape(rests: &mut Rests, id: Id) {
+    let scene = rests.scene;
+    rests.world(id);
+    rests.of(id, &["animation", "modifiers"]);
+    let Ok(object) = scene.object(id) else { return };
+    if object.modifiers.iter().any(|m| m.enabled && m.is_inertia()) {
+        rests.scene(&["timeline"]);
+    }
+    let mut pending: Vec<_> = kition_scene_model::armature::pose_armatures(object).filter_map(|m| m.kind.object()).collect();
+    let mut seen = BTreeSet::new();
+    while let Some(at) = pending.pop() {
+        if !seen.insert(at) {
+            continue;
+        }
+        rests.world(at);
+        rests.of(at, &["animation"]);
+        if let Some(armature) = kition_scene_model::armature::armature_of(scene, at) {
+            rests.of(at, &["data"]);
+            for bone in &armature.bones {
+                for constraint in &bone.constraints {
+                    pending.extend(constraint.kind.targets().into_iter().map(|target| target.object));
+                }
+            }
+        }
     }
 }
 
@@ -1656,9 +1778,30 @@ fn source(rests: &mut Rests, source: &Source, over_time: bool) {
         Source::Transform { target: Some(target), space, .. } => {
             targets.push((target.object, target.bone.is_some(), *space != VariableSpace::Transform))
         }
-        Source::Transform { target: None, .. } => {}
-        Source::RotationDifference { a, b } | Source::Distance { a, b } => {
+        Source::Transform { target: None, .. } | Source::BendAngle { target: None } => {}
+        Source::BendAngle { target: Some(target) } => targets.push((target.object, true, true)),
+        Source::AxisDistance { a, b, .. } | Source::RotationDifference { a, b } | Source::Distance { a, b } => {
             targets.extend(a.iter().chain(b.iter()).map(|target| (target.object, target.bone.is_some(), true)));
+        }
+    }
+    // A solved joint or head can depend on IK goals, poles and bones of
+    // other constrained rigs. Visit each rig once, including in a cycle.
+    if matches!(source, Source::BendAngle { .. } | Source::AxisDistance { .. }) {
+        let mut pending: Vec<_> = targets.iter().filter_map(|&(id, bone, _)| bone.then_some(id)).collect();
+        let mut seen = BTreeSet::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            let Some(rig) = kition_scene_model::armature::armature_of(rests.scene, id) else { continue };
+            for constraint in rig.bones.iter().flat_map(|bone| &bone.constraints) {
+                for target in constraint.kind.targets() {
+                    targets.push((target.object, target.bone.is_some(), true));
+                    if target.bone.is_some() {
+                        pending.push(target.object);
+                    }
+                }
+            }
         }
     }
     for (id, bone, world) in targets {

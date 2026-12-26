@@ -1378,6 +1378,7 @@ try {
       { command: 'object.addLight', params: { name: 'Spot', lightKind: 'spot', power: 500, location: [44, -4, 6], rotation: [35, 0, 45] } },
       { command: 'object.addLight', params: { name: 'Sun', lightKind: 'sun', power: 1, location: [40, 0, 8], rotation: [30, 15, -40] } },
     ])
+    await gpuDraws('an object that casts no shadow', [{ command: 'object.shadow', params: { objects: ['Block'], castsShadow: false } }])
     await gpuDraws('a world image', [
       { command: 'object.hide', params: { objects: ['Bulb', 'Spot', 'Sun'] } },
       { command: 'world.setImage', params: { base64: sky, name: 'Sky.png', strength: 0.8 } },

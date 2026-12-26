@@ -4,6 +4,129 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+## 0.2.2026122601
+
+- A host's steps through the tools (`origin: "system"`) take the parameters and ids `scene_commands` lists, on a file that is open too, and answer the same ids. The kit read them as its editor's own calls and refused what the guide shows, such as `mesh.add`.
+- The summary of a scene says what is in it (`6 objects, 2 materials`). It was the size of the picture.
+- The specular level and tint of a material's shader nodes set how much of the world a surface reflects, in fast
+  renders and in path-traced ones. They were left out, so a surface with no specular part still took on the colour
+  of the sky.
+- A large scene keeps its reflections in fast renders, up to 33 million triangles. Above eight million, water and
+  metal showed the world alone.
+- Water and metal in a landscape reflect see-through things too: mist, foam and blended leaves, over each other and
+  over what stands behind them. They were missing from every reflection.
+- Motion blur keeps the holes of a moving object open, and a moving floor behind what stands on it. A moving net of
+  leaves closed into a sheet.
+- The editor reads the font a text object's characters need and no other: 2 MB less for a scene with
+  Chinese text, 4 MB less for one with Korean. A character whose font is on its way keeps its place
+  empty; it showed as ?.
+- The fonts for Chinese, Japanese and Korean text are not in Scene's packages, so an update of Scene does not
+  download them again.
+
+## 0.2.8
+
+- An agent can make and change node groups, naming groups and nodes by id: `node.newGroup` with
+  `world: true` and a `Density` sets how thick the air of a landscape is, a material takes a shader group,
+  and a mesh a geometry group through `modifier.add`. `node.newGroup` takes its first node's `values`.
+- An image node added with its image (`node.addNode` with `values: {Image}`) shows it; it showed none.
+- What a node does not take is refused with the inputs it has, or the form the value takes.
+- An agent can simulate rigid bodies: `physics.world.set`, `physics.rigidBody.add` and
+  `physics.rigidBody.remove` take objects by id, and `physics.bakeToKeys` keys the simulated motion, so it is
+  read in `animation.channels`, kept in the file and exported. It is "Bake Physics to Keyframes" in the
+  editor's command search.
+- Text objects have letters for Chinese, Japanese and Korean, and wrap between ideographs in a text box. A
+  character no font has still shows as `?`, and `scene_check` now says so (`scene.missingGlyphs`).
+- A command no longer takes longer with every mesh in the scene: a new name, a move or a key in a scene of
+  twenty large meshes takes about what it takes beside small ones.
+- An image on a mesh an agent writes: `mesh.setGeometry` takes `faceUvs`, one [u, v] for each corner of each
+  face, and warns when new faces have none; `uv.cubeProject {ids, size}` projects from the sides of a box, the
+  image repeating every `size` metres.
+- A change of texture coordinates alone (a projection, an unwrap, an edited UV) shows at once in pictures
+  and in the viewport; an open scene went on drawing the mesh with the coordinates it had before.
+- Landscape: a smooth round surface no longer has steps in its shade, and ground seen at a slant keeps its
+  light; both were taken for outlines.
+- Motion blur of a moving camera shows in fast renders without the landscape too, with the picture's colours
+  as they are. It was left out unless the landscape was on, and nothing said so.
+- Motion blur spreads moving objects in fast renders too, over the way they slide, turn or change shape while
+  the shutter is open, as path-traced renders do. An object the camera goes along with stays sharp.
+- An agent simulates cloth, soft bodies, joints and force fields, not rigid bodies alone:
+  `physics.cloth.add`, `physics.softBody.add`, `physics.collision.add`, `physics.field.new`,
+  `physics.constraint.connect`, and `vertexGroup.assign` for the vertices that hold.
+- `physics.bakeToKeys` keeps the shapes of cloth and soft bodies as keyed shape keys, which are saved, rendered
+  and exported; it took rigid bodies alone.
+- A rigid body on a finely divided mesh is tested against the few triangles under it, not hundreds: a pile
+  of blocks on a hillside bakes several times faster, with the same motion.
+- The Graph Editor's modifier commands say that values on a rotation curve are in radians.
+- Undo is offered to the person only while they have a step of their own: after an agent's edit alone
+  `inspect()` said `canUndo`, and Undo did nothing.
+- `light.studio` answers each light by its typed `id` (`object:<n>`), which the next command takes.
+- Landscape: the world's volume sets how thick the air is. Without one the air stays as it was; a thin volume
+  clears the distance, a thick one hides it, and one that reads the scene's time changes as the scene plays.
+- A material's shader nodes can read the scene's time: the Scene Time node, with its seconds and its frame,
+  is in shader groups too. A pattern can run, pulse or drift without a key on it, in the fast camera and
+  the path tracer.
+- Landscape: a see-through surface stands in the air of its own distance. A sheet of mist close by took the
+  haze of what lay behind it, and turned into a cloud all at once where it hid more than half.
+- Landscape: haze thins with height, so peaks and towers far away keep more of their colour than the land
+  at their foot.
+- Landscape: a material's surface detail can be `cloud`, for clouds modelled in the scene. They keep their
+  colour at any distance, cast no shadow on the land, and the sky behind them is clear.
+- Landscape: the edges of meshes mix with the sky behind them; they were jagged. A river whose texture
+  coordinates are in metres flows along them (U across, V up the river).
+- Landscape: tall waterfalls come down in white ribbons and throw up a cloud of puffs lit by the sun; water
+  that runs much further than it falls is drawn as rapids; foliage stands in clumps with a sunny and a shaded
+  side; mist settles in low ground, the air close by is clear, outlines fade with distance, and a high
+  camera no longer brightens the picture.
+- The fast camera's reflections and bounced light reach scenes of up to 8,388,608 triangles outside the
+  browser (was 524,288).
+- Movies of large scenes render faster: what stands still keeps its place in the reflections' search tree
+  while something else moves, a sun's shadow maps fill whole rows at a time, and shader nodes reuse their
+  working memory.
+- One picture of the fast camera is drawn on every core outside the browser, with the same bits as on one:
+  normals, tangents, shadow maps, the reflections' search tree and the picture itself. It was one core to a
+  picture, so a still or a turn of an edit took as long on any machine.
+- Alpha from a material's shader nodes counts once in the fast camera. It counted twice: mist, thin water and other
+  see-through surfaces came out too dark.
+- Large files open faster: a package's assets are checked once instead of twice, and assets and meshes are
+  read side by side.
+- An object can keep light from passing or not: `object.shadow {objects, castsShadow}`, `castsShadow` in an
+  agent's `object.set`, and "Cast shadows" in the object panel. An object without a shadow is still drawn,
+  lit, reflected and in the shadow of others, in the fast renderer, the path tracer and the viewport.
+  Stored as `castsShadow: false`; left out when it casts one.
+- The kit claims KHP conformance level `agent-ready`.
+- `scene_check` and `scene_inspect` list a stored value the schema does not allow as the warning
+  `scene.invalid-value`, with its object, what is stored and what is expected; the file still opens
+  and saves the same bytes. A tool call with an argument the tool does not have is refused.
+- A `.kscene` whose content is a host's stored snapshot, not a file's content, is refused as damaged.
+- A preview without a target (`file.render`) draws its four views at half the render size each, so the
+  picture is about one render's size and `scale` 2 doubles it; `maxSize` is 4096 without it (was 1024).
+- An MP4 export that names no `workers` renders on one a processor core, at most eight (was one), and
+  makes the same movie sooner.
+- The descriptions of `driver.add` and `driver.set` and the format page say that a driver's angles are in
+  radians.
+- `animation.insertKey` names the skinned mesh to plant by its contact region `mesh`; it was `target`.
+  What the call rests on includes that mesh and its parents again, so a change of them by someone else
+  is noticed.
+- The agent guide teaches only commands an agent can call: the parts on drivers and shape keys are gone.
+
+## 0.2.7
+
+- Changes since 0.2.6.
+
+## 0.2.6
+
+- Comments follow kition-sdk's one permission rule by the person's role (KitCommon CM-C12): the
+  comment commands run with the session's comment role (`KitSession::comment_caller`), so a
+  commenter deletes and moves only their own comments and a viewer changes none.
+- A comment keeps the people its text mentions (`mentions`, `kdm.CommentMentions`, KitCommon
+  CM-C13): the `Comment` type declares the field; `comment.list` gives them back.
+- Development host and draft names follow the SDK's KDM state: `?kdm-state=1`, a draft's `mode`
+  `kdmState`.
+
+## 0.2.5
+
+- Changes since 0.2.4.
+
 ## 0.2.4
 
 - Changes since 0.2.3.

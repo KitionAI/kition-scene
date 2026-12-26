@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-node-alpha-once
+feature: scene.render.node-materials
+intent: >-
+  Alpha from a material's shader nodes counts once in the fast camera: a sheet over a wall is the wall and the solid
+  sheet mixed by its alpha, for the sheet's own light and for the light that falls on it. It counted twice, so mist and
+  thin water darkened what lay behind them.
+layer: gate
+dimension: fidelity
+source:
+  kind: issue
+  from: Kition Scene regression suite
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: node_materials, filter: "a_see_through_surface_covers_by_its_alpha_once" }
+  - cargo-test: { package: kition-scene-shader, filter: "flattening_a_see_through_surface_keeps_its_own_colour_and_light" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-23"

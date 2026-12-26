@@ -1,8 +1,8 @@
-//! Node groups through a replica: written whole, edited node by node and read back; an agent's
+//! Node groups through a KDM state: written whole, edited node by node and read back; an agent's
 //! draft merged while the person edited, and the repair after it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
-use kition_kit::kdm::{ActorId, DocId, Origin, Replica};
+use kition_kit::kdm::{ActorId, DocId, KdmState, Origin};
 use kition_kit::session::{BlobSink, KitModel, MemoryBlobs};
 use kition_scene_kdm::mesh_blob::MeshCache;
 use kition_scene_kdm::read::read_scene;
@@ -17,35 +17,35 @@ fn keep(blobs: &mut MemoryBlobs, written: Written) {
     }
 }
 
-fn create(scene: &Scene) -> (Replica, MemoryBlobs) {
+fn create(scene: &Scene) -> (KdmState, MemoryBlobs) {
     let mut blobs = MemoryBlobs::default();
-    let (replica, written) =
-        Replica::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, scene)).unwrap();
+    let (kdm_state, written) =
+        KdmState::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, scene)).unwrap();
     keep(&mut blobs, written);
-    (replica, blobs)
+    (kdm_state, blobs)
 }
 
-fn read(replica: &Replica, blobs: &MemoryBlobs) -> Scene {
-    read_scene(replica, blobs, &mut MeshCache::default()).unwrap()
+fn read(kdm_state: &KdmState, blobs: &MemoryBlobs) -> Scene {
+    read_scene(kdm_state, blobs, &mut MeshCache::default()).unwrap()
 }
 
-/// Runs `edit` on what `replica` holds and records it, as the document's bridge does.
-fn edit(replica: &mut Replica, blobs: &mut MemoryBlobs, edit: impl FnOnce(&mut Scene)) {
-    let before = read(replica, blobs);
+/// Runs `edit` on what `kdm_state` holds and records it, as the document's bridge does.
+fn edit(kdm_state: &mut KdmState, blobs: &mut MemoryBlobs, edit: impl FnOnce(&mut Scene)) {
+    let before = read(kdm_state, blobs);
     let mut after = before.clone();
-    ids::allocate(replica, replica.actor(), &mut after);
+    ids::allocate(kdm_state, kdm_state.actor(), &mut after);
     edit(&mut after);
     let next = after.allocator.0.map(|(next, _)| next);
     let after = stored_form(&after, &before);
-    let key = ids::key_of(replica.actor());
-    let written = replica.transact(&Origin::person("p"), |tx| write_changes(tx, &before, &after, next.map(|next| (key.as_str(), next)))).unwrap();
+    let key = ids::key_of(kdm_state.actor());
+    let written = kdm_state.transact(&Origin::person("p"), |tx| write_changes(tx, &before, &after, next.map(|next| (key.as_str(), next)))).unwrap();
     keep(blobs, written);
 }
 
-/// The person's `live` replica and an agent's draft of it (a fork at its version, data model
+/// The person's `live` KDM state and an agent's draft of it (a fork at its version, data model
 /// 6.6): the draft takes `drafted`, the person meanwhile `meanwhile`, and the person merges the
 /// draft as `KitSession::merge_changes` does: one change of the person's, the repair in it.
-fn merge_draft(live: &mut Replica, blobs: &mut MemoryBlobs, drafted: impl FnOnce(&mut Scene), meanwhile: impl FnOnce(&mut Scene)) {
+fn merge_draft(live: &mut KdmState, blobs: &mut MemoryBlobs, drafted: impl FnOnce(&mut Scene), meanwhile: impl FnOnce(&mut Scene)) {
     let base = live.version();
     let mut draft = live.fork(ActorId::random()).unwrap();
     let mut draft_blobs = blobs.clone();
@@ -88,17 +88,17 @@ fn with_group() -> (Scene, Id, [Id; 3]) {
 #[test]
 fn groups_round_trip_and_ids_stay_unique() {
     let (scene, group, _) = with_group();
-    let (mut replica, mut blobs) = create(&scene);
-    let back = read(&replica, &blobs);
+    let (mut kdm_state, mut blobs) = create(&scene);
+    let back = read(&kdm_state, &blobs);
     assert_eq!(back.node_groups, scene.node_groups);
     assert!(back.next_id > group);
-    assert!(SceneModel::load(&replica, &blobs).is_ok());
+    assert!(SceneModel::load(&kdm_state, &blobs).is_ok());
     let mut added = 0;
-    edit(&mut replica, &mut blobs, |scene| {
+    edit(&mut kdm_state, &mut blobs, |scene| {
         added = scene.take_id();
         scene.node_groups[0].nodes.push(Node { id: added, kind: "meshCube".into(), location: [10.0, 20.0], values: Default::default() });
     });
-    let back = read(&replica, &blobs);
+    let back = read(&kdm_state, &blobs);
     assert!(added >= ids::FIRST_RANGE);
     assert_eq!(back.node_groups[0].node(added).unwrap().location, [10.0, 20.0]);
     back.validate().unwrap();
@@ -143,9 +143,9 @@ fn group_outputs_group_nodes_and_zones_round_trip() {
     tree.links.push(link(node, "Lift", first, "Translation"));
     tree.links.push(link(zone_in, "Count", zone_out, "Count"));
     scene.validate().unwrap();
-    let (replica, blobs) = create(&scene);
+    let (kdm_state, blobs) = create(&scene);
     assert!(kition_scene_kdm::SCHEMA.contains("\"outputs\""));
-    let back = read(&replica, &blobs);
+    let back = read(&kdm_state, &blobs);
     assert_eq!(back.node_groups, scene.node_groups);
     back.validate().unwrap();
 }
@@ -267,16 +267,16 @@ fn groups_put_into_each_other_by_a_merge_resolve() {
 #[test]
 fn repair_keeps_the_first_place_of_a_node_listed_twice() {
     let (scene, group, _) = with_group();
-    let (mut replica, blobs) = create(&scene);
+    let (mut kdm_state, blobs) = create(&scene);
     let root = root_id();
-    let record = replica.list(&root, "nodeGroups").unwrap()[0].clone();
-    let listed = replica.list(&record, "nodes").unwrap();
+    let record = kdm_state.list(&root, "nodeGroups").unwrap()[0].clone();
+    let listed = kdm_state.list(&record, "nodes").unwrap();
     let first = listed[0].clone();
-    replica.transact(&Origin::system("import"), |tx| tx.list_insert(&record, "nodes", listed.len(), &first)).unwrap();
-    assert_eq!(replica.list(&record, "nodes").unwrap().len(), listed.len() + 1, "the control: the state holds the node twice");
-    replica.transact(&Origin::system("repair"), |tx| Ok(kition_scene_kdm::repair::repair(tx).unwrap())).unwrap();
-    assert_eq!(replica.list(&record, "nodes").unwrap(), listed);
-    assert_eq!(read(&replica, &blobs).node(group), scene.node(group));
+    kdm_state.transact(&Origin::system("import"), |tx| tx.list_insert(&record, "nodes", listed.len(), &first)).unwrap();
+    assert_eq!(kdm_state.list(&record, "nodes").unwrap().len(), listed.len() + 1, "the control: the state holds the node twice");
+    kdm_state.transact(&Origin::system("repair"), |tx| Ok(kition_scene_kdm::repair::repair(tx).unwrap())).unwrap();
+    assert_eq!(kdm_state.list(&record, "nodes").unwrap(), listed);
+    assert_eq!(read(&kdm_state, &blobs).node(group), scene.node(group));
 }
 
 trait GroupOf {

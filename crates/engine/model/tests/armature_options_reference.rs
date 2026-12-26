@@ -113,7 +113,7 @@ fn envelopes_groups_and_stacks_match_the_reference() {
             .map(|(name, weights)| VertexGroup { name: name.clone(), weights: weights.as_array().unwrap().iter().map(f).collect() })
             .collect();
         let mesh = Mesh { positions: positions.clone(), groups, ..Mesh::default() };
-        let id = scene.add_object("Points", ObjectData::Mesh(mesh));
+        let id = scene.add_object("Points", ObjectData::mesh(mesh));
         let object = scene.object_mut(id).unwrap();
         object.location = vec3_or(&case["meshLocation"], Vec3::ZERO);
         object.rotation = turn_or(&case["meshRotation"]);
@@ -194,7 +194,7 @@ fn dual_quaternions_on_turned_and_scaled_bones_match_the_reference() {
         ],
         ..Mesh::default()
     };
-    let id = scene.add_object("Tube", ObjectData::Mesh(mesh.clone()));
+    let id = scene.add_object("Tube", ObjectData::mesh(mesh.clone()));
     let object = scene.object_mut(id).unwrap();
     object.location = Vec3::new(0.5, 0.2, 0.1);
     object.rotation = Vec3::new(11.459156, 0.0, 22.918312);
@@ -327,7 +327,7 @@ fn custom_shapes_sit_where_the_reference_draws_them() {
     for (label, case) in reference["shapes"].as_object().unwrap() {
         let mut scene = Scene::empty();
         let mesh = Mesh { positions: shape.clone(), loose_edges: edges.iter().map(|(a, b)| [*a as u32, *b as u32]).collect(), ..Mesh::default() };
-        let shape_id = scene.add_object("Shape", ObjectData::Mesh(mesh));
+        let shape_id = scene.add_object("Shape", ObjectData::mesh(mesh));
         let rig = make_rig(&mut scene, &case["rig"]);
         let ObjectData::Armature(armature) = &mut scene.object_mut(rig).unwrap().data else { panic!() };
         for (name, settings) in case["shapes"].as_object().unwrap() {

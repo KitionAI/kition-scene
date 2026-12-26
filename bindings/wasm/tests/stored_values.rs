@@ -1,5 +1,5 @@
 //! Every committed `.kscene` (`conformance/`, `cases/` and `web/public/sample/`) holds what the
-//! schema describes (`KitModel` M31): opened, its replica passes `kition_kdm::testing::conformance`
+//! schema describes (`KitModel` M31): opened, its KDM state passes `kition_kdm::testing::conformance`
 //! with nothing undescribed, every type resolved and no violation. The scene using every stored
 //! feature is checked in `crates/kdm/kdm-model/tests/stored_values.rs`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
@@ -36,7 +36,7 @@ fn every_committed_scene_conforms_to_the_schema() {
     for file in files {
         let name = file.display().to_string();
         let doc = SceneDocument::open(&name, &std::fs::read(&file).unwrap()).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let report = kition_kit::kdm::testing::conformance(KitSessionDocument::session(&doc).replica()).unwrap();
+        let report = kition_kit::kdm::testing::conformance(KitSessionDocument::session(&doc).kdm_state()).unwrap();
         assert!(report.is_clean(), "{name}:\n{report}");
     }
 }

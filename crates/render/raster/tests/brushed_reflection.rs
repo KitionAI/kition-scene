@@ -13,7 +13,7 @@ fn plate(scene: &mut Scene, name: &str, size: f32, z: f32, roughness: f32) -> (I
     finish.base_color = [1.0; 4];
     finish.metallic = 1.0;
     finish.roughness = roughness;
-    let id = scene.add_object(name, ObjectData::Mesh(Primitive::Plane { size }.build().unwrap()));
+    let id = scene.add_object(name, ObjectData::mesh(Primitive::Plane { size }.build().unwrap()));
     let object = scene.object_mut(id).unwrap();
     object.location.z = z;
     object.material = Some(material);

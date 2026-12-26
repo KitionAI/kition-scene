@@ -5,7 +5,7 @@ intent: >-
   A draft an agent made, merged into the scene while the person added an object of their own, is
   one undo step of the person named "Merge Draft" (the agent's undo does not take it back); a
   restored version is one named "Restore Version". Undo gives back the exact state before each
-  (the replica's state hash and the engine's view), redo the exact state after, and the next
+  (the KDM state's state hash and the engine's view), redo the exact state after, and the next
   undo is named by the step below. Before, neither pushed a label: the undo took back the merge
   or the restore but was named by the person's step below it, and every label below was one
   step off.

@@ -11,11 +11,12 @@ pub(super) struct Coverage {
     stride: usize,
     tiles: Vec<Option<Box<Tile>>>,
     layers: Vec<Layer>,
+    samples: Vec<Sample>,
 }
 
 #[derive(Clone, Debug)]
 struct Tile {
-    heads: [u32; TILE * TILE],
+    cells: [Cell; TILE * TILE],
     nearest: f32,
     position: Vec2,
 }
@@ -34,6 +35,18 @@ pub(super) struct Footprint {
 #[derive(Clone, Debug)]
 struct Layer {
     previous: u32,
+    sample: Sample,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Cell {
+    // One-based linked head during drawing, zero-based offset once packed.
+    first: u32,
+    count: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Sample {
     opacity: f32,
     depth: f32,
     offset: Vec2,
@@ -44,7 +57,7 @@ impl Coverage {
     /// its own edges a wire just by subdividing it into thin triangles.
     pub(super) fn footprint<'a>(&self, clips: impl Iterator<Item = &'a Vec4> + Clone, size: usize) -> Option<Footprint> {
         // Finish a whole part before falling back to ordinary depth samples.
-        if self.layers.len() >= size * size / 8 {
+        if self.layers.len() >= (size * size).min(1_048_576) {
             return None;
         }
         let project = |p: &Vec4| DVec2::new(f64::from(p.x), f64::from(p.y)) / f64::from(p.w);
@@ -133,21 +146,38 @@ impl Coverage {
         }
     }
 
+    // A full-texel crossing is a distinct layer even for the back of
+    // the same mesh. At the storage bound fall back to aggregate opacity.
+    pub(super) fn crossing(&mut self, size: usize, x: usize, y: usize, depth: f32, opacity: f32) -> bool {
+        if self.layers.len() >= 1_048_576 {
+            return false;
+        }
+        let footprint = Footprint { size, first: self.layers.len(), side: 0. };
+        self.add(footprint, x, y, opacity, depth, Vec2::ZERO);
+        true
+    }
+
+    pub(super) fn has_layers(&self) -> bool {
+        !self.samples.is_empty()
+    }
+
     fn add(&mut self, footprint: Footprint, x: usize, y: usize, opacity: f32, depth: f32, offset: Vec2) {
         if self.tiles.is_empty() {
             self.stride = footprint.size.div_ceil(TILE);
             self.tiles.resize_with(self.stride * self.stride, || None);
         }
         let Some(entry) = self.tiles.get_mut(y / TILE * self.stride + x / TILE) else { return };
-        let tile = entry.get_or_insert_with(|| Box::new(Tile { heads: [0; TILE * TILE], nearest: f32::INFINITY, position: Vec2::ZERO }));
+        let tile =
+            entry.get_or_insert_with(|| Box::new(Tile { cells: [Cell::default(); TILE * TILE], nearest: f32::INFINITY, position: Vec2::ZERO }));
         if depth < tile.nearest {
             tile.nearest = depth;
             tile.position = Vec2::new(x as f32, y as f32) + offset;
         }
-        let Some(head) = tile.heads.get_mut(y % TILE * TILE + x % TILE) else { return };
-        if *head as usize > footprint.first
-            && let Some(layer) = self.layers.get_mut(*head as usize - 1)
+        let Some(cell) = tile.cells.get_mut(y % TILE * TILE + x % TILE) else { return };
+        if cell.first as usize > footprint.first
+            && let Some(entry) = self.layers.get_mut(cell.first as usize - 1)
         {
+            let layer = &mut entry.sample;
             // Average depth and its first moment together. This keeps a
             // tilted sheet on its own plane when two pieces share a cell.
             let weight = opacity / (layer.opacity + opacity);
@@ -156,8 +186,30 @@ impl Coverage {
             layer.depth = z;
             layer.opacity += opacity;
         } else {
-            self.layers.push(Layer { previous: *head, opacity, depth, offset });
-            *head = self.layers.len() as u32;
+            self.layers.push(Layer { previous: cell.first, sample: Sample { opacity, depth, offset } });
+            cell.first = self.layers.len() as u32;
+            cell.count += 1;
+        }
+    }
+
+    // Draw order interleaves thousands of filaments. Gather each texel
+    // once in its original traversal order, then discard the linked lists.
+    // Adjacent shadow taps can now read contiguous samples.
+    pub(super) fn pack(&mut self) {
+        if self.layers.is_empty() {
+            return;
+        }
+        let layers = std::mem::take(&mut self.layers);
+        self.samples.reserve(layers.len());
+        for tile in self.tiles.iter_mut().flatten() {
+            for cell in &mut tile.cells {
+                let mut next = cell.first;
+                cell.first = self.samples.len() as u32;
+                while let Some(layer) = layers.get(next.wrapping_sub(1) as usize) {
+                    self.samples.push(layer.sample);
+                    next = layer.previous;
+                }
+            }
         }
     }
 
@@ -167,10 +219,11 @@ impl Coverage {
 
     pub(super) fn blocker(&self, x: usize, y: usize, factor: f32, gradient: Vec2, reference: f32, base: (f32, f32)) -> (f32, f32) {
         let Some(Some(tile)) = self.tiles.get(y / TILE * self.stride + x / TILE) else { return base };
-        let Some(&head) = tile.heads.get(y % TILE * TILE + x % TILE) else { return base };
+        let Some(cell) = tile.cells.get(y % TILE * TILE + x % TILE) else { return base };
+        let first = cell.first as usize;
+        let Some(layers) = self.samples.get(first..first + cell.count as usize) else { return base };
         let (mut blocked, mut nearest) = base;
-        let mut next = head;
-        while let Some(layer) = self.layers.get(next.wrapping_sub(1) as usize) {
+        for layer in layers {
             let z = layer.depth * (factor + layer.offset.dot(gradient));
             if z > 0.0 && z < reference {
                 blocked += (1.0 - blocked) * layer.opacity.min(1.0);
@@ -178,7 +231,6 @@ impl Coverage {
                     nearest = z;
                 }
             }
-            next = layer.previous;
         }
         (blocked, nearest)
     }
@@ -236,4 +288,45 @@ fn centroid(points: &[DVec2]) -> Option<(f32, DVec2)> {
         moment += (origin + a + b) * cross;
     }
     (twice_area > 1e-12).then(|| ((twice_area * 0.5) as f32, moment / (3.0 * twice_area)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shadow_layers_keep_depth_and_transmission_after_packing() {
+        let mut coverage = Coverage::default();
+        let columns = [1, TILE - 1, TILE, TILE + 3];
+        let mut reference = Vec::new();
+        for i in 0..173 {
+            let part = Footprint { size: TILE * 2, first: coverage.layers.len(), side: 1. };
+            let z = 1. + ((i * 13) % 19) as f32 * 0.01;
+            let offset = Vec2::new(((i * 7) % 11) as f32 * 0.08 - 0.4, 0.25);
+            for (k, x) in columns.into_iter().enumerate() {
+                let opacity = (k + 1) as f32 * 0.001;
+                coverage.add(part, x, 0, opacity, z, offset);
+                reference.push((x, z, offset, opacity));
+            }
+        }
+        coverage.pack();
+        for gradient in [Vec2::ZERO, Vec2::new(-0.09, 0.03), Vec2::new(0.2, -0.05)] {
+            for limit in [0.7, 1., 1.01, 1.11, 1.2, 1.5] {
+                for x in columns.into_iter().chain([0, 2, TILE + 1]) {
+                    let base = (0.04, 0.0);
+                    let mut expected = base;
+                    for &(column, z, offset, opacity) in reference.iter().rev() {
+                        let depth = z * (1. + offset.dot(gradient));
+                        if x == column && depth < limit {
+                            expected.0 += (1. - expected.0) * opacity;
+                            if expected.1 == 0. || depth < expected.1 {
+                                expected.1 = depth;
+                            }
+                        }
+                    }
+                    assert_eq!(coverage.blocker(x, 0, 1., gradient, limit, base), expected);
+                }
+            }
+        }
+    }
 }

@@ -31,7 +31,7 @@ fn recorded() -> Value {
 }
 
 fn emitter(scene: &mut Scene, size: f32, count: u32, normal: f32) -> Id {
-    let plane = scene.add_object("Plane", ObjectData::Mesh(Primitive::Plane { size }.build().unwrap()));
+    let plane = scene.add_object("Plane", ObjectData::mesh(Primitive::Plane { size }.build().unwrap()));
     let mut system = ParticleSystem::new("P", Kind::Emitter);
     system.count = count;
     system.frame_end = 1.0;
@@ -94,7 +94,7 @@ fn density(weight: fn(f32) -> f32, from: EmitFrom) -> Value {
     let mut mesh = Primitive::Grid { x_subdivisions: 11, y_subdivisions: 11, size: 2.0 }.build().unwrap();
     let weights = mesh.positions.iter().map(|point| weight(point.x)).collect();
     mesh.groups.push(VertexGroup { name: "Density".into(), weights });
-    let plane = scene.add_object("Plane", ObjectData::Mesh(mesh));
+    let plane = scene.add_object("Plane", ObjectData::mesh(mesh));
     let mut system = ParticleSystem::new("P", Kind::Emitter);
     system.frame_end = 1.0;
     system.lifetime = 100.0;

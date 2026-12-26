@@ -453,6 +453,8 @@ const SCANNED: &[(&str, &str)] = &[
     ("lattice.add", "mode"),
     ("light.add", "selection"),
     ("animation.setKey", "time"),
+    // So does physics.bakeToKeys after writing its keys.
+    ("physics.bakeToKeys", "time"),
     ("object.convertToMesh", "mode"),
     ("sculpt.stroke", "selection"),
     ("sculpt.gesture", "selection"),
@@ -577,7 +579,7 @@ fn held(doc: &SceneDocument, command: &KitCommand, params: &Value, names: &BTree
     (editor.join(","), holds)
 }
 
-/// A reading's fields of `object` in the replica's shape (schema version 1): an armature's bones
+/// A reading's fields of `object` in the KDM state's shape (schema version 1): an armature's bones
 /// and a text's body are records and text beside its `data`, so reading the data reads them too.
 fn with_held_fields(doc: &SceneDocument, roles: &[(&str, u64)], object: &str, fields: &str) -> String {
     if !fields.split(',').any(|field| field == "data") {
@@ -713,8 +715,8 @@ fn every_write_rests_on_what_its_handler_reads() {
     println!("LESS {less:?}");
     println!("MORE {more:?}");
     // 264, and the agent's nine: one make per kind (mesh, light, camera, empty, curve, text,
-    // lattice), object.set and animation.setKey.
-    assert_eq!(writes.len(), 273, "the write commands read");
+    // lattice), object.set and animation.setKey; object.shadow; and physics.bakeToKeys.
+    assert_eq!(writes.len(), 275, "the write commands read");
     assert!(wrong.is_empty(), "{} rows differ from the readings", wrong.len());
 }
 
@@ -735,9 +737,10 @@ const ROWS: &[Row] = &[
     r("text.add", r##"{"text": "Hi"}"##, "", &[]),
     r("lattice.add", r##"{"resolution": {"u": 2, "v": 2, "w": 2}}"##, "", &[]),
     r("object.set", r##"{"objects": ["$Cube"], "name": "Box", "hidden": true}"##, "", &[("$Cube", "hidden,name", "-")]),
+    r("object.set", r##"{"objects": ["$Cube"], "castsShadow": false}"##, "", &[("$Cube", "castsShadow", "-")]),
     r("animation.setKey", r##"{"object": "$Cube", "property": "location", "frame": 1, "value": [0, 0, 0]}"##, "", &[("$Cube", "animation", "-")]),
     // ---- Comments: threads beside the content; a comment command writes only threads and holds
-    // nothing of the scene's objects (the thread itself is the replica's, checked by its own lease).
+    // nothing of the scene's objects (the thread itself is the KDM state's, checked by its own lease).
     r("comment.add", r##"{"anchor": {"page": "scene"}, "body": "Look"}"##, "", &[]),
     r("comment.reply", r##"{"id": "thread", "body": "Done"}"##, "", &[]),
     r("comment.edit", r##"{"id": "thread", "comment": "first", "body": "Look again"}"##, "", &[]),
@@ -745,7 +748,7 @@ const ROWS: &[Row] = &[
     r("comment.move", r##"{"id": "thread", "anchor": {"page": "scene"}}"##, "", &[]),
     r("comment.delete", r##"{"id": "thread"}"##, "", &[]),
     // ---- Reading 1: edit.undo .. object.lookAt ----
-    // edit.undo: scope param else the origin's kind; inverts that scope's last transaction in the replica (rests on the whole history).
+    // edit.undo: scope param else the origin's kind; inverts that scope's last transaction in the KDM state (rests on the whole history).
     // (on what that transaction wrote; `tests/undo_premises.rs` checks steps of both scopes.)
     // was: {}
     // an undo or a redo holds what the steps it may take back (or replay)
@@ -909,6 +912,10 @@ const ROWS: &[Row] = &[
     r("object.lineArt", r##"{"objects": ["$Cube"], "usage": "occlusionOnly"}"##, "", &[("$Cube", "lineArt", "-")]),
     r("object.lineArt", r##"{"usage": "exclude"}"##, "selection", &[("$Cube", "lineArt", "-")]),
     r("object.lineArt", r##"{"objects": ["Cube"], "usage": "include"}"##, "", &[("$Cube", "lineArt,name", "-")]),
+    // object.shadow: objects else the selection; sets castsShadow (replaced).
+    r("object.shadow", r##"{"objects": ["$Cube"], "castsShadow": false}"##, "", &[("$Cube", "castsShadow", "-")]),
+    r("object.shadow", r##"{"castsShadow": false}"##, "selection", &[("$Cube", "castsShadow", "-")]),
+    r("object.shadow", r##"{"objects": ["Cube"], "castsShadow": true}"##, "", &[("$Cube", "castsShadow,name", "-")]),
     // object.reveal: objects (only the hidden ones among them) else every hidden object; reads hidden.
     r("object.reveal", r##"{"objects": ["$Cube"]}"##, "", &[("$Cube", "hidden", "-")]),
     r("object.reveal", r##"{"objects": ["Cube"]}"##, "", &[("$Cube", "hidden,name", "-")]),
@@ -1491,6 +1498,39 @@ const ROWS: &[Row] = &[
     // same inside its handler (only to apply the keys it just wrote); also not counted.
     // animation.*: gate needs object mode, no rig session and a non-empty selection unless `objects` is named (gate only).
 
+    // Range baking reads keyed motion and ancestry. A held target also samples its parents in world space.
+    r(
+        "animation.insertKey",
+        r##"{"objects":["$Cube"],"range":{"start":1,"end":4,"actionStart":9}}"##,
+        "time",
+        &[("$Cube", "animation,nla,tweak", "*")],
+    ),
+    r(
+        "animation.insertKey",
+        r##"{"objects":["$Child"],"range":{"start":2,"end":4,"contact":true}}"##,
+        "time",
+        &[("$Child", "animation,constraints,nla,physics,tweak", "*"), ("$Rig", "animation,constraints,nla,physics,tweak", "*")],
+    ),
+    // With `mesh`, the control ($Cube) is moved until a region of another object's mesh ($Child)
+    // stays planted: the mesh's evaluated geometry and its place, down from its parent ($Rig), held as its bounds are
+    // (`hidden` with them).
+    r(
+        "animation.insertKey",
+        r##"{"objects":["$Cube"],"mesh":"$Child","range":{"start":2,"end":4,"contact":true,"expression":"z<0"}}"##,
+        "time",
+        &[
+            ("$Cube", "animation,constraints,nla,physics,tweak", "*"),
+            ("$Child", "animation,constraints,hidden,mesh,modifiers,nla,physics,tweak", "*"),
+            ("$Rig", "animation,constraints,nla,physics,tweak", "*"),
+        ],
+    ),
+    r(
+        "frame.range",
+        r##"{"objects":["$Cube"],"start":1,"end":50,"scale":0.5}"##,
+        "",
+        &[("scene", "timeline", "-"), ("$Cube", "animation,nla,tweak", "-")],
+    ),
+    r("shapeKey.add", r##"{"object":"$Cube","expression":{"z":"x*x"}}"##, "", &[("$Cube", "mesh", "-")]),
     // animation.insertKey: objects=id-or-name else selection; frame else current frame; with properties given (no
     // keyingSet) keys each property's CURRENT value (location/rotation/scale: positions) into the object's
     // animation at the tweak-mapped frame (nla + tweak).
@@ -2845,6 +2885,20 @@ const ROWS: &[Row] = &[
     ),
     // was: {$Rig */*}
     r("physics.constraint.set", r##"{"objects": ["$Rig"], "enabled": false}"##, "", &[("$Rig", "physics", "-")]),
+    // physics.bakeToKeys: simulates every rigid body over scene.physics' frames at the timeline's fps, whatever is selected (the fixture has none: what the rows hold is what every call does); objects = id-or-name, each one's own keys, place and body replaced
+    r("physics.bakeToKeys", r##"{}"##, "", &[("scene", "physics,timeline", "-")]),
+    r(
+        "physics.bakeToKeys",
+        r##"{"objects": ["$Cube"]}"##,
+        "",
+        &[("$Cube", "animation,constraints,nla,physics,tweak", "*"), ("scene", "physics,timeline", "-")],
+    ),
+    r(
+        "physics.bakeToKeys",
+        r##"{"objects": ["Cube"]}"##,
+        "",
+        &[("$Cube", "animation,constraints,name,nla,physics,tweak", "*"), ("scene", "physics,timeline", "-")],
+    ),
     // physics.field.new: appends a new Empty with a field; location defaults to the origin (not the 3D cursor); the name is made unique (not held); reads no stored fact; sets the selection (write, not read)
     r("physics.field.new", r##"{"kind": "wind", "strength": 2, "location": [0, 0, 1], "name": "Wind"}"##, "", &[]),
     r("physics.field.new", r##"{}"##, "", &[]),

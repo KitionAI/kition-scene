@@ -1,4 +1,4 @@
-//! Node groups in the replica: the scene's `nodeGroups` list holds each group as a record of its
+//! Node groups in the KDM state: the scene's `nodeGroups` list holds each group as a record of its
 //! own (a compositing or shader group names its `tree`; a geometry group none; `inputs` and
 //! `outputs` are its interface, which Group nodes using it give), with its nodes and links as
 //! records of their own, so an agent's draft and the person's edits of different nodes (or different
@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use kition_kit::kdm::{ObjectId, Replica, Tx};
+use kition_kit::kdm::{KdmState, ObjectId, Tx};
 use kition_scene_model::node_tree::{self, GroupSocket, Link, Node, NodeGroup, Tree};
 use kition_scene_model::{Id, Scene};
 use serde_json::{Map, Value};
@@ -23,12 +23,12 @@ fn key(value: &Value) -> Option<Id> {
     value.as_u64().and_then(|key| u32::try_from(key).ok())
 }
 
-/// The groups the replica holds, in order. Nodes of kinds this build does not know, and links
+/// The groups the KDM state holds, in order. Nodes of kinds this build does not know, and links
 /// that do not fit their nodes, are left out.
-pub fn read_groups(replica: &Replica) -> Result<Vec<NodeGroup>, String> {
-    let field = |id: &ObjectId, name: &str| replica.get(id, name).unwrap_or(Value::Null);
+pub fn read_groups(kdm_state: &KdmState) -> Result<Vec<NodeGroup>, String> {
+    let field = |id: &ObjectId, name: &str| kdm_state.get(id, name).unwrap_or(Value::Null);
     let mut groups: Vec<NodeGroup> = Vec::new();
-    for id in replica.list(&root_id(), "nodeGroups").map_err(|error| error.to_string())? {
+    for id in kdm_state.list(&root_id(), "nodeGroups").map_err(|error| error.to_string())? {
         let Some(group_key) = key(&field(&id, "key")) else { continue };
         if groups.iter().any(|group| group.id == group_key) {
             continue;
@@ -44,7 +44,7 @@ pub fn read_groups(replica: &Replica) -> Result<Vec<NodeGroup>, String> {
         // A group of a tree this build does not know is left out.
         let Some(tree) = tree_of(&field(&id, "tree")) else { continue };
         let mut group = NodeGroup { id: group_key, name, tree, inputs, outputs, nodes: Vec::new(), links: Vec::new() };
-        for node_id in replica.list(&id, "nodes").map_err(|error| error.to_string())? {
+        for node_id in kdm_state.list(&id, "nodes").map_err(|error| error.to_string())? {
             let Some(node_key) = key(&field(&node_id, "key")) else { continue };
             let kind = field(&node_id, "kind").as_str().unwrap_or_default().to_owned();
             if !node_tree::in_tree(&kind, tree) || group.node(node_key).is_some() {
@@ -52,7 +52,7 @@ pub fn read_groups(replica: &Replica) -> Result<Vec<NodeGroup>, String> {
             }
             let location: [f32; 2] = serde_json::from_value(field(&node_id, "location")).unwrap_or([0.0, 0.0]);
             let location = if location.iter().all(|value| value.is_finite()) { location } else { [0.0, 0.0] };
-            let values = replica
+            let values = kdm_state
                 .map_entries(&node_id, "values")
                 .map_err(|error| error.to_string())?
                 .into_iter()
@@ -60,7 +60,7 @@ pub fn read_groups(replica: &Replica) -> Result<Vec<NodeGroup>, String> {
                 .collect::<Result<_, String>>()?;
             group.nodes.push(Node { id: node_key, kind, location, values });
         }
-        for link_id in replica.list(&id, "links").map_err(|error| error.to_string())? {
+        for link_id in kdm_state.list(&id, "links").map_err(|error| error.to_string())? {
             let (Some(from), Some(to)) = (key(&field(&link_id, "from")), key(&field(&link_id, "to"))) else { continue };
             let from_socket = field(&link_id, "fromSocket").as_str().unwrap_or_default().to_owned();
             let to_socket = field(&link_id, "toSocket").as_str().unwrap_or_default().to_owned();
@@ -261,7 +261,7 @@ fn link_key(tx: &Tx<'_>, id: &ObjectId) -> Option<Link> {
     })
 }
 
-/// Writes the scene's groups in a new replica.
+/// Writes the scene's groups in a new KDM state.
 pub fn write_groups(tx: &mut Tx<'_>, scene: &Scene) -> KdmResult<()> {
     for group in &scene.node_groups {
         add_group(tx, group)?;

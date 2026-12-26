@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-strand-bending
+feature: scene.particles.hair
+intent: >-
+  Roughness follows the change in a local field along the strand. Noise can gather parallel children laterally while preserving their roots.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/particles/tests/strand_alignment.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-particles, test: strand_alignment, filter: strand_bending }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

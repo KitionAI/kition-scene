@@ -32,7 +32,7 @@ import { WorldImageSlot } from './WorldImage'
 import { RigSections } from './PosePanel'
 import { ShapeSections } from './CurvePanel'
 import { LatticeSection } from './LatticePanel'
-import { DisplaceImageFields, moreModifierFields } from './ModifierFields'
+import { DisplaceImageFields, ModifierGroup, moreModifierFields } from './ModifierFields'
 import { ConstraintsSection } from './Constraints'
 import { ActionsSection, DriversSection, KeyingSetsSection } from './AnimationPanel'
 import { PhysicsSection, PhysicsWorldSection } from './PhysicsPanel'
@@ -627,6 +627,7 @@ function ObjectSection({ object, info }: { object: SceneObject; info: SceneInfo 
               }
             />
           </Row>
+          <Checkbox label={t('castsShadow')} checked={object.castsShadow} disabled={readOnly} onChange={(castsShadow) => run('object.shadow', { objects, castsShadow })} testId="scene-casts-shadow" />
         </>
       ) : null}
     </PanelSection>
@@ -640,7 +641,9 @@ const MODIFIER_TYPES = [
   ['solidify', 'Solidify'],
   ['triangulate', 'Triangulate'],
   ['weld', 'Weld'],
+  ['inertia', 'Shape Inertia'],
   ['smooth', 'Smooth'],
+  ['relax', 'Surface Relax'],
   ['bevel', 'Bevel'],
   ['boolean', 'Boolean'],
   ['screw', 'Screw'],
@@ -660,6 +663,12 @@ function ModifierCard({ object, info, modifier, index, count }: { object: SceneO
   const readOnly = useReadOnly()
   const run = useRun()
   const target = { object: object.id, index }
+  const needsPlayback = object.modifiers.slice(0, index + 1).some((step, slot) => {
+    if (slot !== index && !step.enabled) return false
+    if (step.kind === 'inertia') return true
+    const usesRestMesh = step.kind === 'relax' || (step.kind === 'smooth' && step.preserveVolume === true)
+    return usesRestMesh && object.shapeKeys.length > 0
+  })
   const set = (values: Record<string, unknown>) => run('modifier.set', { ...target, ...values })
   const num = (key: string, label: string, options: { min?: number; max?: number; step?: number; unit?: string } = {}) => (
     <Row label={label}>
@@ -710,14 +719,50 @@ function ModifierCard({ object, info, modifier, index, count }: { object: SceneO
     case 'weld':
       fields = num('distance', t('distance'), { min: 0, max: 10, step: 0.001, unit: 'm' })
       break
-    case 'smooth':
+    case 'inertia':
       fields = (
         <>
-          {num('factor', t('factor'), { min: -10, max: 10, step: 0.1 })}
-          {num('iterations', t('iterations'), { min: 0, max: 100, step: 1 })}
+          {num('factor', t('factor'), { min: 0, max: 1, step: 0.05 })}
+          {num('frequency', t('inertiaFrequency'), { min: 0.1, max: 120, step: 0.1, unit: 'Hz' })}
+          {num('damping', t('inertiaDamping'), { min: 0.2, max: 1, step: 0.05 })}
+          <ModifierGroup object={object} modifier={modifier} index={index} />
+          <p className="kui-muted scene-empty">{t('inertiaHint')}</p>
         </>
       )
       break
+    case 'relax':
+      fields = (
+        <>
+          {num('factor', t('factor'), { min: 0, max: 1, step: 0.05 })}
+          {num('iterations', t('iterations'), { min: 0, max: 100, step: 1 })}
+          <ModifierGroup object={object} modifier={modifier} index={index} />
+          <p className="kui-muted scene-empty">{t('surfaceRelaxHint')}</p>
+        </>
+      )
+      break
+    case 'smooth': {
+      const corrective = modifier.preserveVolume === true
+      fields = (
+        <>
+          <Row label={t('smoothCorrection')}>
+            <Checkbox
+              label={t('restoreRestDetail')}
+              checked={corrective}
+              disabled={readOnly}
+              testId={`scene-modifier-${index}-preserveVolume`}
+              onChange={(preserveVolume) => {
+                const factor = Number(modifier.factor ?? 0.5)
+                set(preserveVolume && (factor < 0 || factor > 1) ? { preserveVolume, factor: 0.5 } : { preserveVolume })
+              }}
+            />
+          </Row>
+          {num('factor', t('factor'), { min: corrective ? 0 : -10, max: corrective ? 1 : 10, step: 0.1 })}
+          {num('iterations', t('iterations'), { min: 0, max: 100, step: 1 })}
+          <ModifierGroup object={object} modifier={modifier} index={index} />
+        </>
+      )
+      break
+    }
     case 'bevel':
       fields = (
         <>
@@ -847,7 +892,7 @@ function ModifierCard({ object, info, modifier, index, count }: { object: SceneO
         <span className="scene-modifier-actions">
           <IconButton size="2xs" icon={ArrowUpIcon} label={p('Move Up')} disabled={readOnly || index === 0} onClick={() => run('modifier.move', { ...target, to: index - 1 })} />
           <IconButton size="2xs" icon={ArrowDownIcon} label={p('Move Down')} disabled={readOnly || index === count - 1} onClick={() => run('modifier.move', { ...target, to: index + 1 })} />
-          <IconButton size="2xs" icon={CheckIcon} label={p('Apply')} disabled={readOnly} onClick={() => run('modifier.apply', target)} data-testid={`scene-modifier-${index}-apply`} />
+          <IconButton size="2xs" icon={CheckIcon} label={p('Apply')} disabled={readOnly || needsPlayback} onClick={() => run('modifier.apply', target)} data-testid={`scene-modifier-${index}-apply`} />
           <IconButton size="2xs" icon={TrashIcon} label={p('Remove')} disabled={readOnly} onClick={() => run('modifier.remove', target)} data-testid={`scene-modifier-${index}-remove`} />
         </span>
       </div>
@@ -869,9 +914,10 @@ function ModifiersSection({ object, info }: { object: SceneObject; info: SceneIn
           align="end"
           trigger={({ open, toggle }) => <IconButton icon={PlusIcon} label={p('Add Modifier')} aria-expanded={open} disabled={readOnly || info.mode === 'edit'} onClick={toggle} data-testid="scene-add-modifier" />}
         >
-          {MODIFIER_TYPES.map(([type, label]) => (
-            <MenuItem key={type} label={p(label)} onSelect={() => run('modifier.add', { object: object.id, kind: type })} testId={`scene-add-modifier-${type}`} />
-          ))}
+          {MODIFIER_TYPES.map(([type, label]) => {
+            const title = type === 'inertia' ? t('shapeInertia') : type === 'relax' ? t('surfaceRelax') : p(label)
+            return <MenuItem key={type} label={title} onSelect={() => run('modifier.add', { object: object.id, kind: type })} testId={`scene-add-modifier-${type}`} />
+          })}
         </MenuButton>
       }
     >
@@ -895,7 +941,7 @@ function ModifiersSection({ object, info }: { object: SceneObject; info: SceneIn
 async function singleUserSteps(material: SceneMaterial, object: number, info: SceneInfo, doc: { invoke: <T>(name: string, ...args: unknown[]) => Promise<T> } | null) {
   const name = uniqueName(material.name, info.materials.map((item) => item.name))
   const settings: Record<string, unknown> = {}
-  for (const key of ['emission', 'emissionStrength', 'normalStrength', 'transmission', 'ior', 'alphaMode', 'alphaCutoff', 'shader'] as const) {
+  for (const key of ['emission', 'emissionStrength', 'normalStrength', 'procedural', 'transmission', 'ior', 'alphaMode', 'alphaCutoff', 'shader'] as const) {
     const value = (material as Record<string, unknown>)[key]
     if (value !== undefined && value !== null) settings[key] = value
   }
@@ -903,7 +949,7 @@ async function singleUserSteps(material: SceneMaterial, object: number, info: Sc
     { command: 'material.new', params: { name, baseColor: [...material.baseColor], metallic: material.metallic, roughness: material.roughness, assign: false } },
   ]
   if (Object.keys(settings).length) steps.push({ command: 'material.set', params: { material: name, ...settings } })
-  for (const slot of ['baseColor', 'metallicRoughness', 'normal'] as const) {
+  for (const slot of ['baseColor', 'metallicRoughness', 'normal', 'specular', 'emission'] as const) {
     const hash = material[`${slot}Texture`]
     if (!hash || !doc) continue
     const bytes = await doc.invoke<Uint8Array>('imageBytes', hash)
@@ -990,9 +1036,46 @@ function MaterialSection({ object, info }: { object: SceneObject; info: SceneInf
           <Row label={t('metallicRoughnessImage')}>
             <TextureSlot material={material} info={info} slot="metallicRoughness" label={t('metallicRoughnessImage')} />
           </Row>
+          <Row label={t('specularImage')}>
+            <TextureSlot material={material} info={info} slot="specular" label={t('specularImage')} />
+          </Row>
           <Row label={t('normalImage')}>
             <TextureSlot material={material} info={info} slot="normal" label={t('normalImage')} />
           </Row>
+          <ColorRow label={t('emittedColor')} value={material.emission ?? [0, 0, 0]} onCommit={(emission) => run('material.set', { material: material.id, emission })} testId="scene-emission-color" />
+          <NumberInput label={t('emittedStrength')} value={material.emissionStrength ?? 0} min={0} step={0.1} onCommit={(emissionStrength) => run('material.set', { material: material.id, emissionStrength })} testId="scene-emission-strength" />
+          <Row label={t('emissionImage')}>
+            <TextureSlot material={material} info={info} slot="emission" label={t('emissionImage')} />
+          </Row>
+          {info.render.landscape ? (
+            <Row label={t('procedural')}>
+              <Choice
+                label={t('procedural')}
+                quiet
+                value={material.procedural ?? 'none'}
+                disabled={readOnly}
+                choices={[
+                  ['none', t('surface_none')],
+                  ['rock', t('surface_rock')],
+                  ['masonry', t('surface_masonry')],
+                  ['tiles', t('surface_tiles')],
+                  ['cloth', t('surface_cloth')],
+                  ['grass', t('surface_grass')],
+                  ['foliage', t('surface_foliage')],
+                  ['flowers', t('surface_flowers')],
+                  ['mountain', t('surface_mountain')],
+                  ['waterfall', t('surface_waterfall')],
+                  ['river', t('surface_river')],
+                  ['lake', t('surface_lake')],
+                  ['boulder', t('surface_boulder')],
+                  ['arch', t('surface_arch')],
+                  ['cloud', t('surface_cloud')],
+                ]}
+                testId="scene-procedural"
+                onChange={(procedural) => run('material.set', { material: material.id, procedural })}
+              />
+            </Row>
+          ) : null}
           <Row label={t('shaderNodes')}>
             <Choice
               label={t('shaderNodes')}
@@ -1261,11 +1344,17 @@ function SceneSection({ info }: { info: SceneInfo }) {
           onChange={(look) => run('render.set', { look })}
         />
       </Row>
+      <Row label={t('landscape')}>
+        <Checkbox label={t('landscapeOn')} checked={info.render.landscape} disabled={readOnly} onChange={(landscape) => run('render.set', { landscape })} testId="scene-landscape" />
+      </Row>
+      <Row label={t('cameraFilterSize')}>
+        <NumberInput label={t('cameraFilterSize')} value={info.render.filterScale} min={0} max={4} step={0.1} unit="px" defaultValue={0} onCommit={(filterScale) => run('render.set', { filterScale })} testId="scene-filter-size" />
+      </Row>
       <Row label={t('exposure')}>
         <NumberInput label={t('exposure')} defaultValue={described('render.set', 'exposure')} value={info.render.exposure} min={-32} max={32} step={0.1} onCommit={(exposure) => run('render.set', { exposure })} testId="scene-exposure" />
       </Row>
       <Row label={t('motionBlur')}>
-        <Checkbox label={t('motionBlurOn')} checked={info.render.motionBlur} disabled={readOnly} onChange={(motionBlur) => run('render.set', { motionBlur })} testId="scene-motion-blur" />
+        <Checkbox label={t('cameraBlur')} checked={info.render.motionBlur} disabled={readOnly} onChange={(motionBlur) => run('render.set', { motionBlur })} testId="scene-motion-blur" />
       </Row>
       {info.render.motionBlur ? (
         <div className="scene-track">

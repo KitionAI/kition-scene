@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Checkbox, Dialog, NumberField, Segmented, toast, useKitEditor, type HostConnection } from '@kition/sdk/editor'
 import { encodeBase64 } from './TextureSlot'
-import { engineManifest } from './engine'
+import { engineManifest, fontAddresses } from './engine'
 import { MAX_TRACE_WORKERS, TracePool, autoTraceWorkers, traceWorkersAvailable } from './trace/tracePool'
 
 /** How a render is made: the rasterizer at once, or the path tracer a little at a time. */
@@ -115,7 +115,7 @@ export function RenderDialog({
             const workersPool = new TracePool(split)
             pool.current = workersPool
             const manifest = engineManifest()
-            const kitEngine = { base: manifest.base ?? '', module: manifest.module ?? 'kition_scene_kit', documentClass: manifest.documentClass ?? 'SceneDocument' }
+            const kitEngine = { base: manifest.base ?? '', module: manifest.module ?? 'kition_scene_kit', documentClass: manifest.documentClass ?? 'SceneDocument', resources: await fontAddresses() }
             let shown = 0
             // The file holds no current frame (it is the person's view state): the workers trace
             // the frame the editor shows, as the engine's own render does.

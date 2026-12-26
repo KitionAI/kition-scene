@@ -1,0 +1,21 @@
+{
+  "render.set": {
+    "width": {"type": "integer", "description": "Pixels", "unit": "px"},
+    "height": {"type": "integer", "description": "Pixels", "unit": "px"},
+    "landscape": {"type": "boolean", "description": "Use the procedural sky, atmosphere and material detail in fast camera renders"},
+    "filterScale": {"type": "number", "description": "Filter radius as a multiple of the output sample spacing, 0 to 4. Zero uses the box average", "unit": "ratio"},
+    "motionBlur": {"type": "boolean", "description": "Blur what moves while the shutter is open, the camera or an object, in fast and in path-traced renders"},
+    "shutter": {"type": "number", "description": "How long the shutter is open, in frames (0.5)", "unit": "frame"},
+    "shutterPosition": {"type": "string", "description": "Where the shutter opens around the frame (center)", "enum": ["center", "start", "end"]},
+    "view": {"type": "string", "description": "Colour management's view transform (standard): standard clips at white, agx and khronosPbrNeutral roll highlights off"},
+    "look": {"type": "string", "description": "A grade after the view transform (none)"},
+    "ao": {"type": "boolean", "description": "Ambient occlusion in fast renders: creases and covered places get less of the world's light (on)"},
+    "aoDistance": {"oneOf": [{"type": "number"},{"type": "null"}], "description": "How far around a point surfaces occlude it, in metres (up to 1000); null works it out from the scene's size (6 % of its diagonal, 0.05 to 2 m)"},
+    "aoStrength": {"type": "number", "description": "How much of the occlusion shows, 0 to 4 (1)"},
+    "exposure": {"type": "number", "description": "Stops of exposure before the view transform, -32 to 32 (0)"},
+    "freestyle": {"type": "boolean", "description": "Freestyle: draw lines over path-traced renders at silhouettes, borders and creases (off)"},
+    "lineThickness": {"type": "number", "description": "Freestyle lines' width in pixels at the render size, 0 to 64 (1)", "unit": "px"},
+    "lineColor": {"description": "Freestyle lines' colour (black)", "oneOf": [{"type": "array", "items": {"type": "number"}, "description": "[r, g, b] or [r, g, b, a], linear, 0 to 1"},{"type": "string", "description": "#rrggbb (sRGB)"}]},
+    "creaseAngle": {"type": "number", "description": "Folds with a dihedral angle below this many degrees are creases and get a line, 0 to 180 (134.43)", "unit": "deg"}
+  }
+}

@@ -18,7 +18,8 @@ Changes are steps of `scene_run`; each step is one command with its parameters a
 scene_run { "path": "<file>", "steps": [{ "command": "<command id>", "params": { … } }] }
 ```
 
-A run is one step in the document's history. `scene_commands` finds commands by words; the
+Each step is one undoable command: an undo takes back the last command, not the whole run. A run
+with a step that fails is taken back whole. `scene_commands` finds commands by words; the
 lists below are the whole catalogue. A parameter marked required must be given; a parameter left out
 takes the engine's default (listed where the engine states one). Commands marked (reads) answer
 without changing the document.
@@ -42,7 +43,13 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `from` | `current`, `position` | `camera.move` |
 | `interpolation` | `bezier`, `linear`, `constant` | `animation.setKey` |
 | `interpolation` | `bspline`, `linear` | `lattice.set` |
-| `kind` | `mirror`, `array`, `subdivision`, `solidify`, `triangulate`, `weld`, `smooth`, `bevel`, `boolean`, `armature`, `screw`, `displace`, `decimate`, `wireframe`, `simpleDeform`, `cast`, `multires`, `shrinkwrap`, `lattice`, `geometryNodes` | `modifier.add`, `modifier.set` |
+| `kind` | `mirror`, `array`, `subdivision`, `solidify`, `triangulate`, `weld`, `inertia`, `smooth`, `relax`, `bevel`, `boolean`, `armature`, `screw`, `displace`, `decimate`, `wireframe`, `simpleDeform`, `cast`, `multires`, `shrinkwrap`, `lattice`, `geometryNodes` | `modifier.add`, `modifier.set` |
+| `kind` | `geometry`, `float`, `int`, `bool`, `vector`, `rotation`, `object`, `material`, `string` | `node.addInput` |
+| `kind` | `groupInput`, `groupOutput`, `group`, `repeatInput`, `repeatOutput`, `simulationInput`, `simulationOutput`, `meshCube`, `meshGrid`, `meshUvSphere`, `meshIcoSphere`, `meshCylinder`, `meshCone`, `meshLine`, `meshCircle`, `curveLine`, `curveCircle`, `curveBezierSegment`, `curveQuadrilateral`, `curveSpiral`, `curveStar`, `curveToMesh`, `curveToPoints`, `fillCurve`, `resampleCurve`, `trimCurve`, `reverseCurve`, `setCurveRadius`, `setCurveTilt`, `setSplineType`, `setNurbsOrder`, `setNurbsWeight`, `setSplineCyclic`, `setSplineResolution`, `splineParameter`, `curveLength`, `endpointSelection`, `transform`, `joinGeometry`, `setPosition`, `deleteGeometry`, `mergeByDistance`, `subdivideMesh`, `subdivisionSurface`, `extrudeMesh`, `meshToPoints`, `meshToCurve`, `distributePointsOnFaces`, `pointsToVertices`, `instanceOnPoints`, `realizeInstances`, `setMaterial`, `storeNamedAttribute`, `captureAttribute`, `position`, `normal`, `index`, `value`, `vector`, `objectInfo`, `separateXyz`, `combineXyz`, `math`, `vectorMath`, `randomValue`, `compare`, `switch`, `mapRange`, `sceneTime`, `namedAttribute`, `domainSize`, `attributeStatistic`, `accumulateField`, `meshBoolean`, `dualMesh`, `loft`, `flipFaces`, `splitEdges`, `triangulate`, `scaleElements`, `meshIsland`, `edgeAngle`, `faceArea`, `edgeNeighbors`, `sampleIndex`, `sampleNearest`, `raycast`, `geometryProximity`, `translateInstances`, `rotateInstances`, `scaleInstances`, `instanceRotation`, `instanceScale`, `rotateEuler`, `rotateRotation`, `rotateVector`, `eulerToRotation`, `rotationToEuler`, `axisAngleToRotation`, `invertRotation`, `renderLayers`, `image`, `rgb`, `compositorOutput`, `viewer`, `alphaOver`, `brightContrast`, `colorBalance`, `exposure`, `hueSaturation`, `invert`, `mixColor`, `rgbCurves`, `blur`, `denoise`, `glare`, `defocus`, `vectorBlur`, `kuwahara`, `cryptomatte`, `chromaKey`, `colorKey`, `differenceKey`, `distanceKey`, `keying`, `luminanceKey`, `ellipseMask`, `lensDistortion`, `crop`, `flip`, `rotate`, `scale`, `imageTransform`, `translate`, `materialOutput`, `textureCoordinate`, `geometryInfo`, `fresnel`, `layerWeight`, `principledBsdf`, `diffuseBsdf`, `glossyBsdf`, `glassBsdf`, `transparentBsdf`, `emission`, `volumeAbsorption`, `volumeScatter`, `principledVolume`, `mixShader`, `addShader`, `imageTexture`, `noiseTexture`, `voronoiTexture`, `gradientTexture`, `checkerTexture`, `waveTexture`, `colorRamp`, `separateColor`, `combineColor`, `mapping`, `bump`, `normalMap` | `node.addNode` |
+| `kind` | `geometry`, `float`, `int`, `bool`, `vector`, `rotation` | `node.addOutput`, `node.addZoneItem` |
+| `kind` | `fixed`, `point`, `hinge`, `slider`, `genericSpring`, `motor` | `physics.constraint.add`, `physics.constraint.connect` |
+| `kind` | `force`, `wind`, `vortex`, `turbulence`, `drag` | `physics.field.new`, `physics.field.add` |
+| `kind` | `active`, `passive` | `physics.rigidBody.add` |
 | `lightKind` | `point`, `sun`, `spot`, `area` | `light.set`, `light.add` |
 | `lineArt` | `include`, `occlusionOnly`, `exclude` | `object.set` |
 | `look` | `none`, `punchy`, `greyscale`, `highContrast`, `lowContrast` | `render.set` |
@@ -52,14 +59,18 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `overflow` | `none`, `scale`, `truncate` | `text.add`, `text.set` |
 | `preset` | `pushIn`, `pushHover`, `orbit`, `craneRise`, `reveal`, `pullBack`, `whip`, `follow`, `zoomThrough`, `pullOut` | `camera.move` |
 | `preset` | `product`, `dramatic`, `soft` | `light.studio` |
+| `procedural` | `none`, `rock`, `masonry`, `tiles`, `cloth`, `grass`, `foliage`, `flowers`, `mountain`, `waterfall`, `river`, `lake`, `boulder`, `arch`, `cloud` | `material.new`, `material.set` |
 | `property` | `location`, `rotation`, `scale`, `hidden`, `power`, `color`, `lens`, `baseColor` | `animation.setKey`, `animation.deleteKey` |
 | `property` | `scale`, `color` | `object.wave` |
 | `sensorFit` | `auto`, `horizontal`, `vertical` | `camera.set` |
 | `shape` | `bezier`, `circle`, `path` | `curve.add` |
 | `shape` | `plane`, `cube`, `circle`, `uvSphere`, `icoSphere`, `cylinder`, `cone`, `torus`, `grid`, `backdrop` | `mesh.add` |
+| `shape` | `box`, `sphere`, `capsule`, `cylinder`, `convexHull`, `mesh` | `physics.rigidBody.add` |
 | `shutterPosition` | `center`, `start`, `end` | `render.set` |
-| `slot` | `baseColor`, `metallicRoughness`, `normal` | `material.setTexture` |
+| `slot` | `baseColor`, `metallicRoughness`, `specular`, `emission`, `normal` | `material.setTexture` |
 | `taperRadius` | `override`, `multiply`, `add` | `curve.set` |
+| `tree` | `geometry`, `compositor`, `shader` | `node.describe` |
+| `tree` | `geometry`, `shader` | `node.newGroup` |
 | `verticalAlign` | `topBaseline`, `top`, `center`, `bottom`, `bottomBaseline` | `text.add`, `text.set` |
 | `view` | `standard`, `agx`, `khronosPbrNeutral` | `render.set` |
 | `wrapMethod` | `nearestSurface`, `project`, `nearestVertex` | `modifier.add`, `modifier.set` |
@@ -70,7 +81,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ## Commands
 
-84 commands, by menu.
+118 commands, by menu.
 
 ### Edit
 
@@ -236,7 +247,8 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ### (no menu)
 
-- `mesh.setGeometry` (writes): Replaces the mesh of `id` with `positions` ([x, y, z] in the object's own axes) and `faces` (lists of vertex indexes from 0, counter-clockwise seen from outside), optionally smooth: the form scene_inspect reads as `mesh.positions` and `mesh.faces`.
+- `mesh.setGeometry` (writes): Replaces the mesh of `id` with `positions` ([x, y, z] in the object's own axes) and `faces` (lists of vertex indexes from 0, counter-clockwise seen from outside), optionally smooth: the form scene_inspect reads as `mesh.positions` and `mesh.faces`. `faceUvs` gives an image its place: for each face a list of one [u, v] for each corner; without it new faces have no UVs (`mesh.uvs` reads false).
+  - `faceUvs` json[], Texture coordinates: for each face, in order, a list of one [u, v] for each of its corners. Left out, faces that stay as they were keep theirs and new faces have none
   - `faces` json[], required, Faces as lists of vertex indices, counter-clockwise seen from outside
   - `id` string, required, The object: an object id, "object:<n>"
   - `positions` json[], required, Vertex positions as [x, y, z], in the object's own axes
@@ -249,18 +261,20 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `constantOffset` number[], array: an extra offset in metres [x, y, z]
   - `coordinates` string, one of `local` | `global` | `uv`, displace: where the image is looked up (local: -1 to 1 in object axes covers it once)
   - `count` integer, array: the number of copies
+  - `damping` number, inertia: damping ratio, 0.2 to 1 (0.8). At 1 there is no spring overshoot
   - `direction` string, one of `normal` | `x` | `y` | `z`, displace: where to push
   - `distance` number, weld: the distance that joins vertices
   - `enabled` boolean, Shown in the viewport and renders
   - `envelopes` boolean, armature: vertices in no bone's group follow the bones whose envelopes reach them (false)
-  - `factor` number, smooth: how far each vertex moves towards its neighbours
+  - `factor` number, smooth: step towards neighbours, 0 to 1 with preserveVolume. Inertia: follow-through, 0 to 1. Relax: tangential correction per pass, 0 to 1
+  - `frequency` number, inertia: natural frequency, 0.1 to 120 (3). Higher follows faster
   - `group` string, geometryNodes: the node group's id (node.newGroup makes one): a node group id, "nodeGroup:<n>"
   - `id` string, required, The modifier: a modifier id, "modifier:<n>"
   - `image` string, displace: an image's id (`kition-asset:<sha256>`, from image.list or inspect) whose brightness pushes; null for none
-  - `inputs` object, geometryNodes: the group's inputs by name
-  - `invertVertexGroup` boolean, armature: use one minus that group's weights
+  - `inputs` object, geometryNodes: values of the group's inputs by name; what an object or a material input takes is its id
+  - `invertVertexGroup` boolean, armature, inertia, relax or smooth: use one minus that group's weights
   - `iterations` integer, decimate unsubdivide: half steps of subdivision to undo, 0 to 16
-  - `kind` string, one of `mirror` | `array` | `subdivision` | `solidify` | `triangulate` | `weld` | `smooth` | `bevel` | `boolean` | `armature` | `screw` | `displace` | `decimate` | `wireframe` | `simpleDeform` | `cast` | `multires` | `shrinkwrap` | `lattice` | `geometryNodes`, The modifier's kind as inspect reads it; it must be the kind it has (a kind does not change)
+  - `kind` string, one of `mirror` | `array` | `subdivision` | `solidify` | `triangulate` | `weld` | `inertia` | `smooth` | `relax` | `bevel` | `boolean` | `armature` | `screw` | `displace` | `decimate` | `wireframe` | `simpleDeform` | `cast` | `multires` | `shrinkwrap` | `lattice` | `geometryNodes`, The modifier's kind as inspect reads it; it must be the kind it has (a kind does not change)
   - `levels` integer, subdivision: levels, 0 to 6; multires: the level shown (at most the mesh's levels)
   - `limits` object, simpleDeform: {min, max}, the share of the range that deforms, 0 to 1
   - `merge` boolean, mirror and array: join vertices where copies meet
@@ -275,7 +289,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `operand` string, boolean and shrinkwrap: the other mesh object; lattice: the lattice object; armature: the armature: an object id, "object:<n>"
   - `operation` string, one of `difference` | `union` | `intersect`, boolean: what to keep
   - `positive` boolean, shrinkwrap project: cast along the vertex normal (true)
-  - `preserveVolume` boolean, armature: blend the bones as dual quaternions, so joints keep their volume (false)
+  - `preserveVolume` boolean, armature: blend bones as dual quaternions. Smooth: restore rest detail after deformation on matching topology (false)
   - `ratio` number, decimate collapse: the share of triangles to keep, 0 to 1
   - `relativeOffset` number[], array: the offset between copies as a fraction of the mesh size [x, y, z]
   - `rim` boolean, solidify: close the open edges
@@ -285,7 +299,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `steps` integer, screw: steps around one turn
   - `strength` number, displace: how far, in metres, at full value; lattice: how much of the bend (1)
   - `thickness` number, solidify: the shell's thickness in metres
-  - `vertexGroup` string, armature: a group whose weights say how much of the deformation each vertex takes; null for all
+  - `vertexGroup` string, armature, inertia, relax or smooth: blend the result by this group’s weights, null for all vertices
   - `vertexGroups` boolean, armature: vertices follow the bones of their groups (true)
   - `width` number, bevel: the bevel's width in metres
   - `wrapMethod` string, one of `nearestSurface` | `project` | `nearestVertex`, shrinkwrap: where vertices go
@@ -303,6 +317,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `baseColorTexture` string or null, The base colour image: an image of the scene by its id (`kition-asset:<sha256>`, as inspect and image.list give it), or null for none; material.setTexture loads a new one
   - `emission` object, Emission colour: {rgbFloat: [r, g, b], alpha?}, linear, not clamped (a light or an emission may go above 1); alpha 0 to 1, left out when 1
   - `emissionStrength` number, Emission strength
+  - `emissionTexture` string or null, Colour image multiplying the emitted light in linear RGB: an image of the scene by its id (`kition-asset:<sha256>`, as inspect and image.list give it), or null for none; material.setTexture loads a new one
   - `id` string, required, The material: a material id, "material:<n>"
   - `ior` number, Index of refraction (1.5)
   - `metallic` number, 0 to 1
@@ -310,8 +325,12 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `name` string, A new name
   - `normalStrength` number, How strongly the normal map bends the surface (1)
   - `normalTexture` string or null, The normal map: an image of the scene by its id (`kition-asset:<sha256>`, as inspect and image.list give it), or null for none; material.setTexture loads a new one
+  - `procedural` string, one of `none` | `rock` | `masonry` | `tiles` | `cloth` | `grass` | `foliage` | `flowers` | `mountain` | `waterfall` | `river` | `lake` | `boulder` | `arch` | `cloud`, Surface in fast camera renders when landscape is on
   - `roughness` number, 0 to 1
-  - `shader` string, A shader group giving the surface and volume in path-traced renders, or null to let go of it: a node group id, "nodeGroup:<n>"
+  - `shader` string, A shader group giving the surface in camera renders and the volume in path-traced ones, or null to let go of it: a node group id, "nodeGroup:<n>"
+  - `sheenColor` object, Linear fibre colour including its weight (black disables sheen): {rgbFloat: [r, g, b], alpha?}, linear, not clamped (a light or an emission may go above 1); alpha 0 to 1, left out when 1
+  - `sheenRoughness` number, Fibre roughness from 0 to 1
+  - `specularTexture` string or null, Linear RGB dielectric specular levels (0.5 keeps the IOR reflection): an image of the scene by its id (`kition-asset:<sha256>`, as inspect and image.list give it), or null for none; material.setTexture loads a new one
   - `transmission` number, How much light passes through, 0 to 1 (glass at 1)
 - `material.delete` (writes): Deletes material `id`; refused while objects use it unless `force`.
   - `force` boolean, Delete it even though objects use it; they are left without a material (false)
@@ -399,13 +418,13 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `bevelDepth` number, The round edge's radius
   - `bevelResolution` integer, Segments in the round edge (4)
   - `boxHeight` number, The text box's height (0: no box)
-  - `boxWidth` number, The text box's width; lines wrap to it (0: no box)
+  - `boxWidth` number, The text box's width; lines wrap to it, at spaces and between ideographs (0: no box)
   - `boxX` number, Where the text box starts across, in the object's own space
   - `boxY` number, Where the text box starts up, in the object's own space
   - `characterSpacing` number, Letter spacing as a multiple of each advance (1)
   - `extrude` number, Half the thickness the letters are extruded to
   - `followCurve` string, A curve object (its id) whose path the letters follow, or null for none: an object id, "object:<n>"
-  - `fontFamily` string, The font's name (only the bundled Inter is available)
+  - `fontFamily` string, The font's name (only the bundled Inter is available; Chinese, Japanese and Korean are set in the fonts bundled for them)
   - `fontSize` number, The font size (1: the font's full height is one metre)
   - `lineSpacing` number, Line distance as a multiple of the size (1)
   - `location` number[], Where it goes, in metres [x, y, z]
@@ -429,7 +448,8 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `resolution` object, Points along U, V and W, each 1 to 64: {u, v, w}
   - `rotation` number[], Rotation in degrees, XYZ Euler [x, y, z]
   - `scale` number[], Scale [x, y, z]
-- `object.set` (writes): Changes the objects `ids`: `name` (one id only), `hidden`, `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).
+- `object.set` (writes): Changes the objects `ids`: `name` (one id only), `hidden`, `castsShadow` (whether they keep light from what is behind them), `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).
+  - `castsShadow` boolean, Whether they keep light from what is behind them; without, they are still drawn, lit and in the shadow of others
   - `hidden` boolean, Hidden in the viewport and renders
   - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
   - `lineArt` string, one of `include` | `occlusionOnly` | `exclude`, How they take part in Freestyle lines
@@ -447,7 +467,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `clear` boolean, Take the image out of the slot
   - `id` string, required, The material: a material id, "material:<n>"
   - `path` file, A .png or .jpg file, relative to this scene's folder
-  - `slot` string, one of `baseColor` | `metallicRoughness` | `normal`, The image slot (baseColor)
+  - `slot` string, one of `baseColor` | `metallicRoughness` | `specular` | `emission` | `normal`, The image slot (baseColor)
 - `curve.set` (writes): Changes curve `id`: its splines, dimensions, extrude, bevel, fill; the `curve` scene_inspect reads is taken back as it is.
   - `bevelDepth` number, The radius of the round profile swept along the curve, metres
   - `bevelObject` string, A curve object whose profile is swept along this curve in place of the round bevel (its id; null for none): an object id, "object:<n>"
@@ -468,13 +488,13 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `bevelDepth` number, The round edge's radius
   - `bevelResolution` integer, Segments in the round edge (4)
   - `boxHeight` number, The text box's height (0: no box)
-  - `boxWidth` number, The text box's width; lines wrap to it (0: no box)
+  - `boxWidth` number, The text box's width; lines wrap to it, at spaces and between ideographs (0: no box)
   - `boxX` number, Where the text box starts across, in the object's own space
   - `boxY` number, Where the text box starts up, in the object's own space
   - `characterSpacing` number, Letter spacing as a multiple of each advance (1)
   - `extrude` number, Half the thickness the letters are extruded to
   - `followCurve` string, A curve object (its id) whose path the letters follow, or null for none: an object id, "object:<n>"
-  - `fontFamily` string, The font's name (only the bundled Inter is available)
+  - `fontFamily` string, The font's name (only the bundled Inter is available; Chinese, Japanese and Korean are set in the fonts bundled for them)
   - `fontSize` number, The font size (1: the font's full height is one metre)
   - `id` string, required, The object: an object id, "object:<n>"
   - `lineSpacing` number, Line distance as a multiple of the size (1)
@@ -491,6 +511,57 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `interpolation` string, one of `bspline` | `linear`, How the points' offsets blend (bspline)
   - `reset` boolean, Put every point back where it rests
   - `resolution` object, Points along U, V and W, each 1 to 64: {u, v, w}
+- `node.removeGroup` (writes): Deletes node group `id`; the world, materials, modifiers and groups that use it let go of it. Without its group the world has the air it had before one.
+  - `id` string, required, The node group: a node group id, "nodeGroup:<n>"
+- `node.renameGroup` (writes): Renames node group `id`.
+  - `id` string, required, The node group: a node group id, "nodeGroup:<n>"
+  - `name` string, required, The new name
+- `node.addNode` (writes): Adds a node of `kind` to node group `id`, with its `values` by input or setting, and answers the node's `id` (a repeat or simulation zone's `output` node too). node.describe tells what a kind takes; node.link joins the node to others.
+  - `id` string, required, The node group: a node group id, "nodeGroup:<n>"
+  - `kind` string, required, one of `groupInput` | `groupOutput` | `group` | `repeatInput` | `repeatOutput` | `simulationInput` | `simulationOutput` | `meshCube` | `meshGrid` | `meshUvSphere` | `meshIcoSphere` | `meshCylinder` | `meshCone` | `meshLine` | `meshCircle` | `curveLine` | `curveCircle` | `curveBezierSegment` | `curveQuadrilateral` | `curveSpiral` | `curveStar` | `curveToMesh` | `curveToPoints` | `fillCurve` | `resampleCurve` | `trimCurve` | `reverseCurve` | `setCurveRadius` | `setCurveTilt` | `setSplineType` | `setNurbsOrder` | `setNurbsWeight` | `setSplineCyclic` | `setSplineResolution` | `splineParameter` | `curveLength` | `endpointSelection` | `transform` | `joinGeometry` | `setPosition` | `deleteGeometry` | `mergeByDistance` | `subdivideMesh` | `subdivisionSurface` | `extrudeMesh` | `meshToPoints` | `meshToCurve` | `distributePointsOnFaces` | `pointsToVertices` | `instanceOnPoints` | `realizeInstances` | `setMaterial` | `storeNamedAttribute` | `captureAttribute` | `position` | `normal` | `index` | `value` | `vector` | `objectInfo` | `separateXyz` | `combineXyz` | `math` | `vectorMath` | `randomValue` | `compare` | `switch` | `mapRange` | `sceneTime` | `namedAttribute` | `domainSize` | `attributeStatistic` | `accumulateField` | `meshBoolean` | `dualMesh` | `loft` | `flipFaces` | `splitEdges` | `triangulate` | `scaleElements` | `meshIsland` | `edgeAngle` | `faceArea` | `edgeNeighbors` | `sampleIndex` | `sampleNearest` | `raycast` | `geometryProximity` | `translateInstances` | `rotateInstances` | `scaleInstances` | `instanceRotation` | `instanceScale` | `rotateEuler` | `rotateRotation` | `rotateVector` | `eulerToRotation` | `rotationToEuler` | `axisAngleToRotation` | `invertRotation` | `renderLayers` | `image` | `rgb` | `compositorOutput` | `viewer` | `alphaOver` | `brightContrast` | `colorBalance` | `exposure` | `hueSaturation` | `invert` | `mixColor` | `rgbCurves` | `blur` | `denoise` | `glare` | `defocus` | `vectorBlur` | `kuwahara` | `cryptomatte` | `chromaKey` | `colorKey` | `differenceKey` | `distanceKey` | `keying` | `luminanceKey` | `ellipseMask` | `lensDistortion` | `crop` | `flip` | `rotate` | `scale` | `imageTransform` | `translate` | `materialOutput` | `textureCoordinate` | `geometryInfo` | `fresnel` | `layerWeight` | `principledBsdf` | `diffuseBsdf` | `glossyBsdf` | `glassBsdf` | `transparentBsdf` | `emission` | `volumeAbsorption` | `volumeScatter` | `principledVolume` | `mixShader` | `addShader` | `imageTexture` | `noiseTexture` | `voronoiTexture` | `gradientTexture` | `checkerTexture` | `waveTexture` | `colorRamp` | `separateColor` | `combineColor` | `mapping` | `bump` | `normalMap`, The node's kind (node.describe lists their sockets)
+  - `location` number[], [x, y] in the editor's units
+  - `values` object, Its inputs and settings by id, each a number, true or false, a text, [x, y, z] (degrees where the input's `unit` is deg), one of a setting's `choices`, a colour {rgbFloat: [r, g, b]}, a ramp {stops: [{position, color}]}, an object's, a material's, an image's or a node group's id
+- `node.removeNodes` (writes): Deletes the nodes `ids`, all of one group, with their links (a zone's two nodes go together).
+  - `ids` string[], required, The nodes: node ids, ["node:<n>", ...]
+- `node.setValue` (writes): Sets the input or setting `socket` of node `id` to `value`; null puts back its default. An input with a link takes the link's value instead.
+  - `id` string, required, The node: a node id, "node:<n>"
+  - `socket` string, required, The input or setting to set, by its `id` in the node scene_inspect reads ("Density")
+  - `value` json, The value: a number, true or false, a text, [x, y, z] (degrees where the input's `unit` is deg), one of a setting's `choices`, a colour {rgbFloat: [r, g, b]}, a ramp {stops: [{position, color}]}, an object's, a material's, an image's or a node group's id; null puts back the default
+- `node.link` (writes): Links output `fromSocket` of node `from` to input `toSocket` of node `to`, both of one group, in place of the link the input had.
+  - `from` string, required, The node whose output to link: its id: a node id, "node:<n>"
+  - `fromSocket` string, required, The output socket's id
+  - `to` string, required, The node whose input to link: its id: a node id, "node:<n>"
+  - `toSocket` string, required, The input socket's id; a link already there is replaced unless the input takes several
+- `node.unlink` (writes): Takes away the links into input `toSocket` of node `to` (only the one from `from` and `fromSocket`, when given).
+  - `from` string, Only the link from this node: its id: a node id, "node:<n>"
+  - `fromSocket` string, Only the link from this output socket
+  - `to` string, required, The node whose input to unlink: its id: a node id, "node:<n>"
+  - `toSocket` string, required, The input socket's id
+- `node.addInput` (writes): Gives geometry node group `id` an input `name` of `kind` with a `default`: an output of its Group Input node, set for each modifier in modifier.set's `inputs`.
+  - `default` json, The value a modifier that sets none has, as `kind` says: a number, true or false, a text, [x, y, z], an object's or a material's id
+  - `id` string, required, The node group: a node group id, "nodeGroup:<n>"
+  - `kind` string, required, one of `geometry` | `float` | `int` | `bool` | `vector` | `rotation` | `object` | `material` | `string`, What the input carries
+  - `name` string, required, The input's name, unique in the group
+- `node.removeInput` (writes): Takes input `name` from node group `id`, with the links to it.
+  - `id` string, required, The node group: a node group id, "nodeGroup:<n>"
+  - `name` string, required, The input's name
+- `node.addOutput` (writes): Gives geometry node group `id` an output `name` of `kind`: an input of its Group Output node, and an output of the `group` nodes that use it.
+  - `id` string, required, The node group: a node group id, "nodeGroup:<n>"
+  - `kind` string, required, one of `geometry` | `float` | `int` | `bool` | `vector` | `rotation`, What the output carries
+  - `name` string, required, The output's name, unique in the group (a Group node using the group gives it)
+- `node.removeOutput` (writes): Takes output `name` from node group `id`, with the links to it.
+  - `id` string, required, The node group: a node group id, "nodeGroup:<n>"
+  - `name` string, required, The output's name
+- `node.addZoneItem` (writes): Carries an item `name` of `kind` through the repeat or simulation zone of node `id`: a socket on both its nodes.
+  - `id` string, required, The node: a node id, "node:<n>"
+  - `kind` string, required, one of `geometry` | `float` | `int` | `bool` | `vector` | `rotation`, What the item carries
+  - `name` string, required, The item's name, unique in the zone: a socket on both of its nodes
+- `node.removeZoneItem` (writes): Takes item `name` from the zone of node `id`, with the links to it.
+  - `id` string, required, The node: a node id, "node:<n>"
+  - `name` string, required, The item's name
+- `node.describe` (reads): Lists the node kinds a group of `tree` takes; with `kind`, that kind's inputs, outputs and settings: the ids node.addNode's `values`, node.setValue's `socket` and node.link name.
+  - `kind` string, One kind; every kind when left out
+  - `tree` string, one of `geometry` | `compositor` | `shader`, Only the kinds a geometry, a compositing, or a shader group takes
 - `camera.move` (writes): Keys a preset move of camera `id` round `target` (a point, or an object id) from frame `start` for `duration` frames.
   - `amount` number, pushIn: share of the distance closed (0.3); pushHover: share closed by the push (0.22); pullBack: how many times farther it ends (1.6)
   - `angle` number, orbit: how far round the target, counter-clockwise seen from above; negative turns clockwise (90)
@@ -505,7 +576,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `id` string, required, The camera: an object id, "object:<n>"
   - `lead` number, follow: seconds ahead of the object the camera aims, 0 to 10 (0.1)
   - `lens` number, Focal length in metres to reach by the end, 0.001 to 5 (unchanged)
-  - `motionBlur` boolean, whip: turn the scene's motion blur on with a 0.5-frame shutter (true); it shows in path-traced renders
+  - `motionBlur` boolean, whip: turn the scene's motion blur on with a 0.5-frame shutter (true)
   - `offset` number[], follow: where the camera keeps to, from the object's centre, in metres (the camera's offset at `start`) [x, y, z]
   - `position` number[], Where the camera is, instead of where it is at `start` (implies `from: "position"`) [x, y, z]
   - `preset` string, required, one of `pushIn` | `pushHover` | `orbit` | `craneRise` | `reveal` | `pullBack` | `whip` | `follow` | `zoomThrough` | `pullOut`, The move
@@ -513,7 +584,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `rise` number, craneRise: degrees the camera rises over the target (25)
   - `scale` number, craneRise and reveal: how many times larger the target looks at the start (3, 2.5)
   - `smoothing` number, follow: seconds the camera lags behind (a critically damped spring), 0 to 10; 0 sticks rigidly (0.3)
-  - `start` integer, required, The first frame of the move (the current frame)
+  - `start` integer, required, The first frame of the move
   - `target` string or array, What the camera looks at and moves around (required, except for whip from where the camera is); follow: the object it follows; or a point [x, y, z] in metres: an object id, "object:<n>"
   - `through` boolean, zoomThrough: arrive at full speed instead of slowing to rest, for a cut on the colour that fills the frame (false)
   - `tilt` number, pushHover: degrees it rises during the push (8)
@@ -522,7 +593,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 - `camera.shake` (writes): Adds a decaying shake to camera `id` from frame `frame` on.
   - `amplitude` number, Metres the camera jolts sideways and up at first, 0 to 10 (0.03)
   - `decay` number, How fast it dies away, a rate per second: the strength falls by e every 1/decay seconds, 0.1 to 1000 (9)
-  - `frame` integer, required, The frame the shake hits, at full strength (the current frame)
+  - `frame` integer, required, The frame the shake hits, at full strength
   - `frequency` number, Jolts per second, 0.1 to 120 (14)
   - `id` string, required, The camera: an object id, "object:<n>"
   - `rotation` number, Degrees it jolts in pitch and yaw at first (half that in roll), 0 to 45 (0.6)
@@ -535,30 +606,30 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `period` number or array, How slowly it sways: two sine waves added together ([2.7, 4.1] seconds)
   - `rotation` number, Degrees it drifts at most in pitch and yaw (half that in roll), 0 to 45 (0.25)
   - `seed` integer, Picks a different, repeatable sway (0)
-  - `start` integer, required, The first frame of the float (the scene's first frame)
+  - `start` integer, required, The first frame of the float
 - `light.studio` (writes): Builds or updates a three-point light rig aimed at `target` (a point, or an object id) and answers the lights' `ids`.
   - `distance` number, Metres from the target to the key and rim lights (five times half the target's largest side, at least 1)
   - `preset` string, one of `product` | `dramatic` | `soft`, The rig's mood (product)
-  - `target` string or array, What the lights point at; or a point [x, y, z] in metres: an object id, "object:<n>"
+  - `target` string or array, required, What the lights point at; or a point [x, y, z] in metres: an object id, "object:<n>"
 - `object.drop` (writes): Keys `ids` falling in from `height` metres above where they rest at frame `start`, over `duration` frames, with an optional `bounce` and a squash as they land.
   - `bounce` number, Height of the bounce as a share of the fall, 0 to 0.5 (0.12; 0 for none)
   - `duration` number, Frames the fall takes, 1 to 10000 (12)
   - `height` number, Metres above where they rest that they fall from (2)
   - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
   - `squash` boolean, Stretch as they land, squash and settle (scale 1.06, 0.97, 1 over 4 frames) (true)
-  - `start` integer, required, The frame the fall starts (the current frame)
+  - `start` integer, required, The frame the fall starts
 - `object.hop` (writes): Keys `ids` hopping on an arc from where they are at frame `start` to `to` (a point, or an object id to land on) over `duration` frames.
   - `duration` number, Frames in the air, 1 to 10000 (18)
   - `height` number, Metres the arc rises above the higher of its two ends, 0 to 10000 (0.6)
   - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
   - `impact` boolean or object, The squash and stretch as they land ({squash: 0.12, frames: 8})
   - `spin` number[], Degrees they turn about X, Y and Z in the air [x, y, z]
-  - `start` integer, required, The frame they take off (the current frame)
-  - `to` string or array, Where they land: a point their centre lands on, or an object they land on top of; or a point [x, y, z] in metres: an object id, "object:<n>"
+  - `start` integer, required, The frame they take off
+  - `to` string or array, required, Where they land: a point their centre lands on, or an object they land on top of; or a point [x, y, z] in metres: an object id, "object:<n>"
 - `object.gather` (writes): Keys `ids` swirling in from where they are at frame `start` to a ring of `radius` round `center` (a point, or an object id), `stagger` frames apart.
   - `accelerate` boolean, The gaps shrink from `stagger` to `minStagger`, so they come faster and faster (false)
   - `arc` number, Degrees each swirls round the centre on the way, counter-clockwise seen from above; negative turns clockwise (90)
-  - `center` string or array, What they gather round: a point, or an object's bounding-box centre; or a point [x, y, z] in metres: an object id, "object:<n>"
+  - `center` string or array, required, What they gather round: a point, or an object's bounding-box centre; or a point [x, y, z] in metres: an object id, "object:<n>"
   - `duration` number, Frames each takes, 1 to 10000 (30)
   - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
   - `level` number, Height in metres of the ring (each keeps its own height)
@@ -566,37 +637,40 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `radius` number, Metres from the centre to the ring they end on, 0 to 10000; 0 packs them into a cluster just touching (half their mean distance from the centre)
   - `spin` number[], Degrees each turns about X, Y and Z on the way [x, y, z]
   - `stagger` number, Frames between one setting off and the next (2; 4 with accelerate)
-  - `start` integer, required, The frame the first sets off (the current frame)
+  - `start` integer, required, The frame the first sets off
 - `object.wave` (writes): Keys a wave running out from `origin` (a point, or an object id) at frame `start` over `ids`: each bumps in size (`property` scale) or switches its material's base colour to `color`.
   - `amount` number, scale: how much larger at the top of the bump, -0.9 to 100 (0.25)
-  - `color` object, color: the colour each switches to (#rrggbb or linear [r, g, b]): {rgbFloat: [r, g, b], alpha?}, linear, not clamped (a light or an emission may go above 1); alpha 0 to 1, left out when 1
+  - `color` object, color: the colour each switches to: {rgbFloat: [r, g, b], alpha?}, linear, not clamped (a light or an emission may go above 1); alpha 0 to 1, left out when 1
   - `duration` number, Frames each object's bump or switch takes, 1 to 10000 (10)
   - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
-  - `origin` string or array, Where the wave starts: a point, or an object's bounding-box centre; or a point [x, y, z] in metres: an object id, "object:<n>"
+  - `origin` string or array, required, Where the wave starts: a point, or an object's bounding-box centre; or a point [x, y, z] in metres: an object id, "object:<n>"
   - `property` string, one of `scale` | `color`, What the wave does: scale, a bump in size; color, switches each one's material base colour to `color` and leaves it there (scale)
   - `speed` number, Metres a second the wave travels, 0.001 to 100000 (4)
-  - `start` integer, required, The frame the wave sets off from `origin` (the current frame)
+  - `start` integer, required, The frame the wave sets off from `origin`
 - `object.pop` (writes): Keys `ids` growing from nothing to their size with an overshoot from frame `start`, `stagger` frames apart.
   - `accelerate` boolean, The gaps shrink from `stagger` to `minStagger`, so they come faster and faster (false)
   - `duration` number, Frames each takes to grow, 1 to 10000 (12)
   - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
   - `minStagger` number, accelerate: the last gap in frames (0.2)
   - `stagger` number, Frames between one starting and the next (3; 4 with accelerate)
-  - `start` integer, required, The frame the first one starts (the current frame)
+  - `start` integer, required, The frame the first one starts
 - `comment.list` (reads): Lists the comment threads, oldest first (only `resolved` or open ones, or those `author` wrote in): each with its anchor, whether it is resolved, its comments (author, name, body, created), and `orphaned` when its objects are gone.
   - `author` string, Only threads with a comment by this principal
   - `resolved` boolean, Only resolved threads (true) or only open ones (false)
 - `comment.add` (writes): Starts a comment thread on objects (`anchor: { ids: [object record ids], label? }`) or on the whole scene (`anchor: { page: "scene" }`) with its first comment, written as the caller; answers the thread's and the comment's ids.
   - `anchor` object, required, Where the thread is: { ids: ["object:<n>", ...], label? } on objects, or { page: "scene", label? } on the whole scene
   - `body` string, required, The comment's text
+  - `mentions` object[], The people `body` mentions, in the order they appear: each one's `person` id (the host's), `name`, and the `@Name` it covers in `body` (`start`, `length`, in UTF-16 code units, inside the body, not overlapping)
   - `name` string, The author's display name
 - `comment.reply` (writes): Adds a comment to thread `id`, written as the caller; answers its id.
   - `body` string, required, The reply's text
   - `id` string, required, The thread's id, `thread:…` as comment.list gives it
+  - `mentions` object[], The people `body` mentions, in the order they appear: each one's `person` id (the host's), `name`, and the `@Name` it covers in `body` (`start`, `length`, in UTF-16 code units, inside the body, not overlapping)
   - `name` string, The author's display name
 - `comment.edit` (writes): Replaces the text of `comment` in thread `id`; only the comment's author changes it.
   - `body` string, required, The comment's new text
   - `id` string, required, The comment's id, `comment:…` as comment.list gives it
+  - `mentions` object[], The people `body` mentions, in the order they appear: each one's `person` id (the host's), `name`, and the `@Name` it covers in `body` (`start`, `length`, in UTF-16 code units, inside the body, not overlapping)
 - `comment.resolve` (writes): Marks thread `id` resolved (or open again with `resolved: false`).
   - `id` string, required, The thread's id, `thread:…` as comment.list gives it
   - `resolved` boolean, false opens the thread again (true by default)
@@ -611,17 +685,19 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `constantOffset` number[], array: an extra offset in metres [x, y, z]
   - `coordinates` string, one of `local` | `global` | `uv`, displace: where the image is looked up (local: -1 to 1 in object axes covers it once)
   - `count` integer, array: the number of copies
+  - `damping` number, inertia: damping ratio, 0.2 to 1 (0.8). At 1 there is no spring overshoot
   - `direction` string, one of `normal` | `x` | `y` | `z`, displace: where to push
   - `distance` number, weld: the distance that joins vertices
   - `envelopes` boolean, armature: vertices in no bone's group follow the bones whose envelopes reach them (false)
-  - `factor` number, smooth: how far each vertex moves towards its neighbours
+  - `factor` number, smooth: step towards neighbours, 0 to 1 with preserveVolume. Inertia: follow-through, 0 to 1. Relax: tangential correction per pass, 0 to 1
+  - `frequency` number, inertia: natural frequency, 0.1 to 120 (3). Higher follows faster
   - `group` string, geometryNodes: the node group's id (node.newGroup makes one): a node group id, "nodeGroup:<n>"
   - `id` string, required, The object: an object id, "object:<n>"
   - `image` string, displace: an image's id (`kition-asset:<sha256>`, from image.list or inspect) whose brightness pushes; null for none
-  - `inputs` object, geometryNodes: the group's inputs by name
-  - `invertVertexGroup` boolean, armature: use one minus that group's weights
+  - `inputs` object, geometryNodes: values of the group's inputs by name; what an object or a material input takes is its id
+  - `invertVertexGroup` boolean, armature, inertia, relax or smooth: use one minus that group's weights
   - `iterations` integer, decimate unsubdivide: half steps of subdivision to undo, 0 to 16
-  - `kind` string, required, one of `mirror` | `array` | `subdivision` | `solidify` | `triangulate` | `weld` | `smooth` | `bevel` | `boolean` | `armature` | `screw` | `displace` | `decimate` | `wireframe` | `simpleDeform` | `cast` | `multires` | `shrinkwrap` | `lattice` | `geometryNodes`, The modifier
+  - `kind` string, required, one of `mirror` | `array` | `subdivision` | `solidify` | `triangulate` | `weld` | `inertia` | `smooth` | `relax` | `bevel` | `boolean` | `armature` | `screw` | `displace` | `decimate` | `wireframe` | `simpleDeform` | `cast` | `multires` | `shrinkwrap` | `lattice` | `geometryNodes`, The modifier
   - `levels` integer, subdivision: levels, 0 to 6; multires: the level shown (at most the mesh's levels)
   - `limits` object, simpleDeform: {min, max}, the share of the range that deforms, 0 to 1
   - `merge` boolean, mirror and array: join vertices where copies meet
@@ -635,7 +711,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `operand` string, boolean and shrinkwrap: the other mesh object; lattice: the lattice object; armature: the armature: an object id, "object:<n>"
   - `operation` string, one of `difference` | `union` | `intersect`, boolean: what to keep
   - `positive` boolean, shrinkwrap project: cast along the vertex normal (true)
-  - `preserveVolume` boolean, armature: blend the bones as dual quaternions, so joints keep their volume (false)
+  - `preserveVolume` boolean, armature: blend bones as dual quaternions. Smooth: restore rest detail after deformation on matching topology (false)
   - `ratio` number, decimate collapse: the share of triangles to keep, 0 to 1
   - `relativeOffset` number[], array: the offset between copies as a fraction of the mesh size [x, y, z]
   - `rim` boolean, solidify: close the open edges
@@ -645,7 +721,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `steps` integer, screw: steps around one turn
   - `strength` number, displace: how far, in metres, at full value; lattice: how much of the bend (1)
   - `thickness` number, solidify: the shell's thickness in metres
-  - `vertexGroup` string, armature: a group whose weights say how much of the deformation each vertex takes; null for all
+  - `vertexGroup` string, armature, inertia, relax or smooth: blend the result by this group’s weights, null for all vertices
   - `vertexGroups` boolean, armature: vertices follow the bones of their groups (true)
   - `width` number, bevel: the bevel's width in metres
   - `wrapMethod` string, one of `nearestSurface` | `project` | `nearestVertex`, shrinkwrap: where vertices go
@@ -659,14 +735,19 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `baseColorTexture` string or null, The base colour image: an image of the scene by its id (`kition-asset:<sha256>`, as inspect and image.list give it), or null for none; material.setTexture loads a new one
   - `emission` object, Emission colour: {rgbFloat: [r, g, b], alpha?}, linear, not clamped (a light or an emission may go above 1); alpha 0 to 1, left out when 1
   - `emissionStrength` number, Emission strength
+  - `emissionTexture` string or null, Colour image multiplying the emitted light in linear RGB: an image of the scene by its id (`kition-asset:<sha256>`, as inspect and image.list give it), or null for none; material.setTexture loads a new one
   - `ior` number, Index of refraction (1.5)
   - `metallic` number, 0 to 1
   - `metallicRoughnessTexture` string or null, The metallic (blue) and roughness (green) image: an image of the scene by its id (`kition-asset:<sha256>`, as inspect and image.list give it), or null for none; material.setTexture loads a new one
   - `name` string, The material's name
   - `normalStrength` number, How strongly the normal map bends the surface (1)
   - `normalTexture` string or null, The normal map: an image of the scene by its id (`kition-asset:<sha256>`, as inspect and image.list give it), or null for none; material.setTexture loads a new one
+  - `procedural` string, one of `none` | `rock` | `masonry` | `tiles` | `cloth` | `grass` | `foliage` | `flowers` | `mountain` | `waterfall` | `river` | `lake` | `boulder` | `arch` | `cloud`, Surface in fast camera renders when landscape is on
   - `roughness` number, 0 to 1
-  - `shader` string, A shader group giving the surface and volume in path-traced renders, or null to let go of it: a node group id, "nodeGroup:<n>"
+  - `shader` string, A shader group giving the surface in camera renders and the volume in path-traced ones, or null to let go of it: a node group id, "nodeGroup:<n>"
+  - `sheenColor` object, Linear fibre colour including its weight (black disables sheen): {rgbFloat: [r, g, b], alpha?}, linear, not clamped (a light or an emission may go above 1); alpha 0 to 1, left out when 1
+  - `sheenRoughness` number, Fibre roughness from 0 to 1
+  - `specularTexture` string or null, Linear RGB dielectric specular levels (0.5 keeps the IOR reflection): an image of the scene by its id (`kition-asset:<sha256>`, as inspect and image.list give it), or null for none; material.setTexture loads a new one
   - `transmission` number, How much light passes through, 0 to 1 (glass at 1)
 
 ### Render
@@ -675,19 +756,21 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `color` object, Background colour: {rgbFloat: [r, g, b], alpha?}, linear, not clamped (a light or an emission may go above 1); alpha 0 to 1, left out when 1
   - `rotation` number, Degrees the world image is turned about the up axis
   - `strength` number, How strongly it (or its image) lights the scene
-  - `volume` string, A shader group whose Volume fills the world in path-traced renders, or null for none: a node group id, "nodeGroup:<n>"
+  - `volume` string, A shader group whose Volume fills the world in path-traced renders and sets how thick the air of a landscape is in fast ones, or null for none: a node group id, "nodeGroup:<n>"
 - `render.set` (writes): Changes the render settings: size, motion blur, ambient occlusion, colour management, lines.
   - `ao` boolean, Ambient occlusion in fast renders: creases and covered places get less of the world's light (on)
   - `aoDistance` number or null, How far around a point surfaces occlude it, in metres (up to 1000); null works it out from the scene's size (6 % of its diagonal, 0.05 to 2 m)
   - `aoStrength` number, How much of the occlusion shows, 0 to 4 (1)
   - `creaseAngle` number, Folds with a dihedral angle below this many degrees are creases and get a line, 0 to 180 (134.43)
   - `exposure` number, Stops of exposure before the view transform, -32 to 32 (0)
+  - `filterScale` number, Filter radius as a multiple of the output sample spacing, 0 to 4. Zero uses the box average
   - `freestyle` boolean, Freestyle: draw lines over path-traced renders at silhouettes, borders and creases (off)
   - `height` integer, Pixels
+  - `landscape` boolean, Use the procedural sky, atmosphere and material detail in fast camera renders
   - `lineColor` object, Freestyle lines' colour (black): {rgbFloat: [r, g, b], alpha?}, linear, not clamped (a light or an emission may go above 1); alpha 0 to 1, left out when 1
   - `lineThickness` number, Freestyle lines' width in pixels at the render size, 0 to 64 (1)
   - `look` string, one of `none` | `punchy` | `greyscale` | `highContrast` | `lowContrast`, A grade after the view transform (none)
-  - `motionBlur` boolean, Blur what moves while the shutter is open, in path-traced renders
+  - `motionBlur` boolean, Blur what moves while the shutter is open, the camera or an object, in fast and in path-traced renders
   - `shutter` number, How long the shutter is open, in frames (0.5)
   - `shutterPosition` string, one of `center` | `start` | `end`, Where the shutter opens around the frame (center)
   - `view` string, one of `standard` | `agx` | `khronosPbrNeutral`, Colour management's view transform (standard): standard clips at white, agx and khronosPbrNeutral roll highlights off
@@ -697,14 +780,17 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `path` file, An equirectangular .hdr, .png, or .jpg, relative to this scene's folder
   - `rotation` number, Degrees the image is turned about the up axis
   - `strength` number, How strongly the world lights the scene
-- `frame.range` (writes): Sets the scene's first and last frame (`start`, `end`) and its `fps`.
+- `frame.range` (writes): Sets the scene's first and last frame (`start`, `end`) and its `fps`. Supply both `ids` and `scale` to retime active curves around `start`.
   - `end` integer, The last frame
   - `fps` number, Frames per second
+  - `ids` string[], The objects: object ids, ["object:<n>", ...]
+  - `scale` number, Stretch active keys and scripted time for `ids` around `start`. Set `end` explicitly. 0.5 doubles speed.
   - `start` integer, The first frame
 
 ### File
 
 - `file.import` (writes): Imports the objects of a glTF, OBJ, STL, FBX, USD or .blend file in the workspace (`path`) into the scene and answers their `ids`.
+  - `action` string, Also keep this single-slot .blend bone action on a muted track (local position, quaternion or Euler rotation and scale, without constraints)
   - `path` file, A .glb, .gltf, .obj, .stl, .fbx, .usd, .usda, .usdc, .usdz, or .blend file, relative to this scene's folder
 
 ### Mesh > Extrude
@@ -745,6 +831,9 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `angleLimit` number, Faces whose normals differ by more than this many degrees go to separate islands (66)
   - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
   - `margin` number, Space between islands, as a fraction of the texture (0.02)
+- `uv.cubeProject` (writes): Projects every face of the meshes `ids` into UVs from the side of a box it faces, one repeat of the image every `size` metres: for walls, floors and steps a tiling image covers.
+  - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+  - `size` number, Metres one repeat of the texture covers (2)
 - `mesh.markSeam` (writes): Marks the edges between the vertices `vertices` names of mesh `id` as UV seams.
   - `faces` integer[], Face indexes from 0, as scene_inspect's mesh.faces lists them
   - `id` string, required, The mesh object: an object id, "object:<n>"
@@ -768,10 +857,162 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `id` string, required, What is keyed: an object id, "object:<n>"; for baseColor a material id, "material:<n>"
   - `property` string, required, one of `location` | `rotation` | `scale` | `hidden` | `power` | `color` | `lens` | `baseColor`, What is keyed
 
+### Object > Vertex Groups
+
+- `vertexGroup.remove` (writes): Removes the vertex group `name` of mesh `id`.
+  - `id` string, required, The object: an object id, "object:<n>"
+  - `name` string, required, The group
+- `vertexGroup.assign` (writes): Gives `vertices` of mesh `id` the weight `weight` (1) in its vertex group `name`, made when it has none of that name; 0 takes them out. A cloth's `pinGroup` and a soft body's `goalGroup` name one.
+  - `id` string, required, The object: an object id, "object:<n>"
+  - `name` string, required, The group (made when missing)
+  - `vertices` integer[], required, Vertex indexes from 0, as scene_inspect's mesh.positions lists them
+  - `weight` number, 0 to 1 (1)
+
 ### Object > Convert
 
 - `object.convertToMesh` (writes): Converts the curves and texts `ids` into meshes.
   - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+
+### Object > Physics
+
+- `physics.world.set` (writes): Changes the physics world: `gravity` [x, y, z] in m/s², the frames it simulates (`frameStart`, `frameEnd`), `substeps` and `iterations` (more hold a pile steadier), `timeScale`.
+  - `frameEnd` integer, The last simulated frame
+  - `frameStart` integer, The first simulated frame
+  - `gravity` number[], Gravity in m/s² (default 0, 0, -9.81) [x, y, z]
+  - `iterations` integer, Solver iterations per step (1 to 100)
+  - `substeps` integer, Simulation steps per frame (1 to 100)
+  - `timeScale` number, How fast simulated time runs (0.01 to 100)
+- `physics.rigidBody.add` (writes): Makes the meshes `ids` rigid bodies, or changes those that are: `kind` active (the simulation moves them) or passive (others fall on them), with `shape` (mesh for uneven ground, passive only), `mass`, `friction`, `restitution`, damping. physics.bakeToKeys simulates them.
+  - `angularDamping` number, Angular damping, 0 to 1
+  - `animated` boolean, A passive body moved by its animation, pushing active ones
+  - `deactivateAngular` number, Below this spin (degrees per second) the body may fall asleep
+  - `deactivateLinear` number, Below this speed (m/s) the body may fall asleep
+  - `deactivation` boolean, The body may fall asleep when it barely moves (and wakes when something hits it)
+  - `enabled` boolean, Simulated (an active body that is not stays put)
+  - `friction` number, Friction, 0 to 10
+  - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+  - `kind` string, one of `active` | `passive`, Active bodies move; passive ones only collide
+  - `linearDamping` number, Linear damping, 0 to 1
+  - `margin` number, Collision margin in metres
+  - `mass` number, Mass in kg
+  - `restitution` number, Bounciness, 0 to 1
+  - `shape` string, one of `box` | `sphere` | `capsule` | `cylinder` | `convexHull` | `mesh`, The collision shape (mesh: passive bodies only)
+  - `startDeactivated` boolean, The body starts asleep, hanging where it is until something hits it
+- `physics.rigidBody.remove` (writes): Makes the objects `ids` rigid bodies no more; keys physics.bakeToKeys gave them stay.
+  - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+- `physics.cloth.add` (writes): Makes the meshes `ids` cloth, or changes those that are: it falls, folds and lies on the objects with physics.collision.add. It needs vertices to fold at (mesh.add grid with subdivisions). `pinGroup`, a group of vertexGroup.assign, stays where it is: a flag on its pole, a curtain on its rail. `effectorWeights` say how much gravity and each kind of force field act on it. physics.bakeToKeys simulates it.
+  - `airDamping` number, Air damping
+  - `bending` number, Bending stiffness
+  - `collisionDistance` number, How close the cloth comes to collision objects, in metres
+  - `compression` number, Compression stiffness
+  - `effectorWeights` object, Partial cloth or soft-body influence weights; All multiplies field weights, Gravity is independent
+  - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+  - `mass` number, Mass of each vertex in kg
+  - `pinGroup` string, The vertex group that stays put (empty: none)
+  - `quality` integer, Steps per frame (1 to 80)
+  - `selfCollision` boolean, The cloth collides with itself
+  - `selfDistance` number, How far apart the cloth keeps from itself, in metres
+  - `shear` number, Shear stiffness
+  - `tension` number, Stretch stiffness
+- `physics.cloth.remove` (writes): Makes the meshes `ids` cloth no more; shapes physics.bakeToKeys gave them stay.
+  - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+- `physics.softBody.add` (writes): Makes the meshes `ids` soft bodies, or changes those that are: they wobble, sag and spring back. With `goal` on (as it is at first) every vertex is drawn to where the mesh has it, by `goalDefault`; off, the body falls freely. `effectorWeights` say how much gravity and each kind of force field act on them. physics.bakeToKeys simulates them.
+  - `ballSize` number, Self collision: each vertex's ball as a share of its edges' mean length (0.49)
+  - `bending` number, Springs between vertices two edges apart, 0 to 10 (0: none)
+  - `damping` number, Edge damping (0.5)
+  - `edges` boolean, Springs along the mesh's edges (on)
+  - `effectorWeights` object, Partial cloth or soft-body influence weights; All multiplies field weights, Gravity is independent
+  - `frameEnd` integer, The last simulated frame (250); after it the body holds
+  - `frameStart` integer, The first simulated frame (1); before it the mesh is at rest
+  - `friction` number, Air friction (0.5)
+  - `goal` boolean, Vertices are drawn to where the mesh puts them (on)
+  - `goalDamping` number, Goal spring damping (0)
+  - `goalDefault` number, The goal weight, 0 to 1; 1 follows the mesh exactly (0.7)
+  - `goalGroup` string, The vertex group whose weights scale the goal (empty: every vertex alike)
+  - `goalMax` number, The goal weight at group weight 1, 0 to 1 (1)
+  - `goalMin` number, The goal weight at group weight 0, 0 to 1 (0)
+  - `goalStiffness` number, Goal spring stiffness, 0 to 0.999 (0.5)
+  - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+  - `mass` number, Mass of each vertex in kg (1)
+  - `pull` number, Edge stiffness when stretched, 0 to 0.999 (0.5)
+  - `push` number, Edge stiffness when squeezed, 0 to 0.999 (0.5)
+  - `selfCollision` boolean, Vertices keep apart from each other (off)
+  - `speed` number, How fast simulated time runs (1)
+- `physics.softBody.remove` (writes): Makes the meshes `ids` soft bodies no more; shapes physics.bakeToKeys gave them stay.
+  - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+- `physics.collision.add` (writes): Makes cloth and soft bodies stop at the meshes `ids`, or changes how; rigid bodies stop at rigid bodies.
+  - `damping` number, How much of a soft body's bounce it takes, 0 to 1 (0.1)
+  - `friction` number, Friction against cloth and soft bodies
+  - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+  - `thickness` number, How far outside the surface cloth and soft bodies stay, in metres
+- `physics.collision.remove` (writes): Lets cloth and soft bodies pass through the meshes `ids`.
+  - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+- `physics.field.new` (writes): Adds an empty with a force field and answers its `id`: `kind` force (away from it, towards it with a negative `strength`), wind (along its Z: turn it with `rotation`), vortex (round its Z), turbulence or drag. It acts on rigid bodies, cloth and soft bodies while they are simulated.
+  - `falloffPower` number, Strength falls off as (1 + distance)^-power (0: no falloff)
+  - `flow` number, Things are carried along: they also slow by this share of their speed each second
+  - `kind` string, one of `force` | `wind` | `vortex` | `turbulence` | `drag`, force: away from the origin (towards it when negative); wind: along the object's Z; vortex: round its Z; turbulence: noise; drag: slows things
+  - `linearDrag` number, Drag: slowing in proportion to speed
+  - `location` number[], Where to put it, in metres (the origin when left out) [x, y, z]
+  - `maxDistance` number, Beyond this distance it does nothing (0 or less: no limit)
+  - `minDistance` number, Within this distance it is at full strength (0 or less: none)
+  - `name` string, The new empty's name
+  - `quadraticDrag` number, Drag: slowing in proportion to speed squared
+  - `rotation` number[], Rotation in degrees, XYZ Euler (wind and vortex act along its Z) [x, y, z]
+  - `seed` integer, Turbulence: different seeds give different noise
+  - `size` number, Turbulence: the size of its swirls in metres
+  - `strength` number, How hard it pushes (m/s² on a particle at full strength; drag ignores it)
+- `physics.field.add` (writes): Gives the objects `ids` a force field, or changes the one they have; see physics.field.new.
+  - `falloffPower` number, Strength falls off as (1 + distance)^-power (0: no falloff)
+  - `flow` number, Things are carried along: they also slow by this share of their speed each second
+  - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+  - `kind` string, one of `force` | `wind` | `vortex` | `turbulence` | `drag`, force: away from the origin (towards it when negative); wind: along the object's Z; vortex: round its Z; turbulence: noise; drag: slows things
+  - `linearDrag` number, Drag: slowing in proportion to speed
+  - `maxDistance` number, Beyond this distance it does nothing (0 or less: no limit)
+  - `minDistance` number, Within this distance it is at full strength (0 or less: none)
+  - `quadraticDrag` number, Drag: slowing in proportion to speed squared
+  - `seed` integer, Turbulence: different seeds give different noise
+  - `size` number, Turbulence: the size of its swirls in metres
+  - `strength` number, How hard it pushes (m/s² on a particle at full strength; drag ignores it)
+- `physics.field.remove` (writes): Takes the force fields off the objects `ids`; the objects stay.
+  - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+- `physics.constraint.add` (writes): Gives the objects `ids` (empties, as a rule) a rigid body constraint, or changes the one they have: `kind`, the two bodies `object1` and `object2` it joins, limits, springs, motors, the impulse that breaks it. It acts at the object's place, along its axes: a hinge turns about its Z, a slider and a motor go along its X.
+  - `angleLimit` object, Hinge: {min, max} in degrees about Z, or null for none
+  - `angularLimits` array, Generic spring: per axis X, Y, Z a {min, max} in degrees, or null for free
+  - `angularMaxImpulse` number, Motor: maximum angular impulse control, 0 to 1000000000 (default 1); step impulse is value times seconds
+  - `angularMotor` boolean, Motor: enable rotation about the constraint's X axis (default false)
+  - `angularSprings` array, Generic spring: per axis X, Y, Z a stiffness in newton metres per radian (the physics works in radians; the constraint's limits are degrees), or null for none
+  - `angularTargetVelocity` number, Motor: body 1 relative to body 2 in degrees per second, -5729578 to 5729578 (default 57.29578)
+  - `breakable` boolean, The constraint breaks when it must push harder than the threshold
+  - `breakingThreshold` number, The impulse (N·s) in one step that breaks it
+  - `disableCollisions` boolean, The joined bodies pass through each other (default true)
+  - `distanceLimit` object, Slider: {min, max} in metres along X, or null for none
+  - `enabled` boolean, The constraint acts
+  - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+  - `kind` string, one of `fixed` | `point` | `hinge` | `slider` | `genericSpring` | `motor`, fixed: one piece; point: a ball joint; hinge: turns about Z; slider: slides along X; genericSpring: per axis limits and springs; motor: drives along/about X
+  - `linearLimits` array, Generic spring: per axis X, Y, Z a {min, max} in metres, or null for free
+  - `linearMaxImpulse` number, Motor: maximum linear impulse control, 0 to 1000000000 (default 1); step impulse is value times seconds
+  - `linearMotor` boolean, Motor: enable translation along the constraint's X axis (default false)
+  - `linearSprings` array, Generic spring: per axis X, Y, Z a stiffness in N/m, or null for none
+  - `linearTargetVelocity` number, Motor: body 1 relative to body 2 in m/s, -100000 to 100000 (default 1)
+  - `object1` string, The first rigid body joined: an object id, "object:<n>"
+  - `object2` string, The second rigid body joined: an object id, "object:<n>"
+  - `springDamping` number, Generic spring: the springs' damping
+- `physics.constraint.remove` (writes): Takes the rigid body constraints off the objects `ids`; the objects stay.
+  - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+- `physics.constraint.connect` (writes): Joins the rigid bodies `ids` one to the next, in order, each pair with a constraint of `kind` on a new empty halfway between them, and answers the empties' `ids`: place and turn one with object.transform, change its settings with physics.constraint.add.
+  - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
+  - `kind` string, one of `fixed` | `point` | `hinge` | `slider` | `genericSpring` | `motor`, The kind of constraint (default fixed)
+- `physics.bakeToKeys` (writes): Simulates the physics over its world's frames and keys what it does to `ids`, or to everything it moves: an active rigid body's `location` and `rotation` (read in scene_inspect's `animation.channels`), and the shapes of cloth and soft bodies as shape keys. The keys are saved, rendered and exported. The bodies end as passive ones moved by their keys, cloth and soft bodies as plain meshes; to simulate again, add them again.
+  - `ids` string[], The active rigid bodies, cloth and soft bodies to key; every one when left out: object ids, ["object:<n>", ...]
+
+### Geometry Nodes
+
+- `node.newGroup` (writes): Makes a node group and answers its `id` and its nodes' ids. `tree` shader: the air of the whole scene (`world: true`: a Principled Volume, `node`, into the group's `output`) or a material's look (`material`: a Principled BSDF, `node`, into `output`), its first node with `values`. `tree` geometry: a mesh changed by nodes (answers its `input` and `output` nodes); modifier.add {id, kind: geometryNodes, group} puts it on a mesh.
+  - `material` string, shader: the material the group gives its surface (a Principled BSDF into the Material Output's Surface): a material id, "material:<n>"
+  - `name` string, The group's name (Geometry Nodes, Shader, or Volume when left out)
+  - `tree` string, one of `geometry` | `shader`, geometry (the default): a Geometry Nodes group; shader: a material's surface and volume
+  - `values` object, shader: values of its first node, by input: a Principled Volume's (world) or a Principled BSDF's, as node.setValue's `value`
+  - `world` boolean, shader: the group is the world's volume (a Principled Volume into the Material Output's Volume)
 
 ## Examples
 

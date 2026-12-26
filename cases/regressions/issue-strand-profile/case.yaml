@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-strand-profile
+feature: scene.particles.hair
+intent: >-
+  Guide visibility, child length, coherent roughness and the ribbon cross section survive particle settings.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/strand_profile.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: strand_profile, filter: profile_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

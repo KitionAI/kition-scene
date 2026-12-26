@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-shadow-layers
+feature: scene.render.finite-lights
+intent: >-
+  Packed thin-shadow layers keep drawing order, nearest depth and partial
+  opacity for oblique receivers across neighboring cells and tile boundaries.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/src/shadow/coverage.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, filter: shadow_layers }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

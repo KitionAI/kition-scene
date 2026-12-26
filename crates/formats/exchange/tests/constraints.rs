@@ -61,7 +61,7 @@ fn a_constrained_bone_is_baked_into_the_skin_animation() {
         .push(Constraint::new(ConstraintKind::DampedTrack { target: Some(Target { object: goal, bone: None }), track_axis: TrackAxis::Y }));
     let rig = scene.add_object("Rig", ObjectData::Armature(Armature { bones: vec![lower, upper] }));
     let mesh = Primitive::Cylinder { vertices: 8, radius: 0.2, depth: 2.0, fill: kition_scene_model::Fill::Ngon }.build().unwrap();
-    let column = scene.add_object("Column", ObjectData::Mesh(mesh));
+    let column = scene.add_object("Column", ObjectData::mesh(mesh));
     scene.object_mut(column).unwrap().location = Vec3::new(0.0, 0.0, 1.0);
     kition_scene_model::armature::bind(&mut scene, column, rig, true).unwrap();
     scene.object_mut(column).unwrap().modifiers.push(Modifier::new(ModifierKind::Armature {

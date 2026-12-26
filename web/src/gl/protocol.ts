@@ -16,6 +16,8 @@ export type GlMaterial = {
   ior: number
   baseColorTexture: string | null
   metallicRoughnessTexture: string | null
+  emissionTexture?: string | null
+  specularTexture?: string | null
   normalTexture: string | null
   normalStrength: number
 }
@@ -28,6 +30,8 @@ export type GlObject = {
   material: GlMaterial | null
   /** Drawn in place of the material: 1 sculpt mode's clay, 2 weight paint's colours. */
   paint: 1 | 2 | null
+  /** Whether it is drawn into the shadow pictures. */
+  castsShadow: boolean
   /** 0 not selected, 1 selected, 2 active. */
   class: number
   /** Which peer (index into `peers`) selected it, when someone else did. */

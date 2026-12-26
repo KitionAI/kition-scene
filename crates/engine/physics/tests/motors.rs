@@ -29,7 +29,7 @@ fn scene(case: &Value) -> (Scene, [kition_scene_model::Id; 2]) {
     scene.physics.iterations = options["iterations"].as_u64().unwrap_or(10) as u32;
     let mut ids = Vec::new();
     for (index, location) in [Vec3::new(-2.0, 0.0, 0.0), Vec3::new(2.0, 0.0, 0.0)].into_iter().enumerate() {
-        let id = scene.add_object("Body", ObjectData::Mesh(Primitive::Cube { size: 1.0 }.build().unwrap()));
+        let id = scene.add_object("Body", ObjectData::mesh(Primitive::Cube { size: 1.0 }.build().unwrap()));
         let object = scene.object_mut(id).unwrap();
         object.location = location;
         object.rotation = turn(&options["bodyRotation"]);

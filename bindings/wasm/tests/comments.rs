@@ -111,11 +111,11 @@ fn comment_navigation_uses_the_listed_anchors_without_writing() -> Result<(), St
     Ok(())
 }
 
-/// A commenter's thread lives in the stored replica alone (a read-only document's file is never
+/// A commenter's thread lives in the stored KDM state alone (a read-only document's file is never
 /// written, Kit UI protocol UI-R7): opened again with the file unchanged since (`fileUnchanged`),
-/// the replica's threads stay; with a file changed since, the file wins, its comments with it.
+/// the KDM state's threads stay; with a file changed since, the file wins, its comments with it.
 #[test]
-fn a_commenters_thread_in_the_stored_replica_stays_while_the_file_is_unchanged() {
+fn a_commenters_thread_in_the_stored_kdm_state_stays_while_the_file_is_unchanged() {
     let bodies = |doc: &mut SceneDocument| -> Vec<String> {
         let list = doc.execute("comment.list", json!({})).unwrap();
         list["threads"].as_array().unwrap().iter().map(|thread| thread["comments"][0]["body"].as_str().unwrap().to_owned()).collect()
@@ -128,9 +128,9 @@ fn a_commenters_thread_in_the_stored_replica_stays_while_the_file_is_unchanged()
     commenter.execute("comment.add", json!({ "anchor": { "page": "scene" }, "body": "Can it wait?" })).unwrap();
     let snapshot = kition_kit::session::__snapshot(&commenter).unwrap();
 
-    let mut kept = SceneDocument::open_with_replica_keeping(FILE, &bytes, &snapshot, &commenter.blobs_bundle(), true).unwrap();
+    let mut kept = SceneDocument::open_with_kdm_state_keeping(FILE, &bytes, &snapshot, &commenter.blobs_bundle(), true).unwrap();
     assert_eq!(bodies(&mut kept), ["In the file", "Can it wait?"]);
 
-    let mut file_wins = SceneDocument::open_with_replica_keeping(FILE, &bytes, &snapshot, &commenter.blobs_bundle(), false).unwrap();
+    let mut file_wins = SceneDocument::open_with_kdm_state_keeping(FILE, &bytes, &snapshot, &commenter.blobs_bundle(), false).unwrap();
     assert_eq!(bodies(&mut file_wins), ["In the file"]);
 }

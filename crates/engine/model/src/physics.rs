@@ -4,7 +4,7 @@
 //! scene's frame.
 //!
 //! The settings are part of the scene (saved, merged); the cache is derived: the simulation in
-//! `kition-scene-physics` makes it from the settings, and it is never saved (each replica bakes
+//! `kition-scene-physics` makes it from the settings, and it is never saved (each KDM state bakes
 //! its own; the solver is deterministic, so equal inputs give equal motion).
 
 use std::collections::BTreeMap;

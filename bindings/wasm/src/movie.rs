@@ -11,6 +11,16 @@ use crate::params::{self, bad, schema as s};
 const MIB: u64 = 1 << 20;
 const MAX_DURATION: u32 = 120;
 const MAX_MOVIE: u64 = 160 * MIB;
+const MAX_WORKERS: u32 = 8;
+
+/// The render workers of a movie whose caller names none: one a processor core, up to
+/// [`MAX_WORKERS`]; one on the web. The movie is the same bytes however many draw it.
+fn default_workers() -> u32 {
+    if cfg!(target_arch = "wasm32") {
+        return 1;
+    }
+    std::thread::available_parallelism().map_or(1, |cores| u32::try_from(cores.get()).unwrap_or(MAX_WORKERS).min(MAX_WORKERS))
+}
 
 pub(crate) fn audio_schema() -> Value {
     let cue = s::of(vec![
@@ -151,8 +161,8 @@ pub(crate) fn render(doc: &SceneDocument, args: &Value, start: i32, frames: u32,
     if frames > MAX_DURATION * fps || pixels > 16_777_216 || pixels.saturating_mul(u64::from(frames)) > 2_500_000_000 {
         return Err(bad("movie too long or large, use a shorter range or smaller scale"));
     }
-    let workers = params::integer(args, "workers")?.unwrap_or(1);
-    if !(1..=8).contains(&workers) || (cfg!(target_arch = "wasm32") && workers > 1) {
+    let workers = params::integer(args, "workers")?.unwrap_or_else(default_workers);
+    if !(1..=MAX_WORKERS).contains(&workers) || (cfg!(target_arch = "wasm32") && workers > 1) {
         return Err(bad("expected 1 to 8 native workers, 1 on the web"));
     }
     let mix = Soundtrack::from_frames(frames, fps, start, args).and_then(Soundtrack::finish).map_err(bad)?;

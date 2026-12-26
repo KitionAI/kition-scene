@@ -1,0 +1,20 @@
+format: 1
+id: scene.render.landscape/see-through-reflections
+feature: scene.render.landscape
+intent: >-
+  A landscape reflects see-through things by their coverage. A half covering card before another one, and two such
+  cards over each other before the sky, are reflected as the mix of the pictures in which each of them is solid.
+  Mist, foam and leaves over a river were missing from its reflection.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/local_reflections.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: local_reflections, filter: a_landscape_reflects_what_is_behind_a_blended_card_through_it }
+  - cargo-test: { package: kition-scene-raster, test: local_reflections, filter: a_landscape_reflects_blended_cards_over_each_other_and_over_the_sky }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-24"

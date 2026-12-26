@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CircleDotIcon, KeyframeIcon, KeyframeNextIcon, KeyframePreviousIcon, PauseIcon, PlayIcon, SkipBackIcon, SkipForwardIcon, TrashIcon } from '@kition/tessera/icons/react'
 import { IconButton, NumberField, TransportBar, useKitEditor, useReadOnly } from '@kition/sdk/editor'
 import type { AnimationInfo } from './animation'
@@ -46,6 +46,7 @@ export function Timeline({ animation, hasSelection, info }: { animation: Animati
       }),
   )
   const goTo = (frame: number) => requests.goTo(frame)
+  const typedFrame = useRef<number | null>(null)
 
   useEffect(() => {
     const element = ruler.current
@@ -73,7 +74,9 @@ export function Timeline({ animation, hasSelection, info }: { animation: Animati
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  useEffect(() => {
+  // Cancel the playback tick and queue the pause before the paused controls
+  // become interactive. A seek from the field must come after this request.
+  useLayoutEffect(() => {
     playback.playing = playing
     if (!playing) return
     began.current = latest.current.animation.frame
@@ -139,7 +142,16 @@ export function Timeline({ animation, hasSelection, info }: { animation: Animati
           ]}
         />
         <span className="scene-timeline-field scene-timeline-frame">
-          <NumberField label={t('frame')} value={frame} step={1} min={-1048574} max={1048574} testId="scene-timeline-frame" onChange={(value, final) => final && goTo(value)} />
+          <NumberField
+            label={t('frame')} value={frame} step={1} min={-1048574} max={1048574} testId="scene-timeline-frame"
+            onChange={(value, final) => final && goTo(value)}
+            onEntry={({ typing, value }) => {
+              // The field omits onChange for a number equal to its displayed
+              // value. That number may still be a seek while a pause settles.
+              if (!typing && !playing && value === frame && typedFrame.current === frame) goTo(frame)
+              typedFrame.current = typing ? value : null
+            }}
+          />
         </span>
         {readOnly ? null : (
           <>

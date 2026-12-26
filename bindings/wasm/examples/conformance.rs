@@ -2,7 +2,8 @@
 //! `scene_check` finds clean, and one scene per code of `agent/checks.json` on which the check
 //! reports that code, each made from the new scene with the kit's own commands. Each is a package
 //! (its meshes' and images' bytes beside the content, `assets/<sha256>`): the process that opens a
-//! fixture has no host to keep the assets.
+//! fixture has no host to keep the assets. `expected/` holds the previews of `basic.kscene` at
+//! scale 1 and 2, as `scene_inspect` draws them without a target.
 //!
 //! `cargo run -p kition-scene-kit --example conformance -- conformance`
 
@@ -70,6 +71,25 @@ fn scene(steps: &[(&str, Value)]) -> Result<Vec<u8>, String> {
     doc.save_package()
 }
 
+/// The PNG of the four views of the scene in `package`, at `scale`.
+fn preview(package: &[u8], scale: u32) -> Result<Vec<u8>, String> {
+    let answer = SceneDocument::open("basic.kscene", package)?.execute("file.render", json!({ "scale": scale }))?;
+    let text = answer.get("png").and_then(Value::as_str).ok_or("the preview answered no png")?;
+    let digit = |c: u8| match c {
+        b'A'..=b'Z' => u32::from(c - b'A'),
+        b'a'..=b'z' => u32::from(c - b'a') + 26,
+        b'0'..=b'9' => u32::from(c - b'0') + 52,
+        b'+' => 62,
+        _ => 63,
+    };
+    let mut out = Vec::new();
+    for four in text.trim_end_matches('=').as_bytes().chunks(4) {
+        let bits = four.iter().fold(0, |bits, c| (bits << 6) | digit(*c)) << (6 * (4 - four.len()));
+        out.extend([(bits >> 16) as u8, (bits >> 8) as u8, bits as u8].iter().take(four.len() - 1));
+    }
+    Ok(out)
+}
+
 fn main() -> Result<(), String> {
     let dir = std::path::PathBuf::from(std::env::args().nth(1).ok_or("usage: conformance <conformance folder>")?);
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
@@ -107,6 +127,7 @@ fn main() -> Result<(), String> {
                 ("uv.clear", json!({ "objects": "Cube" })),
             ])?,
         ),
+        ("check-missingGlyphs.kscene", scene(&[("object.addText", json!({ "text": "Rocket \u{1F680}", "location": [0, 0, 2], "name": "Label" }))])?),
         ("check-noCamera.kscene", scene(&[("edit.delete", json!({ "objects": "Camera" }))])?),
         ("check-noLight.kscene", scene(&[("edit.delete", json!({ "objects": "Light" }))])?),
         ("check-outOfShot.kscene", scene(&[("object.transform", json!({ "objects": "Cube", "location": [0, 0, 200] }))])?),
@@ -114,6 +135,11 @@ fn main() -> Result<(), String> {
     ];
     for (name, bytes) in fixtures {
         std::fs::write(dir.join(name), bytes).map_err(|error| format!("{name}: {error}"))?;
+    }
+    let expected = dir.join("expected");
+    std::fs::create_dir_all(&expected).map_err(|error| error.to_string())?;
+    for (name, scale) in [("basic.png", 1), ("basic-scale-2.png", 2)] {
+        std::fs::write(expected.join(name), preview(&scene(&[])?, scale)?).map_err(|error| format!("{name}: {error}"))?;
     }
     Ok(())
 }

@@ -1,0 +1,21 @@
+format: 1
+id: scene.render.shadow-casting/light-passes
+feature: scene.render.shadow-casting
+intent: >-
+  An object set to cast no shadow leaves what is behind it lit, and is still drawn, lit and in the shadow of others:
+  in the fast renderer, the path tracer and the material view. The setting is saved, undone and offered to agents.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/casts_shadow.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: casts_shadow }
+  - cargo-test: { package: kition-scene-trace, test: casts_shadow }
+  - cargo-test: { package: kition-scene-kit, test: render_settings, filter: "cast" }
+  - cargo-test: { package: kition-scene-kit, test: gl, filter: "the_material_view_carries_shadow_plans_and_the_world_image" }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-22"

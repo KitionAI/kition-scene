@@ -1,0 +1,17 @@
+format: 1
+id: scene.modifier.corrective-smooth/rest-detail
+feature: scene.modifier.corrective-smooth
+intent: >-
+  Smooth an animated dent, keep rigid poses and the rest surface, respect partial and inverted weights, and skip unusable rest data.
+layer: unit
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/corrective_smooth.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: corrective_smooth, filter: corrective_ }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

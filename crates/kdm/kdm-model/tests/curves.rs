@@ -1,7 +1,7 @@
-//! Curve and text objects through a replica: written whole and read back.
+//! Curve and text objects through a KDM state: written whole and read back.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
-use kition_kit::kdm::{ActorId, DocId, Origin, Replica};
+use kition_kit::kdm::{ActorId, DocId, KdmState, Origin};
 use kition_kit::session::{BlobSink, MemoryBlobs};
 use kition_scene_kdm::mesh_blob::MeshCache;
 use kition_scene_kdm::read::read_scene;
@@ -15,16 +15,16 @@ fn keep(blobs: &mut MemoryBlobs, written: Written) {
     }
 }
 
-fn create(scene: &Scene) -> (Replica, MemoryBlobs) {
+fn create(scene: &Scene) -> (KdmState, MemoryBlobs) {
     let mut blobs = MemoryBlobs::default();
-    let (replica, written) =
-        Replica::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, scene)).unwrap();
+    let (kdm_state, written) =
+        KdmState::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, scene)).unwrap();
     keep(&mut blobs, written);
-    (replica, blobs)
+    (kdm_state, blobs)
 }
 
-fn read(replica: &Replica, blobs: &MemoryBlobs) -> Scene {
-    read_scene(replica, blobs, &mut MeshCache::default()).unwrap()
+fn read(kdm_state: &KdmState, blobs: &MemoryBlobs) -> Scene {
+    read_scene(kdm_state, blobs, &mut MeshCache::default()).unwrap()
 }
 
 fn with_shapes() -> Scene {
@@ -39,8 +39,8 @@ fn with_shapes() -> Scene {
 #[test]
 fn curves_and_texts_round_trip() {
     let scene = with_shapes();
-    let (replica, blobs) = create(&scene);
-    let back = read(&replica, &blobs);
+    let (kdm_state, blobs) = create(&scene);
+    let back = read(&kdm_state, &blobs);
     for name in ["BezierCircle", "Text"] {
         assert_eq!(back.object_named(name).unwrap().data, scene.object_named(name).unwrap().data, "{name}");
     }
@@ -48,6 +48,6 @@ fn curves_and_texts_round_trip() {
     assert_eq!(back.object_named("Text").unwrap().data.kind(), "text");
     back.validate().unwrap();
     // A loaded snapshot holds the same.
-    let loaded = Replica::load(schema(), &replica.snapshot().unwrap(), ActorId::random()).unwrap();
+    let loaded = KdmState::load(schema(), &kdm_state.snapshot().unwrap(), ActorId::random()).unwrap();
     assert_eq!(read(&loaded, &blobs).object_named("Text").unwrap().data, scene.object_named("Text").unwrap().data);
 }

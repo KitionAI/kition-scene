@@ -1,0 +1,16 @@
+format: 1
+id: scene.render.node-materials/openings
+feature: scene.render.node-materials
+intent: A shader group whose Alpha varies opens holes that show what is behind the surface in a fast camera render.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/node_materials.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: node_materials, filter: alpha_from_the_graph_opens_holes }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-22"

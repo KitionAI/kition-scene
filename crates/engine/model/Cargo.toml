@@ -18,5 +18,10 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 sha2 = { workspace = true }
 ttf-parser = { workspace = true }
+# The fonts of the kit's package, known before their files are read.
+kition-fontbook = { workspace = true }
 png = { workspace = true }
 zune-jpeg = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon = { workspace = true }

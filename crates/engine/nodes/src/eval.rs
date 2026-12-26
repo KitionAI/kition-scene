@@ -1216,13 +1216,13 @@ impl<'a> Evaluator<'a> {
             out.insert("Geometry".into(), empty());
             return Ok(());
         };
+        let mut geometry = crate::object_geometry(mesh);
         let placed = if relative { matrix } else { Mat4::IDENTITY };
         let as_instance = self.single(node, kind, "As Instance")?.bool();
         let geometry = if as_instance {
-            let item = Instance { geometry: Arc::new(Geometry::from_mesh(mesh)), transform: placed };
+            let item = Instance { geometry: Arc::new(geometry), transform: placed };
             Geometry { instances: Some(InstancesComponent { items: vec![item], attributes: Default::default() }), ..Geometry::default() }
         } else {
-            let mut geometry = Geometry::from_mesh(mesh);
             geometry.transform(placed);
             geometry
         };

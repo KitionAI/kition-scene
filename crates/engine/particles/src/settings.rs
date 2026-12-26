@@ -117,6 +117,10 @@ impl HairDynamics {
     }
 }
 
+fn enabled() -> bool {
+    true
+}
+
 fn one() -> f32 {
     1.0
 }
@@ -241,7 +245,58 @@ pub struct ParticleSystem {
     /// How far simple children spread round their parent's root, metres.
     #[serde(default = "child_radius")]
     pub child_radius: f32,
-    /// Hair: a strand's width at its root in metres (it tapers to nothing at the tip).
+    /// How far a child gathers toward the nearest guide by its tip.
+    #[serde(default)]
+    pub clump: f32,
+    /// Maximum random displacement at a child tip, in metres.
+    #[serde(default)]
+    pub tip_spread: f32,
+    /// Exponent of the spread along a strand.
+    #[serde(default = "one")]
+    pub tip_shape: f32,
+    /// Strand material. Without an override the strands use the support mesh's material.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<Id>,
+    /// Vertex weights that scale the length at each hair root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_group: Option<String>,
+    /// Grow procedural hair on the deformed surface, with velocity in emitter space.
+    #[serde(default)]
+    pub use_modifier_stack: bool,
+    /// Use the emitter UV at each face hair root instead of a lengthwise ramp.
+    #[serde(default)]
+    pub use_emitter_uv: bool,
+    /// Show guide strands together with their children.
+    #[serde(default = "enabled")]
+    pub show_parents: bool,
+    /// Fraction of guide length retained by shorter children.
+    #[serde(default = "one")]
+    pub child_length_factor: f32,
+    /// Fraction of children left at full length.
+    #[serde(default)]
+    pub child_length_threshold: f32,
+    /// Guide attraction along the strand. Negative values concentrate it near the tip.
+    #[serde(default)]
+    pub clump_shape: f32,
+    /// Spatial scale of guide attraction variation. Zero disables it.
+    #[serde(default)]
+    pub clump_noise_scale: f32,
+    /// Amplitude of coherent bends in child strands.
+    #[serde(default)]
+    pub strand_roughness: f32,
+    /// Spatial scale of the bends in emitter space.
+    #[serde(default = "one")]
+    pub roughness_scale: f32,
+    /// Strand width at its tip before closing.
+    #[serde(default)]
+    pub tip_width: f32,
+    /// Taper the last segment to a point.
+    #[serde(default = "enabled")]
+    pub close_tip: bool,
+    /// Width profile from root to tip. Negative values narrow the strand earlier.
+    #[serde(default)]
+    pub strand_shape: f32,
+    /// Hair: a strand's width at its root in metres.
     #[serde(default = "strand_width")]
     pub strand_width: f32,
     /// The vertex group whose weights set how densely particles and strands start (none: all
@@ -265,6 +320,9 @@ pub const MAX_SEGMENTS: u32 = 50;
 pub const MAX_CHILDREN: u32 = 100;
 
 impl ParticleSystem {
+    /// The duration over which initial velocities displace a generated strand's tip.
+    pub const HAIR_GROWTH_SECONDS: f32 = 4.;
+
     /// A system of `kind` with the defaults.
     pub fn new(name: impl Into<String>, kind: Kind) -> Self {
         Self {
@@ -299,6 +357,23 @@ impl ParticleSystem {
             children: Children::None,
             child_count: child_count(),
             child_radius: child_radius(),
+            clump: 0.,
+            tip_spread: 0.,
+            tip_shape: 1.,
+            material: None,
+            length_group: None,
+            use_modifier_stack: false,
+            use_emitter_uv: false,
+            show_parents: true,
+            child_length_factor: 1.,
+            child_length_threshold: 0.,
+            clump_shape: 0.,
+            clump_noise_scale: 0.,
+            strand_roughness: 0.,
+            roughness_scale: 1.,
+            tip_width: 0.,
+            close_tip: true,
+            strand_shape: 0.,
             strand_width: strand_width(),
             density_group: None,
             dynamics: None,
@@ -329,6 +404,17 @@ impl ParticleSystem {
             ("rotationRandom", self.rotation_random),
             ("hairLength", self.hair_length),
             ("childRadius", self.child_radius),
+            ("clump", self.clump),
+            ("tipSpread", self.tip_spread),
+            ("tipShape", self.tip_shape),
+            ("childLengthFactor", self.child_length_factor),
+            ("childLengthThreshold", self.child_length_threshold),
+            ("clumpShape", self.clump_shape),
+            ("clumpNoiseScale", self.clump_noise_scale),
+            ("strandRoughness", self.strand_roughness),
+            ("roughnessScale", self.roughness_scale),
+            ("tipWidth", self.tip_width),
+            ("strandShape", self.strand_shape),
             ("strandWidth", self.strand_width),
         ];
         if let Some((name, _)) = finite.iter().find(|(_, value)| !value.is_finite()) {
@@ -342,6 +428,21 @@ impl ParticleSystem {
         }
         if !(1..=MAX_SEGMENTS).contains(&self.segments) {
             return Err(format!("`segments` must be between 1 and {MAX_SEGMENTS}"));
+        }
+        if !(0.0..=1.).contains(&self.clump) || self.tip_spread < 0. || self.tip_shape <= 0. {
+            return Err("Hair needs clump in 0..1, nonnegative tipSpread and positive tipShape".into());
+        }
+        if !(0.0..=1.).contains(&self.child_length_factor) || !(0.0..=1.).contains(&self.child_length_threshold) {
+            return Err("childLengthFactor and childLengthThreshold must be in 0..1".into());
+        }
+        if self.strand_shape.abs() > 1. || self.clump_shape.abs() > 1. {
+            return Err("strandShape and clumpShape must be in -1..1".into());
+        }
+        if self.clump_noise_scale < 0. {
+            return Err("clumpNoiseScale must be nonnegative".into());
+        }
+        if self.tip_width < 0. || self.strand_roughness < 0. || self.roughness_scale < 1e-6 {
+            return Err("tipWidth and strandRoughness must be nonnegative, roughnessScale must be at least 0.000001".into());
         }
         if self.child_count > MAX_CHILDREN {
             return Err(format!("`childCount` must be at most {MAX_CHILDREN}"));

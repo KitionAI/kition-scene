@@ -1,0 +1,22 @@
+format: 1
+id: scene.render.landscape/sky-clouds-course
+feature: scene.render.landscape
+intent: >-
+  Edges mix with the landscape's sky. Clouds modelled in the scene keep their colour at any distance, cast no shadow
+  and clear the painted sky. A river with texture coordinates in metres flows along them. More than half a million
+  triangles are still reflected, and what stands still keeps its place in the search tree while something else moves.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/landscape.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: landscape }
+  - cargo-test: { package: kition-scene-raster, filter: a_moving_object_leaves_the_hierarchy_of_the_still_ones_in_place }
+  - cargo-test: { package: kition-scene-raster, filter: a_run_of_texels_draws_the_same_depths_as_the_texels_one_by_one }
+  - cargo-test: { package: kition-scene-kit, test: landscape }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-22"

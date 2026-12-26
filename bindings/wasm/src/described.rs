@@ -134,6 +134,9 @@ fn describe(id: &str) -> &'static str {
         "object.lineArt" => {
             "Sets how `objects` (names or ids; the selection without it) take part in Freestyle lines: `include`, `occlusionOnly` or `exclude`."
         }
+        "object.shadow" => {
+            "Sets whether `objects` (names or ids; the selection without it) keep light from what is behind them (`castsShadow`). Without, they are still drawn, lit and in the shadow of others: far hills, clouds, a wall out of the picture."
+        }
         "object.hide" => "Hides `objects` (names or ids; the selection without it) in the viewport and renders.",
         "object.reveal" => "Shows `objects` (names or ids; the selection without it) again, or every hidden object without it.",
         "object.shadeSmooth" => "Shades the meshes of `objects` (names or ids; the selection without it) smooth.",
@@ -184,7 +187,9 @@ fn describe(id: &str) -> &'static str {
         "mesh.scale" => {
             "Scales the selected elements by `factor` about `pivot`, in edit mode on the edited mesh's selected elements (`mode.set {mode: \"edit\"}` and `mesh.select` first)."
         }
-        "mesh.setGeometry" => "Replaces the mesh of `object` with `positions` and `faces` (vertex index lists), optionally smooth-shaded.",
+        "mesh.setGeometry" => {
+            "Replaces the mesh of `object` with `positions` and `faces` (vertex index lists), optionally with `faceUvs` (one [u, v] for each corner of each face) and smooth-shaded."
+        }
         "modifier.add" => "Adds a modifier (subdivision, mirror, array, bevel, solidify, boolean, displace, …) with its settings to `object`.",
         "modifier.set" => "Changes the settings of modifier `index` or `name` on `object`.",
         "modifier.remove" => "Removes modifier `index` or `name` from `object`.",
@@ -331,8 +336,11 @@ fn describe(id: &str) -> &'static str {
         "mesh.edgeSlide" => {
             "Slides the selected edges along their neighbours by `factor` (-1 to 1), in edit mode on the edited mesh's selected elements (`mode.set {mode: \"edit\"}` and `mesh.select` first)."
         }
+        "animation.inspectMotion" => {
+            "Samples a stable mesh at whole or fractional frames. Reports self-intersections added since start, contact intervals and drift, minimum height above the floor and conservative obstacle clearance in metres."
+        }
         "animation.insertKey" => {
-            "Inserts keyframes for `properties` (location, rotation, scale, …) or a keying set of `objects` (names or ids; the selection without it) at `frame`."
+            "Inserts keyframes for `properties` (location, rotation, scale, …) or a keying set of `objects` (names or ids; the selection without it) at `frame`. With `range`, bake a matched motion blend or hold one target at a world contact."
         }
         "animation.deleteKey" => "Deletes the keyframes for `properties` of `objects` (names or ids; the selection without it) at `frame`.",
         "animation.clear" => "Clears every keyframe (or those of `properties`) of `objects` (names or ids; the selection without it).",
@@ -346,12 +354,18 @@ fn describe(id: &str) -> &'static str {
         "frame.end" => "Goes to the last frame of the range and answers it.",
         "animation.nextKey" => "Goes to the next keyframe of the selected objects and answers its frame.",
         "animation.previousKey" => "Goes to the previous keyframe of the selected objects and answers its frame.",
-        "frame.range" => "Sets the animation's start and end frames and frames per second.",
+        "frame.range" => {
+            "Sets the animation's start and end frames and frames per second. With objects and scale, retime active channels around start."
+        }
         "render.animation" => {
             "Renders frames `start` through `end` as a ZIP of PNGs (every `step`) or, with format mp4, a movie at the scene rate with optional timed sound cues. Leaves the scene unchanged."
         }
-        "driver.add" => "Adds a driver to a property (of an object, bone or shape key) computed from `expression` and its variables.",
-        "driver.set" => "Changes a driver's expression or variables.",
+        "driver.add" => {
+            "Adds a driver to a property (of an object, bone or shape key) computed from `expression` and its variables. Add flightArc(frame, start, end, height) for a jump, smoothPulse(frame, start, peak, end) for a smooth rise and fall or springPulse(frame, start, peak, period, damping) for a damped return."
+        }
+        "driver.set" => {
+            "Changes a driver's expression or variables. With additive, layer a response and retain the existing variables. Edit individual flightArc, smoothPulse or springPulse calls in the expression to retime a motion."
+        }
         "driver.remove" => "Removes the driver from a property.",
         "keyingSet.new" => "Adds a keying set named `name` to the scene.",
         "keyingSet.remove" => "Removes keying set `name`.",
@@ -383,8 +397,12 @@ fn describe(id: &str) -> &'static str {
         "nla.setAction" => "Sets how `object`'s active action blends over the NLA (blend mode, extrapolation, influence).",
         "nla.tweak" => "Starts tweaking the action of NLA strip `strip` so keyframe edits go into it.",
         "nla.tweakExit" => "Stops tweaking the NLA strip's action.",
-        "graph.addModifier" => "Adds an F-curve modifier (cycles, noise, generator, …) to an animated property's curve.",
-        "graph.setModifier" => "Changes an F-curve modifier's settings.",
+        "graph.addModifier" => {
+            "Adds an F-curve modifier (cycles, noise, generator, …) to an animated property's curve. On a rotation curve its values (strength, amplitude, offset, limits) are in radians."
+        }
+        "graph.setModifier" => {
+            "Changes an F-curve modifier's settings. On a rotation curve its values (strength, amplitude, offset, limits) are in radians."
+        }
         "graph.removeModifier" => "Removes an F-curve modifier from a curve.",
         "object.addArmature" => "Adds an armature with one bone at `location` and answers its name and object id.",
         "mode.armature" => "Toggles the armature `object` (the active one without it) between object mode and bone edit mode.",
@@ -405,10 +423,14 @@ fn describe(id: &str) -> &'static str {
         "vertexGroup.assign" => "Assigns vertices (by index, else the selected ones) to vertex group `name` with `weight`.",
         "vertexGroup.unassign" => "Removes vertices (by index, else the selected ones) from vertex group `name`.",
         "vertexGroup.select" => "Selects the vertices of vertex group `name` in edit mode.",
-        "shapeKey.add" => "Adds a shape key named `name` to `object`, from the basis or `from`, optionally with vertex `offsets`.",
+        "shapeKey.add" => {
+            "Adds a shape key to `object` from its basis, `from`, vertex `offsets` or a spatial `expression`. Use `protect` to reduce new crossings at capture. With `space` set to pose, captures a target mesh or per-vertex displacements after the consecutive armatures."
+        }
         "shapeKey.remove" => "Removes shape key `name` from `object`.",
         "shapeKey.set" => "Sets shape key `name`'s value (0 to 1) or renames it.",
-        "shapeKey.offset" => "Moves vertices of shape key `name` by `offset`.",
+        "shapeKey.offset" => {
+            "Edits shape key `name` at full weight. Apply `smoothing` for `iterations` passes, then `scale` and `rotation` about `origin` or the selection centre, then `offset`. Use `space` pose to work after skinning. A `radius` spreads the edit along edges unless `connected` is false."
+        }
         "shapeKey.insertKey" => "Inserts a keyframe for shape key `name`'s value at `frame`.",
         "graph.moveKey" => "Moves a keyframe of an animated property from `frame` to `toFrame`.",
         "graph.deleteKey" => "Deletes the keyframe at `frame` of an animated property.",
@@ -606,11 +628,16 @@ fn describe(id: &str) -> &'static str {
             "Bakes `frames` more frames of the simulation and answers the cache state; divergent cloth/soft-body motion fails and stops automatic baking."
         }
         "physics.free" => "Frees the baked physics cache and answers its state.",
-        "node.newGroup" => "Creates a node group (geometry, shader, compositor) for a modifier, material, world or as a library group.",
+        "physics.bakeToKeys" => {
+            "Bakes the simulation and keys what it does to `objects` (names or ids; every object it moves without it): the motion of active rigid bodies on their location and rotation, the shapes of cloth and soft bodies as shape keys. The bodies become passive ones moved by those keys, and the cloth and soft bodies plain meshes; the keys are saved and exported."
+        }
+        "node.newGroup" => {
+            "Creates a node group: geometry, for a modifier of `object`, or shader, for a `material` or the `world`, its first node with `values`."
+        }
         "node.removeGroup" => "Deletes node group `group`.",
         "node.renameGroup" => "Renames node group `group`.",
         "node.addNode" => "Adds a node of `kind` (see `node.describe`) to `group` at `location` with input `values`.",
-        "node.removeNodes" => "Removes nodes by index from `group`.",
+        "node.removeNodes" => "Removes the nodes `nodes` (ids) from `group`, with their links.",
         "node.moveNodes" => "Moves nodes of `group` to `location` or by `offset` in the node editor.",
         "node.setValue" => "Sets input or property `id` of node `node` in `group` to `value`.",
         "node.link" => "Links output socket `fromSocket` of node `from` to input socket `toSocket` of node `to` in `group`.",
@@ -775,6 +802,9 @@ fn output(id: &str) -> Option<Value> {
         }
         "render.trace.image" => {
             r#"{"type":"object","additionalProperties":true,"properties":{"base64":{"type":"string"},"mime":{"type":"string"},"extension":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"}},"description":"the path-traced picture so far"}"#
+        }
+        "animation.inspectMotion" => {
+            r#"{"type":"object","additionalProperties":true,"properties":{"object":{"type":"integer"},"samples":{"type":"integer"},"triangles":{"type":"integer"},"baseline":{"type":"integer"},"added":{"type":"integer"},"first":{"type":"json"},"pairs":{"type":"array","items":{"type":"object","additionalProperties":true}},"minimum":{"type":"number"},"groups":{"type":"array","items":{"type":"object","additionalProperties":true}},"clearance":{"type":"array","items":{"type":"object","additionalProperties":true}}}}"#
         }
         "animation.nextKey" => r#"{"type":"object","additionalProperties":true,"properties":{"frame":{"type":"integer"}}}"#,
         "animation.previousKey" => r#"{"type":"object","additionalProperties":true,"properties":{"frame":{"type":"integer"}}}"#,

@@ -343,7 +343,16 @@ impl TriangleMesh {
         ]
     }
 
-    /// The triangles that may touch the box from `low` to `high` (each once, in order).
+    /// Whether the box of triangle `index` meets the box from `low` to `high`.
+    fn meets(&self, index: u32, low: Vec3, high: Vec3) -> bool {
+        self.triangles.get(index as usize).is_some_and(|[a, b, c]| {
+            let (least, most) = (a.min(*b).min(*c), a.max(*b).max(*c));
+            least.cmple(high).all() && most.cmpge(low).all()
+        })
+    }
+
+    /// The triangles whose own boxes meet the box from `low` to `high` (each once, in order). A cell
+    /// of the grid is much larger than a small body, so what it lists is only where to look.
     pub fn near(&self, low: Vec3, high: Vec3) -> Vec<u32> {
         let (from, to) = (self.cell_of(low), self.cell_of(high));
         let mut out = Vec::new();
@@ -352,7 +361,7 @@ impl TriangleMesh {
                 for z in from[2]..=to[2] {
                     let slot = (z * self.dims[1] + y) * self.dims[0] + x;
                     if let Some(list) = self.cells.get(slot) {
-                        out.extend_from_slice(list);
+                        out.extend(list.iter().copied().filter(|index| self.meets(*index, low, high)));
                     }
                 }
             }
@@ -388,5 +397,44 @@ mod tests {
         assert_eq!(poly.vertices.len(), 8);
         assert_eq!(poly.faces.len(), 6);
         assert!(hull(&[Vec3::ZERO, Vec3::X, Vec3::Y]).is_none(), "flat points span no volume");
+    }
+
+    /// A hillside 88 by 58 metres in squares of about 0.6 m: 28,032 triangles.
+    fn hillside() -> TriangleMesh {
+        const COLUMNS: usize = 146;
+        const ROWS: usize = 96;
+        let corner = |column: usize, row: usize| {
+            let (x, y) = (88.0 * column as f32 / COLUMNS as f32, 58.0 * row as f32 / ROWS as f32);
+            Vec3::new(x, y, 0.45 * y + 0.12 * (x * 0.9).sin())
+        };
+        let mut triangles = Vec::new();
+        for row in 0..ROWS {
+            for column in 0..COLUMNS {
+                let [a, b, c, d] = [corner(column, row), corner(column + 1, row), corner(column + 1, row + 1), corner(column, row + 1)];
+                triangles.extend([[a, b, c], [a, c, d]]);
+            }
+        }
+        TriangleMesh::new(triangles)
+    }
+
+    #[test]
+    fn a_small_box_on_a_fine_mesh_meets_the_few_triangles_under_it() {
+        let hill = hillside();
+        assert_eq!(hill.triangles.len(), 28_032);
+        let half = Vec3::new(0.99, 0.28, 0.33) / 2.0;
+        let (mut found, mut blocks) = (0, 0);
+        for slot in 0..100 {
+            let (x, y) = (4.0 + 8.7 * (slot % 10) as f32, 3.0 + 5.6 * (slot / 10) as f32);
+            let centre = Vec3::new(x, y, 0.45 * y + 0.12 * (x * 0.9).sin() + half.z);
+            let (low, high) = (centre - half, centre + half);
+            let near = hill.near(low, high);
+            // Every triangle whose box meets the block's, and no other, in the mesh's order.
+            let expected: Vec<u32> = (0..28_032).filter(|index| hill.meets(*index, low, high)).collect();
+            assert_eq!(near, expected, "block {slot}");
+            assert!(!near.is_empty(), "block {slot} lies on the hill");
+            found += near.len();
+            blocks += 1;
+        }
+        assert!(found <= blocks * 12, "{found} triangles for {blocks} blocks");
     }
 }

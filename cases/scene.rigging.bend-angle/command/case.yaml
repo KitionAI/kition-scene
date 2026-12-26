@@ -1,0 +1,16 @@
+format: 1
+id: scene.rigging.bend-angle/command
+feature: scene.rigging.bend-angle
+intent: >-
+  Drive a shape key with smooth onset and reversed limits. Refuse a root, round-trip the inspected variable, reopen the file and undo a driver edit.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/rig.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: rig, filter: bend_angle_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

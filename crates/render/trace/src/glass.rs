@@ -257,7 +257,14 @@ mod tests {
     #[test]
     fn sampling_density_matches_eval_on_both_sides() {
         let layered = Layered {
-            surface: Surface { base: Vec3::splat(0.5), metallic: 0.0, roughness: 0.4, aspect: 1.0 },
+            surface: Surface {
+                sheen: Default::default(),
+                reflectance: Vec3::splat(0.04),
+                base: Vec3::splat(0.5),
+                metallic: 0.0,
+                roughness: 0.4,
+                aspect: 1.0,
+            },
             glass: Dielectric { eta: 1.45, roughness: 0.3, tint: Vec3::splat(0.9) },
             share: 0.7,
         };

@@ -1,0 +1,16 @@
+format: 1
+id: scene.rigging.axis-distance/solved
+feature: scene.rigging.axis-distance
+intent: >-
+  Read a signed local displacement between solved points. Preserve sign across parent transforms and bone rotation. Refuse missing points, invalid axes and singular reference frames.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/axis_distance.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: axis_distance, filter: axis_distance_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-18"

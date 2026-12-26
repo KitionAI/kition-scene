@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.node-materials/time
+feature: scene.render.node-materials
+intent: >-
+  A Scene Time node in a material's shader group gives the seconds and the frame the scene stands at. Frames drawn one
+  after the other, forwards or back, each show their own time. The path tracer shows it too.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/node_materials.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: node_materials, filter: "time_" }
+  - cargo-test: { package: kition-scene-trace, test: materials, filter: "time_" }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-22"

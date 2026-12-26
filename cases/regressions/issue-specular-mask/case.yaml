@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-specular-mask
+feature: scene.render.finite-lights
+intent: >-
+  A linear specular map separates reflective regions of a single surface without changing its diffuse colour.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/textures.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: textures, filter: specular_mask }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-17"

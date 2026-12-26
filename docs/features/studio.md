@@ -76,13 +76,14 @@ misses the visible metal altogether. Receivers with textures or alpha masks
 keep per-sample rays. The spatial filter is omitted above 2,097,152 covered
 pixels on one receiver or 16,777,216 output pixels. Blended and transmitting
 surfaces and secondary normal maps are omitted. A ray can cross up to eight intersections when testing cutouts.
-Above 524,288 evaluated triangles the camera falls back to world reflections
-to bound the memory used by the acceleration structure. The material viewport
+Above 8,388,608 evaluated triangles, or 524,288 in the browser, the camera falls
+back to world reflections to bound the memory used by the acceleration structure. The material viewport
 and traced renders keep their own shading paths.
 
-The camera retains one hierarchy of scene triangles in the mesh
-cache. It reuses it only when the ordered set of prepared meshes and their
-world transforms match. Materials, coverage and lighting are read afresh.
+The camera keeps the hierarchy of scene triangles in the mesh cache, in two
+parts: the meshes that stood still since the picture before, and the rest. A
+movie sorts only what moves again. A mesh stays in the first part only while its
+prepared mesh and its world transform match. Materials, coverage and lighting are read afresh.
 The reflection filter retains no image data from earlier frames.
 
 ## Diffuse light at contacts

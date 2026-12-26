@@ -1,15 +1,15 @@
 /** A driver variable as inspect shows it. */
 export type DriverVariable = {
   name: string
-  kind: 'singleProperty' | 'transform' | 'distance' | 'rotationDifference'
-  /** singleProperty: the object's id (the material's for a material's property); transform: the object (and bone) read. */
+  kind: 'singleProperty' | 'transform' | 'distance' | 'axisDistance' | 'rotationDifference' | 'bendAngle'
+  /** singleProperty: the object's id (the material's for a material's property); transform: the object (and bone) read. bendAngle: the rig and its child bone. */
   target?: number | VariableTarget
   property?: string
   index?: number
   /** singleProperty: the bone or shape key whose property it reads. */
   path?: string
   channel?: 'location' | 'rotation' | 'scale'
-  /** transform: 0 (x), 1 (y), 2 (z); 3 for scale is the average of the three. */
+  /** transform and axisDistance: 0 (x), 1 (y), 2 (z). For scale 3 is the average. */
   axis?: number
   space?: 'world' | 'transform' | 'local'
   a?: VariableTarget
@@ -40,6 +40,7 @@ export type KeyingSetInfo = { name: string; paths: { target: number; name: strin
 
 /** Drivers, actions, and keying sets from the engine's `inspect()`. */
 export type AnimationData = {
+  channels: { object?: number; property: string; path?: string }[]
   drivers: DriverInfo[]
   actions: ActionInfo[]
   keyingSets: { sets: KeyingSetInfo[]; active: string | null; builtins: string[] }
@@ -50,6 +51,7 @@ type Raw = Record<string, any>
 export function animationDataOf(raw: Raw | undefined): AnimationData {
   const sets = (raw?.keyingSets ?? {}) as Raw
   return {
+    channels: Array.isArray(raw?.channels) ? raw.channels : [],
     drivers: Array.isArray(raw?.drivers) ? (raw.drivers as DriverInfo[]) : [],
     actions: Array.isArray(raw?.actions) ? (raw.actions as ActionInfo[]) : [],
     keyingSets: {

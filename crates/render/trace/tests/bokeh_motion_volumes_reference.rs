@@ -33,7 +33,7 @@ fn material(scene: &mut Scene, name: &str, colour: [f32; 3], roughness: f32) -> 
 fn mesh(scene: &mut Scene, name: &str, primitive: Primitive, location: Vec3, material: Id, smooth: bool) -> Id {
     let mut built = primitive.build().unwrap();
     built.smooth = smooth;
-    let id = scene.add_object(name, ObjectData::Mesh(built));
+    let id = scene.add_object(name, ObjectData::mesh(built));
     let object = scene.object_mut(id).unwrap();
     object.location = location;
     object.material = Some(material);

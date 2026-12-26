@@ -2,6 +2,7 @@
 //! walked without recursion.
 
 use glam::Vec3;
+use kition_scene_model::parallel::{self, GRAIN};
 
 /// One triangle as the intersection test wants it.
 #[derive(Debug, Clone, Copy)]
@@ -86,119 +87,166 @@ fn area(min: Vec3, max: Vec3) -> f32 {
     2.0 * (size.x * size.y + size.y * size.z + size.z * size.x)
 }
 
+/// Triangles in a branch worth handing to another thread, and in a run binned by one.
+const BRANCH: usize = 32_768;
+
 /// Builds nodes over boxes with their centroids; answers the nodes and the boxes' order in the
 /// leaves.
 fn build_nodes(bounds: &[(Vec3, Vec3)], centroids: &[Vec3]) -> (Vec<Node>, Vec<u32>) {
-    let count = bounds.len();
-    let mut order: Vec<u32> = (0..u32::try_from(count).unwrap_or(u32::MAX)).collect();
-    let mut nodes = vec![Node { min: Vec3::ZERO, max: Vec3::ZERO, first: 0, count: 0 }];
-    // (node, start, end) still to split.
-    let mut work = vec![(0usize, 0usize, count)];
-    while let Some((node, start, end)) = work.pop() {
-        let range = order.get(start..end).unwrap_or(&[]);
-        let (mut min, mut max) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
-        let (mut cmin, mut cmax) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
-        for index in range {
-            if let (Some((lo, hi)), Some(centre)) = (bounds.get(*index as usize), centroids.get(*index as usize)) {
-                min = min.min(*lo);
-                max = max.max(*hi);
-                cmin = cmin.min(*centre);
-                cmax = cmax.max(*centre);
+    let mut order: Vec<u32> = (0..u32::try_from(bounds.len()).unwrap_or(u32::MAX)).collect();
+    let nodes = Boxes { bounds, centroids }.branch(&mut order, 0);
+    (nodes, order)
+}
+
+/// The boxes a hierarchy is built over.
+#[derive(Clone, Copy)]
+struct Boxes<'a> {
+    bounds: &'a [(Vec3, Vec3)],
+    centroids: &'a [Vec3],
+}
+
+/// A box that holds nothing.
+const NOTHING: (Vec3, Vec3) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+
+fn around(a: (Vec3, Vec3), b: (Vec3, Vec3)) -> (Vec3, Vec3) {
+    (a.0.min(b.0), a.1.max(b.1))
+}
+
+/// The box and the number of the triangles in each bin along each axis.
+type Bins = [[((Vec3, Vec3), usize); BINS]; 3];
+
+impl Boxes<'_> {
+    /// The nodes over the boxes named in `order`, which is sorted by leaf: the root first, then
+    /// children in pairs. Leaves count from `start`. A big branch is built in two halves side by
+    /// side, which gives the same tree.
+    fn branch(self, order: &mut [u32], start: usize) -> Vec<Node> {
+        let nothing = Node { min: Vec3::ZERO, max: Vec3::ZERO, first: 0, count: 0 };
+        if order.len() > BRANCH && parallel::threads() > 1 {
+            let (mut root, middle) = self.split(order, start);
+            let Some(middle) = middle else { return vec![root] };
+            let (left, right) = order.split_at_mut(middle);
+            let (left, right) = parallel::join(|| self.branch(left, start), || self.branch(right, start + middle));
+            root.first = 1;
+            let mut nodes = Vec::with_capacity(1 + left.len() + right.len());
+            nodes.push(root);
+            // The two children, then what is under each.
+            let shift = |node: &Node, by: usize| Node { first: if node.count > 0 { node.first } else { node.first + by as u32 }, ..*node };
+            let (under_left, under_right) = (2, 1 + left.len());
+            nodes.extend(left.first().map(|node| shift(node, under_left)));
+            nodes.extend(right.first().map(|node| shift(node, under_right)));
+            nodes.extend(left.iter().skip(1).map(|node| shift(node, under_left)));
+            nodes.extend(right.iter().skip(1).map(|node| shift(node, under_right)));
+            return nodes;
+        }
+        let mut nodes = vec![nothing];
+        // (node, start, end) still to split.
+        let mut work = vec![(0usize, 0usize, order.len())];
+        while let Some((node, from, to)) = work.pop() {
+            let (mut made, middle) = self.split(order.get_mut(from..to).unwrap_or(&mut []), start + from);
+            if let Some(middle) = middle {
+                let left = nodes.len();
+                made.first = u32::try_from(left).unwrap_or(0);
+                nodes.push(nothing);
+                nodes.push(nothing);
+                work.push((left, from, from + middle));
+                work.push((left + 1, from + middle, to));
+            }
+            if let Some(slot) = nodes.get_mut(node) {
+                *slot = made;
             }
         }
-        let leaf = |nodes: &mut Vec<Node>| {
-            if let Some(slot) = nodes.get_mut(node) {
-                *slot = Node { min, max, first: u32::try_from(start).unwrap_or(0), count: u32::try_from(end - start).unwrap_or(0) };
-            }
-        };
-        if end - start <= LEAF_SIZE {
-            leaf(&mut nodes);
-            continue;
+        nodes
+    }
+
+    /// The node over the boxes in `order`, which begin at leaf slot `start`: a leaf, or a branch
+    /// with `order` parted at the place given.
+    fn split(self, order: &mut [u32], start: usize) -> (Node, Option<usize>) {
+        let count = order.len();
+        let whole = parallel::runs(order, BRANCH, |_, order| {
+            order.iter().fold((NOTHING, NOTHING), |(all, centres), index| {
+                match (self.bounds.get(*index as usize), self.centroids.get(*index as usize)) {
+                    (Some(own), Some(centre)) => (around(all, *own), around(centres, (*centre, *centre))),
+                    _ => (all, centres),
+                }
+            })
+        });
+        let ((min, max), (cmin, cmax)) = whole.into_iter().fold((NOTHING, NOTHING), |a, b| (around(a.0, b.0), around(a.1, b.1)));
+        let leaf = Node { min, max, first: u32::try_from(start).unwrap_or(0), count: u32::try_from(count).unwrap_or(0) };
+        if count <= LEAF_SIZE {
+            return (leaf, None);
         }
         // The best split over binned centroids on each axis.
         let extent = cmax - cmin;
+        let binned = parallel::runs(order, BRANCH, |_, order| {
+            let mut bins: Bins = [[(NOTHING, 0); BINS]; 3];
+            for index in order {
+                let (Some(own), Some(centre)) = (self.bounds.get(*index as usize), self.centroids.get(*index as usize)) else { continue };
+                for (axis, bins) in bins.iter_mut().enumerate().filter(|(axis, _)| extent[*axis] > 1e-9) {
+                    let slot = (((centre[axis] - cmin[axis]) / extent[axis] * BINS as f32) as usize).min(BINS - 1);
+                    if let Some((bounds, count)) = bins.get_mut(slot) {
+                        *bounds = around(*bounds, *own);
+                        *count += 1;
+                    }
+                }
+            }
+            bins
+        });
+        let bins = binned.into_iter().reduce(|mut all, run| {
+            for ((bounds, count), (own, more)) in all.iter_mut().flatten().zip(run.iter().flatten()) {
+                *bounds = around(*bounds, *own);
+                *count += more;
+            }
+            all
+        });
         let mut best: Option<(f32, usize, f32)> = None;
-        for axis in 0..3 {
+        for (axis, bins) in bins.iter().flatten().enumerate() {
             let (lo, span) = (cmin[axis], extent[axis]);
             if span <= 1e-9 {
                 continue;
             }
-            let mut bins = [(Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY), 0usize); BINS];
-            for index in range {
-                let (Some((blo, bhi)), Some(centre)) = (bounds.get(*index as usize), centroids.get(*index as usize)) else { continue };
-                let slot = (((centre[axis] - lo) / span * BINS as f32) as usize).min(BINS - 1);
-                if let Some(bin) = bins.get_mut(slot) {
-                    bin.0 = bin.0.min(*blo);
-                    bin.1 = bin.1.max(*bhi);
-                    bin.2 += 1;
-                }
-            }
             for split in 1..BINS {
-                let (mut lmin, mut lmax, mut lcount) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY), 0usize);
-                let (mut rmin, mut rmax, mut rcount) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY), 0usize);
-                for (slot, bin) in bins.iter().enumerate() {
-                    if bin.2 == 0 {
-                        continue;
-                    }
-                    if slot < split {
-                        lmin = lmin.min(bin.0);
-                        lmax = lmax.max(bin.1);
-                        lcount += bin.2;
-                    } else {
-                        rmin = rmin.min(bin.0);
-                        rmax = rmax.max(bin.1);
-                        rcount += bin.2;
-                    }
-                }
+                let side = |bins: &[((Vec3, Vec3), usize)]| {
+                    bins.iter().filter(|(_, count)| *count > 0).fold((NOTHING, 0), |(all, sum), (own, count)| (around(all, *own), sum + count))
+                };
+                let (left, right) = bins.split_at(split);
+                let ((left, lcount), (right, rcount)) = (side(left), side(right));
                 if lcount == 0 || rcount == 0 {
                     continue;
                 }
-                let cost = area(lmin, lmax) * lcount as f32 + area(rmin, rmax) * rcount as f32;
+                let cost = area(left.0, left.1) * lcount as f32 + area(right.0, right.1) * rcount as f32;
                 if best.is_none_or(|(known, _, _)| cost < known) {
                     best = Some((cost, axis, lo + span * split as f32 / BINS as f32));
                 }
             }
         }
-        let Some((cost, axis, position)) = best else {
-            leaf(&mut nodes);
-            continue;
-        };
-        if cost >= area(min, max) * (end - start) as f32 && end - start <= 16 {
-            leaf(&mut nodes);
-            continue;
+        let Some((cost, axis, position)) = best else { return (leaf, None) };
+        if cost >= area(min, max) * count as f32 && count <= 16 {
+            return (leaf, None);
         }
-        // Partition the range around the split.
-        let slice = order.get_mut(start..end).unwrap_or(&mut []);
+        // Part the boxes at the split.
         let mut middle = 0;
-        for scan in 0..slice.len() {
-            let index = slice.get(scan).copied().unwrap_or(0);
-            if centroids.get(index as usize).is_some_and(|centre| centre[axis] < position) {
-                slice.swap(scan, middle);
+        for scan in 0..count {
+            let index = order.get(scan).copied().unwrap_or(0);
+            if self.centroids.get(index as usize).is_some_and(|centre| centre[axis] < position) {
+                order.swap(scan, middle);
                 middle += 1;
             }
         }
-        if middle == 0 || middle == slice.len() {
-            middle = slice.len() / 2;
+        if middle == 0 || middle == count {
+            middle = count / 2;
         }
-        let left = nodes.len();
-        nodes.push(Node { min: Vec3::ZERO, max: Vec3::ZERO, first: 0, count: 0 });
-        nodes.push(Node { min: Vec3::ZERO, max: Vec3::ZERO, first: 0, count: 0 });
-        if let Some(slot) = nodes.get_mut(node) {
-            *slot = Node { min, max, first: u32::try_from(left).unwrap_or(0), count: 0 };
-        }
-        work.push((left, start, start + middle));
-        work.push((left + 1, start + middle, end));
+        (Node { min, max, first: 0, count: 0 }, Some(middle))
     }
-    (nodes, order)
 }
 
 impl Bvh {
     /// Builds the hierarchy over `triangles` (hit indices refer to this order).
     pub fn build(triangles: Vec<Triangle>) -> Self {
-        let bounds: Vec<(Vec3, Vec3)> = triangles.iter().map(Triangle::bounds).collect();
-        let centroids: Vec<Vec3> = triangles.iter().map(Triangle::centroid).collect();
+        let bounds = parallel::map(&triangles, GRAIN, Triangle::bounds);
+        let centroids = parallel::map(&triangles, GRAIN, Triangle::centroid);
         let (nodes, order) = build_nodes(&bounds, &centroids);
-        let ordered = order.iter().filter_map(|index| triangles.get(*index as usize).copied()).collect();
+        let nothing = Triangle { a: Vec3::ZERO, edge1: Vec3::ZERO, edge2: Vec3::ZERO };
+        let ordered = parallel::map(&order, GRAIN, |index| triangles.get(*index as usize).copied().unwrap_or(nothing));
         Self { nodes, triangles: ordered, order }
     }
 

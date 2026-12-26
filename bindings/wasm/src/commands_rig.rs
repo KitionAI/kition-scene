@@ -130,6 +130,11 @@ static SPECS: &[Spec] = &[
             ("parent", s::string("The parent bone; an empty string clears it")),
             ("connected", s::boolean("The head sits on the parent's tail")),
             ("deform", s::boolean("The bone deforms meshes")),
+            ("segments", s::integer("Deformation segments, 1 to 32. Connected bones bend smoothly above 1.")),
+            ("headHandle", s::string("Bone controlling the head tangent, empty for the connected parent")),
+            ("tailHandle", s::string("Bone controlling the tail tangent and twist, empty for the connected child")),
+            ("headEase", s::number("Relative curve handle length at the head, 0 to 5 (default 1)")),
+            ("tailEase", s::number("Relative curve handle length at the tail, 0 to 5 (default 1)")),
             ("headRadius", s::quantity("Envelope: the radius at the head, metres (0.1)", "m")),
             ("tailRadius", s::quantity("Envelope: the radius at the tail, metres (0.05)", "m")),
             ("envelopeDistance", s::quantity("Envelope: how far past the radii it fades out, metres (0.25)", "m")),
@@ -156,6 +161,9 @@ static SPECS: &[Spec] = &[
             ("location", s::vec3_quantity("Location in the bone's rest space, metres", "m")),
             ("rotation", s::vec3_quantity("Rotation in degrees, XYZ Euler, in the bone's rest space", "deg")),
             ("scale", s::vec3("Scale")),
+            ("shearXy", s::number("Shear along X per unit of scaled Y before rotation")),
+            ("shearXz", s::number("Shear along X per unit of scaled Z before rotation")),
+            ("shearYz", s::number("Shear along Y per unit of scaled Z before rotation")),
         ])
     }),
     spec("pose.clear", "Clear Pose", POSE, None, true, Needs::PoseSelection, || {
@@ -219,6 +227,23 @@ static SPECS: &[Spec] = &[
             ("name", s::string("The key's name (Key 1, Key 2, ...)")),
             ("from", s::object("A mesh with the same vertex count whose shape the key takes")),
             (
+                "space",
+                s::choice(
+                    "Use basis coordinates (local) or capture from a matching mesh or displacements after the consecutive armatures (pose)",
+                    &["local", "pose"],
+                ),
+            ),
+            (
+                "expression",
+                json!({"type":"object","additionalProperties":false,"description":"Offset formulas in metres over basis coordinates x, y, z. Optional weight from 0 to 1. Omitted axes are zero.","properties":{
+                    "x":s::string("Local X displacement"),"y":s::string("Local Y displacement"),"z":s::string("Local Z displacement"),"weight":s::string("Multiplier of all components")
+                }}),
+            ),
+            (
+                "protect",
+                s::boolean("Back off a field or offsets on triangles that would introduce crossings at capture, before subsequent modifiers"),
+            ),
+            (
                 "offsets",
                 json!({ "type": "array", "items": { "type": "json" }, "description": "An offset [x, y, z] per vertex, in the object's own axes" }),
             ),
@@ -239,7 +264,22 @@ static SPECS: &[Spec] = &[
         s::of(vec![
             mesh_param(),
             ("name", s::required(s::string("The key"))),
-            ("offset", s::required(s::vec3("How far the vertices move in this shape, object axes"))),
+            ("smoothing", s::number("Move towards the mean of edge neighbours before transforming. Fraction per pass from 0 to 1")),
+            ("iterations", s::integer("Smoothing passes, 1 to 32 (default 1). Requires smoothing")),
+            ("scale", s::vec3("Scale factors in object axes before rotation. Falloff fades each factor towards 1")),
+            ("offset", s::vec3("Displacement applied last. Supply at least one of smoothing, scale, rotation or offset")),
+            ("rotation", s::vec3_quantity("Turn the full shape in object axes, XYZ Euler degrees", "deg")),
+            (
+                "origin",
+                s::vec3_quantity(
+                    "Centre for scale and rotation in object axes, defaults to the selection centre at full weight before smoothing",
+                    "m",
+                ),
+            ),
+            ("space", s::choice("Displace before skinning (local) or after the consecutive armatures (pose)", &["local", "pose"])),
+            ("radius", s::quantity("Proportional editing radius in object axes. Omit to move only the selection", "m")),
+            ("falloff", crate::commands_model::falloff_schema()),
+            ("connected", s::boolean("With radius, measure along edges (default true) or in a straight line (false)")),
             ("vertices", s::indices("The vertices; the edit-mode selection when left out")),
         ])
     }),
@@ -625,6 +665,50 @@ fn mesh_mut(scene: &mut Scene, id: Id) -> Result<&mut kition_scene_model::Mesh, 
     scene.object_mut(id).map_err(|error| error.to_string())?.mesh_mut().ok_or_else(|| bad("that object is not a mesh"))
 }
 
+/// Measure the radius before changing any points. The selection and its
+/// followers form one shape edit, including when a rig must be inverted.
+fn offset_shape(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
+    use kition_scene_model::proportional::Proportional;
+    let id = mesh_target(doc, params)?;
+    let name = params::string(params, "name")?.ok_or_else(|| bad("`name` is required"))?;
+    let offset = params::vec3(params, "offset")?;
+    let rotation = params::vec3(params, "rotation")?;
+    let scale = params::vec3(params, "scale")?;
+    let iterations = params::integer(params, "iterations")?;
+    let smoothing = match params::number(params, "smoothing")? {
+        Some(factor) => Some(vertex_data::ShapeSmoothing { factor, iterations: iterations.unwrap_or(1) }),
+        None if iterations.is_some() => return Err(bad("`iterations` needs `smoothing`")),
+        None => None,
+    };
+    if offset.is_none() && rotation.is_none() && scale.is_none() && smoothing.is_none() {
+        return Err(bad("supply `offset`, `rotation`, `scale` or `smoothing`"));
+    }
+    let posed = match params::string(params, "space")?.unwrap_or("local") {
+        "local" => false,
+        "pose" => true,
+        _ => return Err(bad("`space` must be local or pose")),
+    };
+    let proportional = match params::number(params, "radius")? {
+        Some(_) => Some(crate::commands_model::proportional_settings(params, Proportional { connected: true, ..Default::default() })?),
+        None if ["falloff", "connected"].iter().any(|field| params.get(*field).is_some_and(|v| !v.is_null())) => {
+            return Err(bad("`falloff` and `connected` need a radius"));
+        }
+        None => None,
+    };
+    let edit = vertex_data::ShapeEdit {
+        offset: offset.unwrap_or(Vec3::ZERO),
+        smoothing,
+        scale,
+        rotation,
+        origin: params::vec3(params, "origin")?,
+        proportional,
+        posed,
+    };
+    let selected = chosen_vertices(doc, id, params)?.into_iter().collect();
+    let count = edit.apply(&mut doc.scene, id, name, &selected).map_err(|error| error.to_string())?;
+    Ok(json!({ "object": id, "vertices": count }))
+}
+
 fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, String> {
     match command {
         "object.addArmature" => {
@@ -706,6 +790,15 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             let parent = params::string(params, "parent")?.map(str::to_string);
             let connected = params::boolean(params, "connected")?;
             let deform = params::boolean(params, "deform")?;
+            let segments = params::integer(params, "segments")?;
+            if segments.is_some_and(|n| !(1..=armature::MAX_SEGMENTS).contains(&n)) {
+                return Err(bad(format!("segments must be from 1 to {}", armature::MAX_SEGMENTS)));
+            }
+            let head_ease = params::number(params, "headEase")?;
+            let tail_ease = params::number(params, "tailEase")?;
+            if [head_ease, tail_ease].into_iter().flatten().any(|v| !(0.0..=armature::MAX_EASE).contains(&v)) {
+                return Err(bad(format!("headEase and tailEase must be from 0 to {}", armature::MAX_EASE)));
+            }
             let envelope = [
                 params::number(params, "headRadius")?,
                 params::number(params, "tailRadius")?,
@@ -740,6 +833,18 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             {
                 return Err(bad(format!("no bone named {parent}")));
             }
+            let handle = |key| -> Result<Option<Option<String>>, String> {
+                let Some(name) = params::string(params, key)? else { return Ok(None) };
+                if name.is_empty() {
+                    return Ok(Some(None));
+                }
+                if name == bone_name || armature.bone(name).is_none() {
+                    return Err(bad(format!("{key} must name a different bone in this armature")));
+                }
+                Ok(Some(Some(name.into())))
+            };
+            let head_handle = handle("headHandle")?;
+            let tail_handle = handle("tailHandle")?;
             let mut renamed = bone_name.clone();
             if let Some(name) = new_name
                 && name != bone_name
@@ -772,6 +877,15 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             if let Some(deform) = deform {
                 bone.deform = deform;
             }
+            bone.segments = segments.unwrap_or(bone.segments);
+            if let Some(name) = head_handle {
+                bone.head_handle = name;
+            }
+            if let Some(name) = tail_handle {
+                bone.tail_handle = name;
+            }
+            bone.head_ease = head_ease.unwrap_or(bone.head_ease);
+            bone.tail_ease = tail_ease.unwrap_or(bone.tail_ease);
             let [head_radius, tail_radius, distance, weight] = envelope;
             bone.head_radius = head_radius.unwrap_or(bone.head_radius);
             bone.tail_radius = tail_radius.unwrap_or(bone.tail_radius);
@@ -812,9 +926,15 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             let location = params::vec3(params, "location")?;
             let rotation = params::vec3(params, "rotation")?;
             let scale = params::vec3(params, "scale")?;
+            let shear_xy = params::number(params, "shearXy")?;
+            let shear_xz = params::number(params, "shearXz")?;
+            let shear_yz = params::number(params, "shearYz")?;
             let armature = armature_mut(&mut doc.scene, rig).ok_or("not-found: the armature")?;
             for name in &bones {
                 let bone = armature.bone_mut(name).ok_or("not-found: the bone")?;
+                bone.pose.shear_xy = shear_xy.unwrap_or(bone.pose.shear_xy);
+                bone.pose.shear_xz = shear_xz.unwrap_or(bone.pose.shear_xz);
+                bone.pose.shear_yz = shear_yz.unwrap_or(bone.pose.shear_yz);
                 if let Some(location) = location {
                     bone.pose.location = location;
                 }
@@ -954,14 +1074,18 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
         }
         "shapeKey.add" => {
             let id = mesh_target(doc, params)?;
-            let from = match params.get("from").filter(|value| !value.is_null()) {
-                Some(value) => {
+            let space = params::string(params, "space")?.unwrap_or("local");
+            if !matches!(space, "local" | "pose") {
+                return Err(bad("`space` must be local or pose"));
+            }
+            let from = params
+                .get("from")
+                .filter(|value| !value.is_null())
+                .map(|value| {
                     let other = params::resolve(&doc.scene, value)?;
-                    let shape = doc.scene.object(other).ok().and_then(|object| object.mesh()).ok_or_else(|| bad("`from` is not a mesh"))?;
-                    Some(shape.positions.clone())
-                }
-                None => None,
-            };
+                    doc.scene.object(other).ok().and_then(|o| o.mesh()).ok_or_else(|| bad("`from` is not a mesh"))
+                })
+                .transpose()?;
             let offsets = match params.get("offsets").filter(|value| !value.is_null()) {
                 Some(Value::Array(items)) => Some(
                     items
@@ -974,14 +1098,54 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
                 None => None,
             };
             let base = params::string(params, "name")?.map(str::to_string);
-            let mesh = mesh_mut(&mut doc.scene, id)?;
+            let object = doc.scene.object(id).map_err(|error| error.to_string())?;
+            let mesh = object.mesh().ok_or_else(|| bad("shape keys need a mesh"))?;
             let count = mesh.positions.len();
+            let mut offsets = offsets;
+            if let Some(field) = params.get("expression").filter(|v| !v.is_null()) {
+                let members = field.as_object().ok_or_else(|| bad("expression needs x, y or z and optional weight"))?;
+                if from.is_some()
+                    || offsets.is_some()
+                    || !["x", "y", "z"].iter().any(|k| members.contains_key(*k))
+                    || members.keys().any(|k| !matches!(k.as_str(), "x" | "y" | "z" | "weight"))
+                    || !members.values().all(Value::is_string)
+                {
+                    return Err(bad("use only expression with displacement strings x, y or z and optional weight"));
+                }
+                let axis = |key| params::string(field, key).map(|v| v.unwrap_or("0"));
+                offsets = Some(
+                    kition_scene_model::motion::offsets(
+                        &mesh.positions,
+                        [axis("x")?, axis("y")?, axis("z")?],
+                        params::string(field, "weight")?.unwrap_or("1"),
+                    )
+                    .map_err(bad)?,
+                );
+            }
+            if params::boolean(params, "protect")?.unwrap_or(false) {
+                let delta = offsets.as_mut().filter(|_| from.is_none()).ok_or_else(|| bad("protect needs offsets or expression alone"))?;
+                let posed;
+                let points = if space == "pose" {
+                    posed = armature::pose_shape_positions(object, &doc.scene).map_err(|e| e.to_string())?;
+                    &posed
+                } else {
+                    &mesh.positions
+                };
+                kition_scene_model::motion::surface::protect(mesh, points, delta).map_err(bad)?;
+            }
             let offsets = match (from, offsets) {
+                (Some(shape), None) if space == "pose" => {
+                    armature::pose_shape_offsets(object, &doc.scene, shape).map_err(|error| error.to_string())?
+                }
+                (None, Some(offsets)) if space == "pose" => {
+                    armature::pose_shape_deltas(object, &doc.scene, offsets).map_err(|error| error.to_string())?
+                }
+                _ if space == "pose" => return Err(bad("pose capture needs exactly one of `from` and `offsets`")),
                 (Some(shape), _) => {
-                    if shape.len() != count {
+                    if shape.positions.len() != count {
                         return Err(bad("`from` must have as many vertices as the mesh"));
                     }
-                    shape.iter().zip(&mesh.positions).map(|(target, basis)| *target - *basis).collect()
+                    shape.positions.iter().zip(&mesh.positions).map(|(target, basis)| *target - *basis).collect()
                 }
                 (None, Some(offsets)) => {
                     if offsets.len() != count {
@@ -991,6 +1155,7 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
                 }
                 (None, None) => vec![Vec3::ZERO; count],
             };
+            let mesh = mesh_mut(&mut doc.scene, id)?;
             let base = base.unwrap_or_else(|| format!("Key {}", mesh.shape_keys.len() + 1));
             let name = kition_scene_model::scene::unique_name(&base, |candidate| mesh.shape_keys.iter().any(|key| key.name == candidate));
             mesh.shape_keys.push(ShapeKey { name: name.clone(), offsets, value: 0.0 });
@@ -1035,20 +1200,7 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             }
             Ok(json!({ "object": id, "shapeKey": rename.unwrap_or(name) }))
         }
-        "shapeKey.offset" => {
-            let id = mesh_target(doc, params)?;
-            let name = params::string(params, "name")?.ok_or_else(|| bad("`name` is required"))?.to_string();
-            let offset = params::vec3(params, "offset")?.ok_or_else(|| bad("`offset` is required"))?;
-            let vertices = chosen_vertices(doc, id, params)?;
-            let mesh = mesh_mut(&mut doc.scene, id)?;
-            let key = mesh.shape_keys.iter_mut().find(|key| key.name == name).ok_or_else(|| format!("not-found: no shape key named {name}"))?;
-            for vertex in &vertices {
-                if let Some(slot) = key.offsets.get_mut(*vertex as usize) {
-                    *slot += offset;
-                }
-            }
-            Ok(json!({ "object": id, "vertices": vertices.len() }))
-        }
+        "shapeKey.offset" => offset_shape(doc, params),
         "shapeKey.insertKey" => {
             let id = mesh_target(doc, params)?;
             let name = params::string(params, "name")?.ok_or_else(|| bad("`name` is required"))?.to_string();
@@ -1197,13 +1349,14 @@ fn duplicate_bones(doc: &mut SceneDocument) -> Result<Value, String> {
         armature.bones.push(Bone { name: new_name.clone(), ..bone });
         renames.push((name.clone(), new_name));
     }
-    // Copies keep their parents among the copies.
+    // Keep the copied hierarchy and its curve controls together.
     for bone in &mut armature.bones {
-        if renames.iter().any(|(_, new)| *new == bone.name)
-            && let Some(parent) = bone.parent.clone()
-            && let Some((_, new_parent)) = renames.iter().find(|(old, _)| *old == parent)
-        {
-            bone.parent = Some(new_parent.clone());
+        if renames.iter().any(|(_, new)| *new == bone.name) {
+            for name in [&mut bone.parent, &mut bone.head_handle, &mut bone.tail_handle].into_iter().flatten() {
+                if let Some((_, new)) = renames.iter().find(|(old, _)| old == name) {
+                    name.clone_from(new);
+                }
+            }
         }
     }
     let made: Vec<String> = renames.into_iter().map(|(_, new)| new).collect();
@@ -1239,10 +1392,19 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
                                 "parent": bone.parent,
                                 "connected": bone.connected,
                                 "deform": bone.deform,
+                                "segments": bone.segments,
+                                "headHandle": bone.head_handle,
+                                "tailHandle": bone.tail_handle,
+                                "headEase": round(bone.head_ease),
+                                "tailEase": round(bone.tail_ease),
                                 "pose": {
                                     "location": triple(bone.pose.location),
                                     "rotation": triple(bone.pose.rotation),
                                     "scale": triple(bone.pose.scale),
+                                    "shearXy": round(bone.pose.shear_xy),
+                                    "shearXz": round(bone.pose.shear_xz),
+                                    "shearYz": round(bone.pose.shear_yz),
+
                                 },
                                 "envelope": {
                                     "headRadius": round(bone.head_radius),

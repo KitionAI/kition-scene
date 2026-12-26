@@ -1,6 +1,6 @@
 //! Nested NLA strips: the raw limits are checked before a read and a repair.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
-use kition_kit::kdm::{ActorId, DocId, Origin, Replica};
+use kition_kit::kdm::{ActorId, DocId, KdmState, Origin};
 use kition_kit::session::MemoryBlobs;
 use kition_scene_kdm::mesh_blob::MeshCache;
 use kition_scene_kdm::read::read_scene;
@@ -36,8 +36,8 @@ fn scene() -> Scene {
 #[test]
 fn raw_nested_limits_are_checked_before_read_and_repair() {
     for excessive_depth in [false, true] {
-        let (mut replica, _) =
-            Replica::create_with(schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("create"), |tx| write_scene(tx, &scene()))
+        let (mut kdm_state, _) =
+            KdmState::create_with(schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("create"), |tx| write_scene(tx, &scene()))
                 .unwrap();
         let mut strip = json!({"name":"Meta","kind":"meta","action":"","start":1,"actionStart":1,"actionEnd":31,"children":[]});
         if excessive_depth {
@@ -49,11 +49,11 @@ fn raw_nested_limits_are_checked_before_read_and_repair() {
         }
         let nla = json!({"tracks":[{"name":"Track","strips":[strip]}]});
         assert!(Nla::check_json_structure(&nla).is_err());
-        let id = replica.list(&root_id(), "objects").unwrap()[0].clone();
+        let id = kdm_state.list(&root_id(), "objects").unwrap()[0].clone();
         // The track and its strip as their records hold them: the strip's children are its data.
         let mut data = strip.clone();
         data.as_object_mut().unwrap().remove("name");
-        replica
+        kdm_state
             .transact(&Origin::person("p"), |tx| {
                 let track = tx.create("NlaTrack", json!({ "name": "Track" }).as_object().unwrap().clone())?;
                 let held = tx.create("NlaStrip", json!({ "name": "Meta", "data": data }).as_object().unwrap().clone())?;
@@ -61,7 +61,7 @@ fn raw_nested_limits_are_checked_before_read_and_repair() {
                 tx.list_insert(&id, "nla", 0, &track)
             })
             .unwrap();
-        assert!(read_scene(&replica, &MemoryBlobs::default(), &mut MeshCache::default()).is_err());
-        assert!(replica.transact(&Origin::system("repair"), kition_scene_kdm::repair::repair).is_err());
+        assert!(read_scene(&kdm_state, &MemoryBlobs::default(), &mut MeshCache::default()).is_err());
+        assert!(kdm_state.transact(&Origin::system("repair"), kition_scene_kdm::repair::repair).is_err());
     }
 }

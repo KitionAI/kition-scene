@@ -49,7 +49,13 @@ fn partial_weights_are_typed_atomic_undoable_and_persistent() {
         let schema = command.schema.unwrap();
         kition_kit::schema::validate(&schema).unwrap();
         assert_eq!(schema["effectorWeights"]["properties"].as_object().unwrap().len(), 7);
-        kition_kit::schema::check_params(&schema, json!({"effectorWeights":{"gravity":-200,"wind":200}}).as_object().unwrap()).unwrap();
+        let mut params = json!({"effectorWeights":{"gravity":-200,"wind":200}});
+        // An agent has the adding ones, and names what it changes.
+        if id.ends_with(".add") {
+            let name = if id.contains("cloth") { "Cloth" } else { "Soft" };
+            params["ids"] = json!([format!("object:{}", doc.scene().object_named(name).unwrap().id)]);
+        }
+        kition_kit::schema::check_params(&schema, params.as_object().unwrap()).unwrap();
     }
     for (name, system) in [("Cloth", "cloth"), ("Soft", "softBody")] {
         let command = format!("physics.{system}.set");

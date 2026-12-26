@@ -7,7 +7,7 @@ use kition_scene_raster::{Canvas, MeshCache, RenderOptions, render_camera_passes
 fn panel(scene: &mut Scene, name: &str, x: f32, color: Vec3) -> Id {
     let paint = scene.add_material(name);
     scene.material_mut(paint).unwrap().base_color = color.extend(1.0).into();
-    let plane = scene.add_object(name, ObjectData::Mesh(Primitive::Plane { size: 6.0 }.build().unwrap()));
+    let plane = scene.add_object(name, ObjectData::mesh(Primitive::Plane { size: 6.0 }.build().unwrap()));
     let panel = scene.object_mut(plane).unwrap();
     panel.material = Some(paint);
     panel.location = Vec3::new(x, 0.0, 1.0);
@@ -25,7 +25,7 @@ fn corner() -> (Scene, Id, Id) {
     let sun = scene.add_object("Sun", ObjectData::Light(Light { power: 4.0, ..Light::new(LightKind::Sun) }));
     scene.object_mut(sun).unwrap().rotation.y = 90.0;
     scene.world.strength = 0.0;
-    let floor = scene.add_object("Floor", ObjectData::Mesh(Primitive::Plane { size: 12.0 }.build().unwrap()));
+    let floor = scene.add_object("Floor", ObjectData::mesh(Primitive::Plane { size: 12.0 }.build().unwrap()));
     let paint = panel(&mut scene, "Wall", 0.0, Vec3::X);
     scene.render.width = 160;
     scene.render.height = 96;

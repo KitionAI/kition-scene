@@ -42,6 +42,12 @@
     "fixture": "check-mixedNormals.kscene"
   },
   {
+    "code": "scene.missingGlyphs",
+    "severity": "warning",
+    "summary": "A text object has characters no font of the kit has (an emoji, a script other than Latin, Greek, Cyrillic, Chinese, Japanese and Korean), so they show as ?; the message lists them.",
+    "fixture": "check-missingGlyphs.kscene"
+  },
+  {
     "code": "scene.textureWithoutUvs",
     "severity": "warning",
     "summary": "A mesh with an image material has no texture coordinates, so the image shows as one colour.",

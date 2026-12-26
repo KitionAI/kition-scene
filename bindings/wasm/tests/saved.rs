@@ -3,7 +3,7 @@
 //! document the kit holds with the document the kit reads from a file another program saved
 //! (kition-kits `outside_change`), so every difference between the two would read as a change by
 //! others, and a write on an object that differs only so would be refused. Two things are
-//! compared after each command: the object model (the replica, paired as the guard pairs two reads
+//! compared after each command: the object model (the KDM state, paired as the guard pairs two reads
 //! of a file, `kition_kdm::reread::diff_paired`), and the engine's scene, which the next command
 //! runs on (every value, floats exactly: a value that changes on its way through the file reads
 //! as a mismatch).
@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 const NAME: &str = "Scene.kscene";
 
 fn state(doc: &mut SceneDocument) -> Value {
-    Exchange::new().replica(doc).unwrap().state_json().unwrap()
+    Exchange::new().kdm_state(doc).unwrap().state_json().unwrap()
 }
 
 /// The leaves where two JSON values differ, `path: before -> after`.
@@ -58,7 +58,7 @@ fn mismatches(doc: &mut SceneDocument) -> Vec<String> {
     let (memory, saved) = (serde_json::to_value(doc.scene()).unwrap(), serde_json::to_value(again.scene()).unwrap());
     let mut scene = Vec::new();
     leaves("scene", &memory, &saved, &mut scene);
-    // The id allocator is each replica's own (an actor's range), never stored.
+    // The id allocator is each KDM state's own (an actor's range), never stored.
     out.extend(scene.into_iter().filter(|line| !line.starts_with("scene.allocator")).map(|line| format!("engine {line}")));
     out
 }

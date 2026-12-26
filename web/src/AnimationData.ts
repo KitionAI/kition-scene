@@ -118,6 +118,16 @@ export function sceneToTweak(tweak: NlaTweakInfo | null, frame: number): number 
   return tweak.reversed ? tweak.actionEnd - local : tweak.actionStart + local
 }
 
+/** The graph editor snaps the pointer to whole scene frames and edits action frames. */
+export function graphDrop(tweak: NlaTweakInfo | null, picked: number, frame: number) {
+  const retimed = frame !== Math.round(tweakToScene(tweak, picked))
+  return { toFrame: sceneToTweak(tweak, frame), retimed }
+}
+
+export function sameGraphFrame(a: number, b: number) {
+  return Math.abs(a - b) < 1e-3
+}
+
 /** An F-curve modifier, as inspect shows it (and the modifier commands take it). */
 export type FModifierInfo = {
   kind: 'generator' | 'function' | 'envelope' | 'cycles' | 'noise' | 'stepped' | 'limits'

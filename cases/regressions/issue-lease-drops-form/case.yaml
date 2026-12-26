@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-lease-drops-form
+feature: scene.live-editing
+intent: >-
+  In a scene edited with others a command runs under leases with everything its caller stated: whose step it
+  is, an agent's state, and that a host's step is in the form the kit's tools list. Before, the last was
+  dropped, and such a step was read and answered in the editor's own form.
+layer: gate
+dimension: collab
+source:
+  kind: synthetic
+  from: web/tests/scene-leases.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/scene-leases.mjs] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

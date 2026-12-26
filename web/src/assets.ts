@@ -20,8 +20,10 @@
  *   collaborator's bytes reach the host after the change that names them); then the editor says
  *   what is not there.
  * - A saved file names its attachments, so it is written only once the host keeps them
- *   ([`SceneAssets.saved`]); what the host did not take is tried again until it does. A file that
- *   carries them itself (a scene opened from a package) waits for nothing.
+ *   ([`SceneAssets.saved`]); what the host did not take is tried again until it does. What it has not
+ *   answered for in time ([`putLimit`]) fails the save too, but is not sent again beside itself: the
+ *   next save waits for the answer to the put that is out. A file that carries them itself (a scene
+ *   opened from a package) waits for nothing.
  *
  * The host and the engine come in as plain functions, so this module runs without a browser.
  */
@@ -130,6 +132,11 @@ export class AssetsNotKept extends Error {
   }
 }
 
+/** What became of putting an attachment in the host's store; `late`: it had not answered in time. */
+type Put = 'kept' | 'refused' | 'late'
+/** An attachment handed to the host: its size in bytes and what the host answers, however late. */
+type Sent = { size: number; answer: Promise<Put> }
+
 /** What the scene's editor hears after a round of puts and gets. */
 export type AssetNews = {
   /** The engine took bytes: what it shows changed. */
@@ -142,6 +149,14 @@ export type AssetNews = {
 const READ_AGAIN = [2_000, 5_000, 15_000]
 /** The waits before what the host did not take is put again; the last one repeats until it does. */
 const PUT_AGAIN = [2_000, 5_000, 15_000, 60_000]
+/**
+ * How long the host may take to keep `size` bytes, in milliseconds, before they count as not taken:
+ * half a minute, and more for a large picture at 200 KB a second. A host that stopped answering
+ * would otherwise hold a save up for ever.
+ */
+const putLimit = (size: number) => 30_000 + size / 200
+/** How many times that limit a put stays known without an answer. After it, it counts as lost and may be sent again. */
+const LOST_AFTER = 10
 
 /**
  * Keeps the scene's attachments in the host's store and hands the engine the ones it lacks. One
@@ -150,8 +165,8 @@ const PUT_AGAIN = [2_000, 5_000, 15_000, 60_000]
  */
 export class SceneAssets {
   private readonly kept = new Set<string>()
-  /** The puts under way, so a save and a round put an attachment once. */
-  private readonly putting = new Map<string, Promise<boolean>>()
+  /** The puts the host has not answered yet, so saves and rounds put an attachment once. */
+  private readonly putting = new Map<string, Promise<Sent>>()
   /** How often each attachment the host did not give was asked for (a change's own round counts once). */
   private readonly asked = new Map<string, number>()
   /** How many rounds in a row left something the host did not take. */
@@ -182,7 +197,7 @@ export class SceneAssets {
 
   /**
    * What `save` answers (the file), once the host keeps every attachment the file names; throws
-   * [`AssetsNotKept`] with the message `notKept` gives for how many it did not take. Bytes this
+   * [`AssetsNotKept`] with the message `notKept` gives for how many it did not take, or not in time. Bytes this
    * session does not hold itself hold nothing up: the file named them before. Nor does what the
    * host did not take when the file carries it (a package, which is all a host that keeps no assets
    * is handed: `savesPackages`).
@@ -237,25 +252,68 @@ export class SceneAssets {
     }, wait)
   }
 
-  /** Puts what this session holds of `named` in the host's store; answers how many it did not take. */
+  /**
+   * Puts what this session holds of `named` in the host's store; answers how many it did not take.
+   * The first one that is not answered for in time ends it, and no other is put: each would wait as
+   * long. What is out by then stays known, and an answer that comes later still counts.
+   */
   private async keep(named: AssetRef[]): Promise<number> {
     const fresh = named.filter(({ asset }) => !this.kept.has(asset))
-    const taken = await inTurns(fresh, AT_ONCE, (ref) => {
-      const running = this.putting.get(ref.asset) ?? this.put(ref).finally(() => this.putting.delete(ref.asset))
-      this.putting.set(ref.asset, running)
-      return running
+    let taken = 0
+    let late = false
+    let end = () => undefined as void
+    const ended = new Promise<void>((resolve) => (end = resolve))
+    const puts = inTurns(fresh, AT_ONCE, async (ref) => {
+      if (late) return
+      const put = await this.put(ref)
+      if (put === 'kept') taken += 1
+      if (put === 'late') {
+        late = true
+        end()
+      }
     })
-    return taken.filter((took) => !took).length
+    await Promise.race([puts, ended])
+    return fresh.length - taken
   }
 
   /** Whether the host keeps an attachment now, or this session has no bytes of it to give. */
-  private async put({ asset: ref, mime, name }: AssetRef): Promise<boolean> {
-    const bytes = await this.engine.bytes(ref).catch(() => null)
-    if (!bytes) return false
-    if (!bytes.byteLength) return true
-    if ((await this.store.put(bytes, mime, name).catch(() => null)) !== ref) return false
-    this.kept.add(ref)
-    return true
+  private async put(ref: AssetRef): Promise<Put> {
+    const { size, answer } = await (this.putting.get(ref.asset) ?? this.send(ref))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<Put>((resolve) => {
+      timer = setTimeout(() => resolve('late'), putLimit(size))
+    })
+    return Promise.race([answer, late]).finally(() => clearTimeout(timer))
+  }
+
+  /** Hands an attachment to the host. It stays known until the host answers, or it counts as lost. */
+  private send({ asset: ref, mime, name }: AssetRef): Promise<Sent> {
+    const forget = () => {
+      if (this.putting.get(ref) === sent) this.putting.delete(ref)
+    }
+    const sent = this.engine
+      .bytes(ref)
+      .catch(() => null)
+      .then((bytes): Sent => {
+        if (!bytes?.byteLength) {
+          forget()
+          return { size: 0, answer: Promise.resolve(bytes ? 'kept' : 'refused') }
+        }
+        const lost = setTimeout(forget, LOST_AFTER * putLimit(bytes.byteLength))
+        const answered = (kept: boolean): Put => {
+          clearTimeout(lost)
+          forget()
+          if (kept) this.kept.add(ref)
+          return kept ? 'kept' : 'refused'
+        }
+        const answer = this.store.put(bytes, mime, name).then(
+          (at) => answered(at === ref),
+          () => answered(false),
+        )
+        return { size: bytes.byteLength, answer }
+      })
+    this.putting.set(ref, sent)
+    return sent
   }
 
   private async once(timed: boolean): Promise<boolean> {

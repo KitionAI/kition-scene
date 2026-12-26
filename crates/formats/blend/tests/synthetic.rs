@@ -440,6 +440,20 @@ fn packed_surfaces_keep_the_render_uv_map_and_face_assignments() {
 }
 
 #[test]
+fn a_packed_picture_that_cannot_be_read_is_named() {
+    let mut bytes = bound_quad();
+    assert_eq!(kition_scene_blend::read(&bytes).unwrap().imported.left_out.said(), None);
+    let at = bytes.windows(4).position(|four| four == [137, 80, 78, 71]).unwrap();
+    bytes[at] = 0;
+    let imported = kition_scene_blend::read(&bytes).unwrap().imported;
+    assert!(imported.images.is_empty());
+    assert_eq!(
+        imported.left_out.said().unwrap(),
+        "Pictures left out, so what they cover shows its plain colour: Paper (it is not a PNG or JPEG picture)."
+    );
+}
+
+#[test]
 fn saved_pose_deforms_the_weighted_vertices_of_each_part() {
     let mut scene = Scene::empty();
     kition_scene_blend::place(&mut scene, kition_scene_blend::read(&bound_quad()).unwrap()).unwrap();

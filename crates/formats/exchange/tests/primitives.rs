@@ -1,0 +1,246 @@
+//! What a glTF file joins its vertices to (triangle lists, strips and fans, line lists, strips and
+//! loops), the meshes several nodes show, read once and shared, and how much memory a file may take.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+
+use kition_scene_exchange::{Format, Imported, import};
+use kition_scene_model::glam::Vec3;
+use kition_scene_model::{Mesh, ObjectData};
+use serde_json::{Value, json};
+
+/// A `.glb` of `points`, each of `primitives` a mode and its indices, `nodes` nodes showing the mesh.
+fn file(points: &[[f32; 3]], primitives: &[(Option<u64>, &[u16])], nodes: usize) -> Vec<u8> {
+    let (json, bin) = parts(points, primitives, nodes);
+    glb(json, bin)
+}
+
+/// The JSON and the binary chunk of [`file`].
+fn parts(points: &[[f32; 3]], primitives: &[(Option<u64>, &[u16])], nodes: usize) -> (Value, Vec<u8>) {
+    let mut bin: Vec<u8> = points.iter().flatten().flat_map(|value| value.to_le_bytes()).collect();
+    let mut accessors = vec![json!({ "bufferView": 0, "componentType": 5126, "count": points.len(), "type": "VEC3" })];
+    let mut views = vec![json!({ "buffer": 0, "byteOffset": 0, "byteLength": bin.len() })];
+    let mut shown = Vec::new();
+    for (mode, indices) in primitives {
+        let mut primitive = json!({ "attributes": { "POSITION": 0 } });
+        if !indices.is_empty() {
+            views.push(json!({ "buffer": 0, "byteOffset": bin.len(), "byteLength": indices.len() * 2 }));
+            primitive["indices"] = json!(accessors.len());
+            accessors.push(json!({ "bufferView": views.len() - 1, "componentType": 5123, "count": indices.len(), "type": "SCALAR" }));
+            bin.extend(indices.iter().flat_map(|index| index.to_le_bytes()));
+        }
+        if let Some(mode) = mode {
+            primitive["mode"] = json!(mode);
+        }
+        shown.push(primitive);
+    }
+    let json = json!({
+        "asset": { "version": "2.0" },
+        "nodes": (0..nodes).map(|index| json!({ "name": format!("Node {index}"), "mesh": 0, "translation": [index, 0, 0] })).collect::<Vec<_>>(),
+        "meshes": [{ "primitives": shown }],
+        "accessors": accessors,
+        "bufferViews": views,
+        "buffers": [{ "byteLength": bin.len() }],
+    });
+    (json, bin)
+}
+
+fn glb(json: Value, mut bin: Vec<u8>) -> Vec<u8> {
+    let mut text = json.to_string().into_bytes();
+    text.resize(text.len().next_multiple_of(4), b' ');
+    bin.resize(bin.len().next_multiple_of(4), 0);
+    let mut out = b"glTF".to_vec();
+    out.extend(2u32.to_le_bytes());
+    out.extend((28 + text.len() as u32 + bin.len() as u32).to_le_bytes());
+    for (kind, chunk) in [(0x4E4F_534Au32, text), (0x004E_4942, bin)] {
+        out.extend((chunk.len() as u32).to_le_bytes());
+        out.extend(kind.to_le_bytes());
+        out.extend(chunk);
+    }
+    out
+}
+
+fn mesh(imported: &Imported, object: usize) -> &Mesh {
+    let ObjectData::Mesh(mesh) = &imported.objects[object].data else { panic!("no mesh") };
+    mesh
+}
+
+/// The faces' normals and areas, in the file's order.
+fn faces(imported: &Imported) -> Vec<(Vec3, f32)> {
+    let mesh = mesh(imported, 0);
+    mesh.faces
+        .iter()
+        .map(|face| {
+            let [a, b, c] = [0, 1, 2].map(|corner| mesh.positions[face[corner] as usize]);
+            let normal = (b - a).cross(c - a);
+            (normal.normalize(), normal.length() / 2.0)
+        })
+        .collect()
+}
+
+/// A band of two squares lying in the file's X-Y plane, as a strip's zigzag.
+const BAND: [[f32; 3]; 6] = [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [2.0, 0.0, 0.0], [2.0, 1.0, 0.0]];
+
+#[test]
+fn a_triangle_strip_reads_as_its_triangles_all_facing_one_way() {
+    let list = import(&file(&BAND, &[(None, &[0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4])], 1), Format::Glb).unwrap();
+    for indices in [&[0u16, 1, 2, 3, 4, 5][..], &[]] {
+        let strip = import(&file(&BAND, &[(Some(5), indices)], 1), Format::Glb).unwrap();
+        assert_eq!(faces(&strip).len(), 4);
+        assert_eq!(faces(&strip), faces(&list));
+    }
+}
+
+#[test]
+fn a_triangle_fan_reads_as_its_triangles_all_facing_one_way() {
+    let points = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 1.0, 0.0]];
+    let list = import(&file(&points, &[(Some(4), &[0, 1, 2, 0, 2, 3, 0, 3, 4])], 1), Format::Glb).unwrap();
+    let fan = import(&file(&points, &[(Some(6), &[0, 1, 2, 3, 4])], 1), Format::Glb).unwrap();
+    assert_eq!(faces(&fan).len(), 3);
+    assert_eq!(faces(&fan), faces(&list));
+}
+
+#[test]
+fn line_strips_and_loops_read_as_edges_beside_the_faces() {
+    let imported = import(&file(&BAND, &[(Some(5), &[0, 1, 2]), (Some(3), &[2, 3, 4]), (Some(2), &[3, 4, 5])], 1), Format::Glb).unwrap();
+    let mesh = mesh(&imported, 0);
+    assert_eq!((mesh.faces.len(), mesh.loose_edges.len()), (1, 2 + 3));
+    // Too short for one: nothing, and no refusal.
+    let short = import(&file(&BAND, &[(Some(5), &[0, 1]), (Some(6), &[0]), (Some(4), &[0, 1, 2])], 1), Format::Glb).unwrap();
+    assert_eq!(faces(&short).len(), 1);
+}
+
+#[test]
+fn a_mode_gltf_does_not_have_is_refused() {
+    let error = import(&file(&BAND, &[(Some(7), &[0, 1, 2])], 1), Format::Glb).unwrap_err().to_string();
+    assert!(error.contains("mode 7"), "{error}");
+}
+
+#[test]
+fn nodes_that_show_one_mesh_share_it() {
+    let imported = import(&file(&BAND, &[(None, &[0, 1, 2, 1, 3, 2])], 500), Format::Glb).unwrap();
+    assert_eq!(imported.objects.len(), 500);
+    let ObjectData::Mesh(first) = &imported.objects[0].data else { panic!() };
+    for object in &imported.objects {
+        let ObjectData::Mesh(mesh) = &object.data else { panic!() };
+        assert!(mesh.shares(first), "{} has a copy of its own", object.name);
+    }
+}
+
+/// A mesh has one material: that of the triangle lists, which a strip or a fan before them (once
+/// left out) does not take away; without a list, the strip's or fan's.
+#[test]
+fn a_strip_does_not_take_the_material_of_the_triangle_list() {
+    let list: &[u16] = &[0, 1, 2];
+    let strip: &[u16] = &[2, 3, 4, 5];
+    // The primitives' modes and materials, in the file's order, and the material the mesh gets.
+    type Case<'a> = (&'a [(u64, &'a [u16], Option<u64>)], Option<usize>);
+    let cases: [Case<'_>; 6] = [
+        (&[(5, strip, Some(0)), (4, list, Some(1))], Some(1)),
+        (&[(4, list, Some(1)), (6, strip, Some(0))], Some(1)),
+        (&[(4, list, None), (5, strip, Some(0))], None),
+        (&[(5, strip, Some(0)), (4, list, None), (4, list, Some(1))], Some(1)),
+        (&[(6, strip, None), (5, strip, Some(1))], Some(1)),
+        (&[(1, list, Some(0)), (4, list, Some(1))], Some(1)),
+    ];
+    for (primitives, material) in cases {
+        let points: Vec<[f32; 3]> = BAND.to_vec();
+        let shown: Vec<(Option<u64>, &[u16])> = primitives.iter().map(|(mode, indices, _)| (Some(*mode), *indices)).collect();
+        let (mut json, bin) = parts(&points, &shown, 1);
+        json["materials"] = json!([{ "name": "Red" }, { "name": "Blue" }]);
+        for (index, (_, _, material)) in primitives.iter().enumerate() {
+            if let Some(material) = material {
+                json["meshes"][0]["primitives"][index]["material"] = json!(material);
+            }
+        }
+        assert_eq!(import(&glb(json, bin), Format::Glb).unwrap().objects[0].material, material, "{primitives:?}");
+    }
+}
+
+/// A `.glb` of `points` zero vertices that every one of `meshes` names.
+fn heavy(points: usize, meshes: &[Value], nodes: &[Value]) -> Vec<u8> {
+    let bin = vec![0; points * 12];
+    glb(
+        json!({
+            "asset": { "version": "2.0" },
+            "nodes": nodes,
+            "meshes": meshes,
+            "accessors": [{ "bufferView": 0, "componentType": 5126, "count": points, "type": "VEC3" }],
+            "bufferViews": [{ "buffer": 0, "byteLength": bin.len() }],
+            "buffers": [{ "byteLength": bin.len() }],
+        }),
+        bin,
+    )
+}
+
+fn too_large(bytes: &[u8]) -> String {
+    let error = import(bytes, Format::Glb).unwrap_err().to_string();
+    assert!(error.contains("too large together") && error.contains("GB of memory"), "{error}");
+    error
+}
+
+/// Many meshes cut from one vertex buffer (each names all of it, and shows its own part) are read:
+/// what they name together is not what they hold.
+#[test]
+fn meshes_that_share_one_vertex_buffer_are_read() {
+    let meshes: Vec<Value> = (0..500).map(|_| json!({ "primitives": [{ "attributes": { "POSITION": 0 } }] })).collect();
+    let nodes: Vec<Value> = (0..meshes.len()).map(|mesh| json!({ "mesh": mesh })).collect();
+    assert_eq!(import(&heavy(50_000, &meshes, &nodes), Format::Glb).unwrap().objects.len(), 500);
+}
+
+/// Shape keys that name one accessor over and over are refused before any is read, with the size.
+#[test]
+fn shape_keys_that_name_one_accessor_over_and_over_are_refused() {
+    let targets = vec![json!({ "POSITION": 0 }); 10_000];
+    let mesh = json!({ "primitives": [{ "attributes": { "POSITION": 0 }, "targets": targets }] });
+    let error = too_large(&heavy(200_000, std::slice::from_ref(&mesh), &[json!({ "mesh": 0 })]));
+    assert!(error.contains("take 24.0 GB") && error.contains("may take 16.0 GB"), "{error}");
+    // A mesh no node shows is not read, and takes nothing.
+    assert!(import(&heavy(200_000, std::slice::from_ref(&mesh), &[json!({ "name": "Empty" })]), Format::Glb).is_ok());
+}
+
+/// Every node that sets the shape keys itself has a mesh of its own; they are reckoned before the
+/// first is copied.
+#[test]
+fn copies_for_nodes_with_their_own_weights_are_reckoned() {
+    const POINTS: u16 = 6_000;
+    const KEYS: usize = 100;
+    let indices: Vec<u16> = (0..POINTS).collect();
+    let points: Vec<[f32; 3]> = (0..POINTS).map(|at| [f32::from(at), f32::from(at % 7), f32::from(at % 3)]).collect();
+    let file = |nodes: usize, weights: bool| {
+        let (mut json, bin) = parts(&points, &[(None, &indices[..])], nodes);
+        json["meshes"][0]["primitives"][0]["targets"] = json!(vec![json!({ "POSITION": 0 }); KEYS]);
+        if weights {
+            for node in json["nodes"].as_array_mut().unwrap() {
+                node["weights"] = json!([1.0]);
+            }
+        }
+        glb(json, bin)
+    };
+    // Some 7.4 MB each.
+    too_large(&file(4_000, true));
+    // Without weights of their own they share the one.
+    assert_eq!(import(&file(4_000, false), Format::Glb).unwrap().objects.len(), 4_000);
+    let few = import(&file(3, true), Format::Glb).unwrap();
+    assert!((0..3).all(|object| mesh(&few, object).shape_keys.len() == KEYS && mesh(&few, object).shape_keys[0].value == 1.0));
+}
+
+/// A vertex group has a weight for every vertex: joints enough make a small file large.
+#[test]
+fn groups_for_more_joints_than_fit_are_refused() {
+    const POINTS: u32 = 70_000;
+    let mut bin: Vec<u8> = (0..POINTS).flat_map(|at| [at as f32, (at % 7) as f32, 0.0]).flat_map(f32::to_le_bytes).collect();
+    let joints = bin.len();
+    bin.extend((0..POINTS).flat_map(|at| [at as u16, 0, 0, 0]).flat_map(u16::to_le_bytes));
+    let weights = bin.len();
+    bin.extend((0..POINTS).flat_map(|_| [255u8, 0, 0, 0]));
+    let accessor = |view: usize, component: u32, kind: &str| json!({ "bufferView": view, "componentType": component, "count": POINTS, "type": kind });
+    let view = |from: usize, to: usize| json!({ "buffer": 0, "byteOffset": from, "byteLength": to - from });
+    let json = json!({
+        "asset": { "version": "2.0" },
+        "nodes": [{ "mesh": 0 }],
+        "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2 } }] }],
+        "accessors": [accessor(0, 5126, "VEC3"), accessor(1, 5123, "VEC4"), accessor(2, 5121, "VEC4")],
+        "bufferViews": [view(0, joints), view(joints, weights), view(weights, bin.len())],
+        "buffers": [{ "byteLength": bin.len() }],
+    });
+    too_large(&glb(json, bin));
+}

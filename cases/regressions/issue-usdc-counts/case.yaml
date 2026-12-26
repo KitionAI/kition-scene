@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-usdc-counts
+feature: scene.files.usdc
+intent: >-
+  A binary USD file whose tables claim more entries than its bytes can hold is refused before memory is
+  reserved for them. Before, a file of a few hundred bytes that claimed billions of paths ended the engine.
+layer: gate
+dimension: robustness
+source:
+  kind: synthetic
+  from: crates/formats/usd/src/usdc.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-usd, filter: a_path_count_the_file_does_not_back_reserves_no_table }
+  - cargo-test: { package: kition-scene-usd, filter: an_array_count_the_file_does_not_back_is_refused_before_it_is_reserved }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-25"

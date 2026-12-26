@@ -49,3 +49,64 @@ fn origin_to_geometry_moves_the_origin_and_nothing_in_the_world() {
     let centre = mesh.positions.iter().fold(Vec3::ZERO, |sum, point| sum + *point) / mesh.positions.len() as f32;
     assert!(close(centre, Vec3::ZERO), "the geometry is centred on the origin: {centre}");
 }
+
+/// The points at a frame, with the animation playing.
+fn points_at(doc: &SceneDocument, frame: f32) -> Vec<Vec3> {
+    let scene = doc.scene().at_frame(frame);
+    let object = scene.object_named("Box").unwrap();
+    let world = scene.world_matrix(object.id).unwrap();
+    object.mesh().unwrap().positions.iter().map(|point| world.transform_point3(*point)).collect()
+}
+
+/// A 1 m cube whose geometry sits `offset` from its origin.
+fn off_centre(offset: [f32; 3]) -> SceneDocument {
+    let mut doc = SceneDocument::create("Scene.kscene", 320, 180).unwrap();
+    let positions: Vec<[f32; 3]> = (0..8).map(|n| [0, 1, 2].map(|axis| offset[axis] + if (n >> axis) & 1 == 0 { -0.5 } else { 0.5 })).collect();
+    let faces = json!([[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]);
+    doc.execute("object.addCube", json!({ "name": "Box" })).unwrap();
+    doc.execute("mesh.setGeometry", json!({ "object": "Box", "positions": positions, "faces": faces })).unwrap();
+    doc
+}
+
+/// Keys `property` of the box from `first` at frame 1 to `last` at frame 21, and shows frame 1.
+fn key(doc: &mut SceneDocument, property: &str, first: [f32; 3], last: [f32; 3]) {
+    for (frame, value) in [(21, last), (1, first)] {
+        doc.execute("frame.set", json!({ "frame": frame })).unwrap();
+        doc.execute("object.transform", json!({ "objects": "Box", property: value })).unwrap();
+        doc.execute("animation.insertKey", json!({ "objects": "Box", "properties": [property], "frame": frame })).unwrap();
+    }
+}
+
+/// The new origin was written over the keyed location, which the next frame played again: the mesh,
+/// moved back for it, jumped. A turn or a growth, from nothing too, goes on about the new origin.
+#[test]
+fn an_animation_the_new_origin_would_move_refuses_it() {
+    for (property, first, last) in
+        [("location", [0.0, 0.0, 0.0], [3.0, 0.0, 0.0]), ("rotation", [0.0, 0.0, 0.0], [0.0, 0.0, 90.0]), ("scale", [0.0, 0.0, 0.0], [1.0, 1.0, 1.0])]
+    {
+        let mut doc = off_centre([2.0, 0.0, 0.0]);
+        key(&mut doc, property, first, last);
+        let before = [1.0, 11.0, 21.0].map(|frame| points_at(&doc, frame));
+        let error = doc.execute("object.originToGeometry", json!({ "objects": ["Box"] })).unwrap_err();
+        assert!(error.starts_with(&format!("not-allowed: Box's {property} is animated")), "{error}");
+        assert_eq!([1.0, 11.0, 21.0].map(|frame| points_at(&doc, frame)), before, "{property}: nothing changed");
+        // A mesh that is on its origin already has nowhere to go: no animation stands in the way.
+        let mut doc = off_centre([0.0; 3]);
+        key(&mut doc, property, first, last);
+        doc.execute("object.originToGeometry", json!({ "objects": ["Box"] })).unwrap();
+    }
+}
+
+#[test]
+fn an_animation_the_new_origin_does_not_meet_plays_on() {
+    // The height alone is animated, and the origin moves sideways, by a way that is not a round number.
+    let mut doc = off_centre([200.0, 100.0, 0.0]);
+    doc.execute("object.transform", json!({ "objects": "Box", "rotation": [0, 0, 30] })).unwrap();
+    doc.execute("driver.add", json!({ "object": "Box", "property": "location", "index": 2, "expression": "frame / 10" })).unwrap();
+    let before = [1.0, 11.0, 21.0].map(|frame| points_at(&doc, frame));
+    doc.execute("object.originToGeometry", json!({ "objects": ["Box"] })).unwrap();
+    for (frame, before) in [1.0, 11.0, 21.0].into_iter().zip(before) {
+        assert!(points_at(&doc, frame).iter().zip(&before).all(|(now, was)| now.distance(*was) < 1e-3), "frame {frame}");
+    }
+    assert!(world_origin(&doc, "Box").distance(Vec3::ZERO) > 200.0, "the origin moved");
+}

@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-duplicate-selected-edges
+feature: scene.mesh.edit
+intent: >-
+  Duplicate in Edit Mode keeps the connections in an unfilled circle after saving
+  and reopening. An edge copied without its adjacent faces becomes a loose edge.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/edit_keeps_data.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: edit_keeps_data
+      filter: duplicate_edges_
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

@@ -246,6 +246,8 @@ pub struct Session {
     /// The faces a command's `elements.faces` names, for that one command: then exactly these are
     /// the selected faces (the vertex selection holds their corners). `None` otherwise.
     pub faces: Option<BTreeSet<u32>>,
+    /// Vertices named alongside explicit faces, before adding the faces' corners.
+    pub named_vertices: BTreeSet<u32>,
     /// Proportional editing in edit mode, when on.
     pub proportional: Option<kition_scene_model::proportional::Proportional>,
     /// An armature in edit or pose mode (the document is otherwise in object mode).
@@ -433,6 +435,7 @@ impl SceneDocument {
                 select_mode: SelectMode::Vertex,
                 vertices: BTreeSet::new(),
                 faces: None,
+                named_vertices: BTreeSet::new(),
                 proportional: None,
                 rig: None,
                 paint: None,

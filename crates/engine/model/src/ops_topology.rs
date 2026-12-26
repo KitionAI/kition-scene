@@ -739,12 +739,19 @@ pub fn split_off(mesh: &Mesh, vertices: &BTreeSet<u32>) -> Mesh {
     // Keep the exact source indices for both the extracted and remaining parts.
     let selected: BTreeSet<u32> = vertices.iter().copied().filter(|i| (*i as usize) < mesh.positions.len()).collect();
     let faces: Vec<_> = mesh.faces.iter().enumerate().filter(|(_, face)| face.iter().all(|v| selected.contains(v))).map(|(i, _)| index(i)).collect();
-    let Ok(mut out) = mesh.part(&selected, &faces) else { return Mesh::default() };
+    split_part(mesh, &selected, &faces, vertices)
+}
+
+fn split_part(mesh: &Mesh, selected: &BTreeSet<u32>, faces: &[u32], edge_vertices: &BTreeSet<u32>) -> Mesh {
+    let Ok(mut out) = mesh.part(selected, faces) else { return Mesh::default() };
+    if edge_vertices.is_empty() {
+        return out;
+    }
     let map: HashMap<u32, u32> = selected.iter().enumerate().map(|(i, v)| (*v, index(i))).collect();
     let mapped = |vertex: &u32| map.get(vertex).copied();
     // Selected edges the faces taken do not cover come as loose edges.
     let mut taken: BTreeSet<(u32, u32)> = out.faces.iter().flat_map(|face| face_edges(face).map(|(a, b)| key(a, b)).collect::<Vec<_>>()).collect();
-    for (a, b) in selected_edges(mesh, vertices) {
+    for (a, b) in selected_edges(mesh, edge_vertices) {
         if let (Some(a), Some(b)) = (mapped(&a), mapped(&b))
             && taken.insert(key(a, b))
         {
@@ -757,15 +764,36 @@ pub fn split_off(mesh: &Mesh, vertices: &BTreeSet<u32>) -> Mesh {
 /// Removes the part [`split_off`] takes: selected faces and edges, then selected vertices
 /// nothing uses any more.
 pub fn remove_split(mesh: &mut Mesh, vertices: &BTreeSet<u32>) {
+    remove_part(mesh, vertices, None, vertices);
+}
+
+/// Move the exact faces and the edges between explicitly named vertices. Corners
+/// shared by two selected faces do not select a third face or a wire between them.
+pub fn separate_faces(mesh: &mut Mesh, vertices: &BTreeSet<u32>, faces: &BTreeSet<u32>, edge_vertices: &BTreeSet<u32>) -> Mesh {
+    let indices: Vec<_> = faces.iter().copied().collect();
+    let mut part = split_part(mesh, vertices, &indices, edge_vertices);
+    remove_part(mesh, vertices, Some(faces), edge_vertices);
+    // Both endpoints can survive on a part without the edge between them.
+    for piece in [&mut part, mesh] {
+        if !piece.seams.is_empty() {
+            let edges = crate::seams::edge_set(piece);
+            piece.seams.retain(|edge| edges.contains(edge));
+        }
+    }
+    part
+}
+
+fn remove_part(mesh: &mut Mesh, vertices: &BTreeSet<u32>, named: Option<&BTreeSet<u32>>, edge_vertices: &BTreeSet<u32>) {
     let mut keep: BTreeSet<u32> = (0..mesh.vertex_count()).filter(|v| !vertices.contains(v)).collect();
     let mut faces = Vec::new();
     for (i, face) in mesh.faces.iter().enumerate() {
-        if face.iter().any(|v| !vertices.contains(v)) {
+        let moved = named.map_or_else(|| face.iter().all(|v| vertices.contains(v)), |names| names.contains(&index(i)));
+        if !moved {
             faces.push(index(i));
             keep.extend(face);
         }
     }
-    let edges = mesh.loose_edges.iter().filter(|edge| edge.iter().any(|v| !vertices.contains(v)));
+    let edges = mesh.loose_edges.iter().filter(|edge| edge.iter().any(|v| !edge_vertices.contains(v)));
     for ends in edges.clone() {
         keep.extend(ends);
     }

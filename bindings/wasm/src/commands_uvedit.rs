@@ -5,7 +5,6 @@
 //! coordinates a command moves are the corners of selected faces at selected vertices. Each
 //! change is one undo step; a failing command changes nothing.
 
-use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
 
 use glam::{Mat3, Vec2, Vec3};
@@ -14,7 +13,7 @@ use kition_scene_model::{Mesh, unwrap::Method};
 use serde_json::{Value, json};
 
 use crate::params::{self, bad, schema as s};
-use crate::{Mode, SceneDocument};
+use crate::{Mode, SceneDocument, Session};
 
 struct Spec {
     id: &'static str,
@@ -228,8 +227,13 @@ pub fn execute(doc: &mut SceneDocument, command: &str, params: &Value) -> Option
 
 /// The edited mesh, to change.
 fn mesh_mut(doc: &mut SceneDocument) -> Result<&mut Mesh, String> {
+    mesh_and_session(doc).map(|(mesh, _)| mesh)
+}
+
+fn mesh_and_session(doc: &mut SceneDocument) -> Result<(&mut Mesh, &Session), String> {
     let id = editing(doc).ok_or("not-allowed: not in edit mode")?;
-    doc.scene.object_mut(id).map_err(|error| error.to_string())?.mesh_mut().ok_or_else(|| "unsupported: the edited object is not a mesh".to_string())
+    let mesh = doc.scene.object_mut(id).map_err(|error| error.to_string())?.mesh_mut().ok_or("unsupported: the edited object is not a mesh")?;
+    Ok((mesh, &doc.session))
 }
 
 fn uv_pair(value: &Value, key: &str) -> Result<Vec2, String> {
@@ -250,8 +254,9 @@ fn uv_pair(value: &Value, key: &str) -> Result<Vec2, String> {
 }
 
 /// The (face, corner) pairs a UV command moves: corners of selected faces at selected vertices.
-fn moving_corners(mesh: &Mesh, vertices: &BTreeSet<u32>) -> Vec<(usize, usize)> {
-    let faces = kition_scene_model::ops::faces_within(mesh, vertices);
+fn moving_corners(mesh: &Mesh, session: &Session) -> Vec<(usize, usize)> {
+    let vertices = &session.vertices;
+    let faces = crate::commands::faces_selected(session, mesh);
     faces
         .iter()
         .filter_map(|face| mesh.faces.get(*face as usize).map(|corners| (*face as usize, corners)))
@@ -261,38 +266,29 @@ fn moving_corners(mesh: &Mesh, vertices: &BTreeSet<u32>) -> Vec<(usize, usize)> 
 
 fn transform_uvs(doc: &mut SceneDocument, change: impl Fn(Vec2, Vec2) -> Vec2, params: &Value) -> Result<Value, String> {
     check_source(doc, params)?;
-    let vertices = doc.session.vertices.clone();
     let given_pivot = match params.get("pivot").filter(|value| !value.is_null()) {
         Some(value) => Some(uv_pair(value, "pivot")?),
         None => None,
     };
-    let live = doc.session.editor.uv_live_unwrap;
-    let method = doc.session.editor.uv_unwrap_method;
-    let iterations = doc.session.editor.uv_unwrap_iterations;
-    let mesh = mesh_mut(doc)?;
-    transform_mesh(mesh, &vertices, change, given_pivot, live, method, iterations)
+    let (mesh, session) = mesh_and_session(doc)?;
+    transform_mesh(mesh, session, change, given_pivot)
 }
 
-fn transform_mesh(
-    mesh: &mut Mesh,
-    vertices: &BTreeSet<u32>,
-    change: impl Fn(Vec2, Vec2) -> Vec2,
-    given_pivot: Option<Vec2>,
-    live: bool,
-    method: Method,
-    iterations: u32,
-) -> Result<Value, String> {
+fn transform_mesh(mesh: &mut Mesh, session: &Session, change: impl Fn(Vec2, Vec2) -> Vec2, given_pivot: Option<Vec2>) -> Result<Value, String> {
+    let vertices = &session.vertices;
+    let live = session.editor.uv_live_unwrap;
     if !mesh.has_uvs() || !mesh.uvs_aligned() {
         return Err("not-allowed: the mesh has no texture coordinates; unwrap it first".into());
     }
-    let corners = if live {
+    // Live drags can move a single vertex. Explicit face selections still name exact corners.
+    let corners = if live && session.faces.is_none() {
         mesh.faces
             .iter()
             .enumerate()
             .flat_map(|(face, list)| list.iter().enumerate().filter(|(_, vertex)| vertices.contains(vertex)).map(move |(corner, _)| (face, corner)))
             .collect()
     } else {
-        moving_corners(mesh, vertices)
+        moving_corners(mesh, session)
     };
     if corners.is_empty() {
         return Err("not-allowed: select faces whose coordinates to change".into());
@@ -306,7 +302,9 @@ fn transform_mesh(
         }
     }
     let charts = if let Some(original) = original {
-        kition_scene_model::unwrap::live_unwrap(mesh, &original, vertices, method, iterations).map_err(|error| error.to_string())?
+        let editor = &session.editor;
+        kition_scene_model::unwrap::live_unwrap(mesh, &original, vertices, editor.uv_unwrap_method, editor.uv_unwrap_iterations)
+            .map_err(|error| error.to_string())?
     } else {
         0
     };
@@ -316,10 +314,16 @@ fn transform_mesh(
 fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, String> {
     match command {
         "mesh.markSeam" | "mesh.clearSeam" => {
-            let vertices = doc.session.vertices.clone();
-            let mesh = mesh_mut(doc)?;
-            let edges: Vec<(u32, u32)> =
-                mesh.edges().into_iter().filter(|[a, b]| vertices.contains(a) && vertices.contains(b)).map(|[a, b]| (a, b)).collect();
+            let (mesh, session) = mesh_and_session(doc)?;
+            let edges = if let Some(faces) = &session.faces {
+                let mut edges = kition_scene_model::ops_topology::selected_edges(mesh, &session.named_vertices);
+                for face in faces.iter().filter_map(|index| mesh.faces.get(*index as usize)) {
+                    edges.extend(kition_scene_model::mesh::face_edges(face));
+                }
+                edges
+            } else {
+                kition_scene_model::ops_topology::selected_edges(mesh, &session.vertices)
+            };
             if edges.is_empty() {
                 return Err("not-allowed: select edges".into());
             }
@@ -525,15 +529,7 @@ fn preview(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
     let id = editing(doc).ok_or("not-allowed: not in edit mode")?;
     let mut mesh = doc.scene.object(id).map_err(|error| error.to_string())?.mesh().ok_or("unsupported: not a mesh")?.clone();
     let offset = uv_pair(params.get("offset").ok_or_else(|| bad("`offset` is required"))?, "offset")?;
-    transform_mesh(
-        &mut mesh,
-        &doc.session.vertices,
-        |uv, _| uv + offset,
-        None,
-        doc.session.editor.uv_live_unwrap,
-        doc.session.editor.uv_unwrap_method,
-        doc.session.editor.uv_unwrap_iterations,
-    )?;
+    transform_mesh(&mut mesh, &doc.session, |uv, _| uv + offset, None)?;
     mesh.validate().map_err(|error| error.to_string())?;
     layout_mesh(doc, id, &mesh, &json!({ "all": true }))
 }
@@ -557,6 +553,11 @@ fn source_token(doc: &SceneDocument) -> Result<String, String> {
     mesh.seams.hash(&mut hash);
     mesh.pinned.hash(&mut hash);
     doc.session.vertices.hash(&mut hash);
+    if let Some(faces) = &doc.session.faces
+        && *faces != kition_scene_model::ops::faces_within(mesh, &doc.session.vertices)
+    {
+        faces.hash(&mut hash);
+    }
     doc.session.editor.uv_live_unwrap.hash(&mut hash);
     (doc.session.editor.uv_unwrap_method as u8).hash(&mut hash);
     doc.session.editor.uv_unwrap_iterations.hash(&mut hash);

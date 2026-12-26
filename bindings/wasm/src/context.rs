@@ -308,6 +308,8 @@ pub(crate) fn with_elements(doc: &mut SceneDocument, command: &str, params: &Val
         }
         chosen.insert(vertex);
     }
+    let faces_named = fields.get("faces").is_some_and(|value| !value.is_null());
+    let named_vertices = if faces_named { chosen.clone() } else { BTreeSet::new() };
     for face in params::indices(elements, "faces")?.unwrap_or_default() {
         let corners = mesh
             .faces
@@ -318,10 +320,8 @@ pub(crate) fn with_elements(doc: &mut SceneDocument, command: &str, params: &Val
     }
     // Named faces are exactly the selected faces (with the faces the named vertices close): a
     // face whose corners all belong to named faces is not selected unless it is named.
-    let faces_named = fields.get("faces").is_some_and(|value| !value.is_null());
     if faces_named {
-        let vertices: BTreeSet<u32> = params::indices(elements, "vertices")?.unwrap_or_default().into_iter().collect();
-        named_faces.extend(kition_scene_model::ops::faces_within(mesh, &vertices));
+        named_faces.extend(kition_scene_model::ops::faces_within(mesh, &named_vertices));
     }
     if fields.get("vertices").is_none() && fields.get("faces").is_none() {
         chosen = (0..count).collect();
@@ -336,6 +336,7 @@ pub(crate) fn with_elements(doc: &mut SceneDocument, command: &str, params: &Val
     session.mode = Mode::Edit(id);
     session.vertices = chosen;
     session.faces = faces_named.then_some(named_faces);
+    session.named_vertices = named_vertices;
     // Faces alone are a face selection, as in face select mode.
     if faces_named && fields.get("vertices").is_none_or(Value::is_null) {
         session.select_mode = SelectMode::Face;
@@ -346,6 +347,7 @@ pub(crate) fn with_elements(doc: &mut SceneDocument, command: &str, params: &Val
     session.editor.active = Some(id);
     let result = crate::commands::execute(doc, command, &params);
     doc.session.faces = None;
+    doc.session.named_vertices.clear();
     doc.put_back(&kept);
     result
 }

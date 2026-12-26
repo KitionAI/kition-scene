@@ -3502,8 +3502,13 @@ fn rebase_conflict(
     use glam::{DMat4, DVec3};
     use kition_scene_model::Property;
     let parts = [("location", Property::Location), ("rotation", Property::Rotation), ("scale", Property::Scale)];
+    // Tweaking a strip can hide the object's keys from playback. They return when the edit ends.
+    let stash = object.nla.tweak.as_ref().map(|tweak| tweak.stash.as_slice()).unwrap_or_default();
     let played = parts.map(|(_, property)| {
-        [0u8, 1, 2].map(|index| animated.iter().any(|(target, played, at, _)| *target == object.id && *played == property && *at == index))
+        [0u8, 1, 2].map(|index| {
+            animated.iter().any(|(target, played, at, _)| *target == object.id && *played == property && *at == index)
+                || stash.iter().any(|channel| channel.property == property && channel.index == index)
+        })
     });
     if played.iter().flatten().all(|played| !played) {
         return None;

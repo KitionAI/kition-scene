@@ -797,6 +797,8 @@ impl Scene {
     pub fn physics_key(&self) -> u64 {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         serde_json::to_string(&self.physics).unwrap_or_default().hash(&mut hasher);
+        // The world sets the frame range, but the timeline sets the duration of each step.
+        self.animation.timeline.fps.to_bits().hash(&mut hasher);
         for object in self.simulated_objects() {
             object.id.hash(&mut hasher);
             serde_json::to_string(&object.physics).unwrap_or_default().hash(&mut hasher);

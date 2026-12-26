@@ -188,44 +188,64 @@ fn inset_inner(mesh: &mut Mesh, faces: &[u32], thickness: f32) -> Result<Vec<u32
     Ok(ring)
 }
 
-/// Deletes faces, keeping their vertices only where other faces or edges still use them.
-pub fn delete_faces(mesh: &mut Mesh, faces: &[u32]) -> Result<()> {
-    crate::uv::with_uvs(mesh, |mesh| delete_faces_inner(mesh, faces))
+// Deletion knows exactly which elements survive. Looking them up by position
+// could copy paint, UVs or pins from a different surface at the same coordinates.
+fn keep_elements(mesh: &mut Mesh, faces: &[bool], vertices: &[bool]) {
+    fn keep<T>(data: &mut Vec<T>, flags: &[bool]) {
+        let mut flags = flags.iter();
+        data.retain(|_| flags.next().copied().unwrap_or(false));
+    }
+
+    keep(&mut mesh.faces, faces);
+    keep(&mut mesh.uvs, faces);
+    keep(&mut mesh.face_sets, faces);
+    keep(&mut mesh.hidden, faces);
+    keep(&mut mesh.positions, vertices);
+    keep(&mut mesh.mask, vertices);
+    for group in &mut mesh.groups {
+        keep(&mut group.weights, vertices);
+    }
+    for key in &mut mesh.shape_keys {
+        keep(&mut key.offsets, vertices);
+    }
+
+    let mut next = 0u32;
+    let mut remap = Vec::with_capacity(vertices.len());
+    for &kept in vertices {
+        remap.push(if kept { next } else { u32::MAX });
+        next += u32::from(kept);
+    }
+    mesh.reindex(&remap);
+    // An edge can disappear even when both its endpoints survive.
+    if !mesh.seams.is_empty() {
+        let edges = crate::seams::edge_set(mesh);
+        mesh.seams.retain(|edge| edges.contains(edge));
+    }
+    crate::sculpt::face_sets::tidy(mesh);
 }
 
-fn delete_faces_inner(mesh: &mut Mesh, faces: &[u32]) -> Result<()> {
+/// Deletes faces, keeping their vertices only where other faces or edges still use them.
+pub fn delete_faces(mesh: &mut Mesh, faces: &[u32]) -> Result<()> {
     let selected = check_faces(mesh, faces)?;
-    let mut index = 0u32;
-    mesh.faces.retain(|_| {
-        let keep = !selected.contains(&index);
-        index += 1;
-        keep
-    });
-    mesh.remove_unused_vertices();
+    let keep: Vec<bool> = (0u32..).zip(&mesh.faces).map(|(i, _)| !selected.contains(&i)).collect();
+    let mut used = vec![false; mesh.positions.len()];
+    let remaining = mesh.faces.iter().zip(&keep).filter_map(|(face, &keep)| keep.then_some(face));
+    for vertex in remaining.flatten().chain(mesh.loose_edges.iter().flatten()) {
+        if let Some(flag) = used.get_mut(*vertex as usize) {
+            *flag = true;
+        }
+    }
+    keep_elements(mesh, &keep, &used);
     Ok(())
 }
 
 /// Deletes vertices with every face and edge that uses them.
 pub fn delete_vertices(mesh: &mut Mesh, vertices: &[u32]) -> Result<()> {
-    crate::uv::with_uvs(mesh, |mesh| delete_vertices_inner(mesh, vertices))
-}
-
-fn delete_vertices_inner(mesh: &mut Mesh, vertices: &[u32]) -> Result<()> {
     let selected = check_vertices(mesh, vertices)?;
-    let mut remap: Vec<u32> = Vec::with_capacity(mesh.positions.len());
-    let mut kept = Vec::new();
-    for (index, point) in mesh.positions.iter().enumerate() {
-        if selected.contains(&u32::try_from(index).unwrap_or(u32::MAX)) {
-            remap.push(u32::MAX);
-        } else {
-            remap.push(u32::try_from(kept.len()).unwrap_or(u32::MAX));
-            kept.push(*point);
-        }
-    }
-    mesh.faces.retain(|face| face.iter().all(|vertex| !selected.contains(vertex)));
+    let keep: Vec<bool> = (0..mesh.vertex_count()).map(|i| !selected.contains(&i)).collect();
+    let faces: Vec<bool> = mesh.faces.iter().map(|face| face.iter().all(|v| !selected.contains(v))).collect();
     mesh.loose_edges.retain(|edge| edge.iter().all(|vertex| !selected.contains(vertex)));
-    mesh.positions = kept;
-    mesh.reindex(&remap);
+    keep_elements(mesh, &faces, &keep);
     Ok(())
 }
 

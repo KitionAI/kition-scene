@@ -74,6 +74,9 @@ fn side_weights(u: f32, count: u32, interpolation: LatticeInterpolation) -> Vec<
             vec![(low as usize, 1.0 - t), (low as usize + 1, t)]
         }
         LatticeInterpolation::Bspline => {
+            // One spacing past an end, every nonzero weight belongs to that end. Beyond
+            // it neighbouring virtual indices can round to the same f32 and overcount it.
+            let u = u.clamp(-1.0, last as f32 + 1.0);
             let mut out: Vec<(usize, f32)> = Vec::new();
             let centre = u.floor() as i64;
             // Places past either end repeat the end point.
@@ -212,8 +215,8 @@ pub fn deform(mesh: &Mesh, object: &Object, scene: &Scene, lattice: Id, strength
     let mut out = mesh.clone();
     for point in &mut out.positions {
         let local = into.transform_point3(*point);
-        let moved = local + grid.offset_at(local) * strength;
-        *point = back.transform_point3(moved);
+        // Bringing the whole point back can lose small details to the grid's translation.
+        *point += back.transform_vector3(grid.offset_at(local) * strength);
     }
     Some(out)
 }

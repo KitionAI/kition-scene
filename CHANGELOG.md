@@ -32,6 +32,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   went without a word.
 - A save fails with the reason when the workspace has not answered for half a minute (longer for a large picture), and
   can be run again. It waited for ever.
+- In a scene edited with others, a step of the program that hosts Scene runs in the form the kit's tools list. The
+  leases dropped that form, and the step was read and answered as the editor's own.
 
 ## 0.2.2026122601
 

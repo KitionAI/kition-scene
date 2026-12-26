@@ -37,7 +37,7 @@ import { CATALOGS } from './strings'
 import { DEFAULT_TAB, HOST_FILE_COMMANDS, MENU_ORDER, VIEW_MENUS, describe } from './scene'
 import { useSceneLeases } from './sceneLeases'
 import { SceneAssets, type AssetRef } from './assets'
-import { hostAssetStore } from './hostAssets'
+import { hostAssetStore, showAssets } from './hostAssets'
 import { importModel } from './importFile'
 import { PeersProvider, useScenePresence } from './Presence'
 import { SceneViewport } from './Viewport'
@@ -225,6 +225,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
             {
               assets: async () => JSON.parse(await doc.invoke<string>('assets')) as AssetRef[],
               bytes: (ref) => doc.invoke<Uint8Array>('assetBytes', ref),
+              carries: () => doc.invoke<boolean>('carriesAssets'),
               wanted: async () => JSON.parse(await doc.invoke<string>('wantedAssets')) as string[],
               give: (bundle) => doc.invoke<boolean>('addAssets', bundle),
             },
@@ -238,6 +239,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         : null,
     [doc, host],
   )
+  useEffect(() => (sceneAssets ? showAssets(host, sceneAssets) : undefined), [host, sceneAssets])
   useEffect(() => {
     void sceneAssets?.sync()
   }, [change.revision, sceneAssets])

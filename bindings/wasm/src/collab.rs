@@ -203,8 +203,9 @@ impl SceneDocument {
         let before = kition_kit::session::state(self.kdm_state.kdm_state()).map_err(|error| error.to_string())?;
         let after = kition_kit::session::state(fresh.kdm_state.kdm_state()).map_err(|error| error.to_string())?;
         // Attachments: kept, never sent with the changes.
+        let mut came = false;
         for (hash, bytes) in theirs_blobs {
-            self.blobs.insert(&hash, &bytes)?;
+            came |= self.blobs.insert(&hash, &bytes)?;
         }
         if before != after {
             let schema = kition_scene_kdm::schema();
@@ -212,6 +213,10 @@ impl SceneDocument {
                 .execute(&Origin::system("import"), |_, tx| kition_kit::session::write_state(tx, &schema, &before, &after))
                 .map_err(|error| error.to_string())?;
             self.kdm_state_changed();
+        }
+        // The file may hold what the scene named and this session lacked.
+        if came && !self.absent().is_empty() {
+            self.reread_attachments()?;
         }
         self.extra.clone_from(&fresh.extra);
         if clean {
@@ -289,6 +294,12 @@ mod web {
         #[wasm_bindgen(js_name = savesPackages)]
         pub fn saves_packages(&self) {
             crate::saves_packages(true);
+        }
+
+        /// Whether a save carries the bytes of the attachments it names ([`SceneDocument::carries_assets`]).
+        #[wasm_bindgen(js_name = carriesAssets)]
+        pub fn carries_assets(&self) -> bool {
+            self.0.carries_assets()
         }
 
         #[wasm_bindgen(js_name = addAsset)]

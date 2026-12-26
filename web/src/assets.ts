@@ -20,7 +20,8 @@
  *   collaborator's bytes reach the host after the change that names them); then the editor says
  *   what is not there.
  * - A saved file names its attachments, so it is written only once the host keeps them
- *   ([`SceneAssets.saved`]); what the host did not take is tried again until it does.
+ *   ([`SceneAssets.saved`]); what the host did not take is tried again until it does. A file that
+ *   carries them itself (a scene opened from a package) waits for nothing.
  *
  * The host and the engine come in as plain functions, so this module runs without a browser.
  */
@@ -42,6 +43,8 @@ export type AssetEngine = {
   assets(): Promise<AssetRef[]>
   /** The bytes of one, when the session holds them (else empty). */
   bytes(ref: string): Promise<Uint8Array>
+  /** Whether the file a save makes carries the attachments' bytes itself (a package). */
+  carries(): Promise<boolean>
   /** The references of the attachments it names and lacks. */
   wanted(): Promise<string[]>
   /** Hands it attachments' bytes (a bundle, [`assetBundle`]); answers whether what it shows changed. */
@@ -180,13 +183,15 @@ export class SceneAssets {
   /**
    * What `save` answers (the file), once the host keeps every attachment the file names; throws
    * [`AssetsNotKept`] with the message `notKept` gives for how many it did not take. Bytes this
-   * session does not hold itself hold nothing up: the file named them before. A host that keeps no
-   * assets is handed a file that carries them (`savesPackages`).
+   * session does not hold itself hold nothing up: the file named them before. Nor does what the
+   * host did not take when the file carries it (a package, which is all a host that keeps no assets
+   * is handed: `savesPackages`).
    */
   async saved<T>(save: () => Promise<T>, notKept: (count: number) => string): Promise<T> {
     if (!this.store.keeps()) return save()
     // Asked together: the engine answers in order, so the list is that of the file.
-    const [named, file] = await Promise.all([this.engine.assets(), save()])
+    const [carried, named, file] = await Promise.all([this.engine.carries(), this.engine.assets(), save()])
+    if (carried) return file
     const lost = await this.keep(named)
     if (lost) {
       this.later(PUT_AGAIN[0] as number)

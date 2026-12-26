@@ -583,6 +583,13 @@ impl SceneDocument {
         &self.scene
     }
 
+    /// Whether a save carries the bytes of the attachments the scene names (a package,
+    /// [`Self::save_package`]) instead of naming them alone: a scene opened from a package saves as
+    /// one, and in a process with no host to keep them ([`saves_packages`]) every scene does.
+    pub fn carries_assets(&self) -> bool {
+        SAVES_PACKAGES.load(std::sync::atomic::Ordering::Relaxed) || self.extra.iter().any(|(name, _)| name.starts_with(kition_scene_kscene::PACKED))
+    }
+
     /// What the scene names and this session has no bytes for: it reads as empty.
     pub fn absent(&self) -> &read::Absent {
         self.kdm_state.model().absent()
@@ -1197,11 +1204,7 @@ impl KitDocument for SceneDocument {
             ..Default::default()
         };
         let mut container = kition_scene_kscene::Container { meta, content, extra: self.extra.clone() };
-        // A scene opened from a package (`save_package`) saves as one, with the assets it names now;
-        // in a process with no host to keep them, every scene does.
-        if SAVES_PACKAGES.load(std::sync::atomic::Ordering::Relaxed)
-            || self.extra.iter().any(|(name, _)| name.starts_with(kition_scene_kscene::PACKED))
-        {
+        if self.carries_assets() {
             self.pack(&mut container);
         }
         kition_scene_kscene::write(&container).map_err(|error| error.to_string())

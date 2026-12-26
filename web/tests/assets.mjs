@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { mock } from 'node:test'
-import { AssetsNotKept, SceneAssets } from '../src/assets.ts'
+import { AssetsNotKept, SceneAssets, keepImage } from '../src/assets.ts'
 
 let failures = 0
 const step = (name, ok, detail = '') => {
@@ -54,13 +54,14 @@ function host({ keeps = true, fails = () => false } = {}) {
   }
 }
 
-/** An engine that names `named` and holds the bytes of `held`. */
-function engine(named, held) {
+/** An engine that names `named` and holds the bytes of `held`; `carries`: its saves are packages. */
+function engine(named, held, carries = false) {
   const bytes = new Map(held.map((item) => [item.ref, item.bytes]))
   return {
     bytes,
     engine: {
       assets: async () => named.map(({ ref }) => ({ asset: ref, mime: 'application/octet-stream' })),
+      carries: async () => carries,
       bytes: async (ref) => bytes.get(ref) ?? new Uint8Array(),
       wanted: async () => named.map(({ ref }) => ref).filter((ref) => !bytes.has(ref)),
       give: async () => {
@@ -127,6 +128,25 @@ const notKept = (count) => `${count} not kept`
   const { store } = host()
   const assets = new SceneAssets(store, engine([cube, wood], [cube]).engine)
   step('a scene opened without a picture still saves', (await assets.saved(async () => 'the file', notKept)) === 'the file')
+}
+
+// A scene opened from a package: the file carries the bytes, whatever the host does not take.
+{
+  const { store, calls } = host({ fails: () => true })
+  const assets = new SceneAssets(store, engine([cube, wood], [cube, wood], true).engine)
+  step('a file that carries what the host did not take is written', (await assets.saved(async () => 'the package', notKept)) === 'the package')
+  await assets.sync()
+  step('and the host is still asked to keep it, for the others who open the scene', calls.put === 2, `${calls.put} puts`)
+  assets.close()
+}
+
+// An image a panel kept before it set it is in the store: no save puts it again.
+{
+  const { store, calls } = host()
+  const assets = new SceneAssets(store, engine([cube, wood], [cube, wood]).engine)
+  assets.keptAlready(await keepImage(store, wood.bytes, 'no store here', 'wood.png'))
+  const puts = calls.put
+  step('an image a panel kept is not put again', (await assets.saved(async () => 'the file', notKept)) === 'the file' && calls.put === puts + 1, `${calls.put - puts} puts`)
 }
 
 // A host that keeps no assets: the file carries them, nothing waits.

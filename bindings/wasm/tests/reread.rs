@@ -164,6 +164,33 @@ fn a_reread_takes_the_files_unknown_entries() {
     assert_eq!(entry(&live.save_file(Some(FILE)).unwrap()), None);
 }
 
+/// The same scene, saved again as a package, holds the bytes this session lacked: they are taken,
+/// nothing is refused any more, and nothing is unsaved.
+#[test]
+fn a_reread_takes_the_bytes_that_were_missing() {
+    let (mut other, mine, theirs) = scene();
+    let mut live = SceneDocument::open(FILE, &store(&mut other)).unwrap();
+    assert_eq!(live.missing_names(), ["Cube", "Mine", "Theirs"]);
+    assert!(!live.carries_assets());
+    live.execute("select.objects", json!({ "objects": [mine] })).unwrap();
+    assert!(live.execute("object.shadeSmooth", json!({ "objects": [theirs] })).is_err());
+    let (version, revision, state) = (KitSessionDocument::session(&live).version(), live.revision(), live.editor_state());
+
+    let fresh = SceneDocument::open(FILE, &other.save_package().unwrap()).unwrap();
+    assert_eq!(live.reconcile_reread(&fresh), Ok(true));
+    assert!(live.missing_names().is_empty() && live.wanted_assets().is_empty());
+    assert_eq!(live.scene().object(theirs).unwrap().mesh(), other.scene().object(theirs).unwrap().mesh());
+    assert_eq!(KitSessionDocument::session(&live).version(), version, "nothing is written");
+    assert!(live.revision() > revision, "the views see the meshes");
+    assert_eq!(live.editor_state(), state, "the editor state stays");
+    assert!(!live.dirty(), "the scene is the file's, with nothing to save");
+    // The file carries its bytes, and so does the next save of it.
+    assert!(live.carries_assets());
+    let saved = SceneDocument::open(FILE, &live.save_file(Some(FILE)).unwrap()).unwrap();
+    assert!(saved.missing_names().is_empty());
+    live.execute("object.shadeSmooth", json!({ "objects": [theirs] })).unwrap();
+}
+
 /// The session was what the file held and is what it holds now: nothing is unsaved.
 #[test]
 fn a_clean_session_stays_clean_after_a_reread() {

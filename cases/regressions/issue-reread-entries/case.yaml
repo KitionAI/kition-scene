@@ -2,9 +2,10 @@ format: 1
 id: regressions/issue-reread-entries
 feature: scene.agent.premises
 intent: >-
-  A clean scene whose file another program saved takes the file's entries it does not know along with
-  the file's content, so the next save writes them back, and it stays clean. Before, the next save wrote
-  the entries of the file as it was first opened, and the scene showed unsaved changes nobody made.
+  A clean scene whose file another program saved takes the file's entries it does not know along with the
+  file's content, so the next save writes them back, and it stays clean; the bytes of a mesh it lacked that
+  the file now carries are shown at once. Before, the next save wrote the entries of the file as it was first
+  opened, and the scene showed unsaved changes nobody made.
 layer: gate
 dimension: data-safety
 source:
@@ -15,6 +16,7 @@ input: []
 steps:
   - cargo-test: { package: kition-scene-kit, test: reread, filter: a_reread_takes_the_files_unknown_entries }
   - cargo-test: { package: kition-scene-kit, test: reread, filter: a_clean_session_stays_clean_after_a_reread }
+  - cargo-test: { package: kition-scene-kit, test: reread, filter: a_reread_takes_the_bytes_that_were_missing }
 expected:
   - { actual: "out:steps", compare: exit, value: 0 }
 since: "2026-12-25"

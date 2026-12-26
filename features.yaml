@@ -608,7 +608,7 @@ features:
     paths: [bindings/wasm/src/commands_model.rs, bindings/wasm/src/commands_uvedit.rs, bindings/wasm/src/tools.rs, bindings/wasm/examples/conformance.rs, crates/engine/model/src/ops_topology.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-edit-mode-named-object, regressions/issue-bisect-symmetrize-whole-mesh, regressions/issue-elements-faces-exact, regressions/issue-fill-uvs, regressions/issue-edit-face-sets, regressions/issue-split-weights]
+    cases: [regressions/issue-edit-mode-named-object, regressions/issue-bisect-symmetrize-whole-mesh, regressions/issue-elements-faces-exact, regressions/issue-fill-uvs, regressions/issue-edit-face-sets, regressions/issue-split-weights, regressions/issue-duplicate-selected-edges]
     since: "2026-11-17"
   - id: scene.modifier.stack
     title: "Modifier stack"

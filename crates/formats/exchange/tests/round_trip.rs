@@ -171,6 +171,10 @@ fn the_materials_an_obj_object_does_not_show_are_said() {
     let two = format!("{points}o Chair\nusemtl Wood\nf 1 2 3\nusemtl Steel\nf 2 4 3\no Table\nusemtl Steel\nf 1 2 3\n");
     let said = import(two.as_bytes(), Format::Obj).unwrap().left_out.said().unwrap();
     assert!(said.contains(": Chair shows Wood, not Steel. "), "{said}");
+    // Faces before the first `usemtl` have a material as well: none, or the last one the file named.
+    let bare = format!("{points}o Chair\nf 1 2 3\nusemtl Wood\nf 2 4 3\no Table\nf 1 2 3\nusemtl Steel\nf 2 4 3\n");
+    let said = import(bare.as_bytes(), Format::Obj).unwrap().left_out.said().unwrap();
+    assert!(said.contains(": Chair shows Wood, not the default material; Table shows Steel, not Wood. "), "{said}");
 }
 
 #[test]

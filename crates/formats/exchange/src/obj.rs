@@ -70,11 +70,10 @@ struct Group {
     /// Each face's corners' texture coordinate indices, where the file gives them.
     face_uvs: Vec<Vec<Option<u32>>>,
     lines: Vec<[u32; 2]>,
+    /// The first material the file names in it, which all its faces show.
     material: Option<String>,
-    /// The material the file names for the faces that follow.
-    naming: Option<String>,
-    /// The materials of its faces other than `material`, which they all show.
-    others: BTreeSet<String>,
+    /// The materials its faces have in the file; `None`, no material.
+    materials: BTreeSet<Option<String>>,
     smooth: bool,
 }
 
@@ -108,6 +107,8 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
     let mut positions: Vec<Vec3> = Vec::new();
     let mut coordinates: Vec<Vec2> = Vec::new();
     let mut groups: Vec<Group> = vec![Group { name: "Object".into(), ..Default::default() }];
+    // The material the file named last, which the faces that follow have.
+    let mut naming: Option<String> = None;
     let mut items = 0usize;
     for (number, line) in text.lines().enumerate() {
         let number = number + 1;
@@ -169,8 +170,8 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
                 if cleaned.len() >= 3
                     && let Some(group) = groups.get_mut(current)
                 {
-                    if let Some(other) = group.naming.as_ref().filter(|naming| group.material.as_ref() != Some(*naming)) {
-                        group.others.insert(other.clone());
+                    if !group.materials.contains(&naming) {
+                        group.materials.insert(naming.clone());
                     }
                     group.faces.push(cleaned);
                     group.face_uvs.push(cleaned_uvs);
@@ -194,7 +195,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
                     if group.material.is_none() {
                         group.material = Some(name.clone());
                     }
-                    group.naming = Some(name);
+                    naming = Some(name);
                 }
             }
             "s" => {
@@ -235,8 +236,12 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
             let edge = [local(*a, &mut mesh), local(*b, &mut mesh)];
             mesh.loose_edges.push(edge);
         }
-        if let Some(shown) = group.material.as_ref().filter(|_| !group.others.is_empty()) {
-            out.left_out.materials(&group.name, shown, group.others.into_iter().collect());
+        if let Some(shown) = &group.material {
+            let others = group.materials.into_iter().filter(|material| material.as_ref() != Some(shown));
+            let others: Vec<String> = others.map(|material| material.unwrap_or_else(|| "the default material".into())).collect();
+            if !others.is_empty() {
+                out.left_out.materials(&group.name, shown, others);
+            }
         }
         let material = group.material.map(|name| {
             *material_index.entry(name.clone()).or_insert_with(|| {

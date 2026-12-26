@@ -19,6 +19,8 @@ use crate::{Imported, ImportedObject, MAX_ITEMS, base64, chosen, from_y_up, inva
 mod anim;
 #[path = "gltf_clips.rs"]
 mod clips;
+#[path = "gltf_room.rs"]
+mod room;
 #[path = "gltf_skin.rs"]
 mod skin;
 
@@ -987,21 +989,37 @@ fn import_light(light: &Value) -> Light {
     out
 }
 
-/// A glTF mesh as one polygon mesh in scene space, and the material of its first primitive.
-fn import_mesh(document: &Document<'_>, index: usize) -> Result<(Mesh, Option<usize>), SceneError> {
+/// What a primitive's vertices are joined to (glTF 2.0, `mesh.primitive.mode`; 3 is a line strip).
+const POINTS: u64 = 0;
+const LINES: u64 = 1;
+const LINE_LOOP: u64 = 2;
+const TRIANGLES: u64 = 4;
+const TRIANGLE_STRIP: u64 = 5;
+const TRIANGLE_FAN: u64 = 6;
+
+/// A glTF mesh as one polygon mesh in scene space, and its material: a mesh has one, that of the
+/// first triangle list with one; without a triangle list, that of the first strip or fan with one.
+fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Result<(Mesh, Option<usize>), SceneError> {
     let mesh = document.item("meshes", index)?;
+    let reading = room::reading(document, mesh);
+    room.check(reading)?;
     let mut positions: Vec<Vec3> = Vec::new();
     let mut normals: Vec<Option<Vec3>> = Vec::new();
     let mut coordinates: Vec<Option<Vec2>> = Vec::new();
     let mut triangles: Vec<[u32; 3]> = Vec::new();
     let mut lines: Vec<[u32; 2]> = Vec::new();
-    let mut material = None;
+    // Whether it has a triangle list, and the materials of its lists, and of its strips and fans.
+    let (mut listed, mut material, mut joined) = (false, None, None);
     // Joints, weights, and morph offsets per file vertex.
     let mut vertex_extras = skin::Extras::default();
     for primitive in mesh.get("primitives").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
-        let mode = primitive.get("mode").and_then(Value::as_u64).unwrap_or(4);
-        if mode != 4 && mode != 1 {
+        let mode = primitive.get("mode").and_then(Value::as_u64).unwrap_or(TRIANGLES);
+        // Points have nothing in a mesh to be: it is faces and edges.
+        if mode == POINTS {
             continue;
+        }
+        if mode > TRIANGLE_FAN {
+            return Err(invalid(format!("a primitive of mesh {index} has mode {mode}, which glTF does not have")));
         }
         let attributes = primitive.get("attributes").ok_or_else(|| invalid(format!("a primitive of mesh {index} has no attributes")))?;
         let Some(position) = usize_of(attributes, "POSITION") else { continue };
@@ -1057,16 +1075,36 @@ fn import_mesh(document: &Document<'_>, index: usize) -> Result<(Mesh, Option<us
         if positions.len() > MAX_ITEMS {
             return Err(invalid("the mesh is too large"));
         }
-        if mode == 4 {
-            if material.is_none() {
-                material = usize_of(primitive, "material");
+        if mode == TRIANGLES {
+            listed = true;
+            material = material.or_else(|| usize_of(primitive, "material"));
+        } else if matches!(mode, TRIANGLE_STRIP | TRIANGLE_FAN) {
+            joined = joined.or_else(|| usize_of(primitive, "material"));
+        }
+        match mode {
+            TRIANGLES => triangles.extend(indices.as_chunks::<3>().0.iter().map(|corners| corners.map(|corner| base + corner))),
+            // Every corner after the second makes a triangle with the two before it; every other one
+            // is turned round to face the same way.
+            TRIANGLE_STRIP => triangles.extend(
+                indices
+                    .array_windows()
+                    .enumerate()
+                    .map(|(at, [a, b, c])| if at % 2 == 0 { [base + a, base + b, base + c] } else { [base + a, base + c, base + b] }),
+            ),
+            // Every edge after the first corner makes a triangle with it.
+            TRIANGLE_FAN => {
+                if let Some((first, rest)) = indices.split_first() {
+                    triangles.extend(rest.array_windows().map(|[b, c]| [base + first, base + b, base + c]));
+                }
             }
-            for [a, b, c] in indices.as_chunks::<3>().0 {
-                triangles.push([base + a, base + b, base + c]);
-            }
-        } else {
-            for [a, b] in indices.as_chunks::<2>().0 {
-                lines.push([base + a, base + b]);
+            LINES => lines.extend(indices.as_chunks::<2>().0.iter().map(|ends| ends.map(|end| base + end))),
+            _ => {
+                lines.extend(indices.array_windows().map(|[a, b]| [base + a, base + b]));
+                if mode == LINE_LOOP
+                    && let (Some(first), Some(last)) = (indices.first(), indices.last())
+                {
+                    lines.push([base + last, base + first]);
+                }
             }
         }
     }
@@ -1153,13 +1191,14 @@ fn import_mesh(document: &Document<'_>, index: usize) -> Result<(Mesh, Option<us
         .and_then(Value::as_array)
         .map(|values| values.iter().map(|value| value.as_f64().unwrap_or(0.0) as f32).collect())
         .unwrap_or_default();
-    let (groups, shape_keys) = skin::welded_extras(&vertex_extras, &remap, welded.len(), &names, &weights);
+    let fits = |more: u64| room.check(reading.saturating_add(more));
+    let (groups, shape_keys) = skin::welded_extras(&vertex_extras, &remap, welded.len(), &names, &weights, &fits)?;
     let mut out = Mesh { positions: welded, faces, loose_edges, smooth, uvs, groups, shape_keys, ..Default::default() };
     // Unused vertices go; groups and shape keys follow by position.
     let data = kition_scene_model::vertex_data::snapshot(&out);
     out.remove_unused_vertices();
     kition_scene_model::vertex_data::carry(data.as_ref(), &mut out);
-    Ok((out, material))
+    Ok((out, if listed { material } else { joined }))
 }
 
 /// The outline of a triangulated polygon: its boundary edges chained from the first corner.
@@ -1277,6 +1316,7 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
     let mut skinned: Vec<(usize, usize, usize)> = Vec::new();
     // (mesh node, mesh object, shape key names, their values at rest)
     let mut morphed: Vec<(usize, usize, Vec<String>, Vec<f32>)> = Vec::new();
+    let mut meshes = room::Meshes::of(&document, &roots, &joint_nodes, skins.len());
     // The node each imported object came from, for its animation.
     let mut node_of = Vec::new();
     let mut visited = vec![false; nodes.len()];
@@ -1311,16 +1351,18 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
         let mut material = None;
         let mut skin_of = None;
         let data = if let Some(mesh_index) = usize_of(node, "mesh") {
-            let (mut mesh, mesh_material) = import_mesh(&document, mesh_index)?;
+            let (mut mesh, mesh_material) = meshes.take(mesh_index)?;
             material = mesh_material.filter(|material| *material < out.materials.len());
             // A node's weights override its mesh's.
-            if let Some(values) = node.get("weights").and_then(Value::as_array) {
+            if let Some(values) = node.get("weights").and_then(Value::as_array)
+                && !mesh.shape_keys.is_empty()
+            {
                 for (key, value) in mesh.shape_keys.iter_mut().zip(values) {
                     key.value = value.as_f64().map_or(key.value, |value| value as f32);
                 }
             }
             skin_of = usize_of(node, "skin").filter(|skin| *skin < skins.len());
-            if skin_of.is_none() {
+            if skin_of.is_none() && !mesh.groups.is_empty() {
                 mesh.groups.clear();
             }
             if !mesh.shape_keys.is_empty() {
@@ -1434,7 +1476,9 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
                 position.and_then(|position| armature.bones.get(position)).map(|bone| bone.name.clone()).unwrap_or_default()
             })
             .collect();
-        if let Some(ObjectData::Mesh(data)) = out.objects.get_mut(*mesh).map(|object| &mut object.data) {
+        if let Some(ObjectData::Mesh(data)) = out.objects.get_mut(*mesh).map(|object| &mut object.data)
+            && !data.groups.is_empty()
+        {
             skin::name_groups(data, &names);
         }
         out.deforms.push((*mesh, *rig));

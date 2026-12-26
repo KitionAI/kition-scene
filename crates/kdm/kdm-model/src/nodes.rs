@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kition_kit::kdm::{KdmState, ObjectId, Tx};
 use kition_scene_model::node_tree::{self, GroupSocket, Link, Node, NodeGroup, Tree};
-use kition_scene_model::{Id, Scene};
+use kition_scene_model::{Id, Scene, SocketType};
 use serde_json::{Map, Value};
 
 use crate::{KdmResult, held, kdm_err, root_id};
@@ -406,6 +406,13 @@ pub fn repair(tx: &mut Tx<'_>) -> KdmResult<bool> {
     // a merged draft closed) go: the earlier link in list order stays.
     let objects: BTreeSet<u64> = tx.list_items(&root, "objects")?.iter().filter_map(|id| tx.get(id, "key").ok()?.as_u64()).collect();
     let materials: BTreeSet<u64> = tx.list_items(&root, "materials")?.iter().filter_map(|id| tx.get(id, "key").ok()?.as_u64()).collect();
+    let gone = |kind, value: &Value| {
+        value.as_u64().is_some_and(|id| match kind {
+            SocketType::Object => !objects.contains(&id),
+            SocketType::Material => !materials.contains(&id),
+            _ => false,
+        })
+    };
     let mut geometry_keys = BTreeSet::new();
     let mut compositors = BTreeSet::new();
     let mut shaders = BTreeSet::new();
@@ -422,18 +429,20 @@ pub fn repair(tx: &mut Tx<'_>) -> KdmResult<bool> {
             Tree::Shader => shaders.insert(u64::from(group_key)),
         };
         let mut group = NodeGroup { id: group_key, name: String::new(), tree, inputs, outputs, nodes: Vec::new(), links: Vec::new() };
+        let mut changed = false;
+        for input in &mut group.inputs {
+            if gone(input.kind, &input.default) {
+                input.default = Value::Null;
+                changed = true;
+            }
+        }
+        if changed {
+            tx.set(group_id, "inputs", sockets_value(&group.inputs)?)?;
+            wrote = true;
+        }
         let mut records = BTreeMap::new();
         for node_id in tx.list_items(group_id, "nodes")? {
             let (Some(node_key), Some(kind)) = (record_key(tx, &node_id), tx.get(&node_id, "kind")?.as_str().map(str::to_owned)) else { continue };
-            // Values naming an object or a material no record holds are let go.
-            for (name, set) in [("Object", &objects), ("Material", &materials)] {
-                if let Some(target) = tx.map_get(&node_id, "values", name)?.as_u64()
-                    && !set.contains(&target)
-                {
-                    tx.map_delete(&node_id, "values", name)?;
-                    wrote = true;
-                }
-            }
             if group.node(node_key).is_none() {
                 // Settings decide which sockets show, so the check reads them.
                 let values = tx.map_entries(&node_id, "values")?.into_iter().collect();
@@ -499,7 +508,13 @@ pub fn repair(tx: &mut Tx<'_>) -> KdmResult<bool> {
     // Links that do not fit (a node or socket gone, a second link into a single input, a cycle
     // a merged draft closed) go: the earlier link in list order stays.
     let all: Vec<NodeGroup> = loaded.iter().map(|(_, group, _)| group.clone()).collect();
-    for (group_id, group, _) in &loaded {
+    for (group_id, group, records) in &loaded {
+        for (node, name) in group.missing_node_values(&all, gone) {
+            if let Some(record) = records.get(&node) {
+                tx.map_delete(record, "values", &name)?;
+                wrote = true;
+            }
+        }
         let tree = group.tree;
         let read: Vec<(ObjectId, Option<Link>)> = tx
             .list_items(group_id, "links")?
@@ -529,10 +544,28 @@ pub fn repair(tx: &mut Tx<'_>) -> KdmResult<bool> {
         for (record, mut modifier) in held::entries(tx, &id, "modifiers", &held::MODIFIER)? {
             if modifier.get("kind").and_then(Value::as_str) == Some("geometryNodes")
                 && let Some(group) = modifier.get("group").and_then(Value::as_u64)
-                && !geometry_keys.contains(&group)
                 && let Some(map) = modifier.as_object_mut()
             {
-                map.remove("group");
+                if !geometry_keys.contains(&group) {
+                    map.remove("group");
+                } else if let Some(inputs) = map.get_mut("inputs").and_then(Value::as_object_mut)
+                    && let Some(tree) = all.iter().find(|tree| u64::from(tree.id) == group)
+                {
+                    let before = inputs.len();
+                    for input in &tree.inputs {
+                        if inputs.get(&input.name).is_some_and(|value| gone(input.kind, value)) {
+                            inputs.remove(&input.name);
+                        }
+                    }
+                    if before == inputs.len() {
+                        continue;
+                    }
+                    if inputs.is_empty() {
+                        map.remove("inputs");
+                    }
+                } else {
+                    continue;
+                }
                 held::update(tx, &record, &held::MODIFIER, &modifier, held::Mint::Derived)?;
                 wrote = true;
             }

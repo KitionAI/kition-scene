@@ -1360,7 +1360,41 @@ impl Scene {
         id
     }
 
-    /// Adds a material with a name not yet used.
+    /// Clear the socket defaults and the per-instance overrides that refer to deleted data.
+    fn forget_node_inputs(&mut self, kind: crate::SocketType, ids: &[Id]) {
+        let gone = |socket, value: &serde_json::Value| {
+            socket == kind && value.as_u64().and_then(|n| Id::try_from(n).ok()).is_some_and(|id| ids.contains(&id))
+        };
+        for object in &mut self.objects {
+            for modifier in &mut object.modifiers {
+                if let crate::ModifierKind::GeometryNodes { group: Some(id), inputs } = &mut modifier.kind
+                    && !inputs.is_empty()
+                    && let Some(group) = self.node_groups.iter().find(|g| g.id == *id)
+                {
+                    for input in &group.inputs {
+                        if inputs.get(&input.name).is_some_and(|value| gone(input.kind, value)) {
+                            inputs.remove(&input.name);
+                        }
+                    }
+                }
+            }
+        }
+        // Resolve Group node sockets against the full interface before mutating their values.
+        let missing: Vec<_> = self.node_groups.iter().map(|group| group.missing_node_values(&self.node_groups, gone)).collect();
+        for (group, values) in self.node_groups.iter_mut().zip(missing) {
+            for input in &mut group.inputs {
+                if gone(input.kind, &input.default) {
+                    input.default = serde_json::Value::Null;
+                }
+            }
+            for (id, name) in values {
+                if let Some(node) = group.node_mut(id) {
+                    node.values.remove(&name);
+                }
+            }
+        }
+    }
+
     /// Deletes a material: objects that use it are left without one, and animation of it, drivers
     /// reading it and images only it used go with it.
     pub fn remove_material(&mut self, id: Id) -> Result<()> {
@@ -1376,20 +1410,13 @@ impl Scene {
                 object.material = None;
             }
         }
-        // A node's Material setting (Set Material) lets go of it, as the repair after a merged
-        // draft lets go of one the draft named.
-        for group in &mut self.node_groups {
-            for node in &mut group.nodes {
-                if node.values.get("Material").and_then(serde_json::Value::as_u64) == Some(u64::from(id)) {
-                    node.values.remove("Material");
-                }
-            }
-        }
+        self.forget_node_inputs(crate::SocketType::Material, &[id]);
         self.prune_animation();
         self.prune_images();
         Ok(())
     }
 
+    /// Adds a material with a name not yet used.
     pub fn add_material(&mut self, name: &str) -> Id {
         let id = self.take_id();
         let name = unique_name(name, |candidate| self.materials.iter().any(|material| material.name == candidate));
@@ -1538,15 +1565,7 @@ impl Scene {
                 _ => {}
             }
         }
-        // A node's Object setting (Object Info) lets go of a deleted object, as the repair after
-        // a merged draft lets go of one the draft named.
-        for group in &mut self.node_groups {
-            for node in &mut group.nodes {
-                if node.values.get("Object").and_then(serde_json::Value::as_u64).is_some_and(|target| ids.iter().any(|id| u64::from(*id) == target)) {
-                    node.values.remove("Object");
-                }
-            }
-        }
+        self.forget_node_inputs(crate::SocketType::Object, ids);
         self.prune_animation();
         crate::particles::forget(self, ids);
         self.forget_physics(ids);

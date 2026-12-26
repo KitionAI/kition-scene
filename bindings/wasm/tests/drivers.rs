@@ -258,3 +258,37 @@ fn the_armature_modifier_blends_dual_quaternions_on_request() {
     let apart = linear.iter().zip(&kept).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
     assert!(apart > 1e-3, "bending the joint blends differently: {linear:?} and {kept:?}");
 }
+
+#[test]
+fn duplicate_drivers_read_the_copied_objects_and_keep_external_sources() {
+    let mut doc = SceneDocument::create("A.kscene", 1280, 720).unwrap();
+    run(&mut doc, "object.addEmpty", json!({ "name": "Handle", "location": [2, 0, 0] }));
+    run(&mut doc, "object.addEmpty", json!({ "name": "Anchor", "location": [0, 0, 0] }));
+    let material = run(&mut doc, "material.new", json!({ "name": "Ink", "baseColor": [0, 0, 0], "assign": false }));
+    run(
+        &mut doc,
+        "driver.add",
+        json!({ "object": "Cube", "property": "location", "index": 2, "kind": "sum", "variables": [
+            { "name": "x", "kind": "transform", "target": { "object": "Handle" }, "channel": "location", "axis": 0 },
+            { "name": "size", "kind": "singleProperty", "target": "Cube", "property": "scale", "index": 0 },
+            { "name": "gap", "kind": "distance", "a": { "object": "Anchor" }, "b": { "object": "Handle" } },
+            { "name": "red", "kind": "singleProperty", "target": "Ink", "property": "baseColor", "index": 0 }
+        ] }),
+    );
+    run(&mut doc, "edit.duplicate", json!({ "objects": ["Cube", "Handle"] }));
+    run(&mut doc, "edit.undo", json!({}));
+    run(&mut doc, "edit.redo", json!({}));
+    let mut doc = reopen(&mut doc);
+    run(&mut doc, "object.transform", json!({ "objects": "Handle.001", "location": [4, 0, 0] }));
+    let view = doc.inspect().unwrap();
+    let copy = object(&view, "Cube.001");
+    assert_eq!(number(&copy["location"][2]), 9.0, "copied driver still reads the original handle");
+    assert_eq!(number(&object(&view, "Cube")["location"][2]), 5.0);
+    let drivers = view["animation"]["drivers"].as_array().unwrap();
+    let inputs = &drivers.iter().find(|driver| driver["object"] == copy["id"]).unwrap()["variables"];
+    assert_eq!(inputs[0]["target"]["object"], object(&view, "Handle.001")["id"]);
+    assert_eq!(inputs[1]["target"], copy["id"]);
+    assert_eq!(inputs[2]["a"]["object"], object(&view, "Anchor")["id"]);
+    assert_eq!(inputs[2]["b"]["object"], object(&view, "Handle.001")["id"]);
+    assert_eq!(inputs[3]["target"], material["material"]);
+}

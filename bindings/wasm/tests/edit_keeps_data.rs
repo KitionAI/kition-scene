@@ -288,6 +288,30 @@ fn modifier_objects(doc: &SceneDocument, name: &str) -> Vec<Option<u32>> {
 }
 
 #[test]
+fn duplicate_links_keep_modifier_operands_with_their_owner() {
+    let mut doc = new_doc();
+    run(&mut doc, "object.addCube", json!({ "name": "Tool", "location": [0.5, 0, 0] }));
+    run(&mut doc, "object.addLattice", json!({ "resolution": { "u": 2, "v": 2, "w": 2 }, "scale": [3, 3, 3] }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "boolean", "operand": "Tool" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "shrinkwrap", "operand": "Tool" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "lattice", "operand": "Lattice" }));
+    let original = modifier_objects(&doc, "Cube");
+    run(&mut doc, "edit.duplicate", json!({ "objects": ["Tool", "Cube", "Lattice"], "offset": [4, 0, 0] }));
+    run(&mut doc, "edit.undo", json!({}));
+    run(&mut doc, "edit.redo", json!({}));
+    let mut doc = reopened(&mut doc);
+    let tool = Some(doc.scene().object_named("Tool.001").unwrap().id);
+    let lattice = Some(doc.scene().object_named("Lattice.001").unwrap().id);
+    assert_eq!(modifier_objects(&doc, "Cube.001"), [tool, tool, lattice], "copy still uses the original operands");
+    assert_eq!(modifier_objects(&doc, "Cube"), original);
+    run(&mut doc, "edit.duplicate", json!({ "objects": "Cube" }));
+    assert_eq!(modifier_objects(&doc, "Cube.002"), original, "unselected operands stay connected");
+    run(&mut doc, "edit.delete", json!({ "objects": ["Tool", "Lattice"] }));
+    assert_eq!(modifier_objects(&doc, "Cube.002"), [None, None, None]);
+    assert_eq!(modifier_objects(&doc, "Cube.001"), [tool, tool, lattice]);
+}
+
+#[test]
 fn delete_object_references_in_modifiers_let_go() {
     let mut doc = new_doc();
     run(&mut doc, "object.addCube", json!({ "name": "Tool", "location": [0.5, 0, 0] }));

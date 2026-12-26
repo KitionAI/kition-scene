@@ -2,7 +2,7 @@
 //! names (no `.mtl`).
 //! Written Y-up (x, z, -y) in world space.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 
 use kition_scene_model::glam::{Vec2, Vec3};
@@ -70,7 +70,10 @@ struct Group {
     /// Each face's corners' texture coordinate indices, where the file gives them.
     face_uvs: Vec<Vec<Option<u32>>>,
     lines: Vec<[u32; 2]>,
+    /// The first material the file names in it, which all its faces show.
     material: Option<String>,
+    /// The materials its faces have in the file; `None`, no material.
+    materials: BTreeSet<Option<String>>,
     smooth: bool,
 }
 
@@ -104,6 +107,8 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
     let mut positions: Vec<Vec3> = Vec::new();
     let mut coordinates: Vec<Vec2> = Vec::new();
     let mut groups: Vec<Group> = vec![Group { name: "Object".into(), ..Default::default() }];
+    // The material the file named last, which the faces that follow have.
+    let mut naming: Option<String> = None;
     let mut items = 0usize;
     for (number, line) in text.lines().enumerate() {
         let number = number + 1;
@@ -165,6 +170,9 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
                 if cleaned.len() >= 3
                     && let Some(group) = groups.get_mut(current)
                 {
+                    if !group.materials.contains(&naming) {
+                        group.materials.insert(naming.clone());
+                    }
                     group.faces.push(cleaned);
                     group.face_uvs.push(cleaned_uvs);
                 }
@@ -182,10 +190,12 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
                 }
             }
             "usemtl" => {
-                if let Some(group) = groups.get_mut(current)
-                    && group.material.is_none()
-                {
-                    group.material = Some(tokens.collect::<Vec<_>>().join(" "));
+                if let Some(group) = groups.get_mut(current) {
+                    let name = tokens.collect::<Vec<_>>().join(" ");
+                    if group.material.is_none() {
+                        group.material = Some(name.clone());
+                    }
+                    naming = Some(name);
                 }
             }
             "s" => {
@@ -225,6 +235,13 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
         for [a, b] in &group.lines {
             let edge = [local(*a, &mut mesh), local(*b, &mut mesh)];
             mesh.loose_edges.push(edge);
+        }
+        if let Some(shown) = &group.material {
+            let others = group.materials.into_iter().filter(|material| material.as_ref() != Some(shown));
+            let others: Vec<String> = others.map(|material| material.unwrap_or_else(|| "the default material".into())).collect();
+            if !others.is_empty() {
+                out.left_out.materials(&group.name, shown, others);
+            }
         }
         let material = group.material.map(|name| {
             *material_index.entry(name.clone()).or_insert_with(|| {

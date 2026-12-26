@@ -124,3 +124,57 @@ fn a_file_of_another_scene_is_not_reconciled() {
     assert_eq!(live.reconcile_reread(&other), Ok(false));
     assert_eq!(live.save_file(Some(FILE)).unwrap(), before);
 }
+
+/// `bytes` with the entry `name` a newer version of the kit wrote, changed to `content`, or without
+/// it.
+fn with_entry(bytes: &[u8], name: &str, content: Option<&[u8]>) -> Vec<u8> {
+    let mut file = kition_scene_kscene::read(bytes).unwrap();
+    file.extra.retain(|(entry, _)| entry != name);
+    file.extra.extend(content.map(|content| (name.to_owned(), content.to_vec())));
+    kition_scene_kscene::write(&file).unwrap()
+}
+
+/// The entries the kit does not know are the file's: a reread takes the other writer's, whether the
+/// scene changed or not, so the next save does not put back the ones the session opened with.
+#[test]
+fn a_reread_takes_the_files_unknown_entries() {
+    const ENTRY: &str = "future/notes.json";
+    let entry = |bytes: &[u8]| {
+        let file = kition_scene_kscene::read(bytes).unwrap();
+        file.extra.into_iter().find(|(name, _)| name == ENTRY).map(|(_, content)| content)
+    };
+    let (mut doc, _, theirs) = scene();
+    let first = with_entry(&store(&mut doc), ENTRY, Some(b"one"));
+    let mut live = SceneDocument::open(FILE, &first).unwrap();
+    assert_eq!(entry(&live.save_file(Some(FILE)).unwrap()).as_deref(), Some(&b"one"[..]));
+
+    // The entry alone changed.
+    let fresh = SceneDocument::open(FILE, &with_entry(&first, ENTRY, Some(b"two"))).unwrap();
+    assert_eq!(live.reconcile_reread(&fresh), Ok(true));
+    assert_eq!(entry(&live.save_file(Some(FILE)).unwrap()).as_deref(), Some(&b"two"[..]));
+    // With a change of the scene.
+    let renamed = outside(&first, &[("object.rename", json!({ "object": theirs, "name": "Theirs edited" }))]).save_file(Some(FILE)).unwrap();
+    let fresh = SceneDocument::open(FILE, &with_entry(&renamed, ENTRY, Some(b"three"))).unwrap();
+    assert_eq!(live.reconcile_reread(&fresh), Ok(true));
+    assert_eq!(name(&live, theirs), "Theirs edited");
+    assert_eq!(entry(&live.save_file(Some(FILE)).unwrap()).as_deref(), Some(&b"three"[..]));
+    // Taken out by the other writer, it stays out.
+    let fresh = SceneDocument::open(FILE, &with_entry(&renamed, ENTRY, None)).unwrap();
+    assert_eq!(live.reconcile_reread(&fresh), Ok(true));
+    assert_eq!(entry(&live.save_file(Some(FILE)).unwrap()), None);
+}
+
+/// The session was what the file held and is what it holds now: nothing is unsaved.
+#[test]
+fn a_clean_session_stays_clean_after_a_reread() {
+    let (mut live, _, theirs) = scene();
+    let bytes = store(&mut live);
+    let fresh = outside(&bytes, &[("object.rename", json!({ "object": theirs, "name": "Theirs edited" }))]);
+    let revision = live.revision();
+    assert_eq!(live.reconcile_reread(&fresh), Ok(true));
+    assert!(live.revision() > revision, "the views see the file's difference");
+    assert!(!live.dirty(), "the scene is the file's, with nothing to save");
+    // An edit after it is unsaved, as ever.
+    live.execute("object.rename", json!({ "object": theirs, "name": "Mine now" })).unwrap();
+    assert!(live.dirty());
+}

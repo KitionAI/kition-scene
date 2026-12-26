@@ -186,10 +186,11 @@ impl SceneDocument {
     /// another program saved it. A `.kscene` file holds the scene's content (rule M16b): nothing
     /// happens when it holds the KDM state's state; otherwise the file's state is written by object
     /// id as one `system` transaction labelled `import`, outside both undo histories and repaired
-    /// like any import, with the file's blobs. Object ids, both undo histories and the editor state
-    /// stay. A file of another scene is not reconciled (`false`, nothing changed). Refuses,
-    /// changing nothing, when the file no longer has what the editor state names (`deleted
-    /// selected object 4`).
+    /// like any import, with the file's blobs. The entries the kit does not know are the file's now,
+    /// for the next save to write back, and a clean session stays clean: it is what the file holds.
+    /// Object ids, both undo histories and the editor state stay. A file of another scene is not
+    /// reconciled (`false`, nothing changed). Refuses, changing nothing, when the file no longer has
+    /// what the editor state names (`deleted selected object 4`).
     pub(crate) fn reread_file(&mut self, fresh: &Self) -> Result<bool, String> {
         if fresh.kdm_state.kdm_state().doc_id() != self.kdm_state.kdm_state().doc_id() {
             return Ok(false);
@@ -197,6 +198,7 @@ impl SceneDocument {
         if let Some(reason) = self.unresolved_in(&fresh.kdm_state.model().stored) {
             return Err(reason);
         }
+        let clean = !self.dirty();
         let theirs_blobs = fresh.asset_pairs(fresh.blobs.hashes().into_iter().collect());
         let before = kition_kit::session::state(self.kdm_state.kdm_state()).map_err(|error| error.to_string())?;
         let after = kition_kit::session::state(fresh.kdm_state.kdm_state()).map_err(|error| error.to_string())?;
@@ -210,6 +212,10 @@ impl SceneDocument {
                 .execute(&Origin::system("import"), |_, tx| kition_kit::session::write_state(tx, &schema, &before, &after))
                 .map_err(|error| error.to_string())?;
             self.kdm_state_changed();
+        }
+        self.extra.clone_from(&fresh.extra);
+        if clean {
+            self.saved = self.content;
         }
         Ok(true)
     }

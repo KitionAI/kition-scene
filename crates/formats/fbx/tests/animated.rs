@@ -125,6 +125,45 @@ fn a_skinned_mesh_moves_from_where_it_stands() {
     }
 }
 
+fn id_of(node: &Node) -> i64 {
+    node.prop(0).and_then(Prop::as_i64).unwrap()
+}
+
+fn section<'a>(nodes: &'a mut [Node], name: &str) -> &'a mut Vec<Node> {
+    &mut nodes.iter_mut().find(|node| node.name == name).unwrap().children
+}
+
+/// The id of the model called `name`.
+fn model(nodes: &mut [Node], name: &str) -> i64 {
+    let start = format!("{name}\u{0}");
+    let models = section(nodes, "Objects").iter().filter(|node| node.name == "Model");
+    models.filter(|node| node.prop(1).and_then(Prop::as_str).unwrap().starts_with(&start)).map(id_of).next().unwrap()
+}
+
+/// Two arms whose upper bones the file names alike: each lower bone stays on its own.
+#[test]
+fn a_bone_hangs_on_its_own_parent_when_another_has_its_name() {
+    let mut scene = Scene::empty();
+    let mut bones = Vec::new();
+    for (side, x) in [("Left", 0.0), ("Right", 5.0)] {
+        let at = Vec3::X * x;
+        bones.push(Bone::new(side, at, at + Vec3::Z));
+        bones.push(Bone { parent: Some(side.into()), ..Bone::new(format!("{side} hand"), at + Vec3::Z, at + Vec3::Z * 2.0) });
+    }
+    scene.add_object("Rig", ObjectData::Armature(Armature { bones }));
+    let (mut nodes, _) = node::parse(&kition_scene_fbx::write(&scene, None).unwrap()).unwrap();
+    let right = model(&mut nodes, "Right");
+    let bone = section(&mut nodes, "Objects").iter_mut().find(|node| node.name == "Model" && id_of(node) == right).unwrap();
+    bone.props[1] = Prop::String("Left\u{0}\u{1}Model".into());
+    let back = read(&node::write_binary(&nodes));
+    let ObjectData::Armature(armature) = &back.object_named("Rig").unwrap().data else { panic!("a rig") };
+    for (hand, x) in [("Left hand", 0.0), ("Right hand", 5.0)] {
+        let parent = armature.bone(hand).unwrap().parent.clone().unwrap();
+        let head = armature.bone(&parent).unwrap().head;
+        assert!(head.abs_diff_eq(Vec3::X * x, 1e-3), "{hand} hangs on {parent} at {head}");
+    }
+}
+
 /// Two characters name their bones alike: each plays its own.
 #[test]
 fn bones_of_one_name_play_on_their_own_rigs() {

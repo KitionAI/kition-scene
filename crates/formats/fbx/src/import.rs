@@ -913,7 +913,8 @@ fn build_armatures(
             let mut made_bone = Bone::new(object_name(node), head.as_vec3(), tail.as_vec3());
             made_bone.roll = roll_towards(axis.as_vec3(), (rotation * DVec3::Z).as_vec3());
             if let Some(parent) = document.model_parent(*bone).filter(|parent| members.contains(parent) && !ends.contains(parent)) {
-                made_bone.parent = document.object(parent).map(object_name);
+                // By the name it has here (parents come first): the file can name two bones alike.
+                made_bone.parent = armature_of_bone.get(&parent).map(|(_, name)| name.clone());
                 made_bone.connected = rests.get(&parent).is_some_and(|(parent_head, parent_rotation)| {
                     let parent_axis = *parent_rotation * DVec3::Y;
                     let parent_length = (head - *parent_head).dot(parent_axis);

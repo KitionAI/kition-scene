@@ -256,6 +256,24 @@ pub fn lock_contact(
     let mut written = 3 * span(start, end)?;
     for ((index, mut curve), initial) in (0u8..3).zip(keys).zip(rest) {
         if let Some(c) = scene.animation.channels.iter_mut().find(|c| c.target == id && c.property == Property::Location && c.index == index) {
+            // A track whose first or last key falls inside the contact also holds that
+            // value outside it. Keep each displaced hold on the neighbouring frame.
+            if let (Some(first), Some(sample)) = (c.keys.first(), curve.first())
+                && start > -MAX_FRAME
+                && first.frame >= start as f32 - 0.0001
+                && first.value != sample.value
+            {
+                curve.insert(0, linear(start - 1, first.value));
+                written += 1;
+            }
+            if let (Some(last), Some(sample)) = (c.keys.last(), curve.last())
+                && end < MAX_FRAME
+                && last.frame <= end as f32 + 0.0001
+                && last.value != sample.value
+            {
+                curve.push(linear(end + 1, last.value));
+                written += 1;
+            }
             replace(c, start, end, curve);
         } else {
             if start > -MAX_FRAME {

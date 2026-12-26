@@ -32,6 +32,8 @@ pub struct LeftOut {
     points: Vec<(String, usize)>,
     /// Objects with faces of several materials: the one they all show, and the others.
     materials: Vec<(String, String, Vec<String>)>,
+    /// Objects and bones whose animation has more keys than were left to read.
+    animation: BTreeSet<String>,
     /// The glTF extensions a file requires that are not read.
     extensions: BTreeSet<String>,
 }
@@ -50,6 +52,11 @@ impl LeftOut {
     /// The faces of `object` with the materials `others` show the material `shown`.
     pub fn materials(&mut self, object: impl Into<String>, shown: impl Into<String>, others: Vec<String>) {
         self.materials.push((object.into(), shown.into(), others));
+    }
+
+    /// Animation of `object` did not come in: the file has more keys than a reader takes.
+    pub fn animation(&mut self, object: impl Into<String>) {
+        self.animation.insert(object.into());
     }
 
     /// What the file says with the glTF extension `name` did not come in.
@@ -78,6 +85,10 @@ impl LeftOut {
         if !self.points.is_empty() {
             let named = few(self.points.iter().map(|(object, count)| format!("{count} of {}", short(object))), ", ");
             said.push(format!("Points left out, since a mesh here is faces and edges: {named}."));
+        }
+        if !self.animation.is_empty() {
+            let named = few(self.animation.iter().map(|name| short(name)), ", ");
+            said.push(format!("Animation left out, since the file has more keys than Scene reads: {named}."));
         }
         if !self.extensions.is_empty() {
             let named = few(self.extensions.iter().map(|name| short(name)), ", ");

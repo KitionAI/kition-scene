@@ -1004,7 +1004,7 @@ fn read_animation(
     imported: &mut Imported,
 ) {
     // Every model's curves.
-    let mut animated: HashMap<i64, ModelCurves> = HashMap::new();
+    let mut animated: BTreeMap<i64, ModelCurves> = BTreeMap::new();
     for id in document.objects.keys() {
         if document.object(*id).is_some_and(Document::is_model) {
             let curves = curves_of(document, *id);
@@ -1059,7 +1059,8 @@ fn read_animation(
         }
         let samples: Vec<f64> = times.iter().map(|time| *time as f64 / 1e6).collect();
         if samples.len() > budget {
-            break;
+            imported.left_out.animation(document.object(*id).map(object_name).unwrap_or_default());
+            continue;
         }
         budget -= samples.len();
         let interpolation = if curves.curves.values().all(|curve| curve.modes.iter().all(|mode| mode.0 == 0)) {
@@ -1136,6 +1137,12 @@ fn read_animation(
             let curves = curves_of(document, shape.id);
             let Some(curve) = curves.curves.get(&("D", 0)) else { continue };
             for object in &shown {
+                // The keys are taken once for each object that shows the mesh.
+                if curve.keys.len() > budget {
+                    imported.left_out.animation(imported.objects.get(*object).map(|object| object.name.clone()).unwrap_or_default());
+                    continue;
+                }
+                budget -= curve.keys.len();
                 imported.animation.push(ImportedChannel {
                     object: *object,
                     property: Property::ShapeKey,

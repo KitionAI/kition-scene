@@ -164,6 +164,43 @@ fn a_bone_hangs_on_its_own_parent_when_another_has_its_name() {
     }
 }
 
+/// A mesh's keys are taken for every object that shows it, and count against what is read of a file.
+#[test]
+fn keys_taken_for_every_object_that_shows_a_mesh_have_an_end() {
+    let mut scene = Scene::empty();
+    let shown = scene.add_object("Face 0", face(&["Smile"]));
+    key(&mut scene, shown, 0, 0.0, 1.0);
+    for other in 1..30 {
+        scene.add_object(&format!("Face {other}"), ObjectData::Empty { size: 1.0 });
+    }
+    let (mut nodes, _) = node::parse(&kition_scene_fbx::write(&scene, None).unwrap()).unwrap();
+    let geometry = section(&mut nodes, "Objects").iter().find(|node| node.name == "Geometry").map(id_of).unwrap();
+    for other in 1..30 {
+        let other = model(&mut nodes, &format!("Face {other}"));
+        section(&mut nodes, "Connections").push(Node::new("C", vec![Prop::String("OO".into()), Prop::I64(geometry), Prop::I64(other)]));
+    }
+    let bytes = node::write_binary(&nodes);
+    let whole = kition_scene_fbx::read(&bytes).unwrap();
+    assert_eq!((whole.animation.len(), whole.left_out.said()), (30, None), "a few keys come in for each");
+    const KEYS: i32 = 100_000;
+    let curve = section(&mut nodes, "Objects").iter_mut().find(|node| node.name == "AnimationCurve").unwrap();
+    for child in &mut curve.children {
+        match child.name.as_str() {
+            "KeyTime" => child.props = vec![Prop::I64Array((0..KEYS).map(|key| i64::from(key) * 1_000_000_000).collect())],
+            "KeyValueFloat" => child.props = vec![Prop::F32Array((0..KEYS).map(|key| (key % 100) as f32).collect())],
+            "KeyAttrRefCount" => child.props = vec![Prop::I32Array(vec![KEYS])],
+            _ => {}
+        }
+    }
+    let cut = kition_scene_fbx::read(&node::write_binary(&nodes)).unwrap();
+    assert_eq!(cut.animation.iter().map(|channel| channel.keys.len()).sum::<usize>(), 2_000_000);
+    let said = cut.left_out.said().unwrap();
+    assert!(
+        said.starts_with("Animation left out, since the file has more keys than Scene reads: Face ") && said.ends_with(", and 5 more."),
+        "{said}"
+    );
+}
+
 /// Two characters name their bones alike: each plays its own.
 #[test]
 fn bones_of_one_name_play_on_their_own_rigs() {

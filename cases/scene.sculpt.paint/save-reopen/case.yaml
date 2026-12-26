@@ -1,0 +1,21 @@
+format: 1
+id: scene.sculpt.paint/save-reopen
+feature: scene.sculpt.paint
+intent: >-
+  A sculpted surface, sculpt masks, face sets and hidden faces, a mesh cut by dynamic topology, a voxel remesh,
+  multiresolution levels (sculpted, deleted above a level, applied to the base, reshaped from another mesh) and vertex
+  weights from weight paint strokes, gradients, exact values and normalizing survive saving to .kscene and reopening.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: sculpted_shapes_masks_and_face_sets_survive_save_and_reopen }
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: multires_levels_survive_save_and_reopen }
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: vertex_weights_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

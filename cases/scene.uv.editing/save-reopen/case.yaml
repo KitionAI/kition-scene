@@ -1,0 +1,18 @@
+format: 1
+id: scene.uv.editing/save-reopen
+feature: scene.uv.editing
+intent: >-
+  Texture coordinates made by smart, cube, cylinder, sphere and planar projection, reset, cleared and stitched, and pinned
+  and unpinned vertices read back the same in the UV layout after the scene is saved to .kscene and opened again.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: uv_maps_seams_and_pins_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

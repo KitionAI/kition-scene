@@ -577,6 +577,7 @@ features:
     paths: [bindings/wasm/src/commands_curve.rs, bindings/wasm/src/check.rs, bindings/wasm/examples/bench.rs, bindings/wasm/examples/sculpt_bench.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [scene.object.add/save-reopen]
     since: "2026-11-17"
   - id: scene.object.transform
     title: "Object transforms, parenting, origins and visibility"
@@ -585,7 +586,7 @@ features:
     status: partial
     commands: [object.translate, object.rotate, object.scale, object.applyTransform, object.originToGeometry, object.order, object.rename, object.parent, object.clearParent, object.hide, object.reveal, object.join, object.setCamera, object.lookAt, object.parentArmature, object.convertToMesh]
     paths: [bindings/wasm/src/check.rs, bindings/wasm/examples/conformance.rs, bindings/wasm/src/commands_curve.rs, bindings/wasm/src/commands_rig.rs]
-    cases: [regressions/issue-origin-to-geometry, regressions/issue-gates-named-objects, regressions/issue-parent-frame, regressions/issue-reparent-keeps-world, regressions/issue-clear-parent-own-constraints, regressions/issue-scale-selected-children, regressions/issue-promo-parent-space, regressions/issue-append-keeps-data, regressions/issue-apply-transform-keys, regressions/issue-apply-animated-transform]
+    cases: [regressions/issue-origin-to-geometry, regressions/issue-gates-named-objects, regressions/issue-parent-frame, regressions/issue-reparent-keeps-world, regressions/issue-clear-parent-own-constraints, regressions/issue-scale-selected-children, regressions/issue-promo-parent-space, regressions/issue-append-keeps-data, regressions/issue-apply-transform-keys, regressions/issue-apply-animated-transform, scene.object.transform/save-reopen]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     since: "2026-11-17"
@@ -608,7 +609,7 @@ features:
     paths: [bindings/wasm/src/commands_model.rs, bindings/wasm/src/commands_uvedit.rs, bindings/wasm/src/tools.rs, bindings/wasm/examples/conformance.rs, crates/engine/model/src/ops_topology.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-edit-mode-named-object, regressions/issue-bisect-symmetrize-whole-mesh, regressions/issue-elements-faces-exact, regressions/issue-fill-uvs, regressions/issue-edit-face-sets, regressions/issue-split-weights]
+    cases: [regressions/issue-edit-mode-named-object, regressions/issue-bisect-symmetrize-whole-mesh, regressions/issue-elements-faces-exact, regressions/issue-fill-uvs, regressions/issue-edit-face-sets, regressions/issue-split-weights, scene.mesh.edit/save-reopen]
     since: "2026-11-17"
   - id: scene.modifier.stack
     title: "Modifier stack"
@@ -619,7 +620,7 @@ features:
     paths: [bindings/wasm/examples/bench.rs, bindings/wasm/src/commands_uv.rs, bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs, crates/engine/model/src/csg.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-boolean-chained-cuts]
+    cases: [regressions/issue-boolean-chained-cuts, scene.modifier.stack/save-reopen]
     since: "2026-11-17"
   - id: scene.material.manage
     title: "Materials"
@@ -630,7 +631,7 @@ features:
     paths: [bindings/wasm/examples/conformance.rs, bindings/wasm/src/check.rs, bindings/wasm/src/commands_uv.rs, bindings/wasm/src/files.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-4, regressions/issue-set-material-deleted-material, regressions/issue-emission-map]
+    cases: [regressions/issue-4, regressions/issue-set-material-deleted-material, regressions/issue-emission-map, scene.material.manage/save-reopen]
     since: "2026-11-17"
   - id: scene.render.diffuse-bounce
     title: Nearby diffuse colour in occluded areas of fast camera renders
@@ -690,6 +691,7 @@ features:
     paths: [bindings/wasm/src/commands_render.rs, bindings/wasm/src/commands_anim.rs, bindings/wasm/src/commands_world.rs, bindings/wasm/src/files.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [scene.render.lights-world/save-reopen]
     since: "2026-11-17"
   - id: scene.file.import-export
     title: "Import and export"
@@ -802,6 +804,7 @@ features:
     paths: [bindings/wasm/src/commands_uv.rs, bindings/wasm/src/commands_uvedit.rs, bindings/wasm/examples/conformance.rs, bindings/wasm/src/check.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [scene.uv.editing/save-reopen]
     since: "2026-11-17"
   - id: scene.animation.timeline
     title: "Keyframes, frames, drivers, keying sets, actions, NLA and the graph editor"
@@ -812,7 +815,7 @@ features:
     paths: [bindings/wasm/src/commands_drivers.rs, bindings/wasm/src/commands_anim.rs, bindings/wasm/src/commands_nla.rs, bindings/wasm/src/commands_rig.rs, crates/engine/model/src/drivers.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-interpolation-tweak-frame, regressions/issue-action-remove-tweak, regressions/issue-driver-scrub]
+    cases: [regressions/issue-interpolation-tweak-frame, regressions/issue-action-remove-tweak, regressions/issue-driver-scrub, scene.animation.timeline/save-reopen]
     since: "2026-11-17"
   - id: scene.rigging.armature
     title: "Bones, poses, vertex groups, shape keys and constraints"
@@ -823,7 +826,7 @@ features:
     paths: [bindings/wasm/src/commands_rig.rs, bindings/wasm/src/commands_constraints.rs, crates/engine/model/src/ik.rs, crates/engine/model/src/constraints.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-bone-set-named-armature, regressions/issue-segmented-bones, regressions/issue-joint-ease, regressions/issue-bone-twist, regressions/issue-pose-shear, regressions/issue-apply-constraint-once, regressions/issue-ik-straight-pole, regressions/issue-ik-joint-gap]
+    cases: [regressions/issue-bone-set-named-armature, regressions/issue-segmented-bones, regressions/issue-joint-ease, regressions/issue-bone-twist, regressions/issue-pose-shear, regressions/issue-apply-constraint-once, regressions/issue-ik-straight-pole, regressions/issue-ik-joint-gap, scene.rigging.armature/save-reopen]
     since: "2026-11-17"
   - id: scene.sculpt.paint
     title: "Sculpting, multiresolution and weight painting"
@@ -834,7 +837,7 @@ features:
     paths: [bindings/wasm/src/commands_sculpt.rs, bindings/wasm/src/commands_sculpt_topology.rs, bindings/wasm/src/commands_constraints.rs, bindings/wasm/src/commands_multires.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-paint-named-mesh-group, regressions/issue-dyntopo-multires-levels]
+    cases: [regressions/issue-paint-named-mesh-group, regressions/issue-dyntopo-multires-levels, scene.sculpt.paint/save-reopen]
     since: "2026-11-17"
   - id: scene.particles.hair
     title: "Particle systems and grooming"
@@ -845,7 +848,7 @@ features:
     paths: [bindings/wasm/src/commands_particles.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-removed-index, regressions/issue-strand-material, regressions/issue-strand-alignment, regressions/issue-child-clump, regressions/issue-strand-profile, regressions/issue-clump-noise, regressions/issue-child-length, regressions/issue-strand-bending, regressions/issue-coat-binding, regressions/issue-posed-growth, regressions/issue-hair-root-uv]
+    cases: [regressions/issue-removed-index, regressions/issue-strand-material, regressions/issue-strand-alignment, regressions/issue-child-clump, regressions/issue-strand-profile, regressions/issue-clump-noise, regressions/issue-child-length, regressions/issue-strand-bending, regressions/issue-coat-binding, regressions/issue-posed-growth, regressions/issue-hair-root-uv, scene.particles.hair/save-reopen]
     since: "2026-11-17"
   - id: scene.collab.presence
     title: "Presence of other people in the scene"
@@ -866,7 +869,7 @@ features:
     paths: [bindings/wasm/src/commands_curve.rs, bindings/wasm/src/commands_lattice.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-named-object-modes]
+    cases: [regressions/issue-named-object-modes, scene.curve.text-lattice/save-reopen]
     since: "2026-11-17"
   - id: scene.text.fonts
     title: "Text objects in Chinese, Japanese and Korean; characters no font has are told"
@@ -887,7 +890,7 @@ features:
     paths: [bindings/wasm/src/commands_physics.rs, crates/engine/physics/src/keys.rs, crates/engine/physics/src/shape.rs, crates/engine/physics/src/rigid.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [scene.physics.simulation/bake-to-keys, regressions/issue-physics-mesh-candidates]
+    cases: [scene.physics.simulation/bake-to-keys, regressions/issue-physics-mesh-candidates, scene.physics.simulation/save-reopen]
     since: "2026-11-17"
   - id: scene.physics.agent
     title: "An agent simulates rigid bodies, joints, cloth, soft bodies and force fields: named by id, keyed, read at any frame, exported"
@@ -926,6 +929,7 @@ features:
     paths: [bindings/wasm/src/commands_nodes.rs, bindings/wasm/examples/conformance.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
+    cases: [scene.nodes.geometry/save-reopen]
     since: "2026-11-17"
   - id: scene.nodes.agent
     title: "An agent makes and changes node groups: the air of a landscape, materials, geometry"
@@ -946,7 +950,7 @@ features:
     paths: [bindings/wasm/src/commands_compositor.rs, bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-matte-pick-place, regressions/issue-webkit-link-drag]
+    cases: [regressions/issue-matte-pick-place, regressions/issue-webkit-link-drag, scene.compositor.nodes/save-reopen]
     since: "2026-11-17"
   - id: scene.editor.display-modes
     title: "The editor in each display mode: Menus by default, Classic opens on Add; the timeline and the kit's editors show below the viewport"

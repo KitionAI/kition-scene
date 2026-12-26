@@ -1087,6 +1087,7 @@ fn read_animation(
                 &[Property::BoneLocation, Property::BoneRotation, Property::BoneScale],
                 &samples,
                 &values,
+                [Vec3::ZERO, Vec3::ZERO, Vec3::ONE],
                 interpolation,
             );
             continue;
@@ -1101,6 +1102,8 @@ fn read_animation(
             let model = model_of.get(&parent).or_else(|| model_of.get(&imported.objects.get(parent)?.parent?))?;
             Some((*model, made.get(model)?.turn))
         });
+        let Some(object) = imported.objects.get(entry.index) else { continue };
+        let still = [object.location, object.rotation, object.scale];
         let mut values: Vec<[f32; 9]> = Vec::new();
         for time in &samples {
             let parent_scene = hangs_on.map_or(DMat4::IDENTITY, |(parent, turn)| document.to_scene * world_at(parent, *time) * turn.inverse());
@@ -1120,6 +1123,7 @@ fn read_animation(
             &[Property::Location, Property::Rotation, Property::Scale],
             &samples,
             &values,
+            still,
             interpolation,
         );
     }
@@ -1180,6 +1184,8 @@ fn unwrap_rotations(values: &mut [[f32; 9]], start: usize) {
     }
 }
 
+/// Adds a channel for each value that changes, and for one that is held at another than the `still`
+/// object has.
 fn push_channels(
     imported: &mut Imported,
     offset: f64,
@@ -1188,17 +1194,23 @@ fn push_channels(
     properties: &[Property; 3],
     samples: &[f64],
     values: &[[f32; 9]],
+    still: [Vec3; 3],
     interpolation: Interpolation,
 ) {
-    for (slot, property) in properties.iter().enumerate() {
-        for component in 0..3 {
+    for (slot, (property, still)) in properties.iter().zip(still).enumerate() {
+        for (component, still) in still.to_array().into_iter().enumerate() {
             let column = slot * 3 + component;
-            let keys: Vec<(f32, f32)> =
+            let mut keys: Vec<(f32, f32)> =
                 samples.iter().zip(values).map(|(time, row)| ((*time + offset) as f32, row.get(column).copied().unwrap_or(0.0))).collect();
-            // Channels that never move are left out.
             let first = keys.first().map_or(0.0, |key| key.1);
             if keys.iter().all(|key| (key.1 - first).abs() < 1e-6) && keys.len() > 1 {
-                continue;
+                // Degrees come out of matrices less exact than metres and scales.
+                let near = if slot == 1 { 1e-3 } else { 1e-5 * still.abs().max(1.0) };
+                if (first - still).abs() <= near {
+                    continue;
+                }
+                // One key holds it.
+                keys.truncate(1);
             }
             imported.animation.push(ImportedChannel {
                 object,

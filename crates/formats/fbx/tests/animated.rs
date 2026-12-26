@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 use kition_scene_fbx::node::{self, Node, Prop};
-use kition_scene_model::glam::Vec3;
+use kition_scene_model::glam::{Mat4, Vec3};
 use kition_scene_model::{Armature, Bone, Mesh, Modifier, ModifierKind, ObjectData, Property, Scene, ShapeKey, VertexGroup};
 
 const FRAMES: [f32; 3] = [1.0, 6.0, 11.0];
@@ -199,6 +199,48 @@ fn keys_taken_for_every_object_that_shows_a_mesh_have_an_end() {
         said.starts_with("Animation left out, since the file has more keys than Scene reads: Face ") && said.ends_with(", and 5 more."),
         "{said}"
     );
+}
+
+fn world(scene: &Scene, name: &str, frame: f32) -> Mat4 {
+    let scene = scene.at_frame(frame);
+    scene.world_matrix(scene.object_named(name).unwrap().id).unwrap()
+}
+
+/// A value the animation holds from its first key to its last says something when the still file has
+/// another: a bent bone, or a mesh that keeps its distance to its rig.
+#[test]
+fn a_value_held_all_along_is_kept_when_the_still_file_has_another() {
+    let mut scene = Scene::empty();
+    let (rig, skin) = rig(&mut scene, "Rig", Vec3::new(0.0, 0.0, 1.0));
+    let bend = |scene: &mut Scene, turn: f32| {
+        let ObjectData::Armature(armature) = &mut scene.object_mut(rig).unwrap().data else { panic!("a rig") };
+        armature.bone_mut("Bone").unwrap().pose.rotation.x = turn;
+    };
+    for (frame, x) in [(1.0, 0.0), (11.0, 10.0)] {
+        scene.object_mut(rig).unwrap().location.x = x;
+        scene.object_mut(skin).unwrap().location.x = 2.0;
+        bend(&mut scene, 40.0);
+        scene.insert_key(rig, Property::Location, frame).unwrap();
+        scene.insert_key(skin, Property::Location, frame).unwrap();
+        scene.insert_key_at(rig, Property::BoneRotation, "Bone", frame).unwrap();
+    }
+    scene.object_mut(rig).unwrap().location.x = 0.0;
+    scene.object_mut(skin).unwrap().location.x = 0.0;
+    bend(&mut scene, 0.0);
+    let back = read(&kition_scene_fbx::write(&scene, None).unwrap());
+    for frame in FRAMES {
+        let (is, was) = (world(&back, "Rig skin", frame), world(&scene, "Rig skin", frame));
+        assert!(is.abs_diff_eq(was, 1e-3), "frame {frame}:\n{was}\n{is}");
+        let still = back.at_frame(frame);
+        let ObjectData::Armature(armature) = &still.object_named("Rig").unwrap().data else { panic!("a rig") };
+        assert!((armature.bones[0].pose.rotation.x - 40.0).abs() < 0.1, "frame {frame}: {}", armature.bones[0].pose.rotation);
+    }
+    // What stands as the still file has it takes no keys.
+    let of = |target: u32| back.object(target).unwrap().name.clone();
+    let mut played: Vec<String> =
+        back.animation.channels.iter().map(|channel| format!("{} {:?} {}", of(channel.target), channel.property, channel.index)).collect();
+    played.sort();
+    assert_eq!(played, ["Rig BoneRotation 0", "Rig Location 0", "Rig skin Location 0", "Rig skin Location 1"]);
 }
 
 /// Two characters name their bones alike: each plays its own.

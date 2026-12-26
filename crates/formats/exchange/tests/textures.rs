@@ -169,3 +169,65 @@ fn emission_map_round_trips_with_its_radiance_and_without_a_base_image() {
         assert_eq!(material.emission * material.emission_strength, Vec3::new(1.5, 2.25, 3.));
     }
 }
+
+/// A picture that does not come in is named with why; one shown twice is named once.
+#[test]
+fn a_picture_left_out_is_named_with_why() {
+    use kition_scene_exchange::import_with;
+    use serde_json::json;
+    let mut json: Value = serde_json::from_slice(&export(&textured_cube(), Format::Gltf, None).unwrap()).unwrap();
+    let show = |json: &mut Value, images: Value, textures: Vec<Value>| {
+        json["images"] = images;
+        json["materials"] = (0..textures.len())
+            .chain([1])
+            .map(|index| json!({ "name": format!("Material {index}"), "pbrMetallicRoughness": { "baseColorTexture": { "index": index } } }))
+            .collect::<Vec<_>>()
+            .into();
+        json["textures"] = textures.into();
+    };
+    let resolve = |path: &str| {
+        let mut picture = png_bytes();
+        match path {
+            "bark.png" => picture.truncate(picture.len() - 20),
+            "moss.webp" => picture = b"RIFF\x14\0\0\0WEBPVP8 nothing like one".to_vec(),
+            "textures/Sky dome.png" => picture.resize(64 * 1024 * 1024 + 1, 0),
+            _ => return None,
+        }
+        Some(picture)
+    };
+    let read = |json: &Value| import_with(json.to_string().as_bytes(), Format::Gltf, &resolve).unwrap();
+    assert_eq!(read(&json).left_out.said(), None);
+    let paint = json["images"][0].clone();
+    let images = json!([
+        paint,
+        { "name": "Bark", "uri": "bark.png" },
+        { "name": "Banner", "uri": "data:image/gif;base64,R0lGODlhAQABAAAAACw=" },
+        { "name": "Gone" },
+        { "name": "Moss", "uri": "moss.webp" },
+        { "uri": "textures/Sky%20dome.png" },
+    ]);
+    show(&mut json, images, (0..6).map(|source| json!({ "source": source })).collect());
+    let imported = read(&json);
+    assert_eq!(
+        imported.left_out.said().unwrap(),
+        "Pictures left out, so what they cover shows its plain colour: Banner (it is not a PNG, JPEG or WebP picture), Bark (it is damaged), \
+         Gone (it is not in the file), Moss (it is a WebP picture that is damaged, animated or more than 8192 pixels on a side), \
+         Sky dome.png (it takes more than 64 MiB)."
+    );
+    assert_eq!(imported.images.len(), 1);
+    assert!(imported.materials[0].base_color_texture.is_some() && imported.materials[1].base_color_texture.is_none());
+    // One that only an extension names is in that extension's format; a damaged WebP picture with a
+    // PNG beside it is not missed.
+    let images = json!([json["images"][0], { "name": "Tiles", "uri": "tiles.ktx2" }, { "name": "Moss", "uri": "moss.webp" }]);
+    let textures = vec![
+        json!({ "source": 0, "extensions": { "EXT_texture_webp": { "source": 2 } } }),
+        json!({ "extensions": { "KHR_texture_basisu": { "source": 1 } } }),
+    ];
+    show(&mut json, images, textures);
+    let imported = read(&json);
+    assert_eq!(
+        imported.left_out.said().unwrap(),
+        "Pictures left out, so what they cover shows its plain colour: Tiles (it is not a PNG, JPEG or WebP picture)."
+    );
+    assert!(imported.materials[0].base_color_texture.is_some());
+}

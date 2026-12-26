@@ -2294,22 +2294,33 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                     // A child can come before its parent in the selection.
                     let made: Vec<_> = ids.iter().map(|_| doc.scene.take_id()).collect();
                     let copies: BTreeMap<_, _> = ids.iter().copied().zip(made.iter().copied()).collect();
+                    let copied_or_original = |id: Id| copies.get(&id).copied().unwrap_or(id);
                     let first_channel = doc.scene.animation.channels.len();
                     for (id, &copied) in ids.into_iter().zip(&made) {
                         let mut copy = doc.scene.object(id).map_err(|error| error.to_string())?.clone();
                         copy.id = copied;
                         copy.name = doc.scene.unique_object_name(&copy.name);
                         for modifier in &mut copy.modifiers {
-                            modifier.kind.remap_object(|target| Some(copies.get(&target).copied().unwrap_or(target)));
+                            modifier.kind.remap_object(|target| Some(copied_or_original(target)));
                         }
                         for constraint in &mut copy.constraints {
                             constraint.kind.retarget_copies(&copies);
                         }
-                        if let ObjectData::Camera(camera) = &mut copy.data
-                            && let Some(focus) = &mut camera.dof.focus_object
-                            && let Some(&copied_focus) = copies.get(focus)
-                        {
-                            *focus = copied_focus;
+                        if let Some(joint) = copy.physics.as_mut().and_then(|physics| physics.rigid_constraint.as_mut()) {
+                            joint.object1 = joint.object1.map(copied_or_original);
+                            joint.object2 = joint.object2.map(copied_or_original);
+                        }
+                        for system in &mut copy.particles {
+                            system.instance_object = system.instance_object.map(copied_or_original);
+                            for collider in &mut system.colliders {
+                                *collider = copied_or_original(*collider);
+                            }
+                            for rule in &mut system.boids.rules {
+                                rule.target = rule.target.map(copied_or_original);
+                            }
+                        }
+                        if let ObjectData::Camera(camera) = &mut copy.data {
+                            camera.dof.focus_object = camera.dof.focus_object.map(copied_or_original);
                         }
                         if let ObjectData::Armature(rig) = &mut copy.data {
                             for constraint in rig.bones.iter_mut().flat_map(|bone| &mut bone.constraints) {

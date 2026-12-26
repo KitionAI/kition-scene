@@ -123,3 +123,31 @@ fn motion_edit_new_contact_channels_do_not_hold_the_last_offset_forever() {
     run(&mut d, "animation.insertKey", json!({"objects":["Cube"],"frame":3,"range":{"start":2,"end":4,"contact":true}}));
     assert_eq!([1, 2, 3, 4, 5].map(|f| height(&mut d, f)), [1., 3., 3., 3., 5.]);
 }
+
+#[test]
+fn motion_edit_contact_preserves_held_endpoints() {
+    let mut d = SceneDocument::create("Plant.kscene", 640, 360).unwrap();
+    run(&mut d, "object.addEmpty", json!({"name":"Root","location":[0,0,0]}));
+    run(&mut d, "object.parent", json!({"objects":["Cube"],"parent":"Root"}));
+    for f in 1..=7 {
+        key(&mut d, "Root", f, f as f32);
+    }
+    key(&mut d, "Cube", 4, 2.);
+    let playback = |doc: &mut SceneDocument| [1, 2, 3, 4, 5, 6, 7].map(|f| height(doc, f));
+    let original = playback(&mut d);
+    assert_eq!(original, [3., 4., 5., 6., 7., 8., 9.]);
+    let plant = json!({"objects":["Cube"],"frame":4,"range":{"start":3,"end":5,"contact":true}});
+    let receipt = run(&mut d, "animation.insertKey", plant.clone());
+    let planted = [3., 4., 6., 6., 6., 8., 9.];
+    assert_eq!(playback(&mut d), planted, "contact displaced the held ends of an existing track");
+    // Nine contact samples and two extra keys on the moving axis alone.
+    assert_eq!(receipt["keys"], 11);
+    run(&mut d, "edit.undo", json!({}));
+    assert_eq!(playback(&mut d), original);
+    run(&mut d, "edit.redo", json!({}));
+    let mut opened = SceneDocument::open("Plant.kscene", &d.save_package().unwrap()).unwrap();
+    assert_eq!(playback(&mut opened), planted);
+    let repeat = run(&mut opened, "animation.insertKey", plant);
+    assert_eq!(repeat["keys"], 9);
+    assert_eq!(playback(&mut opened), planted);
+}

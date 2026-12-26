@@ -339,10 +339,6 @@ fn recalculate_outside_inner(mesh: &mut Mesh) {
 /// neighbours, which gain it as a corner) and, for quads and larger, one in its centre.
 /// Returns the faces that replaced the selected ones.
 pub fn subdivide(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
-    crate::uv::with_uvs(mesh, |mesh| subdivide_inner(mesh, faces))
-}
-
-fn subdivide_inner(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
     let selected = check_faces(mesh, faces)?;
     let mut middles: HashMap<(u32, u32), u32> = HashMap::new();
     for face in selected.iter().filter_map(|face| mesh.faces.get(*face as usize)).cloned().collect::<Vec<_>>() {
@@ -352,28 +348,63 @@ fn subdivide_inner(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
                 let point = (mesh.position(a)? + mesh.position(b)?) * 0.5;
                 e.insert(mesh.vertex_count());
                 mesh.positions.push(point);
+                subdivide_vertex_data(mesh, &[a, b]);
             }
         }
     }
     let middle = |a: u32, b: u32| middles.get(&(a.min(b), a.max(b))).copied();
+    // Only split seams whose own edge was cut. All original indices, including pins, stay put.
+    for [a, b] in std::mem::take(&mut mesh.seams) {
+        if let Some(m) = middle(a, b) {
+            mesh.seams.extend([[a, m], [b, m]]);
+        } else {
+            mesh.seams.push([a, b]);
+        }
+    }
+    mesh.seams.sort_unstable();
+
     let mut made = Vec::new();
     let old = std::mem::take(&mut mesh.faces);
+    let uvs = std::mem::take(&mut mesh.uvs);
+    let sets = std::mem::take(&mut mesh.face_sets);
+    let hidden = std::mem::take(&mut mesh.hidden);
     let mut next: Vec<Vec<u32>> = Vec::with_capacity(old.len() * 2);
     for (index, face) in old.into_iter().enumerate() {
-        let index = u32::try_from(index).unwrap_or(u32::MAX);
-        if !selected.contains(&index) {
+        let split = selected.contains(&u32::try_from(index).unwrap_or(u32::MAX));
+        let count = face.len();
+        let children = if split { count.max(4) } else { 1 };
+        if let Some(&set) = sets.get(index) {
+            mesh.face_sets.extend(std::iter::repeat_n(set, children));
+        }
+        if let Some(&flag) = hidden.get(index) {
+            mesh.hidden.extend(std::iter::repeat_n(flag, children));
+        }
+        // An edge midpoint is shared, but its UV is local to each face.
+        let coords = uvs.get(index);
+        let uv = |i: usize| coords.and_then(|row| row.get(i % count.max(1))).copied().unwrap_or_default();
+        let edge_uv = |i: usize| (uv(i) + uv(i + 1)) * 0.5;
+        if !split {
             // Neighbours take the new edge vertices as corners so the surface stays closed.
             let mut corners = Vec::with_capacity(face.len() * 2);
-            for (a, b) in face_edges(&face) {
+            let mut row = Vec::new();
+            for (i, (a, b)) in face_edges(&face).enumerate() {
                 corners.push(a);
+                if coords.is_some() {
+                    row.push(uv(i));
+                }
                 if let Some(m) = middle(a, b) {
                     corners.push(m);
+                    if coords.is_some() {
+                        row.push(edge_uv(i));
+                    }
                 }
             }
             next.push(corners);
+            if coords.is_some() {
+                mesh.uvs.push(row);
+            }
             continue;
         }
-        let count = face.len();
         let mids: Vec<u32> = face_edges(&face).filter_map(|(a, b)| middle(a, b)).collect();
         if count == 3 {
             if let ([a, b, c], [ab, bc, ca]) = (face.as_slice(), mids.as_slice()) {
@@ -381,21 +412,47 @@ fn subdivide_inner(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
                     made.push(u32::try_from(next.len()).unwrap_or(u32::MAX));
                     next.push(triangle.to_vec());
                 }
+                if coords.is_some() {
+                    let (x, y, z) = (edge_uv(0), edge_uv(1), edge_uv(2));
+                    mesh.uvs.extend([vec![uv(0), x, z], vec![x, uv(1), y], vec![z, y, uv(2)], vec![x, y, z]]);
+                }
             }
             continue;
         }
         let centre = mesh.vertex_count();
         mesh.positions.push(mesh.face_center(&face));
+        subdivide_vertex_data(mesh, &face);
+        let centre_uv = coords.map(|row| row.iter().copied().sum::<glam::Vec2>() / count.max(1) as f32);
         for corner in 0..count {
             let (Some(&current), Some(&after), Some(&before)) = (face.get(corner), mids.get(corner), mids.get((corner + count - 1) % count)) else {
                 continue;
             };
             made.push(u32::try_from(next.len()).unwrap_or(u32::MAX));
             next.push(vec![current, after, centre, before]);
+            if let Some(middle_uv) = centre_uv {
+                mesh.uvs.push(vec![uv(corner), edge_uv(corner), middle_uv, edge_uv(corner + count - 1)]);
+            }
         }
     }
     mesh.faces = next;
+    crate::sculpt::face_sets::tidy(mesh);
     Ok(made)
+}
+
+// The new point is the mean of the edge or face vertices. Use the same vertices for its data.
+fn subdivide_vertex_data(mesh: &mut Mesh, vertices: &[u32]) {
+    let n = vertices.len().max(1) as f32;
+    let mean = |values: &[f32]| vertices.iter().filter_map(|v| values.get(*v as usize)).sum::<f32>() / n;
+    for group in &mut mesh.groups {
+        group.weights.push(mean(&group.weights));
+    }
+    if !mesh.mask.is_empty() {
+        mesh.mask.push(mean(&mesh.mask));
+    }
+    for key in &mut mesh.shape_keys {
+        let offset = vertices.iter().filter_map(|v| key.offsets.get(*v as usize)).copied().sum::<Vec3>() / n;
+        key.offsets.push(offset);
+    }
 }
 
 /// The ring of quads a loop cut across `edge` runs through: from the edge, across each quad to

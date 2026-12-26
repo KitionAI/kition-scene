@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-import-gltf-parts
+feature: scene.file.import-export
+intent: >-
+  A .gltf picked in the editor imports with the buffer and pictures it names beside it: the editor reads them
+  from the picked file's folder and lends them to the engine under names in one folder, also names with
+  spaces, and a part that is not there is named; pictures no material shows are not read, and parts too many
+  or too large together are refused before the engine holds them. Before, the editor handed the engine the
+  .gltf's own bytes alone, and every .gltf with a .bin was refused.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: web/tests/import-file.mjs, bindings/wasm/tests/lent_parts.rs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/import-file.mjs] }
+  - cargo-test: { package: kition-scene-kit, test: lent_parts }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-25"

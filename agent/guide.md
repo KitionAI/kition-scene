@@ -356,6 +356,10 @@ a `fix`: a step to run as it is, when it is what the person asked for.
   group or move the correction above steps that change the original mesh's connectivity.
 - `scene.nodesError` (error): a Geometry Nodes group cannot run, so the modifier leaves the mesh as
   it is.
+- `scene.missingAsset` (error): the scene names a mesh, groomed hair or an image whose bytes are not
+  on this computer. It shows as nothing; what reads or changes it, a render and an export are
+  refused (a rename, a move and a delete run). No command brings it back: tell the person to ask for
+  a copy made with Send a copy.
 - `scene.booleanError` (warning): a Boolean modifier cannot be made (no operand, an operand that is
   open or in too many pieces, too many triangles); `modifier.add` and `modifier.set` answer the same
   message as `warning`, and `modifier.apply` refuses it. An operand must be a closed solid.

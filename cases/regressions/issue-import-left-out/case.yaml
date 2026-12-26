@@ -3,21 +3,23 @@ id: regressions/issue-import-left-out
 feature: scene.file.import-export
 intent: >-
   An import of a glTF, FBX, OBJ or USD file names the objects whose faces had several materials, with the one
-  they all show and the others, and counts the points of a glTF mesh, in the `warning` of `file.import`'s
-  answer, which an agent gets with the ids. A file that loses nothing says nothing. Before, the second
-  material and the points went without a word.
+  they all show and the others, counts the points of a glTF mesh, and names the extensions a glTF file
+  requires that it came in without, in the `warning` of `file.import`'s answer, which an agent gets with the
+  ids. A file that loses nothing says nothing. Before, all of these went without a word.
 layer: gate
 dimension: function
 source:
   kind: synthetic
   from: >-
     crates/formats/exchange/tests/primitives.rs, crates/formats/exchange/tests/round_trip.rs,
+    crates/formats/exchange/tests/compressed.rs,
     crates/formats/fbx/tests/left_out.rs, crates/formats/usd/tests/usd.rs, bindings/headless/tests/import_left_out.rs
   license: owned
 input: []
 steps:
   - cargo-test: { package: kition-scene-exchange, test: primitives, filter: points_and_other_materials_left_out_are_said }
   - cargo-test: { package: kition-scene-exchange, test: round_trip, filter: the_materials_an_obj_object_does_not_show_are_said }
+  - cargo-test: { package: kition-scene-exchange, test: compressed, filter: a_required_extension_that_only_changes_the_look }
   - cargo-test: { package: kition-scene-fbx, test: left_out, filter: the_materials_of_faces_beyond_the_first_are_said }
   - cargo-test: { package: kition-scene-usd, test: usd, filter: what_a_stage_shows_and_the_scene_does_not_is_said }
   - cargo-test: { package: kition-scene, test: import_left_out }

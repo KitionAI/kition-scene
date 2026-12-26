@@ -1351,17 +1351,25 @@ fn polygon_of(triangles: &[[u32; 3]]) -> Option<Vec<u32>> {
     (polygon.len() == boundary.len() && polygon.len() >= 3).then_some(polygon)
 }
 
+/// The extensions among [`EXTENSIONS`], and of materials, that are read.
+const READ: [&str; 6] =
+    [draco::EXTENSION, WEBP, "KHR_lights_punctual", "KHR_materials_emissive_strength", "KHR_materials_transmission", "KHR_materials_ior"];
+
 /// Whether the model of a file that requires extension `name` comes in ([`EXTENSIONS`]).
 fn comes_in(name: &str) -> bool {
     name.starts_with("KHR_materials_") || EXTENSIONS.contains(&name)
 }
 
 /// Refuses a file that requires an extension its model cannot be read right without (one that packs
-/// or adds geometry) or that this reader does not know, by the extension's name.
-fn check_required(json: &Value) -> Result<(), SceneError> {
+/// or adds geometry) or that this reader does not know, by the extension's name. Notes those the
+/// model comes in without.
+fn check_required(json: &Value, left_out: &mut LeftOut) -> Result<(), SceneError> {
     let required = json.get("extensionsRequired").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
     let unknown: Vec<&str> = required.iter().filter_map(Value::as_str).filter(|name| !comes_in(name)).collect();
     if unknown.is_empty() {
+        for name in required.iter().filter_map(Value::as_str).filter(|name| !READ.contains(name)) {
+            left_out.extension(name);
+        }
         return Ok(());
     }
     let it = if unknown.len() == 1 { "it" } else { "them" };
@@ -1380,7 +1388,8 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
     if !version.starts_with('2') {
         return Err(invalid("not a glTF 2.0 file"));
     }
-    check_required(&json)?;
+    let mut left_out = LeftOut::default();
+    check_required(&json, &mut left_out)?;
     let mut buffers = load_buffers(&json, bin, resolve)?;
     draco::unpack(&mut json, &mut buffers)?;
     let document = Document { buffers, json: &json, resolve };
@@ -1410,7 +1419,6 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
     let mut images: Vec<Image> = Vec::new();
     // Materials share textures: each is read once.
     let mut pictures: HashMap<usize, Option<Image>> = HashMap::new();
-    let mut left_out = LeftOut::default();
     let mut materials: Vec<Material> = Vec::new();
     for (index, value) in document.list("materials").iter().enumerate() {
         let mut material = import_material(value, index);

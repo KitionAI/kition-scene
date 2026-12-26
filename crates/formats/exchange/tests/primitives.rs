@@ -125,6 +125,38 @@ fn nodes_that_show_one_mesh_share_it() {
     }
 }
 
+#[test]
+fn removing_an_unused_vertex_keeps_the_morph_on_the_right_tip() {
+    // Vertices 0 and 4 meet at rest. Only 4 moves, and unused vertex 1 precedes it.
+    let points = [Vec3::ZERO, Vec3::Z, Vec3::X, Vec3::Y, Vec3::ZERO, -Vec3::X, -Vec3::Y].map(|p| p.to_array());
+    for mode in [4, 1] {
+        let (mut json, mut bin) = parts(&points, &[(Some(mode), &[0, 2, 3, 4, 5, 6])], 2);
+        let start = bin.len();
+        let mut offsets = [[0.0f32; 3]; 7];
+        offsets[4][1] = 1.0;
+        bin.extend(offsets.into_iter().flatten().flat_map(f32::to_le_bytes));
+        json["buffers"][0]["byteLength"] = json!(bin.len());
+        let view = json!({ "buffer": 0, "byteOffset": start, "byteLength": bin.len() - start });
+        let accessor = json!({ "bufferView": 2, "componentType": 5126, "count": points.len(), "type": "VEC3" });
+        json["bufferViews"].as_array_mut().unwrap().push(view);
+        json["accessors"].as_array_mut().unwrap().push(accessor);
+        json["meshes"][0]["primitives"][0]["targets"] = json!([{ "POSITION": 2 }]);
+        json["nodes"][1]["weights"] = json!([1.0]);
+
+        let imported = import(&glb(json, bin), Format::Glb).unwrap();
+        for (node, weight) in [0.0, 1.0].into_iter().enumerate() {
+            let mesh = mesh(&imported, node);
+            mesh.validate().unwrap();
+            assert_eq!(mesh.positions.len(), 6);
+            assert_eq!(mesh.positions[0], mesh.positions[3]);
+            let key = &mesh.shape_keys[0];
+            assert_eq!(key.value, weight);
+            assert_eq!(key.offsets[0], Vec3::ZERO);
+            assert_eq!(key.offsets[3], Vec3::Z, "compaction lost the second tip offset");
+        }
+    }
+}
+
 /// A mesh has one material: that of the triangle lists, which a strip or a fan before them (once
 /// left out) does not take away; without a list, the strip's or fan's.
 #[test]

@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-gltf-unused-deform
+feature: scene.file.import-export
+intent: >-
+  Removing an unused glTF vertex keeps a morph offset on the correct one of two
+  coincident vertices. Nodes sharing a triangle or line mesh keep their own weights.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/exchange/tests/primitives.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-exchange, test: primitives, filter: removing_an_unused_vertex_keeps_the_morph_on_the_right_tip }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"

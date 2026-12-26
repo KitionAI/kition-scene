@@ -53,6 +53,9 @@ function gltfJson(bytes: ArrayBuffer): string {
 
 type Gltf = { buffers?: unknown; images?: unknown; textures?: unknown; materials?: unknown }
 
+/** A glTF texture: the picture it shows, and one in WebP of its own or beside the other. */
+type Texture = { source?: unknown; extensions?: { EXT_texture_webp?: { source?: unknown } | null } | null }
+
 const listed = (value: unknown): unknown[] => (Array.isArray(value) ? (value as unknown[]) : [])
 
 /** The images a glTF file's materials show, by their textures; the engine reads no other. */
@@ -66,8 +69,9 @@ function shownImages(json: Gltf): unknown[] {
     for (const [key, held] of Object.entries(value)) {
       within.push(held)
       if (!/texture$/i.test(key)) continue
-      const texture = textures[Number((held as { index?: unknown } | null)?.index)]
-      shown.push(images[Number((texture as { source?: unknown } | null | undefined)?.source)])
+      const texture = textures[Number((held as { index?: unknown } | null)?.index)] as Texture | null | undefined
+      // The engine shows the WebP picture when it can, and else the other.
+      for (const { source } of [texture?.extensions?.EXT_texture_webp ?? {}, texture ?? {}]) shown.push(images[Number(source)])
     }
   }
   return shown

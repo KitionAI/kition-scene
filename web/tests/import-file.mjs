@@ -47,6 +47,20 @@ for (const [at, value] of [[0, 0x46546c67], [4, 2], [8, glb.length], [12, json.l
 glb.set(json, 20)
 step('a .glb names its parts too', same(gltfParts(glb.buffer), ['sky.png']))
 
+// A texture may show a WebP picture, alone or with another for programs that do not read it.
+const webp = buffer(
+  JSON.stringify({
+    materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } }, normalTexture: { index: 1 }, emissiveTexture: { index: 2 } }],
+    textures: [
+      { extensions: { EXT_texture_webp: { source: 0 } } },
+      { source: 1, extensions: { EXT_texture_webp: { source: 2 } } },
+      { source: 1, extensions: null },
+    ],
+    images: [{ uri: 'wood.webp' }, { uri: 'dents.png' }, { uri: 'dents.webp' }, { uri: 'unused.webp' }],
+  }),
+)
+step('WebP pictures are among the parts, once each', same(gltfParts(webp).sort(), ['dents.png', 'dents.webp', 'wood.webp']), JSON.stringify(gltfParts(webp)))
+
 /** A workspace of `files`, and the engine's lent files as `run` finds them. */
 function workspace(files) {
   const lent = new Map()

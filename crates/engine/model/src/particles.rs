@@ -292,6 +292,9 @@ fn system_mesh(scene: &Scene, object: &Object, index: usize, view: View, cache: 
                     let source_id = system.instance_object.filter(|source| *source != object.id)?;
                     let source = scene.object(source_id).ok()?;
                     let shape = source.evaluated_mesh(scene)?;
+                    // All copies share one source. Appending geometry leaves the destination's shading in place.
+                    mesh.smooth = shape.smooth;
+                    mesh.smooth_angle = shape.smooth_angle;
                     for particle in live.iter() {
                         let mut copy = shape.clone();
                         let turn = Quat::from_mat3(&euler_matrix_radians(particle.rotation));
@@ -334,7 +337,7 @@ pub fn realize(scene: &Scene, view: View, cache: &mut Cache) -> Option<Realized>
     for object in scene.objects.iter().filter(|object| !object.hidden && !object.particles.is_empty()) {
         for index in 0..object.particles.len() {
             let Some((mesh, material)) = system_mesh(scene, object, index, view, cache) else { continue };
-            if mesh.faces.is_empty() {
+            if mesh.faces.is_empty() && mesh.loose_edges.is_empty() {
                 continue;
             }
             let id = out.next_id;

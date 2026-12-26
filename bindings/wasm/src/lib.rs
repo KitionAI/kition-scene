@@ -6,6 +6,7 @@
 //! through the KDM state (`docs/architecture.md` section 7).
 #![forbid(unsafe_code)]
 
+mod absent;
 pub mod acts;
 mod agent;
 mod check;
@@ -82,7 +83,8 @@ pub use tools::ToolState;
 static SAVES_PACKAGES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Makes every save of this process a package ([`SceneDocument::save_package`]): for a process
-/// that no host with an asset store serves, as the headless `kition-scene` that `kition mcp` runs.
+/// that no host with an asset store serves, as the headless `kition-scene` that `kition mcp` runs
+/// and an editor's page in a host that keeps none.
 /// Its saves otherwise name meshes, hair and images whose bytes leave with the process, and the
 /// editor opens the file with none of them.
 pub fn saves_packages(on: bool) {
@@ -580,6 +582,18 @@ impl SceneDocument {
         &self.scene
     }
 
+    /// Whether a save carries the bytes of the attachments the scene names (a package,
+    /// [`Self::save_package`]) instead of naming them alone: a scene opened from a package saves as
+    /// one, and in a process with no host to keep them ([`saves_packages`]) every scene does.
+    pub fn carries_assets(&self) -> bool {
+        SAVES_PACKAGES.load(std::sync::atomic::Ordering::Relaxed) || self.extra.iter().any(|(name, _)| name.starts_with(kition_scene_kscene::PACKED))
+    }
+
+    /// What the scene names and this session has no bytes for: it reads as empty.
+    pub fn absent(&self) -> &read::Absent {
+        self.kdm_state.model().absent()
+    }
+
     /// The session.
     pub fn session(&self) -> &Session {
         &self.session
@@ -661,6 +675,11 @@ impl SceneDocument {
         let unminted = ids::next(self.kdm_state.kdm_state(), self.actor(), &stored);
         let next = self.scene.allocator.0.map(|(next, _)| next).filter(|next| *next != unminted);
         let after = write::stored_form(&self.scene, &stored);
+        if let Some(refused) = absent::overwritten(self.absent(), &stored, &after) {
+            self.restore(before);
+            self.touched();
+            return Err(refused);
+        }
         let key = ids::key_of(self.actor());
         let origin = self.origin.clone().with_label(before.label.clone());
         let label = before.label.clone();
@@ -1185,11 +1204,7 @@ impl KitDocument for SceneDocument {
             ..Default::default()
         };
         let mut container = kition_scene_kscene::Container { meta, content, extra: self.extra.clone() };
-        // A scene opened from a package (`save_package`) saves as one, with the assets it names now;
-        // in a process with no host to keep them, every scene does.
-        if SAVES_PACKAGES.load(std::sync::atomic::Ordering::Relaxed)
-            || self.extra.iter().any(|(name, _)| name.starts_with(kition_scene_kscene::PACKED))
-        {
+        if self.carries_assets() {
             self.pack(&mut container);
         }
         kition_scene_kscene::write(&container).map_err(|error| error.to_string())
@@ -1245,7 +1260,7 @@ impl KitDocument for SceneDocument {
     }
 
     fn check(&self) -> Vec<kition_kit::diagnostics::Diagnostic> {
-        check::check(&self.scene)
+        check::check(&self.scene, self.absent())
     }
 
     /// The object selection and the active object, the mode and the edited mesh's selected

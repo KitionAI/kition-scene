@@ -110,6 +110,48 @@ pub fn object_ids(kdm_state: &KdmState) -> std::collections::BTreeMap<Id, Object
         .collect()
 }
 
+/// What a scene names and the session has no bytes for (the host's asset store has not handed them
+/// over, or does not have them): each reads as empty, and nothing may take that for its content.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Absent {
+    /// The mesh objects whose mesh reads as empty.
+    pub meshes: BTreeSet<Id>,
+    /// The mesh objects whose groomed hair reads as generated.
+    pub hair: BTreeSet<Id>,
+    /// The images without bytes, by the hash of their bytes.
+    pub images: BTreeSet<String>,
+}
+
+impl Absent {
+    pub fn is_empty(&self) -> bool {
+        self.meshes.is_empty() && self.hair.is_empty() && self.images.is_empty()
+    }
+
+    /// Whether the mesh or the hair of `object` is absent.
+    pub fn object(&self, object: Id) -> bool {
+        self.meshes.contains(&object) || self.hair.contains(&object)
+    }
+
+    /// Forgets what `scene` no longer names.
+    pub fn retain(&mut self, scene: &Scene) {
+        if self.is_empty() {
+            return;
+        }
+        self.meshes.retain(|id| scene.object(*id).is_ok());
+        self.hair.retain(|id| scene.object(*id).is_ok());
+        self.images.retain(|hash| scene.images.iter().any(|image| image.hash == *hash));
+    }
+}
+
+/// Whether the geometry the register `value` names lacks bytes (its parts list, or a part).
+fn lacks_bytes(value: &Value, blobs: &dyn BlobSource) -> bool {
+    match geometry::named(value, blobs) {
+        geometry::Named::None => false,
+        geometry::Named::List(_) => true,
+        geometry::Named::Parts(manifest) => !manifest.missing(blobs).is_empty(),
+    }
+}
+
 /// The meshes of the mesh objects among `ids`, by object, and the keys their geometries have. A
 /// mesh whose bytes have not all arrived is left out. The meshes a scene opens with are decoded
 /// side by side.
@@ -136,14 +178,21 @@ fn read_meshes(
     Ok((own, wanted.into_iter().map(|(_, manifest)| manifest.key).collect()))
 }
 
-/// The scene the KDM state holds. A mesh or image whose bytes (a part of them) have not arrived yet
-/// reads as empty; it fills in when they come (the document reads the KDM state again then).
+/// The scene the KDM state holds ([`read`]).
 pub fn read_scene(kdm_state: &KdmState, blobs: &dyn BlobSource, meshes: &mut MeshCache) -> Result<Scene, String> {
+    read(kdm_state, blobs, meshes).map(|(scene, _)| scene)
+}
+
+/// The scene the KDM state holds, and what of it has no bytes here. A mesh or image whose bytes (a
+/// part of them) have not arrived yet reads as empty; it fills in when they come (the document reads
+/// the KDM state again then).
+pub fn read(kdm_state: &KdmState, blobs: &dyn BlobSource, meshes: &mut MeshCache) -> Result<(Scene, Absent), String> {
     let root = root_id();
     if !kdm_state.exists(&root) {
         return Err("damaged: the KDM state has no scene".into());
     }
     let mut scene = Scene::empty();
+    let mut absent = Absent::default();
     let mut world = field(kdm_state, &root, "world");
     crate::images::engine_world(&mut world)?;
     scene.world = parse_or::<World>(world, "the world")?;
@@ -166,7 +215,13 @@ pub fn read_scene(kdm_state: &KdmState, blobs: &dyn BlobSource, meshes: &mut Mes
         let Some(object_key) = key(&field(kdm_state, &id, "key")) else { continue };
         let name = field(kdm_state, &id, "name").as_str().unwrap_or("Object").to_owned();
         let data = match field(kdm_state, &id, "kind").as_str() {
-            Some("mesh") => ObjectData::mesh(own.remove(&id).unwrap_or_default()),
+            Some("mesh") => {
+                let mesh = own.remove(&id);
+                if mesh.is_none() && lacks_bytes(&field(kdm_state, &id, "mesh"), blobs) {
+                    absent.meshes.insert(object_key);
+                }
+                ObjectData::mesh(mesh.unwrap_or_default())
+            }
             kind => {
                 let mut data = field(kdm_state, &id, "data");
                 if let Some(members) = data.as_object_mut() {
@@ -224,8 +279,11 @@ pub fn read_scene(kdm_state: &KdmState, blobs: &dyn BlobSource, meshes: &mut Mes
                 &format!("{name}'s particle systems"),
             )?;
             // Groomed hair whose bytes have not arrived yet shows as generated until they do.
-            if let Some(bytes) = geometry::manifest(&field(kdm_state, &id, "hair"), blobs).and_then(|manifest| manifest.assemble(blobs)) {
+            let hair = field(kdm_state, &id, "hair");
+            if let Some(bytes) = geometry::manifest(&hair, blobs).and_then(|manifest| manifest.assemble(blobs)) {
                 hair_blob::apply(&mut object, &bytes).map_err(|error| format!("damaged: {name}'s hair: {error}"))?;
+            } else if lacks_bytes(&hair, blobs) {
+                absent.hair.insert(object_key);
             }
         }
         channels.extend(channels_of(kdm_state, &id, object_key, &name)?);
@@ -269,7 +327,11 @@ pub fn read_scene(kdm_state: &KdmState, blobs: &dyn BlobSource, meshes: &mut Mes
         let format: ImageFormat = parse(field(kdm_state, &id, "format"), &format!("image {name}'s format"))?;
         // The bytes are the session's (the host's asset store hands them over); until they come the
         // image is kept, empty.
-        let bytes = blobs.get(&hash).map(|bytes| Arc::new(bytes.to_vec())).unwrap_or_default();
+        let held = blobs.get(&hash);
+        if held.is_none() {
+            absent.images.insert(hash.clone());
+        }
+        let bytes = held.map(|bytes| Arc::new(bytes.to_vec())).unwrap_or_default();
         scene.images.push(Image { hash, name, format, bytes });
     }
     meshes.retain(&named);
@@ -316,5 +378,5 @@ pub fn read_scene(kdm_state: &KdmState, blobs: &dyn BlobSource, meshes: &mut Mes
         .max()
         .unwrap_or(0);
     scene.next_id = highest.saturating_add(1).max(1);
-    Ok(scene)
+    Ok((scene, absent))
 }

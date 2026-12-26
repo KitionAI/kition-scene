@@ -1138,7 +1138,7 @@ fn set_key(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
         None if property == Property::Hidden => Interpolation::Constant,
         None => Interpolation::Bezier,
     };
-    if doc.scene.driver_of(target, property, 0, "").is_some() {
+    if (0..property.components()).any(|index| doc.scene.driver_of(target, property, index, "").is_some()) {
         return Err(bad(format!("a driver sets this {property_name}; it takes no keys")));
     }
     let frame = frame as f32;

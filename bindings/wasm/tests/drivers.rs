@@ -77,6 +77,35 @@ fn drivers_follow_their_sources_and_survive_saving() {
 }
 
 #[test]
+fn a_driven_axis_blocks_the_whole_key() {
+    use kition_kit::kdm::Origin;
+    use kition_kit::session::KitSessionDocument;
+    use kition_scene_model::Property;
+
+    let agent = Origin::agent("agent:key");
+    for index in [2, 1, 0] {
+        let mut doc = SceneDocument::create("A.kscene", 320, 180).unwrap();
+        run(&mut doc, "driver.add", json!({ "object": "Cube", "property": "location", "index": index, "expression": "2" }));
+        let mut scene = doc.scene().clone();
+        let cube = scene.object_named("Cube").unwrap().id;
+        let key = json!({ "id": format!("object:{cube}"), "property": "location", "frame": 1, "value": [4, 5, 6] });
+        let result = doc.execute_as("animation.setKey", key.clone(), &agent);
+        let error = result.expect_err("a driven axis must block the whole key");
+        assert!(error.contains("a driver sets this location"), "axis {index}: {error}");
+        assert_eq!(doc.scene().animation, scene.animation);
+        assert_eq!(doc.scene().object(cube).unwrap().location, scene.object(cube).unwrap().location);
+
+        // The model must also refuse before inserting keys on any preceding axes.
+        assert!(scene.insert_key(cube, Property::Location, 1.0).is_err());
+        assert_eq!(scene.animation, doc.scene().animation);
+
+        run(&mut doc, "driver.remove", json!({ "object": "Cube", "property": "location" }));
+        doc.execute_as("animation.setKey", key, &agent).unwrap();
+        assert_eq!(doc.scene().object(cube).unwrap().location.to_array(), [4.0, 5.0, 6.0]);
+    }
+}
+
+#[test]
 fn keying_sets_choose_what_insert_keyframe_keys() {
     let mut doc = SceneDocument::create("A.kscene", 1280, 720).unwrap();
     run(&mut doc, "select.objects", json!({ "objects": "Cube" }));

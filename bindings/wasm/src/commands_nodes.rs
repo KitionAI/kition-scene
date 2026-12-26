@@ -995,6 +995,12 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
                 return Err(format!("not-found: zone item {name}"));
             }
             target.values.insert("items".into(), json!(items));
+            // The output owns the item list, but both nodes store values for its sockets.
+            target.values.remove(&name);
+            let input = group.node(output).and_then(|node| group.zone_input_of(node)).map(|node| node.id);
+            if let Some(input) = input.and_then(|id| group.node_mut(id)) {
+                input.values.remove(&name);
+            }
             let id = group.id;
             drop_unfitting(scene);
             Ok(json!({ "group": id, "node": output, "name": name }))

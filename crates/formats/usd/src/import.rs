@@ -521,7 +521,13 @@ fn bound_skeleton(prims: &HashMap<String, &Prim>, prim: &Prim, path: &str) -> Op
 /// its faces show.
 fn part_materials(stage: &Stage<'_>, mesh: &Prim, path: &str) -> Vec<String> {
     let own = material_binding(mesh, path);
-    let parts = mesh.children.iter().filter(|child| child.type_name == "GeomSubset");
+    let faces = mesh.value("faceVertexCounts").map_or(0, |counts| counts.numbers().len());
+    // A part of points or edges, or one with no face of the mesh, shows nothing that could be lost.
+    let has_faces = |part: &&Prim| {
+        part.value("elementType").and_then(Value::as_str).is_none_or(|kind| kind == "face")
+            && part.value("indices").is_some_and(|indices| indices.numbers().iter().any(|index| (0.0..faces as f64).contains(index)))
+    };
+    let parts = mesh.children.iter().filter(|child| child.type_name == "GeomSubset").filter(has_faces);
     let bound: BTreeSet<String> = parts.filter_map(|part| material_binding(part, &format!("{path}/{}", part.name))).collect();
     let others = bound.iter().filter(|material| own.as_ref() != Some(*material));
     others.filter_map(|material| stage.prims.get(material)).map(|material| object_name(material)).collect()

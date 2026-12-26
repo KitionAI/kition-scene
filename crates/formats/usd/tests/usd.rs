@@ -348,6 +348,12 @@ fn what_a_stage_shows_and_the_scene_does_not_is_said() {
     );
     let whole = kition_scene_usd::write(&placed(imported), None).unwrap();
     assert_eq!(kition_scene_usd::read(&whole).unwrap().left_out.said(), None);
+    // A part with no face of the mesh, or one of its points, takes no material from a face.
+    let seat = "int[] indices = [1]";
+    for (from, to) in [(seat, "int[] indices = []"), (seat, "int[] indices = [2, -1]"), ("\"face\"", "\"point\"")] {
+        let said = kition_scene_usd::read(PARTS.replace(from, to).as_bytes()).unwrap().left_out.said().unwrap();
+        assert!(said.contains("grain.png") && !said.contains("Steel"), "{to}: {said}");
+    }
 }
 
 #[test]

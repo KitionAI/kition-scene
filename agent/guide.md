@@ -79,7 +79,8 @@ draft of the scene and leave the file as it is.
   node's (in its group's `nodes`) `node:<n>`; an image is its asset reference
   `kition-asset:<sha256>`. Receipts, answers and diagnostics name them
   the same way. A command that makes something answers `{"id"}` (`edit.duplicate` and
-  `file.import` answer `{"ids"}`).
+  `file.import` answer `{"ids"}`; `file.import` also a `warning` that names what of the file was
+  left out).
 - **What a command acts on** is its `id` or `ids` parameter, never the selection, the active object,
   a step's `on` or a world point.
 - **Points and vectors** are `[x, y, z]`; a mesh's vertices are in the object's own axes.
@@ -105,7 +106,7 @@ draft of the scene and leave the file as it is.
 | To | Command |
 |---|---|
 | Make an object | `mesh.add {shape, …}` (`plane`, `cube`, `circle`, `uvSphere`, `icoSphere`, `cylinder`, `cone`, `torus`, `grid`, `backdrop`), `light.add`, `camera.add`, `empty.add`, `curve.add {shape}`, `text.add`, `lattice.add`: each takes `location`, `rotation`, `scale`, `name` and `parent` (and `material` where it has a surface) in the same call |
-| Bring in a file | `file.import {path}` → `{ids}` |
+| Bring in a file | `file.import {path}` → `{ids, warning?}` (`warning`: what of the file was left out) |
 | Change objects | `object.set {ids, name?, hidden?, castsShadow?, material?, lineArt?, smooth?, smoothAngle?}` (`name` with one id; `material: null` takes it off) |
 | Place them | `object.transform {ids, location?, rotation?, scale?}` (the values to have), `object.lookAt {id, target}`, `object.parent {ids, parent}` (`parent: null` takes them off), `object.applyTransform`, `object.originToGeometry`, `object.convertToMesh {ids}` (curves and texts) |
 | Copy, delete | `edit.duplicate {ids, delta?}` → `{ids}`, `edit.delete {ids}` |

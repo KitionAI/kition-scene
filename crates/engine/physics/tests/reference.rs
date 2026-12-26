@@ -173,3 +173,35 @@ fn a_cloth_drapes_over_a_sphere_like_the_reference() {
     assert!((ours.high.x - 1.27).abs() < 0.2 && (ours.low.x + 1.28).abs() < 0.2, "the drape's width {} to {}", ours.low.x, ours.high.x);
     assert!((ours.mean - 1.116).abs() < 0.15, "mean displacement {}", ours.mean);
 }
+
+#[test]
+fn cloth_collider_only_pushes_the_other_sheet() {
+    let mut scene = Scene::empty();
+    scene.physics.gravity = Vec3::ZERO;
+    scene.physics.frame_end = 2;
+    let collider = ObjectPhysics { cloth: Some(Cloth::default()), collision: Some(Collision::default()), ..ObjectPhysics::default() };
+    let sheet = add(&mut scene, "Sheet", Primitive::Plane { size: 4.0 }, Vec3::ZERO, Vec3::ZERO, Vec3::ONE, collider);
+    // A second cloth begins 1 cm above the first, inside its collision margin.
+    let cloth = ObjectPhysics { cloth: Some(Cloth::default()), ..ObjectPhysics::default() };
+    let other = add(&mut scene, "Other", Primitive::Plane { size: 1.0 }, Vec3::Z * 0.01, Vec3::ZERO, Vec3::ONE, cloth);
+    let baked = kition_scene_physics::bake(&scene).unwrap();
+    assert!(baked.cloths[&other][1].iter().all(|point| point.z > 0.01), "the other sheet must still meet the collider");
+    assert!(baked.cloths[&sheet][1].iter().all(|point| point.z.abs() < 1e-6), "a resting sheet was pushed by its own surface");
+}
+
+#[test]
+fn cloth_collider_keeps_the_same_drop_onto_a_floor() {
+    let mut scene = Scene::empty();
+    scene.physics.frame_end = 20;
+    let floor = ObjectPhysics { collision: Some(Collision::default()), ..ObjectPhysics::default() };
+    add(&mut scene, "Floor", Primitive::Plane { size: 6.0 }, Vec3::ZERO, Vec3::ZERO, Vec3::ONE, floor);
+    let cloth = Cloth { self_collision: true, ..Cloth::default() };
+    let settings = ObjectPhysics { cloth: Some(cloth), ..ObjectPhysics::default() };
+    let id = add(&mut scene, "Sheet", Primitive::Plane { size: 1.0 }, Vec3::Z * 0.25, Vec3::ZERO, Vec3::ONE, settings);
+    let drop = kition_scene_physics::bake(&scene).unwrap();
+    let lowest = drop.cloths[&id].iter().flatten().map(|point| point.z + 0.25).fold(f32::INFINITY, f32::min);
+    assert!((0.03..0.04).contains(&lowest), "expected the sheet to reach the floor margin, got {lowest}");
+    scene.object_mut(id).unwrap().physics.as_mut().unwrap().collision = Some(Collision::default());
+    let both = kition_scene_physics::bake(&scene).unwrap();
+    assert!(both.cloths[&id] == drop.cloths[&id], "enabling Collision changed the fall of the sheet itself");
+}

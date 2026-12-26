@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-cloth-own-surface
+feature: scene.physics.simulation
+intent: >-
+  A sheet with Collision pushes a second cloth within its margin and stays at rest
+  under zero gravity. Enabling Collision on a falling cloth with self collision
+  leaves its trajectory onto a separate floor unchanged.
+layer: gate
+source: { kind: synthetic, from: crates/engine/physics/tests/reference.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-physics, test: reference, filter: cloth_collider_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

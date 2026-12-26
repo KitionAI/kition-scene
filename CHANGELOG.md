@@ -30,6 +30,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - An import of a glTF, FBX, OBJ or USD file says which objects had faces of several materials and show one, how many
   points of a glTF file were left out, and which extensions a glTF file requires that Scene comes in without. All
   went without a word.
+- A save fails with the reason when the workspace has not answered for half a minute (longer for a large picture), and
+  can be run again. It waited for ever.
 
 ## 0.2.2026122601
 

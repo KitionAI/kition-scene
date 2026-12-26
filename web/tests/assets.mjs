@@ -111,6 +111,62 @@ const notKept = (count) => `${count} not kept`
   assets.close()
 }
 
+// A host that has stopped answering: the save fails instead of waiting for ever, after one wait
+// however much there is to put, and goes through once the host answers again.
+{
+  const { store, kept } = host()
+  let answers = false
+  const asked = []
+  const silent = { ...store, put: (...args) => {
+    asked.push(answers)
+    return answers ? store.put(...args) : new Promise(() => undefined)
+  } }
+  const parts = Array.from({ length: 40 }, (_, i) => part(`part ${i}`))
+  const assets = new SceneAssets(silent, engine(parts, parts).engine)
+  let error = null
+  void assets.saved(async () => 'the file', notKept).catch((thrown) => (error = thrown))
+  await settle()
+  await after(29_000)
+  step('a save gives the host time to answer', error === null)
+  await after(2_000)
+  step('a save the host never answers for fails', error instanceof AssetsNotKept && error.message === '40 not kept' && asked.length === 8, `${error}, ${asked.length} puts`)
+  answers = true
+  let saved = null
+  void assets.saved(async () => 'the file', notKept).then((file) => (saved = file))
+  await settle()
+  step('the next save puts them again and goes through', saved === 'the file' && kept.size === 40, `${saved}, ${kept.size} kept`)
+  assets.close()
+}
+
+// A large picture may take longer, and one that comes after its time counts all the same.
+{
+  const { store, kept, calls } = host()
+  const large = part('x'.repeat(4_000_000))
+  let wait = 45_000
+  const slow = { ...store, put: async (...args) => {
+    await new Promise((resolve) => setTimeout(resolve, wait))
+    return store.put(...args)
+  } }
+  const assets = new SceneAssets(slow, engine([large], [large]).engine)
+  let saved = null
+  void assets.saved(async () => 'the file', notKept).then((file) => (saved = file))
+  await settle()
+  await after(45_000)
+  step('a large picture may take longer than half a minute', saved === 'the file' && kept.size === 1, `${saved}`)
+
+  wait = 60_000
+  const other = new SceneAssets(slow, engine([large], [large]).engine)
+  let error = null
+  void other.saved(async () => 'the file', notKept).catch((thrown) => (error = thrown))
+  await settle()
+  await after(50_001)
+  step('but not without end', error instanceof AssetsNotKept, String(error))
+  other.close()
+  await after(10_000)
+  const puts = calls.put
+  step('one that arrives late is kept', (await other.saved(async () => 'the file', notKept)) === 'the file' && calls.put === puts, `${calls.put - puts} puts`)
+}
+
 // The timer goes on while the host takes nothing, and stops with the document.
 {
   const { store, calls } = host({ fails: () => true })

@@ -2,8 +2,9 @@
 //! `scene_check` finds clean, and one scene per code of `agent/checks.json` on which the check
 //! reports that code, each made from the new scene with the kit's own commands. Each is a package
 //! (its meshes' and images' bytes beside the content, `assets/<sha256>`): the process that opens a
-//! fixture has no host to keep the assets. `expected/` holds the previews of `basic.kscene` at
-//! scale 1 and 2, as `scene_inspect` draws them without a target.
+//! fixture has no host to keep the assets. Only `check-missingAsset.kscene` leaves one out, its
+//! texture. `expected/` holds the previews of `basic.kscene` at scale 1 and 2, as `scene_inspect`
+//! draws them without a target.
 //!
 //! `cargo run -p kition-scene-kit --example conformance -- conformance`
 
@@ -102,6 +103,23 @@ fn main() -> Result<(), String> {
             let made = doc.execute("node.newGroup", json!({ "object": "Cube" }))?;
             doc.execute("node.removeNodes", json!({ "nodes": [made.get("output").cloned().unwrap_or_default()] }))?;
             doc.save_package()?
+        }),
+        ("check-missingAsset.kscene", {
+            // The cube's mesh came with the file and its texture did not.
+            let (file, mesh, bytes) = {
+                let mut whole = SceneDocument::create("Scene.kscene", 1280, 720)?;
+                let texture = json!({ "material": "Material", "base64": base64(&red_png()?), "name": "wood.png" });
+                whole.execute("material.setTexture", texture)?;
+                let list = whole.asset_list();
+                let named = |asset: &&Value| asset.get("name").and_then(Value::as_str) == Some("Cube mesh");
+                let cube = list.as_array().into_iter().flatten().find(named).and_then(|asset| asset.get("asset"));
+                let mesh = cube.and_then(Value::as_str).ok_or("the cube names no mesh")?.to_owned();
+                (whole.save_file(None)?, mesh.clone(), whole.asset_bytes(&mesh))
+            };
+            // `whole` is gone by now: a scene opened beside it finds the bytes it holds.
+            let mut sent = SceneDocument::open("Scene.kscene", &file)?;
+            sent.add_asset(&mesh, &bytes)?;
+            sent.save_package()?
         }),
         (
             "check-booleanError.kscene",

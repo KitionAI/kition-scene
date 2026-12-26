@@ -283,3 +283,58 @@ fn compare(reference: &Value, ours: &Value) {
 fn constraints_and_fields_match_the_recorded_reference() {
     compare(&recorded(), &ours());
 }
+
+fn turning_wind() -> (Scene, Id, Id) {
+    let mut scene = scene(48);
+    scene.physics.gravity = Vec3::ZERO;
+    let body = cube(&mut scene, 1.0, Vec3::ZERO, BodyKind::Active);
+    let pivot = scene.add_object("Pivot", ObjectData::Empty { size: 1.0 });
+    let field = ObjectPhysics { field: Some(ForceField::new(FieldKind::Wind)), ..ObjectPhysics::default() };
+    let wind = empty(&mut scene, Vec3::ZERO, Vec3::ZERO, field);
+    scene.set_parent(wind, Some(pivot)).unwrap();
+    scene.insert_key(pivot, kition_scene_model::Property::Rotation, 1.0).unwrap();
+    scene.object_mut(pivot).unwrap().rotation.y = 90.0;
+    scene.insert_key(pivot, kition_scene_model::Property::Rotation, 24.0).unwrap();
+    scene.go_to_frame(1.0);
+    (scene, body, pivot)
+}
+
+#[test]
+fn animated_wind_follows_its_parent_after_push_down() {
+    let (mut scene, body, pivot) = turning_wind();
+    let before = kition_scene_physics::bake(&scene).unwrap();
+    scene.nla_push_down(pivot, Some("Turn")).unwrap();
+    let after = kition_scene_physics::bake(&scene).unwrap();
+    let expected = &before.bodies[&body].frames;
+    let actual = &after.bodies[&body].frames;
+    assert!(expected.last().unwrap().0.x > 0.001);
+    assert_eq!(actual.len(), expected.len());
+    for ((position, _), (wanted, _)) in actual.iter().zip(expected) {
+        assert!(position.abs_diff_eq(*wanted, 1e-5), "the wind stopped turning after push down: {position} vs {wanted}");
+    }
+}
+
+#[test]
+fn animated_wind_rechecks_parent_keys() {
+    let (mut scene, _, pivot) = turning_wind();
+    let key = scene.physics_key();
+    scene.insert_key(pivot, kition_scene_model::Property::Rotation, 12.0).unwrap();
+    assert_ne!(key, scene.physics_key(), "a new key on the pivot did not invalidate the bake");
+}
+
+#[test]
+fn animated_wind_rechecks_its_strip_and_action() {
+    let (mut scene, _, pivot) = turning_wind();
+    scene.nla_push_down(pivot, Some("Turn")).unwrap();
+    let key = scene.physics_key();
+    let mut other = scene.animation.actions[0].clone();
+    other.name = "Unrelated".into();
+    scene.animation.actions.push(other);
+    assert_eq!(key, scene.physics_key());
+    scene.object_mut(pivot).unwrap().nla.tracks[0].muted = true;
+    assert_ne!(key, scene.physics_key(), "muting the pivot strip kept the old bake");
+    scene.object_mut(pivot).unwrap().nla.tracks[0].muted = false;
+    assert_eq!(key, scene.physics_key());
+    scene.animation.actions[0].channels[1].keys[1].value = -90.0;
+    assert_ne!(key, scene.physics_key(), "changing the played action kept the old bake");
+}

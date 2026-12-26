@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-bone-keying-paths
+feature: scene.rigging.armature
+intent: >-
+  Deleting a bone removes its own keying paths. Keep paths for another rig's
+  identically named bone and for the armature object. Guard keying sets for
+  edits that rename or remove one of their paths.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/constraints_weight_paint.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: constraints_weight_paint, filter: bone_keying_paths_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 120

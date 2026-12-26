@@ -201,3 +201,53 @@ fn weight_paint_paints_strokes_one_step_each() {
     run(&mut doc, "mode.set", json!({ "mode": "edit" }));
     assert_eq!(doc.inspect().unwrap()["mode"]["mode"], "edit");
 }
+
+fn keying_set_with_two_rigs() -> SceneDocument {
+    let mut doc = SceneDocument::create("Pose.kscene", 320, 180).unwrap();
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    run(&mut doc, "object.addArmature", json!({ "name": "Other" }));
+    run(&mut doc, "keyingSet.new", json!({ "name": "Pose" }));
+    run(&mut doc, "keyingSet.addPaths", json!({ "objects": ["Rig", "Other"], "bones": ["Bone"], "properties": ["boneRotation"] }));
+    run(&mut doc, "keyingSet.addPaths", json!({ "objects": "Rig", "properties": ["location"] }));
+    run(&mut doc, "mode.armature", json!({ "object": "Rig" }));
+    run(&mut doc, "bone.add", json!({ "name": "Tip", "head": [2, 0, 0] }));
+    doc
+}
+
+#[test]
+fn bone_keying_paths_release_only_the_deleted_bone() {
+    let mut doc = keying_set_with_two_rigs();
+    let paths = |d: &SceneDocument| d.scene().animation.keying_sets.sets[0].paths.clone();
+    let original = paths(&doc);
+    assert_eq!(original.len(), 3);
+    let rig = doc.scene().object_named("Rig").unwrap().id;
+    let mut remaining = original.clone();
+    remaining.retain(|path| path.target != rig || path.path != "Bone");
+    assert_eq!(remaining.len(), 2);
+    run(&mut doc, "bone.select", json!({ "bones": "Bone" }));
+    let result = doc.execute("edit.delete", json!({}));
+    assert!(result.is_ok(), "a keying set blocked bone deletion: {result:?}");
+    assert_eq!(paths(&doc), remaining, "a keying set kept a deleted bone");
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(paths(&doc), original);
+    run(&mut doc, "edit.redo", json!({}));
+    let back = SceneDocument::open("Pose.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(paths(&back), remaining);
+}
+
+#[test]
+fn bone_keying_paths_guard_only_the_affected_selection() {
+    let mut doc = keying_set_with_two_rigs();
+    let holds = |doc: &SceneDocument, command, params: Value| {
+        let under = doc.under(command, &params).unwrap().unwrap();
+        under.premises.iter().any(|p| p.id == "scene" && p.fields.as_ref().is_some_and(|fields| fields.iter().any(|field| field == "keyingSets")))
+    };
+    run(&mut doc, "bone.select", json!({ "bones": "Tip" }));
+    assert!(!holds(&doc, "edit.delete", json!({})));
+    assert!(!holds(&doc, "bone.set", json!({ "name": "End" })));
+    run(&mut doc, "bone.select", json!({ "bones": ["Bone", "Tip"] }));
+    assert!(holds(&doc, "edit.delete", json!({})), "the delete guard did not include the affected keying set");
+    run(&mut doc, "bone.select", json!({ "bones": "Bone" }));
+    assert!(!holds(&doc, "bone.set", json!({ "name": " Bone " })));
+    assert!(holds(&doc, "bone.set", json!({ "name": "Root" })), "the rename guard missed the keying set");
+}

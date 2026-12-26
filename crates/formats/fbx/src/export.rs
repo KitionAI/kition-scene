@@ -247,7 +247,8 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
     let mut model_ids: HashMap<Id, i64> = HashMap::new();
     let mut material_ids: HashMap<Id, i64> = HashMap::new();
     let mut bone_ids: HashMap<(Id, String), (i64, DMat4)> = HashMap::new();
-    // The channel of each shape key.
+    // The object each node hangs from in the file, and the channel of each shape key.
+    let mut parents: HashMap<Id, Id> = HashMap::new();
     let mut shape_ids: HashMap<(Id, String), i64> = HashMap::new();
     for id in &ids {
         let object = scene.object(*id)?;
@@ -258,6 +259,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
         // moves them through the skin).
         let skinned = content.contains(id) && matches!(written_mesh(scene, *id), Some((_, Some(_))));
         let parent = object.parent.filter(|parent| ids.contains(parent) && !skinned);
+        parents.extend(parent.map(|parent| (*id, parent)));
         let parent_world = parent.and_then(|parent| fbx_world.get(&parent).copied()).unwrap_or(DMat4::IDENTITY);
         let local = parent_world.inverse() * file_world;
         let model = writer.ids.take();
@@ -473,7 +475,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
         let name = scene.object(*id).map(|object| object.name.clone()).unwrap_or_default();
         writer.object("Pose", Node::new("Pose", vec![Prop::I64(pose), class_name(&name, "Pose"), s("BindPose")]).with(children));
     }
-    write_animation(&mut writer, scene, &ids, &content, &model_ids, &bone_ids, &shape_ids)?;
+    write_animation(&mut writer, scene, &ids, &content, &model_ids, &parents, &bone_ids, &shape_ids)?;
     Ok(crate::node::write_binary(&document(scene, writer)))
 }
 
@@ -615,6 +617,7 @@ fn write_animation(
     ids: &[Id],
     content: &BTreeSet<Id>,
     model_ids: &HashMap<Id, i64>,
+    parents: &HashMap<Id, Id>,
     bone_ids: &HashMap<(Id, String), (i64, DMat4)>,
     shape_ids: &HashMap<(Id, String), i64>,
 ) -> Result<(), SceneError> {
@@ -666,10 +669,10 @@ fn write_animation(
                 })
             {
                 let world = from_scene * stepper.world_matrix(*id)?.as_dmat4() * turn(object, content);
-                let parent_world = object.parent.filter(|parent| ids.contains(parent)).map_or(Ok(DMat4::IDENTITY), |parent| {
+                let parent_world = parents.get(id).map_or(Ok(DMat4::IDENTITY), |parent| {
                     stepper
-                        .object(parent)
-                        .and_then(|parent_object| Ok(from_scene * stepper.world_matrix(parent)?.as_dmat4() * turn(parent_object, content)))
+                        .object(*parent)
+                        .and_then(|parent_object| Ok(from_scene * stepper.world_matrix(*parent)?.as_dmat4() * turn(parent_object, content)))
                 })?;
                 if let Some(model) = model_ids.get(id) {
                     transforms.entry(*model).or_default().push(trs(parent_world.inverse() * world));

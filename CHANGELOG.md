@@ -22,6 +22,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   what is animated. The mesh moved back for a new location that the keys then wrote over, and the object jumped.
 - In an FBX file every shape key and every bone plays its own animation when several objects name theirs alike. All
   keys of one name went to the first object that had one, and of two characters one moved for both.
+- A mesh with a skeleton that has an animation of its own plays it from where it stands, in an FBX file Scene writes and
+  in one it reads. It jumped away from its skeleton.
 
 ## 0.2.2026122601
 

@@ -96,6 +96,35 @@ fn rig(scene: &mut Scene, name: &str, at: Vec3) -> (u32, u32) {
     (rig, skin)
 }
 
+/// A mesh with a skin goes out at the root of the file. Its keys were written as if it still hung on
+/// its rig, and read as if it did not hang on the rig it comes back under, so it jumped when it played.
+#[test]
+fn a_skinned_mesh_moves_from_where_it_stands() {
+    let mut scene = Scene::empty();
+    let (rig, skin) = rig(&mut scene, "Rig", Vec3::new(3.0, 0.0, 1.0));
+    for (object, to) in [(rig, Vec3::new(5.0, 1.0, 1.0)), (skin, Vec3::new(0.0, 2.0, 0.0))] {
+        scene.insert_key(object, Property::Location, 1.0).unwrap();
+        scene.object_mut(object).unwrap().location = to;
+        scene.insert_key(object, Property::Location, 11.0).unwrap();
+    }
+    let bytes = kition_scene_fbx::write(&scene, None).unwrap();
+    // The bones of another program's file can hang on nothing.
+    let (mut loose, _) = node::parse(&bytes).unwrap();
+    let objects: &mut Vec<Node> = &mut loose.iter_mut().find(|node| node.name == "Objects").unwrap().children;
+    let before = objects.len();
+    objects.retain(|node| node.name != "Model" || node.prop(2).and_then(Prop::as_str) != Some("Null"));
+    assert_eq!(objects.len(), before - 1, "the rig is the only plain node");
+    for (file, back) in [("written", read(&bytes)), ("loose bones", read(&node::write_binary(&loose)))] {
+        for frame in FRAMES {
+            let world = |scene: &Scene| {
+                let scene = scene.at_frame(frame);
+                scene.world_matrix(scene.object_named("Rig skin").unwrap().id).unwrap()
+            };
+            assert!(world(&back).abs_diff_eq(world(&scene), 1e-3), "{file}, frame {frame}:\n{}\n{}", world(&scene), world(&back));
+        }
+    }
+}
+
 /// Two characters name their bones alike: each plays its own.
 #[test]
 fn bones_of_one_name_play_on_their_own_rigs() {

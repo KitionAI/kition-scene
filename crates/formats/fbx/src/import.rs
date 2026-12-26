@@ -1023,6 +1023,8 @@ fn read_animation(
         }
         chain.iter().rev().fold(DMat4::IDENTITY, |world, model| world * local_at(*model, Some(time)))
     };
+    // The model each object came from.
+    let model_of: HashMap<usize, i64> = made.iter().map(|(id, made)| (made.index, *id)).collect();
     // Objects whose transform (or an ancestor's, for the world) is animated.
     for (id, curves) in &animated {
         let mut times: BTreeSet<i64> = BTreeSet::new();
@@ -1066,15 +1068,19 @@ fn read_animation(
             continue;
         }
         let Some(entry) = made.get(id) else { continue };
-        let parent_world = |time: f64| document.model_parent(*id).map_or(DMat4::IDENTITY, |parent| world_at(parent, time));
-        let parent_turn = document.model_parent(*id).and_then(|parent| made.get(&parent)).map_or(DMat4::IDENTITY, |parent| parent.turn);
+        // What it hangs on in the scene, which for a mesh with a skin is its rig and not the file's root.
+        // A rig made for loose bones is no model of the file: it stands where what it hangs on does.
+        let hangs_on = imported.objects.get(entry.index).and_then(|object| object.parent).and_then(|parent| {
+            let model = model_of.get(&parent).or_else(|| model_of.get(&imported.objects.get(parent)?.parent?))?;
+            Some((*model, made.get(model)?.turn))
+        });
         let mut values: Vec<[f32; 9]> = Vec::new();
         for time in &samples {
-            let parent_scene = document.to_scene * parent_world(*time) * parent_turn.inverse();
+            let parent_scene = hangs_on.map_or(DMat4::IDENTITY, |(parent, turn)| document.to_scene * world_at(parent, *time) * turn.inverse());
             let world = document.to_scene * world_at(*id, *time) * entry.turn.inverse();
             let object = imported.objects.get(entry.index);
             let parent_inverse = object.map_or(DMat4::IDENTITY, |object| object.parent_inverse.as_dmat4());
-            let local = if object.is_some_and(|object| object.parent.is_some()) { (parent_scene * parent_inverse).inverse() * world } else { world };
+            let local = (parent_scene * parent_inverse).inverse() * world;
             let (location, rotation, scale) = decompose(local.as_mat4()).unwrap_or((Vec3::ZERO, Vec3::ZERO, Vec3::ONE));
             values.push([location.x, location.y, location.z, rotation.x, rotation.y, rotation.z, scale.x, scale.y, scale.z]);
         }

@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-fbx-skinned-mesh-moves
+feature: scene.file.import-export
+intent: >-
+  A mesh with a skin stands at the root of an FBX file, and its own animation is written from there. Read
+  back, where it hangs on its rig, it is where it was in the scene at every frame, also when the rig moves and
+  when the file's bones hang on nothing. Before, its keys were written relative to the parent it has in the
+  scene, and read as if the rig were not its parent, so it jumped as soon as it played.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/fbx/tests/animated.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-fbx, test: animated, filter: a_skinned_mesh_moves }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

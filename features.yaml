@@ -468,6 +468,7 @@ features:
       - web/src/App.tsx
     cases:
       - scene.files.usdc/reference-round-trip
+      - regressions/issue-slow-animation-export
       - scene.files.usdc/editor-export
       - scene.files.usdc/typed-values
       - scene.files.usdc/table-compression

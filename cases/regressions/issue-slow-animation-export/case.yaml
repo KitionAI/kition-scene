@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-slow-animation-export
+feature: scene.files.usdc
+intent: >-
+  Exporting to binary or text USD or FBX and importing at the same frame rate
+  keeps the timing and positions of a moving object, even below one frame per
+  second and when the animation starts on a negative frame.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/animation_export_rate.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: animation_export_rate, filter: slow_timeline_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

@@ -123,3 +123,27 @@ fn a_spline_member_the_curve_does_not_take_is_refused() {
     says(&error, &["`splines[0].cyclic`"]);
     run(&mut doc, "curve.set", curve(json!([{ "kind": "poly", "cyclic": true, "points": [{ "co": [0, 0, 0], "radius": 2 }, { "co": [1, 0, 0] }] }])));
 }
+
+#[test]
+fn camera_near_only_checks_the_stored_far_plane_before_changing_other_settings() {
+    let mut doc = doc();
+    run(&mut doc, "camera.set", json!({ "object": "Camera", "clipEnd": 8 }));
+    let error = refused(&mut doc, "camera.set", json!({ "object": "Camera", "clipStart": 5, "lens": 0.1 }));
+    says(&error, &["`clipStart` got 5", "`clipEnd`", "8 m", "at most 4 m"]);
+
+    run(&mut doc, "camera.set", json!({ "object": "Camera", "clipStart": 4 }));
+    assert_eq!(camera(&doc)["clipStart"].as_f64(), Some(4.0));
+    assert_eq!(camera(&doc)["clipEnd"].as_f64(), Some(8.0));
+    run(&mut doc, "camera.set", json!({ "object": "Camera", "clipStart": 6, "clipEnd": 12 }));
+    let back = SceneDocument::open("A.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(camera(&back)["clipStart"].as_f64(), Some(6.0));
+    assert_eq!(camera(&back)["clipEnd"].as_f64(), Some(12.0));
+}
+
+#[test]
+fn camera_near_only_cannot_invert_an_orthographic_interval() {
+    let mut doc = doc();
+    run(&mut doc, "camera.set", json!({ "object": "Camera", "orthographic": true, "clipEnd": 8 }));
+    let error = refused(&mut doc, "camera.set", json!({ "object": "Camera", "clipStart": 9 }));
+    says(&error, &["`clipStart` got 9", "at most 4 m"]);
+}

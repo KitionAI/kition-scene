@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-camera-near-only
+feature: scene.agent.recover
+intent: >-
+  Changing clipStart alone checks the far plane already stored on the camera.
+  Refusing an invalid interval identifies the supplied value and leaves the whole
+  camera alone. A valid interval may be set in one edit and survives reopening.
+layer: gate
+dimension: robustness
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/refused_forms.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: refused_forms, filter: camera_near_only_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"

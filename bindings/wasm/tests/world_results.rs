@@ -163,6 +163,34 @@ fn under_a_moved_parent() -> SceneDocument {
 }
 
 #[test]
+fn duplicating_a_hierarchy_moves_each_copy_once() {
+    for order in [["P2", "Cube", "P1"], ["P1", "Cube", "P2"]] {
+        let mut doc = under_a_moved_parent();
+        run(&mut doc, "object.parent", json!({ "objects": "P2", "parent": "Cube" }));
+        let copies = run(&mut doc, "edit.duplicate", json!({ "objects": order, "offset": [0, 3, 0] }));
+        assert_eq!(copies["objects"], json!(order.map(|name| id_of(&doc, &format!("{name}.001")))));
+        let cube = doc.scene().object_named("Cube.001").unwrap();
+        assert_eq!(cube.parent, Some(id_of(&doc, "P1.001")), "copy still follows the original parent");
+        assert_eq!(doc.scene().object_named("P2.001").unwrap().parent, Some(cube.id));
+        near(world_at(&doc, "Cube.001"), [6.0, 3.0, 0.0], "child");
+        near(world_at(&doc, "P2.001"), [0.0, 3.0, 2.0], "grandchild");
+
+        run(&mut doc, "edit.undo", json!({}));
+        assert!(doc.scene().object_named("P1.001").is_none());
+        run(&mut doc, "edit.redo", json!({}));
+        let mut doc = doc.reopen("Family.kscene").unwrap();
+        run(&mut doc, "object.translate", json!({ "objects": "P1.001", "offset": [2, 0, 0] }));
+        near(world_at(&doc, "P2.001"), [2.0, 3.0, 2.0], "the whole copy moves");
+        near(world_at(&doc, "P2"), [0.0, 0.0, 2.0], "the original stays");
+    }
+
+    let mut doc = under_a_moved_parent();
+    run(&mut doc, "edit.duplicate", json!({ "objects": "Cube", "offset": [0, 3, 0] }));
+    assert_eq!(doc.scene().object_named("Cube.001").unwrap().parent, Some(id_of(&doc, "P1")));
+    near(world_at(&doc, "Cube.001"), [6.0, 3.0, 0.0], "parent outside the selection");
+}
+
+#[test]
 fn reparent_keeps_the_world_place() {
     let mut doc = under_a_moved_parent();
     run(&mut doc, "object.parent", json!({ "objects": ["Cube"], "parent": "P2" }));

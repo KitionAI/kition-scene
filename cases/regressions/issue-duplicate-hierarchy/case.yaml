@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-duplicate-hierarchy
+feature: scene.edit.history
+intent: >-
+  Duplicating a parent and child together keeps the copies together in either
+  selection order. The offset moves each object once. Duplicating only the child
+  keeps its existing parent.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/world_results.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: world_results, filter: duplicating_a_hierarchy_moves_each_copy_once }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

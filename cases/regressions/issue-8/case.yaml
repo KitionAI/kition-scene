@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-8
+feature: scene.agent.one-way
+intent: >-
+  A complete material read from scene_inspect goes straight back to material.set with
+  the same revision and no change to its users. Editing a material cannot set the
+  number of objects that use it.
+layer: gate
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition-scene/issues/8
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene
+      test: one_way
+      filter: a_material_with_its_user_count_goes_back_unchanged
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

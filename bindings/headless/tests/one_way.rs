@@ -485,9 +485,8 @@ async fn what_an_agent_reads_written_back_changes_nothing() {
     let camera = id_named(&details, "Camera");
     let read_cube = object(&details, &cube).clone();
     let modifier = read_cube["modifiers"][0].clone();
-    let mut material = details["materials"].as_array().unwrap().iter().find(|material| material["name"] == "Paint").unwrap().clone();
+    let material = details["materials"].as_array().unwrap().iter().find(|material| material["name"] == "Paint").unwrap().clone();
     let material_id = material["id"].clone();
-    material.as_object_mut().unwrap().remove("users");
     let key = details["animation"]["channels"].as_array().unwrap().iter().find(|channel| channel["id"] == json!(cube)).unwrap()["keys"][1].clone();
     let mut light_read = object(&details, &light)["light"].clone();
     light_read["id"] = json!(light);
@@ -667,6 +666,30 @@ fn a_scene_of_the_corpus_opened_and_saved_keeps_its_entries_and_ids() {
             |doc: &SceneDocument| doc.inspect().unwrap()["objects"].as_array().unwrap().iter().map(|object| object["id"].clone()).collect::<Vec<_>>();
         assert_eq!(ids(&reopened), ids(&doc), "{}", file.display());
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_material_with_its_user_count_goes_back_unchanged() {
+    let ws = Workspace::new("material-users");
+    let path = "Material.kscene";
+    ws.ok("scene_create", json!({ "path": path })).await;
+    let (before, basis) = ws.inspect(path).await;
+    let material = &before["materials"][0];
+    assert_eq!(material["users"], 1);
+    let step = json!({ "command": "material.set", "params": material });
+    ws.ok("scene_run", json!({ "path": path, "basis": basis, "steps": [step] })).await;
+    let (after, revision) = ws.inspect(path).await;
+    assert_eq!(revision, basis);
+    assert_eq!(after["materials"], before["materials"]);
+
+    let edit = json!({ "command": "material.set", "params": { "id": material["id"], "users": 99, "roughness": 0.25 } });
+    ws.ok("scene_run", json!({ "path": path, "basis": revision, "steps": [edit] })).await;
+    let (edited, _) = ws.inspect(path).await;
+    assert_eq!(edited["materials"][0]["users"], 1);
+    assert_eq!(edited["materials"][0]["roughness"], 0.25);
+    let error = ws.refused_step(path, "material.set", json!({ "id": material["id"], "users": -1 })).await;
+    assert!(error.contains("users"), "{error}");
+    ws.close().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

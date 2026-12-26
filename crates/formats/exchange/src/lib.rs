@@ -1,8 +1,8 @@
 //! Scene exchange formats: glTF 2.0 (`.glb`, `.gltf` with an embedded buffer), Wavefront OBJ,
 //! and STL, in and out.
 //!
-//! The scene is Z-up. glTF and OBJ are Y-up: a scene point (x, y, z) is written as (x, z, -y),
-//! the convention of the common modeller's default exporters. STL stays Z-up.
+//! The scene is Z-up. glTF and OBJ are Y-up: a scene point (x, y, z) is written as (x, z, -y).
+//! STL stays Z-up.
 #![forbid(unsafe_code)]
 
 mod base64;

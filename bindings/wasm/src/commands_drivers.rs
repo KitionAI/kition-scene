@@ -697,7 +697,7 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
                         index: channel.index,
                         path: channel.path.clone(),
                         keys: channel.keys.clone(),
-                        modifiers: Vec::new(),
+                        modifiers: channel.modifiers.clone(),
                     })
                     .collect();
                 if channels.is_empty() {
@@ -745,7 +745,7 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
                         path: channel.path.clone(),
                         keys: channel.keys.clone(),
                         driver: None,
-                        modifiers: Vec::new(),
+                        modifiers: channel.modifiers.clone(),
                     });
                     keyed += 1;
                 }

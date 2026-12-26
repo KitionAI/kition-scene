@@ -229,6 +229,9 @@ fn mesh_json(writer: &mut Writer, mesh: &Mesh, name: &str, material: Option<usiz
         let indices: Vec<u32> = mesh.loose_edges.iter().flatten().copied().collect();
         let index = writer.indices(&indices);
         let mut primitive = json!({ "attributes": { "POSITION": position }, "indices": index, "mode": 1 });
+        if let (Some(material), Value::Object(map)) = (material, &mut primitive) {
+            map.insert("material".into(), json!(material));
+        }
         if let Some(extra) = extra {
             skin::attach(writer, &mut primitive, &(0..mesh.vertex_count()).collect::<Vec<_>>(), extra);
         }
@@ -999,6 +1002,7 @@ const TRIANGLE_FAN: u64 = 6;
 
 /// A glTF mesh as one polygon mesh in scene space, and its material: a mesh has one, that of the
 /// first triangle list with one; without a triangle list, that of the first strip or fan with one.
+/// A wire mesh takes the first material on its lines, line strips or loops.
 fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Result<(Mesh, Option<usize>), SceneError> {
     let mesh = document.item("meshes", index)?;
     let reading = room::reading(document, mesh);
@@ -1010,6 +1014,7 @@ fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Resu
     let mut lines: Vec<[u32; 2]> = Vec::new();
     // Whether it has a triangle list, and the materials of its lists, and of its strips and fans.
     let (mut listed, mut material, mut joined) = (false, None, None);
+    let mut line_material = None;
     // Joints, weights, and morph offsets per file vertex.
     let mut vertex_extras = skin::Extras::default();
     for primitive in mesh.get("primitives").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
@@ -1080,6 +1085,8 @@ fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Resu
             material = material.or_else(|| usize_of(primitive, "material"));
         } else if matches!(mode, TRIANGLE_STRIP | TRIANGLE_FAN) {
             joined = joined.or_else(|| usize_of(primitive, "material"));
+        } else {
+            line_material = line_material.or_else(|| usize_of(primitive, "material"));
         }
         match mode {
             TRIANGLES => triangles.extend(indices.as_chunks::<3>().0.iter().map(|corners| corners.map(|corner| base + corner))),
@@ -1198,6 +1205,9 @@ fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Resu
     let data = kition_scene_model::vertex_data::snapshot(&out);
     out.remove_unused_vertices();
     kition_scene_model::vertex_data::carry(data.as_ref(), &mut out);
+    if out.faces.is_empty() && !out.loose_edges.is_empty() {
+        return Ok((out, line_material));
+    }
     Ok((out, if listed { material } else { joined }))
 }
 

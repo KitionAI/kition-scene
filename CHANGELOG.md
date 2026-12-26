@@ -12,6 +12,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - An FBX or USD export of the selection holds the selection only. The parents it hangs on went out with their meshes and materials, hidden ones too.
 - Apply Transform refuses a location, rotation or scale that keys, strips or a driver would play over once it is in the mesh, naming it. The mesh took the shown frame's values, and the animation then applied them a second time.
 - A small damaged USD file cannot use up the editor's memory.
+- GLB and glTF keep the material on a mesh made of loose edges, such as an unfilled circle.
+  For a mesh with faces, the surface still determines the imported material.
 
 ## 0.2.2026122601
 

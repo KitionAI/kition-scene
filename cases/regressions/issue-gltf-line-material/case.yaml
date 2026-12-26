@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-gltf-line-material
+feature: scene.file.import-export
+intent: >-
+  GLB and glTF keep the material assigned to a ring of loose edges. If a file
+  has both lines and triangles, the line material does not replace the surface material.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/formats/exchange/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-exchange
+      test: round_trip
+      filter: gltf_keeps_the_material_of_a_wire_ring
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

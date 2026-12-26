@@ -12,6 +12,7 @@ use glam::{Mat3, Vec3};
 use kition_kit::KitCommand;
 use kition_kit::tools::{PointerAction, ToolOverlay, ToolPointer, ToolResponse};
 use kition_scene_model::armature::{self, Armature, Bone, BoneShape, armature_mut, armature_of};
+use kition_scene_model::drivers::Source;
 use kition_scene_model::scene::{euler_matrix, matrix_euler};
 use kition_scene_model::vertex_data::{self, ShapeKey};
 use kition_scene_model::{Id, Modifier, ModifierKind, ObjectData, Property, Scene};
@@ -1186,16 +1187,22 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             if let Some(value) = value {
                 key.value = value.clamp(vertex_data::SHAPE_KEY_RANGE.0, vertex_data::SHAPE_KEY_RANGE.1);
             }
-            if let Some(new) = &rename {
-                key.name = new.clone();
-                for channel in doc
-                    .scene
-                    .animation
-                    .channels
-                    .iter_mut()
-                    .filter(|channel| channel.target == id && channel.property == Property::ShapeKey && channel.path == name)
-                {
-                    channel.path = new.clone();
+            if let Some(new) = rename.as_ref().filter(|new| **new != name) {
+                key.name.clone_from(new);
+                for channel in &mut doc.scene.animation.channels {
+                    if channel.target == id && channel.property == Property::ShapeKey && channel.path == name {
+                        channel.path.clone_from(new);
+                    }
+                    // A driver on another object can read the renamed key.
+                    let Some(driver) = &mut channel.driver else { continue };
+                    for variable in &mut driver.variables {
+                        if let Source::SingleProperty { target: Some(mesh), property: Property::ShapeKey, path, .. } = &mut variable.source
+                            && *mesh == id
+                            && *path == name
+                        {
+                            path.clone_from(new);
+                        }
+                    }
                 }
             }
             Ok(json!({ "object": id, "shapeKey": rename.unwrap_or(name) }))

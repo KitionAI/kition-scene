@@ -7,6 +7,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - A mesh, hair or image whose data has not come is never taken for an empty one. Joining, editing or exporting it worked on nothing, and the next save wrote that. Such a command is refused before it changes anything, naming the object and what to do, a picture only for the frames that show it, and `scene_check` reports `scene.missingAsset`.
 - A save waits until the workspace has kept all the meshes and pictures the scene names, and fails with the reason when it refuses one; a scene opened from a sent copy carries them itself and waits for nothing. It answered success, and the meshes were gone the next time.
 - A `.gltf` picked in the editor imports with the `.bin` and pictures beside it, up to 256 files and 512 MB. It was refused.
+- Drivers keep reading the same shape key after a rename, even if another key takes its old name.
 - Triangle strips, triangle fans, line strips and line loops of a glTF file are imported; they were dropped without a word. Nodes that show one mesh share it, so a large file takes less memory. A file whose meshes would take more than 16 GB (3.5 GB in the editor) is refused with the size.
 - When another program saves the open file, the scene takes all of it, with meshes and pictures it was missing, and shows no unsaved changes nobody made.
 - An FBX or USD export of the selection holds the selection only. The parents it hangs on went out with their meshes and materials, hidden ones too.

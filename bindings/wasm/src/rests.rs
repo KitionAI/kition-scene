@@ -1157,10 +1157,23 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                 pose_shape(rests, *id);
             }
         }
-        // set: a value, or a rename (which renames the key's channels).
+        // Renaming a key also rewrites the variables of drivers reading it.
         "shapeKey.set" => {
             for id in subjects {
                 rests.of(*id, if rests.has("rename") { &["animation", "mesh"] } else { &["mesh"] });
+                let Some(name) = rests.text("name") else { continue };
+                if rests.text("rename").map(str::trim).is_none_or(|new| new.is_empty() || new == name) {
+                    continue;
+                }
+                for channel in &scene.animation.channels {
+                    let Some(driver) = &channel.driver else { continue };
+                    if driver.variables.iter().any(|variable| {
+                        matches!(&variable.source, Source::SingleProperty { target: Some(mesh), property: Property::ShapeKey, path, .. }
+                            if mesh == id && path == name)
+                    }) {
+                        rests.of(channel.target, &["animation"]);
+                    }
+                }
             }
         }
         "constraint.add" | "constraint.set" | "constraint.setInverse" | "constraint.clearInverse" => constraint(rests, command, subjects),

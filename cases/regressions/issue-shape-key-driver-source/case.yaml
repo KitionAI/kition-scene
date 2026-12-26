@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-shape-key-driver-source
+feature: scene.animation.timeline
+intent: >-
+  A driver reading a shape key follows that key through a rename, reuse of the
+  old name and a save and reopen. A key on a different mesh keeps its name.
+  The guard holds the affected driver for the rename but not for a value edit.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/drivers.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: drivers, filter: shape_key_rename_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

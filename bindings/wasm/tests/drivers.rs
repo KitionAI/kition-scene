@@ -76,6 +76,62 @@ fn drivers_follow_their_sources_and_survive_saving() {
     assert_eq!(doc.inspect().unwrap()["animation"]["drivers"].as_array().unwrap().len(), 1);
 }
 
+fn shape_key_sources() -> SceneDocument {
+    let mut doc = SceneDocument::create("A.kscene", 320, 180).unwrap();
+    run(&mut doc, "object.addCube", json!({ "name": "Other" }));
+    run(&mut doc, "object.addEmpty", json!({ "name": "Indicator" }));
+    for (mesh, value) in [("Cube", 0.25), ("Other", 0.5)] {
+        run(&mut doc, "shapeKey.add", json!({ "object": mesh, "name": "Smile" }));
+        run(&mut doc, "shapeKey.set", json!({ "object": mesh, "name": "Smile", "value": value }));
+    }
+    run(
+        &mut doc,
+        "driver.add",
+        json!({
+            "object": "Indicator", "property": "location", "index": 2, "expression": "a + b",
+            "variables": [
+                { "name": "a", "kind": "singleProperty", "target": "Cube", "property": "shapeKey", "path": "Smile" },
+                { "name": "b", "kind": "singleProperty", "target": "Other", "property": "shapeKey", "path": "Smile" }
+            ]
+        }),
+    );
+    doc
+}
+
+#[test]
+fn shape_key_rename_keeps_drivers_on_the_original_key() {
+    let mut doc = shape_key_sources();
+    let z = |doc: &SceneDocument| number(&object(&doc.inspect().unwrap(), "Indicator")["location"][2]);
+    assert!((z(&doc) - 0.75).abs() < 1e-4);
+    run(&mut doc, "shapeKey.set", json!({ "object": "Cube", "name": "Smile", "rename": "Grin" }));
+    // Reusing the old name must not redirect the driver to a different key.
+    run(&mut doc, "shapeKey.add", json!({ "object": "Cube", "name": "Smile" }));
+    run(&mut doc, "shapeKey.set", json!({ "object": "Cube", "name": "Grin", "value": 0.75 }));
+    assert!((z(&doc) - 1.25).abs() < 1e-4, "the driver followed the reused name instead of the renamed key");
+    let mut back = reopen(&mut doc);
+    let inspected = back.inspect().unwrap();
+    let vars = &inspected["animation"]["drivers"][0]["variables"];
+    assert_eq!(vars[0]["path"], "Grin");
+    assert_eq!(vars[1]["path"], "Smile");
+    run(&mut back, "shapeKey.set", json!({ "object": "Other", "name": "Smile", "value": 1.0 }));
+    assert!((z(&back) - 1.75).abs() < 1e-4);
+}
+
+#[test]
+fn shape_key_rename_holds_the_dependent_animation_only_for_a_rename() {
+    let doc = shape_key_sources();
+    let id = json!(format!("object:{}", doc.scene().object_named("Indicator").unwrap().id));
+    let holds_driver = |params: Value| {
+        let under = doc.under("shapeKey.set", &params).unwrap().unwrap();
+        under.premises.iter().any(|p| p.id == id && p.fields.as_ref().is_some_and(|fields| fields.iter().any(|f| f == "animation")))
+    };
+    assert!(
+        holds_driver(json!({ "object": "Cube", "name": "Smile", "rename": "Grin" })),
+        "the rename must hold the animation whose driver it rewrites"
+    );
+    assert!(!holds_driver(json!({ "object": "Cube", "name": "Smile", "value": 0.5 })));
+}
+
 #[test]
 fn keying_sets_choose_what_insert_keyframe_keys() {
     let mut doc = SceneDocument::create("A.kscene", 1280, 720).unwrap();

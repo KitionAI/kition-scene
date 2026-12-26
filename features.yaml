@@ -823,7 +823,7 @@ features:
     paths: [bindings/wasm/src/commands_rig.rs, bindings/wasm/src/commands_constraints.rs, crates/engine/model/src/ik.rs, crates/engine/model/src/constraints.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-bone-set-named-armature, regressions/issue-segmented-bones, regressions/issue-joint-ease, regressions/issue-bone-twist, regressions/issue-pose-shear, regressions/issue-apply-constraint-once, regressions/issue-ik-straight-pole, regressions/issue-ik-joint-gap]
+    cases: [regressions/issue-bone-set-named-armature, regressions/issue-bone-rename-references, regressions/issue-segmented-bones, regressions/issue-joint-ease, regressions/issue-bone-twist, regressions/issue-pose-shear, regressions/issue-apply-constraint-once, regressions/issue-ik-straight-pole, regressions/issue-ik-joint-gap]
     since: "2026-11-17"
   - id: scene.sculpt.paint
     title: "Sculpting, multiresolution and weight painting"

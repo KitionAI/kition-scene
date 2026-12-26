@@ -293,6 +293,14 @@ pub fn written_value(property: Property, value: f32) -> f32 {
     if is_angle(property) { value.to_degrees() } else { value }
 }
 
+/// Without mapping keys the curve is the identity. Its input is the driver's result,
+/// so time modifiers remap that input and value modifiers act on the resulting value.
+/// Keep angles in radians until the whole stack has run.
+pub fn unkeyed_value(channel: &crate::animation::Channel, value: f32) -> f32 {
+    let (time, _) = crate::fmodifier::time(&channel.modifiers, None, value);
+    written_value(channel.property, crate::fmodifier::value(&channel.modifiers, time, time))
+}
+
 /// A variable's value as stored and read (angles in degrees).
 fn variable_value(scene: &Scene, source: &Source) -> Option<f32> {
     match source {
@@ -375,7 +383,7 @@ impl Scene {
                 let Some(driver) = &channel.driver else { continue };
                 let (target, property, index, path) = (channel.target, channel.property, channel.index, channel.path.clone());
                 let value = match driver.evaluate(self, frame) {
-                    Ok(value) if channel.keys.is_empty() => written_value(property, value),
+                    Ok(value) if channel.keys.is_empty() => unkeyed_value(channel, value),
                     Ok(value) => channel.evaluate(value).unwrap_or(value),
                     Err(error) => {
                         failed.push((*slot, error));

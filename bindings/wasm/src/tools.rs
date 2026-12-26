@@ -14,7 +14,7 @@
 use glam::Vec3;
 use kition_kit::KitDocument;
 use kition_kit::tools::{KitTools, PointerAction, ToolDamage, ToolInfo, ToolMods, ToolOverlay, ToolPointer, ToolResponse};
-use kition_scene_model::Id;
+use kition_scene_model::{Id, Scene};
 use serde_json::{Value, json};
 
 use crate::modal::{Kind, Started};
@@ -106,7 +106,19 @@ impl Default for ToolState {
     }
 }
 
+pub(crate) fn element_counts(scene: &Scene, id: Id) -> Option<(u32, usize)> {
+    scene.object(id).ok()?.mesh().map(|mesh| (mesh.vertex_count(), mesh.faces.len()))
+}
+
 impl ToolState {
+    /// A click remembers an index, which can refer to a different element after a topology edit.
+    pub(crate) fn check_anchor(&mut self, before: &Scene, after: &Scene) {
+        let Some(Anchor::Vertex { object, .. } | Anchor::Face { object, .. }) = self.anchor else { return };
+        if element_counts(before, object) != element_counts(after, object) {
+            self.anchor = None;
+        }
+    }
+
     /// Where the pointer last was over the viewport.
     pub(crate) fn pointer_at(&self) -> Option<(f64, f64)> {
         self.pointer

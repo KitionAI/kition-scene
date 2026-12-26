@@ -545,6 +545,7 @@ impl SceneDocument {
         let actor = self.kdm_state.kdm_state().actor();
         ids::allocate(self.kdm_state.kdm_state(), actor, &mut scene);
         scene.go_to_frame(frame as f32);
+        self.tool.check_anchor(&self.scene, &scene);
         self.scene = scene;
         self.tidy_session();
     }
@@ -555,17 +556,15 @@ impl SceneDocument {
     /// The selection stays: the objects that are still there (by id), and the edited mesh's
     /// selected elements when its vertices and faces are as many as they were (by index; else none).
     fn kdm_state_changed(&mut self) {
-        let counts =
-            |doc: &Self, id: Id| doc.scene.object(id).ok().and_then(|object| object.mesh()).map(|mesh| (mesh.vertex_count(), mesh.faces.len()));
         let kept = match self.session.mode {
-            Mode::Edit(id) => counts(self, id).map(|before| (id, before, self.session.vertices.clone())),
+            Mode::Edit(id) => tools::element_counts(&self.scene, id).map(|before| (id, before, self.session.vertices.clone())),
             Mode::Object => None,
         };
         self.view_from_kdm_state(None);
         if let Some((id, before, vertices)) = kept
             && self.session.mode == Mode::Edit(id)
         {
-            self.session.vertices = if counts(self, id) == Some(before) { vertices } else { BTreeSet::new() };
+            self.session.vertices = if tools::element_counts(&self.scene, id) == Some(before) { vertices } else { BTreeSet::new() };
         }
         self.content += 1;
         self.revision += 1;
@@ -684,6 +683,7 @@ impl SceneDocument {
                 for asset in written.assets {
                     self.blobs.insert(&asset.hash, &asset.bytes)?;
                 }
+                self.tool.check_anchor(&before.scene, &self.scene);
                 self.kdm_state.model_mut().adopt(after);
                 match agent_wrote {
                     Some(objects) if !objects.is_empty() => self.agents.wrote(objects),

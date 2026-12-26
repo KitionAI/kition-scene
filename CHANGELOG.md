@@ -10,6 +10,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Triangle strips, triangle fans, line strips and line loops of a glTF file are imported; they were dropped without a word. Nodes that show one mesh share it, so a large file takes less memory. A file whose meshes would take more than 16 GB (3.5 GB in the editor) is refused with the size.
 - When another program saves the open file, the scene takes all of it, with meshes and pictures it was missing, and shows no unsaved changes nobody made.
 - An FBX or USD export of the selection holds the selection only. The parents it hangs on went out with their meshes and materials, hidden ones too.
+- FBX and USD exports keep the duration of animations below one frame per second. A scene at 0.5 fps used to play twice as fast.
 - Apply Transform refuses a location, rotation or scale that keys, strips or a driver would play over once it is in the mesh, naming it. The mesh took the shown frame's values, and the animation then applied them a second time.
 - A small damaged USD file cannot use up the editor's memory.
 

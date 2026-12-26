@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-object-input-cache
+feature: scene.nodes.object-attributes
+intent: >-
+  Object Info reads a guide through Group Input. Moving the guide changes the
+  evaluated mesh and must invalidate its cache entry. An overridden default or a
+  float socket named Object must not cause a refresh when another object moves.
+layer: gate
+source: { kind: synthetic, from: crates/engine/nodes/tests/eval.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-nodes, test: eval, filter: object_input_cache_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

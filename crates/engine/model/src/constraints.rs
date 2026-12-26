@@ -864,7 +864,14 @@ fn apply_stack(mut matrix: Mat4, stack: &[Constraint], lookup: &mut dyn Lookup, 
             continue;
         }
         if let Some(result) = apply_one(&constraint.kind, matrix, lookup, spaces, owner) {
-            matrix = blend(matrix, result, constraint.influence);
+            use ConstraintKind::{CopyLocation, Floor, Transform};
+            match &constraint.kind {
+                // Blending rotation and scale separately would discard shear inherited from a parent.
+                CopyLocation { .. } | Floor { .. } | Transform { map_to: TransformChannel::Location, .. } => {
+                    matrix.w_axis = matrix.w_axis.lerp(result.w_axis, constraint.influence);
+                }
+                _ => matrix = blend(matrix, result, constraint.influence),
+            }
         }
     }
     matrix

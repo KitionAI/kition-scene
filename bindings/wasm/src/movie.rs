@@ -10,6 +10,8 @@ use crate::params::{self, bad, schema as s};
 
 const MIB: u64 = 1 << 20;
 const MAX_DURATION: u32 = 120;
+/// The most frames a movie has, at the highest frame rate.
+pub(crate) const MAX_FRAMES: u32 = MAX_DURATION * 240;
 const MAX_MOVIE: u64 = 160 * MIB;
 const MAX_WORKERS: u32 = 8;
 

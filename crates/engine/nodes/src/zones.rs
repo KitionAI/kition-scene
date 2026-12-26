@@ -201,7 +201,9 @@ impl<'a> Evaluator<'a> {
         self.no_simulation_in(&body)?;
         let delta = if fps > 0.0 { 1.0 / fps } else { 0.0 };
         while at <= frame {
-            let made = if at == frame {
+            // A subframe samples the last whole step. Its Scene Time (including Skip)
+            // must be evaluated at that step, just as when replaying it on a later frame.
+            let made = if at as f32 == self.frame {
                 self.simulation_step(&input, node, &body, &items, state.as_deref(), if at == start { 0.0 } else { delta })?
             } else {
                 let mut other = self.nested(self.group, self.input.clone(), self.interface.clone(), self.prefix.clone(), self.depth, at as f32);

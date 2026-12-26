@@ -52,6 +52,41 @@ fn hidden_parents_go_out_as_nodes() {
     assert_eq!(meshes(&back(&scene, None)), ["Grandparent", "Child"]);
 }
 
+/// A camera or a light looks along another axis in the file than in the scene; the node that stands
+/// for one, still or moving, does not.
+#[test]
+fn a_camera_or_light_that_goes_out_as_a_node_keeps_its_own_frame() {
+    let light = kition_scene_model::Light::new(kition_scene_model::LightKind::Spot);
+    for data in [ObjectData::Camera(kition_scene_model::Camera::default()), ObjectData::Light(light)] {
+        for moving in [false, true] {
+            let mut scene = Scene::empty();
+            let parent = scene.add_object("Parent", data.clone());
+            let child = scene.add_object("Child", ObjectData::mesh(Primitive::Cube { size: 2.0 }.build().unwrap()));
+            scene.object_mut(parent).unwrap().location = Vec3::new(3.0, 0.0, 1.0);
+            scene.object_mut(parent).unwrap().rotation = Vec3::new(20.0, 0.0, 30.0);
+            scene.object_mut(child).unwrap().parent = Some(parent);
+            scene.object_mut(child).unwrap().location = Vec3::new(0.0, 4.0, 0.0);
+            if moving {
+                scene.insert_key(parent, Property::Location, 1.0).unwrap();
+                scene.insert_key(child, Property::Location, 1.0).unwrap();
+                scene.object_mut(parent).unwrap().location.x = 6.0;
+                scene.object_mut(child).unwrap().location.y = 5.0;
+                scene.insert_key(parent, Property::Location, 11.0).unwrap();
+                scene.insert_key(child, Property::Location, 11.0).unwrap();
+            }
+            for frame in [1.0, 11.0] {
+                let (was, read) = (scene.at_frame(frame), back(&scene, Some(&[child])).at_frame(frame));
+                assert!(matches!(read.object_named("Parent").unwrap().data, ObjectData::Empty { .. }));
+                for name in ["Parent", "Child"] {
+                    let local = |scene: &Scene| scene.object_named(name).unwrap().local_matrix();
+                    let (was, read) = (local(&was), local(&read));
+                    assert!(read.abs_diff_eq(was, 1e-3), "{name} at frame {frame}, moving: {moving}\n{was}\n{read}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_parents_shape_key_animation_stays_out_too() {
     let mut scene = Scene::empty();

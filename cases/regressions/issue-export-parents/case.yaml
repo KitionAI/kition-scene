@@ -2,10 +2,10 @@ format: 1
 id: regressions/issue-export-parents
 feature: scene.file.import-export
 intent: >-
-  An FBX or USD export of the selection writes the parents of what it holds as empty nodes, so its parts
-  keep their places, without the parents' meshes, materials and shape key animation; a hidden parent of a
-  shown part is written the same way. Before, the file also held the geometry of every unselected and
-  hidden parent.
+  An FBX or USD export of the selection writes the parents of what it holds as empty nodes, so its parts keep
+  their places, without the parents' meshes, materials and shape key animation; a hidden parent of a shown
+  part is written the same way, and one that is a camera or a light keeps its own axes, still or moving.
+  Before, the file also held the geometry of every unselected and hidden parent.
 layer: gate
 dimension: conversion
 source:

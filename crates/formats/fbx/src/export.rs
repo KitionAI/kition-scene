@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use kition_scene_exchange::chosen;
 use kition_scene_model::glam::{DMat4, DVec3, Mat4, Vec3};
-use kition_scene_model::{Id, LightKind, Mesh, ObjectData, Scene, SceneError};
+use kition_scene_model::{Id, LightKind, Mesh, Object, ObjectData, Scene, SceneError};
 
 use crate::import::TICKS_PER_SECOND;
 use crate::node::{Node, Prop};
@@ -67,12 +67,19 @@ fn trs(matrix: DMat4) -> (DVec3, DVec3, DVec3) {
     (translation, euler, scale)
 }
 
+/// Whether `object` goes out as what it is, or as a node with nothing in it: `content` has the
+/// objects asked for, and the others are ancestors that keep the hierarchy. An armature always
+/// does (its bones carry the meshes under it).
+fn whole(object: &Object, content: &BTreeSet<Id>) -> bool {
+    content.contains(&object.id) || matches!(object.data, ObjectData::Armature(_))
+}
+
 /// The right factor from an object's frame to its FBX node frame (cameras look down +X, lights
-/// down -Y).
-fn turn(data: &ObjectData) -> DMat4 {
-    match data {
-        ObjectData::Camera(_) => DMat4::from_rotation_y(std::f64::consts::FRAC_PI_2),
-        ObjectData::Light(_) => DMat4::from_rotation_x(std::f64::consts::FRAC_PI_2),
+/// down -Y; a node with nothing in it has the object's own frame, as every reader takes it).
+fn turn(object: &Object, content: &BTreeSet<Id>) -> DMat4 {
+    match &object.data {
+        ObjectData::Camera(_) if whole(object, content) => DMat4::from_rotation_y(std::f64::consts::FRAC_PI_2),
+        ObjectData::Light(_) if whole(object, content) => DMat4::from_rotation_x(std::f64::consts::FRAC_PI_2),
         _ => DMat4::IDENTITY,
     }
 }
@@ -242,7 +249,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
     let mut bone_ids: HashMap<(Id, String), (i64, DMat4)> = HashMap::new();
     for id in &ids {
         let object = scene.object(*id)?;
-        let world = scene.world_matrix(*id)?.as_dmat4() * turn(&object.data);
+        let world = scene.world_matrix(*id)?.as_dmat4() * turn(object, &content);
         let file_world = from_scene * world;
         fbx_world.insert(*id, file_world);
         // Skinned meshes sit at the root, as the common exporters write them (their armature
@@ -253,8 +260,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
         let local = parent_world.inverse() * file_world;
         let model = writer.ids.take();
         model_ids.insert(*id, model);
-        // An armature's bones carry the meshes under it.
-        let data = if content.contains(id) || matches!(object.data, ObjectData::Armature(_)) { &object.data } else { &NODE };
+        let data = if whole(object, &content) { &object.data } else { &NODE };
         let class = match data {
             ObjectData::Mesh(_) | ObjectData::Curve(_) | ObjectData::Text(_) | ObjectData::Surface(_) => "Mesh",
             ObjectData::Camera(_) => "Camera",
@@ -650,11 +656,11 @@ fn write_animation(
                     )
                 })
             {
-                let world = from_scene * stepper.world_matrix(*id)?.as_dmat4() * turn(&object.data);
+                let world = from_scene * stepper.world_matrix(*id)?.as_dmat4() * turn(object, content);
                 let parent_world = object.parent.filter(|parent| ids.contains(parent)).map_or(Ok(DMat4::IDENTITY), |parent| {
                     stepper
                         .object(parent)
-                        .and_then(|parent_object| Ok(from_scene * stepper.world_matrix(parent)?.as_dmat4() * turn(&parent_object.data)))
+                        .and_then(|parent_object| Ok(from_scene * stepper.world_matrix(parent)?.as_dmat4() * turn(parent_object, content)))
                 })?;
                 if let Some(model) = model_ids.get(id) {
                     transforms.entry(*model).or_default().push(trs(parent_world.inverse() * world));

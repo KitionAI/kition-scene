@@ -845,14 +845,21 @@ impl Scene {
 
     /// Copies `from`'s object channels to `to` (a duplicate).
     pub fn copy_animation(&mut self, from: Id, to: Id) {
+        // Only the source is editing the strip. A second tweak session could later write a
+        // stale copy of the keys back into the shared action.
+        let tweak = self.object_mut(to).ok().and_then(|copy| copy.nla.tweak.take());
         let copies: Vec<Channel> = self
             .animation
             .channels
             .iter()
             .filter(|channel| channel.target == from && !channel.property.on_material())
+            .filter(|channel| tweak.is_none() || !in_nla(channel))
             .map(|channel| Channel { target: to, ..channel.clone() })
             .collect();
         self.animation.channels.extend(copies);
+        if let Some(tweak) = tweak {
+            self.restore_stashed_keys(to, tweak.stash);
+        }
     }
 
     /// The frames that have a key on any of `targets` (all objects and materials when empty),

@@ -932,7 +932,13 @@ impl Scene {
             }
         }
         self.animation.channels.retain(|channel| !(channel.target == object && in_nla(channel)));
-        for channel in tweak.stash {
+        self.restore_stashed_keys(object, tweak.stash);
+        Ok(())
+    }
+
+    /// Restore the object's own channels without changing the action shared by its strips.
+    pub(crate) fn restore_stashed_keys(&mut self, object: Id, stash: Vec<ActionChannel>) {
+        for channel in stash {
             self.animation.channels.push(Channel {
                 target: object,
                 property: channel.property,
@@ -943,7 +949,6 @@ impl Scene {
                 modifiers: channel.modifiers,
             });
         }
-        Ok(())
     }
 
     /// Strips playing an action that is gone go (tweak mode on one ends first); strips follow

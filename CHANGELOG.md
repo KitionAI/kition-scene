@@ -8,7 +8,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   Moving the original parent used to move both children. A copied mesh also follows the pose
   of its copied armature. Object and bone constraints follow the copied targets, including
   IK goals and poles. Boolean, Shrinkwrap and Lattice modifiers and driver variables also
-  follow the copies. Targets outside the selection stay connected.
+  follow the copies. Targets outside the selection stay connected. Duplicating an object
+  while tweaking an NLA strip keeps the copy playing the action without starting a second
+  edit that could overwrite the first.
 - A mesh, hair or image whose data has not come is never taken for an empty one. Joining, editing or exporting it worked on nothing, and the next save wrote that. Such a command is refused before it changes anything, naming the object and what to do, a picture only for the frames that show it, and `scene_check` reports `scene.missingAsset`.
 - A save waits until the workspace has kept all the meshes and pictures the scene names, and fails with the reason when it refuses one; a scene opened from a sent copy carries them itself and waits for nothing. It answered success, and the meshes were gone the next time.
 - A `.gltf` picked in the editor imports with the `.bin` and pictures beside it, up to 256 files and 512 MB. It was refused.

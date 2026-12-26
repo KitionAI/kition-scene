@@ -12,6 +12,12 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - An FBX or USD export of the selection holds the selection only. The parents it hangs on went out with their meshes and materials, hidden ones too.
 - Apply Transform refuses a location, rotation or scale that keys, strips or a driver would play over once it is in the mesh, naming it. The mesh took the shown frame's values, and the animation then applied them a second time.
 - A small damaged USD file cannot use up the editor's memory.
+- The camera's switch for depth of field no longer says that it is for path tracing: fast renders blur what is out of focus too.
+- The commands that read a file tell an agent that `path` is the file's path in the workspace. They said it starts at the
+  scene's folder, which found nothing for a scene in a folder of its own.
+- glTF files with compressed geometry (`KHR_draco_mesh_compression`) and WebP pictures (`EXT_texture_webp`) come in. The
+  first were refused as damaged, and the pictures were left out. A file that needs another extension for its
+  geometry, or one Scene does not know, is refused by the extension's name.
 - USD export keeps joints and shape keys separate when names such as `Arm.L` and `Arm_L` become the same identifier. Two meshes on one rig can animate same-named shape keys independently.
 
 ## 0.2.2026122601

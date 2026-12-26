@@ -466,7 +466,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 - `material.setTexture` (writes): Loads the image `path` (a .png or .jpg in the workspace) into slot `slot` of material `id`, or empties the slot with `clear`.
   - `clear` boolean, Take the image out of the slot
   - `id` string, required, The material: a material id, "material:<n>"
-  - `path` file, A .png or .jpg file, relative to this scene's folder
+  - `path` file, A .png or .jpg file, by its path in the workspace
   - `slot` string, one of `baseColor` | `metallicRoughness` | `specular` | `emission` | `normal`, The image slot (baseColor)
 - `curve.set` (writes): Changes curve `id`: its splines, dimensions, extrude, bevel, fill; the `curve` scene_inspect reads is taken back as it is.
   - `bevelDepth` number, The radius of the round profile swept along the curve, metres
@@ -777,7 +777,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `width` integer, Pixels
 - `world.setImage` (writes): Loads the image `path` (an .hdr, .png or .jpg in the workspace) as the world's light, or clears it.
   - `clear` boolean, Remove the image: the world colour shows and lights again
-  - `path` file, An equirectangular .hdr, .png, or .jpg, relative to this scene's folder
+  - `path` file, An equirectangular .hdr, .png, or .jpg, by its path in the workspace
   - `rotation` number, Degrees the image is turned about the up axis
   - `strength` number, How strongly the world lights the scene
 - `frame.range` (writes): Sets the scene's first and last frame (`start`, `end`) and its `fps`. Supply both `ids` and `scale` to retime active curves around `start`.
@@ -791,7 +791,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 - `file.import` (writes): Imports the objects of a glTF, OBJ, STL, FBX, USD or .blend file in the workspace (`path`) into the scene and answers their `ids`.
   - `action` string, Also keep this single-slot .blend bone action on a muted track (local position, quaternion or Euler rotation and scale, without constraints)
-  - `path` file, A .glb, .gltf, .obj, .stl, .fbx, .usd, .usda, .usdc, .usdz, or .blend file, relative to this scene's folder
+  - `path` file, A .glb, .gltf, .obj, .stl, .fbx, .usd, .usda, .usdc, .usdz, or .blend file, by its path in the workspace
 
 ### Mesh > Extrude
 

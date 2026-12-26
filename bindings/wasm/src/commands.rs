@@ -2452,12 +2452,15 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             );
             for id in &ids {
                 let object = doc.scene.object(*id).map_err(|error| error.to_string())?;
+                if object.mesh().is_some() {
+                    applies_once(&doc.scene, object, location, rotation, scale)?;
+                }
+            }
+            for id in &ids {
+                let object = doc.scene.object(*id).map_err(|error| error.to_string())?;
                 if object.mesh().is_none() {
                     continue;
                 }
-                let applied = Mat4::from_translation(if location { object.location } else { Vec3::ZERO })
-                    * Mat4::from_mat3(if rotation { euler_matrix(object.rotation) } else { Mat3::IDENTITY })
-                    * Mat4::from_scale(if scale { object.scale } else { Vec3::ONE });
                 let kept = Mat4::from_translation(if location { Vec3::ZERO } else { object.location })
                     * Mat4::from_mat3(if rotation { Mat3::IDENTITY } else { euler_matrix(object.rotation) })
                     * Mat4::from_scale(if scale { Vec3::ONE } else { object.scale });
@@ -2465,7 +2468,6 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 // the world stays put: local = kept · inner, with inner = kept⁻¹ · applied-order.
                 let full = doc.scene.object(*id).map_err(|error| error.to_string())?.local_matrix();
                 let inner = kept.inverse() * full;
-                let _ = applied;
                 rebase(&mut doc.scene, *id, inner)?;
                 let object = doc.scene.object_mut(*id).map_err(|error| error.to_string())?;
                 object.set_local_matrix(kept);
@@ -3444,6 +3446,29 @@ fn moved(scene: &Scene, ids: Vec<Id>) -> Value {
 /// The ids whose parents are not also among them.
 pub(crate) fn top_level(scene: &Scene, ids: &[Id]) -> Vec<Id> {
     ids.iter().copied().filter(|id| !ids.iter().any(|other| other != id && scene.is_ancestor(*other, *id))).collect()
+}
+
+/// Refuses to put a part of an object's transform into its mesh when the animation sets that part,
+/// or one under it (a mesh is scaled, then turned, then moved): the keys would play over a mesh
+/// that has it already. A part at rest changes nothing in the mesh.
+fn applies_once(scene: &Scene, object: &kition_scene_model::Object, location: bool, rotation: bool, scale: bool) -> Result<(), String> {
+    use kition_scene_model::Property;
+    let parts = [
+        ("location", Property::Location, location && object.location != Vec3::ZERO),
+        ("rotation", Property::Rotation, rotation && object.rotation != Vec3::ZERO),
+        ("scale", Property::Scale, scale && object.scale != Vec3::ONE),
+    ];
+    let Some(first) = parts.iter().position(|(_, _, moves)| *moves) else { return Ok(()) };
+    let animated = scene.animated_paths();
+    for (name, property, _) in parts.iter().skip(first) {
+        if animated.iter().any(|(target, played, _, _)| *target == object.id && played == property) {
+            return Err(format!(
+                "not-allowed: {}'s {name} is animated, and the animation would play over a mesh that has the transform already. Delete its {name} keys (or its strips or driver) first, or leave out the parts the animation needs (`rotation: false`, `scale: false`).",
+                object.name
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Moves `change` from an object into its mesh: the mesh is transformed by `change`, and the

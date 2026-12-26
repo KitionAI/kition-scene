@@ -286,3 +286,40 @@ fn hair_root_uv_round_trips_on_the_system() {
     run(&mut opened, "particle.set", json!({"useEmitterUv":false}));
     assert_eq!(reopen(&mut opened).inspect().unwrap()["particles"][0]["useEmitterUv"], false);
 }
+
+fn emit_pair(doc: &mut SceneDocument, source: &str) {
+    run(
+        doc,
+        "particle.add",
+        json!({ "object": "Plane", "count": 2, "frameStart": 1, "frameEnd": 1, "renderAs": "object", "instanceObject": source }),
+    );
+    run(doc, "frame.set", json!({ "frame": 3 }));
+}
+
+#[test]
+fn particle_instance_mesh_keeps_unfilled_rings() {
+    let mut doc = plane();
+    run(&mut doc, "object.addCircle", json!({ "name": "Wire", "vertices": 8, "fill": "nothing" }));
+    emit_pair(&mut doc, "Wire");
+    let exported = run(&mut doc, "file.export", json!({ "format": "obj", "ids": ["Plane"] }));
+    let text = String::from_utf8(decode(exported["base64"].as_str().unwrap())).unwrap();
+    assert_eq!(text.lines().filter(|line| line.starts_with("l ")).count(), 16, "the emitter export lost the two wire rings");
+    let made = run(&mut doc, "particle.convert", json!({ "object": "Plane" }));
+    let mesh = doc.scene().object(made["object"].as_u64().unwrap() as u32).unwrap().mesh().unwrap();
+    assert!(mesh.faces.is_empty());
+    assert_eq!((mesh.positions.len(), mesh.loose_edges.len()), (16, 16));
+    assert!(mesh.loose_edges[8..].iter().flatten().all(|index| (8..16).contains(index)));
+}
+
+#[test]
+fn particle_instance_mesh_keeps_smooth_shading() {
+    let mut doc = plane();
+    run(&mut doc, "object.addCone", json!({ "name": "Spike" }));
+    run(&mut doc, "object.shadeSmoothByAngle", json!({ "objects": "Spike", "angle": 42 }));
+    emit_pair(&mut doc, "Spike");
+    let made = run(&mut doc, "particle.convert", json!({ "object": "Plane" }));
+    let doc = reopen(&mut doc);
+    let mesh = doc.scene().object(made["object"].as_u64().unwrap() as u32).unwrap().mesh().unwrap();
+    assert_eq!((mesh.smooth, mesh.smooth_angle), (true, Some(42.0)), "the converted cones lost their smoothing angle");
+    assert_eq!(mesh.faces.len(), 2 * doc.scene().object_named("Spike").unwrap().mesh().unwrap().faces.len());
+}

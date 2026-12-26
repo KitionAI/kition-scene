@@ -18,6 +18,8 @@ export type ImportSteps = {
   run(path: string): Promise<unknown>
   /** The person's sentence for a file that names more beside it than is lent. */
   tooLarge(files: number, megabytes: number): string
+  /** Tells the person what of the file did not come in, in the engine's words. */
+  leftOut(what: string): void
 }
 
 /** The most files lent beside the picked one, and the most bytes in them together. */
@@ -51,6 +53,9 @@ function gltfJson(bytes: ArrayBuffer): string {
 
 type Gltf = { buffers?: unknown; images?: unknown; textures?: unknown; materials?: unknown }
 
+/** A glTF texture: the picture it shows, and one in WebP of its own or beside the other. */
+type Texture = { source?: unknown; extensions?: { EXT_texture_webp?: { source?: unknown } | null } | null }
+
 const listed = (value: unknown): unknown[] => (Array.isArray(value) ? (value as unknown[]) : [])
 
 /** The images a glTF file's materials show, by their textures; the engine reads no other. */
@@ -64,8 +69,9 @@ function shownImages(json: Gltf): unknown[] {
     for (const [key, held] of Object.entries(value)) {
       within.push(held)
       if (!/texture$/i.test(key)) continue
-      const texture = textures[Number((held as { index?: unknown } | null)?.index)]
-      shown.push(images[Number((texture as { source?: unknown } | null | undefined)?.source)])
+      const texture = textures[Number((held as { index?: unknown } | null)?.index)] as Texture | null | undefined
+      // The engine shows the WebP picture when it can, and else the other.
+      for (const { source } of [texture?.extensions?.EXT_texture_webp ?? {}, texture ?? {}]) shown.push(images[Number(source)])
     }
   }
   return shown
@@ -88,8 +94,14 @@ export function gltfParts(bytes: ArrayBuffer): string[] {
   return [...new Set(paths)]
 }
 
+/** The `warning` of `file.import`'s answer: what of the file the engine left out. */
+function warningOf(answer: unknown): string | null {
+  const read = (typeof answer === 'string' && answer.startsWith('{') ? JSON.parse(answer) : answer) as { warning?: unknown } | null
+  return typeof read?.warning === 'string' ? read.warning : null
+}
+
 /** Imports the workspace file at `path`; answers what the command does. */
-export async function importModel(path: string, { read, lend, run, tooLarge }: ImportSteps): Promise<unknown> {
+export async function importModel(path: string, { read, lend, run, tooLarge, leftOut }: ImportSteps): Promise<unknown> {
   const cut = path.lastIndexOf('/') + 1
   const [folder, name] = [path.slice(0, cut), path.slice(cut)]
   const bytes = await read(path)
@@ -120,7 +132,10 @@ export async function importModel(path: string, { read, lend, run, tooLarge }: I
     const lanes = Array.from({ length: Math.min(AT_ONCE, parts.length) }, () => lane().catch((error: unknown) => failed.push(error)))
     await Promise.all(lanes)
     if (failed.length) throw failed[0]
-    return await run(place + name)
+    const answer = await run(place + name)
+    const warning = warningOf(answer)
+    if (warning) leftOut(warning)
+    return answer
   } finally {
     await Promise.all(lent.map((file) => lend(file, null).catch(() => undefined)))
   }

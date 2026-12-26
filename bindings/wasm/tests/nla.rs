@@ -175,3 +175,33 @@ fn modifiers_reshape_a_channel_and_survive_saving() {
     run(&mut doc, "edit.undo", json!({}));
     assert!((at(&mut doc, 16.0)[0] - 3.0).abs() < 1e-4);
 }
+
+#[test]
+fn writing_back_a_key_does_not_apply_its_modifier_twice() {
+    use kition_kit::kdm::Origin;
+    use kition_kit::session::KitSessionDocument;
+
+    let mut doc = SceneDocument::create("Key.kscene", 640, 360).unwrap();
+    run(&mut doc, "frame.set", json!({ "frame": 1 }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"] }));
+    let cube = object(&doc.inspect().unwrap(), "Cube")["id"].as_u64().unwrap();
+    run(
+        &mut doc,
+        "graph.addModifier",
+        json!({ "id": cube, "property": "location", "index": 0, "kind": "generator", "coefficients": [1.0], "additive": true }),
+    );
+    let mut doc = reopen(&mut doc);
+    let position = at(&mut doc, 1.0);
+    assert_eq!(position, [1.0, 0.0, 0.0]);
+
+    let read = doc.agent_inspect().unwrap();
+    let channel = &read["animation"]["channels"][0];
+    let mut key = channel["keys"][0].clone();
+    key["id"] = channel["id"].clone();
+    key["property"] = channel["property"].clone();
+    doc.execute_as("animation.setKey", key, &Origin::agent("edit")).unwrap();
+    let mut saved = reopen(&mut doc);
+    assert_eq!(at(&mut saved, 1.0), position, "the generator was applied twice");
+    assert_eq!(channel["keys"][0]["value"][0].as_f64(), Some(0.0));
+    assert_eq!(saved.agent_inspect().unwrap()["animation"]["channels"], read["animation"]["channels"]);
+}

@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-agent-curve-values
+feature: scene.agent.one-way
+intent: >-
+  Reading and writing back a location key on a curve with an additive generator
+  keeps the source key and the evaluated position when the file is reopened.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/nla.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: nla
+      filter: writing_back_a_key_does_not_apply_its_modifier_twice
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

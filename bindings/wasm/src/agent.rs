@@ -2373,7 +2373,11 @@ fn keys_by_property(scene: &Scene) -> Value {
                         parts
                             .iter()
                             .find(|part| usize::from(part.index) == index)
-                            .and_then(|part| part.evaluate(*frame))
+                            .and_then(|part| {
+                                // setKey writes the underlying curve. Playback applies its modifiers.
+                                let cyclic = kition_scene_model::fmodifier::cyclic(&part.modifiers);
+                                kition_scene_model::animation::curve_value(&part.keys, part.property, *frame, cyclic)
+                            })
                             .or_else(|| kition_scene_model::animation::read(scene, channel.target, channel.property, index as u8))
                             .unwrap_or(0.0)
                     })

@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-camera-moving-parent
+feature: scene.object.transform
+intent: >-
+  Camera moves are planned in world space. A camera following its own moving parent must
+  take that motion only once. A push toward a fixed point must end there even as the parent
+  turns. Keep the parent animation in the command's read dependencies and preserve the
+  keyed world poses through undo, redo and reopening.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/world_results.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: world_results
+      filter: moving_camera_parent_
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-27"
+timeout_s: 300

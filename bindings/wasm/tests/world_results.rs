@@ -147,6 +147,60 @@ fn parent_frame_camera_move_ignores_the_track_constraint() {
     }
 }
 
+// --- issue-camera-moving-parent -----------------------------------------------------------
+
+#[test]
+fn moving_camera_parent_follow_takes_the_motion_only_once() {
+    let mut doc = new_doc();
+    run(&mut doc, "object.transform", json!({ "objects": "Camera", "location": [0, -10, 0], "rotation": [90, 0, 0] }));
+    run(&mut doc, "object.parent", json!({ "objects": ["Camera"], "parent": "Cube" }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": 1 }));
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [4, 0, 0] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": 11 }));
+    run(&mut doc, "camera.move", json!({ "preset": "follow", "target": "Cube", "start": 1, "duration": 10, "smoothing": 0, "lead": 0 }));
+
+    let mut back = SceneDocument::open("Follow.kscene", &doc.save_file(None).unwrap()).unwrap();
+    for frame in [11, 6, 1] {
+        run(&mut back, "frame.set", json!({ "frame": frame }));
+        let offset = world_at(&back, "Camera") - world_at(&back, "Cube");
+        near(offset, [0.0, -10.0, 0.0], "follow applied the parent motion twice");
+    }
+}
+
+#[test]
+fn moving_camera_parent_push_stays_on_axis_while_the_parent_turns() {
+    let mut doc = new_doc();
+    run(&mut doc, "object.addEmpty", json!({ "name": "Dolly" }));
+    run(&mut doc, "object.transform", json!({ "objects": "Camera", "location": [0, -10, 0], "rotation": [90, 0, 0] }));
+    run(&mut doc, "object.parent", json!({ "objects": ["Camera"], "parent": "Dolly" }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Dolly", "properties": ["rotation"], "frame": 1 }));
+    run(&mut doc, "object.transform", json!({ "objects": "Dolly", "rotation": [0, 0, 90] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Dolly", "properties": ["rotation"], "frame": 11 }));
+    run(&mut doc, "frame.set", json!({ "frame": 11 }));
+    near(world_at(&doc, "Camera"), [10.0, 0.0, 0.0], "before the push");
+
+    run(&mut doc, "camera.move", json!({ "preset": "pushIn", "target": [0, 0, 0], "start": 1, "duration": 10, "amount": 0.5 }));
+    near(world_at(&doc, "Camera"), [0.0, -5.0, 0.0], "push turned with the parent");
+    near(world(&doc, "Camera").transform_vector3(Vec3::NEG_Z), [0.0, 1.0, 0.0], "aim");
+    run(&mut doc, "edit.undo", json!({}));
+    near(world_at(&doc, "Camera"), [10.0, 0.0, 0.0], "undo");
+    run(&mut doc, "edit.redo", json!({}));
+    near(world_at(&doc, "Camera"), [0.0, -5.0, 0.0], "redo");
+}
+
+#[test]
+fn moving_camera_parent_keys_are_part_of_the_bake() {
+    let mut doc = new_doc();
+    run(&mut doc, "object.parent", json!({ "objects": ["Camera"], "parent": "Cube" }));
+    let parent = json!(format!("object:{}", id_of(&doc, "Cube")));
+    let params = json!({ "preset": "orbit", "target": [0, 0, 0], "start": 1 });
+    let under = doc.under("camera.move", &params).unwrap().unwrap();
+    let fields = under.premises.iter().find(|p| p.id == parent).unwrap().fields.as_ref().unwrap();
+    for field in ["animation", "nla"] {
+        assert!(fields.iter().any(|name| name == field), "camera move missed parent {field}");
+    }
+}
+
 // --- issue-reparent-keeps-world -----------------------------------------------------------
 
 /// Cube parented to P1 at the origin, then P1 moved to [5, 0, 0]; Cube's location [1, 0, 0]:

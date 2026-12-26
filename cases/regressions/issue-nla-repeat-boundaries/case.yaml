@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-nla-repeat-boundaries
+feature: scene.animation.timeline
+intent: A scaled NLA strip restarts at each internal repeat boundary and holds its final pose after the last whole repeat, in either direction.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/nla_repeat_boundaries.rs
+  license: Apache-2.0
+  note: A 30-frame linear action played at scales 1.3 and 0.3 puts repeat boundaries on integer scene frames.
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: nla_repeat_boundaries }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

@@ -7,7 +7,7 @@
 //! `kition-scene-physics` makes it from the settings, and it is never saved (each KDM state bakes
 //! its own; the solver is deterministic, so equal inputs give equal motion).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -799,6 +799,7 @@ impl Scene {
         serde_json::to_string(&self.physics).unwrap_or_default().hash(&mut hasher);
         // The world sets the frame range, but the timeline sets the duration of each step.
         self.animation.timeline.fps.to_bits().hash(&mut hasher);
+        let mut sources = BTreeSet::new();
         for object in self.simulated_objects() {
             object.id.hash(&mut hasher);
             serde_json::to_string(&object.physics).unwrap_or_default().hash(&mut hasher);
@@ -817,9 +818,32 @@ impl Scene {
             if object.has_geometry() {
                 object.rest_key(self).hash(&mut hasher);
             }
-            for channel in self.animation.channels.iter().filter(|channel| channel.target == object.id) {
-                serde_json::to_string(channel).unwrap_or_default().hash(&mut hasher);
+            // A parent can have the same pose now and different motion later.
+            let mut current = Some(object);
+            while let Some(source) = current {
+                if !sources.insert(source.id) {
+                    break;
+                }
+                current = source.parent.and_then(|id| self.object(id).ok());
             }
+        }
+        for channel in self.animation.channels.iter().filter(|channel| sources.contains(&channel.target)) {
+            serde_json::to_string(channel).unwrap_or_default().hash(&mut hasher);
+        }
+        // Shared actions can change without any edit to a strip. Include only those
+        // referenced by the simulated objects or their ancestors, also inside metas.
+        let mut actions = BTreeSet::new();
+        for source in self.objects.iter().filter(|object| sources.contains(&object.id) && !object.nla.is_empty()) {
+            source.id.hash(&mut hasher);
+            serde_json::to_string(&source.nla).unwrap_or_default().hash(&mut hasher);
+            for strip in source.nla.tracks.iter().flat_map(|track| &track.strips) {
+                strip.visit_actions(&mut |name| {
+                    actions.insert(name.to_string());
+                });
+            }
+        }
+        for action in self.animation.actions.iter().filter(|action| actions.contains(&action.name)) {
+            serde_json::to_string(action).unwrap_or_default().hash(&mut hasher);
         }
         // Parents of simulated objects move them too.
         let parents: Vec<Id> = self.simulated_objects().filter_map(|object| object.parent).collect();

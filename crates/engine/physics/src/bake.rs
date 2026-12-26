@@ -202,10 +202,11 @@ impl Bake {
             let mut current = Some(id);
             let mut depth = 0;
             while let Some(at) = current {
-                if base.animation.channels.iter().any(|channel| channel.target == at) {
+                let Ok(object) = base.object(at) else { break };
+                if !object.nla.tracks.is_empty() || base.animation.channels.iter().any(|channel| channel.target == at) {
                     return true;
                 }
-                current = base.object(at).ok().and_then(|object| object.parent);
+                current = object.parent;
                 depth += 1;
                 if depth > base.objects.len() {
                     break;

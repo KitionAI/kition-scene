@@ -5,7 +5,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 ## Unreleased
 
 - Changing the timeline frame rate restarts the physics bake. Bake Physics to Keyframes could
-  otherwise write motion calculated at the old frame rate.
+  otherwise write motion calculated at the old frame rate. Bakes also follow motion pushed
+  down to NLA strips and refresh when a parent’s keys or a referenced action change.
 - A mesh, hair or image whose data has not come is never taken for an empty one. Joining, editing or exporting it worked on nothing, and the next save wrote that. Such a command is refused before it changes anything, naming the object and what to do, a picture only for the frames that show it, and `scene_check` reports `scene.missingAsset`.
 - A save waits until the workspace has kept all the meshes and pictures the scene names, and fails with the reason when it refuses one; a scene opened from a sent copy carries them itself and waits for nothing. It answered success, and the meshes were gone the next time.
 - A `.gltf` picked in the editor imports with the `.bin` and pictures beside it, up to 256 files and 512 MB. It was refused.

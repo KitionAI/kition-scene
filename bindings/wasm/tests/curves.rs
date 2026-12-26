@@ -202,7 +202,7 @@ fn extrude_profile_copies_each_end_of_bezier_and_nurbs_splines() {
     run(&mut doc, "mode.shape", json!({}));
     run(&mut doc, "curve.select", json!({"points":[0,1,2,3]}));
     let result = run(&mut doc, "curve.extrude", json!({"offset":[0,0,1]}));
-    assert_eq!(result["points"], json!([0,3,4,7]));
+    assert_eq!(result["points"], json!([0, 3, 4, 7]));
     let splines = |doc: &SceneDocument| object(doc, "BezierCurve")["curve"]["splines"].clone();
     let after = splines(&doc);
     for spline in after.as_array().unwrap() {

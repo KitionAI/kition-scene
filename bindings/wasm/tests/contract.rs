@@ -205,6 +205,49 @@ fn a_boolean_that_cannot_be_made_warns_is_reported_and_is_not_applied() {
 }
 
 #[test]
+fn apply_stack_keeps_an_invalid_boolean_above_the_target() {
+    let mut doc = SceneDocument::open("t.kscene", &starter()).unwrap();
+    run(&mut doc, "object.addPlane", json!({ "name": "Sheet", "size": 1, "location": [0, 0, 1] }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "boolean", "operand": "Sheet" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "triangulate" }));
+    let before = doc.inspect().unwrap()["objects"][0].clone();
+    let revision = doc.revision();
+    let apply = json!({ "object": "Cube", "name": "Triangulate" });
+    let error = doc.execute("modifier.apply", apply.clone()).expect_err("applying Triangulate discarded a failed Boolean");
+    assert!(error.starts_with("failed: Boolean cannot be applied to Cube:") && error.contains("Sheet is not a closed solid"), "{error}");
+    assert_eq!(doc.revision(), revision);
+    assert_eq!(doc.inspect().unwrap()["objects"][0], before);
+
+    // Replacing the operand makes the same stack applicable. The cut must survive triangulation.
+    run(&mut doc, "object.addCube", json!({ "name": "Cutter", "location": [1, 1, 1] }));
+    run(&mut doc, "modifier.set", json!({ "object": "Cube", "index": 0, "operand": "Cutter" }));
+    run(&mut doc, "modifier.apply", apply);
+    let back = SceneDocument::open("t.kscene", &doc.save_file(None).unwrap()).unwrap();
+    let cube = back.scene().object_named("Cube").unwrap();
+    assert!(cube.modifiers.is_empty());
+    assert_eq!(cube.mesh().unwrap().positions.len(), 14);
+    assert!(cube.mesh().unwrap().faces.iter().all(|face| face.len() == 3));
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(doc.scene().object_named("Cube").unwrap().modifiers.len(), 2);
+}
+
+#[test]
+fn apply_stack_checks_only_the_steps_it_runs() {
+    let mut doc = SceneDocument::open("t.kscene", &starter()).unwrap();
+    run(&mut doc, "object.addPlane", json!({ "name": "Sheet" }));
+    let invalid = json!({ "object": "Cube", "kind": "boolean", "operand": "Sheet" });
+    run(&mut doc, "modifier.add", invalid.clone());
+    run(&mut doc, "modifier.set", json!({ "object": "Cube", "index": 0, "enabled": false }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "triangulate" }));
+    run(&mut doc, "modifier.add", invalid);
+    run(&mut doc, "modifier.apply", json!({ "object": "Cube", "index": 1 }));
+    let cube = doc.scene().object_named("Cube").unwrap();
+    assert_eq!(cube.mesh().unwrap().faces.len(), 12);
+    assert_eq!(cube.modifiers.len(), 1);
+    assert!(doc.check().iter().any(|diagnostic| diagnostic.code == "scene.booleanError"));
+}
+
+#[test]
 fn path_traced_renders_run_in_steps_and_change_nothing() {
     let mut doc = SceneDocument::open("t.kscene", &starter()).unwrap();
     run(&mut doc, "render.set", json!({ "width": 64, "height": 36 }));

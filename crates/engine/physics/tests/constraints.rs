@@ -338,3 +338,30 @@ fn animated_wind_rechecks_its_strip_and_action() {
     scene.animation.actions[0].channels[1].keys[1].value = -90.0;
     assert_ne!(key, scene.physics_key(), "changing the played action kept the old bake");
 }
+
+#[test]
+fn slow_timeline_advances_two_seconds_per_frame_at_half_a_frame_per_second() {
+    let mut scene = scene(3);
+    let body = cube(&mut scene, 1.0, Vec3::ZERO, BodyKind::Active);
+    scene.animation.timeline.fps = 1.0;
+    scene.physics.time_scale = 2.0;
+    let reference = kition_scene_physics::bake(&scene).unwrap();
+    scene.animation.timeline.fps = 0.5;
+    scene.physics.time_scale = 1.0;
+    let slow = kition_scene_physics::bake(&scene).unwrap();
+    let expected = &reference.bodies[&body].frames;
+    let actual = &slow.bodies[&body].frames;
+    assert_eq!(actual.len(), 3);
+    assert!(expected[1].0.z < -10.0);
+    for ((position, _), (wanted, _)) in actual.iter().zip(expected) {
+        assert!(position.abs_diff_eq(*wanted, 1e-5), "half fps gave a different fall: {position} vs {wanted}");
+    }
+}
+
+#[test]
+fn slow_timeline_refuses_an_unrepresentable_step() {
+    let mut scene = scene(2);
+    scene.animation.timeline.fps = f32::MIN_POSITIVE;
+    scene.physics.time_scale = 10.0;
+    assert!(kition_scene_physics::Bake::new(&scene).is_err(), "an infinite frame duration was accepted");
+}

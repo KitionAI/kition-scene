@@ -131,6 +131,33 @@ fn apply_transform_leaves_an_animated_part_to_its_keys() {
 }
 
 #[test]
+fn apply_transform_goes_by_what_the_animation_meets() {
+    // The cube's height alone changes over time; a move sideways goes into the mesh.
+    let mut doc = doc();
+    run(&mut doc, "driver.add", json!({ "object": "Cube", "property": "scale", "index": 2, "expression": "1 + frame / 10" }));
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [4, 5, 0] }));
+    let frames = [1, 11, 21];
+    let before = frames.map(|frame| world_corners(&doc, frame));
+    let stays = |doc: &SceneDocument| frames.iter().zip(&before).all(|(frame, before)| same_corners(before, &world_corners(doc, *frame)));
+    run(&mut doc, "object.applyTransform", json!({ "objects": "Cube", "location": true, "rotation": true, "scale": false }));
+    assert_eq!(doc.scene().object_named("Cube").unwrap().location, kition_scene_model::glam::Vec3::ZERO);
+    assert!(stays(&doc));
+    // A move upwards would be scaled with it, and so would a turn that lays the height over.
+    for moved in [json!({ "location": [0, 0, 1] }), json!({ "location": [0, 0, 0], "rotation": [90, 0, 0] })] {
+        let mut params = moved;
+        params["objects"] = json!("Cube");
+        run(&mut doc, "object.transform", params.clone());
+        let error = doc.execute("object.applyTransform", json!({ "objects": "Cube", "location": true, "scale": false })).unwrap_err();
+        assert!(error.contains("Cube's scale is animated"), "{params}: {error}");
+    }
+    // A turn about the height leaves it the height.
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "rotation": [0, 0, 30] }));
+    let before = frames.map(|frame| world_corners(&doc, frame));
+    run(&mut doc, "object.applyTransform", json!({ "objects": "Cube", "scale": false }));
+    assert!(frames.iter().zip(&before).all(|(frame, before)| same_corners(before, &world_corners(&doc, *frame))));
+}
+
+#[test]
 fn apply_transform_keeps_playing_the_parts_it_leaves() {
     let mut doc = doc();
     run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location", "rotation"], "frame": 1 }));

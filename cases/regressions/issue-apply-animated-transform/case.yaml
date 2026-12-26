@@ -2,10 +2,10 @@ format: 1
 id: regressions/issue-apply-animated-transform
 feature: scene.object.transform
 intent: >-
-  Apply Transform is refused, naming the object and the part, while the location, rotation or scale it
-  would write into the mesh is animated, on the object or on one under it, and changes nothing; the parts
-  without keys are still applied, and the others keep playing. Before, the mesh took the shown frame's
-  transform and the keys then applied it a second time.
+  Apply Transform is refused, naming the object and the part, while keys, strips or a driver would play over
+  what it writes into the mesh, and changes nothing; what they do not meet (a move sideways of an object whose
+  height is animated) is still applied, and the object stands where it did at every frame. Before, the mesh
+  took the shown frame's transform and the keys then applied it a second time.
 layer: gate
 dimension: data-safety
 source:

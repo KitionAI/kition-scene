@@ -515,7 +515,7 @@ features:
     paths: [crates/engine/model/src/physics.rs, crates/engine/physics/src/joint.rs, bindings/wasm/src/commands_physics.rs, web/src/PhysicsLinks.tsx]
     target: Blender
     gap: Motor targets are static settings; animated target velocities and maximum impulses are not exposed.
-    cases: [scene.physics.motors/reference-and-round-trip, scene.physics.motors/editor-controls, scene.physics.motors/released-sculpt-recovery]
+    cases: [scene.physics.motors/reference-and-round-trip, scene.physics.motors/editor-controls, scene.physics.motors/released-sculpt-recovery, regressions/issue-joint-endpoints]
     since: "2026-11-17"
   - id: scene.object.basics
     title: Add cubes, cylinders and spheres, delete objects, and place, turn and size them

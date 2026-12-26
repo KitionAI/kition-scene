@@ -73,6 +73,29 @@ fn a_hinge_swings_the_bob_and_lets_go_of_deleted_bodies() {
 }
 
 #[test]
+fn connect_rejects_self_joints_without_leaving_a_partial_chain() {
+    let mut doc = empty();
+    for name in ["A", "B", "C"] {
+        run(&mut doc, "object.addCube", json!({ "name": name }));
+        run(&mut doc, "physics.rigidBody.add", json!({}));
+    }
+    run(&mut doc, "object.addEmpty", json!({ "name": "Marker" }));
+    let before = doc.inspect().unwrap();
+    let b = before["objects"].as_array().unwrap().iter().find(|object| object["name"] == "B").unwrap()["id"].clone();
+    for objects in [json!(["A", "B", "B"]), json!(["B", "Marker", b, "C"])] {
+        let result = doc.execute("physics.constraint.connect", json!({ "objects": objects, "kind": "motor" }));
+        let error = result.expect_err("a joint connected a rigid body to itself");
+        assert!(error.contains("two different objects"), "{error}");
+        assert_eq!(doc.inspect().unwrap(), before, "a rejected chain changed the scene or selection");
+    }
+    // Repeating a body is fine when the two ends of each joint are distinct.
+    let chain = run(&mut doc, "physics.constraint.connect", json!({ "objects": ["A", "B", "Marker", "C", "A"] }));
+    assert_eq!(chain["objects"].as_array().unwrap().len(), 3);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(doc.inspect().unwrap()["objects"], before["objects"]);
+}
+
+#[test]
 fn connect_joins_bodies_one_to_the_next() {
     let mut doc = empty();
     for (index, name) in ["A", "B", "C"].iter().enumerate() {

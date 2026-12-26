@@ -183,8 +183,36 @@ fn a_strip_does_not_take_the_material_of_the_triangle_list() {
                 json["meshes"][0]["primitives"][index]["material"] = json!(material);
             }
         }
+        // Compressed, a strip is unpacked as a list of triangles, and is a strip still.
+        let (stream, attributes) = stream();
+        let mut packed = (json.clone(), bin.clone());
+        let views = packed.0["bufferViews"].as_array_mut().unwrap();
+        views.push(json!({ "buffer": 0, "byteOffset": bin.len(), "byteLength": stream.len() }));
+        let extensions = json!({ "KHR_draco_mesh_compression": { "bufferView": views.len() - 1, "attributes": attributes } });
+        packed.1.extend(stream);
+        packed.0["buffers"][0]["byteLength"] = json!(packed.1.len());
+        for primitive in packed.0["meshes"][0]["primitives"].as_array_mut().unwrap() {
+            if primitive["mode"] == 5 {
+                primitive["extensions"] = extensions.clone();
+            }
+        }
         assert_eq!(import(&glb(json, bin), Format::Glb).unwrap().objects[0].material, material, "{primitives:?}");
+        let packed = import(&glb(packed.0, packed.1), Format::Glb).unwrap();
+        assert_eq!(packed.objects[0].material, material, "{primitives:?}, the strips compressed");
+        let strips = primitives.iter().filter(|(mode, ..)| *mode == 5).count();
+        assert!(strips == 0 || mesh(&packed, 0).faces.len() >= 12, "the box of the stream");
     }
+}
+
+/// A compressed box, and the ids of its attributes (`tests/compressed.rs` says where it is from).
+fn stream() -> (Vec<u8>, Value) {
+    let file = include_bytes!("fixtures/compressed.glb");
+    let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
+    let json: Value = serde_json::from_slice(&file[20..20 + length]).unwrap();
+    let view = &json["bufferViews"][0];
+    let at = 28 + length + view["byteOffset"].as_u64().unwrap() as usize;
+    let attributes = json["meshes"][0]["primitives"][0]["extensions"]["KHR_draco_mesh_compression"]["attributes"].clone();
+    (file[at..at + view["byteLength"].as_u64().unwrap() as usize].to_vec(), attributes)
 }
 
 /// A `.glb` of `points` zero vertices that every one of `meshes` names.

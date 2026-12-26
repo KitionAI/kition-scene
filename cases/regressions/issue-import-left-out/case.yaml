@@ -5,7 +5,8 @@ intent: >-
   An import of a glTF, FBX, OBJ or USD file names the objects whose faces had several materials, with the one
   they all show and the others, counts the points of a glTF mesh, and names the extensions a glTF file
   requires that it came in without, in the `warning` of `file.import`'s answer, which an agent gets with the
-  ids. A file that loses nothing says nothing. Before, all of these went without a word.
+  ids. Faces of an OBJ file before the first material count, with the default one; a part of a USD mesh
+  without faces does not. A file that loses nothing says nothing. Before, all of these went without a word.
 layer: gate
 dimension: function
 source:

@@ -4,7 +4,8 @@ feature: scene.file.import-export
 intent: >-
   An import names each picture it leaves out and why (damaged, over 64 MiB, in another format, not in the
   file), in the `warning` of `file.import`'s answer, and the editor shows it; the rest of the file comes in,
-  and a file with all its pictures says nothing. Before, the model came in without them and nothing was said.
+  and a file with all its pictures says nothing. The editor lends the engine the WebP pictures beside a glTF
+  file as well. Before, the model came in without them and nothing was said.
 layer: gate
 dimension: function
 source:

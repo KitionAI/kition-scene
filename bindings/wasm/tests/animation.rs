@@ -93,6 +93,35 @@ fn renders_follow_the_frame() {
     assert_eq!(channels, 18, "the duplicate has its own keys");
 }
 
+#[test]
+fn duplicate_keeps_its_offset_between_location_keys() {
+    use kition_kit::kdm::Origin;
+    use kition_kit::session::KitSessionDocument;
+    use kition_scene_model::glam::Vec3;
+
+    let mut doc = doc();
+    run(&mut doc, "select.objects", json!({ "objects": "Cube" }));
+    run(&mut doc, "animation.insertKey", json!({ "properties": ["location", "scale"] }));
+    run(&mut doc, "frame.set", json!({ "frame": 25 }));
+    run(&mut doc, "object.transform", json!({ "location": [4, 0, 0], "scale": [2, 2, 2] }));
+    run(&mut doc, "animation.insertKey", json!({ "properties": ["location", "scale"] }));
+    run(&mut doc, "animation.setInterpolation", json!({ "interpolation": "linear", "frame": 1 }));
+
+    let id = format!("object:{}", doc.scene().object_named("Cube").unwrap().id);
+    let delta = Vec3::new(-2.0, 1.0, 0.5);
+    doc.execute_as("edit.duplicate", json!({ "ids": [id], "delta": delta.to_array() }), &Origin::agent("agent:test")).unwrap();
+
+    let mut reopened = doc.reopen("Offset.kscene").unwrap();
+    for (frame, x) in [(1, 0.0), (13, 2.0), (25, 4.0)] {
+        run(&mut reopened, "frame.set", json!({ "frame": frame }));
+        let source = reopened.scene().object_named("Cube").unwrap();
+        let copy = reopened.scene().object_named("Cube.001").unwrap();
+        assert_eq!(source.location, Vec3::new(x, 0.0, 0.0));
+        assert_eq!(copy.location, source.location + delta, "copy at frame {frame}");
+        assert_eq!(copy.scale, source.scale);
+    }
+}
+
 // Apply Transform puts a transform into the mesh for good: a part the animation sets would play
 // over a mesh that has it already, twice the size at the next frame.
 

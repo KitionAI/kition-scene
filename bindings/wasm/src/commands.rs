@@ -2300,7 +2300,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                         made.push(copy.id);
                         let copied = copy.id;
                         doc.scene.objects.push(copy);
-                        doc.scene.copy_animation(id, copied);
+                        doc.scene.copy_animation(id, copied, offset);
                     }
                     select_only(doc, made.clone());
                     Ok(json!({ "objects": made }))

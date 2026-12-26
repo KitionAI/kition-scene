@@ -843,14 +843,25 @@ impl Scene {
         }
     }
 
-    /// Copies `from`'s object channels to `to` (a duplicate).
-    pub fn copy_animation(&mut self, from: Id, to: Id) {
+    /// Copies `from`'s object channels to `to`, translating its location keys by the duplicate's offset.
+    pub fn copy_animation(&mut self, from: Id, to: Id, offset: glam::Vec3) {
         let copies: Vec<Channel> = self
             .animation
             .channels
             .iter()
             .filter(|channel| channel.target == from && !channel.property.on_material())
-            .map(|channel| Channel { target: to, ..channel.clone() })
+            .map(|channel| {
+                let mut copy = Channel { target: to, ..channel.clone() };
+                // Evaluating a location curve replaces the object's location at each frame.
+                if copy.property == Property::Location
+                    && let Some(&delta) = offset.to_array().get(usize::from(copy.index))
+                {
+                    for key in &mut copy.keys {
+                        key.value += delta;
+                    }
+                }
+                copy
+            })
             .collect();
         self.animation.channels.extend(copies);
     }

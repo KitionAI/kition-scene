@@ -229,6 +229,18 @@ impl ClothSim {
     /// One step of `dt`: pinned vertices go to `pins` (world positions of the mesh as animated).
     /// `push` is each vertex's extra acceleration (from fields; empty for none).
     pub fn step(&mut self, dt: f32, iterations: u32, pins: &[Vec3], colliders: &[ColliderSurface], push: &[Vec3]) {
+        self.step_with_surfaces(dt, iterations, pins, colliders.iter(), push);
+    }
+
+    /// Borrow the selected surfaces without copying their triangle meshes for each cloth.
+    pub(crate) fn step_with_surfaces<'a>(
+        &mut self,
+        dt: f32,
+        iterations: u32,
+        pins: &[Vec3],
+        colliders: impl Iterator<Item = &'a ColliderSurface> + Clone,
+        push: &[Vec3],
+    ) {
         if dt.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
             return;
         }
@@ -285,7 +297,7 @@ impl ClothSim {
                 continue;
             }
             let before = previous.get(index).copied().unwrap_or(*position);
-            for collider in colliders {
+            for collider in colliders.clone() {
                 if let Some(corrected) = collider.push_out(*position, before, self.distance) {
                     *position = corrected;
                 }

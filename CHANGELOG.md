@@ -11,6 +11,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - When another program saves the open file, the scene takes all of it, with meshes and pictures it was missing, and shows no unsaved changes nobody made.
 - An FBX or USD export of the selection holds the selection only. The parents it hangs on went out with their meshes and materials, hidden ones too.
 - Apply Transform refuses a location, rotation or scale that keys, strips or a driver would play over once it is in the mesh, naming it. The mesh took the shown frame's values, and the animation then applied them a second time.
+- Enabling Collision on cloth no longer launches it away from its own starting shape. Other cloth still collides with the sheet, and Self Collision still uses its moving surface.
 - A small damaged USD file cannot use up the editor's memory.
 - The camera's switch for depth of field no longer says that it is for path tracing: fast renders blur what is out of focus too.
 - The commands that read a file tell an agent that `path` is the file's path in the workspace. They said it starts at the

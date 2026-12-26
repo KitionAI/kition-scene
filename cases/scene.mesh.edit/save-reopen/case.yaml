@@ -1,0 +1,20 @@
+format: 1
+id: scene.mesh.edit/save-reopen
+feature: scene.mesh.edit
+intent: >-
+  The vertex positions, faces and seams that the Edit Mode tools leave (bevel, subdivide, loop cut, merge, delete, fill,
+  flip, recalculate normals, move, scale, rotate, set geometry, extrude individual faces, dissolve, bridge, separate,
+  bisect, symmetrize, spin, bevel vertices, seams, knife and edge slide) are the same after the scene is saved to .kscene
+  and opened again.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: mesh_tool_results_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

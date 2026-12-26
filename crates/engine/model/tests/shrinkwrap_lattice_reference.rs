@@ -213,3 +213,40 @@ fn displace_reads_images_as_the_reference_does() {
         assert!(error < 2e-3, "{label}: {error}");
     }
 }
+
+#[test]
+fn distant_lattice_preserves_detail_while_moving_a_mesh() {
+    // At the grid's distance, the cube is narrower than one spacing between f32 values.
+    let mesh = kition_scene_model::Primitive::Cube { size: 0.0002 }.build().unwrap();
+    let mut scene = Scene::empty();
+    let mut lattice = Lattice::default();
+    for point in &mut lattice.points {
+        point.y += 0.25;
+    }
+    let grid = scene.add_object("Lattice", ObjectData::Lattice(lattice));
+    let cage = scene.object_mut(grid).unwrap();
+    cage.location.x = 4096.0;
+    cage.scale.y = 2.0;
+    let cube = scene.add_object("Cube", ObjectData::mesh(mesh.clone()));
+    let modifier = ModifierKind::Lattice { object: Some(grid), strength: 0.5 };
+    scene.object_mut(cube).unwrap().modifiers.push(Modifier::new(modifier));
+    let result = evaluate(&scene, cube);
+    assert_eq!(result.positions.len(), mesh.positions.len());
+    for (before, after) in mesh.positions.iter().zip(&result.positions) {
+        let expected = *before + Vec3::Y * 0.25;
+        assert!(after.abs_diff_eq(expected, 1e-6), "the lattice lost mesh detail at {before:?}, got {after:?}");
+    }
+}
+
+#[test]
+fn distant_lattice_repeats_each_end_layer_at_full_weight() {
+    let mut lattice = Lattice::new([33, 1, 1]);
+    lattice.points[0].y -= 0.25;
+    lattice.points[32].y += 0.25;
+    // A millimetre-wide cage about a kilometre away spans over 32 million grid intervals.
+    for direction in [-1.0, 1.0] {
+        let offset = lattice.offset_at(Vec3::X * (direction * 1_048_576.0));
+        let expected = Vec3::Y * (direction * 0.25);
+        assert!(offset.abs_diff_eq(expected, 1e-6), "the end layer displacement was amplified to {offset:?}");
+    }
+}

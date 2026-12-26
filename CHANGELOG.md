@@ -4,6 +4,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- A falling rigid body now lands on a convex stand with a shallow bevel. Some high-sided stands
+  developed inward-facing triangles that let the body pass through the top.
+
 ## 0.2.2026122601
 
 - A host's steps through the tools (`origin: "system"`) take the parameters and ids `scene_commands` lists, on a file that is open too, and answer the same ids. The kit read them as its editor's own calls and refused what the guide shows, such as `mesh.add`.

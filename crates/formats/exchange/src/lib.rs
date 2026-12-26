@@ -419,11 +419,20 @@ pub fn chosen(scene: &Scene, only: Option<&[Id]>, ancestors: bool) -> Result<Vec
 /// Joins vertices at exactly the same position (negative zero equals zero). Returns the new
 /// positions and, for each old vertex, its new index.
 pub(crate) fn weld_exact(positions: &[Vec3]) -> (Vec<Vec3>, Vec<u32>) {
-    let mut seen: HashMap<[u32; 3], u32> = HashMap::with_capacity(positions.len());
+    weld_by(positions, |_| ())
+}
+
+fn float_key(value: f32) -> u32 {
+    if value == 0.0 { 0 } else { value.to_bits() }
+}
+
+/// Only join positions whose per-vertex attributes also match.
+fn weld_by<K: Eq + std::hash::Hash>(positions: &[Vec3], attributes: impl Fn(usize) -> K) -> (Vec<Vec3>, Vec<u32>) {
+    let mut seen = HashMap::with_capacity(positions.len());
     let mut out = Vec::new();
     let mut remap = Vec::with_capacity(positions.len());
-    for point in positions {
-        let key = point.to_array().map(|value| if value == 0.0 { 0u32 } else { value.to_bits() });
+    for (vertex, point) in positions.iter().enumerate() {
+        let key = (point.to_array().map(float_key), attributes(vertex));
         let index = *seen.entry(key).or_insert_with(|| {
             out.push(*point);
             u32::try_from(out.len() - 1).unwrap_or(u32::MAX)

@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-deforming-vertices
+feature: scene.file.import-export
+intent: >-
+  Two panel tips that coincide at rest but deform differently keep their joint
+  assignments, weights and shape key offsets after glTF and GLB round trips.
+  Duplicate tips with identical deformation data still weld.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/exchange/tests/skins.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-exchange, test: skins, filter: coincident_vertices_keep_distinct_skin_weights_and_shape_offsets }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"

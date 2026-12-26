@@ -66,6 +66,30 @@ fn envelopes_deform_a_mesh_without_groups() {
 }
 
 #[test]
+fn duplicate_bone_shape_follows_the_copied_control() {
+    let mut doc = SceneDocument::create("Rig.kscene", 640, 360).unwrap();
+    run(&mut doc, "object.addArmature", json!({}));
+    run(&mut doc, "bone.set", json!({ "object": "Armature", "bone": "Bone", "shape": "Cube", "shapeWire": true }));
+    run(&mut doc, "edit.duplicate", json!({ "objects": ["Armature", "Cube"] }));
+    run(&mut doc, "edit.undo", json!({}));
+    run(&mut doc, "edit.redo", json!({}));
+    let mut doc = SceneDocument::open("Rig.kscene", &doc.save_file(None).unwrap()).unwrap();
+    let shape = |doc: &SceneDocument, rig: &str| object(&doc.inspect().unwrap(), rig)["armature"]["bones"][0]["shape"].clone();
+    assert_eq!(shape(&doc, "Armature")["name"], "Cube");
+    run(&mut doc, "edit.delete", json!({ "objects": "Cube" }));
+    assert!(shape(&doc, "Armature").is_null());
+    let copy = shape(&doc, "Armature.001");
+    assert_eq!(copy["name"], "Cube.001", "the copied rig lost its custom shape");
+    assert_eq!(copy["wire"], true);
+
+    // Copy just the rig this time. The shape outside the selection stays shared.
+    let id = run(&mut doc, "edit.duplicate", json!({ "objects": "Armature.001" }))["objects"][0].clone();
+    let inspected = doc.inspect().unwrap();
+    let rig = inspected["objects"].as_array().unwrap().iter().find(|o| o["id"] == id).unwrap();
+    assert_eq!(rig["armature"]["bones"][0]["shape"], copy);
+}
+
+#[test]
 fn custom_shapes_draw_bones_and_let_go_of_deleted_objects() {
     let mut doc = SceneDocument::create("S.kscene", 640, 360).unwrap();
     run(&mut doc, "object.addArmature", json!({ "location": [0, 0, 1.2] }));

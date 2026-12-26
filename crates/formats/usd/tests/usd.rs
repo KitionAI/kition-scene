@@ -285,6 +285,77 @@ fn skeletons_skins_and_blend_shapes_read_back() {
     }
 }
 
+/// A stage with a mesh of two parts, one with a material of its own, and a picture beside the file.
+const PARTS: &str = r#"#usda 1.0
+(
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Mesh "Chair"
+{
+    int[] faceVertexCounts = [3, 3]
+    int[] faceVertexIndices = [0, 1, 2, 0, 2, 3]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+    rel material:binding = </Wood>
+
+    def GeomSubset "Back"
+    {
+        uniform token elementType = "face"
+        int[] indices = [0]
+        rel material:binding = </Wood>
+    }
+
+    def GeomSubset "Seat"
+    {
+        uniform token elementType = "face"
+        int[] indices = [1]
+        rel material:binding = </Steel>
+    }
+}
+
+def Material "Wood"
+{
+    token outputs:surface.connect = </Wood/Surface.outputs:surface>
+
+    def Shader "Surface"
+    {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor.connect = </Wood/Grain.outputs:rgb>
+        token outputs:surface
+    }
+
+    def Shader "Grain"
+    {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @./textures/grain.png@
+        float3 outputs:rgb
+    }
+}
+
+def Material "Steel"
+{
+}
+"#;
+
+#[test]
+fn what_a_stage_shows_and_the_scene_does_not_is_said() {
+    let imported = kition_scene_usd::read(PARTS.as_bytes()).unwrap();
+    assert_eq!(
+        imported.left_out.said().unwrap(),
+        "Pictures left out, so what they cover shows its plain colour: grain.png (it is not in the file). An object here has one material, so all its \
+         faces show the same: Chair shows Wood, not Steel. To keep them, give the faces of each material an object of their own in the file."
+    );
+    let whole = kition_scene_usd::write(&placed(imported), None).unwrap();
+    assert_eq!(kition_scene_usd::read(&whole).unwrap().left_out.said(), None);
+    // A part with no face of the mesh, or one of its points, takes no material from a face.
+    let seat = "int[] indices = [1]";
+    for (from, to) in [(seat, "int[] indices = []"), (seat, "int[] indices = [2, -1]"), ("\"face\"", "\"point\"")] {
+        let said = kition_scene_usd::read(PARTS.replace(from, to).as_bytes()).unwrap().left_out.said().unwrap();
+        assert!(said.contains("grain.png") && !said.contains("Steel"), "{to}: {said}");
+    }
+}
+
 #[test]
 fn distinct_skel_names_keep_a_child_on_the_second_joint() {
     use kition_scene_model::armature::{Armature, Bone};

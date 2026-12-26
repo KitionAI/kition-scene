@@ -390,11 +390,14 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     try {
       const path = await connection.pick('import', IMPORT_FORMATS)
       if (!path || !open) return
+      toast.dismiss('scene-import-left-out')
       await importModel(path, {
         read: async (file) => (await connection.files.read(file)).bytes,
         lend: (name, bytes) => open.lendHandle(name, bytes),
         run: (file) => current.session.run('file.import', { path: file }),
         tooLarge: (files, megabytes) => t('importTooLarge', { files, megabytes }),
+        // It stays until the person closes it: what it names is not in the scene to be found.
+        leftOut: (what) => toast.warning(t('importLeftOut'), { id: 'scene-import-left-out', duration: Number.POSITIVE_INFINITY, description: what }),
       })
     } catch (error) {
       current.report(t('importFailed'), error)

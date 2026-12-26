@@ -47,6 +47,20 @@ for (const [at, value] of [[0, 0x46546c67], [4, 2], [8, glb.length], [12, json.l
 glb.set(json, 20)
 step('a .glb names its parts too', same(gltfParts(glb.buffer), ['sky.png']))
 
+// A texture may show a WebP picture, alone or with another for programs that do not read it.
+const webp = buffer(
+  JSON.stringify({
+    materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } }, normalTexture: { index: 1 }, emissiveTexture: { index: 2 } }],
+    textures: [
+      { extensions: { EXT_texture_webp: { source: 0 } } },
+      { source: 1, extensions: { EXT_texture_webp: { source: 2 } } },
+      { source: 1, extensions: null },
+    ],
+    images: [{ uri: 'wood.webp' }, { uri: 'dents.png' }, { uri: 'dents.webp' }, { uri: 'unused.webp' }],
+  }),
+)
+step('WebP pictures are among the parts, once each', same(gltfParts(webp).sort(), ['dents.png', 'dents.webp', 'wood.webp']), JSON.stringify(gltfParts(webp)))
+
 /** A workspace of `files`, and the engine's lent files as `run` finds them. */
 function workspace(files) {
   const lent = new Map()
@@ -96,6 +110,15 @@ function workspace(files) {
   const { steps, read, seen } = workspace({ 'car.fbx': buffer('{"images":[{"uri":"x.png"}]}') })
   await importModel('car.fbx', steps)
   step('another format is lent alone', same(seen.files, ['car.fbx']) && same(read, ['car.fbx']))
+}
+
+// What of the file the engine left out is told to the person, once the file is in.
+for (const answer of ['{"objects":[4],"warning":"Pictures left out: Bark."}', { objects: [4], warning: 'Pictures left out: Bark.' }, '{"objects":[4]}']) {
+  const { steps, lent } = workspace({ 'house.fbx': buffer('data') })
+  const told = []
+  const answered = await importModel('house.fbx', { ...steps, run: async () => answer, leftOut: (what) => told.push(what) })
+  const said = JSON.stringify(answer).includes('warning') ? ['Pictures left out: Bark.'] : []
+  step('the person hears what was left out, or nothing', same(told, said) && answered === answer && lent.size === 0, told.join(' '))
 }
 
 /** A glTF file that names `count` buffers beside it, and the workspace that holds them. */

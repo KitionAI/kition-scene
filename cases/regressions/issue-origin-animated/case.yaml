@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-origin-animated
+feature: scene.object.transform
+intent: >-
+  Origin to Geometry is refused, naming the object and the part, while keys, strips or a driver play what
+  the new origin moves (a location, or a turn or a growth, which go on about it), and changes nothing. What
+  the move does not meet is still played, and the object stands where it did at every frame. Before, the
+  mesh moved back for a new location that the next frame's keys wrote over, and the object jumped.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/origin_to_geometry.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: origin_to_geometry, filter: an_animation_the_new_origin_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

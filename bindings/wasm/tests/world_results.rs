@@ -411,3 +411,44 @@ fn dyntopo_levels_never_retopologise() {
     assert_eq!(after.faces, base.faces, "base faces");
     assert_eq!(multires::levels(after), 1, "levels");
 }
+
+fn camera_pose_at(doc: &SceneDocument, frame: f32) -> (Vec3, Vec3) {
+    let mut scene = doc.scene().clone();
+    scene.go_to_frame(frame);
+    let camera = scene.object_named("Camera").unwrap();
+    (camera.location, camera.rotation)
+}
+
+#[test]
+fn shake_impact_does_not_move_an_unkeyed_camera_early() {
+    let mut doc = new_doc();
+    let rest = camera_pose_at(&doc, 1.0);
+    let result = run(&mut doc, "camera.shake", json!({ "frame": 20, "amplitude": 0.5, "seed": 7 }));
+    let hit = camera_pose_at(&doc, 20.0);
+    assert!((hit.0 - rest.0).length() > 1e-3);
+    for frame in [1.0, 19.0, 19.75, 19.9999] {
+        assert_eq!(camera_pose_at(&doc, frame), rest, "shake moved the camera before impact at {frame}");
+    }
+    assert_eq!(camera_pose_at(&doc, result["end"].as_f64().unwrap() as f32), rest);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(camera_pose_at(&doc, 20.0), rest);
+    run(&mut doc, "edit.redo", json!({}));
+    let opened = SceneDocument::open("Shake.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(camera_pose_at(&opened, 19.75), rest);
+    assert_eq!(camera_pose_at(&opened, 20.0), hit);
+}
+
+#[test]
+fn shake_impact_keys_the_requested_subframe_between_existing_keys() {
+    let mut doc = new_doc();
+    for frame in [1, 30] {
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Camera", "properties": ["location", "rotation"], "frame": frame }));
+    }
+    let rest = camera_pose_at(&doc, 10.0);
+    // The shake decays before the next whole frame. Missing the first sample loses it entirely.
+    run(&mut doc, "camera.shake", json!({ "frame": 10.5, "amplitude": 0.5, "decay": 1000, "seed": 7 }));
+    let hit = camera_pose_at(&doc, 10.5);
+    assert!((hit.0 - rest.0).length() > 1e-3, "missed the fractional impact");
+    near(camera_pose_at(&doc, 10.25).0, rest.0.to_array(), "before");
+    near(camera_pose_at(&doc, 11.0).0, rest.0.to_array(), "after");
+}

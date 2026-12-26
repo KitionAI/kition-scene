@@ -515,6 +515,16 @@ impl ConstraintKind {
         matches!(self, Self::Ik { .. } | Self::SplineIk { .. })
     }
 
+    /// Keep the constraint attached to the copies of its targets in the same selection.
+    pub fn retarget_copies(&mut self, copies: &BTreeMap<Id, Id>) {
+        self.retain_targets(|target| {
+            if let Some(&copy) = copies.get(&target.object) {
+                target.object = copy;
+            }
+            true
+        });
+    }
+
     /// The constraint's target, if it has one.
     pub fn target(&self) -> Option<&Target> {
         match self {
@@ -547,8 +557,13 @@ impl ConstraintKind {
     /// Drops the target and pole that name an object in `gone`: a constraint whose target
     /// was deleted stays, with no target.
     pub fn forget(&mut self, gone: &[Id]) {
-        let lost = |slot: &mut Option<Target>| {
-            if slot.as_ref().is_some_and(|target| gone.contains(&target.object)) {
+        self.retain_targets(|target| !gone.contains(&target.object));
+    }
+
+    /// Updates each target, including IK poles and weighted bones, dropping any that return false.
+    fn retain_targets(&mut self, keep: impl Fn(&mut Target) -> bool) {
+        let update = |slot: &mut Option<Target>| {
+            if slot.as_mut().is_some_and(|target| !keep(target)) {
                 *slot = None;
             }
         };
@@ -562,12 +577,12 @@ impl ConstraintKind {
             | Self::Floor { target, .. }
             | Self::Transform { target, .. }
             | Self::Action { target, .. }
-            | Self::SplineIk { target, .. } => lost(target),
+            | Self::SplineIk { target, .. } => update(target),
             Self::Ik { target, pole, .. } => {
-                lost(target);
-                lost(pole);
+                update(target);
+                update(pole);
             }
-            Self::Armature { targets, .. } => targets.retain(|entry| !gone.contains(&entry.target.object)),
+            Self::Armature { targets, .. } => targets.retain_mut(|entry| keep(&mut entry.target)),
             Self::LimitRotation { .. } => {}
         }
     }

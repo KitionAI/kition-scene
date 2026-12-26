@@ -2306,6 +2306,14 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                                 *rig = target;
                             }
                         }
+                        for constraint in &mut copy.constraints {
+                            constraint.kind.retarget_copies(&copies);
+                        }
+                        if let ObjectData::Armature(rig) = &mut copy.data {
+                            for constraint in rig.bones.iter_mut().flat_map(|bone| &mut bone.constraints) {
+                                constraint.kind.retarget_copies(&copies);
+                            }
+                        }
                         // A copied parent carries the child by the offset already.
                         let offset = if let Some(&parent) = copy.parent.and_then(|id| copies.get(&id)) {
                             copy.parent = Some(parent);

@@ -132,6 +132,44 @@ fn the_move_tool_drags_a_curve_point_in_one_step() {
 }
 
 #[test]
+fn convert_curve_sources_keeps_the_bevel_profile() {
+    for names in [["Profile", "Path"], ["Path", "Profile"]] {
+        let mut doc = SceneDocument::create("Profile.kscene", 640, 480).unwrap();
+        run(&mut doc, "object.addCurveBezier", json!({ "name": "Path" }));
+        run(&mut doc, "object.addCurveCircle", json!({ "name": "Profile", "radius": 0.1 }));
+        run(&mut doc, "curve.set", json!({ "object": "Path", "bevelObject": "Profile" }));
+        let before = doc.scene().object_named("Path").unwrap().evaluated_mesh(doc.scene()).unwrap();
+        assert!(!before.faces.is_empty());
+
+        run(&mut doc, "object.convertToMesh", json!({ "objects": names }));
+        let mesh = doc.scene().object_named("Path").unwrap().mesh().unwrap();
+        assert_eq!(mesh.faces.len(), before.faces.len(), "the converted tube lost its bevel");
+        assert!(mesh.positions == before.positions);
+        assert!(doc.scene().object_named("Profile").unwrap().mesh().is_some());
+        run(&mut doc, "edit.undo", json!({}));
+        assert_eq!(object(&doc, "Profile")["kind"], "curve");
+        assert_eq!(object(&doc, "Path")["kind"], "curve");
+    }
+}
+
+#[test]
+fn convert_curve_sources_keeps_text_on_its_path() {
+    for names in [["Path", "Text"], ["Text", "Path"]] {
+        let mut doc = SceneDocument::create("Letters.kscene", 640, 480).unwrap();
+        run(&mut doc, "object.addCurveCircle", json!({ "name": "Path", "radius": 3 }));
+        run(&mut doc, "object.addText", json!({}));
+        run(&mut doc, "text.set", json!({ "object": "Text", "followCurve": "Path" }));
+        let before = doc.scene().object_named("Text").unwrap().evaluated_mesh(doc.scene()).unwrap();
+        assert!(!before.positions.is_empty());
+
+        run(&mut doc, "object.convertToMesh", json!({ "objects": names }));
+        let mesh = doc.scene().object_named("Text").unwrap().mesh().unwrap();
+        assert!(mesh.positions == before.positions, "the converted letters lost their path");
+        assert!(doc.scene().object_named("Path").unwrap().mesh().is_some());
+    }
+}
+
+#[test]
 fn texts_are_typed_into_and_converted() {
     let mut doc = SceneDocument::create("Text.kscene", 1280, 720).unwrap();
     run(&mut doc, "object.addText", json!({}));

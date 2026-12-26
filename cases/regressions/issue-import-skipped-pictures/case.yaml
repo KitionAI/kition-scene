@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-import-skipped-pictures
+feature: scene.file.import-export
+intent: >-
+  An import names each picture it leaves out and why (damaged, over 64 MiB, in another format, not in the
+  file), in the `warning` of `file.import`'s answer, and the editor shows it; the rest of the file comes in,
+  and a file with all its pictures says nothing. Before, the model came in without them and nothing was said.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: >-
+    crates/formats/exchange/tests/textures.rs, crates/formats/fbx/tests/left_out.rs,
+    crates/formats/blend/tests/synthetic.rs, bindings/wasm/tests/formats.rs, web/tests/import-file.mjs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-exchange, test: textures, filter: a_picture_left_out_is_named_with_why }
+  - cargo-test: { package: kition-scene-fbx, test: left_out, filter: a_picture_the_file_does_not_hold_is_said }
+  - cargo-test: { package: kition-scene-blend, test: synthetic, filter: a_packed_picture_that_cannot_be_read_is_named }
+  - cargo-test: { package: kition-scene-kit, test: formats, filter: an_import_answers_what_it_left_out }
+  - exec: { cmd: [node, web/tests/import-file.mjs] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

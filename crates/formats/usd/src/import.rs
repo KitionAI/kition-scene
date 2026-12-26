@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use kition_scene_exchange::left_out;
 use kition_scene_exchange::{Imported, ImportedChannel, ImportedObject};
 use kition_scene_model::glam::{DMat4, DQuat, DVec3, Mat4, Vec2, Vec3};
 use kition_scene_model::{Camera, Interpolation, Light, LightKind, Material, Mesh, ObjectData, Property, SceneError};
@@ -733,8 +734,15 @@ fn texture(stage: &Stage<'_>, shader: &Prim, input: &str, imported: &mut Importe
     // "package.usdz[textures/a.png]").
     let file = file.rsplit_once('[').map_or(file, |(_, inner)| inner.trim_end_matches(']'));
     let file = file.trim_start_matches("./").replace('\\', "/");
-    let (name, bytes) = stage.assets.iter().find(|(name, _)| name.trim_start_matches("./") == file)?;
-    let image = kition_scene_model::Image::new(name.rsplit('/').next().unwrap_or(name), bytes.to_vec()).ok()?;
+    let name = file.rsplit('/').next().unwrap_or(&file);
+    let Some((_, bytes)) = stage.assets.iter().find(|(name, _)| name.trim_start_matches("./") == file) else {
+        imported.left_out.picture(name, left_out::NOT_IN_FILE);
+        return None;
+    };
+    let Ok(image) = kition_scene_model::Image::new(name, bytes.to_vec()) else {
+        imported.left_out.picture(name, left_out::refused(bytes.len()));
+        return None;
+    };
     let hash = image.hash.clone();
     if !imported.images.iter().any(|known| known.hash == hash) {
         imported.images.push(image);

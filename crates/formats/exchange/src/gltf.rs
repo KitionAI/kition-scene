@@ -14,6 +14,7 @@ use kition_scene_model::scene::matrix_euler;
 use kition_scene_model::{Camera, Id, Image, Light, LightKind, Material, Mesh, ObjectData, Scene, SceneError};
 use serde_json::{Map, Value, json};
 
+use crate::left_out::{self, LeftOut};
 use crate::{Imported, ImportedObject, MAX_ITEMS, base64, chosen, from_y_up, invalid, to_y_up, weld_exact, y_up};
 
 #[path = "gltf_anim.rs"]
@@ -669,6 +670,12 @@ struct View<'a> {
     components: usize,
 }
 
+/// Why a picture did not come in when its bytes are in a format this reader does not know.
+const OTHER_FORMAT: &str = "it is not a PNG, JPEG or WebP picture";
+
+/// A picture as it comes in, or its name and why it does not.
+type Picture = Result<Image, (String, &'static str)>;
+
 struct Document<'a> {
     json: &'a Value,
     buffers: Vec<Vec<u8>>,
@@ -817,26 +824,41 @@ impl Document<'_> {
 
     /// The image texture `index` shows: its WebP picture when it names one that can be read, else its
     /// PNG or JPEG.
-    fn texture_image(&self, index: usize) -> Result<Option<Image>, SceneError> {
+    fn texture_image(&self, index: usize) -> Result<Picture, SceneError> {
         let texture = self.item("textures", index)?;
         let source = usize_of(texture, "source");
-        let webp = texture.get("extensions").and_then(|extensions| extensions.get(WEBP)).and_then(|webp| usize_of(webp, "source"));
-        if let Some(webp) = webp {
+        let extensions = texture.get("extensions").and_then(Value::as_object);
+        if let Some(webp) = extensions.and_then(|extensions| extensions.get(WEBP)).and_then(|webp| usize_of(webp, "source")) {
             match self.image(webp) {
-                Ok(None) => {}
-                Err(_) if source.is_some() => {}
+                Ok(Err(_)) | Err(_) if source.is_some() => {}
                 read => return read,
             }
         }
-        source.map_or(Ok(None), |source| self.image(source))
+        if let Some(source) = source {
+            return self.image(source);
+        }
+        // A picture that only an extension names is in a format of that extension's own.
+        let other = extensions.and_then(|extensions| extensions.values().find_map(|extension| usize_of(extension, "source")));
+        Ok(Err(match other {
+            Some(other) => (self.picture_name(other), OTHER_FORMAT),
+            None => (format!("Texture {index}"), left_out::NOT_IN_FILE),
+        }))
+    }
+
+    /// What to call image `source`: its name, else the file it is in.
+    fn picture_name(&self, source: usize) -> String {
+        let of = |key: &str| self.list("images").get(source).and_then(|image| image.get(key)).and_then(Value::as_str).filter(|name| !name.is_empty());
+        let file = || of("uri").and_then(relative_path).and_then(|path| path.rsplit('/').next().map(str::to_string));
+        of("name").map(str::to_string).or_else(file).unwrap_or_else(|| format!("Image {source}"))
     }
 
     /// Image `source`, from its buffer view, data URI or separate file; a separate file that cannot be
     /// read is refused by its name. A WebP picture comes in as a PNG of the same pixels; damaged
-    /// pictures and other formats are skipped.
-    fn image(&self, source: usize) -> Result<Option<Image>, SceneError> {
+    /// pictures and other formats are left out, with why.
+    fn image(&self, source: usize) -> Result<Picture, SceneError> {
         let image = self.item("images", source)?;
         let name = image.get("name").and_then(Value::as_str).map_or_else(|| format!("Image {source}"), str::to_string);
+        let skip = |why: &'static str| Ok(Err((self.picture_name(source), why)));
         let bytes = if let Some(view) = usize_of(image, "bufferView") {
             self.view_bytes(view)?.to_vec()
         } else if let Some(uri) = image.get("uri").and_then(Value::as_str) {
@@ -847,17 +869,24 @@ impl Document<'_> {
                 })?,
             }
         } else {
-            return Ok(None);
+            return skip(left_out::NOT_IN_FILE);
         };
-        let bytes = kition_scene_model::pixels::webp_to_png(&bytes).unwrap_or(bytes);
-        if !matches!(
-            kition_scene_model::ImageFormat::sniff(&bytes),
-            Some(kition_scene_model::ImageFormat::Png | kition_scene_model::ImageFormat::Jpeg)
-        ) || bytes.len() > kition_scene_model::scene::MAX_IMAGE_BYTES
-        {
-            return Ok(None);
+        let bytes = if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP".as_slice()) {
+            match kition_scene_model::pixels::webp_to_png(&bytes) {
+                Some(png) => png,
+                None => return skip("it is a WebP picture that is damaged, animated or more than 8192 pixels on a side"),
+            }
+        } else {
+            bytes
+        };
+        let size = bytes.len();
+        match Image::new(name, bytes) {
+            Ok(image) if image.format == kition_scene_model::ImageFormat::Hdr => skip(OTHER_FORMAT),
+            Ok(image) if kition_scene_model::pixels::is_damaged(&image) => skip(left_out::DAMAGED),
+            Ok(image) => Ok(Ok(image)),
+            Err(_) if size > kition_scene_model::scene::MAX_IMAGE_BYTES => skip(left_out::refused(size)),
+            Err(_) => skip(OTHER_FORMAT),
         }
-        Ok(Image::new(name, bytes).ok())
     }
 
     fn indices(&self, index: usize) -> Result<Vec<u32>, SceneError> {
@@ -937,10 +966,14 @@ fn node_matrix(node: &Value) -> Result<Mat4, SceneError> {
     ))
 }
 
+fn material_name(material: &Value, index: usize) -> String {
+    material.get("name").and_then(Value::as_str).map_or_else(|| format!("Material {index}"), str::to_string)
+}
+
 fn import_material(material: &Value, index: usize) -> Material {
     let pbr = material.get("pbrMetallicRoughness");
     let color = floats(pbr.and_then(|pbr| pbr.get("baseColorFactor")), 4).unwrap_or_else(|| vec![1.0; 4]);
-    let mut out = Material::new(0, material.get("name").and_then(Value::as_str).map_or_else(|| format!("Material {index}"), str::to_string));
+    let mut out = Material::new(0, material_name(material, index));
     out.base_color = [
         color.first().copied().unwrap_or(1.0),
         color.get(1).copied().unwrap_or(1.0),
@@ -1345,6 +1378,7 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
     let mut images: Vec<Image> = Vec::new();
     // Materials share textures: each is read once.
     let mut pictures: HashMap<usize, Option<Image>> = HashMap::new();
+    let mut left_out = LeftOut::default();
     let mut materials: Vec<Material> = Vec::new();
     for (index, value) in document.list("materials").iter().enumerate() {
         let mut material = import_material(value, index);
@@ -1365,7 +1399,13 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
             }
             let picture = match pictures.entry(texture) {
                 Entry::Occupied(read) => read.into_mut(),
-                Entry::Vacant(slot) => slot.insert(document.texture_image(texture)?),
+                Entry::Vacant(slot) => slot.insert(match document.texture_image(texture)? {
+                    Ok(image) => Some(image),
+                    Err((name, why)) => {
+                        left_out.picture(name, why);
+                        None
+                    }
+                }),
             };
             if let Some(image) = picture.clone() {
                 material.set_texture(slot, Some(image.hash.clone()));
@@ -1377,7 +1417,7 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
         materials.push(material);
     }
     let lights = json.pointer("/extensions/KHR_lights_punctual/lights").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-    let mut out = Imported { materials, images, ..Imported::default() };
+    let mut out = Imported { materials, images, left_out, ..Imported::default() };
     // Skins: their joints are bones, not objects; the node their root joints hang from is the
     // armature (its object is made where the node is, its bones after the walk).
     let skins = skin::read_skins(&document)?;

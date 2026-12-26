@@ -98,6 +98,15 @@ function workspace(files) {
   step('another format is lent alone', same(seen.files, ['car.fbx']) && same(read, ['car.fbx']))
 }
 
+// What of the file the engine left out is told to the person, once the file is in.
+for (const answer of ['{"objects":[4],"warning":"Pictures left out: Bark."}', { objects: [4], warning: 'Pictures left out: Bark.' }, '{"objects":[4]}']) {
+  const { steps, lent } = workspace({ 'house.fbx': buffer('data') })
+  const told = []
+  const answered = await importModel('house.fbx', { ...steps, run: async () => answer, leftOut: (what) => told.push(what) })
+  const said = JSON.stringify(answer).includes('warning') ? ['Pictures left out: Bark.'] : []
+  step('the person hears what was left out, or nothing', same(told, said) && answered === answer && lent.size === 0, told.join(' '))
+}
+
 /** A glTF file that names `count` buffers beside it, and the workspace that holds them. */
 const many = (count, bytes = buffer('data')) => {
   const names = Array.from({ length: count }, (_, i) => `part${i}.bin`)

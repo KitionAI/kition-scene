@@ -24,6 +24,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   keys of one name went to the first object that had one, and of two characters one moved for both.
 - A mesh with a skeleton that has an animation of its own plays it from where it stands, in an FBX file Scene writes and
   in one it reads. It jumped away from its skeleton.
+- An import says which pictures it left out and why, in the editor and in the answer an agent gets: a damaged one, one
+  over 64 MB or in a format Scene does not read, and one the file only names. The model came in without them and
+  nothing said so.
 
 ## 0.2.2026122601
 

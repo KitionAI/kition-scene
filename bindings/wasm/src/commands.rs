@@ -3374,9 +3374,15 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 (None, Some(text)) => unbase64(text)?,
                 (None, None) => return Err(bad("give `path` or `base64`")),
             };
-            let ids = crate::commands_model::import_blend(doc, &bytes, params::string(params, "action")?)?;
+            let (ids, left_out) = crate::commands_model::import_blend(doc, &bytes, params::string(params, "action")?)?;
             select_only(doc, ids.clone());
-            Ok(json!({ "objects": ids }))
+            let mut answer = json!({ "objects": ids });
+            if let Some(left_out) = left_out
+                && let Some(map) = answer.as_object_mut()
+            {
+                map.insert("warning".into(), json!(left_out));
+            }
+            Ok(answer)
         }
         "file.import" => {
             if params.get("action").is_some() {
@@ -3407,9 +3413,15 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 kition_kit::host::read(&if folder.is_empty() { relative.to_owned() } else { format!("{folder}/{relative}") }).ok()
             };
             let imported = format.import_with(&bytes, &resolve)?;
+            let left_out = imported.left_out.said();
             let placed = kition_scene_exchange::place_imported(&mut doc.scene, imported).map_err(|error| error.to_string())?;
             select_only(doc, placed.roots.clone());
             let mut answer = json!({ "objects": placed.roots });
+            if let Some(left_out) = left_out
+                && let Some(map) = answer.as_object_mut()
+            {
+                map.insert("warning".into(), json!(left_out));
+            }
             if !placed.actions.is_empty()
                 && let Some(map) = answer.as_object_mut()
             {

@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use kition_scene_exchange::left_out::{self, LeftOut};
 use kition_scene_exchange::{Imported, ImportedChannel, ImportedObject};
 use kition_scene_model::armature::{Armature, Bone, roll_towards};
 use kition_scene_model::glam::{DMat3, DMat4, DVec3, Mat4, Vec2, Vec3};
@@ -402,7 +403,7 @@ pub fn import(nodes: &[Node]) -> Result<Imported, SceneError> {
     for (id, node) in &document.objects {
         if node.name == "Material" {
             material_index.insert(*id, imported.materials.len());
-            let material = read_material(&document, *id, node, &mut imported.images);
+            let material = read_material(&document, *id, node, &mut imported.images, &mut imported.left_out);
             imported.materials.push(material);
         }
     }
@@ -488,7 +489,7 @@ pub fn import(nodes: &[Node]) -> Result<Imported, SceneError> {
     Ok(imported)
 }
 
-fn read_material(document: &Document<'_>, id: i64, node: &Node, images: &mut Vec<Image>) -> Material {
+fn read_material(document: &Document<'_>, id: i64, node: &Node, images: &mut Vec<Image>, left_out: &mut LeftOut) -> Material {
     let props = properties(node);
     let mut material = Material::new(0, object_name(node));
     let diffuse = vec3_of(&props, "DiffuseColor", vec3_of(&props, "Diffuse", DVec3::splat(0.8)));
@@ -512,7 +513,16 @@ fn read_material(document: &Document<'_>, id: i64, node: &Node, images: &mut Vec
         if texture.name != "Texture" {
             continue;
         }
-        let Some(image) = texture_image(document, texture) else { continue };
+        let shown = matches!(property, Some("DiffuseColor" | "Maya|baseColor" | "Maya|TEX_color_map" | "NormalMap" | "Bump"));
+        let image = match texture_image(document, texture) {
+            Ok(image) => image,
+            Err((name, why)) => {
+                if shown {
+                    left_out.picture(name, why);
+                }
+                continue;
+            }
+        };
         let hash = image.hash.clone();
         if !images.iter().any(|other| other.hash == hash) {
             images.push(image);
@@ -526,22 +536,24 @@ fn read_material(document: &Document<'_>, id: i64, node: &Node, images: &mut Vec
     material
 }
 
-/// A texture's embedded image (its Video's `Content`); textures that only name a file on disk
-/// are skipped.
-fn texture_image(document: &Document<'_>, texture: &Node) -> Option<Image> {
-    let id = texture.prop(0).and_then(Prop::as_i64)?;
-    let (video, _) = document.children(id).find(|(child, _)| child.name == "Video")?;
-    let bytes = match video.child("Content")?.prop(0)? {
-        Prop::Raw(bytes) => bytes.clone(),
-        _ => return None,
-    };
-    let name = video
+/// A texture's embedded image (its Video's `Content`), or its name and why it does not come in: a
+/// texture may only name a file on disk.
+fn texture_image(document: &Document<'_>, texture: &Node) -> Result<Image, (String, &'static str)> {
+    let video = texture.prop(0).and_then(Prop::as_i64).and_then(|id| document.children(id).find(|(child, _)| child.name == "Video"));
+    let video = video.map(|(video, _)| video);
+    let node = video.unwrap_or(texture);
+    let name = node
         .child("RelativeFilename")
         .and_then(|node| node.prop(0))
         .and_then(Prop::as_str)
         .map(|path| path.rsplit(['/', '\\']).next().unwrap_or(path).to_string())
-        .unwrap_or_else(|| object_name(video));
-    Image::new(name, bytes).ok()
+        .unwrap_or_else(|| object_name(node));
+    let bytes = match video.and_then(|video| video.child("Content")).and_then(|content| content.prop(0)) {
+        Some(Prop::Raw(bytes)) if !bytes.is_empty() => bytes.clone(),
+        _ => return Err((name, left_out::NOT_IN_FILE)),
+    };
+    let size = bytes.len();
+    Image::new(name.clone(), bytes).map_err(|_| (name, left_out::refused(size)))
 }
 
 /// A layer element's per-corner values: `mapping` and `reference` decide where each comes from.

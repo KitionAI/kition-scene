@@ -158,7 +158,8 @@ KDM state.
 
 The `.kscene` file round-trips everything above. The interchange formats are read into a scene
 (placed into the scene open) and written from it; what is not under a format's row is lost on the
-way:
+way. An import that leaves out a picture says which and why: the editor shows it, and the answer of
+`file.import` has it as `warning`.
 
 | Format | Read | Written |
 | --- | --- | --- |

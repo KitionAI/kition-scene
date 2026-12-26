@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-files-by-workspace-path
+feature: scene.agent.act
+intent: >-
+  The commands that read a file (`file.import`, `material.setTexture`, `modifier.setImage`, `world.setImage`,
+  `compositor.setImage`) say that `path` is the file's path in the workspace. Four of them said it starts at the
+  scene's folder, so for a scene in a folder of its own an agent wrote a path with no file at it.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/wasm/src/files.rs (a_file_parameter_says_its_path_is_the_workspaces)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, lib: true, filter: a_file_parameter_says_its_path_is_the_workspaces }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 300

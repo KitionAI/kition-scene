@@ -126,6 +126,45 @@ fn nodes_that_show_one_mesh_share_it() {
 }
 
 #[test]
+fn skinned_corners_weld_by_joint_influence_instead_of_slot_order() {
+    // The two triangles of a square share B and C. C has different padding,
+    // and B lists the same two joints in the opposite order.
+    let [a, b, c, d, ..] = BAND;
+    for swapped in [true, false] {
+        let (mut json, mut bin) = parts(&[a, b, c, c, b, d], &[(None, &[])], 1);
+        json["nodes"] = json!([{"mesh":0,"skin":0},{"name":"Root","children":[2]},{"name":"Tip","translation":[0,1,0]}]);
+        json["skins"] = json!([{"joints":[1,2]}]);
+        json["meshes"][0]["primitives"][0]["attributes"] = json!({"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2});
+        let mut joints = [[0u8, 1, 0, 0]; 6];
+        joints[3] = [0, 1, 1, 0];
+        joints[4] = [1, 0, 0, 0];
+        let mut weights = [[153u8, 102, 0, 0]; 6];
+        if swapped {
+            weights[4] = [102, 153, 0, 0];
+        }
+        for (view, values) in [(1, joints), (2, weights)] {
+            let buffer = json!({"buffer":0,"byteOffset":bin.len(),"byteLength":24});
+            json["bufferViews"].as_array_mut().unwrap().push(buffer);
+            let accessor = json!({"bufferView":view,"componentType":5121,"count":6,"type":"VEC4","normalized":view == 2});
+            json["accessors"].as_array_mut().unwrap().push(accessor);
+            bin.extend(values.into_iter().flatten());
+        }
+        json["buffers"][0]["byteLength"] = json!(bin.len());
+
+        let imported = import(&glb(json, bin), Format::Glb).unwrap();
+        let mesh = mesh(&imported, 0);
+        mesh.validate().unwrap();
+        assert_eq!(mesh.vertex_count(), if swapped { 4 } else { 5 }, "skin slot order split a shared edge");
+        let (first, second) = (&mesh.faces[0], &mesh.faces[1]);
+        assert_eq!(first[2], second[0], "zero-weight slots do not move C");
+        assert_eq!(first[1] == second[1], swapped, "only split B when its weights changed");
+        let root = mesh.groups.iter().find(|group| group.name == "Root").unwrap();
+        let expected = if swapped { 0.6 } else { 0.4 };
+        assert!((root.weights[second[1] as usize] - expected).abs() < 1e-6);
+    }
+}
+
+#[test]
 fn removing_an_unused_vertex_keeps_the_morph_on_the_right_tip() {
     // Vertices 0 and 4 meet at rest. Only 4 moves, and unused vertex 1 precedes it.
     let points = [Vec3::ZERO, Vec3::Z, Vec3::X, Vec3::Y, Vec3::ZERO, -Vec3::X, -Vec3::Y].map(|p| p.to_array());

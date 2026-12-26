@@ -504,6 +504,15 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
         "driver.add" | "driver.set" => {
             let channels = driven(doc, params)?;
             for (target, property, index, path) in &channels {
+                // The object's keys return when the strip is no longer being tweaked.
+                if command == "driver.add"
+                    && !property.on_material()
+                    && *property != Property::ShapeKey
+                    && let Some(tweak) = doc.scene.object(*target).ok().and_then(|object| object.nla.tweak.as_ref())
+                    && tweak.stash.iter().any(|channel| channel.property == *property && channel.index == *index && channel.path == *path)
+                {
+                    return Err(bad(format!("Leave tweak mode and clear the {} keyframes before adding a driver", property.name())));
+                }
                 let existing = doc.scene.animation.channels.iter().position(|channel| {
                     channel.target == *target && channel.property == *property && channel.index == *index && channel.path == *path
                 });

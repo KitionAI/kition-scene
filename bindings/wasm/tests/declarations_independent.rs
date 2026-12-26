@@ -1626,32 +1626,38 @@ const ROWS: &[Row] = &[
     // frame.range: start/end/fps of the timeline (the others kept, checked together).
     // was: {}
     r("frame.range", r##"{"start": 1, "end": 120}"##, "", &[("scene", "timeline", "-")]),
+    // A new object or bone driver also checks the keys put aside in tweak mode.
     // driver.add: object=id-or-name else the ACTIVE object; the channel (existing keyed one refuses, existing
     // driver is changed); the property's existence is only checked. Variable sources are referenced (the
     // driven value is the commit's driver re-evaluation: not held).
     // was: {$Cube */*}
-    r("driver.add", r##"{"object": "$Cube", "property": "location", "index": 0, "expression": "frame"}"##, "", &[("$Cube", "animation", "-")]),
+    r("driver.add", r##"{"object": "$Cube", "property": "location", "index": 0, "expression": "frame"}"##, "", &[("$Cube", "animation,tweak", "-")]),
     // was: {$Cube */*}
-    r("driver.add", r##"{"object": "Cube", "property": "location", "index": 0, "expression": "frame"}"##, "", &[("$Cube", "animation,name", "-")]),
+    r(
+        "driver.add",
+        r##"{"object": "Cube", "property": "location", "index": 0, "expression": "frame"}"##,
+        "",
+        &[("$Cube", "animation,name,tweak", "-")],
+    ),
     // was: {}
-    r("driver.add", r##"{"property": "location", "index": 0, "expression": "frame"}"##, "selection", &[("$Cube", "animation", "-")]),
+    r("driver.add", r##"{"property": "location", "index": 0, "expression": "frame"}"##, "selection", &[("$Cube", "animation,tweak", "-")]),
     // was: {$Cube */*}
     r("driver.add", r##"{"object": "$Cube", "property": "baseColor", "index": 0}"##, "", &[("$Cube", "material", "-"), ("$Mat", "animation", "-")]),
     // was: {$Arm */*}
-    r("driver.add", r##"{"object": "$Arm", "property": "boneRotation", "bone": "Bone", "index": 2}"##, "", &[("$Arm", "animation,data", "-")]),
+    r("driver.add", r##"{"object": "$Arm", "property": "boneRotation", "bone": "Bone", "index": 2}"##, "", &[("$Arm", "animation,data,tweak", "-")]),
     // was: {$Ball */*, $Cube */*}
     r(
         "driver.add",
         r##"{"object": "$Cube", "property": "location", "index": 2, "variables": [{"name": "var", "kind": "transform", "target": {"object": "$Ball"}, "channel": "location", "axis": 0, "space": "world"}]}"##,
         "",
-        &[("$Cube", "animation", "-"), ("$Ball", "-", "-")],
+        &[("$Cube", "animation,tweak", "-"), ("$Ball", "-", "-")],
     ),
     // was: {$Ball */*, $Cube */*}
     r(
         "driver.add",
         r##"{"object": "$Cube", "property": "location", "index": 2, "variables": [{"name": "var", "kind": "singleProperty", "target": "Ball", "property": "location"}]}"##,
         "",
-        &[("$Cube", "animation", "-"), ("$Ball", "name", "-")],
+        &[("$Cube", "animation,tweak", "-"), ("$Ball", "name", "-")],
     ),
     // driver.set: shares the handler with driver.add; needs an existing driver.
     // was: {$Cube */*}

@@ -799,7 +799,7 @@ impl Scene {
         serde_json::to_string(&self.physics).unwrap_or_default().hash(&mut hasher);
         // The world sets the frame range, but the timeline sets the duration of each step.
         self.animation.timeline.fps.to_bits().hash(&mut hasher);
-        let mut sources = BTreeSet::new();
+        let mut pending = Vec::new();
         for object in self.simulated_objects() {
             object.id.hash(&mut hasher);
             serde_json::to_string(&object.physics).unwrap_or_default().hash(&mut hasher);
@@ -818,20 +818,37 @@ impl Scene {
             if object.has_geometry() {
                 object.rest_key(self).hash(&mut hasher);
             }
-            // A parent can have the same pose now and different motion later.
-            let mut current = Some(object);
-            while let Some(source) = current {
-                if !sources.insert(source.id) {
-                    break;
-                }
-                current = source.parent.and_then(|id| self.object(id).ok());
+            pending.push(object.id);
+        }
+        if pending.is_empty() {
+            return hasher.finish();
+        }
+        // A parent or driver input can have the same pose now and different motion later.
+        // Follow both kinds of links, visiting each source once even when drivers form a cycle.
+        let mut inputs = BTreeMap::<Id, Vec<Id>>::new();
+        for object in &self.objects {
+            if let Some(parent) = object.parent {
+                inputs.entry(object.id).or_default().push(parent);
+            }
+        }
+        for channel in &self.animation.channels {
+            if let Some(driver) = &channel.driver {
+                inputs.entry(channel.target).or_default().extend(driver.variables.iter().flat_map(|variable| variable.source.objects()));
+            }
+        }
+        let mut sources = BTreeSet::new();
+        while let Some(id) = pending.pop() {
+            if sources.insert(id)
+                && let Some(linked) = inputs.remove(&id)
+            {
+                pending.extend(linked);
             }
         }
         for channel in self.animation.channels.iter().filter(|channel| sources.contains(&channel.target)) {
             serde_json::to_string(channel).unwrap_or_default().hash(&mut hasher);
         }
         // Shared actions can change without any edit to a strip. Include only those
-        // referenced by the simulated objects or their ancestors, also inside metas.
+        // referenced by a source of the simulation, also inside metas.
         let mut actions = BTreeSet::new();
         for source in self.objects.iter().filter(|object| sources.contains(&object.id) && !object.nla.is_empty()) {
             source.id.hash(&mut hasher);

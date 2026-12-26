@@ -503,6 +503,29 @@ fn drop_unfitting(scene: &mut Scene) {
     }
 }
 
+/// Overrides are keyed by name. A new input of the same name must start with its own default.
+fn drop_input_overrides(scene: &mut Scene, id: Id, name: &str) {
+    // On a Group node, "group" names the group itself.
+    if name != "group" {
+        for group in &mut scene.node_groups {
+            for node in &mut group.nodes {
+                if node_tree::used_group(node) == Some(id) {
+                    node.values.remove(name);
+                }
+            }
+        }
+    }
+    for object in &mut scene.objects {
+        for modifier in &mut object.modifiers {
+            if let ModifierKind::GeometryNodes { group, inputs } = &mut modifier.kind
+                && *group == Some(id)
+            {
+                inputs.remove(name);
+            }
+        }
+    }
+}
+
 /// A zone's output node, from either of its nodes.
 fn zone_output(group: &NodeGroup, id: Id) -> Result<Id, String> {
     let node = group.node(id).ok_or_else(|| format!("not-found: node {id}"))?;
@@ -676,7 +699,8 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
             for group in &mut scene.node_groups {
                 for node in &mut group.nodes {
                     if node_tree::used_group(node) == Some(id) {
-                        node.values.remove("group");
+                        // A Group node stores only its group reference and that group's input overrides.
+                        node.values.clear();
                     }
                 }
             }
@@ -694,10 +718,11 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
             }
             for object in &mut scene.objects {
                 for modifier in &mut object.modifiers {
-                    if let ModifierKind::GeometryNodes { group, .. } = &mut modifier.kind
+                    if let ModifierKind::GeometryNodes { group, inputs } = &mut modifier.kind
                         && *group == Some(id)
                     {
                         *group = None;
+                        inputs.clear();
                     }
                 }
             }
@@ -928,6 +953,9 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
                 return Err(format!("not-found: {} {name}", if outputs { "output" } else { "input" }));
             }
             let id = group.id;
+            if !outputs {
+                drop_input_overrides(scene, id, &name);
+            }
             // Links to the socket inside the group, and to Group nodes' sockets elsewhere, go.
             drop_unfitting(scene);
             Ok(json!({ "group": id, "name": name }))

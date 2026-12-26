@@ -76,7 +76,7 @@ Every sample is built with Scene's own commands. [See all of them](https://githu
 
 | Opens | Creates | Exports |
 | --- | --- | --- |
-| `.kscene` | `.kscene` | `.glb`, `.gltf`, `.obj`, `.stl`, `.fbx`, `.usda`, `.usdc`, `.usdz`, `.png` |
+| `.kscene` | `.kscene` | `.glb`, `.gltf`, `.obj`, `.stl`, `.fbx`, `.usda`, `.usdc`, `.usdz`, `.png`, `.mp4` |
 
 Scene also places models into a scene from `.glb`, `.gltf`, `.obj`, `.stl`, `.fbx`, `.usd`,
 `.usda`, `.usdc`, `.usdz` and `.blend` files. A `.png` export is a render of the scene. Import and

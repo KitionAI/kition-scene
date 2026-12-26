@@ -153,3 +153,61 @@ fn cloth_self_collision_and_density_groups_are_settings() {
     let reopened = SceneDocument::open("t.kscene", &doc.save_file(None).unwrap()).unwrap();
     assert_eq!(reopened.inspect().unwrap()["particles"][0]["densityGroup"], "Dense");
 }
+
+#[test]
+fn duplicate_simulation_joint_keeps_both_copied_bodies() {
+    let mut doc = pendulum();
+    run(&mut doc, "edit.duplicate", json!({ "objects": ["Hinge", "Anchor", "Bob"] }));
+    run(&mut doc, "edit.undo", json!({}));
+    run(&mut doc, "edit.redo", json!({}));
+    let mut doc = doc.reopen("Swing.kscene").unwrap();
+    let original = physics_of(&doc, "Hinge")["rigidConstraint"].clone();
+    run(&mut doc, "edit.duplicate", json!({ "objects": "Hinge" }));
+    assert_eq!(physics_of(&doc, "Hinge.002")["rigidConstraint"], original, "copying just the hinge leaves the bodies alone");
+    run(&mut doc, "edit.delete", json!({ "objects": ["Anchor", "Bob"] }));
+    let joint = &physics_of(&doc, "Hinge.001")["rigidConstraint"];
+    assert_eq!(joint["object1"], doc.scene().object_named("Anchor.001").unwrap().id, "the copied hinge lost its anchor");
+    assert_eq!(joint["object2"], doc.scene().object_named("Bob.001").unwrap().id);
+}
+
+fn copied_emitter() -> SceneDocument {
+    let mut doc = empty();
+    for name in ["Emitter", "Bird", "Wall", "Floor"] {
+        run(&mut doc, "object.addCube", json!({ "name": name }));
+    }
+    run(&mut doc, "object.addEmpty", json!({ "name": "Goal" }));
+    run(
+        &mut doc,
+        "particle.add",
+        json!({ "object": "Emitter", "name": "Debris", "count": 4, "colliders": ["Wall", "Floor"], "renderAs": "object", "instanceObject": "Bird" }),
+    );
+    run(
+        &mut doc,
+        "particle.add",
+        json!({ "object": "Emitter", "name": "Flock", "count": 4, "physics": "boids", "renderAs": "object", "instanceObject": "Floor",
+            "boids": { "rules": [{ "kind": "goal", "target": "Goal" }, { "kind": "avoid", "target": "Floor" }] } }),
+    );
+    run(&mut doc, "edit.duplicate", json!({ "objects": ["Bird", "Emitter", "Goal", "Wall"] }));
+    let mut doc = doc.reopen("Flock.kscene").unwrap();
+    run(&mut doc, "edit.delete", json!({ "objects": ["Bird", "Goal", "Wall"] }));
+    doc
+}
+
+#[test]
+fn duplicate_simulation_particles_keep_their_instance_and_colliders() {
+    let doc = copied_emitter();
+    let id = |name| doc.scene().object_named(name).unwrap().id;
+    let system = &doc.scene().object_named("Emitter.001").unwrap().particles[0];
+    assert_eq!(system.instance_object, Some(id("Bird.001")), "the copied emitter lost its instance");
+    assert_eq!(system.colliders, [id("Wall.001"), id("Floor")]);
+}
+
+#[test]
+fn duplicate_simulation_boids_follow_the_copied_goal() {
+    let doc = copied_emitter();
+    let id = |name| doc.scene().object_named(name).unwrap().id;
+    let system = &doc.scene().object_named("Emitter.001").unwrap().particles[1];
+    assert_eq!(system.boids.rules[0].target, Some(id("Goal.001")), "the copied flock lost its goal");
+    assert_eq!(system.boids.rules[1].target, Some(id("Floor")));
+    assert_eq!(system.instance_object, Some(id("Floor")));
+}

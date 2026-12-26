@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-duplicate-simulation-links
+feature: scene.edit.history
+intent: >-
+  Duplicating a joint or emitter with its targets reconnects both rigid body
+  endpoints, particle instances, colliders and boid rules to the new objects.
+  Deleting the originals leaves the copies connected. References outside the
+  selection keep pointing to the same objects.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/physics_fields.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: physics_fields, filter: duplicate_simulation_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 120

@@ -2319,13 +2319,19 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                                 rule.target = rule.target.map(copied_or_original);
                             }
                         }
-                        if let ObjectData::Camera(camera) = &mut copy.data {
-                            camera.dof.focus_object = camera.dof.focus_object.map(copied_or_original);
-                        }
-                        if let ObjectData::Armature(rig) = &mut copy.data {
-                            for constraint in rig.bones.iter_mut().flat_map(|bone| &mut bone.constraints) {
-                                constraint.kind.retarget_copies(&copies);
+                        match &mut copy.data {
+                            ObjectData::Curve(curve) => {
+                                curve.bevel_object = curve.bevel_object.map(copied_or_original);
+                                curve.taper_object = curve.taper_object.map(copied_or_original);
                             }
+                            ObjectData::Text(text) => text.follow_curve = text.follow_curve.map(copied_or_original),
+                            ObjectData::Camera(camera) => camera.dof.focus_object = camera.dof.focus_object.map(copied_or_original),
+                            ObjectData::Armature(rig) => {
+                                for constraint in rig.bones.iter_mut().flat_map(|bone| &mut bone.constraints) {
+                                    constraint.kind.retarget_copies(&copies);
+                                }
+                            }
+                            _ => {}
                         }
                         // A copied parent carries the child by the offset already.
                         let offset = if let Some(&parent) = copy.parent.and_then(|id| copies.get(&id)) {

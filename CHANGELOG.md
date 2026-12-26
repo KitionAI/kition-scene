@@ -10,6 +10,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   IK goals and poles. Boolean, Shrinkwrap and Lattice modifiers and driver variables also
   follow the copies. A camera focuses on the copy of its depth of field target.
   Rigid body joints, particle instances, colliders and boid targets follow their copies too.
+  A curve uses the copied bevel and taper objects, and text follows the copied path.
   Targets outside the selection stay connected. Duplicating an object
   while tweaking an NLA strip keeps the copy playing the action without starting a second
   edit that could overwrite the first.

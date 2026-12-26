@@ -163,17 +163,22 @@ fn torus_face(points: &[Vec3], major: u32, minor: u32, major_radius: f32) -> Vec
 /// Runs an edit of the mesh and carries its texture coordinates through it, and its sculpt face
 /// sets and hidden faces (each face takes those of the old face it is, lies in, or is next to).
 pub fn with_uvs<T>(mesh: &mut Mesh, edit: impl FnOnce(&mut Mesh) -> T) -> T {
+    let vertex_data = crate::vertex_data::snapshot(mesh);
+    let out = with_face_data(mesh, edit);
+    crate::vertex_data::carry(vertex_data.as_ref(), mesh);
+    out
+}
+
+/// Carries UVs, seams and sculpt face data when the edit handles vertex data itself.
+pub(crate) fn with_face_data<T>(mesh: &mut Mesh, edit: impl FnOnce(&mut Mesh) -> T) -> T {
     let had_uvs = mesh.has_uvs() && mesh.uvs_aligned();
     let had_face_data = has_face_data(mesh);
     let before = (had_uvs || had_face_data).then(|| mesh.clone());
     let marks = crate::seams::Marks::of(mesh);
-    // Vertex groups and shape keys go along by position.
-    let vertex_data = crate::vertex_data::snapshot(mesh);
     let out = edit(mesh);
     if !marks.is_empty() || !mesh.seams.is_empty() || !mesh.pinned.is_empty() {
         crate::seams::carry(&marks, mesh);
     }
-    crate::vertex_data::carry(vertex_data.as_ref(), mesh);
     let Some(before) = before else {
         if !mesh.uvs_aligned() {
             mesh.uvs.clear();

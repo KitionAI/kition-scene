@@ -1123,11 +1123,10 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         }
         // A pose key with no properties keys what the active keying set names.
         "pose.insertKey" if property_list(params).is_none() && !rests.has("keyingSet") => rests.scene(&["keyingSets"]),
-        // bone.set: the session's armature wins over `object`; a rename renames the bone's
-        // channels; a custom shape only has to exist.
+        // Match named_armature: an explicit object wins over the session's rig. A rename
+        // also changes the bone's channels. A custom shape only has to exist.
         "bone.set" => {
-            let owners = rests.editor.rig.map_or_else(|| rests.object_or(rests.editor.active), |id| vec![id]);
-            for id in owners {
+            for id in rests.object_or(rests.editor.rig.or(rests.editor.active)) {
                 rests.of(id, if rests.has("name") { &["animation", "data"] } else { &["data"] });
             }
             rests.exist(&["shape"]);

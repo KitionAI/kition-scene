@@ -130,11 +130,61 @@ const notKept = (count) => `${count} not kept`
   step('a save gives the host time to answer', error === null)
   await after(2_000)
   step('a save the host never answers for fails', error instanceof AssetsNotKept && error.message === '40 not kept' && asked.length === 8, `${error}, ${asked.length} puts`)
+  // It may still answer for those: they are not sent beside themselves, until they count as lost.
   answers = true
+  let again = null
+  void assets.saved(async () => 'the file', notKept).catch((thrown) => (again = thrown))
+  await settle()
+  await after(31_000)
+  step('the next save waits for the same puts and sends none of them twice', again instanceof AssetsNotKept && asked.length === 8, `${again}, ${asked.length} puts`)
+  for (let i = 0; i < 40; i += 1) await after(10_000)
+  step('what the host never answers for is sent again after a long while', kept.size === 40 && asked.length === 48, `${kept.size} kept, ${asked.length} puts`)
+  step('and the save goes through', (await assets.saved(async () => 'the file', notKept)) === 'the file')
+  assets.close()
+}
+
+// A slow host: a save run again while the first put is open waits for that one.
+{
+  const { store, kept } = host()
+  let sent = 0
+  const slow = { ...store, put: async (...args) => {
+    sent += 1
+    await new Promise((resolve) => setTimeout(resolve, 45_000))
+    return store.put(...args)
+  } }
+  const assets = new SceneAssets(slow, engine([cube], [cube]).engine)
+  let error = null
+  void assets.saved(async () => 'the file', notKept).catch((thrown) => (error = thrown))
+  await settle()
+  await after(31_000)
   let saved = null
   void assets.saved(async () => 'the file', notKept).then((file) => (saved = file))
   await settle()
-  step('the next save puts them again and goes through', saved === 'the file' && kept.size === 40, `${saved}, ${kept.size} kept`)
+  step('a save run again does not send a mesh beside itself', error instanceof AssetsNotKept && saved === null && sent === 1, `${error}, ${sent} puts`)
+  await after(14_001)
+  step('and goes through when the first put is answered', saved === 'the file' && kept.size === 1 && sent === 1, `${saved}, ${sent} puts`)
+  assets.close()
+}
+
+// The first put that is late ends the save, whatever a larger one beside it may still take.
+{
+  const { store, kept } = host()
+  const large = part('y'.repeat(8_000_000))
+  let sent = 0
+  const slow = { ...store, put: async (bytes, ...args) => {
+    sent += 1
+    await new Promise((resolve) => setTimeout(resolve, bytes.byteLength > 1000 ? 60_000 : 40_000))
+    return store.put(bytes, ...args)
+  } }
+  const assets = new SceneAssets(slow, engine([large, cube], [large, cube]).engine)
+  let error = null
+  void assets.saved(async () => 'the file', notKept).catch((thrown) => (error = thrown))
+  await settle()
+  await after(31_000)
+  step('a small mesh that is late ends the save beside a large picture', error instanceof AssetsNotKept && error.message === '2 not kept', String(error))
+  await after(10_000)
+  await after(20_000)
+  step('both answers count when they come', kept.size === 2 && (await assets.saved(async () => 'the file', notKept)) === 'the file' && sent === 2, `${kept.size} kept, ${sent} puts`)
   assets.close()
 }
 

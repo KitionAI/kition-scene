@@ -3,8 +3,9 @@ id: regressions/issue-save-waits-for-store
 feature: scene.collab.geometry-assets
 intent: >-
   A save whose host stops answering for the meshes and images it is to keep fails after half a minute (longer
-  for a large picture) with the sentence of one that could not be stored, however many there are; the scene
-  stays unsaved, the next save puts them again, and one the host kept late is not put twice. Before, the save
+  for a large picture) with the sentence of one that could not be stored, however many there are and however
+  large the others; the scene stays unsaved. The next save waits for the puts that are still open and sends
+  none beside itself; what the host never answers for is sent again after ten times as long. Before, the save
   waited for ever.
 layer: gate
 dimension: data-safety

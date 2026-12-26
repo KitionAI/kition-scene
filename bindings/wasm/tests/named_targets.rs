@@ -2,7 +2,7 @@
 //! names, or refuses with `not-allowed` saying what to do. It never acts on another object (the
 //! edited mesh, the session's armature or mesh, the selection) and never answers success for
 //! doing nothing.
-//! Cases `regressions/issue-edit-mode-named-object`, `issue-bone-set-named-armature`,
+//! Cases `regressions/issue-edit-mode-named-object`, `issue-bone-set-named-armature`, `issue-bone-set-session`,
 //! `issue-delete-named-objects`, `issue-paint-named-mesh-group`, `issue-bisect-symmetrize-whole-mesh`,
 //! `issue-elements-faces-exact`, `issue-armature-modifier-operand`, `issue-gates-named-objects`,
 //! `issue-digit-names` and `issue-named-object-modes`.
@@ -148,6 +148,48 @@ fn bone_set_changes_the_named_armature_while_another_is_posed() {
     // Without `object` the session's armature is still the one.
     run(&mut doc, "bone.set", json!({ "bone": "Bone", "roll": 10 }));
     assert!((roll(&doc, "Rig", "Bone") - 10.0).abs() < 1e-3);
+}
+
+// --- issue-bone-set-session ---------------------------------------------------------------
+
+fn posing_rig_beside_other() -> SceneDocument {
+    let mut doc = new_doc();
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    run(&mut doc, "object.addArmature", json!({ "name": "Other", "location": [3, 0, 0] }));
+    run(&mut doc, "mode.pose", json!({ "object": "Rig", "on": true }));
+    run(&mut doc, "bone.select", json!({ "bones": "Bone" }));
+    doc
+}
+
+#[test]
+fn named_bone_edit_keeps_the_posed_armatures_selection() {
+    let mut doc = posing_rig_beside_other();
+    run(&mut doc, "bone.set", json!({ "object": "Other", "bone": "Bone", "name": "Root" }));
+    let rig = doc.session().rig.as_ref().unwrap();
+    assert_eq!(rig.active.as_deref(), Some("Bone"), "renaming a bone on Other changed the active bone on Rig");
+    assert!(rig.selected.contains("Bone"));
+    run(&mut doc, "pose.set", json!({ "rotation": [45, 0, 0] }));
+
+    // Renaming the session's own active bone still moves the selection with it.
+    run(&mut doc, "bone.set", json!({ "name": "Joint" }));
+    let rig = doc.session().rig.as_ref().unwrap();
+    assert_eq!(rig.active.as_deref(), Some("Joint"));
+    assert!(rig.selected.contains("Joint"));
+}
+
+#[test]
+fn named_bone_edit_holds_the_named_armatures_bones() {
+    let doc = posing_rig_beside_other();
+    let other = id_of(&doc, "Other");
+    let params = json!({ "object": other, "bone": "Bone", "name": "Root" });
+    let under = doc.under("bone.set", &params).unwrap().unwrap();
+    let target = json!(format!("object:{other}"));
+    let posed = json!(format!("object:{}", id_of(&doc, "Rig")));
+    let held = under.premises.iter().find(|p| p.id == target).expect("missing premise for the named armature");
+    let fields = held.fields.as_ref().unwrap();
+    assert!(fields.iter().any(|field| field == "bones"));
+    assert!(fields.iter().any(|field| field == "animation"));
+    assert!(!under.premises.iter().any(|p| p.id == posed));
 }
 
 // --- issue-delete-named-objects -----------------------------------------------------------

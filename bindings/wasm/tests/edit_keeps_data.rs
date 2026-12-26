@@ -215,6 +215,38 @@ fn edit_face_sets_follow_subdivide_and_extrude() {
 // --- issue-apply-transform-keys ---------------------------------------------------------
 
 #[test]
+fn apply_local_scale_does_not_move_the_mesh_off_its_origin() {
+    // Applying scale should give the same local vertices whether the object is near or far.
+    let mut doc = new_doc();
+    let original = mesh(&doc, "Cube").positions.clone();
+    let scale = Vec3::new(0.01, 0.02, 0.03);
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "scale": scale.to_array() }));
+    for rotation in [[31, 47, 67], [10, -25, 40], [0, 0, 32]] {
+        run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [10000, -20000, 30000], "rotation": rotation }));
+        run(&mut doc, "object.applyTransform", json!({ "objects": "Cube", "rotation": false }));
+        let after = mesh(&doc, "Cube");
+        assert_eq!(after.positions.len(), original.len());
+        for (point, old) in after.positions.iter().zip(&original) {
+            let expected = *old * scale;
+            assert!(point.abs_diff_eq(expected, 1e-6), "applying scale shifted a local vertex from {expected} to {point}");
+        }
+        run(&mut doc, "edit.undo", json!({}));
+        assert_eq!(mesh(&doc, "Cube").positions, original);
+    }
+}
+
+#[test]
+fn apply_local_scale_is_a_no_op_when_already_applied() {
+    let mut doc = new_doc();
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [123, -78, 331], "rotation": [31, 47, 67] }));
+    let mut doc = reopened(&mut doc);
+    let before = mesh(&doc, "Cube").positions.clone();
+    run(&mut doc, "object.applyTransform", json!({ "objects": "Cube", "rotation": false }));
+    assert_eq!(mesh(&doc, "Cube").positions, before, "unit scale rewrote the mesh");
+    assert!(!doc.dirty());
+}
+
+#[test]
 fn apply_transform_scales_shape_keys() {
     let mut doc = new_doc();
     let offsets = vec![[0.0, 0.0, 1.0]; 8];

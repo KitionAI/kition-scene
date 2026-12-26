@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-action-curve-modifiers
+feature: scene.animation.timeline
+intent: New Action and Assign Action keep the F-curve modifiers that give keyed objects their motion, including after saving and reopening.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/nla.rs
+  license: Apache-2.0
+  note: A linear X curve with a cycle offset and a generator active only through frame 5 plays on a second object.
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: nla, filter: action_modifiers_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

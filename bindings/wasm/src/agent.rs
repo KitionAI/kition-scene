@@ -333,7 +333,7 @@ static KEPT: &[Kept] = &[
     kept(
         "file.import",
         Names::Scene,
-        "Imports the objects of a glTF, OBJ, STL, FBX, USD or .blend file in the workspace (`path`) into the scene and answers their `ids`.",
+        "Imports the objects of a glTF, OBJ, STL, FBX, USD or .blend file in the workspace (`path`) into the scene and answers their `ids`, with a `warning` that names what of the file was left out, when something was.",
     ),
     // Change.
     kept(
@@ -2082,7 +2082,11 @@ fn answer_of(doc: &SceneDocument, kept: &Kept, internal: &Value, answer: Value) 
                 .filter_map(number)
                 .map(|id| typed_as(Kind::Object, id))
                 .collect();
-            return json!({ "ids": ids });
+            let mut out = json!({ "ids": ids });
+            if let Some(warning) = answer.get("warning") {
+                put(&mut out, "warning", warning.clone());
+            }
+            return out;
         }
         "mesh.separate" => {
             if let Some(id) = answer

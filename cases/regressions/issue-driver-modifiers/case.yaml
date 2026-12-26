@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-driver-modifiers
+feature: scene.animation.limits
+intent: >-
+  A Limits modifier on a driver without keys bounds the driven property and its
+  inspected value after reopening. A keyed driver still applies limits to the
+  mapped curve, and rotation limits are evaluated in radians.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/drivers.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: drivers, filter: unkeyed_driver_modifiers }
+  - cargo-test: { package: kition-scene-model, test: driver_scrub, filter: keyed_driver_limits_follow_the_curve }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

@@ -337,7 +337,7 @@ features:
     commands: [graph.addModifier, graph.setModifier, graph.removeModifier]
     paths: [crates/engine/model/src/fmodifier.rs, web/src/FModifierPanel.tsx]
     target: Blender
-    cases: [scene.animation.limits/reference-and-round-trip]
+    cases: [scene.animation.limits/reference-and-round-trip, regressions/issue-driver-modifiers]
     since: "2026-11-17"
   - id: scene.agent.observe
     title: An agent reads the scene and places objects from it

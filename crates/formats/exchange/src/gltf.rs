@@ -1000,7 +1000,14 @@ fn import_camera(camera: &Value) -> Camera {
             out.lens = lens;
         }
         out.clip_start = f32_of(perspective, "znear").filter(|value| *value > 0.0).unwrap_or(0.1);
-        out.clip_end = f32_of(perspective, "zfar").filter(|value| *value > out.clip_start).unwrap_or(1000.0);
+        if let Some(far) = f32_of(perspective, "zfar").filter(|value| *value > out.clip_start) {
+            out.clip_end = far;
+        } else {
+            // Scene stores a finite range. Keep the kilometre fallback or the farther
+            // plane the projection already uses, leaving room to double the near plane.
+            out.clip_start = out.clip_start.min(f32::MAX / 2.0);
+            out.clip_end = (out.clip_start * 2.0).max(1000.0);
+        }
     } else if let Some(orthographic) = camera.get("orthographic") {
         out.orthographic = true;
         let xmag = f32_of(orthographic, "xmag").unwrap_or(1.0).abs();

@@ -6,10 +6,21 @@ use kition_scene_fbx::node::{self, Node, Prop};
 use kition_scene_model::glam::Vec3;
 use kition_scene_model::{Image, Mesh, ObjectData, Scene};
 
+/// A picture of two by two brown pixels.
+#[rustfmt::skip]
+const GRAIN: [u8; 79] = [
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02,
+    0x08, 0x02, 0x00, 0x00, 0x00, 0xfd, 0xd4, 0x9a, 0x73, 0x00, 0x00, 0x00, 0x16, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xe8, 0x8e, 0xd2, 0x5e,
+    0x90, 0x67, 0xc3, 0x50, 0xe5, 0xa3, 0x34, 0x31, 0xc9, 0x04, 0x00, 0x20, 0xb7, 0x04, 0x6a, 0x1d, 0xe9, 0x9c, 0x24, 0x00, 0x00, 0x00, 0x00, 0x49,
+    0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
 /// A chair of two faces with a picture on its wood, and a table of steel.
 fn file() -> Vec<Node> {
     let mut scene = Scene::empty();
-    let picture = scene.add_image(Image::new("grain.png", b"\x89PNG\r\n\x1a\ngrain".to_vec()).unwrap());
+    let grain = Image::new("grain.png", GRAIN.to_vec()).unwrap();
+    assert!(kition_scene_model::pixels::decode_rgba8(&grain).is_some_and(|(width, height, _)| (width, height) == (2, 2)), "a whole picture");
+    let picture = scene.add_image(grain);
     let positions = vec![Vec3::ZERO, Vec3::X, Vec3::X + Vec3::Y, Vec3::Y];
     for (name, material, faces) in [("Chair", "Wood", vec![vec![0, 1, 2], vec![0, 2, 3]]), ("Table", "Steel", vec![vec![0, 1, 2, 3]])] {
         let object = scene.add_object(name, ObjectData::mesh(Mesh { positions: positions.clone(), faces, ..Mesh::default() }));

@@ -2327,8 +2327,13 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                             ObjectData::Text(text) => text.follow_curve = text.follow_curve.map(copied_or_original),
                             ObjectData::Camera(camera) => camera.dof.focus_object = camera.dof.focus_object.map(copied_or_original),
                             ObjectData::Armature(rig) => {
-                                for constraint in rig.bones.iter_mut().flat_map(|bone| &mut bone.constraints) {
-                                    constraint.kind.retarget_copies(&copies);
+                                for bone in &mut rig.bones {
+                                    if let Some(shape) = &mut bone.shape {
+                                        shape.object = copied_or_original(shape.object);
+                                    }
+                                    for constraint in &mut bone.constraints {
+                                        constraint.kind.retarget_copies(&copies);
+                                    }
                                 }
                             }
                             _ => {}

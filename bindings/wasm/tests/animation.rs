@@ -222,3 +222,28 @@ fn animated_origin_checks_only_the_axes_the_shift_meets() {
         }
     }
 }
+
+#[test]
+fn animated_origin_respects_keys_put_aside_to_tweak_a_strip() {
+    for command in ["object.originToGeometry", "object.applyTransform"] {
+        let mut doc = off_centre_cube();
+        for frame in [1, 21] {
+            run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["hidden"], "frame": frame }));
+        }
+        run(&mut doc, "nla.pushDown", json!({ "object": "Cube", "name": "Visibility" }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": 1 }));
+        run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [4, 0, 0] }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": 21 }));
+        let before = world_corners(&doc, 11);
+        run(&mut doc, "nla.tweak", json!({ "object": "Cube", "track": 0, "strip": 0 }));
+        let answer = if command == "object.applyTransform" {
+            run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [4, 0, 0] }));
+            doc.execute(command, json!({ "objects": "Cube", "location": true }))
+        } else {
+            doc.execute(command, json!({ "objects": "Cube" }))
+        };
+        run(&mut doc, "nla.tweakExit", json!({ "object": "Cube" }));
+        assert!(same_corners(&before, &world_corners(&doc, 11)), "{command} moved the cube when tweak mode ended");
+        assert!(answer.unwrap_err().contains("Cube's location is animated"));
+    }
+}

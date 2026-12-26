@@ -4,6 +4,8 @@ feature: scene.object.transform
 intent: >-
   Origin to Geometry refuses a shift when a keyed location or driven scale would
   move the mesh and its children during playback. A refused batch changes nothing.
+  Origin to Geometry and Apply Transform also respect the keys temporarily
+  put aside while tweaking an unrelated strip.
   Animation on a perpendicular axis still allows the origin to move.
 layer: gate
 dimension: data-safety

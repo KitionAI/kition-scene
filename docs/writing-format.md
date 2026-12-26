@@ -789,7 +789,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ### File
 
-- `file.import` (writes): Imports the objects of a glTF, OBJ, STL, FBX, USD or .blend file in the workspace (`path`) into the scene and answers their `ids`.
+- `file.import` (writes): Imports the objects of a glTF, OBJ, STL, FBX, USD or .blend file in the workspace (`path`) into the scene and answers their `ids`, with a `warning` that names what of the file was left out, when something was.
   - `action` string, Also keep this single-slot .blend bone action on a muted track (local position, quaternion or Euler rotation and scale, without constraints)
   - `path` file, A .glb, .gltf, .obj, .stl, .fbx, .usd, .usda, .usdc, .usdz, or .blend file, by its path in the workspace
 

@@ -210,7 +210,7 @@ fn a_required_extension_the_model_needs_is_refused_by_its_name() {
 }
 
 /// One that says how surfaces look, where their pictures lie or how the scene is lit: the model comes
-/// in without it.
+/// in without it, and says so unless the extension is read.
 #[test]
 fn a_required_extension_that_only_changes_the_look_keeps_nothing_out() {
     let looks = [
@@ -226,7 +226,11 @@ fn a_required_extension_that_only_changes_the_look_keeps_nothing_out() {
             json["extensionsRequired"].as_array_mut().unwrap().push(json!(name));
             json["materials"][0]["extensions"][name] = json!({});
         });
-        assert_eq!(import(&requires, Format::Glb).unwrap(), import(FILE, Format::Glb).unwrap(), "{name}");
+        let mut imported = import(&requires, Format::Glb).unwrap();
+        let said = std::mem::take(&mut imported.left_out).said();
+        assert_eq!(imported, import(FILE, Format::Glb).unwrap(), "{name}");
+        let left_out = format!("Left out, since Scene does not read it: what the file says with {name}.");
+        assert_eq!(said, (name != "KHR_lights_punctual").then_some(left_out));
     }
 }
 

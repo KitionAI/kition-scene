@@ -1309,7 +1309,8 @@ fn extrude_points(curve: &mut Curve, selected: &BTreeSet<u32>, offset: Option<Ve
 fn subdivide(curve: &mut Curve, selected: &BTreeSet<u32>) -> Result<usize, String> {
     let chosen: BTreeSet<u32> = selected.iter().map(|part| part / 3).collect();
     let mut added = 0;
-    for spline_index in 0..curve.splines.len() {
+    // Insert from the last spline back so first_index still counts the original points.
+    for spline_index in (0..curve.splines.len()).rev() {
         let first = first_index(curve, spline_index);
         let Some(spline) = curve.splines.get_mut(spline_index) else { continue };
         let count = spline.len();

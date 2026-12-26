@@ -2305,6 +2305,12 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                         for constraint in &mut copy.constraints {
                             constraint.kind.retarget_copies(&copies);
                         }
+                        if let ObjectData::Camera(camera) = &mut copy.data
+                            && let Some(focus) = &mut camera.dof.focus_object
+                            && let Some(&copied_focus) = copies.get(focus)
+                        {
+                            *focus = copied_focus;
+                        }
                         if let ObjectData::Armature(rig) = &mut copy.data {
                             for constraint in rig.bones.iter_mut().flat_map(|bone| &mut bone.constraints) {
                                 constraint.kind.retarget_copies(&copies);

@@ -8,7 +8,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   Moving the original parent used to move both children. A copied mesh also follows the pose
   of its copied armature. Object and bone constraints follow the copied targets, including
   IK goals and poles. Boolean, Shrinkwrap and Lattice modifiers and driver variables also
-  follow the copies. Targets outside the selection stay connected. Duplicating an object
+  follow the copies. A camera focuses on the copy of its depth of field target.
+  Targets outside the selection stay connected. Duplicating an object
   while tweaking an NLA strip keeps the copy playing the action without starting a second
   edit that could overwrite the first.
 - A mesh, hair or image whose data has not come is never taken for an empty one. Joining, editing or exporting it worked on nothing, and the next save wrote that. Such a command is refused before it changes anything, naming the object and what to do, a picture only for the frames that show it, and `scene_check` reports `scene.missingAsset`.

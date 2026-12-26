@@ -2476,11 +2476,15 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                     }
                     Mat4::from_scale(object.scale)
                 } else {
-                    // local = kept · inner, so the mesh stays in place.
-                    let kept = Mat4::from_translation(if location { Vec3::ZERO } else { object.location })
-                        * Mat4::from_mat3(if rotation { Mat3::IDENTITY } else { euler_matrix(object.rotation) })
+                    // local = kept · inner. Cancel any common translation before inverting
+                    // the retained rotation and scale, while the cancellation is still exact.
+                    let kept = Mat4::from_mat3(if rotation { Mat3::IDENTITY } else { euler_matrix(object.rotation) })
                         * Mat4::from_scale(if scale { Vec3::ONE } else { object.scale });
-                    kept.inverse() * object.local_matrix()
+                    let mut full = object.local_matrix();
+                    if !location {
+                        full.w_axis = Mat4::IDENTITY.w_axis;
+                    }
+                    kept.inverse() * full
                 };
                 rebase(&mut doc.scene, *id, inner)?;
                 let object = doc.scene.object_mut(*id).map_err(|error| error.to_string())?;

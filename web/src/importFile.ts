@@ -1,8 +1,9 @@
 /**
  * Importing a model file the person picked: the engine reads it, and the files a glTF file names
- * beside it (its buffers and images), by a path as a file of a folder. They are read through the
- * host from the picked file's folder and lent to the engine under names of their own for the run;
- * a part that cannot be read is not lent, and the engine's refusal names it.
+ * beside it (its buffers, and the images its materials show), by a path as a file of a folder. They
+ * are read through the host from the picked file's folder and lent to the engine under names of
+ * their own for the run; a part that cannot be read is not lent, and the engine's refusal names it.
+ * They are all in memory at once, so there is a most of them ([`MOST_PARTS`], [`MOST_BYTES`]).
  *
  * The host and the engine come in as plain functions, so this module runs without a browser.
  */
@@ -15,7 +16,13 @@ export type ImportSteps = {
   lend(name: string, bytes: ArrayBuffer | null): Promise<void>
   /** Runs `file.import` on the lent file. */
   run(path: string): Promise<unknown>
+  /** The person's sentence for a file that names more beside it than is lent. */
+  tooLarge(files: number, megabytes: number): string
 }
+
+/** The most files lent beside the picked one, and the most bytes in them together. */
+export const MOST_PARTS = 256
+export const MOST_BYTES = 512 * 1024 * 1024
 
 /** Each import lends its files in a folder of its own, named as a file handle is (`fh_`). */
 let imports = 0
@@ -42,18 +49,39 @@ function gltfJson(bytes: ArrayBuffer): string {
   return new TextDecoder().decode(binary ? bytes.slice(20, 20 + view.getUint32(12, true)) : bytes)
 }
 
-/** The paths, from its folder, of the files a glTF file names (its buffers and images). */
+type Gltf = { buffers?: unknown; images?: unknown; textures?: unknown; materials?: unknown }
+
+const listed = (value: unknown): unknown[] => (Array.isArray(value) ? (value as unknown[]) : [])
+
+/** The images a glTF file's materials show, by their textures; the engine reads no other. */
+function shownImages(json: Gltf): unknown[] {
+  const [images, textures] = [listed(json.images), listed(json.textures)]
+  const shown: unknown[] = []
+  const within = [...listed(json.materials)]
+  // What it holds is appended as it goes.
+  for (const value of within) {
+    if (typeof value !== 'object' || value === null) continue
+    for (const [key, held] of Object.entries(value)) {
+      within.push(held)
+      if (!/texture$/i.test(key)) continue
+      const texture = textures[Number((held as { index?: unknown } | null)?.index)]
+      shown.push(images[Number((texture as { source?: unknown } | null | undefined)?.source)])
+    }
+  }
+  return shown
+}
+
+/** The paths, from its folder, of the files a glTF file needs (its buffers, the images it shows). */
 export function gltfParts(bytes: ArrayBuffer): string[] {
-  let json: { buffers?: unknown; images?: unknown }
+  let json: Gltf
   try {
-    json = JSON.parse(gltfJson(bytes)) as typeof json
+    json = (JSON.parse(gltfJson(bytes)) as Gltf | null) ?? {}
   } catch {
     // Not a glTF file: the engine says so.
     return []
   }
-  const named = [json?.buffers, json?.images].flatMap((list) => (Array.isArray(list) ? (list as unknown[]) : []))
-  const paths = named.flatMap((item) => {
-    const uri = (item as { uri?: unknown } | null)?.uri
+  const paths = [...listed(json.buffers), ...shownImages(json)].flatMap((item) => {
+    const uri = (item as { uri?: unknown } | null | undefined)?.uri
     const path = typeof uri === 'string' ? partPath(uri) : null
     return path ? [path] : []
   })
@@ -61,11 +89,13 @@ export function gltfParts(bytes: ArrayBuffer): string[] {
 }
 
 /** Imports the workspace file at `path`; answers what the command does. */
-export async function importModel(path: string, { read, lend, run }: ImportSteps): Promise<unknown> {
+export async function importModel(path: string, { read, lend, run, tooLarge }: ImportSteps): Promise<unknown> {
   const cut = path.lastIndexOf('/') + 1
   const [folder, name] = [path.slice(0, cut), path.slice(cut)]
   const bytes = await read(path)
   const parts = /\.(gltf|glb)$/i.test(name) ? gltfParts(bytes) : []
+  const refusal = () => new Error(tooLarge(MOST_PARTS, MOST_BYTES / 1024 / 1024))
+  if (parts.length > MOST_PARTS) throw refusal()
   imports += 1
   const place = `fh_import${imports}/`
   const lent: string[] = []
@@ -75,13 +105,21 @@ export async function importModel(path: string, { read, lend, run }: ImportSteps
   }
   try {
     await give(place + name, bytes)
+    const failed: unknown[] = []
+    let room = MOST_BYTES
     const lane = async () => {
-      for (let part = parts.pop(); part !== undefined; part = parts.pop()) {
+      for (let part = parts.pop(); part !== undefined && !failed.length; part = parts.pop()) {
         const data = await read(folder + part).catch(() => null)
-        if (data) await give(place + part, data)
+        if (!data || failed.length) continue
+        room -= data.byteLength
+        if (room < 0) throw refusal()
+        await give(place + part, data)
       }
     }
-    await Promise.all(Array.from({ length: Math.min(AT_ONCE, parts.length) }, lane))
+    // Every lane has ended, also when one failed, before the files are taken back.
+    const lanes = Array.from({ length: Math.min(AT_ONCE, parts.length) }, () => lane().catch((error: unknown) => failed.push(error)))
+    await Promise.all(lanes)
+    if (failed.length) throw failed[0]
     return await run(place + name)
   } finally {
     await Promise.all(lent.map((file) => lend(file, null).catch(() => undefined)))

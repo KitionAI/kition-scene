@@ -392,6 +392,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         read: async (file) => (await connection.files.read(file)).bytes,
         lend: (name, bytes) => open.lendHandle(name, bytes),
         run: (file) => current.session.run('file.import', { path: file }),
+        tooLarge: (files, megabytes) => t('importTooLarge', { files, megabytes }),
       })
     } catch (error) {
       current.report(t('importFailed'), error)

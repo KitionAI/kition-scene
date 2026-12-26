@@ -161,3 +161,48 @@ async fn what_an_agent_cannot_simulate_is_refused_with_the_way() {
     assert_names_the_kept_way(&refused, "physics.rigidBody.add");
     fx.shutdown().await;
 }
+
+fn world_and_wind() -> [Value; 2] {
+    [
+        json!({ "command": "physics.world.set", "params": { "frameEnd": 90 } }),
+        json!({ "command": "physics.field.new", "params": { "kind": "wind", "strength": 9 } }),
+    ]
+}
+
+fn check_wind(fx: &Fixture, end: u32) {
+    let reopened = on_disk(&fx.file()).inspect().unwrap();
+    let physics = &reopened["physics"];
+    assert_eq!(physics["world"]["frameEnd"], end);
+    assert_eq!(physics["objects"].as_array().unwrap().len(), 1);
+    let field = &physics["objects"][0]["field"];
+    assert_eq!(field["kind"], "wind");
+    assert_eq!(field["strength"].as_f64(), Some(9.0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn guarded_wind_and_world_settings_work_in_either_order() {
+    let [world, wind] = world_and_wind();
+    for steps in [[wind.clone(), world.clone()], [world, wind]] {
+        let fx = Fixture::new(0);
+        let (_, basis) = fx.inspect().await;
+        fx.ok("run", json!({ "basis": basis, "steps": steps })).await;
+        check_wind(&fx, 90);
+        fx.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn guarded_wind_is_independent_of_a_colleagues_world_edit() {
+    let fx = Fixture::new(0);
+    let (_, basis) = fx.inspect().await;
+    fx.colleague(&[("physics.world.set", json!({ "frameEnd": 120 }))]);
+    let before = std::fs::read(fx.file()).unwrap();
+    let [world, wind] = world_and_wind();
+    let refused = fx.refused("run", json!({ "basis": basis, "steps": [world, wind] })).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert_eq!(std::fs::read(fx.file()).unwrap(), before);
+
+    fx.ok("run", json!({ "basis": basis, "steps": [wind] })).await;
+    check_wind(&fx, 120);
+    fx.shutdown().await;
+}

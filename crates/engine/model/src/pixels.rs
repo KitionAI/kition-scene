@@ -18,6 +18,30 @@ pub fn decode_rgba8(image: &Image) -> Option<(usize, usize, Vec<u8>)> {
     }
 }
 
+/// A WebP picture as a PNG of the same pixels, since a scene keeps PNG and JPEG pictures; `None` for
+/// other formats, animations, damaged files and pictures larger than [`decode_rgba8`] takes.
+pub fn webp_to_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    if !bytes.starts_with(b"RIFF") {
+        return None;
+    }
+    let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+    let (width, height) = decoder.dimensions();
+    let (columns, rows) = (width as usize, height as usize);
+    if decoder.is_animated() || columns == 0 || rows == 0 || columns > MAX_SIDE || rows > MAX_SIDE || columns.saturating_mul(rows) > MAX_PIXELS {
+        return None;
+    }
+    let mut pixels = vec![0; decoder.output_buffer_size()?];
+    decoder.read_image(&mut pixels).ok()?;
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, width, height);
+    encoder.set_color(if decoder.has_alpha() { png::ColorType::Rgba } else { png::ColorType::Rgb });
+    // The setting and filter that go together in this encoder for pictures: a large texture takes a moment.
+    encoder.set_compression(png::Compression::Fast);
+    encoder.set_filter(png::FilterType::Paeth);
+    encoder.write_header().ok()?.write_image_data(&pixels).ok()?;
+    Some(out)
+}
+
 fn decode_png(bytes: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);

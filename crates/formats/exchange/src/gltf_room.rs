@@ -30,7 +30,9 @@ pub(super) struct Room {
 
 impl Room {
     fn of(document: &Document<'_>) -> Self {
-        let brought = document.buffers.iter().map(|buffer| buffer.len() as u64).sum::<u64>();
+        // The buffers the file lists: what its compressed meshes unpacked to comes after them.
+        let own = document.list("buffers").len();
+        let brought = document.buffers.iter().take(own).map(|buffer| buffer.len() as u64).sum::<u64>();
         // An address of 32 bits reaches no further, however large the file.
         Self { most: if cfg!(target_pointer_width = "64") { MOST.max(brought.saturating_mul(TIMES)) } else { MOST }, held: 0 }
     }

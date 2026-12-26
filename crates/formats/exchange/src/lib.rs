@@ -1,5 +1,5 @@
 //! Scene exchange formats: glTF 2.0 (`.glb`, `.gltf` with an embedded buffer), Wavefront OBJ,
-//! and STL, in and out.
+//! and STL, in and out; glTF comes in with compressed geometry and WebP pictures too.
 //!
 //! The scene is Z-up. glTF and OBJ are Y-up: a scene point (x, y, z) is written as (x, z, -y).
 //! STL stays Z-up.

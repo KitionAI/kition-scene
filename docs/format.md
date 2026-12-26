@@ -162,7 +162,7 @@ way:
 
 | Format | Read | Written |
 | --- | --- | --- |
-| glTF, GLB | meshes with UVs, materials with their embedded images (base colour, metallic-roughness, normal map), alpha mode and cutoff, transmission and IOR, animation sampled per frame | the same; driven transforms are baked per frame |
+| glTF, GLB | meshes with UVs, materials with their embedded images (base colour, metallic-roughness, normal map), alpha mode and cutoff, transmission and IOR, animation sampled per frame; geometry compressed with `KHR_draco_mesh_compression` and WebP images (`EXT_texture_webp`), and a file that requires another extension Scene does not read is refused by its name | the same, not compressed; driven transforms are baked per frame |
 | OBJ | meshes with UVs | meshes with UVs |
 | STL | meshes | meshes |
 | FBX (binary 7.x and ASCII in, binary 7.4 out) | hierarchy, pivots and rotation orders, meshes with UVs, materials with embedded textures, cameras, lights, armatures with skin weights, shape keys, animation | the same |

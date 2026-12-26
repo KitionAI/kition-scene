@@ -61,6 +61,10 @@ miniz_oxide = { version = "0.8", default-features = false, features = ["std", "w
 ruzstd = { version = "0.8", default-features = false, features = ["std"] }
 sha2 = "0.10"
 zune-jpeg = { version = "0.4", default-features = false, features = ["std"] }
+# WebP textures of glTF files (pure Rust, MIT OR Apache-2.0)
+image-webp = "0.2"
+# compressed glTF geometry, reading only (pure Rust, Apache-2.0)
+draco-core = { version = "2.7", default-features = false, features = ["edgebreaker_valence_decode", "legacy_bitstream_decode"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

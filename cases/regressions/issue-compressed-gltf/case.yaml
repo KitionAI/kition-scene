@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-compressed-gltf
+feature: scene.file.import-export
+intent: >-
+  A glTF file whose geometry is compressed (`KHR_draco_mesh_compression`) comes in with the vertices, normals,
+  texture coordinates and joint weights its streams hold, and one with WebP pictures (`EXT_texture_webp`) with
+  those pictures, or the PNG or JPEG beside one that cannot be read. A file that requires an extension Scene
+  does not read is refused by the extension's name, and a damaged stream is refused. Before, a compressed
+  file was refused as damaged (`accessor 0 has no buffer view`) and WebP pictures were left out without a word.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/exchange/tests/compressed.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-exchange, test: compressed }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 300

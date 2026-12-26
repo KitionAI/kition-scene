@@ -15,6 +15,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - The camera's switch for depth of field no longer says that it is for path tracing: fast renders blur what is out of focus too.
 - The commands that read a file tell an agent that `path` is the file's path in the workspace. They said it starts at the
   scene's folder, which found nothing for a scene in a folder of its own.
+- glTF files with compressed geometry (`KHR_draco_mesh_compression`) and WebP pictures (`EXT_texture_webp`) come in. The
+  first were refused as damaged, and the pictures were left out. A file that needs another extension Scene does not read
+  is refused by the extension's name.
 
 ## 0.2.2026122601
 

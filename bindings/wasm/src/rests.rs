@@ -862,6 +862,25 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                 rests.of(id, &["hidden"]);
             }
         }
+        // The mesh reads a bevel profile or text path at its local scale. A taper uses
+        // the spline alone. None of these curves needs to be selected for conversion.
+        "object.convertToMesh" => {
+            for id in subjects {
+                let (scaled, taper) = match scene.object(*id).map(|object| &object.data) {
+                    Ok(ObjectData::Curve(curve)) => (curve.bevel_object, curve.taper_object),
+                    Ok(ObjectData::Text(text)) => (text.follow_curve, None),
+                    _ => continue,
+                };
+                if let Some(source) = scaled {
+                    let mut need = Need::of(&["data"]);
+                    need.positions = Some(["scale".to_owned()].into());
+                    rests.add(On::Id(source), need);
+                }
+                if let Some(source) = taper {
+                    rests.of(source, &["data"]);
+                }
+            }
+        }
         // join: the active mesh takes the other selected meshes, through their world transforms.
         "object.join" => {
             for id in rests.editor.selected.iter().copied().chain(rests.editor.active) {

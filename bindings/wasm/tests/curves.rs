@@ -169,6 +169,58 @@ fn convert_curve_sources_keeps_text_on_its_path() {
     }
 }
 
+fn conversion_input(doc: &SceneDocument, params: Value, name: &str) -> kition_kit::Premise {
+    let under = doc.under("object.convertToMesh", &params).unwrap().unwrap();
+    let id = json!(format!("object:{}", doc.scene().object_named(name).unwrap().id));
+    let source = under.premises.iter().find(|p| p.id == id).unwrap_or_else(|| panic!("the conversion did not hold {name}"));
+    assert_eq!(under.premises.len(), 2, "only the converted object and its source");
+    source.clone()
+}
+
+#[test]
+fn convert_guard_holds_the_bevel_profile_and_its_scale() {
+    let mut doc = SceneDocument::create("Profile.kscene", 640, 480).unwrap();
+    run(&mut doc, "object.addCurveBezier", json!({ "name": "Path" }));
+    run(&mut doc, "object.addCurveCircle", json!({ "name": "Profile", "radius": 0.1 }));
+    run(&mut doc, "curve.set", json!({ "object": "Path", "bevelObject": "Profile" }));
+    let params = json!({ "objects": "Path" });
+    let source = conversion_input(&doc, params.clone(), "Profile");
+    assert_eq!(source.fields.unwrap(), ["data"]);
+    assert_eq!(source.positions.unwrap(), ["scale"]);
+
+    let before = doc.scene().object_named("Path").unwrap().evaluated_mesh(doc.scene()).unwrap();
+    run(&mut doc, "object.transform", json!({ "objects": "Profile", "scale": [2, 2, 2] }));
+    run(&mut doc, "object.convertToMesh", params);
+    assert!(doc.scene().object_named("Path").unwrap().mesh().unwrap().positions != before.positions);
+}
+
+#[test]
+fn convert_guard_reads_only_the_taper_data() {
+    let mut doc = SceneDocument::create("Taper.kscene", 640, 480).unwrap();
+    run(&mut doc, "object.addCurveBezier", json!({ "name": "Taper" }));
+    run(&mut doc, "object.addCurveBezier", json!({ "name": "Path" }));
+    run(&mut doc, "curve.set", json!({ "object": "Path", "bevelDepth": 0.1, "taperObject": "Taper" }));
+    run(&mut doc, "select.objects", json!({ "objects": "Path" }));
+    let source = conversion_input(&doc, json!({}), "Taper");
+    assert_eq!(source.fields.unwrap(), ["data"]);
+    assert!(source.positions.unwrap().is_empty());
+}
+
+#[test]
+fn convert_guard_holds_the_text_path_even_when_it_is_also_converted() {
+    let mut doc = SceneDocument::create("Letters.kscene", 640, 480).unwrap();
+    run(&mut doc, "object.addCurveCircle", json!({ "name": "Path", "radius": 3 }));
+    run(&mut doc, "object.addText", json!({}));
+    run(&mut doc, "text.set", json!({ "object": "Text", "followCurve": "Path" }));
+    let path = conversion_input(&doc, json!({ "objects": "Text" }), "Path");
+    assert_eq!(path.fields.unwrap(), ["data"]);
+    assert_eq!(path.positions.unwrap(), ["scale"]);
+
+    let both = conversion_input(&doc, json!({ "objects": ["Path", "Text"] }), "Path");
+    assert_eq!(both.fields.unwrap(), ["data", "modifiers", "name"]);
+    assert_eq!(both.positions.unwrap(), ["scale"]);
+}
+
 #[test]
 fn texts_are_typed_into_and_converted() {
     let mut doc = SceneDocument::create("Text.kscene", 1280, 720).unwrap();

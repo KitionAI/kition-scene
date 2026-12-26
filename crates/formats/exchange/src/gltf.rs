@@ -10,7 +10,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use kition_scene_model::glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use kition_scene_model::scene::matrix_euler;
-use kition_scene_model::{Camera, Id, Image, Light, LightKind, Material, Mesh, ObjectData, Scene, SceneError, SharedMesh};
+use kition_scene_model::{Camera, Id, Image, Light, LightKind, Material, Mesh, ObjectData, Scene, SceneError};
 use serde_json::{Map, Value, json};
 
 use crate::{Imported, ImportedObject, MAX_ITEMS, base64, chosen, from_y_up, invalid, to_y_up, weld_exact, y_up};
@@ -19,6 +19,8 @@ use crate::{Imported, ImportedObject, MAX_ITEMS, base64, chosen, from_y_up, inva
 mod anim;
 #[path = "gltf_clips.rs"]
 mod clips;
+#[path = "gltf_room.rs"]
+mod room;
 #[path = "gltf_skin.rs"]
 mod skin;
 
@@ -995,30 +997,19 @@ const TRIANGLES: u64 = 4;
 const TRIANGLE_STRIP: u64 = 5;
 const TRIANGLE_FAN: u64 = 6;
 
-/// Refuses a file whose meshes hold too much together, from what its accessors say they hold: a
-/// small file can name the same accessor from any number of meshes.
-fn check_size(document: &Document<'_>) -> Result<(), SceneError> {
-    let count = |accessor: Option<usize>| accessor.and_then(|accessor| usize_of(document.list("accessors").get(accessor)?, "count")).unwrap_or(0);
-    let (mut vertices, mut corners) = (0usize, 0usize);
-    for primitive in document.list("meshes").iter().filter_map(|mesh| mesh.get("primitives").and_then(Value::as_array)).flatten() {
-        vertices = vertices.saturating_add(count(primitive.get("attributes").and_then(|attributes| usize_of(attributes, "POSITION"))));
-        corners = corners.saturating_add(count(usize_of(primitive, "indices")));
-    }
-    if vertices > MAX_ITEMS || corners > MAX_ITEMS * 3 {
-        return Err(invalid("the file's meshes are too large together"));
-    }
-    Ok(())
-}
-
-/// A glTF mesh as one polygon mesh in scene space, and the material of its first primitive with faces.
-fn import_mesh(document: &Document<'_>, index: usize) -> Result<(Mesh, Option<usize>), SceneError> {
+/// A glTF mesh as one polygon mesh in scene space, and its material: a mesh has one, that of the
+/// first triangle list with one; without a triangle list, that of the first strip or fan with one.
+fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Result<(Mesh, Option<usize>), SceneError> {
     let mesh = document.item("meshes", index)?;
+    let reading = room::reading(document, mesh);
+    room.check(reading)?;
     let mut positions: Vec<Vec3> = Vec::new();
     let mut normals: Vec<Option<Vec3>> = Vec::new();
     let mut coordinates: Vec<Option<Vec2>> = Vec::new();
     let mut triangles: Vec<[u32; 3]> = Vec::new();
     let mut lines: Vec<[u32; 2]> = Vec::new();
-    let mut material = None;
+    // Whether it has a triangle list, and the materials of its lists, and of its strips and fans.
+    let (mut listed, mut material, mut joined) = (false, None, None);
     // Joints, weights, and morph offsets per file vertex.
     let mut vertex_extras = skin::Extras::default();
     for primitive in mesh.get("primitives").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
@@ -1084,8 +1075,11 @@ fn import_mesh(document: &Document<'_>, index: usize) -> Result<(Mesh, Option<us
         if positions.len() > MAX_ITEMS {
             return Err(invalid("the mesh is too large"));
         }
-        if material.is_none() && matches!(mode, TRIANGLES | TRIANGLE_STRIP | TRIANGLE_FAN) {
-            material = usize_of(primitive, "material");
+        if mode == TRIANGLES {
+            listed = true;
+            material = material.or_else(|| usize_of(primitive, "material"));
+        } else if matches!(mode, TRIANGLE_STRIP | TRIANGLE_FAN) {
+            joined = joined.or_else(|| usize_of(primitive, "material"));
         }
         match mode {
             TRIANGLES => triangles.extend(indices.as_chunks::<3>().0.iter().map(|corners| corners.map(|corner| base + corner))),
@@ -1197,13 +1191,14 @@ fn import_mesh(document: &Document<'_>, index: usize) -> Result<(Mesh, Option<us
         .and_then(Value::as_array)
         .map(|values| values.iter().map(|value| value.as_f64().unwrap_or(0.0) as f32).collect())
         .unwrap_or_default();
-    let (groups, shape_keys) = skin::welded_extras(&vertex_extras, &remap, welded.len(), &names, &weights);
+    let fits = |more: u64| room.check(reading.saturating_add(more));
+    let (groups, shape_keys) = skin::welded_extras(&vertex_extras, &remap, welded.len(), &names, &weights, &fits)?;
     let mut out = Mesh { positions: welded, faces, loose_edges, smooth, uvs, groups, shape_keys, ..Default::default() };
     // Unused vertices go; groups and shape keys follow by position.
     let data = kition_scene_model::vertex_data::snapshot(&out);
     out.remove_unused_vertices();
     kition_scene_model::vertex_data::carry(data.as_ref(), &mut out);
-    Ok((out, material))
+    Ok((out, if listed { material } else { joined }))
 }
 
 /// The outline of a triangulated polygon: its boundary edges chained from the first corner.
@@ -1321,9 +1316,7 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
     let mut skinned: Vec<(usize, usize, usize)> = Vec::new();
     // (mesh node, mesh object, shape key names, their values at rest)
     let mut morphed: Vec<(usize, usize, Vec<String>, Vec<f32>)> = Vec::new();
-    // The meshes read so far, by their index in the file.
-    check_size(&document)?;
-    let mut meshes: HashMap<usize, (SharedMesh, Option<usize>)> = HashMap::new();
+    let mut meshes = room::Meshes::of(&document, &roots, &joint_nodes, skins.len());
     // The node each imported object came from, for its animation.
     let mut node_of = Vec::new();
     let mut visited = vec![false; nodes.len()];
@@ -1358,14 +1351,7 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
         let mut material = None;
         let mut skin_of = None;
         let data = if let Some(mesh_index) = usize_of(node, "mesh") {
-            // Read once for every node that shows it: they share the mesh until one changes it.
-            let (mut mesh, mesh_material) = match meshes.get(&mesh_index) {
-                Some(read) => read.clone(),
-                None => {
-                    let (mesh, material) = import_mesh(&document, mesh_index)?;
-                    meshes.entry(mesh_index).or_insert((mesh.into(), material)).clone()
-                }
-            };
+            let (mut mesh, mesh_material) = meshes.take(mesh_index)?;
             material = mesh_material.filter(|material| *material < out.materials.len());
             // A node's weights override its mesh's.
             if let Some(values) = node.get("weights").and_then(Value::as_array)
@@ -1490,7 +1476,9 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
                 position.and_then(|position| armature.bones.get(position)).map(|bone| bone.name.clone()).unwrap_or_default()
             })
             .collect();
-        if let Some(ObjectData::Mesh(data)) = out.objects.get_mut(*mesh).map(|object| &mut object.data) {
+        if let Some(ObjectData::Mesh(data)) = out.objects.get_mut(*mesh).map(|object| &mut object.data)
+            && !data.groups.is_empty()
+        {
             skin::name_groups(data, &names);
         }
         out.deforms.push((*mesh, *rig));

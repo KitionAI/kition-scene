@@ -2,10 +2,11 @@ format: 1
 id: regressions/issue-gltf-primitives
 feature: scene.file.import-export
 intent: >-
-  A glTF file's triangle strips and fans come in as triangles facing the way the format says, its line
-  strips and loops as edges; a mode the format does not have is refused. Nodes that show one mesh share its
-  geometry, and a file whose meshes would be too large together is refused before they are read. Before,
-  strips and fans left the mesh empty without a word, and every node read the mesh again.
+  A glTF file's triangle strips and fans come in as triangles facing the way the format says, its line strips
+  and loops as edges; a mode the format does not have is refused. A mesh takes the material of its triangle
+  lists, and of a strip or a fan when it has none. Nodes that show one mesh share its geometry, and a file
+  whose meshes would take more memory than an import may is refused, with the size, before they are read.
+  Before, strips and fans left the mesh empty without a word, and every node read the mesh again.
 layer: gate
 dimension: conversion
 source:

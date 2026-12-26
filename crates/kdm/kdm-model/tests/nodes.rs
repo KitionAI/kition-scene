@@ -288,3 +288,71 @@ impl GroupOf for Scene {
         self.node_group(group).unwrap()
     }
 }
+
+// The socket names deliberately tell us nothing about which values are references.
+fn add_reference_inputs(scene: &mut Scene, outer: Id, inner: Id, target: Id, kind: SocketType, label: &str) {
+    let source = GroupSocket { name: "Source".into(), kind, default: json!(target) };
+    let number = GroupSocket { name: label.into(), kind: SocketType::Int, default: json!(0) };
+    for group in [outer, inner] {
+        scene.node_group_mut(group).unwrap().inputs.extend([source.clone(), number.clone()]);
+    }
+    let mut instance = group_node(scene.take_id(), inner);
+    instance.values.insert("Source".into(), json!(target));
+    instance.values.insert(label.into(), json!(target));
+    scene.node_group_mut(outer).unwrap().nodes.push(instance);
+    let cube = scene.object_named("Cube").unwrap().id;
+    let ModifierKind::GeometryNodes { inputs, .. } = &mut scene.object_mut(cube).unwrap().modifiers[0].kind else { panic!() };
+    inputs.insert("Source".into(), json!(target));
+    inputs.insert(label.into(), json!(target));
+}
+
+fn check_reference_inputs(scene: &Scene, outer: Id, inner: Id, target: Id, label: &str) {
+    for group in [outer, inner] {
+        let source = scene.node(group).inputs.iter().find(|socket| socket.name == "Source").unwrap();
+        assert!(source.default.is_null(), "stale {label} default in group {group}");
+    }
+    let instance = scene.node(outer).nodes.iter().find(|node| node.kind == "group").unwrap();
+    assert_eq!(instance.values["group"], inner);
+    assert!(!instance.values.contains_key("Source"));
+    assert_eq!(instance.values[label], target);
+    let ModifierKind::GeometryNodes { inputs, .. } = &scene.object_named("Cube").unwrap().modifiers[0].kind else { panic!() };
+    assert!(!inputs.contains_key("Source"));
+    assert_eq!(inputs[label], target);
+    scene.validate().unwrap();
+}
+
+#[test]
+fn named_node_references_follow_object_deletion() {
+    let (mut scene, outer, inner) = with_inner();
+    let light = scene.object_named("Light").unwrap().id;
+    add_reference_inputs(&mut scene, outer, inner, light, SocketType::Object, "Object");
+    scene.remove_objects(&[light]).unwrap();
+    check_reference_inputs(&scene, outer, inner, light, "Object");
+    let (stored, blobs) = create(&scene);
+    check_reference_inputs(&read(&stored, &blobs), outer, inner, light, "Object");
+}
+
+#[test]
+fn named_node_references_follow_material_deletion() {
+    let (mut scene, outer, inner) = with_inner();
+    let paint = scene.add_material("Paint");
+    add_reference_inputs(&mut scene, outer, inner, paint, SocketType::Material, "Material");
+    scene.remove_material(paint).unwrap();
+    check_reference_inputs(&scene, outer, inner, paint, "Material");
+    let (stored, blobs) = create(&scene);
+    check_reference_inputs(&read(&stored, &blobs), outer, inner, paint, "Material");
+}
+
+#[test]
+fn named_node_references_follow_draft_repair() {
+    let (scene, outer, inner) = with_inner();
+    let light = scene.object_named("Light").unwrap().id;
+    let (mut live, mut blobs) = create(&scene);
+    merge_draft(
+        &mut live,
+        &mut blobs,
+        |s| add_reference_inputs(s, outer, inner, light, SocketType::Object, "Object"),
+        |s| s.remove_objects(&[light]).unwrap(),
+    );
+    check_reference_inputs(&read(&live, &blobs), outer, inner, light, "Object");
+}

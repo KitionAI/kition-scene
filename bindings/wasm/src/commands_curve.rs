@@ -1305,6 +1305,19 @@ fn extrude_points(curve: &mut Curve, selected: &BTreeSet<u32>, offset: Option<Ve
     Ok(out)
 }
 
+/// After a split, the new neighbour would turn both automatic handles, including
+/// the one on the untouched span. Keep their directions and any existing alignment.
+fn preserve_split_handles(inner: &mut HandleType, outer: &mut HandleType) {
+    use HandleType::{Aligned, Auto, Free, Vector};
+    let aligned = matches!(*inner, Auto | Aligned) && matches!(*outer, Auto | Aligned);
+    if matches!(*inner, Auto | Vector) {
+        *inner = if aligned { Aligned } else { Free };
+    }
+    if *outer == Auto {
+        *outer = if aligned { Aligned } else { Free };
+    }
+}
+
 /// Adds a point in the middle of each segment between two selected neighbours; answers how many.
 fn subdivide(curve: &mut Curve, selected: &BTreeSet<u32>) -> Result<usize, String> {
     let chosen: BTreeSet<u32> = selected.iter().map(|part| part / 3).collect();
@@ -1332,16 +1345,18 @@ fn subdivide(curve: &mut Curve, selected: &BTreeSet<u32>) -> Result<usize, Strin
                     let (q0, q1, q2) = ((p0 + p1) * 0.5, (p1 + p2) * 0.5, (p2 + p3) * 0.5);
                     let (r0, r1) = ((q0 + q1) * 0.5, (q1 + q2) * 0.5);
                     let middle = (r0 + r1) * 0.5;
+                    // Only a straight span with two vector handles still points at its new neighbour.
+                    let straight = a.right_type == HandleType::Vector && b.left_type == HandleType::Vector;
                     if let Some(point) = points.get_mut(segment) {
                         point.right = q0;
-                        if point.right_type == HandleType::Auto {
-                            point.right_type = HandleType::Aligned;
+                        if !straight {
+                            preserve_split_handles(&mut point.right_type, &mut point.left_type);
                         }
                     }
                     if let Some(point) = points.get_mut(next) {
                         point.left = q2;
-                        if point.left_type == HandleType::Auto {
-                            point.left_type = HandleType::Aligned;
+                        if !straight {
+                            preserve_split_handles(&mut point.left_type, &mut point.right_type);
                         }
                     }
                     let point = BezierPoint {

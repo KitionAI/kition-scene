@@ -856,8 +856,13 @@ fn connect(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
     if bodies.len() < 2 {
         return Err(bad("connect joins two or more rigid bodies"));
     }
+    // Check the filtered chain before adding any empties. A loop may revisit a body later.
+    let pairs = bodies.iter().copied().zip(bodies.iter().copied().skip(1));
+    if pairs.clone().any(|(first, second)| first == second) {
+        return Err(bad("a constraint joins two different objects"));
+    }
     let mut made = Vec::new();
-    for (first, second) in bodies.iter().copied().zip(bodies.iter().copied().skip(1)) {
+    for (first, second) in pairs {
         let at = |id: Id| doc.scene.world_matrix(id).map(|matrix| matrix.w_axis.truncate()).map_err(|error| error.to_string());
         let middle = (at(first)? + at(second)?) * 0.5;
         let id = doc.scene.add_object("Constraint", ObjectData::Empty { size: 0.5 });

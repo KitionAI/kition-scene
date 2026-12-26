@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-constraint-influence-shear
+feature: scene.rigging.armature
+intent: >-
+  A rotated child under a parent scaled along one axis keeps its shape at partial
+  influence. Copy Location, Floor and Transformation mapped to location move the
+  child without changing any of its world axes, also after undo, redo and reopen.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/world_results.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: world_results
+      filter: constraint_influence_
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

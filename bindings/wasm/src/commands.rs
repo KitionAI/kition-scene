@@ -710,7 +710,7 @@ static SPECS: &[Spec] = &[
                     "Also keep this single-slot .blend bone action on a muted track (local position, quaternion or Euler rotation and scale, without constraints)",
                 ),
             ),
-            ("path", s::string("A .glb, .gltf, .obj, .stl, .fbx, .usd, .usda, .usdc, .usdz, or .blend file, relative to this scene's folder")),
+            ("path", s::string("A .glb, .gltf, .obj, .stl, .fbx, .usd, .usda, .usdc, .usdz, or .blend file, by its path in the workspace")),
             ("base64", s::string("The file's bytes, instead of a path")),
             ("format", s::choice("The format of base64 bytes", &["glb", "gltf", "obj", "stl", "fbx", "usd", "usda", "usdc", "usdz", "blend"])),
         ])

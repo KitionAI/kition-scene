@@ -51,7 +51,7 @@ static ENTRIES: &[Entry] = &[
         s::of(vec![
             group_ref("The compositing group (the one renders use when left out)"),
             ("node", s::required(s::integer("The Image node's id"))),
-            ("path", s::string("An image file (PNG, JPEG, or Radiance HDR) to read")),
+            ("path", s::string("An image file (PNG, JPEG, or Radiance HDR), by its path in the workspace")),
             ("base64", s::string("The image file's bytes, base64")),
             ("name", s::string("The image's name, with base64")),
             ("image", s::string("An image the scene has already, by its id (`kition-asset:<sha256>`, from `image.list` or inspect)")),

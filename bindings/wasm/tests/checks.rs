@@ -89,3 +89,25 @@ fn edit_delete_offers_its_objects() {
     let schema = material_delete.schema.unwrap();
     assert!(schema.get("id").is_some() && schema.get("force").is_some(), "{schema}");
 }
+
+#[test]
+fn out_of_shot_is_scoped_to_the_checked_frame() {
+    use serde_json::json;
+
+    let mut doc = SceneDocument::create("Entrance.kscene", 640, 360).unwrap();
+    let notice = |doc: &SceneDocument| doc.check().into_iter().find(|d| d.code == "scene.outOfShot");
+    doc.execute("object.transform", json!({ "objects": "Cube", "location": [24, 0, 0] })).unwrap();
+    assert_eq!(notice(&doc).unwrap().fix.unwrap().command, "object.lookAt");
+
+    for (frame, x) in [(1, 24), (31, 0)] {
+        doc.execute("frame.set", json!({ "frame": frame })).unwrap();
+        doc.execute("object.transform", json!({ "objects": "Cube", "location": [x, 0, 0] })).unwrap();
+        doc.execute("animation.insertKey", json!({ "objects": "Cube", "properties": ["location"] })).unwrap();
+    }
+    let mut opened = SceneDocument::open("Entrance.kscene", &doc.save_file(None).unwrap()).unwrap();
+    let first = notice(&opened).unwrap();
+    assert!(first.fix.is_none(), "an animated entrance must not redirect the camera");
+    assert!(first.message.contains("frame 1"), "{}", first.message);
+    opened.execute("frame.set", json!({ "frame": 31 })).unwrap();
+    assert!(notice(&opened).is_none());
+}

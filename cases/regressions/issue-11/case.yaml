@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-11
+feature: scene.agent.recover
+intent: >-
+  When a cube enters the shot, the opening notice names only the frame being checked
+  and offers no camera edit. The notice clears on arrival. A static shot still offers
+  the camera fix.
+layer: gate
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition-scene/issues/11
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: checks
+      filter: out_of_shot_is_scoped_to_the_checked_frame
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

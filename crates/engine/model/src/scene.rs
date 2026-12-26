@@ -445,6 +445,23 @@ impl Object {
         }
     }
 
+    /// Clear bevel, taper and text references when their source is removed or becomes a mesh.
+    pub fn forget_shape_sources(&mut self, ids: &[Id]) {
+        let gone = |id: &mut Option<Id>| {
+            if id.is_some_and(|id| ids.contains(&id)) {
+                *id = None;
+            }
+        };
+        match &mut self.data {
+            ObjectData::Curve(curve) => {
+                gone(&mut curve.bevel_object);
+                gone(&mut curve.taper_object);
+            }
+            ObjectData::Text(text) => gone(&mut text.follow_curve),
+            _ => {}
+        }
+    }
+
     /// Whether the object draws a surface or a wire: a mesh, a curve, a text, or a surface.
     pub fn has_geometry(&self) -> bool {
         matches!(self.data, ObjectData::Mesh(_) | ObjectData::Curve(_) | ObjectData::Text(_) | ObjectData::Surface(_))
@@ -1524,19 +1541,7 @@ impl Scene {
             for modifier in &mut object.modifiers {
                 modifier.kind.forget(ids);
             }
-            let gone = |id: &mut Option<Id>| {
-                if id.is_some_and(|id| ids.contains(&id)) {
-                    *id = None;
-                }
-            };
-            match &mut object.data {
-                ObjectData::Curve(curve) => {
-                    gone(&mut curve.bevel_object);
-                    gone(&mut curve.taper_object);
-                }
-                ObjectData::Text(text) => gone(&mut text.follow_curve),
-                _ => {}
-            }
+            object.forget_shape_sources(ids);
         }
         // A node's Object setting (Object Info) lets go of a deleted object, as the repair after
         // a merged draft lets go of one the draft named.

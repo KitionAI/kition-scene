@@ -880,6 +880,12 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                     rests.of(source, &["data"]);
                 }
             }
+            // A curve or text left in the scene gives up references to the converted objects.
+            for object in &scene.objects {
+                if object.shape_sources().iter().any(|source| subjects.contains(source)) {
+                    rests.of(object.id, &["data"]);
+                }
+            }
         }
         // join: the active mesh takes the other selected meshes, through their world transforms.
         "object.join" => {

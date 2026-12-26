@@ -1110,6 +1110,10 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             if converted.is_empty() {
                 return Err(bad("select curves or texts to convert"));
             }
+            // The remaining curves and texts can no longer use these objects as curves.
+            for object in &mut doc.scene.objects {
+                object.forget_shape_sources(&converted);
+            }
             Ok(json!({ "objects": converted }))
         }
         "curve.setSplines" => {

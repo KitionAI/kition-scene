@@ -1037,24 +1037,41 @@ fn read_animation(
         }
         local_matrix(&props, trs)
     };
-    let world_at = |id: i64, time: f64| -> DMat4 {
-        let mut chain = vec![id];
+    // A model and what it hangs on in the file, up to the root.
+    let line = |id: i64| -> Vec<i64> {
+        let mut line = vec![id];
         let mut current = document.model_parent(id);
         while let Some(parent) = current {
-            if chain.len() > document.objects.len() {
+            if line.len() > document.objects.len() {
                 break;
             }
-            chain.push(parent);
+            line.push(parent);
             current = document.model_parent(parent);
         }
-        chain.iter().rev().fold(DMat4::IDENTITY, |world, model| world * local_at(*model, Some(time)))
+        line
     };
+    let world_at = |id: i64, time: f64| -> DMat4 { line(id).iter().rev().fold(DMat4::IDENTITY, |world, model| world * local_at(*model, Some(time))) };
     // The model each object came from.
     let model_of: HashMap<usize, i64> = made.iter().map(|(id, made)| (made.index, *id)).collect();
     // Objects whose transform (or an ancestor's, for the world) is animated.
     for (id, curves) in &animated {
+        // What it hangs on in the scene, which for a mesh with a skin is its rig and not the file's root.
+        // A rig made for loose bones is no model of the file: it stands where what it hangs on does.
+        let object = made.get(id).and_then(|entry| imported.objects.get(entry.index));
+        let hangs_on = object.and_then(|object| object.parent).and_then(|parent| {
+            let model = model_of.get(&parent).or_else(|| model_of.get(&imported.objects.get(parent)?.parent?))?;
+            Some((*model, made.get(model)?.turn))
+        });
+        // Hung on another model than in the file, it moves against that one at the keys of both as well.
+        let mut moving = vec![curves];
+        let (in_file, in_scene) = (document.model_parent(*id), hangs_on.map(|(parent, _)| parent));
+        if object.is_some() && in_file != in_scene {
+            let lines = [in_file, in_scene].into_iter().flatten().flat_map(&line);
+            moving.extend(lines.filter_map(|model| animated.get(&model)));
+        }
+        let moving = || moving.iter().flat_map(|curves| curves.curves.values());
         let mut times: BTreeSet<i64> = BTreeSet::new();
-        for curve in curves.curves.values() {
+        for curve in moving() {
             times.extend(curve.keys.iter().map(|(time, _)| (time * 1e6).round() as i64));
         }
         let samples: Vec<f64> = times.iter().map(|time| *time as f64 / 1e6).collect();
@@ -1063,11 +1080,8 @@ fn read_animation(
             continue;
         }
         budget -= samples.len();
-        let interpolation = if curves.curves.values().all(|curve| curve.modes.iter().all(|mode| mode.0 == 0)) {
-            Interpolation::Constant
-        } else {
-            Interpolation::Linear
-        };
+        let interpolation =
+            if moving().all(|curve| curve.modes.iter().all(|mode| mode.0 == 0)) { Interpolation::Constant } else { Interpolation::Linear };
         if bones.contains(id) {
             // A pose bone: its local matrix against its rest local matrix.
             let Some((armature, name)) = armature_of_bone.get(id) else { continue };
@@ -1096,20 +1110,13 @@ fn read_animation(
             continue;
         }
         let Some(entry) = made.get(id) else { continue };
-        // What it hangs on in the scene, which for a mesh with a skin is its rig and not the file's root.
-        // A rig made for loose bones is no model of the file: it stands where what it hangs on does.
-        let hangs_on = imported.objects.get(entry.index).and_then(|object| object.parent).and_then(|parent| {
-            let model = model_of.get(&parent).or_else(|| model_of.get(&imported.objects.get(parent)?.parent?))?;
-            Some((*model, made.get(model)?.turn))
-        });
         let Some(object) = imported.objects.get(entry.index) else { continue };
         let still = [object.location, object.rotation, object.scale];
+        let parent_inverse = object.parent_inverse.as_dmat4();
         let mut values: Vec<[f32; 9]> = Vec::new();
         for time in &samples {
             let parent_scene = hangs_on.map_or(DMat4::IDENTITY, |(parent, turn)| document.to_scene * world_at(parent, *time) * turn.inverse());
             let world = document.to_scene * world_at(*id, *time) * entry.turn.inverse();
-            let object = imported.objects.get(entry.index);
-            let parent_inverse = object.map_or(DMat4::IDENTITY, |object| object.parent_inverse.as_dmat4());
             let local = (parent_scene * parent_inverse).inverse() * world;
             let (location, rotation, scale) = decompose(local.as_mat4()).unwrap_or((Vec3::ZERO, Vec3::ZERO, Vec3::ONE));
             values.push([location.x, location.y, location.z, rotation.x, rotation.y, rotation.z, scale.x, scale.y, scale.z]);

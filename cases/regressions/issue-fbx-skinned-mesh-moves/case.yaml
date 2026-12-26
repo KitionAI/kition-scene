@@ -5,7 +5,8 @@ intent: >-
   A mesh with a skin stands at the root of an FBX file, and its own animation is written from there. Read
   back, where it hangs on its rig, it is where it was in the scene at every frame, also when the rig moves and
   when the file's bones hang on nothing. Before, its keys were written relative to the parent it has in the
-  scene, and read as if the rig were not its parent, so it jumped as soon as it played.
+  scene, and read as if the rig were not its parent, so it jumped as soon as it played. It is read at the keys
+  of its rig as well as its own, and a value that is held all along is kept when the still file has another.
 layer: gate
 dimension: conversion
 source:
@@ -14,7 +15,8 @@ source:
   license: owned
 input: []
 steps:
-  - cargo-test: { package: kition-scene-fbx, test: animated, filter: a_skinned_mesh_moves }
+  - cargo-test: { package: kition-scene-fbx, test: animated, filter: a_skinned_mesh_ }
+  - cargo-test: { package: kition-scene-fbx, test: animated, filter: a_value_held_all_along }
 expected:
   - { actual: "out:steps", compare: exit, value: 0 }
 since: "2026-12-26"

@@ -125,6 +125,11 @@ fn a_skinned_mesh_moves_from_where_it_stands() {
     }
 }
 
+fn world(scene: &Scene, name: &str, frame: f32) -> Mat4 {
+    let scene = scene.at_frame(frame);
+    scene.world_matrix(scene.object_named(name).unwrap().id).unwrap()
+}
+
 fn id_of(node: &Node) -> i64 {
     node.prop(0).and_then(Prop::as_i64).unwrap()
 }
@@ -138,6 +143,92 @@ fn model(nodes: &mut [Node], name: &str) -> i64 {
     let start = format!("{name}\u{0}");
     let models = section(nodes, "Objects").iter().filter(|node| node.name == "Model");
     models.filter(|node| node.prop(1).and_then(Prop::as_str).unwrap().starts_with(&start)).map(id_of).next().unwrap()
+}
+
+/// Leaves the curves of a model the keys at `kept` alone, of one for each frame.
+fn thin(nodes: &mut [Node], name: &str, kept: &[usize]) {
+    let model = model(nodes, name);
+    let links: Vec<(i64, i64)> = section(nodes, "Connections")
+        .iter()
+        .map(|link| (link.prop(1).and_then(Prop::as_i64).unwrap(), link.prop(2).and_then(Prop::as_i64).unwrap()))
+        .collect();
+    let under = |parent: i64| links.iter().filter(move |link| link.1 == parent).map(|link| link.0);
+    let curves: Vec<i64> = under(model).flat_map(under).collect();
+    let mut thinned = 0;
+    for curve in section(nodes, "Objects").iter_mut().filter(|node| node.name == "AnimationCurve" && curves.contains(&id_of(node))) {
+        for child in &mut curve.children {
+            match (child.name.as_str(), &mut child.props[0]) {
+                ("KeyTime", Prop::I64Array(times)) => *times = kept.iter().map(|at| times[*at]).collect(),
+                ("KeyValueFloat", Prop::F32Array(values)) => *values = kept.iter().map(|at| values[*at]).collect(),
+                ("KeyAttrRefCount", Prop::I32Array(counts)) => *counts = vec![kept.len() as i32],
+                _ => {}
+            }
+        }
+        thinned += 1;
+    }
+    assert_eq!(thinned, 9, "a location, a rotation and a scale of {name}");
+}
+
+/// Another program's file has keys where the motion turns, and not at every frame: a mesh that goes
+/// straight on while its rig goes out and back has none where the rig is farthest.
+#[test]
+fn a_skinned_mesh_stands_right_between_its_own_keys_too() {
+    let mut scene = Scene::empty();
+    let (rig, skin) = rig(&mut scene, "Rig", Vec3::new(3.0, 0.0, 1.0));
+    for (frame, out, on) in [(1.0, 3.0, 0.0), (6.0, 8.0, 0.0), (11.0, 3.0, 2.0)] {
+        for (object, x) in [(rig, out), (skin, on)] {
+            scene.object_mut(object).unwrap().location.x = x;
+            scene.insert_key(object, Property::Location, frame).unwrap();
+        }
+    }
+    let (mut nodes, _) = node::parse(&kition_scene_fbx::write(&scene, None).unwrap()).unwrap();
+    thin(&mut nodes, "Rig", &[0, 5, 10]);
+    thin(&mut nodes, "Rig skin", &[0, 10]);
+    let back = read(&node::write_binary(&nodes));
+    let [first, middle, last] = FRAMES.map(|frame| world(&back, "Rig skin", frame).w_axis);
+    for (frame, stands) in [(1.0, first), (11.0, last)] {
+        assert!(stands.abs_diff_eq(world(&scene, "Rig skin", frame).w_axis, 1e-3), "frame {frame}: {stands}");
+    }
+    assert!(first.distance(last) > 1.9, "the mesh moves: {first} to {last}");
+    assert!(middle.abs_diff_eq((first + last) / 2.0, 1e-3), "half way it is half way: {middle}");
+    assert!(world(&back, "Rig", 6.0).abs_diff_eq(world(&scene, "Rig", 6.0), 1e-3), "and the rig is out");
+}
+
+/// A value the animation holds from its first key to its last says something when the still file has
+/// another: a bent bone, or a mesh that keeps its distance to its rig.
+#[test]
+fn a_value_held_all_along_is_kept_when_the_still_file_has_another() {
+    let mut scene = Scene::empty();
+    let (rig, skin) = rig(&mut scene, "Rig", Vec3::new(0.0, 0.0, 1.0));
+    let bend = |scene: &mut Scene, turn: f32| {
+        let ObjectData::Armature(armature) = &mut scene.object_mut(rig).unwrap().data else { panic!("a rig") };
+        armature.bone_mut("Bone").unwrap().pose.rotation.x = turn;
+    };
+    for (frame, x) in [(1.0, 0.0), (11.0, 10.0)] {
+        scene.object_mut(rig).unwrap().location.x = x;
+        scene.object_mut(skin).unwrap().location.x = 2.0;
+        bend(&mut scene, 40.0);
+        scene.insert_key(rig, Property::Location, frame).unwrap();
+        scene.insert_key(skin, Property::Location, frame).unwrap();
+        scene.insert_key_at(rig, Property::BoneRotation, "Bone", frame).unwrap();
+    }
+    scene.object_mut(rig).unwrap().location.x = 0.0;
+    scene.object_mut(skin).unwrap().location.x = 0.0;
+    bend(&mut scene, 0.0);
+    let back = read(&kition_scene_fbx::write(&scene, None).unwrap());
+    for frame in FRAMES {
+        let (is, was) = (world(&back, "Rig skin", frame), world(&scene, "Rig skin", frame));
+        assert!(is.abs_diff_eq(was, 1e-3), "frame {frame}:\n{was}\n{is}");
+        let still = back.at_frame(frame);
+        let ObjectData::Armature(armature) = &still.object_named("Rig").unwrap().data else { panic!("a rig") };
+        assert!((armature.bones[0].pose.rotation.x - 40.0).abs() < 0.1, "frame {frame}: {}", armature.bones[0].pose.rotation);
+    }
+    // What stands as the still file has it takes no keys.
+    let of = |target: u32| back.object(target).unwrap().name.clone();
+    let mut played: Vec<String> =
+        back.animation.channels.iter().map(|channel| format!("{} {:?} {}", of(channel.target), channel.property, channel.index)).collect();
+    played.sort();
+    assert_eq!(played, ["Rig BoneRotation 0", "Rig Location 0", "Rig skin Location 0", "Rig skin Location 1"]);
 }
 
 /// Two arms whose upper bones the file names alike: each lower bone stays on its own.
@@ -199,48 +290,6 @@ fn keys_taken_for_every_object_that_shows_a_mesh_have_an_end() {
         said.starts_with("Animation left out, since the file has more keys than Scene reads: Face ") && said.ends_with(", and 5 more."),
         "{said}"
     );
-}
-
-fn world(scene: &Scene, name: &str, frame: f32) -> Mat4 {
-    let scene = scene.at_frame(frame);
-    scene.world_matrix(scene.object_named(name).unwrap().id).unwrap()
-}
-
-/// A value the animation holds from its first key to its last says something when the still file has
-/// another: a bent bone, or a mesh that keeps its distance to its rig.
-#[test]
-fn a_value_held_all_along_is_kept_when_the_still_file_has_another() {
-    let mut scene = Scene::empty();
-    let (rig, skin) = rig(&mut scene, "Rig", Vec3::new(0.0, 0.0, 1.0));
-    let bend = |scene: &mut Scene, turn: f32| {
-        let ObjectData::Armature(armature) = &mut scene.object_mut(rig).unwrap().data else { panic!("a rig") };
-        armature.bone_mut("Bone").unwrap().pose.rotation.x = turn;
-    };
-    for (frame, x) in [(1.0, 0.0), (11.0, 10.0)] {
-        scene.object_mut(rig).unwrap().location.x = x;
-        scene.object_mut(skin).unwrap().location.x = 2.0;
-        bend(&mut scene, 40.0);
-        scene.insert_key(rig, Property::Location, frame).unwrap();
-        scene.insert_key(skin, Property::Location, frame).unwrap();
-        scene.insert_key_at(rig, Property::BoneRotation, "Bone", frame).unwrap();
-    }
-    scene.object_mut(rig).unwrap().location.x = 0.0;
-    scene.object_mut(skin).unwrap().location.x = 0.0;
-    bend(&mut scene, 0.0);
-    let back = read(&kition_scene_fbx::write(&scene, None).unwrap());
-    for frame in FRAMES {
-        let (is, was) = (world(&back, "Rig skin", frame), world(&scene, "Rig skin", frame));
-        assert!(is.abs_diff_eq(was, 1e-3), "frame {frame}:\n{was}\n{is}");
-        let still = back.at_frame(frame);
-        let ObjectData::Armature(armature) = &still.object_named("Rig").unwrap().data else { panic!("a rig") };
-        assert!((armature.bones[0].pose.rotation.x - 40.0).abs() < 0.1, "frame {frame}: {}", armature.bones[0].pose.rotation);
-    }
-    // What stands as the still file has it takes no keys.
-    let of = |target: u32| back.object(target).unwrap().name.clone();
-    let mut played: Vec<String> =
-        back.animation.channels.iter().map(|channel| format!("{} {:?} {}", of(channel.target), channel.property, channel.index)).collect();
-    played.sort();
-    assert_eq!(played, ["Rig BoneRotation 0", "Rig Location 0", "Rig skin Location 0", "Rig skin Location 1"]);
 }
 
 /// Two characters name their bones alike: each plays its own.

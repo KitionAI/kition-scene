@@ -5,7 +5,9 @@ intent: >-
   A shape key's animation in an FBX file is written to the channel of its own object and read by it, and a
   bone's to its own armature, when others have the same name, and when a channel has none. Before, the file
   gave every key of one name to the first object that had one, a channel without a name lost its animation,
-  and of two rigs with like-named bones one took the motion of both.
+  and of two rigs with like-named bones one took the motion of both. A bone under the second of two like-named
+  bones of one rig hangs on that one; it hung on the first. The keys of a mesh that many objects show count
+  once for each against what is read of a file, and an object they leave out is named.
 layer: gate
 dimension: conversion
 source:
@@ -16,6 +18,8 @@ input: []
 steps:
   - cargo-test: { package: kition-scene-fbx, test: animated, filter: shape_keys_ }
   - cargo-test: { package: kition-scene-fbx, test: animated, filter: bones_of_one_name }
+  - cargo-test: { package: kition-scene-fbx, test: animated, filter: a_bone_hangs_on_its_own_parent }
+  - cargo-test: { package: kition-scene-fbx, test: animated, filter: keys_taken_for_every_object }
 expected:
   - { actual: "out:steps", compare: exit, value: 0 }
 since: "2026-12-26"

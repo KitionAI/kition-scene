@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-nla-tweak-boundary
+feature: scene.animation.timeline
+intent: >-
+  Tweak mode edits the key displayed at the end of the first repeat of a scaled
+  action in either direction. Later frames stay unwrapped for key insertion.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/nla_repeat_boundaries.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: nla_repeat_boundaries, filter: scaled_tweak_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 120

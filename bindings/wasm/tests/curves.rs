@@ -222,6 +222,52 @@ fn convert_guard_holds_the_text_path_even_when_it_is_also_converted() {
 }
 
 #[test]
+fn convert_release_keeps_the_remaining_curve_writable() {
+    let mut doc = SceneDocument::create("Profile.kscene", 640, 480).unwrap();
+    run(&mut doc, "object.addCurveBezier", json!({ "name": "Path" }));
+    run(&mut doc, "object.addCurveBezier", json!({ "name": "Taper" }));
+    run(&mut doc, "object.addCurveCircle", json!({ "name": "Profile", "radius": 0.1 }));
+    run(&mut doc, "curve.set", json!({ "object": "Path", "bevelObject": "Profile", "taperObject": "Taper" }));
+    let before = object(&doc, "Path")["curve"].clone();
+    run(&mut doc, "object.convertToMesh", json!({ "objects": "Profile" }));
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(object(&doc, "Path")["curve"], before);
+    run(&mut doc, "edit.redo", json!({}));
+    let mut back = SceneDocument::open("Profile.kscene", &doc.save_file(None).unwrap()).unwrap();
+    let mut read = object(&back, "Path")["curve"].clone();
+    assert_eq!(read["taperObject"], before["taperObject"]);
+    read["object"] = json!("Path");
+    back.execute("curve.set", read).expect("cannot write back the curve after converting its profile");
+    run(&mut back, "object.convertToMesh", json!({ "objects": "Taper" }));
+    assert!(back.scene().object_named("Path").unwrap().shape_sources().is_empty());
+}
+
+fn text_with_path() -> SceneDocument {
+    let mut doc = SceneDocument::create("Path.kscene", 640, 480).unwrap();
+    run(&mut doc, "object.addCurveCircle", json!({ "name": "Path" }));
+    run(&mut doc, "object.addText", json!({ "name": "Label", "followCurve": "Path" }));
+    doc
+}
+
+#[test]
+fn convert_release_keeps_the_remaining_text_writable() {
+    let mut doc = text_with_path();
+    run(&mut doc, "object.convertToMesh", json!({ "objects": "Path" }));
+    let mut read = object(&doc, "Label")["text"].clone();
+    read["object"] = json!("Label");
+    doc.execute("text.set", read).expect("cannot write back the text after converting its path");
+    assert!(doc.scene().object_named("Label").unwrap().shape_sources().is_empty());
+}
+
+#[test]
+fn convert_release_guards_the_remaining_text() {
+    let doc = text_with_path();
+    let label = conversion_input(&doc, json!({ "objects": "Path" }), "Label");
+    assert_eq!(label.fields.unwrap(), ["data", "text"]);
+    assert!(label.positions.unwrap().is_empty());
+}
+
+#[test]
 fn texts_are_typed_into_and_converted() {
     let mut doc = SceneDocument::create("Text.kscene", 1280, 720).unwrap();
     run(&mut doc, "object.addText", json!({}));

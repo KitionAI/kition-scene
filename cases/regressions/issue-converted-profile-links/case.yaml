@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-converted-profile-links
+feature: scene.object.transform
+intent: >-
+  When a profile, taper or path becomes a mesh, the remaining curve or text
+  can still be written back as inspected. Preserve other inputs, protect the
+  objects that lose a reference and restore the link on undo.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/curves.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: curves, filter: convert_release_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 120

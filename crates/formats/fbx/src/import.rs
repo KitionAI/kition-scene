@@ -471,6 +471,10 @@ pub fn import(nodes: &[Node]) -> Result<Imported, SceneError> {
             .children(*id)
             .find_map(|(child, _)| (child.name == "Material").then(|| child.prop(0).and_then(Prop::as_i64)).flatten())
             .and_then(|material| material_index.get(&material).copied());
+        let others = geometry.map(|geometry| other_materials(&document, *id, geometry)).unwrap_or_default();
+        if let Some(shown) = material.and_then(|material| imported.materials.get(material)).filter(|_| !others.is_empty()) {
+            imported.left_out.materials(object_name(node), &shown.name, others);
+        }
         let index = imported.objects.len();
         imported.objects.push(ImportedObject {
             name: object_name(node),
@@ -487,6 +491,15 @@ pub fn import(nodes: &[Node]) -> Result<Imported, SceneError> {
     let armature_of_bone = build_armatures(&document, &bones, &file_world, &made, &mut imported)?;
     read_animation(&document, &bones, &made, &armature_of_bone, &file_world, &mut imported);
     Ok(imported)
+}
+
+/// The materials that faces of `geometry` have beyond the first of the object `model`, which all its
+/// faces show.
+fn other_materials(document: &Document<'_>, model: i64, geometry: &Node) -> Vec<String> {
+    let materials: Vec<&Node> = document.children(model).filter(|(child, _)| child.name == "Material").map(|(child, _)| child).collect();
+    let slots = geometry.child("LayerElementMaterial").and_then(|element| element.child("Materials")).and_then(|node| node.prop(0));
+    let used: BTreeSet<i64> = slots.and_then(Prop::as_i64s).unwrap_or_default().into_iter().filter(|slot| *slot > 0).collect();
+    used.into_iter().filter_map(|slot| materials.get(usize::try_from(slot).ok()?).map(|material| object_name(material))).collect()
 }
 
 fn read_material(document: &Document<'_>, id: i64, node: &Node, images: &mut Vec<Image>, left_out: &mut LeftOut) -> Material {

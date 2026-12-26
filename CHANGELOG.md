@@ -27,6 +27,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - An import says which pictures it left out and why, in the editor and in the answer an agent gets: a damaged one, one
   over 64 MB or in a format Scene does not read, and one the file only names. The model came in without them and
   nothing said so.
+- An import of a glTF, FBX, OBJ or USD file says which objects had faces of several materials and show one, and how
+  many points of a glTF file were left out. Both went without a word.
 
 ## 0.2.2026122601
 

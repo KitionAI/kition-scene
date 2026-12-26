@@ -358,6 +358,14 @@ fn walk(
         Some(data) => read_data(stage, data, &data_path, imported)?,
         None => (ObjectData::Empty { size: 1.0 }, None),
     };
+    if let Some(data_prim) = data_prim {
+        let others = part_materials(stage, data_prim, &data_path);
+        if !others.is_empty() {
+            let shown =
+                data.1.and_then(|material| imported.materials.get(material)).map_or("the default material", |material| material.name.as_str());
+            imported.left_out.materials(object_name(prim), shown, others);
+        }
+    }
     let index = imported.objects.len();
     if data_prim.is_some_and(|data| data.type_name == "Skeleton") {
         stage.skeletons.insert(data_path.clone(), index);
@@ -507,6 +515,16 @@ fn bound_skeleton(prims: &HashMap<String, &Prim>, prim: &Prim, path: &str) -> Op
         at = parent.to_string();
     }
     None
+}
+
+/// The materials that parts of the mesh at `path` are bound to, other than the mesh's own, which all
+/// its faces show.
+fn part_materials(stage: &Stage<'_>, mesh: &Prim, path: &str) -> Vec<String> {
+    let own = material_binding(mesh, path);
+    let parts = mesh.children.iter().filter(|child| child.type_name == "GeomSubset");
+    let bound: BTreeSet<String> = parts.filter_map(|part| material_binding(part, &format!("{path}/{}", part.name))).collect();
+    let others = bound.iter().filter(|material| own.as_ref() != Some(*material));
+    others.filter_map(|material| stage.prims.get(material)).map(|material| object_name(material)).collect()
 }
 
 fn material_binding(prim: &Prim, path: &str) -> Option<String> {

@@ -1096,7 +1096,7 @@ fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Resu
     let mut vertex_extras = skin::Extras::default();
     for primitive in mesh.get("primitives").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
         let mode = mode_read(primitive);
-        // Points have nothing in a mesh to be: it is faces and edges.
+        // Points have nothing in a mesh to be: it is faces and edges ([`leave_out`] says so).
         if mode == POINTS {
             continue;
         }
@@ -1284,6 +1284,38 @@ fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Resu
     Ok((out, if listed { material } else { joined }))
 }
 
+/// Notes what of mesh `index` its object does not show: its points, and the materials of its faces
+/// other than the one the mesh has (`shown`).
+fn leave_out(document: &Document<'_>, index: usize, object: &str, shown: Option<usize>, left_out: &mut LeftOut) {
+    let materials = document.list("materials");
+    let known = |material: Option<usize>| material.filter(|material| *material < materials.len());
+    let name = |material: Option<usize>| {
+        material.and_then(|index| Some(material_name(materials.get(index)?, index))).unwrap_or_else(|| "the default material".into())
+    };
+    let count = |accessor: usize| document.list("accessors").get(accessor).and_then(|accessor| usize_of(accessor, "count")).unwrap_or(0);
+    let (mut points, mut faces) = (0usize, BTreeSet::new());
+    let mesh = document.list("meshes").get(index);
+    for primitive in mesh.and_then(|mesh| mesh.get("primitives")).and_then(Value::as_array).into_iter().flatten() {
+        let Some(position) = primitive.get("attributes").and_then(|attributes| usize_of(attributes, "POSITION")) else { continue };
+        let corners = count(usize_of(primitive, "indices").unwrap_or(position));
+        match mode_read(primitive) {
+            POINTS => points = points.saturating_add(corners),
+            TRIANGLES..=TRIANGLE_FAN if corners > 2 => {
+                faces.insert(known(usize_of(primitive, "material")));
+            }
+            _ => {}
+        }
+    }
+    if points > 0 {
+        left_out.points(object, points);
+    }
+    let shown = known(shown);
+    faces.remove(&shown);
+    if !faces.is_empty() {
+        left_out.materials(object, name(shown), faces.into_iter().map(name).collect());
+    }
+}
+
 /// The outline of a triangulated polygon: its boundary edges chained from the first corner.
 fn polygon_of(triangles: &[[u32; 3]]) -> Option<Vec<u32>> {
     let first = triangles.first()?;
@@ -1434,6 +1466,8 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
     // (mesh node, mesh object, shape key names, their values at rest)
     let mut morphed: Vec<(usize, usize, Vec<String>, Vec<f32>)> = Vec::new();
     let mut meshes = room::Meshes::of(&document, &roots, &joint_nodes, skins.len());
+    // The meshes shown already: what one leaves out is said of the first object with it.
+    let mut shown = BTreeSet::new();
     // The node each imported object came from, for its animation.
     let mut node_of = Vec::new();
     let mut visited = vec![false; nodes.len()];
@@ -1469,6 +1503,9 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
         let mut skin_of = None;
         let data = if let Some(mesh_index) = usize_of(node, "mesh") {
             let (mut mesh, mesh_material) = meshes.take(mesh_index)?;
+            if shown.insert(mesh_index) {
+                leave_out(&document, mesh_index, &name, mesh_material, &mut out.left_out);
+            }
             material = mesh_material.filter(|material| *material < out.materials.len());
             // A node's weights override its mesh's.
             if let Some(values) = node.get("weights").and_then(Value::as_array)

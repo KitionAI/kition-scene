@@ -1,5 +1,5 @@
-//! What an FBX file holds that its objects do not show is said: pictures the file only names or that
-//! cannot be read.
+//! What an FBX file holds that its objects do not show is said: the materials of faces beyond the
+//! first, and pictures the file only names or that cannot be read.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 use kition_scene_fbx::node::{self, Node, Prop};
@@ -26,8 +26,41 @@ fn section<'a>(nodes: &'a mut [Node], name: &str) -> &'a mut Vec<Node> {
     &mut nodes.iter_mut().find(|node| node.name == name).unwrap().children
 }
 
+fn id(nodes: &mut [Node], kind: &str, name: &str) -> i64 {
+    let start = format!("{name}\u{0}");
+    let node = section(nodes, "Objects").iter().find(|node| node.name == kind && node.prop(1).and_then(Prop::as_str).unwrap().starts_with(&start));
+    node.unwrap().prop(0).and_then(Prop::as_i64).unwrap()
+}
+
 fn said(nodes: &[Node]) -> Option<String> {
     kition_scene_fbx::read(&node::write_binary(nodes)).unwrap().left_out.said()
+}
+
+#[test]
+fn the_materials_of_faces_beyond_the_first_are_said() {
+    let mut nodes = file();
+    let (steel, chair) = (id(&mut nodes, "Material", "Steel"), id(&mut nodes, "Model", "Chair"));
+    section(&mut nodes, "Connections").push(Node::new("C", vec![Prop::String("OO".into()), Prop::I64(steel), Prop::I64(chair)]));
+    assert_eq!(said(&nodes), None, "the chair has the second material, and no face of it");
+    for geometry in section(&mut nodes, "Objects").iter_mut().filter(|node| node.name == "Geometry") {
+        let corners = geometry.child("PolygonVertexIndex").and_then(|node| node.prop(0)).and_then(Prop::as_i64s).unwrap();
+        if corners.len() != 6 {
+            continue;
+        }
+        let element = geometry.children.iter_mut().find(|node| node.name == "LayerElementMaterial").unwrap();
+        for child in &mut element.children {
+            match child.name.as_str() {
+                "MappingInformationType" => child.props = vec![Prop::String("ByPolygon".into())],
+                "Materials" => child.props = vec![Prop::I32Array(vec![0, 1])],
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(
+        said(&nodes).unwrap(),
+        "An object here has one material, so all its faces show the same: Chair shows Wood, not Steel. To keep them, give the faces of each material \
+         an object of their own in the file."
+    );
 }
 
 #[test]

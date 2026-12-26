@@ -164,6 +164,16 @@ fn ascii_stl_and_hand_written_obj_are_read() {
 }
 
 #[test]
+fn the_materials_an_obj_object_does_not_show_are_said() {
+    let points = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n";
+    let plain = format!("{points}o Chair\nusemtl Wood\nf 1 2 3\nf 2 4 3\no Table\nusemtl Steel\nf 1 2 3\n");
+    assert_eq!(import(plain.as_bytes(), Format::Obj).unwrap().left_out.said(), None);
+    let two = format!("{points}o Chair\nusemtl Wood\nf 1 2 3\nusemtl Steel\nf 2 4 3\no Table\nusemtl Steel\nf 1 2 3\n");
+    let said = import(two.as_bytes(), Format::Obj).unwrap().left_out.said().unwrap();
+    assert!(said.contains(": Chair shows Wood, not Steel. "), "{said}");
+}
+
+#[test]
 fn formats_name_themselves() {
     for format in [Format::Glb, Format::Gltf, Format::Obj, Format::Stl] {
         assert_eq!(Format::from_extension(format.extension()), Some(format));

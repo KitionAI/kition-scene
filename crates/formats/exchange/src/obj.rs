@@ -2,7 +2,7 @@
 //! names (no `.mtl`).
 //! Written Y-up (x, z, -y) in world space.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 
 use kition_scene_model::glam::{Vec2, Vec3};
@@ -71,6 +71,10 @@ struct Group {
     face_uvs: Vec<Vec<Option<u32>>>,
     lines: Vec<[u32; 2]>,
     material: Option<String>,
+    /// The material the file names for the faces that follow.
+    naming: Option<String>,
+    /// The materials of its faces other than `material`, which they all show.
+    others: BTreeSet<String>,
     smooth: bool,
 }
 
@@ -165,6 +169,9 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
                 if cleaned.len() >= 3
                     && let Some(group) = groups.get_mut(current)
                 {
+                    if let Some(other) = group.naming.as_ref().filter(|naming| group.material.as_ref() != Some(*naming)) {
+                        group.others.insert(other.clone());
+                    }
                     group.faces.push(cleaned);
                     group.face_uvs.push(cleaned_uvs);
                 }
@@ -182,10 +189,12 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
                 }
             }
             "usemtl" => {
-                if let Some(group) = groups.get_mut(current)
-                    && group.material.is_none()
-                {
-                    group.material = Some(tokens.collect::<Vec<_>>().join(" "));
+                if let Some(group) = groups.get_mut(current) {
+                    let name = tokens.collect::<Vec<_>>().join(" ");
+                    if group.material.is_none() {
+                        group.material = Some(name.clone());
+                    }
+                    group.naming = Some(name);
                 }
             }
             "s" => {
@@ -225,6 +234,9 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
         for [a, b] in &group.lines {
             let edge = [local(*a, &mut mesh), local(*b, &mut mesh)];
             mesh.loose_edges.push(edge);
+        }
+        if let Some(shown) = group.material.as_ref().filter(|_| !group.others.is_empty()) {
+            out.left_out.materials(&group.name, shown, group.others.into_iter().collect());
         }
         let material = group.material.map(|name| {
             *material_index.entry(name.clone()).or_insert_with(|| {

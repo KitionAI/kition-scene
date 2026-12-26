@@ -4,6 +4,7 @@ mod maps;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use kition_scene_exchange::left_out::{self, LeftOut};
 use kition_scene_model::glam::Vec3;
 use kition_scene_model::{AlphaMode, Image, Material, World};
 
@@ -111,24 +112,37 @@ fn image(socket: View<'_>, alpha: bool) -> Option<View<'_>> {
 pub struct Images {
     pub values: Vec<Image>,
     by_block: HashMap<usize, String>,
+    /// The pictures it does not read.
+    pub left_out: LeftOut,
 }
 
 impl Images {
+    /// The picture `data` packs, by its hash; one that does not come in is noted.
     fn packed(&mut self, data: View<'_>) -> Option<String> {
-        let packed = list(data, "packedfiles", 1).next().and_then(|item| item.follow("packedfile")).or_else(|| data.follow("packedfile"))?;
-        let block = packed.target("data")?;
+        match self.read(data) {
+            Ok(hash) => Some(hash),
+            Err(why) => {
+                self.left_out.picture(id_name(&data), why);
+                None
+            }
+        }
+    }
+
+    fn read(&mut self, data: View<'_>) -> Result<String, &'static str> {
+        let packed = list(data, "packedfiles", 1).next().and_then(|item| item.follow("packedfile")).or_else(|| data.follow("packedfile"));
+        let (packed, block) = packed.and_then(|packed| Some((packed, packed.target("data")?))).ok_or(left_out::NOT_IN_FILE)?;
         if let Some(hash) = self.by_block.get(&block.index) {
-            return Some(hash.clone());
+            return Ok(hash.clone());
         }
-        let size = usize::try_from(packed.int("size")?).ok()?;
+        let size = packed.int("size").and_then(|size| usize::try_from(size).ok()).ok_or(left_out::DAMAGED)?;
         if size > kition_scene_model::scene::MAX_IMAGE_BYTES {
-            return None;
+            return Err(left_out::refused(size));
         }
-        let bytes = data.file.bytes(block).get(..size)?;
-        let image = Image::new(id_name(&data), bytes.to_vec()).ok()?;
+        let bytes = data.file.bytes(block).get(..size).ok_or(left_out::DAMAGED)?;
+        let image = Image::new(id_name(&data), bytes.to_vec()).map_err(|_| left_out::refused(size))?;
         let hash = self.store(image);
         self.by_block.insert(block.index, hash.clone());
-        Some(hash)
+        Ok(hash)
     }
 
     fn store(&mut self, image: Image) -> String {

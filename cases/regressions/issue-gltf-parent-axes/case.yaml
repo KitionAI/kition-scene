@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-gltf-parent-axes
+feature: scene.file.import-export
+intent: >-
+  A camera or light written only to keep a child's hierarchy in glTF or GLB
+  is an empty node. Its own axes and the child's local coordinates survive
+  export and import for both static and animated transforms.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/exchange/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-exchange, test: round_trip, filter: gltf_parent_axes_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

@@ -3,7 +3,7 @@
 
 use kition_scene_exchange::{Format, export, import, place};
 use kition_scene_model::glam::{Mat4, Vec3};
-use kition_scene_model::{Fill, LightKind, Mesh, Modifier, ModifierKind, ObjectData, Primitive, Scene};
+use kition_scene_model::{Fill, LightKind, Mesh, Modifier, ModifierKind, ObjectData, Primitive, Property, Scene};
 
 fn sample() -> Scene {
     let mut scene = Scene::starter();
@@ -113,6 +113,54 @@ fn reimport_only(scene: &Scene, format: Format, only: &[u32]) -> Scene {
     let mut back = Scene::empty();
     place(&mut back, import(&bytes, format).unwrap()).unwrap();
     back
+}
+
+#[test]
+fn gltf_parent_axes_when_the_camera_is_only_a_node() {
+    let mut scene = Scene::starter();
+    let camera = scene.object_named("Camera").unwrap().id;
+    let cube = scene.object_named("Cube").unwrap().id;
+    scene.object_mut(cube).unwrap().parent = Some(camera);
+    scene.object_mut(cube).unwrap().location = Vec3::new(0.0, 4.0, 0.0);
+    for format in [Format::Gltf, Format::Glb] {
+        for only in [&[cube][..], &[camera, cube][..]] {
+            let back = reimport_only(&scene, format, only);
+            let parent = back.object_named("Camera").unwrap();
+            let child = back.object_named("Cube").unwrap();
+            assert_eq!(child.parent, Some(parent.id));
+            assert_eq!(matches!(parent.data, ObjectData::Camera(_)), only.contains(&camera));
+            assert!(parent.local_matrix().abs_diff_eq(scene.object(camera).unwrap().local_matrix(), 1e-4), "the camera node changed axes");
+            assert!(child.local_matrix().abs_diff_eq(scene.object(cube).unwrap().local_matrix(), 1e-4));
+            assert_same_shape(shape(&back, "Cube"), shape(&scene, "Cube"), 1e-4, "Cube");
+        }
+    }
+}
+
+#[test]
+fn gltf_parent_axes_when_a_hidden_light_and_its_child_move() {
+    let mut scene = Scene::starter();
+    let light = scene.object_named("Light").unwrap().id;
+    let cube = scene.object_named("Cube").unwrap().id;
+    scene.object_mut(light).unwrap().hidden = true;
+    scene.object_mut(cube).unwrap().parent = Some(light);
+    for frame in [1.0, 11.0] {
+        scene.object_mut(light).unwrap().rotation = Vec3::new(0.0, 0.0, frame * 5.0);
+        scene.object_mut(cube).unwrap().location = Vec3::Y * frame;
+        scene.insert_key(light, Property::Rotation, frame).unwrap();
+        scene.insert_key(cube, Property::Location, frame).unwrap();
+    }
+    scene.go_to_frame(1.0);
+    for format in [Format::Gltf, Format::Glb] {
+        let back = reimport(&scene, format);
+        assert!(matches!(back.object_named("Light").unwrap().data, ObjectData::Empty { .. }));
+        for frame in [1.0, 6.0, 11.0] {
+            let (before, after) = (scene.at_frame(frame), back.at_frame(frame));
+            for name in ["Cube", "Light"] {
+                let local = |s: &Scene| s.object_named(name).unwrap().local_matrix();
+                assert!(local(&after).abs_diff_eq(local(&before), 1e-3), "animated {name} changed axes at frame {frame}");
+            }
+        }
+    }
 }
 
 #[test]

@@ -2459,8 +2459,23 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let animated = doc.scene.animated_paths();
             for id in &ids {
                 let object = doc.scene.object(*id).map_err(|error| error.to_string())?;
-                if object.mesh().is_some() {
-                    applies_once(object, &animated, location, rotation, scale)?;
+                if object.mesh().is_none() {
+                    continue;
+                }
+                let left = [
+                    if location { Vec3::ZERO } else { object.location },
+                    if rotation { Vec3::ZERO } else { object.rotation },
+                    if scale { Vec3::ONE } else { object.scale },
+                ];
+                let change = placed(left).inverse() * placed([object.location, object.rotation, object.scale]);
+                // A scale of zero has none, which the change itself refuses.
+                if change.is_finite()
+                    && let Some(part) = plays_over(object, &animated, left, change, Vec3::ZERO)
+                {
+                    return Err(format!(
+                        "not-allowed: {}'s {part} is animated, and the animation would play over a mesh that has the transform already. Delete its {part} keys (or its strips or driver) first, or leave out the parts the animation needs (`rotation: false`, `scale: false`).",
+                        object.name
+                    ));
                 }
             }
             for id in &ids {
@@ -2491,19 +2506,31 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
         }
         "object.originToGeometry" => {
             let ids = chosen(doc, params)?;
+            // The middle of an object's mesh, in the mesh and where the object stands: its new origin.
+            let origin = |object: &Object| {
+                let bounds = object.mesh()?.bounds(Mat4::IDENTITY);
+                (!bounds.is_empty()).then(|| (bounds.center(), object.local_matrix().transform_point3(bounds.center())))
+            };
+            let animated = doc.scene.animated_paths();
             for id in &ids {
                 let object = doc.scene.object(*id).map_err(|error| error.to_string())?;
-                let Some(mesh) = object.mesh() else { continue };
-                let centre = mesh.bounds(Mat4::IDENTITY);
-                if centre.is_empty() {
-                    continue;
+                let Some((centre, location)) = origin(object) else { continue };
+                let change = glam::DMat4::from_translation(-centre.as_dvec3());
+                // What the new location was added up from, by which it is rounded to what the scene stores.
+                let axes = Mat3::from_mat4(object.local_matrix());
+                let moved = axes.x_axis.abs() * centre.x.abs() + axes.y_axis.abs() * centre.y.abs() + axes.z_axis.abs() * centre.z.abs();
+                if let Some(part) = plays_over(object, &animated, [location, object.rotation, object.scale], change, moved) {
+                    return Err(format!(
+                        "not-allowed: {}'s {part} is animated, and the animation would play from the new origin and put the object elsewhere. Delete its {part} keys (or its strips or driver) first.",
+                        object.name
+                    ));
                 }
-                let centre = centre.center();
-                let local = object.local_matrix();
+            }
+            for id in &ids {
+                let Some((centre, location)) = origin(doc.scene.object(*id).map_err(|error| error.to_string())?) else { continue };
                 // The mesh moves back by the centre; the origin moves to it (and the children with it).
                 rebase(&mut doc.scene, *id, Mat4::from_translation(-centre))?;
-                let object = doc.scene.object_mut(*id).map_err(|error| error.to_string())?;
-                object.location = local.transform_point3(centre);
+                doc.scene.object_mut(*id).map_err(|error| error.to_string())?.location = location;
             }
             Ok(json!({ "objects": ids }))
         }
@@ -3350,9 +3377,15 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 (None, Some(text)) => unbase64(text)?,
                 (None, None) => return Err(bad("give `path` or `base64`")),
             };
-            let ids = crate::commands_model::import_blend(doc, &bytes, params::string(params, "action")?)?;
+            let (ids, left_out) = crate::commands_model::import_blend(doc, &bytes, params::string(params, "action")?)?;
             select_only(doc, ids.clone());
-            Ok(json!({ "objects": ids }))
+            let mut answer = json!({ "objects": ids });
+            if let Some(left_out) = left_out
+                && let Some(map) = answer.as_object_mut()
+            {
+                map.insert("warning".into(), json!(left_out));
+            }
+            Ok(answer)
         }
         "file.import" => {
             if params.get("action").is_some() {
@@ -3383,9 +3416,15 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 kition_kit::host::read(&if folder.is_empty() { relative.to_owned() } else { format!("{folder}/{relative}") }).ok()
             };
             let imported = format.import_with(&bytes, &resolve)?;
+            let left_out = imported.left_out.said();
             let placed = kition_scene_exchange::place_imported(&mut doc.scene, imported).map_err(|error| error.to_string())?;
             select_only(doc, placed.roots.clone());
             let mut answer = json!({ "objects": placed.roots });
+            if let Some(left_out) = left_out
+                && let Some(map) = answer.as_object_mut()
+            {
+                map.insert("warning".into(), json!(left_out));
+            }
             if !placed.actions.is_empty()
                 && let Some(map) = answer.as_object_mut()
             {
@@ -3463,18 +3502,26 @@ pub(crate) fn top_level(scene: &Scene, ids: &[Id]) -> Vec<Id> {
     ids.iter().copied().filter(|id| !ids.iter().any(|other| other != id && scene.is_ancestor(*other, *id))).collect()
 }
 
-/// Refuses to put parts of an object's transform into its mesh when the animation would play over a
-/// mesh that has them already. The components `animated` names ([`Scene::animated_paths`]) go on
-/// playing after it, and the object has to stand where it did whatever they play: it is worked out
-/// with a value of its own for each. A component the applied ones do not meet (the height of an
-/// object moved sideways) may be animated.
-fn applies_once(
+/// The matrix of a location, a rotation (degrees) and a scale.
+fn placed([location, rotation, scale]: [Vec3; 3]) -> glam::DMat4 {
+    glam::DMat4::from_translation(location.as_dvec3())
+        * glam::DMat4::from_mat3(euler_matrix(rotation).as_dmat3())
+        * glam::DMat4::from_scale(scale.as_dvec3())
+}
+
+/// The part of an object's transform whose animation would put the object elsewhere once `change` is
+/// in its mesh and `left` (location, rotation, scale) on the object. The components `animated` names
+/// ([`Scene::animated_paths`]) go on playing after it, and the object has to stand where it did
+/// whatever they play: it is worked out with several values for each, since the object may stand at one
+/// of them. A component the change does not meet (the height of an object moved sideways) may be
+/// animated. `moved` is how far `left` was worked out to lie along each axis, and is allowed its rounding.
+fn plays_over(
     object: &Object,
     animated: &[(Id, kition_scene_model::Property, u8, String)],
-    location: bool,
-    rotation: bool,
-    scale: bool,
-) -> Result<(), String> {
+    left: [Vec3; 3],
+    change: glam::DMat4,
+    moved: Vec3,
+) -> Option<&'static str> {
     use glam::{DMat4, DVec3};
     use kition_scene_model::Property;
     let parts = [("location", Property::Location), ("rotation", Property::Rotation), ("scale", Property::Scale)];
@@ -3482,31 +3529,22 @@ fn applies_once(
         [0u8, 1, 2].map(|index| animated.iter().any(|(target, played, at, _)| *target == object.id && *played == property && *at == index))
     });
     if played.iter().flatten().all(|played| !played) {
-        return Ok(());
+        return None;
     }
     let now = [object.location, object.rotation, object.scale];
-    // What the command leaves on the object.
-    let left = [
-        if location { Vec3::ZERO } else { object.location },
-        if rotation { Vec3::ZERO } else { object.rotation },
-        if scale { Vec3::ONE } else { object.scale },
+    // No component has a value twice: where the object stands is at most one of them.
+    const PLAYS: [[Vec3; 3]; 3] = [
+        [Vec3::new(1.7, -2.3, 3.1), Vec3::new(37.0, -23.0, 61.0), Vec3::new(1.3, 0.6, 1.9)],
+        [Vec3::new(-0.9, 4.3, 0.7), Vec3::new(-71.0, 48.0, 19.0), Vec3::new(0.7, 1.6, 0.4)],
+        [Vec3::new(3.7, 1.1, -1.9), Vec3::new(113.0, 17.0, -52.0), Vec3::new(2.1, 1.1, 0.8)],
     ];
-    let matrix = |[location, rotation, scale]: [Vec3; 3]| {
-        DMat4::from_translation(location.as_dvec3()) * DMat4::from_mat3(euler_matrix(rotation).as_dmat3()) * DMat4::from_scale(scale.as_dvec3())
-    };
-    let change = matrix(left).inverse() * matrix(now);
-    if !change.is_finite() {
-        // A scale of zero, which the change itself refuses.
-        return Ok(());
-    }
-    const PLAYS: [Vec3; 3] = [Vec3::new(1.7, -2.3, 3.1), Vec3::new(37.0, -23.0, 61.0), Vec3::new(1.3, 0.6, 1.9)];
-    let stands = |playing: [bool; 3]| {
+    let stands_at = |plays: [Vec3; 3], playing: [bool; 3]| {
         let at = |mut values: [Vec3; 3]| {
-            for (((value, plays), components), playing) in values.iter_mut().zip(PLAYS).zip(played).zip(playing) {
+            for (((value, plays), components), playing) in values.iter_mut().zip(plays).zip(played).zip(playing) {
                 let taken = components.map(|component| component && playing);
                 *value = Vec3::select(glam::BVec3::from_array(taken), plays, *value);
             }
-            matrix(values)
+            placed(values)
         };
         let (before, after) = (at(now), at(left) * change);
         let longest = |axes: &[DVec3]| axes.iter().map(|axis| axis.abs().max_element()).fold(0.0, f64::max);
@@ -3514,8 +3552,10 @@ fn applies_once(
         let (old, new) = (axes(before), axes(after));
         let size = longest(&old);
         let (from, to) = (before.w_axis.truncate(), after.w_axis.truncate());
-        old.iter().zip(new).all(|(old, new)| old.abs_diff_eq(new, 1e-6 * size)) && from.abs_diff_eq(to, 1e-6 * size.max(longest(&[from])))
+        let reach = DVec3::splat(size.max(longest(&[from]))).max(moved.as_dvec3());
+        old.iter().zip(new).all(|(old, new)| old.abs_diff_eq(new, 1e-6 * size)) && (from - to).abs().cmple(1e-6 * reach).all()
     };
+    let stands = |playing: [bool; 3]| PLAYS.into_iter().all(|plays| stands_at(plays, playing));
     // The part that does not stand its own animation, else (they only meet together) the first
     // animated one.
     let moving = played.map(|components| components.contains(&true));
@@ -3523,11 +3563,7 @@ fn applies_once(
     let named = (0..parts.len())
         .find(|part| moving.get(*part) == Some(&true) && !stands(alone(*part)))
         .or_else(|| if stands([true; 3]) { None } else { moving.iter().position(|moving| *moving) });
-    let Some((name, _)) = named.and_then(|part| parts.get(part)) else { return Ok(()) };
-    Err(format!(
-        "not-allowed: {}'s {name} is animated, and the animation would play over a mesh that has the transform already. Delete its {name} keys (or its strips or driver) first, or leave out the parts the animation needs (`rotation: false`, `scale: false`).",
-        object.name
-    ))
+    named.and_then(|part| parts.get(part)).map(|(name, _)| *name)
 }
 
 /// Moves `change` from an object into its mesh: the mesh is transformed by `change`, and the

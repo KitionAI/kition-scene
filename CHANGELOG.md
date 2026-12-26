@@ -8,6 +8,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - A save waits until the workspace has kept all the meshes and pictures the scene names, and fails with the reason when it refuses one; a scene opened from a sent copy carries them itself and waits for nothing. It answered success, and the meshes were gone the next time.
 - A `.gltf` picked in the editor imports with the `.bin` and pictures beside it, up to 256 files and 512 MB. It was refused.
 - Scaled NLA strips restart on the first frame of each repeat and hold the final pose at the end. A fractional scale could swap the two poses.
+  In tweak mode, deleting or replacing the displayed endpoint key on a long scaled strip now finds the key in either direction.
 - Triangle strips, triangle fans, line strips and line loops of a glTF file are imported; they were dropped without a word. Nodes that show one mesh share it, so a large file takes less memory. A file whose meshes would take more than 16 GB (3.5 GB in the editor) is refused with the size.
 - When another program saves the open file, the scene takes all of it, with meshes and pictures it was missing, and shows no unsaved changes nobody made.
 - An FBX or USD export of the selection holds the selection only. The parents it hangs on went out with their meshes and materials, hidden ones too.

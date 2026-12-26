@@ -231,6 +231,12 @@ impl NlaStrip {
     /// The action frame scene `frame` maps to without wrapping repeats (where a key inserted in
     /// tweak mode goes).
     pub fn unmapped(&self, frame: f32) -> f32 {
+        // Tweak mode displays the action keys in the first repeat. Inverting a
+        // fractional scale can put its last key outside the editor's key tolerance.
+        let last = if self.reversed { self.action_start } else { self.action_end };
+        if frame != self.start && frame == self.scene_time(last) {
+            return last;
+        }
         let scale = if self.scale > 0.0 { self.scale } else { 1.0 };
         let local = (frame - self.start) / scale;
         if self.reversed { self.action_end - local } else { self.action_start + local }

@@ -4,6 +4,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Camera shake now starts at the requested frame. A first shake could move the camera throughout the preceding shot, and a brief hit between frames could disappear over existing keys.
 - A mesh, hair or image whose data has not come is never taken for an empty one. Joining, editing or exporting it worked on nothing, and the next save wrote that. Such a command is refused before it changes anything, naming the object and what to do, a picture only for the frames that show it, and `scene_check` reports `scene.missingAsset`.
 - A save waits until the workspace has kept all the meshes and pictures the scene names, and fails with the reason when it refuses one; a scene opened from a sent copy carries them itself and waits for nothing. It answered success, and the meshes were gone the next time.
 - A `.gltf` picked in the editor imports with the `.bin` and pictures beside it, up to 256 files and 512 MB. It was refused.

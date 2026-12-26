@@ -812,7 +812,7 @@ features:
     paths: [bindings/wasm/src/commands_drivers.rs, bindings/wasm/src/commands_anim.rs, bindings/wasm/src/commands_nla.rs, bindings/wasm/src/commands_rig.rs, crates/engine/model/src/drivers.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-interpolation-tweak-frame, regressions/issue-action-remove-tweak, regressions/issue-driver-scrub]
+    cases: [regressions/issue-interpolation-tweak-frame, regressions/issue-action-remove-tweak, regressions/issue-driver-scrub, regressions/issue-subframe-key-navigation]
     since: "2026-11-17"
   - id: scene.rigging.armature
     title: "Bones, poses, vertex groups, shape keys and constraints"

@@ -110,3 +110,28 @@ fn an_animation_the_new_origin_does_not_meet_plays_on() {
     }
     assert!(world_origin(&doc, "Box").distance(Vec3::ZERO) > 200.0, "the origin moved");
 }
+
+/// The object may stand at the very value the animation is tried with: a box twice its size from the
+/// origin, growing from 1.3, was given a new origin at its first frame and was left behind at its last.
+#[test]
+fn an_animation_the_new_origin_would_move_refuses_it_whatever_the_object_stands_at() {
+    for (property, index, rest, value) in [
+        ("scale", 0, [1.0; 3], 1.3),
+        ("scale", 0, [1.0; 3], 0.7),
+        ("scale", 0, [1.0; 3], 2.1),
+        ("rotation", 2, [0.0; 3], 61.0),
+        ("rotation", 2, [0.0; 3], 19.0),
+        ("rotation", 2, [0.0; 3], -52.0),
+    ] {
+        let mut doc = off_centre([2.0, 0.0, 0.0]);
+        let mut stands: [f64; 3] = rest;
+        stands[index] = value;
+        doc.execute("object.transform", json!({ "objects": "Box", property: stands })).unwrap();
+        let expression = format!("(frame - 1) / 10 + {value}");
+        doc.execute("driver.add", json!({ "object": "Box", "property": property, "index": index, "expression": expression })).unwrap();
+        let before = [1.0, 11.0, 21.0].map(|frame| points_at(&doc, frame));
+        let error = doc.execute("object.originToGeometry", json!({ "objects": ["Box"] })).unwrap_err();
+        assert!(error.starts_with(&format!("not-allowed: Box's {property} is animated")), "{value}: {error}");
+        assert_eq!([1.0, 11.0, 21.0].map(|frame| points_at(&doc, frame)), before, "{property} {value}: nothing changed");
+    }
+}

@@ -2470,7 +2470,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 let change = placed(left).inverse() * placed([object.location, object.rotation, object.scale]);
                 // A scale of zero has none, which the change itself refuses.
                 if change.is_finite()
-                    && let Some(part) = plays_over(object, &animated, left, change)
+                    && let Some(part) = plays_over(object, &animated, left, change, Vec3::ZERO)
                 {
                     return Err(format!(
                         "not-allowed: {}'s {part} is animated, and the animation would play over a mesh that has the transform already. Delete its {part} keys (or its strips or driver) first, or leave out the parts the animation needs (`rotation: false`, `scale: false`).",
@@ -2516,7 +2516,10 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 let object = doc.scene.object(*id).map_err(|error| error.to_string())?;
                 let Some((centre, location)) = origin(object) else { continue };
                 let change = glam::DMat4::from_translation(-centre.as_dvec3());
-                if let Some(part) = plays_over(object, &animated, [location, object.rotation, object.scale], change) {
+                // What the new location was added up from, by which it is rounded to what the scene stores.
+                let axes = Mat3::from_mat4(object.local_matrix());
+                let moved = axes.x_axis.abs() * centre.x.abs() + axes.y_axis.abs() * centre.y.abs() + axes.z_axis.abs() * centre.z.abs();
+                if let Some(part) = plays_over(object, &animated, [location, object.rotation, object.scale], change, moved) {
                     return Err(format!(
                         "not-allowed: {}'s {part} is animated, and the animation would play from the new origin and put the object elsewhere. Delete its {part} keys (or its strips or driver) first.",
                         object.name
@@ -3509,13 +3512,15 @@ fn placed([location, rotation, scale]: [Vec3; 3]) -> glam::DMat4 {
 /// The part of an object's transform whose animation would put the object elsewhere once `change` is
 /// in its mesh and `left` (location, rotation, scale) on the object. The components `animated` names
 /// ([`Scene::animated_paths`]) go on playing after it, and the object has to stand where it did
-/// whatever they play: it is worked out with a value of its own for each. A component the change does
-/// not meet (the height of an object moved sideways) may be animated.
+/// whatever they play: it is worked out with several values for each, since the object may stand at one
+/// of them. A component the change does not meet (the height of an object moved sideways) may be
+/// animated. `moved` is how far `left` was worked out to lie along each axis, and is allowed its rounding.
 fn plays_over(
     object: &Object,
     animated: &[(Id, kition_scene_model::Property, u8, String)],
     left: [Vec3; 3],
     change: glam::DMat4,
+    moved: Vec3,
 ) -> Option<&'static str> {
     use glam::{DMat4, DVec3};
     use kition_scene_model::Property;
@@ -3527,10 +3532,15 @@ fn plays_over(
         return None;
     }
     let now = [object.location, object.rotation, object.scale];
-    const PLAYS: [Vec3; 3] = [Vec3::new(1.7, -2.3, 3.1), Vec3::new(37.0, -23.0, 61.0), Vec3::new(1.3, 0.6, 1.9)];
-    let stands = |playing: [bool; 3]| {
+    // No component has a value twice: where the object stands is at most one of them.
+    const PLAYS: [[Vec3; 3]; 3] = [
+        [Vec3::new(1.7, -2.3, 3.1), Vec3::new(37.0, -23.0, 61.0), Vec3::new(1.3, 0.6, 1.9)],
+        [Vec3::new(-0.9, 4.3, 0.7), Vec3::new(-71.0, 48.0, 19.0), Vec3::new(0.7, 1.6, 0.4)],
+        [Vec3::new(3.7, 1.1, -1.9), Vec3::new(113.0, 17.0, -52.0), Vec3::new(2.1, 1.1, 0.8)],
+    ];
+    let stands_at = |plays: [Vec3; 3], playing: [bool; 3]| {
         let at = |mut values: [Vec3; 3]| {
-            for (((value, plays), components), playing) in values.iter_mut().zip(PLAYS).zip(played).zip(playing) {
+            for (((value, plays), components), playing) in values.iter_mut().zip(plays).zip(played).zip(playing) {
                 let taken = components.map(|component| component && playing);
                 *value = Vec3::select(glam::BVec3::from_array(taken), plays, *value);
             }
@@ -3542,10 +3552,10 @@ fn plays_over(
         let (old, new) = (axes(before), axes(after));
         let size = longest(&old);
         let (from, to) = (before.w_axis.truncate(), after.w_axis.truncate());
-        // `left` is rounded to what the scene stores, by the length of the way it moved.
-        let reach = size.max(longest(&[from])).max(size * longest(&[change.w_axis.truncate()]));
-        old.iter().zip(new).all(|(old, new)| old.abs_diff_eq(new, 1e-6 * size)) && from.abs_diff_eq(to, 1e-6 * reach)
+        let reach = DVec3::splat(size.max(longest(&[from]))).max(moved.as_dvec3());
+        old.iter().zip(new).all(|(old, new)| old.abs_diff_eq(new, 1e-6 * size)) && (from - to).abs().cmple(1e-6 * reach).all()
     };
+    let stands = |playing: [bool; 3]| PLAYS.into_iter().all(|plays| stands_at(plays, playing));
     // The part that does not stand its own animation, else (they only meet together) the first
     // animated one.
     let moving = played.map(|components| components.contains(&true));

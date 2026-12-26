@@ -3,6 +3,7 @@
 
 use glam::{Mat4, Vec3};
 use kition_kit::diagnostics::{Diagnostic, Severity, Target};
+use kition_scene_kdm::read::Absent;
 use kition_scene_model::{Mesh, ObjectData, Scene, ops};
 use serde_json::json;
 
@@ -40,8 +41,17 @@ fn volume(mesh: &Mesh) -> f32 {
         / 6.0
 }
 
-/// The scene's diagnostics.
-pub fn check(scene: &Scene) -> Vec<Diagnostic> {
+/// What `name` has that is not here, as a diagnostic says it.
+fn missing(name: &str, what: &str, then: &str) -> Diagnostic {
+    Diagnostic::new(
+        "scene.missingAsset",
+        Severity::Error,
+        format!("{name}{what} is not on this computer, so {then}; ask for a copy of the scene made with Send a copy"),
+    )
+}
+
+/// The scene's diagnostics; `absent` is what it names and this session has no bytes for.
+pub fn check(scene: &Scene, absent: &Absent) -> Vec<Diagnostic> {
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     let mut notes = Vec::new();
@@ -97,6 +107,13 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
             }
         }
         let ObjectData::Mesh(mesh) = &object.data else { continue };
+        if absent.hair.contains(&object.id) {
+            errors.push(missing(&object.name, "'s groomed hair", "it shows ungroomed and cannot be groomed or exported").on(on(object.id)));
+        }
+        if absent.meshes.contains(&object.id) {
+            errors.push(missing(&object.name, "'s mesh", "it shows as nothing and cannot be edited or exported").on(on(object.id)));
+            continue;
+        }
         if mesh.positions.is_empty() {
             warnings.push(Diagnostic::new("scene.emptyMesh", Severity::Warning, format!("{} has no geometry", object.name)).on(on(object.id)));
             continue;
@@ -136,6 +153,9 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
             }
         }
     }
+    for image in scene.images.iter().filter(|image| absent.images.contains(&image.hash)) {
+        errors.push(missing(&format!("The image {}", image.name), "", "what uses it shows without it and cannot be exported"));
+    }
     let visible_meshes: Vec<_> = scene.objects.iter().filter(|object| !object.hidden && object.has_geometry()).collect();
     match scene.camera {
         None if !visible_meshes.is_empty() => warnings.push(
@@ -145,7 +165,7 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
         Some(camera) => {
             if let Some(view) = kition_scene_raster::view::camera_view(scene, camera) {
                 let projector = view.fit(scene.render.width, scene.render.height, scene.render.width, scene.render.height);
-                for object in &visible_meshes {
+                for object in visible_meshes.iter().filter(|object| !absent.meshes.contains(&object.id)) {
                     let Ok(world) = scene.world_matrix(object.id) else { continue };
                     let Some(mesh) = object.evaluated_mesh(scene) else { continue };
                     if !in_view(&projector, &mesh, world) {

@@ -10,7 +10,7 @@ const REFINED_SIDE = 4096
 /** One worker request in flight. Cleanup cancels scheduling, never publishes a stale reply,
  * and lets queued edits/navigation run before the next cooperative tracing step.
  *
- * Two passes, as Blender's viewport: a quick preview at the engine's bound (512 px on the longest
+ * Two passes: a quick preview at the engine's bound (512 px on the longest
  * side, so a change shows at once), then, once it is done and nothing has changed, the viewport
  * again at its full resolution, denoised. Any change starts over from the quick preview. */
 export function RenderedViewport({ active }: { active: boolean }) {

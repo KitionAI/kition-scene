@@ -662,10 +662,12 @@ fn run_view(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Va
         "frame.end" => go(doc, timeline.end as f32),
         "animation.nextKey" | "animation.previousKey" => {
             let keys = doc.scene.key_frames(&[]);
+            // Compare the whole frames that go() will visit. A subframe can otherwise
+            // send the playhead back to the same frame on every jump.
             let found = if command == "animation.nextKey" {
-                keys.into_iter().find(|frame| *frame > current + 1e-4)
+                keys.into_iter().find(|frame| frame.round() > current)
             } else {
-                keys.into_iter().rev().find(|frame| *frame < current - 1e-4)
+                keys.into_iter().rev().find(|frame| frame.round() < current)
             };
             match found {
                 Some(frame) => go(doc, frame),

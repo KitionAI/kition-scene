@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-animated-origin
+feature: scene.object.transform
+intent: >-
+  Origin to Geometry refuses a shift when a keyed location or driven scale would
+  move the mesh and its children during playback. A refused batch changes nothing.
+  Animation on a perpendicular axis still allows the origin to move.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/animation.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: animation, filter: animated_origin_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

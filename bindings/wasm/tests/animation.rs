@@ -173,3 +173,52 @@ fn apply_transform_keeps_playing_the_parts_it_leaves() {
         assert!(same_corners(&before, &world_corners(&doc, frame)), "frame {frame}");
     }
 }
+
+/// Offset the cube's geometry two metres from its origin and attach a child.
+fn off_centre_cube() -> SceneDocument {
+    let mut doc = doc();
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [2, 0, 0] }));
+    run(&mut doc, "object.applyTransform", json!({ "objects": "Cube", "location": true }));
+    run(&mut doc, "object.addEmpty", json!({ "name": "Tag", "location": [0, 0, 2] }));
+    run(&mut doc, "object.parent", json!({ "objects": ["Tag"], "parent": "Cube" }));
+    doc
+}
+
+#[test]
+fn animated_origin_keeps_keyed_location_and_children_in_place() {
+    let mut doc = off_centre_cube();
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": 1 }));
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [4, 0, 0] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": 21 }));
+    run(&mut doc, "object.addCube", json!({ "name": "Other", "location": [0, 2, 0] }));
+    run(&mut doc, "object.applyTransform", json!({ "objects": "Other", "location": true }));
+    let child = |doc: &SceneDocument| {
+        let scene = doc.scene().at_frame(11.0);
+        scene.world_matrix(scene.object_named("Tag").unwrap().id).unwrap()
+    };
+    let before = doc.save_file(None).unwrap();
+    let (points, tag) = (world_corners(&doc, 11), child(&doc));
+    let answer = doc.execute("object.originToGeometry", json!({ "objects": ["Other", "Cube"] }));
+    assert!(same_corners(&points, &world_corners(&doc, 11)), "the keyed cube moved on playback");
+    assert_eq!(tag, child(&doc));
+    assert!(answer.unwrap_err().contains("Cube's location is animated"));
+    assert_eq!(doc.save_file(None).unwrap(), before, "the other origin must stay put too");
+}
+
+#[test]
+fn animated_origin_checks_only_the_axes_the_shift_meets() {
+    for axis in [2, 0] {
+        let mut doc = off_centre_cube();
+        run(&mut doc, "driver.add", json!({ "object": "Cube", "property": "scale", "index": axis, "expression": "1 + frame / 10" }));
+        run(&mut doc, "frame.set", json!({ "frame": 1 }));
+        let before = world_corners(&doc, 21);
+        let answer = doc.execute("object.originToGeometry", json!({ "objects": "Cube" }));
+        assert!(same_corners(&before, &world_corners(&doc, 21)), "the driven cube moved on playback along axis {axis}");
+        if axis == 0 {
+            assert!(answer.unwrap_err().contains("Cube's scale is animated"));
+        } else {
+            answer.unwrap();
+            assert_eq!(doc.scene().object_named("Cube").unwrap().location.x, 2.0);
+        }
+    }
+}

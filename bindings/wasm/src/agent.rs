@@ -1281,6 +1281,12 @@ fn translate(doc: &SceneDocument, kept: &Kept, params: &Value) -> Result<Value, 
             ("id", Names::Material) => {
                 out.insert("material".into(), json!(parse(scene, value, Kind::Material, "id")?));
             }
+            ("users", Names::Material) if kept.id == "material.set" => {
+                // An inspection includes this count. Only object assignments can change it.
+                if value.as_u64().is_none() {
+                    return Err(bad("`users` is a non-negative integer from scene_inspect"));
+                }
+            }
             ("id", Names::Modifier) => {
                 let key = parse(scene, value, Kind::Modifier, "id")?;
                 let (object, index) = scene.modifier_by_key(key).ok_or_else(|| format!("not-found: no modifier {value}"))?;
@@ -1741,6 +1747,11 @@ fn build_schema(doc: &SceneDocument, kept: &Kept) -> Value {
         }
         Names::Material => {
             out.insert("id".into(), id(Kind::Material, "The material"));
+            if kept.id == "material.set" {
+                let mut count = s::integer("Read-only object count from scene_inspect, ignored on write");
+                put(&mut count, "minimum", json!(0));
+                out.insert("users".into(), count);
+            }
         }
         Names::Modifier => {
             out.insert("id".into(), id(Kind::Modifier, "The modifier"));

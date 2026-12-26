@@ -121,3 +121,84 @@ fn duplicate_keeps_its_offset_between_location_keys() {
         assert_eq!(copy.scale, source.scale);
     }
 }
+
+// Apply Transform puts a transform into the mesh for good: a part the animation sets would play
+// over a mesh that has it already, twice the size at the next frame.
+
+fn world_corners(doc: &SceneDocument, frame: i64) -> Vec<kition_scene_model::glam::Vec3> {
+    let scene = doc.scene().at_frame(frame as f32);
+    let cube = scene.object_named("Cube").unwrap();
+    let world = scene.world_matrix(cube.id).unwrap();
+    cube.mesh().unwrap().positions.iter().map(|point| world.transform_point3(*point)).collect()
+}
+
+fn same_corners(before: &[kition_scene_model::glam::Vec3], after: &[kition_scene_model::glam::Vec3]) -> bool {
+    before.len() == after.len() && before.iter().zip(after).all(|(a, b)| a.abs_diff_eq(*b, 1e-4))
+}
+
+#[test]
+fn apply_transform_leaves_an_animated_part_to_its_keys() {
+    let mut doc = doc();
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "scale": [2, 2, 2] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["scale"], "frame": 1 }));
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "scale": [3, 3, 3] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["scale"], "frame": 21 }));
+    let (first, last) = (world_corners(&doc, 1), world_corners(&doc, 21));
+    let error = doc.execute("object.applyTransform", json!({ "objects": "Cube" })).unwrap_err();
+    assert!(error.starts_with("not-allowed: Cube's scale is animated"), "{error}");
+    assert!(same_corners(&first, &world_corners(&doc, 1)) && same_corners(&last, &world_corners(&doc, 21)));
+    // Nor does a rotation go into the mesh under the animated scale, which would stretch it turned.
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "rotation": [0, 0, 30] }));
+    let error = doc.execute("object.applyTransform", json!({ "objects": "Cube", "scale": false })).unwrap_err();
+    assert!(error.contains("scale is animated"), "{error}");
+    // Without the keys it applies, and the cube stays as it is at every frame.
+    run(&mut doc, "animation.deleteKey", json!({ "objects": "Cube", "properties": ["scale"], "frame": 1 }));
+    run(&mut doc, "animation.deleteKey", json!({ "objects": "Cube", "properties": ["scale"], "frame": 21 }));
+    let still = world_corners(&doc, 1);
+    run(&mut doc, "object.applyTransform", json!({ "objects": "Cube" }));
+    assert!(same_corners(&still, &world_corners(&doc, 1)) && same_corners(&still, &world_corners(&doc, 21)));
+}
+
+#[test]
+fn apply_transform_goes_by_what_the_animation_meets() {
+    // The cube's height alone changes over time; a move sideways goes into the mesh.
+    let mut doc = doc();
+    run(&mut doc, "driver.add", json!({ "object": "Cube", "property": "scale", "index": 2, "expression": "1 + frame / 10" }));
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [4, 5, 0] }));
+    let frames = [1, 11, 21];
+    let before = frames.map(|frame| world_corners(&doc, frame));
+    let stays = |doc: &SceneDocument| frames.iter().zip(&before).all(|(frame, before)| same_corners(before, &world_corners(doc, *frame)));
+    run(&mut doc, "object.applyTransform", json!({ "objects": "Cube", "location": true, "rotation": true, "scale": false }));
+    assert_eq!(doc.scene().object_named("Cube").unwrap().location, kition_scene_model::glam::Vec3::ZERO);
+    assert!(stays(&doc));
+    // A move upwards would be scaled with it, and so would a turn that lays the height over.
+    for moved in [json!({ "location": [0, 0, 1] }), json!({ "location": [0, 0, 0], "rotation": [90, 0, 0] })] {
+        let mut params = moved;
+        params["objects"] = json!("Cube");
+        run(&mut doc, "object.transform", params.clone());
+        let error = doc.execute("object.applyTransform", json!({ "objects": "Cube", "location": true, "scale": false })).unwrap_err();
+        assert!(error.contains("Cube's scale is animated"), "{params}: {error}");
+    }
+    // A turn about the height leaves it the height.
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "rotation": [0, 0, 30] }));
+    let before = frames.map(|frame| world_corners(&doc, frame));
+    run(&mut doc, "object.applyTransform", json!({ "objects": "Cube", "scale": false }));
+    assert!(frames.iter().zip(&before).all(|(frame, before)| same_corners(before, &world_corners(&doc, *frame))));
+}
+
+#[test]
+fn apply_transform_keeps_playing_the_parts_it_leaves() {
+    let mut doc = doc();
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location", "rotation"], "frame": 1 }));
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [4, 0, 0], "rotation": [0, 0, 90] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location", "rotation"], "frame": 21 }));
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "scale": [2, 1, 1] }));
+    run(&mut doc, "frame.set", json!({ "frame": 11 }));
+    let turned = [1, 11, 21].map(|frame| world_corners(&doc, frame));
+    let error = doc.execute("object.applyTransform", json!({ "objects": "Cube" })).unwrap_err();
+    assert!(error.contains("rotation is animated"), "{error}");
+    run(&mut doc, "object.applyTransform", json!({ "objects": "Cube", "rotation": false }));
+    for (frame, before) in [1, 11, 21].into_iter().zip(turned) {
+        assert!(same_corners(&before, &world_corners(&doc, frame)), "frame {frame}");
+    }
+}

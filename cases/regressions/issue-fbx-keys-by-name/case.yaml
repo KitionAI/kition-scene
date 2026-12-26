@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-fbx-keys-by-name
+feature: scene.file.import-export
+intent: >-
+  A shape key's animation in an FBX file is written to the channel of its own object and read by it, and a
+  bone's to its own armature, when others have the same name, and when a channel has none. Before, the file
+  gave every key of one name to the first object that had one, a channel without a name lost its animation,
+  and of two rigs with like-named bones one took the motion of both.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/fbx/tests/animated.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-fbx, test: animated, filter: shape_keys_ }
+  - cargo-test: { package: kition-scene-fbx, test: animated, filter: bones_of_one_name }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use kition_scene_exchange::{Imported, ImportedChannel, ImportedObject};
 use kition_scene_model::armature::{Armature, Bone, roll_towards};
 use kition_scene_model::glam::{DMat3, DMat4, DVec3, Mat4, Vec2, Vec3};
-use kition_scene_model::scene::matrix_euler;
+use kition_scene_model::scene::{matrix_euler, unique_name};
 use kition_scene_model::vertex_data::{ShapeKey, VertexGroup};
 use kition_scene_model::{Camera, Image, Interpolation, Light, LightKind, Material, Mesh, ObjectData, Property, SceneError};
 
@@ -370,7 +370,6 @@ fn curves_of(document: &Document<'_>, model: i64) -> ModelCurves {
 
 /// What a model became.
 struct Made {
-    model: i64,
     /// Index into the imported objects.
     index: usize,
     /// The scene-space world matrix at rest.
@@ -482,10 +481,10 @@ pub fn import(nodes: &[Node]) -> Result<Imported, SceneError> {
             parent_inverse,
             material,
         });
-        made.insert(*id, Made { model: *id, index, world: scene_world, turn });
+        made.insert(*id, Made { index, world: scene_world, turn });
     }
-    build_armatures(&document, &bones, &file_world, &mut made, &mut imported)?;
-    read_animation(&document, &bones, &made, &file_world, &mut imported);
+    let armature_of_bone = build_armatures(&document, &bones, &file_world, &made, &mut imported)?;
+    read_animation(&document, &bones, &made, &armature_of_bone, &file_world, &mut imported);
     Ok(imported)
 }
 
@@ -571,6 +570,41 @@ fn per_corner<T: Copy>(element: &Node, values: &[T], corners: &[(usize, usize, u
         out.push(lookup(slot)?);
     }
     Some(out)
+}
+
+/// One shape key of a mesh as the file has it: a channel (its value) over a shape (its offsets).
+struct ShapeChannel<'a> {
+    id: i64,
+    /// The key's name in the scene, which its animation names too.
+    name: String,
+    channel: &'a Node,
+    shape: &'a Node,
+}
+
+/// The shape keys under the blend shapes of `geometry`. A key is named as its channel, or as its
+/// shape when the channel has no name, and unlike the mesh's other keys: an animation finds its key
+/// by the name.
+fn shape_channels<'a>(document: &Document<'a>, geometry: i64) -> Vec<ShapeChannel<'a>> {
+    let mut out: Vec<ShapeChannel<'a>> = Vec::new();
+    let mut used: BTreeSet<String> = BTreeSet::new();
+    for (deformer, _) in document.children(geometry) {
+        if object_class(deformer) != "BlendShape" {
+            continue;
+        }
+        let deformer_id = deformer.prop(0).and_then(Prop::as_i64).unwrap_or_default();
+        for (channel, _) in document.children(deformer_id) {
+            if object_class(channel) != "BlendShapeChannel" {
+                continue;
+            }
+            let id = channel.prop(0).and_then(Prop::as_i64).unwrap_or_default();
+            let Some((shape, _)) = document.children(id).find(|(child, _)| child.name == "Geometry") else { continue };
+            let named = [object_name(channel), object_name(shape)].into_iter().find(|name| !name.trim().is_empty());
+            let name = unique_name(&named.unwrap_or_else(|| format!("Key {}", out.len() + 1)), |taken| used.contains(taken));
+            used.insert(name.clone());
+            out.push(ShapeChannel { id, name, channel, shape });
+        }
+    }
+    out
 }
 
 fn read_mesh(document: &Document<'_>, geometry: &Node, model: &HashMap<String, Vec<Prop>>) -> Result<Mesh, SceneError> {
@@ -667,35 +701,18 @@ fn read_mesh(document: &Document<'_>, geometry: &Node, model: &HashMap<String, V
             mesh.smooth = total > 0 && differ * 2 > total;
         }
     }
-    // Shape keys: Shape geometries under BlendShapeChannel deformers.
     let id = geometry.prop(0).and_then(Prop::as_i64).unwrap_or_default();
-    for (deformer, _) in document.children(id) {
-        if object_class(deformer) != "BlendShape" {
-            continue;
-        }
-        let deformer_id = deformer.prop(0).and_then(Prop::as_i64).unwrap_or_default();
-        for (channel, _) in document.children(deformer_id) {
-            if object_class(channel) != "BlendShapeChannel" {
-                continue;
+    for ShapeChannel { name, channel, shape, .. } in shape_channels(document, id) {
+        let percent = channel.child("DeformPercent").and_then(|node| node.prop(0)).and_then(Prop::as_f64).unwrap_or(0.0);
+        let indexes = shape.child("Indexes").and_then(|node| node.prop(0)).and_then(Prop::as_i64s).unwrap_or_default();
+        let offsets = shape.child("Vertices").and_then(|node| node.prop(0)).and_then(Prop::as_f64s).unwrap_or_default();
+        let mut key = vec![Vec3::ZERO; count];
+        for (index, offset) in indexes.iter().zip(offsets.as_chunks::<3>().0) {
+            if let Some(slot) = usize::try_from(*index).ok().and_then(|index| key.get_mut(index)) {
+                *slot = geometric.transform_vector3(DVec3::from_array(*offset)).as_vec3();
             }
-            let channel_id = channel.prop(0).and_then(Prop::as_i64).unwrap_or_default();
-            let percent = channel.child("DeformPercent").and_then(|node| node.prop(0)).and_then(Prop::as_f64).unwrap_or(0.0);
-            let Some((shape, _)) = document.children(channel_id).find(|(child, _)| child.name == "Geometry") else { continue };
-            let indexes = shape.child("Indexes").and_then(|node| node.prop(0)).and_then(Prop::as_i64s).unwrap_or_default();
-            let offsets = shape.child("Vertices").and_then(|node| node.prop(0)).and_then(Prop::as_f64s).unwrap_or_default();
-            let mut key = vec![Vec3::ZERO; count];
-            for (index, offset) in indexes.iter().zip(offsets.as_chunks::<3>().0) {
-                if let Some(slot) = usize::try_from(*index).ok().and_then(|index| key.get_mut(index)) {
-                    *slot = geometric.transform_vector3(DVec3::from_array(*offset)).as_vec3();
-                }
-            }
-            let name = object_name(channel);
-            mesh.shape_keys.push(ShapeKey {
-                name: if name.is_empty() { object_name(shape) } else { name },
-                offsets: key,
-                value: (percent / 100.0).clamp(-10.0, 10.0) as f32,
-            });
         }
+        mesh.shape_keys.push(ShapeKey { name, offsets: key, value: (percent / 100.0).clamp(-10.0, 10.0) as f32 });
     }
     mesh.validate()?;
     Ok(mesh)
@@ -773,16 +790,17 @@ fn document_order(document: &Document<'_>, bones: &BTreeSet<i64>) -> Vec<i64> {
 }
 
 /// Bones into armatures (one per skeleton owner), skin clusters into vertex groups and
-/// Armature modifiers.
+/// Armature modifiers. Gives the armature object each bone went into, and its name there: two
+/// skeletons can name their bones alike.
 fn build_armatures(
     document: &Document<'_>,
     bones: &BTreeSet<i64>,
     file_world: &HashMap<i64, DMat4>,
-    made: &mut HashMap<i64, Made>,
+    made: &HashMap<i64, Made>,
     imported: &mut Imported,
-) -> Result<(), SceneError> {
+) -> Result<HashMap<i64, (usize, String)>, SceneError> {
     if bones.is_empty() {
-        return Ok(());
+        return Ok(HashMap::new());
     }
     // Bind matrices (file space) from the clusters, where they are given.
     let mut bind: HashMap<i64, DMat4> = HashMap::new();
@@ -885,7 +903,6 @@ fn build_armatures(
         if let Some(object) = imported.objects.get_mut(index) {
             object.data = ObjectData::Armature(armature);
         }
-        made.insert(-1 - i64::try_from(index).unwrap_or(0), Made { model: *owner, index, world: armature_world, turn: DMat4::IDENTITY });
     }
     // Skins: each mesh's clusters become vertex groups named after their bones.
     for (model, model_made) in made.iter() {
@@ -941,7 +958,7 @@ fn build_armatures(
             imported.deforms.push((model_made.index, rig));
         }
     }
-    Ok(())
+    Ok(armature_of_bone)
 }
 
 fn dmat4(values: &[f64]) -> Option<DMat4> {
@@ -956,6 +973,7 @@ fn read_animation(
     document: &Document<'_>,
     bones: &BTreeSet<i64>,
     made: &HashMap<i64, Made>,
+    armature_of_bone: &HashMap<i64, (usize, String)>,
     file_world: &HashMap<i64, DMat4>,
     imported: &mut Imported,
 ) {
@@ -1005,7 +1023,6 @@ fn read_animation(
         }
         chain.iter().rev().fold(DMat4::IDENTITY, |world, model| world * local_at(*model, Some(time)))
     };
-    let made_by_model: HashMap<i64, &Made> = made.values().map(|entry| (entry.model, entry)).collect();
     // Objects whose transform (or an ancestor's, for the world) is animated.
     for (id, curves) in &animated {
         let mut times: BTreeSet<i64> = BTreeSet::new();
@@ -1024,16 +1041,7 @@ fn read_animation(
         };
         if bones.contains(id) {
             // A pose bone: its local matrix against its rest local matrix.
-            let Some(node) = document.object(*id) else { continue };
-            let Some(armature) = made.values().find(|entry| {
-                imported
-                    .objects
-                    .get(entry.index)
-                    .is_some_and(|object| matches!(&object.data, ObjectData::Armature(armature) if armature.bone(&object_name(node)).is_some()))
-            }) else {
-                continue;
-            };
-            let name = object_name(node);
+            let Some((armature, name)) = armature_of_bone.get(id) else { continue };
             let rest = local_at(*id, None);
             let mut values: Vec<[f32; 9]> = Vec::new();
             for time in &samples {
@@ -1045,8 +1053,8 @@ fn read_animation(
             push_channels(
                 imported,
                 document.offset,
-                armature.index,
-                &name,
+                *armature,
+                name,
                 &[Property::BoneLocation, Property::BoneRotation, Property::BoneScale],
                 &samples,
                 &values,
@@ -1057,9 +1065,9 @@ fn read_animation(
         if curves.curves.keys().any(|(property, _)| *property == "D") {
             continue;
         }
-        let Some(entry) = made_by_model.get(id) else { continue };
+        let Some(entry) = made.get(id) else { continue };
         let parent_world = |time: f64| document.model_parent(*id).map_or(DMat4::IDENTITY, |parent| world_at(parent, time));
-        let parent_turn = document.model_parent(*id).and_then(|parent| made_by_model.get(&parent)).map_or(DMat4::IDENTITY, |parent| parent.turn);
+        let parent_turn = document.model_parent(*id).and_then(|parent| made.get(&parent)).map_or(DMat4::IDENTITY, |parent| parent.turn);
         let mut values: Vec<[f32; 9]> = Vec::new();
         for time in &samples {
             let parent_scene = document.to_scene * parent_world(*time) * parent_turn.inverse();
@@ -1082,27 +1090,30 @@ fn read_animation(
             interpolation,
         );
     }
-    // Shape key values (DeformPercent on a BlendShapeChannel).
-    for node in document.objects.values() {
-        if object_class(node) != "BlendShapeChannel" {
+    // Shape key values (DeformPercent on a BlendShapeChannel), on every object that shows the mesh.
+    for (geometry, node) in &document.objects {
+        let shown: Vec<usize> = if node.name == "Geometry" {
+            document.parents(*geometry).filter_map(|(model, _)| made.get(&model).map(|model| model.index)).collect()
+        } else {
+            Vec::new()
+        };
+        if shown.is_empty() {
             continue;
         }
-        let id = node.prop(0).and_then(Prop::as_i64).unwrap_or_default();
-        let curves = curves_of(document, id);
-        let Some(curve) = curves.curves.get(&("D", 0)) else { continue };
-        // The mesh the channel's blend shape deforms.
-        let Some(geometry) = document.parents(id).find_map(|(deformer, _)| document.parents(deformer).map(|(geometry, _)| geometry).next()) else {
-            continue;
-        };
-        let Some(model) = document.parents(geometry).find_map(|(model, _)| made_by_model.get(&model).copied()) else { continue };
-        imported.animation.push(ImportedChannel {
-            object: model.index,
-            property: Property::ShapeKey,
-            index: 0,
-            path: object_name(node),
-            keys: curve.keys.iter().map(|(time, value)| ((*time + document.offset) as f32, (*value / 100.0) as f32)).collect(),
-            interpolation: Interpolation::Linear,
-        });
+        for shape in shape_channels(document, *geometry) {
+            let curves = curves_of(document, shape.id);
+            let Some(curve) = curves.curves.get(&("D", 0)) else { continue };
+            for object in &shown {
+                imported.animation.push(ImportedChannel {
+                    object: *object,
+                    property: Property::ShapeKey,
+                    index: 0,
+                    path: shape.name.clone(),
+                    keys: curve.keys.iter().map(|(time, value)| ((*time + document.offset) as f32, (*value / 100.0) as f32)).collect(),
+                    interpolation: Interpolation::Linear,
+                });
+            }
+        }
     }
     let _ = file_world;
 }

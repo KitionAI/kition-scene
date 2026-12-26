@@ -1,0 +1,118 @@
+//! An animation in an FBX file goes to what it moves: to the shape key and the bone of its own object,
+//! whatever others are called, and from the place the still file gives a node.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+
+use kition_scene_fbx::node::{self, Node, Prop};
+use kition_scene_model::glam::Vec3;
+use kition_scene_model::{Armature, Bone, Mesh, Modifier, ModifierKind, ObjectData, Property, Scene, ShapeKey, VertexGroup};
+
+const FRAMES: [f32; 3] = [1.0, 6.0, 11.0];
+
+fn read(bytes: &[u8]) -> Scene {
+    let mut scene = Scene::empty();
+    kition_scene_exchange::place(&mut scene, kition_scene_fbx::read(bytes).unwrap()).unwrap();
+    scene
+}
+
+/// A triangle with a shape key per name.
+fn face(names: &[&str]) -> ObjectData {
+    ObjectData::mesh(Mesh {
+        positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
+        faces: vec![vec![0, 1, 2]],
+        shape_keys: names.iter().map(|name| ShapeKey { name: (*name).into(), offsets: vec![Vec3::Z * 0.1; 3], value: 0.0 }).collect(),
+        ..Mesh::default()
+    })
+}
+
+/// Keys a shape key of an object from `first` at frame 1 to `last` at frame 11.
+fn key(scene: &mut Scene, object: u32, slot: usize, first: f32, last: f32) {
+    for (frame, value) in [(1.0, first), (11.0, last)] {
+        let name = {
+            let key = &mut scene.object_mut(object).unwrap().mesh_mut().unwrap().shape_keys[slot];
+            key.value = value;
+            key.name.clone()
+        };
+        scene.insert_key_at(object, Property::ShapeKey, &name, frame).unwrap();
+    }
+}
+
+/// The values of an object's shape keys at the frames, a row per frame.
+fn values(scene: &Scene, name: &str) -> Vec<Vec<f32>> {
+    let at = |frame: f32| {
+        let scene = scene.at_frame(frame);
+        scene.object_named(name).unwrap().mesh().unwrap().shape_keys.iter().map(|key| (key.value * 1000.0).round() / 1000.0).collect()
+    };
+    FRAMES.map(at).to_vec()
+}
+
+#[test]
+fn shape_keys_of_one_name_play_on_their_own_objects() {
+    let mut scene = Scene::empty();
+    let (one, other) = (scene.add_object("One", face(&["Smile"])), scene.add_object("Other", face(&["Smile"])));
+    key(&mut scene, one, 0, 0.0, 1.0);
+    key(&mut scene, other, 0, 1.0, 0.5);
+    let back = read(&kition_scene_fbx::write(&scene, None).unwrap());
+    assert_eq!(values(&back, "One"), [[0.0], [0.5], [1.0]]);
+    assert_eq!(values(&back, "Other"), [[1.0], [0.75], [0.5]]);
+}
+
+/// Another program's file can leave a channel without a name, or name two of a mesh alike.
+#[test]
+fn shape_keys_without_a_name_of_their_own_play_too() {
+    let mut scene = Scene::empty();
+    let face = scene.add_object("Face", face(&["Smile", "Frown"]));
+    key(&mut scene, face, 0, 0.0, 1.0);
+    key(&mut scene, face, 1, 1.0, 0.5);
+    let bytes = kition_scene_fbx::write(&scene, None).unwrap();
+    for (named, keys) in [("", ["Smile", "Frown"]), ("Mood", ["Mood", "Mood.001"])] {
+        let (mut nodes, _) = node::parse(&bytes).unwrap();
+        let objects: &mut Vec<Node> = &mut nodes.iter_mut().find(|node| node.name == "Objects").unwrap().children;
+        for channel in objects.iter_mut().filter(|node| node.prop(2).and_then(Prop::as_str) == Some("BlendShapeChannel")) {
+            channel.props[1] = Prop::String(format!("{named}\u{0}\u{1}SubDeformer"));
+        }
+        let back = read(&node::write_binary(&nodes));
+        let mesh = back.object_named("Face").unwrap().mesh().unwrap();
+        assert_eq!(mesh.shape_keys.iter().map(|key| key.name.as_str()).collect::<Vec<_>>(), keys);
+        assert_eq!(values(&back, "Face"), [[0.0, 1.0], [0.5, 0.75], [1.0, 0.5]], "{named:?}");
+    }
+}
+
+/// A rig of one bone, standing away from the origin and turned, with a mesh it deforms hanging on it.
+fn rig(scene: &mut Scene, name: &str, at: Vec3) -> (u32, u32) {
+    let rig = scene.add_object(name, ObjectData::Armature(Armature { bones: vec![Bone::new("Bone", Vec3::ZERO, Vec3::Z)] }));
+    let object = scene.object_mut(rig).unwrap();
+    object.location = at;
+    object.rotation = Vec3::new(0.0, 0.0, 30.0);
+    let skin = ObjectData::mesh(Mesh {
+        positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
+        faces: vec![vec![0, 1, 2]],
+        groups: vec![VertexGroup { name: "Bone".into(), weights: vec![1.0; 3] }],
+        ..Mesh::default()
+    });
+    let skin = scene.add_object(&format!("{name} skin"), skin);
+    let object = scene.object_mut(skin).unwrap();
+    object.parent = Some(rig);
+    object.modifiers.push(Modifier::new(ModifierKind::Armature { object: Some(rig), preserve_volume: false, deform: Default::default() }));
+    (rig, skin)
+}
+
+/// Two characters name their bones alike: each plays its own.
+#[test]
+fn bones_of_one_name_play_on_their_own_rigs() {
+    let mut scene = Scene::empty();
+    let turns = [("Left", 40.0), ("Right", -70.0)];
+    for (slot, (name, turn)) in turns.into_iter().enumerate() {
+        let (rig, _) = rig(&mut scene, name, Vec3::new(4.0 * slot as f32, 0.0, 0.0));
+        for (frame, value) in [(1.0, 0.0), (11.0, turn)] {
+            let ObjectData::Armature(armature) = &mut scene.object_mut(rig).unwrap().data else { panic!("a rig") };
+            armature.bone_mut("Bone").unwrap().pose.rotation = Vec3::new(value, 0.0, 0.0);
+            scene.insert_key_at(rig, Property::BoneRotation, "Bone", frame).unwrap();
+        }
+    }
+    let back = read(&kition_scene_fbx::write(&scene, None).unwrap()).at_frame(11.0);
+    for (name, turn) in turns {
+        let ObjectData::Armature(armature) = &back.object_named(name).unwrap().data else { panic!("a rig") };
+        let turned = armature.bones[0].pose.rotation.x;
+        assert!((turned - turn).abs() < 0.1, "{name}: {turned}, not {turn}");
+    }
+}

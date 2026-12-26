@@ -20,6 +20,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   geometry, or one Scene does not know, is refused by the extension's name.
 - Origin to Geometry refuses an object whose animation would play from the new origin and put it elsewhere, naming
   what is animated. The mesh moved back for a new location that the keys then wrote over, and the object jumped.
+- In an FBX file every shape key and every bone plays its own animation when several objects name theirs alike. All
+  keys of one name went to the first object that had one, and of two characters one moved for both.
 
 ## 0.2.2026122601
 

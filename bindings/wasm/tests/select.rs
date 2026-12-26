@@ -420,3 +420,45 @@ fn an_undo_keeps_the_selection_that_still_exists() {
     run(&mut doc, "edit.undo", json!({}));
     assert!(vertices(&doc).is_empty(), "an undo that changes the element count clears the elements");
 }
+
+#[test]
+fn topology_changes_release_the_shortest_path_anchor() {
+    let mut doc = starter();
+    editing_cube(&mut doc);
+    run(&mut doc, "view.toggleXray", json!({ "value": true }));
+    let points = world_vertices(&doc, "Cube");
+    let first = screen(&doc, points[0]);
+    let second = screen(&doc, points[1]);
+
+    // Removing vertex 0 gives its index to the old vertex 1.
+    click(&mut doc, first, ToolMods::default());
+    assert_eq!(vertices(&doc), BTreeSet::from([0]));
+    run(&mut doc, "mesh.deleteVertices", json!({}));
+    click(&mut doc, second, ToolMods::default());
+    assert_eq!(vertices(&doc), BTreeSet::from([0]));
+    run(&mut doc, "edit.undo", json!({}));
+    assert!(vertices(&doc).is_empty());
+    click(&mut doc, second, command());
+    assert_eq!(vertices(&doc), BTreeSet::from([1]), "undo kept a path start on a different vertex");
+
+    run(&mut doc, "edit.redo", json!({}));
+    assert!(vertices(&doc).is_empty());
+    click(&mut doc, second, command());
+    assert_eq!(vertices(&doc), BTreeSet::from([0]), "redo kept a path start on a different vertex");
+
+    // A move does not renumber the mesh. The next path still starts at the previous click.
+    run(&mut doc, "edit.undo", json!({}));
+    click(&mut doc, first, ToolMods::default());
+    run(&mut doc, "mesh.translate", json!({ "offset": [0, 0, 0.1] }));
+    run(&mut doc, "edit.undo", json!({}));
+    let opposite = points.iter().position(|point| *point == -points[0]).unwrap();
+    let at = screen(&doc, points[opposite]);
+    click(&mut doc, at, command());
+    assert_eq!(vertices(&doc).len(), 4, "a shortest path between opposite corners crosses three edges");
+
+    click(&mut doc, first, ToolMods::default());
+    run(&mut doc, "mesh.deleteVertices", json!({}));
+    let next = screen(&doc, points[2]);
+    click(&mut doc, next, command());
+    assert_eq!(vertices(&doc), BTreeSet::from([1]), "deleting the anchor must release it immediately");
+}

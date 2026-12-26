@@ -1496,21 +1496,28 @@ impl Scene {
         Ok(())
     }
 
-    /// Removes objects; their children move to the removed object's parent, staying in place.
+    /// Removes objects, keeping their children in place under the nearest surviving ancestor.
     pub fn remove_objects(&mut self, ids: &[Id]) -> Result<()> {
-        for id in ids {
-            self.object(*id)?;
+        let mut removed = std::collections::BTreeMap::new();
+        for &id in ids {
+            removed.insert(id, self.object(id)?.parent);
         }
-        for id in ids {
-            let children: Vec<Id> = self.objects.iter().filter(|object| object.parent == Some(*id)).map(|object| object.id).collect();
-            let grandparent = self.object(*id)?.parent.filter(|parent| !ids.contains(parent));
-            for child in children {
-                if !ids.contains(&child) {
-                    self.set_parent(child, grandparent)?;
-                }
+        // Resolve each new parent in the original hierarchy. Skip the whole chain of
+        // deleted parents, so a batch has the same effect as deleting them one at a time.
+        let mut children = Vec::new();
+        for object in &self.objects {
+            if removed.contains_key(&object.id) {
+                continue;
             }
+            let Some(&parent) = object.parent.and_then(|id| removed.get(&id)) else { continue };
+            let next = |id: &Id| removed.get(id).copied().flatten();
+            let ancestor = std::iter::successors(parent, next).take(removed.len()).find(|id| !removed.contains_key(id));
+            children.push((object.id, ancestor));
         }
-        self.objects.retain(|object| !ids.contains(&object.id));
+        for (child, ancestor) in children {
+            self.set_parent(child, ancestor)?;
+        }
+        self.objects.retain(|object| !removed.contains_key(&object.id));
         for object in &mut self.objects {
             let bones = match &mut object.data {
                 ObjectData::Armature(armature) => armature.bones.iter_mut().flat_map(|bone| bone.constraints.iter_mut()).collect(),

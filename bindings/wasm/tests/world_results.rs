@@ -202,6 +202,34 @@ fn reparent_on_delete_keeps_the_child_in_place() {
 }
 
 #[test]
+fn deleting_nested_parents_retains_the_nearest_surviving_ancestor() {
+    for removed in [["Upper", "Lower"], ["Lower", "Upper"]] {
+        let mut doc = new_doc();
+        for name in ["Root", "Upper", "Lower"] {
+            run(&mut doc, "object.addEmpty", json!({ "name": name }));
+        }
+        for (child, parent) in [("Upper", "Root"), ("Lower", "Upper"), ("Cube", "Lower")] {
+            run(&mut doc, "object.parent", json!({ "objects": [child], "parent": parent }));
+        }
+        run(&mut doc, "object.translate", json!({ "objects": ["Root"], "offset": [2, 0, 0] }));
+        run(&mut doc, "object.translate", json!({ "objects": ["Lower"], "offset": [0, 3, 0] }));
+        near(world_at(&doc, "Cube"), [2.0, 3.0, 0.0], "before");
+
+        run(&mut doc, "edit.delete", json!({ "objects": removed }));
+        let mut doc = doc.reopen("Hierarchy.kscene").unwrap();
+        let cube = doc.scene().object_named("Cube").unwrap();
+        assert_eq!(cube.parent, Some(id_of(&doc, "Root")), "batch deletion detached the surviving child");
+        near(world_at(&doc, "Cube"), [2.0, 3.0, 0.0], "after reopening");
+        run(&mut doc, "object.translate", json!({ "objects": ["Root"], "offset": [0, 0, 4] }));
+        near(world_at(&doc, "Cube"), [2.0, 3.0, 4.0], "still follows Root");
+
+        run(&mut doc, "edit.delete", json!({ "objects": ["Root"] }));
+        assert_eq!(doc.scene().object_named("Cube").unwrap().parent, None);
+        near(world_at(&doc, "Cube"), [2.0, 3.0, 4.0], "no ancestor left");
+    }
+}
+
+#[test]
 fn reparent_to_armature_keeps_a_parented_mesh_in_place() {
     let mut doc = under_a_moved_parent();
     run(&mut doc, "object.addArmature", json!({ "name": "Armature", "location": [0, 3, 0] }));

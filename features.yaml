@@ -585,7 +585,7 @@ features:
     status: partial
     commands: [object.translate, object.rotate, object.scale, object.applyTransform, object.originToGeometry, object.order, object.rename, object.parent, object.clearParent, object.hide, object.reveal, object.join, object.setCamera, object.lookAt, object.parentArmature, object.convertToMesh]
     paths: [bindings/wasm/src/check.rs, bindings/wasm/examples/conformance.rs, bindings/wasm/src/commands_curve.rs, bindings/wasm/src/commands_rig.rs]
-    cases: [regressions/issue-origin-to-geometry, regressions/issue-gates-named-objects, regressions/issue-parent-frame, regressions/issue-reparent-keeps-world, regressions/issue-clear-parent-own-constraints, regressions/issue-scale-selected-children, regressions/issue-promo-parent-space, regressions/issue-append-keeps-data, regressions/issue-apply-transform-keys, regressions/issue-apply-animated-transform]
+    cases: [regressions/issue-origin-to-geometry, regressions/issue-gates-named-objects, regressions/issue-parent-frame, regressions/issue-reparent-keeps-world, regressions/issue-clear-parent-own-constraints, regressions/issue-scale-selected-children, regressions/issue-promo-parent-space, regressions/issue-append-keeps-data, regressions/issue-apply-transform-keys, regressions/issue-apply-animated-transform, regressions/issue-delete-nested-parents]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     since: "2026-11-17"

@@ -684,17 +684,33 @@ const MAX_ANIMATION_PIXELS: u64 = 400_000_000;
 /// The most frames a frame-range render may make.
 const MAX_ANIMATION_FRAMES: i64 = 1000;
 
-pub(crate) fn render_animation(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
+/// The range a frame-range render is asked for: its first and last frames, the step from one to the
+/// next, and how many it makes.
+fn frame_range(doc: &SceneDocument, params: &Value) -> Result<(i32, i32, u32, i64), String> {
     let timeline = doc.scene.animation.timeline;
     let start = params::number(params, "start")?.map_or(timeline.start, |frame| frame.round() as i32);
     let end = params::number(params, "end")?.map_or(timeline.end, |frame| frame.round() as i32);
     let step = params::integer(params, "step")?.unwrap_or(1).max(1);
-    let samples = params::integer(params, "samples")?.unwrap_or(1).clamp(1, 4);
     if start > end {
         return Err(bad("the range must start before it ends"));
     }
     // Validate the count before iterating even for ranges spanning all signed frames.
-    let count = (i64::from(end) - i64::from(start)) / i64::from(step) + 1;
+    Ok((start, end, step, (i64::from(end) - i64::from(start)) / i64::from(step) + 1))
+}
+
+/// The frames a frame-range render draws; none when the render refuses the range itself.
+pub(crate) fn frames_drawn(doc: &SceneDocument, params: &Value) -> Vec<i32> {
+    let movie = params.get("format").and_then(Value::as_str) == Some("mp4");
+    let most = if movie { i64::from(crate::movie::MAX_FRAMES) } else { MAX_ANIMATION_FRAMES };
+    match frame_range(doc, params) {
+        Ok((start, end, step, count)) if count <= most => (start..=end).step_by(step as usize).collect(),
+        _ => Vec::new(),
+    }
+}
+
+pub(crate) fn render_animation(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
+    let samples = params::integer(params, "samples")?.unwrap_or(1).clamp(1, 4);
+    let (start, end, step, count) = frame_range(doc, params)?;
     let scale = params::number(params, "scale")?.unwrap_or(1.);
     if scale <= 0. || scale > 1. {
         return Err(bad("scale must be above zero and at most 1"));

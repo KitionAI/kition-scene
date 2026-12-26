@@ -175,3 +175,31 @@ fn modifiers_reshape_a_channel_and_survive_saving() {
     run(&mut doc, "edit.undo", json!({}));
     assert!((at(&mut doc, 16.0)[0] - 3.0).abs() < 1e-4);
 }
+
+#[test]
+fn duplicate_tweaked_strip_plays_the_edited_action_without_writing_stale_keys() {
+    let mut doc = rising();
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "scale": [2, 3, 4] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["scale"] }));
+    run(&mut doc, "nla.tweak", json!({ "object": "Cube", "track": 0, "strip": 0 }));
+    run(&mut doc, "edit.duplicate", json!({ "objects": "Cube" }));
+    run(&mut doc, "edit.undo", json!({}));
+    run(&mut doc, "edit.redo", json!({}));
+    let mut doc = reopen(&mut doc);
+    run(&mut doc, "frame.set", json!({ "frame": 6 }));
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [0, 0, 5] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"] }));
+    run(&mut doc, "nla.tweakExit", json!({ "object": "Cube" }));
+    // If the copy was put into tweak mode too, leaving it writes the old Rise over the new one.
+    if doc.scene().object_named("Cube.001").unwrap().nla.tweak.is_some() {
+        run(&mut doc, "nla.tweakExit", json!({ "object": "Cube.001" }));
+    }
+    let mut doc = reopen(&mut doc);
+    assert!((at(&mut doc, 6.0)[2] - 5.0).abs() < 1e-4, "the duplicate overwrote the edited action");
+    let inspected = doc.inspect().unwrap();
+    let copy = object(&inspected, "Cube.001");
+    assert!((number(&copy["location"][2]) - 5.0).abs() < 1e-4);
+    assert_eq!(copy["scale"], json!([2.0, 3.0, 4.0]));
+    assert_eq!(copy["nla"]["tracks"][0]["strips"][0]["action"], "Rise");
+    assert!(doc.execute("nla.tweakExit", json!({ "object": "Cube.001" })).is_err());
+}

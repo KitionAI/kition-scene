@@ -1314,6 +1314,16 @@ fn rename_groups(scene: &mut Scene, rig: Id, from: &str, to: &str) {
 }
 
 fn rename_animation_targets(scene: &mut Scene, rig: Id, from: &str, to: &str) {
+    // Tweak mode puts the rig's own channels aside until the strip is closed.
+    if let Ok(object) = scene.object_mut(rig)
+        && let Some(tweak) = &mut object.nla.tweak
+    {
+        for channel in &mut tweak.stash {
+            if channel.property.named() && channel.path == from {
+                channel.path = to.to_string();
+            }
+        }
+    }
     for channel in &mut scene.animation.channels {
         if channel.target == rig && channel.property.named() && channel.path == from {
             channel.path = to.to_string();

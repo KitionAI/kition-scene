@@ -49,6 +49,8 @@ pub struct Editor<'a> {
     pub shape: Option<Id>,
     /// An armature in edit or pose mode.
     pub rig: Option<Id>,
+    /// The session's active bone when a bone edit names none.
+    pub active_bone: Option<&'a str>,
     /// The armature in pose mode, and whether it has an active bone (a constraint command's
     /// bone when it names none).
     pub posed: Option<(Id, bool)>,
@@ -1129,6 +1131,15 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             let owners = rests.editor.rig.map_or_else(|| rests.object_or(rests.editor.active), |id| vec![id]);
             for id in owners {
                 rests.of(id, if rests.has("name") { &["animation", "data"] } else { &["data"] });
+                // During a tweak the rig's own keys are in a separate field.
+                let active = rests.editor.active_bone.filter(|_| rests.editor.rig == Some(id));
+                if let Some(from) = rests.text("bone").or(active)
+                    && rests.text("name").map(str::trim).is_some_and(|to| !to.is_empty() && to != from)
+                    && let Some(tweak) = scene.object(id).ok().and_then(|object| object.nla.tweak.as_ref())
+                    && tweak.stash.iter().any(|channel| channel.property.named() && channel.path == from)
+                {
+                    rests.of(id, &["tweak"]);
+                }
             }
             rests.exist(&["shape"]);
         }

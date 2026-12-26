@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-save-before-store
+feature: scene.collab.geometry-assets
+intent: >-
+  A saved .kscene names its meshes and images by reference, so a save waits until the host's store has taken
+  them all, and fails with a sentence when it did not; what the store refused is tried again by itself. A file
+  that carries its assets waits for no store. What the scene names and the host does not have is asked for
+  again, handed to the engine together, and named to the person for as long as it is missing. Before, a
+  refused put was forgotten and the save reported success over a file whose meshes were nowhere.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: web/tests/assets.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/assets.mjs] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-25"

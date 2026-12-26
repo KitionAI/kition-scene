@@ -1,11 +1,13 @@
 //! `check()`: what is probably wrong with a scene, errors first, each with a stable
 //! `cube.<name>` code, the object it is about, and the command that fixes it where one does.
 
+use std::collections::BTreeSet;
+
 use glam::{Mat4, Vec3};
 use kition_kit::diagnostics::{Diagnostic, Severity, Target};
 use kition_scene_kdm::read::Absent;
-use kition_scene_model::{Mesh, ObjectData, Scene, ops};
-use serde_json::json;
+use kition_scene_model::{Mesh, ModifierKind, ObjectData, Scene, SocketType, ops};
+use serde_json::{Value, json};
 
 /// A diagnostic about object `id`, named by its typed id as every read gives it.
 fn on(id: u32) -> Target {
@@ -48,6 +50,39 @@ fn missing(name: &str, what: &str, then: &str) -> Diagnostic {
         Severity::Error,
         format!("{name}{what} is not on this computer, so {then}; ask for a copy of the scene made with Send a copy"),
     )
+}
+
+/// A material may reach faces through Geometry Nodes alone. Keep stored defaults
+/// too, since a link or a modifier override can be removed.
+fn node_materials(scene: &Scene) -> BTreeSet<u64> {
+    let mut used = BTreeSet::new();
+    for group in &scene.node_groups {
+        for input in &group.inputs {
+            if input.kind == SocketType::Material {
+                used.extend(input.default.as_u64());
+            }
+        }
+        for node in &group.nodes {
+            if node.values.is_empty() {
+                continue;
+            }
+            for (name, kind, _) in group.inputs_of(node, &scene.node_groups) {
+                if kind == SocketType::Material {
+                    used.extend(node.values.get(&name).and_then(Value::as_u64));
+                }
+            }
+        }
+    }
+    for modifier in scene.objects.iter().flat_map(|object| &object.modifiers) {
+        let ModifierKind::GeometryNodes { group: Some(id), inputs } = &modifier.kind else { continue };
+        let Some(group) = scene.node_group(*id) else { continue };
+        for input in &group.inputs {
+            if input.kind == SocketType::Material {
+                used.extend(inputs.get(&input.name).and_then(Value::as_u64));
+            }
+        }
+    }
+    used
 }
 
 /// The scene's diagnostics; `absent` is what it names and this session has no bytes for.
@@ -205,8 +240,9 @@ pub fn check(scene: &Scene, absent: &Absent) -> Vec<Diagnostic> {
             );
         }
     }
+    let in_nodes = node_materials(scene);
     for material in &scene.materials {
-        if !scene.objects.iter().any(|object| object.uses_material(material.id)) {
+        if !in_nodes.contains(&u64::from(material.id)) && !scene.objects.iter().any(|object| object.uses_material(material.id)) {
             notes.push(
                 Diagnostic::new("scene.unusedMaterial", Severity::Info, format!("Material {} is not used by any object", material.name))
                     .fix("material.delete", Some(json!({ "id": crate::agent::typed_as(crate::agent::Kind::Material, material.id) }))),

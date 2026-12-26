@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use kition_scene_model::glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use kition_scene_model::scene::matrix_euler;
-use kition_scene_model::{Camera, Id, Image, Light, LightKind, Material, Mesh, ObjectData, Scene, SceneError};
+use kition_scene_model::{Camera, Id, Image, Light, LightKind, Material, Mesh, Object, ObjectData, Scene, SceneError};
 use serde_json::{Map, Value, json};
 
 use crate::{Imported, ImportedObject, MAX_ITEMS, base64, chosen, from_y_up, invalid, to_y_up, weld_exact, y_up};
@@ -387,6 +387,24 @@ fn light_json(light: &Light, name: &str) -> Value {
     }
 }
 
+/// The exported parent and local matrix, shared by the node and every animation sample.
+/// Only nodes carrying a camera or a light keep their original local -Z direction.
+fn node_placement(scene: &Scene, object: &Object, exported: &HashMap<Id, usize>, oriented: &BTreeSet<Id>) -> Result<(Option<Id>, Mat4), SceneError> {
+    let world = to_gltf_world(scene.world_matrix(object.id)?, oriented.contains(&object.id));
+    let mut parent = object.parent;
+    while let Some(at) = parent {
+        if exported.contains_key(&at) {
+            break;
+        }
+        parent = scene.object(at)?.parent;
+    }
+    let local = match parent {
+        Some(parent) => to_gltf_world(scene.world_matrix(parent)?, oriented.contains(&parent)).inverse() * world,
+        None => world,
+    };
+    Ok((parent, local))
+}
+
 /// Splits a matrix into glTF TRS, or keeps the matrix when that would lose shear.
 fn node_transform(node: &mut Map<String, Value>, local: Mat4) {
     let (scale, rotation, translation) = local.to_scale_rotation_translation();
@@ -415,6 +433,8 @@ pub fn export(scene: &Scene, only: Option<&[Id]>, binary: bool) -> Result<Vec<u8
     let baked = active.baked_animation()?;
     let scene = baked.as_ref().unwrap_or(&active);
     let requested: Option<BTreeSet<Id>> = only.map(|ids| ids.iter().copied().collect());
+    let content = |object: &Object| !object.hidden && requested.as_ref().is_none_or(|set| set.contains(&object.id));
+    let oriented: BTreeSet<_> = scene.objects.iter().filter(|o| content(o) && is_oriented(&o.data)).map(|o| o.id).collect();
     let index_of: HashMap<Id, usize> = ids.iter().enumerate().map(|(index, id)| (*id, index)).collect();
     let mut writer = Writer { bin: Vec::new(), views: Vec::new(), accessors: Vec::new(), times: HashMap::new() };
     let mut nodes: Vec<Value> = Vec::with_capacity(ids.len());
@@ -430,23 +450,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>, binary: bool) -> Result<Vec<u8
     let aspect = scene.render.width.max(1) as f32 / scene.render.height.max(1) as f32;
     for (index, id) in ids.iter().enumerate() {
         let object = scene.object(*id)?;
-        let oriented = is_oriented(&object.data);
-        let world = to_gltf_world(scene.world_matrix(*id)?, oriented);
-        // The nearest exported ancestor is the node's parent.
-        let mut parent = object.parent;
-        while let Some(at) = parent {
-            if index_of.contains_key(&at) {
-                break;
-            }
-            parent = scene.object(at)?.parent;
-        }
-        let local = match parent {
-            Some(parent) => {
-                let parent_object = scene.object(parent)?;
-                to_gltf_world(scene.world_matrix(parent)?, is_oriented(&parent_object.data)).inverse() * world
-            }
-            None => world,
-        };
+        let (parent, local) = node_placement(scene, object, &index_of, &oriented)?;
         match parent.and_then(|parent| index_of.get(&parent)) {
             Some(parent) => {
                 if let Some(list) = children.get_mut(*parent) {
@@ -459,8 +463,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>, binary: bool) -> Result<Vec<u8
         node.insert("name".into(), json!(object.name));
         node_transform(&mut node, local);
         // Ancestors pulled in only to keep the hierarchy are plain nodes; so are hidden objects.
-        let content = !object.hidden && requested.as_ref().is_none_or(|set| set.contains(id));
-        if content {
+        if content(object) {
             match &object.data {
                 // Curves, texts and surfaces go out as the meshes they make.
                 ObjectData::Mesh(_) | ObjectData::Curve(_) | ObjectData::Text(_) | ObjectData::Surface(_) => {
@@ -551,7 +554,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>, binary: bool) -> Result<Vec<u8
     let mut animations: Vec<Value> = Vec::new();
     let mut names: Vec<String> = Vec::new();
     for (name, from) in std::iter::once(("Animation", scene)).chain(clips.iter().map(|clip| (clip.name.as_str(), &clip.scene))) {
-        let mut tracks = anim::export(from, &ids, &index_of, &mut writer)?.unwrap_or_default();
+        let mut tracks = anim::export(from, &ids, &index_of, &oriented, &mut writer)?.unwrap_or_default();
         if let Some(poses) = skin::export_animation(from, &rigs, &mut writer)? {
             tracks.extend(poses);
         }

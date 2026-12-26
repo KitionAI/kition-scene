@@ -20,7 +20,7 @@ use kition_scene_model::scene::matrix_euler;
 use kition_scene_model::{Id, Interpolation, ObjectData, Property, Scene, SceneError, SharedMesh};
 use serde_json::{Value, json};
 
-use super::{Document, FLOAT, View, Writer, is_oriented, read_u32, to_gltf_world, usize_of, y_up};
+use super::{Document, FLOAT, View, Writer, is_oriented, node_placement, read_u32, usize_of, y_up};
 use crate::{ImportedChannel, ImportedObject, MAX_ITEMS, invalid};
 
 /// The most samples one exported animation may write per node.
@@ -28,23 +28,6 @@ const MAX_SAMPLES: i64 = 100_000;
 /// How far a sample may stray from the straight blend of its neighbours before the frames
 /// between two keys are sampled too.
 const TOLERANCE: f32 = 1e-4;
-
-/// A node's local matrix in glTF space, as the exporter writes it.
-fn local_matrix(scene: &Scene, id: Id, exported: &HashMap<Id, usize>) -> Result<Mat4, SceneError> {
-    let object = scene.object(id)?;
-    let world = to_gltf_world(scene.world_matrix(id)?, is_oriented(&object.data));
-    let mut parent = object.parent;
-    while let Some(at) = parent {
-        if exported.contains_key(&at) {
-            break;
-        }
-        parent = scene.object(at)?.parent;
-    }
-    Ok(match parent {
-        Some(parent) => to_gltf_world(scene.world_matrix(parent)?, is_oriented(&scene.object(parent)?.data)).inverse() * world,
-        None => world,
-    })
-}
 
 fn transform_channel(property: Property) -> bool {
     matches!(property, Property::Location | Property::Rotation | Property::Scale)
@@ -349,7 +332,13 @@ pub(super) fn write_transform(
 }
 
 /// The scene's object animation as glTF channels, or `None` when nothing exported moves.
-pub(super) fn export(scene: &Scene, ids: &[Id], exported: &HashMap<Id, usize>, writer: &mut Writer) -> Result<Option<Tracks>, SceneError> {
+pub(super) fn export(
+    scene: &Scene,
+    ids: &[Id],
+    exported: &HashMap<Id, usize>,
+    oriented: &BTreeSet<Id>,
+    writer: &mut Writer,
+) -> Result<Option<Tracks>, SceneError> {
     let animation = &scene.animation;
     // Constrained objects move with whatever their targets follow: they are sampled over every
     // key in the scene (their constraints baked in).
@@ -417,10 +406,10 @@ pub(super) fn export(scene: &Scene, ids: &[Id], exported: &HashMap<Id, usize>, w
     let mut tracks = Tracks::default();
     for (node, plan) in plans {
         let Some(id) = ids.get(node).copied() else { continue };
-        let rest = trs(local_matrix(scene, id, exported)?);
+        let rest = trs(node_placement(scene, scene.object(id)?, exported, oriented)?.1);
         let samples = sample(&plan, Layout::Transform, &mut |frame| {
             stepper.go_to_frame(frame);
-            Ok(trs(local_matrix(&stepper, id, exported)?))
+            Ok(trs(node_placement(&stepper, stepper.object(id)?, exported, oriented)?.1))
         })?;
         write_transform(&mut tracks, writer, node, &samples, &rest, plan.mode == Mode::Step, fps);
     }

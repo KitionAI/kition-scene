@@ -750,6 +750,20 @@ impl Rests<'_> {
     }
 }
 
+/// Renaming or deleting a bone can affect keys and paths stored outside the armature's live channels.
+fn bone_animation_refs(rests: &mut Rests, rig: Id, affected: impl Fn(&str) -> bool) {
+    let scene = rests.scene;
+    if let Some(tweak) = scene.object(rig).ok().and_then(|object| object.nla.tweak.as_ref())
+        && tweak.stash.iter().any(|channel| channel.property.named() && affected(&channel.path))
+    {
+        rests.of(rig, &["tweak"]);
+    }
+    let mut paths = scene.animation.keying_sets.sets.iter().flat_map(|set| &set.paths);
+    if paths.any(|path| path.target == rig && path.property.named() && affected(&path.path)) {
+        rests.scene(&["keyingSets"]);
+    }
+}
+
 /// What the parameters of `command` add to its rule, per family.
 fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
     let scene = rests.scene;
@@ -896,11 +910,8 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                 }
                 (None, Some(rig)) => {
                     rests.of(rig, &["animation", "data"]);
-                    if let Some(selected) = rests.editor.selected_bones
-                        && let Some(tweak) = scene.object(rig).ok().and_then(|object| object.nla.tweak.as_ref())
-                        && tweak.stash.iter().any(|channel| channel.property.named() && selected.contains(&channel.path))
-                    {
-                        rests.of(rig, &["tweak"]);
+                    if let Some(selected) = rests.editor.selected_bones {
+                        bone_animation_refs(rests, rig, |name| selected.contains(name));
                     }
                 }
                 (None, None) => {}
@@ -1141,14 +1152,11 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             let owners = rests.editor.rig.map_or_else(|| rests.object_or(rests.editor.active), |id| vec![id]);
             for id in owners {
                 rests.of(id, if rests.has("name") { &["animation", "data"] } else { &["data"] });
-                // During a tweak the rig's own keys are in a separate field.
                 let active = rests.editor.active_bone.filter(|_| rests.editor.rig == Some(id));
                 if let Some(from) = rests.text("bone").or(active)
                     && rests.text("name").map(str::trim).is_some_and(|to| !to.is_empty() && to != from)
-                    && let Some(tweak) = scene.object(id).ok().and_then(|object| object.nla.tweak.as_ref())
-                    && tweak.stash.iter().any(|channel| channel.property.named() && channel.path == from)
                 {
-                    rests.of(id, &["tweak"]);
+                    bone_animation_refs(rests, id, |name| name == from);
                 }
             }
             rests.exist(&["shape"]);

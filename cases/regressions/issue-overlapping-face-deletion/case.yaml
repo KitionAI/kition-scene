@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-overlapping-face-deletion
+feature: scene.mesh.edit
+intent: >-
+  Deleting one of two overlapping triangles, directly or by removing a corner,
+  preserves the other triangle's own UVs, pins, seams, weights, shape offsets,
+  sculpt mask, face set and visibility. Loose edges follow their surviving vertices.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/overlapping_face_deletion.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: overlapping_face_deletion }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

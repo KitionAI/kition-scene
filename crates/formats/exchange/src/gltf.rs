@@ -227,6 +227,9 @@ fn mesh_json(writer: &mut Writer, mesh: &Mesh, name: &str, material: Option<usiz
         let indices: Vec<u32> = mesh.loose_edges.iter().flatten().copied().collect();
         let index = writer.indices(&indices);
         let mut primitive = json!({ "attributes": { "POSITION": position }, "indices": index, "mode": 1 });
+        if let (Some(material), Value::Object(map)) = (material, &mut primitive) {
+            map.insert("material".into(), json!(material));
+        }
         if let Some(extra) = extra {
             skin::attach(writer, &mut primitive, &(0..mesh.vertex_count()).collect::<Vec<_>>(), extra);
         }
@@ -987,7 +990,7 @@ fn import_light(light: &Value) -> Light {
     out
 }
 
-/// A glTF mesh as one polygon mesh in scene space, and the material of its first primitive.
+/// A glTF mesh as one polygon mesh in scene space, with a surface material or, for wires, a line material.
 fn import_mesh(document: &Document<'_>, index: usize) -> Result<(Mesh, Option<usize>), SceneError> {
     let mesh = document.item("meshes", index)?;
     let mut positions: Vec<Vec3> = Vec::new();
@@ -996,6 +999,7 @@ fn import_mesh(document: &Document<'_>, index: usize) -> Result<(Mesh, Option<us
     let mut triangles: Vec<[u32; 3]> = Vec::new();
     let mut lines: Vec<[u32; 2]> = Vec::new();
     let mut material = None;
+    let mut line_material = None;
     // Joints, weights, and morph offsets per file vertex.
     let mut vertex_extras = skin::Extras::default();
     for primitive in mesh.get("primitives").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
@@ -1065,6 +1069,9 @@ fn import_mesh(document: &Document<'_>, index: usize) -> Result<(Mesh, Option<us
                 triangles.push([base + a, base + b, base + c]);
             }
         } else {
+            if line_material.is_none() {
+                line_material = usize_of(primitive, "material");
+            }
             for [a, b] in indices.as_chunks::<2>().0 {
                 lines.push([base + a, base + b]);
             }
@@ -1159,6 +1166,9 @@ fn import_mesh(document: &Document<'_>, index: usize) -> Result<(Mesh, Option<us
     let data = kition_scene_model::vertex_data::snapshot(&out);
     out.remove_unused_vertices();
     kition_scene_model::vertex_data::carry(data.as_ref(), &mut out);
+    if out.faces.is_empty() && !out.loose_edges.is_empty() {
+        material = line_material;
+    }
     Ok((out, material))
 }
 

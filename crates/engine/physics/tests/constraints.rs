@@ -365,3 +365,56 @@ fn slow_timeline_refuses_an_unrepresentable_step() {
     scene.physics.time_scale = 10.0;
     assert!(kition_scene_physics::Bake::new(&scene).is_err(), "an infinite frame duration was accepted");
 }
+
+/// Drive the pivot through a relay, so none of the controller's own keys are on the field or its ancestors.
+fn driven_wind() -> (Scene, Id, Id) {
+    use kition_scene_model::drivers::{Driver, Source, Variable};
+    use kition_scene_model::{Channel, Property};
+
+    let (mut scene, body, pivot) = turning_wind();
+    let control = scene.add_object("Control", ObjectData::Empty { size: 1.0 });
+    let relay = scene.add_object("Relay", ObjectData::Empty { size: 1.0 });
+    for channel in &mut scene.animation.channels {
+        channel.target = control;
+    }
+    for (from, target) in [(control, relay), (relay, pivot)] {
+        let source = Source::SingleProperty { target: Some(from), property: Property::Rotation, index: 1, path: String::new() };
+        let driver = Driver { variables: vec![Variable { name: "var".into(), source }], ..Driver::default() };
+        scene.animation.channels.push(Channel {
+            target,
+            property: Property::Rotation,
+            index: 1,
+            path: String::new(),
+            keys: Vec::new(),
+            driver: Some(driver),
+            modifiers: Vec::new(),
+        });
+    }
+    scene.validate_animation().unwrap();
+    (scene, body, control)
+}
+
+#[test]
+fn driver_input_keys_change_the_bake_even_when_the_current_pose_is_unchanged() {
+    let (mut scene, body, control) = driven_wind();
+    let finish = |scene: &Scene| kition_scene_physics::bake(scene).unwrap().bodies[&body].frames.last().unwrap().0.x;
+    let key = scene.physics_key();
+    let unrelated = scene.add_object("Other", ObjectData::Empty { size: 1.0 });
+    scene.insert_key(unrelated, kition_scene_model::Property::Rotation, 24.0).unwrap();
+    assert_eq!(scene.physics_key(), key);
+    assert!(finish(&scene) > 0.001);
+    scene.object_mut(control).unwrap().rotation.y = -90.0;
+    scene.insert_key(control, kition_scene_model::Property::Rotation, 24.0).unwrap();
+    scene.go_to_frame(1.0);
+    assert!(finish(&scene) < -0.001);
+    assert_ne!(scene.physics_key(), key, "the opposite wind still reused the old bake");
+}
+
+#[test]
+fn driver_input_action_edits_invalidate_the_bake() {
+    let (mut scene, _, control) = driven_wind();
+    scene.nla_push_down(control, Some("Turn")).unwrap();
+    let key = scene.physics_key();
+    scene.animation.actions[0].channels[1].keys[1].value = -90.0;
+    assert_ne!(scene.physics_key(), key, "the controller action edit did not invalidate the bake");
+}

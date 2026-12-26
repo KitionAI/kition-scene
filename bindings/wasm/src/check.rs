@@ -145,19 +145,24 @@ pub fn check(scene: &Scene) -> Vec<Diagnostic> {
         Some(camera) => {
             if let Some(view) = kition_scene_raster::view::camera_view(scene, camera) {
                 let projector = view.fit(scene.render.width, scene.render.height, scene.render.width, scene.render.height);
+                // Turning the camera changes every frame, including intentional entrances and exits.
+                let frame = scene.animation.timeline.frame;
+                let still = scene.animation.channels.is_empty() && scene.objects.iter().all(|object| object.nla.is_empty());
                 for object in &visible_meshes {
                     let Ok(world) = scene.world_matrix(object.id) else { continue };
                     let Some(mesh) = object.evaluated_mesh(scene) else { continue };
                     if !in_view(&projector, &mesh, world) {
-                        notes.push(
-                            Diagnostic::new(
-                                "scene.outOfShot",
-                                Severity::Info,
-                                format!("{} is outside the camera's view, so renders will not show it", object.name),
-                            )
-                            .on(on(object.id))
-                            .fix("object.lookAt", Some(json!({ "id": id(camera), "target": world.transform_point3(Vec3::ZERO).to_array() }))),
-                        );
+                        let mut note = Diagnostic::new(
+                            "scene.outOfShot",
+                            Severity::Info,
+                            format!("{} is outside the camera's view at frame {frame}", object.name),
+                        )
+                        .on(on(object.id));
+                        if still {
+                            let target = world.transform_point3(Vec3::ZERO).to_array();
+                            note = note.fix("object.lookAt", Some(json!({ "id": id(camera), "target": target })));
+                        }
+                        notes.push(note);
                     }
                 }
             }

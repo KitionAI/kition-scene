@@ -53,7 +53,7 @@ scene_export {"path": "Shelf.kscene", "to": "Shelf.png", "options": {"frame": 24
 | `is no parameter of … for an agent` | write one of the parameters the message lists |
 | `` `on` names nothing `` or `` `at.time` `` | put the objects in the command's `ids`, the time in its `frame` |
 | `conflict` | others changed the scene: `scene_inspect` again and write from the new values, with the new `revision` |
-| `scene.outOfShot` | `object.lookAt {"id": <camera>, "target": [x, y, z]}` |
+| `scene.outOfShot` | Check the named frame and any planned entrance or exit before turning the camera. |
 <!-- /agent-start -->
 
 ## Tools
@@ -366,5 +366,6 @@ a `fix`: a step to run as it is, when it is what the person asked for.
 - `scene.textureWithoutUvs` (warning): an image material on a mesh without UVs, so it shows as one
   colour; fix `uv.smartProject {ids}`, or see Images on a mesh.
 - `scene.noCamera` (warning), `scene.noLight` (warning): fix `camera.add`, `light.add`.
-- `scene.outOfShot` (info): a mesh outside the camera's view; fix `object.lookAt {id, target}`.
+- `scene.outOfShot` (info): a mesh outside the camera's view at the named frame. Only a still scene
+  offers `object.lookAt {id, target}`, since turning the camera affects the whole shot.
 - `scene.unusedMaterial` (info): fix `material.delete {id}`.

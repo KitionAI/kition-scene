@@ -12,6 +12,12 @@
     "fixture": "check-nodesError.kscene"
   },
   {
+    "code": "scene.missingAsset",
+    "severity": "error",
+    "summary": "The bytes of an object's mesh or groomed hair, or of an image, are not on this computer, so it shows as nothing and cannot be edited or exported; a copy of the scene made with Send a copy carries them.",
+    "fixture": "check-missingAsset.kscene"
+  },
+  {
     "code": "scene.booleanError",
     "severity": "warning",
     "summary": "A Boolean modifier cannot be made (its operand is missing, open, or too large, or the result would not close), so it leaves the mesh as it is; the message says why and what to do.",

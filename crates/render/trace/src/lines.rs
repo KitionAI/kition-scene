@@ -1,6 +1,6 @@
 //! Freestyle lines over a path-traced picture: where a surface ends against what is behind it
 //! (silhouettes, and borders against the background) and where it folds sharper than the crease
-//! angle, as Blender's Render ▸ Freestyle draws them by default.
+//! angle.
 //!
 //! The lines come from the picture's geometry, not its colours: one ray through each of `SUB`²
 //! points of every pixel (the same points every render, so a line never flickers) finds the first

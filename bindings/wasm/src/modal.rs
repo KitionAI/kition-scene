@@ -1282,6 +1282,8 @@ impl SceneDocument {
         if self.session.rig.is_some() || self.session.shape.is_some() {
             return Err("not-allowed: the edit mode's operations work on a mesh".into());
         }
+        // The operation changes the mesh from its start, before the command it confirms with runs.
+        crate::absent::refuse_mesh(self, object)?;
         let at = self.modal_at(at);
         let selected_before = crate::operation::Selected::of(self);
         let original = self.scene.object(object).map_err(|error| error.to_string())?.data.clone();
@@ -1365,6 +1367,8 @@ impl SceneDocument {
         {
             return Err("not-allowed: Duplicate and move works on objects and a mesh's elements".into());
         }
+        // The copies are made here, before the command the transform confirms with runs.
+        crate::absent::refuse(self, "edit.duplicate", &json!({}))?;
         let before = self.step("Duplicate");
         let made = crate::commands::run_change(self, "edit.duplicate", &json!({})).and_then(|_| {
             self.tidy_session();

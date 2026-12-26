@@ -136,8 +136,8 @@ impl SceneDocument {
 
     /// The scene read again after bytes it lacked came; what the person was doing stays.
     fn reread_attachments(&mut self) -> Result<(), String> {
-        let stored = read::read_scene(self.kdm_state.kdm_state(), &self.blobs, &mut kition_scene_kdm::mesh_blob::MeshCache::default())?;
-        self.kdm_state.model_mut().adopt(stored);
+        let read = read::read(self.kdm_state.kdm_state(), &self.blobs, &mut kition_scene_kdm::mesh_blob::MeshCache::default())?;
+        self.kdm_state.model_mut().take(read);
         let content = self.content;
         self.follow_remote();
         self.content = content;
@@ -161,6 +161,15 @@ impl SceneDocument {
         self.kdm_state.model().missing_assets(self.kdm_state.kdm_state(), &self.blobs).iter().map(|hash| asset_ref(hash)).collect()
     }
 
+    /// The names of what the scene shows without its bytes: the objects whose mesh or hair this
+    /// session lacks, and the images.
+    pub fn missing_names(&self) -> Vec<String> {
+        let absent = self.absent();
+        let objects = self.scene.objects.iter().filter(|object| absent.object(object.id)).map(|object| object.name.clone());
+        let images = self.scene.images.iter().filter(|image| absent.images.contains(&image.hash)).map(|image| image.name.clone());
+        objects.chain(images).collect()
+    }
+
     /// Takes an attachment's bytes from the host's asset store (not an edit: nothing is recorded and
     /// the scene stays saved). Answers whether what the scene shows changed: an image it names came.
     pub fn add_asset(&mut self, reference: &str, bytes: &[u8]) -> Result<bool, String> {
@@ -177,10 +186,11 @@ impl SceneDocument {
     /// another program saved it. A `.kscene` file holds the scene's content (rule M16b): nothing
     /// happens when it holds the KDM state's state; otherwise the file's state is written by object
     /// id as one `system` transaction labelled `import`, outside both undo histories and repaired
-    /// like any import, with the file's blobs. Object ids, both undo histories and the editor state
-    /// stay. A file of another scene is not reconciled (`false`, nothing changed). Refuses,
-    /// changing nothing, when the file no longer has what the editor state names (`deleted
-    /// selected object 4`).
+    /// like any import, with the file's blobs. The entries the kit does not know are the file's now,
+    /// for the next save to write back, and a clean session stays clean: it is what the file holds.
+    /// Object ids, both undo histories and the editor state stay. A file of another scene is not
+    /// reconciled (`false`, nothing changed). Refuses, changing nothing, when the file no longer has
+    /// what the editor state names (`deleted selected object 4`).
     pub(crate) fn reread_file(&mut self, fresh: &Self) -> Result<bool, String> {
         if fresh.kdm_state.kdm_state().doc_id() != self.kdm_state.kdm_state().doc_id() {
             return Ok(false);
@@ -188,12 +198,14 @@ impl SceneDocument {
         if let Some(reason) = self.unresolved_in(&fresh.kdm_state.model().stored) {
             return Err(reason);
         }
+        let clean = !self.dirty();
         let theirs_blobs = fresh.asset_pairs(fresh.blobs.hashes().into_iter().collect());
         let before = kition_kit::session::state(self.kdm_state.kdm_state()).map_err(|error| error.to_string())?;
         let after = kition_kit::session::state(fresh.kdm_state.kdm_state()).map_err(|error| error.to_string())?;
         // Attachments: kept, never sent with the changes.
+        let mut came = false;
         for (hash, bytes) in theirs_blobs {
-            self.blobs.insert(&hash, &bytes)?;
+            came |= self.blobs.insert(&hash, &bytes)?;
         }
         if before != after {
             let schema = kition_scene_kdm::schema();
@@ -201,6 +213,14 @@ impl SceneDocument {
                 .execute(&Origin::system("import"), |_, tx| kition_kit::session::write_state(tx, &schema, &before, &after))
                 .map_err(|error| error.to_string())?;
             self.kdm_state_changed();
+        }
+        // The file may hold what the scene named and this session lacked.
+        if came && !self.absent().is_empty() {
+            self.reread_attachments()?;
+        }
+        self.extra.clone_from(&fresh.extra);
+        if clean {
+            self.saved = self.content;
         }
         Ok(true)
     }
@@ -262,6 +282,24 @@ mod web {
         #[wasm_bindgen(js_name = wantedAssets)]
         pub fn wanted_assets(&self) -> String {
             serde_json::Value::from(self.0.wanted_assets()).to_string()
+        }
+
+        /// The names of the objects and images shown without their bytes, as JSON.
+        #[wasm_bindgen(js_name = missingNames)]
+        pub fn missing_names(&self) -> String {
+            serde_json::Value::from(self.0.missing_names()).to_string()
+        }
+
+        /// The page's host keeps no assets: every save is a package from now on ([`crate::saves_packages`]).
+        #[wasm_bindgen(js_name = savesPackages)]
+        pub fn saves_packages(&self) {
+            crate::saves_packages(true);
+        }
+
+        /// Whether a save carries the bytes of the attachments it names ([`SceneDocument::carries_assets`]).
+        #[wasm_bindgen(js_name = carriesAssets)]
+        pub fn carries_assets(&self) -> bool {
+            self.0.carries_assets()
         }
 
         #[wasm_bindgen(js_name = addAsset)]

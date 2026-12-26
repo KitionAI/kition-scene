@@ -63,22 +63,38 @@ pub(crate) fn kit_err(error: impl std::fmt::Display) -> KitError {
 }
 
 /// The engine's view of a KDM state: the scene as stored (animated properties at their stored
-/// values, the timeline at frame 1), and the meshes decoded so far by blob hash.
+/// values, the timeline at frame 1), what of it has no bytes here, and the meshes decoded so far by
+/// blob hash.
 #[derive(Debug, Clone, Default)]
 pub struct SceneModel {
     pub stored: Scene,
+    absent: read::Absent,
     meshes: mesh_blob::MeshCache,
 }
 
 impl SceneModel {
-    /// A view of `stored`, as the bridge leaves it after writing it.
+    /// A view of `stored`, as the bridge leaves it after writing it. What had no bytes still has
+    /// none, as long as the scene names it.
     pub fn adopt(&mut self, stored: Scene) {
+        self.absent.retain(&stored);
         self.stored = stored;
+    }
+
+    /// Takes the scene `read` read and what of it has no bytes.
+    pub fn take(&mut self, (stored, absent): (Scene, read::Absent)) {
+        self.stored = stored;
+        self.absent = absent;
+    }
+
+    /// What the scene names and the session has no bytes for.
+    pub fn absent(&self) -> &read::Absent {
+        &self.absent
     }
 
     /// Reads the KDM state again (after an undo, a redo, or a peer's changes).
     pub fn reload(&mut self, kdm_state: &KdmState, blobs: &dyn BlobSource) -> kition_kit::session::Result<()> {
-        self.stored = read::read_scene(kdm_state, blobs, &mut self.meshes).map_err(kit_err)?;
+        let read = read::read(kdm_state, blobs, &mut self.meshes).map_err(kit_err)?;
+        self.take(read);
         Ok(())
     }
 

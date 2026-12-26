@@ -8,6 +8,8 @@ use crate::usda::invalid;
 
 /// The largest buffer a layer may decompress to (512 MiB).
 pub const MAX_OUTPUT: usize = 512 * 1024 * 1024;
+/// The most bytes one compressed byte gives (each length byte of an LZ4 match adds at most 255).
+const MOST_PER_BYTE: usize = 255;
 
 /// Decompresses one LZ4 block into `out` (appending), refusing anything that reads or writes
 /// past its bounds or grows `out` beyond `limit` bytes.
@@ -65,7 +67,7 @@ pub fn block(input: &[u8], out: &mut Vec<u8>, limit: usize) -> Result<(), SceneE
 /// "Fast compression": a chunk count (0 for one block), then the blocks, each but a lone one led
 /// by its compressed size as a 32-bit integer.
 pub fn fast(input: &[u8], expected: usize) -> Result<Vec<u8>, SceneError> {
-    if expected > MAX_OUTPUT {
+    if expected > MAX_OUTPUT || expected > input.len().saturating_mul(MOST_PER_BYTE) {
         return Err(invalid("a compressed section is too large"));
     }
     let chunks = *input.first().ok_or_else(|| invalid("a compressed section is empty"))?;
@@ -158,6 +160,9 @@ fn decode(data: &[u8], count: usize, width: usize, common_of: impl Fn(&[u8]) -> 
     let codes_start = width;
     let codes_len = (count * 2).div_ceil(8);
     let mut at = codes_start + codes_len;
+    if at > data.len() {
+        return Err(invalid("compressed integers end early"));
+    }
     let mut previous = 0i64;
     let mut out = Vec::with_capacity(count);
     let read = |at: &mut usize, size: usize| -> Result<i64, SceneError> {
@@ -205,6 +210,20 @@ mod tests {
         let mut out = Vec::new();
         assert!(block(&[0x3f, b'a', b'b', b'c', 1, 0, 255, 255, 255, 10], &mut out, 50).is_err());
         assert!(fast(&[], 4).is_err());
+    }
+
+    /// A size no compressed byte could give is refused before anything is reserved for it, and
+    /// not after ("decompresses to the wrong size").
+    #[test]
+    fn a_size_the_compressed_bytes_cannot_give_is_refused_first() {
+        let refused = fast(&[0, 0x10, b'a'], MAX_OUTPUT).unwrap_err().to_string();
+        assert!(refused.contains("too large"), "{refused}");
+        // As much as LZ4 can give still reads: a run of one byte.
+        let mut input = vec![0, 0x1f, 0, 1, 0];
+        input.extend([255; 256]);
+        input.push(0);
+        let length = 1 + 4 + 15 + 255 * 256;
+        assert_eq!(fast(&input, length).unwrap(), vec![0; length]);
     }
 
     #[test]

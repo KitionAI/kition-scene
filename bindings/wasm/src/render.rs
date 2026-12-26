@@ -656,6 +656,13 @@ fn cell(
     }
 }
 
+/// The frames `file.render` draws for `params`, and whether it draws materials; `None` when it
+/// refuses them itself.
+pub(crate) fn frames_drawn(doc: &SceneDocument, params: &Value) -> Option<(Vec<i32>, bool)> {
+    let request = request(&doc.scene, params, crate::agent::is_agent(doc)).ok()?;
+    Some((request.frames, request.pass == Pass::Color))
+}
+
 /// Runs `file.render` on `doc`'s scene: see the module.
 pub fn render(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
     let scale = scale_of(params)?;

@@ -661,7 +661,7 @@ impl Program {
                 outputs.push(Val::F(fresnel(unit(1).dot(point.incoming), eta)));
             }
             Op::LayerWeight => {
-                // Blender's Layer Weight: Fresnel of an IOR of 1 / (1 − Blend), and Facing, one
+                // Two outputs: Fresnel of an IOR of 1 / (1 − Blend), and Facing, one
                 // minus |cos| bent by Blend (0.5 leaves it straight).
                 let blend = f(0).clamp(0.0, 1.0 - 1e-5);
                 let cosine = unit(1).dot(point.incoming);

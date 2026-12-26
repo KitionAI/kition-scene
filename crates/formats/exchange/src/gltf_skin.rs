@@ -469,8 +469,27 @@ pub(super) fn read_extras(document: &Document<'_>, primitive: &Value, count: usi
 
 /// The groups (named `joint <k>` until the skin is known) and shape keys of a mesh welded from
 /// raw vertices: each welded vertex takes the first raw vertex's values (`remap` raw → welded).
-pub(super) fn welded_extras(raw: &Extras, remap: &[u32], welded: usize, names: &[String], weights: &[f32]) -> (Vec<VertexGroup>, Vec<ShapeKey>) {
+/// `fits` refuses the bytes they take, before they are taken: a group has a weight for every vertex.
+pub(super) fn welded_extras(
+    raw: &Extras,
+    remap: &[u32],
+    welded: usize,
+    names: &[String],
+    weights: &[f32],
+    fits: &dyn Fn(u64) -> Result<(), SceneError>,
+) -> Result<(Vec<VertexGroup>, Vec<ShapeKey>), SceneError> {
     let mut taken = vec![false; welded];
+    let mut joints: BTreeSet<u32> = BTreeSet::new();
+    for (target, extras) in remap.iter().zip(&raw.joints) {
+        let Some(taken) = taken.get_mut(*target as usize).filter(|taken| !**taken) else { continue };
+        *taken = true;
+        joints.extend(
+            extras.iter().flat_map(|(joints, weights)| joints.iter().zip(weights)).filter(|(_, weight)| **weight > 0.0).map(|(joint, _)| *joint),
+        );
+    }
+    let bytes = joints.len() * size_of::<f32>() + raw.targets.len() * size_of::<Vec3>();
+    fits((bytes as u64).saturating_mul(welded as u64))?;
+    taken.fill(false);
     let mut groups: BTreeMap<u32, Vec<f32>> = BTreeMap::new();
     let mut keys: Vec<Vec<Vec3>> = vec![vec![Vec3::ZERO; welded]; raw.targets.len()];
     for (raw_index, target) in remap.iter().enumerate() {
@@ -515,7 +534,7 @@ pub(super) fn welded_extras(raw: &Extras, remap: &[u32], welded: usize, names: &
             ShapeKey { name, offsets, value: weights.get(index).copied().filter(|value| value.is_finite()).unwrap_or(0.0) }
         })
         .collect();
-    (groups, shape_keys)
+    Ok((groups, shape_keys))
 }
 
 /// The skins of a file: for each, its joints, inverse bind matrices, and the node its root

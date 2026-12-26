@@ -1,6 +1,6 @@
 //! Wavefront OBJ: positions, texture coordinates, n-gon faces, lines, objects, and material
 //! names (no `.mtl`).
-//! Written Y-up (x, z, -y) in world space, as the common modeller's default exporter does.
+//! Written Y-up (x, z, -y) in world space.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;

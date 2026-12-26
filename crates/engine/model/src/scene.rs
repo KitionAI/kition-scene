@@ -220,7 +220,7 @@ impl ObjectData {
     }
 }
 
-/// How an object takes part in Freestyle lines (Blender's Object ▸ Line Art ▸ Usage).
+/// How an object takes part in Freestyle lines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LineArtUsage {
@@ -995,8 +995,7 @@ pub enum ShutterPosition {
 }
 
 /// Freestyle: lines drawn over path-traced renders where surfaces end against what is behind them
-/// (silhouettes and borders) and where a surface folds sharper than the crease angle, as Blender's
-/// Render ▸ Freestyle draws them by default.
+/// (silhouettes and borders) and where a surface folds sharper than the crease angle.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Freestyle {
@@ -1006,7 +1005,7 @@ pub struct Freestyle {
     /// Linear RGB (black).
     pub color: [f32; 3],
     /// Where a surface folds to a dihedral angle below this, in degrees, the fold is a crease
-    /// (134.43, Blender's).
+    /// (134.43).
     pub crease_angle: f32,
 }
 

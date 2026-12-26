@@ -6,6 +6,7 @@
 //! triangulated; the polygon sizes are kept in the mesh's `extras` so a file this crate wrote
 //! reads back as the same polygons.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap};
 
 use kition_scene_model::glam::{Mat3, Mat4, Quat, Vec2, Vec3};
@@ -19,6 +20,10 @@ use crate::{Imported, ImportedObject, MAX_ITEMS, base64, chosen, from_y_up, inva
 mod anim;
 #[path = "gltf_clips.rs"]
 mod clips;
+#[path = "gltf_draco.rs"]
+mod draco;
+#[path = "gltf_room.rs"]
+mod room;
 #[path = "gltf_skin.rs"]
 mod skin;
 
@@ -37,6 +42,25 @@ const FLOAT: u64 = 5126;
 const UNSIGNED_BYTE: u64 = 5121;
 const UNSIGNED_SHORT: u64 = 5123;
 const UNSIGNED_INT: u64 = 5125;
+
+/// The texture extension that names a WebP picture, beside the PNG or JPEG the texture may have.
+const WEBP: &str = "EXT_texture_webp";
+/// The extensions a file may require: those this reader reads, and those the model comes in without,
+/// since they say how its surfaces look, where their pictures lie, how the scene is lit, or something
+/// about the file. Every `KHR_materials_` one is such ([`comes_in`]).
+const EXTENSIONS: [&str; 11] = [
+    draco::EXTENSION,
+    WEBP,
+    "KHR_lights_punctual",
+    "KHR_texture_transform",
+    "KHR_texture_basisu",
+    "MSFT_texture_dds",
+    "EXT_texture_avif",
+    "EXT_lights_image_based",
+    "EXT_lights_ies",
+    "KHR_animation_pointer",
+    "KHR_xmp_json_ld",
+];
 
 fn is_oriented(data: &ObjectData) -> bool {
     matches!(data, ObjectData::Camera(_) | ObjectData::Light(_))
@@ -791,11 +815,26 @@ impl Document<'_> {
         buffer.get(offset..end).ok_or_else(|| invalid(format!("buffer view {view_index} runs past its buffer")))
     }
 
-    /// The image texture `index` shows, decoded from its buffer view or data URI. Images in
-    /// separate files are refused with their name; formats other than PNG and JPEG are skipped.
+    /// The image texture `index` shows: its WebP picture when it names one that can be read, else its
+    /// PNG or JPEG.
     fn texture_image(&self, index: usize) -> Result<Option<Image>, SceneError> {
         let texture = self.item("textures", index)?;
-        let Some(source) = usize_of(texture, "source") else { return Ok(None) };
+        let source = usize_of(texture, "source");
+        let webp = texture.get("extensions").and_then(|extensions| extensions.get(WEBP)).and_then(|webp| usize_of(webp, "source"));
+        if let Some(webp) = webp {
+            match self.image(webp) {
+                Ok(None) => {}
+                Err(_) if source.is_some() => {}
+                read => return read,
+            }
+        }
+        source.map_or(Ok(None), |source| self.image(source))
+    }
+
+    /// Image `source`, from its buffer view, data URI or separate file; a separate file that cannot be
+    /// read is refused by its name. A WebP picture comes in as a PNG of the same pixels; damaged
+    /// pictures and other formats are skipped.
+    fn image(&self, source: usize) -> Result<Option<Image>, SceneError> {
         let image = self.item("images", source)?;
         let name = image.get("name").and_then(Value::as_str).map_or_else(|| format!("Image {source}"), str::to_string);
         let bytes = if let Some(view) = usize_of(image, "bufferView") {
@@ -810,6 +849,7 @@ impl Document<'_> {
         } else {
             return Ok(None);
         };
+        let bytes = kition_scene_model::pixels::webp_to_png(&bytes).unwrap_or(bytes);
         if !matches!(
             kition_scene_model::ImageFormat::sniff(&bytes),
             Some(kition_scene_model::ImageFormat::Png | kition_scene_model::ImageFormat::Jpeg)
@@ -987,21 +1027,48 @@ fn import_light(light: &Value) -> Light {
     out
 }
 
-/// A glTF mesh as one polygon mesh in scene space, and the material of its first primitive.
-fn import_mesh(document: &Document<'_>, index: usize) -> Result<(Mesh, Option<usize>), SceneError> {
+/// What a primitive's vertices are joined to (glTF 2.0, `mesh.primitive.mode`; 3 is a line strip).
+const POINTS: u64 = 0;
+const LINES: u64 = 1;
+const LINE_LOOP: u64 = 2;
+const TRIANGLES: u64 = 4;
+const TRIANGLE_STRIP: u64 = 5;
+const TRIANGLE_FAN: u64 = 6;
+
+/// What `primitive` says its indices join.
+fn mode_of(primitive: &Value) -> u64 {
+    primitive.get("mode").and_then(Value::as_u64).unwrap_or(TRIANGLES)
+}
+
+/// What the indices read for `primitive` join: a compressed one's are the triangles its stream
+/// holds, whatever they were before.
+fn mode_read(primitive: &Value) -> u64 {
+    if draco::is_compressed(primitive) { TRIANGLES } else { mode_of(primitive) }
+}
+
+/// A glTF mesh as one polygon mesh in scene space, and its material: a mesh has one, that of the
+/// first triangle list with one; without a triangle list, that of the first strip or fan with one.
+fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Result<(Mesh, Option<usize>), SceneError> {
     let mesh = document.item("meshes", index)?;
+    let reading = room::reading(document, mesh);
+    room.check(reading)?;
     let mut positions: Vec<Vec3> = Vec::new();
     let mut normals: Vec<Option<Vec3>> = Vec::new();
     let mut coordinates: Vec<Option<Vec2>> = Vec::new();
     let mut triangles: Vec<[u32; 3]> = Vec::new();
     let mut lines: Vec<[u32; 2]> = Vec::new();
-    let mut material = None;
+    // Whether it has a triangle list, and the materials of its lists, and of its strips and fans.
+    let (mut listed, mut material, mut joined) = (false, None, None);
     // Joints, weights, and morph offsets per file vertex.
     let mut vertex_extras = skin::Extras::default();
     for primitive in mesh.get("primitives").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
-        let mode = primitive.get("mode").and_then(Value::as_u64).unwrap_or(4);
-        if mode != 4 && mode != 1 {
+        let mode = mode_read(primitive);
+        // Points have nothing in a mesh to be: it is faces and edges.
+        if mode == POINTS {
             continue;
+        }
+        if mode > TRIANGLE_FAN {
+            return Err(invalid(format!("a primitive of mesh {index} has mode {mode}, which glTF does not have")));
         }
         let attributes = primitive.get("attributes").ok_or_else(|| invalid(format!("a primitive of mesh {index} has no attributes")))?;
         let Some(position) = usize_of(attributes, "POSITION") else { continue };
@@ -1057,16 +1124,37 @@ fn import_mesh(document: &Document<'_>, index: usize) -> Result<(Mesh, Option<us
         if positions.len() > MAX_ITEMS {
             return Err(invalid("the mesh is too large"));
         }
-        if mode == 4 {
-            if material.is_none() {
-                material = usize_of(primitive, "material");
+        // A strip stays one here when it was compressed.
+        if matches!(mode_of(primitive), TRIANGLE_STRIP | TRIANGLE_FAN) {
+            joined = joined.or_else(|| usize_of(primitive, "material"));
+        } else if mode == TRIANGLES {
+            listed = true;
+            material = material.or_else(|| usize_of(primitive, "material"));
+        }
+        match mode {
+            TRIANGLES => triangles.extend(indices.as_chunks::<3>().0.iter().map(|corners| corners.map(|corner| base + corner))),
+            // Every corner after the second makes a triangle with the two before it; every other one
+            // is turned round to face the same way.
+            TRIANGLE_STRIP => triangles.extend(
+                indices
+                    .array_windows()
+                    .enumerate()
+                    .map(|(at, [a, b, c])| if at % 2 == 0 { [base + a, base + b, base + c] } else { [base + a, base + c, base + b] }),
+            ),
+            // Every edge after the first corner makes a triangle with it.
+            TRIANGLE_FAN => {
+                if let Some((first, rest)) = indices.split_first() {
+                    triangles.extend(rest.array_windows().map(|[b, c]| [base + first, base + b, base + c]));
+                }
             }
-            for [a, b, c] in indices.as_chunks::<3>().0 {
-                triangles.push([base + a, base + b, base + c]);
-            }
-        } else {
-            for [a, b] in indices.as_chunks::<2>().0 {
-                lines.push([base + a, base + b]);
+            LINES => lines.extend(indices.as_chunks::<2>().0.iter().map(|ends| ends.map(|end| base + end))),
+            _ => {
+                lines.extend(indices.array_windows().map(|[a, b]| [base + a, base + b]));
+                if mode == LINE_LOOP
+                    && let (Some(first), Some(last)) = (indices.first(), indices.last())
+                {
+                    lines.push([base + last, base + first]);
+                }
             }
         }
     }
@@ -1153,13 +1241,14 @@ fn import_mesh(document: &Document<'_>, index: usize) -> Result<(Mesh, Option<us
         .and_then(Value::as_array)
         .map(|values| values.iter().map(|value| value.as_f64().unwrap_or(0.0) as f32).collect())
         .unwrap_or_default();
-    let (groups, shape_keys) = skin::welded_extras(&vertex_extras, &remap, welded.len(), &names, &weights);
+    let fits = |more: u64| room.check(reading.saturating_add(more));
+    let (groups, shape_keys) = skin::welded_extras(&vertex_extras, &remap, welded.len(), &names, &weights, &fits)?;
     let mut out = Mesh { positions: welded, faces, loose_edges, smooth, uvs, groups, shape_keys, ..Default::default() };
     // Unused vertices go; groups and shape keys follow by position.
     let data = kition_scene_model::vertex_data::snapshot(&out);
     out.remove_unused_vertices();
     kition_scene_model::vertex_data::carry(data.as_ref(), &mut out);
-    Ok((out, material))
+    Ok((out, if listed { material } else { joined }))
 }
 
 /// The outline of a triangulated polygon: its boundary edges chained from the first corner.
@@ -1197,10 +1286,28 @@ fn polygon_of(triangles: &[[u32; 3]]) -> Option<Vec<u32>> {
     (polygon.len() == boundary.len() && polygon.len() >= 3).then_some(polygon)
 }
 
+/// Whether the model of a file that requires extension `name` comes in ([`EXTENSIONS`]).
+fn comes_in(name: &str) -> bool {
+    name.starts_with("KHR_materials_") || EXTENSIONS.contains(&name)
+}
+
+/// Refuses a file that requires an extension its model cannot be read right without (one that packs
+/// or adds geometry) or that this reader does not know, by the extension's name.
+fn check_required(json: &Value) -> Result<(), SceneError> {
+    let required = json.get("extensionsRequired").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    let unknown: Vec<&str> = required.iter().filter_map(Value::as_str).filter(|name| !comes_in(name)).collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    let it = if unknown.len() == 1 { "it" } else { "them" };
+    let names = unknown.join(", ");
+    Err(SceneError::Unsupported(format!("the file needs {names}, which Scene does not read; save the model without {it} and import that")))
+}
+
 /// Reads a glTF file whose separate buffers and images `resolve` reads by their paths relative
 /// to the file's folder ([`relative_path`]).
 pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, SceneError> {
-    let (json, bin) = split(bytes)?;
+    let (mut json, bin) = split(bytes)?;
     if !json.is_object() {
         return Err(invalid("not a glTF file"));
     }
@@ -1208,7 +1315,10 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
     if !version.starts_with('2') {
         return Err(invalid("not a glTF 2.0 file"));
     }
-    let document = Document { buffers: load_buffers(&json, bin, resolve)?, json: &json, resolve };
+    check_required(&json)?;
+    let mut buffers = load_buffers(&json, bin, resolve)?;
+    draco::unpack(&mut json, &mut buffers)?;
+    let document = Document { buffers, json: &json, resolve };
     let nodes = document.list("nodes");
     if nodes.len() > MAX_ITEMS {
         return Err(invalid("the file has too many nodes"));
@@ -1233,6 +1343,8 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
         }
     };
     let mut images: Vec<Image> = Vec::new();
+    // Materials share textures: each is read once.
+    let mut pictures: HashMap<usize, Option<Image>> = HashMap::new();
     let mut materials: Vec<Material> = Vec::new();
     for (index, value) in document.list("materials").iter().enumerate() {
         let mut material = import_material(value, index);
@@ -1251,7 +1363,11 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
             {
                 material.normal_strength = scale as f32;
             }
-            if let Some(image) = document.texture_image(texture)? {
+            let picture = match pictures.entry(texture) {
+                Entry::Occupied(read) => read.into_mut(),
+                Entry::Vacant(slot) => slot.insert(document.texture_image(texture)?),
+            };
+            if let Some(image) = picture.clone() {
                 material.set_texture(slot, Some(image.hash.clone()));
                 if !images.iter().any(|other| other.hash == image.hash) {
                     images.push(image);
@@ -1277,6 +1393,7 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
     let mut skinned: Vec<(usize, usize, usize)> = Vec::new();
     // (mesh node, mesh object, shape key names, their values at rest)
     let mut morphed: Vec<(usize, usize, Vec<String>, Vec<f32>)> = Vec::new();
+    let mut meshes = room::Meshes::of(&document, &roots, &joint_nodes, skins.len());
     // The node each imported object came from, for its animation.
     let mut node_of = Vec::new();
     let mut visited = vec![false; nodes.len()];
@@ -1311,16 +1428,18 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
         let mut material = None;
         let mut skin_of = None;
         let data = if let Some(mesh_index) = usize_of(node, "mesh") {
-            let (mut mesh, mesh_material) = import_mesh(&document, mesh_index)?;
+            let (mut mesh, mesh_material) = meshes.take(mesh_index)?;
             material = mesh_material.filter(|material| *material < out.materials.len());
             // A node's weights override its mesh's.
-            if let Some(values) = node.get("weights").and_then(Value::as_array) {
+            if let Some(values) = node.get("weights").and_then(Value::as_array)
+                && !mesh.shape_keys.is_empty()
+            {
                 for (key, value) in mesh.shape_keys.iter_mut().zip(values) {
                     key.value = value.as_f64().map_or(key.value, |value| value as f32);
                 }
             }
             skin_of = usize_of(node, "skin").filter(|skin| *skin < skins.len());
-            if skin_of.is_none() {
+            if skin_of.is_none() && !mesh.groups.is_empty() {
                 mesh.groups.clear();
             }
             if !mesh.shape_keys.is_empty() {
@@ -1434,7 +1553,9 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
                 position.and_then(|position| armature.bones.get(position)).map(|bone| bone.name.clone()).unwrap_or_default()
             })
             .collect();
-        if let Some(ObjectData::Mesh(data)) = out.objects.get_mut(*mesh).map(|object| &mut object.data) {
+        if let Some(ObjectData::Mesh(data)) = out.objects.get_mut(*mesh).map(|object| &mut object.data)
+            && !data.groups.is_empty()
+        {
             skin::name_groups(data, &names);
         }
         out.deforms.push((*mesh, *rig));

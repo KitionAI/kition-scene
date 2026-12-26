@@ -210,6 +210,15 @@ impl<'a> Cursor<'a> {
         usize::try_from(count).map_err(|_| invalid("a count is too large"))
     }
 
+    /// Refuses `count` items of `size` bytes each that the rest of the file cannot hold, before
+    /// anything is reserved for them.
+    fn holds(&self, count: usize, size: usize) -> Result<(), SceneError> {
+        if count > self.bytes.len().saturating_sub(self.at) / size.max(1) {
+            return Err(invalid("a count is larger than the rest of the file holds"));
+        }
+        Ok(())
+    }
+
     /// Integer-compressed 32-bit integers: the compressed size, then the data.
     fn compressed_ints(&mut self, count: usize) -> Result<Vec<i32>, SceneError> {
         let size = self.count()?;
@@ -254,6 +263,17 @@ enum Scalar {
     Float,
     Double,
     Int,
+}
+
+impl Scalar {
+    /// Its bytes in the file.
+    fn size(self) -> usize {
+        match self {
+            Self::Half => 2,
+            Self::Float | Self::Int => 4,
+            Self::Double => 8,
+        }
+    }
 }
 
 fn shape(kind_id: u8) -> Option<(Scalar, usize)> {
@@ -388,7 +408,8 @@ impl<'a> Reader<'a> {
         let indices = cursor.compressed_ints(encoded)?;
         let elements = cursor.compressed_ints(encoded)?;
         let jumps = cursor.compressed_ints(encoded)?;
-        reader.paths = vec![Path::default(); total];
+        // Every path but an empty one is written: a table longer than that has slots nothing names.
+        reader.paths = vec![Path::default(); total.min(indices.len().saturating_add(1))];
         reader.build_paths(&indices, &elements, &jumps)?;
 
         // Specs: path, field set, and spec type, each compressed.
@@ -665,6 +686,7 @@ impl<'a> Reader<'a> {
             ),
             _ => match shape(kind_id) {
                 Some((scalar_kind, width)) => {
+                    cursor.holds(count, width * scalar_kind.size())?;
                     let mut items = Vec::with_capacity(count);
                     for _ in 0..count {
                         let values = (0..width).map(|_| scalar(&mut cursor, scalar_kind)).collect::<Result<Vec<_>, _>>()?;
@@ -719,6 +741,7 @@ impl<'a> Reader<'a> {
         if times.len() != count {
             return Err(invalid("time samples have more times than values"));
         }
+        values.holds(count, 8)?;
         let mut entries = Vec::with_capacity(count);
         for time in times {
             let rep = Rep(values.u64()?);
@@ -896,4 +919,46 @@ fn single_or_list(value: Value) -> Value {
 /// Reads a binary USD layer.
 pub fn parse(bytes: &[u8]) -> Result<Layer, SceneError> {
     Reader::new(bytes)?.layer()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod tests {
+    use super::*;
+
+    /// A small file as the writer makes it, and where its table of sections puts `name`.
+    fn file(name: &str) -> (Vec<u8>, usize) {
+        let layer = super::super::usda::parse("#usda 1.0\ndef Xform \"A\" {\n    def Xform \"B\" {}\n}\n").unwrap();
+        let bytes = write(&layer).unwrap();
+        let toc = u64_at(&bytes, 16).unwrap() as usize;
+        let count = u64_at(&bytes, toc as u64).unwrap() as usize;
+        let entry = (0..count).map(|index| toc + 8 + index * 32).find(|at| bytes[*at..].starts_with(name.as_bytes())).unwrap();
+        let start = u64_at(&bytes, (entry + 16) as u64).unwrap() as usize;
+        (bytes, start)
+    }
+
+    #[test]
+    fn a_path_count_the_file_does_not_back_reserves_no_table() {
+        let (mut bytes, start) = file("PATHS");
+        let encoded = u64_at(&bytes, start as u64 + 8).unwrap() as usize;
+        bytes[start..start + 8].copy_from_slice(&40_000_000_u64.to_le_bytes());
+        let reader = Reader::new(&bytes).unwrap();
+        assert!(reader.paths.len() <= encoded + 1, "{} paths for {encoded} in the file", reader.paths.len());
+        assert_eq!(reader.layer().unwrap().prims[0].children[0].name, "B");
+    }
+
+    #[test]
+    fn an_array_count_the_file_does_not_back_is_refused_before_it_is_reserved() {
+        let (mut bytes, _) = file("PATHS");
+        let at = bytes.len() as u64;
+        // One vector's bytes, said to be forty million.
+        bytes.extend_from_slice(&40_000_000_u64.to_le_bytes());
+        bytes.extend_from_slice(&[0; 12]);
+        let reader = Reader::new(&bytes).unwrap();
+        let array = |kind_id: u8| Rep((1 << 63) | (u64::from(kind_id) << 48) | at);
+        for kind_id in [kind::VEC3H, kind::VEC3F, kind::VEC3D, kind::QUATF, kind::MATRIX4D] {
+            let error = reader.value(array(kind_id), 0).unwrap_err().to_string();
+            assert!(error.contains("larger than the rest of the file"), "{kind_id}: {error}");
+        }
+    }
 }

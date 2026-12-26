@@ -121,11 +121,13 @@ export function sceneToTweak(tweak: NlaTweakInfo | null, frame: number): number 
 /** The graph editor snaps the pointer to whole scene frames and edits action frames. */
 export function graphDrop(tweak: NlaTweakInfo | null, picked: number, frame: number) {
   const retimed = frame !== Math.round(tweakToScene(tweak, picked))
-  return { toFrame: sceneToTweak(tweak, frame), retimed }
+  // A click or a value-only drag must keep the original subframe.
+  return { toFrame: retimed ? sceneToTweak(tweak, frame) : picked, retimed }
 }
 
 export function sameGraphFrame(a: number, b: number) {
-  return Math.abs(a - b) < 1e-3
+  // The engine stores f32 frames and reports the shortest decimal that round-trips.
+  return Math.fround(a) === Math.fround(b)
 }
 
 /** An F-curve modifier, as inspect shows it (and the modifier commands take it). */

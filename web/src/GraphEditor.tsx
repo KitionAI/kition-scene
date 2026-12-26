@@ -156,11 +156,13 @@ export function GraphEditor({ info, engine }: { info: SceneInfo; engine: KitEngi
         onPointerUp={() => {
           if (!drag) return
           const channel = channels[drag.picked.channel]
-          const { toFrame, retimed } = graphDrop(tweakOf(channel), drag.picked.frame, drag.frame)
-          const moved = retimed || Math.abs(drag.value - (channel.keys.find((key) => key.frame === drag.picked.frame)?.value ?? drag.value)) > 1e-6
-          if (moved) void run('graph.moveKey', { ...keyParams(drag.picked), toFrame, value: drag.value })
-          setPicked({ channel: drag.picked.channel, frame: Math.round(toFrame * 1000) / 1000 })
           setDrag(null)
+          const key = channel?.keys.find((key) => key.frame === drag.picked.frame)
+          if (!key) return
+          const { toFrame, retimed } = graphDrop(tweakOf(channel), key.frame, drag.frame)
+          if (!retimed && Math.abs(drag.value - key.value) <= 1e-6) return
+          void run('graph.moveKey', { ...keyParams(drag.picked), toFrame, value: drag.value })
+          setPicked({ channel: drag.picked.channel, frame: toFrame })
         }}
       >
         <line x1={x(Number(animation.frame ?? start))} x2={x(Number(animation.frame ?? start))} y1={0} y2={HEIGHT} className="scene-graph-now" />

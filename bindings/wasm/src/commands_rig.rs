@@ -1226,7 +1226,18 @@ fn graph(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value
         .position(|channel| channel.target == target && channel.property == property && channel.index == index && channel.path == path)
         .ok_or("not-found: no such channel")?;
     let channel = channels.get_mut(slot).ok_or("not-found: no such channel")?;
-    let key = channel.keys.iter().position(|key| (key.frame - frame).abs() < 1e-3).ok_or("not-found: no key on that frame")?;
+    // Match Channel::insert and animation.deleteKey. A wider window can pick the previous
+    // key even when the graph sent the exact frame of the next one.
+    const FRAME_EPSILON: f32 = 1e-4;
+    let key = channel
+        .keys
+        .iter()
+        .enumerate()
+        .map(|(i, key)| (i, (key.frame - frame).abs()))
+        .filter(|(_, distance)| *distance <= FRAME_EPSILON)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+        .ok_or("not-found: no key on that frame")?;
     match command {
         "graph.deleteKey" => {
             channel.keys.remove(key);
@@ -1244,9 +1255,9 @@ fn graph(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value
         }
         _ => {
             let old = channel.keys.get(key).copied().ok_or("not-found: the key")?;
-            let to_frame = params::number(params, "toFrame")?.map(|frame| (frame * 1000.0).round() / 1000.0).unwrap_or(old.frame);
+            let to_frame = params::number(params, "toFrame")?.unwrap_or(old.frame);
             let value = params::number(params, "value")?.unwrap_or(old.value);
-            if channel.keys.iter().enumerate().any(|(other, found)| other != key && (found.frame - to_frame).abs() < 1e-3) {
+            if channel.keys.iter().enumerate().any(|(other, found)| other != key && (found.frame - to_frame).abs() <= FRAME_EPSILON) {
                 return Err(bad("another key is on that frame"));
             }
             channel.keys.remove(key);

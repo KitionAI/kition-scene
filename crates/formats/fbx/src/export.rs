@@ -3,7 +3,7 @@
 //! materials with their base colour image embedded, skins as clusters with a bind pose, shape
 //! keys as blend shapes, and animation baked to one linear key per frame.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use kition_scene_exchange::chosen;
 use kition_scene_model::glam::{DMat4, DVec3, Mat4, Vec3};
@@ -223,12 +223,16 @@ fn matrix_prop(matrix: DMat4) -> Prop {
     Prop::F64Array(matrix.to_cols_array().to_vec())
 }
 
-/// Writes the scene's visible objects (or `only` and their ancestors) as binary FBX 7400.
+/// What an ancestor pulled in only to keep the hierarchy goes out as: a node with nothing in it.
+const NODE: ObjectData = ObjectData::Empty { size: 1.0 };
+
+/// Writes the scene's visible objects (or `only`), under their ancestors' nodes, as binary FBX 7400.
 pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError> {
     // The NLA and F-curve modifiers go out as the keys they make on every frame.
     let baked = scene.baked_animation()?;
     let scene = baked.as_ref().unwrap_or(scene);
     let ids = chosen(scene, only, true)?;
+    let content: BTreeSet<Id> = chosen(scene, only, false)?.into_iter().collect();
     let mut writer = Writer { objects: Vec::new(), links: Vec::new(), ids: Ids { next: 1_000_000 }, counts: BTreeMap::new() };
     let from_scene = to_scene().inverse();
     // File-space world matrices (node frames) by object.
@@ -243,13 +247,15 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
         fbx_world.insert(*id, file_world);
         // Skinned meshes sit at the root, as the common exporters write them (their armature
         // moves them through the skin).
-        let skinned = matches!(written_mesh(scene, *id), Some((_, Some(_))));
+        let skinned = content.contains(id) && matches!(written_mesh(scene, *id), Some((_, Some(_))));
         let parent = object.parent.filter(|parent| ids.contains(parent) && !skinned);
         let parent_world = parent.and_then(|parent| fbx_world.get(&parent).copied()).unwrap_or(DMat4::IDENTITY);
         let local = parent_world.inverse() * file_world;
         let model = writer.ids.take();
         model_ids.insert(*id, model);
-        let class = match &object.data {
+        // An armature's bones carry the meshes under it.
+        let data = if content.contains(id) || matches!(object.data, ObjectData::Armature(_)) { &object.data } else { &NODE };
+        let class = match data {
             ObjectData::Mesh(_) | ObjectData::Curve(_) | ObjectData::Text(_) | ObjectData::Surface(_) => "Mesh",
             ObjectData::Camera(_) => "Camera",
             ObjectData::Light(_) => "Light",
@@ -257,7 +263,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
         };
         writer.object("Model", model_node(model, &object.name, class, local));
         writer.link(model, parent.and_then(|parent| model_ids.get(&parent).copied()).unwrap_or(0));
-        match &object.data {
+        match data {
             ObjectData::Mesh(_) | ObjectData::Curve(_) | ObjectData::Text(_) | ObjectData::Surface(_) => {
                 let Some((mesh, _)) = written_mesh(scene, *id) else { continue };
                 let geometry = writer.ids.take();
@@ -457,7 +463,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
         let name = scene.object(*id).map(|object| object.name.clone()).unwrap_or_default();
         writer.object("Pose", Node::new("Pose", vec![Prop::I64(pose), class_name(&name, "Pose"), s("BindPose")]).with(children));
     }
-    write_animation(&mut writer, scene, &ids, &model_ids, &bone_ids)?;
+    write_animation(&mut writer, scene, &ids, &content, &model_ids, &bone_ids)?;
     Ok(crate::node::write_binary(&document(scene, writer)))
 }
 
@@ -593,6 +599,7 @@ fn write_animation(
     writer: &mut Writer,
     scene: &Scene,
     ids: &[Id],
+    content: &BTreeSet<Id>,
     model_ids: &HashMap<Id, i64>,
     bone_ids: &HashMap<(Id, String), (i64, DMat4)>,
 ) -> Result<(), SceneError> {
@@ -665,7 +672,7 @@ fn write_animation(
                     }
                 }
             }
-            if let Some(mesh) = object.mesh() {
+            if let Some(mesh) = object.mesh().filter(|_| content.contains(id)) {
                 for key in &mesh.shape_keys {
                     if object_channels.iter().any(|channel| channel.property == kition_scene_model::Property::ShapeKey && channel.path == key.name) {
                         percents.entry((*id, key.name.clone())).or_default().push(f64::from(key.value) * 100.0);

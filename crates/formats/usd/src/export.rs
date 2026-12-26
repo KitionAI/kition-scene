@@ -85,6 +85,9 @@ fn matrix4d(matrix: Mat4) -> String {
 struct Writer<'a> {
     scene: &'a Scene,
     out: String,
+    /// The objects written whole; the others are ancestors that only keep the hierarchy, written
+    /// as their transforms (and an armature's skeleton).
+    content: BTreeSet<Id>,
     children: BTreeMap<Option<Id>, Vec<Id>>,
     /// Material prim paths by material.
     materials: HashMap<Id, String>,
@@ -206,6 +209,7 @@ impl Writer<'_> {
         }
         self.transform_ops(depth + 1, id)?;
         match &object.data {
+            data if !self.content.contains(&id) && !matches!(data, ObjectData::Armature(_)) => {}
             // Curves and texts go out as the meshes they make.
             ObjectData::Mesh(_) | ObjectData::Curve(_) | ObjectData::Text(_) | ObjectData::Surface(_) => self.mesh(depth + 1, id, prim)?,
             ObjectData::Camera(camera) => {
@@ -369,7 +373,7 @@ impl Writer<'_> {
     /// The mesh written unbaked with its skinning and shape keys: when its only enabled
     /// modifiers are Armature modifiers (deforming by an exported armature) and it has either.
     fn skin(&self, id: Id) -> Option<Skin> {
-        let object = self.scene.object(id).ok()?;
+        let object = self.scene.object(id).ok().filter(|_| self.content.contains(&id))?;
         let mesh = object.mesh()?;
         let enabled: Vec<&kition_scene_model::Modifier> = object.modifiers.iter().filter(|modifier| modifier.enabled).collect();
         let mut rigs = Vec::new();
@@ -807,13 +811,14 @@ fn sample_animation(scene: &Scene, ids: &[Id], children: &BTreeMap<Option<Id>, V
     Ok(samples)
 }
 
-/// Writes the scene's visible objects (or `only` and their ancestors) as USDA text. With
+/// Writes the scene's visible objects (or `only`), under their ancestors' prims, as USDA text. With
 /// `package`, materials' images are referenced at package paths, returned with their hashes.
 pub fn export(scene: &Scene, only: Option<&[Id]>, package: bool) -> Result<(String, Vec<(String, String)>), SceneError> {
     // The NLA and F-curve modifiers go out as the keys they make on every frame.
     let baked = scene.baked_animation()?;
     let scene = baked.as_ref().unwrap_or(scene);
     let ids = chosen(scene, only, true)?;
+    let content: BTreeSet<Id> = chosen(scene, only, false)?.into_iter().collect();
     let mut children: BTreeMap<Option<Id>, Vec<Id>> = BTreeMap::new();
     for id in &ids {
         let parent = scene.object(*id)?.parent.filter(|parent| ids.contains(parent));
@@ -823,6 +828,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>, package: bool) -> Result<(Stri
     let mut writer = Writer {
         scene,
         out: String::new(),
+        content,
         materials: HashMap::new(),
         samples: sample_animation(scene, &ids, &children)?,
         children,
@@ -858,7 +864,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>, package: bool) -> Result<(Stri
     writer.line(0, "{");
     // Materials first get their paths; they are written after the objects.
     let mut used: Vec<Id> = Vec::new();
-    for id in &ids {
+    for id in ids.iter().filter(|id| writer.content.contains(id)) {
         let object = scene.object(*id)?;
         if let (ObjectData::Mesh(_) | ObjectData::Curve(_) | ObjectData::Text(_) | ObjectData::Surface(_), Some(material)) =
             (&object.data, object.material)

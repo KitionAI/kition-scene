@@ -384,7 +384,9 @@ pub(crate) fn from_y_up(point: Vec3) -> Vec3 {
 }
 
 /// The objects to export, in scene order: those in `only` (or every visible one) plus, when
-/// `ancestors`, every ancestor of them (which may be hidden).
+/// `ancestors`, every ancestor of them (which may be hidden). An ancestor that is only there to
+/// keep the hierarchy goes out as a node with its transform (and an armature's bones), without
+/// what it holds: a format that writes a tree asks for both lists.
 pub fn chosen(scene: &Scene, only: Option<&[Id]>, ancestors: bool) -> Result<Vec<Id>, SceneError> {
     let mut set: BTreeSet<Id> = BTreeSet::new();
     match only {

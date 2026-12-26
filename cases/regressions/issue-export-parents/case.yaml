@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-export-parents
+feature: scene.file.import-export
+intent: >-
+  An FBX or USD export of the selection writes the parents of what it holds as empty nodes, so its parts
+  keep their places, without the parents' meshes, materials and shape key animation; a hidden parent of a
+  shown part is written the same way. Before, the file also held the geometry of every unselected and
+  hidden parent.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/fbx/tests/only.rs, crates/formats/usd/tests/only.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-fbx, test: only }
+  - cargo-test: { package: kition-scene-usd, test: only }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-25"

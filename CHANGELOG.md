@@ -19,6 +19,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   first were refused as damaged, and the pictures were left out. A file that needs another extension for its
   geometry, or one Scene does not know, is refused by the extension's name.
 - Two objects sharing an action can no longer overwrite each other’s edits in NLA tweak mode. Finish tweaking that action on one object before opening it on the other.
+  Deleting the object or joining it into another mesh also waits for the edit to finish so the other strips keep the new keys.
 - Origin to Geometry refuses an object whose animation would play from the new origin and put it elsewhere, naming
   what is animated. The mesh moved back for a new location that the keys then wrote over, and the object jumped.
 - In an FBX file every shape key and every bone plays its own animation when several objects name theirs alike. All

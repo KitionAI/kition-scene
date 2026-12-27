@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-hull-sliver
+feature: scene.physics.simulation
+intent: >-
+  The collision shape of six points, one of them a hair beyond the middle of a face, keeps all six
+  inside every one of its planes. The plane of the thin triangle there was turned and left two of
+  them outside, so a box inside the shape did not touch it.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/physics/tests/hull_drop.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-physics, test: hull_drop, filter: a_hull_keeps_its_own_corners_inside_the_plane_of_a_sliver }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

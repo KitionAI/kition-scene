@@ -4,6 +4,12 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- A simulation whose rigid bodies run out of numbers, as at a frame rate close to zero, fails with a message. It gave
+  bodies at an infinite distance.
+- A force field that is hidden for some frames pushes again when it comes back. It stayed off for the rest of the
+  simulation.
+- Seeking while a simulation is computed no longer makes it out of date. It is computed again when a value that a
+  driver reads changes, also one without keys, and when the target of a bone constraint moves differently.
 - The collision shape of a convex hull with a very thin triangle holds its own corners. The plane of such a triangle
   could be turned, and other bodies fell in.
 - A Geometry Nodes modifier is not applied while the mesh of an object it reads is missing, whatever input names the

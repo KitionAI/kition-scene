@@ -1459,9 +1459,22 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                 queue.push(object.id);
             }
             while let Some(id) = queue.pop() {
+                let Ok(object) = scene.object(id) else { continue };
                 if seen.insert(id) {
                     rests.placed(id, &["animation", "constraints", "nla", "tweak"]);
+                    // The actions its strips and its constraints play.
+                    rests.layers(id);
+                    let mut constraints: Vec<&kition_scene_model::Constraint> = object.constraints.iter().collect();
+                    // The bones that something hangs from or copies, and what those follow.
+                    if let ObjectData::Armature(rig) = &object.data {
+                        rests.of(id, &["data"]);
+                        constraints.extend(rig.bones.iter().flat_map(|bone| &bone.constraints));
+                    }
+                    if constraints.iter().any(|constraint| matches!(constraint.kind, kition_scene_model::ConstraintKind::Action { .. })) {
+                        rests.scene(&["actions"]);
+                    }
                     queue.extend(rests.from(id));
+                    queue.extend(object.physics_motion_inputs());
                 }
             }
         }
@@ -2146,6 +2159,7 @@ fn source(rests: &mut Rests, source: &Source, over_time: bool) {
             }
             if over_time {
                 rests.of(*id, &["animation", "nla"]);
+                rests.layers(*id);
             }
         }
         Source::SingleProperty { target: None, .. } => {}
@@ -2191,6 +2205,7 @@ fn source(rests: &mut Rests, source: &Source, over_time: bool) {
         }
         if over_time {
             rests.of(id, &["animation", "nla"]);
+            rests.layers(id);
         }
     }
 }

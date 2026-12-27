@@ -159,3 +159,27 @@ fn what_cannot_be_keyed_is_refused_with_the_reason() {
     let said = refused(&mut doc, json!({}));
     assert!(said.contains("physics.rigidBody.add"), "says how to make one: {said}");
 }
+
+/// What moves the bodies can be played from an action that others use too, or hang from a bone.
+#[test]
+fn baking_to_keys_rests_on_the_actions_and_rigs_that_move_the_bodies() {
+    let mut doc = blocks_on_a_slope();
+    let held = |doc: &SceneDocument, id: &Value, field: &str| {
+        let under = doc.under("physics.bakeToKeys", &json!({})).unwrap().unwrap();
+        under
+            .premises
+            .iter()
+            .any(|premise| premise.id == *id && premise.fields.as_ref().is_some_and(|fields| fields.iter().any(|held| held == field)))
+    };
+    let scene = json!("scene");
+    assert!(!held(&doc, &scene, "actions"), "no strip plays an action");
+    run(&mut doc, "nla.pushDown", json!({ "object": "Holder", "name": "Lift" }));
+    assert!(held(&doc, &scene, "actions"), "the holder's action moves Block C");
+    run(&mut doc, "object.clearParent", json!({ "objects": "Block C" }));
+    assert!(!held(&doc, &scene, "actions"), "the action of an object that moves no body");
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    let rig = json!(format!("object:{}", doc.scene().object_named("Rig").unwrap().id));
+    assert!(!held(&doc, &rig, "bones"));
+    run(&mut doc, "constraint.add", json!({ "object": "Slope", "kind": "copyLocation", "target": "Rig" }));
+    assert!(held(&doc, &rig, "bones"), "the slope follows the rig");
+}

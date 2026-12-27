@@ -97,6 +97,8 @@ pub struct Bake {
     colliders: Vec<ColliderRun>,
     /// The force fields, as they are at the frame being run.
     effectors: Vec<Effector>,
+    /// Whether any object has a field, hidden or not.
+    has_fields: bool,
     /// Frames still to run that need the scene evaluated at each frame.
     animated: bool,
     frame: i32,
@@ -388,9 +390,12 @@ impl Bake {
                 world.joints.push(joint);
             }
         }
-        // Fields: an animated field object makes the bake follow the animation.
+        // Fields: an animated field object makes the bake follow the animation, also when it is
+        // hidden at the first frame.
         let effectors = first.effectors();
-        animated |= effectors.iter().any(|effector| moves_by_animation(effector.owner));
+        let fields = base.objects.iter().filter(|object| object.physics.as_ref().is_some_and(|physics| physics.field.is_some()));
+        animated |= fields.clone().any(|object| moves_by_animation(object.id));
+        let has_fields = fields.count() > 0;
         let mut bake = Self {
             failure: None,
             base,
@@ -405,6 +410,7 @@ impl Bake {
             hairs,
             colliders,
             effectors,
+            has_fields,
             animated,
             frame: start,
             out: Baked { key, start, frames: 0, bodies: BTreeMap::new(), cloths: BTreeMap::new(), hair: BTreeMap::new() },
@@ -434,6 +440,9 @@ impl Bake {
     fn record(&mut self, scene: &Scene, frame: i32) -> Result<(), (Id, &'static str)> {
         for run in &self.bodies {
             let Some(body) = self.world.bodies.get(run.index) else { continue };
+            if !(body.position.is_finite() && body.rotation.is_finite()) {
+                return Err((run.id, "the rigid body's place became nonfinite"));
+            }
             self.out
                 .bodies
                 .entry(run.id)
@@ -488,7 +497,7 @@ impl Bake {
 
     fn fail(&mut self, object: Id, detail: &str) -> bool {
         self.failure = Some(format!(
-            "failed: physics bake for object {object} at frame {}: {detail}; reduce field strength or effector weights",
+            "failed: physics bake for object {object} at frame {}: {detail}; reduce field strength or effector weights, or check the frame rate",
             self.frame + 1
         ));
         self.out.frames = 0;
@@ -531,7 +540,7 @@ impl Bake {
                 None => Vec::new(),
             };
             if let Some(scene) = &next
-                && !self.effectors.is_empty()
+                && self.has_fields
             {
                 self.effectors = scene.effectors();
             }

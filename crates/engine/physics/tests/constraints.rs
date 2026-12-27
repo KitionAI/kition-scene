@@ -467,3 +467,120 @@ fn constrained_wind_rechecks_the_target_and_constraint_at_the_same_pose() {
     scene.insert_key(control, kition_scene_model::Property::Rotation, 12.0).unwrap();
     assert_eq!(scene.physics_key(), disabled);
 }
+
+#[test]
+fn bake_inputs_include_a_driver_source_without_keys() {
+    use kition_scene_model::drivers::{Driver, Source, Variable};
+    use kition_scene_model::{Channel, Light, LightKind, Property};
+
+    let (mut scene, body, pivot) = turning_wind();
+    let lamp = scene.add_object("Lamp", ObjectData::Light(Light { power: 0.0, ..Light::new(LightKind::Point) }));
+    let source = Source::SingleProperty { target: Some(lamp), property: Property::Power, index: 0, path: String::new() };
+    let driver =
+        Driver { expression: "var * (frame - 1) * 1.5707963".into(), variables: vec![Variable { name: "var".into(), source }], ..Driver::default() };
+    scene.animation.channels = vec![Channel {
+        target: pivot,
+        property: Property::Rotation,
+        index: 1,
+        path: String::new(),
+        keys: Vec::new(),
+        driver: Some(driver),
+        modifiers: Vec::new(),
+    }];
+    scene.go_to_frame(1.0);
+    let end = |scene: &Scene| kition_scene_physics::bake(scene).unwrap().bodies[&body].frames.last().unwrap().0;
+    let (key, still) = (scene.physics_key(), end(&scene));
+    let ObjectData::Light(light) = &mut scene.object_mut(lamp).unwrap().data else { panic!() };
+    light.power = 1.0;
+    scene.go_to_frame(1.0);
+    assert_eq!(scene.object(pivot).unwrap().rotation, Vec3::ZERO, "nothing shows at the first frame");
+    assert!(end(&scene).distance(still) > 0.001);
+    assert_ne!(scene.physics_key(), key, "the bake of the lamp that was off is shown");
+}
+
+#[test]
+fn bake_inputs_do_not_change_with_the_playhead() {
+    let (mut scene, _, pivot) = turning_wind();
+    constrain_wind(&mut scene, pivot);
+    let key = scene.physics_key();
+    for frame in [24.0, 12.5, 48.0] {
+        scene.go_to_frame(frame);
+        assert_eq!(scene.physics_key(), key, "seeking to frame {frame} made the bake stale");
+    }
+    // The baked bodies are not what the next bake starts from either.
+    scene.physics_cache.baked = Some(std::sync::Arc::new(kition_scene_physics::bake(&scene).unwrap()));
+    assert!(scene.refresh_physics());
+    scene.go_to_frame(48.0);
+    assert!(scene.refresh_physics());
+}
+
+#[test]
+fn bake_inputs_follow_the_constraints_of_a_bone() {
+    use kition_scene_model::armature::{Armature, Bone};
+    use kition_scene_model::{Constraint, ConstraintKind, Property, Target};
+
+    let (mut scene, body, pivot) = turning_wind();
+    let end = |scene: &Scene| kition_scene_physics::bake(scene).unwrap().bodies[&body].frames.last().unwrap().0;
+    let direct = end(&scene);
+    let copy = |object: Id, bone: Option<&str>| {
+        Constraint::new(ConstraintKind::CopyRotation {
+            target: Some(Target { object, bone: bone.map(str::to_owned) }),
+            axes: [true; 3],
+            invert: [false; 3],
+            owner_space: Default::default(),
+            target_space: Default::default(),
+        })
+    };
+    let control = scene.add_object("Control", ObjectData::Empty { size: 1.0 });
+    for channel in &mut scene.animation.channels {
+        channel.target = control;
+    }
+    // At rest the bone's axes are the world's.
+    let mut bone = Bone::new("Bone", Vec3::ZERO, Vec3::Y);
+    bone.constraints.push(copy(control, None));
+    let rig = scene.add_object("Rig", ObjectData::Armature(Armature { bones: vec![bone], ..Armature::default() }));
+    scene.object_mut(pivot).unwrap().constraints.push(copy(rig, Some("Bone")));
+    assert!(scene.at_frame(24.0).effectors()[0].axis.distance(scene.at_frame(1.0).effectors()[0].axis) > 0.5, "the bone turns the wind");
+    assert!(end(&scene).x.abs() > 0.5 * direct.x.abs(), "the wind stood still: {} for {direct}", end(&scene));
+    let key = scene.physics_key();
+    scene.object_mut(control).unwrap().rotation.y = -90.0;
+    scene.insert_key(control, Property::Rotation, 24.0).unwrap();
+    scene.go_to_frame(1.0);
+    assert_ne!(scene.physics_key(), key, "the control's new keys kept the old bake");
+}
+
+#[test]
+fn bake_inputs_bring_a_hidden_field_back() {
+    use kition_scene_model::Property;
+
+    let mut scene = scene(12);
+    scene.physics.gravity = Vec3::ZERO;
+    let body = cube(&mut scene, 1.0, Vec3::ZERO, BodyKind::Active);
+    field(&mut scene, FieldKind::Wind, Vec3::ZERO, Vec3::ZERO, None);
+    let wind = scene.objects.last().unwrap().id;
+    let end = |scene: &Scene| kition_scene_physics::bake(scene).unwrap().bodies[&body].frames.last().unwrap().0.z;
+    let always = end(&scene);
+    assert!(always > 1e-4);
+    // Hidden at one frame in the middle, then only at the first ones.
+    for hidden in [vec![(1.0, false), (3.0, true), (4.0, false)], vec![(1.0, true), (3.0, false)]] {
+        scene.animation.channels.clear();
+        for (frame, state) in hidden {
+            scene.object_mut(wind).unwrap().hidden = state;
+            scene.insert_key(wind, Property::Hidden, frame).unwrap();
+        }
+        scene.go_to_frame(1.0);
+        let moved = end(&scene);
+        assert!(moved > 0.3 * always && moved < always, "the field did not come back: {moved} of {always}");
+    }
+}
+
+#[test]
+fn bake_inputs_that_run_out_of_numbers_are_an_error() {
+    let mut scene = scene(2);
+    cube(&mut scene, 1.0, Vec3::ZERO, BodyKind::Active);
+    scene.animation.timeline.fps = 1e-20;
+    scene.physics.substeps = 1;
+    scene.validate_animation().unwrap();
+    let error = kition_scene_physics::bake(&scene).unwrap_err();
+    assert!(error.contains("rigid body") && error.contains("nonfinite"), "{error}");
+}

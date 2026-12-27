@@ -351,7 +351,7 @@ pub fn driven_value(channel: &crate::animation::Channel, value: f32) -> std::res
 }
 
 /// A variable's value as stored and read (angles in degrees).
-fn variable_value(scene: &Scene, source: &Source) -> Option<f32> {
+pub(crate) fn variable_value(scene: &Scene, source: &Source) -> Option<f32> {
     match source {
         Source::SingleProperty { target, property, index, path } => read_at(scene, (*target)?, *property, *index, path),
         Source::Transform { target, channel, axis, space } => {

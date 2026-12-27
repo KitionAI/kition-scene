@@ -850,7 +850,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>, package: bool) -> Result<(Stri
         files: Vec::new(),
         aspect: if scene.render.width > 0 { scene.render.height as f32 / scene.render.width as f32 } else { 9.0 / 16.0 },
     };
-    let fps = timeline.fps.max(1.0);
+    let fps = if timeline.fps.is_finite() && timeline.fps > 0.0 { timeline.fps } else { 1.0 };
     writer.line(0, "#usda 1.0");
     writer.line(0, "(");
     writer.line(1, "defaultPrim = \"root\"");

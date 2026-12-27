@@ -610,6 +610,12 @@ fn write_material(writer: &mut Writer, scene: &Scene, material: &kition_scene_mo
     id
 }
 
+/// Use the same positive rate for key ticks, the global time span and CustomFrameRate.
+fn frame_rate(scene: &Scene) -> f64 {
+    let fps = scene.animation.timeline.fps;
+    if fps.is_finite() && fps > 0.0 { f64::from(fps) } else { 1.0 }
+}
+
 /// Every frame of every animated object (and its bones and shape keys), as linear curves.
 fn write_animation(
     writer: &mut Writer,
@@ -642,7 +648,7 @@ fn write_animation(
     if first > last || last - first > 100_000 {
         return Ok(());
     }
-    let fps = f64::from(scene.animation.timeline.fps.max(1.0));
+    let fps = frame_rate(scene);
     let ticks = |frame: i64| (((frame - 1) as f64) / fps * TICKS_PER_SECOND).round() as i64;
     // What is animated: objects (their transforms), armatures (their bones), shape keys.
     let animated_objects: Vec<Id> =
@@ -797,12 +803,12 @@ fn write_animation(
 
 /// The whole document around the objects and connections.
 fn document(scene: &Scene, writer: Writer) -> Vec<Node> {
-    let fps = f64::from(scene.animation.timeline.fps);
+    let fps = frame_rate(scene);
     let time_mode = [(24.0, 11), (30.0, 6), (25.0, 10), (60.0, 3), (50.0, 4), (120.0, 1)]
         .iter()
         .find(|(rate, _)| (fps - rate).abs() < 1e-6)
         .map_or(14, |(_, mode)| *mode);
-    let stop = (f64::from((scene.animation.timeline.end - scene.animation.timeline.start).max(0)) / fps.max(1.0) * TICKS_PER_SECOND).round() as i64;
+    let stop = (f64::from((scene.animation.timeline.end - scene.animation.timeline.start).max(0)) / fps * TICKS_PER_SECOND).round() as i64;
     let creator = "Kition Scene";
     let mut definitions =
         vec![Node::new("Version", vec![Prop::I32(100)]), Node::new("Count", vec![Prop::I32(writer.counts.values().sum::<i32>() + 1)])];

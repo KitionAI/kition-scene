@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-comment-quick-press
+feature: scene.review.comments
+intent: >-
+  With nothing selected, New comment asks for a place, and a press on an object puts the comment on
+  it, also while the engine still has the size the view had before the comments panel opened
+  (web/tests/comments-by-hand.mjs, step 10-at-once).
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: web/tests/comments-by-hand.mjs, step 10-at-once
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/comments-by-hand.mjs, chromium]
+  - exec:
+      cmd: [node, web/tests/comments-by-hand.mjs, webkit]
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+tags: [browser]
+since: "2026-12-26"
+timeout_s: 300
+requires: [chromium, webkit]

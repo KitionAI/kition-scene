@@ -113,6 +113,20 @@ function useHoldSend(hold: boolean) {
 const focusComposer = () =>
   window.setTimeout(() => document.querySelector<HTMLTextAreaElement>('[data-testid$="-comments-panel-composer-input"]')?.focus({ preventScroll: true }), 0)
 
+/**
+ * Waits until the engine draws at the canvas's size, 5 s at the most: the comments panel New Comment
+ * opens narrows the view, and the engine follows once it has answered `view.resize`. A place in the
+ * picture means one thing to the engine only from then on.
+ */
+async function sized(doc: { info: { width: number; height: number } }, canvas: HTMLCanvasElement) {
+  const until = performance.now() + 5000
+  const follows = () => {
+    const dpr = window.devicePixelRatio || 1
+    return Math.abs(doc.info.width - canvas.clientWidth * dpr) <= 1 && Math.abs(doc.info.height - canvas.clientHeight * dpr) <= 1
+  }
+  while (!follows() && performance.now() < until) await new Promise((next) => requestAnimationFrame(next))
+}
+
 export function CommentPins({ region, sceneLabel }: { region: RefObject<HTMLDivElement | null>; sceneLabel: string }) {
   const comments = useFrameComments()
   const { session } = useKitEditor()
@@ -227,10 +241,12 @@ export function CommentPins({ region, sceneLabel }: { region: RefObject<HTMLDivE
     if (!commentPlace.get()) return
     event.preventDefault()
     event.stopPropagation()
-    const at = [(event.clientX - canvas.x) / sx, (event.clientY - canvas.y) / sy]
+    const surface = region.current?.querySelector('canvas')
+    const picture = surface?.getBoundingClientRect() ?? canvas
+    const [across, down] = [(event.clientX - picture.x) / Math.max(1, picture.width), (event.clientY - picture.y) / Math.max(1, picture.height)]
     commentPlace.set(null)
-    void session
-      .run('select.circle', { position: at, radius: 2, mode: 'set' })
+    void (surface ? sized(doc, surface) : Promise.resolve())
+      .then(() => session.run('select.circle', { position: [across * doc.info.width, down * doc.info.height], radius: 2, mode: 'set' }))
       .then((answer) => {
         const objects = typeof answer === 'string' ? ((JSON.parse(answer) as { objects?: number[] }).objects ?? []) : []
         commentPlace.pick(objects)

@@ -310,6 +310,10 @@ pub struct SceneDocument {
     /// Moves with changes to the scene only (they need saving).
     content: u64,
     saved: u64,
+    /// What the file holds: an undo or a redo that comes back to it leaves nothing unsaved (engine
+    /// contract E4). It shares the scene's objects, those changed since aside; `None` when no copy
+    /// could be made, and then an undo counts as one more change.
+    saved_state: Option<KdmState>,
     cache: RefCell<Option<Cached>>,
     /// Evaluated meshes and shadow maps kept between pictures (orbiting reuses them).
     meshes: RefCell<kition_scene_raster::MeshCache>,
@@ -454,6 +458,7 @@ impl SceneDocument {
             revision: 0,
             content: 0,
             saved: 0,
+            saved_state: None,
             cache: RefCell::new(None),
             meshes: RefCell::new(kition_scene_raster::MeshCache::new()),
             rays: RefCell::default(),
@@ -474,7 +479,15 @@ impl SceneDocument {
         let frame = editor.frame.take();
         doc.session.editor = editor;
         doc.view_from_kdm_state(frame);
+        doc.file_holds_this();
         doc
+    }
+
+    /// The file holds the scene as it is: nothing is unsaved.
+    fn file_holds_this(&mut self) {
+        let kdm_state = self.kdm_state.kdm_state();
+        self.saved_state = kdm_state.fork(kdm_state.actor()).ok();
+        self.saved = self.content;
     }
 
     /// The person's view state (`view.state`, kept by the host, Kit UI protocol section 7n): the
@@ -770,6 +783,11 @@ impl SceneDocument {
                 to.push(step);
             }
             self.kdm_state_changed();
+            // A failed agent call that is taken back leaves the scene as it was, and the steps
+            // before it to undo (KHP A53).
+            if self.saved_state.as_ref().is_some_and(|saved| self.kdm_state.kdm_state().same_state(saved)) {
+                self.saved = self.content;
+            }
         }
         Ok(outcome.is_done())
     }
@@ -1218,7 +1236,7 @@ impl KitDocument for SceneDocument {
     /// Records that the file holds the last save (no edit: the scene, the revision and the undo
     /// histories stay as they are).
     fn mark_saved(&mut self) {
-        self.saved = self.content;
+        self.file_holds_this();
     }
 
     /// Takes another program's save of this clean session's file (`fresh`, the file read again)

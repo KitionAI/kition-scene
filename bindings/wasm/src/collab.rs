@@ -220,7 +220,7 @@ impl SceneDocument {
         }
         self.extra.clone_from(&fresh.extra);
         if clean {
-            self.saved = self.content;
+            self.file_holds_this();
         }
         Ok(true)
     }

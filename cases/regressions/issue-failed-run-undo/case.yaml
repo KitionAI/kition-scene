@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-failed-run-undo
+feature: scene.edit.history
+intent: >-
+  A scene undone back to what its file holds has no unsaved changes, and the next change leaves some
+  again. An agent's call that fails is taken back by undo; the scene counted that as one more change, so
+  Kition read the file again and the agent could not undo its earlier, saved call any more. A save whose
+  write failed is no save. What a host changes is no undo step of the person or the agent.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/undo_to_the_save.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene, test: agent_ready }
+  - cargo-test: { package: kition-scene-kit, test: undo_to_the_save }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"

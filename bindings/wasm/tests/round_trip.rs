@@ -1314,8 +1314,9 @@ fn hair_systems_and_grooming_survive_save_and_reopen() {
     changed(&described(&doc));
     let groomed = strands(&doc);
     assert!(!groomed[0].is_empty() && groomed[1].is_empty(), "the fur is groomed, the stubble is not");
-    // Hair grows straight out of the ball: how far each strand leans to the right of that.
-    let lean = |strand: &Vec<Vec3>| (strand[strand.len() - 1] - strand[0]).normalize().x - strand[0].normalize().x;
+    // Hair grows straight out of the ball, and a comb bends it at its root: how far each strand
+    // starts to the right of straight out.
+    let lean = |strand: &Vec<Vec3>| (strand[1] - strand[0]).normalize().x - strand[0].normalize().x;
     let leaning = groomed[2].iter().filter(|strand| lean(strand) > 0.2).count();
     assert!(groomed[2].len() == 200 && leaning > 20, "{leaning} of {} strands lean where the comb went", groomed[2].len());
     assert!(groomed[2].iter().all(|strand| lean(strand) > -0.2), "a strand leans against the comb");

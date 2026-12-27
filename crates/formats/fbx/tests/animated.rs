@@ -449,7 +449,11 @@ fn fbx_time_past_the_end_is_refused() {
     let error = kition_scene_fbx::write(&scene, None).unwrap_err().to_string();
     assert!(error.contains("frame 200001") && error.contains("0.001 frames a second"), "{error}");
     scene.animation.timeline.fps = 1.0;
-    let back = read(&kition_scene_fbx::write(&scene, None).unwrap());
+    let bytes = kition_scene_fbx::write(&scene, None).unwrap();
+    // Read at the same rate: 24 frames a second has no frame that far out.
+    let mut back = Scene::empty();
+    back.animation.timeline.fps = 1.0;
+    kition_scene_exchange::place(&mut back, kition_scene_fbx::read(&bytes).unwrap()).unwrap();
     let keys = |scene: &Scene| scene.animation.channels.iter().map(|channel| channel.keys.len()).max();
     assert_eq!(keys(&back), Some(2), "a second a frame is in reach");
 }

@@ -23,6 +23,53 @@ pub fn refused(size: usize) -> &'static str {
     if size > MAX_IMAGE_BYTES { TOO_LARGE } else { "it is not a PNG or JPEG picture" }
 }
 
+/// What a polygon of a file comes in as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Polygon {
+    Face,
+    /// An edge without a face: a line is a polygon of two corners.
+    Edge,
+}
+
+impl Polygon {
+    /// What a polygon with these corners is; `None` when a corner repeats, which shows nowhere.
+    pub fn of(corners: &[u32]) -> Option<Self> {
+        if corners.iter().collect::<BTreeSet<_>>().len() != corners.len() {
+            return None;
+        }
+        match corners.len() {
+            0 | 1 => None,
+            2 => Some(Self::Edge),
+            _ => Some(Self::Face),
+        }
+    }
+}
+
+/// The parts of an object that show another material than they have in the file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Parts {
+    Faces,
+    /// Edges of an object without faces.
+    Edges,
+    /// Edges without a face, of an object with faces that show their own material.
+    EdgesBesideFaces,
+    FacesAndEdges,
+}
+
+impl Parts {
+    const ALL: [Self; 4] = [Self::Faces, Self::Edges, Self::EdgesBesideFaces, Self::FacesAndEdges];
+
+    /// What an object with one material does to them, and what to call them.
+    fn said(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Faces => ("all its faces show the same", "faces"),
+            Self::Edges => ("all its edges show the same", "edges"),
+            Self::EdgesBesideFaces => ("its edges without a face show that of its faces", "edges"),
+            Self::FacesAndEdges => ("all its faces and edges show the same", "faces and edges"),
+        }
+    }
+}
+
 /// What a reader left out of a file.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LeftOut {
@@ -30,10 +77,8 @@ pub struct LeftOut {
     pictures: BTreeSet<(String, &'static str)>,
     /// Objects with points, and how many.
     points: Vec<(String, usize)>,
-    /// Objects with faces of several materials: the one they all show, and the others.
-    materials: Vec<(String, String, Vec<String>)>,
-    /// Objects of edges alone with several materials, likewise.
-    wires: Vec<(String, String, Vec<String>)>,
+    /// Objects with several materials: what lost its own, the one they show, and the others.
+    materials: Vec<(Parts, String, String, Vec<String>)>,
     /// Objects and bones whose animation has more keys than were left to read.
     animation: BTreeSet<String>,
     /// The glTF extensions a file requires that are not read.
@@ -51,14 +96,24 @@ impl LeftOut {
         self.points.push((object.into(), count));
     }
 
-    /// The faces of `object` with the materials `others` show the material `shown`.
-    pub fn materials(&mut self, object: impl Into<String>, shown: impl Into<String>, others: Vec<String>) {
-        self.materials.push((object.into(), shown.into(), others));
-    }
-
-    /// The edges of `object`, which has no faces, with the materials `others` show the material `shown`.
-    pub fn wires(&mut self, object: impl Into<String>, shown: impl Into<String>, others: Vec<String>) {
-        self.wires.push((object.into(), shown.into(), others));
+    /// `object` shows the material `shown` on all of it. In the file it has faces with the materials
+    /// `faces` and edges without a face with the materials `edges`, beside those with `shown`: without
+    /// any, nothing is lost and nothing said. `wire`: it has no faces.
+    pub fn materials(&mut self, object: impl Into<String>, shown: impl Into<String>, wire: bool, faces: Vec<String>, edges: Vec<String>) {
+        let parts = match (faces.is_empty(), edges.is_empty()) {
+            (true, true) => return,
+            (false, true) => Parts::Faces,
+            (true, false) if wire => Parts::Edges,
+            (true, false) => Parts::EdgesBesideFaces,
+            (false, false) => Parts::FacesAndEdges,
+        };
+        let mut others = faces;
+        for edge in edges {
+            if !others.contains(&edge) {
+                others.push(edge);
+            }
+        }
+        self.materials.push((parts, object.into(), shown.into(), others));
     }
 
     /// Animation of `object` did not come in: the file has more keys than a reader takes.
@@ -78,18 +133,20 @@ impl LeftOut {
             let named = few(self.pictures.iter().map(|(name, why)| format!("{} ({why})", short(name))), ", ");
             said.push(format!("Pictures left out, so what they cover shows its plain colour: {named}."));
         }
-        for (objects, part) in [(&self.materials, "faces"), (&self.wires, "edges")] {
+        for parts in Parts::ALL {
+            let objects: Vec<_> = self.materials.iter().filter(|(lost, ..)| *lost == parts).collect();
             if objects.is_empty() {
                 continue;
             }
             let named = few(
-                objects.iter().map(|(object, shown, others)| {
+                objects.into_iter().map(|(_, object, shown, others)| {
                     format!("{} shows {}, not {}", short(object), short(shown), few(others.iter().map(|name| short(name)), ", "))
                 }),
                 "; ",
             );
+            let (so, parts) = parts.said();
             said.push(format!(
-                "An object here has one material, so all its {part} show the same: {named}. To keep them, give the {part} of each material an object of their own in the file."
+                "An object here has one material, so {so}: {named}. To keep them, give the {parts} of each material an object of their own in the file."
             ));
         }
         if !self.points.is_empty() {

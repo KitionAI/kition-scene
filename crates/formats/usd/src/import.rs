@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use kition_scene_exchange::left_out;
+use kition_scene_exchange::left_out::{self, Polygon};
 use kition_scene_exchange::{Imported, ImportedChannel, ImportedObject};
 use kition_scene_model::glam::{DMat4, DQuat, DVec3, Mat4, Vec2, Vec3};
 use kition_scene_model::{Camera, Interpolation, Light, LightKind, Material, Mesh, ObjectData, Property, SceneError};
@@ -358,13 +358,10 @@ fn walk(
         Some(data) => read_data(stage, data, &data_path, imported)?,
         None => (ObjectData::Empty { size: 1.0 }, None),
     };
-    if let Some(data_prim) = data_prim {
-        let others = part_materials(stage, data_prim, &data_path);
-        if !others.is_empty() {
-            let shown =
-                data.1.and_then(|material| imported.materials.get(material)).map_or("the default material", |material| material.name.as_str());
-            imported.left_out.materials(object_name(prim), shown, others);
-        }
+    if let (Some(data_prim), ObjectData::Mesh(mesh)) = (data_prim, &data.0) {
+        let (faces, edges) = part_materials(stage, data_prim, &data_path);
+        let shown = data.1.and_then(|material| imported.materials.get(material)).map_or("the default material", |material| material.name.as_str());
+        imported.left_out.materials(object_name(prim), shown, mesh.faces.is_empty(), faces, edges);
     }
     let index = imported.objects.len();
     if data_prim.is_some_and(|data| data.type_name == "Skeleton") {
@@ -517,20 +514,38 @@ fn bound_skeleton(prims: &HashMap<String, &Prim>, prim: &Prim, path: &str) -> Op
     None
 }
 
-/// The materials that parts of the mesh at `path` are bound to, other than the mesh's own, which all
-/// its faces show.
-fn part_materials(stage: &Stage<'_>, mesh: &Prim, path: &str) -> Vec<String> {
+/// The materials that parts of the mesh at `path` are bound to, other than the mesh's own, which all of
+/// it shows: those of parts with faces, and those of parts with edges (faces of two corners).
+fn part_materials(stage: &Stage<'_>, mesh: &Prim, path: &str) -> (Vec<String>, Vec<String>) {
     let own = material_binding(mesh, path);
-    let faces = mesh.value("faceVertexCounts").map_or(0, |counts| counts.numbers().len());
-    // A part of points or edges, or one with no face of the mesh, shows nothing that could be lost.
-    let has_faces = |part: &&Prim| {
-        part.value("elementType").and_then(Value::as_str).is_none_or(|kind| kind == "face")
-            && part.value("indices").is_some_and(|indices| indices.numbers().iter().any(|index| (0.0..faces as f64).contains(index)))
+    // A part of points, or of the edges faces have, shows nothing that could be lost.
+    let of_faces =
+        |part: &&Prim| part.type_name == "GeomSubset" && part.value("elementType").and_then(Value::as_str).is_none_or(|kind| kind == "face");
+    let parts: Vec<(String, Vec<f64>)> = mesh
+        .children
+        .iter()
+        .filter(of_faces)
+        .filter_map(|part| Some((material_binding(part, &format!("{path}/{}", part.name))?, part.value("indices")?.numbers())))
+        .filter(|(material, _)| own.as_ref() != Some(material))
+        .collect();
+    if parts.is_empty() {
+        return Default::default();
+    }
+    let numbers = |name: &str| mesh.value(name).map(Value::numbers).unwrap_or_default();
+    let corners: Vec<u32> = numbers("faceVertexIndices").into_iter().map(|corner| corner as u32).collect();
+    let mut corners = corners.as_slice();
+    let polygons: Vec<Option<Polygon>> =
+        numbers("faceVertexCounts").into_iter().map(|count| corners.split_off(..count as usize).and_then(Polygon::of)).collect();
+    // Nor does a part with no face of the mesh.
+    let has = |indices: &[f64], kind: Polygon| {
+        let mut there = indices.iter().filter(|index| (0.0..polygons.len() as f64).contains(*index));
+        there.any(|index| polygons.get(*index as usize) == Some(&Some(kind)))
     };
-    let parts = mesh.children.iter().filter(|child| child.type_name == "GeomSubset").filter(has_faces);
-    let bound: BTreeSet<String> = parts.filter_map(|part| material_binding(part, &format!("{path}/{}", part.name))).collect();
-    let others = bound.iter().filter(|material| own.as_ref() != Some(*material));
-    others.filter_map(|material| stage.prims.get(material)).map(|material| object_name(material)).collect()
+    let names = |kind: Polygon| -> Vec<String> {
+        let bound: BTreeSet<&String> = parts.iter().filter(|(_, indices)| has(indices, kind)).map(|(material, _)| material).collect();
+        bound.into_iter().filter_map(|material| stage.prims.get(material)).map(|material| object_name(material)).collect()
+    };
+    (names(Polygon::Face), names(Polygon::Edge))
 }
 
 fn material_binding(prim: &Prim, path: &str) -> Option<String> {
@@ -584,10 +599,9 @@ fn read_mesh(prim: &Prim) -> Result<Mesh, SceneError> {
     let mut kept: Vec<&Vec<usize>> = Vec::new();
     for face in &corners_of_faces {
         let vertices: Vec<u32> = face.iter().map(|corner| vertex(*corner)).collect::<Result<_, _>>()?;
-        let distinct: BTreeSet<u32> = vertices.iter().copied().collect();
-        match vertices.as_slice() {
-            [a, b] if a != b => mesh.loose_edges.push([*a, *b]),
-            _ if vertices.len() >= 3 && distinct.len() == vertices.len() => {
+        match (Polygon::of(&vertices), vertices.as_slice()) {
+            (Some(Polygon::Edge), [a, b]) => mesh.loose_edges.push([*a, *b]),
+            (Some(Polygon::Face), _) => {
                 mesh.faces.push(vertices);
                 kept.push(face);
             }

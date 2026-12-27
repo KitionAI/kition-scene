@@ -1,0 +1,32 @@
+format: 1
+id: regressions/issue-import-wire-material
+feature: scene.file.import-export
+intent: >-
+  An object has one material, so an import of a glTF, OBJ, FBX or USD file whose edges without a face
+  have another material than the faces gives them the material of the faces. The `warning` of
+  `file.import`'s answer now names the object, that material and the ones the edges had: once for an
+  object, also when its faces lose a material as well, and not at all when the materials are the same or
+  the edge or face does not come in. Before, a glTF or OBJ file lost it without a word, and an FBX or USD
+  file called the edges faces. A glTF or OBJ export gives the edges the material of the object, as it
+  does the faces, so none is lost there.
+layer: gate
+source:
+  kind: synthetic
+  from: >-
+    crates/formats/exchange/tests/primitives.rs, crates/formats/exchange/tests/round_trip.rs,
+    crates/formats/fbx/tests/left_out.rs, crates/formats/usd/tests/usd.rs, bindings/wasm/tests/formats.rs,
+    bindings/headless/tests/import_left_out.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-exchange, test: primitives, filter: gltf_materials_of_the_wires_beside_faces_are_said }
+  - cargo-test: { package: kition-scene-exchange, test: round_trip, filter: the_material_an_obj_objects_wires_lose_is_said }
+  - cargo-test: { package: kition-scene-exchange, test: round_trip, filter: an_export_gives_the_wires_the_material_of_the_faces }
+  - cargo-test: { package: kition-scene-fbx, test: left_out, filter: the_material_of_a_line_is_said }
+  - cargo-test: { package: kition-scene-usd, test: usd, filter: the_material_of_a_part_of_edges_is_said }
+  - cargo-test: { package: kition-scene-kit, test: formats, filter: an_import_answers_which_material_the_edges_take }
+  - cargo-test: { package: kition-scene, test: import_left_out, filter: an_agents_import_answers_which_material_the_edges_take }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

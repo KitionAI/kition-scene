@@ -138,6 +138,23 @@ fn an_import_answers_what_it_left_out() {
     assert!(answer["warning"].as_str().unwrap().contains("Banner (it is not a PNG, JPEG or WebP picture)"), "{answer}");
 }
 
+/// The answer says which material the edges of an object take when the file gave them another one.
+#[test]
+fn an_import_answers_which_material_the_edges_take() {
+    let mut doc = doc();
+    let mut import = |wire: &str| {
+        let file = format!("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\no Kite\nusemtl Silk\nf 1 2 3\n{wire}l 3 4\n");
+        run(&mut doc, "file.import", json!({ "base64": base64(file.as_bytes()), "format": "obj" }))
+    };
+    assert_eq!(
+        import("usemtl Cord\n")["warning"],
+        "An object here has one material, so its edges without a face show that of its faces: Kite shows Silk, not Cord. To keep them, give the edges \
+         of each material an object of their own in the file."
+    );
+    let whole = import("");
+    assert!(whole.get("warning").is_none(), "{whole}");
+}
+
 #[test]
 fn exporting_a_parent_takes_its_descendants_only_when_asked() {
     let mut doc = doc();

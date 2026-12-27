@@ -70,10 +70,12 @@ struct Group {
     /// Each face's corners' texture coordinate indices, where the file gives them.
     face_uvs: Vec<Vec<Option<u32>>>,
     lines: Vec<[u32; 2]>,
-    /// The first material the file names in it, which all its faces show.
+    /// The first material the file names in it, which all its faces and lines show.
     material: Option<String>,
     /// The materials its faces have in the file; `None`, no material.
     materials: BTreeSet<Option<String>>,
+    /// The materials its lines have in the file, likewise.
+    line_materials: BTreeSet<Option<String>>,
     smooth: bool,
 }
 
@@ -107,7 +109,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
     let mut positions: Vec<Vec3> = Vec::new();
     let mut coordinates: Vec<Vec2> = Vec::new();
     let mut groups: Vec<Group> = vec![Group { name: "Object".into(), ..Default::default() }];
-    // The material the file named last, which the faces that follow have.
+    // The material the file named last, which the faces and lines that follow have.
     let mut naming: Option<String> = None;
     let mut items = 0usize;
     for (number, line) in text.lines().enumerate() {
@@ -184,6 +186,9 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
                         if let [a, b] = pair
                             && a != b
                         {
+                            if !group.line_materials.contains(&naming) {
+                                group.line_materials.insert(naming.clone());
+                            }
                             group.lines.push([*a, *b]);
                         }
                     }
@@ -237,11 +242,11 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
             mesh.loose_edges.push(edge);
         }
         if let Some(shown) = &group.material {
-            let others = group.materials.into_iter().filter(|material| material.as_ref() != Some(shown));
-            let others: Vec<String> = others.map(|material| material.unwrap_or_else(|| "the default material".into())).collect();
-            if !others.is_empty() {
-                out.left_out.materials(&group.name, shown, others);
-            }
+            let others = |materials: BTreeSet<Option<String>>| -> Vec<String> {
+                let others = materials.into_iter().filter(|material| material.as_ref() != Some(shown));
+                others.map(|material| material.unwrap_or_else(|| "the default material".into())).collect()
+            };
+            out.left_out.materials(&group.name, shown, group.faces.is_empty(), others(group.materials), others(group.line_materials));
         }
         let material = group.material.map(|name| {
             *material_index.entry(name.clone()).or_insert_with(|| {

@@ -117,6 +117,51 @@ fn particle_partial_step_reaches_the_collider_in_order() {
 }
 
 #[test]
+fn particle_partial_step_meets_a_collider_at_the_top_of_the_flight() {
+    let mut doc = plane();
+    let settings = json!({ "count": 1, "frameStart": 1.5, "frameEnd": 1.5, "normalVelocity": 0.75, "timestep": 100 });
+    run(&mut doc, "particle.add", settings);
+    // The particle turns round 28.7 mm up, between two whole steps.
+    run(&mut doc, "object.addPlane", json!({ "name": "Ceiling", "size": 20, "location": [0, 0, 0.027] }));
+    run(&mut doc, "particle.set", json!({ "object": "Plane", "colliders": ["Ceiling"], "dieOnCollision": true }));
+    let at = |doc: &mut SceneDocument, frame: f64| run(doc, "particle.stats", json!({ "object": "Plane", "frame": frame }));
+    for frame in [2.0, 2.25, 2.5, 3.0, 2.5, 2.25] {
+        assert_eq!(at(&mut doc, frame)["alive"], if frame < 2.1 { 1 } else { 0 }, "at frame {frame}");
+    }
+    // Bouncing, it stays under the ceiling at every frame.
+    run(&mut doc, "particle.set", json!({ "object": "Plane", "dieOnCollision": false, "bounce": 1 }));
+    for frame in [2.25, 2.3, 2.4, 2.5, 2.75, 3.0] {
+        let shown = at(&mut doc, frame);
+        assert_eq!(shown["alive"], 1);
+        assert!(shown["meanPosition"][2].as_f64().unwrap() < 0.027, "above the ceiling at frame {frame}: {shown}");
+    }
+    // A ceiling that the path does not reach changes nothing.
+    run(&mut doc, "object.transform", json!({ "objects": ["Ceiling"], "location": [0, 0, 0.029] }));
+    run(&mut doc, "particle.set", json!({ "object": "Plane", "dieOnCollision": true }));
+    assert_eq!(at(&mut doc, 3.0)["alive"], 1);
+}
+
+#[test]
+fn particle_partial_step_never_turns_round_under_drag_alone() {
+    let mut doc = rising_with_drag();
+    // Drag takes more than all the speed in one step of 100 ms.
+    for drag in [12.5, 40.0, 1e30] {
+        run(&mut doc, "particle.set", json!({ "object": "Plane", "drag": drag }));
+        let mut last = (0.0, 4.0);
+        for frame in [1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 40.0] {
+            let shown = run(&mut doc, "particle.stats", json!({ "object": "Plane", "frame": frame }));
+            let now = (shown["meanPosition"][2].as_f64().unwrap(), shown["meanSpeed"].as_f64().unwrap());
+            assert!(now.0 >= last.0 - 1e-6 && now.1 <= last.1 + 1e-6, "drag {drag} at frame {frame}: {now:?} after {last:?}");
+            last = now;
+        }
+        if drag < 100.0 {
+            // It comes to rest near velocity / drag; whole steps fall short of it by half at most.
+            assert!((0.45..=1.0).contains(&(last.0 * drag / 4.0)), "drag {drag}: {last:?}");
+        }
+    }
+}
+
+#[test]
 fn colliders_stop_the_fall_and_let_go_when_deleted() {
     let mut doc = plane();
     run(&mut doc, "object.addPlane", json!({ "name": "Floor", "size": 20, "location": [0, 0, -1] }));

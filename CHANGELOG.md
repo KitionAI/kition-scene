@@ -4,6 +4,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Strong drag slows a particle to a stop. It threw particles back when it took more than all the speed in one time
+  step.
+- A particle that rises through a collider and falls back within one time step hits it. It died and came back at a
+  later frame.
 - A simulation whose rigid bodies run out of numbers, as at a frame rate close to zero, fails with a message. It gave
   bodies at an infinite distance.
 - A force field that is hidden for some frames pushes again when it comes back. It stayed off for the rest of the

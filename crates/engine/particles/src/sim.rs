@@ -60,6 +60,9 @@ pub fn birth_and_life(system: &ParticleSystem, index: u32) -> (f32, f32) {
     (birth, life.max(1e-3))
 }
 
+/// How often a path may touch colliders and come back within one step.
+const TOUCHES: usize = 8;
+
 fn first_hit(from: Vec3, to: Vec3, colliders: &[[Vec3; 3]]) -> Option<(f32, Vec3)> {
     let step = to - from;
     let length = step.length();
@@ -79,6 +82,41 @@ fn first_hit(from: Vec3, to: Vec3, colliders: &[[Vec3; 3]]) -> Option<(f32, Vec3
     best.map(|(t, normal)| (t / length, normal))
 }
 
+/// Where a path that bends evenly goes through a collider and comes back within `time` seconds: when
+/// it first does, and the collider's normal. Both ends are on one side, so the straight way between
+/// them ([`first_hit`]) misses it.
+fn first_touch(from: Vec3, velocity: Vec3, bend: Vec3, time: f32, colliders: &[[Vec3; 3]]) -> Option<(f32, Vec3)> {
+    let last = velocity + bend * time;
+    let mut best: Option<(f32, Vec3)> = None;
+    for [a, b, c] in colliders {
+        let normal = (*b - *a).cross(*c - *a);
+        let (away, back) = (normal.dot(velocity), normal.dot(last));
+        // Only a path that turns round on its way can come back.
+        if away * back >= 0.0 {
+            continue;
+        }
+        let (start, half) = (normal.dot(from - *a), normal.dot(bend) * 0.5);
+        let end = start + (away + half * time) * time;
+        let inside = away * away - 4.0 * start * half;
+        if start * end <= 0.0 || inside < 0.0 {
+            continue;
+        }
+        // The earlier root: the path still goes away there.
+        let q = -0.5 * (away + inside.sqrt().copysign(away));
+        let when = if q == 0.0 { continue } else { start / q };
+        if !(when > 0.0 && when < time) || best.is_some_and(|(nearest, _)| when >= nearest) {
+            continue;
+        }
+        let point = from + (velocity + bend * (0.5 * when)) * when;
+        let edge = |one: Vec3, two: Vec3| (two - one).cross(point - one).dot(normal);
+        let least = -1e-6 * normal.length_squared();
+        if point.distance_squared(from) > 1e-10 && [edge(*a, *b), edge(*b, *c), edge(*c, *a)].iter().all(|side| *side >= least) {
+            best = Some((when, normal.normalize_or_zero()));
+        }
+    }
+    best
+}
+
 /// Particle `index` from `start` flown for `age` frames; `None` when it died on a collider.
 fn fly(system: &ParticleSystem, field: &Field, index: u32, start: Start, age: f32) -> Option<Particle> {
     let mut velocity = start.normal * system.normal_velocity
@@ -86,19 +124,22 @@ fn fly(system: &ParticleSystem, field: &Field, index: u32, start: Start, age: f3
         + rng::direction(system.seed, index, SPEED) * system.random_velocity;
     let mut position = start.position;
     let timestep = system.timestep_seconds();
-    let steps = age.ceil().clamp(1.0, 10_000.0) as u32;
+    // Drag takes no more speed than there is: a strong one gets shorter steps.
+    let parts = (system.drag * timestep).ceil().clamp(1.0, 10_000.0);
+    let (age_in_steps, timestep) = (age * parts, timestep / parts);
+    let steps = age_in_steps.ceil().clamp(1.0, 10_000.0) as u32;
     // Replay the same whole steps from birth and shorten only the final step.
     // Beyond the step limit keep covering the full age in bounded work.
-    let step = if age > steps as f32 { age * timestep / steps as f32 } else { timestep };
+    let step = if age_in_steps > steps as f32 { age_in_steps * timestep / steps as f32 } else { timestep };
+    let drag = system.drag.min(1.0 / step);
     let gravity = GRAVITY * system.gravity;
-    for i in 0..steps {
-        let h = step * (age - i as f32).min(1.0);
-        let (next, next_velocity) = if field.effectors.is_empty() {
-            let acceleration = gravity - velocity * system.drag;
+    let advance = |position: Vec3, velocity: Vec3, h: f32| {
+        if field.effectors.is_empty() {
+            let acceleration = gravity - velocity * drag;
             (position + velocity * h + acceleration * (0.5 * h * h), velocity + acceleration * h)
         } else {
             // Fields depend on where the particle is and how fast it goes: a Runge-Kutta step.
-            let accelerate = |point: Vec3, speed: Vec3| gravity - speed * system.drag + effector::acceleration(&field.effectors, point, speed);
+            let accelerate = |point: Vec3, speed: Vec3| gravity - speed * drag + effector::acceleration(&field.effectors, point, speed);
             let (p1, v1) = (position, velocity);
             let a1 = accelerate(p1, v1);
             let (p2, v2) = (position + v1 * (h * 0.5), velocity + a1 * (h * 0.5));
@@ -109,8 +150,33 @@ fn fly(system: &ParticleSystem, field: &Field, index: u32, start: Start, age: f3
             let a4 = accelerate(p4, v4);
             let _ = p4;
             (position + (v1 + v2 * 2.0 + v3 * 2.0 + v4) * (h / 6.0), velocity + (a1 + a2 * 2.0 + a3 * 2.0 + a4) * (h / 6.0))
-        };
-        match first_hit(position, next, &field.colliders) {
+        }
+    };
+    for i in 0..steps {
+        let mut h = step * (age_in_steps - i as f32).min(1.0);
+        let (mut next, mut next_velocity) = advance(position, velocity, h);
+        let mut hit = first_hit(position, next, &field.colliders);
+        // A path that rises through a collider and falls back in one step: it bounces where it
+        // touches and goes on from there for the rest of the step.
+        for _ in 0..TOUCHES {
+            if field.colliders.is_empty() || h <= 1e-6 {
+                break;
+            }
+            let bend = (next - position - velocity * h) * (2.0 / (h * h));
+            let touch = first_touch(position, velocity, bend, h, &field.colliders);
+            let Some((when, normal)) = touch.filter(|(when, _)| hit.is_none_or(|(share, _)| *when < share * h)) else { break };
+            if system.die_on_collision {
+                return None;
+            }
+            let speed = velocity + bend * when;
+            let normal = if normal.dot(speed) > 0.0 { -normal } else { normal };
+            position += (velocity + bend * (0.5 * when)) * when + normal * 1e-4;
+            velocity = (speed - normal * (2.0 * speed.dot(normal))) * system.bounce;
+            h -= when;
+            (next, next_velocity) = advance(position, velocity, h);
+            hit = first_hit(position, next, &field.colliders);
+        }
+        match hit {
             Some((share, normal)) => {
                 if system.die_on_collision {
                     return None;

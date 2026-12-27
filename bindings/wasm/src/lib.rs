@@ -64,7 +64,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use kition_kit::kdm::{ActorId, DocId, KdmState, Origin, UndoScope};
-use kition_kit::session::{Damage, KitSession, KitSessionDocument};
+use kition_kit::session::{Damage, KitSession, KitSessionDocument, SavedState};
 use kition_kit::{KitCommand, KitDocument};
 use kition_scene_kdm::blobs::SharedBlobs;
 use kition_scene_kdm::{SceneModel, ids, read, write};
@@ -309,11 +309,8 @@ pub struct SceneDocument {
     revision: u64,
     /// Moves with changes to the scene only (they need saving).
     content: u64,
-    saved: u64,
-    /// What the file holds: an undo or a redo that comes back to it leaves nothing unsaved (engine
-    /// contract E4). It shares the scene's objects, those changed since aside; `None` when no copy
-    /// could be made, and then an undo counts as one more change.
-    saved_state: Option<KdmState>,
+    /// What the file holds, and whether the scene is that (engine contract E4).
+    saved: SavedState,
     cache: RefCell<Option<Cached>>,
     /// Evaluated meshes and shadow maps kept between pictures (orbiting reuses them).
     meshes: RefCell<kition_scene_raster::MeshCache>,
@@ -429,6 +426,7 @@ impl SceneDocument {
     /// A document over a KDM state and its blobs, with `editor` as the person's editor state.
     fn attach(kdm_state: KitSession<SceneModel>, blobs: SharedBlobs, mut editor: Editor) -> Self {
         kition_scene_nodes::install();
+        let saved = SavedState::opened(kdm_state.kdm_state());
         let mut doc = Self {
             scene: Scene::empty(),
             session: Session {
@@ -457,8 +455,7 @@ impl SceneDocument {
             history: History::default(),
             revision: 0,
             content: 0,
-            saved: 0,
-            saved_state: None,
+            saved,
             cache: RefCell::new(None),
             meshes: RefCell::new(kition_scene_raster::MeshCache::new()),
             rays: RefCell::default(),
@@ -479,15 +476,13 @@ impl SceneDocument {
         let frame = editor.frame.take();
         doc.session.editor = editor;
         doc.view_from_kdm_state(frame);
-        doc.file_holds_this();
         doc
     }
 
-    /// The file holds the scene as it is: nothing is unsaved.
-    fn file_holds_this(&mut self) {
-        let kdm_state = self.kdm_state.kdm_state();
-        self.saved_state = kdm_state.fork(kdm_state.actor()).ok();
-        self.saved = self.content;
+    /// The scene changed: its file does not hold this.
+    fn content_changed(&mut self) {
+        self.content += 1;
+        self.saved.changed();
     }
 
     /// The person's view state (`view.state`, kept by the host, Kit UI protocol section 7n): the
@@ -584,7 +579,7 @@ impl SceneDocument {
         {
             self.session.vertices = if tools::element_counts(&self.scene, id) == Some(before) { vertices } else { BTreeSet::new() };
         }
-        self.content += 1;
+        self.content_changed();
         self.revision += 1;
     }
 
@@ -738,7 +733,7 @@ impl SceneDocument {
                 // A command that wrote nothing (Apply Transform on an object with nothing to apply)
                 // leaves the file as it was: it is not an unsaved change.
                 if self.kdm_state.version() != version {
-                    self.content += 1;
+                    self.content_changed();
                 }
                 self.revision += 1;
                 Ok(())
@@ -783,11 +778,7 @@ impl SceneDocument {
                 to.push(step);
             }
             self.kdm_state_changed();
-            // A failed agent call that is taken back leaves the scene as it was, and the steps
-            // before it to undo (KHP A53).
-            if self.saved_state.as_ref().is_some_and(|saved| self.kdm_state.kdm_state().same_state(saved)) {
-                self.saved = self.content;
-            }
+            self.saved.stepped(self.kdm_state.kdm_state());
         }
         Ok(outcome.is_done())
     }
@@ -1083,7 +1074,7 @@ impl KitDocument for SceneDocument {
     }
 
     fn dirty(&self) -> bool {
-        self.content != self.saved
+        self.saved.unsaved()
     }
 
     fn render(&self, x: f64, y: f64, scale: f64, width: u32, height: u32) -> Result<Vec<u8>, String> {
@@ -1230,13 +1221,20 @@ impl KitDocument for SceneDocument {
         if self.carries_assets() {
             self.pack(&mut container);
         }
-        kition_scene_kscene::write(&container).map_err(|error| error.to_string())
+        let bytes = kition_scene_kscene::write(&container).map_err(|error| error.to_string())?;
+        self.saved.gave(kdm_state);
+        Ok(bytes)
     }
 
     /// Records that the file holds the last save (no edit: the scene, the revision and the undo
     /// histories stay as they are).
     fn mark_saved(&mut self) {
-        self.file_holds_this();
+        self.saved.saved(self.kdm_state.kdm_state());
+    }
+
+    /// The bytes of the last save did not reach the file: the scene is as unsaved as before.
+    fn save_dropped(&mut self) {
+        self.saved.dropped();
     }
 
     /// Takes another program's save of this clean session's file (`fresh`, the file read again)
@@ -1490,6 +1488,7 @@ impl KitSessionDocument for SceneDocument {
         let damage = self.kdm_state.import_changes(bytes).map_err(|error| error.to_string())?;
         if damage != Damage::None {
             self.follow_remote();
+            self.saved.changed();
         }
         Ok(damage)
     }

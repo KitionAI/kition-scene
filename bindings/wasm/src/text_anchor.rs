@@ -98,6 +98,7 @@ impl SceneDocument {
         let damage = request.through(|key| self.kdm_state.import_changes(key).map_err(|e| e.to_string()), str::to_owned)?;
         if damage != Damage::None {
             self.follow_remote();
+            self.saved.stepped(self.kdm_state.kdm_state());
             if let Some(anchor) = anchor
                 && let Some(ShapeSession::Text(edit)) = &mut self.session.shape
                 && let Some(pending) = self.kdm_state.export_live().ok().and_then(|b| splices(&b, &anchor.id))

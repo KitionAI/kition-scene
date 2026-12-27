@@ -219,9 +219,7 @@ impl SceneDocument {
             self.reread_attachments()?;
         }
         self.extra.clone_from(&fresh.extra);
-        if clean {
-            self.file_holds_this();
-        }
+        self.saved.took_in(self.kdm_state.kdm_state(), clean);
         Ok(true)
     }
 }

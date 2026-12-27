@@ -225,7 +225,7 @@ fn write(doc: &mut SceneDocument, command: &str, params: &Value) -> std::result:
             let (depth, grouped) = (doc.kdm_state.undo_depth(scope), doc.kdm_state.in_undo_group());
             doc.history.record(scope, &title, crate::rests::Touched::default(), depth, grouped);
         }
-        doc.content += 1;
+        doc.content_changed();
         doc.revision += 1;
     }
     Ok(answer)

@@ -53,8 +53,8 @@ pub(super) struct Plan {
     rig: Option<Id>,
 }
 
-/// The plan for a mesh object deformed only by armatures that are exported (or carrying shape
-/// keys and no other modifier); `None` when it should go out baked.
+/// The plan for a mesh object deformed only by armatures that are exported, or carrying shape
+/// keys (as its other modifiers leave them); `None` when it should go out baked.
 pub(super) fn plan(scene: &Scene, object: &Object, exported: &HashMap<Id, usize>) -> Option<Plan> {
     let mesh = object.mesh()?;
     let enabled: Vec<&ModifierKind> = object.modifiers.iter().filter(|modifier| modifier.enabled).map(|modifier| &modifier.kind).collect();
@@ -64,7 +64,7 @@ pub(super) fn plan(scene: &Scene, object: &Object, exported: &HashMap<Id, usize>
             ModifierKind::Armature { object: Some(id), .. } if rig.is_none() && exported.contains_key(id) && armature_of(scene, *id).is_some() => {
                 rig = Some(*id)
             }
-            _ => return None,
+            _ => return object.evaluated_mesh_with_keys(scene).map(|mesh| shaped(&mesh, Attributes::default(), None)),
         }
     }
     if rig.is_none() && mesh.shape_keys.is_empty() {
@@ -107,11 +107,16 @@ pub(super) fn plan(scene: &Scene, object: &Object, exported: &HashMap<Id, usize>
         }
         attributes.joints = Some((joints, weights));
     }
+    Some(shaped(mesh, attributes, rig))
+}
+
+/// The plan of `mesh` with its shape keys beside `attributes`.
+fn shaped(mesh: &Mesh, mut attributes: Attributes, rig: Option<Id>) -> Plan {
     for key in &mesh.shape_keys {
         attributes.morphs.push((key.name.clone(), key.offsets.iter().map(|offset| to_y_up(*offset)).collect()));
         attributes.weights.push(key.value);
     }
-    Some(Plan { mesh: Mesh { groups: Vec::new(), shape_keys: Vec::new(), ..mesh.clone() }, attributes, rig })
+    Plan { mesh: Mesh { groups: Vec::new(), shape_keys: Vec::new(), ..mesh.clone() }, attributes, rig }
 }
 
 impl Writer {

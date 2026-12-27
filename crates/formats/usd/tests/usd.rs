@@ -424,6 +424,37 @@ fn distinct_skel_names_keep_weights_separate_across_meshes_on_one_rig() {
     }
 }
 
+/// A layer holds no modifiers: the mesh goes out as they leave it and its shape key goes on playing.
+#[test]
+fn a_shape_key_plays_on_under_a_modifier() {
+    use kition_scene_model::{Modifier, ModifierKind, Primitive, Property, ShapeKey};
+    let mut scene = Scene::empty();
+    let mut mesh = Primitive::Plane { size: 2.0 }.build().unwrap();
+    let mut offsets = vec![Vec3::ZERO; mesh.positions.len()];
+    offsets[0] = Vec3::Z;
+    mesh.shape_keys.push(ShapeKey { name: "Corner".into(), offsets, value: 0.0 });
+    let id = scene.add_object("Sheet", ObjectData::mesh(mesh));
+    scene.object_mut(id).unwrap().modifiers.push(Modifier::new(ModifierKind::Subdivision { levels: 2 }));
+    scene.insert_key_at(id, Property::ShapeKey, "Corner", 1.0).unwrap();
+    scene.object_mut(id).unwrap().mesh_mut().unwrap().shape_keys[0].value = 1.0;
+    scene.insert_key_at(id, Property::ShapeKey, "Corner", 11.0).unwrap();
+    scene.go_to_frame(1.0);
+    let highest = |scene: &Scene, frame: f32| {
+        let at = scene.at_frame(frame);
+        let positions = by_name(&at, "Sheet").evaluated_mesh(&at).unwrap().positions;
+        (positions.len(), positions.iter().map(|point| point.z).fold(f32::MIN, f32::max))
+    };
+    assert!(highest(&scene, 11.0).1 > 0.4, "the key does something");
+    for bytes in [kition_scene_usd::write(&scene, None).unwrap(), kition_scene_usd::write_binary(&scene, None).unwrap()] {
+        let back = placed(kition_scene_usd::read(&bytes).unwrap());
+        assert_eq!(by_name(&back, "Sheet").mesh().unwrap().shape_keys.len(), 1);
+        for frame in [1.0, 11.0] {
+            let (want, got) = (highest(&scene, frame), highest(&back, frame));
+            assert!(want.0 == got.0 && (want.1 - got.1).abs() < 1e-4, "frame {frame}: {got:?} is not {want:?}");
+        }
+    }
+}
+
 #[test]
 fn packages_carry_their_materials_images() {
     let mut scene = Scene::starter();

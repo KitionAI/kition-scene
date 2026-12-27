@@ -487,6 +487,35 @@ impl Object {
         self.evaluated_mesh_at(scene, 0)
     }
 
+    /// The mesh after the object's enabled modifiers with its shape keys still in it, for a file
+    /// that holds shape keys and no modifiers: the shape is the one with every key at 0, and each
+    /// key moves a vertex by what the modifiers make of that key at 1. `None` without shape keys,
+    /// under a baked cloth, and when a key changes what the modifiers build (a hole that opens, a
+    /// weld that joins other vertices), as a key has one offset per vertex.
+    pub fn evaluated_mesh_with_keys(&self, scene: &Scene) -> Option<Mesh> {
+        let keys = self.mesh().filter(|mesh| !mesh.shape_keys.is_empty() && crate::vertex_data::aligned(mesh))?.shape_keys.clone();
+        if scene.simulated_cloth(self.id).is_some() {
+            return None;
+        }
+        let mut posed = self.clone();
+        let mut with_only = |shown: Option<usize>| {
+            for (index, key) in posed.mesh_mut()?.shape_keys.iter_mut().enumerate() {
+                key.value = if shown == Some(index) { 1.0 } else { 0.0 };
+            }
+            posed.evaluated_mesh(scene)
+        };
+        let mut rest = with_only(None)?;
+        for (index, key) in keys.into_iter().enumerate() {
+            let shape = with_only(Some(index))?;
+            if shape.positions.len() != rest.positions.len() || shape.faces != rest.faces || shape.loose_edges != rest.loose_edges {
+                return None;
+            }
+            let offsets = shape.positions.iter().zip(&rest.positions).map(|(to, from)| *to - *from).collect();
+            rest.shape_keys.push(crate::vertex_data::ShapeKey { offsets, ..key });
+        }
+        Some(rest)
+    }
+
     /// [`Object::evaluated_mesh`] reached `depth` booleans deep (a boolean operand's own
     /// booleans are one deeper; a cycle stops at a fixed depth).
     pub fn evaluated_mesh_at(&self, scene: &Scene, depth: u32) -> Option<Mesh> {

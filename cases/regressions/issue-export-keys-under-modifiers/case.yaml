@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-export-keys-under-modifiers
+feature: scene.file.import-export
+intent: >-
+  A shape key of an object that also has modifiers goes on playing in an FBX, glTF and USD file: the
+  mesh goes out as the modifiers leave it, and the key moves each vertex by what they make of it. A
+  key that changes how many vertices the modifiers build has no place in such a file, and the mesh
+  goes out as it stands. Before, the keys and their animation were dropped for every object with a
+  modifier.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: >-
+    crates/formats/fbx/tests/shape_keys_under_modifiers.rs, crates/formats/usd/tests/usd.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-fbx, test: shape_keys_under_modifiers, filter: a_key_ }
+  - cargo-test: { package: kition-scene-usd, test: usd, filter: a_shape_key_plays_on_under_a_modifier }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

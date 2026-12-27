@@ -275,3 +275,33 @@ fn named_uv_faces_are_another_live_drag_than_their_vertices() {
         assert_eq!(face["uvs"], shown["uvs"], "what the drag showed is what it does");
     }
 }
+
+#[test]
+fn uv_scope_unwrap_respects_explicit_vertices_on_another_mesh() {
+    use kition_kit::session::KitSessionDocument;
+
+    let mut doc = SceneDocument::create("Named.kscene", 400, 300).unwrap();
+    run(&mut doc, "object.addCube", json!({"name":"Other","location":[4,0,0]}));
+    run(&mut doc, "mode.set", json!({"mode":"edit","object":"Other"}));
+    run(&mut doc, "mesh.select", json!({"vertices":[0]}));
+    run(&mut doc, "mesh.markSeam", json!({"elements":{"object":"Cube"}}));
+    let editor = run(&mut doc, "uv.layout", json!({"all":true}));
+    let before = doc.save_file(None).unwrap();
+    for vertices in [json!([]), json!([0]), json!([0, 1])] {
+        for method in ["angleBased", "conformal", "minimumStretch"] {
+            let request = json!({"method":method,"elements":{"object":"Cube","vertices":vertices}});
+            assert!(doc.execute("uv.unwrap", request).is_err(), "unwrapped the whole cube for {vertices} with {method}");
+            assert_eq!(doc.save_file(None).unwrap(), before);
+            assert_eq!(run(&mut doc, "uv.layout", json!({"all":true})), editor);
+        }
+    }
+    let agent = kition_kit::kdm::Origin::agent("agent:unwrap");
+    let cube = format!("object:{}", doc.scene().object_named("Cube").unwrap().id);
+    assert!(doc.execute_as("uv.unwrap", json!({"id":cube,"vertices":[0,1]}), &agent).is_err());
+    assert_eq!(doc.save_file(None).unwrap(), before);
+    let one = run(&mut doc, "uv.unwrap", json!({"elements":{"object":"Cube","vertices":[0,1,2,3]}}));
+    assert_eq!(one["faces"], 1);
+    let all = doc.execute_as("uv.unwrap", json!({"id":cube}), &agent).unwrap();
+    assert_eq!(all["faces"], 6);
+    assert_eq!(run(&mut doc, "uv.layout", json!({"all":true}))["faces"], editor["faces"]);
+}

@@ -581,3 +581,40 @@ fn removed_index_action_before_the_tweaked_strip() {
     let tweak = doc.scene().object_named("Cube").unwrap().nla.tweak.clone().unwrap();
     assert_eq!((tweak.track, tweak.strip, tweak.action.as_str()), (0, 0, "Fall"), "still tweaking the Fall strip");
 }
+
+#[test]
+fn extrude_then_drag_an_independent_uv_island_and_reopen() {
+    let mut doc = new_doc();
+    let panel = json!({
+        "object":"Cube",
+        "positions":[[0,0,0],[1,0,0],[0,1,0],[0,0,0],[1,0,0],[0,1,0]],
+        "faces":[[0,1,2],[5,4,3]],
+        "faceUvs":[[[0,0],[1,0],[0,1]],[[1,1],[2,0],[1,0]]]
+    });
+    run(&mut doc, "mesh.setGeometry", panel);
+    let original = mesh(&doc, "Cube").clone();
+    run(&mut doc, "mesh.extrude", json!({"elements":{"object":"Cube","faces":[0]},"distance":0.5}));
+    let extruded = mesh(&doc, "Cube").clone();
+    assert_eq!(extruded.faces.len(), 5);
+    assert_eq!(&extruded.uvs[..2], &original.uvs);
+    // Two vertices now name an edge of a wall, never a request to unwrap every panel.
+    let edge = json!({"elements":{"object":"Cube","vertices":[0,1]}});
+    assert!(doc.execute("uv.unwrap", edge).is_err());
+    assert_eq!(mesh(&doc, "Cube"), &extruded);
+    let drag = json!({"elements":{"object":"Cube","faces":[1]},"offset":[0.25,0.5]});
+    assert_eq!(run(&mut doc, "uv.translate", drag)["corners"], 3);
+    let moved = mesh(&doc, "Cube").clone();
+    for i in [0, 2, 3, 4] {
+        assert_eq!(moved.uvs[i], extruded.uvs[i]);
+    }
+    assert_eq!(moved.uvs[1][0].to_array(), [1.25, 1.5]);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &extruded);
+    run(&mut doc, "edit.redo", json!({}));
+    let mut loaded = reopened(&mut doc);
+    assert_eq!(mesh(&loaded, "Cube"), &moved);
+    run(&mut loaded, "mesh.deleteFaces", json!({"elements":{"object":"Cube","faces":[0,2,3,4]}}));
+    assert_eq!(mesh(&loaded, "Cube").uvs, [moved.uvs[1].clone()]);
+    run(&mut loaded, "edit.undo", json!({}));
+    assert_eq!(mesh(&loaded, "Cube"), &moved);
+}

@@ -581,7 +581,7 @@ impl Object {
         }
         // A node group's content, and the objects its Object Info nodes read, with where they are.
         for modifier in self.modifiers.iter().filter(|modifier| modifier.enabled) {
-            let crate::modifiers::ModifierKind::GeometryNodes { group: Some(group), .. } = modifier.kind else { continue };
+            let crate::modifiers::ModifierKind::GeometryNodes { group: Some(group), ref inputs } = modifier.kind else { continue };
             let Some(group) = scene.node_group(group) else { continue };
             // The groups its Group nodes use, at any depth, count too; and the frame, when a
             // simulation zone or Scene Time reads it.
@@ -604,10 +604,29 @@ impl Object {
             if depth >= 4 {
                 continue;
             }
-            for node in used.iter().flat_map(|part| part.nodes.iter()).filter(|node| node.kind == "objectInfo") {
-                let Some(target) = node.values.get("Object").and_then(serde_json::Value::as_u64).and_then(|id| Id::try_from(id).ok()) else {
-                    continue;
-                };
+            // Object Info may read a Group Input. Resolve each instance's overrides before
+            // its defaults, and visit a given object only once per modifier.
+            if !used.iter().any(|part| part.nodes.iter().any(|node| node.kind == "objectInfo")) {
+                continue;
+            }
+            let object_id = |value: &serde_json::Value| value.as_u64().and_then(|id| Id::try_from(id).ok());
+            let mut targets = std::collections::BTreeSet::new();
+            for socket in group.inputs.iter().filter(|socket| socket.kind == crate::SocketType::Object) {
+                targets.extend(object_id(inputs.get(&socket.name).unwrap_or(&socket.default)));
+            }
+            for part in &used {
+                for node in &part.nodes {
+                    let linked = |name: &str| part.links.iter().any(|link| link.to == node.id && link.to_socket == name);
+                    if node.kind == "objectInfo" && !linked("Object") {
+                        targets.extend(node.values.get("Object").and_then(object_id));
+                    } else if let Some(inner) = crate::node_tree::used_group(node).and_then(|id| scene.node_group(id)) {
+                        for socket in inner.inputs.iter().filter(|socket| socket.kind == crate::SocketType::Object && !linked(&socket.name)) {
+                            targets.extend(object_id(node.values.get(&socket.name).unwrap_or(&socket.default)));
+                        }
+                    }
+                }
+            }
+            for target in targets {
                 let Ok(other) = scene.object(target) else { continue };
                 if target != self.id {
                     other.evaluation_key_at(scene, depth + 1).hash(&mut hasher);

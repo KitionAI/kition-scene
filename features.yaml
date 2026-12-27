@@ -917,7 +917,7 @@ features:
     status: has
     commands: [node.addNode, node.link]
     paths: [crates/engine/nodes/src/eval.rs, crates/engine/nodes/src/lib.rs, crates/engine/nodes/tests/eval.rs]
-    cases: [scene.nodes.object-attributes/guide-weights]
+    cases: [scene.nodes.object-attributes/guide-weights, regressions/issue-object-input-cache]
     since: "2026-12-20"
   - id: scene.nodes.geometry
     title: "Geometry node groups"

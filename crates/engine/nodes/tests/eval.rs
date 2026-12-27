@@ -257,6 +257,62 @@ fn object_info_reads_another_object() {
     assert!(scene.object(own).unwrap().evaluated_mesh(&scene).unwrap().positions.is_empty());
 }
 
+fn check_object_input_cache(nested: bool, override_source: bool) {
+    use kition_scene_model::{ModifierKind, ObjectData, Scene};
+    kition_scene_nodes::install();
+    let mut tree = Tree::new();
+    let mut inner = Tree::other(60, "Guide");
+    let reader = if nested { &mut inner } else { &mut tree };
+    let (input, output) = reader.ends();
+    let info = reader.add("objectInfo", json!({ "transformSpace": "relative" }));
+    reader.link(input, "Source", info, "Object");
+    reader.link(info, "Geometry", output, "Geometry");
+    let (mut scene, own) = tree.scene(Mesh::default());
+    let guide = scene.add_object("Guide", ObjectData::mesh(cube()));
+    let unused = scene.add_object("Unrelated", ObjectData::mesh(cube()));
+    let mut modifier = common::modifier();
+    let sockets = vec![
+        GroupSocket { name: "Source".into(), kind: SocketType::Object, default: json!(if override_source { unused } else { guide }) },
+        GroupSocket { name: "Object".into(), kind: SocketType::Float, default: json!(unused) },
+    ];
+    if nested {
+        inner.group.inputs = sockets;
+        let instance = tree.add("group", json!({ "group": inner.group.id, "Source": guide }));
+        tree.output(instance, "Geometry");
+        scene.node_groups = vec![tree.group, inner.group];
+    } else {
+        scene.node_groups[0].inputs = sockets;
+        if override_source && let ModifierKind::GeometryNodes { inputs, .. } = &mut modifier.kind {
+            inputs.insert("Source".into(), json!(guide));
+        }
+    }
+    scene.object_mut(own).unwrap().modifiers.push(modifier);
+    let key = |scene: &Scene| scene.object(own).unwrap().evaluation_key(scene);
+    let left = |scene: &Scene| bounds(&scene.object(own).unwrap().evaluated_mesh(scene).unwrap()).0.x;
+    assert!((left(&scene) + 1.0).abs() < 1e-5);
+    let before = key(&scene);
+    scene.object_mut(unused).unwrap().location.x = 8.0;
+    assert_eq!(before, key(&scene), "an overridden default or numeric socket is not a dependency");
+    scene.object_mut(guide).unwrap().location.x = 5.0;
+    assert!((left(&scene) - 4.0).abs() < 1e-5);
+    assert_ne!(before, key(&scene), "Object Info moved the mesh but left its cache key unchanged");
+}
+
+#[test]
+fn object_input_cache_tracks_group_defaults() {
+    check_object_input_cache(false, false);
+}
+
+#[test]
+fn object_input_cache_tracks_modifier_overrides() {
+    check_object_input_cache(false, true);
+}
+
+#[test]
+fn object_input_cache_tracks_nested_group_overrides() {
+    check_object_input_cache(true, true);
+}
+
 #[test]
 fn curves_reach_the_modifier_as_wires() {
     // A modifier's output is a mesh: curves become their evaluated points joined by edges.

@@ -135,3 +135,48 @@ fn hair_dynamics_bake_alone_and_droop() {
     run(&mut doc, "particle.set", json!({ "object": "Head", "system": 0, "kind": "emitter" }));
     assert!(doc.inspect().unwrap()["particles"][0].get("dynamics").is_none(), "an emitter drops its hair dynamics");
 }
+
+fn check_hair_conversion(dynamic: bool, system: Value) {
+    let mut doc = empty();
+    run(&mut doc, "object.addPlane", json!({ "name": "Head", "size": 0.1, "rotation": [90, 0, 0] }));
+    for (name, dynamics) in [("First", !dynamic), ("Second", dynamic)] {
+        run(
+            &mut doc,
+            "particle.add",
+            json!({ "object": "Head", "name": name, "kind": "hair", "count": 4, "hairLength": 1, "segments": 4, "dynamics": dynamics }),
+        );
+    }
+    run(&mut doc, "physics.world.set", json!({ "frameEnd": 48 }));
+    run(&mut doc, "physics.bake", json!({}));
+    run(&mut doc, "frame.set", json!({ "frame": 48 }));
+    let head = id(&doc, "Head");
+    let shown = particles::strands(doc.scene(), head, 1, true);
+    let drop = shown[0][0].z - shown[0].last().unwrap().z;
+    assert_eq!(drop > 0.3, dynamic);
+    let converted = run(&mut doc, "particle.convert", json!({ "object": "Head", "system": system }));
+    let mesh_id = converted["object"].as_u64().unwrap() as Id;
+    let check = |doc: &SceneDocument| {
+        let mesh = doc.scene().object(mesh_id).unwrap().mesh().unwrap();
+        let points = shown.iter().flatten();
+        assert_eq!(mesh.positions.len(), points.clone().count() * 2);
+        for (pair, expected) in mesh.positions.as_chunks::<2>().0.iter().zip(points) {
+            let midpoint = (pair[0] + pair[1]) * 0.5;
+            assert!(midpoint.abs_diff_eq(*expected, 1e-5), "conversion used the wrong hair pose with dynamics={dynamic}");
+        }
+    };
+    check(&doc);
+    check(&reopen(&mut doc));
+    run(&mut doc, "edit.undo", json!({}));
+    assert!(doc.scene().object(mesh_id).is_err());
+    assert_eq!(doc.scene().object(head).unwrap().particles.len(), 2);
+}
+
+#[test]
+fn convert_second_hair_keeps_its_bake() {
+    check_hair_conversion(true, json!("Second"));
+}
+
+#[test]
+fn convert_second_hair_does_not_take_the_first_bake() {
+    check_hair_conversion(false, json!(1));
+}

@@ -1590,18 +1590,17 @@ pub(crate) fn transform_bones(doc: &mut SceneDocument, object: Id, original: &Ob
         }
     } else {
         let moved = |point: Vec3| inverse.transform_point3(change.point(world.transform_point3(point)));
-        let connected: Vec<Option<String>> =
-            armature.bones.iter().filter(|bone| selected.contains(&bone.name) && bone.connected).map(|bone| bone.parent.clone()).collect();
-        for bone in armature.bones.iter_mut().filter(|bone| selected.contains(&bone.name)) {
-            bone.head = moved(bone.head);
-            bone.tail = moved(bone.tail);
-        }
-        // A connected bone moved without its parent takes the parent's tail along.
-        for parent in connected.into_iter().flatten() {
-            if !selected.contains(&parent)
-                && let Some(parent) = armature.bone_mut(&parent)
-            {
-                parent.tail = moved(parent.tail);
+        // Connected siblings share one joint. Transform their parent's tail only once,
+        // even when the parent is also selected.
+        let connected = armature.bones.iter().filter(|bone| bone.connected && selected.contains(&bone.name));
+        let parents: BTreeSet<_> = connected.filter_map(|bone| bone.parent.clone()).collect();
+        for bone in &mut armature.bones {
+            let chosen = selected.contains(&bone.name);
+            if chosen {
+                bone.head = moved(bone.head);
+            }
+            if chosen || parents.contains(&bone.name) {
+                bone.tail = moved(bone.tail);
             }
         }
         follow_connections(armature);

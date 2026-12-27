@@ -58,7 +58,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   to the current frame. The playhead could get stuck on that frame.
 - Drivers keep reading the same shape key after a rename, even if another key takes its old name.
 - The graph editor keeps the selected subframe when clicking a key or dragging its value. Moving, deleting or changing the interpolation of closely spaced keys could edit a neighbour instead.
-- Two objects sharing an action can no longer overwrite each other’s edits in NLA tweak mode. Finish tweaking that action on one object before opening it on the other.
+- Two objects sharing an action can no longer overwrite each other's edits in NLA tweak mode. Finish tweaking that action on one object before opening it on the other.
   Deleting the object or joining it into another mesh also waits for the edit to finish so the other strips keep the new keys.
 - F-curve modifiers now affect drivers without keyframes. For example, adding a Limits
   modifier to a driven location caps both the object's movement and the driver readout.
@@ -88,7 +88,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Extruding a curve carries the end point's radius, tilt and NURBS weight along the new segment.
   Extending a narrow bevel used to flare it back out to full width.
 - Subdivide on a curve with several splines splits the selected segments on each. Adding a point on the first spline could move the cut to a different segment on the next spline or skip it.
-  Splitting a Bézier segment also keeps its shape and the curves on either side when the handles update.
+  Splitting a Bezier segment also keeps its shape and the curves on either side when the handles update.
 - Convert to Mesh keeps a curve's bevel and taper and the layout of text along a path even when the same operation converts the profile, taper or path first.
   Converting the input alone clears its link on the remaining curves and text so their
   settings can be edited again. A guarded conversion checks the affected objects too.
@@ -116,7 +116,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   and camera preview.
 - Particle statistics and renders at a fractional frame now sample emitters and boids at that frame. They used the whole frame at the playhead, which could make live particles disappear.
   Sampling between frames keeps each completed step. Particles under drag could speed up or hit a collider early.
-- Object particles keep wire meshes in exports and mesh conversion, and keep the source mesh’s smooth shading and angle.
+- Object particles keep wire meshes in exports and mesh conversion, and keep the source mesh's smooth shading and angle.
   Converting object particles checks for edits to the source geometry and its material assignment since the scene was read.
   This includes changes to the Boolean operands, Shrinkwrap targets, lattices and rigs used by the source's enabled modifiers.
 - Converting hair to a mesh uses the selected system's bake. A second system could lose its pose

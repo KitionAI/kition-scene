@@ -70,7 +70,8 @@ struct Group {
     /// Each face's corners' texture coordinate indices, where the file gives them.
     face_uvs: Vec<Vec<Option<u32>>>,
     lines: Vec<[u32; 2]>,
-    /// The first material the file names in it, which all its faces and lines show.
+    /// The first material the file names in it, which all its faces and lines show when any of them has it;
+    /// else they show the one named before it, which goes on.
     material: Option<String>,
     /// The materials its faces have in the file; `None`, no material.
     materials: BTreeSet<Option<String>>,
@@ -241,14 +242,20 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
             let edge = [local(*a, &mut mesh), local(*b, &mut mesh)];
             mesh.loose_edges.push(edge);
         }
-        if let Some(shown) = &group.material {
+        // A `usemtl` holds until the next one, also over an `o` or a `g`, and says nothing of what came before it.
+        let used = |material: &Option<String>| group.materials.contains(material) || group.line_materials.contains(material);
+        let shown = Some(group.material.clone()).filter(used).flatten().or_else(|| {
+            let carried = group.materials.iter().chain(&group.line_materials).flatten().next();
+            carried.cloned()
+        });
+        if let Some(shown) = &shown {
             let others = |materials: BTreeSet<Option<String>>| -> Vec<String> {
                 let others = materials.into_iter().filter(|material| material.as_ref() != Some(shown));
-                others.map(|material| material.unwrap_or_else(|| "the default material".into())).collect()
+                others.map(|material| material.unwrap_or_else(|| crate::left_out::DEFAULT_MATERIAL.into())).collect()
             };
             out.left_out.materials(&group.name, shown, group.faces.is_empty(), others(group.materials), others(group.line_materials));
         }
-        let material = group.material.map(|name| {
+        let material = shown.map(|name| {
             *material_index.entry(name.clone()).or_insert_with(|| {
                 out.materials.push(Material::new(0, name));
                 out.materials.len() - 1

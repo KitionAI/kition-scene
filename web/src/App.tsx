@@ -39,6 +39,7 @@ import { useSceneLeases } from './sceneLeases'
 import { SceneAssets, type AssetRef } from './assets'
 import { hostAssetStore, showAssets } from './hostAssets'
 import { importModel } from './importFile'
+import { leftOutText } from './leftOut'
 import { PeersProvider, useScenePresence } from './Presence'
 import { SceneViewport } from './Viewport'
 import { commentPlace } from './CommentPins'
@@ -397,7 +398,12 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         run: (file) => current.session.run('file.import', { path: file }),
         tooLarge: (files, megabytes) => t('importTooLarge', { files, megabytes }),
         // It stays until the person closes it: what it names is not in the scene to be found.
-        leftOut: (what) => toast.warning(t('importLeftOut'), { id: 'scene-import-left-out', duration: Number.POSITIVE_INFINITY, description: what }),
+        leftOut: (what) =>
+          toast.warning(t('importLeftOut'), {
+            id: 'scene-import-left-out',
+            duration: Number.POSITIVE_INFINITY,
+            description: typeof what === 'string' ? what : leftOutText(what, t),
+          }),
       })
     } catch (error) {
       current.report(t('importFailed'), error)

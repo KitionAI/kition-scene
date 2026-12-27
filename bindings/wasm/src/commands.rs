@@ -1872,6 +1872,19 @@ fn factor3(params: &Value) -> Result<Vec3, String> {
     }
 }
 
+/// Puts what an import left out in its answer: in words as `warning`, and for the editor as `leftOut`
+/// ([`LeftOut::told`]) too, which it says in the person's language.
+fn say_left_out(doc: &SceneDocument, left_out: &kition_scene_exchange::left_out::LeftOut, answer: &mut Value) {
+    if let Some(said) = left_out.said() {
+        answer["warning"] = json!(said);
+    }
+    if !crate::agent::is_agent(doc)
+        && let Some(told) = left_out.told()
+    {
+        answer["leftOut"] = told;
+    }
+}
+
 /// Surface the same skipped operations as the scene diagnostics.
 fn modifier_warning(doc: &SceneDocument, id: Id, answer: &mut Value) {
     let Ok(object) = doc.scene.object(id) else { return };
@@ -2548,41 +2561,44 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                     ));
                 }
             }
-            for id in &ids {
-                let object = doc.scene.object(*id).map_err(|error| error.to_string())?;
-                if object.mesh().is_none() {
-                    continue;
-                }
-                let inner = if !location && !rotation {
-                    // Scale is already the innermost factor. Cancelling a distant translation
-                    // through a rotated inverse can otherwise bake a shift into a small mesh.
-                    if !scale || object.scale == Vec3::ONE {
+            in_place(doc, &ids, |scene| {
+                for id in &ids {
+                    let object = scene.object(*id).map_err(|error| error.to_string())?;
+                    if object.mesh().is_none() {
                         continue;
                     }
-                    Mat4::from_scale(object.scale)
-                } else {
-                    // local = kept · inner. Cancel any common translation before inverting
-                    // the retained rotation and scale, while the cancellation is still exact.
-                    let kept = Mat4::from_mat3(if rotation { Mat3::IDENTITY } else { euler_matrix(object.rotation) })
-                        * Mat4::from_scale(if scale { Vec3::ONE } else { object.scale });
-                    let mut full = object.local_matrix();
-                    if !location {
-                        full.w_axis = Mat4::IDENTITY.w_axis;
+                    let inner = if !location && !rotation {
+                        // Scale is already the innermost factor. Cancelling a distant translation
+                        // through a rotated inverse can otherwise bake a shift into a small mesh.
+                        if !scale || object.scale == Vec3::ONE {
+                            continue;
+                        }
+                        Mat4::from_scale(object.scale)
+                    } else {
+                        // local = kept · inner. Cancel any common translation before inverting
+                        // the retained rotation and scale, while the cancellation is still exact.
+                        let kept = Mat4::from_mat3(if rotation { Mat3::IDENTITY } else { euler_matrix(object.rotation) })
+                            * Mat4::from_scale(if scale { Vec3::ONE } else { object.scale });
+                        let mut full = object.local_matrix();
+                        if !location {
+                            full.w_axis = Mat4::IDENTITY.w_axis;
+                        }
+                        kept.inverse() * full
+                    };
+                    rebase(scene, *id, inner)?;
+                    let object = scene.object_mut(*id).map_err(|error| error.to_string())?;
+                    if location {
+                        object.location = Vec3::ZERO;
                     }
-                    kept.inverse() * full
-                };
-                rebase(&mut doc.scene, *id, inner)?;
-                let object = doc.scene.object_mut(*id).map_err(|error| error.to_string())?;
-                if location {
-                    object.location = Vec3::ZERO;
+                    if rotation {
+                        object.rotation = Vec3::ZERO;
+                    }
+                    if scale {
+                        object.scale = Vec3::ONE;
+                    }
                 }
-                if rotation {
-                    object.rotation = Vec3::ZERO;
-                }
-                if scale {
-                    object.scale = Vec3::ONE;
-                }
-            }
+                Ok(())
+            })?;
             Ok(json!({ "objects": ids }))
         }
         "object.originToGeometry" => {
@@ -2607,12 +2623,15 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                     ));
                 }
             }
-            for id in &ids {
-                let Some((centre, location)) = origin(doc.scene.object(*id).map_err(|error| error.to_string())?) else { continue };
-                // The mesh moves back by the centre; the origin moves to it (and the children with it).
-                rebase(&mut doc.scene, *id, Mat4::from_translation(-centre))?;
-                doc.scene.object_mut(*id).map_err(|error| error.to_string())?.location = location;
-            }
+            in_place(doc, &ids, |scene| {
+                for id in &ids {
+                    let Some((centre, location)) = origin(scene.object(*id).map_err(|error| error.to_string())?) else { continue };
+                    // The mesh moves back by the centre; the origin moves to it (and the children with it).
+                    rebase(scene, *id, Mat4::from_translation(-centre))?;
+                    scene.object_mut(*id).map_err(|error| error.to_string())?.location = location;
+                }
+                Ok(())
+            })?;
             Ok(json!({ "objects": ids }))
         }
         "object.order" => {
@@ -3475,11 +3494,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let (ids, left_out) = crate::commands_model::import_blend(doc, &bytes, params::string(params, "action")?)?;
             select_only(doc, ids.clone());
             let mut answer = json!({ "objects": ids });
-            if let Some(left_out) = left_out
-                && let Some(map) = answer.as_object_mut()
-            {
-                map.insert("warning".into(), json!(left_out));
-            }
+            say_left_out(doc, &left_out, &mut answer);
             Ok(answer)
         }
         "file.import" => {
@@ -3511,15 +3526,11 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 kition_kit::host::read(&if folder.is_empty() { relative.to_owned() } else { format!("{folder}/{relative}") }).ok()
             };
             let imported = format.import_with(&bytes, &resolve)?;
-            let left_out = imported.left_out.said();
+            let left_out = imported.left_out.clone();
             let placed = kition_scene_exchange::place_imported(&mut doc.scene, imported).map_err(|error| error.to_string())?;
             select_only(doc, placed.roots.clone());
             let mut answer = json!({ "objects": placed.roots });
-            if let Some(left_out) = left_out
-                && let Some(map) = answer.as_object_mut()
-            {
-                map.insert("warning".into(), json!(left_out));
-            }
+            say_left_out(doc, &left_out, &mut answer);
             if !placed.actions.is_empty()
                 && let Some(map) = answer.as_object_mut()
             {
@@ -3677,6 +3688,66 @@ fn plays_over(
         .find(|part| moving.get(*part) == Some(&true) && !stands(alone(*part)))
         .or_else(|| if stands([true; 3]) { None } else { moving.iter().position(|moving| *moving) });
     named.and_then(|part| parts.get(part)).map(|(name, _)| *name)
+}
+
+/// Runs `change`, which moves a part of the transform of `ids` into their meshes and must leave the
+/// meshes where they stand. What an object's own fields say is what the change is worked out from, so
+/// one that stands elsewhere (its constraints or a physics bake put it there) is refused when it would
+/// move, and nothing is changed.
+fn in_place(doc: &mut SceneDocument, ids: &[Id], change: impl Fn(&mut Scene) -> Result<(), String>) -> Result<(), String> {
+    let constrained = |object: &Object| object.constraints.iter().any(|constraint| constraint.enabled);
+    let held: Vec<Id> = doc
+        .scene
+        .objects
+        .iter()
+        .filter(|object| ids.contains(&object.id) && object.mesh().is_some())
+        .filter(|object| constrained(object) || doc.scene.simulated_world(object.id).is_some())
+        .map(|object| object.id)
+        .collect();
+    if held.is_empty() {
+        return change(&mut doc.scene);
+    }
+    let mut next = doc.scene.clone();
+    change(&mut next)?;
+    // A bake is of the meshes and transforms it was made from.
+    next.refresh_physics();
+    let vertices = |scene: &Scene, id: Id| -> Option<Vec<Vec3>> {
+        let world = scene.world_matrix(id).ok()?;
+        Some(scene.object(id).ok()?.mesh()?.positions.iter().map(|point| world.transform_point3(*point)).collect())
+    };
+    // What a constraint follows may stand in the same place now and elsewhere later.
+    let timeline = &doc.scene.animation.timeline;
+    for frame in [None, Some(timeline.start as f32), Some(timeline.end as f32)] {
+        let at = |scene: &Scene| frame.map(|frame| scene.at_frame(frame));
+        let (old, new) = (at(&doc.scene), at(&next));
+        let (old, new) = (old.as_ref().unwrap_or(&doc.scene), new.as_ref().unwrap_or(&next));
+        for id in &held {
+            let object = old.object(*id).map_err(|error| error.to_string())?;
+            let baked = old.simulated_world(*id).is_some();
+            // Any edit of a simulated object leaves its bake behind: only what is shown now counts.
+            if baked && frame.is_some() {
+                continue;
+            }
+            let (Some(from), Some(to)) = (vertices(old, *id), vertices(new, *id)) else { continue };
+            let reach = from.iter().map(|point| point.abs().max_element()).fold(1.0f32, f32::max);
+            if from.iter().zip(&to).all(|(from, to)| from.abs_diff_eq(*to, 1e-4 * reach)) {
+                continue;
+            }
+            return Err(if baked {
+                format!(
+                    "not-allowed: {} stands where its physics bake puts it, and it would jump to where the simulation starts. Free the bake first (`physics.free`) and bake again afterwards.",
+                    object.name
+                )
+            } else {
+                format!(
+                    "not-allowed: {}'s constraints decide where it stands, and they would move it. Apply its constraints first (`constraint.apply`), or take them off.",
+                    object.name
+                )
+            });
+        }
+    }
+    doc.scene = next;
+    Ok(())
 }
 
 /// Moves `change` from an object into its mesh: the mesh is transformed by `change`, and the

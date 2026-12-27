@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use kition_scene_exchange::left_out::{self, LeftOut, Polygon};
+use kition_scene_exchange::left_out::{self, LeftOut, Pictures, Polygon, Why};
 use kition_scene_exchange::{Imported, ImportedChannel, ImportedObject};
 use kition_scene_model::armature::{Armature, Bone, roll_towards};
 use kition_scene_model::glam::{DMat3, DMat4, DVec3, Mat4, Vec2, Vec3};
@@ -37,10 +37,12 @@ struct Link {
 pub(crate) struct Document<'a> {
     /// Seconds added to every key: the file's time 0 is frame 1.
     pub(crate) offset: f64,
-    objects: HashMap<i64, &'a Node>,
+    /// In the order of their ids, so a file reads alike every time.
+    objects: BTreeMap<i64, &'a Node>,
     links: Vec<Link>,
     /// Scene metres per file unit, and file axes to scene axes.
     pub(crate) to_scene: DMat4,
+    pictures: Pictures,
 }
 
 /// The part of an object's name before FBX's `\0\x01Class` suffix (or `Class::Name` in ASCII).
@@ -183,7 +185,7 @@ fn axis_conversion(settings: Option<&Node>) -> DMat4 {
 
 impl<'a> Document<'a> {
     pub(crate) fn new(nodes: &'a [Node]) -> Result<Self, SceneError> {
-        let mut objects = HashMap::new();
+        let mut objects = BTreeMap::new();
         if let Some(block) = nodes.iter().find(|node| node.name == "Objects") {
             for object in &block.children {
                 if let Some(id) = object.prop(0).and_then(Prop::as_i64) {
@@ -224,7 +226,7 @@ impl<'a> Document<'a> {
             _ => 24.0,
         };
         let offset = if fps > 0.0 && fps.is_finite() { 1.0 / fps } else { 1.0 / 24.0 };
-        Ok(Self { offset, objects, links, to_scene })
+        Ok(Self { offset, objects, links, to_scene, pictures: Pictures::default() })
     }
 
     fn object(&self, id: i64) -> Option<&'a Node> {
@@ -430,7 +432,7 @@ pub fn import(nodes: &[Node]) -> Result<Imported, SceneError> {
     let bones: BTreeSet<i64> =
         models.iter().copied().filter(|id| document.object(*id).is_some_and(|node| object_class(node) == "LimbNode")).collect();
     let mut file_world: HashMap<i64, DMat4> = HashMap::new();
-    let mut made: HashMap<i64, Made> = HashMap::new();
+    let mut made: BTreeMap<i64, Made> = BTreeMap::new();
     for id in &models {
         let Some(node) = document.object(*id) else { continue };
         let props = properties(node);
@@ -571,7 +573,7 @@ fn read_material(document: &Document<'_>, id: i64, node: &Node, images: &mut Vec
 
 /// A texture's embedded image (its Video's `Content`), or its name and why it does not come in: a
 /// texture may only name a file on disk.
-fn texture_image(document: &Document<'_>, texture: &Node) -> Result<Image, (String, &'static str)> {
+fn texture_image(document: &Document<'_>, texture: &Node) -> Result<Image, (String, Why)> {
     let video = texture.prop(0).and_then(Prop::as_i64).and_then(|id| document.children(id).find(|(child, _)| child.name == "Video"));
     let video = video.map(|(video, _)| video);
     let node = video.unwrap_or(texture);
@@ -585,8 +587,7 @@ fn texture_image(document: &Document<'_>, texture: &Node) -> Result<Image, (Stri
         Some(Prop::Raw(bytes)) if !bytes.is_empty() => bytes.clone(),
         _ => return Err((name, left_out::NOT_IN_FILE)),
     };
-    let size = bytes.len();
-    Image::new(name.clone(), bytes).map_err(|_| (name, left_out::refused(size)))
+    document.pictures.read(name.clone(), bytes).map_err(|why| (name, why))
 }
 
 /// A layer element's per-corner values: `mapping` and `reference` decide where each comes from.
@@ -849,7 +850,7 @@ fn build_armatures(
     document: &Document<'_>,
     bones: &BTreeSet<i64>,
     file_world: &HashMap<i64, DMat4>,
-    made: &HashMap<i64, Made>,
+    made: &BTreeMap<i64, Made>,
     imported: &mut Imported,
 ) -> Result<HashMap<i64, Joint>, SceneError> {
     if bones.is_empty() {
@@ -1026,7 +1027,7 @@ fn dmat4(values: &[f64]) -> Option<DMat4> {
 fn read_animation(
     document: &Document<'_>,
     bones: &BTreeSet<i64>,
-    made: &HashMap<i64, Made>,
+    made: &BTreeMap<i64, Made>,
     armature_of_bone: &HashMap<i64, Joint>,
     file_world: &HashMap<i64, DMat4>,
     imported: &mut Imported,

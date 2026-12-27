@@ -72,6 +72,7 @@ struct Stage<'a> {
     bindings: Vec<(usize, String)>,
     /// The files of the package the layer came in (its first file the layer).
     assets: &'a [(String, &'a [u8])],
+    pictures: left_out::Pictures,
 }
 
 fn index<'a>(prim: &'a Prim, path: String, prims: &mut HashMap<String, &'a Prim>) {
@@ -230,8 +231,16 @@ pub fn import<'a>(layer: &'a Layer, assets: &'a [(String, &'a [u8])]) -> Result<
     if up_y {
         to_scene *= DMat4::from_rotation_x(std::f64::consts::FRAC_PI_2);
     }
-    let mut stage =
-        Stage { prims, to_scene, time_codes_per_second: rate, materials: HashMap::new(), skeletons: HashMap::new(), bindings: Vec::new(), assets };
+    let mut stage = Stage {
+        prims,
+        to_scene,
+        time_codes_per_second: rate,
+        materials: HashMap::new(),
+        skeletons: HashMap::new(),
+        bindings: Vec::new(),
+        assets,
+        pictures: left_out::Pictures::default(),
+    };
     let mut imported = Imported::default();
     let default_prim = layer.meta("defaultPrim").and_then(Value::as_str).map(str::to_string);
     for prim in &layer.prims {
@@ -360,7 +369,8 @@ fn walk(
     };
     if let (Some(data_prim), ObjectData::Mesh(mesh)) = (data_prim, &data.0) {
         let (faces, edges) = part_materials(stage, data_prim, &data_path);
-        let shown = data.1.and_then(|material| imported.materials.get(material)).map_or("the default material", |material| material.name.as_str());
+        let shown =
+            data.1.and_then(|material| imported.materials.get(material)).map_or(left_out::DEFAULT_MATERIAL, |material| material.name.as_str());
         imported.left_out.materials(object_name(prim), shown, mesh.faces.is_empty(), faces, edges);
     }
     let index = imported.objects.len();
@@ -777,9 +787,12 @@ fn texture(stage: &Stage<'_>, shader: &Prim, input: &str, imported: &mut Importe
         imported.left_out.picture(name, left_out::NOT_IN_FILE);
         return None;
     };
-    let Ok(image) = kition_scene_model::Image::new(name, bytes.to_vec()) else {
-        imported.left_out.picture(name, left_out::refused(bytes.len()));
-        return None;
+    let image = match stage.pictures.read(name, bytes.to_vec()) {
+        Ok(image) => image,
+        Err(why) => {
+            imported.left_out.picture(name, why);
+            return None;
+        }
     };
     let hash = image.hash.clone();
     if !imported.images.iter().any(|known| known.hash == hash) {

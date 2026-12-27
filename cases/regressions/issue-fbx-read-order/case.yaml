@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-fbx-read-order
+feature: scene.file.import-export
+intent: >-
+  An FBX file reads in the same way every time: the materials and the shape key curves come in in
+  the order of the file's ids. They came in another order each time, so two imports of one file were
+  two different scenes.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: >-
+    crates/formats/fbx/tests/read_order.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-fbx, test: read_order }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

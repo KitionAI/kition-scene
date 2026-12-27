@@ -14,7 +14,7 @@ use kition_scene_model::scene::matrix_euler;
 use kition_scene_model::{Camera, Id, Image, Light, LightKind, Material, Mesh, Object, ObjectData, Scene, SceneError};
 use serde_json::{Map, Value, json};
 
-use crate::left_out::{self, LeftOut};
+use crate::left_out::{self, LeftOut, Pictures, Why};
 use crate::{Imported, ImportedObject, MAX_ITEMS, base64, chosen, from_y_up, invalid, to_y_up, y_up};
 
 #[path = "gltf_anim.rs"]
@@ -696,16 +696,17 @@ struct View<'a> {
 }
 
 /// Why a picture did not come in when its bytes are in a format this reader does not know.
-const OTHER_FORMAT: &str = "it is not a PNG, JPEG or WebP picture";
+const OTHER_FORMAT: Why = Why::NotPngJpegOrWebp;
 
 /// A picture as it comes in, or its name and why it does not.
-type Picture = Result<Image, (String, &'static str)>;
+type Picture = Result<Image, (String, Why)>;
 
 struct Document<'a> {
     json: &'a Value,
     buffers: Vec<Vec<u8>>,
     /// The bytes of a file next to the glTF file, by its URI (none when there is no folder).
     resolve: Resolver<'a>,
+    pictures: Pictures,
 }
 
 /// Reads a file the glTF file names by a relative URI, when the file came from a folder.
@@ -883,7 +884,7 @@ impl Document<'_> {
     fn image(&self, source: usize) -> Result<Picture, SceneError> {
         let image = self.item("images", source)?;
         let name = image.get("name").and_then(Value::as_str).map_or_else(|| format!("Image {source}"), str::to_string);
-        let skip = |why: &'static str| Ok(Err((self.picture_name(source), why)));
+        let skip = |why: Why| Ok(Err((self.picture_name(source), why)));
         let bytes = if let Some(view) = usize_of(image, "bufferView") {
             self.view_bytes(view)?.to_vec()
         } else if let Some(uri) = image.get("uri").and_then(Value::as_str) {
@@ -899,18 +900,16 @@ impl Document<'_> {
         let bytes = if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP".as_slice()) {
             match kition_scene_model::pixels::webp_to_png(&bytes) {
                 Some(png) => png,
-                None => return skip("it is a WebP picture that is damaged, animated or more than 8192 pixels on a side"),
+                None => return skip(Why::Webp),
             }
         } else {
             bytes
         };
-        let size = bytes.len();
-        match Image::new(name, bytes) {
+        match self.pictures.read(name, bytes) {
             Ok(image) if image.format == kition_scene_model::ImageFormat::Hdr => skip(OTHER_FORMAT),
-            Ok(image) if kition_scene_model::pixels::is_damaged(&image) => skip(left_out::DAMAGED),
             Ok(image) => Ok(Ok(image)),
-            Err(_) if size > kition_scene_model::scene::MAX_IMAGE_BYTES => skip(left_out::refused(size)),
-            Err(_) => skip(OTHER_FORMAT),
+            Err(Why::NotPngOrJpeg) => skip(OTHER_FORMAT),
+            Err(why) => skip(why),
         }
     }
 
@@ -1381,7 +1380,7 @@ fn mesh_material(
     let materials = document.list("materials");
     let known = |material: Option<usize>| material.filter(|material| *material < materials.len());
     let name = |material: Option<usize>| {
-        material.and_then(|index| Some(material_name(materials.get(index)?, index))).unwrap_or_else(|| "the default material".into())
+        material.and_then(|index| Some(material_name(materials.get(index)?, index))).unwrap_or_else(|| left_out::DEFAULT_MATERIAL.into())
     };
     let count = |accessor: usize| document.list("accessors").get(accessor).and_then(|accessor| usize_of(accessor, "count")).unwrap_or(0);
     let (mut points, mut faces, mut edges) = (0usize, BTreeSet::new(), BTreeSet::new());
@@ -1482,14 +1481,19 @@ fn comes_in(name: &str) -> bool {
     name.starts_with("KHR_materials_") || EXTENSIONS.contains(&name)
 }
 
+/// The extensions whose loss is said otherwise, or is none, in a file that does not require them:
+/// pictures of another format, each named when nothing else is there for it, and notes about the file.
+const SAID: [&str; 5] = ["KHR_texture_basisu", "MSFT_texture_dds", "EXT_texture_avif", "KHR_xmp_json_ld", "KHR_xmp"];
+
 /// Refuses a file that requires an extension its model cannot be read right without (one that packs
 /// or adds geometry) or that this reader does not know, by the extension's name. Notes those the
-/// model comes in without.
-fn check_required(json: &Value, left_out: &mut LeftOut) -> Result<(), SceneError> {
-    let required = json.get("extensionsRequired").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-    let unknown: Vec<&str> = required.iter().filter_map(Value::as_str).filter(|name| !comes_in(name)).collect();
+/// model comes in without, also the ones the file only uses.
+fn check_extensions(json: &Value, left_out: &mut LeftOut) -> Result<(), SceneError> {
+    let listed = |key: &str| json.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    let unknown: Vec<&str> = listed("extensionsRequired").filter(|name| !comes_in(name)).collect();
     if unknown.is_empty() {
-        for name in required.iter().filter_map(Value::as_str).filter(|name| !READ.contains(name)) {
+        let used = listed("extensionsUsed").filter(|name| !SAID.contains(name));
+        for name in listed("extensionsRequired").chain(used).filter(|name| !READ.contains(name)) {
             left_out.extension(name);
         }
         return Ok(());
@@ -1511,10 +1515,10 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
         return Err(invalid("not a glTF 2.0 file"));
     }
     let mut left_out = LeftOut::default();
-    check_required(&json, &mut left_out)?;
+    check_extensions(&json, &mut left_out)?;
     let mut buffers = load_buffers(&json, bin, resolve)?;
     draco::unpack(&mut json, &mut buffers)?;
-    let document = Document { buffers, json: &json, resolve };
+    let document = Document { buffers, json: &json, resolve, pictures: Pictures::default() };
     let nodes = document.list("nodes");
     if nodes.len() > MAX_ITEMS {
         return Err(invalid("the file has too many nodes"));
@@ -1574,6 +1578,14 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
                 if !images.iter().any(|other| other.hash == image.hash) {
                     images.push(image);
                 }
+            }
+        }
+        for (pointer, map) in [
+            ("/occlusionTexture", left_out::Map::Occlusion),
+            ("/extensions/KHR_materials_transmission/transmissionTexture", left_out::Map::Transmission),
+        ] {
+            if value.pointer(pointer).is_some_and(Value::is_object) {
+                left_out.map(map, &material.name);
             }
         }
         materials.push(material);

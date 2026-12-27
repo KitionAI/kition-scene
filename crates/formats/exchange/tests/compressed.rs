@@ -203,9 +203,12 @@ fn a_required_extension_the_model_needs_is_refused_by_its_name() {
         let requires = changed(|json| json["extensionsRequired"].as_array_mut().unwrap().push(json!(name)));
         let error = import(&requires, Format::Glb).unwrap_err().to_string();
         assert!(error.starts_with("unsupported:") && error.contains(&format!("needs {name}, which Scene does not read")), "{error}");
-        // One a file only uses can be left out.
+        // One a file only uses can be left out, and is told of.
         let uses = changed(|json| json["extensionsUsed"].as_array_mut().unwrap().push(json!(name)));
-        assert_eq!(import(&uses, Format::Glb).unwrap(), import(FILE, Format::Glb).unwrap(), "{name}");
+        let (used, mut plain) = (import(&uses, Format::Glb).unwrap(), import(FILE, Format::Glb).unwrap());
+        assert!(used.left_out.said().unwrap().contains(name), "{:?}", used.left_out.said());
+        plain.left_out.extension(name);
+        assert_eq!(used, plain, "{name}");
     }
 }
 

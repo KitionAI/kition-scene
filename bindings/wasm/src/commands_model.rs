@@ -339,12 +339,16 @@ pub fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Res
 
 /// Reads a `.blend` file's objects into the scene (with their modifiers). Returns the new
 /// top-level objects, and what of the file was left out.
-pub fn import_blend(doc: &mut SceneDocument, bytes: &[u8], action: Option<&str>) -> Result<(Vec<kition_scene_model::Id>, Option<String>), String> {
+pub fn import_blend(
+    doc: &mut SceneDocument,
+    bytes: &[u8],
+    action: Option<&str>,
+) -> Result<(Vec<kition_scene_model::Id>, kition_scene_exchange::left_out::LeftOut), String> {
     let file = match action {
         Some(name) => kition_scene_blend::read_with_action(bytes, name),
         None => kition_scene_blend::read(bytes),
     }
     .map_err(|error| error.to_string())?;
-    let left_out = file.imported.left_out.said();
+    let left_out = file.imported.left_out.clone();
     Ok((kition_scene_blend::place(&mut doc.scene, file).map_err(|error| error.to_string())?, left_out))
 }

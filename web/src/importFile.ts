@@ -8,6 +8,8 @@
  * The host and the engine come in as plain functions, so this module runs without a browser.
  */
 
+import type { LeftOutPart } from './leftOut.ts'
+
 /** What the import asks of the host and the engine. */
 export type ImportSteps = {
   /** A workspace file's bytes. */
@@ -18,8 +20,8 @@ export type ImportSteps = {
   run(path: string): Promise<unknown>
   /** The person's sentence for a file that names more beside it than is lent. */
   tooLarge(files: number, megabytes: number): string
-  /** Tells the person what of the file did not come in, in the engine's words. */
-  leftOut(what: string): void
+  /** Tells the person what of the file did not come in: its parts, or the engine's own words. */
+  leftOut(what: LeftOutPart[] | string): void
 }
 
 /** The most files lent beside the picked one, and the most bytes in them together. */
@@ -94,9 +96,10 @@ export function gltfParts(bytes: ArrayBuffer): string[] {
   return [...new Set(paths)]
 }
 
-/** The `warning` of `file.import`'s answer: what of the file the engine left out. */
-function warningOf(answer: unknown): string | null {
-  const read = (typeof answer === 'string' && answer.startsWith('{') ? JSON.parse(answer) : answer) as { warning?: unknown } | null
+/** What of the file the engine left out, as `file.import` answers it: the parts (`leftOut`), else its `warning`. */
+function leftOutOf(answer: unknown): LeftOutPart[] | string | null {
+  const read = (typeof answer === 'string' && answer.startsWith('{') ? JSON.parse(answer) : answer) as { leftOut?: unknown; warning?: unknown } | null
+  if (Array.isArray(read?.leftOut)) return read.leftOut as LeftOutPart[]
   return typeof read?.warning === 'string' ? read.warning : null
 }
 
@@ -133,8 +136,8 @@ export async function importModel(path: string, { read, lend, run, tooLarge, lef
     await Promise.all(lanes)
     if (failed.length) throw failed[0]
     const answer = await run(place + name)
-    const warning = warningOf(answer)
-    if (warning) leftOut(warning)
+    const what = leftOutOf(answer)
+    if (what) leftOut(what)
     return answer
   } finally {
     await Promise.all(lent.map((file) => lend(file, null).catch(() => undefined)))

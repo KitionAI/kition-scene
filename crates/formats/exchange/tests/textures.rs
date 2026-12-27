@@ -232,6 +232,81 @@ fn a_picture_left_out_is_named_with_why() {
     assert!(imported.materials[0].base_color_texture.is_some());
 }
 
+/// A PNG of `width` by 2 grey pixels.
+fn wide(width: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, width, 2);
+    encoder.set_color(png::ColorType::Grayscale);
+    encoder.write_header().unwrap().write_image_data(&vec![90; 2 * width as usize]).unwrap();
+    out
+}
+
+/// A picture that is whole and still not drawn: one with too many pixels, one whose pixels do not
+/// decode behind a head that reads, and a JPEG of a kind that is not read, which is not damaged.
+#[test]
+fn a_picture_that_cannot_be_drawn_is_left_out_with_why() {
+    use kition_scene_exchange::import_with;
+    use serde_json::json;
+    let mut json: Value = serde_json::from_slice(&export(&textured_cube(), Format::Gltf, None).unwrap()).unwrap();
+    let names = ["wide.png", "widest.png", "torn.png", "scan.jpg", "cut.jpg"];
+    json["images"] = names.iter().map(|name| json!({ "uri": name })).collect();
+    json["textures"] = (0..names.len()).map(|source| json!({ "source": source })).collect();
+    json["materials"] =
+        (0..names.len()).map(|index| json!({ "name": names[index], "pbrMetallicRoughness": { "baseColorTexture": { "index": index } } })).collect();
+    let resolve = |path: &str| {
+        Some(match path {
+            "wide.png" => wide(8192),
+            "widest.png" => wide(8193),
+            "torn.png" => {
+                // The parts stay as long as they were; what the picture's one holds is no picture.
+                let mut picture = png_bytes();
+                let at = picture.windows(4).position(|word| word == b"IDAT").unwrap() + 4;
+                picture[at..at + 6].fill(0xff);
+                picture
+            }
+            // A frame of 16 by 16 points, 8 bits in one colour: arithmetic coded, and one that ends in its head.
+            "scan.jpg" => [&[0xff, 0xd8, 0xff, 0xc9, 0, 11, 8, 0, 16, 0, 16, 1, 1, 0x11, 0][..], &[0xff, 0xd9]].concat(),
+            "cut.jpg" => vec![0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0],
+            _ => return None,
+        })
+    };
+    let imported = import_with(json.to_string().as_bytes(), Format::Gltf, &resolve).unwrap();
+    assert_eq!(
+        imported.left_out.said().unwrap(),
+        "Pictures left out, so what they cover shows its plain colour: cut.jpg (it is damaged), scan.jpg (it is a kind of JPEG that Scene \
+         does not read), torn.png (it is damaged), widest.png (it has more pixels than Scene draws, 8192 on a side)."
+    );
+    assert_eq!(imported.images.len(), 1);
+    assert!(imported.materials[0].base_color_texture.is_some());
+}
+
+/// The textures of a glTF material that a scene's materials have no place for, each named with its
+/// materials.
+#[test]
+fn a_texture_without_a_place_is_said() {
+    use serde_json::json;
+    let mut json: Value = serde_json::from_slice(&export(&textured_cube(), Format::Gltf, None).unwrap()).unwrap();
+    let map = json!({ "index": 0 });
+    json["materials"] = json!([
+        { "name": "Wood", "occlusionTexture": map, "pbrMetallicRoughness": { "baseColorTexture": map } },
+        { "name": "Glass", "extensions": { "KHR_materials_transmission": { "transmissionFactor": 1, "transmissionTexture": map } } },
+        { "name": "Steel", "occlusionTexture": map },
+        { "name": "Ice", "extensions": { "KHR_materials_transmission": { "transmissionFactor": 1 } } },
+    ]);
+    let left_out = import(json.to_string().as_bytes(), Format::Gltf).unwrap().left_out;
+    assert_eq!(
+        left_out.said().unwrap(),
+        "Textures left out, since a material here has none for them: occlusion of Steel, Wood; transmission of Glass."
+    );
+    assert_eq!(
+        left_out.told().unwrap(),
+        json!([
+            { "kind": "maps", "map": "occlusion", "items": ["Steel", "Wood"], "more": 0 },
+            { "kind": "maps", "map": "transmission", "items": ["Glass"], "more": 0 },
+        ])
+    );
+}
+
 /// glTF asks for coordinates on every line whose material shows a picture; reading them back gives no
 /// face any.
 #[test]

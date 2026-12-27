@@ -1,0 +1,21 @@
+format: 1
+id: scene.review.comments/agent
+feature: scene.review.comments
+intent: >-
+  An agent has the seven comment commands in the one form of every kit (KitCommon CM-C2a), move and delete
+  among them: it names the place, writes as itself and never as the person it acts for, changes and takes
+  back its own comments alone where the person may only comment, and is refused with the scene as it was. A
+  thread whose object is deleted stays, `orphaned`, with every reply. Saved and opened again the threads are
+  there.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/headless/tests/comments_ready.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene, test: comments_ready }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"

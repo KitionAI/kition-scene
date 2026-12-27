@@ -6,6 +6,8 @@
 // (web/src/importFile.ts; what the engine does with them is bindings/wasm/tests/formats.rs).
 import { readFileSync } from 'node:fs'
 import { MOST_BYTES, MOST_PARTS, gltfParts, importModel } from '../src/importFile.ts'
+import { leftOutText } from '../src/leftOut.ts'
+import { LEFT_OUT_EN, LEFT_OUT_ZH } from '../src/LeftOutStrings.ts'
 
 let failures = 0
 const step = (name, ok, detail = '') => {
@@ -119,6 +121,55 @@ for (const answer of ['{"objects":[4],"warning":"Pictures left out: Bark."}', { 
   const answered = await importModel('house.fbx', { ...steps, run: async () => answer, leftOut: (what) => told.push(what) })
   const said = JSON.stringify(answer).includes('warning') ? ['Pictures left out: Bark.'] : []
   step('the person hears what was left out, or nothing', same(told, said) && answered === answer && lent.size === 0, told.join(' '))
+}
+
+// With its parts it is said in the person's language; the English is what an agent reads.
+{
+  const parts = [
+    { kind: 'pictures', items: [{ name: 'Bark', why: 'damaged' }, { name: 'Sky', why: 'tooLarge' }], more: 2 },
+    { kind: 'maps', map: 'occlusion', items: ['Steel', 'Wood'], more: 0 },
+    { kind: 'maps', map: 'transmission', items: ['Glass'], more: 0 },
+    { kind: 'materials', items: [{ object: 'Chair', shown: 'Wood', others: ['Steel', null], more: 0 }], more: 0 },
+    { kind: 'wiresBesideFaces', items: [{ object: 'Lamp', shown: 'Wood', others: ['Steel'], more: 0 }], more: 0 },
+    { kind: 'facesAndWires', items: [{ object: 'Shade', shown: 'Wood', others: ['Steel'], more: 0 }], more: 0 },
+    { kind: 'points', items: [{ object: 'Scan', count: 100 }], more: 0 },
+    { kind: 'animation', items: ['Arm'], more: 0 },
+    { kind: 'extensions', items: ['ACME_own_format'], more: 0 },
+  ]
+  const { steps } = workspace({ 'house.fbx': buffer('data') })
+  const told = []
+  await importModel('house.fbx', { ...steps, run: async () => JSON.stringify({ objects: [4], warning: 'Pictures left out: Bark.', leftOut: parts }), leftOut: (what) => told.push(what) })
+  step('the parts are told in place of the words', same(told, [parts]), JSON.stringify(told))
+  const t = (catalog) => (key, values = {}) => {
+    if (!(key in catalog)) throw new Error(`no string ${key}`)
+    return catalog[key].replace(/\{(\w+)\}/g, (_, name) => String(values[name]))
+  }
+  const english = leftOutText(parts, t(LEFT_OUT_EN))
+  step(
+    'in English',
+    english ===
+      'Pictures left out, so what they cover shows its plain colour: Bark (it is damaged), Sky (it takes more than 64 MiB), and 2 more. ' +
+        'Textures left out, since a material here has none for them: occlusion of Steel, Wood; transmission of Glass. ' +
+        'An object here has one material, so all its faces show the same: Chair shows Wood, not Steel, the default material. ' +
+        'To keep them, give the faces of each material an object of their own in the file. ' +
+        'An object here has one material, so its edges without a face show that of its faces: Lamp shows Wood, not Steel. ' +
+        'To keep them, give the edges of each material an object of their own in the file. ' +
+        'An object here has one material, so all its faces and edges show the same: Shade shows Wood, not Steel. ' +
+        'To keep them, give the faces and edges of each material an object of their own in the file. ' +
+        'Points left out, since a mesh here is faces and edges: 100 of Scan. ' +
+        'Animation left out, since the file has more keys than Scene reads: Arm. ' +
+        'Left out, since Scene does not read it: what the file says with ACME_own_format.',
+    english,
+  )
+  const chinese = leftOutText(parts, t(LEFT_OUT_ZH))
+  const has = ['Bark（已损坏）、Sky（超过 64 MiB）、另外 2 个。', 'Steel、Wood的环境光遮蔽贴图；Glass的透射贴图', 'Chair 显示 Wood，不显示 Steel、默认材质', 'ACME_own_format']
+  step('in Chinese', has.every((words) => chinese.includes(words)) && !/[a-z]{4,} [a-z]{2,}/.test(chinese), chinese)
+  step('both languages have every string', same(Object.keys(LEFT_OUT_EN).sort(), Object.keys(LEFT_OUT_ZH).sort()))
+  // Every reason the engine gives has words (crates/formats/exchange/src/left_out.rs).
+  const engine = readFileSync(new URL('../../crates/formats/exchange/src/left_out.rs', import.meta.url), 'utf8')
+  const why = engine.slice(engine.indexOf('impl Why {'), engine.indexOf('\n}\n', engine.indexOf('impl Why {')))
+  const reasons = [...why.matchAll(/Self::\w+ => \("[^"]+", "(\w+)"\)/g)].map(([, name]) => name)
+  step('every reason has words', reasons.length >= 8 && reasons.every((why) => `leftOutWhy_${why}` in LEFT_OUT_EN), reasons.join(' '))
 }
 
 /** A glTF file that names `count` buffers beside it, and the workspace that holds them. */

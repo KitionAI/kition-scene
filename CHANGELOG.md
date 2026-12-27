@@ -8,6 +8,14 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   A new wall takes its data from the edge that made it. Unwrapping an explicit selection of vertices that
   encloses no face now leaves the mesh alone instead of unwrapping every face.
 
+- Meshes and pictures go on loading when the workspace stops answering for one of them: it is waited for a minute, and taken whenever it comes. Nothing else came in until the scene was opened again.
+- Origin to Geometry and Apply Transform refuse an object that its constraints or a physics bake would then move, and say what to do first. The object jumped.
+- A shape key of an object with modifiers goes on playing in an FBX, glTF or USD file. The keys and their animation were dropped as soon as the object had a modifier.
+- An FBX file reads alike every time. Its materials and shape key curves came in in another order each time.
+- In an OBJ file a material goes on to the objects after it that name none, as the format says. They came in without one.
+- An import names more of what it leaves out: a picture that cannot be drawn, for its damaged pixels, its size or its kind of JPEG, the occlusion and transmission textures of a glTF material, and the extensions a glTF file uses. The Chinese editor says all of it in Chinese.
+- An agent gets the file of a large movie. An export over 48 MB never ended.
+- An agent can move and delete comments too, by the same rules as everybody: its own, and in a scene it may edit anybody's. It reads and writes them in the one form every kit takes, and always as itself.
 - An import of a glTF, OBJ, FBX or USD file says when the edges of an object that belong to no face had another
   material than its faces, and which one they show now, in the editor and in the answer an agent gets. A glTF or OBJ
   file lost that material without a word, and an FBX or USD file called the edges faces.

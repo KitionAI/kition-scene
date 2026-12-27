@@ -18,7 +18,8 @@
  *   several parts is named by its parts list, an asset whose bytes name the parts: the list
  *   comes first, then the parts it names. What a try leaves out is tried again a few times (a
  *   collaborator's bytes reach the host after the change that names them); then the editor says
- *   what is not there.
+ *   what is not there. A host that has not answered in time ([`READ_LIMIT`]) counts as one that
+ *   did not give it, and holds no round up; its answer is taken whenever it comes.
  * - A saved file names its attachments, so it is written only once the host keeps them
  *   ([`SceneAssets.saved`]); what the host did not take is tried again until it does. What it has not
  *   answered for in time ([`putLimit`]) fails the save too, but is not sent again beside itself: the
@@ -155,7 +156,12 @@ const PUT_AGAIN = [2_000, 5_000, 15_000, 60_000]
  * would otherwise hold a save up for ever.
  */
 const putLimit = (size: number) => 30_000 + size / 200
-/** How many times that limit a put stays known without an answer. After it, it counts as lost and may be sent again. */
+/**
+ * How long the host may take to give an attachment, in milliseconds. How large one is may not be
+ * known before it is read, so a slow one is not lost: what comes after this time still counts.
+ */
+const READ_LIMIT = 60_000
+/** How many times that limit a put or a read stays known without an answer. After it, it counts as lost and may be sent again. */
 const LOST_AFTER = 10
 
 /**
@@ -167,6 +173,10 @@ export class SceneAssets {
   private readonly kept = new Set<string>()
   /** The puts the host has not answered yet, so saves and rounds put an attachment once. */
   private readonly putting = new Map<string, Promise<Sent>>()
+  /** The reads the host has not answered yet, so rounds ask for an attachment once; `late`: past their time. */
+  private readonly reading = new Map<string, { answer: Promise<Uint8Array | null>; late: boolean }>()
+  /** The engine took bytes that came after their round: the next round tells of it. */
+  private tookLate = false
   /** How often each attachment the host did not give was asked for (a change's own round counts once). */
   private readonly asked = new Map<string, number>()
   /** How many rounds in a row left something the host did not take. */
@@ -316,9 +326,51 @@ export class SceneAssets {
     return sent
   }
 
+  /** What the host has of an attachment, or nothing when it has not answered in time. */
+  private async read(ref: string): Promise<Uint8Array | 'late' | null> {
+    const out = this.reading.get(ref) ?? this.ask(ref)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), READ_LIMIT)
+    })
+    const read = await Promise.race([out.answer, late]).finally(() => clearTimeout(timer))
+    if (read === 'late' && !out.late) {
+      out.late = true
+      void out.answer.then((bytes) => bytes && this.takeLate(ref, bytes))
+    }
+    return read
+  }
+
+  /** Asks the host for an attachment. The read stays known until it answers, or it counts as lost. */
+  private ask(ref: string): { answer: Promise<Uint8Array | null>; late: boolean } {
+    const done = () => {
+      clearTimeout(lost)
+      if (this.reading.get(ref) === out) this.reading.delete(ref)
+    }
+    const lost = setTimeout(() => done(), LOST_AFTER * READ_LIMIT)
+    const answer = this.store.get(ref).then(
+      (asset) => (asset ? new Uint8Array(asset.bytes) : null),
+      () => null,
+    )
+    const out = { answer: answer.finally(done), late: false }
+    this.reading.set(ref, out)
+    return out
+  }
+
+  /** Hands the engine what came after its round, and runs one more: a parts list names more. */
+  private async takeLate(ref: string, bytes: Uint8Array): Promise<void> {
+    if (this.closed) return
+    this.kept.add(ref)
+    if (await this.engine.give(assetBundle([{ ref, bytes }])).catch(() => false)) this.tookLate = true
+    await this.round(false)
+  }
+
   private async once(timed: boolean): Promise<boolean> {
     const lost = this.store.keeps() ? await this.keep(await this.engine.assets().catch(() => [])) : 0
-    let took = false
+    let took = this.tookLate
+    this.tookLate = false
+    // The host stopped answering: nothing more is asked for in this round.
+    let late = false
     // A mesh's parts list comes first and names its parts: ask again while new bytes came.
     const asked = new Set<string>()
     let wanted: string[] = []
@@ -328,17 +380,19 @@ export class SceneAssets {
       if (!next.length) break
       for (const ref of next) asked.add(ref)
       let came = false
-      for (let start = 0; start < next.length; start += PER_BATCH) {
+      for (let start = 0; start < next.length && !late; start += PER_BATCH) {
         const read = await inTurns(next.slice(start, start + PER_BATCH), AT_ONCE, async (ref): Promise<Array<{ ref: string; bytes: Uint8Array }>> => {
-          const asset = await this.store.get(ref).catch(() => null)
-          return asset ? [{ ref, bytes: new Uint8Array(asset.bytes) }] : []
+          if (late) return []
+          const bytes = await this.read(ref)
+          if (bytes === 'late') late = true
+          return bytes && bytes !== 'late' ? [{ ref, bytes }] : []
         })
         const found = read.flat()
         for (const { ref } of found) this.kept.add(ref)
         if (found.length) came = true
         if (found.length && (await this.engine.give(assetBundle(found)).catch(() => false))) took = true
       }
-      if (!came) break
+      if (!came || late) break
     }
     this.tryAgain(lost, wanted, timed)
     const missing = wanted.some((ref) => (this.asked.get(ref) ?? 0) > READ_AGAIN.length)

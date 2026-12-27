@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-large-movie-in-one-message
+feature: scene.export.movie
+intent: >-
+  An agent exports a movie of more than 48 MB: it arrives whole. In one message it
+  was longer than one may be, and the export never ended.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: a floor of noise made in the test
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene, test: large_movie }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"

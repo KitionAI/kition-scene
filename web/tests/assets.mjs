@@ -292,6 +292,80 @@ const notKept = (count) => `${count} not kept`
   step('an edit asks once more and still says so', calls.get === tries + 1 && heard.at(-1).missing)
 }
 
+// A host that stops answering reads: a round ends all the same, what it is waiting for is not asked
+// for a second time beside itself, and an answer that comes late is taken.
+{
+  const { store, kept, calls } = host()
+  const parts = Array.from({ length: 40 }, (_, i) => part(`read ${i}`))
+  for (const { ref, bytes } of parts) kept.set(ref, bytes)
+  let wait = 100_000
+  const slow = { ...store, get: async (ref) => {
+    const answer = await store.get(ref)
+    await new Promise((resolve) => setTimeout(resolve, wait))
+    return answer
+  } }
+  const heard = []
+  const scene = engine(parts, [])
+  // One bundle holds what was read: the engine takes those and no other.
+  scene.engine.give = async (bundle) => {
+    let took = false
+    for (let at = 0; at < bundle.byteLength; ) {
+      const ref = `kition-asset:${new TextDecoder().decode(bundle.slice(at, at + 64))}`
+      const size = Number(new DataView(bundle.buffer, bundle.byteOffset).getBigUint64(at + 64, true))
+      scene.bytes.set(ref, bundle.slice(at + 72, at + 72 + size))
+      at += 72 + size
+      took = true
+    }
+    return took
+  }
+  const assets = new SceneAssets(slow, scene.engine, (news) => heard.push(news))
+  let ended = null
+  void assets.sync().then((took) => (ended = took))
+  await settle()
+  await after(59_000)
+  step('a round gives the host time to answer', ended === null && calls.get === 8, `${calls.get} gets`)
+  await after(1_000)
+  step('a round ends without the answer', ended === false && heard.length === 1 && !heard[0].took && calls.get === 8, `${ended}, ${calls.get} gets`)
+  await after(2_000)
+  step('the next one does not ask for the same twice', calls.get === 8, `${calls.get} gets`)
+  wait = 0
+  await after(38_000)
+  await after(0)
+  await after(0)
+  for (let i = 0; i < 20; i += 1) await after(1)
+  step('a late answer is taken, and the rest is asked for', scene.bytes.size === 40 && calls.get === 40, `${scene.bytes.size} taken, ${calls.get} gets`)
+  step('and the editor is told', heard.at(-1).took && !heard.at(-1).missing, JSON.stringify(heard.at(-1)))
+  assets.close()
+}
+
+// A read that is never answered counts as lost in the end; a closed document takes nothing more.
+{
+  const { store, kept } = host()
+  kept.set(cube.ref, cube.bytes)
+  let gets = 0
+  let answer = null
+  const silent = { ...store, get: (ref) => {
+    gets += 1
+    return new Promise((resolve) => (answer = () => resolve({ bytes: kept.get(ref).slice().buffer, mime: '' })))
+  } }
+  const heard = []
+  const scene = engine([cube], [])
+  const assets = new SceneAssets(silent, scene.engine, (news) => heard.push(news))
+  void assets.sync()
+  await settle()
+  for (let i = 0; i < 30; i += 1) await after(10_000)
+  step('the tries end without an answer, and the editor is told', gets === 1 && heard.at(-1).missing, `${gets} gets, ${JSON.stringify(heard.at(-1))}`)
+  for (let i = 0; i < 31; i += 1) await after(10_000)
+  void assets.sync()
+  await settle()
+  step('a read lost long ago is asked for again', gets === 2, `${gets} gets`)
+  assets.close()
+  await after(60_000)
+  answer()
+  await settle()
+  step('a closed document takes no late answer', scene.bytes.size === 0)
+}
+
 // A host with no assets at all: a scene that names bytes is told of too.
 {
   const heard = []

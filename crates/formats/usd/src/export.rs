@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use kition_scene_exchange::chosen;
 use kition_scene_model::glam::{Mat4, Vec3};
-use kition_scene_model::{Id, LightKind, Material, Mesh, ObjectData, Scene, SceneError};
+use kition_scene_model::{Id, LightKind, Material, Mesh, ModifierKind, ObjectData, Scene, SceneError};
 
 use crate::import::{DISTANT_INTENSITY_PER_STRENGTH, OBJECT_NAME, SPHERE_INTENSITY_PER_WATT};
 
@@ -101,6 +101,8 @@ struct Writer<'a> {
     skeletons: HashMap<Id, String>,
     /// The blend-shape-only skeleton each shape-keyed mesh without an armature writes.
     carriers: HashMap<Id, String>,
+    /// The meshes that go out as their modifiers leave them with their shape keys kept.
+    kept_keys: HashMap<Id, Mesh>,
     /// Blend shapes by mesh, in stable order for each skeleton's animation.
     blends: BTreeMap<Id, BlendShapes>,
     /// The frames sampled for animation (first, last), when anything is keyed.
@@ -386,8 +388,9 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// The mesh written unbaked with its skinning and shape keys: when its only enabled
-    /// modifiers are Armature modifiers (deforming by an exported armature) and it has either.
+    /// The mesh written with its skinning and shape keys. Unbaked when its only enabled modifiers
+    /// are Armature modifiers (deforming by an exported armature) and it has either; else as its
+    /// modifiers leave it, with the shape keys that still fit.
     fn skin(&self, id: Id) -> Option<Skin> {
         let object = self.scene.object(id).ok().filter(|_| self.content.contains(&id))?;
         let mesh = object.mesh()?;
@@ -395,8 +398,8 @@ impl Writer<'_> {
         let mut rigs = Vec::new();
         for modifier in &enabled {
             match modifier.kind {
-                kition_scene_model::ModifierKind::Armature { object: Some(rig), .. } => rigs.push(rig),
-                _ => return None,
+                ModifierKind::Armature { object: Some(rig), .. } => rigs.push(rig),
+                _ => return self.kept_keys.get(&id).map(|mesh| Skin { mesh: mesh.clone(), rig: None }),
             }
         }
         let rig = rigs.into_iter().find(|rig| self.skeletons.contains_key(rig));
@@ -834,10 +837,19 @@ pub fn export(scene: &Scene, only: Option<&[Id]>, package: bool) -> Result<(Stri
         children.entry(parent).or_default().push(*id);
     }
     let timeline = &scene.animation.timeline;
+    let mut kept_keys = HashMap::new();
+    for id in &content {
+        let object = scene.object(*id)?;
+        let armature = |kind: &ModifierKind| matches!(kind, ModifierKind::Armature { object: Some(_), .. });
+        if object.modifiers.iter().any(|modifier| modifier.enabled && !armature(&modifier.kind)) {
+            kept_keys.extend(object.evaluated_mesh_with_keys(scene).map(|mesh| (*id, mesh)));
+        }
+    }
     let mut writer = Writer {
         scene,
         out: String::new(),
         content,
+        kept_keys,
         materials: HashMap::new(),
         samples: sample_animation(scene, &ids, &children)?,
         children,

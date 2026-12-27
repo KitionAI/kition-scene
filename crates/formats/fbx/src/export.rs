@@ -117,15 +117,10 @@ impl Writer {
     }
 }
 
-/// The mesh written for an object: the mesh itself when its only modifiers are Armature ones
-/// (the file deforms it with a skin), else the evaluated mesh.
-fn written_mesh(scene: &Scene, id: Id) -> Option<(Mesh, Option<Id>)> {
-    let object = scene.object(id).ok()?;
-    // Curves and texts go out as the meshes they make.
-    if matches!(object.data, ObjectData::Curve(_) | ObjectData::Text(_) | ObjectData::Surface(_)) {
-        return object.evaluated_mesh(scene).map(|mesh| (mesh, None));
-    }
-    let mesh = object.mesh()?;
+/// The armatures of a mesh object whose only enabled modifiers are Armature ones: the file
+/// deforms such a mesh with a skin.
+fn only_rigs(object: &Object) -> Option<Vec<Option<Id>>> {
+    object.mesh()?;
     let rigs: Vec<Option<Id>> = object
         .modifiers
         .iter()
@@ -135,16 +130,23 @@ fn written_mesh(scene: &Scene, id: Id) -> Option<(Mesh, Option<Id>)> {
             _ => None,
         })
         .collect();
-    let only_armatures = !rigs.is_empty() && object.modifiers.iter().filter(|modifier| modifier.enabled).count() == rigs.len();
-    if only_armatures {
-        let rig = rigs.first().copied().flatten().filter(|rig| kition_scene_model::armature::armature_of(scene, *rig).is_some());
-        return Some((mesh.clone(), rig));
+    (!rigs.is_empty() && object.modifiers.iter().filter(|modifier| modifier.enabled).count() == rigs.len()).then_some(rigs)
+}
+
+/// The armature whose skin moves an object's mesh in the file.
+fn skin_of(scene: &Scene, object: &Object) -> Option<Id> {
+    let rig = only_rigs(object)?.first().copied().flatten()?;
+    kition_scene_model::armature::armature_of(scene, rig).map(|_| rig)
+}
+
+/// The mesh written for an object: the mesh itself, its shape keys with it, when nothing but
+/// armatures changes it; else what its modifiers make, with the shape keys that still fit.
+fn written_mesh(scene: &Scene, object: &Object) -> Option<Mesh> {
+    match object.mesh() {
+        Some(mesh) if only_rigs(object).is_some() || !object.modifiers.iter().any(|modifier| modifier.enabled) => Some(mesh.clone()),
+        // Curves and texts go out as the meshes they make.
+        _ => object.evaluated_mesh_with_keys(scene).or_else(|| object.evaluated_mesh(scene)),
     }
-    // Without modifiers the mesh goes as it is, its shape keys with it.
-    if !object.modifiers.iter().any(|modifier| modifier.enabled) {
-        return Some((mesh.clone(), None));
-    }
-    Some((object.evaluated_mesh(scene)?, None))
 }
 
 fn geometry_node(id: i64, name: &str, mesh: &Mesh) -> Node {
@@ -257,7 +259,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
         fbx_world.insert(*id, file_world);
         // Skinned meshes sit at the root, as the common exporters write them (their armature
         // moves them through the skin).
-        let skinned = content.contains(id) && matches!(written_mesh(scene, *id), Some((_, Some(_))));
+        let skinned = content.contains(id) && skin_of(scene, object).is_some();
         let parent = object.parent.filter(|parent| ids.contains(parent) && !skinned);
         parents.extend(parent.map(|parent| (*id, parent)));
         let parent_world = parent.and_then(|parent| fbx_world.get(&parent).copied()).unwrap_or(DMat4::IDENTITY);
@@ -275,7 +277,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
         writer.link(model, parent.and_then(|parent| model_ids.get(&parent).copied()).unwrap_or(0));
         match data {
             ObjectData::Mesh(_) | ObjectData::Curve(_) | ObjectData::Text(_) | ObjectData::Surface(_) => {
-                let Some((mesh, _)) = written_mesh(scene, *id) else { continue };
+                let Some(mesh) = written_mesh(scene, object) else { continue };
                 let geometry = writer.ids.take();
                 writer.object("Geometry", geometry_node(geometry, &object.name, &mesh));
                 writer.link(geometry, model);
@@ -401,7 +403,8 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
     }
     // Skins.
     for id in &ids {
-        let Some((mesh, Some(rig))) = written_mesh(scene, *id) else { continue };
+        let object = scene.object(*id)?;
+        let Some((mesh, rig)) = object.mesh().zip(skin_of(scene, object)) else { continue };
         let (Some(model), Some(mesh_world)) = (model_ids.get(id).copied(), fbx_world.get(id).copied()) else { continue };
         let Some(geometry) = writer.links.iter().find_map(|link| match link.props.as_slice() {
             [Prop::String(kind), Prop::I64(child), Prop::I64(parent)]

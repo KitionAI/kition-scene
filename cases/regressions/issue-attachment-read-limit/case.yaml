@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-attachment-read-limit
+feature: scene.collab.geometry-assets
+intent: >-
+  A host that stops answering reads of meshes and pictures holds nothing up: after a minute the
+  round ends, what it was asked for is not asked for again beside itself, and an answer that comes
+  late is still taken, with the parts it names. The editor waited for ever, and no later mesh or
+  picture came.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: >-
+    web/tests/assets.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/assets.mjs] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

@@ -218,14 +218,16 @@ fn write(doc: &mut SceneDocument, command: &str, params: &Value) -> std::result:
     let version = doc.kdm_state.version();
     let answer = doc.kdm_state.record(&labelled, |tx| comments::write(tx, command, params, &caller, &anchors)).map_err(|error| {
         let text = error.to_string();
-        if text.starts_with("not-found") || text.starts_with("invalid-params") { text } else { format!("invalid-params: {text}") }
+        // The refusals of kition-sdk's comment commands begin with their reason.
+        let reasoned = ["not-found", "invalid-params", "read-only"].iter().any(|reason| text.starts_with(reason));
+        if reasoned { text } else { format!("invalid-params: {text}") }
     })?;
     if doc.kdm_state.version() != version {
         if let Some(scope) = UndoScope::of(origin.kind) {
             let (depth, grouped) = (doc.kdm_state.undo_depth(scope), doc.kdm_state.in_undo_group());
             doc.history.record(scope, &title, crate::rests::Touched::default(), depth, grouped);
         }
-        doc.content += 1;
+        doc.content_changed();
         doc.revision += 1;
     }
     Ok(answer)

@@ -681,6 +681,8 @@ static KEPT: &[Kept] = &[
     kept("comment.reply", Names::Scene, "Replies to thread `id`."),
     kept("comment.edit", Names::Scene, "Changes the text of your comment `id`."),
     kept("comment.resolve", Names::Scene, "Resolves thread `id` (or opens it again with `resolved: false`)."),
+    kept("comment.move", Names::Scene, "Puts thread `id` at another `anchor`."),
+    kept("comment.delete", Names::Scene, "Deletes comment `id`, or thread `id` with all of its comments."),
     kept("edit.undo", Names::Scene, "Takes back your last step, leaving others' steps in place."),
     kept("edit.redo", Names::Scene, "Applies again the step your last undo took back."),
 ];

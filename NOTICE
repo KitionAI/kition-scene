@@ -19,6 +19,10 @@ Third-party material
   MIT License.
 - Khronos PBR Neutral tone mapper (https://github.com/KhronosGroup/ToneMapping; in
   crates/engine/model/src/color.rs): Apache License 2.0.
+- MPL-2.0 crates used unmodified (source on crates.io): symphonia, symphonia-bundle-flac,
+  symphonia-bundle-mp3, symphonia-codec-aac, symphonia-codec-adpcm, symphonia-codec-alac,
+  symphonia-codec-pcm, symphonia-codec-vorbis, symphonia-common, symphonia-core,
+  symphonia-format-caf, symphonia-format-ogg, symphonia-format-riff, symphonia-metadata.
 
 MIT License (Minimal AgX Implementation and Rivergate)
 

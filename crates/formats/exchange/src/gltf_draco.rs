@@ -131,7 +131,7 @@ fn append(json: &mut Value, key: &str, values: Vec<Value>) {
 /// the file's own. Primitives that name one stream share what it unpacks to. Each keeps its `mode`,
 /// though a stream holds a list of triangles also for what was a strip.
 pub(super) fn unpack(json: &mut Value, buffers: &mut Vec<Vec<u8>>) -> Result<(), SceneError> {
-    let document = Document { json, buffers: std::mem::take(buffers), resolve: &|_| None };
+    let document = Document { json, buffers: std::mem::take(buffers), resolve: &|_| None, pictures: Default::default() };
     let mut unpacked = Unpacked {
         first_accessor: document.list("accessors").len(),
         first_view: document.list("bufferViews").len(),

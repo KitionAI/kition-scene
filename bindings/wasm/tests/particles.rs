@@ -323,3 +323,29 @@ fn particle_instance_mesh_keeps_smooth_shading() {
     assert_eq!((mesh.smooth, mesh.smooth_angle), (true, Some(42.0)), "the converted cones lost their smoothing angle");
     assert_eq!(mesh.faces.len(), 2 * doc.scene().object_named("Spike").unwrap().mesh().unwrap().faces.len());
 }
+
+#[test]
+fn particle_instance_reads_only_the_selected_systems_source_geometry() {
+    let mut doc = plane();
+    for name in ["Cone", "Spike"] {
+        run(&mut doc, "object.addCone", json!({ "name": name }));
+        run(&mut doc, "particle.add", json!({ "object": "Plane", "name": name, "renderAs": "object", "instanceObject": name }));
+    }
+    let reads = |doc: &SceneDocument, params: Value, name: &str, field: &str| {
+        let source = doc.scene().object_named(name).unwrap();
+        let id = json!(format!("object:{}", source.id));
+        let under = doc.under("particle.convert", &params).unwrap().unwrap();
+        under.premises.iter().any(|p| p.id == id && p.fields.as_ref().is_none_or(|fields| fields.iter().any(|f| f == field)))
+    };
+    for system in [json!("Spike"), json!(1)] {
+        let params = json!({ "object": "Plane", "system": system });
+        for field in ["mesh", "modifiers", "material"] {
+            assert!(reads(&doc, params.clone(), "Spike", field), "conversion did not track the source {field}");
+            assert!(!reads(&doc, params.clone(), "Cone", field));
+        }
+    }
+    let first = json!({ "object": "Plane" });
+    assert!(reads(&doc, first.clone(), "Cone", "mesh"));
+    run(&mut doc, "particle.set", json!({ "object": "Plane", "system": 0, "renderAs": "halo" }));
+    assert!(!reads(&doc, first, "Cone", "mesh"));
+}

@@ -318,7 +318,7 @@ features:
     paths: [crates/engine/model/src/nla*, crates/kdm/kdm-model/src/read.rs, crates/kdm/kdm-model/src/repair.rs, bindings/wasm/src/commands_nla.rs, web/src/NlaEditor.tsx]
     target: Blender
     gap: Editing children inside a meta requires ungrouping it first.
-    cases: [scene.animation.nla-groups/reference-and-round-trip, regressions/issue-nla-groups-endpoint, regressions/issue-driver-over-stashed-keys]
+    cases: [scene.animation.nla-groups/reference-and-round-trip, regressions/issue-nla-groups-endpoint, regressions/issue-driver-over-stashed-keys, regressions/issue-strip-repeat-edges]
     since: "2026-11-17"
   - id: scene.animation.keyframes
     title: Keyframe insertion through the command bridge
@@ -337,7 +337,7 @@ features:
     commands: [graph.addModifier, graph.setModifier, graph.removeModifier]
     paths: [crates/engine/model/src/fmodifier.rs, web/src/FModifierPanel.tsx]
     target: Blender
-    cases: [scene.animation.limits/reference-and-round-trip, regressions/issue-driver-modifiers]
+    cases: [scene.animation.limits/reference-and-round-trip, regressions/issue-driver-modifiers, regressions/issue-curve-out-of-numbers]
     since: "2026-11-17"
   - id: scene.agent.observe
     title: An agent reads the scene and places objects from it

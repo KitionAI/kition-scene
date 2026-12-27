@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-strip-repeat-edges
+feature: scene.animation.nla-groups
+intent: >-
+  A strip that stops just short of a whole repeat holds its own last pose late in
+  the timeline, and the frame number right after a restart is in the next repeat.
+layer: gate
+source: { kind: synthetic, from: crates/engine/model/tests/nla_repeat_boundaries.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: nla_repeat_boundaries, filter: a_partial_repeat_ends_ }
+  - cargo-test: { package: kition-scene-model, test: nla_repeat_boundaries, filter: the_frame_after_a_restart_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

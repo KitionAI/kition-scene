@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-curve-out-of-numbers
+feature: scene.animation.limits
+intent: >-
+  A limit holds exactly however far the value is past it. A curve or a driver whose
+  modifiers give no finite number leaves the property as it was, and the driver says
+  so.
+layer: gate
+source: { kind: synthetic, from: crates/engine/model/tests/modifier_bounds.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: modifier_bounds }
+  - cargo-test: { package: kition-scene-kit, test: drivers, filter: a_driver_whose_modifiers_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

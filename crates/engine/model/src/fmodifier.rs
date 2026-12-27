@@ -464,7 +464,9 @@ pub fn time(modifiers: &[FModifier], span: Option<Span>, frame: f32) -> (f32, f3
         if weight <= 0.0 {
             continue;
         }
-        time += (mapped - time) * weight;
+        // At full weight the frame is the mapped one, not what a round trip through the
+        // difference leaves of it.
+        time = if weight >= 1.0 { mapped } else { time + (mapped - time) * weight };
         offset += added * weight;
     }
     (time, offset)
@@ -481,7 +483,8 @@ pub fn value(modifiers: &[FModifier], time: f32, mut value: f32) -> f32 {
         if weight <= 0.0 {
             continue;
         }
-        value += (changed - value) * weight;
+        // At full weight a bound holds exactly, whatever the size of the value it bounds.
+        value = if weight >= 1.0 { changed } else { value + (changed - value) * weight };
     }
     value
 }

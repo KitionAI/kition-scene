@@ -214,17 +214,24 @@ impl NlaStrip {
         if !(span > 0.0 && self.scale > 0.0) {
             return self.action_start;
         }
-        // Compare in scene time, as in end(). Dividing back by a fractional scale can
-        // put an exact boundary slightly to either side of the wrap.
-        if frame == self.end() && self.repeat.fract() == 0.0 {
-            return if self.reversed { self.action_start } else { self.action_end };
-        }
-        let scaled = (frame - self.start) / self.scale;
-        let cycle = (scaled / span).round();
-        if cycle > 0.0 && cycle < self.repeat && frame == self.start + span * self.scale * cycle {
-            return if self.reversed { self.action_end } else { self.action_start };
-        }
-        let within = scaled.rem_euclid(span);
+        let within = if frame == self.end() {
+            // The last pose comes from the repeat count: far along the timeline the end is
+            // rounded, and dividing it back can land in the next repeat.
+            let part = self.repeat.fract();
+            if part == 0.0 { span } else { part * span }
+        } else {
+            // Compare in scene time, as in end(). Dividing back by a fractional scale can
+            // put a frame at or beside a boundary on the other side of the wrap.
+            let boundary = |cycle: f32| self.start + span * self.scale * cycle;
+            let scaled = (frame - self.start) / self.scale;
+            let mut cycle = (scaled / span).floor();
+            if frame >= boundary(cycle + 1.0) {
+                cycle += 1.0;
+            } else if frame < boundary(cycle) {
+                cycle -= 1.0;
+            }
+            if frame == boundary(cycle) { 0.0 } else { (scaled - cycle * span).clamp(0.0, span) }
+        };
         if self.reversed { self.action_end - within } else { self.action_start + within }
     }
 

@@ -20,6 +20,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - In the graph editor a key dropped on another key's frame stays the chosen one. Delete then removed the other key. A key
   dragged straight up keeps its frame, wherever on the key the pointer took it.
 - A key moved right beside another one late in the timeline stays behind it. The two were stored out of order.
+- A Limits modifier holds its bound exactly for large values too. A curve or a driver whose modifiers run out of numbers leaves the
+  property as it was, and the driver shows an error.
+- A strip a little short of a whole repeat ends on its own last pose late in the timeline, and shows the next repeat from its
+  first moment on.
 - A mesh, hair or image whose data has not come is never taken for an empty one. Joining, editing or exporting it worked on nothing, and the next save wrote that. Such a command is refused before it changes anything, naming the object and what to do, a picture only for the frames that show it, and `scene_check` reports `scene.missingAsset`.
 - A save waits until the workspace has kept all the meshes and pictures the scene names, and fails with the reason when it refuses one; a scene opened from a sent copy carries them itself and waits for nothing. It answered success, and the meshes were gone the next time.
 - A `.gltf` picked in the editor imports with the `.bin` and pictures beside it, up to 256 files and 512 MB. It was refused.

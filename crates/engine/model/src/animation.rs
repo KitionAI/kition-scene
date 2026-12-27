@@ -597,7 +597,8 @@ impl Scene {
                     .map(|(property, index, path, value)| (object.id, property, index, path, value)),
             );
         }
-        for (target, property, index, path, value) in values {
+        // A steep polynomial's modifier can run out of numbers: the property then keeps its value.
+        for (target, property, index, path, value) in values.into_iter().filter(|value| value.4.is_finite()) {
             write_at(self, target, property, index, &path, value);
         }
         if frame.is_finite() {

@@ -891,11 +891,12 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
             };
             // A driver without keys reads out the value it writes (degrees on a rotation
             // channel); a mapped driver the value its keys map (the evaluation domain's).
-            let (value, error) = match driver.evaluate(scene, frame) {
-                Ok(value) => {
-                    let value = if channel.keys.is_empty() { kition_scene_model::drivers::unkeyed_value(channel, value) } else { value };
-                    (json!(crate::short(value)), Value::Null)
-                }
+            let read = driver.evaluate(scene, frame).and_then(|value| {
+                let written = kition_scene_model::drivers::driven_value(channel, value)?;
+                Ok(if channel.keys.is_empty() { written } else { value })
+            });
+            let (value, error) = match read {
+                Ok(value) => (json!(crate::short(value)), Value::Null),
                 Err(error) => (Value::Null, json!(error)),
             };
             let owner = if channel.property.on_material() { "material" } else { "object" };

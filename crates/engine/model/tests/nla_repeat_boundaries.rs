@@ -90,3 +90,36 @@ fn scaled_tweak_replaces_the_endpoint_key_on_a_reversed_strip() {
     assert_eq!((keys[0].frame, keys[0].value), (1.0, 9.0));
     assert_eq!((keys[1].frame, keys[1].value), (1711.0, 32.0));
 }
+
+/// [`motion`] with its strip from `start` instead of 1.
+fn motion_from(start: f32, scale: f32, repeat: f32, reversed: bool) -> Scene {
+    let mut scene = motion(scale, repeat, reversed);
+    let object = scene.object_named("Animated").unwrap().id;
+    scene.object_mut(object).unwrap().nla.tracks[0].strips[0].start = start;
+    scene.validate_animation().unwrap();
+    scene
+}
+
+#[test]
+fn a_partial_repeat_ends_on_its_own_pose_late_in_the_timeline() {
+    // The strip is three thousandths of a frame short of a whole repeat, less than the frames
+    // there are at 100,000: it ends at the frame the next repeat would start.
+    for (reversed, last) in [(false, 31.997), (true, 2.003)] {
+        let scene = motion_from(100_000.0, 1.0, 0.9999, reversed);
+        for frame in [100_030.0, 100_031.0, 200_000.0] {
+            assert!((position(&scene, frame) - last).abs() < 1e-3, "frame {frame} held {}", position(&scene, frame));
+        }
+    }
+}
+
+#[test]
+fn the_frame_after_a_restart_is_in_the_next_repeat() {
+    // Dividing by the scale put the frame right after the restart at 1 back before it.
+    for (reversed, first, last) in [(false, 2.0, 32.0), (true, 32.0, 2.0)] {
+        let scene = motion_from(-8.0, 0.3, 2.0, reversed);
+        for frame in [1.0, 1.0_f32.next_up()] {
+            assert!((position(&scene, frame) - first).abs() < 1e-3, "frame {frame} showed the end: {}", position(&scene, frame));
+        }
+        assert!((position(&scene, 1.0_f32.next_down()) - last).abs() < 1e-3);
+    }
+}

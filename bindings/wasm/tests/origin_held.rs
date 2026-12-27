@@ -71,8 +71,8 @@ fn only_a_constraint_that_would_move_it_counts() {
     let error = refused(&mut doc, "object.originToGeometry", json!({ "objects": "Cube" }));
     assert!(error.contains("constraints decide where it stands"), "{error}");
     run(&mut doc, "constraint.remove", json!({ "object": "Cube", "index": 0 }));
-    // Its scale stays within the limit whatever its origin.
-    run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "limitScale" }));
+    // Its rotation stays within the limit whatever its origin.
+    run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "limitRotation" }));
     let before = corners(&doc, None);
     run(&mut doc, "object.originToGeometry", json!({ "objects": "Cube" }));
     assert_same(&before, &corners(&doc, None), "a limit that is not reached");

@@ -9,9 +9,10 @@ use std::sync::Arc;
 
 use kition_headless::comments_ready::{self, CommentPlace, CommentPlaces, Comments, Orphan, Selection};
 use kition_headless::{FileIdentity, Headless, KitInfo};
+use kition_kit::KitDocument;
 use kition_kit::session::KitSessionDocument;
 use kition_scene_kit::SceneDocument;
-use serde_json::json;
+use serde_json::{Value, json};
 
 const MANIFEST: &str = include_str!("../../../kit.json");
 
@@ -39,6 +40,15 @@ fn places() -> CommentPlaces {
     }
 }
 
+/// Selects what an anchor is on as the person does in the editor.
+fn select(doc: &mut SceneDocument, anchor: &Value) -> Result<(), String> {
+    let id = |record: &Value| {
+        [CUBE, LAMP].into_iter().find(|[_, editor]| record == editor).and_then(|[agent, _]| agent.strip_prefix("object:")?.parse::<u64>().ok())
+    };
+    let ids = anchor["ids"].as_array().into_iter().flatten().map(|record| id(record).ok_or_else(|| format!("no object {record}")));
+    doc.execute("select.objects", json!({ "objects": ids.collect::<Result<Vec<_>, _>>()? })).map(drop)
+}
+
 #[test]
 fn an_agents_comments_are_as_in_every_kit() {
     // As the executable: packages that carry their assets.
@@ -47,7 +57,7 @@ fn an_agents_comments_are_as_in_every_kit() {
     let comments = Comments {
         file: "basic.kscene",
         places: |_| Ok(places()),
-        select: Selection::Ids,
+        select: Selection::By(select),
         role: |doc: &mut SceneDocument, role| doc.session_mut().set_comment_role(role),
         undoes: true,
     };

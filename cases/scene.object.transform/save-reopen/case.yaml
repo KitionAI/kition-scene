@@ -1,0 +1,19 @@
+format: 1
+id: scene.object.transform/save-reopen
+feature: scene.object.transform
+intent: >-
+  Objects moved, turned, scaled, with transforms applied or origins set to their geometry, reordered, renamed, parented
+  and unparented, hidden and shown, joined, made the active camera, aimed, parented to an armature or converted to a mesh
+  keep that state after the scene is saved to .kscene and opened again.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: object_moves_parents_and_visibility_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

@@ -1,0 +1,18 @@
+format: 1
+id: scene.material.manage/save-reopen
+feature: scene.material.manage
+intent: >-
+  A material taken off an object, a deleted material (with and without users), and the images in a material's base colour
+  and normal slots stay as they were after the scene is saved to .kscene and opened again.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: material_removal_deletion_and_textures_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

@@ -1,0 +1,18 @@
+format: 1
+id: scene.modifier.stack/save-reopen
+feature: scene.modifier.stack
+intent: >-
+  A removed modifier stays gone, an applied modifier stays baked into the mesh, and the image a Displace modifier reads
+  stays on it after the scene is saved to .kscene and opened again.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: removed_and_applied_modifiers_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

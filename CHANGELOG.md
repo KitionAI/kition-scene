@@ -56,6 +56,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Renaming a bone keeps constraints, driver variables and keying sets attached to it. IK poles, weighted Armature targets and the pose keys set aside while tweaking an NLA strip follow the new name too. Bones with the same name on other armatures stay separate.
 - Jump to Next Keyframe and Jump to Previous Keyframe move past fractional keys that round
   to the current frame. The playhead could get stuck on that frame.
+- Drivers keep reading the same shape key after a rename, even if another key takes its old name.
 
 ## 0.2.2026122601
 

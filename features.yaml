@@ -527,7 +527,7 @@ features:
     commands: [object.addCube, object.addCylinder, object.addUvSphere, object.transform, edit.delete]
     paths: [bindings/wasm/src/commands.rs, crates/engine/model/src/scene.rs, bindings/wasm/tests/round_trip.rs]
     target: Blender
-    cases: [scene.object.basics/save-reopen, regressions/issue-delete-named-objects, regressions/issue-delete-object-references, regressions/issue-object-info-deleted-object, regressions/issue-outliner-delete-save, regressions/issue-object-kind-surface]
+    cases: [scene.object.basics/save-reopen, regressions/issue-delete-named-objects, regressions/issue-delete-object-references, regressions/issue-object-info-deleted-object, regressions/issue-outliner-delete-save, regressions/issue-object-kind-surface, regressions/issue-named-node-references]
     since: "2026-11-17"
   - id: scene.material.basics
     title: Make, rename, colour and assign materials (roughness, transmission, IOR)

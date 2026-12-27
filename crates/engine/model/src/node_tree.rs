@@ -1808,6 +1808,23 @@ impl NodeGroup {
         out
     }
 
+    /// Stored inputs to clear after a deletion. Use each socket's type, since a Group node
+    /// can expose references under arbitrary names or use "Object" for an ordinary number.
+    pub fn missing_node_values(&self, groups: &[NodeGroup], gone: impl Fn(SocketType, &Value) -> bool) -> Vec<(Id, String)> {
+        let mut missing = Vec::new();
+        for node in self.nodes.iter().filter(|node| !node.values.is_empty()) {
+            for (name, kind, _) in self.inputs_of(node, groups) {
+                if node.kind == "group" && name == "group" {
+                    continue;
+                }
+                if node.values.get(&name).is_some_and(|value| gone(kind, value)) {
+                    missing.push((node.id, name));
+                }
+            }
+        }
+        missing
+    }
+
     /// Checks kinds, ids, links, and values (`groups` are the scene's, which Group nodes name).
     pub fn validate(&self, groups: &[NodeGroup]) -> Result<()> {
         if self.nodes.len() > MAX_NODES {

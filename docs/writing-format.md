@@ -654,26 +654,29 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `minStagger` number, accelerate: the last gap in frames (0.2)
   - `stagger` number, Frames between one starting and the next (3; 4 with accelerate)
   - `start` integer, required, The frame the first one starts
-- `comment.list` (reads): Lists the comment threads, oldest first (only `resolved` or open ones, or those `author` wrote in): each with its anchor, whether it is resolved, its comments (author, name, body, created), and `orphaned` when its objects are gone.
+- `comment.list` (reads): Lists the comment threads with their anchors, resolved state and comments (with the people each mentions), oldest first: the `thread:…` and `comment:…` ids the other comment commands take. Changes nothing. A thread whose objects are all gone is `orphaned`.
   - `author` string, Only threads with a comment by this principal
   - `resolved` boolean, Only resolved threads (true) or only open ones (false)
-- `comment.add` (writes): Starts a comment thread on objects (`anchor: { ids: [object record ids], label? }`) or on the whole scene (`anchor: { page: "scene" }`) with its first comment, written as the caller; answers the thread's and the comment's ids.
+- `comment.add` (writes): Starts a comment thread at `anchor` with its first comment and answers the thread's id, `{id: "thread:…"}`.
   - `anchor` object, required, Where the thread is: { ids: ["object:<n>", ...], label? } on objects, or { page: "scene", label? } on the whole scene
   - `body` string, required, The comment's text
   - `mentions` object[], The people `body` mentions, in the order they appear: each one's `person` id (the host's), `name`, and the `@Name` it covers in `body` (`start`, `length`, in UTF-16 code units, inside the body, not overlapping)
-  - `name` string, The author's display name
-- `comment.reply` (writes): Adds a comment to thread `id`, written as the caller; answers its id.
+- `comment.reply` (writes): Adds a comment at the end of the thread `id` and answers its id, `{id: "comment:…"}`.
   - `body` string, required, The reply's text
   - `id` string, required, The thread's id, `thread:…` as comment.list gives it
   - `mentions` object[], The people `body` mentions, in the order they appear: each one's `person` id (the host's), `name`, and the `@Name` it covers in `body` (`start`, `length`, in UTF-16 code units, inside the body, not overlapping)
-  - `name` string, The author's display name
-- `comment.edit` (writes): Replaces the text of `comment` in thread `id`; only the comment's author changes it.
+- `comment.edit` (writes): Changes the text of the comment `id` (`comment:…`) and the people it mentions (none when `mentions` is left out); only its author changes it.
   - `body` string, required, The comment's new text
   - `id` string, required, The comment's id, `comment:…` as comment.list gives it
   - `mentions` object[], The people `body` mentions, in the order they appear: each one's `person` id (the host's), `name`, and the `@Name` it covers in `body` (`start`, `length`, in UTF-16 code units, inside the body, not overlapping)
-- `comment.resolve` (writes): Marks thread `id` resolved (or open again with `resolved: false`).
+- `comment.resolve` (writes): Marks the thread `id` resolved, or open again with `resolved: false`.
   - `id` string, required, The thread's id, `thread:…` as comment.list gives it
   - `resolved` boolean, false opens the thread again (true by default)
+- `comment.move` (writes): Anchors the thread `id` at another place. One who may only comment moves only a thread whose every comment is their own.
+  - `anchor` object, required, Where the thread is: { ids: ["object:<n>", ...], label? } on objects, or { page: "scene", label? } on the whole scene
+  - `id` string, required, The thread's id, `thread:…` as comment.list gives it
+- `comment.delete` (writes): Deletes the comment `id` (`comment:…`; deleting a thread's last comment deletes the thread) or the whole thread (`thread:…`). One who may edit the document deletes any; one who may only comment deletes their own comments, and a thread only when its every comment is their own.
+  - `id` string, required, A comment's id (`comment:…`), or a thread's (`thread:…`) to delete it whole
 
 ### Modifier
 

@@ -122,7 +122,7 @@ draft of the scene and leave the file as it is.
 | Physics | `physics.world.set {gravity?, frameStart?, frameEnd?, …}`; `physics.rigidBody.add {ids, kind, shape?, …}`, `physics.cloth.add {ids, pinGroup?, …}`, `physics.softBody.add {ids, …}`, `physics.collision.add {ids}`; `physics.field.new {kind, strength, …}` → `{id}`, `physics.field.add {ids, …}`; `physics.constraint.connect {ids, kind}` → `{ids}`, `physics.constraint.add {ids, …}`; `physics.bakeToKeys {ids?}` (Physics) |
 | Take physics off | `physics.rigidBody.remove`, `physics.cloth.remove`, `physics.softBody.remove`, `physics.collision.remove`, `physics.field.remove`, `physics.constraint.remove` `{ids}`; the keys and shapes of a bake stay |
 | Vertex groups | `vertexGroup.assign {id, name, vertices, weight?}`, `vertexGroup.remove {id, name}` |
-| Comments, undo | `comment.list`, `comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`; `edit.undo`, `edit.redo` (your own steps) |
+| Comments, undo | `comment.list`, `comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.move`, `comment.delete`; `edit.undo`, `edit.redo` (your own steps) |
 
 `animation.setKey` keys `location`, `rotation` and `scale` (`[x, y, z]`) and `hidden` (true or
 false) of an object, `power` and `color` of a light, `lens` of a camera, and `baseColor` of a
@@ -298,8 +298,10 @@ The viewport, id and depth previews stay sharp.
 
 `comment.list {}` reads the threads and their ids. `comment.add {"anchor", "body"}` starts a thread
 on objects (`anchor: {"ids": ["object:<n>"]}`) or on the scene (`anchor: {"page": "scene"}`) and
-answers its `id`; `comment.reply {"id", "body"}` and `comment.resolve {"id"}` take the thread's id,
-`comment.edit {"id", "body"}` your comment's. A comment is written as you, dated now.
+answers its `id`; `comment.reply {"id", "body"}`, `comment.resolve {"id"}` and
+`comment.move {"id", "anchor"}` take the thread's id, `comment.edit {"id", "body"}` your comment's.
+`comment.delete {"id"}` takes a comment's id, or a thread's to delete it with all of its comments. A
+comment is written as you, dated now.
 
 ## Timing a jump and its landing
 

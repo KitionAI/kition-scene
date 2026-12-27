@@ -1,6 +1,7 @@
 //! What each command does and what each read command answers, for the model choosing a command
 //! (`KitCommand.description`, `output_schema`; kition-sdk `testing::check_commands`).
 use kition_kit::KitCommand;
+use kition_kit::comments::COMMANDS;
 use serde_json::Value;
 
 /// Read commands that answer nothing a model reads.
@@ -16,7 +17,10 @@ pub fn fill(commands: &mut [KitCommand]) {
                 }
             }
         }
-        command.description = describe(&command.id).to_owned();
+        // The comment commands say what they say in every kit (`kition_kit::comments`).
+        if !COMMANDS.contains(&command.id.as_str()) {
+            command.description = describe(&command.id).to_owned();
+        }
         if command.output_schema.is_none() {
             command.output_schema = output(&command.id);
         }
@@ -663,26 +667,12 @@ fn describe(id: &str) -> &'static str {
         "comment.previous" => {
             "Returns the previous open thread with a live anchor before `id` in `comment.list` order, wrapping to the last. Omit `id` to start at the last."
         }
-        "comment.list" => {
-            "Lists the comment threads, oldest first (only `resolved` or open ones, or those `author` wrote in): each with its anchor, whether it is resolved, its comments (author, name, body, created), and `orphaned` when its objects are gone."
-        }
-        "comment.add" => {
-            "Starts a comment thread on objects (`anchor: { ids: [object record ids], label? }`) or on the whole scene (`anchor: { page: \"scene\" }`) with its first comment, written as the caller; answers the thread's and the comment's ids."
-        }
-        "comment.reply" => "Adds a comment to thread `id`, written as the caller; answers its id.",
-        "comment.edit" => "Replaces the text of `comment` in thread `id`; only the comment's author changes it.",
-        "comment.resolve" => "Marks thread `id` resolved (or open again with `resolved: false`).",
-        "comment.move" => "Puts thread `id` on another anchor (objects, or the whole scene).",
-        "comment.delete" => "Deletes thread `id`, or one `comment` of it (only its author deletes a comment).",
         _ => "",
     }
 }
 
 fn output(id: &str) -> Option<Value> {
     let schema = match id {
-        "comment.list" => {
-            r#"{"type":"object","additionalProperties":true,"properties":{"threads":{"type":"array","items":{"type":"object","additionalProperties":true,"properties":{"id":{"type":"string"},"anchor":{"type":"object","additionalProperties":true},"resolved":{"type":"boolean"},"orphaned":{"type":"boolean"},"comments":{"type":"array","items":{"type":"object","additionalProperties":true,"properties":{"id":{"type":"string"},"author":{"type":"string"},"name":{"type":"string"},"body":{"type":"string"},"created":{"type":"string"}}}}}}}}}"#
-        }
         "edit.selectAll" => r#"{"type":"object","additionalProperties":true,"properties":{"changed":{"type":"boolean"}}}"#,
         "edit.deselectAll" => r#"{"type":"object","additionalProperties":true,"properties":{"changed":{"type":"boolean"}}}"#,
         "select.objects" => r#"{"type":"object","additionalProperties":true,"properties":{"changed":{"type":"boolean"}}}"#,

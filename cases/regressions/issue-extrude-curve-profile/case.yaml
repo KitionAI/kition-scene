@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-extrude-curve-profile
+feature: scene.curve.text-lattice
+intent: >-
+  Extending a bevelled spline continues its end profile. Each end keeps its
+  own radius, tilt and NURBS weight through undo, redo and reopening.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/curves.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: curves, filter: extrude_profile_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 180

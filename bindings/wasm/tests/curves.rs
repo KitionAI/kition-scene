@@ -176,3 +176,46 @@ fn texts_are_typed_into_and_converted() {
     run(&mut doc, "edit.undo", json!({}));
     assert_eq!(object(&doc, "Text")["kind"], "text");
 }
+
+#[test]
+fn extrude_profile_keeps_the_width_of_a_bevelled_line() {
+    let mut doc = SceneDocument::create("Line.kscene", 640, 480).unwrap();
+    run(&mut doc, "object.addCurveBezier", json!({}));
+    let line = json!({"kind":"poly", "points":[{"co":[-1,0,0],"radius":0.25},{"co":[0,0,0],"radius":0.25}]});
+    run(&mut doc, "curve.setSplines", json!({"splines":[line]}));
+    run(&mut doc, "curve.set", json!({"bevelDepth":0.4}));
+    run(&mut doc, "mode.shape", json!({}));
+    run(&mut doc, "curve.select", json!({"points":[1]}));
+    run(&mut doc, "curve.extrude", json!({}));
+    let mesh = doc.scene().object_named("BezierCurve").unwrap().evaluated_mesh(doc.scene()).unwrap();
+    let radius = mesh.positions.iter().filter(|v| (v.x - 1.0).abs() < 1e-5).map(|v| v.y.hypot(v.z)).fold(0.0_f32, f32::max);
+    assert!((radius - 0.1).abs() < 1e-5, "the extruded tube ends at radius {radius}");
+}
+
+#[test]
+fn extrude_profile_copies_each_end_of_bezier_and_nurbs_splines() {
+    let mut doc = SceneDocument::create("Ends.kscene", 640, 480).unwrap();
+    run(&mut doc, "object.addCurveBezier", json!({}));
+    let bezier = json!({"kind":"bezier","points":[{"co":[0,0,0],"radius":0.5,"tilt":20},{"co":[1,0,0],"radius":2,"tilt":-45}]});
+    let nurbs = json!({"kind":"nurbs","order":2,"points":[{"co":[0,1,0],"weight":3,"radius":2},{"co":[1,1,0],"weight":4,"tilt":30}]});
+    run(&mut doc, "curve.setSplines", json!({"splines":[bezier,nurbs]}));
+    run(&mut doc, "mode.shape", json!({}));
+    run(&mut doc, "curve.select", json!({"points":[0,1,2,3]}));
+    let result = run(&mut doc, "curve.extrude", json!({"offset":[0,0,1]}));
+    assert_eq!(result["points"], json!([0, 3, 4, 7]));
+    let splines = |doc: &SceneDocument| object(doc, "BezierCurve")["curve"]["splines"].clone();
+    let after = splines(&doc);
+    for spline in after.as_array().unwrap() {
+        let points = &spline["points"];
+        for (new, source) in [(0, 1), (3, 2)] {
+            for field in ["radius", "tilt", "weight"] {
+                assert_eq!(points[new][field], points[source][field], "extrusion reset {field} at point {new}");
+            }
+        }
+    }
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(splines(&doc)[0]["points"].as_array().unwrap().len(), 2);
+    run(&mut doc, "edit.redo", json!({}));
+    let reopened = SceneDocument::open("Ends.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(splines(&reopened), after);
+}

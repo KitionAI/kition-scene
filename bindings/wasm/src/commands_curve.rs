@@ -1279,11 +1279,14 @@ fn extrude_points(curve: &mut Curve, selected: &BTreeSet<u32>, offset: Option<Ve
             let co = here + step;
             match spline {
                 Spline::Bezier { points, .. } => {
-                    let point = BezierPoint::auto(co);
+                    let Some(source) = points.get(end) else { continue };
+                    // Continue the end profile, with fresh handles for the new segment.
+                    let point = BezierPoint { radius: source.radius, tilt: source.tilt, ..BezierPoint::auto(co) };
                     if end == 0 { points.insert(0, point) } else { points.push(point) }
                 }
                 Spline::Poly { points, .. } | Spline::Nurbs { points, .. } => {
-                    let point = ControlPoint::at(co);
+                    let Some(source) = points.get(end) else { continue };
+                    let point = ControlPoint { co, ..source.clone() };
                     if end == 0 { points.insert(0, point) } else { points.push(point) }
                 }
             }

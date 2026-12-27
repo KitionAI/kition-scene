@@ -85,6 +85,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   the original when the frame changed or the scene reopened.
 - When several levels of a parent chain are deleted together, the remaining children stay
   in place and keep following the nearest surviving ancestor.
+- Extruding a curve carries the end point's radius, tilt and NURBS weight along the new segment.
+  Extending a narrow bevel used to flare it back out to full width.
 
 ## 0.2.2026122601
 

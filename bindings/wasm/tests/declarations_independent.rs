@@ -1626,38 +1626,32 @@ const ROWS: &[Row] = &[
     // frame.range: start/end/fps of the timeline (the others kept, checked together).
     // was: {}
     r("frame.range", r##"{"start": 1, "end": 120}"##, "", &[("scene", "timeline", "-")]),
-    // A new object or bone driver also checks the keys put aside in tweak mode.
     // driver.add: object=id-or-name else the ACTIVE object; the channel (existing keyed one refuses, existing
     // driver is changed); the property's existence is only checked. Variable sources are referenced (the
     // driven value is the commit's driver re-evaluation: not held).
     // was: {$Cube */*}
-    r("driver.add", r##"{"object": "$Cube", "property": "location", "index": 0, "expression": "frame"}"##, "", &[("$Cube", "animation,tweak", "-")]),
+    r("driver.add", r##"{"object": "$Cube", "property": "location", "index": 0, "expression": "frame"}"##, "", &[("$Cube", "animation", "-")]),
     // was: {$Cube */*}
-    r(
-        "driver.add",
-        r##"{"object": "Cube", "property": "location", "index": 0, "expression": "frame"}"##,
-        "",
-        &[("$Cube", "animation,name,tweak", "-")],
-    ),
+    r("driver.add", r##"{"object": "Cube", "property": "location", "index": 0, "expression": "frame"}"##, "", &[("$Cube", "animation,name", "-")]),
     // was: {}
-    r("driver.add", r##"{"property": "location", "index": 0, "expression": "frame"}"##, "selection", &[("$Cube", "animation,tweak", "-")]),
+    r("driver.add", r##"{"property": "location", "index": 0, "expression": "frame"}"##, "selection", &[("$Cube", "animation", "-")]),
     // was: {$Cube */*}
     r("driver.add", r##"{"object": "$Cube", "property": "baseColor", "index": 0}"##, "", &[("$Cube", "material", "-"), ("$Mat", "animation", "-")]),
     // was: {$Arm */*}
-    r("driver.add", r##"{"object": "$Arm", "property": "boneRotation", "bone": "Bone", "index": 2}"##, "", &[("$Arm", "animation,data,tweak", "-")]),
+    r("driver.add", r##"{"object": "$Arm", "property": "boneRotation", "bone": "Bone", "index": 2}"##, "", &[("$Arm", "animation,data", "-")]),
     // was: {$Ball */*, $Cube */*}
     r(
         "driver.add",
         r##"{"object": "$Cube", "property": "location", "index": 2, "variables": [{"name": "var", "kind": "transform", "target": {"object": "$Ball"}, "channel": "location", "axis": 0, "space": "world"}]}"##,
         "",
-        &[("$Cube", "animation,tweak", "-"), ("$Ball", "-", "-")],
+        &[("$Cube", "animation", "-"), ("$Ball", "-", "-")],
     ),
     // was: {$Ball */*, $Cube */*}
     r(
         "driver.add",
         r##"{"object": "$Cube", "property": "location", "index": 2, "variables": [{"name": "var", "kind": "singleProperty", "target": "Ball", "property": "location"}]}"##,
         "",
-        &[("$Cube", "animation,tweak", "-"), ("$Ball", "name", "-")],
+        &[("$Cube", "animation", "-"), ("$Ball", "name", "-")],
     ),
     // driver.set: shares the handler with driver.add; needs an existing driver.
     // was: {$Cube */*}
@@ -2946,8 +2940,8 @@ fn driver_commands_during_tweak_do_not_write_the_action_or_take_values_from_it()
     let names = roles.iter().map(|(role, id)| (*id, *role)).collect();
     let params = with_roles(&json!({ "object": "$Cube", "property": "location", "index": 2 }), &roles);
     let commands = doc.commands();
-    // The action can only cause a refusal. Adding a driver still checks the object's stashed keys.
-    for (id, fields) in [("driver.add", "animation,tweak"), ("driver.remove", "animation")] {
+    // The action and the keys put aside for the strip can only cause a refusal: neither is held.
+    for (id, fields) in [("driver.add", "animation"), ("driver.remove", "animation")] {
         let command = commands.iter().find(|c| c.id == id).unwrap();
         let (_, holds) = held(&doc, command, &params, &names);
         assert_eq!(holds, BTreeMap::from([("$Cube".to_owned(), (fields.to_owned(), "-".to_owned()))]));

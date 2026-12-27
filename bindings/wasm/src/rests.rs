@@ -1134,10 +1134,6 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         "driver.add" | "driver.set" | "driver.remove" => {
             let property = rests.text("property").unwrap_or_default();
             for id in subjects {
-                // A driver's channel must also be free in the object's own keys put aside for a strip.
-                if command == "driver.add" && !matches!(property, "baseColor" | "shapeKey") {
-                    rests.of(*id, &["tweak"]);
-                }
                 match property {
                     "baseColor" => rests.color_key(*id, false),
                     property if property.starts_with("bone") => rests.of(*id, &["animation", "data"]),

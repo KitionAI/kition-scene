@@ -10,6 +10,7 @@ pub mod color;
 pub mod compositor_kinds;
 pub mod constraint_math;
 pub mod constraints;
+mod copies;
 pub mod csg;
 pub mod curve;
 pub mod dissolve;

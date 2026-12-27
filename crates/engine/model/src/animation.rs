@@ -657,6 +657,16 @@ impl Scene {
 
     /// [`Scene::insert_key`] for a property of bone or shape key `path`.
     pub fn insert_key_at(&mut self, target: Id, property: Property, path: &str, frame: f32) -> Result<usize> {
+        // A driven component maps driver values, so check the whole property before writing any keys.
+        if (0..property.components()).any(|index| self.driver_of(target, property, index, path).is_some()) {
+            return Err(SceneError::params(format!("a driver sets this {}; it takes no keys", property.name())));
+        }
+        self.insert_undriven_key(target, property, path, frame)
+    }
+
+    /// [`Scene::insert_key_at`] on the components no driver sets (none when drivers set them all):
+    /// what a change made by hand records.
+    pub fn insert_undriven_key(&mut self, target: Id, property: Property, path: &str, frame: f32) -> Result<usize> {
         if !frame.is_finite() || frame.abs() > MAX_FRAME as f32 {
             return Err(SceneError::params("the frame is out of range"));
         }
@@ -665,12 +675,11 @@ impl Scene {
         if !frame.is_finite() || frame.abs() > MAX_FRAME as f32 {
             return Err(SceneError::params("the frame is out of range"));
         }
-        // A driven component maps driver values, so check the whole property before writing any keys.
-        if (0..property.components()).any(|index| self.driver_of(target, property, index, path).is_some()) {
-            return Err(SceneError::params(format!("a driver sets this {}; it takes no keys", property.name())));
-        }
         let mut count = 0;
         for index in 0..property.components() {
+            if self.driver_of(target, property, index, path).is_some() {
+                continue;
+            }
             let Some(value) = read_at(self, target, property, index, path) else {
                 return Err(SceneError::params(format!("this has no {} to key", property.name())));
             };
@@ -844,29 +853,17 @@ impl Scene {
         }
     }
 
-    /// Copies `from`'s object channels to `to`, translating its location keys by the duplicate's offset.
-    pub fn copy_animation(&mut self, from: Id, to: Id, offset: glam::Vec3) {
-        // Only the source is editing the strip. A second tweak session could later write a
-        // stale copy of the keys back into the shared action.
-        let tweak = self.object_mut(to).ok().and_then(|copy| copy.nla.tweak.take());
+    /// Copies `from`'s object channels to `to`. `tweak` is the strip `from` is editing, if any:
+    /// only the source goes on editing it (a second tweak session could later write a stale copy
+    /// of the keys back into the shared action), so the copy gets the keys put aside for it.
+    pub fn copy_animation(&mut self, from: Id, to: Id, tweak: Option<crate::nla::Tweak>) {
         let copies: Vec<Channel> = self
             .animation
             .channels
             .iter()
             .filter(|channel| channel.target == from && !channel.property.on_material())
             .filter(|channel| tweak.is_none() || !in_nla(channel))
-            .map(|channel| {
-                let mut copy = Channel { target: to, ..channel.clone() };
-                // Evaluating a location curve replaces the object's location at each frame.
-                if copy.property == Property::Location
-                    && let Some(&delta) = offset.to_array().get(usize::from(copy.index))
-                {
-                    for key in &mut copy.keys {
-                        key.value += delta;
-                    }
-                }
-                copy
-            })
+            .map(|channel| Channel { target: to, ..channel.clone() })
             .collect();
         self.animation.channels.extend(copies);
         if let Some(tweak) = tweak {

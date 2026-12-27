@@ -768,6 +768,35 @@ fn bone_animation_refs(rests: &mut Rests, rig: Id, affected: impl Fn(&str) -> bo
     }
 }
 
+/// Copies stand an offset away from their originals in the world: what that offset is in the axes
+/// of an outside parent, what a strip already animates, and where a copied target's owner is.
+fn placed_copies(rests: &mut Rests, subjects: &[Id]) {
+    let scene = rests.scene;
+    for id in subjects {
+        let Ok(object) = scene.object(*id) else { continue };
+        if object.parent.is_some_and(|parent| !subjects.contains(&parent)) {
+            rests.parent_frame(*id);
+        }
+        if !object.nla.tracks.is_empty() {
+            rests.scene(&["actions"]);
+        }
+        for constraint in &object.constraints {
+            if constraint.kind.target().is_some_and(|target| subjects.contains(&target.object)) {
+                rests.world(*id);
+            }
+        }
+        if let ObjectData::Armature(rig) = &object.data {
+            for constraint in rig.bones.iter().flat_map(|bone| &bone.constraints) {
+                if let (kition_scene_model::ConstraintKind::ChildOf { .. }, Some(target)) = (&constraint.kind, constraint.kind.target())
+                    && subjects.contains(&target.object)
+                {
+                    rests.world(target.object);
+                }
+            }
+        }
+    }
+}
+
 /// What the parameters of `command` add to its rule, per family.
 fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
     let scene = rests.scene;
@@ -933,6 +962,9 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                             }
                         }
                     }
+                }
+                if params::vec3(params, "offset").ok().flatten().is_some_and(|offset| offset != glam::Vec3::ZERO) {
+                    placed_copies(rests, subjects);
                 }
             }
         },

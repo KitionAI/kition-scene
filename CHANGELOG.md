@@ -4,6 +4,13 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Duplicating objects with an offset puts each copy that far from its original at every frame. A copy whose Child Of or
+  Copy Location target was copied too went twice as far. Under a Limits or Generator modifier, a strip at part influence, a
+  parent that is turned or scaled, or a driver, it went another way or jumped back at the next frame. The copy of an object that
+  strips move gets a track of its own, Offset, for the move; the shared action stays as it is.
+- Shift+D moves the copy's keys, strips and drivers with it. An animated copy went back onto its original at the next frame.
+- `edit.duplicate` refuses an object named twice.
+- Auto-keying a move beside a driven axis keys the other axes. It keyed none, and the move was gone at the next frame.
 - A mesh, hair or image whose data has not come is never taken for an empty one. Joining, editing or exporting it worked on nothing, and the next save wrote that. Such a command is refused before it changes anything, naming the object and what to do, a picture only for the frames that show it, and `scene_check` reports `scene.missingAsset`.
 - A save waits until the workspace has kept all the meshes and pictures the scene names, and fails with the reason when it refuses one; a scene opened from a sent copy carries them itself and waits for nothing. It answered success, and the meshes were gone the next time.
 - A `.gltf` picked in the editor imports with the `.bin` and pictures beside it, up to 256 files and 512 MB. It was refused.

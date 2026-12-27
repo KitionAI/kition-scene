@@ -533,6 +533,25 @@ impl ConstraintKind {
         });
     }
 
+    /// Its owner and its target are both about to be copied `offset` away. A Child Of adds its
+    /// target's move to its owner's own, so its inverse takes the second one back out: the copy
+    /// then stands `offset` from the original wherever the target goes. `target` is the world
+    /// matrix of the original target.
+    pub fn absorb_copied_offset(&mut self, target: Mat4, offset: Vec3) {
+        let Self::ChildOf { inverse, location, rotation, scale, .. } = self else { return };
+        let mut moved = *inverse * Mat4::from_translation(-offset);
+        if location.iter().any(|on| !*on) {
+            // The axes of the location it does not use carry nothing: that part of the offset
+            // still has to come through, in the target's axes.
+            let followed = followed(target, *location, *rotation, *scale);
+            moved = followed.inverse() * Mat4::from_translation(offset - kept(offset, *location, 0.0)) * followed * moved;
+            (moved.x_axis.w, moved.y_axis.w, moved.z_axis.w, moved.w_axis.w) = (0.0, 0.0, 0.0, 1.0);
+        }
+        if moved.is_finite() {
+            *inverse = moved;
+        }
+    }
+
     /// The constraint's target, if it has one.
     pub fn target(&self) -> Option<&Target> {
         match self {
@@ -1053,36 +1072,25 @@ fn aim(kind: &ConstraintKind, owner: Mat4, target: Mat4) -> Option<Mat4> {
             Some(compose(location, euler_matrix(Vec3::from_array(mine)), scale))
         }
         ConstraintKind::ChildOf { inverse, location: use_location, rotation: use_rotation, scale: use_scale, .. } => {
-            let parent = if use_location.iter().all(|on| *on) && use_rotation.iter().all(|on| *on) && use_scale.iter().all(|on| *on) {
-                target
-            } else {
-                let (target_location, target_rotation, target_scale) = parts(target);
-                let mut euler = matrix_euler(target_rotation).to_array();
-                let mut location = target_location.to_array();
-                let mut scale_parts = target_scale.to_array();
-                for index in 0..3 {
-                    if !use_location.get(index).copied().unwrap_or(true)
-                        && let Some(value) = location.get_mut(index)
-                    {
-                        *value = 0.0;
-                    }
-                    if !use_rotation.get(index).copied().unwrap_or(true)
-                        && let Some(value) = euler.get_mut(index)
-                    {
-                        *value = 0.0;
-                    }
-                    if !use_scale.get(index).copied().unwrap_or(true)
-                        && let Some(value) = scale_parts.get_mut(index)
-                    {
-                        *value = 1.0;
-                    }
-                }
-                compose(Vec3::from_array(location), euler_matrix(Vec3::from_array(euler)), Vec3::from_array(scale_parts))
-            };
-            Some(parent * *inverse * owner)
+            Some(followed(target, *use_location, *use_rotation, *use_scale) * *inverse * owner)
         }
         _ => None,
     }
+}
+
+/// What a Child Of takes of its target: the axes it uses.
+fn followed(target: Mat4, use_location: [bool; 3], use_rotation: [bool; 3], use_scale: [bool; 3]) -> Mat4 {
+    if [use_location, use_rotation, use_scale].iter().flatten().all(|on| *on) {
+        return target;
+    }
+    let (location, rotation, scale) = parts(target);
+    compose(kept(location, use_location, 0.0), euler_matrix(kept(matrix_euler(rotation), use_rotation, 0.0)), kept(scale, use_scale, 1.0))
+}
+
+/// `values` on the axes that are `on`, `otherwise` on the rest.
+fn kept(values: Vec3, on: [bool; 3], otherwise: f32) -> Vec3 {
+    let [x, y, z] = on;
+    Vec3::new(if x { values.x } else { otherwise }, if y { values.y } else { otherwise }, if z { values.z } else { otherwise })
 }
 
 fn set(columns: &mut [Vec3; 3], index: usize, value: Vec3) {

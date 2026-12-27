@@ -1836,10 +1836,18 @@ impl SceneDocument {
             None => self.step(modal.items.label(modal.kind)),
         };
         self.modal_apply(&mut modal);
-        if self.session.editor.auto_key
-            && let Items::Objects(objects) = &modal.items
-        {
-            self.modal_auto_keys(modal.kind, objects);
+        let mut done = Ok(());
+        if let Items::Objects(objects) = &modal.items {
+            if self.session.editor.auto_key {
+                done = self.modal_auto_keys(modal.kind, objects);
+            } else if duplicated {
+                done = self.modal_move_copies(objects);
+            }
+        }
+        if let Err(error) = done {
+            self.restore(before);
+            self.touched();
+            return Err(error);
         }
         if let Err(error) = self.scene.validate() {
             self.restore(before);
@@ -1857,11 +1865,22 @@ impl SceneDocument {
         Ok(true)
     }
 
+    /// Without auto-keying, what Shift+D's copies were moved by goes into what animates them: their
+    /// keys, strips and drivers would otherwise put them back on the originals at the next frame.
+    fn modal_move_copies(&mut self, objects: &[ObjectStart]) -> Result<(), String> {
+        for start in objects {
+            let moved = self.scene.object(start.id).map_err(|error| error.to_string())?.location - start.location;
+            self.scene.move_location_animation(start.id, moved).map_err(|error| error.to_string())?;
+        }
+        let copies: BTreeSet<Id> = objects.iter().map(|start| start.id).collect();
+        self.scene.hold_driven_locations(&copies).map_err(|error| error.to_string())
+    }
+
     /// Auto-keying: the moved objects get keys at the current frame, in the transform's step, on
     /// what the transform is about (a move's location, a rotation's, a scale's) and on any other of
-    /// the three it changed (a rotation about the cursor moves the objects too). A property a
-    /// driver sets takes no key, and is passed over.
-    fn modal_auto_keys(&mut self, kind: Kind, objects: &[ObjectStart]) {
+    /// the three it changed (a rotation about the cursor moves the objects too). An axis a driver
+    /// sets takes no key, and is passed over.
+    fn modal_auto_keys(&mut self, kind: Kind, objects: &[ObjectStart]) -> Result<(), String> {
         let frame = self.scene.animation.timeline.frame as f32;
         let own = match kind {
             Kind::Rotate => Property::Rotation,
@@ -1882,9 +1901,10 @@ impl SceneDocument {
                 }
             }
             for property in wanted {
-                self.scene.insert_key(start.id, property, frame).ok();
+                self.scene.insert_undriven_key(start.id, property, "", frame).map_err(|error| error.to_string())?;
             }
         }
+        Ok(())
     }
 
     /// A loop cut's loop is chosen: it is cut in the middle, and the modal slides it.

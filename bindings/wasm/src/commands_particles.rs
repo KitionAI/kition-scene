@@ -457,6 +457,10 @@ fn object_of(doc: &SceneDocument, params: &Value) -> Result<Id, String> {
 fn system_of(doc: &SceneDocument, params: &Value) -> Result<(Id, usize), String> {
     let object = object_of(doc, params)?;
     let systems = &doc.scene.object(object).map_err(|error| error.to_string())?.particles;
+    Ok((object, system_index(systems, params)?))
+}
+
+pub(crate) fn system_index(systems: &[ParticleSystem], params: &Value) -> Result<usize, String> {
     let index = match params.get("system") {
         None | Some(Value::Null) => 0,
         Some(Value::Number(number)) => {
@@ -470,7 +474,7 @@ fn system_of(doc: &SceneDocument, params: &Value) -> Result<(Id, usize), String>
     if index >= systems.len() {
         return Err(format!("not-found: the object has no particle system {index}"));
     }
-    Ok((object, index))
+    Ok(index)
 }
 
 /// Puts the settings `params` gives on `system`; answers whether hair regrows (the groom goes).

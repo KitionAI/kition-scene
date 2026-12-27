@@ -1201,10 +1201,27 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         // emitter: its evaluated mesh, world, material, the system and groom; every other visible
         // object with collision or a force field acts on the particles.
         "particle.convert" => {
+            use kition_scene_model::particles::{Kind, RenderAs};
+
             let path = system_path(params);
             for id in subjects {
                 rests.world(*id);
                 rests.of(*id, &["hair", "hidden", "material", "mesh", "modifiers", "name", path.as_str()]);
+                // Object particles copy the source's evaluated geometry and material slot.
+                // A different system on the emitter can use an unrelated instance.
+                let Ok(emitter) = scene.object(*id) else { continue };
+                let Ok(index) = crate::commands_particles::system_index(&emitter.particles, params) else { continue };
+                let Some(system) = emitter.particles.get(index) else { continue };
+                if system.kind == Kind::Emitter
+                    && system.render_as == RenderAs::Object
+                    && let Some(source) = system.instance_object.and_then(|source| scene.object(source).ok())
+                {
+                    let geometry = if source.mesh().is_some() { "mesh" } else { "data" };
+                    rests.of(source.id, &[geometry, "material", "modifiers"]);
+                    for shape in source.shape_sources() {
+                        rests.placed(shape, &["data"]);
+                    }
+                }
             }
             for object in scene.objects.iter().filter(|object| !subjects.contains(&object.id)) {
                 rests.of(object.id, &["hidden", "physics"]);

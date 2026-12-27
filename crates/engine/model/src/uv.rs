@@ -359,7 +359,7 @@ fn fit(mesh: &Mesh, face: usize, points: &[Vec3]) -> f32 {
 
 /// The coordinate at `point` inside old face `face`: projected into its plane and found in the
 /// nearest of its triangles (clamped to it).
-fn interpolate(mesh: &Mesh, face: usize, point: Vec3) -> Vec2 {
+pub(crate) fn interpolate(mesh: &Mesh, face: usize, point: Vec3) -> Vec2 {
     let Some(corners) = mesh.faces.get(face) else { return Vec2::ZERO };
     let outline = mesh.face_positions(corners);
     let normal = newell_normal(&outline);

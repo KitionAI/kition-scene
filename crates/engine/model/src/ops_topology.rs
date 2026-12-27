@@ -62,7 +62,7 @@ pub fn extrude_loose(mesh: &mut Mesh, vertices: &BTreeSet<u32>, offset: Vec3) ->
     let edges = selected_edges(mesh, vertices);
     let mut copies: BTreeMap<u32, u32> = BTreeMap::new();
     for vertex in vertices {
-        copies.insert(*vertex, crate::vertex_data::extrude_vertex(mesh, *vertex, offset)?);
+        copies.insert(*vertex, crate::vertex_data::copy_vertex(mesh, *vertex, offset)?);
     }
     let copy = |vertex: u32| copies.get(&vertex).copied().unwrap_or(vertex);
     let mut on_edge = BTreeSet::new();
@@ -83,17 +83,14 @@ pub fn extrude_loose(mesh: &mut Mesh, vertices: &BTreeSet<u32>, offset: Vec3) ->
 
 /// Extrudes each face on its own along its normal. Returns the moved faces' vertices.
 pub fn extrude_individual(mesh: &mut Mesh, faces: &[u32], distance: f32) -> Result<BTreeSet<u32>> {
-    // Validate against the original faces, before appending any side walls.
-    if let Some(face) = faces.iter().find(|&&face| face as usize >= mesh.faces.len()) {
-        return Err(SceneError::not_found(format!("face {face}")));
-    }
-    let mut seen = BTreeSet::new();
+    // Validate the entire batch first, then preserve the caller's order and skip repeats.
+    let mut remaining = crate::ops::source_faces(mesh, faces)?;
     for face in faces {
-        if seen.insert(*face) {
+        if remaining.remove(face) {
             crate::ops::extrude_region(mesh, &[*face], distance, Vec3::ZERO)?;
         }
     }
-    Ok(seen.iter().filter_map(|face| mesh.faces.get(*face as usize)).flatten().copied().collect())
+    Ok(faces.iter().filter_map(|face| mesh.faces.get(*face as usize)).flatten().copied().collect())
 }
 
 /// A mesh's loose edges by vertex while vertices are dissolved, so a long chain needs one pass.

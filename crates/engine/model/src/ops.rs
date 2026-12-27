@@ -19,6 +19,15 @@ fn check_faces(mesh: &Mesh, faces: &[u32]) -> Result<BTreeSet<u32>> {
     Ok(set)
 }
 
+/// Check all source corners before an inset or extrusion can make a missing index valid.
+pub(crate) fn source_faces(mesh: &Mesh, faces: &[u32]) -> Result<BTreeSet<u32>> {
+    let selected = check_faces(mesh, faces)?;
+    if let Some(&last) = selected.iter().filter_map(|i| mesh.faces.get(*i as usize)).flatten().max() {
+        mesh.position(last)?;
+    }
+    Ok(selected)
+}
+
 fn check_vertices(mesh: &Mesh, vertices: &[u32]) -> Result<BTreeSet<u32>> {
     let set: BTreeSet<u32> = vertices.iter().copied().collect();
     if let Some(bad) = set.iter().find(|vertex| **vertex as usize >= mesh.positions.len()) {
@@ -76,7 +85,7 @@ pub fn scale(mesh: &mut Mesh, vertices: &[u32], pivot: Vec3, factor: Vec3) -> Re
 /// `distance` along its mean normal (plus `offset`). The region's faces keep their indices.
 /// Returns the new side faces.
 pub fn extrude_region(mesh: &mut Mesh, faces: &[u32], distance: f32, offset: Vec3) -> Result<Vec<u32>> {
-    let region = check_faces(mesh, faces)?;
+    let region = source_faces(mesh, faces)?;
     finite("distance", distance)?;
     if !offset.is_finite() {
         return Err(SceneError::params("the offset must be numbers"));
@@ -109,7 +118,7 @@ pub fn extrude_region(mesh: &mut Mesh, faces: &[u32], distance: f32, offset: Vec
     for (_, a, b) in &outline {
         for vertex in [*a, *b] {
             if let std::collections::hash_map::Entry::Vacant(e) = copies.entry(vertex) {
-                e.insert(crate::vertex_data::extrude_vertex(mesh, vertex, Vec3::ZERO)?);
+                e.insert(crate::vertex_data::copy_vertex(mesh, vertex, Vec3::ZERO)?);
             }
         }
     }
@@ -155,20 +164,21 @@ pub fn extrude_region(mesh: &mut Mesh, faces: &[u32], distance: f32, offset: Vec
 /// Insets each face on its own: the face shrinks by `thickness` inside its outline and a ring of
 /// quads fills the gap. The inset faces keep their indices; returns the ring faces.
 pub fn inset(mesh: &mut Mesh, faces: &[u32], thickness: f32) -> Result<Vec<u32>> {
-    crate::uv::with_uvs(mesh, |mesh| inset_inner(mesh, faces, thickness))
-}
-
-fn inset_inner(mesh: &mut Mesh, faces: &[u32], thickness: f32) -> Result<Vec<u32>> {
-    let selected = check_faces(mesh, faces)?;
+    let selected = source_faces(mesh, faces)?;
     finite("thickness", thickness)?;
+    drop_unaligned(mesh);
     let mut ring = Vec::new();
     for face_index in selected {
-        let Some(face) = mesh.faces.get(face_index as usize).cloned() else { continue };
+        let source = face_index as usize;
+        let Some(face) = mesh.faces.get(source).cloned() else { continue };
         let points = mesh.face_positions(&face);
         let normal = mesh.face_normal(&face);
         let count = points.len();
-        let mut inner = Vec::with_capacity(count);
-        for corner in 0..count {
+        // The old corners stay on the rim. Each new corner belongs to this face even
+        // where another panel shares its positions or is nearer to the inset.
+        let mut inner_face = Vec::with_capacity(count);
+        let mut inner_uvs = Vec::new();
+        for (corner, &vertex) in face.iter().enumerate() {
             let (Some(previous), Some(current), Some(next)) =
                 (points.get((corner + count - 1) % count), points.get(corner), points.get((corner + 1) % count))
             else {
@@ -178,11 +188,13 @@ fn inset_inner(mesh: &mut Mesh, faces: &[u32], thickness: f32) -> Result<Vec<u32
             let outgoing = normal.cross((*next - *current).normalize_or_zero());
             let bisector = (incoming + outgoing).normalize_or_zero();
             let cosine = bisector.dot(incoming).max(0.1);
-            inner.push(*current + bisector * (thickness / cosine));
+            let offset = bisector * (thickness / cosine);
+            inner_face.push(crate::vertex_data::copy_vertex(mesh, vertex, offset)?);
+            if mesh.has_uvs() {
+                let point = *current + offset;
+                inner_uvs.push(if point == *current { mesh.corner_uv(source, corner) } else { crate::uv::interpolate(mesh, source, point) });
+            }
         }
-        let first = mesh.vertex_count();
-        mesh.positions.extend(inner);
-        let inner_face: Vec<u32> = (0..count).map(|corner| first + u32::try_from(corner).unwrap_or(0)).collect();
         for corner in 0..count {
             let next = (corner + 1) % count;
             let (Some(&outer_a), Some(&outer_b), Some(&inner_a), Some(&inner_b)) =
@@ -192,8 +204,20 @@ fn inset_inner(mesh: &mut Mesh, faces: &[u32], thickness: f32) -> Result<Vec<u32
             };
             ring.push(u32::try_from(mesh.faces.len()).unwrap_or(u32::MAX));
             mesh.faces.push(vec![outer_a, outer_b, inner_b, inner_a]);
+            if let (Some(&a), Some(&b)) = (inner_uvs.get(corner), inner_uvs.get(next)) {
+                mesh.uvs.push(vec![mesh.corner_uv(source, corner), mesh.corner_uv(source, next), b, a]);
+            }
+            if let Some(&set) = mesh.face_sets.get(source) {
+                mesh.face_sets.push(set);
+            }
+            if let Some(&hidden) = mesh.hidden.get(source) {
+                mesh.hidden.push(hidden);
+            }
         }
-        if let Some(slot) = mesh.faces.get_mut(face_index as usize) {
+        if let Some(row) = mesh.uvs.get_mut(source) {
+            *row = inner_uvs;
+        }
+        if let Some(slot) = mesh.faces.get_mut(source) {
             *slot = inner_face;
         }
     }

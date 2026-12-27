@@ -4,7 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
-- Extruding overlapping panels keeps their UV islands, sculpt face sets, hidden faces, seams and pins separate.
+- Extruding and insetting overlapping panels keeps their UV islands, sculpt face sets, hidden faces, seams
+  and pins separate. A new inset keeps the weights, shape keys and mask of its own panel.
   A new wall takes its data from the edge that made it. Unwrapping an explicit selection of vertices that
   encloses no face now leaves the mesh alone instead of unwrapping every face.
 

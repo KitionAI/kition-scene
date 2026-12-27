@@ -1,6 +1,6 @@
 //! Data a mesh keeps per vertex beside its positions: vertex groups (named weights, which the
 //! Armature modifier deforms by) and shape keys (named offsets from the basis shape, mixed in by
-//! their values). Both stay parallel to the positions. Extrusion copies the source vertex's
+//! their values). Both stay parallel to the positions. Extrusion and inset copy the source vertex's
 //! data directly. Edits without an explicit mapping carry the data by position ([`carry`]).
 
 mod shape_edit;
@@ -95,9 +95,9 @@ pub fn group_mut<'a>(mesh: &'a mut Mesh, name: &str) -> Option<&'a mut VertexGro
     mesh.groups.iter_mut().find(|group| group.name == name)
 }
 
-/// Appends an extruded vertex. The destination can be closer to a different vertex, or
+/// Appends a copy of a vertex at an offset. The destination can be closer to a different vertex, or
 /// the original can share its position with a vertex with different weights.
-pub(crate) fn extrude_vertex(mesh: &mut Mesh, vertex: u32, offset: Vec3) -> Result<u32> {
+pub(crate) fn copy_vertex(mesh: &mut Mesh, vertex: u32, offset: Vec3) -> Result<u32> {
     let point = mesh.position(vertex)?;
     let copy = mesh.vertex_count();
     let source = vertex as usize;

@@ -1748,7 +1748,7 @@ fn build_schema(doc: &SceneDocument, kept: &Kept) -> Value {
         Names::Material => {
             out.insert("id".into(), id(Kind::Material, "The material"));
             if kept.id == "material.set" {
-                let mut count = s::integer("Read-only object count from scene_inspect, ignored on write");
+                let mut count = s::integer("How many use it, as scene_inspect reads it. Ignored on write");
                 put(&mut count, "minimum", json!(0));
                 out.insert("users".into(), count);
             }

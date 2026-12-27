@@ -41,10 +41,9 @@ fn refused(doc: &mut SceneDocument, command: &str, params: Value) -> String {
 
 #[test]
 fn an_origin_its_constraints_hold_stays() {
-    for (command, params) in [
-        ("object.originToGeometry", json!({ "objects": "Cube" })),
-        ("object.applyTransform", json!({ "objects": "Cube", "location": true })),
-    ] {
+    for (command, params) in
+        [("object.originToGeometry", json!({ "objects": "Cube" })), ("object.applyTransform", json!({ "objects": "Cube", "location": true }))]
+    {
         let mut doc = off_centre_cube();
         run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [1, 0, 0] }));
         run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "copyLocation", "target": "Goal" }));

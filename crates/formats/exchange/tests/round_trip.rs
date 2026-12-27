@@ -229,13 +229,12 @@ fn the_materials_an_obj_object_does_not_show_are_said() {
 #[test]
 fn an_obj_material_goes_on_to_the_next_object() {
     let points = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n";
-    let file = format!("{points}o Bare\nf 1 2 3\nusemtl Wood\no Chair\nf 1 2 3\nf 2 4 3\no Table\nf 1 2 3\no Lamp\nusemtl Steel\nf 1 2 3\no Shade\nf 2 4 3\n");
+    let file = format!(
+        "{points}o Bare\nf 1 2 3\nusemtl Wood\no Chair\nf 1 2 3\nf 2 4 3\no Table\nf 1 2 3\no Lamp\nusemtl Steel\nf 1 2 3\no Shade\nf 2 4 3\n"
+    );
     let imported = import(file.as_bytes(), Format::Obj).unwrap();
-    let materials: Vec<(&str, Option<&str>)> = imported
-        .objects
-        .iter()
-        .map(|object| (object.name.as_str(), object.material.map(|index| imported.materials[index].name.as_str())))
-        .collect();
+    let materials: Vec<(&str, Option<&str>)> =
+        imported.objects.iter().map(|object| (object.name.as_str(), object.material.map(|index| imported.materials[index].name.as_str()))).collect();
     assert_eq!(materials, [("Bare", None), ("Chair", Some("Wood")), ("Table", Some("Wood")), ("Lamp", Some("Steel")), ("Shade", Some("Steel"))]);
     assert_eq!(imported.materials.len(), 2);
     assert_eq!(imported.left_out.said(), None);

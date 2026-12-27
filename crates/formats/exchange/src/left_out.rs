@@ -174,8 +174,7 @@ impl LeftOut {
             said.push(format!("Pictures left out, so what they cover shows its plain colour: {named}."));
         }
         if !self.maps.is_empty() {
-            let named =
-                self.maps.iter().map(|(map, materials)| format!("{} of {}", map.word(), few(materials.iter().map(|name| short(name)), ", ")));
+            let named = self.maps.iter().map(|(map, materials)| format!("{} of {}", map.word(), few(materials.iter().map(|name| short(name)), ", ")));
             said.push(format!("Textures left out, since a material here has none for them: {}.", named.collect::<Vec<_>>().join("; ")));
         }
         if !self.materials.is_empty() {

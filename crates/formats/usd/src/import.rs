@@ -231,8 +231,16 @@ pub fn import<'a>(layer: &'a Layer, assets: &'a [(String, &'a [u8])]) -> Result<
     if up_y {
         to_scene *= DMat4::from_rotation_x(std::f64::consts::FRAC_PI_2);
     }
-    let mut stage =
-        Stage { prims, to_scene, time_codes_per_second: rate, materials: HashMap::new(), skeletons: HashMap::new(), bindings: Vec::new(), assets, pictures: left_out::Pictures::default() };
+    let mut stage = Stage {
+        prims,
+        to_scene,
+        time_codes_per_second: rate,
+        materials: HashMap::new(),
+        skeletons: HashMap::new(),
+        bindings: Vec::new(),
+        assets,
+        pictures: left_out::Pictures::default(),
+    };
     let mut imported = Imported::default();
     let default_prim = layer.meta("defaultPrim").and_then(Value::as_str).map(str::to_string);
     for prim in &layer.prims {

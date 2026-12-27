@@ -195,3 +195,66 @@ fn to_rgba(data: &[u8], channels: usize, pixels: usize) -> Option<Vec<u8>> {
     }
     Some(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn image(format: ImageFormat, bytes: Vec<u8>) -> Image {
+        Image { hash: String::new(), name: String::new(), format, bytes: std::sync::Arc::new(bytes) }
+    }
+
+    fn png(width: u32, height: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        let encoder = png::Encoder::new(&mut out, width, height);
+        let pixels = vec![120; (width * height) as usize];
+        assert!(encoder.write_header().and_then(|mut writer| writer.write_image_data(&pixels)).is_ok());
+        out
+    }
+
+    /// The head of a JPEG up to its start of frame.
+    fn jpeg(coding: u8, bits: u8, width: u16, height: u16, colours: u8) -> Vec<u8> {
+        let mut out = vec![0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, coding, 0, 8 + 3 * colours, bits];
+        out.extend(height.to_be_bytes());
+        out.extend(width.to_be_bytes());
+        out.push(colours);
+        out.extend(vec![0; usize::from(colours) * 3]);
+        out.extend([0xff, 0xd9]);
+        out
+    }
+
+    #[test]
+    fn a_picture_that_ends_too_early_is_damaged() {
+        let whole = png(64, 64);
+        assert_eq!(unreadable(&image(ImageFormat::Png, whole.clone()), &mut { MAX_PIXELS }), None);
+        let cut = whole[..whole.len() - 20].to_vec();
+        // Told by its parts, with no room to read its pixels.
+        assert_eq!(unreadable(&image(ImageFormat::Png, cut), &mut 0), Some(Unreadable::Damaged));
+        assert_eq!(unreadable(&image(ImageFormat::Png, b"no picture".to_vec()), &mut 0), Some(Unreadable::Damaged));
+        assert_eq!(unreadable(&image(ImageFormat::Jpeg, vec![0xff, 0xd8, 0xff, 0xd9]), &mut 0), Some(Unreadable::Damaged));
+        // A good head with nothing behind it: only the pixels tell.
+        assert_eq!(unreadable(&image(ImageFormat::Jpeg, jpeg(0xc0, 8, 16, 16, 3)), &mut 256), Some(Unreadable::Damaged));
+    }
+
+    #[test]
+    fn only_as_many_pixels_as_there_is_room_for_are_read() {
+        let mut room = 5000;
+        assert_eq!(unreadable(&image(ImageFormat::Png, png(64, 64)), &mut room), None);
+        assert_eq!(room, 5000 - 64 * 64);
+        // No room for these: its head alone is looked at.
+        assert_eq!(unreadable(&image(ImageFormat::Jpeg, jpeg(0xc0, 8, 64, 64, 3)), &mut room), None);
+        assert_eq!(room, 5000 - 64 * 64);
+    }
+
+    #[test]
+    fn a_jpeg_of_another_kind_or_size_is_told_by_its_head() {
+        let of = |bytes: Vec<u8>| unreadable(&image(ImageFormat::Jpeg, bytes), &mut 0);
+        assert_eq!(of(jpeg(0xc3, 8, 16, 16, 3)), Some(Unreadable::OtherJpeg), "lossless");
+        assert_eq!(of(jpeg(0xc9, 8, 16, 16, 3)), Some(Unreadable::OtherJpeg), "arithmetic coded");
+        assert_eq!(of(jpeg(0xc1, 12, 16, 16, 3)), Some(Unreadable::OtherJpeg), "12 bits");
+        assert_eq!(of(jpeg(0xc0, 8, 16, 16, 2)), Some(Unreadable::OtherJpeg), "two colours");
+        assert_eq!(of(jpeg(0xc0, 8, 20_000, 16, 3)), Some(Unreadable::TooManyPixels));
+        assert_eq!(of(jpeg(0xc2, 8, 9000, 9000, 3)), Some(Unreadable::TooManyPixels));
+        assert_eq!(of(jpeg(0xc2, 8, 9000, 100, 1)), None);
+    }
+}

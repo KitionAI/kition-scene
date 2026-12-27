@@ -842,6 +842,17 @@ fn placed_copies(rests: &mut Rests, subjects: &[Id]) {
     }
 }
 
+/// Deleting `id` leaves its children where they are: both worlds are read.
+fn orphans(rests: &mut Rests, id: Id) {
+    let children: Vec<Id> = rests.scene.objects.iter().filter(|object| object.parent == Some(id)).map(|object| object.id).collect();
+    if !children.is_empty() {
+        rests.world(id);
+    }
+    for child in children {
+        rests.world(child);
+    }
+}
+
 /// What the parameters of `command` add to its rule, per family.
 fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
     let scene = rests.scene;
@@ -988,6 +999,10 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             for id in rests.editor.selected.iter().copied().chain(rests.editor.active) {
                 rests.world(id);
                 rests.of(id, &["mesh"]);
+                // The joined meshes go; what they were the parents of stays in place.
+                if rests.editor.active != Some(id) {
+                    orphans(rests, id);
+                }
             }
         }
         // duplicate: in edit mode the selected elements of the edited mesh (their indexes, as the
@@ -1016,7 +1031,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         // delete in a curve's or a text's edit session: its selected points or the letter after
         // the caret (a lattice session deletes nothing); in an armature session its selected
         // bones, and their channels pruned.
-        "edit.delete" if rests.editor.shape.is_some() || (rests.editor.rig.is_some() && rests.editor.edited.is_none()) => {
+        "edit.delete" if !rests.has("objects") && (rests.editor.shape.is_some() || (rests.editor.rig.is_some() && rests.editor.edited.is_none())) => {
             match (rests.editor.shape, rests.editor.rig) {
                 (Some(shape), _) => {
                     if !scene.object(shape).is_ok_and(|object| matches!(object.data, ObjectData::Lattice(_))) {
@@ -1034,17 +1049,12 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         }
         // delete: each object only has to exist; a deleted parent's children keep their world
         // place (both worlds read); a deleted scene camera is replaced by the first camera left.
-        // (In edit mode, or given `elements`, it deletes the edited mesh's elements: [`elements`].)
-        "edit.delete" if !rests.has("elements") && rests.editor.edited.is_none() => {
+        // (In edit mode, or given `elements`, it deletes the edited mesh's elements: [`elements`];
+        // naming `objects`, it deletes those in every mode.)
+        "edit.delete" if rests.has("objects") || (!rests.has("elements") && rests.editor.edited.is_none()) => {
             for id in subjects {
                 rests.of(*id, &[]);
-                let children: Vec<Id> = scene.objects.iter().filter(|object| object.parent == Some(*id)).map(|object| object.id).collect();
-                if !children.is_empty() {
-                    rests.world(*id);
-                }
-                for child in children {
-                    rests.world(child);
-                }
+                orphans(rests, *id);
                 if scene.camera == Some(*id) {
                     rests.scene(&["camera", "objects"]);
                 }
@@ -1507,7 +1517,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
 /// indexes stay valid while the mesh's topology does. The knife projects through the object's world
 /// place; separate copies its place, material and modifiers (and its name when no name is given).
 fn elements(rests: &mut Rests, command: &str) {
-    if !ELEMENT_ONLY.contains(&command) && command != "edit.delete" {
+    if !ELEMENT_ONLY.contains(&command) && (command != "edit.delete" || rests.has("objects")) {
         return;
     }
     let id = match rests.params.get("elements").filter(|value| !value.is_null()) {

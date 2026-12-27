@@ -1559,6 +1559,29 @@ impl Scene {
         Ok(())
     }
 
+    /// Puts `child`, whose fields were in `frame`, under `parent` (none: the world) after its old
+    /// parent went, in the same place. Under a parent the frame goes into the parent inverse: the
+    /// fields, and the keys that write them, mean what they did, and a frame that shears stays
+    /// whole. Without one the fields take the place in.
+    fn hand_over(&mut self, child: Id, parent: Option<Id>, frame: Mat4) -> Result<()> {
+        let inverse = match parent {
+            Some(parent) => {
+                let mut inverse = self.world_matrix(parent)?.inverse() * frame;
+                (inverse.x_axis.w, inverse.y_axis.w, inverse.z_axis.w, inverse.w_axis.w) = (0.0, 0.0, 0.0, 1.0);
+                inverse
+            }
+            None => Mat4::IDENTITY,
+        };
+        let object = self.object_mut(child)?;
+        object.parent = parent;
+        object.parent_inverse = inverse;
+        if parent.is_none() && frame != Mat4::IDENTITY {
+            let placed = frame * object.local_matrix();
+            object.set_local_matrix(placed);
+        }
+        Ok(())
+    }
+
     /// Removes objects, keeping their children in place under the nearest surviving ancestor.
     pub fn remove_objects(&mut self, ids: &[Id]) -> Result<()> {
         // Until tweak exit the only copy of the edited keys lives on this object.
@@ -1581,10 +1604,8 @@ impl Scene {
             let Some(&parent) = object.parent.and_then(|id| removed.get(&id)) else { continue };
             let next = |id: &Id| removed.get(id).copied().flatten();
             let ancestor = std::iter::successors(parent, next).take(removed.len()).find(|id| !removed.contains_key(id));
-            children.push((object.id, ancestor));
-        }
-        for (child, ancestor) in children {
-            self.set_parent(child, ancestor)?;
+            // The place to keep, taken while every parent and constraint target is still there.
+            children.push((object.id, ancestor, self.parent_frame(object.id)?));
         }
         self.objects.retain(|object| !removed.contains_key(&object.id));
         for object in &mut self.objects {
@@ -1626,6 +1647,10 @@ impl Scene {
         }
         let objects: Vec<Id> = self.objects.iter().map(|object| object.id).collect();
         self.sequence.forget(&|id| objects.contains(&id), &|_| true);
+        // Last: an ancestor that was held to a removed object stands elsewhere without it.
+        for (child, ancestor, frame) in children {
+            self.hand_over(child, ancestor, frame)?;
+        }
         Ok(())
     }
 

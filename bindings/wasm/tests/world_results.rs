@@ -711,3 +711,107 @@ fn shake_strip_replaces_intermediate_keys_in_reverse() {
     assert!((hit - end).length() > 1e-3);
     near(camera_pose_at(&doc, 121.5).0, ((hit + end) * 0.5).to_array(), "old key interrupted the reversed shake");
 }
+// --- issue-delete-hands-children-over -----------------------------------------------------
+
+#[test]
+fn deleting_a_parent_with_what_holds_its_own_parent_keeps_the_child_in_place() {
+    // Root stands where Pin does, P is under Root, the cube under P: Root falls back to its own
+    // place in the delete that takes P.
+    for removed in [["P", "Pin"], ["Pin", "P"]] {
+        let mut doc = new_doc();
+        run(&mut doc, "object.addEmpty", json!({ "name": "Pin", "location": [7, 0, 0] }));
+        run(&mut doc, "object.addEmpty", json!({ "name": "Root" }));
+        run(&mut doc, "object.addEmpty", json!({ "name": "P" }));
+        run(&mut doc, "constraint.add", json!({ "object": "Root", "kind": "copyLocation", "target": "Pin" }));
+        run(&mut doc, "object.parent", json!({ "objects": ["P"], "parent": "Root" }));
+        run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [1, 2, 0] }));
+        run(&mut doc, "object.parent", json!({ "objects": ["Cube"], "parent": "P" }));
+        run(&mut doc, "object.translate", json!({ "objects": "P", "offset": [0, 3, 0] }));
+        near(world_at(&doc, "Cube"), [1.0, 5.0, 0.0], "before");
+        run(&mut doc, "edit.delete", json!({ "objects": removed }));
+        near(world_at(&doc, "Root"), [0.0, 0.0, 0.0], "let go of the pin");
+        assert_eq!(doc.scene().object_named("Cube").unwrap().parent, Some(id_of(&doc, "Root")));
+        let mut doc = doc.reopen("Handed.kscene").unwrap();
+        near(world_at(&doc, "Cube"), [1.0, 5.0, 0.0], "the child went with the pin");
+        run(&mut doc, "object.translate", json!({ "objects": "Root", "offset": [0, 0, 4] }));
+        near(world_at(&doc, "Cube"), [1.0, 5.0, 4.0], "still follows Root");
+    }
+}
+
+#[test]
+fn deleting_a_parent_keeps_a_keyed_or_sheared_child_in_place() {
+    let mut doc = new_doc();
+    for (name, parent) in [("Root", None), ("P", Some("Root")), ("Cube", Some("P"))] {
+        if name != "Cube" {
+            run(&mut doc, "object.addEmpty", json!({ "name": name }));
+        }
+        if let Some(parent) = parent {
+            run(&mut doc, "object.parent", json!({ "objects": [name], "parent": parent }));
+        }
+    }
+    // Turned under an uneven scale: the cube stands sheared, which its own fields cannot hold.
+    run(&mut doc, "object.transform", json!({ "objects": "P", "location": [5, 0, 0], "scale": [3, 1, 1] }));
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "rotation": [0, 0, 45] }));
+    for (frame, x) in [(1, 0), (11, 2)] {
+        run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [x, 1, 0] }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": frame }));
+    }
+    let seen = |doc: &SceneDocument| [1.0, 6.0, 11.0].map(|frame| doc.scene().at_frame(frame).world_matrix(id_of(doc, "Cube")).unwrap());
+    let before = seen(&doc);
+    run(&mut doc, "edit.delete", json!({ "objects": "P" }));
+    let doc = doc.reopen("Keyed.kscene").unwrap();
+    assert_eq!(doc.scene().object_named("Cube").unwrap().parent, Some(id_of(&doc, "Root")));
+    for (after, before) in seen(&doc).iter().zip(&before) {
+        assert!(after.abs_diff_eq(*before, 1e-4), "{after} is not {before}");
+    }
+}
+
+// --- what these commands rest on ----------------------------------------------------------
+
+/// The fields and positions of `name` that `command` holds (`None`: it holds nothing of it).
+fn holds(doc: &SceneDocument, command: &str, params: &Value, name: &str) -> Option<Vec<String>> {
+    let under = doc.under(command, params).unwrap().unwrap();
+    let id = if name == "scene" { json!("scene") } else { json!(format!("object:{}", id_of(doc, name))) };
+    let held = under.premises.into_iter().find(|premise| premise.id == id)?;
+    Some(held.fields.unwrap_or_default().into_iter().chain(held.positions.unwrap_or_default()).collect())
+}
+
+#[track_caller]
+fn assert_holds(doc: &SceneDocument, command: &str, params: &Value, name: &str, fields: &[&str]) {
+    let held = holds(doc, command, params, name).unwrap_or_else(|| panic!("{command} does not hold {name}"));
+    for field in fields {
+        assert!(held.iter().any(|held| held == field), "{command} does not hold {field} of {name}: {held:?}");
+    }
+}
+
+#[test]
+fn deleting_named_objects_rests_on_the_children_in_every_mode() {
+    let mut doc = under_a_moved_parent();
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    let delete = json!({ "objects": ["P1"] });
+    for mode in ["object", "armature", "edit"] {
+        match mode {
+            "armature" => run(&mut doc, "mode.armature", json!({ "object": "Rig" })),
+            "edit" => {
+                run(&mut doc, "mode.armature", json!({}));
+                run(&mut doc, "mode.set", json!({ "mode": "edit", "object": "Cube" }))
+            }
+            _ => Value::Null,
+        };
+        assert_holds(&doc, "edit.delete", &delete, "Cube", &["location", "rotation", "scale"]);
+        assert_holds(&doc, "edit.delete", &delete, "P1", &["location", "rotation", "scale"]);
+        assert!(holds(&doc, "edit.delete", &delete, "Rig").is_none(), "{mode}: the rig is not deleted");
+    }
+}
+
+#[test]
+fn joining_meshes_rests_on_the_children_they_leave() {
+    let mut doc = new_doc();
+    run(&mut doc, "object.addUvSphere", json!({ "name": "Ball", "location": [4, 0, 0] }));
+    run(&mut doc, "object.addEmpty", json!({ "name": "Child", "location": [4, 0, 2] }));
+    run(&mut doc, "object.parent", json!({ "objects": ["Child"], "parent": "Ball" }));
+    run(&mut doc, "select.objects", json!({ "objects": ["Ball", "Cube"] }));
+    assert_holds(&doc, "object.join", &json!({}), "Child", &["location", "rotation", "scale"]);
+    run(&mut doc, "object.join", json!({}));
+    near(world_at(&doc, "Child"), [4.0, 0.0, 2.0], "left in place");
+}

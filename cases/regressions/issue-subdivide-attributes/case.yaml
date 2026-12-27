@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-subdivide-attributes
+feature: scene.mesh.edit
+intent: >-
+  Subdivide preserves coincident faces independently, splits only the selected
+  seams, and interpolates the new vertices' weights, offsets and mask from
+  their own edges and faces. A shared midpoint has separate UVs across a seam.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/subdivide_attributes.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: subdivide_attributes }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

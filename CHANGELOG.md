@@ -143,6 +143,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   on its own surface, even where another surface occupies the same space.
 - Extruding a vertex, edge or face copies its vertex weights, shape key offsets and sculpt mask even when it moves closer to another vertex.
 - Deleting an overlapping face or vertex keeps the surviving surface's own UVs, seams, pins, weights, shape keys, sculpt mask and face sets.
+- Subdivide keeps overlapping faces' texture coordinates, seams, pins and sculpt face sets separate.
+  New vertices blend the weights, shape key offsets and sculpt masks of their own edge or face.
 
 ## 0.2.2026122601
 

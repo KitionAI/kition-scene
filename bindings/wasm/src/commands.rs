@@ -3663,8 +3663,10 @@ fn plays_over(
         let (old, new) = (axes(before), axes(after));
         let size = longest(&old);
         let (from, to) = (before.w_axis.truncate(), after.w_axis.truncate());
-        let reach = DVec3::splat(size.max(longest(&[from]))).max(moved.as_dvec3());
-        old.iter().zip(new).all(|(old, new)| old.abs_diff_eq(new, 1e-6 * size)) && (from - to).abs().cmple(1e-6 * reach).all()
+        // Each axis has its own rounding: an object far up is no less exact sideways.
+        let reach = from.abs().max(DVec3::splat(size)).max(moved.as_dvec3());
+        let rounding = 1e-6 * reach + DVec3::splat(1e-12 * longest(&[from]));
+        old.iter().zip(new).all(|(old, new)| old.abs_diff_eq(new, 1e-6 * size)) && (from - to).abs().cmple(rounding).all()
     };
     let stands = |playing: [bool; 3]| PLAYS.into_iter().all(|plays| stands_at(plays, playing));
     // The part that does not stand its own animation, else (they only meet together) the first

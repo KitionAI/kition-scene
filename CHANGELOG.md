@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Origin to Geometry and Apply Transform refuse a small sideways shift of an animated object that stands far away in
+  another direction, where it moved at other frames.
 - The note that an object is outside the picture no longer offers to turn the camera when a node group, a simulation
   or flying particles bring motion without keys.
 - `scene_inspect` leaves out a material color's alpha only when it is stored as exactly 1, and `material.set` takes

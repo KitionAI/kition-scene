@@ -944,12 +944,16 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                 rests.of(edited, &["mesh"]);
             }
         }
-        // applyTransform and originToGeometry rewrite a mesh and its place from both; any other
-        // kind is skipped (it only has to exist).
+        // applyTransform and originToGeometry rewrite a mesh and its place from both, and the
+        // parent inverses of its children, which stay where they are; any other kind is skipped
+        // (it only has to exist).
         "object.applyTransform" | "object.originToGeometry" => {
             for id in subjects {
                 if scene.object(*id).is_ok_and(|object| object.mesh().is_some()) {
                     rests.placed(*id, &["mesh"]);
+                    for child in scene.objects.iter().filter(|object| object.parent == Some(*id)) {
+                        rests.placed(child.id, &[]);
+                    }
                 } else {
                     rests.of(*id, &[]);
                 }

@@ -4,6 +4,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- An FBX file reads alike every time. Its materials and shape key curves came in in another order each time.
 - In an OBJ file a material goes on to the objects after it that name none, as the format says. They came in without one.
 - An import names more of what it leaves out: a picture that cannot be drawn, for its damaged pixels, its size or its kind of JPEG, the occlusion and transmission textures of a glTF material, and the extensions a glTF file uses. The Chinese editor says all of it in Chinese.
 - An agent gets the file of a large movie. An export over 48 MB never ended.

@@ -37,12 +37,13 @@ struct Link {
 pub(crate) struct Document<'a> {
     /// Seconds added to every key: the file's time 0 is frame 1.
     pub(crate) offset: f64,
-    objects: HashMap<i64, &'a Node>,
+    /// In the order of their ids, so a file reads alike every time.
+    objects: BTreeMap<i64, &'a Node>,
     links: Vec<Link>,
     /// Scene metres per file unit, and file axes to scene axes.
     pub(crate) to_scene: DMat4,
-}
     pictures: Pictures,
+}
 
 /// The part of an object's name before FBX's `\0\x01Class` suffix (or `Class::Name` in ASCII).
 pub(crate) fn object_name(node: &Node) -> String {
@@ -184,7 +185,7 @@ fn axis_conversion(settings: Option<&Node>) -> DMat4 {
 
 impl<'a> Document<'a> {
     pub(crate) fn new(nodes: &'a [Node]) -> Result<Self, SceneError> {
-        let mut objects = HashMap::new();
+        let mut objects = BTreeMap::new();
         if let Some(block) = nodes.iter().find(|node| node.name == "Objects") {
             for object in &block.children {
                 if let Some(id) = object.prop(0).and_then(Prop::as_i64) {
@@ -429,7 +430,7 @@ pub fn import(nodes: &[Node]) -> Result<Imported, SceneError> {
     let bones: BTreeSet<i64> =
         models.iter().copied().filter(|id| document.object(*id).is_some_and(|node| object_class(node) == "LimbNode")).collect();
     let mut file_world: HashMap<i64, DMat4> = HashMap::new();
-    let mut made: HashMap<i64, Made> = HashMap::new();
+    let mut made: BTreeMap<i64, Made> = BTreeMap::new();
     for id in &models {
         let Some(node) = document.object(*id) else { continue };
         let props = properties(node);
@@ -821,7 +822,7 @@ fn build_armatures(
     document: &Document<'_>,
     bones: &BTreeSet<i64>,
     file_world: &HashMap<i64, DMat4>,
-    made: &HashMap<i64, Made>,
+    made: &BTreeMap<i64, Made>,
     imported: &mut Imported,
 ) -> Result<HashMap<i64, (usize, String)>, SceneError> {
     if bones.is_empty() {
@@ -998,7 +999,7 @@ fn dmat4(values: &[f64]) -> Option<DMat4> {
 fn read_animation(
     document: &Document<'_>,
     bones: &BTreeSet<i64>,
-    made: &HashMap<i64, Made>,
+    made: &BTreeMap<i64, Made>,
     armature_of_bone: &HashMap<i64, (usize, String)>,
     file_world: &HashMap<i64, DMat4>,
     imported: &mut Imported,

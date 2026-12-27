@@ -271,3 +271,54 @@ fn modifiers_reshape_a_channel_and_survive_saving() {
     run(&mut doc, "edit.undo", json!({}));
     assert!((at(&mut doc, 16.0)[0] - 3.0).abs() < 1e-4);
 }
+
+fn modified_motion() -> SceneDocument {
+    let mut doc = SceneDocument::create("A.kscene", 1280, 720).unwrap();
+    run(&mut doc, "object.addEmpty", json!({ "name": "Twin" }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": 1 }));
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [2, 0, 0] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": 11 }));
+    run(&mut doc, "animation.setInterpolation", json!({ "objects": "Cube", "interpolation": "linear" }));
+    let id = object(&doc.inspect().unwrap(), "Cube")["id"].as_u64().unwrap();
+    run(&mut doc, "graph.addModifier", json!({ "id": id, "property": "location", "index": 0, "kind": "cycles", "after": "repeatOffset" }));
+    run(
+        &mut doc,
+        "graph.addModifier",
+        json!({
+            "id": id, "property": "location", "index": 0, "kind": "generator",
+            "coefficients": [1.0], "additive": true, "range": { "start": 0, "end": 5 }
+        }),
+    );
+    assert!((at(&mut doc, 3.0)[0] - 1.4).abs() < 1e-4);
+    assert!((at(&mut doc, 16.0)[0] - 3.0).abs() < 1e-4);
+    doc
+}
+
+fn twin_x(doc: &mut SceneDocument, frame: i32) -> f64 {
+    run(doc, "frame.set", json!({ "frame": frame }));
+    number(&object(&doc.inspect().unwrap(), "Twin")["location"][0])
+}
+
+#[test]
+fn action_modifiers_play_in_a_strip_after_new_action() {
+    let mut doc = modified_motion();
+    run(&mut doc, "action.new", json!({ "name": "Move", "object": "Cube" }));
+    let mut back = reopen(&mut doc);
+    run(&mut back, "nla.addStrip", json!({ "object": "Twin", "action": "Move", "start": 21 }));
+    assert!((twin_x(&mut back, 23) - 1.4).abs() < 1e-4, "New Action dropped the generator");
+    assert!((twin_x(&mut back, 26) - 1.0).abs() < 1e-4, "past the generator range");
+}
+
+#[test]
+fn action_modifiers_play_after_assigning_a_pushed_down_action() {
+    let mut doc = modified_motion();
+    run(&mut doc, "nla.pushDown", json!({ "object": "Cube", "name": "Move" }));
+    run(&mut doc, "action.assign", json!({ "objects": "Twin", "action": "Move" }));
+    assert!((twin_x(&mut doc, 16) - 3.0).abs() < 1e-4, "Assign Action dropped the cycle offset");
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(twin_x(&mut doc, 16), 0.0);
+    run(&mut doc, "edit.redo", json!({}));
+    let mut back = reopen(&mut doc);
+    assert!((twin_x(&mut back, 3) - 1.4).abs() < 1e-4);
+    assert!((twin_x(&mut back, 16) - 3.0).abs() < 1e-4);
+}

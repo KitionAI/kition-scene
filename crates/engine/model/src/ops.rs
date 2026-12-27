@@ -259,16 +259,21 @@ fn merge_at_center_inner(mesh: &mut Mesh, vertices: &[u32]) -> Result<u32> {
     Ok(target)
 }
 
-/// Reverses the faces' winding.
-pub fn flip(mesh: &mut Mesh, faces: &[u32]) -> Result<()> {
-    crate::uv::with_uvs(mesh, |mesh| flip_inner(mesh, faces))
+// Winding changes only the order of the corners. Keep each UV with its corner
+// directly, even when another face has the same positions.
+fn reverse_face(mesh: &mut Mesh, index: usize) {
+    if let Some(corners) = mesh.faces.get_mut(index) {
+        corners.reverse();
+        if let Some(uvs) = mesh.uvs.get_mut(index) {
+            uvs.reverse();
+        }
+    }
 }
 
-fn flip_inner(mesh: &mut Mesh, faces: &[u32]) -> Result<()> {
+/// Reverses the faces' winding.
+pub fn flip(mesh: &mut Mesh, faces: &[u32]) -> Result<()> {
     for face in check_faces(mesh, faces)? {
-        if let Some(corners) = mesh.faces.get_mut(face as usize) {
-            corners.reverse();
-        }
+        reverse_face(mesh, face as usize);
     }
     Ok(())
 }
@@ -276,10 +281,6 @@ fn flip_inner(mesh: &mut Mesh, faces: &[u32]) -> Result<()> {
 /// Makes the faces' windings agree across shared edges, then turns each closed piece so its
 /// normals point outwards (positive volume).
 pub fn recalculate_outside(mesh: &mut Mesh) {
-    crate::uv::with_uvs(mesh, recalculate_outside_inner)
-}
-
-fn recalculate_outside_inner(mesh: &mut Mesh) {
     let mut by_edge: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
     for (index, face) in mesh.faces.iter().enumerate() {
         for (a, b) in face_edges(face) {
@@ -310,8 +311,8 @@ fn recalculate_outside_inner(mesh: &mut Mesh) {
                     }
                     // A neighbour that runs the shared edge the same way is flipped.
                     let same = mesh.faces.get(other).is_some_and(|corners| face_edges(corners).any(|(c, d)| c == a && d == b));
-                    if same && let Some(corners) = mesh.faces.get_mut(other) {
-                        corners.reverse();
+                    if same {
+                        reverse_face(mesh, other);
                     }
                     queue.push_back(other);
                 }
@@ -335,9 +336,7 @@ fn recalculate_outside_inner(mesh: &mut Mesh) {
             .sum();
         if volume < 0.0 {
             for face in piece {
-                if let Some(corners) = mesh.faces.get_mut(face) {
-                    corners.reverse();
-                }
+                reverse_face(mesh, face);
             }
         }
     }

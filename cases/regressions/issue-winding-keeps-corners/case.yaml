@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-winding-keeps-corners
+feature: scene.mesh.edit
+intent: >-
+  Flip and Recalculate Outside keep each face's texture coordinates on the
+  same vertices and leave seams, pins, face sets and visibility alone, even
+  where two disconnected shells occupy the same space.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/winding.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: winding }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

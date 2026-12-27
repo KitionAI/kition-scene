@@ -139,6 +139,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   both edges at the bend, leaving a gap or removing the whole wire.
 - Merge at Center leaves the merged vertex selected even when the last face or edge disappears.
   Loose points outside the selection stay in place. Losing them could make the next move shift a different corner.
+- Flipping or recalculating normals keeps each face's texture coordinates, seams, pins and sculpt data
+  on its own surface, even where another surface occupies the same space.
 
 ## 0.2.2026122601
 

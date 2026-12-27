@@ -122,6 +122,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Converting hair to a mesh uses the selected system's bake. A second system could lose its pose
   or take the first system's pose instead.
 - Changing only a camera's clipping start now checks its existing end distance. The camera could accept a start beyond the end and draw farther than its settings showed.
+- Origin to Geometry and Apply Transform also check transform keys put aside while tweaking an NLA strip. A mesh could jump when leaving tweak mode brought its keys back.
 
 ## 0.2.2026122601
 

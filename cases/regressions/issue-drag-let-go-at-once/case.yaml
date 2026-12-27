@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-drag-let-go-at-once
+feature: scene.animation.timeline
+intent: >-
+  A key of the graph editor, an NLA strip, a node and a point of RGB Curves land where the pointer
+  lets them go, also when it does so in the same moment as its last move.
+layer: gate
+source: { kind: synthetic, from: web/tests/flow.mjs, license: Apache-2.0 }
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/flow.mjs, chromium] }
+  - exec: { cmd: [node, web/tests/flow.mjs, webkit] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+tags: [browser]
+requires: [chromium, webkit]
+since: "2026-12-27"
+timeout_s: 600

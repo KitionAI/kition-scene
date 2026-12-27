@@ -545,13 +545,15 @@ export function NodeEditor({ info }: { info: SceneInfo }) {
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     const current = drag
+    // Where it is let go: the last move may not be drawn yet.
+    const at = local(event)
     lease.end()
     setDrag(null)
     if (!current || !group) return
     if (current.kind === 'pan') {
-      if (!current.moved) setSelected([])
+      if (!current.moved && Math.hypot(at.x - current.start.x, at.y - current.start.y) <= 3) setSelected([])
     } else if (current.kind === 'nodes') {
-      const { x, y } = current.offset
+      const { x, y } = { x: (at.x - current.start.x) / view.zoom, y: (at.y - current.start.y) / view.zoom }
       if (Math.hypot(x, y) > 0.5) void run('node.moveNodes', { group: group.id, nodes: current.ids, offset: [Math.round(x), Math.round(y)] })
     } else {
       const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.scene-node-socket[data-side="input"]')

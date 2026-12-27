@@ -147,6 +147,24 @@ const centre = async (recordId) => {
   return b && { x: b.x + b.width / 2, y: b.y + b.height / 2 }
 }
 const near = (a, b, by = 3) => Math.abs(a - b) <= by
+/**
+ * The object's centre once the view stands still: New Comment opens the panel, which narrows the
+ * view, and the engine draws the picture in the new size a moment later.
+ */
+const settledCentre = async (recordId) => {
+  let last = null
+  await until(async () => {
+    const at = await centre(recordId)
+    const still = Boolean(at && last) && near(at.x, last.x, 1) && near(at.y, last.y, 1)
+    last = at
+    return still && (await scene(() => {
+      const canvas = document.querySelector('[data-testid="scene-viewport"] canvas').getBoundingClientRect()
+      const { width, height } = window.kitScene.engine().info
+      return Math.abs(width / height - canvas.width / canvas.height) < 0.02
+    }))
+  }, 50)
+  return last
+}
 const overlaps = (a, b) => a && b && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 const viewport = kit.getByTestId('scene-viewport')
 const panel = kit.getByTestId('scene-comments-panel')
@@ -567,6 +585,72 @@ try {
     check(!failed.length, failed.map(([, why]) => why).join('; '))
   })
 
+  await step('10-at-once', ['H5'], 'With nothing selected, New Comment and a press on the cube while the engine still has the size the view had before the panel opened', async () => {
+    const ask = async () => {
+      await showPanel(false)
+      await pressEmpty()
+      await settledCentre(cube)
+      await focusEditor()
+      await page.keyboard.press(NEW_COMMENT_KEY)
+      check(await until(async () => visible(placeMode), 20), 'New Comment does not ask for a place')
+    }
+    const sizes = () => scene(() => {
+      const canvas = document.querySelector('[data-testid="scene-viewport"] canvas').getBoundingClientRect()
+      return { left: canvas.x, view: canvas.width, engine: window.kitScene.engine().info.width }
+    })
+    // Where the cube is beside the open panel, and a point near its right edge.
+    await ask()
+    await settledCentre(cube)
+    const box = await screenBox(cube)
+    const spot = { x: box.x + 0.8 * box.width, y: box.y + box.height / 2 }
+    const after = await sizes()
+    await cancelField()
+    // Again, with an engine that is slow to take the view's new size: it, and all that is asked of
+    // the engine after it, waits until it is let go.
+    await scene(() => {
+      const send = Worker.prototype.postMessage
+      const held = []
+      window.slowResize = {
+        waiting: false,
+        letGo() {
+          Worker.prototype.postMessage = send
+          for (const [worker, message] of held.splice(0)) send.apply(worker, message)
+        },
+      }
+      Worker.prototype.postMessage = function (...message) {
+        const request = message[0]?.request
+        // Only the narrower view's: showing and closing the panel sizes the view too.
+        if (window.slowResize.armed && request?.method === 'execute' && request.command === 'view.resize') window.slowResize.waiting = true
+        if (!window.slowResize.waiting) return send.apply(this, message)
+        held.push([this, message])
+        return undefined
+      }
+    })
+    try {
+      await showPanel(false)
+      await pressEmpty()
+      await settledCentre(cube)
+      await scene(() => { window.slowResize.armed = true })
+      await focusEditor()
+      await page.keyboard.press(NEW_COMMENT_KEY)
+      check(await until(async () => (await visible(placeMode)) && (await scene(() => window.slowResize.waiting)), 30), 'the panel does not narrow the view as New Comment asks for a place: this step tests nothing')
+      const before = await sizes()
+      const numbers = JSON.stringify({ spot, box, before, after })
+      check(near(before.view, after.view, 1) && ((spot.x - after.left) / after.view) * before.engine > ((box.x + box.width - after.left) / after.view) * after.engine + 4, `the press is on the cube in the engine's old size too: this step tests nothing (${numbers})`)
+      // The pointer over a thread of the panel on its way draws the pins again.
+      const row = kit.getByTestId('scene-comments-panel-thread').first()
+      if (await visible(row)) await row.hover()
+      await page.mouse.click(spot.x, spot.y)
+      await page.waitForTimeout(200)
+      await scene(() => window.slowResize.letGo())
+      check(await until(async () => (await fieldLabel()) === 'On Cube', 30), `the comment is not on the cube pressed (${JSON.stringify(await fieldLabel())}, ${numbers})`)
+      check(!(await visible(placeMode)), 'the place is still asked for after the press')
+    } finally {
+      await scene(() => window.slowResize.letGo())
+    }
+    await cancelField()
+  })
+
   let pointed = null
   await step('10-nothing', ['H2', 'H4', 'H5', 'H7'], 'With nothing selected, New Comment, Escape; again, then press the cube and send; again, Send held until a press on empty space chooses the whole scene; resolve', async () => {
     await showPanel(false)
@@ -593,7 +677,7 @@ try {
     await focusEditor()
     await page.keyboard.press(NEW_COMMENT_KEY)
     check(await until(async () => visible(placeMode), 20), 'New Comment does not ask for a place again')
-    const spot = await centre(cube)
+    const spot = await settledCentre(cube)
     await page.mouse.click(spot.x, spot.y)
     check(await until(async () => (await fieldLabel()) === 'On Cube', 30), `pressing the cube does not put the comment on it (${JSON.stringify(await fieldLabel())})`)
     check(!(await visible(placeMode)), 'the place is still asked for after the press')

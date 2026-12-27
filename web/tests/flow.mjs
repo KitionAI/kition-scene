@@ -47,6 +47,25 @@ try {
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 })
   const kit = page.frameLocator('#kit')
   const frame = page.frames().find((item) => item.url().includes('index.html'))
+  /**
+   * A drag's last move and its release in one moment, before the editor draws the move: a quick
+   * hand, or a slow machine. `moved` and `released` are points of the page; the button is down.
+   */
+  const letGo = async (selector, moved, released) => {
+    const outside = await kit.locator(selector).boundingBox()
+    await frame.evaluate(
+      ({ selector, outside, moved, released }) => {
+        const on = document.querySelector(selector)
+        const inside = on.getBoundingClientRect()
+        const send = (type, [x, y], buttons) =>
+          on.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: 'mouse', button: buttons ? -1 : 0, buttons, clientX: x - outside.x + inside.x, clientY: y - outside.y + inside.y }))
+        send('pointermove', moved, 1)
+        send('pointerup', released, 0)
+      },
+      { selector, outside, moved, released },
+    )
+    await page.mouse.up()
+  }
   // The viewport's picture, sampled from its canvas: [r, g, b] at fractions of its size, and a digest.
   const sample = () =>
     frame.evaluate(() => {
@@ -600,6 +619,23 @@ try {
   await dragKey([keyX + 2, keyY], [keyX + 2, keyY - 20])
   await until(async () => (await keyedZ())[1]?.value > 0)
   step('dragging a key straight up keeps its time', (await keyedZ())[1]?.frame === 90 && (await keyedZ())[1]?.value > 0, JSON.stringify(await keyedZ()))
+  const settledAt = async (at) => {
+    let last = ''
+    await until(async () => {
+      const now = (await middleOf(at)).join()
+      const still = now === last
+      last = now
+      return still
+    })
+    return middleOf(at)
+  }
+  const [lateX, lateY] = await settledAt(90)
+  const frameWidth = (lateX - (await middleOf(10))[0]) / 80
+  await page.mouse.move(lateX, lateY)
+  await page.mouse.down()
+  await letGo('[data-testid="scene-graph"] .scene-graph-canvas', [lateX - 10 * frameWidth, lateY], [lateX - 20 * frameWidth, lateY])
+  await until(async () => (await keyedZ())[1]?.frame === 70)
+  step('a key let go at once after a move lands where it was let go', (await keyedZ())[1]?.frame === 70, JSON.stringify(await keyedZ()))
   await frame.evaluate(() => window.kitScene.run([{ command: 'edit.delete', params: { objects: 'Keyed' } }]))
 
   // Constraints: the camera aims at the sphere from the Constraints panel, and a posed bone gets IK.
@@ -1021,6 +1057,23 @@ try {
   await page.mouse.up()
   await until(async () => (await nodeGroup()).nodes.find((node) => node.id === gridNode.id).location[0] !== placed[0])
   step('dragging a title moves the node as one step', (await nodeGroup()).nodes.find((node) => node.id === gridNode.id).location[0] !== placed[0] && (await details()).undo === 'Move Nodes', (await details()).undo)
+  // Dragged on, and let go at once after a move.
+  const titleBox = () => kit.locator(`[data-testid="scene-node-${gridNode.id}"] .scene-node-header`).boundingBox()
+  const gridAt = async () => (await nodeGroup()).nodes.find((node) => node.id === gridNode.id).location
+  const [title, dragged] = [await titleBox(), await gridAt()]
+  const perPixel = (dragged[0] - placed[0]) / 60
+  await page.mouse.move(title.x + 30, title.y + 10)
+  await page.mouse.down()
+  await until(async () => {
+    await page.mouse.move(title.x + 32, title.y + 10)
+    const held = Math.abs((await titleBox()).x - title.x) > 1
+    if (!held) await page.mouse.move(title.x + 30, title.y + 10)
+    return held
+  })
+  await letGo('[data-testid="scene-nodes-canvas"]', [title.x + 20, title.y + 10], [title.x + 70, title.y + 10])
+  const letGoAt = dragged[0] + 40 * perPixel
+  await until(async () => Math.abs((await gridAt())[0] - letGoAt) <= 2)
+  step('a node let go at once after a move lands where it was let go', Math.abs((await gridAt())[0] - letGoAt) <= 2, JSON.stringify({ dragged, now: await gridAt(), letGoAt }))
   await kit.getByTestId('scene-nodes-canvas').focus()
   await page.keyboard.press('Delete')
   await until(async () => (await nodeGroup())?.nodes?.length === 2)
@@ -1171,6 +1224,14 @@ try {
   await page.mouse.dblclick(square.x + square.width * 0.4, square.y + square.height * 0.3)
   const curved = await until(async () => (await compositor())?.nodes?.find((node) => node.id === curvesNode.id)?.values?.curves?.c?.length === 3)
   step('a double-click on RGB Curves adds a point', curved, JSON.stringify((await compositor())?.nodes?.find((node) => node.id === curvesNode.id)?.values))
+  const curvePoint = async () => (await compositor())?.nodes?.find((node) => node.id === curvesNode.id)?.values?.curves?.c?.[1]
+  const curveGrip = await kit.getByTestId(`scene-node-${curvesNode.id}-curve-point-1`).boundingBox()
+  await page.mouse.move(curveGrip.x + curveGrip.width / 2, curveGrip.y + curveGrip.height / 2)
+  await page.mouse.down()
+  await letGo(`[data-testid="scene-node-${curvesNode.id}-curves"]`, [square.x + square.width * 0.5, square.y + square.height * 0.4], [square.x + square.width * 0.6, square.y + square.height * 0.5])
+  const curveThere = async () => Math.hypot((await curvePoint())[0] - 0.6, (await curvePoint())[1] - 0.5) < 0.03
+  await until(curveThere)
+  step('a curve point let go at once after a move lands where it was let go', await curveThere(), JSON.stringify(await curvePoint()))
   if (process.env.KITION_SCENE_SNAPSHOT && which === 'chromium') await page.screenshot({ path: process.env.KITION_SCENE_SNAPSHOT.replace(/\.png$/, '-compositor.png') })
   // The render dialog's picture is composited, and its Compositing switch turns that off.
   const renderBrightness = () =>
@@ -1327,6 +1388,20 @@ try {
   await stripScale.press('Enter')
   await until(async () => (await nlaOf())?.tracks?.[0]?.strips?.[0]?.scale === 2)
   step('the strip settings slow the strip down', (await nlaOf())?.tracks?.[0]?.strips?.[0]?.scale === 2)
+  const slowed = (await nlaOf()).tracks[0].strips[0]
+  const stripBody = () => kit.locator('[data-testid="scene-nla-strip-0-0"] .scene-nla-strip-body').boundingBox()
+  const stripAt = await stripBody()
+  const stripY = stripAt.y + stripAt.height / 2
+  await page.mouse.move(stripAt.x + 5, stripY)
+  await page.mouse.down()
+  await letGo('.scene-nla-lanes', [stripAt.x + 25, stripY], [stripAt.x + 85, stripY])
+  // 80 pixels on, to the nearest frame.
+  const stripThere = async () => Math.abs((await stripBody()).x - stripAt.x - 80) <= 3
+  const stripStart = async () => (await nlaOf()).tracks[0].strips[0].start
+  await until(async () => (await stripStart()) !== slowed.start && (await stripThere()))
+  step('a strip let go at once after a move lands where it was let go', (await stripStart()) !== slowed.start && (await stripThere()), JSON.stringify({ from: slowed.start, to: await stripStart(), x: stripAt.x, now: (await stripBody()).x }))
+  await frame.evaluate((start) => window.kitScene.run([{ command: 'nla.setStrip', params: { object: 'Caged', track: 0, strip: 0, start } }]), slowed.start)
+  await until(async () => (await stripStart()) === slowed.start)
   await kit.getByTestId('scene-nla-tweak').click()
   await until(async () => (await nlaOf())?.tweak != null)
   step('Tweak makes the strip action the keys', (await nlaOf())?.tweak?.track === 0 && (await object('Caged'))?.animated?.length === 2)

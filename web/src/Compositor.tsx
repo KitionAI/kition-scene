@@ -151,6 +151,7 @@ export function NodeCurves({ node, disabled, onSet }: { node: NodeInfo; disabled
   const [channel, setChannel] = useState<keyof Curves>('c')
   const [draft, setDraft] = useState<[number, number][] | null>(null)
   const dragging = useRef<number | null>(null)
+  const moved = useRef(false)
   const box = useRef<SVGSVGElement>(null)
   const points = draft ?? stored[channel] ?? STRAIGHT
   useEffect(() => setDraft(null), [node.values.curves])
@@ -170,21 +171,27 @@ export function NodeCurves({ node, disabled, onSet }: { node: NodeInfo; disabled
       return
     }
     dragging.current = index
+    moved.current = false
     box.current?.setPointerCapture(event.pointerId)
   }
-  const move = (event: ReactPointerEvent) => {
-    const index = dragging.current
-    if (index == null) return
+  /** The points with the dragged one where the pointer is, between its neighbours. */
+  const dragged = (event: ReactPointerEvent, index: number) => {
     const [x, y] = at(event)
     const low = index > 0 ? points[index - 1][0] + 0.01 : 0
     const high = index < points.length - 1 ? points[index + 1][0] - 0.01 : 1
-    const next = points.map((point, other) => (other === index ? [Math.min(high, Math.max(low, x)), y] : point) as [number, number])
-    setDraft(next)
+    return points.map((point, other) => (other === index ? [Math.min(high, Math.max(low, x)), y] : point) as [number, number])
   }
-  const up = () => {
+  const move = (event: ReactPointerEvent) => {
     if (dragging.current == null) return
+    moved.current = true
+    setDraft(dragged(event, dragging.current))
+  }
+  const up = (event: ReactPointerEvent) => {
+    const index = dragging.current
+    if (index == null) return
     dragging.current = null
-    if (draft) commit(draft)
+    // Where it is let go: the last move may not be drawn yet.
+    if (moved.current) commit(dragged(event, index))
   }
   const path = points.map(([x, y], index) => `${index ? 'L' : 'M'}${x * SIDE},${(1 - y) * SIDE}`).join(' ')
   return (

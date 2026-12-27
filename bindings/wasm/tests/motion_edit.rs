@@ -217,3 +217,58 @@ fn motion_edit_camera_follows_from_a_fractional_key() {
     // The new root keys are linear between 22.5 and 26.
     check_follow(8.5, false, 24.25);
 }
+
+#[test]
+fn motion_edit_contact_keeps_the_hold_of_a_key_outside_it() {
+    // The cube's only key is before or after the contact, and holds through it.
+    for outside in [1, 7] {
+        let mut d = SceneDocument::create("Plant.kscene", 640, 360).unwrap();
+        run(&mut d, "object.addEmpty", json!({"name":"Root","location":[0,0,0]}));
+        run(&mut d, "object.parent", json!({"objects":["Cube"],"parent":"Root"}));
+        for f in 1..=7 {
+            key(&mut d, "Root", f, f as f32);
+        }
+        key(&mut d, "Cube", outside, 2.);
+        assert_eq!([1, 2, 3, 4, 5, 6, 7].map(|f| height(&mut d, f)), [3., 4., 5., 6., 7., 8., 9.]);
+        run(&mut d, "animation.insertKey", json!({"objects":["Cube"],"frame":4,"range":{"start":3,"end":5,"contact":true}}));
+        let mut opened = SceneDocument::open("Plant.kscene", &d.save_package().unwrap()).unwrap();
+        let planted = [1, 2, 3, 4, 5, 6, 7].map(|f| height(&mut opened, f));
+        assert_eq!(planted, [3., 4., 6., 6., 6., 8., 9.], "the key at {outside} no longer holds beside the contact");
+    }
+}
+
+#[test]
+fn motion_edit_camera_follows_between_the_frames_too() {
+    let mut d = SceneDocument::create("Follow.kscene", 640, 360).unwrap();
+    for i in 0..5 {
+        key(&mut d, "Cube", i + 1, (4 * i) as f32);
+        key(&mut d, "Cube", i + 7, (20 + 2 * i) as f32);
+    }
+    run(&mut d, "object.transform", json!({"objects":["Camera"],"location":[2,3,100]}));
+    run(&mut d, "animation.insertKey", json!({"objects":["Camera"],"properties":["location"],"frame":8.5}));
+    let range = json!({"start":7,"end":11,"actionStart":1,"axis":2,"follow":true,"blendIn":4,"interpolation":"linear"});
+    run(&mut d, "animation.insertKey", json!({"objects":["Camera","Cube"],"root":"Cube","frame":7,"range":range}));
+    let apart = |frame: f32| {
+        let scene = d.scene().at_frame(frame);
+        scene.object_named("Camera").unwrap().location.z - scene.object_named("Cube").unwrap().location.z
+    };
+    for frame in [8.5, 8.625, 8.75, 8.875, 9., 9.5, 10.25, 11.] {
+        assert!((apart(frame) - 75.75).abs() < 1e-3, "at {frame} the camera is {} from the root", apart(frame));
+    }
+}
+
+#[test]
+fn retiming_by_a_third_keeps_scripted_steps_with_the_keys() {
+    let mut doc = SceneDocument::create("Steps.kscene", 320, 180).unwrap();
+    run(&mut doc, "driver.add", json!({"object":"Cube","property":"location","index":2,"expression":"floor(frame)"}));
+    for f in [1, 4, 7, 10] {
+        run(&mut doc, "object.transform", json!({"objects":["Cube"],"scale":[f,1,1]}));
+        run(&mut doc, "animation.insertKey", json!({"objects":["Cube"],"properties":["scale"],"frame":f}));
+    }
+    run(&mut doc, "frame.range", json!({"objects":["Cube"],"start":1,"end":4,"scale":0.33333334}));
+    let mut back = SceneDocument::open("Steps.kscene", &doc.save_package().unwrap()).unwrap();
+    for (frame, was) in [(1, 1.), (2, 4.), (3, 7.), (4, 10.)] {
+        assert_eq!(height(&mut back, frame), was, "the step of frame {was} came late");
+        assert_eq!(back.scene().object_named("Cube").unwrap().scale.x, was);
+    }
+}

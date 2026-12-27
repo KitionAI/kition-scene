@@ -89,6 +89,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   Extending a narrow bevel used to flare it back out to full width.
 - Subdivide on a curve with several splines splits the selected segments on each. Adding a point on the first spline could move the cut to a different segment on the next spline or skip it.
   Splitting a Bézier segment also keeps its shape and the curves on either side when the handles update.
+- Convert to Mesh keeps a curve's bevel and taper and the layout of text along a path even when the same operation converts the profile, taper or path first.
+  Converting the input alone clears its link on the remaining curves and text so their
+  settings can be edited again. A guarded conversion checks the affected objects too.
 
 ## 0.2.2026122601
 

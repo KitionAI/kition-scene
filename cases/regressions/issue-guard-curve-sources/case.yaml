@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-guard-curve-sources
+feature: scene.object.transform
+intent: >-
+  Convert to Mesh guards the profile, taper and text path it reads, even outside
+  the selection. Changes to a profile's or text path's scale affect the mesh.
+  A taper provides only the shape of its spline.
+layer: gate
+dimension: collab
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/curves.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: curves, filter: convert_guard_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

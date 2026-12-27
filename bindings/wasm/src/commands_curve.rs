@@ -1092,9 +1092,10 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 Some(ids) => ids,
                 None => doc.session.editor.selected.clone(),
             };
+            // A profile, taper or text path may itself be converted earlier in the same batch.
+            let scene = doc.scene.clone();
             let mut converted = Vec::new();
             for id in ids {
-                let scene = doc.scene.clone();
                 let object = doc.scene.object(id).map_err(|error| error.to_string())?;
                 if !matches!(object.data, ObjectData::Curve(_) | ObjectData::Text(_)) {
                     continue;
@@ -1108,6 +1109,10 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             }
             if converted.is_empty() {
                 return Err(bad("select curves or texts to convert"));
+            }
+            // The remaining curves and texts can no longer use these objects as curves.
+            for object in &mut doc.scene.objects {
+                object.forget_shape_sources(&converted);
             }
             Ok(json!({ "objects": converted }))
         }

@@ -143,3 +143,32 @@ fn typed_rules_require_their_kind_and_explicit_null_clears_a_configured_target()
     assert!(doc.execute("particle.set", json!({"object":"Cube","boids":{"rules":nine}})).is_err());
     assert_eq!(doc.save_file(None).unwrap(), before);
 }
+
+#[test]
+fn fractional_particle_query_replays_boids_independently_of_the_playhead() {
+    let mut doc = setup();
+    run(&mut doc, "frame.set", json!({"frame":120}));
+    let at = run(&mut doc, "particle.stats", json!({"object":"Cube","frame":30.5}));
+    assert_eq!(at["alive"], 8, "the boids were sampled after their lifetime");
+    assert_eq!(at["frame"], 30.5);
+    assert_eq!(run(&mut doc, "particle.stats", json!({"object":"Cube"}))["alive"], 0);
+    run(&mut doc, "frame.set", json!({"frame":1}));
+    assert_eq!(run(&mut doc, "particle.stats", json!({"object":"Cube","frame":30.5})), at);
+}
+
+#[test]
+fn fractional_particle_query_uses_the_elapsed_part_of_a_newtonian_step() {
+    let mut doc = setup();
+    run(
+        &mut doc,
+        "particle.set",
+        json!({"object":"Cube","physics":"newtonian","gravity":0,"normalVelocity":0,"objectVelocity":[2,0,0],"timestep":40}),
+    );
+    run(&mut doc, "frame.set", json!({"frame":1}));
+    let start = run(&mut doc, "particle.stats", json!({"object":"Cube"}));
+    let half = run(&mut doc, "particle.stats", json!({"object":"Cube","frame":1.5}));
+    let dx = half["meanPosition"][0].as_f64().unwrap() - start["meanPosition"][0].as_f64().unwrap();
+    // Half of a 40 ms step at 2 m/s.
+    assert!((dx - 0.04).abs() < 1e-6, "the half-frame displacement was {dx} m");
+    assert_eq!(run(&mut doc, "particle.stats", json!({"object":"Cube"})), start);
+}

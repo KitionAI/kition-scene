@@ -112,9 +112,9 @@ pub fn field(scene: &Scene, id: Id, system: &ParticleSystem) -> Field {
     }
 }
 
-/// The frame the scene is at.
+/// The evaluated frame, including subframes that leave the timeline playhead in place.
 pub fn frame(scene: &Scene) -> f32 {
-    scene.animation.timeline.frame as f32
+    scene.nodes_frame()
 }
 
 /// The live particles of emitter system `index` of object `id` at the scene's frame.

@@ -114,6 +114,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   Rigid bodies now follow frame rates below 1 fps, too. At 0.5 fps each step lasts two seconds.
 - Point and area lights cast continuous shadows across cube-map seams in the material viewport
   and camera preview.
+- Particle statistics and renders at a fractional frame now sample emitters and boids at that frame. They used the whole frame at the playhead, which could make live particles disappear.
+  Sampling between frames keeps each completed step. Particles under drag could speed up or hit a collider early.
 
 ## 0.2.2026122601
 

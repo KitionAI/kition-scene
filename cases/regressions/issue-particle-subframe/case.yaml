@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-particle-subframe
+feature: scene.particles.boids
+intent: >-
+  Particle statistics at a fractional frame sample boids and Newtonian particles
+  at the requested time, independent of the current playhead, and leave it untouched.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/boids.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: boids, filter: fractional_particle_query_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 120

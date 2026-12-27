@@ -4,6 +4,12 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- An agent that removes a node group or one of its inputs, or deletes a material, is refused when somebody set a value
+  for it in the meantime. Applying a modifier and converting particles are refused when an object, a node group or a
+  collider they read has changed.
+- A value set for an input of a node group goes when the input or the group goes, also when somebody else removed it
+  while a draft set the value; one set on a Group Output goes with the output. A new input or output of the same name
+  started with the old value.
 - A simulation inside a nested node group gets the scene time that is passed in from outside at the frame of each
   step. Every step got the time of the frame shown.
 - A Geometry Nodes modifier is computed again when an object it reads through a switch, a group input or a nested

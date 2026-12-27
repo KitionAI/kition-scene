@@ -455,3 +455,63 @@ fn particle_instance_operand_rig_tracks_the_pose_only_while_it_deforms_the_sourc
     run(&mut doc, "modifier.set", json!({ "object": "Box", "index": 0, "enabled": false }));
     assert!(!reads_input(&doc, "Rig", "bones"));
 }
+
+/// The premise `command` holds for the object `name`, if any.
+fn premise(doc: &SceneDocument, command: &str, params: Value, name: &str) -> Option<kition_kit::Premise> {
+    let id = json!(format!("object:{}", doc.scene().object_named(name).unwrap().id));
+    doc.under(command, &params).unwrap().unwrap().premises.into_iter().find(|p| p.id == id)
+}
+
+fn holds_shape(premise: &Option<kition_kit::Premise>) -> bool {
+    let Some(premise) = premise else { return false };
+    premise.positions.is_none() && premise.fields.as_ref().is_none_or(|fields| fields.iter().any(|field| field == "mesh"))
+}
+
+#[test]
+fn converted_particles_hold_what_they_fly_through() {
+    let mut doc = plane();
+    for name in ["Ceiling", "Wall", "Goal", "Aside"] {
+        run(&mut doc, "object.addCube", json!({ "name": name, "location": [0, 0, 5] }));
+    }
+    run(&mut doc, "physics.field.new", json!({ "kind": "wind", "name": "Breeze" }));
+    run(&mut doc, "physics.collision.add", json!({ "objects": ["Ceiling"] }));
+    run(&mut doc, "particle.add", json!({ "object": "Plane", "colliders": ["Wall"] }));
+    let convert = |doc: &SceneDocument, name: &str| premise(doc, "particle.convert", json!({ "object": "Plane" }), name);
+    assert!(holds_shape(&convert(&doc, "Ceiling")), "an object that collides");
+    assert!(holds_shape(&convert(&doc, "Wall")), "the system's own collider");
+    assert!(convert(&doc, "Breeze").unwrap().positions.is_none(), "where a force field is");
+    for name in ["Goal", "Aside"] {
+        assert!(convert(&doc, name).unwrap().positions.is_some(), "{name} does nothing to the particles");
+    }
+    run(&mut doc, "object.hide", json!({ "objects": ["Ceiling", "Breeze"] }));
+    for name in ["Ceiling", "Breeze"] {
+        assert!(convert(&doc, name).unwrap().positions.is_some(), "hidden, {name} does nothing");
+    }
+}
+
+#[test]
+fn converted_particles_and_applied_modifiers_hold_what_their_node_groups_read() {
+    let mut doc = plane();
+    for name in ["Box", "Guide", "Aside"] {
+        run(&mut doc, "object.addCube", json!({ "name": name }));
+    }
+    let guide = doc.scene().object_named("Guide").unwrap().id;
+    let made = run(&mut doc, "node.newGroup", json!({ "object": "Box", "name": "Copy" }));
+    run(&mut doc, "node.addInput", json!({ "group": "Copy", "name": "Source", "kind": "object", "default": guide }));
+    let info = run(&mut doc, "node.addNode", json!({ "group": "Copy", "kind": "objectInfo" }))["node"].clone();
+    run(&mut doc, "node.link", json!({ "group": "Copy", "from": made["input"], "fromSocket": "Source", "to": info, "toSocket": "Object" }));
+    run(&mut doc, "node.link", json!({ "group": "Copy", "from": info, "fromSocket": "Geometry", "to": made["output"], "toSocket": "Geometry" }));
+    emit_pair(&mut doc, "Box");
+    for (command, params) in [("particle.convert", json!({ "object": "Plane" })), ("modifier.apply", json!({ "object": "Box", "index": 0 }))] {
+        assert!(holds_shape(&premise(&doc, command, params.clone(), "Guide")), "{command} copies the guide");
+        assert!(!holds_shape(&premise(&doc, command, params.clone(), "Aside")), "{command}");
+        let held = doc.under(command, &params).unwrap().unwrap().premises;
+        let fields = |id: String| held.iter().find(|premise| premise.id == json!(id)).and_then(|premise| premise.fields.clone()).unwrap_or_default();
+        assert_eq!(fields(format!("nodeGroup:{}", made["group"])), ["inputs", "links", "nodes"], "{command}");
+        assert_eq!(fields(format!("node:{info}")), ["kind", "values"], "{command}");
+    }
+    // The first modifier alone does not read what the second one uses.
+    run(&mut doc, "modifier.add", json!({ "object": "Box", "kind": "boolean", "operand": "Aside" }));
+    let apply = |index: u32| holds_shape(&premise(&doc, "modifier.apply", json!({ "object": "Box", "index": index }), "Aside"));
+    assert!(!apply(0) && apply(1), "a Boolean cuts with the shape and place of its operand");
+}

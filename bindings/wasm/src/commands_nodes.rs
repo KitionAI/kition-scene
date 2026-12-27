@@ -675,10 +675,12 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
                 }
                 if let Some(index) = existing {
                     let modifier = object.modifiers.get_mut(index as usize).ok_or("not-found: the modifier")?;
-                    let ModifierKind::GeometryNodes { group, .. } = &mut modifier.kind else {
+                    let ModifierKind::GeometryNodes { group, inputs } = &mut modifier.kind else {
                         return Err(bad("that modifier is not a Geometry Nodes modifier"));
                     };
                     *group = Some(id);
+                    // The new group has none of the inputs that were set.
+                    inputs.clear();
                     put(&mut out, "object", json!(target));
                     put(&mut out, "modifier", json!(index));
                     return Ok(out);
@@ -859,8 +861,11 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
                 });
             }
             let group_id = group.id;
-            // A Group node's sockets follow its group: links to sockets it no longer has go.
+            // A Group node's sockets follow its group: links to sockets it no longer has go, and
+            // the values set for them.
             if snapshot.kind == "group" && key == "group" {
+                let stray = group.stray_values(&groups).into_iter().filter(|(node, _)| *node == id).collect();
+                group.clear_values(stray);
                 drop_unfitting(scene);
             }
             Ok(json!({ "group": group_id, "node": id, "id": key }))
@@ -953,7 +958,12 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
                 return Err(format!("not-found: {} {name}", if outputs { "output" } else { "input" }));
             }
             let id = group.id;
-            if !outputs {
+            if outputs {
+                // The Group Output keeps a value for each output that nothing is linked to.
+                for node in group.nodes.iter_mut().filter(|node| node.kind == "groupOutput") {
+                    node.values.remove(&name);
+                }
+            } else {
                 drop_input_overrides(scene, id, &name);
             }
             // Links to the socket inside the group, and to Group nodes' sockets elsewhere, go.

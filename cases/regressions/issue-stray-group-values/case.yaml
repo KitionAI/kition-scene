@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-stray-group-values
+feature: scene.nodes.geometry
+intent: >-
+  What was set for the input or output of a node group goes with it, also when somebody else took
+  it away while a draft set it, so a new one of the same name starts with its own default. A
+  command that takes such values away rests on them, and one that deletes a material rests on the
+  nodes and modifiers that name it.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/node_groups.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: node_groups, filter: removed_values_ }
+  - cargo-test: { package: kition-scene-kdm, test: nodes, filter: stray_group_values_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

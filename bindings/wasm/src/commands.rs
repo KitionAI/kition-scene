@@ -3060,7 +3060,16 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                         has.as_deref().unwrap_or("different")
                     )));
                 }
-                configure(&doc.scene, id, &current.kind, params)?
+                let mut kind = configure(&doc.scene, id, &current.kind, params)?;
+                // Another group keeps what was set for inputs that it has too.
+                if let ModifierKind::GeometryNodes { group, inputs } = &mut kind
+                    && params.get("group").is_some()
+                    && params.get("inputs").is_none()
+                {
+                    let used = group.and_then(|group| doc.scene.node_group(group));
+                    inputs.retain(|name, _| used.is_some_and(|used| used.inputs.iter().any(|input| input.name == *name)));
+                }
+                kind
             };
             let object = doc.scene.object_mut(id).map_err(|error| error.to_string())?;
             let taken = rename

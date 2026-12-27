@@ -1405,9 +1405,8 @@ impl Scene {
 
     /// Clear the socket defaults and the per-instance overrides that refer to deleted data.
     fn forget_node_inputs(&mut self, kind: crate::SocketType, ids: &[Id]) {
-        let gone = |socket, value: &serde_json::Value| {
-            socket == kind && value.as_u64().and_then(|n| Id::try_from(n).ok()).is_some_and(|id| ids.contains(&id))
-        };
+        let ids: std::collections::BTreeSet<u64> = ids.iter().map(|id| u64::from(*id)).collect();
+        let gone = |socket, value: &serde_json::Value| socket == kind && value.as_u64().is_some_and(|id| ids.contains(&id));
         for object in &mut self.objects {
             for modifier in &mut object.modifiers {
                 if let crate::ModifierKind::GeometryNodes { group: Some(id), inputs } = &mut modifier.kind
@@ -1430,11 +1429,7 @@ impl Scene {
                     input.default = serde_json::Value::Null;
                 }
             }
-            for (id, name) in values {
-                if let Some(node) = group.node_mut(id) {
-                    node.values.remove(&name);
-                }
-            }
+            group.clear_values(values);
         }
     }
 

@@ -44,6 +44,24 @@ fn motion_edit_blends_overlapping_ranges_then_retimes_without_renaming_variables
     assert_eq!(opened.scene().object_named("Cube").unwrap().scale.x, 12.);
 }
 #[test]
+fn retiming_preserves_scripted_steps_at_exact_frames() {
+    for (start, expression) in [(1, "floor(frame)"), (-1, "ceil(frame)")] {
+        let mut doc = SceneDocument::create("Steps.kscene", 320, 180).unwrap();
+        run(&mut doc, "driver.add", json!({"object":"Cube","property":"location","index":2,"expression":expression}));
+        let offsets = [0, 1, 2, 3];
+        let before = offsets.map(|i| height(&mut doc, start + i));
+        assert_eq!(before, offsets.map(|i| (start + i) as f32));
+
+        run(&mut doc, "frame.range", json!({"objects":["Cube"],"start":start,"end":start+9,"scale":3}));
+        let mut back = SceneDocument::open("Steps.kscene", &doc.save_package().unwrap()).unwrap();
+        let after = offsets.map(|i| height(&mut back, start + 3 * i));
+        assert_eq!(after, before, "retiming shifted the scripted steps for {expression}");
+        run(&mut doc, "edit.undo", json!({}));
+        assert_eq!(offsets.map(|i| height(&mut doc, start + i)), before);
+    }
+}
+
+#[test]
 fn motion_edit_locks_a_moving_child_and_preserves_the_rest_of_the_take() {
     let mut d = SceneDocument::create("Contact.kscene", 640, 360).unwrap();
     run(&mut d, "object.addEmpty", json!({"name":"Root","location":[0,0,0]}));

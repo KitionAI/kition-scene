@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-retime-driver-steps
+feature: scene.animation.motion-edit
+intent: >-
+  Stretching a scripted driver threefold around a positive or negative start
+  preserves the step at the anchor and each following whole source frame.
+  Undo and a package round trip keep the same values.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/motion_edit.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: motion_edit, filter: retiming_preserves_scripted_steps_at_exact_frames }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

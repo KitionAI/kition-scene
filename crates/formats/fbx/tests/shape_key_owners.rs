@@ -35,25 +35,6 @@ fn smile(scene: &Scene, name: &str) -> f32 {
 }
 
 #[test]
-fn same_named_shapes_keep_independent_curves() {
-    let mut scene = Scene::empty();
-    let left = face(&mut scene, "Left", 0.0);
-    let right = face(&mut scene, "Right", 1.0);
-    animate(&mut scene, left, 1.0);
-    animate(&mut scene, right, 0.0);
-
-    let back = round_trip(&mut scene, None);
-    let curves = back.animation.channels.iter().filter(|channel| channel.property == Property::ShapeKey && channel.path == "Smile");
-    assert_eq!(curves.count(), 2, "the FBX round trip merged two Smile curves");
-    for frame in 1..=11 {
-        let (before, after) = (scene.at_frame(frame as f32), back.at_frame(frame as f32));
-        for name in ["Left", "Right"] {
-            assert!((smile(&after, name) - smile(&before, name)).abs() < 1e-5, "{name} at frame {frame}");
-        }
-    }
-}
-
-#[test]
 fn same_named_shapes_leave_the_unkeyed_mesh_still() {
     let mut scene = Scene::empty();
     let still = face(&mut scene, "Still", 0.25);

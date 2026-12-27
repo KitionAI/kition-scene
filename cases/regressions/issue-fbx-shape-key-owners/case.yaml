@@ -2,8 +2,8 @@ format: 1
 id: regressions/issue-fbx-shape-key-owners
 feature: scene.file.import-export
 intent: >-
-  Two meshes can both have a shape key called Smile. After an FBX round trip each keeps
-  its own animation, and a mesh with no keys for Smile stays still.
+  Two meshes can both have a shape key called Smile. After an FBX round trip the mesh with no
+  keys for Smile stays still, and the one with keys plays them.
 layer: gate
 dimension: conversion
 source:

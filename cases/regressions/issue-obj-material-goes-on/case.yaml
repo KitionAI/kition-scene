@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-obj-material-goes-on
+feature: scene.file.import-export
+intent: >-
+  In an OBJ file a material goes on for the faces after it, also those of the next object or group,
+  until another is named. An object that named none of its own came in without its material, and
+  nothing said so.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: >-
+    crates/formats/exchange/tests/round_trip.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-exchange, test: round_trip, filter: an_obj_material_goes_on_to_the_next_object }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

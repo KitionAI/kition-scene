@@ -4,6 +4,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- In an OBJ file a material goes on to the objects after it that name none, as the format says. They came in without one.
 - An import names more of what it leaves out: a picture that cannot be drawn, for its damaged pixels, its size or its kind of JPEG, the occlusion and transmission textures of a glTF material, and the extensions a glTF file uses. The Chinese editor says all of it in Chinese.
 - An agent gets the file of a large movie. An export over 48 MB never ended.
 - Undoing back to what the file holds leaves nothing unsaved. After an agent's step that failed was taken back, the scene still showed unsaved changes, and the agent could not undo the step before it.

@@ -70,7 +70,8 @@ struct Group {
     /// Each face's corners' texture coordinate indices, where the file gives them.
     face_uvs: Vec<Vec<Option<u32>>>,
     lines: Vec<[u32; 2]>,
-    /// The first material the file names in it, which all its faces show.
+    /// The first material the file names in it, which all its faces show; the one named before it, when
+    /// it names none of its own.
     material: Option<String>,
     /// The materials its faces have in the file; `None`, no material.
     materials: BTreeSet<Option<String>>,
@@ -236,14 +237,16 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
             let edge = [local(*a, &mut mesh), local(*b, &mut mesh)];
             mesh.loose_edges.push(edge);
         }
-        if let Some(shown) = &group.material {
+        // A `usemtl` holds until the next one, also over an `o` or a `g`.
+        let shown = group.material.or_else(|| group.materials.iter().flatten().next().cloned());
+        if let Some(shown) = &shown {
             let others = group.materials.into_iter().filter(|material| material.as_ref() != Some(shown));
-            let others: Vec<String> = others.map(|material| material.unwrap_or_else(|| "the default material".into())).collect();
+            let others: Vec<String> = others.map(|material| material.unwrap_or_else(|| crate::left_out::DEFAULT_MATERIAL.into())).collect();
             if !others.is_empty() {
                 out.left_out.materials(&group.name, shown, others);
             }
         }
-        let material = group.material.map(|name| {
+        let material = shown.map(|name| {
             *material_index.entry(name.clone()).or_insert_with(|| {
                 out.materials.push(Material::new(0, name));
                 out.materials.len() - 1

@@ -102,6 +102,18 @@ export function GraphEditor({ info, engine }: { info: SceneInfo; engine: KitEngi
     const box = svg.current?.getBoundingClientRect()
     return box ? { px: event.clientX - box.left, py: event.clientY - box.top } : { px: 0, py: 0 }
   }
+  // Where the pointer has the key: how far it went, not where it is, as a key is rarely grabbed at
+  // its exact middle. The release reads its own place too: the last move may not be drawn yet.
+  const dragTo = (event: React.PointerEvent) => {
+    const channel = drag ? channels[drag.picked.channel] : undefined
+    if (!drag || !channel) return null
+    const { px, py } = point(event)
+    return {
+      ...drag,
+      frame: graphDragFrame(tweakOf(channel), drag.picked.frame, toFrame(px) - toFrame(drag.from.px)),
+      value: drag.start + toValue(py) - toValue(drag.from.py),
+    }
+  }
   const pickedKey = picked ? channels[picked.channel]?.keys.find((key) => sameGraphFrame(key.frame, picked.frame)) : undefined
   return (
     <section className="scene-graph" data-testid="scene-graph">
@@ -152,28 +164,21 @@ export function GraphEditor({ info, engine }: { info: SceneInfo; engine: KitEngi
         role="img"
         aria-label={p('Graph Editor')}
         onPointerMove={(event) => {
-          if (!drag) return
-          const channel = channels[drag.picked.channel]
-          if (!channel) return
-          // How far the pointer went, not where it is: a key is rarely grabbed at its exact middle.
-          const { px, py } = point(event)
-          setDrag({
-            ...drag,
-            frame: graphDragFrame(tweakOf(channel), drag.picked.frame, toFrame(px) - toFrame(drag.from.px)),
-            value: drag.start + toValue(py) - toValue(drag.from.py),
-          })
+          const next = dragTo(event)
+          if (next) setDrag(next)
         }}
-        onPointerUp={() => {
-          if (!drag) return
-          const channel = channels[drag.picked.channel]
-          setDrag(null)
-          const key = channel?.keys.find((key) => key.frame === drag.picked.frame)
+        onPointerUp={(event) => {
+          const dropped = dragTo(event)
+          if (drag) setDrag(null)
+          if (!dropped) return
+          const channel = channels[dropped.picked.channel]
+          const key = channel.keys.find((key) => key.frame === dropped.picked.frame)
           if (!key) return
-          const { toFrame, retimed } = graphDrop(tweakOf(channel), key.frame, drag.frame)
-          if (!retimed && Math.abs(drag.value - key.value) <= 1e-6) return
+          const { toFrame, retimed } = graphDrop(tweakOf(channel), key.frame, dropped.frame)
+          if (!retimed && Math.abs(dropped.value - key.value) <= 1e-6) return
           // A refused move (another key is on that frame) leaves the key, and the choice, where they were.
-          const from = drag.picked
-          void run('graph.moveKey', { ...keyParams(from), toFrame, value: drag.value }).then((moved) => {
+          const from = dropped.picked
+          void run('graph.moveKey', { ...keyParams(from), toFrame, value: dropped.value }).then((moved) => {
             if (moved != null) setPicked((now) => (samePick(now, from) ? { channel: from.channel, frame: toFrame } : now))
           })
         }}

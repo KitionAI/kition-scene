@@ -144,10 +144,12 @@ export function NlaEditor({ info, animation }: { info: SceneInfo; animation: Ani
             if (!drag) return
             setDrag({ ...drag, delta: Math.round((event.clientX - drag.from) / perFrame) })
           }}
-          onPointerUp={() => {
+          onPointerUp={(event) => {
             if (!drag) return
+            // Where it is let go: the last move may not be drawn yet.
+            const delta = Math.round((event.clientX - drag.from) / perFrame)
             const strip = nla.tracks[drag.picked.track]?.strips[drag.picked.strip]
-            if (strip && drag.delta !== 0) void run('nla.setStrip', { object: id, track: drag.picked.track, strip: drag.picked.strip, start: strip.start + drag.delta })
+            if (strip && delta !== 0) void run('nla.setStrip', { object: id, track: drag.picked.track, strip: drag.picked.strip, start: strip.start + delta })
             setDrag(null)
           }}
         >

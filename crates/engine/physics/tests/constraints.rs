@@ -418,3 +418,52 @@ fn driver_input_action_edits_invalidate_the_bake() {
     scene.animation.actions[0].channels[1].keys[1].value = -90.0;
     assert_ne!(scene.physics_key(), key, "the controller action edit did not invalidate the bake");
 }
+
+fn constrain_wind(scene: &mut Scene, pivot: Id) -> Id {
+    use kition_scene_model::{Constraint, ConstraintKind, Target};
+
+    let control = scene.add_object("Control", ObjectData::Empty { size: 1.0 });
+    for channel in &mut scene.animation.channels {
+        channel.target = control;
+    }
+    let copy = ConstraintKind::CopyRotation {
+        target: Some(Target { object: control, bone: None }),
+        axes: [true; 3],
+        invert: [false; 3],
+        owner_space: Default::default(),
+        target_space: Default::default(),
+    };
+    scene.object_mut(pivot).unwrap().constraints.push(Constraint::new(copy));
+    control
+}
+
+#[test]
+fn constrained_wind_follows_keys_and_strips_on_the_target() {
+    let (mut scene, body, pivot) = turning_wind();
+    let finish = |scene: &Scene| kition_scene_physics::bake(scene).unwrap().bodies[&body].frames.last().unwrap().0;
+    let direct = finish(&scene);
+    assert!(direct.x > 0.001);
+    let control = constrain_wind(&mut scene, pivot);
+    assert!(scene.at_frame(24.0).effectors()[0].axis.x > 0.99);
+    assert!(finish(&scene).abs_diff_eq(direct, 1e-5), "the wind ignored its animated constraint target");
+    scene.nla_push_down(control, Some("Turn")).unwrap();
+    assert!(finish(&scene).abs_diff_eq(direct, 1e-5));
+}
+
+#[test]
+fn constrained_wind_rechecks_the_target_and_constraint_at_the_same_pose() {
+    let (mut scene, _, pivot) = turning_wind();
+    let control = constrain_wind(&mut scene, pivot);
+    let key = scene.physics_key();
+    scene.object_mut(control).unwrap().rotation.y = -90.0;
+    scene.insert_key(control, kition_scene_model::Property::Rotation, 24.0).unwrap();
+    scene.go_to_frame(1.0);
+    assert!(scene.at_frame(24.0).effectors()[0].axis.x < -0.99);
+    assert_ne!(scene.physics_key(), key, "changed constraint target keys reused the previous bake");
+    let reversed = scene.physics_key();
+    scene.object_mut(pivot).unwrap().constraints[0].enabled = false;
+    assert_ne!(scene.physics_key(), reversed);
+    let disabled = scene.physics_key();
+    scene.insert_key(control, kition_scene_model::Property::Rotation, 12.0).unwrap();
+    assert_eq!(scene.physics_key(), disabled);
+}

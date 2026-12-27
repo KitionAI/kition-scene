@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-simulation-subframe
+feature: scene.nodes.geometry
+intent: >-
+  A simulation advances once per whole frame. A Skip signal that turns on at
+  frame 3.5 must not undo the step at frame 3 when sampling frame 3.75.
+  The same Scene Time node drives the step and a continuous offset outside
+  the zone, where it must still give the requested subframe.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/nodes/tests/eval.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-nodes, test: eval, filter: simulation_steps_use_whole_frames }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"

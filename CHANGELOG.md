@@ -101,6 +101,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Removing a Geometry Nodes input or its group clears its values on nested Group nodes and modifiers. Removing a repeat or simulation item clears both ends of the zone. Reusing a name used to bring back old values.
 - Deleting an object or material clears Geometry Nodes inputs that refer to it, including custom names on nested groups and modifiers. Numeric inputs called Object or Material keep their values, even when a draft merges after deletion.
 - Geometry Nodes refreshes when a guide read by Object Info through Group Input moves, including guides picked on a modifier or a nested Group node. The previous mesh could stay on screen.
+- Geometry Nodes simulations keep their last whole step between frames. A Scene Time signal switching Skip on at frame 3.5 could undo the step at frame 3 until frame 4.
 
 ## 0.2.2026122601
 

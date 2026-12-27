@@ -473,3 +473,41 @@ fn loft_sections_join_tips_without_degenerate_quads() {
     assert!(tree.run(bad).is_err());
     assert!(tree.run(Mesh::default()).unwrap().faces.is_empty());
 }
+
+#[test]
+fn simulation_steps_use_whole_frames_but_scene_time_outside_the_zone_keeps_subframes() {
+    kition_scene_nodes::install();
+    let mut tree = Tree::new();
+    let output = tree.add("simulationOutput", json!({}));
+    let input = tree.add("simulationInput", json!({ "output": output }));
+    let time = tree.add("sceneTime", json!({}));
+    let skip = tree.add("compare", json!({ "operation": "greaterThan", "B": 3.5 }));
+    tree.link(time, "Frame", skip, "A");
+    tree.link(skip, "Result", output, "Skip");
+
+    // Inside, accumulate the frame number in Y and the number of steps in Z.
+    let step = tree.add("combineXyz", json!({ "Z": 1.0 }));
+    let move_inside = tree.add("setPosition", json!({}));
+    tree.link(time, "Frame", step, "Y");
+    tree.link(INPUT, "Geometry", input, "Geometry");
+    tree.link(input, "Geometry", move_inside, "Geometry");
+    tree.link(step, "Vector", move_inside, "Offset");
+    tree.link(move_inside, "Geometry", output, "Geometry");
+
+    // Outside, move continuously along X using the very same Scene Time node.
+    let offset = tree.add("combineXyz", json!({}));
+    let move_outside = tree.add("setPosition", json!({}));
+    tree.link(time, "Frame", offset, "X");
+    tree.link(output, "Geometry", move_outside, "Geometry");
+    tree.link(offset, "Vector", move_outside, "Offset");
+    tree.output(move_outside, "Geometry");
+
+    let (mut scene, id) = tree.scene(kition_scene_nodes::prims::line_points(2, Vec3::ZERO, Vec3::X));
+    scene.animation.timeline.start = 1;
+    scene.object_mut(id).unwrap().modifiers.push(common::modifier());
+    for (frame, sum, steps) in [(0.75, 0.0, 0.0), (3.0, 6.0, 3.0), (3.75, 6.0, 3.0), (4.0, 6.0, 3.0), (2.5, 3.0, 2.0)] {
+        scene.go_to_frame(frame);
+        let mesh = scene.object(id).unwrap().evaluated_mesh(&scene).unwrap();
+        assert_eq!(mesh.positions[0], Vec3::new(frame, sum, steps), "wrong simulation state at frame {frame}");
+    }
+}

@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-shared-action-tweak
+feature: scene.animation.timeline
+intent: >-
+  When two objects play the same action, a stale second tweak must not replace
+  the first object's edits. The strip becomes editable again after the first
+  edit ends. Different actions remain independently editable.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/nla_groups.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: nla_groups, filter: shared_action_tweak_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

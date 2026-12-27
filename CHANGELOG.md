@@ -127,6 +127,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   Applying unit scale leaves the saved file unchanged.
 - Applying a modifier below a failed Boolean now reports the failed cut and keeps the mesh and modifiers intact. It used to discard the Boolean.
 - Stretching animation with `frame.range` keeps scripted steps such as `floor(frame)` on their intended frames, including the start frame.
+- Planting a contact on a keyed control keeps its held position before and after the contact.
+  A foot with a single location key could shift for the rest of the shot.
+- A camera following the root during a motion blend keeps its distance after the last camera key.
+  It used to jump ahead by following the source take at full strength.
 
 ## 0.2.2026122601
 

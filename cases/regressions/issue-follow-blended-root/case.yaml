@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-follow-blended-root
+feature: scene.animation.motion-edit
+intent: >-
+  Keep the distance from a following camera to the root after the last camera key,
+  including when that key lies between two frames during a motion blend.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: bindings/wasm/tests/motion_edit.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: motion_edit, filter: motion_edit_camera_follows_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

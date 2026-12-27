@@ -141,3 +141,79 @@ fn motion_edit_new_contact_channels_do_not_hold_the_last_offset_forever() {
     run(&mut d, "animation.insertKey", json!({"objects":["Cube"],"frame":3,"range":{"start":2,"end":4,"contact":true}}));
     assert_eq!([1, 2, 3, 4, 5].map(|f| height(&mut d, f)), [1., 3., 3., 3., 5.]);
 }
+
+#[test]
+fn motion_edit_contact_preserves_held_endpoints() {
+    let mut d = SceneDocument::create("Plant.kscene", 640, 360).unwrap();
+    run(&mut d, "object.addEmpty", json!({"name":"Root","location":[0,0,0]}));
+    run(&mut d, "object.parent", json!({"objects":["Cube"],"parent":"Root"}));
+    for f in 1..=7 {
+        key(&mut d, "Root", f, f as f32);
+    }
+    key(&mut d, "Cube", 4, 2.);
+    let playback = |doc: &mut SceneDocument| [1, 2, 3, 4, 5, 6, 7].map(|f| height(doc, f));
+    let original = playback(&mut d);
+    assert_eq!(original, [3., 4., 5., 6., 7., 8., 9.]);
+    let plant = json!({"objects":["Cube"],"frame":4,"range":{"start":3,"end":5,"contact":true}});
+    let receipt = run(&mut d, "animation.insertKey", plant.clone());
+    let planted = [3., 4., 6., 6., 6., 8., 9.];
+    assert_eq!(playback(&mut d), planted, "contact displaced the held ends of an existing track");
+    // Nine contact samples and two extra keys on the moving axis alone.
+    assert_eq!(receipt["keys"], 11);
+    run(&mut d, "edit.undo", json!({}));
+    assert_eq!(playback(&mut d), original);
+    run(&mut d, "edit.redo", json!({}));
+    let mut opened = SceneDocument::open("Plant.kscene", &d.save_package().unwrap()).unwrap();
+    assert_eq!(playback(&mut opened), planted);
+    let repeat = run(&mut opened, "animation.insertKey", plant);
+    assert_eq!(repeat["keys"], 9);
+    assert_eq!(playback(&mut opened), planted);
+}
+
+fn check_follow(last: f32, camera_first: bool, root_at_last: f32) {
+    let mut d = SceneDocument::create("Follow.kscene", 640, 360).unwrap();
+    let camera = |doc: &mut SceneDocument| {
+        run(doc, "object.transform", json!({"objects":["Camera"],"location":[2,3,100]}));
+        run(doc, "animation.insertKey", json!({"objects":["Camera"],"properties":["location"],"frame":last}));
+    };
+    if camera_first {
+        camera(&mut d);
+    }
+    // Match a four-metre stride to a two-metre stride, blending over four frames.
+    for i in 0..5 {
+        key(&mut d, "Cube", i + 1, (4 * i) as f32);
+        key(&mut d, "Cube", i + 7, (20 + 2 * i) as f32);
+    }
+    if !camera_first {
+        camera(&mut d);
+    }
+    let range = json!({"start":7,"end":11,"actionStart":1,"axis":2,"follow":true,"blendIn":4,"interpolation":"linear"});
+    run(&mut d, "animation.insertKey", json!({"objects":["Camera","Cube"],"root":"Cube","frame":7,"range":range}));
+    let position = |doc: &SceneDocument| doc.scene().object_named("Camera").unwrap().location.to_array();
+    let check = |doc: &mut SceneDocument| {
+        assert_eq!(height(doc, 8), 22.5);
+        assert_eq!(position(doc), [2., 3., 100.]);
+        for (frame, root) in [(9, 26.), (10, 30.5), (11, 36.)] {
+            assert_eq!(height(doc, frame), root);
+            assert_eq!(position(doc), [2., 3., 100. + (root - root_at_last)], "camera lost the blended root at {frame}");
+        }
+    };
+    check(&mut d);
+    run(&mut d, "edit.undo", json!({}));
+    assert_eq!(height(&mut d, 11), 28.);
+    assert_eq!(position(&d), [2., 3., 100.]);
+    run(&mut d, "edit.redo", json!({}));
+    let mut opened = SceneDocument::open("Follow.kscene", &d.save_package().unwrap()).unwrap();
+    check(&mut opened);
+}
+
+#[test]
+fn motion_edit_camera_follows_from_a_key_during_the_blend() {
+    check_follow(8., true, 22.5);
+}
+
+#[test]
+fn motion_edit_camera_follows_from_a_fractional_key() {
+    // The new root keys are linear between 22.5 and 26.
+    check_follow(8.5, false, 24.25);
+}

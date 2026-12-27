@@ -118,7 +118,7 @@ impl Transition {
                 .channel(id, Property::Location, axis)
                 .filter(|c| !c.keys.is_empty() && c.modifiers.is_empty())
                 .ok_or("key the root axis first")?;
-            Some((axis, c, c.evaluate(self.frame as f32).ok_or("no destination")? - c.evaluate(self.source).ok_or("no source")?))
+            Some((axis, c.evaluate(self.frame as f32).ok_or("no destination")? - c.evaluate(self.source).ok_or("no source")?))
         } else {
             None
         };
@@ -126,6 +126,8 @@ impl Transition {
             return Err("follow needs a separate root and unparented active camera in objects".into());
         }
         let mut edits = Vec::new();
+        let mut root_edit = None;
+        let mut follow = None;
         for (index, c) in scene.animation.channels.iter().enumerate() {
             if !objects.contains(&c.target) || c.driver.is_some() || c.keys.is_empty() || c.property.on_material() {
                 continue;
@@ -133,23 +135,18 @@ impl Transition {
             if !c.modifiers.is_empty() {
                 return Err("bake curve modifiers before blending".into());
             }
-            let motion = translation.filter(|(axis, _, _)| c.property == Property::Location && c.index == *axis && top.contains(&c.target));
+            let motion = translation.filter(|(axis, _)| c.property == Property::Location && c.index == *axis && top.contains(&c.target));
             if self.follow && Some(c.target) == scene.camera {
-                if let Some((_, root, shift)) = motion {
-                    let last = c.keys.last().ok_or("missing camera key")?;
-                    if last.frame < self.start as f32 || last.frame >= self.end as f32 {
-                        continue;
-                    }
-                    let start = last.frame.floor() as i32 + 1;
-                    let base = root.evaluate(last.frame).ok_or("missing root")?;
-                    let mut keys = Vec::new();
-                    for f in start..=self.end {
-                        let delta = root.evaluate(self.clock(f)).ok_or("missing root")? + shift - base;
-                        keys.push(linear(f, last.value + delta));
-                    }
-                    edits.push((index, start, keys));
+                if motion.is_some()
+                    && let Some(&last) = c.keys.last()
+                    && (self.start as f32..self.end as f32).contains(&last.frame)
+                {
+                    follow = Some((index, last));
                 }
                 continue;
+            }
+            if c.property == Property::Location && self.root == Some((c.target, c.index)) {
+                root_edit = Some(edits.len());
             }
             if (edits.len() + 1).saturating_mul(count) > 1_000_000 {
                 return Err("too many keys in one transition".into());
@@ -159,7 +156,7 @@ impl Transition {
                 let u = if self.blend_in > 0. { ((f - self.start) as f32 / self.blend_in).min(1.) } else { 1. };
                 let w = if self.linear_blend { u } else { u * u * (3. - 2. * u) };
                 let a = c.evaluate(f as f32).ok_or("missing destination key")?;
-                let b = c.evaluate(self.clock(f)).ok_or("missing source key")? + motion.map_or(0., |(_, _, d)| d);
+                let b = c.evaluate(self.clock(f)).ok_or("missing source key")? + motion.map_or(0., |(_, d)| d);
                 let v = (1. - w) * a + w * b;
                 if !v.is_finite() {
                     return Err("non-finite transition".into());
@@ -167,6 +164,22 @@ impl Transition {
                 keys.push(linear(f, v));
             }
             edits.push((index, self.start, keys));
+        }
+        // The camera may come before the root in channel order. Follow the motion
+        // that will actually play, including the blend at the camera's last key.
+        if let Some((index, last)) = follow {
+            let (_, _, root) = root_edit.and_then(|slot| edits.get(slot)).ok_or("missing root")?;
+            let base = crate::animation::curve_value(root, Property::Location, last.frame, false).ok_or("missing root")?;
+            let start = last.frame.floor() as i32 + 1;
+            let mut keys = Vec::new();
+            for key in root.iter().filter(|key| key.frame >= start as f32) {
+                let value = last.value + (key.value - base);
+                if !value.is_finite() {
+                    return Err("non-finite transition".into());
+                }
+                keys.push(Keyframe { value, ..*key });
+            }
+            edits.push((index, start, keys));
         }
         if edits.is_empty() {
             return Err("no editable keys to blend".into());
@@ -256,6 +269,24 @@ pub fn lock_contact(
     let mut written = 3 * span(start, end)?;
     for ((index, mut curve), initial) in (0u8..3).zip(keys).zip(rest) {
         if let Some(c) = scene.animation.channels.iter_mut().find(|c| c.target == id && c.property == Property::Location && c.index == index) {
+            // A track whose first or last key falls inside the contact also holds that
+            // value outside it. Keep each displaced hold on the neighbouring frame.
+            if let (Some(first), Some(sample)) = (c.keys.first(), curve.first())
+                && start > -MAX_FRAME
+                && first.frame >= start as f32 - 0.0001
+                && first.value != sample.value
+            {
+                curve.insert(0, linear(start - 1, first.value));
+                written += 1;
+            }
+            if let (Some(last), Some(sample)) = (c.keys.last(), curve.last())
+                && end < MAX_FRAME
+                && last.frame <= end as f32 + 0.0001
+                && last.value != sample.value
+            {
+                curve.push(linear(end + 1, last.value));
+                written += 1;
+            }
             replace(c, start, end, curve);
         } else {
             if start > -MAX_FRAME {

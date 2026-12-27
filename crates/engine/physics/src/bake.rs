@@ -569,8 +569,10 @@ impl Bake {
                         Some((collider.id, collider.damping, ColliderSurface::new(world_triangles, collider.thickness, collider.friction)))
                     })
                     .collect();
-                let surfaces: Vec<ColliderSurface> = placed.iter().map(|(_, _, surface)| surface.clone()).collect();
                 for run in &mut self.cloths {
+                    // A cloth's Collision surface is for other objects. Its self collision uses
+                    // the moving triangles inside ClothSim, not this copy of the rest shape.
+                    let surfaces: Vec<_> = placed.iter().filter(|(id, _, _)| *id != run.id).map(|(_, _, surface)| surface).collect();
                     let pins: Vec<Vec3> = match (&next, run.moves) {
                         (Some(scene), true) => {
                             let world = scene.world_matrix(run.id).unwrap_or(Mat4::IDENTITY);
@@ -596,7 +598,7 @@ impl Bake {
                     };
                     for _ in 0..steps {
                         let push = run.sim.field_push(&effectors, FIELD_SCALE * self.frame_time);
-                        run.sim.step(dt, CLOTH_ITERATIONS, &pins, &surfaces, &push);
+                        run.sim.step_with_surfaces(dt, CLOTH_ITERATIONS, &pins, surfaces.iter().copied(), &push);
                         if !run.sim.is_finite() {
                             let id = run.id;
                             return self.fail(id, "cloth positions or velocities became nonfinite");

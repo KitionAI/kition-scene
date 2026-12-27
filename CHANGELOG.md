@@ -4,6 +4,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- A Boolean modifier keeps the mesh's vertex groups, shape keys and mask, so an Armature modifier below it still finds
+  its bones, and applying a stack with a Boolean in it keeps the texture coordinates the viewport showed. They were
+  lost.
 - Deleting faces in a node group takes their face sets and hidden flags along. The next edit could hide other faces.
   Subdividing and separating leave no seam where the mesh has no edge.
 - Dissolving or deleting faces keeps points elsewhere in the mesh that stood alone, with their weights. They were

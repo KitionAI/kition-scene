@@ -232,6 +232,36 @@ fn apply_stack_keeps_an_invalid_boolean_above_the_target() {
 }
 
 #[test]
+fn apply_stack_keeps_the_uvs_and_vertex_groups_of_a_boolean() {
+    let mut doc = SceneDocument::open("t.kscene", &starter()).unwrap();
+    run(&mut doc, "select.objects", json!({ "objects": "Cube" }));
+    run(&mut doc, "mode.set", json!({ "mode": "edit" }));
+    run(&mut doc, "vertexGroup.add", json!({ "name": "Whole" }));
+    run(&mut doc, "vertexGroup.assign", json!({ "name": "Whole", "weight": 0.75 }));
+    run(&mut doc, "mode.set", json!({ "mode": "object" }));
+    run(&mut doc, "object.addCube", json!({ "name": "Cutter", "location": [1, 1, 1] }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "boolean", "operand": "Cutter" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "triangulate" }));
+    let before = doc.scene().object_named("Cube").unwrap().clone();
+    let shown = before.evaluated_mesh(doc.scene()).unwrap();
+    assert!(shown.has_uvs() && shown.uvs_aligned(), "the control: the viewport shows texture coordinates");
+    run(&mut doc, "modifier.apply", json!({ "object": "Cube", "name": "Triangulate" }));
+    let back = SceneDocument::open("t.kscene", &doc.save_file(None).unwrap()).unwrap();
+    for doc in [&doc, &back] {
+        let mesh = doc.scene().object_named("Cube").unwrap().mesh().unwrap();
+        assert_eq!(mesh.positions.len(), 14);
+        assert_eq!(mesh.uvs, shown.uvs, "applying the stack keeps what the viewport showed");
+        // The vertices of the cube keep their weight; the ones on the cut have it from what is around them.
+        let group = mesh.groups.iter().find(|group| group.name == "Whole").expect("the vertex group is gone");
+        assert_eq!(group.weights.len(), 14);
+        assert!(group.weights.iter().filter(|weight| (**weight - 0.75).abs() < 1e-6).count() >= 7, "{:?}", group.weights);
+        assert_eq!(group.weights, shown.groups.iter().find(|group| group.name == "Whole").unwrap().weights);
+    }
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(doc.scene().object_named("Cube").unwrap(), &before);
+}
+
+#[test]
 fn apply_stack_checks_only_the_steps_it_runs() {
     let mut doc = SceneDocument::open("t.kscene", &starter()).unwrap();
     run(&mut doc, "object.addPlane", json!({ "name": "Sheet" }));

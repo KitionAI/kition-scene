@@ -205,7 +205,12 @@ pub fn mirror_map(mesh: &Mesh, topology: bool) -> Vec<Option<u32>> {
             .positions
             .iter()
             .zip(&classes)
-            .map(|(point, class)| {
+            .enumerate()
+            .map(|(vertex, (point, class))| {
+                // On the plane the vertex is its own partner, even at a split seam.
+                if point.x == 0.0 {
+                    return Some(vertex as u32);
+                }
                 let image = flip(*point);
                 members.get(class)?.iter().copied().min_by(|a, b| {
                     let distance = |vertex: &u32| mesh.positions.get(*vertex as usize).map_or(f32::INFINITY, |other| other.distance(image));
@@ -224,9 +229,13 @@ pub fn mirror_map(mesh: &Mesh, topology: bool) -> Vec<Option<u32>> {
     }
     mesh.positions
         .iter()
-        .map(|point| {
+        .enumerate()
+        .map(|(vertex, point)| {
             if !point.is_finite() {
                 return None;
+            }
+            if point.x == 0.0 {
+                return Some(vertex as u32);
             }
             let image = flip(*point);
             let (x, y, z) = key(image);

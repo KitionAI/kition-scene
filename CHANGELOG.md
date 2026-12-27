@@ -93,6 +93,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   Converting the input alone clears its link on the remaining curves and text so their
   settings can be edited again. A guarded conversion checks the affected objects too.
 - The Lattice modifier keeps fine mesh details far outside the cage and no longer exaggerates the displacement of its outer layers.
+- X mirror in Weight Paint no longer changes a different vertex at the same spot on the mirror plane.
 
 ## 0.2.2026122601
 

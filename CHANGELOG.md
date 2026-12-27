@@ -4,6 +4,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Extruding overlapping panels keeps their UV islands, sculpt face sets, hidden faces, seams and pins separate.
+  A new wall takes its data from the edge that made it. Unwrapping an explicit selection of vertices that
+  encloses no face now leaves the mesh alone instead of unwrapping every face.
+
 - An import of a glTF, OBJ, FBX or USD file says when the edges of an object that belong to no face had another
   material than its faces, and which one they show now, in the editor and in the answer an agent gets. A glTF or OBJ
   file lost that material without a word, and an FBX or USD file called the edges faces.

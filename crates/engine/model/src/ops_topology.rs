@@ -36,30 +36,29 @@ fn tidy_loose_edges(mesh: &mut Mesh) {
     mesh.loose_edges.retain(|[a, b]| !in_faces.contains(&key(*a, *b)) && seen.insert(key(*a, *b)));
 }
 
-/// The direction an existing face runs an edge in, if any face uses it.
+/// An incident face and whether its edge runs from a to b.
+fn edge_face(mesh: &Mesh, a: u32, b: u32) -> Option<(usize, bool)> {
+    mesh.faces.iter().enumerate().find_map(|(i, face)| face_edges(face).find(|&(x, y)| key(x, y) == key(a, b)).map(|(x, _)| (i, x == a)))
+}
+
 fn face_direction(mesh: &Mesh, a: u32, b: u32) -> Option<bool> {
-    mesh.faces.iter().find_map(|face| {
-        face_edges(face).find_map(|(x, y)| {
-            if (x, y) == (a, b) {
-                Some(true)
-            } else if (x, y) == (b, a) {
-                Some(false)
-            } else {
-                None
-            }
-        })
-    })
+    edge_face(mesh, a, b).map(|(_, forward)| forward)
 }
 
 /// Extrudes selected vertices and edges that are not part of selected faces: each edge pulls
 /// out a quad, each lone vertex an edge, all moved by `offset`. Returns the new vertices.
-fn extrude_loose_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>, offset: Vec3) -> Result<BTreeSet<u32>> {
+pub fn extrude_loose(mesh: &mut Mesh, vertices: &BTreeSet<u32>, offset: Vec3) -> Result<BTreeSet<u32>> {
     if !offset.is_finite() {
         return Err(SceneError::params("the offset must be numbers"));
     }
     if vertices.is_empty() {
         return Err(SceneError::params("nothing is selected"));
     }
+    // A later input must not name a vertex created by this very operation.
+    if let Some(&last) = vertices.last() {
+        mesh.position(last)?;
+    }
+    crate::ops::drop_unaligned(mesh);
     let edges = selected_edges(mesh, vertices);
     let mut copies: BTreeMap<u32, u32> = BTreeMap::new();
     for vertex in vertices {
@@ -71,8 +70,9 @@ fn extrude_loose_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>, offset: Vec3) ->
         on_edge.insert(a);
         on_edge.insert(b);
         // The new face runs the edge against the face already on it.
-        let face = if face_direction(mesh, a, b) == Some(true) { vec![b, a, copy(a), copy(b)] } else { vec![a, b, copy(b), copy(a)] };
-        mesh.faces.push(face);
+        let source = edge_face(mesh, a, b);
+        let (a, b) = if matches!(source, Some((_, true))) { (b, a) } else { (a, b) };
+        crate::uv::extrude_side(mesh, source.map(|(face, _)| face), [a, b, copy(b), copy(a)], offset);
     }
     for vertex in vertices.iter().filter(|vertex| !on_edge.contains(vertex)) {
         mesh.loose_edges.push([*vertex, copy(*vertex)]);
@@ -82,12 +82,13 @@ fn extrude_loose_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>, offset: Vec3) ->
 }
 
 /// Extrudes each face on its own along its normal. Returns the moved faces' vertices.
-fn extrude_individual_raw(mesh: &mut Mesh, faces: &[u32], distance: f32) -> Result<BTreeSet<u32>> {
+pub fn extrude_individual(mesh: &mut Mesh, faces: &[u32], distance: f32) -> Result<BTreeSet<u32>> {
+    // Validate against the original faces, before appending any side walls.
+    if let Some(face) = faces.iter().find(|&&face| face as usize >= mesh.faces.len()) {
+        return Err(SceneError::not_found(format!("face {face}")));
+    }
     let mut seen = BTreeSet::new();
     for face in faces {
-        if *face as usize >= mesh.faces.len() {
-            return Err(SceneError::not_found(format!("face {face}")));
-        }
         if seen.insert(*face) {
             crate::ops::extrude_region(mesh, &[*face], distance, Vec3::ZERO)?;
         }
@@ -856,16 +857,6 @@ fn remove_part(mesh: &mut Mesh, vertices: &BTreeSet<u32>, named: Option<&BTreeSe
     }
     crate::ops::keep_real_seams(&mut remainder);
     *mesh = remainder;
-}
-
-/// [`extrude_loose_raw`] with the mesh's texture coordinates carried through.
-pub fn extrude_loose(mesh: &mut Mesh, vertices: &BTreeSet<u32>, offset: Vec3) -> Result<BTreeSet<u32>> {
-    crate::uv::with_face_data(mesh, |mesh| extrude_loose_raw(mesh, vertices, offset))
-}
-
-/// [`extrude_individual_raw`] with the mesh's texture coordinates carried through.
-pub fn extrude_individual(mesh: &mut Mesh, faces: &[u32], distance: f32) -> Result<BTreeSet<u32>> {
-    crate::uv::with_face_data(mesh, |mesh| extrude_individual_raw(mesh, faces, distance))
 }
 
 /// [`dissolve_vertices_raw`] with the mesh's texture coordinates carried through.

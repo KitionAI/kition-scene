@@ -76,10 +76,6 @@ pub fn scale(mesh: &mut Mesh, vertices: &[u32], pivot: Vec3, factor: Vec3) -> Re
 /// `distance` along its mean normal (plus `offset`). The region's faces keep their indices.
 /// Returns the new side faces.
 pub fn extrude_region(mesh: &mut Mesh, faces: &[u32], distance: f32, offset: Vec3) -> Result<Vec<u32>> {
-    crate::uv::with_face_data(mesh, |mesh| extrude_region_inner(mesh, faces, distance, offset))
-}
-
-fn extrude_region_inner(mesh: &mut Mesh, faces: &[u32], distance: f32, offset: Vec3) -> Result<Vec<u32>> {
     let region = check_faces(mesh, faces)?;
     finite("distance", distance)?;
     if !offset.is_finite() {
@@ -97,39 +93,57 @@ fn extrude_region_inner(mesh: &mut Mesh, faces: &[u32], distance: f32, offset: V
             *uses.entry((a.min(b), a.max(b))).or_default() += 1;
         }
     }
-    let mut outline: Vec<(u32, u32)> = Vec::new();
-    for face in region.iter().filter_map(|face| mesh.faces.get(*face as usize)) {
+    let mut outline = Vec::new();
+    for &source in &region {
+        let Some(face) = mesh.faces.get(source as usize) else { continue };
         for (a, b) in face_edges(face) {
             if uses.get(&(a.min(b), a.max(b))) == Some(&1) {
-                outline.push((a, b));
+                outline.push((source as usize, a, b));
             }
         }
     }
 
+    drop_unaligned(mesh);
     // Outline vertices are copied (the copies go with the region); inner ones just move.
     let mut copies: HashMap<u32, u32> = HashMap::new();
-    for (a, b) in &outline {
+    for (_, a, b) in &outline {
         for vertex in [*a, *b] {
             if let std::collections::hash_map::Entry::Vacant(e) = copies.entry(vertex) {
                 e.insert(crate::vertex_data::extrude_vertex(mesh, vertex, Vec3::ZERO)?);
             }
         }
     }
-    let moved: BTreeSet<u32> = face_vertices(mesh, &region).into_iter().map(|vertex| copies.get(&vertex).copied().unwrap_or(vertex)).collect();
+    // Read the source corners before moving the caps. The wall's base edge
+    // stays in place and the cap keeps the same corner ordering.
+    let delta = normal * distance + offset;
+    let copy = |vertex: u32| copies.get(&vertex).copied().unwrap_or(vertex);
+    let mut sides = Vec::new();
+    for (source, a, b) in outline {
+        sides.push(u32::try_from(mesh.faces.len()).unwrap_or(u32::MAX));
+        crate::uv::extrude_side(mesh, Some(source), [a, b, copy(b), copy(a)], delta);
+    }
+    let moved: BTreeSet<u32> = face_vertices(mesh, &region).into_iter().map(copy).collect();
     for face in &region {
         if let Some(corners) = mesh.faces.get_mut(*face as usize) {
             for corner in corners.iter_mut() {
-                *corner = copies.get(corner).copied().unwrap_or(*corner);
+                *corner = copy(*corner);
             }
         }
     }
-    let mut sides = Vec::new();
-    for (a, b) in outline {
-        let (top_a, top_b) = (copies.get(&a).copied().unwrap_or(a), copies.get(&b).copied().unwrap_or(b));
-        sides.push(u32::try_from(mesh.faces.len()).unwrap_or(u32::MAX));
-        mesh.faces.push(vec![a, b, top_b, top_a]);
+    // A seam on an internal edge may no longer have an edge at the base.
+    // Pins and surviving seams already name the correct vertices.
+    if !mesh.seams.is_empty() {
+        let edges = crate::seams::edge_set(mesh);
+        for edge in &mut mesh.seams {
+            if !edges.contains(edge) {
+                *edge = edge.map(copy);
+                edge.sort_unstable();
+            }
+        }
+        mesh.seams.retain(|edge| edges.contains(edge));
+        mesh.seams.sort_unstable();
+        mesh.seams.dedup();
     }
-    let delta = normal * distance + offset;
     for vertex in moved {
         if let Some(point) = mesh.positions.get_mut(vertex as usize) {
             *point += delta;
@@ -189,7 +203,7 @@ fn inset_inner(mesh: &mut Mesh, faces: &[u32], thickness: f32) -> Result<Vec<u32
 /// Drops what a mesh keeps per face or per vertex and has not one entry for each of them. A node
 /// group can take faces away and leave their face sets and hidden flags: taking entries out of
 /// such a list, or repeating them, would give one face's to another.
-fn drop_unaligned(mesh: &mut Mesh) {
+pub(crate) fn drop_unaligned(mesh: &mut Mesh) {
     crate::sculpt::face_sets::tidy(mesh);
     if !mesh.uvs_aligned() {
         mesh.uvs.clear();

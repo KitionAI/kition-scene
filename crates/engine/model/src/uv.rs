@@ -160,25 +160,43 @@ fn torus_face(points: &[Vec3], major: u32, minor: u32, major_radius: f32) -> Vec
     u.into_iter().zip(v).map(|(u, v)| Vec2::new(u, v)).collect()
 }
 
+/// Extrusion keeps every existing face and corner in its original slot. Only the
+/// new walls need data. Use the actual edge, even when a different UV island
+/// occupies the same positions. A wire without a source face starts unpainted.
+pub(crate) fn extrude_side(mesh: &mut Mesh, source: Option<usize>, wall: [u32; 4], offset: Vec3) {
+    if mesh.has_uvs() {
+        let [a, b, ..] = wall;
+        let coordinates = source.and_then(|face| {
+            let corners = mesh.faces.get(face)?;
+            let at = |vertex| corners.iter().position(|&id| id == vertex).map(|i| mesh.corner_uv(face, i));
+            let top = |vertex| mesh.positions.get(vertex as usize).map(|point| interpolate(mesh, face, *point + offset));
+            Some(vec![at(a)?, at(b)?, top(b)?, top(a)?])
+        });
+        mesh.uvs.push(coordinates.unwrap_or_else(|| vec![Vec2::ZERO; 4]));
+    }
+    if !mesh.face_sets.is_empty() {
+        mesh.face_sets.push(source.and_then(|i| mesh.face_sets.get(i)).copied().unwrap_or(0));
+    }
+    if !mesh.hidden.is_empty() {
+        mesh.hidden.push(source.and_then(|i| mesh.hidden.get(i)).copied().unwrap_or(false));
+    }
+    mesh.faces.push(wall.to_vec());
+}
+
 /// Runs an edit of the mesh and carries its texture coordinates through it, and its sculpt face
 /// sets and hidden faces (each face takes those of the old face it is, lies in, or is next to).
 pub fn with_uvs<T>(mesh: &mut Mesh, edit: impl FnOnce(&mut Mesh) -> T) -> T {
-    let vertex_data = crate::vertex_data::snapshot(mesh);
-    let out = with_face_data(mesh, edit);
-    crate::vertex_data::carry(vertex_data.as_ref(), mesh);
-    out
-}
-
-/// Carries UVs, seams and sculpt face data when the edit handles vertex data itself.
-pub(crate) fn with_face_data<T>(mesh: &mut Mesh, edit: impl FnOnce(&mut Mesh) -> T) -> T {
     let had_uvs = mesh.has_uvs() && mesh.uvs_aligned();
     let had_face_data = has_face_data(mesh);
     let before = (had_uvs || had_face_data).then(|| mesh.clone());
     let marks = crate::seams::Marks::of(mesh);
+    // Vertex groups and shape keys go along by position.
+    let vertex_data = crate::vertex_data::snapshot(mesh);
     let out = edit(mesh);
     if !marks.is_empty() || !mesh.seams.is_empty() || !mesh.pinned.is_empty() {
         crate::seams::carry(&marks, mesh);
     }
+    crate::vertex_data::carry(vertex_data.as_ref(), mesh);
     let Some(before) = before else {
         if !mesh.uvs_aligned() {
             mesh.uvs.clear();

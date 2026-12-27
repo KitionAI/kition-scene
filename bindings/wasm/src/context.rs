@@ -308,7 +308,10 @@ pub(crate) fn with_elements(doc: &mut SceneDocument, command: &str, params: &Val
         }
         chosen.insert(vertex);
     }
-    let faces_named = fields.get("faces").is_some_and(|value| !value.is_null());
+    // Unwrap treats an implicit empty selection as the entire mesh. A vertex list
+    // names exactly the faces it encloses, even when it encloses none.
+    let unwrap_vertices = command == "uv.unwrap" && fields.get("vertices").is_some_and(Value::is_array);
+    let faces_named = unwrap_vertices || fields.get("faces").is_some_and(|value| !value.is_null());
     let named_vertices = if faces_named { chosen.clone() } else { BTreeSet::new() };
     for face in params::indices(elements, "faces")?.unwrap_or_default() {
         let corners = mesh

@@ -1,0 +1,19 @@
+format: 1
+id: scene.compositor.nodes/save-reopen
+feature: scene.compositor.nodes
+intent: >-
+  Compositing groups made and switched, compositing turned off, Image node pictures set, reused and cleared, and a
+  Cryptomatte matte picked from the render all survive saving to .kscene and reopening. The reopened scene's compositing
+  previews are the same pictures.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: compositing_groups_images_and_mattes_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

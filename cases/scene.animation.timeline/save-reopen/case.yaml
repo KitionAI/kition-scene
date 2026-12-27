@@ -1,0 +1,20 @@
+format: 1
+id: scene.animation.timeline/save-reopen
+feature: scene.animation.timeline
+intent: >-
+  Keyframe deletion, clearing and interpolation, graph-editor key moves, the frame range, drivers, keying sets, actions,
+  NLA tracks and strips, and keys set through NLA tweak mode survive saving to .kscene and reopening. The current frame
+  belongs to the editor's view state, not to the file.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: keys_drivers_and_keying_sets_survive_save_and_reopen }
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: actions_and_nla_tracks_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

@@ -1,0 +1,18 @@
+format: 1
+id: scene.particles.hair/save-reopen
+feature: scene.particles.hair
+intent: >-
+  Removing a particle system, grooming hair with comb and cut strokes, and deleting one system's grooming survive saving
+  to .kscene and reopening.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: hair_systems_and_grooming_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

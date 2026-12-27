@@ -1,0 +1,19 @@
+format: 1
+id: scene.curve.text-lattice/save-reopen
+feature: scene.curve.text-lattice
+intent: >-
+  A curve's settings and splines, curve points extruded, moved, subdivided, retyped, closed and deleted in curve edit
+  mode, a text's settings and its typed and deleted letters, and a lattice's resolution, interpolation and moved points
+  survive saving to .kscene and reopening.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: round_trip, filter: curves_texts_and_lattices_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

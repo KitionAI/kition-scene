@@ -528,7 +528,12 @@ impl ShadowPlan {
                 let size = (size / 2).max(64);
                 let far = (position.distance(centre) + reach).max(0.1);
                 let projection = Mat4::perspective_rh(std::f32::consts::FRAC_PI_2, 1.0, far * 1e-4, far * 1.01);
-                let texel = 2.0 / size as f32;
+                // The two-tap preview on CPU and GPU chooses a face before the normal offset.
+                // Overlap each edge by three texels for that offset in perspective and three
+                // for half the maximum filter spread. Keep the allocation per face unchanged.
+                let scale = if taps == 2 { 1.0 - 2.0 * 6.0 / size as f32 } else { 1.0 };
+                let projection = Mat4::from_scale(Vec3::new(scale, scale, 1.0)) * projection;
+                let texel = 2.0 / (size as f32 * scale);
                 let axes = [
                     (Vec3::X, Vec3::NEG_Z),
                     (Vec3::NEG_X, Vec3::NEG_Z),

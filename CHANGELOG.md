@@ -112,6 +112,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   A field also follows an animated constraint target. A wind parented to a pivot that copied
   another object's rotation used to keep blowing in its first direction.
   Rigid bodies now follow frame rates below 1 fps, too. At 0.5 fps each step lasts two seconds.
+- Point and area lights cast continuous shadows across cube-map seams in the material viewport
+  and camera preview.
 
 ## 0.2.2026122601
 

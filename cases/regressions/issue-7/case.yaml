@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-7
+feature: scene.render.finite-lights
+intent: >-
+  The camera preview keeps a point light's shadow continuous across a cube-map
+  seam while the open floor stays lit.
+layer: gate
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition-scene/issues/7
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-raster
+      test: shadows
+      filter: a_preview_shadow_stays_dark_across_a_cube_face_boundary
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

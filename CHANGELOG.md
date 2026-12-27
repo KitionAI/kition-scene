@@ -4,8 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
-- Edges whose material has a picture are written to glTF with texture coordinates; other programs refused such files.
-  When the edges of one glTF mesh have several materials, the import names the ones they do not show.
+- Edges whose material has a picture are written to glTF with texture coordinates, as the format asks. When the edges
+  of one glTF mesh have several materials, the import names the ones they do not show.
 - A mesh with joints that a glTF node shows without a skin comes in with its corners joined, and shape keys of
   vertices a mesh does not use no longer take memory that the import limit does not count.
 - A glTF camera with a very narrow or very wide angle gets a lens that a camera takes, with the sensor for it. A key

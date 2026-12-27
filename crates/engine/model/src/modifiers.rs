@@ -641,13 +641,16 @@ impl ModifierKind {
         }
     }
 
+    /// Update the operand of a modifier that names an object.
+    pub fn remap_object(&mut self, map: impl FnOnce(Id) -> Option<Id>) {
+        if let Self::Boolean { object, .. } | Self::Armature { object, .. } | Self::Shrinkwrap { object, .. } | Self::Lattice { object, .. } = self {
+            *object = object.and_then(map);
+        }
+    }
+
     /// Lets go of an object among `ids` (deleted): the field is empty, as after clearing it.
     pub fn forget(&mut self, ids: &[Id]) {
-        if let Self::Boolean { object, .. } | Self::Armature { object, .. } | Self::Shrinkwrap { object, .. } | Self::Lattice { object, .. } = self
-            && object.is_some_and(|id| ids.contains(&id))
-        {
-            *object = None;
-        }
+        self.remap_object(|id| (!ids.contains(&id)).then_some(id));
     }
 }
 

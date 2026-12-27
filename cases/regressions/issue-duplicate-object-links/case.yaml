@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-duplicate-object-links
+feature: scene.edit.history
+intent: >-
+  Duplicating a group keeps Boolean, Shrinkwrap and Lattice modifiers and driver
+  variables connected to the copies in the selection. Shared materials and
+  objects outside the selection stay connected after undo, redo and reopening.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/edit_keeps_data.rs and bindings/wasm/tests/drivers.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: edit_keeps_data, filter: duplicate_links_ }
+  - cargo-test: { package: kition-scene-kit, test: drivers, filter: duplicate_drivers_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

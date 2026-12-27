@@ -69,6 +69,18 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   A driver could take their place and prevent the object from leaving tweak mode.
   Finish tweaking before adding or removing a driver on a channel of the strip's action.
   Otherwise another strip using that action could lose a curve or regain one just cleared.
+- Duplicate a Geometry Nodes modifier with the guide picked on it and the copy now reads the new guide. Shared node group defaults stay unchanged.
+- Duplicating a parent and child together now attaches the child copy to the parent copy.
+  Moving the original parent used to move both children. A copied mesh also follows the pose
+  of its copied armature. Object and bone constraints follow the copied targets, including
+  IK goals and poles. Boolean, Shrinkwrap and Lattice modifiers and driver variables also
+  follow the copies. A camera focuses on the copy of its depth of field target.
+  Rigid body joints, particle instances, colliders and boid targets follow their copies too.
+  A curve uses the copied bevel and taper objects, and text follows the copied path.
+  A copied rig keeps its custom bone shapes when the original controls are deleted.
+  Targets outside the selection stay connected. Duplicating an object
+  while tweaking an NLA strip keeps the copy playing the action without starting a second
+  edit that could overwrite the first.
 
 ## 0.2.2026122601
 

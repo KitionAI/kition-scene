@@ -2,7 +2,7 @@
 //! run) and what each does. Commands that change the scene run on the document and become one
 //! undo step each; a failing command leaves everything as it was. Rotations are in degrees.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{Mat3, Mat4, Vec2, Vec3};
 use kition_kit::KitCommand;
@@ -2291,16 +2291,81 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             match doc.session.mode {
                 Mode::Object => {
                     let ids = chosen(doc, params)?;
-                    let mut made = Vec::new();
-                    for id in ids {
+                    // A child can come before its parent in the selection.
+                    let made: Vec<_> = ids.iter().map(|_| doc.scene.take_id()).collect();
+                    let copies: BTreeMap<_, _> = ids.iter().copied().zip(made.iter().copied()).collect();
+                    let copied_or_original = |id: Id| copies.get(&id).copied().unwrap_or(id);
+                    let first_channel = doc.scene.animation.channels.len();
+                    for (id, &copied) in ids.into_iter().zip(&made) {
                         let mut copy = doc.scene.object(id).map_err(|error| error.to_string())?.clone();
-                        copy.id = doc.scene.take_id();
+                        copy.id = copied;
                         copy.name = doc.scene.unique_object_name(&copy.name);
+                        for modifier in &mut copy.modifiers {
+                            modifier.kind.remap_object(|target| Some(copied_or_original(target)));
+                            // Only this instance's object sockets follow the copies. The group and its defaults stay shared.
+                            if let ModifierKind::GeometryNodes { group: Some(group), inputs } = &mut modifier.kind
+                                && !inputs.is_empty()
+                                && let Some(tree) = doc.scene.node_group(*group)
+                            {
+                                for socket in tree.inputs.iter().filter(|socket| socket.kind == kition_scene_model::SocketType::Object) {
+                                    if let Some(value) = inputs.get_mut(&socket.name)
+                                        && let Some(id) = value.as_u64().and_then(|id| Id::try_from(id).ok())
+                                        && let Some(target) = copies.get(&id)
+                                    {
+                                        *value = json!(target);
+                                    }
+                                }
+                            }
+                        }
+                        for constraint in &mut copy.constraints {
+                            constraint.kind.retarget_copies(&copies);
+                        }
+                        if let Some(joint) = copy.physics.as_mut().and_then(|physics| physics.rigid_constraint.as_mut()) {
+                            joint.object1 = joint.object1.map(copied_or_original);
+                            joint.object2 = joint.object2.map(copied_or_original);
+                        }
+                        for system in &mut copy.particles {
+                            system.instance_object = system.instance_object.map(copied_or_original);
+                            for collider in &mut system.colliders {
+                                *collider = copied_or_original(*collider);
+                            }
+                            for rule in &mut system.boids.rules {
+                                rule.target = rule.target.map(copied_or_original);
+                            }
+                        }
+                        match &mut copy.data {
+                            ObjectData::Curve(curve) => {
+                                curve.bevel_object = curve.bevel_object.map(copied_or_original);
+                                curve.taper_object = curve.taper_object.map(copied_or_original);
+                            }
+                            ObjectData::Text(text) => text.follow_curve = text.follow_curve.map(copied_or_original),
+                            ObjectData::Camera(camera) => camera.dof.focus_object = camera.dof.focus_object.map(copied_or_original),
+                            ObjectData::Armature(rig) => {
+                                for bone in &mut rig.bones {
+                                    if let Some(shape) = &mut bone.shape {
+                                        shape.object = copied_or_original(shape.object);
+                                    }
+                                    for constraint in &mut bone.constraints {
+                                        constraint.kind.retarget_copies(&copies);
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                        // A copied parent carries the child by the offset already.
+                        let offset = if let Some(&parent) = copy.parent.and_then(|id| copies.get(&id)) {
+                            copy.parent = Some(parent);
+                            Vec3::ZERO
+                        } else {
+                            offset
+                        };
                         copy.location += offset;
-                        made.push(copy.id);
-                        let copied = copy.id;
                         doc.scene.objects.push(copy);
                         doc.scene.copy_animation(id, copied);
+                    }
+                    // Only the newly appended channels follow the copies.
+                    for driver in doc.scene.animation.channels.iter_mut().skip(first_channel).filter_map(|channel| channel.driver.as_mut()) {
+                        driver.retarget_copies(&copies);
                     }
                     select_only(doc, made.clone());
                     Ok(json!({ "objects": made }))

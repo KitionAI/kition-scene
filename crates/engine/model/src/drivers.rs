@@ -187,6 +187,27 @@ impl Default for Driver {
 pub const MAX_VARIABLES: usize = 64;
 
 impl Driver {
+    /// Read the copies of selected objects, keeping outside targets and shared materials.
+    pub fn retarget_copies(&mut self, copies: &BTreeMap<Id, Id>) {
+        let retarget = |id: &mut Id| {
+            if let Some(&copy) = copies.get(id) {
+                *id = copy;
+            }
+        };
+        for variable in &mut self.variables {
+            match &mut variable.source {
+                Source::SingleProperty { target: Some(id), property, .. } if !property.on_material() => retarget(id),
+                Source::Transform { target: Some(target), .. } | Source::BendAngle { target: Some(target) } => retarget(&mut target.object),
+                Source::SingleProperty { .. } | Source::Transform { target: None, .. } | Source::BendAngle { target: None } => {}
+                Source::RotationDifference { a, b } | Source::Distance { a, b } | Source::AxisDistance { a, b, .. } => {
+                    for target in a.iter_mut().chain(b.iter_mut()) {
+                        retarget(&mut target.object);
+                    }
+                }
+            }
+        }
+    }
+
     /// Checks names and the expression.
     pub fn check(&self) -> Result<()> {
         if self.variables.len() > MAX_VARIABLES {

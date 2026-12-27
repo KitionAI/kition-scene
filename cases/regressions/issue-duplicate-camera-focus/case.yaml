@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-duplicate-camera-focus
+feature: scene.edit.history
+intent: >-
+  A camera copied together with its depth of field target keeps focusing on the
+  copy after undo, redo, reopening and deleting the original target. A camera
+  copied alone still focuses on the original.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/render_settings.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: render_settings, filter: duplicate_camera_focus }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

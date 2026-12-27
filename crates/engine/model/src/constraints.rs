@@ -523,6 +523,16 @@ impl ConstraintKind {
         matches!(self, Self::Ik { .. } | Self::SplineIk { .. })
     }
 
+    /// Keep the constraint attached to the copies of its targets in the same selection.
+    pub fn retarget_copies(&mut self, copies: &BTreeMap<Id, Id>) {
+        self.retain_targets(|target| {
+            if let Some(&copy) = copies.get(&target.object) {
+                target.object = copy;
+            }
+            true
+        });
+    }
+
     /// The constraint's target, if it has one.
     pub fn target(&self) -> Option<&Target> {
         match self {

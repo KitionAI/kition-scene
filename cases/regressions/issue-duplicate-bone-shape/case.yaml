@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-duplicate-bone-shape
+feature: scene.edit.history
+intent: >-
+  A duplicated rig uses the copied custom bone shape after undo, redo, reopening
+  and deleting the original control. A control outside the selection stays shared.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/armature_options.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: armature_options, filter: duplicate_bone_shape_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 120

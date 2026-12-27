@@ -73,6 +73,55 @@ fn a_scatter_tree_is_built_saved_and_undone() {
     assert_eq!(evaluated(&doc), (vertices, faces));
 }
 
+fn mesh_with_guide() -> (SceneDocument, Value) {
+    let mut doc = SceneDocument::create("Nodes.kscene", 640, 360).unwrap();
+    run(&mut doc, "object.addPlane", json!({ "name": "Guide" }));
+    let id = doc.scene().object_named("Guide").unwrap().id;
+    let group = run(&mut doc, "node.newGroup", json!({ "object": "Cube", "name": "Copy" }));
+    run(&mut doc, "node.addInput", json!({ "group": "Copy", "name": "Source", "kind": "object", "default": id }));
+    run(&mut doc, "node.addInput", json!({ "group": "Copy", "name": "Object", "kind": "float", "default": 0.5 }));
+    let info = add(&mut doc, "objectInfo", json!({}));
+    link(&mut doc, group["input"].as_u64().unwrap(), "Source", info, "Object");
+    link(&mut doc, info, "Geometry", group["output"].as_u64().unwrap(), "Geometry");
+    run(&mut doc, "modifier.set", json!({ "object": "Cube", "index": 0, "inputs": { "Source": id, "Object": id } }));
+    assert_eq!(evaluated(&doc), (4, 1));
+    (doc, group["group"].clone())
+}
+
+#[test]
+fn duplicate_node_object_override_follows_the_copied_guide() {
+    let (mut doc, _) = mesh_with_guide();
+    let original = doc.scene().object_named("Guide").unwrap().id;
+    let groups = doc.inspect().unwrap()["nodeGroups"].clone();
+    run(&mut doc, "edit.duplicate", json!({ "objects": ["Cube", "Guide"] }));
+    run(&mut doc, "edit.undo", json!({}));
+    run(&mut doc, "edit.redo", json!({}));
+    let mut doc = doc.reopen("Copied.kscene").unwrap();
+    let guide = doc.scene().object_named("Guide.001").unwrap().id;
+    let find =
+        |doc: &SceneDocument, name: &str| doc.inspect().unwrap()["objects"].as_array().unwrap().iter().find(|o| o["name"] == name).unwrap().clone();
+    let copy = find(&doc, "Cube.001");
+    assert_eq!(copy["modifiers"][0]["inputs"]["Source"], guide, "the copied modifier still reads the original guide");
+    assert_eq!(copy["modifiers"][0]["inputs"]["Object"], original, "a number is not a reference");
+    assert_eq!(cube(&doc)["modifiers"][0]["inputs"]["Source"], original);
+    assert_eq!(doc.inspect().unwrap()["nodeGroups"], groups, "the shared group did not change");
+    run(&mut doc, "edit.duplicate", json!({ "objects": ["Cube"] }));
+    assert_eq!(find(&doc, "Cube.002")["modifiers"][0]["inputs"]["Source"], original);
+    run(&mut doc, "edit.delete", json!({ "objects": ["Guide"] }));
+    assert_eq!(find(&doc, "Cube.001")["mesh"]["evaluated"]["vertices"], 4);
+}
+
+#[test]
+fn duplicate_node_object_reads_its_socket_types() {
+    let (doc, group) = mesh_with_guide();
+    let group = json!(format!("nodeGroup:{group}"));
+    let under = doc.under("edit.duplicate", &json!({ "objects": ["Cube", "Guide"] })).unwrap().unwrap();
+    assert!(
+        under.premises.iter().any(|p| p.id == group && p.fields.as_ref().is_some_and(|fields| fields.iter().any(|f| f == "inputs"))),
+        "the copy must depend on the group input types"
+    );
+}
+
 #[test]
 fn group_inputs_are_the_modifiers_settings() {
     let mut doc = SceneDocument::create("Nodes.kscene", 1280, 720).unwrap();

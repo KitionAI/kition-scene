@@ -77,6 +77,38 @@ fn an_armature_is_built_bound_and_posed() {
 }
 
 #[test]
+fn duplicated_rig_bends_its_own_mesh_after_reopening() {
+    let mut doc = rigged();
+    run(&mut doc, "edit.duplicate", json!({ "objects": ["Column", "Armature"], "offset": [3, 0, 0] }));
+    run(&mut doc, "edit.undo", json!({}));
+    assert!(doc.scene().object_named("Armature.001").is_none());
+    run(&mut doc, "edit.redo", json!({}));
+    let mut back = doc.reopen("Copies.kscene").unwrap();
+    run(&mut back, "mode.pose", json!({ "object": "Armature.001" }));
+    run(&mut back, "pose.set", json!({ "bones": "Bone.001", "rotation": [90, 0, 0] }));
+    let inspected = back.inspect().unwrap();
+    let width = |name| object(&inspected, name)["dimensions"][1].as_f64().unwrap();
+    assert!(width("Column.001") > 0.8, "posing the copied rig left its column straight");
+    assert!(width("Column") < 0.5);
+}
+
+#[test]
+fn duplicated_rig_keeps_external_armature_modifiers() {
+    let mut doc = rigged();
+    run(&mut doc, "object.addArmature", json!({ "name": "External" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Column", "kind": "armature", "operand": "External" }));
+    run(&mut doc, "edit.duplicate", json!({ "objects": ["Armature", "Column"] }));
+    let id = |name| doc.scene().object_named(name).unwrap().id;
+    let original = doc.scene().object_named("Column").unwrap();
+    let copy = doc.scene().object_named("Column.001").unwrap();
+    assert_eq!(copy.parent, Some(id("Armature.001")));
+    assert_eq!(copy.modifiers[0].kind.object(), copy.parent, "copied mesh still deforms with the original rig");
+    assert_eq!(original.modifiers[0].kind.object(), Some(id("Armature")));
+    assert_eq!(copy.modifiers[1].kind.object(), Some(id("External")));
+    assert_eq!(original.modifiers[1].kind.object(), Some(id("External")));
+}
+
+#[test]
 fn bones_are_edited_deleted_and_undone() {
     let mut doc = rigged();
     run(&mut doc, "select.objects", json!({ "objects": "Armature" }));

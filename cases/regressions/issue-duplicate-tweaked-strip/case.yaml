@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-duplicate-tweaked-strip
+feature: scene.edit.history
+intent: >-
+  Duplicating an object while tweaking an NLA strip keeps its copy playing
+  the shared action. It retains its own keys without starting another edit
+  that could overwrite the original's changes on leaving tweak mode.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/nla.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: nla, filter: duplicate_tweaked_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-duplicate-node-object
+feature: scene.edit.history
+intent: >-
+  Duplicating a mesh and its guide redirects the Geometry Nodes modifier's
+  object override to the copied guide. Numeric inputs, shared group defaults
+  and unselected targets stay put. Check the group input dependency, undo,
+  redo, reopening and the evaluated mesh after deleting the original guide.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/nodes.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: nodes, filter: duplicate_node_object_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-duplicate-rig-binding
+feature: scene.edit.history
+intent: >-
+  Duplicating an armature and a bound mesh together lets the copied armature
+  pose the copied mesh independently in either selection order. The result
+  survives undo, redo and reopening. A second armature outside the selection
+  stays connected to both meshes.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/rig.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: rig, filter: duplicated_rig_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

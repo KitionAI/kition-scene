@@ -145,6 +145,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Deleting an overlapping face or vertex keeps the surviving surface's own UVs, seams, pins, weights, shape keys, sculpt mask and face sets.
 - Subdivide keeps overlapping faces' texture coordinates, seams, pins and sculpt face sets separate.
   New vertices blend the weights, shape key offsets and sculpt masks of their own edge or face.
+- Ctrl/Cmd-click no longer extends a shortest path from the wrong vertex or face after a mesh edit,
+  Undo or Redo changes the number of vertices or faces.
 
 ## 0.2.2026122601
 

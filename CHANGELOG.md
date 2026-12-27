@@ -156,6 +156,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   on Y or Z could receive a key meant for the timeline and change how the driver moved the object.
 - `scene_check` names the frame where a mesh is outside the shot. It no longer suggests turning
   the camera for an animated scene, where an object can enter the shot later.
+- `material.set` accepts a material straight from `scene_inspect`, including the read-only `users`
+  count. The scene still counts the objects using the material.
 
 ## 0.2.2026122601
 

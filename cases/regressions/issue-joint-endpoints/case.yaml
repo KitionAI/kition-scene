@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-joint-endpoints
+feature: scene.physics.motors
+intent: >-
+  Connecting a chain must reject any pair of identical rigid bodies before
+  creating the first joint. Ignore non-rigid entries when checking neighbors.
+  A loop that comes back to its starting body through other bodies is valid.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/physics_fields.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: physics_fields, filter: connect_rejects_self_joints }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

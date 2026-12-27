@@ -801,6 +801,7 @@ pub fn split_off(mesh: &Mesh, vertices: &BTreeSet<u32>) -> Mesh {
 fn split_part(mesh: &Mesh, selected: &BTreeSet<u32>, faces: &[u32], edge_vertices: &BTreeSet<u32>) -> Mesh {
     let Ok(mut out) = mesh.part(selected, faces) else { return Mesh::default() };
     if edge_vertices.is_empty() {
+        crate::ops::keep_real_seams(&mut out);
         return out;
     }
     let map: HashMap<u32, u32> = selected.iter().enumerate().map(|(i, v)| (*v, index(i))).collect();

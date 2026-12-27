@@ -6,6 +6,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 - Object particles keep wire meshes in exports and mesh conversion, and keep the source mesh’s smooth shading and angle.
   Converting object particles checks for edits to the source geometry and its material assignment since the scene was read.
+  This includes changes to the Boolean operands, Shrinkwrap targets, lattices and rigs used by the source's enabled modifiers.
 - Converting hair to a mesh uses the selected system's bake. A second system could lose its pose
   or take the first system's pose instead.
 - A mesh, hair or image whose data has not come is never taken for an empty one. Joining, editing or exporting it worked on nothing, and the next save wrote that. Such a command is refused before it changes anything, naming the object and what to do, a picture only for the frames that show it, and `scene_check` reports `scene.missingAsset`.

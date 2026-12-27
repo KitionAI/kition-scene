@@ -26,7 +26,7 @@
 //! Not held (the reading's rules): what only refuses the call (validation, kind checks), what only
 //! makes a new name unique, what only shapes the receipt.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use kition_kit::Premise;
 use kition_scene_model::animation::Property;
@@ -1216,11 +1216,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                     && system.render_as == RenderAs::Object
                     && let Some(source) = system.instance_object.and_then(|source| scene.object(source).ok())
                 {
-                    let geometry = if source.mesh().is_some() { "mesh" } else { "data" };
-                    rests.of(source.id, &[geometry, "material", "modifiers"]);
-                    for shape in source.shape_sources() {
-                        rests.placed(shape, &["data"]);
-                    }
+                    particle_instance(rests, source.id);
                 }
             }
             for object in scene.objects.iter().filter(|object| !subjects.contains(&object.id)) {
@@ -1376,6 +1372,49 @@ fn elements(rests: &mut Rests, command: &str) {
     }
 }
 
+/// An object particle takes only its source's material. Its mesh can depend on other
+/// evaluated meshes, lattices and poses through enabled modifiers in the stack.
+fn particle_instance(rests: &mut Rests, source: Id) {
+    use kition_scene_model::ModifierKind;
+
+    let scene = rests.scene;
+    rests.of(source, &["material"]);
+    // Boolean and Shrinkwrap evaluate up to four levels of operands. Visit the shortest
+    // paths first so a shared operand gets its full depth, even when the graph cycles.
+    let mut meshes = VecDeque::from([(source, 0)]);
+    let mut seen = BTreeSet::new();
+    let mut rigs = Vec::new();
+    while let Some((id, depth)) = meshes.pop_front() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let Ok(object) = scene.object(id) else { continue };
+        let geometry = if object.mesh().is_some() { "mesh" } else { "data" };
+        rests.of(id, &[geometry, "modifiers"]);
+        for shape in object.shape_sources() {
+            rests.placed(shape, &["data"]);
+        }
+        for modifier in object.modifiers.iter().filter(|m| m.enabled) {
+            let Some(other) = modifier.kind.object().filter(|other| *other != id) else { continue };
+            match modifier.kind {
+                ModifierKind::Boolean { .. } | ModifierKind::Shrinkwrap { .. } if depth < 4 => {
+                    rests.world(other);
+                    meshes.push_back((other, depth + 1));
+                }
+                ModifierKind::Lattice { .. } => {
+                    rests.world(other);
+                    rests.of(other, &["data"]);
+                }
+                ModifierKind::Armature { .. } => rigs.push(other),
+                _ => continue,
+            }
+            // Each of these modifiers reads the operand's placement relative to this mesh.
+            rests.world(id);
+        }
+    }
+    pose_inputs(rests, rigs);
+}
+
 /// The path of the particle system `system` names: by index (0 by default), the list by name.
 fn system_path(params: &Value) -> String {
     match params.get("system") {
@@ -1487,7 +1526,13 @@ fn pose_shape(rests: &mut Rests, id: Id) {
     if object.modifiers.iter().any(|m| m.enabled && m.is_inertia()) {
         rests.scene(&["timeline"]);
     }
-    let mut pending: Vec<_> = kition_scene_model::armature::pose_armatures(object).filter_map(|m| m.kind.object()).collect();
+    let rigs = kition_scene_model::armature::pose_armatures(object).filter_map(|m| m.kind.object()).collect();
+    pose_inputs(rests, rigs);
+}
+
+/// The rig poses and every target their bone constraints use.
+fn pose_inputs(rests: &mut Rests, mut pending: Vec<Id>) {
+    let scene = rests.scene;
     let mut seen = BTreeSet::new();
     while let Some(at) = pending.pop() {
         if !seen.insert(at) {

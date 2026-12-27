@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-particle-instance-operands
+feature: scene.particles.hair
+intent: >-
+  Converting object particles checks the shape and placement of the objects
+  that deform the selected instance. Moving lattice points changes the
+  converted mesh even after saving and reopening. A Boolean reads its
+  operand's Shrinkwrap target, a rig contributes its pose, and disabling
+  a modifier drops the inputs reached only through it.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: bindings/wasm/tests/particles.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: particles, filter: particle_instance_operand_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"

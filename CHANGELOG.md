@@ -116,6 +116,11 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   and camera preview.
 - Particle statistics and renders at a fractional frame now sample emitters and boids at that frame. They used the whole frame at the playhead, which could make live particles disappear.
   Sampling between frames keeps each completed step. Particles under drag could speed up or hit a collider early.
+- Object particles keep wire meshes in exports and mesh conversion, and keep the source mesh’s smooth shading and angle.
+  Converting object particles checks for edits to the source geometry and its material assignment since the scene was read.
+  This includes changes to the Boolean operands, Shrinkwrap targets, lattices and rigs used by the source's enabled modifiers.
+- Converting hair to a mesh uses the selected system's bake. A second system could lose its pose
+  or take the first system's pose instead.
 
 ## 0.2.2026122601
 

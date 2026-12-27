@@ -274,10 +274,14 @@ fn ribbon(mesh: &mut Mesh, strand: &[Vec3], system: &ParticleSystem, scale: f32,
 }
 
 /// The geometry of one system of `object`, in world space; `None` when it shows nothing.
-fn system_mesh(scene: &Scene, object: &Object, index: usize, view: View, cache: &mut Cache) -> Option<(Mesh, Option<Id>)> {
+/// Keep the original system index when converting just one system: hair bakes use that index.
+pub fn system_mesh(scene: &Scene, object: &Object, index: usize, view: View, cache: &mut Cache) -> Option<(Mesh, Option<Id>)> {
+    if object.hidden {
+        return None;
+    }
     let system = object.particles.get(index)?;
     let mut mesh = Mesh::default();
-    match system.kind {
+    let (mesh, material) = match system.kind {
         Kind::Emitter => {
             let live = particles(scene, object.id, index, cache);
             match system.render_as {
@@ -292,6 +296,9 @@ fn system_mesh(scene: &Scene, object: &Object, index: usize, view: View, cache: 
                     let source_id = system.instance_object.filter(|source| *source != object.id)?;
                     let source = scene.object(source_id).ok()?;
                     let shape = source.evaluated_mesh(scene)?;
+                    // All copies share one source. Appending geometry leaves the destination's shading in place.
+                    mesh.smooth = shape.smooth;
+                    mesh.smooth_angle = shape.smooth_angle;
                     for particle in live.iter() {
                         let mut copy = shape.clone();
                         let turn = Quat::from_mat3(&euler_matrix_radians(particle.rotation));
@@ -319,7 +326,8 @@ fn system_mesh(scene: &Scene, object: &Object, index: usize, view: View, cache: 
             }
             Some((mesh, system.material.or(object.material)))
         }
-    }
+    }?;
+    (!mesh.faces.is_empty() || !mesh.loose_edges.is_empty()).then_some((mesh, material))
 }
 
 /// `scene` with every visible particle system's geometry added as world-space mesh objects
@@ -334,9 +342,6 @@ pub fn realize(scene: &Scene, view: View, cache: &mut Cache) -> Option<Realized>
     for object in scene.objects.iter().filter(|object| !object.hidden && !object.particles.is_empty()) {
         for index in 0..object.particles.len() {
             let Some((mesh, material)) = system_mesh(scene, object, index, view, cache) else { continue };
-            if mesh.faces.is_empty() {
-                continue;
-            }
             let id = out.next_id;
             out.next_id = out.next_id.saturating_add(1);
             let name = object.particles.get(index).map_or_else(String::new, |system| format!("{} {}", object.name, system.name));

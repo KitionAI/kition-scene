@@ -457,6 +457,10 @@ fn object_of(doc: &SceneDocument, params: &Value) -> Result<Id, String> {
 fn system_of(doc: &SceneDocument, params: &Value) -> Result<(Id, usize), String> {
     let object = object_of(doc, params)?;
     let systems = &doc.scene.object(object).map_err(|error| error.to_string())?.particles;
+    Ok((object, system_index(systems, params)?))
+}
+
+pub(crate) fn system_index(systems: &[ParticleSystem], params: &Value) -> Result<usize, String> {
     let index = match params.get("system") {
         None | Some(Value::Null) => 0,
         Some(Value::Number(number)) => {
@@ -470,7 +474,7 @@ fn system_of(doc: &SceneDocument, params: &Value) -> Result<(Id, usize), String>
     if index >= systems.len() {
         return Err(format!("not-found: the object has no particle system {index}"));
     }
-    Ok((object, index))
+    Ok(index)
 }
 
 /// Puts the settings `params` gives on `system`; answers whether hair regrows (the groom goes).
@@ -721,33 +725,13 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
         }
         "particle.convert" => {
             let (object, index) = system_of(doc, params)?;
-            let name =
-                doc.scene.object(object).ok().and_then(|found| found.particles.get(index)).map(|system| system.name.clone()).unwrap_or_default();
-            // Baked as exports bake it: in world space, hair across its roots' normals.
-            let mut only = doc.scene.clone();
-            for other in &mut only.objects {
-                if other.id != object {
-                    other.particles.clear();
-                } else {
-                    let keep = other.particles.get(index).cloned();
-                    other.particles = keep.into_iter().collect();
-                }
-            }
-            let realized =
-                particles::realize(&only, View::default(), &mut doc.particles.borrow_mut().cache).ok_or("not-found: no particle system")?;
-            let made = realized
-                .owners
-                .keys()
-                .next()
-                .and_then(|id| realized.scene.object(*id).ok())
+            let emitter = doc.scene.object(object).map_err(|error| error.to_string())?;
+            let system = emitter.particles.get(index).ok_or("not-found: no particle system")?;
+            let label = format!("{} {}", emitter.name, system.name);
+            let (mesh, material) = particles::system_mesh(&doc.scene, emitter, index, View::default(), &mut doc.particles.borrow_mut().cache)
                 .ok_or("not-allowed: the system shows nothing at this frame")?;
-            let (data, material) = (made.data.clone(), made.material);
-            let label = format!("{} {name}", doc.scene.object(object).map(|found| found.name.clone()).unwrap_or_default());
-            let id = doc.scene.add_object(&label, data);
-            let faces = match &doc.scene.object(id).map_err(|error| error.to_string())?.data {
-                ObjectData::Mesh(mesh) => mesh.faces.len(),
-                _ => 0,
-            };
+            let faces = mesh.faces.len();
+            let id = doc.scene.add_object(&label, ObjectData::mesh(mesh));
             if let Ok(target) = doc.scene.object_mut(id) {
                 target.material = material;
             }

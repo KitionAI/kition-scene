@@ -891,9 +891,15 @@ impl Scene {
             .collect();
         self.animation.channels.retain(|channel| !(channel.target == object && in_nla(channel)));
         for channel in &action.channels {
-            if !self.fits_own(object, channel) {
-                continue;
-            }
+            self.take_tweaked_channel(object, channel);
+        }
+        self.nla_mut(object)?.tweak = Some(Tweak { track, strip, action: played, upper_stack, stash });
+        Ok(())
+    }
+
+    /// Makes a tweaked action's channel one of `object`'s own keys, where it can be one.
+    fn take_tweaked_channel(&mut self, object: Id, channel: &ActionChannel) {
+        if self.fits_own(object, channel) {
             self.animation.channels.push(Channel {
                 target: object,
                 property: channel.property,
@@ -904,8 +910,21 @@ impl Scene {
                 modifiers: channel.modifiers.clone(),
             });
         }
-        self.nla_mut(object)?.tweak = Some(Tweak { track, strip, action: played, upper_stack, stash });
-        Ok(())
+    }
+
+    /// The channel of the action `object` is tweaking that a driver just removed held out of the
+    /// object's keys: it is taken up now, or leaving tweak mode would drop it from the action.
+    pub fn nla_retake_channel(&mut self, object: Id, property: Property, index: u8, path: &str) {
+        let same = |channel: &ActionChannel| channel.property == property && channel.index == index && channel.path == path;
+        let held = self
+            .object(object)
+            .ok()
+            .and_then(|object| object.nla.tweak.as_ref())
+            .and_then(|tweak| self.animation.action(&tweak.action))
+            .and_then(|action| action.channels.iter().find(|channel| same(channel)).cloned());
+        if let Some(channel) = held {
+            self.take_tweaked_channel(object, &channel);
+        }
     }
 
     /// Whether an action's channel can be one of `object`'s own keys (the object has the
@@ -920,6 +939,19 @@ impl Scene {
     /// Leaves tweak mode: the object's keys go back into the strip's action (with the action's
     /// channels the object cannot take), and its own keys come back.
     pub fn nla_tweak_exit(&mut self, object: Id) -> Result<()> {
+        // A driver put over keys that were aside holds their property: they come back when it is
+        // gone. Checked before anything changes, so the driver can still be removed.
+        if let Some(channel) = self
+            .object(object)?
+            .nla
+            .tweak
+            .iter()
+            .flat_map(|tweak| &tweak.stash)
+            .find(|channel| self.driver_of(object, channel.property, channel.index, &channel.path).is_some())
+        {
+            let name = channel.property.name();
+            return Err(SceneError::NotAllowed(format!("remove the driver on {name} first: the {name} keys put aside for tweak mode go there")));
+        }
         let Some(tweak) = self.nla_mut(object)?.tweak.take() else {
             return Err(SceneError::NotAllowed("not in tweak mode".into()));
         };
@@ -952,9 +984,13 @@ impl Scene {
         Ok(())
     }
 
-    /// Restore the object's own channels without changing the action shared by its strips.
+    /// Restore the object's own channels without changing the action shared by its strips. A
+    /// property a driver holds stays the driver's.
     pub(crate) fn restore_stashed_keys(&mut self, object: Id, stash: Vec<ActionChannel>) {
         for channel in stash {
+            if self.driver_of(object, channel.property, channel.index, &channel.path).is_some() {
+                continue;
+            }
             self.animation.channels.push(Channel {
                 target: object,
                 property: channel.property,

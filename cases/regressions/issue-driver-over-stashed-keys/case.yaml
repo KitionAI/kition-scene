@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-driver-over-stashed-keys
+feature: scene.animation.nla-groups
+intent: >-
+  A scene saved with a driver over keys set aside for editing a strip can leave that
+  editing once the driver is removed, and duplicates without a clash. Deleting a
+  driver's last mapping key keeps the driver.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/nla.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: nla, filter: over_keys_put_aside }
+  - cargo-test: { package: kition-scene-kit, test: nla, filter: deleting_a_drivers_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

@@ -1276,7 +1276,8 @@ fn graph(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value
     match command {
         "graph.deleteKey" => {
             channel.keys.remove(key);
-            if channel.keys.is_empty() {
+            // A driver keeps its channel (and its modifiers) without mapping keys.
+            if channel.keys.is_empty() && channel.driver.is_none() {
                 channels.remove(slot);
             }
         }

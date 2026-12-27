@@ -318,7 +318,7 @@ features:
     paths: [crates/engine/model/src/nla*, crates/kdm/kdm-model/src/read.rs, crates/kdm/kdm-model/src/repair.rs, bindings/wasm/src/commands_nla.rs, web/src/NlaEditor.tsx]
     target: Blender
     gap: Editing children inside a meta requires ungrouping it first.
-    cases: [scene.animation.nla-groups/reference-and-round-trip, regressions/issue-nla-groups-endpoint]
+    cases: [scene.animation.nla-groups/reference-and-round-trip, regressions/issue-nla-groups-endpoint, regressions/issue-driver-over-stashed-keys]
     since: "2026-11-17"
   - id: scene.animation.keyframes
     title: Keyframe insertion through the command bridge

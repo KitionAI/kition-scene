@@ -553,3 +553,76 @@ fn a_bone_cannot_take_the_name_of_another_rigs_curve_while_the_action_is_tweaked
     assert!((other.bone("Root").unwrap().pose.location.y - 3.0).abs() < 1e-4, "Other lost its motion");
 }
 
+/// The cube in tweak mode on Rise, its own scale keys put aside, and a driver laid over the
+/// scale's Y: files from before `driver.add` refused that have it.
+fn driven_over_keys_put_aside() -> SceneDocument {
+    let mut doc = rising();
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "scale": [2, 3, 4] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["scale"] }));
+    run(&mut doc, "nla.tweak", json!({ "object": "Cube", "track": 0, "strip": 0 }));
+    let mut scene = doc.scene().clone();
+    scene.animation.channels.push(kition_scene_model::Channel {
+        target: scene.object_named("Cube").unwrap().id,
+        property: kition_scene_model::Property::Scale,
+        index: 1,
+        path: String::new(),
+        driver: Some(kition_scene_model::drivers::Driver { expression: "5".into(), ..Default::default() }),
+        keys: Vec::new(),
+        modifiers: Vec::new(),
+    });
+    opened(&scene)
+}
+
+#[test]
+fn a_driver_over_keys_put_aside_comes_off_so_tweak_mode_can_end() {
+    let mut doc = driven_over_keys_put_aside();
+    let before = doc.inspect().unwrap();
+    let refused = doc.execute("nla.tweakExit", json!({ "object": "Cube" })).unwrap_err();
+    assert!(refused.contains("remove the driver on scale first"), "{refused}");
+    assert_eq!(doc.inspect().unwrap(), before);
+    run(&mut doc, "driver.remove", json!({ "object": "Cube", "property": "scale", "index": 1 }));
+    run(&mut doc, "nla.tweakExit", json!({ "object": "Cube" }));
+    let mut doc = reopen(&mut doc);
+    assert!((at(&mut doc, 6.0)[2] - 1.0).abs() < 1e-4, "the strip still plays");
+    assert_eq!(object(&doc.inspect().unwrap(), "Cube")["scale"], json!([2.0, 3.0, 4.0]), "the keys put aside are back");
+    let own = &doc.scene().animation.channels;
+    assert!(own.len() == 3 && own.iter().all(|channel| channel.driver.is_none() && channel.keys.len() == 1), "{own:?}");
+}
+
+#[test]
+fn a_copy_takes_the_driver_over_keys_put_aside_once() {
+    let mut doc = driven_over_keys_put_aside();
+    run(&mut doc, "edit.duplicate", json!({ "objects": "Cube", "offset": [0, 3, 0] }));
+    let mut doc = reopen(&mut doc);
+    let copy = doc.scene().object_named("Cube.001").unwrap().id;
+    let mut axes: Vec<(u8, bool)> = doc
+        .scene()
+        .animation
+        .channels
+        .iter()
+        .filter(|channel| channel.target == copy)
+        .map(|channel| (channel.index, channel.driver.is_some()))
+        .collect();
+    axes.sort_unstable();
+    assert_eq!(axes, [(0, false), (1, true), (2, false)], "one channel an axis, the driven one the driver's");
+    at(&mut doc, 6.0);
+    let location = doc.scene().object_named("Cube.001").unwrap().location;
+    assert!((location.y - 3.0).abs() < 1e-4 && (location.z - 1.0).abs() < 1e-4, "{location}");
+}
+
+#[test]
+fn deleting_a_drivers_last_mapping_key_keeps_the_driver() {
+    use kition_scene_model::animation::Keyframe;
+
+    let mut doc = rising();
+    let cube = doc.scene().object_named("Cube").unwrap().id;
+    run(&mut doc, "driver.add", json!({ "object": "Cube", "property": "scale", "index": 1, "expression": "5" }));
+    let mut scene = doc.scene().clone();
+    scene.animation.channels[0].keys.push(Keyframe { frame: 5.0, value: 2.0, interpolation: kition_scene_model::Interpolation::Linear });
+    let mut doc = opened(&scene);
+    run(&mut doc, "graph.deleteKey", json!({ "id": cube, "property": "scale", "index": 1, "frame": 5 }));
+    let channels = &doc.scene().animation.channels;
+    assert!(channels.len() == 1 && channels[0].driver.is_some(), "the driver went with its mapping key");
+    assert!((number(&object(&doc.inspect().unwrap(), "Cube")["scale"][1]) - 5.0).abs() < 1e-4);
+}
+

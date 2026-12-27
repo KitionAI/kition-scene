@@ -85,11 +85,14 @@ fn fly(system: &ParticleSystem, field: &Field, index: u32, start: Start, age: f3
         + field.axes * system.object_velocity
         + rng::direction(system.seed, index, SPEED) * system.random_velocity;
     let mut position = start.position;
-    let seconds = age * system.timestep_seconds();
+    let timestep = system.timestep_seconds();
     let steps = age.ceil().clamp(1.0, 10_000.0) as u32;
-    let h = seconds / steps as f32;
+    // Replay the same whole steps from birth and shorten only the final step.
+    // Beyond the step limit keep covering the full age in bounded work.
+    let step = if age > steps as f32 { age * timestep / steps as f32 } else { timestep };
     let gravity = GRAVITY * system.gravity;
-    for _ in 0..steps {
+    for i in 0..steps {
+        let h = step * (age - i as f32).min(1.0);
         let (next, next_velocity) = if field.effectors.is_empty() {
             let acceleration = gravity - velocity * system.drag;
             (position + velocity * h + acceleration * (0.5 * h * h), velocity + acceleration * h)

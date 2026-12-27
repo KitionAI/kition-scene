@@ -2,10 +2,12 @@
 //! from those bytes, and describes itself exactly as before (every object, mesh, modifier,
 //! material, the animation and the render settings) and renders the same picture. The undo
 //! history is left out of the comparison because a file does not keep it.
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use kition_kit::KitDocument;
 use kition_scene_kit::SceneDocument;
+use kition_scene_model::Mesh;
+use kition_scene_model::glam::Vec3;
 use serde_json::{Value, json};
 
 fn run(doc: &mut SceneDocument, command: &str, params: Value) -> Value {
@@ -170,6 +172,38 @@ fn counts(scene: &Value, name: &str) -> (u64, u64) {
     (mesh["vertices"].as_u64().unwrap(), mesh["faces"].as_u64().unwrap())
 }
 
+/// Mesh `name` as the scene stores it.
+fn mesh<'a>(doc: &'a SceneDocument, name: &str) -> &'a Mesh {
+    doc.scene().object_named(name).unwrap().mesh().unwrap()
+}
+
+/// Points in tenths of a millimetre and in order, to compare whatever order they were made in.
+fn placed(points: impl IntoIterator<Item = [f64; 3]>) -> Vec<[i64; 3]> {
+    let mut points: Vec<_> = points.into_iter().map(|point| point.map(|value| (value * 1e4).round() as i64)).collect();
+    points.sort_unstable();
+    points
+}
+
+/// The corners of a level square around the vertical axis, `reach` to each side and at height `z`.
+fn square(reach: f64, z: f64) -> [[f64; 3]; 4] {
+    [[-reach, -reach, z], [reach, -reach, z], [reach, reach, z], [-reach, reach, z]]
+}
+
+/// Checks that mesh `name` has these points and this many faces, every edge between two of them.
+fn is_solid(doc: &SceneDocument, name: &str, points: &[&[[f64; 3]]], faces: usize) {
+    let mesh = mesh(doc, name);
+    assert_eq!(placed(mesh.positions.iter().map(|point| point.to_array().map(f64::from))), placed(points.concat()), "{name}");
+    assert_eq!(mesh.faces.len(), faces, "{name}: {:?}", mesh.faces);
+    let mut sides = std::collections::BTreeMap::new();
+    for face in &mesh.faces {
+        for (index, a) in face.iter().enumerate() {
+            let b = &face[(index + 1) % face.len()];
+            *sides.entry((a.min(b), a.max(b))).or_insert(0) += 1;
+        }
+    }
+    assert!(sides.values().all(|faces| *faces == 2), "{name} is open: {sides:?}");
+}
+
 /// Adds a cube named `name` on a row behind the table, `x` metres along it, and edits it.
 fn editing_cube(doc: &mut SceneDocument, name: &str, x: f64) {
     run(doc, "mode.set", json!({ "mode": "object" }));
@@ -309,9 +343,21 @@ fn object_moves_parents_and_visibility_survive_save_and_reopen() {
         assert_eq!(sign["kind"], "mesh");
         assert!(sign["mesh"]["faces"].as_u64().unwrap() > 0, "{sign}");
     };
+    // The card stands where it did, half a metre to each side of its new origin, and the camera
+    // looks at its target.
+    let stands = |doc: &SceneDocument| {
+        let card = mesh(doc, "Card").positions.iter().map(|point| point.to_array().map(f64::from));
+        assert_eq!(placed(card), placed(square(0.5, 0.0)));
+        let camera = doc.scene().object_named("Top camera").unwrap();
+        let world = doc.scene().world_matrix(camera.id).unwrap();
+        let (looks, target) = (world.transform_vector3(Vec3::NEG_Z), Vec3::new(1.0, 1.0, 0.0) - Vec3::Z * 10.0);
+        assert!(looks.normalize().dot(target.normalize()) > 0.99999, "{looks}");
+    };
     changed(&described(&doc));
+    stands(&doc);
     let reopened = saves_and_reopens(doc);
     changed(&described(&reopened));
+    stands(&reopened);
 }
 
 #[test]
@@ -496,6 +542,36 @@ fn mesh_tool_results_survive_save_and_reopen() {
     edited.push("Slid");
     run(&mut doc, "mode.set", json!({ "mode": "object" }));
 
+    // Each edit made its own shape: the points where they belong, and no hole.
+    let (floor, top) = (square(1.0, -1.0), square(1.0, 1.0));
+    let ends = |x: f64, z: f64| [[x, -1.0, z], [x, 1.0, z]];
+    let rounded = 0.8 + 0.2 * std::f64::consts::FRAC_1_SQRT_2;
+    is_solid(&doc, "Bevelled", &[&floor, &ends(1.0, 1.0), &ends(-1.0, 0.8), &ends(-0.8, 1.0), &ends(-rounded, rounded)], 8);
+    let middles = [[0.0, -1.0, 1.0], [0.0, 1.0, 1.0], [-1.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 0.0, 1.0]];
+    is_solid(&doc, "Subdivided", &[&floor, &top, &middles], 9);
+    is_solid(&doc, "Loop cut", &[&floor, &top, &square(1.0, -1.0 / 3.0), &square(1.0, 1.0 / 3.0)], 14);
+    is_solid(&doc, "Merged", &[&floor, &[[0.0, 0.0, 1.0]]], 5);
+    is_solid(&doc, "Flipped", &[&floor, &top], 6);
+    is_solid(&doc, "Raised", &[&floor, &square(1.0, 1.5)], 6);
+    is_solid(&doc, "Tapered", &[&floor, &square(0.5, 1.0)], 6);
+    let corner = std::f64::consts::SQRT_2;
+    is_solid(&doc, "Twisted", &[&floor, &[[corner, 0.0, 1.0], [0.0, corner, 1.0], [-corner, 0.0, 1.0], [0.0, -corner, 1.0]]], 6);
+    is_solid(&doc, "Bridged", &[&floor, &top, &square(1.0, 2.0)], 10);
+    let bridged = mesh(&doc, "Bridged");
+    for [a, b] in bridged.edges() {
+        let along = bridged.positions[b as usize] - bridged.positions[a as usize];
+        assert!(along.z == 0.0 || (along.x, along.y) == (0.0, 0.0), "a wall of the bridge is twisted: {along}");
+    }
+    let half_way = mesh(&doc, "Slid").positions.iter().map(|point| f64::from(point.z)).find(|z| z.abs() < 0.9).unwrap();
+    assert!((half_way.abs() - 0.5).abs() < 1e-4, "the loop slid to {half_way}");
+    is_solid(&doc, "Slid", &[&floor, &top, &square(1.0, half_way)], 10);
+    // Only the top of the flipped cube looks the other way.
+    let looks =
+        |name: &str| mesh(&doc, name).faces.iter().map(|face| mesh(&doc, name).face_normal(face).to_array().map(f32::round)).collect::<Vec<_>>();
+    let (outward, flipped) = (looks("Plain"), looks("Flipped"));
+    let turned: Vec<usize> = (0..6).filter(|face| outward[*face] != flipped[*face]).collect();
+    assert_eq!((turned, outward[5], flipped[5]), (vec![5], [0.0, 0.0, 1.0], [0.0, 0.0, -1.0]));
+
     let shapes: Vec<Value> = edited.iter().map(|name| geometry(&doc, name)).collect();
     for (name, shape) in edited.iter().zip(&shapes).filter(|(name, _)| **name != "Recalculated") {
         assert_ne!(*shape, cube, "{name} is still the plain cube");
@@ -586,12 +662,22 @@ fn lights_and_the_world_survive_save_and_reopen() {
     run(&mut doc, "render.set", json!({ "width": 32, "height": 18 }));
     let frames = json!({ "start": 1, "end": 2 });
     let rendered = run(&mut doc, "render.animation", frames.clone());
+    assert_eq!(rendered["frames"], 2);
+    assert!(sky["image"].as_str().unwrap().starts_with("kition-asset:"), "{sky}");
+    // Colours are given as a screen shows them, and kept as light.
+    let near = |color: &Value, want: [f64; 3]| {
+        let got: Vec<f64> = color.as_array().unwrap().iter().map(|value| value.as_f64().unwrap()).collect();
+        assert!(got.len() == 3 && got.iter().zip(want).all(|(got, want)| (got - want).abs() < 1e-3), "{color} is not {want:?}");
+    };
     let changed = |scene: &Value| {
         let light = &object(scene, "Light")["light"];
         assert_eq!((light["lightKind"].clone(), light["power"].clone(), light["radius"].clone()), (json!("area"), json!(500.0), json!(0.5)));
         let spot = &object(scene, "Spot")["light"];
         assert_eq!((spot["spotSize"].clone(), spot["power"].clone()), (json!(35.0), json!(800.0)));
+        near(&light["color"], [1.0, 0.6867, 0.3916]);
         let world = &scene["world"];
+        near(&world["color"], [0.0144, 0.0296, 0.0513]);
+        assert!(scene["images"].as_array().unwrap().iter().any(|image| image["asset"] == sky["image"]), "{}", scene["images"]);
         assert_eq!((world["image"].clone(), world["strength"].clone(), world["rotation"].clone()), (sky["image"].clone(), json!(0.8), json!(45.0)));
     };
     changed(&described(&doc));
@@ -640,6 +726,68 @@ fn uv_maps_seams_and_pins_survive_save_and_reopen() {
         assert_ne!(map["faces"], plain["faces"], "{name} kept the cube's own coordinates");
     }
     assert_ne!(maps[5]["faces"], boxed["faces"], "the reset changed nothing");
+    // Where each projection puts the corners of a cube two metres wide: vertex 0 is the lowest
+    // corner, and its number has 4 for the far side along X, 2 along Y and 1 along Z.
+    type Corner = (usize, [f64; 2]);
+    let laid = |map: &Value| -> Vec<Vec<Corner>> {
+        let faces = map["faces"].as_array().unwrap().iter();
+        let corner = |vertex: &Value, uv: &Value| (vertex.as_u64().unwrap() as usize, [uv[0].as_f64().unwrap(), uv[1].as_f64().unwrap()]);
+        faces
+            .map(|face| face[0].as_array().unwrap().iter().zip(face[1].as_array().unwrap()).map(|(vertex, uv)| corner(vertex, uv)).collect())
+            .collect()
+    };
+    let same = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4;
+    let side = |vertex: usize, bit: usize| if vertex & bit == 0 { -1.0 } else { 1.0 };
+    for (name, map) in names.iter().zip(&maps).filter(|(name, _)| **name != "Cleared") {
+        assert_eq!(map["hasUvs"], true, "{name}");
+        assert_eq!(laid(map).iter().map(Vec::len).collect::<Vec<_>>(), [4; 6], "{name}");
+    }
+    let mut shortest = f64::INFINITY;
+    let mut longest = 0.0_f64;
+    for face in laid(&maps[0]) {
+        for (index, (_, [u, v])) in face.iter().enumerate() {
+            assert!((-1e-4..=1.0001).contains(u) && (-1e-4..=1.0001).contains(v), "Smart leaves the picture: {face:?}");
+            let next = face[(index + 1) % 4].1;
+            let length = (next[0] - u).hypot(next[1] - v);
+            (shortest, longest) = (shortest.min(length), longest.max(length));
+        }
+    }
+    assert!(shortest > 0.1 && longest - shortest < 1e-4, "Smart gives the sides of a cube {shortest} to {longest}");
+    for face in laid(&maps[1]) {
+        let mut corners: Vec<[i64; 2]> = face.iter().map(|(_, uv)| uv.map(|value| (value * 100.0).round() as i64)).collect();
+        corners.sort_unstable();
+        assert_eq!(corners, [[-50, -50], [-50, 150], [150, -50], [150, 150]], "Boxed");
+    }
+    for face in laid(&maps[2]) {
+        assert!(face.iter().all(|(vertex, uv)| (uv[1] - (side(*vertex, 1) + 1.0) / 2.0).abs() < 1e-4), "Rolled: {face:?}");
+        let around = face.iter().map(|(_, uv)| uv[0]);
+        let width = around.clone().fold(f64::MIN, f64::max) - around.fold(f64::MAX, f64::min);
+        let level = face.iter().all(|(vertex, _)| vertex & 1 == face[0].0 & 1);
+        assert!(level || (width - 0.25).abs() < 1e-4, "Rolled gives a side {width} of the way round");
+    }
+    for (vertex, uv) in laid(&maps[3]).concat() {
+        assert!((uv[1] - (0.5 + side(vertex, 1) * 0.195_913)).abs() < 1e-4, "Wrapped puts vertex {vertex} at {uv:?}");
+    }
+    for (vertex, uv) in laid(&maps[4]).concat() {
+        assert!(same(uv, [side(vertex, 2) / 3.0 + 0.5, side(vertex, 1) / 3.0 + 0.5]), "Flat puts vertex {vertex} at {uv:?}");
+    }
+    for face in laid(&maps[5]) {
+        let square = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        assert!(face.iter().zip(square).all(|((_, uv), corner)| same(*uv, corner)), "Reset: {face:?}");
+    }
+    // The two faces along the stitched edge: apart they have their own ends of it, now the same.
+    let along = |map: &Value| -> Vec<Vec<[f64; 2]>> {
+        let ends =
+            |face: &Vec<Corner>| [0, 1].iter().filter_map(|end| face.iter().find(|(vertex, _)| vertex == end).map(|(_, uv)| *uv)).collect::<Vec<_>>();
+        laid(map).iter().map(ends).filter(|ends| ends.len() == 2).collect()
+    };
+    let joined = |map: &Value| {
+        let faces = along(map);
+        assert_eq!(faces.len(), 2);
+        faces[0].iter().zip(&faces[1]).all(|(one, other)| same(*one, *other))
+    };
+    assert!(!joined(&apart) && joined(&maps[7]), "stitched: {:?}", along(&maps[7]));
+    assert_eq!(maps[8]["faces"], plain["faces"], "a pin moves nothing");
     assert_eq!((maps[6]["hasUvs"].clone(), object(&described(&doc), "Cleared")["mesh"]["uvs"].clone()), (json!(false), json!(false)));
     assert_ne!(maps[7]["faces"], apart["faces"], "the stitch moved nothing");
     assert_eq!(maps[8]["pinned"], json!([1]));
@@ -827,6 +975,10 @@ fn actions_and_nla_tracks_survive_save_and_reopen() {
     assert!(leg[0].as_f64().unwrap().abs() < 1e-4 && (leg[2].as_f64().unwrap() - 1.6).abs() < 1e-4, "{leg}");
     run(&mut reopened, "nla.tweak", json!({ "object": "Ball", "track": 0, "strip": 0 }));
     assert_eq!(own_keys(&described(&reopened)), lift);
+    // Near an end the even rise is not where a smooth one is (1.283).
+    run(&mut reopened, "frame.set", json!({ "frame": 3 }));
+    let height = object(&described(&reopened), "Top")["location"][2].as_f64().unwrap();
+    assert!((height - 1.36).abs() < 1e-4, "the top rises evenly, not to {height}");
 }
 
 #[test]
@@ -949,7 +1101,14 @@ fn bones_poses_vertex_groups_shape_keys_and_constraints_survive_save_and_reopen(
         assert_eq!(stack, [("Follow", "copyLocation"), ("Damped Track", "dampedTrack")]);
         assert_eq!((ball["constraints"][1]["influence"].clone(), ball["constraints"][1]["trackAxis"].clone()), (json!(0.5), json!("-z")));
         near(&ball["worldLocation"], [3.0, 0.0, 1.2]);
-        assert_eq!(object(scene, "Leg 1")["constraints"][0]["kind"], "childOf");
+        for leg in ["Leg 1", "Leg 2"] {
+            let constraints = object(scene, leg)["constraints"].as_array().unwrap();
+            assert_eq!(constraints.len(), 1, "{leg}");
+            assert_eq!(
+                (constraints[0]["kind"].clone(), constraints[0]["target"]["object"].clone()),
+                (json!("childOf"), object(scene, "Goal")["id"].clone())
+            );
+        }
         near(&object(scene, "Leg 1")["worldLocation"], [3.9, 2.5, 2.36]);
         near(&object(scene, "Leg 2")["worldLocation"], [-0.9, 0.5, 0.36]);
         let crate_ = object(scene, "Crate");
@@ -967,9 +1126,14 @@ fn bones_poses_vertex_groups_shape_keys_and_constraints_survive_save_and_reopen(
     let data = stored(&doc);
     assert_eq!(data.0, [0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0]);
     assert_eq!((data.1.len(), data.1[0], data.1[4], data.1[7]), (8, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]));
-    let reopened = saves_and_reopens(doc);
+    let mut reopened = saves_and_reopens(doc);
     changed(&described(&reopened));
     assert_eq!(stored(&reopened), data);
+    // Both legs still hang on the goal, each from where its inverse put it.
+    run(&mut reopened, "object.transform", json!({ "objects": ["Goal"], "location": [3, 2, 3] }));
+    let raised = described(&reopened);
+    near(&object(&raised, "Leg 1")["worldLocation"], [3.9, 2.5, 3.36]);
+    near(&object(&raised, "Leg 2")["worldLocation"], [-0.9, 0.5, 1.36]);
 }
 
 #[test]
@@ -1101,6 +1265,7 @@ fn hair_systems_and_grooming_survive_save_and_reopen() {
     run(&mut doc, "particle.add", json!({ "object": "Ball", "name": "Spare" }));
     run(&mut doc, "particle.add", json!({ "object": "Ball", "name": "Fur", "kind": "hair", "hairLength": 1, "count": 400 }));
     run(&mut doc, "particle.add", json!({ "object": "Ball", "name": "Stubble", "kind": "hair", "hairLength": 0.5, "count": 100 }));
+    run(&mut doc, "particle.add", json!({ "object": "Ball", "name": "Combed", "kind": "hair", "hairLength": 0.5, "count": 200 }));
     run(&mut doc, "particle.remove", json!({ "object": "Ball", "system": "Spare" }));
     let stats = |doc: &mut SceneDocument, system: &str| run(doc, "particle.stats", json!({ "object": "Ball", "system": system }));
     run(&mut doc, "view.front", json!({}));
@@ -1116,6 +1281,12 @@ fn hair_systems_and_grooming_survive_save_and_reopen() {
     assert_eq!(stubble["groomed"], false);
     assert!((stubble["meanLength"].as_f64().unwrap() - 0.5).abs() < 1e-3, "{stubble}");
 
+    // Hair that is only combed leans to the right, where the comb went, and keeps its length.
+    run(&mut doc, "mode.particleEdit", json!({ "object": "Ball", "system": "Combed", "on": true }));
+    run(&mut doc, "particleEdit.stroke", json!({ "kind": "comb", "radius": 150, "points": [[x - 150.0, y], [x, y], [x + 150.0, y]] }));
+    let parted = stats(&mut doc, "Combed");
+    assert!((parted["meanLength"].as_f64().unwrap() - 0.5).abs() < 1e-3, "{parted}");
+
     // The long hair combed across and cut.
     run(&mut doc, "mode.particleEdit", json!({ "object": "Ball", "system": "Fur", "on": true }));
     let combed = run(&mut doc, "particleEdit.stroke", json!({ "kind": "comb", "radius": 150, "points": [[x - 150.0, y], [x, y], [x + 150.0, y]] }));
@@ -1130,7 +1301,7 @@ fn hair_systems_and_grooming_survive_save_and_reopen() {
     let changed = |scene: &Value| {
         let systems = scene["particles"].as_array().unwrap();
         let names: Vec<&str> = systems.iter().map(|system| system["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["Fur", "Stubble"]);
+        assert_eq!(names, ["Fur", "Stubble", "Combed"]);
         assert_eq!((systems[0]["kind"].clone(), systems[0]["index"].clone(), systems[0]["groomed"].clone()), (json!("hair"), json!(0), json!(true)));
         assert_eq!((systems[1]["kind"].clone(), systems[1]["index"].clone(), systems[1]["groomed"].clone()), (json!("hair"), json!(1), json!(false)));
         assert_eq!(systems[0]["object"], object(scene, "Ball")["id"]);
@@ -1143,10 +1314,16 @@ fn hair_systems_and_grooming_survive_save_and_reopen() {
     changed(&described(&doc));
     let groomed = strands(&doc);
     assert!(!groomed[0].is_empty() && groomed[1].is_empty(), "the fur is groomed, the stubble is not");
+    // Hair grows straight out of the ball: how far each strand leans to the right of that.
+    let lean = |strand: &Vec<Vec3>| (strand[strand.len() - 1] - strand[0]).normalize().x - strand[0].normalize().x;
+    let leaning = groomed[2].iter().filter(|strand| lean(strand) > 0.2).count();
+    assert!(groomed[2].len() == 200 && leaning > 20, "{leaning} of {} strands lean where the comb went", groomed[2].len());
+    assert!(groomed[2].iter().all(|strand| lean(strand) > -0.2), "a strand leans against the comb");
     let mut reopened = saves_and_reopens(doc);
     changed(&described(&reopened));
     assert_eq!(strands(&reopened), groomed);
     assert_eq!((stats(&mut reopened, "Fur"), stats(&mut reopened, "Stubble")), (fur, stubble));
+    assert_eq!(stats(&mut reopened, "Combed"), parted);
 }
 
 #[test]
@@ -1326,13 +1503,15 @@ fn compositing_groups_images_and_mattes_survive_save_and_reopen() {
     assert_eq!(described(&doc)["render"]["compositor"], spare["group"]);
     run(&mut doc, "compositor.set", json!({ "group": "Grade", "compositing": false }));
 
-    // A picture on one Image node; another given the same picture, then cleared.
+    // A picture on one Image node; another given the same picture, then cleared; a third that keeps it.
     let logo = run(&mut doc, "node.addNode", json!({ "group": "Grade", "kind": "image", "location": [0, 300] }))["node"].clone();
     let blank = run(&mut doc, "node.addNode", json!({ "group": "Grade", "kind": "image", "location": [0, 500] }))["node"].clone();
     let set = run(&mut doc, "compositor.setImage", json!({ "node": logo, "base64": png_base64(2, 2, [255, 0, 0, 255]), "name": "Logo.png" }));
     assert!(set["image"].as_str().unwrap().starts_with("kition-asset:"), "{set}");
     assert_eq!(run(&mut doc, "compositor.setImage", json!({ "node": blank, "image": set["image"] }))["image"], set["image"]);
     run(&mut doc, "compositor.setImage", json!({ "node": blank, "clear": true }));
+    let again = run(&mut doc, "node.addNode", json!({ "group": "Grade", "kind": "image", "location": [0, 700] }))["node"].clone();
+    run(&mut doc, "compositor.setImage", json!({ "node": again, "image": set["image"] }));
 
     // The output keeps only the matte; the Viewer shows the render with the picture over it.
     let crypto = run(&mut doc, "node.addNode", json!({ "group": "Grade", "kind": "cryptomatte" }))["node"].clone();
@@ -1372,6 +1551,7 @@ fn compositing_groups_images_and_mattes_survive_save_and_reopen() {
         assert_eq!((spared["name"].clone(), spared["tree"].clone()), (json!("Spare"), json!("compositor")));
         let node = |id: &Value| graded["nodes"].as_array().unwrap().iter().find(|node| node["id"] == *id).cloned().unwrap();
         assert_eq!(node(&logo)["values"]["Image"], set["image"]);
+        assert_eq!(node(&again)["values"]["Image"], set["image"]);
         assert!(node(&blank)["values"].get("Image").is_none(), "{}", node(&blank));
         assert_eq!(node(&crypto)["values"]["Matte ID"], "Ball");
         let images = scene["images"].as_array().unwrap();
@@ -1449,6 +1629,9 @@ fn sculpted_shapes_masks_and_face_sets_survive_save_and_reopen() {
     assert_eq!(isolated["faceSet"], 2);
     let shown = faces - isolated["hiddenFaces"].as_u64().unwrap();
     assert!(shown > 0 && shown < faces - in_one, "{isolated}");
+    let clay = mesh(&doc, "Clay");
+    assert_eq!((clay.face_sets.len() as u64, clay.hidden.len() as u64), (faces, faces));
+    assert!(clay.face_sets.iter().zip(&clay.hidden).all(|(set, hidden)| *hidden == (*set != 2)), "only set 2 is shown");
     run(&mut doc, "sculpt.showAllFaces", json!({}));
     kition_kit::tools::KitTools::pointer(&mut doc, &hover(390.0, 180.0)).unwrap();
     let hidden = run(&mut doc, "sculpt.hideFaceSet", json!({}));
@@ -1512,11 +1695,17 @@ fn sculpted_shapes_masks_and_face_sets_survive_save_and_reopen() {
     changed(&described(&doc));
     let sculpted = geometry(&doc, "Clay");
     assert_ne!(sculpted["positions"], flat["positions"]);
+    // The strengths themselves: smoothing leaves some between none and all.
+    let strengths = |doc: &SceneDocument| ["Filled", "Cleared", "Smoothed", "Clay"].map(|name| mesh(doc, name).mask.clone());
+    let masked_by = strengths(&doc);
+    assert!(masked_by[0].len() as u64 == filled && masked_by[0].iter().all(|strength| *strength == 1.0));
+    assert!(masked_by[2].iter().filter(|strength| **strength > 0.01 && **strength < 0.99).count() > 4, "{:?}", masked_by[2]);
     let (read, picture) = masks(&mut doc);
     assert_eq!(read, [json!(filled), json!(0), json!(smoothed), json!(right)]);
     let mut reopened = saves_and_reopens(doc);
     changed(&described(&reopened));
     assert_eq!(geometry(&reopened, "Clay"), sculpted);
+    assert_eq!(strengths(&reopened), masked_by);
     let (back, back_picture) = masks(&mut reopened);
     assert_eq!(back, read);
     assert!(back_picture == picture, "sculpt mode draws Clay's mask, face sets or hidden faces differently after reopening");
@@ -1579,8 +1768,13 @@ fn multires_levels_survive_save_and_reopen() {
     changed(&described(&doc));
     let names = ["Tower", "Pillar", "Statue"];
     let shapes: Vec<Value> = names.iter().map(|name| geometry(&doc, name)).collect();
+    // What each level adds to the one below it.
+    let details = |doc: &SceneDocument| names.map(|name| mesh(doc, name).multires.clone());
+    let detail = details(&doc);
+    assert!(detail[2].iter().flatten().any(|offset| offset.length() > 0.01), "the reshaped level has no detail");
     let reopened = saves_and_reopens(doc);
     changed(&described(&reopened));
+    assert_eq!(details(&reopened), detail);
     for (name, shape) in names.iter().zip(&shapes) {
         assert_eq!(geometry(&reopened, name), *shape, "{name}");
     }
@@ -1613,6 +1807,10 @@ fn vertex_weights_survive_save_and_reopen() {
     run(&mut doc, "paint.group", json!({ "name": "Exact" }));
     let exact = run(&mut doc, "paint.sample", json!({ "at": [320, 180] }))["weight"].as_f64().unwrap();
     assert!([0.5, 0.75].iter().any(|weight| (exact - weight).abs() < 1e-6), "{exact}");
+    let stored = |doc: &SceneDocument| -> Vec<(String, Vec<f32>)> {
+        mesh(doc, "Weighted").groups.iter().map(|group| (group.name.clone(), group.weights.clone())).collect()
+    };
+    assert_eq!(stored(&doc)[2], ("Exact".into(), vec![0.75, 0.75, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]));
     // Spare, the paint group and locked, keeps its full weight on vertices 0 and 1: the other
     // groups lose those two and share what is left elsewhere.
     run(&mut doc, "paint.group", json!({ "name": "Spare" }));
@@ -1620,6 +1818,11 @@ fn vertex_weights_survive_save_and_reopen() {
     run(&mut doc, "paint.group", json!({ "name": "Exact" }));
     let normalized = run(&mut doc, "paint.sample", json!({ "at": [320, 180] }))["weight"].as_f64().unwrap();
     assert!(normalized < exact * 0.9, "normalizing shared out no weight: {exact} then {normalized}");
+    // On the far side, which the samples below do not see: a weight set, and one added to it.
+    run(&mut doc, "paint.vertices", json!({ "group": "Exact", "vertices": [2, 3], "weight": 0.25 }));
+    run(&mut doc, "paint.vertices", json!({ "group": "Exact", "vertices": [3], "weight": 0.5, "mode": "add" }));
+    let kept = stored(&doc);
+    assert_eq!((kept[2].1[2], kept[2].1[3]), (0.25, 0.75));
 
     let changed = |scene: &Value| {
         let groups = object(scene, "Weighted")["vertexGroups"].as_array().unwrap().clone();
@@ -1650,6 +1853,7 @@ fn vertex_weights_survive_save_and_reopen() {
     assert_eq!(read[2].2[0].as_f64(), Some(normalized));
     let mut reopened = saves_and_reopens(doc);
     changed(&described(&reopened));
+    assert_eq!(stored(&reopened), kept);
     let back = weights(&mut reopened);
     for ((group, picture, samples), (_, back_picture, back_samples)) in read.iter().zip(&back) {
         assert_eq!(back_samples, samples, "{group}");

@@ -63,6 +63,9 @@ pub struct Transition {
     pub follow: bool,
 }
 
+/// The most keys one transition writes.
+const MAX_KEYS: usize = 1_000_000;
+
 fn span(start: i32, end: i32) -> Result<usize, String> {
     if start < -MAX_FRAME || end > MAX_FRAME || end < start || end - start >= 4096 {
         return Err("choose an ordered range of at most 4096 frames".into());
@@ -148,7 +151,7 @@ impl Transition {
             if c.property == Property::Location && self.root == Some((c.target, c.index)) {
                 root_edit = Some(edits.len());
             }
-            if (edits.len() + 1).saturating_mul(count) > 1_000_000 {
+            if (edits.len() + 1).saturating_mul(count) > MAX_KEYS {
                 return Err("too many keys in one transition".into());
             }
             let mut keys = Vec::with_capacity(count);
@@ -179,6 +182,9 @@ impl Transition {
                 }
                 keys.push(Keyframe { value, ..*key });
             }
+            if edits.len().saturating_mul(count).saturating_add(keys.len()) > MAX_KEYS {
+                return Err("too many keys in one transition".into());
+            }
             edits.push((index, start, keys));
         }
         if edits.is_empty() {
@@ -188,6 +194,12 @@ impl Transition {
         for (index, start, keys) in edits {
             if let Some(c) = scene.animation.channels.get_mut(index) {
                 replace(c, start, self.end, keys);
+                // The root goes straight from frame to frame: so does the camera from its last key.
+                if let Some((_, last)) = follow.filter(|(camera, _)| *camera == index)
+                    && let Some(key) = c.keys.iter_mut().find(|key| key.frame == last.frame)
+                {
+                    key.interpolation = Interpolation::Linear;
+                }
             }
         }
         Ok(changed)
@@ -269,22 +281,31 @@ pub fn lock_contact(
     let mut written = 3 * span(start, end)?;
     for ((index, mut curve), initial) in (0u8..3).zip(keys).zip(rest) {
         if let Some(c) = scene.animation.channels.iter_mut().find(|c| c.target == id && c.property == Property::Location && c.index == index) {
-            // A track whose first or last key falls inside the contact also holds that
-            // value outside it. Keep each displaced hold on the neighbouring frame.
-            if let (Some(first), Some(sample)) = (c.keys.first(), curve.first())
-                && start > -MAX_FRAME
-                && first.frame >= start as f32 - 0.0001
-                && first.value != sample.value
+            // A track holds its first value before its first key and its last after its last.
+            // Where the contact cuts into such a hold, keep it on the neighbouring frame.
+            let ends = c.keys.first().copied().zip(c.keys.last().copied());
+            let held = |frame: i32| {
+                let (frame, (first, last)) = (frame as f32, ends?);
+                if first.frame > frame + 0.0001 {
+                    Some(first.value)
+                } else if last.frame < frame - 0.0001 {
+                    Some(last.value)
+                } else {
+                    None
+                }
+            };
+            if start > -MAX_FRAME
+                && let (Some(value), Some(sample)) = (held(start - 1), curve.first())
+                && value != sample.value
             {
-                curve.insert(0, linear(start - 1, first.value));
+                curve.insert(0, linear(start - 1, value));
                 written += 1;
             }
-            if let (Some(last), Some(sample)) = (c.keys.last(), curve.last())
-                && end < MAX_FRAME
-                && last.frame <= end as f32 + 0.0001
-                && last.value != sample.value
+            if end < MAX_FRAME
+                && let (Some(value), Some(sample)) = (held(end + 1), curve.last())
+                && value != sample.value
             {
-                curve.push(linear(end + 1, last.value));
+                curve.push(linear(end + 1, value));
                 written += 1;
             }
             replace(c, start, end, curve);
@@ -309,6 +330,27 @@ pub fn lock_contact(
         }
     }
     Ok((anchor, written))
+}
+
+/// The fraction of small whole numbers a scale stands for, if there is one: 0.33333334 is 1/3.
+fn ratio(scale: f32) -> Option<(u32, u32)> {
+    // Continued fraction: the convergents are the best fractions of their size.
+    let (mut before, mut last) = ((0u32, 1u32), (1u32, 0u32));
+    let mut rest = f64::from(scale);
+    for _ in 0..16 {
+        let whole = rest.floor();
+        if !(0.0..=4096.0).contains(&whole) {
+            return None;
+        }
+        let next = |last: u32, before: u32| (whole as u32).checked_mul(last)?.checked_add(before).filter(|part| *part <= 4096);
+        let found = (next(last.0, before.0)?, next(last.1, before.1)?);
+        if (f64::from(found.0) / f64::from(found.1)) as f32 == scale {
+            return Some(found);
+        }
+        (before, last) = (last, found);
+        rest = 1.0 / (rest - whole);
+    }
+    None
 }
 
 /// Affine retiming around a fixed scene frame. Rewrite only the time token,
@@ -336,8 +378,12 @@ pub fn retime(scene: &mut Scene, ids: &BTreeSet<Id>, anchor: i32, scale: f32) ->
                 continue;
             }
             // Invert the key transform directly. Rounding a reciprocal and bias separately
-            // can move a whole frame just below a step in floor(frame).
-            let clock = format!("((frame{:+})/{scale}{anchor:+})", -anchor);
+            // can move a whole frame just below a step in floor(frame). So can a scale that is
+            // itself a rounded ratio (a third): it is undone as the ratio.
+            let clock = match ratio(scale) {
+                Some((over, under)) if under > 1 => format!("((frame{:+})*{under}/{over}{anchor:+})", -anchor),
+                _ => format!("((frame{:+})/{scale}{anchor:+})", -anchor),
+            };
             let mut text = String::new();
             let mut token = String::new();
             for ch in driver.expression.chars().chain(std::iter::once(' ')) {

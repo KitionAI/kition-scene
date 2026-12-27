@@ -316,6 +316,34 @@ impl FModifier {
         Ok(())
     }
 
+    /// Whether a curve whose keys all rise by an amount comes out of the modifier raised by
+    /// the same amount, at every frame.
+    pub fn keeps_offset(&self) -> bool {
+        self.muted
+            || match &self.kind {
+                FModifierKind::Generator { additive, .. } | FModifierKind::Function { additive, .. } => *additive,
+                FModifierKind::Noise { blend, .. } => *blend != NoiseBlend::Multiply,
+                FModifierKind::Limits { min_y, max_y, .. } => min_y.is_none() && max_y.is_none(),
+                FModifierKind::Envelope { .. } => false,
+                FModifierKind::Cycles { .. } | FModifierKind::Stepped { .. } => true,
+            }
+    }
+
+    /// The amount a modifier that only adds a constant adds.
+    fn constant_mut(&mut self) -> Option<&mut f32> {
+        match &mut self.kind {
+            FModifierKind::Generator { mode: PolynomialMode::Expanded, coefficients, additive: true }
+                if !self.muted && self.influence.is_none() && self.range.is_none() =>
+            {
+                match coefficients.as_mut_slice() {
+                    [constant] => Some(constant),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
     /// How strongly the modifier works at `frame`: its range's blends times its influence.
     fn weight(&self, frame: f32) -> f32 {
         let mut weight = self.influence.unwrap_or(1.0);
@@ -332,6 +360,22 @@ impl FModifier {
         }
         weight
     }
+}
+
+/// Raises what the whole stack gives by `amount` at every frame: a constant added last.
+pub fn add_constant(modifiers: &mut Vec<FModifier>, amount: f32) -> std::result::Result<(), String> {
+    if let Some(constant) = modifiers.last_mut().and_then(FModifier::constant_mut) {
+        *constant += amount;
+        if *constant == 0.0 {
+            modifiers.pop();
+        }
+        return Ok(());
+    }
+    if modifiers.len() >= crate::animation::MAX_MODIFIERS {
+        return Err(format!("the curve already has {} modifiers", modifiers.len()));
+    }
+    modifiers.push(FModifier::new(FModifierKind::Generator { mode: PolynomialMode::Expanded, coefficients: vec![amount], additive: true }));
+    Ok(())
 }
 
 /// The span of a curve's keys: first and last frame and value.
@@ -420,7 +464,9 @@ pub fn time(modifiers: &[FModifier], span: Option<Span>, frame: f32) -> (f32, f3
         if weight <= 0.0 {
             continue;
         }
-        time += (mapped - time) * weight;
+        // At full weight the frame is the mapped one, not what a round trip through the
+        // difference leaves of it.
+        time = if weight >= 1.0 { mapped } else { time + (mapped - time) * weight };
         offset += added * weight;
     }
     (time, offset)
@@ -437,7 +483,8 @@ pub fn value(modifiers: &[FModifier], time: f32, mut value: f32) -> f32 {
         if weight <= 0.0 {
             continue;
         }
-        value += (changed - value) * weight;
+        // At full weight a bound holds exactly, whatever the size of the value it bounds.
+        value = if weight >= 1.0 { changed } else { value + (changed - value) * weight };
     }
     value
 }

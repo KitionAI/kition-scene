@@ -477,3 +477,226 @@ fn writing_back_a_key_does_not_apply_its_modifier_twice() {
     assert_eq!(channel["keys"][0]["value"][0].as_f64(), Some(0.0));
     assert_eq!(saved.agent_inspect().unwrap()["animation"]["channels"], read["animation"]["channels"]);
 }
+
+/// A document of `scene` as a file has it: for what the commands refused to make only later.
+fn opened(scene: &kition_scene_model::Scene) -> SceneDocument {
+    use kition_kit::kdm::{ActorId, DocId, KdmState, Origin};
+    let (kdm_state, _) =
+        KdmState::create_with(kition_scene_kdm::schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("create"), |tx| {
+            kition_scene_kdm::write::write_scene(tx, scene)
+        })
+        .unwrap();
+    let file = kition_scene_kscene::Container {
+        meta: kition_scene_kscene::Meta {
+            kdm: kition_kit::kdm::KDM_VERSION,
+            schema_version: 1,
+            doc_id: kdm_state.doc_id().to_string(),
+            ..Default::default()
+        },
+        content: kdm_state.content_snapshot().unwrap(),
+        ..Default::default()
+    };
+    SceneDocument::open("Old.kscene", &kition_scene_kscene::write(&file).unwrap()).unwrap()
+}
+
+/// The keys the stored action `name` has for `path`.
+fn keys_of(doc: &SceneDocument, name: &str, path: &str) -> usize {
+    doc.scene().animation.action(name).unwrap().channels.iter().filter(|channel| channel.path == path).count()
+}
+
+#[test]
+fn a_bone_cannot_take_the_name_of_another_rigs_curve_while_the_action_is_tweaked() {
+    use kition_scene_model::animation::{ActionChannel, Keyframe};
+    use kition_scene_model::{Interpolation, Property};
+
+    // Rise plays on two armatures: Rig has the bone Bone, Other the bone Root.
+    let mut doc = rising();
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    run(&mut doc, "object.addArmature", json!({ "name": "Other" }));
+    run(&mut doc, "bone.set", json!({ "object": "Other", "bone": "Bone", "name": "Root" }));
+    let mut scene = doc.scene().clone();
+    let key = |frame, value| Keyframe { frame, value, interpolation: Interpolation::Linear };
+    for bone in ["Bone", "Root"] {
+        scene.animation.actions[0].channels.push(ActionChannel {
+            property: Property::BoneLocation,
+            index: 1,
+            path: bone.into(),
+            keys: vec![key(1.0, 0.0), key(11.0, 3.0)],
+            modifiers: Vec::new(),
+        });
+    }
+    let mut doc = opened(&scene);
+    for rig in ["Rig", "Other"] {
+        run(&mut doc, "nla.addStrip", json!({ "object": rig, "action": "Rise", "start": 1 }));
+    }
+    let rise = doc.scene().animation.action("Rise").unwrap().clone();
+    run(&mut doc, "nla.tweak", json!({ "object": "Rig", "track": 0, "strip": 0 }));
+    // Naming an armature makes it the active object, also when the change is refused: choose it first.
+    run(&mut doc, "select.objects", json!({ "objects": "Rig" }));
+    let before = doc.inspect().unwrap();
+    let renamed = doc.execute("bone.set", json!({ "object": "Rig", "bone": "Bone", "name": "Root" }));
+    if renamed.is_ok() {
+        run(&mut doc, "nla.tweakExit", json!({ "object": "Rig" }));
+        panic!("the rename left {} of Other's curves in the action", keys_of(&doc, "Rise", "Root"));
+    }
+    assert!(renamed.unwrap_err().contains("Rise already has keys for a bone named Root"));
+    assert_eq!(doc.inspect().unwrap(), before, "a refused rename changes nothing");
+    // A name the action does not know is free, and the bone's own curve goes with it.
+    run(&mut doc, "bone.set", json!({ "object": "Rig", "bone": "Bone", "name": "Tip" }));
+    run(&mut doc, "nla.tweakExit", json!({ "object": "Rig" }));
+    let mut doc = reopen(&mut doc);
+    assert_eq!((keys_of(&doc, "Rise", "Tip"), keys_of(&doc, "Rise", "Root")), (1, 1));
+    assert_eq!(
+        doc.scene().animation.action("Rise").unwrap().channels.iter().find(|channel| channel.path == "Root"),
+        rise.channels.iter().find(|channel| channel.path == "Root")
+    );
+    run(&mut doc, "frame.set", json!({ "frame": 11 }));
+    let other = kition_scene_model::armature::armature_of(doc.scene(), doc.scene().object_named("Other").unwrap().id).unwrap();
+    assert!((other.bone("Root").unwrap().pose.location.y - 3.0).abs() < 1e-4, "Other lost its motion");
+}
+
+/// The cube in tweak mode on Rise, its own scale keys put aside, and a driver laid over the
+/// scale's Y: files from before `driver.add` refused that have it.
+fn driven_over_keys_put_aside() -> SceneDocument {
+    let mut doc = rising();
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "scale": [2, 3, 4] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["scale"] }));
+    run(&mut doc, "nla.tweak", json!({ "object": "Cube", "track": 0, "strip": 0 }));
+    let mut scene = doc.scene().clone();
+    scene.animation.channels.push(kition_scene_model::Channel {
+        target: scene.object_named("Cube").unwrap().id,
+        property: kition_scene_model::Property::Scale,
+        index: 1,
+        path: String::new(),
+        driver: Some(kition_scene_model::drivers::Driver { expression: "5".into(), ..Default::default() }),
+        keys: Vec::new(),
+        modifiers: Vec::new(),
+    });
+    opened(&scene)
+}
+
+#[test]
+fn a_driver_over_keys_put_aside_comes_off_so_tweak_mode_can_end() {
+    let mut doc = driven_over_keys_put_aside();
+    let before = doc.inspect().unwrap();
+    let refused = doc.execute("nla.tweakExit", json!({ "object": "Cube" })).unwrap_err();
+    assert!(refused.contains("remove the driver on scale first"), "{refused}");
+    assert_eq!(doc.inspect().unwrap(), before);
+    run(&mut doc, "driver.remove", json!({ "object": "Cube", "property": "scale", "index": 1 }));
+    run(&mut doc, "nla.tweakExit", json!({ "object": "Cube" }));
+    let mut doc = reopen(&mut doc);
+    assert!((at(&mut doc, 6.0)[2] - 1.0).abs() < 1e-4, "the strip still plays");
+    assert_eq!(object(&doc.inspect().unwrap(), "Cube")["scale"], json!([2.0, 3.0, 4.0]), "the keys put aside are back");
+    let own = &doc.scene().animation.channels;
+    assert!(own.len() == 3 && own.iter().all(|channel| channel.driver.is_none() && channel.keys.len() == 1), "{own:?}");
+}
+
+#[test]
+fn a_copy_takes_the_driver_over_keys_put_aside_once() {
+    let mut doc = driven_over_keys_put_aside();
+    run(&mut doc, "edit.duplicate", json!({ "objects": "Cube", "offset": [0, 3, 0] }));
+    let mut doc = reopen(&mut doc);
+    let copy = doc.scene().object_named("Cube.001").unwrap().id;
+    let mut axes: Vec<(u8, bool)> = doc
+        .scene()
+        .animation
+        .channels
+        .iter()
+        .filter(|channel| channel.target == copy)
+        .map(|channel| (channel.index, channel.driver.is_some()))
+        .collect();
+    axes.sort_unstable();
+    assert_eq!(axes, [(0, false), (1, true), (2, false)], "one channel an axis, the driven one the driver's");
+    at(&mut doc, 6.0);
+    let location = doc.scene().object_named("Cube.001").unwrap().location;
+    assert!((location.y - 3.0).abs() < 1e-4 && (location.z - 1.0).abs() < 1e-4, "{location}");
+}
+
+#[test]
+fn deleting_a_drivers_last_mapping_key_keeps_the_driver() {
+    use kition_scene_model::animation::Keyframe;
+
+    let mut doc = rising();
+    let cube = doc.scene().object_named("Cube").unwrap().id;
+    run(&mut doc, "driver.add", json!({ "object": "Cube", "property": "scale", "index": 1, "expression": "5" }));
+    let mut scene = doc.scene().clone();
+    scene.animation.channels[0].keys.push(Keyframe { frame: 5.0, value: 2.0, interpolation: kition_scene_model::Interpolation::Linear });
+    let mut doc = opened(&scene);
+    run(&mut doc, "graph.deleteKey", json!({ "id": cube, "property": "scale", "index": 1, "frame": 5 }));
+    let channels = &doc.scene().animation.channels;
+    assert!(channels.len() == 1 && channels[0].driver.is_some(), "the driver went with its mapping key");
+    assert!((number(&object(&doc.inspect().unwrap(), "Cube")["scale"][1]) - 5.0).abs() < 1e-4);
+}
+
+/// A key of the cube's location at `frame` as the agent's inspect reads it, to give back.
+fn read_key(doc: &SceneDocument, frame: f64) -> Value {
+    let read = doc.agent_inspect().unwrap();
+    let channel = read["animation"]["channels"].as_array().unwrap().iter().find(|channel| channel["property"] == "location").unwrap().clone();
+    let mut key = channel["keys"].as_array().unwrap().iter().find(|key| key["frame"].as_f64() == Some(frame)).unwrap().clone();
+    key["id"] = channel["id"].clone();
+    key["property"] = channel["property"].clone();
+    key
+}
+
+fn set_key(doc: &mut SceneDocument, key: Value) -> Value {
+    use kition_kit::kdm::Origin;
+    use kition_kit::session::KitSessionDocument;
+    doc.execute_as("animation.setKey", key, &Origin::agent("agent:test")).unwrap()
+}
+
+#[test]
+fn writing_back_a_key_adds_none_to_the_other_axes() {
+    // X repeats frames 1 to 5; only Y has a key at 11.
+    let mut doc = SceneDocument::create("Key.kscene", 640, 360).unwrap();
+    for (frame, location) in [(1, [0, 0, 0]), (5, [4, 0, 0]), (11, [0, 1, 0])] {
+        run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": location }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": frame }));
+    }
+    run(&mut doc, "animation.setInterpolation", json!({ "objects": "Cube", "interpolation": "linear" }));
+    let cube = object(&doc.inspect().unwrap(), "Cube")["id"].as_u64().unwrap();
+    for (index, frame) in [(0, 11), (1, 5), (2, 5), (2, 11)] {
+        run(&mut doc, "graph.deleteKey", json!({ "id": cube, "property": "location", "index": index, "frame": frame }));
+    }
+    run(&mut doc, "graph.addModifier", json!({ "id": cube, "property": "location", "index": 0, "kind": "cycles" }));
+    assert!((at(&mut doc, 16.0)[0] - 3.0).abs() < 1e-4);
+    let before = doc.scene().animation.channels.clone();
+    let key = read_key(&doc, 11.0);
+    set_key(&mut doc, key.clone());
+    assert_eq!(doc.scene().animation.channels, before, "a key given back as it was read changes nothing");
+    assert!((at(&mut doc, 16.0)[0] - 3.0).abs() < 1e-4, "a key on X at 11 made its cycle longer");
+    // What was changed is written, on the axis it was changed on.
+    let mut moved = key;
+    moved["value"][1] = json!(5);
+    set_key(&mut doc, moved.clone());
+    let keys = |doc: &SceneDocument| doc.scene().animation.channels.iter().map(|channel| channel.keys.len()).collect::<Vec<_>>();
+    assert_eq!(keys(&doc), [2, 2, 1]);
+    assert!((at(&mut doc, 11.0)[1] - 5.0).abs() < 1e-4);
+    moved["value"][0] = json!(9);
+    set_key(&mut doc, moved);
+    assert_eq!(keys(&doc), [3, 2, 1], "an axis given a new value gets its key");
+    assert!((at(&mut doc, 11.0)[0] - 9.0).abs() < 1e-4);
+}
+
+#[test]
+fn writing_back_a_key_keeps_each_axis_its_interpolation() {
+    use kition_scene_model::Interpolation::{Constant, Linear};
+
+    let mut doc = SceneDocument::create("Key.kscene", 640, 360).unwrap();
+    for (frame, z) in [(1, 0), (11, 2)] {
+        run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [0, 0, z] }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": frame }));
+    }
+    run(&mut doc, "animation.setInterpolation", json!({ "objects": "Cube", "interpolation": "linear" }));
+    let cube = object(&doc.inspect().unwrap(), "Cube")["id"].as_u64().unwrap();
+    run(&mut doc, "graph.setInterpolation", json!({ "id": cube, "property": "location", "index": 1, "frame": 1, "interpolation": "constant" }));
+    let first = |doc: &SceneDocument| doc.scene().animation.channels.iter().map(|channel| channel.keys[0].interpolation).collect::<Vec<_>>();
+    assert_eq!(first(&doc), [Linear, Constant, Linear]);
+    let mut key = read_key(&doc, 1.0);
+    key["value"][2] = json!(1);
+    set_key(&mut doc, key.clone());
+    assert_eq!(first(&doc), [Linear, Constant, Linear], "the shown interpolation spread to an axis with its own");
+    assert!((at(&mut doc, 6.0)[2] - 1.5).abs() < 1e-4);
+    key["interpolation"] = json!("constant");
+    set_key(&mut doc, key);
+    assert_eq!(first(&doc), [Constant, Constant, Constant], "another one is for the whole key");
+}

@@ -482,17 +482,29 @@ impl Channel {
         evaluate_keys(&self.keys, &self.modifiers, self.property, frame)
     }
 
+    /// Whether the curve on one side of `frame` (before it when `earlier`, else after it) stays as
+    /// it is when keys are put along the curve on the other side: no automatic handle reaches over.
+    pub fn parts_at(&self, frame: f32, earlier: bool) -> bool {
+        let Some(slot) = self.keys.iter().position(|key| (key.frame - frame).abs() <= 1e-4) else {
+            // Between two keys the segment is cut; before the first and after the last it is held.
+            let from = self.keys.iter().rfind(|key| key.frame < frame);
+            return !(from.is_some_and(|key| key.interpolation == Interpolation::Bezier) && self.keys.iter().any(|key| key.frame > frame));
+        };
+        let segment = if earlier { slot.checked_sub(1) } else { (slot + 1 < self.keys.len()).then_some(slot) };
+        segment.and_then(|slot| self.keys.get(slot)).is_none_or(|key| key.interpolation != Interpolation::Bezier)
+            || slopes(&self.keys, slot, fmodifier::cyclic(&self.modifiers)) == (0.0, 0.0)
+    }
+
     /// Adds or replaces the key at `frame`.
     pub fn insert(&mut self, frame: f32, value: f32, interpolation: Interpolation) {
-        match self.keys.iter().position(|key| key.frame >= frame - 1e-4) {
-            Some(slot) if self.keys.get(slot).is_some_and(|key| (key.frame - frame).abs() <= 1e-4) => {
-                if let Some(key) = self.keys.get_mut(slot) {
-                    key.value = value;
-                }
-            }
-            Some(slot) => self.keys.insert(slot, Keyframe { frame, value, interpolation }),
-            None => self.keys.push(Keyframe { frame, value, interpolation }),
+        if let Some(key) = self.keys.iter_mut().find(|key| (key.frame - frame).abs() <= 1e-4) {
+            key.value = value;
+            return;
         }
+        // Late in a long timeline neighbouring frames are further apart than the tolerance: a
+        // key goes after every key before it, however close.
+        let slot = self.keys.iter().position(|key| key.frame > frame).unwrap_or(self.keys.len());
+        self.keys.insert(slot, Keyframe { frame, value, interpolation });
     }
 }
 
@@ -598,7 +610,8 @@ impl Scene {
                     .map(|(property, index, path, value)| (object.id, property, index, path, value)),
             );
         }
-        for (target, property, index, path, value) in values {
+        // A steep polynomial's modifier can run out of numbers: the property then keeps its value.
+        for (target, property, index, path, value) in values.into_iter().filter(|value| value.4.is_finite()) {
             write_at(self, target, property, index, &path, value);
         }
         if frame.is_finite() {
@@ -657,6 +670,16 @@ impl Scene {
 
     /// [`Scene::insert_key`] for a property of bone or shape key `path`.
     pub fn insert_key_at(&mut self, target: Id, property: Property, path: &str, frame: f32) -> Result<usize> {
+        // A driven component maps driver values, so check the whole property before writing any keys.
+        if (0..property.components()).any(|index| self.driver_of(target, property, index, path).is_some()) {
+            return Err(SceneError::params(format!("a driver sets this {}; it takes no keys", property.name())));
+        }
+        self.insert_undriven_key(target, property, path, frame)
+    }
+
+    /// [`Scene::insert_key_at`] on the components no driver sets (none when drivers set them all):
+    /// what a change made by hand records.
+    pub fn insert_undriven_key(&mut self, target: Id, property: Property, path: &str, frame: f32) -> Result<usize> {
         if !frame.is_finite() || frame.abs() > MAX_FRAME as f32 {
             return Err(SceneError::params("the frame is out of range"));
         }
@@ -665,12 +688,11 @@ impl Scene {
         if !frame.is_finite() || frame.abs() > MAX_FRAME as f32 {
             return Err(SceneError::params("the frame is out of range"));
         }
-        // A driven component maps driver values, so check the whole property before writing any keys.
-        if (0..property.components()).any(|index| self.driver_of(target, property, index, path).is_some()) {
-            return Err(SceneError::params(format!("a driver sets this {}; it takes no keys", property.name())));
-        }
         let mut count = 0;
         for index in 0..property.components() {
+            if self.driver_of(target, property, index, path).is_some() {
+                continue;
+            }
             let Some(value) = read_at(self, target, property, index, path) else {
                 return Err(SceneError::params(format!("this has no {} to key", property.name())));
             };
@@ -844,29 +866,17 @@ impl Scene {
         }
     }
 
-    /// Copies `from`'s object channels to `to`, translating its location keys by the duplicate's offset.
-    pub fn copy_animation(&mut self, from: Id, to: Id, offset: glam::Vec3) {
-        // Only the source is editing the strip. A second tweak session could later write a
-        // stale copy of the keys back into the shared action.
-        let tweak = self.object_mut(to).ok().and_then(|copy| copy.nla.tweak.take());
+    /// Copies `from`'s object channels to `to`. `tweak` is the strip `from` is editing, if any:
+    /// only the source goes on editing it (a second tweak session could later write a stale copy
+    /// of the keys back into the shared action), so the copy gets the keys put aside for it.
+    pub fn copy_animation(&mut self, from: Id, to: Id, tweak: Option<crate::nla::Tweak>) {
         let copies: Vec<Channel> = self
             .animation
             .channels
             .iter()
             .filter(|channel| channel.target == from && !channel.property.on_material())
             .filter(|channel| tweak.is_none() || !in_nla(channel))
-            .map(|channel| {
-                let mut copy = Channel { target: to, ..channel.clone() };
-                // Evaluating a location curve replaces the object's location at each frame.
-                if copy.property == Property::Location
-                    && let Some(&delta) = offset.to_array().get(usize::from(copy.index))
-                {
-                    for key in &mut copy.keys {
-                        key.value += delta;
-                    }
-                }
-                copy
-            })
+            .map(|channel| Channel { target: to, ..channel.clone() })
             .collect();
         self.animation.channels.extend(copies);
         if let Some(tweak) = tweak {

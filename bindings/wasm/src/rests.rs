@@ -557,7 +557,19 @@ impl<'a> Rests<'a> {
                 continue;
             }
             self.placed(at, fields);
+            if fields.contains(&"nla") {
+                self.layers(at);
+            }
             queue.extend(self.from(at));
+        }
+    }
+
+    /// What an object's strips play and how its own keys go on top of them, when it has any: the
+    /// shared actions, its active action's blend, and the strip being tweaked.
+    fn layers(&mut self, id: Id) {
+        if self.scene.object(id).is_ok_and(|object| !object.nla.is_empty()) {
+            self.of(id, &["animation", "nla", "nlaAction", "tweak"]);
+            self.scene(&["actions"]);
         }
     }
 
@@ -768,6 +780,91 @@ fn bone_animation_refs(rests: &mut Rests, rig: Id, affected: impl Fn(&str) -> bo
     }
 }
 
+/// What names bone `name` of armature `rig` from elsewhere, and follows its new name: constraints
+/// on objects and on other armatures' bones, drivers, and the meshes it deforms.
+fn bone_users(rests: &mut Rests, rig: Id, name: &str) {
+    use kition_scene_model::{Constraint, ModifierKind};
+
+    let scene = rests.scene;
+    let follows = |constraint: &Constraint| {
+        let mut renamed = constraint.kind.clone();
+        renamed.rename_bone_target(rig, name, "");
+        renamed != constraint.kind
+    };
+    for object in &scene.objects {
+        if object.constraints.iter().any(follows) {
+            rests.of(object.id, &["constraints"]);
+        }
+        if let ObjectData::Armature(armature) = &object.data
+            && armature.bones.iter().flat_map(|bone| &bone.constraints).any(follows)
+        {
+            rests.of(object.id, &["data"]);
+        }
+        let mut deforms = object.modifiers.iter().filter_map(|modifier| match &modifier.kind {
+            ModifierKind::Armature { object: Some(id), deform, .. } if *id == rig => Some(deform.vertex_group.as_deref() == Some(name)),
+            _ => None,
+        });
+        if let Some(first) = deforms.next() {
+            if first || deforms.any(|masked| masked) {
+                rests.of(object.id, &["modifiers"]);
+            }
+            if object.mesh().is_some_and(|mesh| mesh.groups.iter().any(|group| group.name == name)) {
+                rests.of(object.id, &["mesh"]);
+            }
+        }
+    }
+    for channel in &scene.animation.channels {
+        let reads = channel.driver.iter().flat_map(|driver| &driver.variables).any(|variable| {
+            let mut renamed = variable.source.clone();
+            renamed.rename_bone_target(rig, name, "");
+            renamed != variable.source
+        });
+        if reads {
+            rests.of(channel.target, &["animation"]);
+        }
+    }
+}
+
+/// Copies stand an offset away from their originals in the world: what that offset is in the axes
+/// of an outside parent, what a strip already animates, and where a copied target's owner is.
+fn placed_copies(rests: &mut Rests, subjects: &[Id]) {
+    let scene = rests.scene;
+    for id in subjects {
+        let Ok(object) = scene.object(*id) else { continue };
+        if object.parent.is_some_and(|parent| !subjects.contains(&parent)) {
+            rests.parent_frame(*id);
+        }
+        if !object.nla.tracks.is_empty() {
+            rests.scene(&["actions"]);
+        }
+        for constraint in &object.constraints {
+            if constraint.kind.target().is_some_and(|target| subjects.contains(&target.object)) {
+                rests.world(*id);
+            }
+        }
+        if let ObjectData::Armature(rig) = &object.data {
+            for constraint in rig.bones.iter().flat_map(|bone| &bone.constraints) {
+                if let (kition_scene_model::ConstraintKind::ChildOf { .. }, Some(target)) = (&constraint.kind, constraint.kind.target())
+                    && subjects.contains(&target.object)
+                {
+                    rests.world(target.object);
+                }
+            }
+        }
+    }
+}
+
+/// Deleting `id` leaves its children where they are: both worlds are read.
+fn orphans(rests: &mut Rests, id: Id) {
+    let children: Vec<Id> = rests.scene.objects.iter().filter(|object| object.parent == Some(id)).map(|object| object.id).collect();
+    if !children.is_empty() {
+        rests.world(id);
+    }
+    for child in children {
+        rests.world(child);
+    }
+}
+
 /// What the parameters of `command` add to its rule, per family.
 fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
     let scene = rests.scene;
@@ -897,6 +994,12 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                     let mut need = Need::of(&["data"]);
                     need.positions = Some(["scale".to_owned()].into());
                     rests.add(On::Id(source), need);
+                    // The scale shown is what its keys, driver or strips give; the stored one is
+                    // only what is under them.
+                    if scene.animation.channels.iter().any(|channel| channel.target == source && channel.property == Property::Scale) {
+                        rests.of(source, &["animation"]);
+                    }
+                    rests.layers(source);
                 }
                 if let Some(source) = taper {
                     rests.of(source, &["data"]);
@@ -914,6 +1017,10 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             for id in rests.editor.selected.iter().copied().chain(rests.editor.active) {
                 rests.world(id);
                 rests.of(id, &["mesh"]);
+                // The joined meshes go; what they were the parents of stays in place.
+                if rests.editor.active != Some(id) {
+                    orphans(rests, id);
+                }
             }
         }
         // duplicate: in edit mode the selected elements of the edited mesh (their indexes, as the
@@ -934,12 +1041,15 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                         }
                     }
                 }
+                if params::vec3(params, "offset").ok().flatten().is_some_and(|offset| offset != glam::Vec3::ZERO) {
+                    placed_copies(rests, subjects);
+                }
             }
         },
         // delete in a curve's or a text's edit session: its selected points or the letter after
         // the caret (a lattice session deletes nothing); in an armature session its selected
         // bones, and their channels pruned.
-        "edit.delete" if rests.editor.shape.is_some() || (rests.editor.rig.is_some() && rests.editor.edited.is_none()) => {
+        "edit.delete" if !rests.has("objects") && (rests.editor.shape.is_some() || (rests.editor.rig.is_some() && rests.editor.edited.is_none())) => {
             match (rests.editor.shape, rests.editor.rig) {
                 (Some(shape), _) => {
                     if !scene.object(shape).is_ok_and(|object| matches!(object.data, ObjectData::Lattice(_))) {
@@ -957,17 +1067,12 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         }
         // delete: each object only has to exist; a deleted parent's children keep their world
         // place (both worlds read); a deleted scene camera is replaced by the first camera left.
-        // (In edit mode, or given `elements`, it deletes the edited mesh's elements: [`elements`].)
-        "edit.delete" if !rests.has("elements") && rests.editor.edited.is_none() => {
+        // (In edit mode, or given `elements`, it deletes the edited mesh's elements: [`elements`];
+        // naming `objects`, it deletes those in every mode.)
+        "edit.delete" if rests.has("objects") || (!rests.has("elements") && rests.editor.edited.is_none()) => {
             for id in subjects {
                 rests.of(*id, &[]);
-                let children: Vec<Id> = scene.objects.iter().filter(|object| object.parent == Some(*id)).map(|object| object.id).collect();
-                if !children.is_empty() {
-                    rests.world(*id);
-                }
-                for child in children {
-                    rests.world(child);
-                }
+                orphans(rests, *id);
                 if scene.camera == Some(*id) {
                     rests.scene(&["camera", "objects"]);
                 }
@@ -1194,6 +1299,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                     && rests.text("name").map(str::trim).is_some_and(|to| !to.is_empty() && to != from)
                 {
                     bone_animation_refs(rests, id, |name| name == from);
+                    bone_users(rests, id, from);
                 }
             }
             rests.exist(&["shape"]);
@@ -1429,7 +1535,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
 /// indexes stay valid while the mesh's topology does. The knife projects through the object's world
 /// place; separate copies its place, material and modifiers (and its name when no name is given).
 fn elements(rests: &mut Rests, command: &str) {
-    if !ELEMENT_ONLY.contains(&command) && command != "edit.delete" {
+    if !ELEMENT_ONLY.contains(&command) && (command != "edit.delete" || rests.has("objects")) {
         return;
     }
     let id = match rests.params.get("elements").filter(|value| !value.is_null()) {
@@ -1795,6 +1901,7 @@ fn camera(rests: &mut Rests, command: &str) {
     if command != "camera.move" {
         for id in camera {
             rests.placed(id, &["animation", "nla", "tweak"]);
+            rests.layers(id);
         }
         return;
     }
@@ -1802,6 +1909,7 @@ fn camera(rests: &mut Rests, command: &str) {
         // The camera keys depend on the parent's motion throughout the move.
         rests.world_fields(id, &["animation", "constraints", "nla"]);
         rests.placed(id, &["data", "tweak"]);
+        rests.layers(id);
     }
     if rests.text("preset") == Some("whip") {
         rests.scene(&["render"]);

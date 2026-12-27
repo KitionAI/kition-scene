@@ -2304,6 +2304,13 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             match doc.session.mode {
                 Mode::Object => {
                     let ids = chosen(doc, params)?;
+                    // Two copies of one object in the same request could not both stand for it in
+                    // the others' references.
+                    let mut named = BTreeSet::new();
+                    if let Some(twice) = ids.iter().find(|id| !named.insert(**id)) {
+                        let name = &doc.scene.object(*twice).map_err(|error| error.to_string())?.name;
+                        return Err(bad(format!("`objects` names {name} twice; duplicate it again for a second copy")));
+                    }
                     // A child can come before its parent in the selection.
                     let made: Vec<_> = ids.iter().map(|_| doc.scene.take_id()).collect();
                     let copies: BTreeMap<_, _> = ids.iter().copied().zip(made.iter().copied()).collect();
@@ -2331,7 +2338,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                             }
                         }
                         for constraint in &mut copy.constraints {
-                            constraint.kind.retarget_copies(&copies);
+                            follow_copied_target(&doc.scene, constraint, &copies, offset);
                         }
                         if let Some(joint) = copy.physics.as_mut().and_then(|physics| physics.rigid_constraint.as_mut()) {
                             joint.object1 = joint.object1.map(copied_or_original);
@@ -2359,27 +2366,22 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                                         shape.object = copied_or_original(shape.object);
                                     }
                                     for constraint in &mut bone.constraints {
-                                        constraint.kind.retarget_copies(&copies);
+                                        follow_copied_target(&doc.scene, constraint, &copies, offset);
                                     }
                                 }
                             }
                             _ => {}
                         }
-                        // A copied parent carries the child by the offset already.
-                        let offset = if let Some(&parent) = copy.parent.and_then(|id| copies.get(&id)) {
-                            copy.parent = Some(parent);
-                            Vec3::ZERO
-                        } else {
-                            offset
-                        };
-                        copy.location += offset;
+                        copy.parent = copy.parent.map(copied_or_original);
+                        let tweak = copy.nla.tweak.take();
                         doc.scene.objects.push(copy);
-                        doc.scene.copy_animation(id, copied, offset);
+                        doc.scene.copy_animation(id, copied, tweak);
                     }
                     // Only the newly appended channels follow the copies.
                     for driver in doc.scene.animation.channels.iter_mut().skip(first_channel).filter_map(|channel| channel.driver.as_mut()) {
                         driver.retarget_copies(&copies);
                     }
+                    doc.scene.place_copies(&copies, offset).map_err(|error| error.to_string())?;
                     select_only(doc, made.clone());
                     Ok(json!({ "objects": made }))
                 }
@@ -3555,6 +3557,17 @@ pub fn translate_objects(scene: &mut Scene, ids: &[Id], offset: Vec3) -> Result<
         scene.object_mut(id).map_err(|error| error.to_string())?.location += local_offset;
     }
     Ok(())
+}
+
+/// Points a copy's constraint at the copies of its targets, which stand `offset` from the originals.
+fn follow_copied_target(scene: &Scene, constraint: &mut kition_scene_model::Constraint, copies: &BTreeMap<Id, Id>, offset: Vec3) {
+    if offset != Vec3::ZERO
+        && let Some(target) = constraint.kind.target().filter(|target| copies.contains_key(&target.object))
+        && let Some(world) = kition_scene_model::constraints::target_world(scene, target)
+    {
+        constraint.kind.absorb_copied_offset(world, offset);
+    }
+    constraint.kind.retarget_copies(copies);
 }
 
 /// Turns objects about their own origins by a world-space rotation.

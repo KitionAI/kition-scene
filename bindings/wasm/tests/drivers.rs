@@ -413,3 +413,29 @@ fn duplicate_drivers_read_the_copied_objects_and_keep_external_sources() {
     assert_eq!(inputs[2]["b"]["object"], object(&view, "Handle.001")["id"]);
     assert_eq!(inputs[3]["target"], material["material"]);
 }
+
+#[test]
+fn a_driver_whose_modifiers_run_out_of_numbers_says_so() {
+    let mut doc = SceneDocument::create("Steep.kscene", 320, 180).unwrap();
+    run(&mut doc, "driver.add", json!({ "object": "Cube", "property": "location", "index": 2, "expression": "frame" }));
+    let id = object(&doc.inspect().unwrap(), "Cube")["id"].clone();
+    // The frame to the 20th power: past the largest number at frame 100.
+    let steep: Vec<f64> = (0..21).map(|power| if power == 20 { 1.0 } else { 0.0 }).collect();
+    run(
+        &mut doc,
+        "graph.addModifier",
+        json!({ "id": id, "property": "location", "index": 2, "kind": "generator", "coefficients": steep, "additive": false }),
+    );
+    let read = |doc: &SceneDocument| {
+        let inspected = doc.inspect().unwrap();
+        (object(&inspected, "Cube")["location"][2].clone(), inspected["animation"]["drivers"][0].clone())
+    };
+    let (z, driver) = read(&doc);
+    assert_eq!((number(&z), number(&driver["value"])), (1.0, 1.0));
+    run(&mut doc, "frame.set", json!({ "frame": 100 }));
+    let (z, driver) = read(&doc);
+    assert_eq!(number(&z), 1.0, "the last value stays");
+    assert!(driver["value"].is_null() && driver["error"].as_str().is_some_and(|error| error.contains("no finite number")), "{driver}");
+    // The scene stays one that saves and opens.
+    reopen(&mut doc);
+}

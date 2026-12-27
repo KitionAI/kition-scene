@@ -565,6 +565,43 @@ try {
     await page.screenshot({ path: process.env.KITION_SCENE_SNAPSHOT.replace(/\.png$/, '-rig.png') })
   }
 
+  // A key dropped on another key's frame is refused, and stays the chosen one: Delete would
+  // otherwise remove the key that was there. Dragged straight up by its edge it keeps its time.
+  await frame.evaluate(() =>
+    window.kitScene.run([
+      { command: 'object.addEmpty', params: { name: 'Keyed' } },
+      { command: 'animation.insertKey', params: { objects: 'Keyed', properties: ['location'], frame: 10 } },
+      { command: 'animation.insertKey', params: { objects: 'Keyed', properties: ['location'], frame: 90 } },
+    ]),
+  )
+  const graphKey = (at) => kit.locator(`[data-testid="scene-graph-key"][data-frame="${at}"]`).last()
+  await graphKey(90).waitFor()
+  await graphKey(90).scrollIntoViewIfNeeded()
+  const middleOf = async (at) => {
+    const box = await graphKey(at).boundingBox()
+    return [box.x + box.width / 2, box.y + box.height / 2]
+  }
+  const dragKey = async ([fromX, fromY], [toX, toY]) => {
+    await page.mouse.move(fromX, fromY)
+    await page.mouse.down()
+    await page.mouse.move((fromX + toX) / 2, (fromY + toY) / 2)
+    await page.mouse.move(toX, toY)
+    await page.mouse.up()
+  }
+  const keyedZ = async () => {
+    const id = (await object('Keyed'))?.id
+    return (await details()).animation.channels.find((channel) => channel.object === id && channel.index === 2)?.keys ?? []
+  }
+  const pickedText = () => kit.getByTestId('scene-graph-picked').textContent()
+  await dragKey(await middleOf(90), await middleOf(10))
+  await page.waitForTimeout(500)
+  step('a refused key move keeps the key and the choice', /90/.test(await pickedText()) && (await keyedZ()).map((key) => key.frame).join() === '10,90', await pickedText())
+  const [keyX, keyY] = await middleOf(90)
+  await dragKey([keyX + 2, keyY], [keyX + 2, keyY - 20])
+  await until(async () => (await keyedZ())[1]?.value > 0)
+  step('dragging a key straight up keeps its time', (await keyedZ())[1]?.frame === 90 && (await keyedZ())[1]?.value > 0, JSON.stringify(await keyedZ()))
+  await frame.evaluate(() => window.kitScene.run([{ command: 'edit.delete', params: { objects: 'Keyed' } }]))
+
   // Constraints: the camera aims at the sphere from the Constraints panel, and a posed bone gets IK.
   await frame.evaluate(() => window.kitScene.run([{ command: 'select.objects', params: { objects: 'Camera' } }]))
   await kit.getByTestId('scene-constraints').waitFor()

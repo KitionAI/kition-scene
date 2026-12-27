@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-shake-neighbours
+feature: scene.animation.timeline
+intent: >-
+  A camera shake leaves the motion around it as it was, keeps the action frames a
+  trimmed strip does not play, ends with the strip, and is refused at a frame that
+  shows no key of the edited strip.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/world_results.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: world_results, filter: shake_strip_ }
+  - cargo-test: { package: kition-scene-kit, test: world_results, filter: shake_impact_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

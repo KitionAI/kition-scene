@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-duplicate-offset-once
+feature: scene.edit.history
+intent: >-
+  A duplicate stands the asked offset from its original at every frame, once: with a
+  copied Child Of or Copy Location target, under a keyed or turned parent, under a
+  curve modifier, a strip, a strip being edited or a driver. An object named twice
+  is refused.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/placed_copies.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: placed_copies }
+  - cargo-test: { package: kition-scene-model, test: copied_constraints }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

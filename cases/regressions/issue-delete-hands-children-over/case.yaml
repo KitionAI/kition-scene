@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-delete-hands-children-over
+feature: scene.edit.history
+intent: >-
+  Deleting a parent keeps its child in place at every frame, also when the child is
+  keyed or sheared, and when the same delete takes the object the surviving ancestor
+  was held to. Naming the objects holds their children in every mode, as does a
+  join.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/world_results.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: world_results, filter: deleting_a_parent_ }
+  - cargo-test: { package: kition-scene-kit, test: world_results, filter: deleting_named_objects_rests_ }
+  - cargo-test: { package: kition-scene-kit, test: world_results, filter: joining_meshes_rests_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

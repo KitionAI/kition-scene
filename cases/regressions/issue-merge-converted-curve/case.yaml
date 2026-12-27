@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-merge-converted-curve
+feature: scene.curve.text-lattice
+intent: >-
+  When one side of a merge names a curve as a bevel, a taper or a text's path and
+  the other converts it to a mesh, the repair lets go of it.
+layer: gate
+source: { kind: synthetic, from: crates/kdm/kdm-model/tests/kdm_state.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kdm, test: kdm_state, filter: repair_lets_go_of_a_curve_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

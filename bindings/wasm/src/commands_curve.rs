@@ -1318,7 +1318,9 @@ fn extrude_points(curve: &mut Curve, selected: &BTreeSet<u32>, offset: Option<Ve
 fn preserve_split_handles(inner: &mut HandleType, outer: &mut HandleType) {
     use HandleType::{Aligned, Auto, Free, Vector};
     let aligned = matches!(*inner, Auto | Aligned) && matches!(*outer, Auto | Aligned);
-    if matches!(*inner, Auto | Vector) {
+    // A vector handle at an open end points away from the one neighbour, which is a new one: an
+    // aligned handle would turn with it.
+    if matches!(*inner, Auto | Vector) || *outer == Vector {
         *inner = if aligned { Aligned } else { Free };
     }
     if *outer == Auto {
@@ -1335,7 +1337,8 @@ fn subdivide(curve: &mut Curve, selected: &BTreeSet<u32>) -> Result<usize, Strin
         let first = first_index(curve, spline_index);
         let Some(spline) = curve.splines.get_mut(spline_index) else { continue };
         let count = spline.len();
-        let cyclic = spline.cyclic();
+        // Two points have one segment between them, closed or not.
+        let cyclic = spline.cyclic() && count > 2;
         let segments: Vec<usize> = (0..if cyclic { count } else { count.saturating_sub(1) })
             .filter(|segment| {
                 let a = first + u32::try_from(*segment).unwrap_or(0);

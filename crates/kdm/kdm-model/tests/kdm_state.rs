@@ -260,6 +260,41 @@ fn repair_clears_what_a_merge_left_dangling() {
     assert_eq!(scene.object(other).unwrap().parent, Some(highest), "the other keeps its own");
 }
 
+/// One side bevels a curve with another curve, lets a text follow it, and the other turns that
+/// curve into a mesh: each let go of what is a curve no longer, as converting it does.
+#[test]
+fn repair_lets_go_of_a_curve_the_other_side_converted() {
+    use kition_scene_model::{Curve, Text};
+
+    let mut starter = Scene::starter();
+    let profile = starter.add_object("Profile", ObjectData::Curve(Curve::default()));
+    let path = starter.add_object("Path", ObjectData::Curve(Curve::default()));
+    let label = starter.add_object("Label", ObjectData::Text(Text::default()));
+    let (mut live, mut blobs) = create(&starter);
+    merge_draft(
+        &mut live,
+        &mut blobs,
+        |scene| {
+            if let ObjectData::Curve(curve) = &mut scene.object_mut(path).unwrap().data {
+                (curve.bevel_object, curve.taper_object) = (Some(profile), Some(profile));
+            }
+            if let ObjectData::Text(text) = &mut scene.object_mut(label).unwrap().data {
+                text.follow_curve = Some(profile);
+            }
+        },
+        |scene| {
+            let mesh = Primitive::UvSphere { segments: 8, rings: 4, radius: 1.0 }.build().unwrap();
+            scene.object_mut(profile).unwrap().data = ObjectData::mesh(mesh);
+        },
+    );
+    let scene = read(&live, &blobs);
+    assert!(scene.object(profile).unwrap().mesh().is_some());
+    for id in [path, label] {
+        assert!(scene.object(id).unwrap().shape_sources().is_empty(), "still names the converted curve");
+    }
+    scene.validate().unwrap();
+}
+
 /// A record listed twice in the scene's objects (a state only a file written by another program
 /// can hold: a merge takes one item both sides inserted at one place as one insertion and refuses
 /// it at two places, rule D6, and minted ids never meet) keeps

@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-bone-rename-shared-action
+feature: scene.rigging.armature
+intent: >-
+  While an armature's strip action is edited, a bone does not take the name of a
+  bone that only another armature has keys for in that action. A rename holds the
+  constraints and drivers it rewrites on other objects, and reserves only the keying
+  sets it changes.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/nla.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: nla, filter: a_bone_cannot_take_ }
+  - cargo-test: { package: kition-scene-kit, test: constraints_weight_paint, filter: a_bone_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

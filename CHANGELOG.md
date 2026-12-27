@@ -13,6 +13,38 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - An agent gets the file of a large movie. An export over 48 MB never ended.
 - Undoing back to what the file holds leaves nothing unsaved. After an agent's step that failed was taken back, the scene still showed unsaved changes, and the agent could not undo the step before it.
 - An agent can move and delete comments too, by the same rules as everybody: its own, and in a scene it may edit anybody's. It reads and writes them in the one form every kit takes, and always as itself.
+- Duplicating objects with an offset puts each copy that far from its original at every frame. A copy whose Child Of or
+  Copy Location target was copied too went twice as far. Under a Limits or Generator modifier, a strip at part influence, a
+  parent that is turned or scaled, or a driver, it went another way or jumped back at the next frame. The copy of an object that
+  strips move gets a track of its own, Offset, for the move; the shared action stays as it is.
+- Shift+D moves the copy's keys, strips and drivers with it. An animated copy went back onto its original at the next frame.
+- `edit.duplicate` refuses an object named twice.
+- Auto-keying a move beside a driven axis keys the other axes. It keyed none, and the move was gone at the next frame.
+- While an armature's strip action is edited, a bone cannot take the name of a bone that another armature has keys for in that
+  action. Leaving tweak mode then dropped those keys for every armature playing it.
+- A scene saved with a driver over keys put aside for tweak mode can leave tweak mode: remove the driver first. Neither could go.
+- Deleting the last mapping key of a driver keeps the driver.
+- Deleting a parent keeps its children in place at every frame, also when the same delete takes the object that the next
+  parent up was held to, and when the child is keyed or stands sheared under it.
+- In the graph editor a key dropped on another key's frame stays the chosen one. Delete then removed the other key. A key
+  dragged straight up keeps its frame, wherever on the key the pointer took it.
+- A key moved right beside another one late in the timeline stays behind it. The two were stored out of order.
+- A Limits modifier holds its bound exactly for large values too. A curve or a driver whose modifiers run out of numbers leaves the
+  property as it was, and the driver shows an error.
+- A strip a little short of a whole repeat ends on its own last pose late in the timeline, and shows the next repeat from its
+  first moment on.
+- `animation.setKey` with a key as inspect read it changes nothing. It gave the other axes keys they did not have,
+  which made a repeating curve longer, and set one interpolation on all of them.
+- A camera shake leaves the camera's motion beside it as it was, keeps what a trimmed strip does not play of its action, and ends with
+  the strip. At a frame that shows no key of the strip being edited it is refused; it wrote keys nobody saw.
+- A contact in a motion edit keeps what a key outside it holds, a following camera stays with its root between frames too, and
+  retiming by a third keeps the steps of `floor(frame)` on the frames of the keys.
+- Splitting the first or last span of a Bezier curve keeps its shape when the end point has an aligned handle beside a
+  vector one. A closed curve of two points has one segment to split.
+- When one person makes a curve the bevel, the taper or a text's path and another converts it to a mesh, the two merge
+  into a scene that lets go of it.
+- An agent's camera move, shake, placed copy, bone rename or conversion is refused when somebody changed a strip, a shared
+  action, a constraint or a driver it rests on in the meantime. A bone rename reserves the keying sets it changes, not all.
 - A mesh, hair or image whose data has not come is never taken for an empty one. Joining, editing or exporting it worked on nothing, and the next save wrote that. Such a command is refused before it changes anything, naming the object and what to do, a picture only for the frames that show it, and `scene_check` reports `scene.missingAsset`.
 - A save waits until the workspace has kept all the meshes and pictures the scene names, and fails with the reason when it refuses one; a scene opened from a sent copy carries them itself and waits for nothing. It answered success, and the meshes were gone the next time.
 - A `.gltf` picked in the editor imports with the `.bin` and pictures beside it, up to 256 files and 512 MB. It was refused.

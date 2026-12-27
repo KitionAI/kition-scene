@@ -342,6 +342,14 @@ pub fn unkeyed_value(channel: &crate::animation::Channel, value: f32) -> f32 {
     written_value(channel.property, crate::fmodifier::value(&channel.modifiers, time, time))
 }
 
+/// What a driver's result writes into its channel's property: through the mapping keys, when the
+/// channel has any, and its modifiers. A stack whose numbers run out (a steep polynomial far along
+/// its curve) gives nothing to write.
+pub fn driven_value(channel: &crate::animation::Channel, value: f32) -> std::result::Result<f32, String> {
+    let value = if channel.keys.is_empty() { unkeyed_value(channel, value) } else { channel.evaluate(value).unwrap_or(value) };
+    if value.is_finite() { Ok(value) } else { Err("the curve's modifiers give no finite number here".into()) }
+}
+
 /// A variable's value as stored and read (angles in degrees).
 fn variable_value(scene: &Scene, source: &Source) -> Option<f32> {
     match source {
@@ -423,9 +431,8 @@ impl Scene {
                 let Some(channel) = self.animation.channels.get(*slot) else { continue };
                 let Some(driver) = &channel.driver else { continue };
                 let (target, property, index, path) = (channel.target, channel.property, channel.index, channel.path.clone());
-                let value = match driver.evaluate(self, frame) {
-                    Ok(value) if channel.keys.is_empty() => unkeyed_value(channel, value),
-                    Ok(value) => channel.evaluate(value).unwrap_or(value),
+                let value = match driver.evaluate(self, frame).and_then(|value| driven_value(channel, value)) {
+                    Ok(value) => value,
                     Err(error) => {
                         failed.push((*slot, error));
                         continue;

@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-motion-edit-edges
+feature: scene.animation.motion-edit
+intent: >-
+  A contact keeps the hold of a key outside it, a following camera stays with its
+  root between frames, and retiming by a third keeps scripted steps on the frames of
+  the keys.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/motion_edit.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: motion_edit, filter: motion_edit_contact_keeps_ }
+  - cargo-test: { package: kition-scene-kit, test: motion_edit, filter: motion_edit_camera_follows_between_ }
+  - cargo-test: { package: kition-scene-kit, test: motion_edit, filter: retiming_by_a_third_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

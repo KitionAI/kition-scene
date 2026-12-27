@@ -1144,8 +1144,25 @@ fn set_key(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
         return Err(bad(format!("a driver sets this {property_name}; it takes no keys")));
     }
     let frame = frame as f32;
+    let mine = |channel: &kition_scene_model::Channel| channel.target == target && channel.property == property && channel.path.is_empty();
+    // The interpolation the inspected key at this frame shows (its first component's), when there
+    // is a key: the call then edits that key.
+    let shown = doc.scene.animation.channels.iter().filter(|channel| mine(channel)).find_map(|channel| key_at(channel, frame));
+    let mut written = 0;
     for (index, value) in values.iter().enumerate() {
         let index = index as u8;
+        let own =
+            doc.scene.animation.channels.iter().find(|channel| mine(channel) && channel.index == index).and_then(|channel| key_at(channel, frame));
+        // An inspected key fills in the components that have no key at its frame. Given back as
+        // they were read they get none: a key there would reshape the curve (a longer cycle).
+        if shown.is_some() && own.is_none() && (component_at(&doc.scene, target, property, index, frame) - value).abs() <= 1e-5 * value.abs().max(1.0)
+        {
+            continue;
+        }
+        // Components keyed with different interpolations show the first one's: given back, each
+        // keeps its own.
+        let interpolation = own.filter(|_| shown == Some(interpolation)).unwrap_or(interpolation);
+        written += 1;
         let channels = &mut doc.scene.animation.channels;
         match channels
             .iter_mut()
@@ -1170,7 +1187,30 @@ fn set_key(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
     }
     let current = doc.scene.animation.timeline.frame as f32;
     doc.scene.go_to_frame(current);
-    Ok(json!({ "keys": values.len() }))
+    Ok(json!({ "keys": written }))
+}
+
+/// The interpolation of the channel's key at `frame`, if it has one there.
+fn key_at(channel: &kition_scene_model::Channel, frame: f32) -> Option<Interpolation> {
+    channel.keys.iter().find(|key| (key.frame - frame).abs() <= 1e-4).map(|key| key.interpolation)
+}
+
+/// A component's authored value at `frame`: its keys' curve before its modifiers (playback applies
+/// those), the scene's value where it has no keys.
+fn component_at(scene: &Scene, target: Id, property: Property, index: u8, frame: f32) -> f32 {
+    scene
+        .animation
+        .channels
+        .iter()
+        .find(|channel| {
+            channel.target == target && channel.property == property && channel.index == index && channel.path.is_empty() && channel.driver.is_none()
+        })
+        .and_then(|channel| {
+            let cyclic = kition_scene_model::fmodifier::cyclic(&channel.modifiers);
+            kition_scene_model::animation::curve_value(&channel.keys, property, frame, cyclic)
+        })
+        .or_else(|| kition_scene_model::animation::read(scene, target, property, index))
+        .unwrap_or(0.0)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2385,24 +2425,9 @@ fn keys_by_property(scene: &Scene) -> Value {
             .map(|frame| {
                 // A curve can move just one axis. Keep the other components at
                 // their stored values when the agent writes this whole key back.
-                let values: Vec<f32> = (0..components)
-                    .map(|index| {
-                        parts
-                            .iter()
-                            .find(|part| usize::from(part.index) == index)
-                            .and_then(|part| {
-                                // setKey writes the underlying curve. Playback applies its modifiers.
-                                let cyclic = kition_scene_model::fmodifier::cyclic(&part.modifiers);
-                                kition_scene_model::animation::curve_value(&part.keys, part.property, *frame, cyclic)
-                            })
-                            .or_else(|| kition_scene_model::animation::read(scene, channel.target, channel.property, index as u8))
-                            .unwrap_or(0.0)
-                    })
-                    .collect();
-                let interpolation = parts
-                    .iter()
-                    .find_map(|part| part.keys.iter().find(|key| (key.frame - *frame).abs() <= 1e-4))
-                    .map_or("bezier", |key| match key.interpolation {
+                let values: Vec<f32> =
+                    (0..components).map(|index| component_at(scene, channel.target, channel.property, index as u8, *frame)).collect();
+                let interpolation = parts.iter().find_map(|part| key_at(part, *frame)).map_or("bezier", |interpolation| match interpolation {
                         Interpolation::Bezier => "bezier",
                         Interpolation::Linear => "linear",
                         Interpolation::Constant => "constant",

@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-graph-drag-target
+feature: scene.animation.timeline
+intent: >-
+  In the graph editor a key dropped on another key's frame is refused and stays the chosen one, so
+  that Delete does not remove the key that was there. A key dragged straight up keeps its frame,
+  wherever on the key the pointer took it.
+layer: gate
+source: { kind: synthetic, from: web/tests/flow.mjs, license: Apache-2.0 }
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/flow.mjs, chromium] }
+  - exec: { cmd: [node, web/tests/flow.mjs, webkit] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+tags: [browser]
+requires: [chromium, webkit]
+since: "2026-12-27"
+timeout_s: 600

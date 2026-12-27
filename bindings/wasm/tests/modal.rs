@@ -321,3 +321,58 @@ fn auto_keying_keys_a_confirmed_transform_in_its_own_step() {
     assert!(near(cube(&doc).scale, Vec3::splat(2.0)), "{:?}", cube(&doc).scale);
     assert_eq!(doc.inspect().unwrap()["animation"]["channels"].as_array().unwrap().len(), 0, "nothing keyed with it off");
 }
+
+#[test]
+fn shift_d_moves_what_animates_the_copy_with_it() {
+    let mut doc = starter();
+    for (frame, x) in [(1, 0), (11, 4)] {
+        run(&mut doc, "frame.set", json!({ "frame": frame }));
+        run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [x, 0, 0] }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"] }));
+    }
+    run(&mut doc, "animation.setInterpolation", json!({ "objects": "Cube", "interpolation": "linear" }));
+    run(&mut doc, "driver.add", json!({ "object": "Light", "property": "location", "index": 2, "expression": "frame" }));
+    let light = doc.scene().object_named("Light").unwrap().location;
+    for moving in ["keys", "a strip"] {
+        if moving == "a strip" {
+            run(&mut doc, "nla.pushDown", json!({ "object": "Cube", "name": "Slide" }));
+        }
+        run(&mut doc, "frame.set", json!({ "frame": 6 }));
+        run(&mut doc, "select.objects", json!({ "objects": ["Light", "Cube"] }));
+        let base = undo_label(&doc);
+        run(&mut doc, "modal.begin", json!({ "kind": "move", "duplicate": true, "at": [0, 0] }));
+        keys(&mut doc, &["z", "2"]);
+        run(&mut doc, "modal.confirm", json!({}));
+        assert_eq!(undo_label(&doc), "Duplicate");
+        let back = doc.reopen("Modal.kscene").unwrap();
+        for (frame, x) in [(1.0, 0.0), (6.0, 2.0), (11.0, 4.0)] {
+            let scene = back.scene().at_frame(frame);
+            let at = |name: &str| scene.object_named(name).unwrap().location;
+            assert!(near(at("Cube"), Vec3::new(x, 0.0, 0.0)), "{moving}: the original stays");
+            assert!(near(at("Cube.001"), Vec3::new(x, 0.0, 2.0)), "{moving}: frame {frame} took the copy back to {}", at("Cube.001"));
+            assert!(near(at("Light.001"), Vec3::new(light.x, light.y, frame + 2.0)), "{moving}: frame {frame} {}", at("Light.001"));
+        }
+        run(&mut doc, "edit.undo", json!({}));
+        assert!(doc.scene().object_named("Cube.001").is_none(), "one undo takes the copy and its move away");
+        assert_eq!(undo_label(&doc), base);
+    }
+}
+
+#[test]
+fn auto_keying_beside_a_driven_axis_keys_the_others() {
+    let mut doc = starter();
+    run(&mut doc, "driver.add", json!({ "object": "Cube", "property": "location", "index": 2, "expression": "3" }));
+    run(&mut doc, "transform.set", json!({ "autoKey": true }));
+    run(&mut doc, "frame.set", json!({ "frame": 10 }));
+    run(&mut doc, "modal.begin", json!({ "kind": "move", "at": [0, 0] }));
+    keys(&mut doc, &["x", "2"]);
+    run(&mut doc, "modal.confirm", json!({}));
+    let keyed: Vec<(u8, usize)> = doc.scene().animation.channels.iter().map(|channel| (channel.index, channel.keys.len())).collect();
+    assert!(keyed.contains(&(0, 1)) && keyed.contains(&(1, 1)), "the move along X was not keyed: {keyed:?}");
+    assert!(keyed.len() == 3 && keyed.contains(&(2, 0)), "the driver keeps the height: {keyed:?}");
+    let scene = doc.scene().at_frame(20.0);
+    assert!(near(scene.object_named("Cube").unwrap().location, Vec3::new(2.0, 0.0, 3.0)));
+    assert_eq!(undo_label(&doc), "Move");
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(doc.scene().animation.channels.len(), 1, "one undo takes the keys back");
+}

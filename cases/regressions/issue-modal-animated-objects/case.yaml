@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-modal-animated-objects
+feature: scene.editor.modal-transform
+intent: >-
+  Shift+D moves the copy's keys, strips and drivers with it, in one undo step. Auto-
+  keying a move beside a driven axis keys the other axes.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/modal.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: modal, filter: shift_d_moves_what_animates_ }
+  - cargo-test: { package: kition-scene-kit, test: modal, filter: auto_keying_beside_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

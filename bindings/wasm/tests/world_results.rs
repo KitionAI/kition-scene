@@ -711,3 +711,225 @@ fn shake_strip_replaces_intermediate_keys_in_reverse() {
     assert!((hit - end).length() > 1e-3);
     near(camera_pose_at(&doc, 121.5).0, ((hit + end) * 0.5).to_array(), "old key interrupted the reversed shake");
 }
+
+/// Linear camera X keys at action frames 1 and 101, 0 and 100, played from frame 101 through a
+/// strip set to `settings`, its action being edited.
+fn long_shot(settings: Value) -> SceneDocument {
+    let mut doc = new_doc();
+    for (frame, x) in [(1, 0), (101, 100)] {
+        run(&mut doc, "object.transform", json!({ "objects": "Camera", "location": [x, 0, 0], "rotation": [0, 0, 0] }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Camera", "properties": ["location", "rotation"], "frame": frame }));
+    }
+    run(&mut doc, "animation.setInterpolation", json!({ "objects": "Camera", "interpolation": "linear" }));
+    run(&mut doc, "nla.pushDown", json!({ "object": "Camera", "name": "Shot" }));
+    let mut strip = json!({ "object": "Camera", "track": 0, "strip": 0, "start": 101 });
+    strip.as_object_mut().unwrap().extend(settings.as_object().unwrap().clone());
+    run(&mut doc, "nla.setStrip", strip);
+    run(&mut doc, "nla.tweak", json!({ "object": "Camera", "track": 0, "strip": 0 }));
+    doc
+}
+
+#[test]
+fn shake_strip_leaves_the_rest_of_a_trimmed_action() {
+    // Frames 101 to 121 play action frames 41 to 61.
+    let mut doc = long_shot(json!({ "actionStart": 41, "actionEnd": 61 }));
+    run(&mut doc, "camera.shake", json!({ "frame": 111, "amplitude": 0.5, "decay": 1000, "seed": 7 }));
+    let hit = camera_pose_at(&doc, 111.0).0;
+    assert!((hit - Vec3::new(50.0, 0.0, 0.0)).length() > 1e-3, "no shake at {hit}");
+    run(&mut doc, "nla.tweakExit", json!({ "object": "Camera" }));
+    let doc = doc.reopen("Shot.kscene").unwrap();
+    let shot = doc.scene().animation.action("Shot").unwrap();
+    let x = shot.channels.iter().find(|channel| channel.property == Property::Location && channel.index == 0).unwrap();
+    let ends: Vec<(f32, f32)> = [x.keys.first().unwrap(), x.keys.last().unwrap()].map(|key| (key.frame, key.value)).to_vec();
+    assert_eq!(ends, [(1.0, 0.0), (101.0, 100.0)], "the shake rewrote action frames the strip does not play");
+    for frame in [20.0, 41.0, 49.0, 53.0, 61.0, 80.0] {
+        let value = kition_scene_model::animation::curve_value(&x.keys, Property::Location, frame, false).unwrap();
+        assert!((value - (frame - 1.0)).abs() < 1e-3, "action frame {frame} went to {value}");
+    }
+}
+
+#[test]
+fn shake_strip_refuses_a_frame_that_shows_no_key_of_its_own() {
+    // The second repeat, frames 201 to 301, shows the keys of the first.
+    let mut doc = long_shot(json!({ "repeat": 2 }));
+    let before = doc.scene().clone();
+    for frame in [250, 90, 320] {
+        let error = doc.execute("camera.shake", json!({ "frame": frame, "amplitude": 0.5, "seed": 7 })).unwrap_err();
+        assert!(error.contains("from frame 101 to 201"), "{error}");
+        assert_eq!(doc.scene(), &before);
+    }
+    run(&mut doc, "camera.shake", json!({ "frame": 151, "amplitude": 0.5, "seed": 7 }));
+    assert!((camera_pose_at(&doc, 151.0).0.x - 50.0).abs() + camera_pose_at(&doc, 151.0).0.z.abs() > 1e-3);
+}
+
+#[test]
+fn shake_strip_ends_still_when_the_strip_does() {
+    let mut doc = long_shot(json!({}));
+    let last = camera_pose_at(&doc, 201.0);
+    let shaken = run(&mut doc, "camera.shake", json!({ "frame": 195, "amplitude": 0.5, "seed": 7 }));
+    assert!(shaken["end"].as_f64().unwrap() > 201.0);
+    for frame in [201.0, 230.0] {
+        near(camera_pose_at(&doc, frame).0, last.0.to_array(), "the last pose is held");
+        near(camera_pose_at(&doc, frame).1, last.1.to_array(), "the last turn is held");
+    }
+}
+
+#[test]
+fn shake_impact_leaves_the_motion_before_it() {
+    let mut doc = new_doc();
+    for (frame, x) in [(1, 0), (11, -10), (31, 0)] {
+        run(&mut doc, "object.transform", json!({ "objects": "Camera", "location": [x, 0, 0], "rotation": [0, 0, 0] }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Camera", "properties": ["location", "rotation"], "frame": frame }));
+    }
+    let before: Vec<Vec3> = (1..=31).map(|frame| camera_pose_at(&doc, frame as f32).0).collect();
+    near(before[5], [-5.0, 0.0, 0.0], "half way");
+    run(&mut doc, "camera.shake", json!({ "frame": 11, "amplitude": 0.5, "decay": 1000, "seed": 7 }));
+    assert!((camera_pose_at(&doc, 11.0).0 - before[10]).length() > 1e-3);
+    for (frame, rest) in (1..=31).zip(&before).filter(|(frame, _)| *frame != 11) {
+        near(camera_pose_at(&doc, frame as f32).0, rest.to_array(), &format!("frame {frame}"));
+    }
+}
+
+// --- issue-delete-hands-children-over -----------------------------------------------------
+
+#[test]
+fn deleting_a_parent_with_what_holds_its_own_parent_keeps_the_child_in_place() {
+    // Root stands where Pin does, P is under Root, the cube under P: Root falls back to its own
+    // place in the delete that takes P.
+    for removed in [["P", "Pin"], ["Pin", "P"]] {
+        let mut doc = new_doc();
+        run(&mut doc, "object.addEmpty", json!({ "name": "Pin", "location": [7, 0, 0] }));
+        run(&mut doc, "object.addEmpty", json!({ "name": "Root" }));
+        run(&mut doc, "object.addEmpty", json!({ "name": "P" }));
+        run(&mut doc, "constraint.add", json!({ "object": "Root", "kind": "copyLocation", "target": "Pin" }));
+        run(&mut doc, "object.parent", json!({ "objects": ["P"], "parent": "Root" }));
+        run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [1, 2, 0] }));
+        run(&mut doc, "object.parent", json!({ "objects": ["Cube"], "parent": "P" }));
+        run(&mut doc, "object.translate", json!({ "objects": "P", "offset": [0, 3, 0] }));
+        near(world_at(&doc, "Cube"), [1.0, 5.0, 0.0], "before");
+        run(&mut doc, "edit.delete", json!({ "objects": removed }));
+        near(world_at(&doc, "Root"), [0.0, 0.0, 0.0], "let go of the pin");
+        assert_eq!(doc.scene().object_named("Cube").unwrap().parent, Some(id_of(&doc, "Root")));
+        let mut doc = doc.reopen("Handed.kscene").unwrap();
+        near(world_at(&doc, "Cube"), [1.0, 5.0, 0.0], "the child went with the pin");
+        run(&mut doc, "object.translate", json!({ "objects": "Root", "offset": [0, 0, 4] }));
+        near(world_at(&doc, "Cube"), [1.0, 5.0, 4.0], "still follows Root");
+    }
+}
+
+#[test]
+fn deleting_a_parent_keeps_a_keyed_or_sheared_child_in_place() {
+    let mut doc = new_doc();
+    for (name, parent) in [("Root", None), ("P", Some("Root")), ("Cube", Some("P"))] {
+        if name != "Cube" {
+            run(&mut doc, "object.addEmpty", json!({ "name": name }));
+        }
+        if let Some(parent) = parent {
+            run(&mut doc, "object.parent", json!({ "objects": [name], "parent": parent }));
+        }
+    }
+    // Turned under an uneven scale: the cube stands sheared, which its own fields cannot hold.
+    run(&mut doc, "object.transform", json!({ "objects": "P", "location": [5, 0, 0], "scale": [3, 1, 1] }));
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "rotation": [0, 0, 45] }));
+    for (frame, x) in [(1, 0), (11, 2)] {
+        run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [x, 1, 0] }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": frame }));
+    }
+    let seen = |doc: &SceneDocument| [1.0, 6.0, 11.0].map(|frame| doc.scene().at_frame(frame).world_matrix(id_of(doc, "Cube")).unwrap());
+    let before = seen(&doc);
+    run(&mut doc, "edit.delete", json!({ "objects": "P" }));
+    let doc = doc.reopen("Keyed.kscene").unwrap();
+    assert_eq!(doc.scene().object_named("Cube").unwrap().parent, Some(id_of(&doc, "Root")));
+    for (after, before) in seen(&doc).iter().zip(&before) {
+        assert!(after.abs_diff_eq(*before, 1e-4), "{after} is not {before}");
+    }
+}
+
+// --- what these commands rest on ----------------------------------------------------------
+
+/// The fields and positions of `name` that `command` holds (`None`: it holds nothing of it).
+/// `place`: wherever the object is.
+fn holds(doc: &SceneDocument, command: &str, params: &Value, name: &str) -> Option<Vec<String>> {
+    let under = doc.under(command, params).unwrap().unwrap();
+    let id = if name == "scene" { json!("scene") } else { json!(format!("object:{}", id_of(doc, name))) };
+    let held = under.premises.into_iter().find(|premise| premise.id == id)?;
+    let positions = held.positions.unwrap_or_else(|| vec!["place".into()]);
+    Some(held.fields.unwrap_or_default().into_iter().chain(positions).collect())
+}
+
+#[track_caller]
+fn assert_holds(doc: &SceneDocument, command: &str, params: &Value, name: &str, fields: &[&str]) {
+    let held = holds(doc, command, params, name).unwrap_or_else(|| panic!("{command} does not hold {name}"));
+    for field in fields {
+        assert!(held.iter().any(|held| held == field), "{command} does not hold {field} of {name}: {held:?}");
+    }
+}
+
+/// The camera on a dolly that plays a strip.
+fn camera_on_a_played_dolly() -> SceneDocument {
+    let mut doc = new_doc();
+    run(&mut doc, "object.addEmpty", json!({ "name": "Dolly" }));
+    run(&mut doc, "object.parent", json!({ "objects": ["Camera"], "parent": "Dolly" }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Dolly", "properties": ["location"], "frame": 1 }));
+    run(&mut doc, "nla.pushDown", json!({ "object": "Dolly", "name": "Roll" }));
+    doc
+}
+
+#[test]
+fn a_camera_move_rests_on_what_the_parents_strips_play() {
+    let mut doc = camera_on_a_played_dolly();
+    let push = json!({ "preset": "pushIn", "target": [0, 0, 0], "start": 1, "duration": 10, "amount": 0.5 });
+    assert_holds(&doc, "camera.move", &push, "Dolly", &["animation", "nla", "nlaAction", "tweak"]);
+    assert_holds(&doc, "camera.move", &push, "scene", &["actions"]);
+    // A shake adds to the camera's own motion: its strips count, its parent's do not.
+    let shake = json!({ "frame": 20 });
+    assert!(!holds(&doc, "camera.shake", &shake, "scene").unwrap().contains(&"actions".to_owned()));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Camera", "properties": ["location", "rotation"], "frame": 1 }));
+    run(&mut doc, "nla.pushDown", json!({ "object": "Camera", "name": "Shot" }));
+    assert_holds(&doc, "camera.shake", &shake, "Camera", &["animation", "nla", "nlaAction", "tweak"]);
+    assert_holds(&doc, "camera.shake", &shake, "scene", &["actions"]);
+}
+
+#[test]
+fn placing_a_copy_rests_on_the_parent_it_stays_under_and_the_strips_it_plays() {
+    let mut doc = under_a_moved_parent();
+    let copy = json!({ "objects": ["Cube"], "offset": [0, 3, 0] });
+    assert_holds(&doc, "edit.duplicate", &copy, "P1", &["place"]);
+    assert!(holds(&doc, "edit.duplicate", &json!({ "objects": ["Cube"] }), "P1").is_none(), "no offset, nothing to work out");
+    assert!(holds(&doc, "edit.duplicate", &copy, "scene").is_none_or(|held| !held.contains(&"actions".to_owned())));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": 1 }));
+    run(&mut doc, "nla.pushDown", json!({ "object": "Cube", "name": "Slide" }));
+    assert_holds(&doc, "edit.duplicate", &copy, "scene", &["actions"]);
+}
+
+#[test]
+fn deleting_named_objects_rests_on_the_children_in_every_mode() {
+    let mut doc = under_a_moved_parent();
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    let delete = json!({ "objects": ["P1"] });
+    for mode in ["object", "armature", "edit"] {
+        match mode {
+            "armature" => run(&mut doc, "mode.armature", json!({ "object": "Rig" })),
+            "edit" => {
+                run(&mut doc, "mode.armature", json!({}));
+                run(&mut doc, "mode.set", json!({ "mode": "edit", "object": "Cube" }))
+            }
+            _ => Value::Null,
+        };
+        assert_holds(&doc, "edit.delete", &delete, "Cube", &["place"]);
+        assert_holds(&doc, "edit.delete", &delete, "P1", &["place"]);
+        assert!(holds(&doc, "edit.delete", &delete, "Rig").is_none(), "{mode}: the rig is not deleted");
+    }
+}
+
+#[test]
+fn joining_meshes_rests_on_the_children_they_leave() {
+    let mut doc = new_doc();
+    run(&mut doc, "object.addUvSphere", json!({ "name": "Ball", "location": [4, 0, 0] }));
+    run(&mut doc, "object.addEmpty", json!({ "name": "Child", "location": [4, 0, 2] }));
+    run(&mut doc, "object.parent", json!({ "objects": ["Child"], "parent": "Ball" }));
+    run(&mut doc, "select.objects", json!({ "objects": ["Ball", "Cube"] }));
+    assert_holds(&doc, "object.join", &json!({}), "Child", &["place"]);
+    run(&mut doc, "object.join", json!({}));
+    near(world_at(&doc, "Child"), [4.0, 0.0, 2.0], "left in place");
+}

@@ -455,11 +455,28 @@ fn names_targets(doc: &SceneDocument, needs: Needs, params: &Value) -> bool {
     }
 }
 
+/// Tweak mode took up the action's curves for the bones the armature had then, and leaves the
+/// others in the action. A bone that takes the name of one of those would make leaving tweak mode
+/// write over that curve, which other armatures may play: refused, naming it.
+fn takes_a_tweaked_name(before: &Scene, after: &Scene) -> Option<String> {
+    after.objects.iter().find_map(|object| {
+        let tweak = object.nla.tweak.as_ref()?;
+        let (had, has) = (armature_of(before, object.id)?, armature_of(after, object.id)?);
+        let new = |name: &str| has.bone(name).is_some() && had.bone(name).is_none();
+        let taken = after.animation.action(&tweak.action)?.channels.iter().find(|channel| channel.property.named() && new(&channel.path))?;
+        Some(format!("not-allowed: leave tweak mode first: {} already has keys for a bone named {}", tweak.action, taken.path))
+    })
+}
+
 /// Runs a change as one undo step, rolling everything back when it fails.
 fn change(doc: &mut SceneDocument, label: &str, work: impl FnOnce(&mut SceneDocument) -> Result<Value, String>) -> Result<Value, String> {
     let before = doc.step(label);
     let session = doc.session.clone();
-    match work(doc) {
+    let done = work(doc).and_then(|value| match takes_a_tweaked_name(&before.scene, &doc.scene) {
+        Some(refused) => Err(refused),
+        None => Ok(value),
+    });
+    match done {
         Ok(value) => {
             doc.tidy_session();
             if let Err(error) = doc.scene.validate() {
@@ -1250,7 +1267,8 @@ fn graph(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value
     match command {
         "graph.deleteKey" => {
             channel.keys.remove(key);
-            if channel.keys.is_empty() {
+            // A driver keeps its channel (and its modifiers) without mapping keys.
+            if channel.keys.is_empty() && channel.driver.is_none() {
                 channels.remove(slot);
             }
         }

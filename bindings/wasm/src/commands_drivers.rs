@@ -512,6 +512,11 @@ fn check_tweak_drivers(scene: &Scene, channels: &[(Id, Property, u8, String)], a
         if adding && tweak.stash.iter().any(matches) {
             return Err(bad(format!("Leave tweak mode and clear the {} keyframes before adding a driver", property.name())));
         }
+        // The object has keys of its own put aside there: the driver was laid over them while the
+        // strip was tweaked, and neither can leave before the other. It comes off here.
+        if !adding && tweak.stash.iter().any(matches) {
+            continue;
+        }
         let driven = scene.driver_of(*target, *property, *index, path).is_some();
         if driven != adding && scene.animation.action(&tweak.action).is_some_and(|action| action.channels.iter().any(matches)) {
             return Err(format!("not-allowed: leave tweak mode first to keep the {} keyframes in {}", property.name(), tweak.action));
@@ -602,6 +607,10 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
         "driver.remove" => {
             let channels = driven(doc, params)?;
             check_tweak_drivers(&doc.scene, &channels, false)?;
+            let channels: Vec<_> = channels
+                .into_iter()
+                .filter(|(target, property, index, path)| doc.scene.driver_of(*target, *property, *index, path).is_some())
+                .collect();
             let before = doc.scene.animation.channels.len();
             doc.scene.animation.channels.retain(|channel| {
                 channel.driver.is_none()
@@ -612,6 +621,9 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
             let removed = before - doc.scene.animation.channels.len();
             if removed == 0 {
                 return Err("not-allowed: nothing there is driven".into());
+            }
+            for (target, property, index, path) in &channels {
+                doc.scene.nla_retake_channel(*target, *property, *index, path);
             }
             Ok(json!({ "removed": removed }))
         }
@@ -879,11 +891,12 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
             };
             // A driver without keys reads out the value it writes (degrees on a rotation
             // channel); a mapped driver the value its keys map (the evaluation domain's).
-            let (value, error) = match driver.evaluate(scene, frame) {
-                Ok(value) => {
-                    let value = if channel.keys.is_empty() { kition_scene_model::drivers::unkeyed_value(channel, value) } else { value };
-                    (json!(crate::short(value)), Value::Null)
-                }
+            let read = driver.evaluate(scene, frame).and_then(|value| {
+                let written = kition_scene_model::drivers::driven_value(channel, value)?;
+                Ok(if channel.keys.is_empty() { written } else { value })
+            });
+            let (value, error) = match read {
+                Ok(value) => (json!(crate::short(value)), Value::Null),
                 Err(error) => (Value::Null, json!(error)),
             };
             let owner = if channel.property.on_material() { "material" } else { "object" };

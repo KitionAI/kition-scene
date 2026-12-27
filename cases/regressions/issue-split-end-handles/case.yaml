@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-split-end-handles
+feature: scene.curve.text-lattice
+intent: >-
+  Splitting the first or last Bezier span keeps its shape when the end point has an
+  aligned handle beside a vector one, and a closed pair of points has one segment to
+  split.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/curves.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: curves, filter: subdivide_bezier_keeps_an_aligned_ }
+  - cargo-test: { package: kition-scene-kit, test: curves, filter: subdivide_splits_the_one_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

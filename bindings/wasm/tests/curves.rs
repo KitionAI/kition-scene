@@ -447,6 +447,39 @@ fn subdivide_bezier_keeps_straight_vector_handles_editable() {
     assert_eq!(curve["splines"][0]["points"][0]["rightKind"], "vector");
     assert_eq!(curve["splines"][0]["points"][2]["leftKind"], "vector");
 }
+
+#[test]
+fn subdivide_bezier_keeps_an_aligned_handle_beside_a_vector_one_at_an_end() {
+    let first =
+        json!([{ "co": [0, 0, 0], "leftKind": "vector", "right": [1, 0, 0], "rightKind": "aligned" }, { "co": [3, 0, 0], "left": [3, 4, 0] }]);
+    let last = json!([{ "co": [0, 0, 0], "right": [0, 4, 0] }, { "co": [3, 0, 0], "left": [2, 0, 0], "leftKind": "aligned", "rightKind": "vector" }]);
+    for (points, middle, end, side, handle) in
+        [(first, [1.875, 1.5, 0.0], 0, "right", [0.5, 0.0, 0.0]), (last, [1.125, 1.5, 0.0], 2, "left", [2.5, 0.0, 0.0])]
+    {
+        let mut doc = SceneDocument::create("End.kscene", 1280, 720).unwrap();
+        run(&mut doc, "object.addCurveBezier", json!({}));
+        run(&mut doc, "curve.setSplines", json!({ "splines": [{ "kind": "bezier", "points": points }] }));
+        check_split_shape(&mut doc, "BezierCurve");
+        let split = object(&doc, "BezierCurve")["curve"]["splines"][0]["points"].clone();
+        assert_eq!(split[1]["co"], json!(middle));
+        assert_eq!(split[end][side], json!(handle), "the handle turned to the new point");
+    }
+}
+
+#[test]
+fn subdivide_splits_the_one_segment_of_a_closed_pair_once() {
+    let mut doc = SceneDocument::create("Pair.kscene", 1280, 720).unwrap();
+    run(&mut doc, "object.addCurveBezier", json!({}));
+    let pair = json!([{ "kind": "poly", "cyclic": true, "points": [{ "co": [0, 0, 0] }, { "co": [2, 0, 0] }] }]);
+    run(&mut doc, "curve.setSplines", json!({ "splines": pair }));
+    run(&mut doc, "mode.shape", json!({}));
+    run(&mut doc, "edit.selectAll", json!({}));
+    assert_eq!(run(&mut doc, "curve.subdivide", json!({}))["added"], 1);
+    let points = object(&doc, "BezierCurve")["curve"]["splines"][0]["points"].clone();
+    let places: Vec<Value> = points.as_array().unwrap().iter().map(|point| point["co"].clone()).collect();
+    assert_eq!(places, [json!([0.0, 0.0, 0.0]), json!([1.0, 0.0, 0.0]), json!([2.0, 0.0, 0.0])]);
+}
+
 #[test]
 fn convert_guard_holds_the_animation_that_scales_the_bevel_profile() {
     let mut doc = SceneDocument::create("Profile.kscene", 640, 480).unwrap();

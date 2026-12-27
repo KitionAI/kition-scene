@@ -404,7 +404,12 @@ pub fn repair(tx: &mut Tx<'_>) -> KdmResult<bool> {
 
     // Modifiers (a boolean's or shrinkwrap's mesh, the lattice, the armature), a curve's bevel
     // and taper objects and the curve a text follows let go of an object that is gone, as
-    // deleting it does.
+    // deleting it does, and of one that is a curve no longer, as converting it does.
+    let curves: BTreeSet<u64> = keys
+        .iter()
+        .filter(|(_, id)| tx.get(id, "kind").ok().and_then(|kind| kind.as_str().map(|kind| kind == "curve")).unwrap_or(false))
+        .map(|(key, _)| *key)
+        .collect();
     for id in &objects {
         let gone = |value: Option<&Value>| value.is_some_and(|value| value.as_u64().is_some_and(|other| !keys.contains_key(&other)));
         for (record, mut modifier) in held::entries(tx, id, "modifiers", &held::MODIFIER)? {
@@ -419,7 +424,7 @@ pub fn repair(tx: &mut Tx<'_>) -> KdmResult<bool> {
         if let Value::Object(mut data) = tx.get(id, "data")? {
             let mut changed = false;
             for slot in ["bevelObject", "taperObject", "followCurve"] {
-                if gone(data.get(slot)) {
+                if data.get(slot).and_then(Value::as_u64).is_some_and(|other| !curves.contains(&other)) {
                     data.remove(slot);
                     changed = true;
                 }

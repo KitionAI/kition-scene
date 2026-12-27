@@ -30,6 +30,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   the strip. At a frame that shows no key of the strip being edited it is refused; it wrote keys nobody saw.
 - A contact in a motion edit keeps what a key outside it holds, a following camera stays with its root between frames too, and
   retiming by a third keeps the steps of `floor(frame)` on the frames of the keys.
+- Splitting the first or last span of a Bezier curve keeps its shape when the end point has an aligned handle beside a
+  vector one. A closed curve of two points has one segment to split.
+- When one person makes a curve the bevel, the taper or a text's path and another converts it to a mesh, the two merge
+  into a scene that lets go of it.
 - An agent's camera move, shake, placed copy, bone rename or conversion is refused when somebody changed a strip, a shared
   action, a constraint or a driver it rests on in the meantime. A bone rename reserves the keying sets it changes, not all.
 - A mesh, hair or image whose data has not come is never taken for an empty one. Joining, editing or exporting it worked on nothing, and the next save wrote that. Such a command is refused before it changes anything, naming the object and what to do, a picture only for the frames that show it, and `scene_check` reports `scene.missingAsset`.

@@ -32,6 +32,8 @@ pub struct LeftOut {
     points: Vec<(String, usize)>,
     /// Objects with faces of several materials: the one they all show, and the others.
     materials: Vec<(String, String, Vec<String>)>,
+    /// Objects of edges alone with several materials, likewise.
+    wires: Vec<(String, String, Vec<String>)>,
     /// Objects and bones whose animation has more keys than were left to read.
     animation: BTreeSet<String>,
     /// The glTF extensions a file requires that are not read.
@@ -54,6 +56,11 @@ impl LeftOut {
         self.materials.push((object.into(), shown.into(), others));
     }
 
+    /// The edges of `object`, which has no faces, with the materials `others` show the material `shown`.
+    pub fn wires(&mut self, object: impl Into<String>, shown: impl Into<String>, others: Vec<String>) {
+        self.wires.push((object.into(), shown.into(), others));
+    }
+
     /// Animation of `object` did not come in: the file has more keys than a reader takes.
     pub fn animation(&mut self, object: impl Into<String>) {
         self.animation.insert(object.into());
@@ -71,15 +78,18 @@ impl LeftOut {
             let named = few(self.pictures.iter().map(|(name, why)| format!("{} ({why})", short(name))), ", ");
             said.push(format!("Pictures left out, so what they cover shows its plain colour: {named}."));
         }
-        if !self.materials.is_empty() {
+        for (objects, part) in [(&self.materials, "faces"), (&self.wires, "edges")] {
+            if objects.is_empty() {
+                continue;
+            }
             let named = few(
-                self.materials.iter().map(|(object, shown, others)| {
+                objects.iter().map(|(object, shown, others)| {
                     format!("{} shows {}, not {}", short(object), short(shown), few(others.iter().map(|name| short(name)), ", "))
                 }),
                 "; ",
             );
             said.push(format!(
-                "An object here has one material, so all its faces show the same: {named}. To keep them, give the faces of each material an object of their own in the file."
+                "An object here has one material, so all its {part} show the same: {named}. To keep them, give the {part} of each material an object of their own in the file."
             ));
         }
         if !self.points.is_empty() {

@@ -323,6 +323,16 @@ pub fn matrix_euler(rotation: Mat3) -> Vec3 {
     degrees(matrix_euler_radians(rotation))
 }
 
+/// The angles nearest `previous` that turn as the XYZ Euler angles `angles` do, all in degrees. Every
+/// rotation has two sets of angles, each up to whole turns: a turn about Y past 90 degrees reads as
+/// (180, 180 - y, 180), and playing on to that from (0, y, 0) would go over other axes.
+pub fn nearest_euler(angles: Vec3, previous: Vec3) -> Vec3 {
+    let near = |angles: Vec3| angles + ((previous - angles) / 360.0).round() * 360.0;
+    let same = near(angles);
+    let other = near(Vec3::new(angles.x + 180.0, 180.0 - angles.y, angles.z + 180.0));
+    if other.distance_squared(previous) < same.distance_squared(previous) { other } else { same }
+}
+
 /// [`euler_matrix`] of angles in radians: for computations that keep radians (node fields, the
 /// viewport's orbit), never for a stored value.
 pub fn euler_matrix_radians(rotation: Vec3) -> Mat3 {

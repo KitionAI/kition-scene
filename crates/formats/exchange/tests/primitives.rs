@@ -276,6 +276,71 @@ fn gltf_materials_ignore_collapsed_faces_in_the_choice_and_the_warning() {
     }
 }
 
+/// The edges of a mesh without faces show one material too, and the others are said.
+#[test]
+fn gltf_materials_of_the_other_wires_are_said() {
+    let (mut json, bin) = parts(&BAND, &[(Some(1), &[0, 1]), (Some(3), &[2, 3, 4]), (Some(1), &[5, 5])], 1);
+    json["materials"] = json!([{ "name": "Red" }, { "name": "Blue" }, { "name": "Green" }]);
+    for primitive in 0..3 {
+        json["meshes"][0]["primitives"][primitive]["material"] = json!(primitive);
+    }
+    let imported = import(&glb(json, bin), Format::Glb).unwrap();
+    assert_eq!((mesh(&imported, 0).loose_edges.len(), imported.objects[0].material), (3, Some(0)));
+    // Green is on an edge without a length, which shows nowhere.
+    assert_eq!(
+        imported.left_out.said().unwrap(),
+        "An object here has one material, so all its edges show the same: Node 0 shows Red, not Blue. To keep them, give the edges of each \
+         material an object of their own in the file."
+    );
+}
+
+/// Joints move a mesh for the nodes with a skin only: a node without one shows the same mesh with its
+/// corners joined as in a file without joints.
+#[test]
+fn a_node_without_a_skin_does_not_split_corners_by_joint() {
+    let [a, b, c, d, ..] = BAND;
+    let (mut json, mut bin) = parts(&[a, b, c, c, b, d], &[(None, &[])], 1);
+    json["nodes"] = json!([{"mesh":0,"skin":0},{"name":"Root","children":[2]},{"name":"Tip","translation":[0,1,0]},{"mesh":0},{"mesh":0}]);
+    json["skins"] = json!([{"joints":[1,2]}]);
+    json["meshes"][0]["primitives"][0]["attributes"] = json!({"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2});
+    let joints = [[0u8, 1, 0, 0]; 6];
+    let mut weights = [[153u8, 102, 0, 0]; 6];
+    weights[4] = [102, 153, 0, 0];
+    for (view, values) in [(1, joints), (2, weights)] {
+        let buffer = json!({"buffer":0,"byteOffset":bin.len(),"byteLength":24});
+        json["bufferViews"].as_array_mut().unwrap().push(buffer);
+        let accessor = json!({"bufferView":view,"componentType":5121,"count":6,"type":"VEC4","normalized":view == 2});
+        json["accessors"].as_array_mut().unwrap().push(accessor);
+        bin.extend(values.into_iter().flatten());
+    }
+    json["buffers"][0]["byteLength"] = json!(bin.len());
+    let imported = import(&glb(json, bin), Format::Glb).unwrap();
+    let meshes: Vec<&Mesh> =
+        imported.objects.iter().filter_map(|object| if let ObjectData::Mesh(mesh) = &object.data { Some(&**mesh) } else { None }).collect();
+    assert_eq!(meshes.len(), 3);
+    let (skinned, still): (Vec<&Mesh>, Vec<&Mesh>) = meshes.into_iter().partition(|mesh| !mesh.groups.is_empty());
+    assert_eq!((skinned.len(), still.len()), (1, 2));
+    assert_eq!(skinned[0].vertex_count(), 5, "the corner two weights pull at stays apart");
+    for mesh in still {
+        assert_eq!((mesh.vertex_count(), mesh.faces.len()), (4, 2), "nothing moves these corners apart");
+    }
+}
+
+/// A mesh that shows three vertices of a large buffer keeps no room for the others.
+#[test]
+fn shape_keys_of_unused_vertices_take_no_memory() {
+    let points: Vec<[f32; 3]> = (0..20_000u16).map(|at| [f32::from(at), f32::from(at % 7), f32::from(at % 3)]).collect();
+    let (mut json, bin) = parts(&points, &[(None, &[0, 1, 2])], 1);
+    json["meshes"][0]["primitives"][0]["targets"] = json!([{ "POSITION": 0 }, { "POSITION": 0 }]);
+    let imported = import(&glb(json, bin), Format::Glb).unwrap();
+    let mesh = mesh(&imported, 0);
+    assert_eq!((mesh.positions.len(), mesh.shape_keys.len()), (3, 2));
+    for key in &mesh.shape_keys {
+        assert_eq!(key.offsets.len(), 3);
+        assert!(key.offsets.capacity() < 100, "room for {} offsets is held", key.offsets.capacity());
+    }
+}
+
 /// What a mesh cannot show is said of the first object with it: its points, and the materials of its
 /// faces other than the one it has.
 #[test]

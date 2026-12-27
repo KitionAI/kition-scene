@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-gltf-camera-lens-range
+feature: scene.camera.sensor-fit
+intent: >-
+  A glTF camera with a very narrow or very wide angle gets a lens and a sensor that a camera
+  takes, so a key of the lens plays the frame of the file. A near plane beyond half of the largest
+  number stays where the file has it.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/sensor_fit_formats.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: sensor_fit_formats, filter: gltf_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

@@ -125,12 +125,27 @@ fn held(mesh: &Mesh, uses: &[Use]) -> u64 {
 /// A mesh kept for the nodes still to show it: its material, and how many they are.
 type Kept = (SharedMesh, Option<usize>, usize);
 
-/// The meshes of a file as its nodes take them: each is read once, for the first node that shows it,
-/// and all of them share it until one changes it.
+/// A mesh of the file as it is read: its index, and whether its joints move it. Vertices at one place
+/// with other joints stay apart for the nodes with a skin only.
+type Read = (usize, bool);
+
+/// Whether a primitive of `mesh` names joints.
+fn jointed(mesh: &Value) -> bool {
+    let primitives = mesh.get("primitives").and_then(Value::as_array).into_iter().flatten();
+    primitives.filter_map(|primitive| primitive.get("attributes")).any(|attributes| attributes.get("JOINTS_0").is_some())
+}
+
+/// The meshes of a file as its nodes take them: each is read once, for the first node that shows it
+/// (one with joints once more for the nodes without a skin), and all of them share it until one
+/// changes it.
 pub(super) struct Meshes<'a> {
     document: &'a Document<'a>,
-    uses: HashMap<usize, Vec<Use>>,
-    kept: HashMap<usize, Kept>,
+    uses: HashMap<Read, Vec<Use>>,
+    kept: HashMap<Read, Kept>,
+    /// The meshes with joints.
+    jointed: BTreeSet<usize>,
+    /// The meshes read before, in one way or the other: what they leave out is said.
+    said: BTreeSet<usize>,
     room: Room,
 }
 
@@ -146,7 +161,8 @@ impl<'a> Meshes<'a> {
             .filter_map(|target| usize_of(target, "node"))
             .collect();
         let nodes = document.list("nodes");
-        let mut uses: HashMap<usize, Vec<Use>> = HashMap::new();
+        let jointed: BTreeSet<usize> = document.list("meshes").iter().enumerate().filter(|(_, mesh)| jointed(mesh)).map(|(at, _)| at).collect();
+        let mut uses: HashMap<Read, Vec<Use>> = HashMap::new();
         let mut visited = vec![false; nodes.len()];
         let mut stack = roots.to_vec();
         while let Some(at) = stack.pop() {
@@ -157,29 +173,37 @@ impl<'a> Meshes<'a> {
             }
             stack.extend(node.get("children").and_then(Value::as_array).into_iter().flatten().filter_map(index));
             if let Some(mesh) = usize_of(node, "mesh").filter(|_| !joints.contains(&at)) {
-                uses.entry(mesh).or_default().push(Use {
-                    weights: node.get("weights").is_some_and(Value::is_array) || weighted.contains(&at),
-                    skinned: usize_of(node, "skin").is_some_and(|skin| skin < skins),
-                });
+                let skinned = usize_of(node, "skin").is_some_and(|skin| skin < skins);
+                let weights = node.get("weights").is_some_and(Value::is_array) || weighted.contains(&at);
+                uses.entry((mesh, skinned && jointed.contains(&mesh))).or_default().push(Use { weights, skinned });
             }
         }
-        Self { document, uses, kept: HashMap::new(), room: Room::of(document, MOST) }
+        Self { document, uses, kept: HashMap::new(), jointed, said: BTreeSet::new(), room: Room::of(document, MOST) }
     }
 
-    /// Mesh `index` for the next node that shows it, with its material.
-    pub(super) fn take(&mut self, index: usize, object: &str, left_out: &mut LeftOut) -> Result<(SharedMesh, Option<usize>), SceneError> {
-        let (mesh, material, left) = match self.kept.remove(&index) {
+    /// Mesh `index` for the next node that shows it, with its material; `skinned`: the node has a skin.
+    pub(super) fn take(
+        &mut self,
+        index: usize,
+        skinned: bool,
+        object: &str,
+        left_out: &mut LeftOut,
+    ) -> Result<(SharedMesh, Option<usize>), SceneError> {
+        let read = (index, skinned && self.jointed.contains(&index));
+        let (mesh, material, left) = match self.kept.remove(&read) {
             Some(kept) => kept,
             None => {
-                let uses = self.uses.get(&index).map_or(&[][..], Vec::as_slice);
-                let (mesh, material) = import_mesh(self.document, index, &self.room, object, left_out)?;
+                let uses = self.uses.get(&read).map_or(&[][..], Vec::as_slice);
+                let mut again = LeftOut::default();
+                let left_out = if self.said.insert(index) { left_out } else { &mut again };
+                let (mesh, material) = import_mesh(self.document, read, &self.room, object, left_out)?;
                 self.room.hold(held(&mesh, uses))?;
                 (mesh.into(), material, uses.len())
             }
         };
         // The last node takes it as it is, so changing it copies nothing.
         if left > 1 {
-            self.kept.insert(index, (mesh.clone(), material, left - 1));
+            self.kept.insert(read, (mesh.clone(), material, left - 1));
         }
         Ok((mesh, material))
     }

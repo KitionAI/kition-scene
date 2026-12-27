@@ -231,3 +231,36 @@ fn a_picture_left_out_is_named_with_why() {
     );
     assert!(imported.materials[0].base_color_texture.is_some());
 }
+
+/// glTF asks for coordinates on every line whose material shows a picture; reading them back gives no
+/// face any.
+#[test]
+fn a_wire_with_a_picture_is_written_with_coordinates() {
+    let mut scene = textured_cube();
+    let material = scene.objects[0].material;
+    let points = vec![Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z];
+    let lone = Mesh { positions: points.clone(), loose_edges: vec![[0, 1], [1, 2]], ..Mesh::default() };
+    let beside = Mesh { positions: points, faces: vec![vec![0, 1, 2]], loose_edges: vec![[0, 3]], ..Mesh::default() };
+    for (name, mesh) in [("Wire", lone), ("Kite", beside)] {
+        let id = scene.add_object(name, ObjectData::mesh(mesh));
+        scene.object_mut(id).unwrap().material = material;
+    }
+    let json: Value = serde_json::from_slice(&export(&scene, Format::Gltf, None).unwrap()).unwrap();
+    let count = |accessor: &Value| json["accessors"][accessor.as_u64().unwrap() as usize]["count"].clone();
+    let primitives = json["meshes"].as_array().unwrap().iter().flat_map(|mesh| mesh["primitives"].as_array().unwrap());
+    let lines: Vec<&Value> = primitives.filter(|primitive| primitive["mode"] == 1).collect();
+    assert_eq!(lines.len(), 2);
+    for line in lines {
+        assert!(line["attributes"]["TEXCOORD_0"].is_u64(), "a line shows a picture without coordinates: {line}");
+        assert_eq!(count(&line["attributes"]["TEXCOORD_0"]), count(&line["attributes"]["POSITION"]));
+    }
+    let mut back = Scene::empty();
+    place(&mut back, import(json.to_string().as_bytes(), Format::Gltf).unwrap()).unwrap();
+    for (name, faces, edges) in [("Wire", 0, 2), ("Kite", 1, 1)] {
+        let object = back.object_named(name).unwrap();
+        let mesh = object.mesh().unwrap();
+        assert_eq!((mesh.faces.len(), mesh.loose_edges.len(), mesh.has_uvs()), (faces, edges, false), "{name}");
+        assert!(back.material(object.material.unwrap()).unwrap().base_color_texture.is_some());
+    }
+    assert!(back.object_named("Cube").unwrap().mesh().unwrap().has_uvs());
+}

@@ -195,3 +195,37 @@ fn gltf_camera_clip_planes_survive_a_round_trip() {
         assert_eq!(end, expected);
     }
 }
+
+/// A lens beyond what a camera takes would be cut to it by the first key, and the frame would change.
+#[test]
+fn gltf_perspective_with_a_narrow_or_wide_angle_has_a_lens_a_camera_takes() {
+    use kition_scene_model::Property;
+    use kition_scene_model::scene::{LENS_RANGE, SENSOR_RANGE};
+    for (yfov, aspect) in [(0.0044, None), (0.0044, Some(1.5)), (0.0044, Some(0.5)), (3.06, None), (3.1, Some(1.0))] {
+        let mut perspective = serde_json::json!({ "yfov": yfov, "znear": 0.1, "zfar": 100.0 });
+        if let Some(aspect) = aspect {
+            perspective["aspectRatio"] = Value::from(aspect);
+        }
+        let mut scene = import_perspective(perspective);
+        let id = scene.object_named("Eye").unwrap().id;
+        let frame = |scene: &Scene| {
+            let ObjectData::Camera(camera) = &scene.object(id).unwrap().data else { panic!("camera") };
+            assert!((LENS_RANGE.0..=LENS_RANGE.1).contains(&camera.lens), "{yfov}, {aspect:?}: a lens of {} m", camera.lens);
+            assert!((SENSOR_RANGE.0..=SENSOR_RANGE.1).contains(&camera.sensor) && (SENSOR_RANGE.0..=SENSOR_RANGE.1).contains(&camera.sensor_height));
+            f64::from(camera.frame_half_size(aspect.unwrap_or(1.0)).1)
+        };
+        let expected = (yfov / 2.0_f64).tan();
+        assert!((frame(&scene) / expected - 1.0).abs() < 1e-5, "{yfov}, {aspect:?}: {} for {expected}", frame(&scene));
+        scene.insert_key(id, Property::Lens, 1.0).unwrap();
+        let played = scene.at_frame(5.0);
+        assert!((frame(&played) / expected - 1.0).abs() < 1e-5, "{yfov}, {aspect:?}: a key of the lens changed the frame");
+    }
+}
+
+#[test]
+fn gltf_camera_clip_planes_keep_a_far_near_plane() {
+    let scene = import_perspective(serde_json::json!({ "yfov": 0.7, "znear": 2e38 }));
+    let ObjectData::Camera(camera) = &scene.object_named("Eye").unwrap().data else { panic!("camera") };
+    assert_eq!(camera.clip_start, 2e38);
+    assert!(camera.clip_end > camera.clip_start && camera.clip_end.is_finite());
+}

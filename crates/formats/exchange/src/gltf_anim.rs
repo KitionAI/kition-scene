@@ -9,14 +9,14 @@
 //! animate without extensions (hidden, light power and colour, lens, material colour) stay out.
 //!
 //! In: each animated node's translation, rotation, and scale are read at every time any of its
-//! samplers has, and turned into location, rotation (XYZ Euler, unwrapped so it does not jump
-//! by whole turns), and scale keys relative to the object's parent. Linear and cubic-spline
+//! samplers has, and turned into location, rotation (XYZ Euler, the angles nearest the ones
+//! before, so it does not jump), and scale keys relative to the object's parent. Linear and cubic-spline
 //! samplers become linear keys at their times, step samplers constant keys.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use kition_scene_model::glam::{Mat3, Mat4, Quat, Vec3};
-use kition_scene_model::scene::matrix_euler;
+use kition_scene_model::scene::{matrix_euler, nearest_euler};
 use kition_scene_model::{Id, Interpolation, ObjectData, Property, Scene, SceneError, SharedMesh};
 use serde_json::{Value, json};
 
@@ -524,12 +524,6 @@ fn scene_local(local: Mat4, oriented: bool, parent_oriented: Option<bool>) -> Ma
     }
 }
 
-/// Unwraps `angle` (degrees) to the turn nearest `previous`.
-fn unwrap(angle: f32, previous: f32) -> f32 {
-    let turn = 360.0;
-    angle + ((previous - angle) / turn).round() * turn
-}
-
 /// One animation of the file: its name, what it does to each node (path → sampler), and the
 /// times it spans.
 pub(super) struct ClipData {
@@ -693,13 +687,10 @@ pub(super) fn import(
                 let rotation =
                     paths.get("rotation").and_then(|sampler| sampler.at(*time)).map_or(rest_rotation, |value| Quat::from_slice(&value).normalize());
                 let mut key = nine(Mat4::from_scale_rotation_translation(vec3("scale", rest_scale), rotation, vec3("translation", rest_translation)));
-                // Unwrapped within the clip, so it does not jump by whole turns.
-                if let Some(previous) = previous {
-                    for slot in 3..6 {
-                        if let (Some(value), Some(last)) = (key.get_mut(slot), previous.get(slot)) {
-                            *value = unwrap(*value, *last);
-                        }
-                    }
+                // The angles nearest the ones before, so that playing between two keys neither goes by
+                // whole turns nor over other axes.
+                if let ([_, _, _, x, y, z, ..], Some([_, _, _, a, b, c, ..])) = (&mut key, previous) {
+                    [*x, *y, *z] = nearest_euler(Vec3::new(*x, *y, *z), Vec3::new(a, b, c)).to_array();
                 }
                 previous = Some(key);
                 keys.push(key);

@@ -4,6 +4,14 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Edges whose material has a picture are written to glTF with texture coordinates; other programs refused such files.
+  When the edges of one glTF mesh have several materials, the import names the ones they do not show.
+- A mesh with joints that a glTF node shows without a skin comes in with its corners joined, and shape keys of
+  vertices a mesh does not use no longer take memory that the import limit does not count.
+- A glTF camera with a very narrow or very wide angle gets a lens that a camera takes, with the sensor for it. A key
+  of the lens changed the frame by up to a tenth.
+- A turn of more than 90 degrees between two keys of a glTF file plays about its own axis. It went over all three axes
+  and back.
 - An agent's edit that names vertices of a wire is refused when somebody took an edge of it away in the meantime. Only
   a change of the vertex count or the faces was noticed.
 - A shortest path starts from the clicked vertex only while the mesh has it: an edit that numbers the vertices anew,

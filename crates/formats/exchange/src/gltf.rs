@@ -154,8 +154,11 @@ impl Writer {
     }
 }
 
-/// The mesh in Y-up space as glTF primitives' data.
-fn mesh_json(writer: &mut Writer, mesh: &Mesh, name: &str, material: Option<usize>, extra: Option<&skin::Attributes>) -> Value {
+/// The mesh in Y-up space as glTF primitives' data. `material`: its index, and whether it shows a
+/// picture.
+fn mesh_json(writer: &mut Writer, mesh: &Mesh, name: &str, material: Option<(usize, bool)>, extra: Option<&skin::Attributes>) -> Value {
+    let textured = material.is_some_and(|(_, textured)| textured);
+    let material = material.map(|(index, _)| index);
     let mut primitives = Vec::new();
     let mut face_triangles: Vec<u32> = vec![0; mesh.faces.len()];
     let triangles = mesh.triangles();
@@ -252,6 +255,14 @@ fn mesh_json(writer: &mut Writer, mesh: &Mesh, name: &str, material: Option<usiz
         let indices: Vec<u32> = mesh.loose_edges.iter().flatten().copied().collect();
         let index = writer.indices(&indices);
         let mut primitive = json!({ "attributes": { "POSITION": position }, "indices": index, "mode": 1 });
+        // A material with a picture needs to know where on it a line is. A wire has no coordinates
+        // here: it is at the picture's origin, as a face without any is.
+        if textured {
+            let texcoord = writer.vec2s(&vec![Vec2::Y; positions.len()]);
+            if let Some(attributes) = primitive.get_mut("attributes").and_then(Value::as_object_mut) {
+                attributes.insert("TEXCOORD_0".into(), json!(texcoord));
+            }
+        }
         if let (Some(material), Value::Object(map)) = (material, &mut primitive) {
             map.insert("material".into(), json!(material));
         }
@@ -297,6 +308,13 @@ impl Textures {
         self.by_hash.insert(hash.to_string(), index);
         Some(index)
     }
+}
+
+/// Whether `material` as it is written shows a picture.
+fn textured(material: &Value) -> bool {
+    ["/pbrMetallicRoughness/baseColorTexture", "/pbrMetallicRoughness/metallicRoughnessTexture", "/normalTexture", "/emissiveTexture"]
+        .iter()
+        .any(|slot| material.pointer(slot).is_some())
 }
 
 fn material_json(material: &Material, scene: &Scene, writer: &mut Writer, textures: &mut Textures) -> Value {
@@ -491,6 +509,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>, binary: bool) -> Result<Vec<u8
                         None => None,
                     };
                     if !mesh.faces.is_empty() || !mesh.loose_edges.is_empty() {
+                        let material = material.map(|index| (index, materials.get(index).is_some_and(textured)));
                         meshes.push(mesh_json(&mut writer, &mesh, &object.name, material, plan.as_ref().map(|plan| &plan.attributes)));
                         node.insert("mesh".into(), json!(meshes.len() - 1));
                         if let Some(plan) = plan {
@@ -1018,6 +1037,17 @@ fn import_material(material: &Value, index: usize) -> Material {
     out
 }
 
+/// The lens and the sensor, in metres, of a frame `span` metres wide one metre away: `sensor` as it is
+/// when the lens for it is one a camera takes, else a sensor that needs such a lens. (A key would
+/// hold the lens to that range, and the frame would change.) A span no pair gives keeps `sensor`.
+fn lens_and_sensor(sensor: f32, span: f64) -> (f32, f32) {
+    use kition_scene_model::scene::{LENS_RANGE, SENSOR_RANGE};
+    let lens = (f64::from(sensor) / span) as f32;
+    let nearest = lens.clamp(LENS_RANGE.0, LENS_RANGE.1);
+    let other = (f64::from(nearest) * span) as f32;
+    if lens == nearest || !(SENSOR_RANGE.0..=SENSOR_RANGE.1).contains(&other) { (lens, sensor) } else { (nearest, other) }
+}
+
 fn import_camera(camera: &Value) -> Camera {
     let mut out = Camera::default();
     if let Some(perspective) = camera.get("perspective") {
@@ -1034,18 +1064,21 @@ fn import_camera(camera: &Value) -> Camera {
             out.sensor_fit = kition_scene_model::scene::SensorFit::Vertical;
             (out.sensor_height, half_height)
         };
-        let lens = (f64::from(sensor) / (2.0 * half_span)) as f32;
+        let (lens, sensor) = lens_and_sensor(sensor, 2.0 * half_span);
         if lens.is_finite() && lens > 0.0 {
             out.lens = lens;
+            match out.sensor_fit {
+                kition_scene_model::scene::SensorFit::Vertical => out.sensor_height = sensor,
+                _ => out.sensor = sensor,
+            }
         }
         out.clip_start = f32_of(perspective, "znear").filter(|value| *value > 0.0).unwrap_or(0.1);
         if let Some(far) = f32_of(perspective, "zfar").filter(|value| *value > out.clip_start) {
             out.clip_end = far;
         } else {
             // Scene stores a finite range. Keep the kilometre fallback or the farther
-            // plane the projection already uses, leaving room to double the near plane.
-            out.clip_start = out.clip_start.min(f32::MAX / 2.0);
-            out.clip_end = (out.clip_start * 2.0).max(1000.0);
+            // plane the projection already uses, up to the farthest a number holds.
+            out.clip_end = (out.clip_start * 2.0).clamp(1000.0, f32::MAX);
         }
     } else if let Some(orthographic) = camera.get("orthographic") {
         out.orthographic = true;
@@ -1102,10 +1135,11 @@ fn mode_read(primitive: &Value) -> u64 {
 
 /// A glTF mesh as one polygon mesh in scene space, and its material: a mesh has one, that of the
 /// first triangle list with one; without a triangle list, that of the first strip or fan with one.
-/// A wire mesh takes the first material on its lines, line strips or loops.
+/// A wire mesh takes the first material on its lines, line strips or loops. `skinned`: it is read
+/// for nodes with a skin.
 fn import_mesh(
     document: &Document<'_>,
-    index: usize,
+    (index, skinned): (usize, bool),
     room: &room::Room,
     object: &str,
     left_out: &mut LeftOut,
@@ -1210,7 +1244,7 @@ fn import_mesh(
             }
         }
     }
-    let (welded, remap) = skin::weld(&positions, &vertex_extras);
+    let (welded, remap) = skin::weld(&positions, &vertex_extras, skinned);
     let map = |index: u32| remap.get(index as usize).copied().unwrap_or(u32::MAX);
     // Faces split by normal mean flat shading; normals less than a degree apart where a
     // texture seam splits a smooth surface's vertices are the same normal.
@@ -1240,7 +1274,8 @@ fn import_mesh(
         .and_then(|counts| counts.iter().map(|count| count.as_u64().and_then(|count| usize::try_from(count).ok())).collect())
         .filter(|counts: &Vec<usize>| counts.iter().try_fold(0usize, |sum, count| sum.checked_add(*count)) == Some(triangles.len()));
     // Each face corner's texture coordinate comes from the file vertex it was welded from.
-    let has_uvs = coordinates.iter().any(Option::is_some);
+    // Those of lines are for their material's picture only, and make no face have any.
+    let has_uvs = triangles.iter().flatten().any(|corner| coordinates.get(*corner as usize).is_some_and(Option::is_some));
     let uv_of = |raw: u32| coordinates.get(raw as usize).copied().flatten().unwrap_or(Vec2::ZERO);
     let mut faces: Vec<Vec<u32>> = Vec::new();
     let mut uvs: Vec<Vec<Vec2>> = Vec::new();
@@ -1324,6 +1359,9 @@ fn import_mesh(
 fn keep_used<T>(values: &mut Vec<T>, used: &[bool]) {
     let mut flags = used.iter();
     values.retain(|_| flags.next().copied().unwrap_or(false));
+    // A mesh can show three vertices of a buffer of many: it keeps no room for the others
+    // ([`room`] counts what is left).
+    values.shrink_to_fit();
 }
 
 fn usable([a, b, c]: &[u32; 3]) -> bool {
@@ -1346,7 +1384,7 @@ fn mesh_material(
         material.and_then(|index| Some(material_name(materials.get(index)?, index))).unwrap_or_else(|| "the default material".into())
     };
     let count = |accessor: usize| document.list("accessors").get(accessor).and_then(|accessor| usize_of(accessor, "count")).unwrap_or(0);
-    let (mut points, mut faces) = (0usize, BTreeSet::new());
+    let (mut points, mut faces, mut edges) = (0usize, BTreeSet::new(), BTreeSet::new());
     // Take each primitive's entire slice before looking for a surviving triangle or edge.
     let (mut listed, mut material, mut joined, mut wire) = (false, None, None, None);
     for primitive in mesh.get("primitives").and_then(Value::as_array).into_iter().flatten() {
@@ -1377,6 +1415,7 @@ fn mesh_material(
                     _ => corners.saturating_sub(1),
                 };
                 if lines.split_off(..count).unwrap_or_default().iter().any(|[a, b]| a != b) {
+                    edges.insert(candidate);
                     wire = wire.or(candidate);
                 }
             }
@@ -1392,9 +1431,13 @@ fn mesh_material(
     } else {
         wire
     };
+    let wires = faces.is_empty();
     faces.remove(&shown);
+    edges.remove(&shown);
     if !faces.is_empty() {
         left_out.materials(object, name(shown), faces.into_iter().map(name).collect());
+    } else if wires && !edges.is_empty() {
+        left_out.wires(object, name(shown), edges.into_iter().map(name).collect());
     }
     shown
 }
@@ -1591,7 +1634,8 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
         let mut material = None;
         let mut skin_of = None;
         let data = if let Some(mesh_index) = usize_of(node, "mesh") {
-            let (mut mesh, mesh_material) = meshes.take(mesh_index, &name, &mut out.left_out)?;
+            skin_of = usize_of(node, "skin").filter(|skin| *skin < skins.len());
+            let (mut mesh, mesh_material) = meshes.take(mesh_index, skin_of.is_some(), &name, &mut out.left_out)?;
             material = mesh_material;
             // A node's weights override its mesh's.
             if let Some(values) = node.get("weights").and_then(Value::as_array)
@@ -1601,7 +1645,6 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
                     key.value = value.as_f64().map_or(key.value, |value| value as f32);
                 }
             }
-            skin_of = usize_of(node, "skin").filter(|skin| *skin < skins.len());
             if skin_of.is_none() && !mesh.groups.is_empty() {
                 mesh.groups.clear();
             }

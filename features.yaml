@@ -682,7 +682,7 @@ features:
     status: has
     commands: [object.shadow, object.set, render.image, file.export]
     paths: [crates/engine/model/src/scene.rs, crates/render/raster/src/lib.rs, crates/render/trace/src/lib.rs, bindings/wasm/src/gl.rs, bindings/wasm/src/commands.rs, bindings/wasm/src/agent.rs, web/src/gl/renderer.ts, web/src/SidePanel.tsx]
-    cases: [scene.render.shadow-casting/light-passes]
+    cases: [scene.render.shadow-casting/light-passes, regressions/issue-wire-shadow-map]
     since: "2026-12-22"
   - id: scene.render.lights-world
     title: "Lights, cameras, world and render settings"

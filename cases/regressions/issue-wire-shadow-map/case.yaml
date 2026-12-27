@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-wire-shadow-map
+feature: scene.render.shadow-casting
+intent: >-
+  A mesh of loose edges alone throws no shadow, but its box counted for the shadow maps of the
+  viewport. One a kilometre away left so little of the map to everything else that the floor under
+  a cube was fully lit, and its flight made the maps again at every frame.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/casts_shadow.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: casts_shadow, filter: a_wire_far_away_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

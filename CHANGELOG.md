@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- A mesh of loose edges alone casts no shadow, so it no longer spreads the shadow maps of the viewport over its place.
+  One far away blurred the shadows of everything else.
 - Origin to Geometry and Apply Transform refuse a small sideways shift of an animated object that stands far away in
   another direction, where it moved at other frames.
 - The note that an object is outside the picture no longer offers to turn the camera when a node group, a simulation
@@ -205,7 +207,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   and camera preview.
 - Particle statistics and renders at a fractional frame now sample emitters and boids at that frame. They used the whole frame at the playhead, which could make live particles disappear.
   Sampling between frames keeps each completed step. Particles under drag could speed up or hit a collider early.
-- Object particles keep wire meshes in exports and mesh conversion, and keep the source mesh's smooth shading and angle.
+- Object particles keep wire meshes in OBJ and glTF exports and in mesh conversion, and keep the source mesh's smooth shading and angle.
   Converting object particles checks for edits to the source geometry and its material assignment since the scene was read.
   This includes changes to the Boolean operands, Shrinkwrap targets, lattices and rigs used by the source's enabled modifiers.
 - Converting hair to a mesh uses the selected system's bake. A second system could lose its pose

@@ -512,9 +512,15 @@ pub fn viewport_meshes(scene: &Scene, overlays: &Overlays, cache: &mut MeshCache
         .collect()
 }
 
+/// Whether a drawn mesh keeps light from what is behind it: a wire has no surface to do that with,
+/// and would only spread the shadow maps over the place it takes.
+pub fn casts_shadow(scene: &Scene, id: Id, mesh: &Prepared) -> bool {
+    !mesh.triangles.is_empty() && scene.object(id).is_ok_and(|object| object.casts_shadow)
+}
+
 /// The drawn meshes that keep light from what is behind them.
 fn shadow_casters(scene: &Scene, meshes: &[(Id, Arc<Prepared>, Mat4)]) -> Vec<(Id, Arc<Prepared>, Mat4)> {
-    meshes.iter().filter(|(id, _, _)| scene.object(*id).is_ok_and(|object| object.casts_shadow)).cloned().collect()
+    meshes.iter().filter(|(id, mesh, _)| casts_shadow(scene, *id, mesh)).cloned().collect()
 }
 
 /// One object's mesh as the viewport draws it (see [`viewport_meshes`]).

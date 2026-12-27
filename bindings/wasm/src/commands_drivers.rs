@@ -856,7 +856,7 @@ pub fn extend_inspect(doc: &SceneDocument, inspected: &mut Value) {
             // channel); a mapped driver the value its keys map (the evaluation domain's).
             let (value, error) = match driver.evaluate(scene, frame) {
                 Ok(value) => {
-                    let value = if channel.keys.is_empty() { kition_scene_model::drivers::written_value(channel.property, value) } else { value };
+                    let value = if channel.keys.is_empty() { kition_scene_model::drivers::unkeyed_value(channel, value) } else { value };
                     (json!(crate::short(value)), Value::Null)
                 }
                 Err(error) => (Value::Null, json!(error)),

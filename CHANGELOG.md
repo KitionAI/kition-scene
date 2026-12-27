@@ -60,6 +60,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - The graph editor keeps the selected subframe when clicking a key or dragging its value. Moving, deleting or changing the interpolation of closely spaced keys could edit a neighbour instead.
 - Two objects sharing an action can no longer overwrite each other’s edits in NLA tweak mode. Finish tweaking that action on one object before opening it on the other.
   Deleting the object or joining it into another mesh also waits for the edit to finish so the other strips keep the new keys.
+- F-curve modifiers now affect drivers without keyframes. For example, adding a Limits
+  modifier to a driven location caps both the object's movement and the driver readout.
 
 ## 0.2.2026122601
 

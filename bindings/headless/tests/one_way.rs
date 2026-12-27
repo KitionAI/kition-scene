@@ -688,7 +688,30 @@ async fn a_material_with_its_user_count_goes_back_unchanged() {
     assert_eq!(edited["materials"][0]["users"], 1);
     assert_eq!(edited["materials"][0]["roughness"], 0.25);
     let error = ws.refused_step(path, "material.set", json!({ "id": material["id"], "users": -1 })).await;
-    assert!(error.contains("users"), "{error}");
+    assert!(error.contains("users") && error.contains("-1"), "{error}");
+    // A count is a whole number, however it is written.
+    let whole = json!({ "command": "material.set", "params": { "id": material["id"], "users": 1.0, "roughness": 0.5 } });
+    ws.ok("scene_run", json!({ "path": path, "steps": [whole] })).await;
+    ws.close().await;
+}
+
+/// The surface is clipped away at every alpha below 1, so the last digit of it counts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_material_just_short_of_opaque_goes_back_unchanged() {
+    let ws = Workspace::new("material-alpha");
+    let path = "Material.kscene";
+    ws.ok("scene_create", json!({ "path": path })).await;
+    let (before, _) = ws.inspect(path).await;
+    let id = &before["materials"][0]["id"];
+    let color = json!({ "rgbFloat": [0.5, 0.25, 0.125], "alpha": 0.9999995 });
+    let clipped = json!({ "id": id, "baseColor": color, "alphaMode": "clip", "alphaCutoff": 1 });
+    ws.ok("scene_run", json!({ "path": path, "steps": [{ "command": "material.set", "params": clipped }] })).await;
+    let (read, basis) = ws.inspect(path).await;
+    assert_eq!(read["materials"][0]["baseColor"], color);
+    let step = json!({ "command": "material.set", "params": read["materials"][0] });
+    ws.ok("scene_run", json!({ "path": path, "basis": basis, "steps": [step] })).await;
+    let (after, revision) = ws.inspect(path).await;
+    assert_eq!((after["materials"].clone(), revision), (read["materials"].clone(), basis));
     ws.close().await;
 }
 

@@ -467,9 +467,9 @@ fn fbx_time_of_the_scene_and_of_its_animation_agree() {
     let (nodes, _) = node::parse(&kition_scene_fbx::write(&scene, None).unwrap()).unwrap();
     let time = |parent: &Node, name: &str| -> f64 {
         let properties = parent.children.iter().filter(|node| node.name == "Properties70").flat_map(|node| &node.children);
-        let found =
+        let mut found =
             properties.filter(|node| node.prop(0).and_then(Prop::as_str) == Some(name)).map(|node| node.prop(4).and_then(Prop::as_i64).unwrap());
-        found.last().unwrap() as f64 / 46_186_158_000.0
+        found.next_back().unwrap() as f64 / 46_186_158_000.0
     };
     let settings = nodes.iter().find(|node| node.name == "GlobalSettings").unwrap();
     let objects = nodes.iter().find(|node| node.name == "Objects").unwrap();

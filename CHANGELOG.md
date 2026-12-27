@@ -132,6 +132,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - A camera following the root during a motion blend keeps its distance after the last camera key.
   It used to jump ahead by following the source take at full strength.
 - Camera moves keep their world path and aim under an animated parent. Following the parent could apply its motion twice, and a push could turn away from the target as the parent rotated.
+- Camera shake now starts at the requested frame. A first shake could move the camera throughout the preceding shot, and a brief hit between frames could disappear over existing keys. In NLA tweak mode, moving, slowing or reversing the strip no longer puts shake keys outside the shot or leaves older keys interrupting the shake.
 
 ## 0.2.2026122601
 

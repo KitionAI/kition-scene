@@ -618,3 +618,96 @@ fn dyntopo_levels_never_retopologise() {
     assert_eq!(after.faces, base.faces, "base faces");
     assert_eq!(multires::levels(after), 1, "levels");
 }
+
+fn camera_pose_at(doc: &SceneDocument, frame: f32) -> (Vec3, Vec3) {
+    let mut scene = doc.scene().clone();
+    scene.go_to_frame(frame);
+    let camera = scene.object_named("Camera").unwrap();
+    (camera.location, camera.rotation)
+}
+
+#[test]
+fn shake_impact_does_not_move_an_unkeyed_camera_early() {
+    let mut doc = new_doc();
+    let rest = camera_pose_at(&doc, 1.0);
+    let result = run(&mut doc, "camera.shake", json!({ "frame": 20, "amplitude": 0.5, "seed": 7 }));
+    let hit = camera_pose_at(&doc, 20.0);
+    assert!((hit.0 - rest.0).length() > 1e-3);
+    for frame in [1.0, 19.0, 19.75, 19.9999] {
+        assert_eq!(camera_pose_at(&doc, frame), rest, "shake moved the camera before impact at {frame}");
+    }
+    assert_eq!(camera_pose_at(&doc, result["end"].as_f64().unwrap() as f32), rest);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(camera_pose_at(&doc, 20.0), rest);
+    run(&mut doc, "edit.redo", json!({}));
+    let opened = SceneDocument::open("Shake.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(camera_pose_at(&opened, 19.75), rest);
+    assert_eq!(camera_pose_at(&opened, 20.0), hit);
+}
+
+#[test]
+fn shake_impact_keys_the_requested_subframe_between_existing_keys() {
+    let mut doc = new_doc();
+    for frame in [1, 30] {
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Camera", "properties": ["location", "rotation"], "frame": frame }));
+    }
+    let rest = camera_pose_at(&doc, 10.0);
+    // The shake decays before the next whole frame. Missing the first sample loses it entirely.
+    run(&mut doc, "camera.shake", json!({ "frame": 10.5, "amplitude": 0.5, "decay": 1000, "seed": 7 }));
+    let hit = camera_pose_at(&doc, 10.5);
+    assert!((hit.0 - rest.0).length() > 1e-3, "missed the fractional impact");
+    near(camera_pose_at(&doc, 10.25).0, rest.0.to_array(), "before");
+    near(camera_pose_at(&doc, 11.0).0, rest.0.to_array(), "after");
+}
+
+fn shot_strip(scale: f32, reversed: bool, frames: &[f32]) -> SceneDocument {
+    let mut doc = new_doc();
+    for frame in frames {
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Camera", "properties": ["location", "rotation"], "frame": frame }));
+    }
+    run(&mut doc, "nla.pushDown", json!({ "object": "Camera", "name": "Shot" }));
+    let strip = json!({ "object": "Camera", "track": 0, "strip": 0, "start": 101, "scale": scale, "reversed": reversed });
+    run(&mut doc, "nla.setStrip", strip);
+    run(&mut doc, "nla.tweak", json!({ "object": "Camera", "track": 0, "strip": 0 }));
+    doc
+}
+
+#[test]
+fn shake_strip_keeps_the_action_range() {
+    let mut doc = shot_strip(2.0, false, &[1.0, 21.0]);
+    let rest = camera_pose_at(&doc, 101.0).0;
+    run(&mut doc, "camera.shake", json!({ "frame": 111, "amplitude": 0.5, "decay": 1000, "seed": 7 }));
+    let camera = id_of(&doc, "Camera");
+    for channel in doc.scene().animation.channels.iter().filter(|channel| channel.target == camera) {
+        for key in &channel.keys {
+            assert!((1.0..=21.0).contains(&key.frame), "wrote outside the shot at action frame {}", key.frame);
+        }
+    }
+    let hit = camera_pose_at(&doc, 111.0).0;
+    assert!((hit - rest).length() > 1e-3);
+    run(&mut doc, "nla.tweakExit", json!({ "object": "Camera" }));
+    let opened = SceneDocument::open("Shot.kscene", &doc.save_file(None).unwrap()).unwrap();
+    near(camera_pose_at(&opened, 110.0).0, rest.to_array(), "before");
+    near(camera_pose_at(&opened, 111.0).0, hit.to_array(), "hit");
+    near(camera_pose_at(&opened, 112.0).0, rest.to_array(), "after");
+}
+
+#[test]
+fn shake_strip_keeps_the_hold_distinct_on_a_slow_reversed_shot() {
+    let mut doc = shot_strip(16.0, true, &[1.0, 21.0]);
+    let rest = camera_pose_at(&doc, 260.5).0;
+    run(&mut doc, "camera.shake", json!({ "frame": 261, "amplitude": 0.5, "decay": 1000, "seed": 7 }));
+    near(camera_pose_at(&doc, 260.5).0, rest.to_array(), "shake leaked into the previous frame");
+    assert!((camera_pose_at(&doc, 261.0).0 - rest).length() > 1e-3);
+}
+
+#[test]
+fn shake_strip_replaces_intermediate_keys_in_reverse() {
+    // Action frame 10.75 maps to scene frame 121.5, halfway between the hit and its end.
+    let mut doc = shot_strip(2.0, true, &[1.0, 10.75, 21.0]);
+    run(&mut doc, "camera.shake", json!({ "frame": 121, "amplitude": 0.5, "decay": 1000, "seed": 7 }));
+    let hit = camera_pose_at(&doc, 121.0).0;
+    let end = camera_pose_at(&doc, 122.0).0;
+    assert!((hit - end).length() > 1e-3);
+    near(camera_pose_at(&doc, 121.5).0, ((hit + end) * 0.5).to_array(), "old key interrupted the reversed shake");
+}

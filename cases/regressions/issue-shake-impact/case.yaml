@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-shake-impact
+feature: scene.animation.timeline
+intent: >-
+  A camera shake must not change the view before its impact. A stationary camera
+  keeps its original pose up to the hit, even when the hit is its first key.
+  With an earlier key and a fractional hit, the peak is at the requested subframe.
+  Undo, redo and reopening the scene preserve those poses.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/world_results.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: world_results, filter: shake_impact_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

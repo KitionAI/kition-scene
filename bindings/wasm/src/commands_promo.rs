@@ -511,7 +511,8 @@ fn sample_times(from: f32, to: f32) -> Vec<f32> {
 
 /// Removes an object's keys of `property` from `from` to `to`.
 fn clear_keys(scene: &mut Scene, target: Id, property: Property, from: f32, to: f32) {
-    let (from, to) = (scene.key_time(target, from), scene.key_time(target, to));
+    let (a, b) = (scene.key_time(target, from), scene.key_time(target, to));
+    let (from, to) = (a.min(b), a.max(b));
     for channel in
         scene.animation.channels.iter_mut().filter(|channel| channel.target == target && channel.property == property && channel.path.is_empty())
     {
@@ -1139,21 +1140,42 @@ impl Nudge {
 /// frame. The frames out to the camera's nearest keys on either side are keyed with what they
 /// show now, so the curves beyond the range stay as they were. Answers how many frames it keyed.
 fn overlay(scene: &mut Scene, camera: Id, from: f32, to: f32, nudge: &dyn Fn(f32) -> Nudge) -> Result<usize, String> {
+    // Compare shot times in the scene. The channels being tweaked store action times.
+    let strip = scene.tweaked_strip(camera);
     let keyed = |property: Property| {
         scene
             .animation
             .channels
             .iter()
             .filter(move |channel| channel.target == camera && channel.property == property && channel.path.is_empty())
-            .flat_map(|channel| channel.keys.iter().map(|key| key.frame))
+            .flat_map(|channel| &channel.keys)
+            .map(|key| strip.map_or(key.frame, |strip| strip.scene_time(key.frame)))
     };
     let frames: Vec<f32> = keyed(Property::Location).chain(keyed(Property::Rotation)).collect();
     let reach = 10_000.0;
     let low = frames.iter().copied().filter(|frame| *frame <= from).reduce(f32::max).unwrap_or(from).max(from - reach);
     let high = frames.iter().copied().filter(|frame| *frame >= to).reduce(f32::min).unwrap_or(to).min(to + reach);
+    let mut times = sample_times(low, high);
+    // An impact starts at full strength. Without an earlier key its first value extends
+    // backwards forever. On a moving camera, hold the undisturbed pose only across the
+    // last fraction of a frame. Keep the keys farther apart than the insertion tolerance.
+    let hold = (!nudge(from).is_zero()).then(|| {
+        let gap = if frames.is_empty() { 1.0 } else { (from.abs() * f32::EPSILON).max(0.001) };
+        // The insertion tolerance is in action frames. A slow strip can otherwise merge
+        // the last undisturbed key into the impact itself.
+        let gap = strip.map_or(gap, |strip| {
+            let spacing = (strip.unmapped(from).abs() * f32::EPSILON).max(0.0002);
+            gap.max(spacing * strip.scale)
+        });
+        let before = from - gap;
+        times.retain(|time| *time < before || *time > from);
+        times.extend([before, from]);
+        times.sort_by(f32::total_cmp);
+        scene.key_time(camera, before)
+    });
     let mut probe = scene.clone();
     let mut planned = Vec::new();
-    for frame in sample_times(low, high) {
+    for frame in times {
         probe.go_to_frame(frame);
         let object = probe.object(camera).map_err(|error| error.to_string())?;
         let (location, rotation) = (object.location, object.rotation);
@@ -1176,6 +1198,19 @@ fn overlay(scene: &mut Scene, camera: Id, from: f32, to: f32, nudge: &dyn Fn(f32
     for (frame, location, rotation) in &planned {
         put_vector(scene, camera, Property::Location, *frame, *location)?;
         put_vector(scene, camera, Property::Rotation, *frame, *rotation)?;
+    }
+    if let Some(hold) = hold
+        && hold < scene.key_time(camera, from)
+    {
+        for channel in &mut scene.animation.channels {
+            if channel.target == camera
+                && matches!(channel.property, Property::Location | Property::Rotation)
+                && channel.path.is_empty()
+                && let Some(before) = channel.keys.iter_mut().find(|key| (key.frame - hold).abs() <= 1e-4)
+            {
+                before.interpolation = Interpolation::Constant;
+            }
+        }
     }
     Ok(planned.len())
 }

@@ -3,7 +3,7 @@
 //! (`kition_scene_model::physics::Baked`). A bake can run a few frames at a time (the editor
 //! bakes in steps so the page stays responsive).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{Mat4, Quat, Vec3};
 use kition_scene_model::physics::{Baked, BodyKind, BodyTrack, CollisionShape, Effector};
@@ -187,8 +187,11 @@ impl Bake {
         let world_settings = base.physics.clone();
         let start = world_settings.frame_start;
         let end = world_settings.frame_end.min(start + MAX_FRAMES);
-        let fps = base.animation.timeline.fps.max(1.0);
+        let fps = base.animation.timeline.fps;
         let frame_time = world_settings.time_scale / fps;
+        if !fps.is_finite() || fps <= 0.0 || !frame_time.is_finite() {
+            return Err("failed: the physics time step is out of range. Check the frame rate and time scale".into());
+        }
         let key = base.physics_key();
         let first = base.at_frame(start as f32);
         let mut world = World::new(world_settings.gravity, world_settings.iterations);
@@ -199,17 +202,17 @@ impl Bake {
         let mut colliders = Vec::new();
         let mut animated = false;
         let moves_by_animation = |id: Id| -> bool {
-            let mut current = Some(id);
-            let mut depth = 0;
-            while let Some(at) = current {
-                if base.animation.channels.iter().any(|channel| channel.target == at) {
+            let mut pending = vec![id];
+            let mut seen = BTreeSet::new();
+            while let Some(at) = pending.pop() {
+                if !seen.insert(at) {
+                    continue;
+                }
+                let Ok(object) = base.object(at) else { continue };
+                if !object.nla.tracks.is_empty() || base.animation.channels.iter().any(|channel| channel.target == at) {
                     return true;
                 }
-                current = base.object(at).ok().and_then(|object| object.parent);
-                depth += 1;
-                if depth > base.objects.len() {
-                    break;
-                }
+                pending.extend(object.physics_motion_inputs());
             }
             false
         };

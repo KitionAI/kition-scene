@@ -7,7 +7,7 @@
 //! `kition-scene-physics` makes it from the settings, and it is never saved (each KDM state bakes
 //! its own; the solver is deterministic, so equal inputs give equal motion).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -590,6 +590,18 @@ impl PartialEq for PhysicsCache {
     }
 }
 
+impl Object {
+    fn motion_constraints(&self) -> impl Iterator<Item = &crate::Constraint> {
+        self.constraints.iter().filter(|constraint| constraint.enabled && constraint.influence > 0.0)
+    }
+
+    /// The objects whose transforms can move this one during a bake.
+    pub fn physics_motion_inputs(&self) -> impl Iterator<Item = Id> + '_ {
+        let targets = self.motion_constraints().flat_map(|constraint| constraint.kind.targets()).map(|target| target.object);
+        self.parent.into_iter().chain(targets)
+    }
+}
+
 impl Scene {
     fn shown_bake(&self) -> Option<(&Baked, f32)> {
         let cache = &self.physics_cache;
@@ -797,6 +809,9 @@ impl Scene {
     pub fn physics_key(&self) -> u64 {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         serde_json::to_string(&self.physics).unwrap_or_default().hash(&mut hasher);
+        // The world sets the frame range, but the timeline sets the duration of each step.
+        self.animation.timeline.fps.to_bits().hash(&mut hasher);
+        let mut pending = Vec::new();
         for object in self.simulated_objects() {
             object.id.hash(&mut hasher);
             serde_json::to_string(&object.physics).unwrap_or_default().hash(&mut hasher);
@@ -806,18 +821,67 @@ impl Scene {
                     point.to_array().map(f32::to_bits).hash(&mut hasher);
                 }
             }
-            for value in [object.location, object.rotation, object.scale] {
-                value.to_array().map(f32::to_bits).hash(&mut hasher);
-            }
-            object.parent.hash(&mut hasher);
-            object.parent_inverse.to_cols_array().map(f32::to_bits).hash(&mut hasher);
             object.hidden.hash(&mut hasher);
             if object.has_geometry() {
                 object.rest_key(self).hash(&mut hasher);
             }
-            for channel in self.animation.channels.iter().filter(|channel| channel.target == object.id) {
-                serde_json::to_string(channel).unwrap_or_default().hash(&mut hasher);
+            pending.push(object.id);
+        }
+        if pending.is_empty() {
+            return hasher.finish();
+        }
+        // Parents, constraint targets and driver inputs can have the same pose now and
+        // different motion later. Visit each source once even when drivers form a cycle.
+        let mut inputs = BTreeMap::<Id, Vec<Id>>::new();
+        for object in &self.objects {
+            for input in object.physics_motion_inputs() {
+                inputs.entry(object.id).or_default().push(input);
             }
+        }
+        for channel in &self.animation.channels {
+            if let Some(driver) = &channel.driver {
+                inputs.entry(channel.target).or_default().extend(driver.variables.iter().flat_map(|variable| variable.source.objects()));
+            }
+        }
+        let mut sources = BTreeSet::new();
+        while let Some(id) = pending.pop() {
+            if sources.insert(id)
+                && let Some(linked) = inputs.remove(&id)
+            {
+                pending.extend(linked);
+            }
+        }
+        for channel in self.animation.channels.iter().filter(|channel| sources.contains(&channel.target)) {
+            serde_json::to_string(channel).unwrap_or_default().hash(&mut hasher);
+        }
+        // Hash the transforms and constraints that drive the motion, including shared
+        // actions referenced directly by a constraint or inside a meta strip.
+        let mut actions = BTreeSet::new();
+        for source in self.objects.iter().filter(|object| sources.contains(&object.id)) {
+            source.id.hash(&mut hasher);
+            for value in [source.location, source.rotation, source.scale] {
+                value.to_array().map(f32::to_bits).hash(&mut hasher);
+            }
+            source.parent.hash(&mut hasher);
+            source.parent_inverse.to_cols_array().map(f32::to_bits).hash(&mut hasher);
+            for constraint in source.motion_constraints() {
+                serde_json::to_string(constraint).unwrap_or_default().hash(&mut hasher);
+                if let crate::ConstraintKind::Action { action: Some(name), .. } = &constraint.kind {
+                    actions.insert(name.clone());
+                }
+            }
+            if source.nla.is_empty() {
+                continue;
+            }
+            serde_json::to_string(&source.nla).unwrap_or_default().hash(&mut hasher);
+            for strip in source.nla.tracks.iter().flat_map(|track| &track.strips) {
+                strip.visit_actions(&mut |name| {
+                    actions.insert(name.to_string());
+                });
+            }
+        }
+        for action in self.animation.actions.iter().filter(|action| actions.contains(&action.name)) {
+            serde_json::to_string(action).unwrap_or_default().hash(&mut hasher);
         }
         // Parents of simulated objects move them too.
         let parents: Vec<Id> = self.simulated_objects().filter_map(|object| object.parent).collect();

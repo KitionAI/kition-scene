@@ -100,3 +100,36 @@ fn baked_motion_exports_to_gltf() {
     let plain = run(&mut unbaked, "file.export", json!({ "format": "gltf" }));
     assert!(plain["base64"].as_str().unwrap().len() < base64.len(), "the baked fall adds animation samples");
 }
+
+#[test]
+fn bake_frame_rate_change_uses_the_new_motion_for_keys() {
+    let keyed_height = |mut doc: SceneDocument| {
+        run(&mut doc, "frame.range", json!({ "fps": 48 }));
+        run(&mut doc, "physics.bakeToKeys", json!({}));
+        run(&mut doc, "frame.set", json!({ "frame": 13 }));
+        z_of(&doc, "Box")
+    };
+    let mut doc = drop_scene();
+    run(&mut doc, "frame.range", json!({ "fps": 24 }));
+    run(&mut doc, "physics.bake", json!({}));
+    // Frame 13 is a quarter of a second into the fall at 48 fps, half a second at 24.
+    let expected = keyed_height(drop_scene());
+    let actual = keyed_height(doc);
+    assert!((actual - expected).abs() < 1e-5, "the keys reused the 24 fps fall: height {actual}, expected {expected}");
+}
+
+#[test]
+fn bake_frame_rate_change_restarts_a_partial_bake() {
+    let mut doc = drop_scene();
+    run(&mut doc, "frame.range", json!({ "fps": 24 }));
+    let initial = run(&mut doc, "physics.bake", json!({ "wait": false }));
+    let stepped = run(&mut doc, "physics.bakeStep", json!({ "frames": 12 }));
+    assert_ne!(stepped["frames"], initial["frames"]);
+    run(&mut doc, "frame.range", json!({ "end": 90 }));
+    assert_eq!(doc.inspect().unwrap()["physics"]["frames"], stepped["frames"], "the physics world has its own range");
+    run(&mut doc, "frame.range", json!({ "fps": 48 }));
+    let state = doc.inspect().unwrap()["physics"].clone();
+    assert_eq!(state["state"], "baking");
+    assert_eq!(state["frames"], initial["frames"], "the partial bake kept frames at the old rate");
+    assert_eq!(run(&mut doc, "physics.bakeStep", json!({ "frames": 60 }))["state"], "baked");
+}

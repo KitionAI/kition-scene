@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-physics-bake-fps
+feature: scene.physics.simulation
+intent: >-
+  Changing the timeline frame rate invalidates a completed physics bake before
+  converting it to keys, and restarts a bake in progress. Changing only the
+  playback range keeps the simulation's progress.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/physics.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: physics, filter: bake_frame_rate_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 120

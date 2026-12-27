@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-physics-nla-motion
+feature: scene.physics.simulation
+intent: >-
+  Wind moves a body along the same path whether its parent's rotation uses
+  keys or a strip. Changing an ancestor's keys, strip settings or referenced
+  action makes the old bake stale. Unrelated actions leave the bake alone.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/physics/tests/constraints.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-physics, test: constraints, filter: animated_wind_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"

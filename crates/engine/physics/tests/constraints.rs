@@ -283,3 +283,187 @@ fn compare(reference: &Value, ours: &Value) {
 fn constraints_and_fields_match_the_recorded_reference() {
     compare(&recorded(), &ours());
 }
+
+fn turning_wind() -> (Scene, Id, Id) {
+    let mut scene = scene(48);
+    scene.physics.gravity = Vec3::ZERO;
+    let body = cube(&mut scene, 1.0, Vec3::ZERO, BodyKind::Active);
+    let pivot = scene.add_object("Pivot", ObjectData::Empty { size: 1.0 });
+    let field = ObjectPhysics { field: Some(ForceField::new(FieldKind::Wind)), ..ObjectPhysics::default() };
+    let wind = empty(&mut scene, Vec3::ZERO, Vec3::ZERO, field);
+    scene.set_parent(wind, Some(pivot)).unwrap();
+    scene.insert_key(pivot, kition_scene_model::Property::Rotation, 1.0).unwrap();
+    scene.object_mut(pivot).unwrap().rotation.y = 90.0;
+    scene.insert_key(pivot, kition_scene_model::Property::Rotation, 24.0).unwrap();
+    scene.go_to_frame(1.0);
+    (scene, body, pivot)
+}
+
+#[test]
+fn animated_wind_follows_its_parent_after_push_down() {
+    let (mut scene, body, pivot) = turning_wind();
+    let before = kition_scene_physics::bake(&scene).unwrap();
+    scene.nla_push_down(pivot, Some("Turn")).unwrap();
+    let after = kition_scene_physics::bake(&scene).unwrap();
+    let expected = &before.bodies[&body].frames;
+    let actual = &after.bodies[&body].frames;
+    assert!(expected.last().unwrap().0.x > 0.001);
+    assert_eq!(actual.len(), expected.len());
+    for ((position, _), (wanted, _)) in actual.iter().zip(expected) {
+        assert!(position.abs_diff_eq(*wanted, 1e-5), "the wind stopped turning after push down: {position} vs {wanted}");
+    }
+}
+
+#[test]
+fn animated_wind_rechecks_parent_keys() {
+    let (mut scene, _, pivot) = turning_wind();
+    let key = scene.physics_key();
+    scene.insert_key(pivot, kition_scene_model::Property::Rotation, 12.0).unwrap();
+    assert_ne!(key, scene.physics_key(), "a new key on the pivot did not invalidate the bake");
+}
+
+#[test]
+fn animated_wind_rechecks_its_strip_and_action() {
+    let (mut scene, _, pivot) = turning_wind();
+    scene.nla_push_down(pivot, Some("Turn")).unwrap();
+    let key = scene.physics_key();
+    let mut other = scene.animation.actions[0].clone();
+    other.name = "Unrelated".into();
+    scene.animation.actions.push(other);
+    assert_eq!(key, scene.physics_key());
+    scene.object_mut(pivot).unwrap().nla.tracks[0].muted = true;
+    assert_ne!(key, scene.physics_key(), "muting the pivot strip kept the old bake");
+    scene.object_mut(pivot).unwrap().nla.tracks[0].muted = false;
+    assert_eq!(key, scene.physics_key());
+    scene.animation.actions[0].channels[1].keys[1].value = -90.0;
+    assert_ne!(key, scene.physics_key(), "changing the played action kept the old bake");
+}
+
+#[test]
+fn slow_timeline_advances_two_seconds_per_frame_at_half_a_frame_per_second() {
+    let mut scene = scene(3);
+    let body = cube(&mut scene, 1.0, Vec3::ZERO, BodyKind::Active);
+    scene.animation.timeline.fps = 1.0;
+    scene.physics.time_scale = 2.0;
+    let reference = kition_scene_physics::bake(&scene).unwrap();
+    scene.animation.timeline.fps = 0.5;
+    scene.physics.time_scale = 1.0;
+    let slow = kition_scene_physics::bake(&scene).unwrap();
+    let expected = &reference.bodies[&body].frames;
+    let actual = &slow.bodies[&body].frames;
+    assert_eq!(actual.len(), 3);
+    assert!(expected[1].0.z < -10.0);
+    for ((position, _), (wanted, _)) in actual.iter().zip(expected) {
+        assert!(position.abs_diff_eq(*wanted, 1e-5), "half fps gave a different fall: {position} vs {wanted}");
+    }
+}
+
+#[test]
+fn slow_timeline_refuses_an_unrepresentable_step() {
+    let mut scene = scene(2);
+    scene.animation.timeline.fps = f32::MIN_POSITIVE;
+    scene.physics.time_scale = 10.0;
+    assert!(kition_scene_physics::Bake::new(&scene).is_err(), "an infinite frame duration was accepted");
+}
+
+/// Drive the pivot through a relay, so none of the controller's own keys are on the field or its ancestors.
+fn driven_wind() -> (Scene, Id, Id) {
+    use kition_scene_model::drivers::{Driver, Source, Variable};
+    use kition_scene_model::{Channel, Property};
+
+    let (mut scene, body, pivot) = turning_wind();
+    let control = scene.add_object("Control", ObjectData::Empty { size: 1.0 });
+    let relay = scene.add_object("Relay", ObjectData::Empty { size: 1.0 });
+    for channel in &mut scene.animation.channels {
+        channel.target = control;
+    }
+    for (from, target) in [(control, relay), (relay, pivot)] {
+        let source = Source::SingleProperty { target: Some(from), property: Property::Rotation, index: 1, path: String::new() };
+        let driver = Driver { variables: vec![Variable { name: "var".into(), source }], ..Driver::default() };
+        scene.animation.channels.push(Channel {
+            target,
+            property: Property::Rotation,
+            index: 1,
+            path: String::new(),
+            keys: Vec::new(),
+            driver: Some(driver),
+            modifiers: Vec::new(),
+        });
+    }
+    scene.validate_animation().unwrap();
+    (scene, body, control)
+}
+
+#[test]
+fn driver_input_keys_change_the_bake_even_when_the_current_pose_is_unchanged() {
+    let (mut scene, body, control) = driven_wind();
+    let finish = |scene: &Scene| kition_scene_physics::bake(scene).unwrap().bodies[&body].frames.last().unwrap().0.x;
+    let key = scene.physics_key();
+    let unrelated = scene.add_object("Other", ObjectData::Empty { size: 1.0 });
+    scene.insert_key(unrelated, kition_scene_model::Property::Rotation, 24.0).unwrap();
+    assert_eq!(scene.physics_key(), key);
+    assert!(finish(&scene) > 0.001);
+    scene.object_mut(control).unwrap().rotation.y = -90.0;
+    scene.insert_key(control, kition_scene_model::Property::Rotation, 24.0).unwrap();
+    scene.go_to_frame(1.0);
+    assert!(finish(&scene) < -0.001);
+    assert_ne!(scene.physics_key(), key, "the opposite wind still reused the old bake");
+}
+
+#[test]
+fn driver_input_action_edits_invalidate_the_bake() {
+    let (mut scene, _, control) = driven_wind();
+    scene.nla_push_down(control, Some("Turn")).unwrap();
+    let key = scene.physics_key();
+    scene.animation.actions[0].channels[1].keys[1].value = -90.0;
+    assert_ne!(scene.physics_key(), key, "the controller action edit did not invalidate the bake");
+}
+
+fn constrain_wind(scene: &mut Scene, pivot: Id) -> Id {
+    use kition_scene_model::{Constraint, ConstraintKind, Target};
+
+    let control = scene.add_object("Control", ObjectData::Empty { size: 1.0 });
+    for channel in &mut scene.animation.channels {
+        channel.target = control;
+    }
+    let copy = ConstraintKind::CopyRotation {
+        target: Some(Target { object: control, bone: None }),
+        axes: [true; 3],
+        invert: [false; 3],
+        owner_space: Default::default(),
+        target_space: Default::default(),
+    };
+    scene.object_mut(pivot).unwrap().constraints.push(Constraint::new(copy));
+    control
+}
+
+#[test]
+fn constrained_wind_follows_keys_and_strips_on_the_target() {
+    let (mut scene, body, pivot) = turning_wind();
+    let finish = |scene: &Scene| kition_scene_physics::bake(scene).unwrap().bodies[&body].frames.last().unwrap().0;
+    let direct = finish(&scene);
+    assert!(direct.x > 0.001);
+    let control = constrain_wind(&mut scene, pivot);
+    assert!(scene.at_frame(24.0).effectors()[0].axis.x > 0.99);
+    assert!(finish(&scene).abs_diff_eq(direct, 1e-5), "the wind ignored its animated constraint target");
+    scene.nla_push_down(control, Some("Turn")).unwrap();
+    assert!(finish(&scene).abs_diff_eq(direct, 1e-5));
+}
+
+#[test]
+fn constrained_wind_rechecks_the_target_and_constraint_at_the_same_pose() {
+    let (mut scene, _, pivot) = turning_wind();
+    let control = constrain_wind(&mut scene, pivot);
+    let key = scene.physics_key();
+    scene.object_mut(control).unwrap().rotation.y = -90.0;
+    scene.insert_key(control, kition_scene_model::Property::Rotation, 24.0).unwrap();
+    scene.go_to_frame(1.0);
+    assert!(scene.at_frame(24.0).effectors()[0].axis.x < -0.99);
+    assert_ne!(scene.physics_key(), key, "changed constraint target keys reused the previous bake");
+    let reversed = scene.physics_key();
+    scene.object_mut(pivot).unwrap().constraints[0].enabled = false;
+    assert_ne!(scene.physics_key(), reversed);
+    let disabled = scene.physics_key();
+    scene.insert_key(control, kition_scene_model::Property::Rotation, 12.0).unwrap();
+    assert_eq!(scene.physics_key(), disabled);
+}

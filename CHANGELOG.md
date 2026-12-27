@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- An agent can set the physics world and add a force field in one guarded run in any order. With the world first, the
+  run failed and nothing was saved (#12).
 - A mesh of loose edges alone casts no shadow, so it no longer spreads the shadow maps of the viewport over its place.
   One far away blurred the shadows of everything else.
 - Origin to Geometry and Apply Transform refuse a small sideways shift of an animated object that stands far away in

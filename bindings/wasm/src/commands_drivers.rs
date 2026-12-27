@@ -499,10 +499,34 @@ fn unique(base: &str, taken: impl Fn(&str) -> bool) -> String {
     kition_scene_model::scene::unique_name(base, taken)
 }
 
+/// On entry and exit, tweak mode skips the action channels a driver owns. Changing
+/// that set in between would erase skipped keys or bring back keys just cleared.
+/// Check all components before touching any of them, including existing drivers.
+fn check_tweak_drivers(scene: &Scene, channels: &[(Id, Property, u8, String)], adding: bool) -> Result<(), String> {
+    for (target, property, index, path) in channels {
+        if property.on_material() || *property == Property::ShapeKey {
+            continue;
+        }
+        let Some(tweak) = scene.object(*target).ok().and_then(|object| object.nla.tweak.as_ref()) else { continue };
+        let matches = |channel: &ActionChannel| channel.property == *property && channel.index == *index && channel.path == *path;
+        if adding && tweak.stash.iter().any(matches) {
+            return Err(bad(format!("Leave tweak mode and clear the {} keyframes before adding a driver", property.name())));
+        }
+        let driven = scene.driver_of(*target, *property, *index, path).is_some();
+        if driven != adding && scene.animation.action(&tweak.action).is_some_and(|action| action.channels.iter().any(matches)) {
+            return Err(format!("not-allowed: leave tweak mode first to keep the {} keyframes in {}", property.name(), tweak.action));
+        }
+    }
+    Ok(())
+}
+
 fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, String> {
     match command {
         "driver.add" | "driver.set" => {
             let channels = driven(doc, params)?;
+            if command == "driver.add" {
+                check_tweak_drivers(&doc.scene, &channels, true)?;
+            }
             for (target, property, index, path) in &channels {
                 let existing = doc.scene.animation.channels.iter().position(|channel| {
                     channel.target == *target && channel.property == *property && channel.index == *index && channel.path == *path
@@ -577,6 +601,7 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
         }
         "driver.remove" => {
             let channels = driven(doc, params)?;
+            check_tweak_drivers(&doc.scene, &channels, false)?;
             let before = doc.scene.animation.channels.len();
             doc.scene.animation.channels.retain(|channel| {
                 channel.driver.is_none()

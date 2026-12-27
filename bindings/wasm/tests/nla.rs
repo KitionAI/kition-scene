@@ -230,6 +230,103 @@ fn bone_delete_in_tweak_mode_holds_only_an_affected_stash() {
 }
 
 #[test]
+fn stashed_keys_keep_their_channels_when_adding_a_driver() {
+    let mut doc = rising();
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "scale": [2, 3, 4] }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["scale"] }));
+    let own = doc.scene().animation.channels.clone();
+    assert_eq!(own.len(), 3);
+    run(&mut doc, "nla.tweak", json!({ "object": "Cube", "track": 0, "strip": 0 }));
+    let mut doc = reopen(&mut doc);
+    let before = doc.inspect().unwrap();
+    let add = doc.execute("driver.add", json!({ "object": "Cube", "property": "scale", "index": 1, "expression": "2" }));
+    if add.is_ok() {
+        let exit = doc.execute("nla.tweakExit", json!({ "object": "Cube" }));
+        panic!("a driver took a stashed scale channel, leaving tweak mode returned {exit:?}");
+    }
+    assert!(add.unwrap_err().contains("keyframes"));
+    assert_eq!(doc.inspect().unwrap(), before, "a refused driver leaves the strip alone");
+    run(&mut doc, "driver.add", json!({ "object": "Cube", "property": "rotation", "index": 1, "expression": "0.25" }));
+    run(&mut doc, "nla.tweakExit", json!({ "object": "Cube" }));
+    run(&mut doc, "edit.undo", json!({}));
+    run(&mut doc, "edit.redo", json!({}));
+    let mut doc = reopen(&mut doc);
+    assert_eq!(doc.scene().animation.channels.len(), 4);
+    for channel in own {
+        assert!(doc.scene().animation.channels.contains(&channel));
+    }
+    assert!((at(&mut doc, 6.0)[2] - 1.0).abs() < 1e-4);
+    assert_eq!(object(&doc.inspect().unwrap(), "Cube")["scale"], json!([2.0, 3.0, 4.0]));
+}
+
+#[test]
+fn tweak_driver_removal_cannot_erase_a_shared_curve() {
+    let mut doc = rising();
+    let enter = json!({ "object": "Cube", "track": 0, "strip": 0 });
+    run(&mut doc, "nla.tweak", enter.clone());
+    let cube = object(&doc.inspect().unwrap(), "Cube")["id"].as_u64().unwrap();
+    run(&mut doc, "graph.addModifier", json!({ "id": cube, "property": "location", "index": 2, "kind": "cycles" }));
+    run(&mut doc, "nla.tweakExit", json!({ "object": "Cube" }));
+    run(&mut doc, "object.addEmpty", json!({ "name": "Other" }));
+    run(&mut doc, "nla.addStrip", json!({ "object": "Other", "action": "Rise", "start": 1 }));
+    let original = doc.scene().animation.action("Rise").unwrap().clone();
+    run(&mut doc, "driver.add", json!({ "object": "Cube", "property": "location", "index": 2, "expression": "8" }));
+    run(&mut doc, "nla.tweak", enter);
+    let mut doc = reopen(&mut doc);
+    let before = doc.inspect().unwrap();
+    let remove = json!({ "object": "Cube", "property": "location" });
+    if doc.execute("driver.remove", remove.clone()).is_ok() {
+        run(&mut doc, "nla.tweakExit", json!({ "object": "Cube" }));
+        panic!("removing a driver left {} shared channels out of three", doc.scene().animation.action("Rise").unwrap().channels.len());
+    }
+    assert_eq!(doc.inspect().unwrap(), before);
+    // Updating an existing driver leaves the same curve hidden. Unrelated drivers can come and go.
+    run(&mut doc, "driver.add", json!({ "object": "Cube", "property": "location", "index": 2, "expression": "9" }));
+    run(&mut doc, "driver.add", json!({ "object": "Cube", "property": "scale", "index": 1, "expression": "2" }));
+    run(&mut doc, "driver.remove", json!({ "object": "Cube", "property": "scale" }));
+    run(&mut doc, "nla.tweakExit", json!({ "object": "Cube" }));
+    run(&mut doc, "edit.undo", json!({}));
+    run(&mut doc, "edit.redo", json!({}));
+    run(&mut doc, "driver.remove", remove);
+    let mut doc = reopen(&mut doc);
+    assert_eq!(doc.scene().animation.action("Rise").unwrap(), &original);
+    assert!((at(&mut doc, 6.0)[2] - 1.0).abs() < 1e-4);
+    assert!((number(&object(&doc.inspect().unwrap(), "Other")["location"][2]) - 1.0).abs() < 1e-4);
+}
+
+#[test]
+fn tweak_driver_add_cannot_bring_back_a_cleared_curve() {
+    let mut doc = rising();
+    run(&mut doc, "nla.tweak", json!({ "object": "Cube", "track": 0, "strip": 0 }));
+    run(&mut doc, "animation.clear", json!({ "objects": "Cube", "properties": ["location"] }));
+    let add = json!({ "object": "Cube", "property": "location", "index": 2, "expression": "8" });
+    if doc.execute("driver.add", add.clone()).is_ok() {
+        run(&mut doc, "nla.tweakExit", json!({ "object": "Cube" }));
+        panic!("a driver restored {} cleared channels", doc.scene().animation.action("Rise").unwrap().channels.len());
+    }
+    run(&mut doc, "nla.tweakExit", json!({ "object": "Cube" }));
+    run(&mut doc, "driver.add", add);
+    let doc = reopen(&mut doc);
+    assert!(doc.scene().animation.action("Rise").unwrap().channels.is_empty());
+}
+
+#[test]
+fn tweak_driver_add_checks_all_axes_before_replacing_a_driver() {
+    let mut doc = rising();
+    run(&mut doc, "driver.add", json!({ "object": "Cube", "property": "location", "index": 0, "expression": "2" }));
+    run(&mut doc, "nla.tweak", json!({ "object": "Cube", "track": 0, "strip": 0 }));
+    run(&mut doc, "animation.clear", json!({ "objects": "Cube", "properties": ["location"] }));
+    let before = doc.scene().animation.channels.clone();
+    let add = doc.execute("driver.add", json!({ "object": "Cube", "property": "location", "expression": "7" }));
+    assert!(add.is_err(), "the whole property took a driver over the cleared axes");
+    assert_eq!(doc.scene().animation.channels, before);
+    run(&mut doc, "nla.tweakExit", json!({ "object": "Cube" }));
+    let kept = &doc.scene().animation.action("Rise").unwrap().channels;
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].index, 0);
+}
+
+#[test]
 fn modifiers_reshape_a_channel_and_survive_saving() {
     let mut doc = SceneDocument::create("A.kscene", 1280, 720).unwrap();
     run(&mut doc, "frame.set", json!({ "frame": 1 }));

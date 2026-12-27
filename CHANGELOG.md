@@ -65,6 +65,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Scaled NLA strips restart on the first frame of each repeat and hold the final pose at the end. A fractional scale could swap the two poses.
   In tweak mode, deleting or replacing the displayed endpoint key on a long scaled strip now finds the key in either direction.
 - New Action and Assign Action keep the F-curve modifiers with the keys. An object given the action used to lose motion such as repeating cycles.
+- Adding a driver while tweaking an NLA strip respects the object's own keyframes.
+  A driver could take their place and prevent the object from leaving tweak mode.
+  Finish tweaking before adding or removing a driver on a channel of the strip's action.
+  Otherwise another strip using that action could lose a curve or regain one just cleared.
 
 ## 0.2.2026122601
 

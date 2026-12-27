@@ -190,6 +190,29 @@ fn delete_merge_and_points() {
 }
 
 #[test]
+fn deleting_faces_takes_their_face_sets_and_hidden_flags_along() {
+    let mut tree = Tree::new();
+    let normal = tree.add("normal", json!({}));
+    let separate = tree.add("separateXyz", json!({}));
+    let compare = tree.add("compare", json!({ "operation": "greaterThan", "B": 0.5 }));
+    let delete = tree.add("deleteGeometry", json!({ "domain": "face" }));
+    tree.link(INPUT, "Geometry", delete, "Geometry");
+    tree.link(normal, "Normal", separate, "Vector");
+    tree.link(separate, "Z", compare, "A");
+    tree.link(compare, "Result", delete, "Selection");
+    tree.output(delete, "Geometry");
+    let mut mesh = cube();
+    let up = (0..6u32).find(|face| mesh.face_normal(&mesh.faces[*face as usize]).z > 0.5).unwrap();
+    mesh.face_sets = (1..=6).collect();
+    mesh.hidden = (0..6).map(|face| face == up).collect();
+    let open = tree.run(mesh).unwrap();
+    open.validate().unwrap();
+    let expected: Vec<u32> = (1..=6).filter(|set| *set != up + 1).collect();
+    assert_eq!(open.face_sets.iter().map(|set| u32::from(*set)).collect::<Vec<_>>(), expected);
+    assert!(!open.hidden.contains(&true), "the hidden face is the one that went: {:?}", open.hidden);
+}
+
+#[test]
 fn named_attributes_become_vertex_groups() {
     let mut tree = Tree::new();
     let position = tree.add("position", json!({}));

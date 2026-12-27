@@ -96,6 +96,11 @@ impl MeshComponent {
         } else {
             self.mesh.uvs.clear();
         }
+        // Sculpt data is one entry per face. Left as it was, it would fit again by chance after a
+        // later change and hide or colour other faces.
+        let faces = self.mesh.faces.len();
+        self.mesh.face_sets = if self.mesh.face_sets.len() == faces { filter(&self.mesh.face_sets, &keep_face) } else { Vec::new() };
+        self.mesh.hidden = if self.mesh.hidden.len() == faces { filter(&self.mesh.hidden, &keep_face) } else { Vec::new() };
         self.mesh.faces = filter(&self.mesh.faces, &keep_face);
         if !self.materials.is_empty() {
             self.materials.resize(keep_face.len(), None);

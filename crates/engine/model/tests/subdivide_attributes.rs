@@ -55,3 +55,21 @@ fn subdivision_interpolates_weights_and_each_side_of_a_seam() {
     assert_eq!(mesh.uvs[3], [Vec2::X * 0.5, Vec2::ONE * 0.5, Vec2::Y * 0.5]);
     mesh.validate().unwrap();
 }
+
+#[test]
+fn subdivision_drops_a_seam_that_is_no_edge_and_keeps_large_offsets() {
+    let mut mesh = Mesh {
+        positions: vec![Vec3::ZERO, Vec3::X, Vec3::X + Vec3::Y, Vec3::Y],
+        faces: vec![vec![0, 1, 2, 3]],
+        // The second joins opposite corners, where the mesh has no edge.
+        seams: vec![[0, 1], [0, 2]],
+        shape_keys: vec![ShapeKey { name: "Far".into(), offsets: vec![Vec3::X * 2e38; 4], value: 1.0 }],
+        ..Mesh::default()
+    };
+    ops::subdivide(&mut mesh, &[0]).unwrap();
+    assert_eq!(mesh.seams, [[0, 4], [1, 4]]);
+    for offset in &mesh.shape_keys[0].offsets {
+        assert!((offset.x / 2e38 - 1.0).abs() < 1e-5, "the mean of equal offsets is that offset: {offset}");
+    }
+    mesh.validate().unwrap();
+}

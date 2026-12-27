@@ -83,5 +83,6 @@ pub fn finish(output: Geometry) -> Mesh {
     if !mesh.uvs_aligned() {
         mesh.uvs.clear();
     }
+    kition_scene_model::sculpt::face_sets::tidy(&mut mesh);
     mesh
 }

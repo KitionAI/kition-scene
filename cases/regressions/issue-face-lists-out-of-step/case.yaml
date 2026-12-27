@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-face-lists-out-of-step
+feature: scene.mesh.edit
+intent: >-
+  A node group that deletes faces takes their face sets and hidden flags along. A list that still
+  has another length than the mesh has faces is dropped by the next edit, so it cannot hide or
+  mark another face. Deleting a face keeps a point that stood alone, and subdividing keeps no seam
+  where there is no edge.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/overlapping_face_deletion.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: overlapping_face_deletion }
+  - cargo-test: { package: kition-scene-model, test: subdivide_attributes }
+  - cargo-test: { package: kition-scene-nodes, test: eval, filter: deleting_faces_takes_their_face_sets_and_hidden_flags_along }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

@@ -4,6 +4,12 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Deleting faces in a node group takes their face sets and hidden flags along. The next edit could hide other faces.
+  Subdividing and separating leave no seam where the mesh has no edge.
+- Dissolving or deleting faces keeps points elsewhere in the mesh that stood alone, with their weights. They were
+  removed too.
+- Dissolving vertices where a loose edge meets a face keeps one edge between the ends that are left. It lost the edge
+  or left it twice, depending on which vertex was dissolved first.
 - Duplicating objects with an offset puts each copy that far from its original at every frame. A copy whose Child Of or
   Copy Location target was copied too went twice as far. Under a Limits or Generator modifier, a strip at part influence, a
   parent that is turned or scaled, or a driver, it went another way or jumped back at the next frame. The copy of an object that

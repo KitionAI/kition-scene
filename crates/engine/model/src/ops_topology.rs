@@ -95,11 +95,51 @@ fn extrude_individual_raw(mesh: &mut Mesh, faces: &[u32], distance: f32) -> Resu
     Ok(seen.iter().filter_map(|face| mesh.faces.get(*face as usize)).flatten().copied().collect())
 }
 
-/// Dissolve a vertex between exactly two edges, joining its neighbours.
-fn dissolve_pair(mesh: &mut Mesh, vertex: u32) -> bool {
+/// A mesh's loose edges by vertex while vertices are dissolved, so a long chain needs one pass.
+struct Wires {
+    near: HashMap<u32, BTreeSet<u32>>,
+    /// The edges of the mesh, and after them the ones that joined two neighbours.
+    edges: Vec<[u32; 2]>,
+}
+
+impl Wires {
+    /// Takes the mesh's loose edges; [`Wires::store`] gives back what is left of them.
+    fn take(mesh: &mut Mesh) -> Self {
+        let mut out = Self { near: HashMap::new(), edges: Vec::new() };
+        for [a, b] in std::mem::take(&mut mesh.loose_edges) {
+            out.join(a, b);
+        }
+        out
+    }
+
+    fn join(&mut self, a: u32, b: u32) {
+        self.near.entry(a).or_default().insert(b);
+        self.near.entry(b).or_default().insert(a);
+        self.edges.push([a, b]);
+    }
+
+    /// Takes `vertex` out with its edges.
+    fn remove(&mut self, vertex: u32) {
+        for other in self.near.remove(&vertex).unwrap_or_default() {
+            if let Some(near) = self.near.get_mut(&other) {
+                near.remove(&vertex);
+            }
+        }
+    }
+
+    /// The edges still there, each once, without those a face has now.
+    fn store(self, mesh: &mut Mesh) {
+        mesh.loose_edges = self.edges.into_iter().filter(|[a, b]| self.near.get(a).is_some_and(|near| near.contains(b))).collect();
+        tidy_loose_edges(mesh);
+    }
+}
+
+/// Dissolve a vertex between exactly two edges, joining its neighbours. `cornered`: it may be
+/// a face's corner.
+fn dissolve_pair(mesh: &mut Mesh, wires: &mut Wires, vertex: u32, cornered: bool) -> bool {
     let mut near = BTreeSet::new();
-    for face in &mesh.faces {
-        for (a, b) in face_edges(face) {
+    if cornered {
+        for (a, b) in mesh.faces.iter().filter(|face| face.contains(&vertex)).flat_map(|face| face_edges(face)) {
             if a == vertex {
                 near.insert(b);
             } else if b == vertex {
@@ -107,28 +147,20 @@ fn dissolve_pair(mesh: &mut Mesh, vertex: u32) -> bool {
             }
         }
     }
-    let wire = near.is_empty();
-    for [a, b] in &mesh.loose_edges {
-        if *a == vertex {
-            near.insert(*b);
-        } else if *b == vertex {
-            near.insert(*a);
-        }
-    }
+    let wired = wires.near.get(&vertex).map_or(0, BTreeSet::len);
+    near.extend(wires.near.get(&vertex).into_iter().flatten());
     if near.len() != 2 {
         return false;
     }
-    mesh.loose_edges.retain(|edge| !edge.contains(&vertex));
-    if wire {
-        // No face will supply the new edge. Make it now so the next selected
-        // vertex in a chain sees the updated neighbours.
-        if let (Some(&a), Some(&b)) = (near.first(), near.last())
-            && !mesh.loose_edges.iter().any(|[x, y]| key(*x, *y) == (a, b))
-            && face_direction(mesh, a, b).is_none()
-        {
-            mesh.loose_edges.push([a, b]);
-        }
-    } else {
+    wires.remove(vertex);
+    if wired == 2
+        && let (Some(&a), Some(&b)) = (near.first(), near.last())
+    {
+        // Joined whatever the faces look like now: a face that has this edge can still lose it
+        // to another vertex, and one can get it later. `Wires::store` settles that at the end.
+        wires.join(a, b);
+    }
+    if cornered {
         for face in &mut mesh.faces {
             face.retain(|corner| *corner != vertex);
         }
@@ -145,8 +177,21 @@ fn dissolve_vertices_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>) -> Result<()
             return Err(SceneError::not_found(format!("vertex {vertex}")));
         }
     }
+    // A point that was loose stays unless it is one of these.
+    let mut before = mesh.used_vertices();
+    let mut cornered = vec![false; mesh.positions.len()];
+    for corner in mesh.faces.iter().flatten() {
+        if let Some(flag) = cornered.get_mut(*corner as usize) {
+            *flag = true;
+        }
+    }
+    let mut wires = Wires::take(mesh);
     for vertex in vertices {
-        if dissolve_pair(mesh, *vertex) {
+        if let Some(flag) = before.get_mut(*vertex as usize) {
+            *flag = true;
+        }
+        let cornered = cornered.get(*vertex as usize).copied().unwrap_or(false);
+        if dissolve_pair(mesh, &mut wires, *vertex, cornered) || !cornered {
             continue;
         }
         let around: Vec<usize> = mesh.faces.iter().enumerate().filter(|(_, face)| face.contains(vertex)).map(|(at, _)| at).collect();
@@ -206,13 +251,15 @@ fn dissolve_vertices_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>) -> Result<()
         kept.push(polygon);
         mesh.faces = kept;
     }
-    mesh.remove_unused_vertices();
+    wires.store(mesh);
+    mesh.remove_left_over_vertices(&before);
     Ok(())
 }
 
 /// Merges the two faces on each edge into one, then takes out vertices left between only two
 /// edges.
 fn dissolve_edges_raw(mesh: &mut Mesh, edges: &[(u32, u32)]) -> Result<()> {
+    let before = mesh.used_vertices();
     let mut ends = BTreeSet::new();
     for (a, b) in edges {
         let faces: Vec<usize> =
@@ -240,10 +287,12 @@ fn dissolve_edges_raw(mesh: &mut Mesh, edges: &[(u32, u32)]) -> Result<()> {
         ends.insert(a);
         ends.insert(b);
     }
+    let mut wires = Wires::take(mesh);
     for vertex in ends {
-        dissolve_pair(mesh, vertex);
+        dissolve_pair(mesh, &mut wires, vertex, true);
     }
-    mesh.remove_unused_vertices();
+    wires.store(mesh);
+    mesh.remove_left_over_vertices(&before);
     Ok(())
 }
 
@@ -254,6 +303,7 @@ fn dissolve_faces_raw(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
     if let Some(bad) = selected.iter().find(|face| **face >= mesh.faces.len()) {
         return Err(SceneError::not_found(format!("face {bad}")));
     }
+    let before = mesh.used_vertices();
     // Group by shared edges.
     let mut groups: Vec<Vec<usize>> = Vec::new();
     let mut left: BTreeSet<usize> = selected;
@@ -336,7 +386,7 @@ fn dissolve_faces_raw(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
         }
     }
     mesh.faces = kept;
-    mesh.remove_unused_vertices();
+    mesh.remove_left_over_vertices(&before);
     Ok(out)
 }
 
@@ -764,6 +814,8 @@ fn split_part(mesh: &Mesh, selected: &BTreeSet<u32>, faces: &[u32], edge_vertice
             out.loose_edges.push([a, b]);
         }
     }
+    // Both ends of a seam can come with the part without the edge between them.
+    crate::ops::keep_real_seams(&mut out);
     out
 }
 
@@ -777,15 +829,8 @@ pub fn remove_split(mesh: &mut Mesh, vertices: &BTreeSet<u32>) {
 /// shared by two selected faces do not select a third face or a wire between them.
 pub fn separate_faces(mesh: &mut Mesh, vertices: &BTreeSet<u32>, faces: &BTreeSet<u32>, edge_vertices: &BTreeSet<u32>) -> Mesh {
     let indices: Vec<_> = faces.iter().copied().collect();
-    let mut part = split_part(mesh, vertices, &indices, edge_vertices);
+    let part = split_part(mesh, vertices, &indices, edge_vertices);
     remove_part(mesh, vertices, Some(faces), edge_vertices);
-    // Both endpoints can survive on a part without the edge between them.
-    for piece in [&mut part, mesh] {
-        if !piece.seams.is_empty() {
-            let edges = crate::seams::edge_set(piece);
-            piece.seams.retain(|edge| edges.contains(edge));
-        }
-    }
     part
 }
 
@@ -808,6 +853,7 @@ fn remove_part(mesh: &mut Mesh, vertices: &BTreeSet<u32>, named: Option<&BTreeSe
         let map: HashMap<u32, u32> = keep.iter().enumerate().map(|(i, v)| (*v, index(i))).collect();
         remainder.loose_edges = edges.filter_map(|[a, b]| Some([*map.get(a)?, *map.get(b)?])).collect();
     }
+    crate::ops::keep_real_seams(&mut remainder);
     *mesh = remainder;
 }
 

@@ -416,9 +416,8 @@ fn stray_group_values_go_when_the_group_went_meanwhile() {
         &mut live,
         &mut blobs,
         |scene| {
-            set_height(scene, outer);
             let mut node = group_node(scene.take_id(), inner);
-            node.values.insert("Source".into(), json!(light));
+            node.values.extend([("Source".into(), json!(light)), ("Height".into(), json!(9.0))]);
             scene.node_group_mut(outer).unwrap().nodes.push(node);
         },
         |scene| {

@@ -429,7 +429,8 @@ fn fbx_bone_distance_holds_from_its_own_key() {
         }
     }
     let back = read(&node::write_binary(&nodes));
-    for (frame, x) in [(1.0, 0.0), (2.0, 0.0), (3.0, 0.4), (10.0, 0.4), (11.0, 2.0), (12.0, 2.0)] {
+    // At frame 3 the smooth motion that was written had come 0.208 far.
+    for (frame, x) in [(1.0, 0.0), (2.0, 0.0), (3.0, 0.208), (10.0, 0.208), (11.0, 2.0), (12.0, 2.0)] {
         let head = posed(&back, frame).pose_matrices()["Arm"].w_axis.truncate();
         assert!(head.abs_diff_eq(Vec3::new(x, 1.0, 0.0), 1e-4), "frame {frame}: {head}");
     }

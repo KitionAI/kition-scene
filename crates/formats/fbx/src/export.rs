@@ -623,7 +623,8 @@ fn ticks(frame: i64, fps: f64) -> Result<i64, SceneError> {
         return Ok(ticks as i64);
     }
     Err(SceneError::params(format!(
-        "FBX keeps times up to 2,311 days, and frame {frame} at {fps} frames a second is later: raise the frame rate, or keep the keys and the timeline on earlier frames"
+        "FBX keeps times up to 2,311 days, and frame {frame} at {} frames a second is later: raise the frame rate, or keep the keys and the timeline on earlier frames",
+        fps as f32
     )))
 }
 

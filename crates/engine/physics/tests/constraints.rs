@@ -577,7 +577,10 @@ fn bake_inputs_bring_a_hidden_field_back() {
 #[test]
 fn bake_inputs_that_run_out_of_numbers_are_an_error() {
     let mut scene = scene(2);
-    cube(&mut scene, 1.0, Vec3::ZERO, BodyKind::Active);
+    let body = cube(&mut scene, 1.0, Vec3::ZERO, BodyKind::Active);
+    let settings = scene.object_mut(body).unwrap().physics.as_mut().unwrap().rigid_body.as_mut().unwrap();
+    // Damping would hold it in a frame this long.
+    (settings.linear_damping, settings.angular_damping) = (0.0, 0.0);
     scene.animation.timeline.fps = 1e-20;
     scene.physics.substeps = 1;
     scene.validate_animation().unwrap();

@@ -361,7 +361,8 @@ fn removed_values_are_held_against_other_peoples_changes() {
 fn removed_values_of_a_material_are_held_by_socket_type() {
     let mut doc = SceneDocument::create("Held.kscene", 1280, 720).unwrap();
     let (outer, inner) = two_groups(&mut doc);
-    let paint = run(&mut doc, "material.new", json!({ "name": "Paint", "assign": false }))["material"].as_u64().unwrap();
+    // The starter's own material: its id is small enough to be a count too.
+    let paint = u64::from(doc.scene().materials[0].id);
     run(&mut doc, "node.addInput", json!({ "group": inner.0, "name": "Finish", "kind": "material" }));
     run(&mut doc, "node.addInput", json!({ "group": inner.0, "name": "Count", "kind": "int" }));
     run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "geometryNodes", "group": inner.0, "inputs": { "Count": paint } }));

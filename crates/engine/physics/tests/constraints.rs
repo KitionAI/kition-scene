@@ -538,7 +538,7 @@ fn bake_inputs_follow_the_constraints_of_a_bone() {
     // At rest the bone's axes are the world's.
     let mut bone = Bone::new("Bone", Vec3::ZERO, Vec3::Y);
     bone.constraints.push(copy(control, None));
-    let rig = scene.add_object("Rig", ObjectData::Armature(Armature { bones: vec![bone], ..Armature::default() }));
+    let rig = scene.add_object("Rig", ObjectData::Armature(Armature { bones: vec![bone] }));
     scene.object_mut(pivot).unwrap().constraints.push(copy(rig, Some("Bone")));
     assert!(scene.at_frame(24.0).effectors()[0].axis.distance(scene.at_frame(1.0).effectors()[0].axis) > 0.5, "the bone turns the wind");
     assert!(end(&scene).x.abs() > 0.5 * direct.x.abs(), "the wind stood still: {} for {direct}", end(&scene));

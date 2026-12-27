@@ -1,7 +1,7 @@
 //! Polygon meshes: positions, n-gon faces (counter-clockwise seen from outside), and loose
 //! edges, the way a modeller keeps them. Triangles exist only for drawing and export.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, OnceLock};
 
@@ -707,13 +707,15 @@ impl Mesh {
         if carry {
             self.uvs = new_uvs;
         }
-        // Two edges can come to join the same vertices: one stays.
-        let mut joined = HashSet::with_capacity(self.loose_edges.len());
+        // Two edges can come to join the same vertices: the first stays. (One listed twice before
+        // is no such pair.)
+        let mut joined = HashMap::with_capacity(self.loose_edges.len());
         self.loose_edges = std::mem::take(&mut self.loose_edges)
             .into_iter()
-            .filter_map(|[a, b]| {
-                let (a, b) = (map(&a)?, map(&b)?);
-                (a != b && joined.insert((a.min(b), a.max(b)))).then_some([a, b])
+            .filter_map(|[from, to]| {
+                let (a, b) = (map(&from)?, map(&to)?);
+                let was = (from.min(to), from.max(to));
+                (a != b && *joined.entry((a.min(b), a.max(b))).or_insert(was) == was).then_some([a, b])
             })
             .collect();
         // Seams and pins follow their vertices; ones whose vertices went away go too.

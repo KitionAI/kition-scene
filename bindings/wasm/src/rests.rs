@@ -768,6 +768,51 @@ fn bone_animation_refs(rests: &mut Rests, rig: Id, affected: impl Fn(&str) -> bo
     }
 }
 
+/// What names bone `name` of armature `rig` from elsewhere, and follows its new name: constraints
+/// on objects and on other armatures' bones, drivers, and the meshes it deforms.
+fn bone_users(rests: &mut Rests, rig: Id, name: &str) {
+    use kition_scene_model::{Constraint, ModifierKind};
+
+    let scene = rests.scene;
+    let follows = |constraint: &Constraint| {
+        let mut renamed = constraint.kind.clone();
+        renamed.rename_bone_target(rig, name, "");
+        renamed != constraint.kind
+    };
+    for object in &scene.objects {
+        if object.constraints.iter().any(follows) {
+            rests.of(object.id, &["constraints"]);
+        }
+        if let ObjectData::Armature(armature) = &object.data
+            && armature.bones.iter().flat_map(|bone| &bone.constraints).any(follows)
+        {
+            rests.of(object.id, &["data"]);
+        }
+        let mut deforms = object.modifiers.iter().filter_map(|modifier| match &modifier.kind {
+            ModifierKind::Armature { object: Some(id), deform, .. } if *id == rig => Some(deform.vertex_group.as_deref() == Some(name)),
+            _ => None,
+        });
+        if let Some(first) = deforms.next() {
+            if first || deforms.any(|masked| masked) {
+                rests.of(object.id, &["modifiers"]);
+            }
+            if object.mesh().is_some_and(|mesh| mesh.groups.iter().any(|group| group.name == name)) {
+                rests.of(object.id, &["mesh"]);
+            }
+        }
+    }
+    for channel in &scene.animation.channels {
+        let reads = channel.driver.iter().flat_map(|driver| &driver.variables).any(|variable| {
+            let mut renamed = variable.source.clone();
+            renamed.rename_bone_target(rig, name, "");
+            renamed != variable.source
+        });
+        if reads {
+            rests.of(channel.target, &["animation"]);
+        }
+    }
+}
+
 /// Copies stand an offset away from their originals in the world: what that offset is in the axes
 /// of an outside parent, what a strip already animates, and where a copied target's owner is.
 fn placed_copies(rests: &mut Rests, subjects: &[Id]) {
@@ -1226,6 +1271,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                     && rests.text("name").map(str::trim).is_some_and(|to| !to.is_empty() && to != from)
                 {
                     bone_animation_refs(rests, id, |name| name == from);
+                    bone_users(rests, id, from);
                 }
             }
             rests.exist(&["shape"]);

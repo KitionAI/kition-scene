@@ -251,3 +251,54 @@ fn bone_keying_paths_guard_only_the_affected_selection() {
     assert!(!holds(&doc, "bone.set", json!({ "name": " Bone " })));
     assert!(holds(&doc, "bone.set", json!({ "name": "Root" })), "the rename guard missed the keying set");
 }
+
+#[test]
+fn a_bone_rename_holds_what_it_rewrites_elsewhere() {
+    let mut doc = SceneDocument::create("Users.kscene", 320, 180).unwrap();
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    run(&mut doc, "object.addArmature", json!({ "name": "Other" }));
+    run(&mut doc, "object.addEmpty", json!({ "name": "Free" }));
+    let tracked = json!({ "object": "Rig", "bone": "Bone" });
+    run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "copyLocation", "target": tracked }));
+    run(&mut doc, "constraint.add", json!({ "object": "Free", "kind": "copyLocation", "target": { "object": "Other", "bone": "Bone" } }));
+    run(&mut doc, "constraint.add", json!({ "object": "Other", "bone": "Bone", "kind": "copyRotation", "target": tracked }));
+    let turned = json!([{ "name": "x", "kind": "transform", "target": tracked, "channel": "location", "axis": 0 }]);
+    run(&mut doc, "driver.add", json!({ "object": "Light", "property": "power", "expression": "x + 10", "variables": turned }));
+    let id = |name: &str| json!(format!("object:{}", doc.scene().object_named(name).unwrap().id));
+    let held = |params: Value, name: &str| {
+        let under = doc.under("bone.set", &params).unwrap().unwrap();
+        under.premises.into_iter().find(|p| p.id == id(name)).map(|p| p.fields.unwrap_or_default()).unwrap_or_default()
+    };
+    let rename = json!({ "object": "Rig", "bone": "Bone", "name": "Root" });
+    let has = |fields: Vec<String>, field: &str| fields.iter().any(|held| held == field);
+    assert!(has(held(rename.clone(), "Cube"), "constraints"), "the rename rewrites the cube's target");
+    assert!(!held(rename.clone(), "Other").is_empty(), "the rename rewrites a bone constraint of Other");
+    assert!(has(held(rename.clone(), "Light"), "animation"), "the rename rewrites the light's driver");
+    assert!(held(rename, "Free").is_empty(), "Free follows another armature's bone");
+    // Nothing of theirs is rewritten when the bone keeps its name.
+    let roll = json!({ "object": "Rig", "bone": "Bone", "roll": 10 });
+    for name in ["Cube", "Other", "Light", "Free"] {
+        assert!(held(roll.clone(), name).is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn a_bone_edit_reserves_the_keying_sets_it_changes_and_no_others() {
+    let mut doc = keying_set_with_two_rigs();
+    run(&mut doc, "keyingSet.new", json!({ "name": "Root" }));
+    run(&mut doc, "keyingSet.addPaths", json!({ "objects": "Other", "bones": ["Bone"], "properties": ["boneRotation"] }));
+    run(&mut doc, "bone.select", json!({ "bones": "Bone" }));
+    let sets = |command: &str, params: Value| {
+        let scopes = doc.lease_scopes(command, &params).unwrap();
+        scopes.as_array().unwrap().iter().filter(|scope| scope["page"] == "scene.keyingSets").cloned().collect::<Vec<_>>()
+    };
+    let named = |name: &str| sets("keyingSet.remove", json!({ "name": name }));
+    let (pose, root) = (named("Pose"), named("Root"));
+    assert!(pose.len() == 1 && pose[0]["type"] == "object" && root.len() == 1 && pose != root, "{pose:?} {root:?}");
+    // `name` is the bone's new name here, not the set called Root.
+    assert_eq!(sets("bone.set", json!({ "object": "Rig", "bone": "Bone", "name": "Root" })), pose);
+    assert_eq!(sets("edit.delete", json!({})), pose);
+    let both = sets("bone.set", json!({ "object": "Other", "bone": "Bone", "name": "End" }));
+    assert!(both.len() == 2 && both.contains(&pose[0]) && both.contains(&root[0]), "{both:?}");
+    assert!(sets("bone.set", json!({ "object": "Rig", "bone": "Bone", "roll": 10 })).is_empty());
+}

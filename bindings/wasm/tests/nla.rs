@@ -477,3 +477,79 @@ fn writing_back_a_key_does_not_apply_its_modifier_twice() {
     assert_eq!(channel["keys"][0]["value"][0].as_f64(), Some(0.0));
     assert_eq!(saved.agent_inspect().unwrap()["animation"]["channels"], read["animation"]["channels"]);
 }
+
+/// A document of `scene` as a file has it: for what the commands refused to make only later.
+fn opened(scene: &kition_scene_model::Scene) -> SceneDocument {
+    use kition_kit::kdm::{ActorId, DocId, KdmState, Origin};
+    let (kdm_state, _) =
+        KdmState::create_with(kition_scene_kdm::schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("create"), |tx| {
+            kition_scene_kdm::write::write_scene(tx, scene)
+        })
+        .unwrap();
+    let file = kition_scene_kscene::Container {
+        meta: kition_scene_kscene::Meta {
+            kdm: kition_kit::kdm::KDM_VERSION,
+            schema_version: 1,
+            doc_id: kdm_state.doc_id().to_string(),
+            ..Default::default()
+        },
+        content: kdm_state.content_snapshot().unwrap(),
+        ..Default::default()
+    };
+    SceneDocument::open("Old.kscene", &kition_scene_kscene::write(&file).unwrap()).unwrap()
+}
+
+/// The keys the stored action `name` has for `path`.
+fn keys_of(doc: &SceneDocument, name: &str, path: &str) -> usize {
+    doc.scene().animation.action(name).unwrap().channels.iter().filter(|channel| channel.path == path).count()
+}
+
+#[test]
+fn a_bone_cannot_take_the_name_of_another_rigs_curve_while_the_action_is_tweaked() {
+    use kition_scene_model::animation::{ActionChannel, Keyframe};
+    use kition_scene_model::{Interpolation, Property};
+
+    // Rise plays on two armatures: Rig has the bone Bone, Other the bone Root.
+    let mut doc = rising();
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    run(&mut doc, "object.addArmature", json!({ "name": "Other" }));
+    run(&mut doc, "bone.set", json!({ "object": "Other", "bone": "Bone", "name": "Root" }));
+    let mut scene = doc.scene().clone();
+    let key = |frame, value| Keyframe { frame, value, interpolation: Interpolation::Linear };
+    for bone in ["Bone", "Root"] {
+        scene.animation.actions[0].channels.push(ActionChannel {
+            property: Property::BoneLocation,
+            index: 1,
+            path: bone.into(),
+            keys: vec![key(1.0, 0.0), key(11.0, 3.0)],
+            modifiers: Vec::new(),
+        });
+    }
+    let mut doc = opened(&scene);
+    for rig in ["Rig", "Other"] {
+        run(&mut doc, "nla.addStrip", json!({ "object": rig, "action": "Rise", "start": 1 }));
+    }
+    let rise = doc.scene().animation.action("Rise").unwrap().clone();
+    run(&mut doc, "nla.tweak", json!({ "object": "Rig", "track": 0, "strip": 0 }));
+    let before = doc.inspect().unwrap();
+    let renamed = doc.execute("bone.set", json!({ "object": "Rig", "bone": "Bone", "name": "Root" }));
+    if renamed.is_ok() {
+        run(&mut doc, "nla.tweakExit", json!({ "object": "Rig" }));
+        panic!("the rename left {} of Other's curves in the action", keys_of(&doc, "Rise", "Root"));
+    }
+    assert!(renamed.unwrap_err().contains("Rise already has keys for a bone named Root"));
+    assert_eq!(doc.inspect().unwrap(), before, "a refused rename changes nothing");
+    // A name the action does not know is free, and the bone's own curve goes with it.
+    run(&mut doc, "bone.set", json!({ "object": "Rig", "bone": "Bone", "name": "Tip" }));
+    run(&mut doc, "nla.tweakExit", json!({ "object": "Rig" }));
+    let mut doc = reopen(&mut doc);
+    assert_eq!((keys_of(&doc, "Rise", "Tip"), keys_of(&doc, "Rise", "Root")), (1, 1));
+    assert_eq!(
+        doc.scene().animation.action("Rise").unwrap().channels.iter().find(|channel| channel.path == "Root"),
+        rise.channels.iter().find(|channel| channel.path == "Root")
+    );
+    run(&mut doc, "frame.set", json!({ "frame": 11 }));
+    let other = kition_scene_model::armature::armature_of(doc.scene(), doc.scene().object_named("Other").unwrap().id).unwrap();
+    assert!((other.bone("Root").unwrap().pose.location.y - 3.0).abs() < 1e-4, "Other lost its motion");
+}
+

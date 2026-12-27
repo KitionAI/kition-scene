@@ -371,6 +371,32 @@ impl SceneDocument {
         Ok(scope_values(scopes))
     }
 
+    /// The names of the actions or keying sets (`field`) `command` works on, when it tells: the one
+    /// it names, or the sets holding the paths of the bones it renames or deletes. A `name` of any
+    /// other command is that of something else (a bone's new one).
+    fn planned_records<'a>(&'a self, command: &str, params: &'a Value, field: &str) -> Vec<&'a str> {
+        let given = |key: &str| params.get(key).and_then(Value::as_str);
+        if field == "actions" {
+            return given("action").or_else(|| given("name").filter(|_| command.starts_with("action."))).into_iter().collect();
+        }
+        if command.starts_with("keyingSet.") {
+            return given("name").into_iter().collect();
+        }
+        let session = self.session.rig.as_ref();
+        let named: Option<Id> = params.get("object").and_then(|value| params::resolve(&self.scene, value).ok());
+        let Some(rig) = named.or_else(|| session.map(|rig| rig.object)) else { return Vec::new() };
+        let session = session.filter(|session| session.object == rig);
+        let bones: BTreeSet<&str> = match command {
+            "bone.set" => given("bone").or_else(|| session.and_then(|session| session.active.as_deref())).into_iter().collect(),
+            "edit.delete" => session.into_iter().flat_map(|session| session.selected.iter().map(String::as_str)).collect(),
+            _ => return Vec::new(),
+        };
+        let holds = |set: &&kition_scene_model::animation::KeyingSet| {
+            set.paths.iter().any(|path| path.target == rig && path.property.named() && bones.contains(path.path.as_str()))
+        };
+        self.scene.animation.keying_sets.sets.iter().filter(holds).map(|set| set.name.as_str()).collect()
+    }
+
     /// What the lease table names for `command` (its parameters resolved): the objects it acts
     /// on, the editor state standing in for those left out (the selection, the active object,
     /// each mode's session object, what is under the pointer), and the scene's lists it writes
@@ -388,14 +414,19 @@ impl SceneDocument {
                         for field in need.fields.into_iter().flatten().filter(|f| f != "objects") {
                             if matches!(field.as_str(), "actions" | "keyingSets") {
                                 let kdm_state = self.kdm_state.kdm_state();
-                                let name = params.get("action").or_else(|| params.get("name")).and_then(Value::as_str);
                                 let list = format!("scene.{field}");
-                                let record = kdm_state
-                                    .list(&root_id(), &field)
-                                    .unwrap_or_default()
-                                    .into_iter()
-                                    .find(|id| name.is_some() && kdm_state.get(id, "name").ok().as_ref().and_then(Value::as_str) == name);
-                                scopes.insert((list, record.map(|id| id.as_str().to_owned())));
+                                let records = kdm_state.list(&root_id(), &field).unwrap_or_default();
+                                let mut whole = true;
+                                for name in self.planned_records(command, params, &field) {
+                                    let record =
+                                        records.iter().find(|id| kdm_state.get(id, "name").ok().as_ref().and_then(Value::as_str) == Some(name));
+                                    scopes.insert((list.clone(), record.map(|id| id.as_str().to_owned())));
+                                    whole = false;
+                                }
+                                // Which of them is not known: the list.
+                                if whole {
+                                    scopes.insert((list, None));
+                                }
                             } else {
                                 scopes.insert(("scene".into(), Some(format!("scene.{field}"))));
                             }

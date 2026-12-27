@@ -14,7 +14,7 @@
 use glam::Vec3;
 use kition_kit::KitDocument;
 use kition_kit::tools::{KitTools, PointerAction, ToolDamage, ToolInfo, ToolMods, ToolOverlay, ToolPointer, ToolResponse};
-use kition_scene_model::{Id, Scene};
+use kition_scene_model::{Id, ObjectData, Scene};
 use serde_json::{Value, json};
 
 use crate::modal::{Kind, Started};
@@ -110,11 +110,19 @@ pub(crate) fn element_counts(scene: &Scene, id: Id) -> Option<(u32, usize)> {
     scene.object(id).ok()?.mesh().map(|mesh| (mesh.vertex_count(), mesh.faces.len()))
 }
 
+/// Whether an index names the same vertex or face of `id`'s mesh in both scenes: an edit can
+/// number them anew and leave as many as there were (Symmetrize).
+fn same_elements(before: &Scene, after: &Scene, id: Id) -> bool {
+    let (Ok(before), Ok(after)) = (before.object(id), after.object(id)) else { return false };
+    let (ObjectData::Mesh(old), ObjectData::Mesh(new)) = (&before.data, &after.data) else { return false };
+    old.shares(new) || (old.positions.len() == new.positions.len() && old.faces == new.faces && old.loose_edges == new.loose_edges)
+}
+
 impl ToolState {
     /// A click remembers an index, which can refer to a different element after a topology edit.
     pub(crate) fn check_anchor(&mut self, before: &Scene, after: &Scene) {
         let Some(Anchor::Vertex { object, .. } | Anchor::Face { object, .. }) = self.anchor else { return };
-        if element_counts(before, object) != element_counts(after, object) {
+        if !same_elements(before, after, object) {
             self.anchor = None;
         }
     }

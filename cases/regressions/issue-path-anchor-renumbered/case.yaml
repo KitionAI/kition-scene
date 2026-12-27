@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-path-anchor-renumbered
+feature: scene.editor.selection
+intent: >-
+  The vertex a shortest path starts from is let go when an edit numbers the vertices anew and
+  leaves as many as there were (Symmetrize), and when the edit comes from another person. The next
+  Command click then selects one vertex instead of a path from a vertex nobody clicked.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/select.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: select, filter: an_edit_that_numbers_as_many_vertices_anew_releases_the_path_anchor }
+  - cargo-test: { package: kition-scene-kit, test: live_editing, filter: live_editing_remote_topology_releases_the_path_anchor }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

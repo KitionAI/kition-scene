@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- A shortest path starts from the clicked vertex only while the mesh has it: an edit that numbers the vertices anew,
+  or one of another person, lets go of it. The next path went from another vertex.
 - With live unwrap on, moving the coordinates of some faces of an island takes a pinned vertex they share along as one
   point. The move was refused, since the pin was in two places. A drag of selected vertices cannot be confirmed as one
   of faces.

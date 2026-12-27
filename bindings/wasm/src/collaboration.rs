@@ -76,6 +76,7 @@ impl SceneDocument {
                 }
             }
         }
+        self.tool.check_anchor(&self.scene, &fresh);
         self.scene = fresh;
         self.tidy_session();
         self.content += 1;

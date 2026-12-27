@@ -2548,13 +2548,24 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 if object.mesh().is_none() {
                     continue;
                 }
-                let kept = Mat4::from_translation(if location { Vec3::ZERO } else { object.location })
-                    * Mat4::from_mat3(if rotation { Mat3::IDENTITY } else { euler_matrix(object.rotation) })
-                    * Mat4::from_scale(if scale { Vec3::ONE } else { object.scale });
-                // The kept parts go back on the object; the applied ones into the mesh, expressed so
-                // the world stays put: local = kept · inner, with inner = kept⁻¹ · applied-order.
-                let full = doc.scene.object(*id).map_err(|error| error.to_string())?.local_matrix();
-                let inner = kept.inverse() * full;
+                let inner = if !location && !rotation {
+                    // Scale is already the innermost factor. Cancelling a distant translation
+                    // through a rotated inverse can otherwise bake a shift into a small mesh.
+                    if !scale || object.scale == Vec3::ONE {
+                        continue;
+                    }
+                    Mat4::from_scale(object.scale)
+                } else {
+                    // local = kept · inner. Cancel any common translation before inverting
+                    // the retained rotation and scale, while the cancellation is still exact.
+                    let kept = Mat4::from_mat3(if rotation { Mat3::IDENTITY } else { euler_matrix(object.rotation) })
+                        * Mat4::from_scale(if scale { Vec3::ONE } else { object.scale });
+                    let mut full = object.local_matrix();
+                    if !location {
+                        full.w_axis = Mat4::IDENTITY.w_axis;
+                    }
+                    kept.inverse() * full
+                };
                 rebase(&mut doc.scene, *id, inner)?;
                 let object = doc.scene.object_mut(*id).map_err(|error| error.to_string())?;
                 if location {

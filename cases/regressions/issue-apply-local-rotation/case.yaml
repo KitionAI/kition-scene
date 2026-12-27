@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-apply-local-rotation
+feature: scene.object.transform
+intent: >-
+  Apply rotation to two identical meshes at different locations while retaining
+  nonuniform scale. The local vertices of the near and distant objects must
+  agree after the edit and a file round trip.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/edit_keeps_data.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: edit_keeps_data, filter: apply_local_rotation_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 120

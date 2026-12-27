@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-apply-local-scale
+feature: scene.object.transform
+intent: >-
+  Apply scale alone on a small rotated object far from the origin. The local
+  vertices are the original vertices times the scale. Applying a unit scale
+  leaves the saved file and every vertex unchanged.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/edit_keeps_data.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: edit_keeps_data, filter: apply_local_scale_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 120

@@ -312,3 +312,36 @@ fn bones_of_one_name_play_on_their_own_rigs() {
         assert!((turned - turn).abs() < 0.1, "{name}: {turned}, not {turn}");
     }
 }
+
+#[test]
+fn fbx_child_translation_moves_a_bone_that_rests_on_its_parent() {
+    let mut scene = Scene::empty();
+    let bones = vec![
+        Bone::new("Root", Vec3::ZERO, Vec3::Y),
+        Bone { parent: Some("Root".into()), ..Bone::new("Slide", Vec3::Y, Vec3::Y * 2.0) },
+        Bone { parent: Some("Root".into()), connected: true, ..Bone::new("Hinge", Vec3::Y, Vec3::Y + Vec3::X) },
+    ];
+    let rig = scene.add_object("Rig", ObjectData::Armature(Armature { bones }));
+    for (frame, x) in [(1.0, 0.0), (11.0, 2.0)] {
+        let ObjectData::Armature(armature) = &mut scene.object_mut(rig).unwrap().data else { panic!("a rig") };
+        armature.bone_mut("Slide").unwrap().pose.location.x = x;
+        armature.bone_mut("Hinge").unwrap().pose.rotation.z = x * 10.0;
+        scene.insert_key_at(rig, Property::BoneLocation, "Slide", frame).unwrap();
+        scene.insert_key_at(rig, Property::BoneRotation, "Hinge", frame).unwrap();
+    }
+    let back = read(&kition_scene_fbx::write(&scene, None).unwrap());
+    for frame in FRAMES {
+        let poses = |scene: &Scene| {
+            let at = scene.at_frame(frame);
+            let ObjectData::Armature(armature) = &at.object_named("Rig").unwrap().data else { panic!("a rig") };
+            armature.pose_matrices()
+        };
+        let (before, after) = (poses(&scene), poses(&back));
+        assert!(after["Slide"].abs_diff_eq(before["Slide"], 1e-4), "FBX pinned the sliding bone at frame {frame}");
+        assert!(after["Hinge"].abs_diff_eq(before["Hinge"], 1e-4), "hinge at frame {frame}");
+    }
+    let ObjectData::Armature(armature) = &back.object_named("Rig").unwrap().data else { panic!("a rig") };
+    assert_eq!(armature.bone("Slide").unwrap().parent.as_deref(), Some("Root"));
+    assert!(!armature.bone("Slide").unwrap().connected);
+    assert!(armature.bone("Hinge").unwrap().connected);
+}

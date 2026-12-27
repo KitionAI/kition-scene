@@ -150,6 +150,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Separating faces, marking seams, stitching and moving UVs respect the exact faces in `elements.faces`.
   Selecting a cube's top and bottom used to include all four sides as well. An explicitly empty
   face list no longer unwraps the entire mesh.
+- Writing a key from `scene_inspect` back with `animation.setKey` no longer applies an F-curve
+  modifier a second time. The key carries its original value and playback applies the modifier.
 
 ## 0.2.2026122601
 

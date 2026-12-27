@@ -484,15 +484,14 @@ impl Channel {
 
     /// Adds or replaces the key at `frame`.
     pub fn insert(&mut self, frame: f32, value: f32, interpolation: Interpolation) {
-        match self.keys.iter().position(|key| key.frame >= frame - 1e-4) {
-            Some(slot) if self.keys.get(slot).is_some_and(|key| (key.frame - frame).abs() <= 1e-4) => {
-                if let Some(key) = self.keys.get_mut(slot) {
-                    key.value = value;
-                }
-            }
-            Some(slot) => self.keys.insert(slot, Keyframe { frame, value, interpolation }),
-            None => self.keys.push(Keyframe { frame, value, interpolation }),
+        if let Some(key) = self.keys.iter_mut().find(|key| (key.frame - frame).abs() <= 1e-4) {
+            key.value = value;
+            return;
         }
+        // Late in a long timeline neighbouring frames are further apart than the tolerance: a
+        // key goes after every key before it, however close.
+        let slot = self.keys.iter().position(|key| key.frame > frame).unwrap_or(self.keys.len());
+        self.keys.insert(slot, Keyframe { frame, value, interpolation });
     }
 }
 

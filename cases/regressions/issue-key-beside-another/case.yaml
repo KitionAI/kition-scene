@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-key-beside-another
+feature: scene.animation.timeline
+intent: >-
+  A key moved to the next frame number after another late in the timeline stays
+  behind it.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/rig.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: rig, filter: a_key_moved_right_beside_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { Button, Choice, useKitEditor, useReadOnly, type KitEngineInfo } from '@kition/sdk/editor'
-import { graphDrop, sameGraphFrame, sceneToTweak, tweakToScene, type FModifierInfo, type NlaTweakInfo } from './AnimationData'
+import { graphDragFrame, graphDrop, sameGraphFrame, sceneToTweak, tweakToScene, type FModifierInfo, type NlaTweakInfo } from './AnimationData'
 import { FModifierPanel } from './FModifierPanel'
 import type { SceneInfo } from './scene'
 
@@ -18,6 +18,8 @@ type Channel = {
 }
 
 type Picked = { channel: number; frame: number }
+
+const samePick = (a: Picked | null, b: Picked) => a != null && a.channel === b.channel && sameGraphFrame(a.frame, b.frame)
 
 const AXES = ['X', 'Y', 'Z', 'W']
 const COLORS = ['#d9485f', '#3f9b4e', '#3b6fd9', '#8a63d2']
@@ -67,7 +69,7 @@ export function GraphEditor({ info, engine }: { info: SceneInfo; engine: KitEngi
   const svg = useRef<SVGSVGElement>(null)
   const [width, setWidth] = useState(640)
   const [picked, setPicked] = useState<Picked | null>(null)
-  const [drag, setDrag] = useState<{ picked: Picked; frame: number; value: number } | null>(null)
+  const [drag, setDrag] = useState<{ picked: Picked; from: { px: number; py: number }; start: number; frame: number; value: number } | null>(null)
   const animation = (engine?.inspected as Record<string, any> | undefined)?.animation ?? {}
   const materials = info.objects.filter((object) => info.selected.includes(object.id)).map((object) => object.material).filter((id): id is number => id != null)
   const channels = useMemo(
@@ -130,8 +132,9 @@ export function GraphEditor({ info, engine }: { info: SceneInfo; engine: KitEngi
               disabled={readOnly}
               onClick={() => {
                 if (!picked) return
-                void run('graph.deleteKey', keyParams(picked))
-                setPicked(null)
+                void run('graph.deleteKey', keyParams(picked)).then((deleted) => {
+                  if (deleted != null) setPicked((now) => (samePick(now, picked) ? null : now))
+                })
               }}
             >
               {p('Delete Keyframe')}
@@ -150,8 +153,15 @@ export function GraphEditor({ info, engine }: { info: SceneInfo; engine: KitEngi
         aria-label={p('Graph Editor')}
         onPointerMove={(event) => {
           if (!drag) return
+          const channel = channels[drag.picked.channel]
+          if (!channel) return
+          // How far the pointer went, not where it is: a key is rarely grabbed at its exact middle.
           const { px, py } = point(event)
-          setDrag({ ...drag, frame: Math.round(toFrame(px)), value: toValue(py) })
+          setDrag({
+            ...drag,
+            frame: graphDragFrame(tweakOf(channel), drag.picked.frame, toFrame(px) - toFrame(drag.from.px)),
+            value: drag.start + toValue(py) - toValue(drag.from.py),
+          })
         }}
         onPointerUp={() => {
           if (!drag) return
@@ -161,8 +171,11 @@ export function GraphEditor({ info, engine }: { info: SceneInfo; engine: KitEngi
           if (!key) return
           const { toFrame, retimed } = graphDrop(tweakOf(channel), key.frame, drag.frame)
           if (!retimed && Math.abs(drag.value - key.value) <= 1e-6) return
-          void run('graph.moveKey', { ...keyParams(drag.picked), toFrame, value: drag.value })
-          setPicked({ channel: drag.picked.channel, frame: toFrame })
+          // A refused move (another key is on that frame) leaves the key, and the choice, where they were.
+          const from = drag.picked
+          void run('graph.moveKey', { ...keyParams(from), toFrame, value: drag.value }).then((moved) => {
+            if (moved != null) setPicked((now) => (samePick(now, from) ? { channel: from.channel, frame: toFrame } : now))
+          })
         }}
       >
         <line x1={x(Number(animation.frame ?? start))} x2={x(Number(animation.frame ?? start))} y1={0} y2={HEIGHT} className="scene-graph-now" />
@@ -209,7 +222,7 @@ export function GraphEditor({ info, engine }: { info: SceneInfo; engine: KitEngi
                   ;(event.currentTarget.ownerSVGElement ?? event.currentTarget).setPointerCapture?.(event.pointerId)
                   const pick = { channel: index, frame: key.frame }
                   setPicked(pick)
-                  setDrag({ picked: pick, frame: Math.round(shown(channel, key.frame)), value: key.value })
+                  setDrag({ picked: pick, from: point(event), start: key.value, frame: Math.round(shown(channel, key.frame)), value: key.value })
                 }}
                 data-testid="scene-graph-key"
                 data-frame={key.frame}

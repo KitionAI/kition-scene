@@ -606,3 +606,18 @@ fn shape_smoothing_commands_use_skinned_neighbours_and_persist_only_the_key() {
     run(&mut doc, "edit.redo", json!({}));
     assert_eq!(points(&doc), points(&reopened));
 }
+
+#[test]
+fn a_key_moved_right_beside_another_late_in_the_timeline_goes_after_it() {
+    let mut doc = SceneDocument::create("Late.kscene", 320, 180).unwrap();
+    for (frame, x) in [(1500, 1), (1501, 2)] {
+        run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [x, 0, 0] }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": frame }));
+    }
+    let id = doc.scene().object_named("Cube").unwrap().id;
+    // The next frame there is after 1500.
+    let beside = f64::from(1500.0_f32.next_up());
+    run(&mut doc, "graph.moveKey", json!({ "id": id, "property": "location", "index": 0, "frame": 1501, "toFrame": beside, "value": 2 }));
+    let keys: Vec<(f32, f32)> = doc.scene().animation.channels[0].keys.iter().map(|key| (key.frame, key.value)).collect();
+    assert_eq!(keys, [(1500.0, 1.0), (1500.0_f32.next_up(), 2.0)], "the keys are out of order");
+}

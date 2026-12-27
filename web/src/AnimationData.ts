@@ -118,6 +118,12 @@ export function sceneToTweak(tweak: NlaTweakInfo | null, frame: number): number 
   return tweak.reversed ? tweak.actionEnd - local : tweak.actionStart + local
 }
 
+/** The whole scene frame a key is dragged to when the pointer goes `moved` scene frames: a key
+ * grabbed beside its middle, or dragged straight up, stays on its frame. */
+export function graphDragFrame(tweak: NlaTweakInfo | null, picked: number, moved: number) {
+  return Math.round(tweakToScene(tweak, picked) + moved)
+}
+
 /** The graph editor snaps the pointer to whole scene frames and edits action frames. */
 export function graphDrop(tweak: NlaTweakInfo | null, picked: number, frame: number) {
   const retimed = frame !== Math.round(tweakToScene(tweak, picked))

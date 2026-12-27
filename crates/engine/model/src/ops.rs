@@ -186,6 +186,31 @@ fn inset_inner(mesh: &mut Mesh, faces: &[u32], thickness: f32) -> Result<Vec<u32
     Ok(ring)
 }
 
+/// Drops what a mesh keeps per face or per vertex and has not one entry for each of them. A node
+/// group can take faces away and leave their face sets and hidden flags: taking entries out of
+/// such a list, or repeating them, would give one face's to another.
+fn drop_unaligned(mesh: &mut Mesh) {
+    crate::sculpt::face_sets::tidy(mesh);
+    if !mesh.uvs_aligned() {
+        mesh.uvs.clear();
+    }
+    if !crate::vertex_data::aligned(mesh) {
+        mesh.groups.clear();
+        mesh.shape_keys.clear();
+        mesh.mask.clear();
+    }
+}
+
+/// Keeps only the seams that are an edge of the mesh, each once.
+pub(crate) fn keep_real_seams(mesh: &mut Mesh) {
+    if !mesh.seams.is_empty() {
+        let edges = crate::seams::edge_set(mesh);
+        mesh.seams.retain(|edge| edges.contains(edge));
+        mesh.seams.sort_unstable();
+        mesh.seams.dedup();
+    }
+}
+
 // Deletion knows exactly which elements survive. Looking them up by position
 // could copy paint, UVs or pins from a different surface at the same coordinates.
 fn keep_elements(mesh: &mut Mesh, faces: &[bool], vertices: &[bool]) {
@@ -194,6 +219,7 @@ fn keep_elements(mesh: &mut Mesh, faces: &[bool], vertices: &[bool]) {
         data.retain(|_| flags.next().copied().unwrap_or(false));
     }
 
+    drop_unaligned(mesh);
     keep(&mut mesh.faces, faces);
     keep(&mut mesh.uvs, faces);
     keep(&mut mesh.face_sets, faces);
@@ -215,18 +241,16 @@ fn keep_elements(mesh: &mut Mesh, faces: &[bool], vertices: &[bool]) {
     }
     mesh.reindex(&remap);
     // An edge can disappear even when both its endpoints survive.
-    if !mesh.seams.is_empty() {
-        let edges = crate::seams::edge_set(mesh);
-        mesh.seams.retain(|edge| edges.contains(edge));
-    }
+    keep_real_seams(mesh);
     crate::sculpt::face_sets::tidy(mesh);
 }
 
-/// Deletes faces, keeping their vertices only where other faces or edges still use them.
+/// Deletes faces, keeping their vertices only where other faces or edges still use them. Points
+/// that stood alone before stay.
 pub fn delete_faces(mesh: &mut Mesh, faces: &[u32]) -> Result<()> {
     let selected = check_faces(mesh, faces)?;
     let keep: Vec<bool> = (0u32..).zip(&mesh.faces).map(|(i, _)| !selected.contains(&i)).collect();
-    let mut used = vec![false; mesh.positions.len()];
+    let mut used: Vec<bool> = mesh.used_vertices().into_iter().map(|used| !used).collect();
     let remaining = mesh.faces.iter().zip(&keep).filter_map(|(face, &keep)| keep.then_some(face));
     for vertex in remaining.flatten().chain(mesh.loose_edges.iter().flatten()) {
         if let Some(flag) = used.get_mut(*vertex as usize) {
@@ -365,12 +389,13 @@ pub fn recalculate_outside(mesh: &mut Mesh) {
 /// Returns the faces that replaced the selected ones.
 pub fn subdivide(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
     let selected = check_faces(mesh, faces)?;
+    drop_unaligned(mesh);
     let mut middles: HashMap<(u32, u32), u32> = HashMap::new();
     for face in selected.iter().filter_map(|face| mesh.faces.get(*face as usize)).cloned().collect::<Vec<_>>() {
         for (a, b) in face_edges(&face) {
             let key = (a.min(b), a.max(b));
             if let std::collections::hash_map::Entry::Vacant(e) = middles.entry(key) {
-                let point = (mesh.position(a)? + mesh.position(b)?) * 0.5;
+                let point = mesh.position(a)? * 0.5 + mesh.position(b)? * 0.5;
                 e.insert(mesh.vertex_count());
                 mesh.positions.push(point);
                 subdivide_vertex_data(mesh, &[a, b]);
@@ -386,7 +411,6 @@ pub fn subdivide(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
             mesh.seams.push([a, b]);
         }
     }
-    mesh.seams.sort_unstable();
 
     let mut made = Vec::new();
     let old = std::mem::take(&mut mesh.faces);
@@ -407,7 +431,7 @@ pub fn subdivide(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
         // An edge midpoint is shared, but its UV is local to each face.
         let coords = uvs.get(index);
         let uv = |i: usize| coords.and_then(|row| row.get(i % count.max(1))).copied().unwrap_or_default();
-        let edge_uv = |i: usize| (uv(i) + uv(i + 1)) * 0.5;
+        let edge_uv = |i: usize| uv(i) * 0.5 + uv(i + 1) * 0.5;
         if !split {
             // Neighbours take the new edge vertices as corners so the surface stays closed.
             let mut corners = Vec::with_capacity(face.len() * 2);
@@ -447,7 +471,7 @@ pub fn subdivide(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
         let centre = mesh.vertex_count();
         mesh.positions.push(mesh.face_center(&face));
         subdivide_vertex_data(mesh, &face);
-        let centre_uv = coords.map(|row| row.iter().copied().sum::<glam::Vec2>() / count.max(1) as f32);
+        let centre_uv = coords.map(|row| row.iter().map(|uv| *uv / count.max(1) as f32).sum::<glam::Vec2>());
         for corner in 0..count {
             let (Some(&current), Some(&after), Some(&before)) = (face.get(corner), mids.get(corner), mids.get((corner + count - 1) % count)) else {
                 continue;
@@ -460,6 +484,7 @@ pub fn subdivide(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
         }
     }
     mesh.faces = next;
+    keep_real_seams(mesh);
     crate::sculpt::face_sets::tidy(mesh);
     Ok(made)
 }
@@ -475,7 +500,8 @@ fn subdivide_vertex_data(mesh: &mut Mesh, vertices: &[u32]) {
         mesh.mask.push(mean(&mesh.mask));
     }
     for key in &mut mesh.shape_keys {
-        let offset = vertices.iter().filter_map(|v| key.offsets.get(*v as usize)).copied().sum::<Vec3>() / n;
+        // Divided first: the sum of large offsets can be beyond a number's range, their mean is not.
+        let offset = vertices.iter().filter_map(|v| key.offsets.get(*v as usize)).map(|offset| *offset / n).sum::<Vec3>();
         key.offsets.push(offset);
     }
 }

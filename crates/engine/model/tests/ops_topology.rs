@@ -96,6 +96,70 @@ fn dissolving_wire_vertices_reuses_existing_edges() {
     assert_eq!(counts(&mesh), (8, 12, 6, vec![4; 6]));
 }
 
+/// Points on a zigzag, so that no three are in line.
+fn points(count: u8) -> Vec<Vec3> {
+    (0..count).map(|at| Vec3::new(f32::from(at), f32::from(at % 2), f32::from(at % 3))).collect()
+}
+
+#[test]
+fn dissolving_where_a_wire_meets_a_face_keeps_one_edge() {
+    // The wire takes the triangle's place whichever of the two bends is dissolved first.
+    for (face, wires) in [(vec![0, 2, 3], vec![[0, 1], [1, 3]]), (vec![0, 1, 3], vec![[0, 2], [2, 3]])] {
+        let mut mesh = Mesh { positions: points(4), faces: vec![face], loose_edges: wires, ..Mesh::default() };
+        ops_topology::dissolve_vertices(&mut mesh, &set(&[1, 2])).unwrap();
+        assert_eq!(counts(&mesh), (2, 1, 0, vec![]), "the wire between the ends that are left");
+        assert_eq!(mesh.positions, [points(4)[0], points(4)[3]]);
+    }
+    // A face that gets the edge itself has it once.
+    for (face, wires) in [(vec![0, 2, 3, 4], vec![[0, 1], [1, 3]]), (vec![0, 1, 3, 4], vec![[0, 2], [2, 3]])] {
+        let mut mesh = Mesh { positions: points(5), faces: vec![face], loose_edges: wires, ..Mesh::default() };
+        ops_topology::dissolve_vertices(&mut mesh, &set(&[1, 2])).unwrap();
+        assert!(mesh.loose_edges.is_empty(), "a face's edge is no wire: {:?}", mesh.loose_edges);
+        assert_eq!(counts(&mesh), (3, 3, 1, vec![3]));
+    }
+}
+
+#[test]
+fn dissolving_leaves_points_elsewhere_alone() {
+    let far = Vec3::new(9.0, 0.0, 0.0);
+    let grid = || {
+        let mut grid = Primitive::Grid { x_subdivisions: 2, y_subdivisions: 2, size: 2.0 }.build().unwrap();
+        grid.positions.push(far);
+        grid
+    };
+    let mut mesh = grid();
+    ops_topology::dissolve_vertices(&mut mesh, &set(&[4])).unwrap();
+    assert_eq!((mesh.positions.len(), mesh.positions.last()), (9, Some(&far)), "dissolving a vertex");
+    ops_topology::dissolve_vertices(&mut mesh, &set(&[8])).unwrap();
+    assert_eq!(mesh.positions.len(), 8, "the point itself is dissolved when it is the one chosen");
+
+    let mut mesh = grid();
+    ops_topology::dissolve_edges(&mut mesh, &[(1, 4), (4, 7)]).unwrap();
+    assert_eq!(mesh.positions.last(), Some(&far), "dissolving edges");
+
+    let mut mesh = grid();
+    ops_topology::dissolve_faces(&mut mesh, &[0, 1, 2, 3]).unwrap();
+    assert_eq!(counts(&mesh), (9, 8, 1, vec![8]), "dissolving faces");
+    assert_eq!(mesh.positions.last(), Some(&far));
+}
+
+#[test]
+fn separating_leaves_no_seam_without_its_edge() {
+    let mesh = Mesh {
+        positions: points(8),
+        faces: vec![vec![0, 1, 2], vec![1, 0, 3], vec![0, 4, 5], vec![1, 6, 7]],
+        seams: vec![[0, 1]],
+        ..Mesh::default()
+    };
+    let selected = set(&[0, 1, 2, 3]);
+    let part = ops_topology::split_off(&mesh, &selected);
+    assert_eq!((part.faces.len(), part.seams.clone()), (2, vec![[0, 1]]));
+    let mut rest = mesh;
+    ops_topology::remove_split(&mut rest, &selected);
+    assert_eq!(rest.faces.len(), 2);
+    assert!(rest.seams.is_empty(), "both ends stay, the edge between them went with the part: {:?}", rest.seams);
+}
+
 #[test]
 fn bridging_two_rings() {
     let mut mesh = Primitive::Circle { vertices: 6, radius: 1.0, fill: Fill::Nothing }.build().unwrap();

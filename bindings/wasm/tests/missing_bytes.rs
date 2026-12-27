@@ -178,6 +178,28 @@ fn a_modifier_that_reads_a_missing_mesh_is_not_applied() {
     assert_eq!(sent.scene().object_named("Part").unwrap().modifiers.len(), 1);
 }
 
+/// Another object that a node group reads through its own input, whatever the input is called: the
+/// group's default counts when the modifier sets nothing.
+#[test]
+fn a_modifier_whose_node_group_reads_a_missing_mesh_is_not_applied() {
+    let mut doc = scene();
+    let body = id(&doc, "Body");
+    let group = run(&mut doc, "node.newGroup", json!({ "object": "Part", "name": "Copy" }));
+    run(&mut doc, "node.addInput", json!({ "group": "Copy", "name": "Source", "kind": "object", "default": body }));
+    let info = run(&mut doc, "node.addNode", json!({ "group": "Copy", "kind": "objectInfo" }))["node"].clone();
+    run(&mut doc, "node.link", json!({ "group": "Copy", "from": group["input"], "fromSocket": "Source", "to": info, "toSocket": "Object" }));
+    run(&mut doc, "node.link", json!({ "group": "Copy", "from": info, "fromSocket": "Geometry", "to": group["output"], "toSocket": "Geometry" }));
+    let mut sent = without(&doc, &["Part mesh"]);
+    let error = refused(&mut sent, "modifier.apply", json!({ "object": "Part", "index": 0 }));
+    assert!(error.contains("the mesh of \"Body\""), "{error}");
+    // With another object set it does not read Body.
+    let mut other = without(&doc, &["Part mesh"]);
+    run(&mut other, "object.addCube", json!({ "name": "Near" }));
+    let near = id(&other, "Near");
+    run(&mut other, "modifier.set", json!({ "object": "Part", "index": 0, "inputs": { "Source": near } }));
+    run(&mut other, "modifier.apply", json!({ "object": "Part", "index": 0 }));
+}
+
 /// The check reads what the command does: it finds the modifier by its place, its name or its id,
 /// and takes the ones above it that are on, and that one itself, on or off.
 #[test]

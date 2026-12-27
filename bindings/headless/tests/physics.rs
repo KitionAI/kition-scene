@@ -161,3 +161,69 @@ async fn what_an_agent_cannot_simulate_is_refused_with_the_way() {
     assert_names_the_kept_way(&refused, "physics.rigidBody.add");
     fx.shutdown().await;
 }
+
+fn world_and_wind() -> [Value; 2] {
+    [
+        json!({ "command": "physics.world.set", "params": { "frameEnd": 90 } }),
+        json!({ "command": "physics.field.new", "params": { "kind": "wind", "strength": 9 } }),
+    ]
+}
+
+fn check_wind(fx: &Fixture, end: u32) {
+    let reopened = on_disk(&fx.file()).inspect().unwrap();
+    let physics = &reopened["physics"];
+    assert_eq!(physics["world"]["frameEnd"], end);
+    assert_eq!(physics["objects"].as_array().unwrap().len(), 1);
+    let field = &physics["objects"][0]["field"];
+    assert_eq!(field["kind"], "wind");
+    assert_eq!(field["strength"].as_f64(), Some(9.0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn guarded_wind_and_world_settings_work_in_either_order() {
+    let [world, wind] = world_and_wind();
+    for steps in [[wind.clone(), world.clone()], [world, wind]] {
+        let fx = Fixture::new(0);
+        let (_, basis) = fx.inspect().await;
+        fx.ok("run", json!({ "basis": basis, "steps": steps })).await;
+        check_wind(&fx, 90);
+        fx.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn guarded_wind_is_independent_of_a_colleagues_world_edit() {
+    let fx = Fixture::new(0);
+    let (_, basis) = fx.inspect().await;
+    fx.colleague(&[("physics.world.set", json!({ "frameEnd": 120 }))]);
+    let before = std::fs::read(fx.file()).unwrap();
+    let [world, wind] = world_and_wind();
+    let refused = fx.refused("run", json!({ "basis": basis, "steps": [world, wind] })).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert_eq!(std::fs::read(fx.file()).unwrap(), before);
+
+    fx.ok("run", json!({ "basis": basis, "steps": [wind] })).await;
+    check_wind(&fx, 120);
+    fx.shutdown().await;
+}
+
+/// A run that fails part way takes back its own steps, and leaves the agent the steps of the runs
+/// before it to undo.
+// regressions/issue-failed-run-drops-undo
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_run_leaves_the_agent_its_undo_steps() {
+    let fx = Fixture::new(1);
+    let cube = typed_ids_by_name(&fx.inspect().await.0)["C0"].clone();
+    let add = |name: &str| json!({ "command": "mesh.add", "params": { "shape": "cube", "name": name } });
+    fx.ok("run", json!({ "steps": [add("First")] })).await;
+    // The cube is no rigid body, so nothing of it can be keyed.
+    let bake = json!({ "command": "physics.bakeToKeys", "params": { "ids": [cube] } });
+    let refused = fx.refused("run", json!({ "steps": [add("Second"), bake] })).await;
+    assert_eq!(refused["rolledBack"].as_array().map(Vec::len), Some(1), "{refused}");
+    let after = ids_by_name(&fx.inspect().await.0);
+    assert!(after.contains_key("First") && !after.contains_key("Second"), "{after:?}");
+    fx.ok("run", json!({ "steps": [{ "command": "edit.undo", "params": {} }] })).await;
+    let undone = ids_by_name(&fx.inspect().await.0);
+    assert!(undone.contains_key("C0") && !undone.contains_key("First"), "the run before the failed one is undone: {undone:?}");
+    fx.shutdown().await;
+}

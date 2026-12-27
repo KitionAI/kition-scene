@@ -229,3 +229,49 @@ fn named_uv_faces_reject_a_drag_for_a_different_face_selection() {
     params["elements"]["faces"] = json!([0, 1, 2, 3, 4, 5]);
     assert_eq!(run(&mut doc, "uv.translate", params)["corners"], 24);
 }
+
+#[test]
+fn named_uv_faces_take_a_live_pin_along_with_their_island() {
+    let mut doc = editing_cube();
+    // Two triangles that are one island, with a pin on a corner of both.
+    let square = json!({
+        "positions": [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+        "faces": [[0, 1, 2], [0, 2, 3]],
+        "faceUvs": [[[0, 0], [1, 0], [1, 1]], [[0, 0], [1, 1], [0, 1]]],
+    });
+    run(&mut doc, "mesh.setGeometry", square);
+    run(&mut doc, "uv.pin", json!({ "elements": { "object": "Cube", "vertices": [0] } }));
+    run(&mut doc, "uv.liveUnwrap", json!({ "on": true }));
+    let before = run(&mut doc, "uv.layout", json!({ "all": true }));
+    let moved = run(&mut doc, "uv.translate", json!({ "elements": { "object": "Cube", "faces": [0] }, "offset": [0.25, 0] }));
+    assert_eq!(moved["charts"], 1);
+    let after = run(&mut doc, "uv.layout", json!({ "all": true }));
+    let corners = |layout: &Value| -> Vec<[f64; 2]> {
+        let faces = layout["faces"].as_array().unwrap().iter();
+        faces.flat_map(|face| face["uvs"].as_array().unwrap()).map(|uv| [uv[0].as_f64().unwrap(), uv[1].as_f64().unwrap()]).collect()
+    };
+    // One pin holds the island's place, so the whole island goes along with it.
+    let expected: Vec<[f64; 2]> = corners(&before).into_iter().map(|[u, v]| [u + 0.25, v]).collect();
+    assert_eq!(corners(&after), expected);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(corners(&run(&mut doc, "uv.layout", json!({ "all": true }))), corners(&before));
+}
+
+#[test]
+fn named_uv_faces_are_another_live_drag_than_their_vertices() {
+    let mut doc = editing_cube();
+    run(&mut doc, "mesh.select", json!({ "faces": [4] }));
+    run(&mut doc, "uv.liveUnwrap", json!({ "on": true }));
+    let drag = run(&mut doc, "uv.preview", json!({ "offset": [0.2, 0.3] }));
+    let params = json!({ "source": drag["source"], "offset": [0.2, 0.3] });
+    let mut named = params.clone();
+    named["elements"] = json!({ "object": "Cube", "faces": [4] });
+    let before = run(&mut doc, "uv.layout", json!({ "all": true }))["faces"].clone();
+    assert!(doc.execute("uv.translate", named).is_err(), "the preview moved the corners of the sides too");
+    assert_eq!(run(&mut doc, "uv.layout", json!({ "all": true }))["faces"], before);
+    run(&mut doc, "uv.translate", params);
+    let after = run(&mut doc, "uv.layout", json!({ "all": true }))["faces"].clone();
+    for (face, shown) in after.as_array().unwrap().iter().zip(drag["faces"].as_array().unwrap()) {
+        assert_eq!(face["uvs"], shown["uvs"], "what the drag showed is what it does");
+    }
+}

@@ -707,11 +707,15 @@ impl Mesh {
         if carry {
             self.uvs = new_uvs;
         }
+        // Two edges can come to join the same vertices: the first stays. (One listed twice before
+        // is no such pair.)
+        let mut joined = HashMap::with_capacity(self.loose_edges.len());
         self.loose_edges = std::mem::take(&mut self.loose_edges)
             .into_iter()
-            .filter_map(|[a, b]| {
-                let (a, b) = (map(&a)?, map(&b)?);
-                (a != b).then_some([a, b])
+            .filter_map(|[from, to]| {
+                let (a, b) = (map(&from)?, map(&to)?);
+                let was = (from.min(to), from.max(to));
+                (a != b && *joined.entry((a.min(b), a.max(b))).or_insert(was) == was).then_some([a, b])
             })
             .collect();
         // Seams and pins follow their vertices; ones whose vertices went away go too.
@@ -733,18 +737,38 @@ impl Mesh {
         self.pinned = pinned;
     }
 
-    /// Drops vertices no face or edge uses, renumbering the rest.
-    pub fn remove_unused_vertices(&mut self) {
+    /// Which vertices a face or a loose edge uses.
+    pub fn used_vertices(&self) -> Vec<bool> {
         let mut used = vec![false; self.positions.len()];
         for index in self.faces.iter().flatten().chain(self.loose_edges.iter().flatten()) {
             if let Some(flag) = used.get_mut(*index as usize) {
                 *flag = true;
             }
         }
+        used
+    }
+
+    /// Drops vertices no face or edge uses, renumbering the rest.
+    pub fn remove_unused_vertices(&mut self) {
+        self.keep_vertices(&self.used_vertices());
+    }
+
+    /// Drops the vertices an edit left without a face or an edge, renumbering the rest. `before`
+    /// says which had one before the edit: a point that stood alone already is no left-over.
+    pub fn remove_left_over_vertices(&mut self, before: &[bool]) {
+        let mut keep = self.used_vertices();
+        for (index, kept) in keep.iter_mut().enumerate() {
+            *kept |= before.get(index) == Some(&false);
+        }
+        self.keep_vertices(&keep);
+    }
+
+    /// Keeps the vertices `keep` marks, renumbering them in order.
+    fn keep_vertices(&mut self, keep: &[bool]) {
         let mut remap = vec![u32::MAX; self.positions.len()];
         let mut kept = Vec::new();
         for (index, point) in self.positions.iter().enumerate() {
-            if used.get(index).copied().unwrap_or(false) {
+            if keep.get(index).copied().unwrap_or(false) {
                 if let Some(slot) = remap.get_mut(index) {
                     *slot = u32::try_from(kept.len()).unwrap_or(u32::MAX);
                 }

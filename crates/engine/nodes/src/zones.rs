@@ -6,14 +6,15 @@
 //! before the start frame.
 
 use std::collections::BTreeSet;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use kition_scene_model::node_tree::Tree;
 use kition_scene_model::node_tree::{self, Node, ZoneItem};
-use kition_scene_model::{Id, SocketType};
+use kition_scene_model::{Id, NodeGroup, SocketType};
 use serde_json::Value;
 
-use crate::eval::{Data, Evaluator, Outputs};
+use crate::eval::{Caller, Data, Evaluator, Outputs};
 use crate::field::{Field, Scalar};
 use crate::geometry::{Geometry, MAX_ELEMENTS};
 
@@ -43,6 +44,23 @@ impl<'a> Evaluator<'a> {
         if node_tree::uses_group(&scene.node_groups, inner.id, inner.id) || inner.id == self.group.id {
             return Err(format!("{} uses itself", inner.name));
         }
+        let (input, interface) = self.group_inputs(node, inner)?;
+        let prefix = format!("{}{}/", self.prefix, node.id);
+        let mut nested = self.nested(inner, input, Some(interface), prefix, self.depth + 1, self.frame);
+        nested.caller = Some(Rc::new(Caller {
+            group: self.group,
+            node: node.id,
+            input: self.input.clone(),
+            interface: self.interface.clone(),
+            caller: self.caller.clone(),
+            prefix: self.prefix.clone(),
+            depth: self.depth,
+        }));
+        nested.run_outputs()
+    }
+
+    /// What the Group node `node` gives the Group Input of `inner`, the group it uses.
+    fn group_inputs(&mut self, node: &Node, inner: &NodeGroup) -> Result<(Arc<Geometry>, Arc<Outputs>), String> {
         let mut interface = Outputs::new();
         for (socket, kind) in node_tree::group_input_sockets(inner) {
             let default = inner.inputs.iter().find(|input| input.name == socket).map_or(Value::Null, |input| input.default.clone());
@@ -53,9 +71,34 @@ impl<'a> Evaluator<'a> {
             Some(Data::Geometry(geometry)) => geometry.clone(),
             _ => Arc::new(Geometry::default()),
         };
-        let prefix = format!("{}{}/", self.prefix, node.id);
-        let mut nested = self.nested(inner, input, Some(Arc::new(interface)), prefix, self.depth + 1, self.frame);
-        nested.run_outputs()
+        Ok((input, Arc::new(interface)))
+    }
+
+    /// This group's evaluator at `frame`, with what goes into the group at that frame. `timed`: that
+    /// depends on the frame (see [`Self::inputs_timed`]).
+    fn at_frame(&self, frame: f32, timed: bool) -> Result<Self, String> {
+        let mut other = self.nested(self.group, self.input.clone(), self.interface.clone(), self.prefix.clone(), self.depth, frame);
+        if let Some(caller) = self.caller.as_ref().filter(|_| timed) {
+            let mut outer = self.nested(caller.group, caller.input.clone(), caller.interface.clone(), caller.prefix.clone(), caller.depth, frame);
+            outer.caller = caller.caller.clone();
+            let mut outer = outer.at_frame(frame, outer.inputs_timed())?;
+            let node = outer.group.node(caller.node).ok_or_else(|| format!("node {} is missing", caller.node))?;
+            let (input, interface) = outer.group_inputs(node, self.group)?;
+            (other.input, other.interface) = (input, Some(interface));
+        }
+        Ok(other)
+    }
+
+    /// Whether what goes into this group from the groups it is run in depends on the frame.
+    fn inputs_timed(&self) -> bool {
+        let mut callers = Vec::new();
+        let mut next = self.caller.as_ref();
+        while let Some(caller) = next {
+            callers.push(caller);
+            next = caller.caller.as_ref();
+        }
+        let groups = &self.call.scene.node_groups;
+        callers.iter().rev().fold(false, |outer, caller| kition_scene_model::node_reads::inputs_timed(groups, caller.group, caller.node, outer))
     }
 
     /// The nodes of the zone from `input` to `output`: those reached from the input that lead
@@ -200,13 +243,15 @@ impl<'a> Evaluator<'a> {
         let body = self.zone_body(input.id, node.id)?;
         self.no_simulation_in(&body)?;
         let delta = if fps > 0.0 { 1.0 / fps } else { 0.0 };
+        let timed = at as f32 != self.frame && self.inputs_timed();
         while at <= frame {
             // A subframe samples the last whole step. Its Scene Time (including Skip)
-            // must be evaluated at that step, just as when replaying it on a later frame.
+            // must be evaluated at that step, just as when replaying it on a later frame, and so
+            // must what the groups around this one give it.
             let made = if at as f32 == self.frame {
                 self.simulation_step(&input, node, &body, &items, state.as_deref(), if at == start { 0.0 } else { delta })?
             } else {
-                let mut other = self.nested(self.group, self.input.clone(), self.interface.clone(), self.prefix.clone(), self.depth, at as f32);
+                let mut other = self.at_frame(at as f32, timed)?;
                 other.simulation_step(&input, node, &body, &items, state.as_deref(), if at == start { 0.0 } else { delta })?
             };
             let made = Arc::new(made);

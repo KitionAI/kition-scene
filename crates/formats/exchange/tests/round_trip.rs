@@ -163,6 +163,35 @@ fn gltf_parent_axes_when_a_hidden_light_and_its_child_move() {
     }
 }
 
+/// A turn about Y past 90 degrees reads as a half turn about X and Z with a smaller one about Y. Playing
+/// from the key before to those angles turned the object over all three axes.
+#[test]
+fn gltf_turn_past_a_quarter_keeps_its_axis_between_keys() {
+    let mut scene = Scene::starter();
+    let camera = scene.object_named("Camera").unwrap().id;
+    let cube = scene.object_named("Cube").unwrap().id;
+    scene.object_mut(camera).unwrap().rotation = Vec3::ZERO;
+    scene.object_mut(cube).unwrap().parent = Some(camera);
+    for (frame, turn) in [(1.0, 0.0), (11.0, 120.0), (21.0, 240.0)] {
+        scene.object_mut(cube).unwrap().rotation = Vec3::new(0.0, turn, 0.0);
+        scene.insert_key(cube, Property::Rotation, frame).unwrap();
+    }
+    for channel in &mut scene.animation.channels {
+        for key in &mut channel.keys {
+            key.interpolation = kition_scene_model::Interpolation::Linear;
+        }
+    }
+    scene.go_to_frame(1.0);
+    for only in [None, Some(&[cube][..])] {
+        let mut back = Scene::empty();
+        place(&mut back, import(&export(&scene, Format::Glb, only).unwrap(), Format::Glb).unwrap()).unwrap();
+        for frame in [1.0, 6.0, 9.0, 11.0, 16.0, 21.0] {
+            let local = |scene: &Scene| scene.at_frame(frame).object_named("Cube").unwrap().local_matrix();
+            assert!(local(&back).abs_diff_eq(local(&scene), 1e-3), "frame {frame}, {only:?}: {} for {}", local(&back), local(&scene));
+        }
+    }
+}
+
 #[test]
 fn obj_keeps_polygons_in_world_space() {
     let scene = sample();

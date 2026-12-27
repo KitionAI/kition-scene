@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-fbx-time-range
+feature: scene.file.import-export
+intent: >-
+  Two late frames of a very slow timeline became one time in an FBX file and the motion was lost;
+  the export now says that the file cannot hold them. The file also said that the scene plays from
+  zero while its animation started earlier.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/formats/fbx/tests/animated.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-fbx, test: animated, filter: fbx_time_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

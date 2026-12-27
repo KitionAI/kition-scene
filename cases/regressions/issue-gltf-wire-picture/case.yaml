@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-gltf-wire-picture
+feature: scene.file.import-export
+intent: >-
+  Edges whose material shows a picture go into a glTF file with texture coordinates, as the format
+  asks, and come back without giving a face any. Edges of several materials in one mesh show one
+  of them, and the import names the others.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/formats/exchange/tests/textures.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-exchange, test: textures, filter: a_wire_with_a_picture_is_written_with_coordinates }
+  - cargo-test: { package: kition-scene-exchange, test: primitives, filter: gltf_materials_of_the_other_wires_are_said }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

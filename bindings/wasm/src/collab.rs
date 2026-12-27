@@ -102,7 +102,7 @@ impl SceneDocument {
     ///
     /// [`pack`]: kition_scene_kscene::pack
     pub fn save_package(&self) -> Result<Vec<u8>, String> {
-        let mut container = kition_scene_kscene::read(&KitDocument::save(self, None)?).map_err(|error| error.to_string())?;
+        let mut container = kition_scene_kscene::read(&self.file_bytes()?).map_err(|error| error.to_string())?;
         self.pack(&mut container);
         kition_scene_kscene::write(&container).map_err(|error| error.to_string())
     }

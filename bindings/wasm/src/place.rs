@@ -415,7 +415,8 @@ fn local_bounds_of(value: &Value) -> Option<(Vec3, Vec3)> {
 
 /// The derived values of objects (`KitDocument::derived`), by id (every object when `ids` is
 /// empty), each a function of the object's own mesh: `topology`, its vertex and face counts and a
-/// hash of its faces (`"8v6f:4e593f69"`: element indexes stay valid while it is unchanged), and
+/// hash of its faces and loose edges (`"8v6f:4e593f69"`: element indexes stay valid while it is
+/// unchanged), and
 /// `bounds`, its local bounds `[[min x, y, z], [max x, y, z]]`; `null` for an object without a mesh.
 pub fn derived(scene: &Scene, ids: &[Value], names: &[String]) -> Result<Vec<DerivedValues>, String> {
     let wanted = |name: &str| names.is_empty() || names.iter().any(|wanted| wanted == name);
@@ -441,6 +442,9 @@ pub fn derived(scene: &Scene, ids: &[Value], names: &[String]) -> Result<Vec<Der
                 let topology = mesh.map_or(Value::Null, |mesh| {
                     let mut hasher = std::collections::hash_map::DefaultHasher::new();
                     mesh.faces.hash(&mut hasher);
+                    if !mesh.loose_edges.is_empty() {
+                        mesh.loose_edges.hash(&mut hasher);
+                    }
                     json!(format!("{}v{}f:{:08x}", mesh.positions.len(), mesh.faces.len(), hasher.finish() & 0xffff_ffff))
                 });
                 values.insert("topology".into(), topology);

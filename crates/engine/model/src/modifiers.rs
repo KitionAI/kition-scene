@@ -746,23 +746,30 @@ impl Modifier {
                 _ => mesh.clone(),
             },
         };
-        let mut out = if out.faces.len() > MAX_FACES { mesh.clone() } else { out };
-        // Modifiers that make faces of their own (boolean, screw) get coordinates from the faces
-        // they came from; a result without them never keeps a broken layer.
-        if mesh.has_uvs() && mesh.uvs_aligned() && !(out.has_uvs() && out.uvs_aligned()) {
-            crate::uv::carry(Some(mesh), &mut out);
-        } else if !out.uvs_aligned() {
-            out.uvs.clear();
-        }
-        // Vertex groups go along by position, so an Armature modifier further down still finds them.
-        if !mesh.groups.is_empty() && crate::vertex_data::aligned(mesh) && !crate::vertex_data::aligned(&out) {
-            crate::vertex_data::carry(crate::vertex_data::snapshot(mesh).as_ref(), &mut out);
-        } else if !crate::vertex_data::aligned(&out) {
-            out.groups.clear();
-            out.shape_keys.clear();
-        }
-        out
+        let out = if out.faces.len() > MAX_FACES { mesh.clone() } else { out };
+        carried(mesh, out, matches!(self.kind, ModifierKind::Boolean { .. }))
     }
+}
+
+/// `out`, which a modifier made from `mesh`, with the coordinates and vertex groups it has no
+/// longer. `bare`: the modifier makes a mesh of its own with neither (a boolean).
+fn carried(mesh: &Mesh, mut out: Mesh, bare: bool) -> Mesh {
+    // Modifiers that make faces of their own (boolean, screw) get coordinates from the faces
+    // they came from; a result without them never keeps a broken layer.
+    if mesh.has_uvs() && mesh.uvs_aligned() && !(out.has_uvs() && out.uvs_aligned()) {
+        crate::uv::carry(Some(mesh), &mut out);
+    } else if !out.uvs_aligned() {
+        out.uvs.clear();
+    }
+    // Vertex groups go along by position, so an Armature modifier further down still finds them.
+    let lost = !crate::vertex_data::aligned(&out) || (bare && !crate::vertex_data::has_vertex_data(&out));
+    if crate::vertex_data::has_vertex_data(mesh) && crate::vertex_data::aligned(mesh) && lost && (bare || !mesh.groups.is_empty()) {
+        crate::vertex_data::carry(crate::vertex_data::snapshot(mesh).as_ref(), &mut out);
+    } else if !crate::vertex_data::aligned(&out) {
+        out.groups.clear();
+        out.shape_keys.clear();
+    }
+    out
 }
 
 /// Runs a modifier stack in order. What the last Armature modifier got is kept, so a Multi
@@ -831,12 +838,13 @@ fn bevel(mesh: &Mesh, width: f32, segments: u32, angle_limit: f32) -> Mesh {
     }
 }
 
-/// The mesh a Boolean modifier on `object` makes from `mesh`, or why it cannot be made: no
+/// The mesh a Boolean modifier on `object` makes from `mesh`, as the viewport shows it (texture
+/// coordinates, vertex groups, shape keys and mask carried over), or why it cannot be made: no
 /// operand, an operand that is the object itself or has no surface, booleans that refer back to
 /// each other, or a boolean the meshes do not allow (see [`crate::csg::BooleanError`]), with
 /// what to do about it.
 pub fn boolean_result(mesh: &Mesh, operation: Operation, operand: Option<Id>, object: &Object, scene: &Scene) -> std::result::Result<Mesh, String> {
-    boolean(mesh, operation, operand, object, scene, 0)
+    boolean(mesh, operation, operand, object, scene, 0).map(|out| carried(mesh, out, true))
 }
 
 /// The first enabled Boolean modifier of `object` that cannot be made, with why (`None` when
@@ -850,7 +858,7 @@ pub fn boolean_error(object: &Object, scene: &Scene) -> Option<String> {
     let mut stack = Stack::default();
     for modifier in object.modifiers.iter().filter(|modifier| modifier.enabled) {
         if let ModifierKind::Boolean { operation, object: operand } = &modifier.kind {
-            match boolean(&mesh, *operation, *operand, object, scene, 0) {
+            match boolean_result(&mesh, *operation, *operand, object, scene) {
                 Ok(out) => mesh = out,
                 Err(error) => return Some(format!("{}: {error}", modifier.name)),
             }

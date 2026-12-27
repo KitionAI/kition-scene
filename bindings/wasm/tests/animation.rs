@@ -312,3 +312,46 @@ fn animated_origin_respects_keys_put_aside_to_tweak_a_strip() {
         assert!(answer.unwrap_err().contains("Cube's location is animated"));
     }
 }
+
+/// Ten kilometres up, a shift of four thousandths of a metre sideways still counts: at the size the keys
+/// come to it is 39 centimetres.
+#[test]
+fn animated_origin_measures_each_axis_by_itself() {
+    use kition_scene_model::glam::Vec3;
+    let mut doc = doc();
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [0.00390625, 0, 0] }));
+    run(&mut doc, "object.applyTransform", json!({ "objects": "Cube", "location": true }));
+    run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [0, 0, 10000] }));
+    for frame in [1, 21] {
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["hidden"], "frame": frame }));
+    }
+    run(&mut doc, "nla.pushDown", json!({ "object": "Cube", "name": "Visibility" }));
+    for (frame, x) in [(21, 100), (1, 1)] {
+        run(&mut doc, "object.transform", json!({ "objects": "Cube", "scale": [x, 1, 1] }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["scale"], "frame": frame }));
+    }
+    let centre = |doc: &SceneDocument| {
+        let corners = world_corners(doc, 21);
+        corners.iter().copied().sum::<Vec3>() / corners.len() as f32
+    };
+    assert!((centre(&doc).x - 0.390625).abs() < 1e-3, "{}", centre(&doc));
+    run(&mut doc, "nla.tweak", json!({ "object": "Cube", "track": 0, "strip": 0 }));
+    let answer = doc.execute("object.originToGeometry", json!({ "objects": "Cube" }));
+    run(&mut doc, "nla.tweakExit", json!({ "object": "Cube" }));
+    assert!((centre(&doc).x - 0.390625).abs() < 1e-3, "the cube moved when tweak mode ended: {}", centre(&doc));
+    assert!(answer.unwrap_err().contains("Cube's scale is animated"));
+}
+
+/// The mesh takes the move and the child's own place makes up for it, so the call rests on that place.
+#[test]
+fn animated_origin_rests_on_the_places_of_the_children() {
+    let doc = off_centre_cube();
+    let id = |name: &str| json!(format!("object:{}", doc.scene().object_named(name).unwrap().id));
+    for command in ["object.originToGeometry", "object.applyTransform"] {
+        let held = |name: &str| {
+            let under = doc.under(command, &json!({ "objects": [id("Cube")] })).unwrap().unwrap();
+            under.premises.into_iter().find(|premise| premise.id == id(name))
+        };
+        assert_eq!(held("Tag").unwrap().positions, held("Cube").unwrap().positions, "{command}");
+    }
+}

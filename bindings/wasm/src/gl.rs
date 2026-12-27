@@ -454,9 +454,8 @@ impl SceneDocument {
         let (shadows, shadow_key) = if material {
             let plans = kition_scene_raster::viewport_shadow_plans(scene, &drawn);
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            for (id, prepared, world) in &drawn {
+            for (id, prepared, world) in drawn.iter().filter(|(id, prepared, _)| kition_scene_raster::casts_shadow(scene, *id, prepared)) {
                 id.hash(&mut hasher);
-                scene.object(*id).is_ok_and(|object| object.casts_shadow).hash(&mut hasher);
                 cache.key(*id).hash(&mut hasher);
                 (Arc::as_ptr(prepared) as usize).hash(&mut hasher);
                 world.to_cols_array().map(f32::to_bits).hash(&mut hasher);

@@ -31,7 +31,11 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use kition_kit::Premise;
 use kition_scene_model::animation::Property;
 use kition_scene_model::drivers::{Source, VariableSpace};
-use kition_scene_model::{Id, ObjectData, Scene};
+use kition_scene_model::modifiers::ModifierKind;
+use kition_scene_model::modifiers_reshape::TextureCoordinates;
+use kition_scene_model::node_reads::modifier_reads;
+use kition_scene_model::node_tree;
+use kition_scene_model::{Id, NodeGroup, ObjectData, Scene, SocketType};
 use serde_json::{Value, json};
 
 use crate::params;
@@ -940,12 +944,16 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                 rests.of(edited, &["mesh"]);
             }
         }
-        // applyTransform and originToGeometry rewrite a mesh and its place from both; any other
-        // kind is skipped (it only has to exist).
+        // applyTransform and originToGeometry rewrite a mesh and its place from both, and the
+        // parent inverses of its children, which stay where they are; any other kind is skipped
+        // (it only has to exist).
         "object.applyTransform" | "object.originToGeometry" => {
             for id in subjects {
                 if scene.object(*id).is_ok_and(|object| object.mesh().is_some()) {
                     rests.placed(*id, &["mesh"]);
+                    for child in scene.objects.iter().filter(|object| object.parent == Some(*id)) {
+                        rests.placed(child.id, &[]);
+                    }
                 } else {
                     rests.of(*id, &[]);
                 }
@@ -1086,7 +1094,8 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             }
             rests.exist(&["operand", "group"]);
         }
-        // apply: the raw mesh through every modifier up to the one applied.
+        // apply: the raw mesh through every modifier up to the one applied, with what the ones
+        // that run read of other objects.
         "modifier.apply" => {
             let paths: Vec<String> = match rests.index("index") {
                 Some(index) => (0..=index).map(|at| format!("modifiers.{at}")).collect(),
@@ -1097,6 +1106,10 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                 for path in &paths {
                     rests.of(*id, &[path.as_str()]);
                 }
+                let Ok(object) = scene.object(*id) else { continue };
+                let named = || rests.text("name").and_then(|name| object.modifiers.iter().position(|modifier| modifier.name == name));
+                let Some(index) = rests.index("index").map(|index| index as usize).or_else(named) else { continue };
+                evaluated(rests, *id, Some(&crate::commands::applied(object, index).map(|(at, _)| at).collect()));
             }
         }
         "modifier.add" => {
@@ -1146,6 +1159,9 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                 if !object.particles.is_empty() {
                     rests.of(object.id, &["particles"]);
                 }
+            }
+            if let Some(material) = rests.material("material") {
+                node_users(rests, SocketType::Material, material);
             }
         }
         "material.setTexture" => rests.exist(&["material"]),
@@ -1392,6 +1408,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             for id in subjects {
                 rests.world(*id);
                 rests.of(*id, &["hair", "hidden", "material", "mesh", "modifiers", "name", path.as_str()]);
+                evaluated(rests, *id, None);
                 // Object particles copy the source's evaluated geometry and material slot.
                 // A different system on the emitter can use an unrelated instance.
                 let Ok(emitter) = scene.object(*id) else { continue };
@@ -1401,7 +1418,12 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                     && system.render_as == RenderAs::Object
                     && let Some(source) = system.instance_object.and_then(|source| scene.object(source).ok())
                 {
-                    particle_instance(rests, source.id);
+                    // An object particle takes only its source's material and shape.
+                    rests.of(source.id, &["material"]);
+                    evaluated(rests, source.id, None);
+                }
+                if system.kind == Kind::Emitter {
+                    flown_through(rests, *id, system);
                 }
             }
             for object in scene.objects.iter().filter(|object| !subjects.contains(&object.id)) {
@@ -1441,9 +1463,22 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                 queue.push(object.id);
             }
             while let Some(id) = queue.pop() {
+                let Ok(object) = scene.object(id) else { continue };
                 if seen.insert(id) {
                     rests.placed(id, &["animation", "constraints", "nla", "tweak"]);
+                    // The actions its strips and its constraints play.
+                    rests.layers(id);
+                    let mut constraints: Vec<&kition_scene_model::Constraint> = object.constraints.iter().collect();
+                    // The bones that something hangs from or copies, and what those follow.
+                    if let ObjectData::Armature(rig) = &object.data {
+                        rests.of(id, &["data"]);
+                        constraints.extend(rig.bones.iter().flat_map(|bone| &bone.constraints));
+                    }
+                    if constraints.iter().any(|constraint| matches!(constraint.kind, kition_scene_model::ConstraintKind::Action { .. })) {
+                        rests.scene(&["actions"]);
+                    }
                     queue.extend(rests.from(id));
+                    queue.extend(object.physics_motion_inputs());
                 }
             }
         }
@@ -1557,16 +1592,15 @@ fn elements(rests: &mut Rests, command: &str) {
     }
 }
 
-/// An object particle takes only its source's material. Its mesh can depend on other
-/// evaluated meshes, lattices and poses through enabled modifiers in the stack.
-fn particle_instance(rests: &mut Rests, source: Id) {
-    use kition_scene_model::ModifierKind;
-
+/// What the shape of `start` rests on beside its own stack: the meshes, lattices, poses, node
+/// groups and places its modifiers read, and what those rest on in turn. `steps`: the places of the
+/// modifiers that run on it, when the command holds its geometry and stack itself; with none the
+/// ones that are on, and its geometry and stack are held too.
+fn evaluated(rests: &mut Rests, start: Id, steps: Option<&BTreeSet<usize>>) {
     let scene = rests.scene;
-    rests.of(source, &["material"]);
-    // Boolean and Shrinkwrap evaluate up to four levels of operands. Visit the shortest
-    // paths first so a shared operand gets its full depth, even when the graph cycles.
-    let mut meshes = VecDeque::from([(source, 0)]);
+    // Operands are evaluated up to four levels deep. Visit the shortest paths first so a shared
+    // operand gets its full depth, even when the graph cycles.
+    let mut meshes = VecDeque::from([(start, 0)]);
     let mut seen = BTreeSet::new();
     let mut rigs = Vec::new();
     while let Some((id, depth)) = meshes.pop_front() {
@@ -1574,30 +1608,120 @@ fn particle_instance(rests: &mut Rests, source: Id) {
             continue;
         }
         let Ok(object) = scene.object(id) else { continue };
-        let geometry = if object.mesh().is_some() { "mesh" } else { "data" };
-        rests.of(id, &[geometry, "modifiers"]);
-        for shape in object.shape_sources() {
-            rests.placed(shape, &["data"]);
+        let steps = steps.filter(|_| depth == 0);
+        if steps.is_none() {
+            let geometry = if object.mesh().is_some() { "mesh" } else { "data" };
+            rests.of(id, &[geometry, "modifiers"]);
+            for shape in object.shape_sources() {
+                rests.placed(shape, &["data"]);
+            }
         }
-        for modifier in object.modifiers.iter().filter(|m| m.enabled) {
-            let Some(other) = modifier.kind.object().filter(|other| *other != id) else { continue };
-            match modifier.kind {
-                ModifierKind::Boolean { .. } | ModifierKind::Shrinkwrap { .. } if depth < 4 => {
+        let run = object.modifiers.iter().enumerate().filter(|(at, modifier)| steps.map_or(modifier.enabled, |steps| steps.contains(at)));
+        for (_, modifier) in run {
+            let operand = modifier.kind.object().filter(|other| *other != id);
+            match (&modifier.kind, operand) {
+                (ModifierKind::Boolean { .. } | ModifierKind::Shrinkwrap { .. }, Some(other)) if depth < 4 => {
                     rests.world(other);
                     meshes.push_back((other, depth + 1));
                 }
-                ModifierKind::Lattice { .. } => {
+                (ModifierKind::Lattice { .. }, Some(other)) => {
                     rests.world(other);
                     rests.of(other, &["data"]);
                 }
-                ModifierKind::Armature { .. } => rigs.push(other),
+                (ModifierKind::Armature { .. }, Some(other)) => rigs.push(other),
+                (ModifierKind::GeometryNodes { group: Some(group), inputs }, _) => {
+                    let reads = modifier_reads(&scene.node_groups, *group, inputs);
+                    for group in reads.groups.iter().filter_map(|group| scene.node_group(*group)) {
+                        rests.of(group.id, &["inputs", "links", "nodes"]);
+                        for node in &group.nodes {
+                            rests.of(node.id, &["kind", "values"]);
+                        }
+                    }
+                    if reads.timed {
+                        rests.scene(&["timeline"]);
+                    }
+                    let others: Vec<Id> = reads.objects.into_iter().filter(|other| *other != id && scene.object(*other).is_ok()).collect();
+                    if others.is_empty() {
+                        continue;
+                    }
+                    for other in others {
+                        rests.world(other);
+                        if depth < 4 {
+                            meshes.push_back((other, depth + 1));
+                        }
+                    }
+                }
+                (ModifierKind::Displace { image: Some(_), coordinates: TextureCoordinates::Global, .. }, _) => {}
+                // Shape Inertia plays the keys of the shape keys again.
+                (ModifierKind::Inertia { .. }, _) => {
+                    rests.of(id, &["animation", "nla", "tweak"]);
+                    rests.scene(&["timeline"]);
+                    continue;
+                }
                 _ => continue,
             }
-            // Each of these modifiers reads the operand's placement relative to this mesh.
+            // Each of these modifiers reads what it uses from where this mesh is.
             rests.world(id);
         }
     }
     pose_inputs(rests, rigs);
+}
+
+/// What the particles of `system` on `id` fly through: the shape and place of each collider (its
+/// own, and every object that collides), the place of each force field and of each boid's target.
+fn flown_through(rests: &mut Rests, id: Id, system: &kition_scene_model::particles::ParticleSystem) {
+    use kition_scene_model::particles::ParticlePhysics;
+
+    let scene = rests.scene;
+    let boids = system.physics == ParticlePhysics::Boids;
+    let mut colliders: BTreeSet<Id> = system.colliders.iter().copied().collect();
+    for object in scene.objects.iter().filter(|object| !boids && object.id != id && !object.hidden) {
+        let Some(physics) = &object.physics else { continue };
+        if physics.collision.is_some() {
+            colliders.insert(object.id);
+        }
+        if physics.field.is_some() {
+            rests.world(object.id);
+        }
+    }
+    for collider in colliders {
+        rests.world(collider);
+        evaluated(rests, collider, None);
+    }
+    for target in system.boids.rules.iter().filter_map(|rule| rule.target) {
+        rests.world(target);
+    }
+}
+
+/// The inputs a deletion of `gone` takes away in node groups and modifiers: each node, group
+/// default and modifier that names it now, by the type of the socket.
+fn node_users(rests: &mut Rests, kind: SocketType, gone: Id) {
+    let scene = rests.scene;
+    let named = |socket: SocketType, value: &Value| socket == kind && value.as_u64() == Some(u64::from(gone));
+    for group in &scene.node_groups {
+        if group.inputs.iter().any(|input| named(input.kind, &input.default)) {
+            rests.of(group.id, &["inputs"]);
+        }
+        for (node, _) in group.missing_node_values(&scene.node_groups, named) {
+            rests.of(node, &["values"]);
+        }
+    }
+    modifier_inputs(rests, |group, inputs| group.inputs.iter().any(|input| inputs.get(&input.name).is_some_and(|value| named(input.kind, value))));
+}
+
+/// Each Geometry Nodes modifier whose inputs for its group `held` says yes to, by its place.
+fn modifier_inputs(rests: &mut Rests, held: impl Fn(&NodeGroup, &BTreeMap<String, Value>) -> bool) {
+    let scene = rests.scene;
+    for object in &scene.objects {
+        for (at, modifier) in object.modifiers.iter().enumerate() {
+            if let ModifierKind::GeometryNodes { group: Some(group), inputs } = &modifier.kind
+                && let Some(group) = scene.node_group(*group)
+                && held(group, inputs)
+            {
+                rests.of(object.id, &[format!("modifiers.{at}").as_str()]);
+            }
+        }
+    }
 }
 
 /// The path of the particle system `system` names: by index (0 by default), the list by name.
@@ -1853,6 +1977,25 @@ fn nodes(rests: &mut Rests, command: &str) {
     };
     if let Some(group) = rests.group() {
         rests.of(group, fields);
+        if command == "node.removeOutput"
+            && let (Some(name), Some(group)) = (rests.text("name"), rests.scene.node_group(group))
+        {
+            for node in group.nodes.iter().filter(|node| node.kind == "groupOutput" && node.values.contains_key(name)) {
+                rests.of(node.id, &["values"]);
+            }
+        }
+        // The values set for a removed input go with it, and every one with a removed group: each
+        // Group node and modifier that sets one now.
+        let input = rests.text("name").filter(|_| command == "node.removeInput");
+        if command == "node.removeGroup" || input.is_some() {
+            let sets = |key: &str| key != "group" && input.is_none_or(|name| name == key);
+            for node in rests.scene.node_groups.iter().flat_map(|group| &group.nodes) {
+                if node_tree::used_group(node) == Some(group) && node.values.keys().any(|key| sets(key)) {
+                    rests.of(node.id, &["values"]);
+                }
+            }
+            modifier_inputs(rests, |used, inputs| used.id == group && inputs.keys().any(|key| input.is_none_or(|name| name == key)));
+        }
     }
     rests.nodes(&["node", "nodes", "from", "to"]);
     if command == "node.addInput" && matches!(rests.text("kind"), Some("object" | "material")) {
@@ -2020,6 +2163,7 @@ fn source(rests: &mut Rests, source: &Source, over_time: bool) {
             }
             if over_time {
                 rests.of(*id, &["animation", "nla"]);
+                rests.layers(*id);
             }
         }
         Source::SingleProperty { target: None, .. } => {}
@@ -2065,6 +2209,7 @@ fn source(rests: &mut Rests, source: &Source, over_time: bool) {
         }
         if over_time {
             rests.of(id, &["animation", "nla"]);
+            rests.layers(id);
         }
     }
 }

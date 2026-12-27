@@ -99,3 +99,26 @@ fn a_scene_where_nothing_casts_a_shadow_is_lit_everywhere() {
         assert!((lit - open).abs() < open * 0.05, "{lit}, open wall {open}");
     }
 }
+
+/// A wire has no surface to throw a shadow with: one a kilometre away leaves the shadow maps over the
+/// shelves as they are, and so does its flight.
+#[test]
+fn a_wire_far_away_leaves_the_shadow_maps_where_the_surfaces_are() {
+    use kition_scene_model::Mesh;
+    use kition_scene_raster::{MeshCache, Overlays, viewport_meshes, viewport_shadow_plans};
+
+    let Shelves { mut scene, .. } = shelves();
+    let mut cache = MeshCache::default();
+    let mut plans = |scene: &Scene| {
+        let drawn = viewport_meshes(scene, &Overlays::default(), &mut cache);
+        (drawn.len(), format!("{:?}", viewport_shadow_plans(scene, &drawn)))
+    };
+    let (count, alone) = plans(&scene);
+    assert!(alone.contains("FacePlan"), "{alone}");
+    let wire = Mesh { positions: vec![Vec3::ZERO, Vec3::X], loose_edges: vec![[0, 1]], ..Mesh::default() };
+    let wire = scene.add_object("Wire", ObjectData::mesh(wire));
+    for far in [1000.0, 1200.0] {
+        scene.object_mut(wire).unwrap().location.x = far;
+        assert_eq!(plans(&scene), (count + 1, alone.clone()));
+    }
+}

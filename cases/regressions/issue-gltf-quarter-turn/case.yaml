@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-gltf-quarter-turn
+feature: scene.file.import-export
+intent: >-
+  An object that turns from 0 to 120 degrees about Y between two keys of a glTF file turns about Y
+  all the way. The angles read for the second key are the ones nearest the first.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/formats/exchange/tests/round_trip.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-exchange, test: round_trip, filter: gltf_turn_past_a_quarter_keeps_its_axis_between_keys }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

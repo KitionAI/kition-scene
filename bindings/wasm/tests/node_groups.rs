@@ -318,3 +318,90 @@ fn material_cleanup_keeps_typed_inputs() {
     run(&mut doc, "modifier.set", json!({ "object": "Cube", "index": 0, "inputs": { "Finish": surface } }));
     assert_eq!(unused_materials(&doc), [json!(format!("material:{spare}"))], "cleanup must respect material socket types");
 }
+
+/// The fields `command` rests on, by the id it holds them for.
+fn held(doc: &SceneDocument, command: &str, params: Value) -> std::collections::BTreeMap<String, Vec<String>> {
+    let under = doc.under(command, &params).unwrap().unwrap();
+    under.premises.into_iter().map(|premise| (premise.id.as_str().unwrap().to_owned(), premise.fields.unwrap_or_else(|| vec!["*".into()]))).collect()
+}
+
+#[test]
+fn removed_values_are_held_against_other_peoples_changes() {
+    let mut doc = SceneDocument::create("Held.kscene", 1280, 720).unwrap();
+    let (outer, inner) = two_groups(&mut doc);
+    let node = add(&mut doc, outer.0, "group", json!({ "group": inner.0 }))["node"].as_u64().unwrap();
+    let plain = add(&mut doc, outer.0, "group", json!({ "group": inner.0 }))["node"].as_u64().unwrap();
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "geometryNodes", "group": inner.0 }));
+    let (node, plain, end) = (format!("node:{node}"), format!("node:{plain}"), format!("node:{}", inner.2));
+    let cube = format!("object:{}", doc.scene().object_named("Cube").unwrap().id);
+    let commands = [
+        ("node.removeInput", json!({ "group": inner.0, "name": "Height" })),
+        ("node.removeGroup", json!({ "group": inner.0 })),
+        ("node.removeOutput", json!({ "group": inner.0, "name": "Lift" })),
+    ];
+    // Nothing is set, so nothing is lost.
+    for (command, params) in &commands {
+        let held = held(&doc, command, params.clone());
+        assert!([&node, &plain, &cube, &end].iter().all(|id| !held.contains_key(*id)), "{command}: {held:?}");
+    }
+    // Somebody sets the input on a nested group and on a modifier, and the output's own value.
+    run(&mut doc, "node.setValue", json!({ "group": outer.0, "node": node[5..].parse::<u64>().unwrap(), "id": "Height", "value": 9 }));
+    run(&mut doc, "modifier.set", json!({ "object": "Cube", "index": 1, "inputs": { "Height": 4.0 } }));
+    run(&mut doc, "node.setValue", json!({ "group": inner.0, "node": inner.2, "id": "Lift", "value": 9 }));
+    for (command, params) in &commands[..2] {
+        let held = held(&doc, command, params.clone());
+        assert_eq!(held[&node], ["values"], "{command} takes the value set on the Group node");
+        assert_eq!(held[&cube], ["modifiers.1"], "{command} takes the value set on the modifier");
+        assert!(!held.contains_key(&plain), "{command}: {held:?}");
+    }
+    assert_eq!(held(&doc, commands[2].0, commands[2].1.clone())[&end], ["values"]);
+}
+
+#[test]
+fn removed_values_of_a_material_are_held_by_socket_type() {
+    let mut doc = SceneDocument::create("Held.kscene", 1280, 720).unwrap();
+    let (outer, inner) = two_groups(&mut doc);
+    // The starter's own material: its id is small enough to be a count too.
+    let paint = u64::from(doc.scene().materials[0].id);
+    run(&mut doc, "node.addInput", json!({ "group": inner.0, "name": "Finish", "kind": "material" }));
+    run(&mut doc, "node.addInput", json!({ "group": inner.0, "name": "Count", "kind": "int" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Cube", "kind": "geometryNodes", "group": inner.0, "inputs": { "Count": paint } }));
+    let node = add(&mut doc, outer.0, "group", json!({ "group": inner.0, "Count": paint }))["node"].as_u64().unwrap();
+    let cube = format!("object:{}", doc.scene().object_named("Cube").unwrap().id);
+    let (group, name) = (format!("nodeGroup:{}", inner.0), format!("node:{node}"));
+    let delete = |doc: &SceneDocument| held(doc, "material.delete", json!({ "material": paint }));
+    let before = delete(&doc);
+    assert_eq!(before[&cube], ["material"], "a number is not a material");
+    assert!(!before.contains_key(&group) && !before.contains_key(&name), "{before:?}");
+    run(&mut doc, "modifier.set", json!({ "object": "Cube", "index": 1, "inputs": { "Finish": paint } }));
+    run(&mut doc, "node.setValue", json!({ "group": outer.0, "node": node, "id": "Finish", "value": paint }));
+    run(&mut doc, "node.addInput", json!({ "group": inner.0, "name": "Lining", "kind": "material", "default": paint }));
+    let after = delete(&doc);
+    assert_eq!(after[&cube], ["material", "modifiers.1"]);
+    assert_eq!((&after[&group][..], &after[&name][..]), (&["inputs".to_owned()][..], &["values".to_owned()][..]));
+}
+
+#[test]
+fn removed_values_do_not_come_back_with_a_new_output_or_another_group() {
+    let mut doc = SceneDocument::create("Groups.kscene", 1280, 720).unwrap();
+    let (outer, inner) = two_groups(&mut doc);
+    run(&mut doc, "node.setValue", json!({ "group": inner.0, "node": inner.2, "id": "Lift", "value": 9 }));
+    run(&mut doc, "node.removeOutput", json!({ "group": inner.0, "name": "Lift" }));
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(node_of(&doc, inner.0, inner.2)["values"]["Lift"], 9.0);
+    run(&mut doc, "edit.redo", json!({}));
+    run(&mut doc, "node.addOutput", json!({ "group": inner.0, "name": "Lift", "kind": "float" }));
+    assert!(node_of(&doc, inner.0, inner.2)["values"].get("Lift").is_none(), "the new output took the value of the removed one");
+    // Another group keeps what was set for an input it has too, and nothing else.
+    let other = run(&mut doc, "node.newGroup", json!({ "name": "Other" }))["group"].as_u64().unwrap();
+    run(&mut doc, "node.addInput", json!({ "group": other, "name": "Height", "kind": "float" }));
+    run(&mut doc, "node.addInput", json!({ "group": other, "name": "Width", "kind": "float" }));
+    let node = add(&mut doc, outer.0, "group", json!({ "group": other, "Height": 3.0, "Width": 5.0 }))["node"].as_u64().unwrap();
+    run(&mut doc, "modifier.set", json!({ "object": "Cube", "index": 0, "group": other, "inputs": { "Height": 3.0, "Width": 5.0 } }));
+    run(&mut doc, "node.setValue", json!({ "group": outer.0, "node": node, "id": "group", "value": inner.0 }));
+    run(&mut doc, "modifier.set", json!({ "object": "Cube", "index": 0, "group": inner.0 }));
+    assert_eq!(node_of(&doc, outer.0, node)["values"], json!({ "group": inner.0, "Height": 3.0 }));
+    assert_eq!(cube(&doc)["modifiers"][0]["inputs"], json!({ "Height": 3.0 }));
+    run(&mut doc, "node.newGroup", json!({ "object": "Cube", "modifier": 0 }));
+    assert!(cube(&doc)["modifiers"][0]["inputs"].get("Height").is_none(), "a new group has no inputs");
+}

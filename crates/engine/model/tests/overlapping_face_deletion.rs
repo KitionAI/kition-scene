@@ -55,3 +55,43 @@ fn deleting_overlap_by_vertex_keeps_its_own_weights() {
     // Vertices 1 and 2 are still present as loose points.
     check_survivors(&before, &mesh, 2);
 }
+
+#[test]
+fn deleting_a_face_keeps_a_point_that_stood_alone() {
+    let mut mesh = overlapping();
+    mesh.positions.push(Vec3::splat(5.0));
+    mesh.groups[0].weights.push(0.875);
+    mesh.shape_keys[0].offsets.push(Vec3::Y);
+    mesh.mask.push(0.125);
+    ops::delete_faces(&mut mesh, &[0]).unwrap();
+    mesh.validate().unwrap();
+    assert_eq!(mesh.positions.last(), Some(&Vec3::splat(5.0)), "the point was no part of the face");
+    assert_eq!(mesh.positions.len(), 5);
+    assert_eq!((mesh.groups[0].weights[4], mesh.mask[4]), (0.875, 0.125));
+}
+
+/// The first of three triangles was taken away without its face set and its hidden flag.
+fn stale() -> Mesh {
+    Mesh {
+        positions: (0..6u8).map(|at| Vec3::new(f32::from(at), f32::from(at % 2), 0.0)).collect(),
+        faces: vec![vec![0, 1, 2], vec![3, 4, 5]],
+        face_sets: vec![1, 2, 3],
+        hidden: vec![true, false, false],
+        ..Mesh::default()
+    }
+}
+
+#[test]
+fn lists_of_another_length_are_not_shifted_onto_other_faces() {
+    let mut mesh = stale();
+    ops::delete_faces(&mut mesh, &[1]).unwrap();
+    mesh.validate().unwrap();
+    assert!(!mesh.hidden.contains(&true), "the face left was never hidden: {:?}", mesh.hidden);
+    assert!(mesh.face_sets.is_empty(), "{:?}", mesh.face_sets);
+
+    let mut mesh = stale();
+    ops::subdivide(&mut mesh, &[0]).unwrap();
+    mesh.validate().unwrap();
+    assert!(!mesh.hidden.contains(&true), "no face was hidden: {:?}", mesh.hidden);
+    assert!(mesh.face_sets.is_empty(), "{:?}", mesh.face_sets);
+}

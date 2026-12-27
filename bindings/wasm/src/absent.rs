@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 
 use kition_scene_kdm::read::Absent;
 use kition_scene_model::modifiers::ModifierKind;
+use kition_scene_model::node_reads::modifier_reads;
 use kition_scene_model::node_tree::{SocketType, groups_used};
 use kition_scene_model::{Id, Object, Property, Scene};
 use serde_json::Value;
@@ -63,18 +64,11 @@ impl Reads {
                 match &modifier.kind {
                     ModifierKind::Displace { image, .. } => self.images.extend(image.clone()),
                     ModifierKind::GeometryNodes { group: Some(group), inputs } => {
-                        queue.extend(self.group(scene, *group).into_iter().map(|id| (id, None)));
+                        self.group(scene, *group);
+                        queue.extend(modifier_reads(&scene.node_groups, *group, inputs).objects.into_iter().map(|id| (id, None)));
                         let sockets = scene.node_group(*group).into_iter().flat_map(|group| &group.inputs);
-                        for socket in sockets {
-                            let Some(id) = inputs.get(&socket.name).and_then(id_of) else { continue };
-                            match socket.kind {
-                                SocketType::Object => queue.push((id, None)),
-                                SocketType::Material => {
-                                    self.materials.insert(id);
-                                }
-                                _ => {}
-                            }
-                        }
+                        let materials = sockets.filter(|socket| socket.kind == SocketType::Material);
+                        self.materials.extend(materials.filter_map(|socket| id_of(inputs.get(&socket.name).unwrap_or(&socket.default))));
                     }
                     kind => queue.extend(kind.object().map(|id| (id, None))),
                 }
@@ -82,9 +76,8 @@ impl Reads {
         }
     }
 
-    /// The images a node group and the groups it uses read, their materials, and the objects.
-    fn group(&mut self, scene: &Scene, id: Id) -> Vec<Id> {
-        let mut objects = Vec::new();
+    /// The images a node group and the groups it uses read, and their materials.
+    fn group(&mut self, scene: &Scene, id: Id) {
         let mut queue = vec![id];
         while let Some(id) = queue.pop() {
             if !self.followed.insert(id) {
@@ -96,11 +89,9 @@ impl Reads {
                 if matches!(node.kind.as_str(), "image" | "imageTexture") {
                     self.images.extend(node.values.get("Image").and_then(Value::as_str).map(str::to_owned));
                 }
-                objects.extend(node.values.get("Object").and_then(id_of));
                 self.materials.extend(node.values.get("Material").and_then(id_of));
             }
         }
-        objects
     }
 
     /// What drawing `object` reads: its surface, its hair, and what its particles show; its

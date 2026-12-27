@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-material-alpha-back
+feature: scene.agent.one-way
+intent: >-
+  A material that was read just short of opaque was reported as opaque, so writing back what was
+  read changed a clipped surface. The derived count of its users is taken as any whole number, and
+  a refusal names the value it got.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/headless/tests/one_way.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene, test: one_way, filter: a_material_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

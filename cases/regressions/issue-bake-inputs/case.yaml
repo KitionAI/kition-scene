@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-bake-inputs
+feature: scene.physics.simulation
+intent: >-
+  A bake is out of date when the value a driver reads changes, also one without keys, and when
+  what a bone of a rig follows changes. Seeking to another frame does not make it out of date. A
+  force field hidden for a while pushes again when it is back, and a bake whose numbers run out
+  says so.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/physics/tests/constraints.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-physics, test: constraints, filter: bake_inputs_ }
+  - cargo-test: { package: kition-scene-kit, test: physics_keys, filter: baking_to_keys_rests_on_the_actions_and_rigs_that_move_the_bodies }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

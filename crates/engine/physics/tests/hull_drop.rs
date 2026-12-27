@@ -40,3 +40,24 @@ fn a_box_rests_on_a_tapered_hull() {
         assert!((z - 3.285).abs() < 0.002, "{sides} sides: the box settled at {z} m");
     }
 }
+
+/// The last point is a hair beyond the middle of a face, so the fan to it has a sliver.
+#[test]
+fn a_hull_keeps_its_own_corners_inside_the_plane_of_a_sliver() {
+    let u = f32::EPSILON;
+    let points = [
+        Vec3::ZERO,
+        Vec3::new(0.0, 4.0, 0.0),
+        Vec3::new(2.0, 0.0, 5.0),
+        Vec3::new(0.0, 0.0, 6.0),
+        Vec3::new(1.0, 1.0, 1.5),
+        Vec3::new(1.5 + u, 1.5, 2.25 + 2.0 * u),
+    ];
+    let made = hull(&points).unwrap();
+    for face in &made.faces {
+        for point in points {
+            let distance = face.normal.dot(point) - face.offset;
+            assert!(distance <= 0.001, "{point} is {distance} m outside the plane {}", face.normal);
+        }
+    }
+}

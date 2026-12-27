@@ -107,11 +107,12 @@ pub fn minimum_stretch(mesh: &mut Mesh, faces: &BTreeSet<u32>, margin: f32, iter
     check_live_size(mesh, &chosen)?;
     let mut charts = charts(mesh, &chosen)?;
     check_chart_size(&charts)?;
+    let pinned: BTreeSet<u32> = mesh.pinned.iter().copied().collect();
     let mut free = Vec::new();
     for (index, chart) in charts.iter_mut().enumerate() {
         let mut points: Vec<DVec3> = chart.source.iter().map(|vertex| position(mesh, *vertex)).collect();
         let triangles = crate::abf::chart_triangles(mesh, &chart.faces, &chart.corner_vertex);
-        let pins = chart_pins(mesh, chart)?;
+        let pins = chart_pins(mesh, chart, &pinned)?;
         if pins.len() == 1 {
             // One pin fixes translation but leaves UV scale free. Keep the current chart's
             // area as its frame rather than allowing a change of model units to resize it.
@@ -222,8 +223,7 @@ fn uv_boundaries(mesh: &Mesh) -> Vec<[u32; 2]> {
         .collect()
 }
 
-fn chart_pins(mesh: &Mesh, chart: &Chart) -> Result<Vec<(usize, DVec2)>> {
-    let pinned: BTreeSet<u32> = mesh.pinned.iter().copied().collect();
+fn chart_pins(mesh: &Mesh, chart: &Chart, pinned: &BTreeSet<u32>) -> Result<Vec<(usize, DVec2)>> {
     let mut out = std::collections::BTreeMap::new();
     for &face in &chart.faces {
         for corner in 0..mesh.faces.get(face).map_or(0, Vec::len) {
@@ -277,17 +277,33 @@ pub fn live_unwrap(mesh: &mut Mesh, original: &Mesh, moved: &BTreeSet<u32>, meth
     let cuts = uv_boundaries(original);
     let mut charts = charts_with_cuts(mesh, &chosen, &cuts)?;
     check_chart_size(&charts)?;
+    let pinned: BTreeSet<u32> = mesh.pinned.iter().copied().collect();
     let mut changed = Vec::new();
     for chart in &mut charts {
         // A pin on a seam can move on one island while its other corners stay put.
-        let pin_moved = chart.corner_vertex.iter().any(|(&(face, corner), &index)| {
-            chart.source.get(index).is_some_and(|vertex| moved.contains(vertex) && mesh.pinned.contains(vertex))
-                && mesh.corner_uv(face, corner) != original.corner_uv(face, corner)
-        });
-        if !pin_moved {
+        let mut moved_pins: HashMap<usize, Vec2> = HashMap::new();
+        for &face in &chart.faces {
+            for corner in 0..mesh.faces.get(face).map_or(0, Vec::len) {
+                let Some(&index) = chart.corner_vertex.get(&(face, corner)) else { continue };
+                let now = mesh.corner_uv(face, corner);
+                if chart.source.get(index).is_some_and(|vertex| moved.contains(vertex) && pinned.contains(vertex))
+                    && now != original.corner_uv(face, corner)
+                {
+                    moved_pins.entry(index).or_insert(now);
+                }
+            }
+        }
+        if moved_pins.is_empty() {
             continue;
         }
-        let pins = chart_pins(mesh, chart)?;
+        // In one island a pinned vertex is one point. An edit of named faces moves only their
+        // corners of it: the corners of the faces beside them go along.
+        for (&(face, corner), index) in &chart.corner_vertex {
+            if let (Some(uv), Some(slot)) = (moved_pins.get(index), mesh.uvs.get_mut(face).and_then(|uvs| uvs.get_mut(corner))) {
+                *slot = *uv;
+            }
+        }
+        let pins = chart_pins(mesh, chart, &pinned)?;
         // A single moving pin translates its entire island,
         // retaining the old frame. Two or more pins constrain a fresh relaxation.
         if pins.len() == 1 {

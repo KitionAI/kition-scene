@@ -239,7 +239,8 @@ pub(crate) fn color_out(value: &Value) -> Value {
     let numbers: Vec<f64> = items.iter().filter_map(Value::as_f64).collect();
     match numbers.as_slice() {
         [r, g, b] => json!({ "rgbFloat": [r, g, b] }),
-        [r, g, b, a] if (*a - 1.0).abs() < 1e-6 => json!({ "rgbFloat": [r, g, b] }),
+        // Left out only when it is stored as 1: a clipped surface can hang on the last digit.
+        [r, g, b, a] if *a as f32 >= 1.0 => json!({ "rgbFloat": [r, g, b] }),
         [r, g, b, a] => json!({ "rgbFloat": [r, g, b], "alpha": a }),
         _ => value.clone(),
     }
@@ -1325,8 +1326,8 @@ fn translate(doc: &SceneDocument, kept: &Kept, params: &Value) -> Result<Value, 
             }
             ("users", Names::Material) if kept.id == "material.set" => {
                 // An inspection includes this count. Only object assignments can change it.
-                if value.as_u64().is_none() {
-                    return Err(bad("`users` is a non-negative integer from scene_inspect"));
+                if value.as_f64().is_none_or(|count| count < 0.0 || count.fract() != 0.0) {
+                    return Err(bad(format!("`users` got {value}: it is a whole number from 0, as scene_inspect reads it")));
                 }
             }
             ("id", Names::Modifier) => {

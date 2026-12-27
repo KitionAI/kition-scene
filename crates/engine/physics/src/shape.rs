@@ -215,11 +215,15 @@ fn merge(points: &[Vec3], triangles: &[[usize; 3]], epsilon: f32) -> Poly {
     let mut groups: Vec<(Vec3, f32, Vec<[usize; 3]>)> = Vec::new();
     for triangle in triangles {
         let [a, b, c] = *triangle;
-        let normal = (at(b) - at(a)).cross(at(c) - at(a)).normalize_or_zero();
+        // In double precision, as the hull was built: a sliver's plane can turn far enough in
+        // single precision to leave its own corners outside.
+        let origin = at(a).as_dvec3();
+        let exact = (at(b).as_dvec3() - origin).cross(at(c).as_dvec3() - origin).normalize_or_zero();
+        let normal = exact.as_vec3();
         if normal == Vec3::ZERO {
             continue;
         }
-        let offset = normal.dot(at(a));
+        let offset = exact.dot(origin) as f32;
         match groups.iter_mut().find(|(other, other_offset, _)| other.dot(normal) > 1.0 - 1e-5 && (other_offset - offset).abs() <= epsilon * 4.0) {
             Some((_, _, members)) => members.push(*triangle),
             None => groups.push((normal, offset, vec![*triangle])),

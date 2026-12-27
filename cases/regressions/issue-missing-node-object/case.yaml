@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-missing-node-object
+feature: scene.modifier.stack
+intent: >-
+  A Geometry Nodes modifier cannot be applied while the mesh of an object it reads is not here,
+  also when the object comes from the default of an input with a name of its own. With another
+  object set for that input it can.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/missing_bytes.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: missing_bytes, filter: a_modifier_whose_node_group_reads_a_missing_mesh_is_not_applied }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

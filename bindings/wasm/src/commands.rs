@@ -3079,7 +3079,16 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                         has.as_deref().unwrap_or("different")
                     )));
                 }
-                configure(&doc.scene, id, &current.kind, params)?
+                let mut kind = configure(&doc.scene, id, &current.kind, params)?;
+                // Another group keeps what was set for inputs that it has too.
+                if let ModifierKind::GeometryNodes { group, inputs } = &mut kind
+                    && params.get("group").is_some()
+                    && params.get("inputs").is_none()
+                {
+                    let used = group.and_then(|group| doc.scene.node_group(group));
+                    inputs.retain(|name, _| used.is_some_and(|used| used.inputs.iter().any(|input| input.name == *name)));
+                }
+                kind
             };
             let object = doc.scene.object_mut(id).map_err(|error| error.to_string())?;
             let taken = rename
@@ -3665,8 +3674,10 @@ fn plays_over(
         let (old, new) = (axes(before), axes(after));
         let size = longest(&old);
         let (from, to) = (before.w_axis.truncate(), after.w_axis.truncate());
-        let reach = DVec3::splat(size.max(longest(&[from]))).max(moved.as_dvec3());
-        old.iter().zip(new).all(|(old, new)| old.abs_diff_eq(new, 1e-6 * size)) && (from - to).abs().cmple(1e-6 * reach).all()
+        // Each axis has its own rounding: an object far up is no less exact sideways.
+        let reach = from.abs().max(DVec3::splat(size)).max(moved.as_dvec3());
+        let rounding = 1e-6 * reach + DVec3::splat(1e-12 * longest(&[from]));
+        old.iter().zip(new).all(|(old, new)| old.abs_diff_eq(new, 1e-6 * size)) && (from - to).abs().cmple(rounding).all()
     };
     let stands = |playing: [bool; 3]| PLAYS.into_iter().all(|plays| stands_at(plays, playing));
     // The part that does not stand its own animation, else (they only meet together) the first

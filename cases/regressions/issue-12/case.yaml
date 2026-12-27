@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-12
+feature: scene.physics.agent
+intent: >-
+  A guarded batch can set the physics end frame and create wind in either order.
+  A concurrent world edit still blocks an overwrite but leaves wind creation independent.
+layer: gate
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition-scene/issues/12
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene
+      test: physics
+      filter: guarded_wind
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

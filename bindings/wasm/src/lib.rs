@@ -311,6 +311,10 @@ pub struct SceneDocument {
     content: u64,
     /// What the file holds, and whether the scene is that (engine contract E4).
     saved: SavedState,
+    /// The host writes the bytes of a save after [`KitDocument::save`] returned them, while the person
+    /// goes on: a page's does. The headless host writes and marks a save within one call, so there
+    /// bytes that no mark followed were asked for alone, or their write failed: no file holds them.
+    writes_later: bool,
     cache: RefCell<Option<Cached>>,
     /// Evaluated meshes and shadow maps kept between pictures (orbiting reuses them).
     meshes: RefCell<kition_scene_raster::MeshCache>,
@@ -456,6 +460,7 @@ impl SceneDocument {
             revision: 0,
             content: 0,
             saved,
+            writes_later: cfg!(target_arch = "wasm32"),
             cache: RefCell::new(None),
             meshes: RefCell::new(kition_scene_raster::MeshCache::new()),
             rays: RefCell::default(),
@@ -545,6 +550,29 @@ impl SceneDocument {
     /// itself (tests, the sample builders).
     pub fn save_file(&mut self, name: Option<&str>) -> Result<Vec<u8>, String> {
         self.save(name)
+    }
+
+    /// The file of the scene as it is now ([`KitDocument::save`]), for whoever writes no save.
+    pub(crate) fn file_bytes(&self) -> Result<Vec<u8>, String> {
+        let kdm_state = self.kdm_state.kdm_state();
+        let content = kdm_state.content_snapshot().map_err(|error| error.to_string())?;
+        let meta = kition_scene_kscene::Meta {
+            kdm: kition_kit::kdm::KDM_VERSION,
+            schema_version: kdm_state.schema().schema_version,
+            doc_id: kdm_state.doc_id().to_string(),
+            ..Default::default()
+        };
+        let mut container = kition_scene_kscene::Container { meta, content, extra: self.extra.clone() };
+        if self.carries_assets() {
+            self.pack(&mut container);
+        }
+        kition_scene_kscene::write(&container).map_err(|error| error.to_string())
+    }
+
+    /// Makes this document one whose host writes a save after taking its bytes, as a page's does.
+    #[doc(hidden)]
+    pub fn set_writes_later(&mut self) {
+        self.writes_later = true;
     }
 
     /// Makes the view the KDM state's scene again, at `frame` (the current one when `None`), with
@@ -1209,20 +1237,10 @@ impl KitDocument for SceneDocument {
     /// ([`SceneDocument::save_package`]), and so does every scene of a process with no host to keep
     /// its assets ([`saves_packages`]).
     fn save(&self, _name: Option<&str>) -> Result<Vec<u8>, String> {
-        let kdm_state = self.kdm_state.kdm_state();
-        let content = kdm_state.content_snapshot().map_err(|error| error.to_string())?;
-        let meta = kition_scene_kscene::Meta {
-            kdm: kition_kit::kdm::KDM_VERSION,
-            schema_version: kdm_state.schema().schema_version,
-            doc_id: kdm_state.doc_id().to_string(),
-            ..Default::default()
-        };
-        let mut container = kition_scene_kscene::Container { meta, content, extra: self.extra.clone() };
-        if self.carries_assets() {
-            self.pack(&mut container);
+        let bytes = self.file_bytes()?;
+        if self.writes_later {
+            self.saved.gave(self.kdm_state.kdm_state());
         }
-        let bytes = kition_scene_kscene::write(&container).map_err(|error| error.to_string())?;
-        self.saved.gave(kdm_state);
         Ok(bytes)
     }
 

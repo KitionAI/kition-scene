@@ -6,7 +6,10 @@ use std::collections::BTreeSet;
 use glam::{Mat4, Vec3};
 use kition_kit::diagnostics::{Diagnostic, Severity, Target};
 use kition_scene_kdm::read::Absent;
-use kition_scene_model::{Mesh, ModifierKind, ObjectData, Scene, SocketType, ops};
+use kition_scene_model::node_reads::modifier_reads;
+use kition_scene_model::particles::Kind;
+use kition_scene_model::physics::BodyKind;
+use kition_scene_model::{Mesh, ModifierKind, Object, ObjectData, Scene, SocketType, ops};
 use serde_json::{Value, json};
 
 /// A diagnostic about object `id`, named by its typed id as every read gives it.
@@ -83,6 +86,23 @@ fn node_materials(scene: &Scene) -> BTreeSet<u64> {
         }
     }
     used
+}
+
+/// Whether time alone moves something: a keyed or driven value, an NLA track, a node group that
+/// reads the scene time, a body or a soft shape under physics, particles that fly.
+fn moves(scene: &Scene) -> bool {
+    let simulated = |object: &Object| {
+        object.physics.as_ref().is_some_and(|physics| {
+            physics.rigid_body.as_ref().is_some_and(|body| body.kind == BodyKind::Active) || physics.cloth.is_some() || physics.soft_body.is_some()
+        }) || object.particles.iter().any(|system| system.kind == Kind::Emitter || system.dynamics.is_some())
+    };
+    let timed = |object: &Object| {
+        object.modifiers.iter().filter(|modifier| modifier.enabled).any(|modifier| {
+            let ModifierKind::GeometryNodes { group: Some(group), inputs } = &modifier.kind else { return false };
+            modifier_reads(&scene.node_groups, *group, inputs).timed
+        })
+    };
+    !scene.animation.channels.is_empty() || scene.objects.iter().any(|object| !object.nla.is_empty() || simulated(object) || timed(object))
 }
 
 /// The scene's diagnostics; `absent` is what it names and this session has no bytes for.
@@ -202,7 +222,7 @@ pub fn check(scene: &Scene, absent: &Absent) -> Vec<Diagnostic> {
                 let projector = view.fit(scene.render.width, scene.render.height, scene.render.width, scene.render.height);
                 // Turning the camera changes every frame, including intentional entrances and exits.
                 let frame = scene.animation.timeline.frame;
-                let still = scene.animation.channels.is_empty() && scene.objects.iter().all(|object| object.nla.is_empty());
+                let still = !moves(scene);
                 for object in visible_meshes.iter().filter(|object| !absent.meshes.contains(&object.id)) {
                     let Ok(world) = scene.world_matrix(object.id) else { continue };
                     let Some(mesh) = object.evaluated_mesh(scene) else { continue };

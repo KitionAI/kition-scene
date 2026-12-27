@@ -462,3 +462,24 @@ fn topology_changes_release_the_shortest_path_anchor() {
     click(&mut doc, next, command());
     assert_eq!(vertices(&doc), BTreeSet::from([1]), "deleting the anchor must release it immediately");
 }
+
+#[test]
+fn an_edit_that_numbers_as_many_vertices_anew_releases_the_path_anchor() {
+    let mut doc = starter();
+    let kite = json!({ "object": "Cube", "positions": [[-1, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0]], "faces": [[0, 3, 2], [1, 2, 3]] });
+    run(&mut doc, "mesh.setGeometry", kite);
+    editing_cube(&mut doc);
+    run(&mut doc, "view.toggleXray", json!({ "value": true }));
+    let old = world_vertices(&doc, "Cube");
+    let at = screen(&doc, old[1]);
+    click(&mut doc, at, ToolMods::default());
+    assert_eq!(vertices(&doc), BTreeSet::from([1]));
+    run(&mut doc, "mesh.symmetrize", json!({ "axis": "x", "direction": "positive" }));
+    let new = world_vertices(&doc, "Cube");
+    assert_eq!(new.len(), old.len(), "the control: as many vertices as before");
+    assert_ne!(new, old, "the control: other numbers");
+    run(&mut doc, "mesh.select", json!({ "vertices": [] }));
+    let at = screen(&doc, new[0]);
+    click(&mut doc, at, command());
+    assert_eq!(vertices(&doc), BTreeSet::from([0]), "a path from a vertex nobody clicked");
+}

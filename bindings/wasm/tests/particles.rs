@@ -117,6 +117,51 @@ fn particle_partial_step_reaches_the_collider_in_order() {
 }
 
 #[test]
+fn particle_partial_step_meets_a_collider_at_the_top_of_the_flight() {
+    let mut doc = plane();
+    let settings = json!({ "count": 1, "frameStart": 1.5, "frameEnd": 1.5, "normalVelocity": 0.75, "timestep": 100 });
+    run(&mut doc, "particle.add", settings);
+    // The particle turns round 28.7 mm up, between two whole steps.
+    run(&mut doc, "object.addPlane", json!({ "name": "Ceiling", "size": 20, "location": [0, 0, 0.027] }));
+    run(&mut doc, "particle.set", json!({ "object": "Plane", "colliders": ["Ceiling"], "dieOnCollision": true }));
+    let at = |doc: &mut SceneDocument, frame: f64| run(doc, "particle.stats", json!({ "object": "Plane", "frame": frame }));
+    for frame in [2.0, 2.25, 2.5, 3.0, 2.5, 2.25] {
+        assert_eq!(at(&mut doc, frame)["alive"], if frame < 2.1 { 1 } else { 0 }, "at frame {frame}");
+    }
+    // Bouncing, it stays under the ceiling at every frame.
+    run(&mut doc, "particle.set", json!({ "object": "Plane", "dieOnCollision": false, "bounce": 1 }));
+    for frame in [2.25, 2.3, 2.4, 2.5, 2.75, 3.0] {
+        let shown = at(&mut doc, frame);
+        assert_eq!(shown["alive"], 1);
+        assert!(shown["meanPosition"][2].as_f64().unwrap() < 0.027, "above the ceiling at frame {frame}: {shown}");
+    }
+    // A ceiling that the path does not reach changes nothing.
+    run(&mut doc, "object.transform", json!({ "objects": ["Ceiling"], "location": [0, 0, 0.029] }));
+    run(&mut doc, "particle.set", json!({ "object": "Plane", "dieOnCollision": true }));
+    assert_eq!(at(&mut doc, 3.0)["alive"], 1);
+}
+
+#[test]
+fn particle_partial_step_never_turns_round_under_drag_alone() {
+    let mut doc = rising_with_drag();
+    // Drag takes more than all the speed in one step of 100 ms.
+    for drag in [12.5, 40.0, 1e30] {
+        run(&mut doc, "particle.set", json!({ "object": "Plane", "drag": drag }));
+        let mut last = (0.0, 4.0);
+        for frame in [1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 40.0] {
+            let shown = run(&mut doc, "particle.stats", json!({ "object": "Plane", "frame": frame }));
+            let now = (shown["meanPosition"][2].as_f64().unwrap(), shown["meanSpeed"].as_f64().unwrap());
+            assert!(now.0 >= last.0 - 1e-6 && now.1 <= last.1 + 1e-6, "drag {drag} at frame {frame}: {now:?} after {last:?}");
+            last = now;
+        }
+        if drag < 100.0 {
+            // It comes to rest near velocity / drag; whole steps fall short of it by half at most.
+            assert!((0.45..=1.0).contains(&(last.0 * drag / 4.0)), "drag {drag}: {last:?}");
+        }
+    }
+}
+
+#[test]
 fn colliders_stop_the_fall_and_let_go_when_deleted() {
     let mut doc = plane();
     run(&mut doc, "object.addPlane", json!({ "name": "Floor", "size": 20, "location": [0, 0, -1] }));
@@ -454,4 +499,64 @@ fn particle_instance_operand_rig_tracks_the_pose_only_while_it_deforms_the_sourc
     assert!(instance_input(&doc, "Rig").positions.is_none());
     run(&mut doc, "modifier.set", json!({ "object": "Box", "index": 0, "enabled": false }));
     assert!(!reads_input(&doc, "Rig", "bones"));
+}
+
+/// The premise `command` holds for the object `name`, if any.
+fn premise(doc: &SceneDocument, command: &str, params: Value, name: &str) -> Option<kition_kit::Premise> {
+    let id = json!(format!("object:{}", doc.scene().object_named(name).unwrap().id));
+    doc.under(command, &params).unwrap().unwrap().premises.into_iter().find(|p| p.id == id)
+}
+
+fn holds_shape(premise: &Option<kition_kit::Premise>) -> bool {
+    let Some(premise) = premise else { return false };
+    premise.positions.is_none() && premise.fields.as_ref().is_none_or(|fields| fields.iter().any(|field| field == "mesh"))
+}
+
+#[test]
+fn converted_particles_hold_what_they_fly_through() {
+    let mut doc = plane();
+    for name in ["Ceiling", "Wall", "Goal", "Aside"] {
+        run(&mut doc, "object.addCube", json!({ "name": name, "location": [0, 0, 5] }));
+    }
+    run(&mut doc, "physics.field.new", json!({ "kind": "wind", "name": "Breeze" }));
+    run(&mut doc, "physics.collision.add", json!({ "objects": ["Ceiling"] }));
+    run(&mut doc, "particle.add", json!({ "object": "Plane", "colliders": ["Wall"] }));
+    let convert = |doc: &SceneDocument, name: &str| premise(doc, "particle.convert", json!({ "object": "Plane" }), name);
+    assert!(holds_shape(&convert(&doc, "Ceiling")), "an object that collides");
+    assert!(holds_shape(&convert(&doc, "Wall")), "the system's own collider");
+    assert!(convert(&doc, "Breeze").unwrap().positions.is_none(), "where a force field is");
+    for name in ["Goal", "Aside"] {
+        assert!(convert(&doc, name).unwrap().positions.is_some(), "{name} does nothing to the particles");
+    }
+    run(&mut doc, "object.hide", json!({ "objects": ["Ceiling", "Breeze"] }));
+    for name in ["Ceiling", "Breeze"] {
+        assert!(convert(&doc, name).unwrap().positions.is_some(), "hidden, {name} does nothing");
+    }
+}
+
+#[test]
+fn converted_particles_and_applied_modifiers_hold_what_their_node_groups_read() {
+    let mut doc = plane();
+    for name in ["Box", "Guide", "Aside"] {
+        run(&mut doc, "object.addCube", json!({ "name": name }));
+    }
+    let guide = doc.scene().object_named("Guide").unwrap().id;
+    let made = run(&mut doc, "node.newGroup", json!({ "object": "Box", "name": "Copy" }));
+    run(&mut doc, "node.addInput", json!({ "group": "Copy", "name": "Source", "kind": "object", "default": guide }));
+    let info = run(&mut doc, "node.addNode", json!({ "group": "Copy", "kind": "objectInfo" }))["node"].clone();
+    run(&mut doc, "node.link", json!({ "group": "Copy", "from": made["input"], "fromSocket": "Source", "to": info, "toSocket": "Object" }));
+    run(&mut doc, "node.link", json!({ "group": "Copy", "from": info, "fromSocket": "Geometry", "to": made["output"], "toSocket": "Geometry" }));
+    emit_pair(&mut doc, "Box");
+    for (command, params) in [("particle.convert", json!({ "object": "Plane" })), ("modifier.apply", json!({ "object": "Box", "index": 0 }))] {
+        assert!(holds_shape(&premise(&doc, command, params.clone(), "Guide")), "{command} copies the guide");
+        assert!(!holds_shape(&premise(&doc, command, params.clone(), "Aside")), "{command}");
+        let held = doc.under(command, &params).unwrap().unwrap().premises;
+        let fields = |id: String| held.iter().find(|premise| premise.id == json!(id)).and_then(|premise| premise.fields.clone()).unwrap_or_default();
+        assert_eq!(fields(format!("nodeGroup:{}", made["group"])), ["inputs", "links", "nodes"], "{command}");
+        assert_eq!(fields(format!("node:{info}")), ["kind", "values"], "{command}");
+    }
+    // The first modifier alone does not read what the second one uses.
+    run(&mut doc, "modifier.add", json!({ "object": "Box", "kind": "boolean", "operand": "Aside" }));
+    let apply = |index: u32| holds_shape(&premise(&doc, "modifier.apply", json!({ "object": "Box", "index": index }), "Aside"));
+    assert!(!apply(0) && apply(1), "a Boolean cuts with the shape and place of its operand");
 }

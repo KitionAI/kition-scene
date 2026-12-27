@@ -190,6 +190,29 @@ fn delete_merge_and_points() {
 }
 
 #[test]
+fn deleting_faces_takes_their_face_sets_and_hidden_flags_along() {
+    let mut tree = Tree::new();
+    let normal = tree.add("normal", json!({}));
+    let separate = tree.add("separateXyz", json!({}));
+    let compare = tree.add("compare", json!({ "operation": "greaterThan", "B": 0.5 }));
+    let delete = tree.add("deleteGeometry", json!({ "domain": "face" }));
+    tree.link(INPUT, "Geometry", delete, "Geometry");
+    tree.link(normal, "Normal", separate, "Vector");
+    tree.link(separate, "Z", compare, "A");
+    tree.link(compare, "Result", delete, "Selection");
+    tree.output(delete, "Geometry");
+    let mut mesh = cube();
+    let up = (0..6u32).find(|face| mesh.face_normal(&mesh.faces[*face as usize]).z > 0.5).unwrap();
+    mesh.face_sets = (1..=6).collect();
+    mesh.hidden = (0..6).map(|face| face == up).collect();
+    let open = tree.run(mesh).unwrap();
+    open.validate().unwrap();
+    let expected: Vec<u32> = (1..=6).filter(|set| *set != up + 1).collect();
+    assert_eq!(open.face_sets, expected);
+    assert!(!open.hidden.contains(&true), "the hidden face is the one that went: {:?}", open.hidden);
+}
+
+#[test]
 fn named_attributes_become_vertex_groups() {
     let mut tree = Tree::new();
     let position = tree.add("position", json!({}));
@@ -509,5 +532,136 @@ fn simulation_steps_use_whole_frames_but_scene_time_outside_the_zone_keeps_subfr
         scene.go_to_frame(frame);
         let mesh = scene.object(id).unwrap().evaluated_mesh(&scene).unwrap();
         assert_eq!(mesh.positions[0], Vec3::new(frame, sum, steps), "wrong simulation state at frame {frame}");
+    }
+}
+
+/// An object that a Switch passes on is read like one the socket names itself, and what the socket held
+/// before the link is not.
+#[test]
+fn object_input_cache_follows_a_switch() {
+    use kition_scene_model::ObjectData;
+    kition_scene_nodes::install();
+    let mut tree = Tree::new();
+    let switch = tree.add("switch", json!({ "inputType": "object", "Switch": true }));
+    let info = tree.add("objectInfo", json!({ "transformSpace": "relative" }));
+    tree.link(switch, "Output", info, "Object");
+    tree.output(info, "Geometry");
+    let (mut scene, own) = tree.scene(Mesh::default());
+    let guide = scene.add_object("Guide", ObjectData::mesh(cube()));
+    let before_link = scene.add_object("Before", ObjectData::mesh(cube()));
+    scene.node_groups[0].node_mut(switch).unwrap().values.insert("True".into(), json!(guide));
+    scene.node_groups[0].node_mut(info).unwrap().values.insert("Object".into(), json!(before_link));
+    scene.object_mut(own).unwrap().modifiers.push(common::modifier());
+    let key = |scene: &kition_scene_model::Scene| scene.object(own).unwrap().evaluation_key(scene);
+    let left = |scene: &kition_scene_model::Scene| bounds(&scene.object(own).unwrap().evaluated_mesh(scene).unwrap()).0.x;
+    let before = key(&scene);
+    assert!((left(&scene) + 1.0).abs() < 1e-5);
+    scene.object_mut(before_link).unwrap().location.x = 8.0;
+    assert_eq!(key(&scene), before, "nothing reads the object under the link");
+    scene.object_mut(guide).unwrap().location.x = 5.0;
+    assert!((left(&scene) - 4.0).abs() < 1e-5);
+    assert_ne!(key(&scene), before, "the picture would keep the mesh of before the move");
+}
+
+/// An object input that leads to nothing, or a node nothing leads on from, is no dependency.
+#[test]
+fn object_input_cache_leaves_out_what_leads_nowhere() {
+    use kition_scene_model::ObjectData;
+    kition_scene_nodes::install();
+    let mut tree = Tree::new();
+    let loose = tree.add("objectInfo", json!({}));
+    tree.add("sceneTime", json!({}));
+    tree.link(INPUT, "Source", loose, "Object");
+    tree.output(INPUT, "Geometry");
+    tree.group.inputs = vec![
+        GroupSocket { name: "Source".into(), kind: SocketType::Object, default: json!(null) },
+        GroupSocket { name: "Unused".into(), kind: SocketType::Object, default: json!(null) },
+    ];
+    let (mut scene, own) = tree.scene(cube());
+    let guide = scene.add_object("Guide", ObjectData::mesh(cube()));
+    let mut modifier = common::modifier();
+    if let kition_scene_model::ModifierKind::GeometryNodes { inputs, .. } = &mut modifier.kind {
+        inputs.extend([("Source".into(), json!(guide)), ("Unused".into(), json!(guide))]);
+    }
+    scene.object_mut(own).unwrap().modifiers.push(modifier);
+    let key = |scene: &kition_scene_model::Scene| scene.object(own).unwrap().evaluation_key(scene);
+    let before = key(&scene);
+    scene.object_mut(guide).unwrap().location.x = 5.0;
+    scene.go_to_frame(7.0);
+    assert_eq!(key(&scene), before, "a guide the mesh does not show made it anew at every frame");
+}
+
+/// A baked cloth moves without its object moving. What reads it is drawn anew; the key a bake starts
+/// from stays, or playing would make the bake out of date.
+#[test]
+fn object_input_cache_follows_a_baked_cloth() {
+    use kition_scene_model::ObjectData;
+    use kition_scene_model::physics::{Baked, PhysicsCache};
+    kition_scene_nodes::install();
+    let mut tree = Tree::new();
+    let info = tree.add("objectInfo", json!({ "transformSpace": "relative" }));
+    tree.output(info, "Geometry");
+    let (mut scene, own) = tree.scene(Mesh::default());
+    let cloth = scene.add_object("Cloth", ObjectData::mesh(cube()));
+    scene.node_groups[0].node_mut(info).unwrap().values.insert("Object".into(), json!(cloth));
+    scene.object_mut(own).unwrap().modifiers.push(common::modifier());
+    let rest = cube().positions;
+    let fallen: Vec<Vec3> = rest.iter().map(|point| *point - Vec3::Z).collect();
+    let baked = Baked { start: 1, frames: 2, cloths: BTreeMap::from([(cloth, vec![rest, fallen])]), ..Baked::default() };
+    scene.physics_cache = PhysicsCache { baked: Some(std::sync::Arc::new(baked)), frame: Some(1.0), current: true };
+    let at = |scene: &mut kition_scene_model::Scene, frame: f32| {
+        scene.physics_cache.frame = Some(frame);
+        let object = scene.object(own).unwrap();
+        (bounds(&object.evaluated_mesh(scene).unwrap()).0.z, object.evaluation_key(scene), object.rest_key(scene))
+    };
+    let (first, second) = (at(&mut scene, 1.0), at(&mut scene, 2.0));
+    assert!((first.0 + 1.0).abs() < 1e-5 && (second.0 + 2.0).abs() < 1e-5, "{first:?} {second:?}");
+    assert_ne!(first.1, second.1, "the guide's cloth fell, and the mesh with it");
+    assert_eq!(first.2, second.2);
+}
+
+/// A simulation in a group gets what the groups around it give it at each of its steps, not at the
+/// frame that is shown.
+#[test]
+fn simulation_steps_get_the_enclosing_groups_time_at_their_own_frame() {
+    kition_scene_nodes::install();
+    // The simulation: one up per step, held once Now is past 3.5.
+    let mut inner = Tree::other(60, "Rise");
+    let (inside, outside) = inner.ends();
+    inner.group.inputs = vec![GroupSocket { name: "Now".into(), kind: SocketType::Float, default: json!(0.0) }];
+    let output = inner.add("simulationOutput", json!({}));
+    let input = inner.add("simulationInput", json!({ "output": output }));
+    let skip = inner.add("compare", json!({ "operation": "greaterThan", "B": 3.5 }));
+    let rise = inner.add("setPosition", json!({ "Offset": [0.0, 0.0, 1.0] }));
+    inner.link(inside, "Now", skip, "A");
+    inner.link(skip, "Result", output, "Skip");
+    inner.link(inside, "Geometry", input, "Geometry");
+    inner.link(input, "Geometry", rise, "Geometry");
+    inner.link(rise, "Geometry", output, "Geometry");
+    inner.link(output, "Geometry", outside, "Geometry");
+    // A group between, which only passes the time on.
+    let mut middle = Tree::other(70, "Middle");
+    let (entry, exit) = middle.ends();
+    middle.group.inputs = vec![GroupSocket { name: "Clock".into(), kind: SocketType::Float, default: json!(0.0) }];
+    let run = middle.add("group", json!({ "group": inner.group.id }));
+    middle.link(entry, "Geometry", run, "Geometry");
+    middle.link(entry, "Clock", run, "Now");
+    middle.link(run, "Geometry", exit, "Geometry");
+    for (group, socket) in [(inner.group.id, "Now"), (middle.group.id, "Clock")] {
+        let mut tree = Tree::new();
+        let time = tree.add("sceneTime", json!({}));
+        let run = tree.add("group", json!({ "group": group }));
+        tree.link(INPUT, "Geometry", run, "Geometry");
+        tree.link(time, "Frame", run, socket);
+        tree.output(run, "Geometry");
+        let (mut scene, id) = tree.scene(kition_scene_nodes::prims::line_points(2, Vec3::ZERO, Vec3::X));
+        scene.node_groups.extend([inner.group.clone(), middle.group.clone()]);
+        scene.animation.timeline.start = 1;
+        scene.object_mut(id).unwrap().modifiers.push(common::modifier());
+        for (frame, steps) in [(3.0, 3.0), (3.75, 3.0), (6.0, 3.0), (2.5, 2.0)] {
+            scene.go_to_frame(frame);
+            let mesh = scene.object(id).unwrap().evaluated_mesh(&scene).unwrap();
+            assert_eq!(mesh.positions[0].z, steps, "wrong simulation state at frame {frame} through {socket}");
+        }
     }
 }

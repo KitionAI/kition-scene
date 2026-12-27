@@ -20,7 +20,7 @@ use std::hash::{Hash, Hasher};
 
 use kition_scene_model::armature::{Armature, Bone, armature_of, roll_towards};
 use kition_scene_model::glam::{Mat3, Mat4, Quat, Vec3};
-use kition_scene_model::scene::matrix_euler;
+use kition_scene_model::scene::{matrix_euler, nearest_euler};
 use kition_scene_model::vertex_data::{ShapeKey, VertexGroup};
 use kition_scene_model::{Id, Interpolation, Mesh, ModifierKind, Object, Property, Scene, SceneError};
 use serde_json::{Map, Value, json};
@@ -478,13 +478,14 @@ pub(super) fn read_extras(document: &Document<'_>, primitive: &Value, count: usi
 struct Deformation<'a> {
     extras: &'a Extras,
     vertex: usize,
+    skinned: bool,
 }
 
 impl Deformation<'_> {
     // A joint and its weight can occupy any slot. Empty slots have no influence.
     fn joints(&self) -> [(u32, u32); 4] {
         let mut influences = [(0, 0); 4];
-        if let Some(Some((joints, weights))) = self.extras.joints.get(self.vertex) {
+        if let Some(Some((joints, weights))) = self.extras.joints.get(self.vertex).filter(|_| self.skinned) {
             for ((joint, weight), slot) in joints.iter().zip(weights).zip(&mut influences) {
                 if *weight > 0.0 {
                     *slot = (*joint, weight.to_bits());
@@ -517,11 +518,14 @@ impl Hash for Deformation<'_> {
     }
 }
 
-pub(super) fn weld(positions: &[Vec3], extras: &Extras) -> (Vec<Vec3>, Vec<u32>) {
-    if extras.targets.is_empty() && extras.joints.iter().all(Option::is_none) {
+/// The vertices of a mesh, those at one place joined unless something moves them apart: a shape key,
+/// or for a `skinned` mesh the joints. Without a skin the joints move nothing.
+pub(super) fn weld(positions: &[Vec3], extras: &Extras, skinned: bool) -> (Vec<Vec3>, Vec<u32>) {
+    let skinned = skinned && extras.joints.iter().any(Option::is_some);
+    if extras.targets.is_empty() && !skinned {
         return crate::weld_exact(positions);
     }
-    crate::weld_by(positions, |vertex| Deformation { extras, vertex })
+    crate::weld_by(positions, |vertex| Deformation { extras, vertex, skinned })
 }
 
 /// The groups (named `joint <k>` until the skin is known) and shape keys of a mesh welded from
@@ -922,10 +926,9 @@ pub(super) fn import_animation(
                     let rest = rests.get(index).copied().unwrap_or(Mat4::IDENTITY);
                     let (location, mut euler, scale) =
                         pose_of(rest, parent_frames, now).unwrap_or((bone.pose.location, bone.pose.rotation, bone.pose.scale));
-                    // Unwrapped within the clip, so it does not jump by whole turns.
+                    // The angles nearest the ones before, so that playing does not jump between two keys.
                     if let Some(last) = previous {
-                        let unwrap = |angle: f32, last: f32| angle + ((last - angle) / 360.0).round() * 360.0;
-                        euler = Vec3::new(unwrap(euler.x, last.x), unwrap(euler.y, last.y), unwrap(euler.z, last.z));
+                        euler = nearest_euler(euler, last);
                     }
                     previous = Some(euler);
                     keys.push([location.x, location.y, location.z, euler.x, euler.y, euler.z, scale.x, scale.y, scale.z]);

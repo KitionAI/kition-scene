@@ -15,7 +15,7 @@ use glam::{Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, SceneError};
-use crate::scene::{Id, Object, Scene};
+use crate::scene::{Id, Object, ObjectData, Scene};
 
 pub use crate::physics_weights::EffectorWeights;
 pub use kition_scene_particles::effector::{Effector, FieldKind, ForceField};
@@ -591,11 +591,17 @@ impl PartialEq for PhysicsCache {
 }
 
 impl Object {
+    /// The constraints that place it now: its own, and those of an armature's bones.
     fn motion_constraints(&self) -> impl Iterator<Item = &crate::Constraint> {
-        self.constraints.iter().filter(|constraint| constraint.enabled && constraint.influence > 0.0)
+        let bones = match &self.data {
+            ObjectData::Armature(armature) => armature.bones.as_slice(),
+            _ => &[],
+        };
+        let all = self.constraints.iter().chain(bones.iter().flat_map(|bone| &bone.constraints));
+        all.filter(|constraint| constraint.enabled && constraint.influence > 0.0)
     }
 
-    /// The objects whose transforms can move this one during a bake.
+    /// The objects whose transforms can move this one, or a bone of it, during a bake.
     pub fn physics_motion_inputs(&self) -> impl Iterator<Item = Id> + '_ {
         let targets = self.motion_constraints().flat_map(|constraint| constraint.kind.targets()).map(|target| target.object);
         self.parent.into_iter().chain(targets)
@@ -811,6 +817,20 @@ impl Scene {
         serde_json::to_string(&self.physics).unwrap_or_default().hash(&mut hasher);
         // The world sets the frame range, but the timeline sets the duration of each step.
         self.animation.timeline.fps.to_bits().hash(&mut hasher);
+        if self.simulated_objects().next().is_none() {
+            return hasher.finish();
+        }
+        // The scene as a bake finds it at its first frame. What the playhead shows now, animated
+        // or baked, is no part of what goes into one.
+        let mut start = self.clone();
+        start.physics_cache = PhysicsCache::default();
+        start.go_to_frame(self.physics.frame_start as f32);
+        start.hash_bake_inputs(&mut hasher);
+        hasher.finish()
+    }
+
+    /// Adds what [`Scene::physics_key`] says of the objects to `hasher`.
+    fn hash_bake_inputs(&self, mut hasher: &mut std::collections::hash_map::DefaultHasher) {
         let mut pending = Vec::new();
         for object in self.simulated_objects() {
             object.id.hash(&mut hasher);
@@ -826,9 +846,6 @@ impl Scene {
                 object.rest_key(self).hash(&mut hasher);
             }
             pending.push(object.id);
-        }
-        if pending.is_empty() {
-            return hasher.finish();
         }
         // Parents, constraint targets and driver inputs can have the same pose now and
         // different motion later. Visit each source once even when drivers form a cycle.
@@ -853,6 +870,10 @@ impl Scene {
         }
         for channel in self.animation.channels.iter().filter(|channel| sources.contains(&channel.target)) {
             serde_json::to_string(channel).unwrap_or_default().hash(&mut hasher);
+            // What the driver reads can be no transform and have no keys (a light's power).
+            for variable in channel.driver.iter().flat_map(|driver| &driver.variables) {
+                crate::drivers::variable_value(self, &variable.source).map(f32::to_bits).hash(&mut hasher);
+            }
         }
         // Hash the transforms and constraints that drive the motion, including shared
         // actions referenced directly by a constraint or inside a meta strip.
@@ -864,6 +885,10 @@ impl Scene {
             }
             source.parent.hash(&mut hasher);
             source.parent_inverse.to_cols_array().map(f32::to_bits).hash(&mut hasher);
+            // The bones that an object can hang from or copy, as they are posed.
+            if let ObjectData::Armature(armature) = &source.data {
+                serde_json::to_string(armature).unwrap_or_default().hash(&mut hasher);
+            }
             for constraint in source.motion_constraints() {
                 serde_json::to_string(constraint).unwrap_or_default().hash(&mut hasher);
                 if let crate::ConstraintKind::Action { action: Some(name), .. } = &constraint.kind {
@@ -883,14 +908,6 @@ impl Scene {
         for action in self.animation.actions.iter().filter(|action| actions.contains(&action.name)) {
             serde_json::to_string(action).unwrap_or_default().hash(&mut hasher);
         }
-        // Parents of simulated objects move them too.
-        let parents: Vec<Id> = self.simulated_objects().filter_map(|object| object.parent).collect();
-        for parent in parents {
-            if let Ok(world) = self.world_matrix(parent) {
-                world.to_cols_array().map(f32::to_bits).hash(&mut hasher);
-            }
-        }
-        hasher.finish()
     }
 
     /// Whether the shown bake (if any) matches the scene's physics now; marks it.

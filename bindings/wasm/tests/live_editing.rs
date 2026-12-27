@@ -267,3 +267,42 @@ fn live_editing_trial_run_plans_every_object_a_command_changes() {
     }
     assert_eq!(checked, 5);
 }
+
+#[test]
+fn live_editing_remote_topology_releases_the_path_anchor() {
+    use kition_kit::tools::{KitTools, PointerAction, PointerButton, ToolMods, ToolPointer};
+    use kition_scene_model::glam::Vec4;
+    let mut base = base();
+    let mut docs = [join(&mut base, 0), join(&mut base, 0)];
+    let mut seq = 0;
+    let at = |doc: &SceneDocument, vertex: usize| {
+        let projector = doc.session().editor.view.projector(doc.scene(), doc.width(), doc.height());
+        let object = doc.scene().object_named("Cube").unwrap();
+        let point = doc.scene().world_matrix(object.id).unwrap().transform_point3(object.mesh().unwrap().positions[vertex]);
+        projector.to_screen(projector.view_projection() * Vec4::new(point.x, point.y, point.z, 1.0))
+    };
+    let click = |doc: &mut SceneDocument, vertex: usize, mods: ToolMods| {
+        let at = at(doc, vertex);
+        for action in [PointerAction::Down, PointerAction::Up] {
+            let button = PointerButton::default();
+            doc.pointer(&ToolPointer { action, x: f64::from(at.x), y: f64::from(at.y), mods, pressure: 1.0, zoom: 1.0, button, clicks: 1 }).unwrap();
+        }
+    };
+    for doc in &mut docs {
+        run(doc, "view.frameAll", json!({}));
+        run(doc, "select.objects", json!({ "objects": "Cube" }));
+        run(doc, "mode.set", json!({ "mode": "edit" }));
+    }
+    run(&mut docs[0], "view.toggleXray", json!({ "value": true }));
+    run(&mut docs[0], "mesh.select", json!({ "vertices": [] }));
+    click(&mut docs[0], 1, ToolMods::default());
+    assert_eq!(docs[0].session().vertices, [1].into(), "the control: the click chose vertex 1");
+    // The other person deletes vertex 0: vertex 1 is another corner now.
+    run(&mut docs[1], "mesh.select", json!({ "vertices": [0] }));
+    run(&mut docs[1], "mesh.deleteVertices", json!({}));
+    submit(&mut docs, 1, &mut seq);
+    assert_eq!(docs[0].scene().object_named("Cube").unwrap().mesh().unwrap().positions.len(), 7);
+    run(&mut docs[0], "mesh.select", json!({ "vertices": [] }));
+    click(&mut docs[0], 5, ToolMods { command: true, ..ToolMods::default() });
+    assert_eq!(docs[0].session().vertices, [5].into(), "a path from a vertex nobody clicked");
+}

@@ -285,7 +285,7 @@ features:
     paths: [crates/engine/model/src/scene.rs, crates/render/raster/src/view.rs, crates/render/raster/src/lib.rs, crates/formats/blend/src/lib.rs, crates/formats/exchange/src/gltf.rs, crates/formats/fbx/src/**, crates/formats/usd/src/**, bindings/wasm/src/commands.rs, bindings/wasm/src/commands_compositor.rs, bindings/wasm/src/gl.rs, bindings/wasm/src/inspect.rs, web/src/SidePanel.tsx]
     target: Blender
     gap: Square pixels only. Exchange formats preserve the fitted frame at matching output aspect, not the editable fit policy or original sensor identity; FBX import retains its existing focal-length limits. Orthographic apertures are written in native USD units (tenths of a scene unit, as the USD specification defines them).
-    cases: [scene.camera.sensor-fit/reference-and-round-trip, scene.camera.sensor-fit/editor-flow, regressions/issue-sensor-fit-defocus, regressions/issue-sensor-fit-extreme, regressions/issue-sensor-fit-fbx-gate, regressions/issue-sensor-fit-picking, regressions/issue-sensor-fit-portrait-usd, regressions/issue-gltf-camera-unspecified-aspect]
+    cases: [scene.camera.sensor-fit/reference-and-round-trip, scene.camera.sensor-fit/editor-flow, regressions/issue-sensor-fit-defocus, regressions/issue-sensor-fit-extreme, regressions/issue-sensor-fit-fbx-gate, regressions/issue-sensor-fit-picking, regressions/issue-sensor-fit-portrait-usd, regressions/issue-gltf-camera-unspecified-aspect, regressions/issue-gltf-camera-lens-range]
     since: "2026-11-17"
   - id: scene.particles.boids
     title: Airborne boids with averaged steering rules
@@ -370,7 +370,7 @@ features:
     priority: P0
     status: has
     requirements: [AX13]
-    cases: [scene.agent.recover/inside-out, regressions/issue-unknown-params, regressions/issue-required-points, regressions/issue-refused-forms, regressions/issue-camera-near-only, regressions/issue-11]
+    cases: [scene.agent.recover/inside-out, regressions/issue-unknown-params, regressions/issue-required-points, regressions/issue-refused-forms, regressions/issue-camera-near-only, regressions/issue-11, regressions/issue-shot-advice-without-keys]
     since: "2026-11-17"
   - id: scene.agent.conversation
     title: An agent builds a modifier stack over a conversation
@@ -414,7 +414,7 @@ features:
     status: has
     commands: [mesh.add, light.add, camera.add, empty.add, curve.add, text.add, lattice.add, object.set, object.transform, object.parent, animation.setKey, animation.deleteKey, modifier.add, modifier.set, material.new, material.set]
     paths: [kit.json, agent/guide.md, bindings/wasm/src/agent.rs, bindings/wasm/src/commands.rs, bindings/wasm/src/commands_anim.rs, bindings/wasm/src/commands_comments.rs, bindings/wasm/src/params.rs, bindings/wasm/src/rests.rs, bindings/wasm/src/lib.rs, bindings/wasm/src/context.rs, bindings/wasm/src/render.rs, bindings/headless/src/main.rs, bindings/headless/tests/one_way.rs, bindings/wasm/tests/partial_keys.rs, crates/kdm/kdm-model/model/schema.json]
-    cases: [scene.agent.one-way/start-example, scene.agent.one-way/written-forms, scene.agent.one-way/closed-commands, scene.agent.one-way/read-write, scene.agent.one-way/basis-corpus, scene.agent.one-way/save-unchanged, regressions/issue-agent-key-removal, regressions/issue-agent-material, regressions/issue-agent-radiance, regressions/issue-unkeyed-components, regressions/issue-agent-retime-ids, regressions/issue-guide-closed-commands, regressions/issue-agent-curve-values, regressions/issue-agent-driven-key, regressions/issue-8, regressions/issue-set-key-write-back]
+    cases: [scene.agent.one-way/start-example, scene.agent.one-way/written-forms, scene.agent.one-way/closed-commands, scene.agent.one-way/read-write, scene.agent.one-way/basis-corpus, scene.agent.one-way/save-unchanged, regressions/issue-agent-key-removal, regressions/issue-agent-material, regressions/issue-agent-radiance, regressions/issue-unkeyed-components, regressions/issue-agent-retime-ids, regressions/issue-guide-closed-commands, regressions/issue-agent-curve-values, regressions/issue-agent-driven-key, regressions/issue-8, regressions/issue-set-key-write-back, regressions/issue-material-alpha-back]
     since: "2026-12-11"
   - id: scene.agent.ids
     title: One id space at the agent's tools; the scene in memory is the scene its saved file opens as
@@ -454,7 +454,7 @@ features:
     commands: [object.translate, object.rename, object.hide, material.assign, material.set, modifier.set, constraint.set, vertexGroup.assign, animation.insertKey, light.set, camera.set, object.parent, mesh.extrude]
     paths: [bindings/wasm/src/place.rs, bindings/wasm/src/rests.rs, bindings/wasm/src/reads.json, bindings/wasm/src/params.rs, bindings/wasm/src/lib.rs, bindings/wasm/src/commands_drivers.rs, bindings/wasm/src/commands_nodes.rs, crates/kdm/kdm-model/model/schema.json, bindings/headless/tests/premises.rs, bindings/headless/tests/premise_guards.rs, bindings/wasm/tests/object_params.rs, bindings/wasm/tests/saved.rs, bindings/wasm/src/collab.rs, bindings/wasm/src/context.rs, bindings/wasm/tests/reread.rs, agent/guide.md]
     requirements: [AX13]
-    cases: [scene.agent.premises/per-call, scene.agent.premises/object-parameters, scene.agent.premises/independent-reading, scene.agent.premises/independent-writes, scene.agent.places/outside-changes, regressions/issue-premise-guards, regressions/issue-premise-guarded-references, regressions/issue-premise-names, regressions/issue-premise-bounds-destinations, regressions/issue-file-reread, regressions/issue-driven-value-sources, regressions/issue-session-object-held, regressions/issue-contact-mesh-rests, regressions/issue-reread-entries, regressions/issue-bone-set-session, regressions/issue-premise-strips]
+    cases: [scene.agent.premises/per-call, scene.agent.premises/object-parameters, scene.agent.premises/independent-reading, scene.agent.premises/independent-writes, scene.agent.places/outside-changes, regressions/issue-premise-guards, regressions/issue-premise-guarded-references, regressions/issue-premise-names, regressions/issue-premise-bounds-destinations, regressions/issue-file-reread, regressions/issue-driven-value-sources, regressions/issue-session-object-held, regressions/issue-contact-mesh-rests, regressions/issue-reread-entries, regressions/issue-bone-set-session, regressions/issue-premise-strips, regressions/issue-evaluated-premises]
     since: "2026-11-17"
   - id: scene.files.usdc
     title: Export binary USD layers with typed scene data
@@ -568,7 +568,7 @@ features:
     paths: [bindings/wasm/src/commands_rig.rs, bindings/wasm/examples/bench.rs, bindings/wasm/src/commands_curve.rs, bindings/wasm/examples/conformance.rs, web/tests/drafts.mjs, bindings/headless/tests/drafts.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-undo-holds-its-step, regressions/issue-undo-passed-over-history, regressions/issue-merge-restore-undo-labels, regressions/issue-batch-undo-labels, regressions/issue-draft-preview-repaired, regressions/issue-merge-cancelled-by-repair, regressions/issue-duplicate-hierarchy, regressions/issue-duplicate-rig-binding, regressions/issue-duplicate-constraint-targets, regressions/issue-duplicate-object-links, regressions/issue-duplicate-tweaked-strip, regressions/issue-duplicate-camera-focus, regressions/issue-duplicate-simulation-links, regressions/issue-duplicate-shape-links, regressions/issue-duplicate-bone-shape, regressions/issue-duplicate-node-object, regressions/issue-9, regressions/issue-failed-run-undo, regressions/issue-duplicate-offset-once, regressions/issue-delete-hands-children-over]
+    cases: [regressions/issue-undo-holds-its-step, regressions/issue-undo-passed-over-history, regressions/issue-merge-restore-undo-labels, regressions/issue-batch-undo-labels, regressions/issue-draft-preview-repaired, regressions/issue-merge-cancelled-by-repair, regressions/issue-duplicate-hierarchy, regressions/issue-duplicate-rig-binding, regressions/issue-duplicate-constraint-targets, regressions/issue-duplicate-object-links, regressions/issue-duplicate-tweaked-strip, regressions/issue-duplicate-camera-focus, regressions/issue-duplicate-simulation-links, regressions/issue-duplicate-shape-links, regressions/issue-duplicate-bone-shape, regressions/issue-duplicate-node-object, regressions/issue-9, regressions/issue-failed-run-undo, regressions/issue-duplicate-offset-once, regressions/issue-delete-hands-children-over, regressions/issue-failed-run-drops-undo]
     since: "2026-11-17"
   - id: scene.object.add
     title: "Add meshes, curves, lights, cameras and empties"
@@ -611,7 +611,7 @@ features:
     paths: [bindings/wasm/src/commands_model.rs, bindings/wasm/src/commands_uvedit.rs, bindings/wasm/src/tools.rs, bindings/wasm/examples/conformance.rs, crates/engine/model/src/ops_topology.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-edit-mode-named-object, regressions/issue-bisect-symmetrize-whole-mesh, regressions/issue-elements-faces-exact, regressions/issue-fill-uvs, regressions/issue-edit-face-sets, regressions/issue-split-weights, scene.mesh.edit/save-reopen, regressions/issue-duplicate-selected-edges, regressions/issue-dissolve-wire-vertices, regressions/issue-merge-loose-points, regressions/issue-winding-keeps-corners, regressions/issue-overlapping-face-deletion, regressions/issue-subdivide-attributes, regressions/issue-separate-named-faces]
+    cases: [regressions/issue-edit-mode-named-object, regressions/issue-bisect-symmetrize-whole-mesh, regressions/issue-elements-faces-exact, regressions/issue-fill-uvs, regressions/issue-edit-face-sets, regressions/issue-split-weights, scene.mesh.edit/save-reopen, regressions/issue-duplicate-selected-edges, regressions/issue-dissolve-wire-vertices, regressions/issue-merge-loose-points, regressions/issue-winding-keeps-corners, regressions/issue-overlapping-face-deletion, regressions/issue-subdivide-attributes, regressions/issue-separate-named-faces, regressions/issue-dissolve-mixed-corner, regressions/issue-face-lists-out-of-step, regressions/issue-wire-topology]
     since: "2026-11-17"
   - id: scene.modifier.stack
     title: "Modifier stack"
@@ -622,7 +622,7 @@ features:
     paths: [bindings/wasm/examples/bench.rs, bindings/wasm/src/commands_uv.rs, bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs, crates/engine/model/src/csg.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-boolean-chained-cuts, regressions/issue-boolean-stack-apply, scene.modifier.stack/save-reopen]
+    cases: [regressions/issue-boolean-chained-cuts, regressions/issue-boolean-stack-apply, scene.modifier.stack/save-reopen, regressions/issue-missing-node-object]
     since: "2026-11-17"
   - id: scene.material.manage
     title: "Materials"
@@ -682,7 +682,7 @@ features:
     status: has
     commands: [object.shadow, object.set, render.image, file.export]
     paths: [crates/engine/model/src/scene.rs, crates/render/raster/src/lib.rs, crates/render/trace/src/lib.rs, bindings/wasm/src/gl.rs, bindings/wasm/src/commands.rs, bindings/wasm/src/agent.rs, web/src/gl/renderer.ts, web/src/SidePanel.tsx]
-    cases: [scene.render.shadow-casting/light-passes]
+    cases: [scene.render.shadow-casting/light-passes, regressions/issue-wire-shadow-map]
     since: "2026-12-22"
   - id: scene.render.lights-world
     title: "Lights, cameras, world and render settings"
@@ -704,7 +704,7 @@ features:
     paths: [bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs, crates/formats/exchange/src/**, crates/formats/blend/src/**]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. FBX takes (animation stacks) still come in as one set of keys."
-    cases: [regressions/issue-glb-animation-clips, regressions/issue-export-include-children, regressions/issue-packed-surfaces, regressions/issue-saved-pose, regressions/issue-bone-action, regressions/issue-strand-import, regressions/issue-lamp-power, regressions/issue-noise-bump, regressions/issue-object-bump, regressions/issue-bump-sampling, regressions/issue-import-gltf-parts, regressions/issue-export-parents, regressions/issue-gltf-primitives, regressions/issue-compressed-gltf, regressions/issue-fbx-keys-by-name, regressions/issue-fbx-skinned-mesh-moves, regressions/issue-import-skipped-pictures, regressions/issue-import-left-out, regressions/issue-gltf-camera-no-far, regressions/issue-gltf-parent-axes, regressions/issue-deforming-vertices, regressions/issue-gltf-unused-deform, regressions/issue-gltf-skin-slots, regressions/issue-gltf-line-material, regressions/issue-gltf-surviving-material, regressions/issue-fbx-shape-key-owners, regressions/issue-fbx-sliding-bone, regressions/issue-import-undrawn-pictures, regressions/issue-import-notes-in-chinese, regressions/issue-obj-material-goes-on, regressions/issue-fbx-read-order, regressions/issue-export-keys-under-modifiers]
+    cases: [regressions/issue-glb-animation-clips, regressions/issue-export-include-children, regressions/issue-packed-surfaces, regressions/issue-saved-pose, regressions/issue-bone-action, regressions/issue-strand-import, regressions/issue-lamp-power, regressions/issue-noise-bump, regressions/issue-object-bump, regressions/issue-bump-sampling, regressions/issue-import-gltf-parts, regressions/issue-export-parents, regressions/issue-gltf-primitives, regressions/issue-compressed-gltf, regressions/issue-fbx-keys-by-name, regressions/issue-fbx-skinned-mesh-moves, regressions/issue-import-skipped-pictures, regressions/issue-import-left-out, regressions/issue-gltf-camera-no-far, regressions/issue-gltf-parent-axes, regressions/issue-deforming-vertices, regressions/issue-gltf-unused-deform, regressions/issue-gltf-skin-slots, regressions/issue-gltf-line-material, regressions/issue-gltf-surviving-material, regressions/issue-fbx-shape-key-owners, regressions/issue-fbx-sliding-bone, regressions/issue-import-undrawn-pictures, regressions/issue-import-notes-in-chinese, regressions/issue-obj-material-goes-on, regressions/issue-fbx-read-order, regressions/issue-export-keys-under-modifiers, regressions/issue-gltf-wire-picture, regressions/issue-gltf-weld-unskinned, regressions/issue-gltf-quarter-turn, regressions/issue-fbx-bone-distance, regressions/issue-fbx-time-range]
     since: "2026-11-17"
   - id: scene.platform.color-scheme
     title: "The viewport's background, grid and frame shade follow the host's light or dark color scheme, live; the scene's colours, the file and renders do not"
@@ -892,7 +892,7 @@ features:
     paths: [bindings/wasm/src/commands_physics.rs, crates/engine/physics/src/keys.rs, crates/engine/physics/src/shape.rs, crates/engine/physics/src/rigid.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [scene.physics.simulation/bake-to-keys, regressions/issue-physics-mesh-candidates, regressions/issue-cloth-own-surface, regressions/issue-10, regressions/issue-physics-bake-fps, regressions/issue-physics-nla-motion, regressions/issue-physics-slow-timeline, regressions/issue-physics-driver-input, regressions/issue-physics-constraint-input, scene.physics.simulation/save-reopen]
+    cases: [scene.physics.simulation/bake-to-keys, regressions/issue-physics-mesh-candidates, regressions/issue-cloth-own-surface, regressions/issue-10, regressions/issue-physics-bake-fps, regressions/issue-physics-nla-motion, regressions/issue-physics-slow-timeline, regressions/issue-physics-driver-input, regressions/issue-physics-constraint-input, scene.physics.simulation/save-reopen, regressions/issue-hull-sliver, regressions/issue-bake-inputs]
     since: "2026-11-17"
   - id: scene.physics.agent
     title: "An agent simulates rigid bodies, joints, cloth, soft bodies and force fields: named by id, keyed, read at any frame, exported"
@@ -901,7 +901,7 @@ features:
     status: has
     commands: [physics.world.set, physics.rigidBody.add, physics.rigidBody.remove, physics.constraint.connect, physics.constraint.add, physics.constraint.remove, physics.field.new, physics.field.add, physics.field.remove, physics.cloth.add, physics.cloth.remove, physics.softBody.add, physics.softBody.remove, physics.collision.add, physics.collision.remove, vertexGroup.assign, vertexGroup.remove, physics.bakeToKeys]
     paths: [kit.json, agent/guide.md, bindings/wasm/src/agent.rs, bindings/wasm/src/commands_physics.rs, bindings/wasm/src/rests.rs, crates/engine/physics/src/keys.rs, bindings/headless/tests/physics.rs, bindings/wasm/tests/agent_physics.rs]
-    cases: [scene.physics.agent/blocks-on-slope, scene.physics.agent/cloth-over-a-ball, scene.physics.agent/pins-wind-and-joints, scene.physics.agent/guarded]
+    cases: [scene.physics.agent/blocks-on-slope, scene.physics.agent/cloth-over-a-ball, scene.physics.agent/pins-wind-and-joints, scene.physics.agent/guarded, regressions/issue-12]
     gap: "The shapes a bake gives cloth and soft bodies are read as a list of shape keys, not vertex by vertex; an agent replaces them by baking again and cannot take them away. Rigid bodies and cloth do not push each other: cloth stops at collision objects, a keyed body among them."
     since: "2026-12-23"
   - id: scene.nodes.loft
@@ -928,7 +928,7 @@ features:
     priority: P1
     status: partial
     commands: [node.newGroup, node.removeGroup, node.renameGroup, node.removeNodes, node.moveNodes, node.unlink, node.addInput, node.removeInput, node.addOutput, node.removeOutput, node.addZoneItem, node.removeZoneItem]
-    cases: [regressions/issue-removed-group-input-overrides, regressions/issue-zone-item-values, regressions/issue-simulation-subframe, scene.nodes.geometry/save-reopen]
+    cases: [regressions/issue-removed-group-input-overrides, regressions/issue-zone-item-values, regressions/issue-simulation-subframe, scene.nodes.geometry/save-reopen, regressions/issue-node-object-reads, regressions/issue-simulation-group-time, regressions/issue-stray-group-values]
     paths: [bindings/wasm/src/commands_nodes.rs, bindings/wasm/examples/conformance.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
@@ -1058,7 +1058,7 @@ features:
     paths: [bindings/wasm/src/select.rs, bindings/wasm/src/ray.rs, bindings/wasm/src/tools.rs, bindings/wasm/src/lib.rs, web/src/selection.ts, web/src/Viewport.tsx, web/src/App.tsx, web/src/menus.ts, web/src/ViewportHeader.tsx, web/src/StatusHints.tsx, web/src/ToolOverlay.ts, web/src/gl/renderer.ts, web/tests/select.mjs, bindings/wasm/tests/select.rs]
     target: Blender
     gap: "The edit-mode selection is a set of vertices, so a ring of edges selects the quads between them and a face loop the same band (edges and faces are not kept apart); there is no active element, so the shortest path starts from the element clicked before; a click does not cycle through objects behind one another, and Alt+click has no list of the objects under the pointer; a region over a mesh looks at an even spread of at most 4096 of its points and 24 × 24 rays (a sliver that falls between them is missed), and past 250,000 visibility rays the edited mesh's vertices in a region are taken as they are; Select More/Less has no Next/Previous Active and object mode has no hierarchy steps; Select Linked has no seam delimit and no Linked Flat Faces; Select Similar, Select Random, Checker Deselect, Select Mirror, Select All by Trait and Side of Active are not there; Shift+H works in object mode (the engine has no hidden mesh elements outside sculpt mode); the Select Box tool has no Difference or Intersect buttons (Shift+Ctrl+drag intersects) and its box cannot be moved with Space; C's circle and the Select Circle tool are 25 points across (the wheel sizes C's, not the tool's); the software viewport draws no X-ray look (its selection still goes through); the edit-mode undo keeps the selected vertices by index when the vertex and face counts stay, and clears them otherwise."
-    cases: [regressions/issue-select-without-software-frame, regressions/issue-select-occlusion-xray, regressions/issue-select-loop-ring, regressions/issue-select-linked-more-less, regressions/issue-select-circle-lasso, regressions/issue-xray-view-state, regressions/issue-undo-keeps-selection, regressions/issue-select-by-hand, regressions/issue-renumbered-path-anchor]
+    cases: [regressions/issue-select-without-software-frame, regressions/issue-select-occlusion-xray, regressions/issue-select-loop-ring, regressions/issue-select-linked-more-less, regressions/issue-select-circle-lasso, regressions/issue-xray-view-state, regressions/issue-undo-keeps-selection, regressions/issue-select-by-hand, regressions/issue-renumbered-path-anchor, regressions/issue-path-anchor-renumbered]
     since: "2026-11-26"
   - id: scene.editor.fields-animation
     title: "Number fields and animation basics: units and arithmetic typed into a field (50cm, 2mm, 1m 50cm, 45deg, 1+1, 2*3, brackets), an entry that does not read shaking the field and sending nothing, the wheel leaving a field alone, label drags in whole steps with Ctrl/Cmd and fine with Shift, a double click typing into the field, Backspace over a field resetting it, Ctrl/Cmd+C and V over fields, the field's right-click menu (Copy, Paste, Reset to Default, Insert Keyframe); a tap of Space playing and pausing, Escape stopping playback, the arrows through frames and keys, I and K keying, auto-keying (the timeline's record button) in the transform's own step; a shared material's user count making a copy for one object, and a material-less mesh's swatch making it one"

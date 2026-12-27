@@ -107,7 +107,40 @@ fn out_of_shot_is_scoped_to_the_checked_frame() {
     let mut opened = SceneDocument::open("Entrance.kscene", &doc.save_file(None).unwrap()).unwrap();
     let first = notice(&opened).unwrap();
     assert!(first.fix.is_none(), "an animated entrance must not redirect the camera");
-    assert!(first.message.contains("frame 1"), "{}", first.message);
+    assert!(first.message.ends_with("frame 1"), "{}", first.message);
     opened.execute("frame.set", json!({ "frame": 31 })).unwrap();
     assert!(notice(&opened).is_none());
+}
+
+/// Nothing is keyed, and the shape still arrives later: by the scene time in its node group, by a
+/// simulation. A camera turned to where it is now would lose the arrival.
+#[test]
+fn out_of_shot_keeps_the_camera_for_motion_without_keys() {
+    use serde_json::json;
+
+    let far = || {
+        let mut doc = SceneDocument::create("Entrance.kscene", 640, 360).unwrap();
+        doc.execute("object.transform", json!({ "objects": "Cube", "location": [24, 0, 0] })).unwrap();
+        doc
+    };
+    let aimed = |doc: &SceneDocument| doc.check().into_iter().find(|d| d.code == "scene.outOfShot").unwrap().fix.is_some();
+    let mut timed = far();
+    let group = timed.execute("node.newGroup", json!({ "object": "Cube", "name": "Arrive" })).unwrap();
+    let mut add = |kind: &str| timed.execute("node.addNode", json!({ "group": "Arrive", "kind": kind })).unwrap()["node"].clone();
+    let (time, offset, place) = (add("sceneTime"), add("combineXyz"), add("transform"));
+    let mut link = |from: &serde_json::Value, out: &str, to: &serde_json::Value, socket: &str| {
+        timed.execute("node.link", json!({ "group": "Arrive", "from": from, "fromSocket": out, "to": to, "toSocket": socket })).unwrap();
+    };
+    link(&offset, "Vector", &place, "Translation");
+    link(&group["input"], "Geometry", &place, "Geometry");
+    link(&place, "Geometry", &group["output"], "Geometry");
+    assert!(aimed(&timed), "the node group stands still");
+    timed.execute("node.link", json!({ "group": "Arrive", "from": time, "fromSocket": "Frame", "to": offset, "toSocket": "X" })).unwrap();
+    assert!(!aimed(&timed), "the scene time moves the shape");
+
+    let mut falling = far();
+    falling.execute("physics.rigidBody.add", json!({ "objects": "Cube", "kind": "passive" })).unwrap();
+    assert!(aimed(&falling), "a passive body stands still");
+    falling.execute("physics.rigidBody.set", json!({ "objects": "Cube", "kind": "active" })).unwrap();
+    assert!(!aimed(&falling), "an active body falls");
 }

@@ -1825,6 +1825,38 @@ impl NodeGroup {
         missing
     }
 
+    /// Clears `values`, each a node and the name of one of its values.
+    pub fn clear_values(&mut self, values: Vec<(Id, String)>) {
+        let mut named: BTreeMap<Id, Vec<String>> = BTreeMap::new();
+        for (node, name) in values {
+            named.entry(node).or_default().push(name);
+        }
+        for node in &mut self.nodes {
+            for name in named.remove(&node.id).into_iter().flatten() {
+                node.values.remove(&name);
+            }
+        }
+    }
+
+    /// The values that Group nodes keep for inputs their group does not have (any, when they name
+    /// none), and the Group Output for outputs that are gone. A new socket of the same name must
+    /// start with its own default.
+    pub fn stray_values(&self, groups: &[NodeGroup]) -> Vec<(Id, String)> {
+        let mut stray = Vec::new();
+        for node in &self.nodes {
+            let sockets = match node.kind.as_str() {
+                "group" => used_group(node).and_then(|id| groups.iter().find(|group| group.id == id)).map(|group| &group.inputs),
+                "groupOutput" if self.tree == Tree::Geometry => Some(&self.outputs),
+                _ => continue,
+            };
+            let has = |name: &String| {
+                node.kind == "group" && name == "group" || sockets.is_some_and(|sockets| sockets.iter().any(|socket| socket.name == *name))
+            };
+            stray.extend(node.values.keys().filter(|name| !has(name)).map(|name| (node.id, name.clone())));
+        }
+        stray
+    }
+
     /// Checks kinds, ids, links, and values (`groups` are the scene's, which Group nodes name).
     pub fn validate(&self, groups: &[NodeGroup]) -> Result<()> {
         if self.nodes.len() > MAX_NODES {

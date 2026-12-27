@@ -11,8 +11,70 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - In an OBJ file a material goes on to the objects after it that name none, as the format says. They came in without one.
 - An import names more of what it leaves out: a picture that cannot be drawn, for its damaged pixels, its size or its kind of JPEG, the occlusion and transmission textures of a glTF material, and the extensions a glTF file uses. The Chinese editor says all of it in Chinese.
 - An agent gets the file of a large movie. An export over 48 MB never ended.
-- Undoing back to what the file holds leaves nothing unsaved. After an agent's step that failed was taken back, the scene still showed unsaved changes, and the agent could not undo the step before it.
 - An agent can move and delete comments too, by the same rules as everybody: its own, and in a scene it may edit anybody's. It reads and writes them in the one form every kit takes, and always as itself.
+- Undo or Redo back to the saved scene leaves nothing unsaved. It counted as one more change, so an agent run that
+  failed also lost the undo steps of the runs before it.
+- An agent can set the physics world and add a force field in one guarded run in any order. With the world first, the
+  run failed and nothing was saved (#12).
+- A mesh of loose edges alone casts no shadow, so it no longer spreads the shadow maps of the viewport over its place.
+  One far away blurred the shadows of everything else.
+- Origin to Geometry and Apply Transform refuse a small sideways shift of an animated object that stands far away in
+  another direction, where it moved at other frames.
+- The note that an object is outside the picture no longer offers to turn the camera when a node group, a simulation
+  or flying particles bring motion without keys.
+- `scene_inspect` leaves out a material color's alpha only when it is stored as exactly 1, and `material.set` takes
+  the derived `users` count written as `2.0`; its refusal names the value it got.
+- FBX import moves a sliding bone as far as its scaled parent says, starts a held value at its own key, and keeps an
+  arm that only turns on its joint when its parent goes far. FBX export refuses frames later than its times can hold,
+  and writes one zero for the timeline and the animation.
+- Strong drag slows a particle to a stop. It threw particles back when it took more than all the speed in one time
+  step.
+- A particle that rises through a collider and falls back within one time step hits it. It died and came back at a
+  later frame.
+- A simulation whose rigid bodies run out of numbers, as at a frame rate close to zero, fails with a message. It gave
+  bodies at an infinite distance.
+- A force field that is hidden for some frames pushes again when it comes back. It stayed off for the rest of the
+  simulation.
+- Seeking while a simulation is computed no longer makes it out of date. It is computed again when a value that a
+  driver reads changes, also one without keys, and when the target of a bone constraint moves differently.
+- The collision shape of a convex hull with a very thin triangle holds its own corners. The plane of such a triangle
+  could be turned, and other bodies fell in.
+- A Geometry Nodes modifier is not applied while the mesh of an object it reads is missing, whatever input names the
+  object. The object was read as empty.
+- An agent that removes a node group or one of its inputs, or deletes a material, is refused when somebody set a value
+  for it in the meantime. Applying a modifier and converting particles are refused when an object, a node group or a
+  collider they read has changed.
+- A value set for an input of a node group goes when the input or the group goes, also when somebody else removed it
+  while a draft set the value; one set on a Group Output goes with the output. A new input or output of the same name
+  started with the old value.
+- A simulation inside a nested node group gets the scene time that is passed in from outside at the frame of each
+  step. Every step got the time of the frame shown.
+- A Geometry Nodes modifier is computed again when an object it reads through a switch, a group input or a nested
+  group changes, and no longer when an object changes that only an unused socket names.
+- Edges whose material has a picture are written to glTF with texture coordinates, as the format asks. When the edges
+  of one glTF mesh have several materials, the import names the ones they do not show.
+- A mesh with joints that a glTF node shows without a skin comes in with its corners joined, and shape keys of
+  vertices a mesh does not use no longer take memory that the import limit does not count.
+- A glTF camera with a very narrow or very wide angle gets a lens that a camera takes, with the sensor for it. A key
+  of the lens changed the frame by up to a tenth.
+- A turn of more than 90 degrees between two keys of a glTF file plays about its own axis. It went over all three axes
+  and back.
+- An agent's edit that names vertices of a wire is refused when somebody took an edge of it away in the meantime. Only
+  a change of the vertex count or the faces was noticed.
+- A shortest path starts from the clicked vertex only while the mesh has it: an edit that numbers the vertices anew,
+  or one of another person, lets go of it. The next path went from another vertex.
+- With live unwrap on, moving the coordinates of some faces of an island takes a pinned vertex they share along as one
+  point. The move was refused, since the pin was in two places. A drag of selected vertices cannot be confirmed as one
+  of faces.
+- A Boolean modifier keeps the mesh's vertex groups, shape keys and mask, so an Armature modifier below it still finds
+  its bones, and applying a stack with a Boolean in it keeps the texture coordinates the viewport showed. They were
+  lost.
+- Deleting faces in a node group takes their face sets and hidden flags along. The next edit could hide other faces.
+  Subdividing and separating leave no seam where the mesh has no edge.
+- Dissolving or deleting faces keeps points elsewhere in the mesh that stood alone, with their weights. They were
+  removed too.
+- Dissolving vertices where a loose edge meets a face keeps one edge between the ends that are left. It lost the edge
+  or left it twice, depending on which vertex was dissolved first.
 - Duplicating objects with an offset puts each copy that far from its original at every frame. A copy whose Child Of or
   Copy Location target was copied too went twice as far. Under a Limits or Generator modifier, a strip at part influence, a
   parent that is turned or scaled, or a driver, it went another way or jumped back at the next frame. The copy of an object that
@@ -159,7 +221,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   and camera preview.
 - Particle statistics and renders at a fractional frame now sample emitters and boids at that frame. They used the whole frame at the playhead, which could make live particles disappear.
   Sampling between frames keeps each completed step. Particles under drag could speed up or hit a collider early.
-- Object particles keep wire meshes in exports and mesh conversion, and keep the source mesh's smooth shading and angle.
+- Object particles keep wire meshes in OBJ and glTF exports and in mesh conversion, and keep the source mesh's smooth shading and angle.
   Converting object particles checks for edits to the source geometry and its material assignment since the scene was read.
   This includes changes to the Boolean operands, Shrinkwrap targets, lattices and rigs used by the source's enabled modifiers.
 - Converting hair to a mesh uses the selected system's bake. A second system could lose its pose

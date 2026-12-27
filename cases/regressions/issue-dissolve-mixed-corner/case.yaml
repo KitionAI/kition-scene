@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-dissolve-mixed-corner
+feature: scene.mesh.edit
+intent: >-
+  Dissolving vertices where a loose edge meets a face leaves one edge between the ends that are
+  left, whichever vertex goes first, and none beside the same edge of a face. Points that stood
+  alone stay. Separating takes no seam along whose edge stays, and leaves none whose edge went.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/ops_topology.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: ops_topology, filter: dissolving_ }
+  - cargo-test: { package: kition-scene-model, test: ops_topology, filter: separating_leaves_no_seam_without_its_edge }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

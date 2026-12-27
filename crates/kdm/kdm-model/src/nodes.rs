@@ -509,7 +509,8 @@ pub fn repair(tx: &mut Tx<'_>) -> KdmResult<bool> {
     // a merged draft closed) go: the earlier link in list order stays.
     let all: Vec<NodeGroup> = loaded.iter().map(|(_, group, _)| group.clone()).collect();
     for (group_id, group, records) in &loaded {
-        for (node, name) in group.missing_node_values(&all, gone) {
+        // What a value was set for can go in one draft while another sets it: the value goes too.
+        for (node, name) in group.missing_node_values(&all, gone).into_iter().chain(group.stray_values(&all)) {
             if let Some(record) = records.get(&node) {
                 tx.map_delete(record, "values", &name)?;
                 wrote = true;
@@ -548,15 +549,13 @@ pub fn repair(tx: &mut Tx<'_>) -> KdmResult<bool> {
             {
                 if !geometry_keys.contains(&group) {
                     map.remove("group");
+                    map.remove("inputs");
                 } else if let Some(inputs) = map.get_mut("inputs").and_then(Value::as_object_mut)
                     && let Some(tree) = all.iter().find(|tree| u64::from(tree.id) == group)
                 {
                     let before = inputs.len();
-                    for input in &tree.inputs {
-                        if inputs.get(&input.name).is_some_and(|value| gone(input.kind, value)) {
-                            inputs.remove(&input.name);
-                        }
-                    }
+                    let kinds: BTreeMap<&str, SocketType> = tree.inputs.iter().map(|input| (input.name.as_str(), input.kind)).collect();
+                    inputs.retain(|name, value| kinds.get(name.as_str()).is_some_and(|kind| !gone(*kind, value)));
                     if before == inputs.len() {
                         continue;
                     }

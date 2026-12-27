@@ -356,3 +356,86 @@ fn named_node_references_follow_draft_repair() {
     );
     check_reference_inputs(&read(&live, &blobs), outer, inner, light, "Object");
 }
+
+/// The values of the first Group node in `group`, and the inputs of the cube's modifier.
+fn set_values(scene: &Scene, group: Id) -> [std::collections::BTreeMap<String, serde_json::Value>; 2] {
+    let instance = scene.node(group).nodes.iter().find(|node| node.kind == "group").unwrap();
+    let ModifierKind::GeometryNodes { inputs, .. } = &scene.object_named("Cube").unwrap().modifiers[0].kind else { panic!() };
+    [instance.values.clone(), inputs.clone()]
+}
+
+fn set_height(scene: &mut Scene, outer: Id) {
+    let instance = scene.node_group_mut(outer).unwrap().nodes.iter_mut().find(|node| node.kind == "group").unwrap();
+    instance.values.insert("Height".into(), json!(9.0));
+    let cube = scene.object_named("Cube").unwrap().id;
+    let ModifierKind::GeometryNodes { inputs, .. } = &mut scene.object_mut(cube).unwrap().modifiers[0].kind else { panic!() };
+    inputs.insert("Height".into(), json!(9.0));
+}
+
+/// The cube's modifier runs Inner too, and Outer has a Group node of it.
+fn with_instances() -> (Scene, Id, Id) {
+    let (mut scene, outer, inner) = with_inner();
+    let node = group_node(scene.take_id(), inner);
+    scene.node_group_mut(outer).unwrap().nodes.push(node);
+    let cube = scene.object_named("Cube").unwrap().id;
+    let ModifierKind::GeometryNodes { group, .. } = &mut scene.object_mut(cube).unwrap().modifiers[0].kind else { panic!() };
+    *group = Some(inner);
+    (scene, outer, inner)
+}
+
+#[test]
+fn stray_group_values_go_when_the_input_went_meanwhile() {
+    let (scene, outer, inner) = with_instances();
+    let (mut live, mut blobs) = create(&scene);
+    merge_draft(
+        &mut live,
+        &mut blobs,
+        |scene| set_height(scene, outer),
+        |scene| {
+            let tree = scene.node_group_mut(inner).unwrap();
+            tree.inputs.clear();
+            tree.links.clear();
+        },
+    );
+    let merged = read(&live, &blobs);
+    let [instance, modifier] = set_values(&merged, outer);
+    assert_eq!(instance, [("group".to_owned(), json!(inner))].into(), "a new Height would start at 9");
+    assert!(modifier.is_empty(), "{modifier:?}");
+    merged.validate().unwrap();
+}
+
+#[test]
+fn stray_group_values_go_when_the_group_went_meanwhile() {
+    let (scene, outer, inner) = with_instances();
+    let light = scene.object_named("Light").unwrap().id;
+    let mut scene = scene;
+    scene.node_group_mut(inner).unwrap().inputs.push(GroupSocket { name: "Source".into(), kind: SocketType::Object, default: json!(null) });
+    let (mut live, mut blobs) = create(&scene);
+    let cube = scene.object_named("Cube").unwrap().id;
+    merge_draft(
+        &mut live,
+        &mut blobs,
+        |scene| {
+            let mut node = group_node(scene.take_id(), inner);
+            node.values.extend([("Source".into(), json!(light)), ("Height".into(), json!(9.0))]);
+            scene.node_group_mut(outer).unwrap().nodes.push(node);
+        },
+        |scene| {
+            // As node.removeGroup leaves it.
+            scene.node_groups.retain(|group| group.id != inner);
+            for node in &mut scene.node_group_mut(outer).unwrap().nodes {
+                if node.kind == "group" {
+                    node.values.clear();
+                }
+            }
+            let ModifierKind::GeometryNodes { group, inputs } = &mut scene.object_mut(cube).unwrap().modifiers[0].kind else { panic!() };
+            (*group, *inputs) = (None, Default::default());
+            scene.remove_objects(&[light]).unwrap();
+        },
+    );
+    let merged = read(&live, &blobs);
+    for node in merged.node(outer).nodes.iter().filter(|node| node.kind == "group") {
+        assert!(node.values.is_empty(), "node {} kept {:?}", node.id, node.values);
+    }
+    merged.validate().unwrap();
+}

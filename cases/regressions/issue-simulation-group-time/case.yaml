@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-simulation-group-time
+feature: scene.nodes.geometry
+intent: >-
+  A simulation inside a nested group gets the inputs of the groups around it at the frame of each
+  step, so a scene time passed in from outside counts up from the first frame as it does when it
+  is read inside.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/nodes/tests/eval.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-nodes, test: eval, filter: simulation_steps_get_the_enclosing_groups_time_at_their_own_frame }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

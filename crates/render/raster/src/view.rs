@@ -236,7 +236,7 @@ impl CameraView {
         let scale = width as f32 / frame_width;
         let camera = &self.camera;
         let near = camera.clip_start.max(1e-4);
-        let far = camera.clip_end.max(near * 2.0);
+        let far = camera.clip_end.max((near * 2.0).min(f32::MAX));
         // Fit the sensor to the render frame before fitting that frame into the viewport.
         let (half_frame_width, _) = camera.frame_half_size(render_aspect);
         let projection = if camera.orthographic {

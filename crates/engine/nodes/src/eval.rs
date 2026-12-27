@@ -122,6 +122,8 @@ pub struct Evaluator<'a> {
     /// What the Group Input gives, for a group a Group node runs (the modifier's inputs
     /// otherwise).
     pub(crate) interface: Option<Arc<Outputs>>,
+    /// The Group node this group is run for.
+    pub(crate) caller: Option<Rc<Caller<'a>>>,
     /// Where this group sits: the Group nodes it is run through, so anonymous attributes of two
     /// uses of one group stay apart.
     pub(crate) prefix: String,
@@ -132,6 +134,18 @@ pub struct Evaluator<'a> {
     /// Simulation states already worked out in this run, by zone (prefix and output node) and
     /// frame.
     pub(crate) states: States,
+}
+
+/// The Group node a group is run for, with the group it is in as it was run: what goes into the node
+/// can be another thing at another frame.
+pub(crate) struct Caller<'a> {
+    pub(crate) group: &'a NodeGroup,
+    pub(crate) node: Id,
+    pub(crate) input: Arc<Geometry>,
+    pub(crate) interface: Option<Arc<Outputs>>,
+    pub(crate) caller: Option<Rc<Caller<'a>>>,
+    pub(crate) prefix: String,
+    pub(crate) depth: u32,
 }
 
 pub(crate) fn anonymous(prefix: &str, node: &Node, socket: &str) -> String {
@@ -148,6 +162,7 @@ impl<'a> Evaluator<'a> {
             running: BTreeSet::new(),
             bounded_splines: BTreeSet::new(),
             interface: None,
+            caller: None,
             prefix: String::new(),
             depth: 0,
             frame: call.scene.nodes_frame(),
@@ -155,8 +170,8 @@ impl<'a> Evaluator<'a> {
         }
     }
 
-    /// An evaluator for `group` run by a Group node of this one, or for this group at another
-    /// frame (sharing the simulation states worked out so far).
+    /// An evaluator for `group` run by a Group node of this one (its `caller` is then set), or for
+    /// this group at another frame (sharing the simulation states worked out so far).
     pub(crate) fn nested(
         &self,
         group: &'a NodeGroup,
@@ -174,6 +189,7 @@ impl<'a> Evaluator<'a> {
             running: BTreeSet::new(),
             bounded_splines: BTreeSet::new(),
             interface,
+            caller: self.caller.clone(),
             prefix,
             depth,
             frame,

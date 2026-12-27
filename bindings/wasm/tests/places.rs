@@ -197,3 +197,25 @@ fn live_pick_and_covered_replay_agree_on_rotated_mesh_bounds() {
     let replay = doc.covered("object.rename", &params, &[asked]).unwrap().unwrap();
     assert_eq!(replay.under, live.objects, "unchanged geometry must pick the same object in both hooks");
 }
+
+/// Vertices and faces can be as many and the same after a wire edge went: an index of an edge, or a
+/// copy of the wires between chosen vertices, means something else then.
+#[test]
+fn a_wire_that_lost_an_edge_has_another_topology() {
+    let mut doc = SceneDocument::create("Wire.kscene", 320, 180).unwrap();
+    let mut run = |command: &str, params: Value| doc.execute(command, params).unwrap_or_else(|error| panic!("{command}: {error}"));
+    run("object.addCircle", json!({ "name": "Ring", "vertices": 4 }));
+    run("select.objects", json!({ "objects": "Ring" }));
+    run("mode.set", json!({ "mode": "edit" }));
+    run("mesh.select", json!({ "vertices": [0, 1] }));
+    let ring = doc.scene().object_named("Ring").unwrap().id;
+    let topology = |doc: &SceneDocument| doc.derived(&[json!(ring)], &["topology".into()]).unwrap()[0].values["topology"].clone();
+    let whole = topology(&doc);
+    assert_eq!(doc.scene().object(ring).unwrap().mesh().unwrap().loose_edges.len(), 4);
+    doc.execute("mesh.separate", json!({ "name": "Side" })).unwrap();
+    let mesh = doc.scene().object(ring).unwrap().mesh().unwrap();
+    assert_eq!((mesh.positions.len(), mesh.faces.len(), mesh.loose_edges.len()), (4, 0, 3), "the control: only an edge went");
+    assert_ne!(topology(&doc), whole);
+    doc.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(topology(&doc), whole);
+}

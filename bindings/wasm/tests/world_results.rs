@@ -848,11 +848,13 @@ fn deleting_a_parent_keeps_a_keyed_or_sheared_child_in_place() {
 // --- what these commands rest on ----------------------------------------------------------
 
 /// The fields and positions of `name` that `command` holds (`None`: it holds nothing of it).
+/// `place`: wherever the object is.
 fn holds(doc: &SceneDocument, command: &str, params: &Value, name: &str) -> Option<Vec<String>> {
     let under = doc.under(command, params).unwrap().unwrap();
     let id = if name == "scene" { json!("scene") } else { json!(format!("object:{}", id_of(doc, name))) };
     let held = under.premises.into_iter().find(|premise| premise.id == id)?;
-    Some(held.fields.unwrap_or_default().into_iter().chain(held.positions.unwrap_or_default()).collect())
+    let positions = held.positions.unwrap_or_else(|| vec!["place".into()]);
+    Some(held.fields.unwrap_or_default().into_iter().chain(positions).collect())
 }
 
 #[track_caller]
@@ -892,7 +894,7 @@ fn a_camera_move_rests_on_what_the_parents_strips_play() {
 fn placing_a_copy_rests_on_the_parent_it_stays_under_and_the_strips_it_plays() {
     let mut doc = under_a_moved_parent();
     let copy = json!({ "objects": ["Cube"], "offset": [0, 3, 0] });
-    assert_holds(&doc, "edit.duplicate", &copy, "P1", &["location", "rotation", "scale"]);
+    assert_holds(&doc, "edit.duplicate", &copy, "P1", &["place"]);
     assert!(holds(&doc, "edit.duplicate", &json!({ "objects": ["Cube"] }), "P1").is_none(), "no offset, nothing to work out");
     assert!(holds(&doc, "edit.duplicate", &copy, "scene").is_none_or(|held| !held.contains(&"actions".to_owned())));
     run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": 1 }));
@@ -914,8 +916,8 @@ fn deleting_named_objects_rests_on_the_children_in_every_mode() {
             }
             _ => Value::Null,
         };
-        assert_holds(&doc, "edit.delete", &delete, "Cube", &["location", "rotation", "scale"]);
-        assert_holds(&doc, "edit.delete", &delete, "P1", &["location", "rotation", "scale"]);
+        assert_holds(&doc, "edit.delete", &delete, "Cube", &["place"]);
+        assert_holds(&doc, "edit.delete", &delete, "P1", &["place"]);
         assert!(holds(&doc, "edit.delete", &delete, "Rig").is_none(), "{mode}: the rig is not deleted");
     }
 }
@@ -927,7 +929,7 @@ fn joining_meshes_rests_on_the_children_they_leave() {
     run(&mut doc, "object.addEmpty", json!({ "name": "Child", "location": [4, 0, 2] }));
     run(&mut doc, "object.parent", json!({ "objects": ["Child"], "parent": "Ball" }));
     run(&mut doc, "select.objects", json!({ "objects": ["Ball", "Cube"] }));
-    assert_holds(&doc, "object.join", &json!({}), "Child", &["location", "rotation", "scale"]);
+    assert_holds(&doc, "object.join", &json!({}), "Child", &["place"]);
     run(&mut doc, "object.join", json!({}));
     near(world_at(&doc, "Child"), [4.0, 0.0, 2.0], "left in place");
 }

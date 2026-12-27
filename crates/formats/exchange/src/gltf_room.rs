@@ -9,7 +9,7 @@ use kition_scene_model::vertex_data::{ShapeKey, VertexGroup};
 use kition_scene_model::{Mesh, SceneError, SharedMesh};
 use serde_json::Value;
 
-use super::{Document, LINES, POINTS, TRIANGLE_FAN, TRIANGLE_STRIP, TRIANGLES, import_mesh, mode_read, usize_of};
+use super::{Document, LINES, LeftOut, POINTS, TRIANGLE_FAN, TRIANGLE_STRIP, TRIANGLES, import_mesh, mode_read, usize_of};
 use crate::{MAX_ITEMS, invalid};
 
 /// The most memory a file's meshes may take together. A page's engine has 4 GB in all.
@@ -167,12 +167,12 @@ impl<'a> Meshes<'a> {
     }
 
     /// Mesh `index` for the next node that shows it, with its material.
-    pub(super) fn take(&mut self, index: usize) -> Result<(SharedMesh, Option<usize>), SceneError> {
+    pub(super) fn take(&mut self, index: usize, object: &str, left_out: &mut LeftOut) -> Result<(SharedMesh, Option<usize>), SceneError> {
         let (mesh, material, left) = match self.kept.remove(&index) {
             Some(kept) => kept,
             None => {
                 let uses = self.uses.get(&index).map_or(&[][..], Vec::as_slice);
-                let (mesh, material) = import_mesh(self.document, index, &self.room)?;
+                let (mesh, material) = import_mesh(self.document, index, &self.room, object, left_out)?;
                 self.room.hold(held(&mesh, uses))?;
                 (mesh.into(), material, uses.len())
             }

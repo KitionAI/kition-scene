@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-gltf-surviving-material
+feature: scene.file.import-export
+intent: >-
+  A glTF mesh takes its material from the faces or loose edges that come in. A primitive whose
+  triangles or lines all collapse does not colour the rest of the mesh or add a warning about
+  other face materials. A strip that keeps even one triangle still takes precedence over lines.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/exchange/tests/primitives.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-exchange, test: primitives, filter: gltf_materials_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

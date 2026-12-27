@@ -43,6 +43,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Importing glTF or GLB keeps vertices that touch at rest separate when their bones, weights or
   shape key offsets make them move differently. Shared edges stay joined when the same joint weights
   appear in a different order or only zero-weight slots differ.
+- GLB and glTF keep the material on a mesh made of loose edges, such as an unfilled circle.
+  For a mesh with faces, the surface still determines the imported material. A part whose edges or
+  faces all collapse no longer colours the rest of the mesh or adds a warning about extra materials.
 
 ## 0.2.2026122601
 

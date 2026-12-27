@@ -243,6 +243,39 @@ fn a_strip_does_not_take_the_material_of_the_triangle_list() {
     }
 }
 
+#[test]
+fn gltf_materials_follow_the_edges_and_faces_that_survive_welding() {
+    let mut points = BAND;
+    points[5] = points[0];
+    for mode in [1, 2, 3] {
+        let (mut json, bin) = parts(&points, &[(Some(mode), &[0, 5]), (Some(1), &[1, 2])], 1);
+        json["materials"] = json!([{ "name": "Red" }, { "name": "Blue" }]);
+        json["meshes"][0]["primitives"][0]["material"] = json!(0);
+        json["meshes"][0]["primitives"][1]["material"] = json!(1);
+        let imported = import(&glb(json, bin), Format::Glb).unwrap();
+        assert_eq!(mesh(&imported, 0).loose_edges.len(), 1);
+        assert_eq!(imported.objects[0].material, Some(1), "a collapsed wire took the material of a surviving edge");
+        assert_eq!(imported.left_out.said(), None);
+    }
+}
+
+#[test]
+fn gltf_materials_ignore_collapsed_faces_in_the_choice_and_the_warning() {
+    for mode in [4, 5, 6] {
+        let (mut json, bin) = parts(&BAND, &[(Some(mode), &[0, 1, 0]), (Some(5), &[1, 1, 2, 3]), (Some(1), &[4, 5])], 2);
+        json["materials"] = json!([{ "name": "Red" }, { "name": "Blue" }]);
+        for (index, material) in [(0, 0), (1, 1), (2, 0)] {
+            json["meshes"][0]["primitives"][index]["material"] = json!(material);
+        }
+        let imported = import(&glb(json, bin), Format::Glb).unwrap();
+        for index in 0..2 {
+            assert_eq!(mesh(&imported, index).faces.len(), 1);
+            assert_eq!(imported.objects[index].material, Some(1), "a collapsed face took the material of a surviving strip");
+        }
+        assert_eq!(imported.left_out.said(), None);
+    }
+}
+
 /// What a mesh cannot show is said of the first object with it: its points, and the materials of its
 /// faces other than the one it has.
 #[test]

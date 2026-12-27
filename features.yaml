@@ -296,7 +296,7 @@ features:
     paths: [crates/engine/particles/src/boids.rs, crates/engine/particles/src/settings.rs, crates/engine/particles/src/sim.rs, crates/engine/model/src/particles.rs, crates/kdm/kdm-model/src/repair.rs, bindings/wasm/src/commands_boids.rs, bindings/wasm/src/commands_particles.rs, web/src/Boids.tsx, web/src/Particles.tsx]
     target: Blender
     gap: Average airborne Goal/Avoid/Separate/Flock only; at-rest births, current target snapshots, bounded neighborhoods and deterministic turns (no seed-dependent turn state); no ground, scene forces, collisions, volume emission or cross-system flocking.
-    cases: [scene.particles.boids/reference-and-round-trip, scene.particles.boids/editor-flow, scene.particles.boids/released-camera-framing, regressions/issue-boids-fractional-events, regressions/issue-boids-rule-target, regressions/issue-boids-schema, regressions/issue-particle-subframe]
+    cases: [scene.particles.boids/reference-and-round-trip, scene.particles.boids/editor-flow, scene.particles.boids/released-camera-framing, regressions/issue-boids-fractional-events, regressions/issue-boids-rule-target, regressions/issue-boids-schema, regressions/issue-particle-subframe, regressions/issue-particle-partial-step]
     since: "2026-11-17"
   - id: scene.sculpt.multires-recovery
     title: Multiresolution Unsubdivide and Rebuild Subdivisions

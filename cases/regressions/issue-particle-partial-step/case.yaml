@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-particle-partial-step
+feature: scene.particles.boids
+intent: >-
+  A Newtonian particle sampled partway through a frame keeps its completed
+  steps. Under drag it cannot speed up as a frame boundary passes or die
+  on a collider before reaching it.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/particles.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: particles, filter: particle_partial_step_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 120

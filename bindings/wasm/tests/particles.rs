@@ -85,6 +85,37 @@ fn an_emitter_matches_the_reference_counts_at_any_frame_and_after_a_save() {
     assert_eq!(doc.inspect().unwrap()["particles"], json!([]));
 }
 
+fn rising_with_drag() -> SceneDocument {
+    let mut doc = plane();
+    run(&mut doc, "particle.add", json!({ "count": 1, "frameEnd": 1, "normalVelocity": 4, "timestep": 100, "gravity": 0, "drag": 5 }));
+    doc
+}
+
+#[test]
+fn particle_partial_step_does_not_restart_the_flight() {
+    let mut doc = rising_with_drag();
+    let at = |doc: &mut SceneDocument, frame: f64| run(doc, "particle.stats", json!({ "frame": frame }));
+    let full = at(&mut doc, 2.0);
+    let next = at(&mut doc, 2.0001);
+    assert!((full["meanSpeed"].as_f64().unwrap() - 2.0).abs() < 1e-5);
+    assert!(next["meanSpeed"].as_f64().unwrap() < 2.0, "a particle sped up under drag: {next}");
+    // One 100 ms step reaches 0.3 m at 2 m/s. Another 50 ms adds 0.0875 m.
+    let half = at(&mut doc, 2.5);
+    assert!((half["meanPosition"][2].as_f64().unwrap() - 0.3875).abs() < 1e-5, "{half}");
+    assert!((half["meanSpeed"].as_f64().unwrap() - 1.5).abs() < 1e-5, "{half}");
+    assert_eq!(at(&mut doc, 2.0), full);
+}
+
+#[test]
+fn particle_partial_step_reaches_the_collider_in_order() {
+    let mut doc = rising_with_drag();
+    run(&mut doc, "object.addPlane", json!({ "name": "Ceiling", "size": 20, "location": [0, 0, 0.39] }));
+    run(&mut doc, "particle.set", json!({ "object": "Plane", "colliders": ["Ceiling"], "dieOnCollision": true }));
+    let alive = |doc: &mut SceneDocument, frame: f64| run(doc, "particle.stats", json!({ "object": "Plane", "frame": frame }))["alive"].clone();
+    assert_eq!(alive(&mut doc, 2.6), 0);
+    assert_eq!(alive(&mut doc, 2.5), 1, "the particle hit the ceiling too early");
+}
+
 #[test]
 fn colliders_stop_the_fall_and_let_go_when_deleted() {
     let mut doc = plane();

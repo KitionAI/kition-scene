@@ -622,7 +622,7 @@ features:
     paths: [bindings/wasm/examples/bench.rs, bindings/wasm/src/commands_uv.rs, bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs, crates/engine/model/src/csg.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-boolean-chained-cuts, regressions/issue-boolean-stack-apply, scene.modifier.stack/save-reopen]
+    cases: [regressions/issue-boolean-chained-cuts, regressions/issue-boolean-stack-apply, scene.modifier.stack/save-reopen, regressions/issue-missing-node-object]
     since: "2026-11-17"
   - id: scene.material.manage
     title: "Materials"

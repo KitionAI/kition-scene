@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- A Geometry Nodes modifier is not applied while the mesh of an object it reads is missing, whatever input names the
+  object. The object was read as empty.
 - An agent that removes a node group or one of its inputs, or deletes a material, is refused when somebody set a value
   for it in the meantime. Applying a modifier and converting particles are refused when an object, a node group or a
   collider they read has changed.

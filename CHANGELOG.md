@@ -125,6 +125,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Origin to Geometry and Apply Transform also check transform keys put aside while tweaking an NLA strip. A mesh could jump when leaving tweak mode brought its keys back.
 - Applying just scale or rotation far from the origin no longer shifts the mesh.
   Applying unit scale leaves the saved file unchanged.
+- Applying a modifier below a failed Boolean now reports the failed cut and keeps the mesh and modifiers intact. It used to discard the Boolean.
 
 ## 0.2.2026122601
 

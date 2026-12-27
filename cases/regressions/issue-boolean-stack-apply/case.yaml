@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-boolean-stack-apply
+feature: scene.modifier.stack
+intent: >-
+  Applying a modifier below a failed Boolean must report the failing step and leave
+  the mesh and stack intact. After the operand is repaired the cut must be baked.
+  Disabled steps above the target and failures below it do not block the apply.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/contract.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: contract, filter: apply_stack_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 120

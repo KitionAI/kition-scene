@@ -3088,13 +3088,12 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let (id, index) = find_modifier(doc, params)?;
             let snapshot = doc.scene.clone();
             let object = snapshot.object(id).map_err(|error| error.to_string())?;
-            let modifier = object.modifiers.get(index).ok_or("not-found: the modifier")?;
             // A modifier applies to the mesh as the ones above it leave it.
             let mut mesh = object.mesh().cloned().ok_or("unsupported: not a mesh")?;
             let mut stack = kition_scene_model::modifiers::Stack::default();
             // Applying consumes everything up to this modifier. Never discard a skipped
             // correction or bake only the basis of an animated mesh.
-            for (slot, step) in applied(object, index) {
+            for (_, step) in applied(object, index) {
                 if step.is_inertia() {
                     return Err(format!("not-allowed: keep {} live to evaluate animated shape keys", step.name));
                 }
@@ -3106,18 +3105,17 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 {
                     return Err(format!("not-allowed: keep {} live while the mesh has shape keys", step.name));
                 }
-                if slot < index {
-                    mesh = stack.apply(step, mesh, object, &snapshot, 0);
-                }
+                mesh = match &step.kind {
+                    // The viewport skips a failed Boolean, but applying would remove it from the stack.
+                    ModifierKind::Boolean { operation, object: operand } => {
+                        // Like any non-armature step, a Boolean breaks a Multi Modifier chain.
+                        stack = kition_scene_model::modifiers::Stack::default();
+                        kition_scene_model::modifiers::boolean_result(&mesh, *operation, *operand, object, &snapshot)
+                            .map_err(|why| format!("failed: {} cannot be applied to {}: {why}", step.name, object.name))?
+                    }
+                    _ => stack.apply(step, mesh, object, &snapshot, 0),
+                };
             }
-            mesh = match &modifier.kind {
-                // A boolean that cannot be made is refused, not applied as no change.
-                ModifierKind::Boolean { operation, object: operand } => {
-                    kition_scene_model::modifiers::boolean_result(&mesh, *operation, *operand, object, &snapshot)
-                        .map_err(|why| format!("failed: {} cannot be applied to {}: {why}", modifier.name, object.name))?
-                }
-                _ => stack.apply(modifier, mesh, object, &snapshot, 0),
-            };
             let object = doc.scene.object_mut(id).map_err(|error| error.to_string())?;
             object.modifiers.drain(..=index);
             if let Some(current) = object.mesh_mut() {

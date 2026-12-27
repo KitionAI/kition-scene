@@ -349,3 +349,78 @@ fn particle_instance_reads_only_the_selected_systems_source_geometry() {
     run(&mut doc, "particle.set", json!({ "object": "Plane", "system": 0, "renderAs": "halo" }));
     assert!(!reads(&doc, first, "Cone", "mesh"));
 }
+
+fn instance_input(doc: &SceneDocument, name: &str) -> kition_kit::Premise {
+    let id = json!(format!("object:{}", doc.scene().object_named(name).unwrap().id));
+    let under = doc.under("particle.convert", &json!({ "object": "Plane" })).unwrap().unwrap();
+    under.premises.into_iter().find(|p| p.id == id).unwrap()
+}
+
+fn reads_input(doc: &SceneDocument, name: &str, field: &str) -> bool {
+    instance_input(doc, name).fields.is_none_or(|fields| fields.iter().any(|f| f == field))
+}
+
+#[test]
+fn particle_instance_operand_lattice_changes_the_converted_mesh_after_reopening() {
+    let mut doc = plane();
+    run(&mut doc, "object.addCube", json!({ "name": "Box", "size": 2 }));
+    run(&mut doc, "object.addLattice", json!({ "resolution": { "u": 3, "v": 3, "w": 3 }, "scale": [2, 2, 2] }));
+    run(&mut doc, "modifier.add", json!({ "object": "Box", "kind": "lattice", "operand": "Lattice" }));
+    emit_pair(&mut doc, "Box");
+    let converted = |doc: &mut SceneDocument| {
+        let made = run(doc, "particle.convert", json!({ "object": "Plane" }));
+        let id = made["object"].as_u64().unwrap() as u32;
+        doc.scene().object(id).unwrap().mesh().unwrap().positions.clone()
+    };
+    let before = converted(&mut doc);
+    let top: Vec<u32> = (18..27).collect();
+    run(&mut doc, "lattice.movePoints", json!({ "object": "Lattice", "points": top, "offset": [0, 0, 0.25] }));
+    let after = converted(&mut doc);
+    assert!(before.iter().zip(&after).any(|(a, b)| a.distance(*b) > 1e-4));
+    let mut opened = reopen(&mut doc);
+    run(&mut opened, "frame.set", json!({ "frame": 3 }));
+    let again = converted(&mut opened);
+    assert_eq!(after.len(), again.len());
+    assert!(after.iter().zip(&again).all(|(a, b)| a.distance(*b) < 1e-5));
+    assert!(reads_input(&opened, "Lattice", "data"), "the converted shape depends on the lattice points");
+    for name in ["Box", "Lattice"] {
+        assert!(instance_input(&opened, name).positions.is_none(), "the deformation depends on the placement of {name}");
+    }
+}
+
+#[test]
+fn particle_instance_operand_chain_follows_only_enabled_surface_modifiers() {
+    let mut doc = plane();
+    for name in ["Box", "Cutter", "Guide", "Spare"] {
+        run(&mut doc, "object.addCube", json!({ "name": name }));
+    }
+    run(&mut doc, "modifier.add", json!({ "object": "Cutter", "kind": "shrinkwrap", "operand": "Guide" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Box", "kind": "boolean", "operand": "Cutter" }));
+    emit_pair(&mut doc, "Box");
+    for name in ["Cutter", "Guide"] {
+        assert!(reads_input(&doc, name, "mesh"), "missing mesh of {name}");
+        assert!(reads_input(&doc, name, "modifiers"));
+        assert!(instance_input(&doc, name).positions.is_none());
+        assert!(!reads_input(&doc, name, "material"));
+    }
+    assert!(!reads_input(&doc, "Spare", "mesh"));
+    run(&mut doc, "modifier.set", json!({ "object": "Cutter", "index": 0, "enabled": false }));
+    assert!(reads_input(&doc, "Cutter", "mesh"));
+    assert!(!reads_input(&doc, "Guide", "mesh"));
+    run(&mut doc, "modifier.set", json!({ "object": "Box", "index": 0, "enabled": false }));
+    assert!(!reads_input(&doc, "Cutter", "mesh"));
+    assert!(instance_input(&doc, "Box").positions.is_some());
+}
+
+#[test]
+fn particle_instance_operand_rig_tracks_the_pose_only_while_it_deforms_the_source() {
+    let mut doc = plane();
+    run(&mut doc, "object.addCube", json!({ "name": "Box" }));
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    run(&mut doc, "modifier.add", json!({ "object": "Box", "kind": "armature", "operand": "Rig" }));
+    emit_pair(&mut doc, "Box");
+    assert!(reads_input(&doc, "Rig", "bones"));
+    assert!(instance_input(&doc, "Rig").positions.is_none());
+    run(&mut doc, "modifier.set", json!({ "object": "Box", "index": 0, "enabled": false }));
+    assert!(!reads_input(&doc, "Rig", "bones"));
+}

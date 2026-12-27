@@ -4,6 +4,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- An import names more of what it leaves out: a picture that cannot be drawn, for its damaged pixels, its size or its kind of JPEG, the occlusion and transmission textures of a glTF material, and the extensions a glTF file uses. The Chinese editor says all of it in Chinese.
 - An agent gets the file of a large movie. An export over 48 MB never ended.
 - Undoing back to what the file holds leaves nothing unsaved. After an agent's step that failed was taken back, the scene still showed unsaved changes, and the agent could not undo the step before it.
 - An agent can move and delete comments too, by the same rules as everybody: its own, and in a scene it may edit anybody's. It reads and writes them in the one form every kit takes, and always as itself.

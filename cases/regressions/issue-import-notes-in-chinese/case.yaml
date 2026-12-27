@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-import-notes-in-chinese
+feature: scene.file.import-export
+intent: >-
+  What an import left out is said in the person's language: each kind of thing and each reason has
+  its words in English and in Chinese. The Chinese editor showed the English sentences an agent
+  gets.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: >-
+    web/tests/import-file.mjs, bindings/wasm/tests/formats.rs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/import-file.mjs] }
+  - cargo-test: { package: kition-scene-kit, test: formats }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

@@ -4,7 +4,7 @@ mod maps;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use kition_scene_exchange::left_out::{self, LeftOut};
+use kition_scene_exchange::left_out::{self, LeftOut, Pictures, Why};
 use kition_scene_model::glam::Vec3;
 use kition_scene_model::{AlphaMode, Image, Material, World};
 
@@ -114,6 +114,7 @@ pub struct Images {
     by_block: HashMap<usize, String>,
     /// The pictures it does not read.
     pub left_out: LeftOut,
+    pictures: Pictures,
 }
 
 impl Images {
@@ -128,7 +129,7 @@ impl Images {
         }
     }
 
-    fn read(&mut self, data: View<'_>) -> Result<String, &'static str> {
+    fn read(&mut self, data: View<'_>) -> Result<String, Why> {
         let packed = list(data, "packedfiles", 1).next().and_then(|item| item.follow("packedfile")).or_else(|| data.follow("packedfile"));
         let (packed, block) = packed.and_then(|packed| Some((packed, packed.target("data")?))).ok_or(left_out::NOT_IN_FILE)?;
         if let Some(hash) = self.by_block.get(&block.index) {
@@ -139,7 +140,7 @@ impl Images {
             return Err(left_out::refused(size));
         }
         let bytes = data.file.bytes(block).get(..size).ok_or(left_out::DAMAGED)?;
-        let image = Image::new(id_name(&data), bytes.to_vec()).map_err(|_| left_out::refused(size))?;
+        let image = self.pictures.read(id_name(&data), bytes.to_vec())?;
         let hash = self.store(image);
         self.by_block.insert(block.index, hash.clone());
         Ok(hash)

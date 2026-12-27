@@ -136,6 +136,9 @@ fn an_import_answers_what_it_left_out() {
     let answer = import(&mut doc, &file);
     assert_eq!(answer["objects"].as_array().unwrap().len(), 3);
     assert!(answer["warning"].as_str().unwrap().contains("Banner (it is not a PNG, JPEG or WebP picture)"), "{answer}");
+    // The editor says it in the person's language, from its parts.
+    let banner = json!({ "name": "Banner", "why": "notPngJpegOrWebp" });
+    assert_eq!(answer["leftOut"], json!([{ "kind": "pictures", "items": [banner], "more": 0 }]));
 }
 
 #[test]

@@ -196,7 +196,7 @@ mod tests {
         let json = json!({ "buffers": [{ "byteLength": 10 }] });
         let room = |own: usize, unpacked: &[usize], most: u64| {
             let buffers = std::iter::once(&own).chain(unpacked).map(|length| vec![0; *length]).collect();
-            Room::of(&Document { json: &json, buffers, resolve: &|_| None }, most)
+            Room::of(&Document { json: &json, buffers, resolve: &|_| None, pictures: Default::default() }, most)
         };
         let takes = |room: &Room, bytes: u64| room.check(bytes).is_ok() && room.check(bytes + 1).is_err();
         assert!(takes(&room(10, &[], 4_000), 4_000));

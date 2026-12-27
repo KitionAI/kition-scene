@@ -1872,6 +1872,19 @@ fn factor3(params: &Value) -> Result<Vec3, String> {
     }
 }
 
+/// Puts what an import left out in its answer: in words as `warning`, and for the editor as `leftOut`
+/// ([`LeftOut::told`]) too, which it says in the person's language.
+fn say_left_out(doc: &SceneDocument, left_out: &kition_scene_exchange::left_out::LeftOut, answer: &mut Value) {
+    if let Some(said) = left_out.said() {
+        answer["warning"] = json!(said);
+    }
+    if !crate::agent::is_agent(doc)
+        && let Some(told) = left_out.told()
+    {
+        answer["leftOut"] = told;
+    }
+}
+
 /// Surface the same skipped operations as the scene diagnostics.
 fn modifier_warning(doc: &SceneDocument, id: Id, answer: &mut Value) {
     let Ok(object) = doc.scene.object(id) else { return };
@@ -3464,11 +3477,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let (ids, left_out) = crate::commands_model::import_blend(doc, &bytes, params::string(params, "action")?)?;
             select_only(doc, ids.clone());
             let mut answer = json!({ "objects": ids });
-            if let Some(left_out) = left_out
-                && let Some(map) = answer.as_object_mut()
-            {
-                map.insert("warning".into(), json!(left_out));
-            }
+            say_left_out(doc, &left_out, &mut answer);
             Ok(answer)
         }
         "file.import" => {
@@ -3500,15 +3509,11 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 kition_kit::host::read(&if folder.is_empty() { relative.to_owned() } else { format!("{folder}/{relative}") }).ok()
             };
             let imported = format.import_with(&bytes, &resolve)?;
-            let left_out = imported.left_out.said();
+            let left_out = imported.left_out.clone();
             let placed = kition_scene_exchange::place_imported(&mut doc.scene, imported).map_err(|error| error.to_string())?;
             select_only(doc, placed.roots.clone());
             let mut answer = json!({ "objects": placed.roots });
-            if let Some(left_out) = left_out
-                && let Some(map) = answer.as_object_mut()
-            {
-                map.insert("warning".into(), json!(left_out));
-            }
+            say_left_out(doc, &left_out, &mut answer);
             if !placed.actions.is_empty()
                 && let Some(map) = answer.as_object_mut()
             {

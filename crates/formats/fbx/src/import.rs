@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use kition_scene_exchange::left_out::{self, LeftOut};
+use kition_scene_exchange::left_out::{self, LeftOut, Pictures, Why};
 use kition_scene_exchange::{Imported, ImportedChannel, ImportedObject};
 use kition_scene_model::armature::{Armature, Bone, roll_towards};
 use kition_scene_model::glam::{DMat3, DMat4, DVec3, Mat4, Vec2, Vec3};
@@ -42,6 +42,7 @@ pub(crate) struct Document<'a> {
     /// Scene metres per file unit, and file axes to scene axes.
     pub(crate) to_scene: DMat4,
 }
+    pictures: Pictures,
 
 /// The part of an object's name before FBX's `\0\x01Class` suffix (or `Class::Name` in ASCII).
 pub(crate) fn object_name(node: &Node) -> String {
@@ -224,7 +225,7 @@ impl<'a> Document<'a> {
             _ => 24.0,
         };
         let offset = if fps > 0.0 && fps.is_finite() { 1.0 / fps } else { 1.0 / 24.0 };
-        Ok(Self { offset, objects, links, to_scene })
+        Ok(Self { offset, objects, links, to_scene, pictures: Pictures::default() })
     }
 
     fn object(&self, id: i64) -> Option<&'a Node> {
@@ -551,7 +552,7 @@ fn read_material(document: &Document<'_>, id: i64, node: &Node, images: &mut Vec
 
 /// A texture's embedded image (its Video's `Content`), or its name and why it does not come in: a
 /// texture may only name a file on disk.
-fn texture_image(document: &Document<'_>, texture: &Node) -> Result<Image, (String, &'static str)> {
+fn texture_image(document: &Document<'_>, texture: &Node) -> Result<Image, (String, Why)> {
     let video = texture.prop(0).and_then(Prop::as_i64).and_then(|id| document.children(id).find(|(child, _)| child.name == "Video"));
     let video = video.map(|(video, _)| video);
     let node = video.unwrap_or(texture);
@@ -565,8 +566,7 @@ fn texture_image(document: &Document<'_>, texture: &Node) -> Result<Image, (Stri
         Some(Prop::Raw(bytes)) if !bytes.is_empty() => bytes.clone(),
         _ => return Err((name, left_out::NOT_IN_FILE)),
     };
-    let size = bytes.len();
-    Image::new(name.clone(), bytes).map_err(|_| (name, left_out::refused(size)))
+    document.pictures.read(name.clone(), bytes).map_err(|why| (name, why))
 }
 
 /// A layer element's per-corner values: `mapping` and `reference` decide where each comes from.

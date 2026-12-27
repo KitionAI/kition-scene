@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-import-undrawn-pictures
+feature: scene.file.import-export
+intent: >-
+  An import of a glTF, FBX, USD or .blend file says which pictures it left out because they cannot
+  be drawn: one whose pixels are damaged behind a good header, one with too many pixels, and a kind
+  of JPEG Scene does not read, which it no longer calls damaged. It names the occlusion and
+  transmission textures of a glTF material, which have no place here, and the extensions a glTF file
+  uses without requiring them. Such a surface came in plain and nothing said so.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: >-
+    crates/engine/model/src/pixels.rs, crates/formats/exchange/src/left_out.rs,
+    crates/formats/exchange/tests/textures.rs, crates/formats/exchange/tests/compressed.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, lib: true, filter: "pixels::" }
+  - cargo-test: { package: kition-scene-exchange, lib: true, filter: "left_out::" }
+  - cargo-test: { package: kition-scene-exchange, test: textures, filter: a_picture_that_cannot_be_drawn_is_left_out_with_why }
+  - cargo-test: { package: kition-scene-exchange, test: textures, filter: a_texture_without_a_place_is_said }
+  - cargo-test: { package: kition-scene-exchange, test: compressed, filter: a_required_extension_the_model_needs }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

@@ -188,7 +188,7 @@ features:
     commands: [file.export]
     paths: [bindings/wasm/src/commands.rs, bindings/wasm/src/movie.rs, web/src/RenderDialog.tsx, kit.json]
     gap: Recordings are local to a render dialog or export request.
-    cases: [scene.export.movie/host-camera, scene.export.movie/default-workers]
+    cases: [scene.export.movie/host-camera, scene.export.movie/default-workers, regressions/issue-large-movie-in-one-message]
     since: "2026-12-14"
   - id: scene.render.movie
     title: Camera animation as MP4 with timed sound

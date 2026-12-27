@@ -2361,7 +2361,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                         };
                         copy.location += offset;
                         doc.scene.objects.push(copy);
-                        doc.scene.copy_animation(id, copied);
+                        doc.scene.copy_animation(id, copied, offset);
                     }
                     // Only the newly appended channels follow the copies.
                     for driver in doc.scene.animation.channels.iter_mut().skip(first_channel).filter_map(|channel| channel.driver.as_mut()) {

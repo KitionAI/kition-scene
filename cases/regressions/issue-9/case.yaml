@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-9
+feature: scene.edit.history
+intent: >-
+  Duplicating an animated cube with a delta keeps the copy that far from the original
+  at both location keys and between them after reopening the scene. The original path
+  and the copied scale stay unchanged.
+layer: gate
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition-scene/issues/9
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: animation
+      filter: duplicate_keeps_its_offset_between_location_keys
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

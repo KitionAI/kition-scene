@@ -843,8 +843,8 @@ impl Scene {
         }
     }
 
-    /// Copies `from`'s object channels to `to` (a duplicate).
-    pub fn copy_animation(&mut self, from: Id, to: Id) {
+    /// Copies `from`'s object channels to `to`, translating its location keys by the duplicate's offset.
+    pub fn copy_animation(&mut self, from: Id, to: Id, offset: glam::Vec3) {
         // Only the source is editing the strip. A second tweak session could later write a
         // stale copy of the keys back into the shared action.
         let tweak = self.object_mut(to).ok().and_then(|copy| copy.nla.tweak.take());
@@ -854,7 +854,18 @@ impl Scene {
             .iter()
             .filter(|channel| channel.target == from && !channel.property.on_material())
             .filter(|channel| tweak.is_none() || !in_nla(channel))
-            .map(|channel| Channel { target: to, ..channel.clone() })
+            .map(|channel| {
+                let mut copy = Channel { target: to, ..channel.clone() };
+                // Evaluating a location curve replaces the object's location at each frame.
+                if copy.property == Property::Location
+                    && let Some(&delta) = offset.to_array().get(usize::from(copy.index))
+                {
+                    for key in &mut copy.keys {
+                        key.value += delta;
+                    }
+                }
+                copy
+            })
             .collect();
         self.animation.channels.extend(copies);
         if let Some(tweak) = tweak {

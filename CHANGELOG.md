@@ -81,6 +81,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   Targets outside the selection stay connected. Duplicating an object
   while tweaking an NLA strip keeps the copy playing the action without starting a second
   edit that could overwrite the first.
+- `edit.duplicate` keeps the requested offset throughout a keyed move. The copy used to jump back onto
+  the original when the frame changed or the scene reopened.
 
 ## 0.2.2026122601
 

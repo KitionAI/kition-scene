@@ -87,6 +87,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   in place and keep following the nearest surviving ancestor.
 - Extruding a curve carries the end point's radius, tilt and NURBS weight along the new segment.
   Extending a narrow bevel used to flare it back out to full width.
+- Subdivide on a curve with several splines splits the selected segments on each. Adding a point on the first spline could move the cut to a different segment on the next spline or skip it.
+  Splitting a Bézier segment also keeps its shape and the curves on either side when the handles update.
 
 ## 0.2.2026122601
 

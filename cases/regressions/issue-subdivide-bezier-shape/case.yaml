@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-subdivide-bezier-shape
+feature: scene.curve.text-lattice
+intent: >-
+  Subdividing one cubic keeps its evaluated shape and that of both neighbours.
+  Recalculating automatic or vector handles must not move the split segment.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/curves.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: curves
+      filter: subdivide_bezier_
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-27"
+timeout_s: 300

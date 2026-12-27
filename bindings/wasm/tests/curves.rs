@@ -219,3 +219,95 @@ fn extrude_profile_copies_each_end_of_bezier_and_nurbs_splines() {
     let reopened = SceneDocument::open("Ends.kscene", &doc.save_file(None).unwrap()).unwrap();
     assert_eq!(splines(&reopened), after);
 }
+
+fn two_splines(cyclic: bool) -> SceneDocument {
+    let mut doc = SceneDocument::create("Segments.kscene", 1280, 720).unwrap();
+    run(&mut doc, "object.addCurveBezier", json!({}));
+    run(
+        &mut doc,
+        "curve.setSplines",
+        json!({ "splines": [
+            { "kind": "bezier", "points": [{ "co": [0, 0, 0] }, { "co": [2, 0, 0] }] },
+            { "kind": "poly", "cyclic": cyclic, "points": [{ "co": [0, 2, 0] }, { "co": [2, 2, 0] }, { "co": [2, 6, 0] }] }
+        ] }),
+    );
+    run(&mut doc, "mode.shape", json!({}));
+    doc
+}
+
+#[test]
+fn subdivide_across_splines_keeps_the_selected_segment() {
+    let mut doc = two_splines(false);
+    let before = object(&doc, "BezierCurve")["curve"].clone();
+    // Select the Bezier span and only the vertical segment of the polyline.
+    run(&mut doc, "curve.select", json!({ "points": [0, 1, 3, 4] }));
+    assert_eq!(run(&mut doc, "curve.subdivide", json!({}))["added"], 2);
+    let curve = object(&doc, "BezierCurve")["curve"].clone();
+    let points = &curve["splines"][1]["points"];
+    assert_eq!(points[2]["co"], json!([2.0, 4.0, 0.0]), "the vertical segment must get the midpoint");
+    assert_eq!(points[1], before["splines"][1]["points"][1]);
+    assert_eq!(curve["splines"][0]["points"].as_array().unwrap().len(), 3);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(object(&doc, "BezierCurve")["curve"], before);
+    run(&mut doc, "edit.redo", json!({}));
+    assert_eq!(object(&doc, "BezierCurve")["curve"], curve);
+    let back = SceneDocument::open("Segments.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(object(&back, "BezierCurve")["curve"], curve);
+}
+
+#[test]
+fn subdivide_across_splines_includes_the_closing_segment() {
+    let mut doc = two_splines(true);
+    run(&mut doc, "edit.selectAll", json!({}));
+    let result = run(&mut doc, "curve.subdivide", json!({}));
+    assert_eq!(result["added"], 4, "split the Bezier span and all three sides of the triangle");
+    let curve = object(&doc, "BezierCurve")["curve"].clone();
+    assert_eq!(curve["splines"][1]["points"][5]["co"], json!([1.0, 4.0, 0.0]));
+}
+
+fn check_split_shape(doc: &mut SceneDocument, name: &str) {
+    let sample = |doc: &SceneDocument| {
+        let mut curve: kition_scene_model::Curve = serde_json::from_value(object(doc, name)["curve"].clone()).unwrap();
+        curve.recalculate_handles();
+        curve.evaluated_splines().remove(0).0
+    };
+    let before = sample(doc);
+    run(doc, "mode.shape", json!({}));
+    run(doc, "curve.select", json!({ "points": [0, 1] }));
+    assert_eq!(run(doc, "curve.subdivide", json!({}))["added"], 1);
+    let after = sample(doc);
+    // The first span now has two sets of twelve samples. The others still have one each.
+    assert_eq!(after.len(), before.len() + 12);
+    for (i, point) in before.iter().enumerate() {
+        let j = if i < 12 { i * 2 } else { i + 12 };
+        assert!(point.distance(after[j]) < 1e-5, "{name} changed at sample {i}: {point:?} became {:?}", after[j]);
+    }
+}
+
+#[test]
+fn subdivide_bezier_keeps_the_circle_and_its_neighbouring_spans() {
+    let mut doc = SceneDocument::create("Circle.kscene", 1280, 720).unwrap();
+    run(&mut doc, "object.addCurveCircle", json!({}));
+    check_split_shape(&mut doc, "BezierCircle");
+}
+
+#[test]
+fn subdivide_bezier_keeps_a_vector_handle_opposite_a_free_handle() {
+    let mut doc = SceneDocument::create("Arch.kscene", 1280, 720).unwrap();
+    run(&mut doc, "object.addCurveBezier", json!({}));
+    let points = json!([{ "co": [0, 0, 0], "rightKind": "vector" }, { "co": [3, 0, 0], "left": [3, 4, 0] }]);
+    run(&mut doc, "curve.setSplines", json!({ "splines": [{ "kind": "bezier", "points": points }] }));
+    check_split_shape(&mut doc, "BezierCurve");
+}
+
+#[test]
+fn subdivide_bezier_keeps_straight_vector_handles_editable() {
+    let mut doc = SceneDocument::create("Line.kscene", 1280, 720).unwrap();
+    run(&mut doc, "object.addCurveBezier", json!({}));
+    let points = json!([{ "co": [0, 0, 0], "rightKind": "vector" }, { "co": [3, 0, 0], "leftKind": "vector" }]);
+    run(&mut doc, "curve.setSplines", json!({ "splines": [{ "kind": "bezier", "points": points }] }));
+    check_split_shape(&mut doc, "BezierCurve");
+    let curve = object(&doc, "BezierCurve")["curve"].clone();
+    assert_eq!(curve["splines"][0]["points"][0]["rightKind"], "vector");
+    assert_eq!(curve["splines"][0]["points"][2]["leftKind"], "vector");
+}

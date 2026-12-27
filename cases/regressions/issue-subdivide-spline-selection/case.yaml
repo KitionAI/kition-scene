@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-subdivide-spline-selection
+feature: scene.curve.text-lattice
+intent: >-
+  Subdividing selected segments across splines follows the original point numbers.
+  Inserting a midpoint on one spline must not shift the selection on the next or
+  skip the closing segment of a selected cyclic spline.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/curves.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: curves
+      filter: subdivide_across_splines_
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

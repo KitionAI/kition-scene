@@ -300,3 +300,37 @@ fn removing_an_action_takes_its_nested_strips_away() {
     assert_eq!(cube(&doc)["nla"], removed);
     assert_eq!(played(&doc), ["B"]);
 }
+
+fn remove_tweak_owner(command: &str, params: Value) {
+    let mut doc = scenes::two_strips();
+    run(&mut doc, "object.addCube", json!({"name":"Other"}));
+    run(&mut doc, "nla.addStrip", json!({"object":"Other","action":"Move","start":1}));
+    run(&mut doc, "nla.tweak", json!({"object":"Other","track":0,"strip":0}));
+    let id = doc.scene().object_named("Other").unwrap().id;
+    run(&mut doc, "graph.moveKey", json!({"id":id,"property":"location","index":0,"frame":11,"value":17}));
+    run(&mut doc, "select.objects", json!({"objects":["Other","Cube"]}));
+    let before = doc.inspect().unwrap();
+    let removal = doc.execute(command, params.clone());
+    if let Err(reason) = &removal {
+        assert!(reason.starts_with("not-allowed") && reason.contains("Move") && reason.contains("Other"), "{reason}");
+        assert_eq!(doc.inspect().unwrap(), before);
+        run(&mut doc, "nla.tweakExit", json!({"object":"Other"}));
+        run(&mut doc, command, params);
+    }
+    assert!(doc.scene().object_named("Other").is_none());
+    let mut saved = SceneDocument::open("Remaining.kscene", &doc.save_file(None).unwrap()).unwrap();
+    let x = at(&mut saved, 11.0);
+    assert!((x - 17.0).abs() < 1e-4, "removing the tweak owner lost the edit: {command} left {x}");
+    assert!(removal.is_err());
+    near(at(&mut saved, 31.0), 17.0);
+}
+
+#[test]
+fn tweak_owner_delete() {
+    remove_tweak_owner("edit.delete", json!({"objects":["Camera","Other"]}));
+}
+
+#[test]
+fn tweak_owner_join() {
+    remove_tweak_owner("object.join", json!({}));
+}

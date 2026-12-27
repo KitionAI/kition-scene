@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-tweak-owner
+feature: scene.animation.timeline
+intent: >-
+  Deleting an object or joining it into another mesh cannot discard the only
+  copy of an action's pending key edits. The other strips keep those edits
+  after the user exits tweak mode and removes the object.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/nla_groups.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: nla_groups, filter: tweak_owner_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

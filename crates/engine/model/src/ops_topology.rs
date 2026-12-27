@@ -97,8 +97,8 @@ fn extrude_individual_raw(mesh: &mut Mesh, faces: &[u32], distance: f32) -> Resu
     Ok(seen.iter().filter_map(|face| mesh.faces.get(*face as usize)).flatten().copied().collect())
 }
 
-/// How many distinct neighbours a vertex has along edges.
-fn degree(mesh: &Mesh, vertex: u32) -> usize {
+/// Dissolve a vertex between exactly two edges, joining its neighbours.
+fn dissolve_pair(mesh: &mut Mesh, vertex: u32) -> bool {
     let mut near = BTreeSet::new();
     for face in &mesh.faces {
         for (a, b) in face_edges(face) {
@@ -109,6 +109,7 @@ fn degree(mesh: &Mesh, vertex: u32) -> usize {
             }
         }
     }
+    let wire = near.is_empty();
     for [a, b] in &mesh.loose_edges {
         if *a == vertex {
             near.insert(*b);
@@ -116,16 +117,26 @@ fn degree(mesh: &Mesh, vertex: u32) -> usize {
             near.insert(*a);
         }
     }
-    near.len()
-}
-
-/// Takes a vertex out of every face (faces left with fewer than three corners go).
-fn remove_from_faces(mesh: &mut Mesh, vertex: u32) {
-    for face in &mut mesh.faces {
-        face.retain(|corner| *corner != vertex);
+    if near.len() != 2 {
+        return false;
     }
-    mesh.faces.retain(|face| face.len() >= 3);
     mesh.loose_edges.retain(|edge| !edge.contains(&vertex));
+    if wire {
+        // No face will supply the new edge. Make it now so the next selected
+        // vertex in a chain sees the updated neighbours.
+        if let (Some(&a), Some(&b)) = (near.first(), near.last())
+            && !mesh.loose_edges.iter().any(|[x, y]| key(*x, *y) == (a, b))
+            && face_direction(mesh, a, b).is_none()
+        {
+            mesh.loose_edges.push([a, b]);
+        }
+    } else {
+        for face in &mut mesh.faces {
+            face.retain(|corner| *corner != vertex);
+        }
+        mesh.faces.retain(|face| face.len() >= 3);
+    }
+    true
 }
 
 /// Merges the faces round each vertex into one face without it (a vertex between two edges
@@ -137,8 +148,7 @@ fn dissolve_vertices_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>) -> Result<()
         }
     }
     for vertex in vertices {
-        if degree(mesh, *vertex) == 2 {
-            remove_from_faces(mesh, *vertex);
+        if dissolve_pair(mesh, *vertex) {
             continue;
         }
         let around: Vec<usize> = mesh.faces.iter().enumerate().filter(|(_, face)| face.contains(vertex)).map(|(at, _)| at).collect();
@@ -233,9 +243,7 @@ fn dissolve_edges_raw(mesh: &mut Mesh, edges: &[(u32, u32)]) -> Result<()> {
         ends.insert(b);
     }
     for vertex in ends {
-        if degree(mesh, vertex) == 2 {
-            remove_from_faces(mesh, vertex);
-        }
+        dissolve_pair(mesh, vertex);
     }
     mesh.remove_unused_vertices();
     Ok(())

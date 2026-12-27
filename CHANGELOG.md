@@ -135,6 +135,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Camera shake now starts at the requested frame. A first shake could move the camera throughout the preceding shot, and a brief hit between frames could disappear over existing keys. In NLA tweak mode, moving, slowing or reversing the strip no longer puts shake keys outside the shot or leaves older keys interrupting the shake.
 - Duplicate in Edit Mode keeps selected edges even when no face is copied. An unfilled
   circle now duplicates as a connected ring instead of isolated points.
+- Dissolve Vertices keeps a wire connected when you remove a bend. Previously it deleted
+  both edges at the bend, leaving a gap or removing the whole wire.
 
 ## 0.2.2026122601
 

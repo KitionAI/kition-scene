@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-dissolve-wire-vertices
+feature: scene.mesh.edit
+intent: >-
+  Dissolving vertices between two loose edges joins their neighbours, so an open
+  wire stays connected and a ring stays closed without duplicating existing edges.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/ops_topology.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: ops_topology, filter: dissolving_wire_vertices }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"

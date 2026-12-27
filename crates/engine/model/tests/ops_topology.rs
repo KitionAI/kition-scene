@@ -65,6 +65,38 @@ fn dissolving_vertices_edges_and_faces() {
 }
 
 #[test]
+fn dissolving_wire_vertices_keeps_the_chain_and_ring_connected() {
+    let mut wire = Mesh { positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y], loose_edges: vec![[1, 0], [1, 2]], ..Mesh::default() };
+    ops_topology::dissolve_vertices(&mut wire, &set(&[1])).unwrap();
+    assert_eq!(wire.positions, [Vec3::ZERO, Vec3::Y], "dissolving the bend lost the wire endpoints");
+    assert_eq!(wire.edges(), [[0, 1]]);
+    assert_eq!(counts(&wire), (2, 1, 0, vec![]));
+
+    let mut ring = Primitive::Circle { vertices: 6, radius: 1.0, fill: Fill::Nothing }.build().unwrap();
+    ops_topology::dissolve_vertices(&mut ring, &set(&[1, 2])).unwrap();
+    assert_eq!(counts(&ring), (4, 4, 0, vec![]));
+    let mut edges = ring.edges();
+    edges.sort_unstable();
+    assert_eq!(edges, [[0, 1], [0, 3], [1, 2], [2, 3]]);
+}
+
+#[test]
+fn dissolving_wire_vertices_reuses_existing_edges() {
+    let mut ring = Primitive::Circle { vertices: 3, radius: 1.0, fill: Fill::Nothing }.build().unwrap();
+    ops_topology::dissolve_vertices(&mut ring, &set(&[0])).unwrap();
+    assert_eq!(ring.loose_edges.len(), 1);
+    assert_eq!(counts(&ring), (2, 1, 0, vec![]));
+
+    let mut mesh = cube();
+    let [a, b] = mesh.edges()[0];
+    mesh.positions.push(Vec3::ZERO);
+    mesh.loose_edges.extend([[a, 8], [8, b]]);
+    ops_topology::dissolve_vertices(&mut mesh, &set(&[8])).unwrap();
+    assert!(mesh.loose_edges.is_empty());
+    assert_eq!(counts(&mesh), (8, 12, 6, vec![4; 6]));
+}
+
+#[test]
 fn bridging_two_rings() {
     let mut mesh = Primitive::Circle { vertices: 6, radius: 1.0, fill: Fill::Nothing }.build().unwrap();
     let mut top = mesh.clone();

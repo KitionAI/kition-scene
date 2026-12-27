@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-node-object-reads
+feature: scene.nodes.geometry
+intent: >-
+  An object that a node group reads through a switch, a group input or a nested group makes the
+  shape stale when it changes. An object named by a socket that leads nowhere does not. A cloth
+  that was baked on the object read shows in the shape at every frame.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/nodes/tests/eval.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-nodes, test: eval, filter: object_input_cache_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

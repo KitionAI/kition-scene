@@ -2,6 +2,8 @@
 //! materials, the world, and the render settings. Z is up, units are metres, and rotations
 //! are XYZ Euler angles in degrees (X applied first).
 
+use std::collections::HashMap;
+
 use glam::{Mat3, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -518,25 +520,19 @@ impl Object {
     /// booleans the operands' own keys and where they sit relative to this object. Equal keys
     /// mean an evaluated mesh can be reused.
     pub fn evaluation_key(&self, scene: &Scene) -> u64 {
-        let key = self.evaluation_key_at(scene, 0);
-        match scene.cloth_key(self.id) {
-            Some(cloth) => {
-                use std::hash::{Hash, Hasher};
-                let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                (key, cloth).hash(&mut hasher);
-                hasher.finish()
-            }
-            None => key,
-        }
+        let key = self.evaluation_key_at(&mut Keys::of(scene, true), 0);
+        with_cloth(key, scene.cloth_key(self.id))
     }
 
-    /// [`Object::evaluation_key`] without a baked cloth's motion (what a bake starts from).
+    /// [`Object::evaluation_key`] without the motion of baked cloths, its own and those of the
+    /// objects it reads (what a bake starts from).
     pub fn rest_key(&self, scene: &Scene) -> u64 {
-        self.evaluation_key_at(scene, 0)
+        self.evaluation_key_at(&mut Keys::of(scene, false), 0)
     }
 
-    fn evaluation_key_at(&self, scene: &Scene, depth: u32) -> u64 {
+    fn evaluation_key_at(&self, keys: &mut Keys<'_>, depth: u32) -> u64 {
         use std::hash::{Hash, Hasher};
+        let scene = keys.scene;
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         self.data.kind().hash(&mut hasher);
         if let ObjectData::Mesh(mesh) = &self.data {
@@ -564,8 +560,8 @@ impl Object {
             if depth >= 4 || operand == self.id {
                 continue;
             }
-            let Ok(other) = scene.object(operand) else { continue };
-            other.evaluation_key_at(scene, depth + 1).hash(&mut hasher);
+            let Some(other) = keys.key(operand, depth + 1) else { continue };
+            other.hash(&mut hasher);
             if let (Ok(mine), Ok(theirs)) = (scene.world_matrix(self.id), scene.world_matrix(operand)) {
                 (mine.inverse() * theirs).to_cols_array().map(f32::to_bits).hash(&mut hasher);
             }
@@ -583,7 +579,7 @@ impl Object {
             let Ok(target) = scene.object(other) else { continue };
             match &target.data {
                 ObjectData::Lattice(lattice) => serde_json::to_string(lattice).unwrap_or_default().hash(&mut hasher),
-                _ => target.evaluation_key_at(scene, depth + 1).hash(&mut hasher),
+                _ => keys.key(other, depth + 1).hash(&mut hasher),
             }
             if let (Ok(mine), Ok(theirs)) = (scene.world_matrix(self.id), scene.world_matrix(other)) {
                 (mine.inverse() * theirs).to_cols_array().map(f32::to_bits).hash(&mut hasher);
@@ -592,54 +588,20 @@ impl Object {
         // A node group's content, and the objects its Object Info nodes read, with where they are.
         for modifier in self.modifiers.iter().filter(|modifier| modifier.enabled) {
             let crate::modifiers::ModifierKind::GeometryNodes { group: Some(group), ref inputs } = modifier.kind else { continue };
-            let Some(group) = scene.node_group(group) else { continue };
+            let reads = crate::node_reads::modifier_reads(&scene.node_groups, group, inputs);
             // The groups its Group nodes use, at any depth, count too; and the frame, when a
             // simulation zone or Scene Time reads it.
-            let used: Vec<&crate::node_tree::NodeGroup> = scene
-                .node_groups
-                .iter()
-                .filter(|other| other.id == group.id || crate::node_tree::uses_group(&scene.node_groups, group.id, other.id))
-                .collect();
-            for part in &used {
+            for part in scene.node_groups.iter().filter(|part| reads.groups.contains(&part.id)) {
                 serde_json::to_string(part).unwrap_or_default().hash(&mut hasher);
             }
-            if used
-                .iter()
-                .any(|part| part.nodes.iter().any(|node| matches!(node.kind.as_str(), "simulationInput" | "simulationOutput" | "sceneTime")))
-            {
+            if reads.timed {
                 scene.nodes_frame().to_bits().hash(&mut hasher);
                 scene.animation.timeline.start.hash(&mut hasher);
                 scene.animation.timeline.fps.to_bits().hash(&mut hasher);
             }
-            if depth >= 4 {
-                continue;
-            }
-            // Object Info may read a Group Input. Resolve each instance's overrides before
-            // its defaults, and visit a given object only once per modifier.
-            if !used.iter().any(|part| part.nodes.iter().any(|node| node.kind == "objectInfo")) {
-                continue;
-            }
-            let object_id = |value: &serde_json::Value| value.as_u64().and_then(|id| Id::try_from(id).ok());
-            let mut targets = std::collections::BTreeSet::new();
-            for socket in group.inputs.iter().filter(|socket| socket.kind == crate::SocketType::Object) {
-                targets.extend(object_id(inputs.get(&socket.name).unwrap_or(&socket.default)));
-            }
-            for part in &used {
-                for node in &part.nodes {
-                    let linked = |name: &str| part.links.iter().any(|link| link.to == node.id && link.to_socket == name);
-                    if node.kind == "objectInfo" && !linked("Object") {
-                        targets.extend(node.values.get("Object").and_then(object_id));
-                    } else if let Some(inner) = crate::node_tree::used_group(node).and_then(|id| scene.node_group(id)) {
-                        for socket in inner.inputs.iter().filter(|socket| socket.kind == crate::SocketType::Object && !linked(&socket.name)) {
-                            targets.extend(object_id(node.values.get(&socket.name).unwrap_or(&socket.default)));
-                        }
-                    }
-                }
-            }
-            for target in targets {
-                let Ok(other) = scene.object(target) else { continue };
+            for target in reads.objects.into_iter().filter(|_| depth < 4) {
                 if target != self.id {
-                    other.evaluation_key_at(scene, depth + 1).hash(&mut hasher);
+                    keys.key(target, depth + 1).hash(&mut hasher);
                 }
                 if let (Ok(mine), Ok(theirs)) = (scene.world_matrix(self.id), scene.world_matrix(target)) {
                     (mine.inverse() * theirs).to_cols_array().map(f32::to_bits).hash(&mut hasher);
@@ -649,6 +611,41 @@ impl Object {
         }
         hasher.finish()
     }
+}
+
+/// The keys worked out for one evaluation key. Objects that read each other are met again and again at
+/// one depth: each is hashed once.
+struct Keys<'a> {
+    scene: &'a Scene,
+    /// Whether where a baked cloth is now counts.
+    moving: bool,
+    done: HashMap<(Id, u32), u64>,
+}
+
+impl<'a> Keys<'a> {
+    fn of(scene: &'a Scene, moving: bool) -> Self {
+        Self { scene, moving, done: HashMap::new() }
+    }
+
+    /// The key of the object `id`, `depth` objects deep; `None` when it is not there.
+    fn key(&mut self, id: Id, depth: u32) -> Option<u64> {
+        if let Some(key) = self.done.get(&(id, depth)) {
+            return Some(*key);
+        }
+        let key = self.scene.object(id).ok()?.evaluation_key_at(self, depth);
+        let key = with_cloth(key, self.scene.cloth_key(id).filter(|_| self.moving));
+        self.done.insert((id, depth), key);
+        Some(key)
+    }
+}
+
+/// `key` with where a baked cloth is now.
+fn with_cloth(key: u64, cloth: Option<u64>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let Some(cloth) = cloth else { return key };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (key, cloth).hash(&mut hasher);
+    hasher.finish()
 }
 
 /// World-space surface detail for the fast camera's landscape treatment.

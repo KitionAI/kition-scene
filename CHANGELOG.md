@@ -4,6 +4,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- A simulation inside a nested node group gets the scene time that is passed in from outside at the frame of each
+  step. Every step got the time of the frame shown.
+- A Geometry Nodes modifier is computed again when an object it reads through a switch, a group input or a nested
+  group changes, and no longer when an object changes that only an unused socket names.
 - Edges whose material has a picture are written to glTF with texture coordinates, as the format asks. When the edges
   of one glTF mesh have several materials, the import names the ones they do not show.
 - A mesh with joints that a glTF node shows without a skin comes in with its corners joined, and shape keys of

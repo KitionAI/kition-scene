@@ -32,6 +32,7 @@ pub mod motion;
 pub mod multires;
 pub mod nla;
 mod nla_groups;
+pub mod node_reads;
 pub mod node_tree;
 pub mod ops;
 pub mod ops_topology;

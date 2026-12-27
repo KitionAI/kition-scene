@@ -3275,6 +3275,13 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             if let Some(end) = clip_end.filter(|end| *end < nearest * 2.0) {
                 return Err(bad(format!("`clipEnd` got {end}: it is at least twice `clipStart` ({nearest} m), so at least {} m", nearest * 2.0)));
             }
+            if let Some(start) = clip_start
+                && clip_end.is_none()
+                && camera.clip_end < start * 2.0
+            {
+                let end = camera.clip_end;
+                return Err(bad(format!("`clipStart` got {start}: with `clipEnd` at {end} m, give at most {} m or set both together", end / 2.0)));
+            }
             if let Some(lens) = lens {
                 camera.lens = lens;
             }

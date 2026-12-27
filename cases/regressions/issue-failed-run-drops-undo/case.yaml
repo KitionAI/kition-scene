@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-failed-run-drops-undo
+feature: scene.edit.history
+intent: >-
+  A scene undone or redone to what its file holds has nothing unsaved. An agent run that fails
+  part way is taken back that way, and the undo steps of the runs before it stay. A comment that
+  is in no file counts, and so does an edit undone while a page writes it. A new change, or an
+  undo past the save, is unsaved.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/basics.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: basics, filter: an_edit_undone_ }
+  - cargo-test: { package: kition-scene, test: physics, filter: a_failed_run_leaves_the_agent_its_undo_steps }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

@@ -298,3 +298,65 @@ fn a_number_field_drag_previews_without_an_undo_step() {
     assert!(doc.execute("object.previewTransform", json!({ "objects": "Cube", "scale": [f64::NAN, 1, 1] })).is_err());
     assert_eq!(doc.scene().object_named("Cube").unwrap().scale, Vec3::ONE, "a refused preview changes nothing");
 }
+
+/// Moves the cube, a change the file does not hold.
+fn move_cube(doc: &mut SceneDocument, x: f64) {
+    run(doc, "object.transform", json!({ "objects": "Cube", "location": [x, 0, 0] }));
+    assert!(doc.dirty(), "the cube at {x} is in no file");
+}
+
+/// A failed run of an agent is taken back with undo, and a document that still said "unsaved" was
+/// read again without the undo steps of the runs before it.
+// regressions/issue-failed-run-drops-undo
+#[test]
+fn an_edit_undone_to_the_save_leaves_nothing_unsaved() {
+    let mut doc = starter();
+    move_cube(&mut doc, 1.0);
+    run(&mut doc, "edit.undo", json!({}));
+    assert!(!doc.dirty(), "undone to what was saved");
+    run(&mut doc, "edit.redo", json!({}));
+    assert!(doc.dirty(), "redone");
+    run(&mut doc, "edit.undo", json!({}));
+    assert!(!doc.dirty());
+    move_cube(&mut doc, 2.0);
+    doc.mark_saved();
+    run(&mut doc, "edit.undo", json!({}));
+    assert!(doc.dirty(), "undone past the save: the file holds the move");
+    run(&mut doc, "edit.redo", json!({}));
+    assert!(!doc.dirty(), "redone to it");
+
+    // A comment is in the file beside the scene.
+    run(&mut doc, "comment.add", json!({ "anchor": { "page": "scene" }, "body": "Warmer light overall" }));
+    move_cube(&mut doc, 3.0);
+    run(&mut doc, "edit.undo", json!({}));
+    assert!(doc.dirty(), "the comment is in no file");
+    run(&mut doc, "edit.undo", json!({}));
+    assert!(!doc.dirty());
+}
+
+/// A page writes the bytes of a save while the person goes on, and marks the save only when nothing
+/// changed since it took them: what is undone meanwhile is in the file.
+// regressions/issue-failed-run-drops-undo
+#[test]
+fn an_edit_undone_while_it_is_being_saved_is_unsaved() {
+    for page in [false, true] {
+        let mut doc = starter();
+        if page {
+            doc.set_writes_later();
+        }
+        move_cube(&mut doc, 1.0);
+        // A package and a movie carry the scene too, and are no save of it.
+        doc.save_package().unwrap();
+        run(&mut doc, "edit.undo", json!({}));
+        assert!(!doc.dirty(), "page {page}: nothing was written");
+        move_cube(&mut doc, 2.0);
+        doc.save(None).unwrap();
+        assert!(doc.dirty(), "page {page}: no save is marked");
+        run(&mut doc, "edit.undo", json!({}));
+        // Without a page the bytes were asked for alone, or their write failed: no file holds them.
+        assert_eq!(doc.dirty(), page, "page {page}");
+        doc.save(None).unwrap();
+        doc.mark_saved();
+        assert!(!doc.dirty(), "page {page}: the next save writes the scene as it is");
+    }
+}

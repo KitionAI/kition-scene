@@ -206,3 +206,24 @@ async fn guarded_wind_is_independent_of_a_colleagues_world_edit() {
     check_wind(&fx, 120);
     fx.shutdown().await;
 }
+
+/// A run that fails part way takes back its own steps, and leaves the agent the steps of the runs
+/// before it to undo.
+// regressions/issue-failed-run-drops-undo
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_run_leaves_the_agent_its_undo_steps() {
+    let fx = Fixture::new(1);
+    let cube = typed_ids_by_name(&fx.inspect().await.0)["C0"].clone();
+    let add = |name: &str| json!({ "command": "mesh.add", "params": { "shape": "cube", "name": name } });
+    fx.ok("run", json!({ "steps": [add("First")] })).await;
+    // The cube is no rigid body, so nothing of it can be keyed.
+    let bake = json!({ "command": "physics.bakeToKeys", "params": { "ids": [cube] } });
+    let refused = fx.refused("run", json!({ "steps": [add("Second"), bake] })).await;
+    assert_eq!(refused["rolledBack"].as_array().map(Vec::len), Some(1), "{refused}");
+    let after = ids_by_name(&fx.inspect().await.0);
+    assert!(after.contains_key("First") && !after.contains_key("Second"), "{after:?}");
+    fx.ok("run", json!({ "steps": [{ "command": "edit.undo", "params": {} }] })).await;
+    let undone = ids_by_name(&fx.inspect().await.0);
+    assert!(undone.contains_key("C0") && !undone.contains_key("First"), "the run before the failed one is undone: {undone:?}");
+    fx.shutdown().await;
+}

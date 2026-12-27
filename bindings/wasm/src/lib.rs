@@ -60,7 +60,7 @@ mod text_anchor;
 mod tools;
 mod viewport_trace;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 
 use kition_kit::kdm::{ActorId, DocId, KdmState, Origin, UndoScope};
@@ -310,6 +310,16 @@ pub struct SceneDocument {
     /// Moves with changes to the scene only (they need saving).
     content: u64,
     saved: u64,
+    /// The version of the KDM state its file holds: what a scene undone back to the save is compared
+    /// with ([`SceneDocument::step_history`]).
+    on_file: kition_kit::kdm::Version,
+    /// The `content` last taken to be written ([`KitDocument::save`]) by a host that writes later,
+    /// until a save is marked: the file may hold it, whatever is undone meanwhile.
+    writing: Cell<Option<u64>>,
+    /// The host writes the bytes of a save after [`KitDocument::save`] returned them, while the person
+    /// goes on: a page's does. The headless host writes and marks a save within one call, so there
+    /// bytes that no mark followed were asked for alone, or their write failed: no file holds them.
+    writes_later: bool,
     cache: RefCell<Option<Cached>>,
     /// Evaluated meshes and shadow maps kept between pictures (orbiting reuses them).
     meshes: RefCell<kition_scene_raster::MeshCache>,
@@ -425,6 +435,7 @@ impl SceneDocument {
     /// A document over a KDM state and its blobs, with `editor` as the person's editor state.
     fn attach(kdm_state: KitSession<SceneModel>, blobs: SharedBlobs, mut editor: Editor) -> Self {
         kition_scene_nodes::install();
+        let on_file = kdm_state.version();
         let mut doc = Self {
             scene: Scene::empty(),
             session: Session {
@@ -454,6 +465,9 @@ impl SceneDocument {
             revision: 0,
             content: 0,
             saved: 0,
+            on_file,
+            writing: Cell::new(None),
+            writes_later: cfg!(target_arch = "wasm32"),
             cache: RefCell::new(None),
             meshes: RefCell::new(kition_scene_raster::MeshCache::new()),
             rays: RefCell::default(),
@@ -537,6 +551,29 @@ impl SceneDocument {
     /// itself (tests, the sample builders).
     pub fn save_file(&mut self, name: Option<&str>) -> Result<Vec<u8>, String> {
         self.save(name)
+    }
+
+    /// The file of the scene as it is now ([`KitDocument::save`]), for whoever writes no save.
+    pub(crate) fn file_bytes(&self) -> Result<Vec<u8>, String> {
+        let kdm_state = self.kdm_state.kdm_state();
+        let content = kdm_state.content_snapshot().map_err(|error| error.to_string())?;
+        let meta = kition_scene_kscene::Meta {
+            kdm: kition_kit::kdm::KDM_VERSION,
+            schema_version: kdm_state.schema().schema_version,
+            doc_id: kdm_state.doc_id().to_string(),
+            ..Default::default()
+        };
+        let mut container = kition_scene_kscene::Container { meta, content, extra: self.extra.clone() };
+        if self.carries_assets() {
+            self.pack(&mut container);
+        }
+        kition_scene_kscene::write(&container).map_err(|error| error.to_string())
+    }
+
+    /// Makes this document one whose host writes a save after taking its bytes, as a page's does.
+    #[doc(hidden)]
+    pub fn set_writes_later(&mut self) {
+        self.writes_later = true;
     }
 
     /// Makes the view the KDM state's scene again, at `frame` (the current one when `None`), with
@@ -770,6 +807,12 @@ impl SceneDocument {
                 to.push(step);
             }
             self.kdm_state_changed();
+            // The scene its file holds has nothing unsaved: a host that takes a failed run back then
+            // keeps the document, with the undo steps of the runs before it, where it reads the file
+            // of an unsaved one again.
+            if self.kdm_state.kdm_state().changes_since(&self.on_file).is_ok_and(|changes| changes.is_empty()) {
+                self.saved = self.content;
+            }
         }
         Ok(outcome.is_done())
     }
@@ -1065,7 +1108,7 @@ impl KitDocument for SceneDocument {
     }
 
     fn dirty(&self) -> bool {
-        self.content != self.saved
+        self.content != self.saved || self.writing.get().is_some_and(|taken| taken != self.content)
     }
 
     fn render(&self, x: f64, y: f64, scale: f64, width: u32, height: u32) -> Result<Vec<u8>, String> {
@@ -1200,25 +1243,19 @@ impl KitDocument for SceneDocument {
     /// ([`SceneDocument::save_package`]), and so does every scene of a process with no host to keep
     /// its assets ([`saves_packages`]).
     fn save(&self, _name: Option<&str>) -> Result<Vec<u8>, String> {
-        let kdm_state = self.kdm_state.kdm_state();
-        let content = kdm_state.content_snapshot().map_err(|error| error.to_string())?;
-        let meta = kition_scene_kscene::Meta {
-            kdm: kition_kit::kdm::KDM_VERSION,
-            schema_version: kdm_state.schema().schema_version,
-            doc_id: kdm_state.doc_id().to_string(),
-            ..Default::default()
-        };
-        let mut container = kition_scene_kscene::Container { meta, content, extra: self.extra.clone() };
-        if self.carries_assets() {
-            self.pack(&mut container);
+        let bytes = self.file_bytes()?;
+        if self.writes_later && self.content != self.saved {
+            self.writing.set(Some(self.content));
         }
-        kition_scene_kscene::write(&container).map_err(|error| error.to_string())
+        Ok(bytes)
     }
 
     /// Records that the file holds the last save (no edit: the scene, the revision and the undo
     /// histories stay as they are).
     fn mark_saved(&mut self) {
         self.saved = self.content;
+        self.on_file = self.kdm_state.version();
+        self.writing.set(None);
     }
 
     /// Takes another program's save of this clean session's file (`fresh`, the file read again)

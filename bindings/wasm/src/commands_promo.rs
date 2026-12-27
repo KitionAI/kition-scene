@@ -727,19 +727,16 @@ fn camera_move(doc: &mut SceneDocument, params: &Value) -> Result<Value, String>
     let start = start_frame(doc, params)?;
     let duration = frames(params, "duration", default_duration)?;
     let end = start + duration;
-    let evaluated = doc.scene.at_frame(start);
+    let mut evaluated = doc.scene.at_frame(start);
     let object = evaluated.object(camera).map_err(|error| error.to_string())?;
     let ObjectData::Camera(lens_now) = &object.data else { return Err(bad(format!("{} is not a camera", object.name))) };
     let lens_from = lens_now.lens;
     let clip = lens_now.clip_start;
     let lens_to = params::metres_in(params, "lens", kition_scene_model::scene::LENS_RANGE, crate::commands::LENS_IS)?;
+    let parented = object.parent.is_some();
+    let location_now = object.location;
     let rotation_now = object.rotation;
     let world = evaluated.world_matrix(camera).map_err(|error| error.to_string())?;
-    // The parent's frame at `start` (never the camera's own constraints).
-    let parent_inverse = evaluated.parent_frame(camera).map_err(|error| error.to_string())?.inverse();
-    if !parent_inverse.is_finite() {
-        return Err(bad("the camera's parent has no inverse"));
-    }
     let here = world.transform_point3(Vec3::ZERO);
     let facing = world.transform_vector3(Vec3::NEG_Z).normalize_or_zero();
     let given = params::vec3(params, "position")?;
@@ -795,13 +792,27 @@ fn camera_move(doc: &mut SceneDocument, params: &Value) -> Result<Value, String>
     }
     let mut previous = rotation_now;
     for (index, (frame, place, aim, lens_share)) in samples.iter().enumerate() {
+        // Samples are in world space. Key each one in its parent's frame at that time,
+        // before the camera's own constraints, using the scene from before this bake.
+        let parent_inverse = if parented {
+            if index > 0 {
+                evaluated.go_to_frame(*frame);
+            }
+            let inverse = evaluated.parent_frame(camera).map_err(|error| error.to_string())?.inverse();
+            if !inverse.is_finite() {
+                return Err(bad("the camera's parent has no inverse"));
+            }
+            inverse
+        } else {
+            Mat4::IDENTITY
+        };
         let look = crate::commands::look_rotation(*place, *aim).unwrap_or(previous);
         let world = Mat4::from_rotation_translation(Quat::from_mat3(&euler_matrix(look)), *place);
         let (_, rotation, location) = (parent_inverse * world).to_scale_rotation_translation();
         // The first key keeps the rotation the camera has (a roll, a shake) when it starts there.
         let kept = index == 0 && current && preset != "pullOut";
         let rotation = if kept { rotation_now } else { unwrap(matrix_euler(Mat3::from_quat(rotation)), previous) };
-        let location = if kept { object.location } else { location };
+        let location = if kept { location_now } else { location };
         previous = rotation;
         if !(location.is_finite() && rotation.is_finite()) {
             return Err(bad("the move does not work out to finite places"));

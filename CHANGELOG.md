@@ -131,6 +131,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   A foot with a single location key could shift for the rest of the shot.
 - A camera following the root during a motion blend keeps its distance after the last camera key.
   It used to jump ahead by following the source take at full strength.
+- Camera moves keep their world path and aim under an animated parent. Following the parent could apply its motion twice, and a push could turn away from the target as the parent rotated.
 
 ## 0.2.2026122601
 

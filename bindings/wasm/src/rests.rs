@@ -545,14 +545,18 @@ impl<'a> Rests<'a> {
     /// Its world place: its own place and constraints, and every ancestor's (the parents and the
     /// constraint targets it derives from, through theirs).
     fn world(&mut self, id: Id) {
-        self.placed(id, &["constraints"]);
+        self.world_fields(id, &["constraints"]);
+    }
+
+    fn world_fields(&mut self, id: Id, fields: &[&str]) {
+        self.placed(id, fields);
         let mut seen = BTreeSet::from([id]);
         let mut queue = self.from(id);
         while let Some(at) = queue.pop() {
             if !seen.insert(at) || seen.len() > self.scene.objects.len().saturating_add(1) {
                 continue;
             }
-            self.placed(at, &["constraints"]);
+            self.placed(at, fields);
             queue.extend(self.from(at));
         }
     }
@@ -1799,8 +1803,9 @@ fn camera(rests: &mut Rests, command: &str) {
         return;
     }
     for id in camera {
-        rests.world(id);
-        rests.placed(id, &["animation", "data", "nla", "tweak"]);
+        // The camera keys depend on the parent's motion throughout the move.
+        rests.world_fields(id, &["animation", "constraints", "nla"]);
+        rests.placed(id, &["data", "tweak"]);
     }
     if rests.text("preset") == Some("whip") {
         rests.scene(&["render"]);

@@ -859,6 +859,11 @@ impl Scene {
             .and_then(|found| found.strips.get(strip))
             .map(|found| found.action.clone())
             .ok_or_else(|| SceneError::NotFound(format!("no strip {strip} on track {track}")))?;
+        // Each tweak edits a private copy and replaces the action on exit. A second
+        // copy of the same action could write stale keys over the first edit.
+        if let Some(owner) = self.objects.iter().find(|other| other.nla.tweaked().is_some_and(|strip| strip.action == played)) {
+            return Err(SceneError::NotAllowed(format!("finish tweaking {played} on {} first", owner.name)));
+        }
         let action = self.animation.action(&played).cloned().ok_or_else(|| SceneError::NotFound(format!("no action {played}")))?;
         let stash: Vec<ActionChannel> = self
             .animation

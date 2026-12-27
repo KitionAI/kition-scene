@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-origin-held-elsewhere
+feature: scene.object.transform
+intent: >-
+  Origin to Geometry and Apply Transform refuse an object that its constraints or a physics bake put
+  elsewhere than its own location, rotation and scale say, when it would jump, and name what to do
+  first; nothing changes. A constraint that only acts later in the animation counts, one that lets
+  the move be does not. Before, the mesh was moved back for an origin that the constraint or the
+  bake then did not follow.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: >-
+    bindings/wasm/tests/origin_held.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: origin_held }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

@@ -4,6 +4,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Origin to Geometry and Apply Transform refuse an object that its constraints or a physics bake would then move, and say what to do first. The object jumped.
 - A shape key of an object with modifiers goes on playing in an FBX, glTF or USD file. The keys and their animation were dropped as soon as the object had a modifier.
 - An FBX file reads alike every time. Its materials and shape key curves came in in another order each time.
 - In an OBJ file a material goes on to the objects after it that name none, as the format says. They came in without one.

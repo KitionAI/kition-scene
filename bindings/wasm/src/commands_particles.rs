@@ -729,7 +729,7 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             let system = emitter.particles.get(index).ok_or("not-found: no particle system")?;
             let label = format!("{} {}", emitter.name, system.name);
             let (mesh, material) = particles::system_mesh(&doc.scene, emitter, index, View::default(), &mut doc.particles.borrow_mut().cache)
-                .ok_or("not-allowed: the system shows nothing at this frame")?;
+                .ok_or_else(|| format!("not-allowed: the system shows nothing at frame {}", doc.scene.animation.timeline.frame))?;
             let faces = mesh.faces.len();
             let id = doc.scene.add_object(&label, ObjectData::mesh(mesh));
             if let Ok(target) = doc.scene.object_mut(id) {

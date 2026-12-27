@@ -4,6 +4,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- With live unwrap on, moving the coordinates of some faces of an island takes a pinned vertex they share along as one
+  point. The move was refused, since the pin was in two places. A drag of selected vertices cannot be confirmed as one
+  of faces.
 - A Boolean modifier keeps the mesh's vertex groups, shape keys and mask, so an Armature modifier below it still finds
   its bones, and applying a stack with a Boolean in it keeps the texture coordinates the viewport showed. They were
   lost.

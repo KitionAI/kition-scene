@@ -563,8 +563,10 @@ fn source_token(doc: &SceneDocument) -> Result<String, String> {
     mesh.seams.hash(&mut hash);
     mesh.pinned.hash(&mut hash);
     doc.session.vertices.hash(&mut hash);
+    // Named faces move their own corners only. Live, a selection of vertices moves every corner
+    // at them, so naming the faces between those vertices is another edit; otherwise it is the same.
     if let Some(faces) = &doc.session.faces
-        && *faces != kition_scene_model::ops::faces_within(mesh, &doc.session.vertices)
+        && (doc.session.editor.uv_live_unwrap || *faces != kition_scene_model::ops::faces_within(mesh, &doc.session.vertices))
     {
         faces.hash(&mut hash);
     }

@@ -52,6 +52,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   pinned to the tail even when its keys moved it.
 - Renaming a bone on another armature keeps the active bone and selection of the armature being posed or edited. The guard checks the armature named in `bone.set` even during a pose.
 - Moving, rotating or scaling connected siblings in armature edit mode now transforms their shared joint once. It used to move once per selected child when the parent was unselected.
+- Deleting a bone removes its paths from custom keying sets and its stashed pose keys during an NLA tweak. A keying set could block deletion.
+- Renaming a bone keeps constraints, driver variables and keying sets attached to it. IK poles, weighted Armature targets and the pose keys set aside while tweaking an NLA strip follow the new name too. Bones with the same name on other armatures stay separate.
 
 ## 0.2.2026122601
 

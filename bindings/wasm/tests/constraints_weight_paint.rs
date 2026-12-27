@@ -62,6 +62,82 @@ fn constraints_on_objects() {
 }
 
 #[test]
+fn bone_rename_keeps_constraint_targets() {
+    let mut doc = SceneDocument::create("Rename.kscene", 1280, 720).unwrap();
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig", "location": [3, 0, 0] }));
+    run(&mut doc, "object.addArmature", json!({ "name": "Other" }));
+    run(&mut doc, "constraint.add", json!({ "object": "Cube", "kind": "copyLocation", "target": "Rig", "targetBone": "Bone" }));
+    // Both rigs have a bone called Bone. Only the first target should change.
+    run(
+        &mut doc,
+        "constraint.add",
+        json!({
+            "object": "Cube", "kind": "armature",
+            "targets": [{ "object": "Rig", "bone": "Bone", "weight": 0.25 }, { "object": "Other", "bone": "Bone", "weight": 0.75 }]
+        }),
+    );
+    run(&mut doc, "constraint.set", json!({ "object": "Cube", "index": 1, "enabled": false }));
+    run(
+        &mut doc,
+        "constraint.add",
+        json!({ "object": "Other", "bone": "Bone", "kind": "ik", "chain": 1, "target": "Camera", "pole": "Rig", "poleBone": "Bone" }),
+    );
+    let before = world(&doc, "Cube");
+    assert!((before[0] - 3.0).abs() < 1e-4, "Copy Location starts at the target bone");
+    run(&mut doc, "bone.set", json!({ "object": "Rig", "bone": "Bone", "name": "Root" }));
+    assert_eq!(world(&doc, "Cube"), before, "renaming the target bone must keep Copy Location active");
+    let back = SceneDocument::open("Rename.kscene", &doc.save_file(None).unwrap()).unwrap();
+    let inspected = back.inspect().unwrap();
+    let stack = &object(&inspected, "Cube")["constraints"];
+    assert_eq!(stack[0]["target"]["bone"], "Root");
+    assert_eq!(stack[1]["targets"][0]["bone"], "Root");
+    assert_eq!(stack[1]["targets"][1]["bone"], "Bone");
+    assert_eq!(object(&inspected, "Other")["boneConstraints"]["Bone"][0]["pole"]["bone"], "Root");
+}
+
+#[test]
+fn bone_rename_keeps_driver_sources() {
+    let mut doc = SceneDocument::create("Driven.kscene", 320, 180).unwrap();
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig", "location": [3, 0, 0] }));
+    run(&mut doc, "object.addArmature", json!({ "name": "Other" }));
+    run(
+        &mut doc,
+        "driver.add",
+        json!({
+            "object": "Cube", "property": "location", "index": 0, "expression": "x + gap + offset",
+            "variables": [
+                { "name": "x", "kind": "transform", "target": { "object": "Rig", "bone": "Bone" }, "channel": "location", "axis": 0 },
+                { "name": "gap", "kind": "distance", "a": { "object": "Other", "bone": "Bone" }, "b": { "object": "Rig", "bone": "Bone" } },
+                { "name": "offset", "kind": "singleProperty", "target": "Rig", "property": "boneLocation", "index": 0, "path": "Bone" }
+            ]
+        }),
+    );
+    assert!((world(&doc, "Cube")[0] - 6.0).abs() < 1e-4);
+    run(&mut doc, "bone.set", json!({ "object": "Rig", "bone": "Bone", "name": "Root" }));
+    let inspected = doc.inspect().unwrap();
+    let vars = &inspected["animation"]["drivers"][0]["variables"];
+    assert_eq!(vars[0]["target"]["bone"], "Root", "the driver must follow the renamed bone");
+    assert_eq!(vars[1]["a"]["bone"], "Bone");
+    assert_eq!(vars[1]["b"]["bone"], "Root");
+    assert_eq!(vars[2]["path"], "Root");
+    let mut back = SceneDocument::open("Driven.kscene", &doc.save_file(None).unwrap()).unwrap();
+    run(&mut back, "object.transform", json!({ "objects": "Rig", "location": [5, 0, 0] }));
+    assert!((world(&back, "Cube")[0] - 10.0).abs() < 1e-4);
+}
+
+#[test]
+fn bone_rename_keeps_keying_set_paths() {
+    let mut doc = SceneDocument::create("Keys.kscene", 320, 180).unwrap();
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    run(&mut doc, "keyingSet.new", json!({ "name": "Pose" }));
+    run(&mut doc, "keyingSet.addPaths", json!({ "objects": "Rig", "bones": ["Bone"], "properties": ["boneRotation"] }));
+    let result = doc.execute("bone.set", json!({ "object": "Rig", "bone": "Bone", "name": "Root" }));
+    assert!(result.is_ok(), "a keying set must not block the rename: {result:?}");
+    let back = SceneDocument::open("Keys.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(back.inspect().unwrap()["animation"]["keyingSets"]["sets"][0]["paths"][0]["path"], "Root", "stale keying path");
+}
+
+#[test]
 fn ik_on_a_bone_through_commands() {
     let mut doc = SceneDocument::create("Ik.kscene", 1280, 720).unwrap();
     run(&mut doc, "object.addArmature", json!({}));
@@ -124,4 +200,54 @@ fn weight_paint_paints_strokes_one_step_each() {
     // Leaving the mode by another mode switch.
     run(&mut doc, "mode.set", json!({ "mode": "edit" }));
     assert_eq!(doc.inspect().unwrap()["mode"]["mode"], "edit");
+}
+
+fn keying_set_with_two_rigs() -> SceneDocument {
+    let mut doc = SceneDocument::create("Pose.kscene", 320, 180).unwrap();
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    run(&mut doc, "object.addArmature", json!({ "name": "Other" }));
+    run(&mut doc, "keyingSet.new", json!({ "name": "Pose" }));
+    run(&mut doc, "keyingSet.addPaths", json!({ "objects": ["Rig", "Other"], "bones": ["Bone"], "properties": ["boneRotation"] }));
+    run(&mut doc, "keyingSet.addPaths", json!({ "objects": "Rig", "properties": ["location"] }));
+    run(&mut doc, "mode.armature", json!({ "object": "Rig" }));
+    run(&mut doc, "bone.add", json!({ "name": "Tip", "head": [2, 0, 0] }));
+    doc
+}
+
+#[test]
+fn bone_keying_paths_release_only_the_deleted_bone() {
+    let mut doc = keying_set_with_two_rigs();
+    let paths = |d: &SceneDocument| d.scene().animation.keying_sets.sets[0].paths.clone();
+    let original = paths(&doc);
+    assert_eq!(original.len(), 3);
+    let rig = doc.scene().object_named("Rig").unwrap().id;
+    let mut remaining = original.clone();
+    remaining.retain(|path| path.target != rig || path.path != "Bone");
+    assert_eq!(remaining.len(), 2);
+    run(&mut doc, "bone.select", json!({ "bones": "Bone" }));
+    let result = doc.execute("edit.delete", json!({}));
+    assert!(result.is_ok(), "a keying set blocked bone deletion: {result:?}");
+    assert_eq!(paths(&doc), remaining, "a keying set kept a deleted bone");
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(paths(&doc), original);
+    run(&mut doc, "edit.redo", json!({}));
+    let back = SceneDocument::open("Pose.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(paths(&back), remaining);
+}
+
+#[test]
+fn bone_keying_paths_guard_only_the_affected_selection() {
+    let mut doc = keying_set_with_two_rigs();
+    let holds = |doc: &SceneDocument, command, params: Value| {
+        let under = doc.under(command, &params).unwrap().unwrap();
+        under.premises.iter().any(|p| p.id == "scene" && p.fields.as_ref().is_some_and(|fields| fields.iter().any(|field| field == "keyingSets")))
+    };
+    run(&mut doc, "bone.select", json!({ "bones": "Tip" }));
+    assert!(!holds(&doc, "edit.delete", json!({})));
+    assert!(!holds(&doc, "bone.set", json!({ "name": "End" })));
+    run(&mut doc, "bone.select", json!({ "bones": ["Bone", "Tip"] }));
+    assert!(holds(&doc, "edit.delete", json!({})), "the delete guard did not include the affected keying set");
+    run(&mut doc, "bone.select", json!({ "bones": "Bone" }));
+    assert!(!holds(&doc, "bone.set", json!({ "name": " Bone " })));
+    assert!(holds(&doc, "bone.set", json!({ "name": "Root" })), "the rename guard missed the keying set");
 }

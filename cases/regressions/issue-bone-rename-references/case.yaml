@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-bone-rename-references
+feature: scene.rigging.armature
+intent: >-
+  Renaming a bone keeps objects following it. Constraint targets, IK poles,
+  weighted Armature targets, driver variables and keying set paths follow the
+  new name only on the renamed bone's rig.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/constraints_weight_paint.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: constraints_weight_paint
+      filter: bone_rename_keeps_
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-27"

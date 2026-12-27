@@ -618,6 +618,8 @@ impl SceneDocument {
                 commands_curve::ShapeSession::Lattice(edit) => edit.object,
             }),
             rig: session.rig.as_ref().map(|rig| rig.object),
+            active_bone: session.rig.as_ref().and_then(|rig| rig.active.as_deref()),
+            selected_bones: session.rig.as_ref().map(|rig| &rig.selected),
             posed: session.rig.as_ref().filter(|rig| rig.pose).map(|rig| (rig.object, rig.active.is_some())),
             paint: session.paint.as_ref().map(|paint| paint.object),
             groom: session.particle_edit.as_ref().map(|groom| (groom.object, groom.system)),

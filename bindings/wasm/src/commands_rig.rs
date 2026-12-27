@@ -852,7 +852,8 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
                 renamed = armature.unique_name(&name);
                 armature.rename(&bone_name, &renamed);
                 rename_groups(&mut doc.scene, object, &bone_name, &renamed);
-                rename_channels(&mut doc.scene, object, &bone_name, &renamed);
+                rename_animation_targets(&mut doc.scene, object, &bone_name, &renamed);
+                rename_constraint_targets(&mut doc.scene, object, &bone_name, &renamed);
             }
             let armature = armature_mut(&mut doc.scene, object).ok_or("not-found: the armature")?;
             let bone = armature.bone_mut(&renamed).ok_or("not-found: the bone")?;
@@ -1313,9 +1314,46 @@ fn rename_groups(scene: &mut Scene, rig: Id, from: &str, to: &str) {
     }
 }
 
-fn rename_channels(scene: &mut Scene, rig: Id, from: &str, to: &str) {
-    for channel in scene.animation.channels.iter_mut().filter(|channel| channel.target == rig && channel.property.named() && channel.path == from) {
-        channel.path = to.to_string();
+fn rename_animation_targets(scene: &mut Scene, rig: Id, from: &str, to: &str) {
+    // Tweak mode puts the rig's own channels aside until the strip is closed.
+    if let Ok(object) = scene.object_mut(rig)
+        && let Some(tweak) = &mut object.nla.tweak
+    {
+        for channel in &mut tweak.stash {
+            if channel.property.named() && channel.path == from {
+                channel.path = to.to_string();
+            }
+        }
+    }
+    for channel in &mut scene.animation.channels {
+        if channel.target == rig && channel.property.named() && channel.path == from {
+            channel.path = to.to_string();
+        }
+        // A driver on another object can read this bone too.
+        if let Some(driver) = &mut channel.driver {
+            for variable in &mut driver.variables {
+                variable.source.rename_bone_target(rig, from, to);
+            }
+        }
+    }
+    for set in &mut scene.animation.keying_sets.sets {
+        for path in &mut set.paths {
+            if path.target == rig && path.property.named() && path.path == from {
+                path.path = to.to_string();
+            }
+        }
+    }
+}
+
+fn rename_constraint_targets(scene: &mut Scene, rig: Id, from: &str, to: &str) {
+    for object in &mut scene.objects {
+        let bones: &mut [Bone] = match &mut object.data {
+            ObjectData::Armature(armature) => &mut armature.bones,
+            _ => &mut [],
+        };
+        for constraint in object.constraints.iter_mut().chain(bones.iter_mut().flat_map(|bone| &mut bone.constraints)) {
+            constraint.kind.rename_bone_target(rig, from, to);
+        }
     }
 }
 
@@ -1329,6 +1367,14 @@ fn delete_bones(doc: &mut SceneDocument) -> Result<Value, String> {
     }
     let armature = armature_mut(&mut doc.scene, rig.object).ok_or("not-found: the armature")?;
     armature.remove(&rig.selected);
+    // The armature survives, so pruning paths by object id alone would keep invalid bone names.
+    for set in &mut doc.scene.animation.keying_sets.sets {
+        set.paths.retain(|path| path.target != rig.object || !path.property.named() || !rig.selected.contains(&path.path));
+    }
+    // The rig's own keys are outside the live channels while tweaking an action.
+    if let Some(tweak) = doc.scene.object_mut(rig.object).map_err(|error| error.to_string())?.nla.tweak.as_mut() {
+        tweak.stash.retain(|channel| !channel.property.named() || !rig.selected.contains(&channel.path));
+    }
     doc.scene.prune_animation();
     if let Some(session) = doc.session.rig.as_mut() {
         session.selected.clear();

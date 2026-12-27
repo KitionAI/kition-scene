@@ -49,6 +49,10 @@ pub struct Editor<'a> {
     pub shape: Option<Id>,
     /// An armature in edit or pose mode.
     pub rig: Option<Id>,
+    /// The session's active bone when a bone edit names none.
+    pub active_bone: Option<&'a str>,
+    /// All bones selected for deletion, including those other than the active bone.
+    pub selected_bones: Option<&'a BTreeSet<String>>,
     /// The armature in pose mode, and whether it has an active bone (a constraint command's
     /// bone when it names none).
     pub posed: Option<(Id, bool)>,
@@ -746,6 +750,20 @@ impl Rests<'_> {
     }
 }
 
+/// Renaming or deleting a bone can affect keys and paths stored outside the armature's live channels.
+fn bone_animation_refs(rests: &mut Rests, rig: Id, affected: impl Fn(&str) -> bool) {
+    let scene = rests.scene;
+    if let Some(tweak) = scene.object(rig).ok().and_then(|object| object.nla.tweak.as_ref())
+        && tweak.stash.iter().any(|channel| channel.property.named() && affected(&channel.path))
+    {
+        rests.of(rig, &["tweak"]);
+    }
+    let mut paths = scene.animation.keying_sets.sets.iter().flat_map(|set| &set.paths);
+    if paths.any(|path| path.target == rig && path.property.named() && affected(&path.path)) {
+        rests.scene(&["keyingSets"]);
+    }
+}
+
 /// What the parameters of `command` add to its rule, per family.
 fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
     let scene = rests.scene;
@@ -890,7 +908,12 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                         rests.of(shape, &["data"]);
                     }
                 }
-                (None, Some(rig)) => rests.of(rig, &["animation", "data"]),
+                (None, Some(rig)) => {
+                    rests.of(rig, &["animation", "data"]);
+                    if let Some(selected) = rests.editor.selected_bones {
+                        bone_animation_refs(rests, rig, |name| selected.contains(name));
+                    }
+                }
                 (None, None) => {}
             }
         }
@@ -1128,6 +1151,12 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         "bone.set" => {
             for id in rests.object_or(rests.editor.rig.or(rests.editor.active)) {
                 rests.of(id, if rests.has("name") { &["animation", "data"] } else { &["data"] });
+                let active = rests.editor.active_bone.filter(|_| rests.editor.rig == Some(id));
+                if let Some(from) = rests.text("bone").or(active)
+                    && rests.text("name").map(str::trim).is_some_and(|to| !to.is_empty() && to != from)
+                {
+                    bone_animation_refs(rests, id, |name| name == from);
+                }
             }
             rests.exist(&["shape"]);
         }

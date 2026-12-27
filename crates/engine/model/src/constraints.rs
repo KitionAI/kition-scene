@@ -37,6 +37,14 @@ pub struct Target {
     pub bone: Option<String>,
 }
 
+impl Target {
+    pub(crate) fn rename_bone(&mut self, rig: Id, from: &str, to: &str) {
+        if self.object == rig && self.bone.as_deref() == Some(from) {
+            self.bone = Some(to.to_string());
+        }
+    }
+}
+
 /// An axis of the owner, signed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -547,8 +555,21 @@ impl ConstraintKind {
     /// Drops the target and pole that name an object in `gone`: a constraint whose target
     /// was deleted stays, with no target.
     pub fn forget(&mut self, gone: &[Id]) {
-        let lost = |slot: &mut Option<Target>| {
-            if slot.as_ref().is_some_and(|target| gone.contains(&target.object)) {
+        self.retain_targets(|target| !gone.contains(&target.object));
+    }
+
+    /// Follows a bone rename only on the armature that owns the bone.
+    pub fn rename_bone_target(&mut self, rig: Id, from: &str, to: &str) {
+        self.retain_targets(|target| {
+            target.rename_bone(rig, from, to);
+            true
+        });
+    }
+
+    /// Updates each target, including IK poles and weighted bones, dropping any that return false.
+    fn retain_targets(&mut self, keep: impl Fn(&mut Target) -> bool) {
+        let update = |slot: &mut Option<Target>| {
+            if slot.as_mut().is_some_and(|target| !keep(target)) {
                 *slot = None;
             }
         };
@@ -562,12 +583,12 @@ impl ConstraintKind {
             | Self::Floor { target, .. }
             | Self::Transform { target, .. }
             | Self::Action { target, .. }
-            | Self::SplineIk { target, .. } => lost(target),
+            | Self::SplineIk { target, .. } => update(target),
             Self::Ik { target, pole, .. } => {
-                lost(target);
-                lost(pole);
+                update(target);
+                update(pole);
             }
-            Self::Armature { targets, .. } => targets.retain(|entry| !gone.contains(&entry.target.object)),
+            Self::Armature { targets, .. } => targets.retain_mut(|entry| keep(&mut entry.target)),
             Self::LimitRotation { .. } => {}
         }
     }

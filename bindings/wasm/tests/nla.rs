@@ -133,6 +133,102 @@ fn tweak_mode_edits_the_action_through_the_strip() {
     assert!(object(&doc.inspect().unwrap(), "Cube")["nla"]["tracks"][0]["strips"].as_array().unwrap().is_empty());
 }
 
+// The rig plays the same strip as the cube, with its own pose keys on top.
+fn tweaking_a_rig() -> SceneDocument {
+    let mut doc = rising();
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    run(&mut doc, "mode.pose", json!({ "object": "Rig" }));
+    run(&mut doc, "bone.select", json!({ "bones": "Bone" }));
+    run(&mut doc, "pose.insertKey", json!({ "properties": ["location"], "frame": 1 }));
+    run(&mut doc, "pose.set", json!({ "location": [0, 0, 4] }));
+    run(&mut doc, "pose.insertKey", json!({ "properties": ["location"], "frame": 11 }));
+    run(&mut doc, "mode.pose", json!({ "on": false }));
+    run(&mut doc, "nla.addStrip", json!({ "object": "Rig", "action": "Rise", "start": 1 }));
+    run(&mut doc, "nla.tweak", json!({ "object": "Rig", "track": 0, "strip": 0 }));
+    doc
+}
+
+#[test]
+fn bone_rename_in_tweak_mode_restores_the_pose_keys() {
+    let mut doc = tweaking_a_rig();
+    run(&mut doc, "bone.set", json!({ "object": "Rig", "bone": "Bone", "name": "Root" }));
+    run(&mut doc, "edit.undo", json!({}));
+    let rig = doc.scene().object_named("Rig").unwrap();
+    assert_eq!(rig.nla.tweak.as_ref().unwrap().stash[0].path, "Bone");
+    run(&mut doc, "edit.redo", json!({}));
+
+    let mut back = reopen(&mut doc);
+    let exit = back.execute("nla.tweakExit", json!({ "object": "Rig" }));
+    let keys = &back.scene().animation.channels;
+    assert!(
+        exit.is_ok() && keys.len() == 3 && keys.iter().all(|channel| channel.path == "Root"),
+        "leaving tweak mode must restore the keys on the renamed bone: {exit:?}"
+    );
+    let z = keys.iter().find(|channel| channel.index == 2).unwrap();
+    assert_eq!(z.keys.iter().map(|key| (key.frame, key.value)).collect::<Vec<_>>(), [(1.0, 0.0), (11.0, 4.0)]);
+    assert!((at(&mut back, 11.0)[2] - 2.0).abs() < 1e-4, "the cube still plays the original action");
+}
+
+#[test]
+fn bone_rename_in_tweak_mode_holds_the_keys_put_aside() {
+    let doc = tweaking_a_rig();
+    let id = json!(format!("object:{}", doc.scene().object_named("Rig").unwrap().id));
+    let holds_tweak = |params: Value| {
+        let under = doc.under("bone.set", &params).unwrap().unwrap();
+        under.premises.iter().any(|p| p.id == id && p.fields.as_ref().is_some_and(|fields| fields.iter().any(|field| field == "tweak")))
+    };
+    assert!(holds_tweak(json!({ "object": "Rig", "bone": "Bone", "name": "Root" })), "the rename must hold the stashed pose keys");
+    assert!(!holds_tweak(json!({ "object": "Rig", "bone": "Bone", "roll": 10 })));
+    assert!(!holds_tweak(json!({ "object": "Rig", "bone": "Bone", "name": " Bone " })));
+}
+
+#[test]
+fn bone_delete_in_tweak_mode_releases_only_the_deleted_bones_keys() {
+    let mut doc = rising();
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    run(&mut doc, "mode.armature", json!({ "object": "Rig" }));
+    run(&mut doc, "bone.add", json!({ "name": "Other", "head": [2, 0, 0] }));
+    run(&mut doc, "mode.armature", json!({}));
+    run(&mut doc, "mode.pose", json!({ "object": "Rig" }));
+    run(&mut doc, "bone.select", json!({ "bones": ["Bone", "Other"] }));
+    run(&mut doc, "pose.insertKey", json!({ "properties": ["location"], "frame": 1 }));
+    run(&mut doc, "mode.pose", json!({ "on": false }));
+    run(&mut doc, "nla.addStrip", json!({ "object": "Rig", "action": "Rise", "start": 1 }));
+    run(&mut doc, "nla.tweak", json!({ "object": "Rig", "track": 0, "strip": 0 }));
+    run(&mut doc, "mode.armature", json!({ "object": "Rig" }));
+    run(&mut doc, "bone.select", json!({ "bones": "Bone" }));
+    let stashed = |doc: &SceneDocument| doc.scene().object_named("Rig").unwrap().nla.tweak.as_ref().unwrap().stash.len();
+    assert_eq!(stashed(&doc), 6);
+    run(&mut doc, "edit.delete", json!({}));
+    assert_eq!(stashed(&doc), 3, "the deleted bone still has stashed pose keys");
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(stashed(&doc), 6);
+    run(&mut doc, "edit.redo", json!({}));
+    assert_eq!(stashed(&doc), 3);
+
+    let mut back = reopen(&mut doc);
+    run(&mut back, "nla.tweakExit", json!({ "object": "Rig" }));
+    let keys = &back.scene().animation.channels;
+    assert!(keys.len() == 3 && keys.iter().all(|channel| channel.path == "Other"));
+    assert!((at(&mut back, 11.0)[2] - 2.0).abs() < 1e-4, "the cube still plays the shared action");
+}
+
+#[test]
+fn bone_delete_in_tweak_mode_holds_only_an_affected_stash() {
+    let mut doc = tweaking_a_rig();
+    let id = json!(format!("object:{}", doc.scene().object_named("Rig").unwrap().id));
+    let holds_tweak = |doc: &SceneDocument| {
+        let under = doc.under("edit.delete", &json!({})).unwrap().unwrap();
+        under.premises.iter().any(|p| p.id == id && p.fields.as_ref().is_some_and(|fields| fields.iter().any(|field| field == "tweak")))
+    };
+    run(&mut doc, "mode.armature", json!({ "object": "Rig" }));
+    run(&mut doc, "bone.add", json!({ "name": "Other", "head": [2, 0, 0] }));
+    assert!(!holds_tweak(&doc));
+    // The active bone has no keys, but another selected bone does.
+    run(&mut doc, "bone.select", json!({ "bones": ["Bone", "Other"] }));
+    assert!(holds_tweak(&doc), "deletion must hold the affected stashed pose keys");
+}
+
 #[test]
 fn modifiers_reshape_a_channel_and_survive_saving() {
     let mut doc = SceneDocument::create("A.kscene", 1280, 720).unwrap();

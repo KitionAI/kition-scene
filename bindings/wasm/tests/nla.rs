@@ -639,7 +639,6 @@ fn read_key(doc: &SceneDocument, frame: f64) -> Value {
 
 fn set_key(doc: &mut SceneDocument, key: Value) -> Value {
     use kition_kit::kdm::Origin;
-    use kition_kit::session::KitSessionDocument;
     doc.execute_as("animation.setKey", key, &Origin::agent("agent:test")).unwrap()
 }
 

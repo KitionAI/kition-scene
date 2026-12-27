@@ -212,16 +212,15 @@ impl LeftOut {
             told.push(first("pictures", pictures));
         }
         for (map, materials) in &self.maps {
-            let mut list = first("maps", materials.iter().map(|name| json!(short(name))));
-            list["map"] = json!(map.word());
-            told.push(list);
+            let (items, more) = begins(materials.iter().map(|name| json!(short(name))));
+            told.push(json!({ "kind": "maps", "map": map.word(), "items": items, "more": more }));
         }
         if !self.materials.is_empty() {
             // `null` is the default material.
             let named = |name: &str| if name == DEFAULT_MATERIAL { Value::Null } else { json!(short(name)) };
             let objects = self.materials.iter().map(|(object, shown, others)| {
-                let others = first("others", others.iter().map(|name| named(name)));
-                json!({ "object": short(object), "shown": named(shown), "others": others["items"], "more": others["more"] })
+                let (others, more) = begins(others.iter().map(|name| named(name)));
+                json!({ "object": short(object), "shown": named(shown), "others": others, "more": more })
             });
             told.push(first("materials", objects));
         }
@@ -233,17 +232,23 @@ impl LeftOut {
                 told.push(first(kind, names.iter().map(|name| json!(short(name)))));
             }
         }
-        (!told.is_empty()).then(|| Value::Array(told))
+        (!told.is_empty()).then_some(Value::Array(told))
     }
 }
 
 /// The first of `items` as [`LeftOut::told`] lists them.
 fn first(kind: &str, items: impl ExactSizeIterator<Item = Value>) -> Value {
-    let more = items.len().saturating_sub(NAMED);
-    json!({ "kind": kind, "items": items.take(NAMED).collect::<Vec<_>>(), "more": more })
+    let (items, more) = begins(items);
+    json!({ "kind": kind, "items": items, "more": more })
 }
 
 /// The first of `items`, and how many more there are.
+fn begins(items: impl ExactSizeIterator<Item = Value>) -> (Vec<Value>, usize) {
+    let more = items.len().saturating_sub(NAMED);
+    (items.take(NAMED).collect(), more)
+}
+
+/// The same as one text.
 fn few(items: impl ExactSizeIterator<Item = String>, between: &str) -> String {
     let more = items.len().saturating_sub(NAMED);
     let mut named: Vec<String> = items.take(NAMED).collect();

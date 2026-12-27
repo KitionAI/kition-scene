@@ -557,7 +557,19 @@ impl<'a> Rests<'a> {
                 continue;
             }
             self.placed(at, fields);
+            if fields.contains(&"nla") {
+                self.layers(at);
+            }
             queue.extend(self.from(at));
+        }
+    }
+
+    /// What an object's strips play and how its own keys go on top of them, when it has any: the
+    /// shared actions, its active action's blend, and the strip being tweaked.
+    fn layers(&mut self, id: Id) {
+        if self.scene.object(id).is_ok_and(|object| !object.nla.is_empty()) {
+            self.of(id, &["animation", "nla", "nlaAction", "tweak"]);
+            self.scene(&["actions"]);
         }
     }
 
@@ -982,6 +994,12 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                     let mut need = Need::of(&["data"]);
                     need.positions = Some(["scale".to_owned()].into());
                     rests.add(On::Id(source), need);
+                    // The scale shown is what its keys, driver or strips give; the stored one is
+                    // only what is under them.
+                    if scene.animation.channels.iter().any(|channel| channel.target == source && channel.property == Property::Scale) {
+                        rests.of(source, &["animation"]);
+                    }
+                    rests.layers(source);
                 }
                 if let Some(source) = taper {
                     rests.of(source, &["data"]);
@@ -1883,6 +1901,7 @@ fn camera(rests: &mut Rests, command: &str) {
     if command != "camera.move" {
         for id in camera {
             rests.placed(id, &["animation", "nla", "tweak"]);
+            rests.layers(id);
         }
         return;
     }
@@ -1890,6 +1909,7 @@ fn camera(rests: &mut Rests, command: &str) {
         // The camera keys depend on the parent's motion throughout the move.
         rests.world_fields(id, &["animation", "constraints", "nla"]);
         rests.placed(id, &["data", "tweak"]);
+        rests.layers(id);
     }
     if rests.text("preset") == Some("whip") {
         rests.scene(&["render"]);

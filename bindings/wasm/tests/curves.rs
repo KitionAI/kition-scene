@@ -447,3 +447,21 @@ fn subdivide_bezier_keeps_straight_vector_handles_editable() {
     assert_eq!(curve["splines"][0]["points"][0]["rightKind"], "vector");
     assert_eq!(curve["splines"][0]["points"][2]["leftKind"], "vector");
 }
+#[test]
+fn convert_guard_holds_the_animation_that_scales_the_bevel_profile() {
+    let mut doc = SceneDocument::create("Profile.kscene", 640, 480).unwrap();
+    run(&mut doc, "object.addCurveBezier", json!({ "name": "Path" }));
+    run(&mut doc, "object.addCurveCircle", json!({ "name": "Profile", "radius": 0.1 }));
+    run(&mut doc, "curve.set", json!({ "object": "Path", "bevelObject": "Profile" }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Profile", "properties": ["scale"], "frame": 1 }));
+    let fields = |doc: &SceneDocument, id: Value| {
+        let under = doc.under("object.convertToMesh", &json!({ "objects": "Path" })).unwrap().unwrap();
+        under.premises.into_iter().find(|premise| premise.id == id).and_then(|premise| premise.fields).unwrap_or_default()
+    };
+    let profile = json!(format!("object:{}", doc.scene().object_named("Profile").unwrap().id));
+    assert!(fields(&doc, profile.clone()).iter().any(|field| field == "animation"), "the size comes from its keys");
+    run(&mut doc, "nla.pushDown", json!({ "object": "Profile", "name": "Grow" }));
+    let held = fields(&doc, profile);
+    assert!(held.iter().any(|field| field == "nla") && held.iter().any(|field| field == "nlaAction"), "{held:?}");
+    assert!(fields(&doc, json!("scene")).iter().any(|field| field == "actions"), "and from the action its strip plays");
+}

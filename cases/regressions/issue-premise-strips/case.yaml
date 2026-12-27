@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-premise-strips
+feature: scene.agent.premises
+intent: >-
+  A camera move under an animated parent, a shake, a placed copy and a conversion
+  with an animated bevel profile hold the strips' settings and the shared actions
+  they read.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/world_results.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: world_results, filter: a_camera_move_rests_ }
+  - cargo-test: { package: kition-scene-kit, test: world_results, filter: placing_a_copy_rests_ }
+  - cargo-test: { package: kition-scene-kit, test: curves, filter: convert_guard_holds_the_animation_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

@@ -863,6 +863,43 @@ fn assert_holds(doc: &SceneDocument, command: &str, params: &Value, name: &str, 
     }
 }
 
+/// The camera on a dolly that plays a strip.
+fn camera_on_a_played_dolly() -> SceneDocument {
+    let mut doc = new_doc();
+    run(&mut doc, "object.addEmpty", json!({ "name": "Dolly" }));
+    run(&mut doc, "object.parent", json!({ "objects": ["Camera"], "parent": "Dolly" }));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Dolly", "properties": ["location"], "frame": 1 }));
+    run(&mut doc, "nla.pushDown", json!({ "object": "Dolly", "name": "Roll" }));
+    doc
+}
+
+#[test]
+fn a_camera_move_rests_on_what_the_parents_strips_play() {
+    let mut doc = camera_on_a_played_dolly();
+    let push = json!({ "preset": "pushIn", "target": [0, 0, 0], "start": 1, "duration": 10, "amount": 0.5 });
+    assert_holds(&doc, "camera.move", &push, "Dolly", &["animation", "nla", "nlaAction", "tweak"]);
+    assert_holds(&doc, "camera.move", &push, "scene", &["actions"]);
+    // A shake adds to the camera's own motion: its strips count, its parent's do not.
+    let shake = json!({ "frame": 20 });
+    assert!(!holds(&doc, "camera.shake", &shake, "scene").unwrap().contains(&"actions".to_owned()));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Camera", "properties": ["location", "rotation"], "frame": 1 }));
+    run(&mut doc, "nla.pushDown", json!({ "object": "Camera", "name": "Shot" }));
+    assert_holds(&doc, "camera.shake", &shake, "Camera", &["animation", "nla", "nlaAction", "tweak"]);
+    assert_holds(&doc, "camera.shake", &shake, "scene", &["actions"]);
+}
+
+#[test]
+fn placing_a_copy_rests_on_the_parent_it_stays_under_and_the_strips_it_plays() {
+    let mut doc = under_a_moved_parent();
+    let copy = json!({ "objects": ["Cube"], "offset": [0, 3, 0] });
+    assert_holds(&doc, "edit.duplicate", &copy, "P1", &["location", "rotation", "scale"]);
+    assert!(holds(&doc, "edit.duplicate", &json!({ "objects": ["Cube"] }), "P1").is_none(), "no offset, nothing to work out");
+    assert!(holds(&doc, "edit.duplicate", &copy, "scene").is_none_or(|held| !held.contains(&"actions".to_owned())));
+    run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": 1 }));
+    run(&mut doc, "nla.pushDown", json!({ "object": "Cube", "name": "Slide" }));
+    assert_holds(&doc, "edit.duplicate", &copy, "scene", &["actions"]);
+}
+
 #[test]
 fn deleting_named_objects_rests_on_the_children_in_every_mode() {
     let mut doc = under_a_moved_parent();

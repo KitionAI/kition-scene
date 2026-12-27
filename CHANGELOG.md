@@ -152,6 +152,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   face list no longer unwraps the entire mesh.
 - Writing a key from `scene_inspect` back with `animation.setKey` no longer applies an F-curve
   modifier a second time. The key carries its original value and playback applies the modifier.
+- `animation.setKey` refuses a key when a driver controls any component of the property. A driver
+  on Y or Z could receive a key meant for the timeline and change how the driver moved the object.
 
 ## 0.2.2026122601
 

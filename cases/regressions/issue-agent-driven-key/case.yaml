@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-agent-driven-key
+feature: scene.agent.one-way
+intent: >-
+  When a driver controls any location axis, a whole location key is refused.
+  The other axes and the driver's mapping keep their keys. Once the driver is
+  removed the same key can be set.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/drivers.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: drivers, filter: a_driven_axis_blocks_the_whole_key }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"

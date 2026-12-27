@@ -665,15 +665,16 @@ impl Scene {
         if !frame.is_finite() || frame.abs() > MAX_FRAME as f32 {
             return Err(SceneError::params("the frame is out of range"));
         }
+        // A driven component maps driver values, so check the whole property before writing any keys.
+        if (0..property.components()).any(|index| self.driver_of(target, property, index, path).is_some()) {
+            return Err(SceneError::params(format!("a driver sets this {}; it takes no keys", property.name())));
+        }
         let mut count = 0;
         for index in 0..property.components() {
             let Some(value) = read_at(self, target, property, index, path) else {
                 return Err(SceneError::params(format!("this has no {} to key", property.name())));
             };
             let interpolation = if property == Property::Hidden { Interpolation::Constant } else { Interpolation::Bezier };
-            if self.driver_of(target, property, index, path).is_some() {
-                return Err(SceneError::params(format!("a driver sets this {}; it takes no keys", property.name())));
-            }
             match self
                 .animation
                 .channels

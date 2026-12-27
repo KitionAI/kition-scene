@@ -6,6 +6,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 - Adding a driver while tweaking an NLA strip respects the object's own keyframes.
   A driver could take their place and prevent the object from leaving tweak mode.
+  Finish tweaking before adding or removing a driver on a channel of the strip's action.
+  Otherwise another strip using that action could lose a curve or regain one just cleared.
 
 - A mesh, hair or image whose data has not come is never taken for an empty one. Joining, editing or exporting it worked on nothing, and the next save wrote that. Such a command is refused before it changes anything, naming the object and what to do, a picture only for the frames that show it, and `scene_check` reports `scene.missingAsset`.
 - A save waits until the workspace has kept all the meshes and pictures the scene names, and fails with the reason when it refuses one; a scene opened from a sent copy carries them itself and waits for nothing. It answered success, and the meshes were gone the next time.

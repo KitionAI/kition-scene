@@ -483,12 +483,23 @@ fn a_shape_key_plays_on_under_a_modifier() {
     }
 }
 
+/// Pictures of one grey point, and one of eight by eight.
+const BRICKS: &[u8] = b"\x89PNG\x0d\x0a\x1a\x0a\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x00\x00\x00\x00:~\x9bU\x00\x00\x00\x0a\
+      IDATx\xdac\x88\x02\x00\x00\x5c\x00[u<,\xd7\x00\x00\x00\x00IEND\xaeB`\x82";
+const PACKED: &[u8] = b"\x89PNG\x0d\x0a\x1a\x0a\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x00\x00\x00\x00:~\x9bU\x00\x00\x00\x0a\
+      IDATx\xdac8\x01\x00\x00\xca\x00\xc94B'\xf3\x00\x00\x00\x00IEND\xaeB`\x82";
+const BUMPS: &[u8] = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xdb\x00C\x00\x10\x0b\x0c\x0e\x0c\x0a\x10\x0e\
+      \x0d\x0e\x12\x11\x10\x13\x18(\x1a\x18\x16\x16\x181#%\x1d(:3=<9387@H\x5cN@DWE78PmQW_bghg>Mqypdx\x5cegc\xff\xc0\x00\x0b\
+      \x08\x00\x08\x00\x08\x01\x01\x11\x00\xff\xc4\x00\x14\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\
+      \x00\x05\xff\xc4\x00\x14\x10\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xda\x00\x08\x01\
+      \x01\x00\x00?\x001\xff\xd9";
+
 #[test]
 fn packages_carry_their_materials_images() {
     let mut scene = Scene::starter();
-    let base = scene.add_image(kition_scene_model::Image::new("Bricks.png", b"\x89PNG\r\n\x1a\nbricks".to_vec()).unwrap());
-    let packed = scene.add_image(kition_scene_model::Image::new("Packed.png", b"\x89PNG\r\n\x1a\npacked".to_vec()).unwrap());
-    let normal = scene.add_image(kition_scene_model::Image::new("Bumps.jpg", b"\xFF\xD8\xFFbumps".to_vec()).unwrap());
+    let base = scene.add_image(kition_scene_model::Image::new("Bricks.png", BRICKS.to_vec()).unwrap());
+    let packed = scene.add_image(kition_scene_model::Image::new("Packed.png", PACKED.to_vec()).unwrap());
+    let normal = scene.add_image(kition_scene_model::Image::new("Bumps.jpg", BUMPS.to_vec()).unwrap());
     let cube = scene.objects.iter().find(|object| object.name == "Cube").unwrap().id;
     let material = scene.object(cube).unwrap().material.unwrap();
     let material = scene.materials.iter_mut().find(|other| other.id == material).unwrap();
@@ -507,7 +518,7 @@ fn packages_carry_their_materials_images() {
     assert_eq!(material.normal_texture.as_deref(), Some(normal.as_str()));
     assert!((material.base_color[1] - 0.25).abs() < 1e-6 && (material.metallic - 0.6).abs() < 1e-6 && (material.roughness - 0.3).abs() < 1e-6);
     assert!((material.normal_strength - 0.5).abs() < 1e-6);
-    assert_eq!(back.image(&base).unwrap().bytes.as_slice(), b"\x89PNG\r\n\x1a\nbricks");
+    assert_eq!(back.image(&base).unwrap().bytes.as_slice(), BRICKS);
     // The text alone names no images (it has nowhere to keep them).
     let text = kition_scene_usd::write(&scene, None).unwrap();
     assert!(!String::from_utf8(text).unwrap().contains("UsdUVTexture"));

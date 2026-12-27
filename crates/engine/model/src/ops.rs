@@ -243,11 +243,19 @@ fn merge_at_center_inner(mesh: &mut Mesh, vertices: &[u32]) -> Result<u32> {
     if let Some(point) = mesh.positions.get_mut(target as usize) {
         *point = centre;
     }
-    let remap: Vec<u32> = (0..mesh.vertex_count()).map(|vertex| if selected.contains(&vertex) { target } else { vertex }).collect();
+    // Remove only the other members of the selection. The centre and unselected
+    // points can be loose, and the lowest selected index stays the centre's index.
+    let mut remap = Vec::with_capacity(mesh.positions.len());
+    let mut next = 0u32;
+    let mut vertex = 0u32;
+    mesh.positions.retain(|_| {
+        let keep = vertex == target || !selected.contains(&vertex);
+        remap.push(if keep { next } else { target });
+        vertex += 1;
+        next += u32::from(keep);
+        keep
+    });
     mesh.reindex(&remap);
-    // Every vertex before `target` is still used (merged ones all come after it), so removing
-    // the unused ones leaves its index alone.
-    mesh.remove_unused_vertices();
     Ok(target)
 }
 

@@ -137,6 +137,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   circle now duplicates as a connected ring instead of isolated points.
 - Dissolve Vertices keeps a wire connected when you remove a bend. Previously it deleted
   both edges at the bend, leaving a gap or removing the whole wire.
+- Merge at Center leaves the merged vertex selected even when the last face or edge disappears.
+  Loose points outside the selection stay in place. Losing them could make the next move shift a different corner.
 
 ## 0.2.2026122601
 

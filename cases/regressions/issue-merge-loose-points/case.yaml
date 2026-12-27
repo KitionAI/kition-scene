@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-merge-loose-points
+feature: scene.mesh.edit
+intent: >-
+  Merge at Center keeps its result even if no face or edge remains.
+  Loose vertices outside the selection stay in place, and the next move
+  acts on the merged vertex. The result survives saving and reopening.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/merge_center.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: merge_center }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

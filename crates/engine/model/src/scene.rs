@@ -1498,8 +1498,13 @@ impl Scene {
 
     /// Removes objects; their children move to the removed object's parent, staying in place.
     pub fn remove_objects(&mut self, ids: &[Id]) -> Result<()> {
+        // Until tweak exit the only copy of the edited keys lives on this object.
+        // Check the whole selection before changing any parents or removing meshes.
         for id in ids {
-            self.object(*id)?;
+            let object = self.object(*id)?;
+            if let Some(strip) = object.nla.tweaked() {
+                return Err(SceneError::NotAllowed(format!("finish tweaking {} on {} before removing it", strip.action, object.name)));
+            }
         }
         for id in ids {
             let children: Vec<Id> = self.objects.iter().filter(|object| object.parent == Some(*id)).map(|object| object.id).collect();

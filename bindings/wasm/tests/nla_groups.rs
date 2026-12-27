@@ -79,6 +79,50 @@ fn limits_are_transactional_and_survive_action_tweaking_and_save() {
 }
 
 #[test]
+fn shared_action_tweak_keeps_the_first_edit_when_the_other_strip_exits() {
+    let mut doc = scenes::two_strips();
+    run(&mut doc, "object.addCube", json!({"name":"Other"}));
+    run(&mut doc, "nla.addStrip", json!({"object":"Other","action":"Move","start":1}));
+    run(&mut doc, "nla.tweak", json!({"object":"Cube","track":0,"strip":0}));
+    let id = cube(&doc)["id"].clone();
+    run(&mut doc, "graph.moveKey", json!({"id":id,"property":"location","index":0,"frame":11,"value":16}));
+    near(at(&mut doc, 11.0), 16.0);
+    let before = doc.inspect().unwrap();
+    let other = json!({"object":"Other","track":0,"strip":0});
+    let second = doc.execute("nla.tweak", other.clone());
+    if let Err(reason) = &second {
+        assert!(reason.starts_with("not-allowed") && reason.contains("Move") && reason.contains("Cube"), "{reason}");
+        assert_eq!(doc.inspect().unwrap(), before);
+    }
+    run(&mut doc, "nla.tweakExit", json!({"object":"Cube"}));
+    // A second session that started above still holds the old value of 10.
+    if second.is_err() {
+        run(&mut doc, "nla.tweak", other);
+    }
+    run(&mut doc, "nla.tweakExit", json!({"object":"Other"}));
+    let mut saved = SceneDocument::open("Shared.kscene", &doc.save_file(None).unwrap()).unwrap();
+    let x = at(&mut saved, 11.0);
+    assert!((x - 16.0).abs() < 1e-4, "a stale tweak overwrote the first edit: {x}");
+    assert!(second.is_err(), "the second edit must wait for the shared action");
+    near(at(&mut saved, 31.0), 16.0);
+}
+
+#[test]
+fn shared_action_tweak_does_not_block_different_actions() {
+    let mut doc = scenes::two_strips();
+    run(&mut doc, "object.addCube", json!({"name":"Other"}));
+    run(&mut doc, "animation.insertKey", json!({"objects":"Other","properties":["location"]}));
+    run(&mut doc, "nla.pushDown", json!({"object":"Other","name":"Slide"}));
+    for name in ["Cube", "Other"] {
+        run(&mut doc, "nla.tweak", json!({"object":name,"track":0,"strip":0}));
+    }
+    for name in ["Other", "Cube"] {
+        run(&mut doc, "nla.tweakExit", json!({"object":name}));
+    }
+    near(at(&mut doc, 11.0), 10.0);
+}
+
+#[test]
 fn invalid_group_edits_leave_the_document_unchanged() {
     let mut doc = scenes::two_strips();
     run(&mut doc, "nla.addTransition", json!({"object":"Cube","track":0,"strip":0}));
@@ -255,4 +299,38 @@ fn removing_an_action_takes_its_nested_strips_away() {
     run(&mut doc, "edit.redo", json!({}));
     assert_eq!(cube(&doc)["nla"], removed);
     assert_eq!(played(&doc), ["B"]);
+}
+
+fn remove_tweak_owner(command: &str, params: Value) {
+    let mut doc = scenes::two_strips();
+    run(&mut doc, "object.addCube", json!({"name":"Other"}));
+    run(&mut doc, "nla.addStrip", json!({"object":"Other","action":"Move","start":1}));
+    run(&mut doc, "nla.tweak", json!({"object":"Other","track":0,"strip":0}));
+    let id = doc.scene().object_named("Other").unwrap().id;
+    run(&mut doc, "graph.moveKey", json!({"id":id,"property":"location","index":0,"frame":11,"value":17}));
+    run(&mut doc, "select.objects", json!({"objects":["Other","Cube"]}));
+    let before = doc.inspect().unwrap();
+    let removal = doc.execute(command, params.clone());
+    if let Err(reason) = &removal {
+        assert!(reason.starts_with("not-allowed") && reason.contains("Move") && reason.contains("Other"), "{reason}");
+        assert_eq!(doc.inspect().unwrap(), before);
+        run(&mut doc, "nla.tweakExit", json!({"object":"Other"}));
+        run(&mut doc, command, params);
+    }
+    assert!(doc.scene().object_named("Other").is_none());
+    let mut saved = SceneDocument::open("Remaining.kscene", &doc.save_file(None).unwrap()).unwrap();
+    let x = at(&mut saved, 11.0);
+    assert!((x - 17.0).abs() < 1e-4, "removing the tweak owner lost the edit: {command} left {x}");
+    assert!(removal.is_err());
+    near(at(&mut saved, 31.0), 17.0);
+}
+
+#[test]
+fn tweak_owner_delete() {
+    remove_tweak_owner("edit.delete", json!({"objects":["Camera","Other"]}));
+}
+
+#[test]
+fn tweak_owner_join() {
+    remove_tweak_owner("object.join", json!({}));
 }

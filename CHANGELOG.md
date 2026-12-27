@@ -62,6 +62,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   Deleting the object or joining it into another mesh also waits for the edit to finish so the other strips keep the new keys.
 - F-curve modifiers now affect drivers without keyframes. For example, adding a Limits
   modifier to a driven location caps both the object's movement and the driver readout.
+- Scaled NLA strips restart on the first frame of each repeat and hold the final pose at the end. A fractional scale could swap the two poses.
+  In tweak mode, deleting or replacing the displayed endpoint key on a long scaled strip now finds the key in either direction.
 
 ## 0.2.2026122601
 

@@ -214,18 +214,29 @@ impl NlaStrip {
         if !(span > 0.0 && self.scale > 0.0) {
             return self.action_start;
         }
-        let scaled = (frame - self.start) / self.scale;
-        let mut within = scaled.rem_euclid(span);
-        // The very end of a whole number of repeats is the action's last frame.
-        if within == 0.0 && scaled > 0.0 && frame >= self.end() {
-            within = span;
+        // Compare in scene time, as in end(). Dividing back by a fractional scale can
+        // put an exact boundary slightly to either side of the wrap.
+        if frame == self.end() && self.repeat.fract() == 0.0 {
+            return if self.reversed { self.action_start } else { self.action_end };
         }
+        let scaled = (frame - self.start) / self.scale;
+        let cycle = (scaled / span).round();
+        if cycle > 0.0 && cycle < self.repeat && frame == self.start + span * self.scale * cycle {
+            return if self.reversed { self.action_end } else { self.action_start };
+        }
+        let within = scaled.rem_euclid(span);
         if self.reversed { self.action_end - within } else { self.action_start + within }
     }
 
     /// The action frame scene `frame` maps to without wrapping repeats (where a key inserted in
     /// tweak mode goes).
     pub fn unmapped(&self, frame: f32) -> f32 {
+        // Tweak mode displays the action keys in the first repeat. Inverting a
+        // fractional scale can put its last key outside the editor's key tolerance.
+        let last = if self.reversed { self.action_start } else { self.action_end };
+        if frame != self.start && frame == self.scene_time(last) {
+            return last;
+        }
         let scale = if self.scale > 0.0 { self.scale } else { 1.0 };
         let local = (frame - self.start) / scale;
         if self.reversed { self.action_end - local } else { self.action_start + local }

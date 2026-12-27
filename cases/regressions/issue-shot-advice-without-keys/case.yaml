@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-shot-advice-without-keys
+feature: scene.agent.recover
+intent: >-
+  A shape that only comes into the picture later by the scene time in its node group or by a
+  simulation has no keys, so the out-of-shot note offered to turn the camera to where the shape is
+  now, which loses the arrival. The note stays and the offer goes.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/checks.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: checks, filter: out_of_shot_keeps_the_camera_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

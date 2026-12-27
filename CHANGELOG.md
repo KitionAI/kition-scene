@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- The note that an object is outside the picture no longer offers to turn the camera when a node group, a simulation
+  or flying particles bring motion without keys.
 - `scene_inspect` leaves out a material color's alpha only when it is stored as exactly 1, and `material.set` takes
   the derived `users` count written as `2.0`; its refusal names the value it got.
 - FBX import moves a sliding bone as far as its scaled parent says, starts a held value at its own key, and keeps an

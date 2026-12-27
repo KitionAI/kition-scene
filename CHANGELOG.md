@@ -104,6 +104,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Geometry Nodes simulations keep their last whole step between frames. A Scene Time signal switching Skip on at frame 3.5 could undo the step at frame 3 until frame 4.
 - Connect Rigid Bodies rejects a joint from a body to itself before adding any constraints. A chain can still close a loop through other bodies.
 - Enabling Collision on cloth no longer launches it away from its own starting shape. Other cloth still collides with the sheet, and Self Collision still uses its moving surface.
+- A falling rigid body now lands on a convex stand with a shallow bevel. Some high-sided stands
+  developed inward-facing triangles that let the body pass through the top.
 
 ## 0.2.2026122601
 

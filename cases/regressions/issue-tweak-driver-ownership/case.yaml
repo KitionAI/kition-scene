@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-tweak-driver-ownership
+feature: scene.animation.timeline
+intent: >-
+  A driver cannot hide or uncover an action channel during NLA tweak mode.
+  Removing it could erase the curve on every strip sharing that action.
+  Adding one after clearing keys could instead restore the deleted curve.
+  Reject the whole request before changing another axis. An existing
+  driver can still be edited and unrelated properties remain available.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: bindings/wasm/tests/nla.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: nla, filter: tweak_driver_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

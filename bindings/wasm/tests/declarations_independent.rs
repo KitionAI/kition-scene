@@ -2933,3 +2933,23 @@ const ROWS: &[Row] = &[
         &[("$Cube", "constraints,physics", "*"), ("$Child", "constraints,physics", "*"), ("$Rig", "constraints", "*")],
     ),
 ];
+
+#[test]
+fn driver_commands_during_tweak_do_not_write_the_action_or_take_values_from_it() {
+    let (doc, roles) = session(&[
+        ("animation.insertKey", json!({ "objects": ["$Cube"], "properties": ["location"], "frame": 1 })),
+        ("animation.insertKey", json!({ "objects": ["$Cube"], "properties": ["location"], "frame": 10 })),
+        ("nla.pushDown", json!({ "object": "$Cube", "name": "Move" })),
+        ("driver.add", json!({ "object": "$Cube", "property": "location", "index": 2, "expression": "1" })),
+        ("nla.tweak", json!({ "object": "$Cube", "track": 0, "strip": 0 })),
+    ]);
+    let names = roles.iter().map(|(role, id)| (*id, *role)).collect();
+    let params = with_roles(&json!({ "object": "$Cube", "property": "location", "index": 2 }), &roles);
+    let commands = doc.commands();
+    // The action can only cause a refusal. Adding a driver still checks the object's stashed keys.
+    for (id, fields) in [("driver.add", "animation,tweak"), ("driver.remove", "animation")] {
+        let command = commands.iter().find(|c| c.id == id).unwrap();
+        let (_, holds) = held(&doc, command, &params, &names);
+        assert_eq!(holds, BTreeMap::from([("$Cube".to_owned(), (fields.to_owned(), "-".to_owned()))]));
+    }
+}

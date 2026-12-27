@@ -628,7 +628,6 @@ fn deleting_a_drivers_last_mapping_key_keeps_the_driver() {
 
 /// A key of the cube's location at `frame` as the agent's inspect reads it, to give back.
 fn read_key(doc: &SceneDocument, frame: f64) -> Value {
-    use kition_kit::session::KitSessionDocument;
     let read = doc.agent_inspect().unwrap();
     let channel = read["animation"]["channels"].as_array().unwrap().iter().find(|channel| channel["property"] == "location").unwrap().clone();
     let mut key = channel["keys"].as_array().unwrap().iter().find(|key| key["frame"].as_f64() == Some(frame)).unwrap().clone();
@@ -639,6 +638,7 @@ fn read_key(doc: &SceneDocument, frame: f64) -> Value {
 
 fn set_key(doc: &mut SceneDocument, key: Value) -> Value {
     use kition_kit::kdm::Origin;
+    use kition_kit::session::KitSessionDocument;
     doc.execute_as("animation.setKey", key, &Origin::agent("agent:test")).unwrap()
 }
 

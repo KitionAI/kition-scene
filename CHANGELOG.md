@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+## 0.2.2026122801
+
 - Meshes and pictures go on loading when the workspace stops answering for one of them: it is waited for a minute, and taken whenever it comes. Nothing else came in until the scene was opened again.
 - Origin to Geometry and Apply Transform refuse an object that its constraints or a physics bake would then move, and say what to do first. The object jumped.
 - A shape key of an object with modifiers goes on playing in an FBX, glTF or USD file. The keys and their animation were dropped as soon as the object had a modifier.

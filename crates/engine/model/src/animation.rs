@@ -482,6 +482,19 @@ impl Channel {
         evaluate_keys(&self.keys, &self.modifiers, self.property, frame)
     }
 
+    /// Whether the curve on one side of `frame` (before it when `earlier`, else after it) stays as
+    /// it is when keys are put along the curve on the other side: no automatic handle reaches over.
+    pub fn parts_at(&self, frame: f32, earlier: bool) -> bool {
+        let Some(slot) = self.keys.iter().position(|key| (key.frame - frame).abs() <= 1e-4) else {
+            // Between two keys the segment is cut; before the first and after the last it is held.
+            let from = self.keys.iter().rfind(|key| key.frame < frame);
+            return !(from.is_some_and(|key| key.interpolation == Interpolation::Bezier) && self.keys.iter().any(|key| key.frame > frame));
+        };
+        let segment = if earlier { slot.checked_sub(1) } else { (slot + 1 < self.keys.len()).then_some(slot) };
+        segment.and_then(|slot| self.keys.get(slot)).is_none_or(|key| key.interpolation != Interpolation::Bezier)
+            || slopes(&self.keys, slot, fmodifier::cyclic(&self.modifiers)) == (0.0, 0.0)
+    }
+
     /// Adds or replaces the key at `frame`.
     pub fn insert(&mut self, frame: f32, value: f32, interpolation: Interpolation) {
         if let Some(key) = self.keys.iter_mut().find(|key| (key.frame - frame).abs() <= 1e-4) {

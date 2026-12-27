@@ -26,6 +26,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   first moment on.
 - `animation.setKey` with a key as inspect read it changes nothing. It gave the other axes keys they did not have,
   which made a repeating curve longer, and set one interpolation on all of them.
+- A camera shake leaves the camera's motion beside it as it was, keeps what a trimmed strip does not play of its action, and ends with
+  the strip. At a frame that shows no key of the strip being edited it is refused; it wrote keys nobody saw.
 - A mesh, hair or image whose data has not come is never taken for an empty one. Joining, editing or exporting it worked on nothing, and the next save wrote that. Such a command is refused before it changes anything, naming the object and what to do, a picture only for the frames that show it, and `scene_check` reports `scene.missingAsset`.
 - A save waits until the workspace has kept all the meshes and pictures the scene names, and fails with the reason when it refuses one; a scene opened from a sent copy carries them itself and waits for nothing. It answered success, and the meshes were gone the next time.
 - A `.gltf` picked in the editor imports with the `.bin` and pictures beside it, up to 256 files and 512 MB. It was refused.

@@ -16,7 +16,7 @@ use std::f32::consts::{PI, TAU};
 use glam::{Mat3, Mat4, Quat, Vec3};
 use kition_kit::KitCommand;
 use kition_scene_model::scene::{euler_matrix, matrix_euler};
-use kition_scene_model::{Channel, Id, Interpolation, Light, LightKind, ObjectData, Property, Scene};
+use kition_scene_model::{Channel, Id, Interpolation, Keyframe, Light, LightKind, ObjectData, Property, Scene};
 use serde_json::{Value, json};
 
 use crate::params::{self, bad, schema as s};
@@ -1136,80 +1136,200 @@ impl Nudge {
     }
 }
 
+/// The scene frames a camera's tweaked strip shows its action's keys at: its first repeat (`None`
+/// when no strip is tweaked: every frame).
+fn shown_frames(scene: &Scene, camera: Id) -> Option<(f32, f32)> {
+    let strip = scene.tweaked_strip(camera)?;
+    Some((strip.start, strip.start + (strip.action_end - strip.action_start) * strip.scale * strip.repeat.min(1.0)))
+}
+
+/// The six curves a camera shot writes.
+const POSE: [(Property, u8); 6] = [
+    (Property::Location, 0),
+    (Property::Location, 1),
+    (Property::Location, 2),
+    (Property::Rotation, 0),
+    (Property::Rotation, 1),
+    (Property::Rotation, 2),
+];
+
+fn pose_of(scene: &Scene, id: Id) -> Result<[f32; 6], String> {
+    let object = scene.object(id).map_err(|error| error.to_string())?;
+    let ([x, y, z], [a, b, c]) = (object.location.to_array(), object.rotation.to_array());
+    Ok([x, y, z, a, b, c])
+}
+
 /// Adds `nudge(frame)` on top of what the camera does from `from` to `to`, as keys on every whole
-/// frame. The frames out to the camera's nearest keys on either side are keyed with what they
-/// show now, so the curves beyond the range stay as they were. Answers how many frames it keyed.
+/// frame. The curves out to the keys on either side are keyed along themselves, as far as the
+/// automatic handles reach, so what is beyond the range stays as it was. Answers how many frames
+/// it keyed.
 fn overlay(scene: &mut Scene, camera: Id, from: f32, to: f32, nudge: &dyn Fn(f32) -> Nudge) -> Result<usize, String> {
-    // Compare shot times in the scene. The channels being tweaked store action times.
-    let strip = scene.tweaked_strip(camera);
-    let keyed = |property: Property| {
-        scene
-            .animation
-            .channels
-            .iter()
-            .filter(move |channel| channel.target == camera && channel.property == property && channel.path.is_empty())
-            .flat_map(|channel| &channel.keys)
-            .map(|key| strip.map_or(key.frame, |strip| strip.scene_time(key.frame)))
-    };
-    let frames: Vec<f32> = keyed(Property::Location).chain(keyed(Property::Rotation)).collect();
-    let reach = 10_000.0;
-    let low = frames.iter().copied().filter(|frame| *frame <= from).reduce(f32::max).unwrap_or(from).max(from - reach);
-    let high = frames.iter().copied().filter(|frame| *frame >= to).reduce(f32::min).unwrap_or(to).min(to + reach);
-    let mut times = sample_times(low, high);
+    for (property, index) in POSE {
+        if scene.driver_of(camera, property, index, "").is_some() {
+            return Err(bad(format!("a driver sets this {}; it takes no keys", property.name())));
+        }
+    }
+    let strip = scene.tweaked_strip(camera).cloned();
+    let hit = !nudge(from).is_zero();
+    // In tweak mode only the strip's own frames show the keys. Past its end the last pose is held,
+    // so a shake that runs over it ends there.
+    let mut ends = to;
+    if let Some((first, last)) = shown_frames(scene, camera) {
+        if from >= last || to <= first || (hit && from < first) {
+            let (first, last) = (crate::short(first), crate::short(last));
+            return Err(format!(
+                "not-allowed: the tweaked strip shows its action's keys from frame {first} to {last}; start inside, or leave tweak mode"
+            ));
+        }
+        ends = to.min(last);
+    }
+    let (cut, to) = (ends < to, ends);
+    let curves: Vec<Option<Channel>> = POSE
+        .iter()
+        .map(|(property, index)| {
+            let same = |channel: &&Channel| {
+                channel.target == camera
+                    && channel.property == *property
+                    && channel.index == *index
+                    && channel.path.is_empty()
+                    && !channel.keys.is_empty()
+            };
+            scene.animation.channels.iter().find(same).cloned()
+        })
+        .collect();
+    let mut keyed: Vec<f32> = curves.iter().flatten().flat_map(|channel| channel.keys.iter().map(|key| key.frame)).collect();
+    keyed.sort_by(f32::total_cmp);
+
     // An impact starts at full strength. Without an earlier key its first value extends
     // backwards forever. On a moving camera, hold the undisturbed pose only across the
     // last fraction of a frame. Keep the keys farther apart than the insertion tolerance.
-    let hold = (!nudge(from).is_zero()).then(|| {
-        let gap = if frames.is_empty() { 1.0 } else { (from.abs() * f32::EPSILON).max(0.001) };
+    let before = if hit {
+        let gap = if keyed.is_empty() { 1.0 } else { (from.abs() * f32::EPSILON).max(0.001) };
         // The insertion tolerance is in action frames. A slow strip can otherwise merge
         // the last undisturbed key into the impact itself.
-        let gap = strip.map_or(gap, |strip| {
+        from - strip.as_ref().map_or(gap, |strip| {
             let spacing = (strip.unmapped(from).abs() * f32::EPSILON).max(0.0002);
             gap.max(spacing * strip.scale)
-        });
-        let before = from - gap;
-        times.retain(|time| *time < before || *time > from);
-        times.extend([before, from]);
-        times.sort_by(f32::total_cmp);
-        scene.key_time(camera, before)
-    });
-    let mut probe = scene.clone();
-    let mut planned = Vec::new();
-    for frame in times {
-        probe.go_to_frame(frame);
-        let object = probe.object(camera).map_err(|error| error.to_string())?;
-        let (location, rotation) = (object.location, object.rotation);
-        let nudge = nudge(frame);
-        if nudge.is_zero() {
-            planned.push((frame, location, rotation));
-            continue;
+        })
+    } else {
+        from
+    };
+
+    // The keys are in action frames in tweak mode, from here on everything but the shot is too.
+    let scale = strip.as_ref().map_or(1.0, |strip| strip.scale);
+    let reversed = strip.as_ref().is_some_and(|strip| strip.reversed);
+    let (start, stop) = (scene.key_time(camera, before), scene.key_time(camera, to));
+    let (first, last) = (start.min(stop), start.max(stop));
+    let reach = 10_000.0 / scale.max(1.0);
+    let settled = |frame: f32, earlier: bool| curves.iter().flatten().all(|channel| channel.parts_at(frame, earlier));
+    let mut low = first;
+    for &key in keyed.iter().rev().filter(|key| **key <= first) {
+        low = key.max(first - reach);
+        if low > key || settled(key, true) {
+            break;
         }
-        let turn = euler_matrix(rotation);
-        let location = location + turn * Vec3::new(nudge.right, nudge.up, 0.0);
-        let turned = turn * Mat3::from_euler(glam::EulerRot::XYZ, nudge.pitch, nudge.yaw, nudge.roll);
-        let rotation = unwrap(matrix_euler(turned), rotation);
-        if !(location.is_finite() && rotation.is_finite()) {
-            return Err(bad("the offsets do not work out to finite places"));
+    }
+    let mut high = last;
+    for &key in keyed.iter().filter(|key| **key >= last) {
+        high = key.min(last + reach);
+        if high < key || settled(key, false) {
+            break;
         }
-        planned.push((frame, location, rotation));
     }
-    clear_keys(scene, camera, Property::Location, low, high);
-    clear_keys(scene, camera, Property::Rotation, low, high);
-    for (frame, location, rotation) in &planned {
-        put_vector(scene, camera, Property::Location, *frame, *location)?;
-        put_vector(scene, camera, Property::Rotation, *frame, *rotation)?;
-    }
-    if let Some(hold) = hold
-        && hold < scene.key_time(camera, from)
-    {
-        for channel in &mut scene.animation.channels {
-            if channel.target == camera
-                && matches!(channel.property, Property::Location | Property::Rotation)
-                && channel.path.is_empty()
-                && let Some(before) = channel.keys.iter_mut().find(|key| (key.frame - hold).abs() <= 1e-4)
-            {
-                before.interpolation = Interpolation::Constant;
+    // A slow strip shows many frames of little action: enough of them follow its curves.
+    let step = 1.0 / scale.clamp(1.0, 16.0);
+    let mut still: Vec<f32> = vec![low, first, last, high];
+    for (a, b) in [(low, first), (last, high)] {
+        let mut at = (a / step).floor() + 1.0;
+        while at * step < b - 1e-3 {
+            if at * step > a + 1e-3 {
+                still.push(at * step);
             }
+            at += 1.0;
+        }
+    }
+
+    // What the curves hold undisturbed at an action frame; the scene's value where there is none.
+    let along = |frame: f32, shown: [f32; 6]| {
+        let mut values = shown;
+        for ((value, curve), (property, _)) in values.iter_mut().zip(&curves).zip(POSE) {
+            if let Some(channel) = curve {
+                let cyclic = kition_scene_model::fmodifier::cyclic(&channel.modifiers);
+                *value = kition_scene_model::animation::curve_value(&channel.keys, property, frame, cyclic).unwrap_or(*value);
+            }
+        }
+        values
+    };
+    let whole = curves.iter().all(Option::is_some);
+    let mut probe = scene.clone();
+    // Each frame's values, and whether the shot moves them: that wins over the curve beside it.
+    let mut planned: Vec<(f32, [f32; 6], bool)> = Vec::new();
+    for frame in still {
+        let shown = if whole {
+            [0.0; 6]
+        } else {
+            probe.go_to_frame(strip.as_ref().map_or(frame, |strip| strip.scene_time(frame)));
+            pose_of(&probe, camera)?
+        };
+        planned.push((frame, along(frame, shown), false));
+    }
+    for frame in sample_times(from, to) {
+        let nudge = if cut && frame >= to { Nudge::default() } else { nudge(frame) };
+        let at = scene.key_time(camera, frame);
+        probe.go_to_frame(frame);
+        let shown = pose_of(&probe, camera)?;
+        let mut values = along(at, shown);
+        if !nudge.is_zero() {
+            let [x, y, z, a, b, c] = shown;
+            let (location, rotation) = (Vec3::new(x, y, z), Vec3::new(a, b, c));
+            let turn = euler_matrix(rotation);
+            let location = location + turn * Vec3::new(nudge.right, nudge.up, 0.0);
+            let turned = turn * Mat3::from_euler(glam::EulerRot::XYZ, nudge.pitch, nudge.yaw, nudge.roll);
+            let rotation = unwrap(matrix_euler(turned), rotation);
+            if !(location.is_finite() && rotation.is_finite()) {
+                return Err(bad("the offsets do not work out to finite places"));
+            }
+            let nudged = location.to_array().into_iter().chain(rotation.to_array());
+            for ((value, shown), nudged) in values.iter_mut().zip(shown).zip(nudged) {
+                // A curve that is not what shows (a layer or a modifier on top) takes the difference.
+                *value = if *value == shown { nudged } else { *value + (nudged - shown) };
+            }
+        }
+        planned.push((at, values, true));
+    }
+    planned.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
+    planned.dedup_by(|later, kept| {
+        let same = (later.0 - kept.0).abs() <= 1e-4;
+        if same && (later.2 || !kept.2) {
+            *kept = *later;
+        }
+        same
+    });
+
+    for (slot, ((property, index), curve)) in POSE.into_iter().zip(&curves).enumerate() {
+        let old = curve.as_ref().map(|channel| channel.keys.as_slice()).unwrap_or_default();
+        let mut keys: Vec<Keyframe> = old.iter().filter(|key| key.frame < low - 1e-4).copied().collect();
+        // The curve goes on after the last key as it did.
+        let onward = old.iter().rfind(|key| key.frame <= high + 1e-4).map_or(Interpolation::Linear, |key| key.interpolation);
+        for (at, (frame, values, _)) in planned.iter().enumerate() {
+            let Some(&value) = values.get(slot) else { continue };
+            let interpolation = if at + 1 == planned.len() {
+                onward
+            } else if hit && !reversed && (*frame - start).abs() <= 1e-4 {
+                Interpolation::Constant
+            } else {
+                Interpolation::Linear
+            };
+            keys.push(Keyframe { frame: *frame, value, interpolation });
+        }
+        keys.extend(old.iter().filter(|key| key.frame > high + 1e-4));
+        let channels = &mut scene.animation.channels;
+        match channels
+            .iter_mut()
+            .find(|channel| channel.target == camera && channel.property == property && channel.index == index && channel.path.is_empty())
+        {
+            Some(channel) => channel.keys = keys,
+            None => channels.push(Channel { target: camera, property, index, path: String::new(), keys, driver: None, modifiers: Vec::new() }),
         }
     }
     Ok(planned.len())
@@ -1274,6 +1394,8 @@ fn handheld(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
     if start.abs() > limit || end.abs() > limit {
         return Err(bad("`start` or `end` is out of range"));
     }
+    // A tweaked strip shows the float only over its own frames: it fades at their edges.
+    let (start, end) = shown_frames(&doc.scene, camera).map_or((start, end), |(first, last)| (start.max(first), end.min(last)));
     if end <= start || end - start > 100_000.0 {
         return Err(bad("`end` must come after `start`, at most 100000 frames later"));
     }

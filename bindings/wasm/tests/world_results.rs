@@ -711,6 +711,85 @@ fn shake_strip_replaces_intermediate_keys_in_reverse() {
     assert!((hit - end).length() > 1e-3);
     near(camera_pose_at(&doc, 121.5).0, ((hit + end) * 0.5).to_array(), "old key interrupted the reversed shake");
 }
+
+/// Linear camera X keys at action frames 1 and 101, 0 and 100, played from frame 101 through a
+/// strip set to `settings`, its action being edited.
+fn long_shot(settings: Value) -> SceneDocument {
+    let mut doc = new_doc();
+    for (frame, x) in [(1, 0), (101, 100)] {
+        run(&mut doc, "object.transform", json!({ "objects": "Camera", "location": [x, 0, 0], "rotation": [0, 0, 0] }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Camera", "properties": ["location", "rotation"], "frame": frame }));
+    }
+    run(&mut doc, "animation.setInterpolation", json!({ "objects": "Camera", "interpolation": "linear" }));
+    run(&mut doc, "nla.pushDown", json!({ "object": "Camera", "name": "Shot" }));
+    let mut strip = json!({ "object": "Camera", "track": 0, "strip": 0, "start": 101 });
+    strip.as_object_mut().unwrap().extend(settings.as_object().unwrap().clone());
+    run(&mut doc, "nla.setStrip", strip);
+    run(&mut doc, "nla.tweak", json!({ "object": "Camera", "track": 0, "strip": 0 }));
+    doc
+}
+
+#[test]
+fn shake_strip_leaves_the_rest_of_a_trimmed_action() {
+    // Frames 101 to 121 play action frames 41 to 61.
+    let mut doc = long_shot(json!({ "actionStart": 41, "actionEnd": 61 }));
+    run(&mut doc, "camera.shake", json!({ "frame": 111, "amplitude": 0.5, "decay": 1000, "seed": 7 }));
+    let hit = camera_pose_at(&doc, 111.0).0;
+    assert!((hit - Vec3::new(50.0, 0.0, 0.0)).length() > 1e-3, "no shake at {hit}");
+    run(&mut doc, "nla.tweakExit", json!({ "object": "Camera" }));
+    let doc = doc.reopen("Shot.kscene").unwrap();
+    let shot = doc.scene().animation.action("Shot").unwrap();
+    let x = shot.channels.iter().find(|channel| channel.property == Property::Location && channel.index == 0).unwrap();
+    let ends: Vec<(f32, f32)> = [x.keys.first().unwrap(), x.keys.last().unwrap()].map(|key| (key.frame, key.value)).to_vec();
+    assert_eq!(ends, [(1.0, 0.0), (101.0, 100.0)], "the shake rewrote action frames the strip does not play");
+    for frame in [20.0, 41.0, 49.0, 53.0, 61.0, 80.0] {
+        let value = kition_scene_model::animation::curve_value(&x.keys, Property::Location, frame, false).unwrap();
+        assert!((value - (frame - 1.0)).abs() < 1e-3, "action frame {frame} went to {value}");
+    }
+}
+
+#[test]
+fn shake_strip_refuses_a_frame_that_shows_no_key_of_its_own() {
+    // The second repeat, frames 201 to 301, shows the keys of the first.
+    let mut doc = long_shot(json!({ "repeat": 2 }));
+    let before = doc.scene().clone();
+    for frame in [250, 90, 320] {
+        let error = doc.execute("camera.shake", json!({ "frame": frame, "amplitude": 0.5, "seed": 7 })).unwrap_err();
+        assert!(error.contains("from frame 101 to 201"), "{error}");
+        assert_eq!(doc.scene(), &before);
+    }
+    run(&mut doc, "camera.shake", json!({ "frame": 151, "amplitude": 0.5, "seed": 7 }));
+    assert!((camera_pose_at(&doc, 151.0).0.x - 50.0).abs() + camera_pose_at(&doc, 151.0).0.z.abs() > 1e-3);
+}
+
+#[test]
+fn shake_strip_ends_still_when_the_strip_does() {
+    let mut doc = long_shot(json!({}));
+    let last = camera_pose_at(&doc, 201.0);
+    let shaken = run(&mut doc, "camera.shake", json!({ "frame": 195, "amplitude": 0.5, "seed": 7 }));
+    assert!(shaken["end"].as_f64().unwrap() > 201.0);
+    for frame in [201.0, 230.0] {
+        near(camera_pose_at(&doc, frame).0, last.0.to_array(), "the last pose is held");
+        near(camera_pose_at(&doc, frame).1, last.1.to_array(), "the last turn is held");
+    }
+}
+
+#[test]
+fn shake_impact_leaves_the_motion_before_it() {
+    let mut doc = new_doc();
+    for (frame, x) in [(1, 0), (11, -10), (31, 0)] {
+        run(&mut doc, "object.transform", json!({ "objects": "Camera", "location": [x, 0, 0], "rotation": [0, 0, 0] }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Camera", "properties": ["location", "rotation"], "frame": frame }));
+    }
+    let before: Vec<Vec3> = (1..=31).map(|frame| camera_pose_at(&doc, frame as f32).0).collect();
+    near(before[5], [-5.0, 0.0, 0.0], "half way");
+    run(&mut doc, "camera.shake", json!({ "frame": 11, "amplitude": 0.5, "decay": 1000, "seed": 7 }));
+    assert!((camera_pose_at(&doc, 11.0).0 - before[10]).length() > 1e-3);
+    for (frame, rest) in (1..=31).zip(&before).filter(|(frame, _)| *frame != 11) {
+        near(camera_pose_at(&doc, frame as f32).0, rest.to_array(), &format!("frame {frame}"));
+    }
+}
+
 // --- issue-delete-hands-children-over -----------------------------------------------------
 
 #[test]

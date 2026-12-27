@@ -46,6 +46,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - GLB and glTF keep the material on a mesh made of loose edges, such as an unfilled circle.
   For a mesh with faces, the surface still determines the imported material. A part whose edges or
   faces all collapse no longer colours the rest of the mesh or adds a warning about extra materials.
+- USD export keeps joints and shape keys separate when names such as `Arm.L` and `Arm_L` become the same identifier. Two meshes on one rig can animate same-named shape keys independently.
 
 ## 0.2.2026122601
 

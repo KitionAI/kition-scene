@@ -101,12 +101,20 @@ struct Writer<'a> {
     skeletons: HashMap<Id, String>,
     /// The blend-shape-only skeleton each shape-keyed mesh without an armature writes.
     carriers: HashMap<Id, String>,
+    /// Blend shapes by mesh, in stable order for each skeleton's animation.
+    blends: BTreeMap<Id, BlendShapes>,
     /// The frames sampled for animation (first, last), when anything is keyed.
     frames: Option<(i64, i64)>,
     /// Whether the layer goes in a package, so its materials' images go beside it.
     package: bool,
     /// The images a package carries: (path in the package, image hash).
     files: Vec<(String, String)>,
+}
+
+struct BlendShapes {
+    skeleton: Id,
+    /// One token per shape key, in mesh order, unique across the skeleton.
+    tokens: Vec<String>,
 }
 
 /// Joint translations, rotations, and scales, written out.
@@ -302,15 +310,22 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// Drops carriers for meshes that need none (no shape keys, or an armature binds them);
-    /// run once every armature has its skeleton.
-    fn settle_carriers(&mut self) {
-        let ids: Vec<Id> = self.carriers.keys().copied().collect();
-        for id in ids {
-            let needs = self.skin(id).is_some_and(|skin| skin.rig.is_none() && !skin.mesh.shape_keys.is_empty());
-            if !needs {
+    /// Once every armature has its skeleton, drop unneeded carriers and assign blend shape
+    /// names in scene order. All meshes on one rig share a single SkelAnimation.
+    fn settle_carriers(&mut self, ids: &[Id]) {
+        let mut taken: HashMap<Id, BTreeSet<String>> = HashMap::new();
+        for &id in ids {
+            let Some(skin) = self.skin(id).filter(|skin| !skin.mesh.shape_keys.is_empty()) else {
+                self.carriers.remove(&id);
+                continue;
+            };
+            if skin.rig.is_some() {
                 self.carriers.remove(&id);
             }
+            let skeleton = skin.rig.unwrap_or(id);
+            let names = taken.entry(skeleton).or_default();
+            let tokens = skin.mesh.shape_keys.iter().map(|key| unique(identifier(&key.name), names)).collect();
+            self.blends.insert(id, BlendShapes { skeleton, tokens });
         }
     }
 
@@ -362,9 +377,10 @@ impl Writer<'_> {
             self.binding(depth + 1, id, skin, &mesh)?;
         }
         self.line(depth + 1, "uniform token subdivisionScheme = \"none\"");
-        if skin.is_some() && bound {
+        if let Some(blend) = self.blends.get(&id) {
+            let tokens = blend.tokens.clone();
             let mesh_path = format!("{}/{}", self.paths.get(&id).cloned().unwrap_or_default(), prim);
-            self.blend_shapes(depth + 1, &mesh, &mesh_path);
+            self.blend_shapes(depth + 1, &mesh, &mesh_path, &tokens);
         }
         self.line(depth, "}");
         Ok(())
@@ -440,8 +456,8 @@ impl Writer<'_> {
         self.line(depth + 1, &format!("elementSize = {size}"));
         self.line(depth + 1, "interpolation = \"vertex\"");
         self.line(depth, ")");
-        if !mesh.shape_keys.is_empty() {
-            let names: Vec<String> = mesh.shape_keys.iter().map(|key| quoted(&identifier(&key.name))).collect();
+        if let Some(blend) = self.blends.get(&id) {
+            let names: Vec<String> = blend.tokens.iter().map(|token| quoted(token)).collect();
             self.line(depth, &format!("uniform token[] skel:blendShapes = [{}]", names.join(", ")));
         }
         self.line(depth, &format!("rel skel:skeleton = <{skeleton}>"));
@@ -450,14 +466,10 @@ impl Writer<'_> {
 
     /// A mesh's shape keys as BlendShape children (the targets its `skel:blendShapeTargets`
     /// names).
-    fn blend_shapes(&mut self, depth: usize, mesh: &Mesh, mesh_path: &str) {
-        if mesh.shape_keys.is_empty() {
-            return;
-        }
-        let prims: Vec<String> = mesh.shape_keys.iter().map(|key| identifier(&key.name)).collect();
+    fn blend_shapes(&mut self, depth: usize, mesh: &Mesh, mesh_path: &str, prims: &[String]) {
         let targets: Vec<String> = prims.iter().map(|prim| format!("<{mesh_path}/{prim}>")).collect();
         self.line(depth, &format!("rel skel:blendShapeTargets = [{}]", targets.join(", ")));
-        for (key, prim) in mesh.shape_keys.iter().zip(&prims) {
+        for (key, prim) in mesh.shape_keys.iter().zip(prims) {
             let moved: Vec<usize> = key.offsets.iter().enumerate().filter(|(_, offset)| offset.length() > 0.0).map(|(index, _)| index).collect();
             let offsets: Vec<String> = moved.iter().filter_map(|index| key.offsets.get(*index)).map(|offset| vec3(*offset)).collect();
             let indices: Vec<String> = moved.iter().map(usize::to_string).collect();
@@ -472,7 +484,8 @@ impl Writer<'_> {
 
     /// The bone names of an armature as joint paths ("Root/Arm/Hand").
     fn joint_paths(armature: &kition_scene_model::armature::Armature) -> Vec<String> {
-        let names: Vec<String> = armature.bones.iter().map(|bone| identifier(&bone.name)).collect();
+        let mut taken = BTreeSet::new();
+        let names: Vec<String> = armature.bones.iter().map(|bone| unique(identifier(&bone.name), &mut taken)).collect();
         armature
             .bones
             .iter()
@@ -539,7 +552,7 @@ impl Writer<'_> {
         self.line(depth + 1, ")");
         self.line(depth + 1, &format!("uniform matrix4d[] restTransforms = [{}]", locals.join(", ")));
         self.line(depth + 1, &format!("rel skel:animationSource = <{path}/Animation>"));
-        self.animation(depth + 1, Some((id, &joints)), &self.bound_shapes(Some(id)));
+        self.animation(depth + 1, id, Some(&joints));
         self.line(depth, "}");
         Ok(())
     }
@@ -558,7 +571,7 @@ impl Writer<'_> {
         self.line(depth + 1, "uniform token[] joints = [\"joint1\"]");
         self.line(depth + 1, &format!("uniform matrix4d[] restTransforms = [{}]", matrix4d(Mat4::IDENTITY)));
         self.line(depth + 1, &format!("rel skel:animationSource = <{path}/Animation>"));
-        self.animation(depth + 1, None, &[(id, self.shape_names(id))]);
+        self.animation(depth + 1, id, None);
         self.line(depth, "}");
         Ok(())
     }
@@ -572,23 +585,19 @@ impl Writer<'_> {
             .unwrap_or_default()
     }
 
-    /// The shape-keyed meshes an armature (or, with `None`, nothing) deforms, with their keys.
-    fn bound_shapes(&self, rig: Option<Id>) -> Vec<(Id, Vec<String>)> {
-        self.paths
-            .keys()
-            .copied()
-            .filter(|id| self.skin(*id).is_some_and(|skin| skin.rig == rig && rig.is_some()))
-            .map(|id| (id, self.shape_names(id)))
-            .filter(|(_, names)| !names.is_empty())
-            .collect()
-    }
-
-    /// A SkelAnimation: the joints' transforms (when `joints` names an armature) and the blend
-    /// shape weights of `shapes`, now and, when anything is keyed, at every frame.
-    fn animation(&mut self, depth: usize, joints: Option<(Id, &[String])>, shapes: &[(Id, Vec<String>)]) {
-        let shape_names: Vec<String> = shapes.iter().flat_map(|(_, names)| names.iter().map(|name| quoted(&identifier(name)))).collect();
+    /// A SkelAnimation: the joints' transforms and the blend shape weights, now and, when
+    /// anything is keyed, at every frame. Read values by the original names on each mesh.
+    fn animation(&mut self, depth: usize, rig: Id, joints: Option<&[String]>) {
+        let mut shapes = Vec::new();
+        let mut shape_names = Vec::new();
+        for (&id, blend) in &self.blends {
+            if blend.skeleton == rig {
+                shapes.push((id, self.shape_names(id)));
+                shape_names.extend(blend.tokens.iter().map(|token| quoted(token)));
+            }
+        }
         let joint_values = |scene: &Scene| -> Option<JointValues> {
-            let (rig, _) = joints?;
+            joints?;
             let posed = kition_scene_model::armature::armature_of(scene, rig)?;
             let poses = kition_scene_model::constraints::bone_matrices(scene, rig, 0);
             let locals = Self::locals(posed, &poses);
@@ -624,7 +633,7 @@ impl Writer<'_> {
             self.line(depth + 1, &format!("uniform token[] blendShapes = [{}]", shape_names.join(", ")));
             self.line(depth + 1, &format!("float[] blendShapeWeights = [{}]", weight_values(self.scene).join(", ")));
         }
-        if let Some((_, names)) = joints {
+        if let Some(names) = joints {
             self.line(depth + 1, &format!("uniform token[] joints = [{}]", names.join(", ")));
             if let Some((translations, rotations, scales)) = joint_values(self.scene) {
                 self.line(depth + 1, &format!("quatf[] rotations = [{}]", rotations.join(", ")));
@@ -835,6 +844,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>, package: bool) -> Result<(Stri
         paths: HashMap::new(),
         skeletons: HashMap::new(),
         carriers: HashMap::new(),
+        blends: BTreeMap::new(),
         frames: key_range(scene),
         package,
         files: Vec::new(),
@@ -883,7 +893,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>, package: bool) -> Result<(Stri
         material_prims.push((*material, prim));
     }
     writer.assign(&writer.children.get(&None).cloned().unwrap_or_default(), "/root", &mut taken)?;
-    writer.settle_carriers();
+    writer.settle_carriers(&ids);
     for id in writer.children.get(&None).cloned().unwrap_or_default() {
         let prim = writer.paths.get(&id).and_then(|path| path.rsplit('/').next()).unwrap_or_default().to_string();
         writer.line(1, "");

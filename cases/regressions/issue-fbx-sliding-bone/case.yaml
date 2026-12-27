@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-fbx-sliding-bone
+feature: scene.file.import-export
+intent: >-
+  A bone that starts at its parent's tail can slide away from it in an FBX animation. The importer
+  inferred a fixed joint from the rest pose, so the bone stayed pinned even though it had location
+  keys. A sibling that only turns stays connected.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/fbx/tests/animated.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-fbx, test: animated, filter: fbx_child_translation_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

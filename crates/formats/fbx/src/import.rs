@@ -1093,6 +1093,7 @@ fn read_animation(
                 values.push([location.x, location.y, location.z, rotation.x, rotation.y, rotation.z, scale.x, scale.y, scale.z]);
             }
             unwrap_rotations(&mut values, 3);
+            let first_channel = imported.animation.len();
             push_channels(
                 imported,
                 document.offset,
@@ -1104,6 +1105,19 @@ fn read_animation(
                 [Vec3::ZERO, Vec3::ZERO, Vec3::ONE],
                 interpolation,
             );
+            // A head on its parent's tail at rest can move away during the animation. A connected
+            // bone ignores its location, so keep the parent but release the joint when it moves.
+            let slides = imported
+                .animation
+                .iter()
+                .skip(first_channel)
+                .any(|channel| channel.property == Property::BoneLocation && channel.keys.iter().any(|(_, value)| value.abs() > 1e-6));
+            if slides
+                && let Some(ImportedObject { data: ObjectData::Armature(rig), .. }) = imported.objects.get_mut(*armature)
+                && let Some(bone) = rig.bone_mut(name)
+            {
+                bone.connected = false;
+            }
             continue;
         }
         if curves.curves.keys().any(|(property, _)| *property == "D") {

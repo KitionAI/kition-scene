@@ -48,6 +48,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   faces all collapse no longer colours the rest of the mesh or adds a warning about extra materials.
 - USD export keeps joints and shape keys separate when names such as `Arm.L` and `Arm_L` become the same identifier. Two meshes on one rig can animate same-named shape keys independently.
 - FBX and USD exports keep the duration of animations below one frame per second. A scene at 0.5 fps used to play twice as fast.
+- An imported FBX animation can move a bone away from its parent's tail. A bone that started there stayed
+  pinned to the tail even when its keys moved it.
 
 ## 0.2.2026122601
 

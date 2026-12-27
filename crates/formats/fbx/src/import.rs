@@ -280,6 +280,8 @@ impl Curve {
             let u = ((time - t0) / span).clamp(0.0, 1.0);
             let (mode, right, left) = self.modes.get(index).copied().unwrap_or((1, 0.0, 0.0));
             return Some(match mode {
+                // The next value starts at its key, which a sample can miss by half a microsecond.
+                0 if time >= t1 - 1e-6 => *v1,
                 0 => *v0,
                 2 => {
                     // Cubic Hermite with the stored slopes.
@@ -814,16 +816,24 @@ fn document_order(document: &Document<'_>, bones: &BTreeSet<i64>) -> Vec<i64> {
     ordered
 }
 
-/// Bones into armatures (one per skeleton owner), skin clusters into vertex groups and
-/// Armature modifiers. Gives the armature object each bone went into, and its name there: two
+/// Where a bone of the file went: into which armature object, and its name there, since two
 /// skeletons can name their bones alike.
+struct Joint {
+    armature: usize,
+    name: String,
+    /// What the file scales it by at rest, seen from the armature. A bone here has no scale at rest.
+    scale: DVec3,
+}
+
+/// Bones into armatures (one per skeleton owner), skin clusters into vertex groups and
+/// Armature modifiers.
 fn build_armatures(
     document: &Document<'_>,
     bones: &BTreeSet<i64>,
     file_world: &HashMap<i64, DMat4>,
     made: &HashMap<i64, Made>,
     imported: &mut Imported,
-) -> Result<HashMap<i64, (usize, String)>, SceneError> {
+) -> Result<HashMap<i64, Joint>, SceneError> {
     if bones.is_empty() {
         return Ok(HashMap::new());
     }
@@ -850,7 +860,7 @@ fn build_armatures(
     for bone in &ordered {
         owners.entry(skeleton_owner(document, bones, *bone).unwrap_or(0)).or_default().push(*bone);
     }
-    let mut armature_of_bone: HashMap<i64, (usize, String)> = HashMap::new();
+    let mut armature_of_bone: HashMap<i64, Joint> = HashMap::new();
     let mut armature_worlds: HashMap<usize, DMat4> = HashMap::new();
     for (owner, members) in &owners {
         let (index, armature_world) = match made.get(owner) {
@@ -881,12 +891,12 @@ fn build_armatures(
         let to_armature = armature_world.inverse();
         let mut armature = Armature::default();
         // Bones by name; the rest matrix in the armature's space (scale taken out).
-        let mut rests: HashMap<i64, (DVec3, DMat3)> = HashMap::new();
+        let mut rests: HashMap<i64, (DVec3, DMat3, DVec3)> = HashMap::new();
         for bone in members {
             let world = bind.get(bone).copied().or_else(|| file_world.get(bone).copied()).unwrap_or(DMat4::IDENTITY);
             let in_armature = to_armature * document.to_scene * world;
-            let (_, rotation, translation) = in_armature.to_scale_rotation_translation();
-            rests.insert(*bone, (translation, DMat3::from_quat(rotation)));
+            let (scale, rotation, translation) = in_armature.to_scale_rotation_translation();
+            rests.insert(*bone, (translation, DMat3::from_quat(rotation), scale));
         }
         // Leaf "_end" bones (and only those) give their parent's tail and are not bones.
         let ends: BTreeSet<i64> = members
@@ -899,13 +909,13 @@ fn build_armatures(
             .collect();
         for bone in members.iter().filter(|bone| !ends.contains(bone)) {
             let Some(node) = document.object(*bone) else { continue };
-            let Some((head, rotation)) = rests.get(bone).copied() else { continue };
+            let Some((head, rotation, scale)) = rests.get(bone).copied() else { continue };
             let axis = rotation * DVec3::Y;
             // The tail: the nearest child head along the bone's axis, else a tenth of a metre.
             let length = members
                 .iter()
                 .filter(|other| document.model_parent(**other) == Some(*bone))
-                .filter_map(|child| rests.get(child).map(|(child_head, _)| (*child_head - head).dot(axis)))
+                .filter_map(|child| rests.get(child).map(|(child_head, ..)| (*child_head - head).dot(axis)))
                 .filter(|along| *along > 1e-5)
                 .fold(None, |best: Option<f64>, along| Some(best.map_or(along, |best| best.min(along))))
                 .unwrap_or(0.1);
@@ -914,15 +924,15 @@ fn build_armatures(
             made_bone.roll = roll_towards(axis.as_vec3(), (rotation * DVec3::Z).as_vec3());
             if let Some(parent) = document.model_parent(*bone).filter(|parent| members.contains(parent) && !ends.contains(parent)) {
                 // By the name it has here (parents come first): the file can name two bones alike.
-                made_bone.parent = armature_of_bone.get(&parent).map(|(_, name)| name.clone());
-                made_bone.connected = rests.get(&parent).is_some_and(|(parent_head, parent_rotation)| {
+                made_bone.parent = armature_of_bone.get(&parent).map(|joint| joint.name.clone());
+                made_bone.connected = rests.get(&parent).is_some_and(|(parent_head, parent_rotation, _)| {
                     let parent_axis = *parent_rotation * DVec3::Y;
                     let parent_length = (head - *parent_head).dot(parent_axis);
                     (*parent_head + parent_axis * parent_length - head).length() < 1e-4
                 });
             }
             made_bone.name = armature.unique_name(&made_bone.name);
-            armature_of_bone.insert(*bone, (index, made_bone.name.clone()));
+            armature_of_bone.insert(*bone, Joint { armature: index, name: made_bone.name.clone(), scale });
             armature.bones.push(made_bone);
         }
         armature.validate()?;
@@ -946,20 +956,20 @@ fn build_armatures(
             let skin_id = skin.prop(0).and_then(Prop::as_i64).unwrap_or_default();
             for (cluster, _) in document.children(skin_id) {
                 let cluster_id = cluster.prop(0).and_then(Prop::as_i64).unwrap_or_default();
-                let Some((armature, name)) = document
+                let Some(Joint { armature, name, .. }) = document
                     .children(cluster_id)
-                    .find_map(|(child, _)| armature_of_bone.get(&child.prop(0).and_then(Prop::as_i64).unwrap_or_default()).cloned())
+                    .find_map(|(child, _)| armature_of_bone.get(&child.prop(0).and_then(Prop::as_i64).unwrap_or_default()))
                 else {
                     continue;
                 };
-                rig = Some(armature);
+                rig = Some(*armature);
                 let indexes = cluster.child("Indexes").and_then(|node| node.prop(0)).and_then(Prop::as_i64s).unwrap_or_default();
                 let weights = cluster.child("Weights").and_then(|node| node.prop(0)).and_then(Prop::as_f64s).unwrap_or_default();
                 let count = match imported.objects.get(model_made.index).map(|object| &object.data) {
                     Some(ObjectData::Mesh(mesh)) => mesh.positions.len(),
                     _ => 0,
                 };
-                let mut group = VertexGroup { name, weights: vec![0.0; count] };
+                let mut group = VertexGroup { name: name.clone(), weights: vec![0.0; count] };
                 for (index, weight) in indexes.iter().zip(&weights) {
                     if let Some(slot) = usize::try_from(*index).ok().and_then(|index| group.weights.get_mut(index)) {
                         *slot = (*weight as f32).clamp(0.0, 1.0);
@@ -999,7 +1009,7 @@ fn read_animation(
     document: &Document<'_>,
     bones: &BTreeSet<i64>,
     made: &HashMap<i64, Made>,
-    armature_of_bone: &HashMap<i64, (usize, String)>,
+    armature_of_bone: &HashMap<i64, Joint>,
     file_world: &HashMap<i64, DMat4>,
     imported: &mut Imported,
 ) {
@@ -1084,11 +1094,13 @@ fn read_animation(
             if moving().all(|curve| curve.modes.iter().all(|mode| mode.0 == 0)) { Interpolation::Constant } else { Interpolation::Linear };
         if bones.contains(id) {
             // A pose bone: its local matrix against its rest local matrix.
-            let Some((armature, name)) = armature_of_bone.get(id) else { continue };
+            let Some(Joint { armature, name, scale: rest_scale }) = armature_of_bone.get(id) else { continue };
             let rest = local_at(*id, None);
             let mut values: Vec<[f32; 9]> = Vec::new();
             for time in &samples {
-                let pose = (rest.inverse() * local_at(*id, Some(*time))).as_mat4();
+                let mut pose = rest.inverse() * local_at(*id, Some(*time));
+                pose.w_axis = (pose.w_axis.truncate() * *rest_scale).extend(1.0);
+                let pose = pose.as_mat4();
                 let (location, rotation, scale) = decompose(pose).unwrap_or((Vec3::ZERO, Vec3::ZERO, Vec3::ONE));
                 values.push([location.x, location.y, location.z, rotation.x, rotation.y, rotation.z, scale.x, scale.y, scale.z]);
             }
@@ -1107,16 +1119,22 @@ fn read_animation(
             );
             // A head on its parent's tail at rest can move away during the animation. A connected
             // bone ignores its location, so keep the parent but release the joint when it moves.
-            let slides = imported
-                .animation
-                .iter()
-                .skip(first_channel)
-                .any(|channel| channel.property == Property::BoneLocation && channel.keys.iter().any(|(_, value)| value.abs() > 1e-6));
-            if slides
+            let slid = values.iter().flat_map(|row| row.iter().take(3)).fold(0.0f32, |most, value| most.max(value.abs()));
+            if slid > 1e-6
                 && let Some(ImportedObject { data: ObjectData::Armature(rig), .. }) = imported.objects.get_mut(*armature)
-                && let Some(bone) = rig.bone_mut(name)
+                && let Some(bone) = rig.bone_mut(name).filter(|bone| bone.connected)
             {
-                bone.connected = false;
+                // Taken from poses in single precision, it is only as exact as they are far out.
+                let chain: Vec<i64> = line(*id).into_iter().take_while(|model| bones.contains(model)).collect();
+                let posed = |time| chain.iter().rev().fold(DMat4::IDENTITY, |posed, model| posed * local_at(*model, time));
+                let far = samples.iter().map(|time| posed(Some(*time)).w_axis.truncate().length()).fold(0.0, f64::max);
+                let unit = rest_scale.abs().max_element() / posed(None).to_scale_rotation_translation().0.abs().max_element().max(1e-12);
+                if f64::from(slid) > 4.0 * f64::from(f32::EPSILON) * far * unit {
+                    bone.connected = false;
+                } else {
+                    let turns = imported.animation.split_off(first_channel).into_iter().filter(|channel| channel.property != Property::BoneLocation);
+                    imported.animation.extend(turns);
+                }
             }
             continue;
         }

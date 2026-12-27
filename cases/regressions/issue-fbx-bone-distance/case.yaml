@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-fbx-bone-distance
+feature: scene.file.import-export
+intent: >-
+  How far a bone slides in an FBX animation was read without the size its parent has at rest, a
+  held value never started at its own key, and an arm that only turns came off a parent that goes
+  far, since the digits lost out there looked like a slide.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/formats/fbx/tests/animated.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-fbx, test: animated, filter: fbx_bone_distance_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

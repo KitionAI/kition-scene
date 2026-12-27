@@ -345,3 +345,135 @@ fn fbx_child_translation_moves_a_bone_that_rests_on_its_parent() {
     assert!(!armature.bone("Slide").unwrap().connected);
     assert!(armature.bone("Hinge").unwrap().connected);
 }
+
+/// The one armature of `scene` at `frame`.
+fn posed(scene: &Scene, frame: f32) -> Armature {
+    let scene = scene.at_frame(frame);
+    let ObjectData::Armature(armature) = &scene.object_named("Rig").unwrap().data else { panic!("a rig") };
+    armature.clone()
+}
+
+/// A rig of a root and an arm on its tail, `length` up, with the arm keyed at the first and last frame.
+fn arm(length: f32, joined: bool, property: Property, last: impl Fn(&mut Armature)) -> Scene {
+    let mut scene = Scene::empty();
+    let tail = Vec3::Y * length;
+    let bones =
+        vec![Bone::new("Root", Vec3::ZERO, tail), Bone { parent: Some("Root".into()), connected: joined, ..Bone::new("Arm", tail, tail + Vec3::Y) }];
+    let rig = scene.add_object("Rig", ObjectData::Armature(Armature { bones }));
+    for frame in [1.0, 11.0] {
+        let ObjectData::Armature(armature) = &mut scene.object_mut(rig).unwrap().data else { panic!("a rig") };
+        if frame > 1.0 {
+            last(armature);
+        }
+        scene.insert_key_at(rig, property, "Arm", frame).unwrap();
+        scene.insert_key_at(rig, Property::BoneLocation, "Root", frame).unwrap();
+    }
+    scene
+}
+
+/// A place far out is stored with fewer digits, so an arm that only turns seems to slip a little on a
+/// parent that goes there. It stays joined, and takes no keys for the slip.
+#[test]
+fn fbx_bone_distance_noise_keeps_the_joint() {
+    for length in [0.7, 1.1, 1.3] {
+        let scene = arm(length, true, Property::BoneRotation, |rig| {
+            rig.bone_mut("Root").unwrap().pose.location = Vec3::new(20.0, 100.0, -7.0);
+            rig.bone_mut("Arm").unwrap().pose.rotation.z = 40.0;
+        });
+        let back = read(&kition_scene_fbx::write(&scene, None).unwrap());
+        for frame in FRAMES {
+            let (before, after) = (posed(&scene, frame), posed(&back, frame));
+            assert!(after.bone("Arm").unwrap().connected, "an arm at {length} came off");
+            assert!(after.pose_matrices()["Arm"].abs_diff_eq(before.pose_matrices()["Arm"], 1e-3), "{length} at frame {frame}");
+        }
+        let slips = |channel: &&kition_scene_model::Channel| channel.path == "Arm" && channel.property == Property::BoneLocation;
+        assert_eq!(back.animation.channels.iter().filter(slips).count(), 0);
+    }
+}
+
+/// The file's root is twice as large at rest, and with it every way its child goes.
+#[test]
+fn fbx_bone_distance_grows_with_the_parent() {
+    let scene = arm(1.0, false, Property::BoneLocation, |rig| rig.bone_mut("Arm").unwrap().pose.location.x = 1.0);
+    let (mut nodes, _) = node::parse(&kition_scene_fbx::write(&scene, None).unwrap()).unwrap();
+    let root = model(&mut nodes, "Root");
+    let model = section(&mut nodes, "Objects").iter_mut().find(|node| node.name == "Model" && id_of(node) == root).unwrap();
+    let mut resized = 0;
+    for property in model.children.iter_mut().filter(|node| node.name == "Properties70").flat_map(|node| &mut node.children) {
+        if property.prop(0).and_then(Prop::as_str) == Some("Lcl Scaling") {
+            for value in &mut property.props[4..] {
+                *value = Prop::F64(2.0);
+            }
+            resized += 1;
+        }
+    }
+    assert_eq!(resized, 1);
+    // The root keeps that size: nothing keys it.
+    section(&mut nodes, "Connections").retain(|link| link.prop(2).and_then(Prop::as_i64) != Some(root) || link.prop(3).is_none());
+    let back = read(&node::write_binary(&nodes));
+    for (frame, x) in [(1.0, 0.0), (6.0, 1.0), (11.0, 2.0)] {
+        let head = posed(&back, frame).pose_matrices()["Arm"].w_axis.truncate();
+        assert!(head.abs_diff_eq(Vec3::new(x, 2.0, 0.0), 1e-4), "frame {frame}: {head}");
+    }
+}
+
+/// Keys that hold their value until the next one: each starts at its own frame, the last one too.
+#[test]
+fn fbx_bone_distance_holds_from_its_own_key() {
+    let scene = arm(1.0, false, Property::BoneLocation, |rig| rig.bone_mut("Arm").unwrap().pose.location.x = 2.0);
+    let (mut nodes, _) = node::parse(&kition_scene_fbx::write(&scene, None).unwrap()).unwrap();
+    thin(&mut nodes, "Arm", &[0, 2, 10]);
+    for child in section(&mut nodes, "Objects").iter_mut().filter(|node| node.name == "AnimationCurve").flat_map(|node| &mut node.children) {
+        if child.name == "KeyAttrFlags" {
+            child.props[0] = Prop::I32Array(vec![0x2]);
+        }
+    }
+    let back = read(&node::write_binary(&nodes));
+    for (frame, x) in [(1.0, 0.0), (2.0, 0.0), (3.0, 0.4), (10.0, 0.4), (11.0, 2.0), (12.0, 2.0)] {
+        let head = posed(&back, frame).pose_matrices()["Arm"].w_axis.truncate();
+        assert!(head.abs_diff_eq(Vec3::new(x, 1.0, 0.0), 1e-4), "frame {frame}: {head}");
+    }
+}
+
+/// A time in the file is a whole number with an end: two frames past it became one.
+#[test]
+fn fbx_time_past_the_end_is_refused() {
+    let mut scene = Scene::empty();
+    scene.animation.timeline.fps = 0.001;
+    let face = scene.add_object("Face", face(&[]));
+    for (frame, x) in [(200_001.0, 0.0), (200_002.0, 1.0)] {
+        scene.object_mut(face).unwrap().location.x = x;
+        scene.insert_key(face, Property::Location, frame).unwrap();
+    }
+    let error = kition_scene_fbx::write(&scene, None).unwrap_err().to_string();
+    assert!(error.contains("frame 200001") && error.contains("0.001 frames a second"), "{error}");
+    scene.animation.timeline.fps = 1.0;
+    let back = read(&kition_scene_fbx::write(&scene, None).unwrap());
+    let keys = |scene: &Scene| scene.animation.channels.iter().map(|channel| channel.keys.len()).max();
+    assert_eq!(keys(&back), Some(2), "a second a frame is in reach");
+}
+
+/// The file says when the scene plays and when its animation does, from the same zero.
+#[test]
+fn fbx_time_of_the_scene_and_of_its_animation_agree() {
+    let mut scene = Scene::empty();
+    let timeline = &mut scene.animation.timeline;
+    (timeline.start, timeline.end, timeline.fps) = (-2, 2, 0.5);
+    let face = scene.add_object("Face", face(&[]));
+    for (frame, x) in [(-2.0, 0.0), (2.0, 1.0)] {
+        scene.object_mut(face).unwrap().location.x = x;
+        scene.insert_key(face, Property::Location, frame).unwrap();
+    }
+    let (nodes, _) = node::parse(&kition_scene_fbx::write(&scene, None).unwrap()).unwrap();
+    let time = |parent: &Node, name: &str| -> f64 {
+        let properties = parent.children.iter().filter(|node| node.name == "Properties70").flat_map(|node| &node.children);
+        let found =
+            properties.filter(|node| node.prop(0).and_then(Prop::as_str) == Some(name)).map(|node| node.prop(4).and_then(Prop::as_i64).unwrap());
+        found.last().unwrap() as f64 / 46_186_158_000.0
+    };
+    let settings = nodes.iter().find(|node| node.name == "GlobalSettings").unwrap();
+    let objects = nodes.iter().find(|node| node.name == "Objects").unwrap();
+    let stack = objects.children.iter().find(|node| node.name == "AnimationStack").unwrap();
+    assert_eq!([time(settings, "TimeSpanStart"), time(settings, "TimeSpanStop")], [-6.0, 2.0]);
+    assert_eq!([time(stack, "LocalStart"), time(stack, "LocalStop")], [-6.0, 2.0]);
+}

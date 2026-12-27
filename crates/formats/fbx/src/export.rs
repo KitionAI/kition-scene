@@ -476,7 +476,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
         writer.object("Pose", Node::new("Pose", vec![Prop::I64(pose), class_name(&name, "Pose"), s("BindPose")]).with(children));
     }
     write_animation(&mut writer, scene, &ids, &content, &model_ids, &parents, &bone_ids, &shape_ids)?;
-    Ok(crate::node::write_binary(&document(scene, writer)))
+    Ok(crate::node::write_binary(&document(scene, writer)?))
 }
 
 /// An armature's bones, every parent before its children.
@@ -616,6 +616,17 @@ fn frame_rate(scene: &Scene) -> f64 {
     if fps.is_finite() && fps > 0.0 { f64::from(fps) } else { 1.0 }
 }
 
+/// The time of a frame. Frame 1 is at zero.
+fn ticks(frame: i64, fps: f64) -> Result<i64, SceneError> {
+    let ticks = ((frame - 1) as f64 / fps * TICKS_PER_SECOND).round();
+    if ticks.abs() < i64::MAX as f64 {
+        return Ok(ticks as i64);
+    }
+    Err(SceneError::params(format!(
+        "FBX keeps times up to 2,311 days, and frame {frame} at {fps} frames a second is later: raise the frame rate, or keep the keys and the timeline on earlier frames"
+    )))
+}
+
 /// Every frame of every animated object (and its bones and shape keys), as linear curves.
 fn write_animation(
     writer: &mut Writer,
@@ -649,7 +660,6 @@ fn write_animation(
         return Ok(());
     }
     let fps = frame_rate(scene);
-    let ticks = |frame: i64| (((frame - 1) as f64) / fps * TICKS_PER_SECOND).round() as i64;
     // What is animated: objects (their transforms), armatures (their bones), shape keys.
     let animated_objects: Vec<Id> =
         ids.iter().copied().filter(|id| simulated.contains_key(id) || channels.iter().any(|channel| channel.target == *id)).collect();
@@ -706,7 +716,7 @@ fn write_animation(
         }
     }
     let stack = writer.ids.take();
-    let span = (ticks(first), ticks(last));
+    let span = (ticks(first, fps)?, ticks(last, fps)?);
     writer.object(
         "AnimationStack",
         Node::new("AnimationStack", vec![Prop::I64(stack), class_name("Scene", "AnimStack"), s("")]).with(vec![props70(vec![
@@ -719,7 +729,7 @@ fn write_animation(
     let layer = writer.ids.take();
     writer.object("AnimationLayer", Node::new("AnimationLayer", vec![Prop::I64(layer), class_name("Scene", "AnimLayer"), s("")]));
     writer.link(layer, stack);
-    let times: Vec<i64> = (first..=last).map(ticks).collect();
+    let times = (first..=last).map(|frame| ticks(frame, fps)).collect::<Result<Vec<i64>, _>>()?;
     let curve = |writer: &mut Writer, node: i64, component: &str, values: Vec<f64>| {
         let id = writer.ids.take();
         let count = values.len();
@@ -802,13 +812,14 @@ fn write_animation(
 }
 
 /// The whole document around the objects and connections.
-fn document(scene: &Scene, writer: Writer) -> Vec<Node> {
+fn document(scene: &Scene, writer: Writer) -> Result<Vec<Node>, SceneError> {
     let fps = frame_rate(scene);
     let time_mode = [(24.0, 11), (30.0, 6), (25.0, 10), (60.0, 3), (50.0, 4), (120.0, 1)]
         .iter()
         .find(|(rate, _)| (fps - rate).abs() < 1e-6)
         .map_or(14, |(_, mode)| *mode);
-    let stop = (f64::from((scene.animation.timeline.end - scene.animation.timeline.start).max(0)) / fps * TICKS_PER_SECOND).round() as i64;
+    let timeline = &scene.animation.timeline;
+    let span = (ticks(i64::from(timeline.start), fps)?, ticks(i64::from(timeline.end.max(timeline.start)), fps)?);
     let creator = "Kition Scene";
     let mut definitions =
         vec![Node::new("Version", vec![Prop::I32(100)]), Node::new("Count", vec![Prop::I32(writer.counts.values().sum::<i32>() + 1)])];
@@ -816,7 +827,7 @@ fn document(scene: &Scene, writer: Writer) -> Vec<Node> {
     for (kind, count) in &writer.counts {
         definitions.push(Node::new("ObjectType", vec![s(kind)]).with(vec![Node::new("Count", vec![Prop::I32(*count)])]));
     }
-    vec![
+    Ok(vec![
         Node::new("FBXHeaderExtension", Vec::new()).with(vec![
             Node::new("FBXHeaderVersion", vec![Prop::I32(1003)]),
             Node::new("FBXVersion", vec![Prop::I32(7400)]),
@@ -852,8 +863,8 @@ fn document(scene: &Scene, writer: Writer) -> Vec<Node> {
                 p("AmbientColor", "ColorRGB", "Color", "", vec![Prop::F64(0.0), Prop::F64(0.0), Prop::F64(0.0)]),
                 p("DefaultCamera", "KString", "", "", vec![s("Producer Perspective")]),
                 p_enum("TimeMode", time_mode),
-                p("TimeSpanStart", "KTime", "Time", "", vec![Prop::I64(0)]),
-                p("TimeSpanStop", "KTime", "Time", "", vec![Prop::I64(stop)]),
+                p("TimeSpanStart", "KTime", "Time", "", vec![Prop::I64(span.0)]),
+                p("TimeSpanStop", "KTime", "Time", "", vec![Prop::I64(span.1)]),
                 p_double("CustomFrameRate", fps),
             ]),
         ]),
@@ -866,5 +877,5 @@ fn document(scene: &Scene, writer: Writer) -> Vec<Node> {
         Node::new("Objects", Vec::new()).with(writer.objects),
         Node::new("Connections", Vec::new()).with(writer.links),
         Node::new("Takes", Vec::new()).with(vec![Node::new("Current", vec![s("")])]),
-    ]
+    ])
 }

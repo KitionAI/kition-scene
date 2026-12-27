@@ -4,6 +4,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- FBX import moves a sliding bone as far as its scaled parent says, starts a held value at its own key, and keeps an
+  arm that only turns on its joint when its parent goes far. FBX export refuses frames later than its times can hold,
+  and writes one zero for the timeline and the animation.
 - Strong drag slows a particle to a stop. It threw particles back when it took more than all the speed in one time
   step.
 - A particle that rises through a collider and falls back within one time step hits it. It died and came back at a

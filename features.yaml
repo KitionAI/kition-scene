@@ -868,7 +868,7 @@ features:
     paths: [bindings/wasm/src/commands_curve.rs, bindings/wasm/src/commands_lattice.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-named-object-modes, regressions/issue-extrude-curve-profile, regressions/issue-subdivide-spline-selection, regressions/issue-subdivide-bezier-shape]
+    cases: [regressions/issue-named-object-modes, regressions/issue-extrude-curve-profile, regressions/issue-subdivide-spline-selection, regressions/issue-subdivide-bezier-shape, regressions/issue-distant-lattice]
     since: "2026-11-17"
   - id: scene.text.fonts
     title: "Text objects in Chinese, Japanese and Korean; characters no font has are told"

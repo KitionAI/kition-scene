@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-distant-lattice
+feature: scene.curve.text-lattice
+intent: >-
+  Far outside a lattice, a mesh keeps its fine detail and follows the nearest
+  layer's offset once. Scaling the cage and setting the modifier's strength
+  scale that offset, and neither end of a B-spline grid amplifies it.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/shrinkwrap_lattice_reference.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: shrinkwrap_lattice_reference, filter: distant_lattice_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

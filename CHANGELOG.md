@@ -98,6 +98,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   at partial influence when its parent is scaled unevenly.
 - `scene_check` no longer suggests deleting materials used by Geometry Nodes. Applying the suggested
   cleanup could strip the material from faces painted by a Set Material node.
+- Removing a Geometry Nodes input or its group clears its values on nested Group nodes and modifiers. Removing a repeat or simulation item clears both ends of the zone. Reusing a name used to bring back old values.
 
 ## 0.2.2026122601
 

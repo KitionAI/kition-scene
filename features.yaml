@@ -925,6 +925,7 @@ features:
     priority: P1
     status: partial
     commands: [node.newGroup, node.removeGroup, node.renameGroup, node.removeNodes, node.moveNodes, node.unlink, node.addInput, node.removeInput, node.addOutput, node.removeOutput, node.addZoneItem, node.removeZoneItem]
+    cases: [regressions/issue-removed-group-input-overrides, regressions/issue-zone-item-values]
     paths: [bindings/wasm/src/commands_nodes.rs, bindings/wasm/examples/conformance.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."

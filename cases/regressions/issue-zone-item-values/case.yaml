@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-zone-item-values
+feature: scene.nodes.geometry
+intent: >-
+  Removing a repeat or simulation item from either end drops the stored value at both
+  ends. Reusing its name after a reopen starts fresh, other items retain their values,
+  and undo restores both overrides.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/node_groups.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: node_groups, filter: removed_zone_item_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

@@ -1085,7 +1085,13 @@ fn mode_read(primitive: &Value) -> u64 {
 /// A glTF mesh as one polygon mesh in scene space, and its material: a mesh has one, that of the
 /// first triangle list with one; without a triangle list, that of the first strip or fan with one.
 /// A wire mesh takes the first material on its lines, line strips or loops.
-fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Result<(Mesh, Option<usize>), SceneError> {
+fn import_mesh(
+    document: &Document<'_>,
+    index: usize,
+    room: &room::Room,
+    object: &str,
+    left_out: &mut LeftOut,
+) -> Result<(Mesh, Option<usize>), SceneError> {
     let mesh = document.item("meshes", index)?;
     let reading = room::reading(document, mesh);
     room.check(reading)?;
@@ -1094,14 +1100,11 @@ fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Resu
     let mut coordinates: Vec<Option<Vec2>> = Vec::new();
     let mut triangles: Vec<[u32; 3]> = Vec::new();
     let mut lines: Vec<[u32; 2]> = Vec::new();
-    // Whether it has a triangle list, and the materials of its lists, and of its strips and fans.
-    let (mut listed, mut material, mut joined) = (false, None, None);
-    let mut line_material = None;
     // Joints, weights, and morph offsets per file vertex.
     let mut vertex_extras = skin::Extras::default();
     for primitive in mesh.get("primitives").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
         let mode = mode_read(primitive);
-        // Points have nothing in a mesh to be: it is faces and edges ([`leave_out`] says so).
+        // Points have nothing in a mesh to be: it is faces and edges ([`mesh_material`] says so).
         if mode == POINTS {
             continue;
         }
@@ -1161,15 +1164,6 @@ fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Resu
         coordinates.extend(point_coordinates);
         if positions.len() > MAX_ITEMS {
             return Err(invalid("the mesh is too large"));
-        }
-        // A strip stays one here when it was compressed.
-        if matches!(mode_of(primitive), TRIANGLE_STRIP | TRIANGLE_FAN) {
-            joined = joined.or_else(|| usize_of(primitive, "material"));
-        } else if mode == TRIANGLES {
-            listed = true;
-            material = material.or_else(|| usize_of(primitive, "material"));
-        } else {
-            line_material = line_material.or_else(|| usize_of(primitive, "material"));
         }
         match mode {
             TRIANGLES => triangles.extend(indices.as_chunks::<3>().0.iter().map(|corners| corners.map(|corner| base + corner))),
@@ -1242,7 +1236,6 @@ fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Resu
         }
         faces.push(face);
     };
-    let usable = |[a, b, c]: &[u32; 3]| a != b && b != c && a != c && *a != u32::MAX && *b != u32::MAX && *c != u32::MAX;
     match face_triangles {
         Some(counts) => {
             let mut at = 0;
@@ -1270,7 +1263,11 @@ fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Resu
             }
         }
     }
-    let loose_edges = lines.iter().map(|edge| edge.map(map)).filter(|[a, b]| a != b).collect();
+    for edge in &mut lines {
+        *edge = edge.map(map);
+    }
+    let material = mesh_material(document, mesh, &welded_triangles, &lines, object, left_out);
+    let loose_edges = lines.into_iter().filter(|[a, b]| a != b).collect();
     let names: Vec<String> = mesh
         .pointer("/extras/targetNames")
         .and_then(Value::as_array)
@@ -1288,15 +1285,23 @@ fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Resu
     let data = kition_scene_model::vertex_data::snapshot(&out);
     out.remove_unused_vertices();
     kition_scene_model::vertex_data::carry(data.as_ref(), &mut out);
-    if out.faces.is_empty() && !out.loose_edges.is_empty() {
-        return Ok((out, line_material));
-    }
-    Ok((out, if listed { material } else { joined }))
+    Ok((out, material))
 }
 
-/// Notes what of mesh `index` its object does not show: its points, and the materials of its faces
-/// other than the one the mesh has (`shown`).
-fn leave_out(document: &Document<'_>, index: usize, object: &str, shown: Option<usize>, left_out: &mut LeftOut) {
+fn usable([a, b, c]: &[u32; 3]) -> bool {
+    a != b && b != c && a != c && *a != u32::MAX && *b != u32::MAX && *c != u32::MAX
+}
+
+/// Choose from the primitives that still have a face or edge after welding. Use those same faces
+/// when reporting materials left out, once for the first object that shows this mesh.
+fn mesh_material(
+    document: &Document<'_>,
+    mesh: &Value,
+    mut triangles: &[[u32; 3]],
+    mut lines: &[[u32; 2]],
+    object: &str,
+    left_out: &mut LeftOut,
+) -> Option<usize> {
     let materials = document.list("materials");
     let known = |material: Option<usize>| material.filter(|material| *material < materials.len());
     let name = |material: Option<usize>| {
@@ -1304,26 +1309,56 @@ fn leave_out(document: &Document<'_>, index: usize, object: &str, shown: Option<
     };
     let count = |accessor: usize| document.list("accessors").get(accessor).and_then(|accessor| usize_of(accessor, "count")).unwrap_or(0);
     let (mut points, mut faces) = (0usize, BTreeSet::new());
-    let mesh = document.list("meshes").get(index);
-    for primitive in mesh.and_then(|mesh| mesh.get("primitives")).and_then(Value::as_array).into_iter().flatten() {
+    // Take each primitive's entire slice before looking for a surviving triangle or edge.
+    let (mut listed, mut material, mut joined, mut wire) = (false, None, None, None);
+    for primitive in mesh.get("primitives").and_then(Value::as_array).into_iter().flatten() {
         let Some(position) = primitive.get("attributes").and_then(|attributes| usize_of(attributes, "POSITION")) else { continue };
         let corners = count(usize_of(primitive, "indices").unwrap_or(position));
-        match mode_read(primitive) {
+        let mode = mode_read(primitive);
+        let candidate = known(usize_of(primitive, "material"));
+        match mode {
             POINTS => points = points.saturating_add(corners),
-            TRIANGLES..=TRIANGLE_FAN if corners > 2 => {
-                faces.insert(known(usize_of(primitive, "material")));
+            TRIANGLES..=TRIANGLE_FAN => {
+                let count = if mode == TRIANGLES { corners / 3 } else { corners.saturating_sub(2) };
+                if !triangles.split_off(..count).unwrap_or_default().iter().any(usable) {
+                    continue;
+                }
+                faces.insert(candidate);
+                // A compressed strip is read as triangles but keeps its priority as a strip.
+                if matches!(mode_of(primitive), TRIANGLE_STRIP | TRIANGLE_FAN) {
+                    joined = joined.or(candidate);
+                } else {
+                    listed = true;
+                    material = material.or(candidate);
+                }
             }
-            _ => {}
+            _ => {
+                let count = match mode {
+                    LINES => corners / 2,
+                    LINE_LOOP => corners,
+                    _ => corners.saturating_sub(1),
+                };
+                if lines.split_off(..count).unwrap_or_default().iter().any(|[a, b]| a != b) {
+                    wire = wire.or(candidate);
+                }
+            }
         }
     }
     if points > 0 {
         left_out.points(object, points);
     }
-    let shown = known(shown);
+    let shown = if listed {
+        material
+    } else if !faces.is_empty() {
+        joined
+    } else {
+        wire
+    };
     faces.remove(&shown);
     if !faces.is_empty() {
         left_out.materials(object, name(shown), faces.into_iter().map(name).collect());
     }
+    shown
 }
 
 /// The outline of a triangulated polygon: its boundary edges chained from the first corner.
@@ -1484,8 +1519,6 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
     // (mesh node, mesh object, shape key names, their values at rest)
     let mut morphed: Vec<(usize, usize, Vec<String>, Vec<f32>)> = Vec::new();
     let mut meshes = room::Meshes::of(&document, &roots, &joint_nodes, skins.len());
-    // The meshes shown already: what one leaves out is said of the first object with it.
-    let mut shown = BTreeSet::new();
     // The node each imported object came from, for its animation.
     let mut node_of = Vec::new();
     let mut visited = vec![false; nodes.len()];
@@ -1520,11 +1553,8 @@ pub fn import_with(bytes: &[u8], resolve: Resolver<'_>) -> Result<Imported, Scen
         let mut material = None;
         let mut skin_of = None;
         let data = if let Some(mesh_index) = usize_of(node, "mesh") {
-            let (mut mesh, mesh_material) = meshes.take(mesh_index)?;
-            if shown.insert(mesh_index) {
-                leave_out(&document, mesh_index, &name, mesh_material, &mut out.left_out);
-            }
-            material = mesh_material.filter(|material| *material < out.materials.len());
+            let (mut mesh, mesh_material) = meshes.take(mesh_index, &name, &mut out.left_out)?;
+            material = mesh_material;
             // A node's weights override its mesh's.
             if let Some(values) = node.get("weights").and_then(Value::as_array)
                 && !mesh.shape_keys.is_empty()

@@ -9,7 +9,7 @@
 //! levels.
 //!
 //! Cases `regressions/issue-parent-frame`, `issue-reparent-keeps-world`,
-//! `issue-clear-parent-own-constraints`, `issue-apply-constraint-once`,
+//! `issue-clear-parent-own-constraints`, `issue-apply-constraint-once`, `issue-constraint-influence-shear`,
 //! `issue-scale-selected-children`, `issue-promo-parent-space`, `issue-extrude-offset`,
 //! `issue-interpolation-tweak-frame`, `issue-dyntopo-multires-levels`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
@@ -380,6 +380,54 @@ fn apply_constraint_first_one_still_bakes() {
     // [1, 0, 0] + [5, 0, 0] baked into the location; the stack is empty.
     near(location(&doc, "Cube"), [6.0, 0.0, 0.0], "location");
     assert!(doc.scene().object_named("Cube").unwrap().constraints.is_empty());
+}
+
+// --- issue-constraint-influence-shear ----------------------------------------------------
+
+fn check_partial_constraint(mut settings: Value, expected: [f32; 3], what: &str) {
+    let mut doc = new_doc();
+    run(&mut doc, "object.addEmpty", json!({ "name": "Parent" }));
+    run(&mut doc, "object.addEmpty", json!({ "name": "Goal", "location": [4, 0, 8] }));
+    run(&mut doc, "object.parent", json!({ "objects": ["Cube"], "parent": "Parent" }));
+    run(&mut doc, "object.transform", json!({ "objects": ["Parent"], "scale": [3, 1, 1] }));
+    run(&mut doc, "object.transform", json!({ "objects": ["Cube"], "rotation": [0, 0, 45] }));
+    let before = world(&doc, "Cube");
+    assert!(before.x_axis.dot(before.y_axis).abs() > 1.0, "the parent skews the child's axes");
+
+    settings["object"] = json!("Cube");
+    settings["target"] = json!("Goal");
+    settings["influence"] = json!(0.5);
+    run(&mut doc, "constraint.add", settings);
+    let check = |scene: &SceneDocument| {
+        let after = world(scene, "Cube");
+        near(after.w_axis.truncate(), expected, "halfway to the constrained location");
+        for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+            near(after.transform_vector3(axis), before.transform_vector3(axis).to_array(), what);
+        }
+    };
+    check(&doc);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(world(&doc, "Cube"), before);
+    run(&mut doc, "edit.redo", json!({}));
+    check(&doc);
+    check(&SceneDocument::open("World.kscene", &doc.save_file(None).unwrap()).unwrap());
+}
+
+#[test]
+fn constraint_influence_copy_location() {
+    check_partial_constraint(json!({ "kind": "copyLocation" }), [2.0, 0.0, 4.0], "Copy Location changed a world axis");
+}
+
+#[test]
+fn constraint_influence_floor() {
+    check_partial_constraint(json!({ "kind": "floor" }), [0.0, 0.0, 4.0], "Floor changed a world axis");
+}
+
+#[test]
+fn constraint_influence_transform_location() {
+    // Half of two local metres becomes three world metres under the parent.
+    let settings = json!({ "kind": "transform", "mapTo": "location", "ownerSpace": "local", "fromMax": [4, 1, 8], "toMax": [2, 0, 0] });
+    check_partial_constraint(settings, [3.0, 0.0, 0.0], "Transformation changed a world axis");
 }
 
 // --- issue-scale-selected-children --------------------------------------------------------

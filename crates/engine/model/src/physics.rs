@@ -590,6 +590,18 @@ impl PartialEq for PhysicsCache {
     }
 }
 
+impl Object {
+    fn motion_constraints(&self) -> impl Iterator<Item = &crate::Constraint> {
+        self.constraints.iter().filter(|constraint| constraint.enabled && constraint.influence > 0.0)
+    }
+
+    /// The objects whose transforms can move this one during a bake.
+    pub fn physics_motion_inputs(&self) -> impl Iterator<Item = Id> + '_ {
+        let targets = self.motion_constraints().flat_map(|constraint| constraint.kind.targets()).map(|target| target.object);
+        self.parent.into_iter().chain(targets)
+    }
+}
+
 impl Scene {
     fn shown_bake(&self) -> Option<(&Baked, f32)> {
         let cache = &self.physics_cache;
@@ -809,11 +821,6 @@ impl Scene {
                     point.to_array().map(f32::to_bits).hash(&mut hasher);
                 }
             }
-            for value in [object.location, object.rotation, object.scale] {
-                value.to_array().map(f32::to_bits).hash(&mut hasher);
-            }
-            object.parent.hash(&mut hasher);
-            object.parent_inverse.to_cols_array().map(f32::to_bits).hash(&mut hasher);
             object.hidden.hash(&mut hasher);
             if object.has_geometry() {
                 object.rest_key(self).hash(&mut hasher);
@@ -823,12 +830,12 @@ impl Scene {
         if pending.is_empty() {
             return hasher.finish();
         }
-        // A parent or driver input can have the same pose now and different motion later.
-        // Follow both kinds of links, visiting each source once even when drivers form a cycle.
+        // Parents, constraint targets and driver inputs can have the same pose now and
+        // different motion later. Visit each source once even when drivers form a cycle.
         let mut inputs = BTreeMap::<Id, Vec<Id>>::new();
         for object in &self.objects {
-            if let Some(parent) = object.parent {
-                inputs.entry(object.id).or_default().push(parent);
+            for input in object.physics_motion_inputs() {
+                inputs.entry(object.id).or_default().push(input);
             }
         }
         for channel in &self.animation.channels {
@@ -847,11 +854,25 @@ impl Scene {
         for channel in self.animation.channels.iter().filter(|channel| sources.contains(&channel.target)) {
             serde_json::to_string(channel).unwrap_or_default().hash(&mut hasher);
         }
-        // Shared actions can change without any edit to a strip. Include only those
-        // referenced by a source of the simulation, also inside metas.
+        // Hash the transforms and constraints that drive the motion, including shared
+        // actions referenced directly by a constraint or inside a meta strip.
         let mut actions = BTreeSet::new();
-        for source in self.objects.iter().filter(|object| sources.contains(&object.id) && !object.nla.is_empty()) {
+        for source in self.objects.iter().filter(|object| sources.contains(&object.id)) {
             source.id.hash(&mut hasher);
+            for value in [source.location, source.rotation, source.scale] {
+                value.to_array().map(f32::to_bits).hash(&mut hasher);
+            }
+            source.parent.hash(&mut hasher);
+            source.parent_inverse.to_cols_array().map(f32::to_bits).hash(&mut hasher);
+            for constraint in source.motion_constraints() {
+                serde_json::to_string(constraint).unwrap_or_default().hash(&mut hasher);
+                if let crate::ConstraintKind::Action { action: Some(name), .. } = &constraint.kind {
+                    actions.insert(name.clone());
+                }
+            }
+            if source.nla.is_empty() {
+                continue;
+            }
             serde_json::to_string(&source.nla).unwrap_or_default().hash(&mut hasher);
             for strip in source.nla.tracks.iter().flat_map(|track| &track.strips) {
                 strip.visit_actions(&mut |name| {

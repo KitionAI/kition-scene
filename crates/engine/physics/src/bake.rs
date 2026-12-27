@@ -3,7 +3,7 @@
 //! (`kition_scene_model::physics::Baked`). A bake can run a few frames at a time (the editor
 //! bakes in steps so the page stays responsive).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{Mat4, Quat, Vec3};
 use kition_scene_model::physics::{Baked, BodyKind, BodyTrack, CollisionShape, Effector};
@@ -202,18 +202,17 @@ impl Bake {
         let mut colliders = Vec::new();
         let mut animated = false;
         let moves_by_animation = |id: Id| -> bool {
-            let mut current = Some(id);
-            let mut depth = 0;
-            while let Some(at) = current {
-                let Ok(object) = base.object(at) else { break };
+            let mut pending = vec![id];
+            let mut seen = BTreeSet::new();
+            while let Some(at) = pending.pop() {
+                if !seen.insert(at) {
+                    continue;
+                }
+                let Ok(object) = base.object(at) else { continue };
                 if !object.nla.tracks.is_empty() || base.animation.channels.iter().any(|channel| channel.target == at) {
                     return true;
                 }
-                current = object.parent;
-                depth += 1;
-                if depth > base.objects.len() {
-                    break;
-                }
+                pending.extend(object.physics_motion_inputs());
             }
             false
         };

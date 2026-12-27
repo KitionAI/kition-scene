@@ -142,6 +142,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Flipping or recalculating normals keeps each face's texture coordinates, seams, pins and sculpt data
   on its own surface, even where another surface occupies the same space.
 - Extruding a vertex, edge or face copies its vertex weights, shape key offsets and sculpt mask even when it moves closer to another vertex.
+- Deleting an overlapping face or vertex keeps the surviving surface's own UVs, seams, pins, weights, shape keys, sculpt mask and face sets.
 
 ## 0.2.2026122601
 

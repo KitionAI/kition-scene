@@ -162,3 +162,25 @@ fn extrusion_discards_stale_face_lists_before_adding_walls() {
         mesh.validate().unwrap();
     }
 }
+
+#[test]
+fn extrusion_rejects_missing_corners_before_copying_any_region_vertices() {
+    for missing in [6, 99] {
+        let mut mesh = panels();
+        mesh.faces[1][0] = missing;
+        let old = mesh.clone();
+        assert!(ops::extrude_region(&mut mesh, &[0, 1], 0.25, Vec3::ZERO).is_err(), "a region used its own copy as a source");
+        assert_eq!(mesh, old, "a rejected region left partial changes");
+    }
+}
+
+#[test]
+fn extrusion_rejects_missing_corners_before_the_first_individual_face() {
+    for missing in [6, 99] {
+        let mut mesh = panels();
+        mesh.faces[1][0] = missing;
+        let old = mesh.clone();
+        assert!(ops_topology::extrude_individual(&mut mesh, &[0, 1], 0.25).is_err(), "the second face used the first face's copy");
+        assert_eq!(mesh, old, "a rejected batch extruded its first face");
+    }
+}

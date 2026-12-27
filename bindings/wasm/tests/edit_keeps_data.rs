@@ -618,3 +618,31 @@ fn extrude_then_drag_an_independent_uv_island_and_reopen() {
     run(&mut loaded, "edit.undo", json!({}));
     assert_eq!(mesh(&loaded, "Cube"), &moved);
 }
+
+#[test]
+fn inset_then_extrude_keeps_the_other_uv_island_through_history_and_reopen() {
+    let mut doc = new_doc();
+    let panel = json!({
+        "object":"Cube",
+        "positions":[[0,0,0],[1,0,0],[0,1,0],[0,0,0],[1,0,0],[0,1,0]],
+        "faces":[[0,1,2],[5,4,3]],
+        "faceUvs":[[[0,0],[1,0],[0,1]],[[2,1],[3,0],[2,0]]]
+    });
+    run(&mut doc, "mesh.setGeometry", panel);
+    let original = mesh(&doc, "Cube").clone();
+    let face = json!({"object":"Cube","faces":[0]});
+    run(&mut doc, "mesh.inset", json!({"elements":face,"thickness":0.125,"depth":0.25}));
+    let inset = mesh(&doc, "Cube").clone();
+    assert_eq!(inset.uvs[1], original.uvs[1], "inset replaced the back UV island");
+    assert_eq!(inset.faces.len(), 5);
+    run(&mut doc, "mesh.extrude", json!({"elements":face,"distance":0.5}));
+    let extruded = mesh(&doc, "Cube").clone();
+    assert_eq!(&extruded.uvs[..5], &inset.uvs);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &inset);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &original);
+    run(&mut doc, "edit.redo", json!({}));
+    run(&mut doc, "edit.redo", json!({}));
+    assert_eq!(mesh(&reopened(&mut doc), "Cube"), &extruded);
+}

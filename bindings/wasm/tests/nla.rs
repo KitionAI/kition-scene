@@ -531,6 +531,8 @@ fn a_bone_cannot_take_the_name_of_another_rigs_curve_while_the_action_is_tweaked
     }
     let rise = doc.scene().animation.action("Rise").unwrap().clone();
     run(&mut doc, "nla.tweak", json!({ "object": "Rig", "track": 0, "strip": 0 }));
+    // Naming an armature makes it the active object, also when the change is refused: choose it first.
+    run(&mut doc, "select.objects", json!({ "objects": "Rig" }));
     let before = doc.inspect().unwrap();
     let renamed = doc.execute("bone.set", json!({ "object": "Rig", "bone": "Bone", "name": "Root" }));
     if renamed.is_ok() {

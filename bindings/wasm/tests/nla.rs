@@ -626,3 +626,76 @@ fn deleting_a_drivers_last_mapping_key_keeps_the_driver() {
     assert!((number(&object(&doc.inspect().unwrap(), "Cube")["scale"][1]) - 5.0).abs() < 1e-4);
 }
 
+/// A key of the cube's location at `frame` as the agent's inspect reads it, to give back.
+fn read_key(doc: &SceneDocument, frame: f64) -> Value {
+    use kition_kit::session::KitSessionDocument;
+    let read = doc.agent_inspect().unwrap();
+    let channel = read["animation"]["channels"].as_array().unwrap().iter().find(|channel| channel["property"] == "location").unwrap().clone();
+    let mut key = channel["keys"].as_array().unwrap().iter().find(|key| key["frame"].as_f64() == Some(frame)).unwrap().clone();
+    key["id"] = channel["id"].clone();
+    key["property"] = channel["property"].clone();
+    key
+}
+
+fn set_key(doc: &mut SceneDocument, key: Value) -> Value {
+    use kition_kit::kdm::Origin;
+    use kition_kit::session::KitSessionDocument;
+    doc.execute_as("animation.setKey", key, &Origin::agent("agent:test")).unwrap()
+}
+
+#[test]
+fn writing_back_a_key_adds_none_to_the_other_axes() {
+    // X repeats frames 1 to 5; only Y has a key at 11.
+    let mut doc = SceneDocument::create("Key.kscene", 640, 360).unwrap();
+    for (frame, location) in [(1, [0, 0, 0]), (5, [4, 0, 0]), (11, [0, 1, 0])] {
+        run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": location }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": frame }));
+    }
+    run(&mut doc, "animation.setInterpolation", json!({ "objects": "Cube", "interpolation": "linear" }));
+    let cube = object(&doc.inspect().unwrap(), "Cube")["id"].as_u64().unwrap();
+    for (index, frame) in [(0, 11), (1, 5), (2, 5), (2, 11)] {
+        run(&mut doc, "graph.deleteKey", json!({ "id": cube, "property": "location", "index": index, "frame": frame }));
+    }
+    run(&mut doc, "graph.addModifier", json!({ "id": cube, "property": "location", "index": 0, "kind": "cycles" }));
+    assert!((at(&mut doc, 16.0)[0] - 3.0).abs() < 1e-4);
+    let before = doc.scene().animation.channels.clone();
+    let key = read_key(&doc, 11.0);
+    set_key(&mut doc, key.clone());
+    assert_eq!(doc.scene().animation.channels, before, "a key given back as it was read changes nothing");
+    assert!((at(&mut doc, 16.0)[0] - 3.0).abs() < 1e-4, "a key on X at 11 made its cycle longer");
+    // What was changed is written, on the axis it was changed on.
+    let mut moved = key;
+    moved["value"][1] = json!(5);
+    set_key(&mut doc, moved.clone());
+    let keys = |doc: &SceneDocument| doc.scene().animation.channels.iter().map(|channel| channel.keys.len()).collect::<Vec<_>>();
+    assert_eq!(keys(&doc), [2, 2, 1]);
+    assert!((at(&mut doc, 11.0)[1] - 5.0).abs() < 1e-4);
+    moved["value"][0] = json!(9);
+    set_key(&mut doc, moved);
+    assert_eq!(keys(&doc), [3, 2, 1], "an axis given a new value gets its key");
+    assert!((at(&mut doc, 11.0)[0] - 9.0).abs() < 1e-4);
+}
+
+#[test]
+fn writing_back_a_key_keeps_each_axis_its_interpolation() {
+    use kition_scene_model::Interpolation::{Constant, Linear};
+
+    let mut doc = SceneDocument::create("Key.kscene", 640, 360).unwrap();
+    for (frame, z) in [(1, 0), (11, 2)] {
+        run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [0, 0, z] }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"], "frame": frame }));
+    }
+    run(&mut doc, "animation.setInterpolation", json!({ "objects": "Cube", "interpolation": "linear" }));
+    let cube = object(&doc.inspect().unwrap(), "Cube")["id"].as_u64().unwrap();
+    run(&mut doc, "graph.setInterpolation", json!({ "id": cube, "property": "location", "index": 1, "frame": 1, "interpolation": "constant" }));
+    let first = |doc: &SceneDocument| doc.scene().animation.channels.iter().map(|channel| channel.keys[0].interpolation).collect::<Vec<_>>();
+    assert_eq!(first(&doc), [Linear, Constant, Linear]);
+    let mut key = read_key(&doc, 1.0);
+    key["value"][2] = json!(1);
+    set_key(&mut doc, key.clone());
+    assert_eq!(first(&doc), [Linear, Constant, Linear], "the shown interpolation spread to an axis with its own");
+    assert!((at(&mut doc, 6.0)[2] - 1.5).abs() < 1e-4);
+    key["interpolation"] = json!("constant");
+    set_key(&mut doc, key);
+    assert_eq!(first(&doc), [Constant, Constant, Constant], "another one is for the whole key");
+}

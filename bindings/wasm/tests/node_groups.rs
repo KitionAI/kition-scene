@@ -184,3 +184,50 @@ fn a_simulation_zone_carries_its_state_from_frame_to_frame() {
     assert!((at(&mut doc, 2.0) - 2.0 * 1.5f64.powi(2)).abs() < 1e-3);
     assert!((at(&mut doc, 1.0) - 3.0).abs() < 1e-3);
 }
+
+fn unused_materials(doc: &SceneDocument) -> Vec<Value> {
+    let unused = doc.check().into_iter().filter(|note| note.code == "scene.unusedMaterial");
+    unused.map(|note| note.fix.unwrap().params.unwrap()["id"].clone()).collect()
+}
+
+fn paint(doc: &mut SceneDocument, name: &str) -> u64 {
+    run(doc, "material.new", json!({ "name": name, "assign": false }))["material"].as_u64().unwrap()
+}
+
+#[test]
+fn material_cleanup_keeps_node_paint() {
+    let mut doc = SceneDocument::create("Paint.kscene", 128, 128).unwrap();
+    let blue = paint(&mut doc, "Blue");
+    let made = run(&mut doc, "node.newGroup", json!({ "object": "Cube" }));
+    let group = made["group"].as_u64().unwrap();
+    let node = add(&mut doc, group, "setMaterial", json!({ "Material": blue }))["node"].as_u64().unwrap();
+    link(&mut doc, group, made["input"].as_u64().unwrap(), "Geometry", node, "Geometry");
+    link(&mut doc, group, node, "Geometry", made["output"].as_u64().unwrap(), "Geometry");
+    assert!(unused_materials(&doc).is_empty(), "cleanup would delete the paint on the cube");
+
+    run(&mut doc, "node.removeNodes", json!({ "group": group, "nodes": [node] }));
+    assert_eq!(unused_materials(&doc), [json!(format!("material:{blue}"))]);
+    run(&mut doc, "edit.undo", json!({}));
+    assert!(unused_materials(&doc).is_empty());
+    let back = SceneDocument::open("Paint.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert!(unused_materials(&back).is_empty());
+}
+
+#[test]
+fn material_cleanup_keeps_typed_inputs() {
+    let mut doc = SceneDocument::create("Inputs.kscene", 128, 128).unwrap();
+    let base = paint(&mut doc, "Base");
+    let nested = paint(&mut doc, "Nested");
+    let surface = paint(&mut doc, "Surface");
+    // The starter material's small ID is also a valid integer socket value.
+    let spare = doc.scene().object_named("Cube").unwrap().material.unwrap();
+    run(&mut doc, "material.clear", json!({ "objects": ["Cube"] }));
+    let group = run(&mut doc, "node.newGroup", json!({ "object": "Cube" }))["group"].as_u64().unwrap();
+    let inner = run(&mut doc, "node.newGroup", json!({ "name": "Inner" }))["group"].as_u64().unwrap();
+    run(&mut doc, "node.addInput", json!({ "group": inner, "name": "Paint", "kind": "material", "default": base }));
+    run(&mut doc, "node.addInput", json!({ "group": inner, "name": "Steps", "kind": "int" }));
+    add(&mut doc, group, "group", json!({ "group": inner, "Paint": nested, "Steps": spare }));
+    run(&mut doc, "node.addInput", json!({ "group": group, "name": "Finish", "kind": "material" }));
+    run(&mut doc, "modifier.set", json!({ "object": "Cube", "index": 0, "inputs": { "Finish": surface } }));
+    assert_eq!(unused_materials(&doc), [json!(format!("material:{spare}"))], "cleanup must respect material socket types");
+}

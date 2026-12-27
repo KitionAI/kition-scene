@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-node-material-cleanup
+feature: scene.material.manage
+intent: >-
+  The unused material check must never offer to delete paint assigned by a Set
+  Material node. Keep materials stored in group defaults, nested group inputs
+  and modifier inputs. A matching number on an integer socket is not a use.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/node_groups.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: node_groups
+      filter: material_cleanup_keeps_node_paint
+  - cargo-test:
+      package: kition-scene-kit
+      test: node_groups
+      filter: material_cleanup_keeps_typed_inputs
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

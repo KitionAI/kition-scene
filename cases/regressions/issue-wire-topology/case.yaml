@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-wire-topology
+feature: scene.mesh.edit
+intent: >-
+  An object without faces has another topology once one of its edges went, though it has as many
+  vertices and faces. An edit that names vertices of it is then refused when somebody took an edge
+  away in the meantime.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/places.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: places, filter: a_wire_that_lost_an_edge_has_another_topology }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

@@ -50,6 +50,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - FBX and USD exports keep the duration of animations below one frame per second. A scene at 0.5 fps used to play twice as fast.
 - An imported FBX animation can move a bone away from its parent's tail. A bone that started there stayed
   pinned to the tail even when its keys moved it.
+- Renaming a bone on another armature keeps the active bone and selection of the armature being posed or edited. The guard checks the armature named in `bone.set` even during a pose.
 
 ## 0.2.2026122601
 

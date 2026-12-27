@@ -293,7 +293,7 @@ const EDIT_MODE: &[Row] = &[
 const ARMATURE_EDIT: &[Row] = &[
     r("bone.add", r##"{"name": "B2", "head": [0, 0, 1], "tail": [0, 0, 2]}"##, "mode", &[("$Arm", "data", "-")]),
     r("bone.extrude", r##"{"length": 0.5}"##, "mode", &[("$Arm", "data", "-")]),
-    // bone.set: the session's armature (`object` ignored), its active bone.
+    // bone.set: without `object`, the session's armature and its active bone.
     r("bone.set", r##"{"roll": 10}"##, "mode", &[("$Arm", "data", "-")]),
     // delete: the selected bones, and the channels of the deleted bones pruned (reading 6).
     r("edit.delete", r##"{}"##, "mode", &[("$Arm", "animation,data", "-")]),
@@ -1858,7 +1858,7 @@ const ROWS: &[Row] = &[
     r("bone.add", r##"{"name": "B2", "head": [0, 0, 1], "tail": [0, 0, 2], "parent": "Bone", "connected": true}"##, "mode", &[]),
     // bone.extrude: armature EDIT session only; extrudes the session's selected bones
     r("bone.extrude", r##"{"length": 0.5}"##, "mode", &[]),
-    // bone.set: the session's armature when one is on (even over `object`), else object id-or-name, else the active object; bone else the session's active bone; reads/writes the armature's data
+    // bone.set: object id-or-name, else the session's armature, else the active object; bone else the session's active bone; reads/writes the armature's data
     // was: {$Arm */*}
     r("bone.set", r##"{"object": "$Arm", "bone": "Bone", "roll": 45}"##, "mode", &[("$Arm", "data", "-")]),
     // was: {$Arm */*}

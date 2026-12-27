@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-bone-set-session
+feature: scene.agent.premises
+intent: >-
+  When bone.set names another armature during a pose, the guard holds the named
+  armature's bones and animation for a rename. The posed armature keeps its
+  selection and active bone even when both bones had the same name.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/named_targets.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: named_targets
+      filter: named_bone_edit_
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-27"
+timeout_s: 300

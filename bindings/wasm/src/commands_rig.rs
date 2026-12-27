@@ -909,6 +909,7 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             }
             follow_connections(armature);
             if let Some(session) = doc.session.rig.as_mut()
+                && session.object == object
                 && renamed != bone_name
             {
                 if session.selected.remove(&bone_name) {

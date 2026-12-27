@@ -154,6 +154,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   modifier a second time. The key carries its original value and playback applies the modifier.
 - `animation.setKey` refuses a key when a driver controls any component of the property. A driver
   on Y or Z could receive a key meant for the timeline and change how the driver moved the object.
+- `scene_check` names the frame where a mesh is outside the shot. It no longer suggests turning
+  the camera for an animated scene, where an object can enter the shot later.
 
 ## 0.2.2026122601
 

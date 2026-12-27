@@ -285,7 +285,7 @@ features:
     paths: [crates/engine/model/src/scene.rs, crates/render/raster/src/view.rs, crates/render/raster/src/lib.rs, crates/formats/blend/src/lib.rs, crates/formats/exchange/src/gltf.rs, crates/formats/fbx/src/**, crates/formats/usd/src/**, bindings/wasm/src/commands.rs, bindings/wasm/src/commands_compositor.rs, bindings/wasm/src/gl.rs, bindings/wasm/src/inspect.rs, web/src/SidePanel.tsx]
     target: Blender
     gap: Square pixels only. Exchange formats preserve the fitted frame at matching output aspect, not the editable fit policy or original sensor identity; FBX import retains its existing focal-length limits. Orthographic apertures are written in native USD units (tenths of a scene unit, as the USD specification defines them).
-    cases: [scene.camera.sensor-fit/reference-and-round-trip, scene.camera.sensor-fit/editor-flow, regressions/issue-sensor-fit-defocus, regressions/issue-sensor-fit-extreme, regressions/issue-sensor-fit-fbx-gate, regressions/issue-sensor-fit-picking, regressions/issue-sensor-fit-portrait-usd]
+    cases: [scene.camera.sensor-fit/reference-and-round-trip, scene.camera.sensor-fit/editor-flow, regressions/issue-sensor-fit-defocus, regressions/issue-sensor-fit-extreme, regressions/issue-sensor-fit-fbx-gate, regressions/issue-sensor-fit-picking, regressions/issue-sensor-fit-portrait-usd, regressions/issue-gltf-camera-unspecified-aspect]
     since: "2026-11-17"
   - id: scene.particles.boids
     title: Airborne boids with averaged steering rules
@@ -700,7 +700,7 @@ features:
     paths: [bindings/wasm/src/files.rs, bindings/wasm/src/lib.rs, crates/formats/exchange/src/**, crates/formats/blend/src/**]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. FBX takes (animation stacks) still come in as one set of keys."
-    cases: [regressions/issue-glb-animation-clips, regressions/issue-export-include-children, regressions/issue-packed-surfaces, regressions/issue-saved-pose, regressions/issue-bone-action, regressions/issue-strand-import, regressions/issue-lamp-power, regressions/issue-noise-bump, regressions/issue-object-bump, regressions/issue-bump-sampling, regressions/issue-import-gltf-parts, regressions/issue-export-parents, regressions/issue-gltf-primitives, regressions/issue-compressed-gltf, regressions/issue-fbx-keys-by-name, regressions/issue-fbx-skinned-mesh-moves, regressions/issue-import-skipped-pictures, regressions/issue-import-left-out]
+    cases: [regressions/issue-glb-animation-clips, regressions/issue-export-include-children, regressions/issue-packed-surfaces, regressions/issue-saved-pose, regressions/issue-bone-action, regressions/issue-strand-import, regressions/issue-lamp-power, regressions/issue-noise-bump, regressions/issue-object-bump, regressions/issue-bump-sampling, regressions/issue-import-gltf-parts, regressions/issue-export-parents, regressions/issue-gltf-primitives, regressions/issue-compressed-gltf, regressions/issue-fbx-keys-by-name, regressions/issue-fbx-skinned-mesh-moves, regressions/issue-import-skipped-pictures, regressions/issue-import-left-out, regressions/issue-gltf-camera-no-far]
     since: "2026-11-17"
   - id: scene.platform.color-scheme
     title: "The viewport's background, grid and frame shade follow the host's light or dark color scheme, live; the scene's colours, the file and renders do not"

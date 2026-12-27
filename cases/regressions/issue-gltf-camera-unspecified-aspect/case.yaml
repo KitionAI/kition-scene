@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-gltf-camera-unspecified-aspect
+feature: scene.camera.sensor-fit
+intent: >-
+  A perspective camera without aspectRatio keeps its vertical field of view
+  at the output aspect, including after the render size changes. An explicit
+  aspect still produces the authored frame.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/sensor_fit_formats.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: sensor_fit_formats, filter: gltf_perspective_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

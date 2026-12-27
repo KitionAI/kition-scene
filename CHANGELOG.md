@@ -37,6 +37,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   can be run again. It waited for ever.
 - In a scene edited with others, a step of the program that hosts Scene runs in the form the kit's tools list. The
   leases dropped that form, and the step was read and answered as the editor's own.
+- A glTF perspective camera without an aspect ratio keeps its vertical field of view at the scene's render size. If the file also omits the far plane, the exported clipping range stays in order even for a distant near plane.
 
 ## 0.2.2026122601
 

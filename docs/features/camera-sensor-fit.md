@@ -39,7 +39,7 @@ simultaneously at its original aspect in a single scene.
 | `.kscene` | Exact fit, both sensor dimensions, lens and orthographic scale. |
 | `.blend` import | Fit and both sensor dimensions are read directly from the saved camera data. Scene pixel aspect is not imported. |
 | glTF/GLB export | Perspective vertical field of view and aspect, or orthographic horizontal and vertical magnitudes, encode the fitted frame. |
-| glTF/GLB import | Focal angle or orthographic magnitudes become an equivalent Auto camera at the authored aspect. Sensor identity and fit policy are not retained. |
+| glTF/GLB import | A perspective camera without `aspectRatio` uses Vertical fit to keep its vertical field of view at any render size. A fixed aspect or orthographic magnitudes produce an equivalent Auto camera at the authored aspect. |
 | USD export | Both apertures encode the fitted frame in native USD units. USDA, USDC and USDZ share this camera writer. |
 | USD import | Native horizontal aperture becomes a Horizontal camera; vertical aperture is retained as sensor height. Framing matches when the scene aspect matches the native gate. |
 | FBX export/import | The fitted frame is baked into an Auto-sized film gate and orthographic scale. Fit policy and original sensor dimensions are not retained. |

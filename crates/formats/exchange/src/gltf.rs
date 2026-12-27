@@ -1018,14 +1018,29 @@ fn import_camera(camera: &Value) -> Camera {
         // Preserve near-PI angles before taking tan: f32 can lose several percent of
         // the authored frame for a legal wide portrait camera.
         let yfov = perspective.get("yfov").and_then(Value::as_f64).filter(|value| *value > 0.0 && *value < std::f64::consts::PI).unwrap_or(0.4);
-        let aspect = perspective.get("aspectRatio").and_then(Value::as_f64).filter(|value| value.is_finite() && *value > 0.0).unwrap_or(16.0 / 9.0);
-        let half_width = if aspect >= 1.0 { (yfov / 2.0).tan() * aspect } else { (yfov / 2.0).tan() };
-        let lens = (f64::from(out.sensor) / (2.0 * half_width)) as f32;
+        let half_height = (yfov / 2.0).tan();
+        let aspect = perspective.get("aspectRatio").and_then(Value::as_f64).filter(|value| value.is_finite() && *value > 0.0);
+        let (sensor, half_span) = if let Some(aspect) = aspect {
+            // Auto fits the longer dimension of the authored frame.
+            (out.sensor, half_height * aspect.max(1.0))
+        } else {
+            // With no fixed aspect, glTF takes the viewport width and keeps yfov.
+            out.sensor_fit = kition_scene_model::scene::SensorFit::Vertical;
+            (out.sensor_height, half_height)
+        };
+        let lens = (f64::from(sensor) / (2.0 * half_span)) as f32;
         if lens.is_finite() && lens > 0.0 {
             out.lens = lens;
         }
         out.clip_start = f32_of(perspective, "znear").filter(|value| *value > 0.0).unwrap_or(0.1);
-        out.clip_end = f32_of(perspective, "zfar").filter(|value| *value > out.clip_start).unwrap_or(1000.0);
+        if let Some(far) = f32_of(perspective, "zfar").filter(|value| *value > out.clip_start) {
+            out.clip_end = far;
+        } else {
+            // Scene stores a finite range. Keep the kilometre fallback or the farther
+            // plane the projection already uses, leaving room to double the near plane.
+            out.clip_start = out.clip_start.min(f32::MAX / 2.0);
+            out.clip_end = (out.clip_start * 2.0).max(1000.0);
+        }
     } else if let Some(orthographic) = camera.get("orthographic") {
         out.orthographic = true;
         let xmag = f32_of(orthographic, "xmag").unwrap_or(1.0).abs();

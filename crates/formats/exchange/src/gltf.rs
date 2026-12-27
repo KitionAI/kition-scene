@@ -15,7 +15,7 @@ use kition_scene_model::{Camera, Id, Image, Light, LightKind, Material, Mesh, Ob
 use serde_json::{Map, Value, json};
 
 use crate::left_out::{self, LeftOut};
-use crate::{Imported, ImportedObject, MAX_ITEMS, base64, chosen, from_y_up, invalid, to_y_up, weld_exact, y_up};
+use crate::{Imported, ImportedObject, MAX_ITEMS, base64, chosen, from_y_up, invalid, to_y_up, y_up};
 
 #[path = "gltf_anim.rs"]
 mod anim;
@@ -1209,7 +1209,7 @@ fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Resu
             }
         }
     }
-    let (welded, remap) = weld_exact(&positions);
+    let (welded, remap) = skin::weld(&positions, &vertex_extras);
     let map = |index: u32| remap.get(index as usize).copied().unwrap_or(u32::MAX);
     // Faces split by normal mean flat shading; normals less than a degree apart where a
     // texture seam splits a smooth surface's vertices are the same normal.
@@ -1295,11 +1295,31 @@ fn import_mesh(document: &Document<'_>, index: usize, room: &room::Room) -> Resu
     let fits = |more: u64| room.check(reading.saturating_add(more));
     let (groups, shape_keys) = skin::welded_extras(&vertex_extras, &remap, welded.len(), &names, &weights, &fits)?;
     let mut out = Mesh { positions: welded, faces, loose_edges, smooth, uvs, groups, shape_keys, ..Default::default() };
-    // Unused vertices go; groups and shape keys follow by position.
-    let data = kition_scene_model::vertex_data::snapshot(&out);
+    // remove_unused_vertices keeps the referenced vertices in order. Follow those indices
+    // for the deformation data too: coincident vertices can have different weights or offsets.
+    if !out.groups.is_empty() || !out.shape_keys.is_empty() {
+        let mut used = vec![false; out.positions.len()];
+        for vertex in out.faces.iter().flatten().chain(out.loose_edges.iter().flatten()) {
+            if let Some(flag) = used.get_mut(*vertex as usize) {
+                *flag = true;
+            }
+        }
+        if used.contains(&false) {
+            for group in &mut out.groups {
+                keep_used(&mut group.weights, &used);
+            }
+            for key in &mut out.shape_keys {
+                keep_used(&mut key.offsets, &used);
+            }
+        }
+    }
     out.remove_unused_vertices();
-    kition_scene_model::vertex_data::carry(data.as_ref(), &mut out);
     Ok((out, if listed { material } else { joined }))
+}
+
+fn keep_used<T>(values: &mut Vec<T>, used: &[bool]) {
+    let mut flags = used.iter();
+    values.retain(|_| flags.next().copied().unwrap_or(false));
 }
 
 /// Notes what of mesh `index` its object does not show: its points, and the materials of its faces

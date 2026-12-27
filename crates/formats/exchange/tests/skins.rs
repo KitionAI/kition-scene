@@ -123,6 +123,49 @@ fn skins_and_shape_keys_round_trip() {
 }
 
 #[test]
+fn coincident_vertices_keep_distinct_skin_weights_and_shape_offsets() {
+    // Two panels touch at the origin in the rest pose. Their tips can move apart
+    // because of a shape key, different bones, or different weights on the same bones.
+    for difference in ["shape", "joint", "weight", "none"] {
+        let mut scene = rigged();
+        let id = scene.object_named("Column").unwrap().id;
+        let mesh = scene.object_mut(id).unwrap().mesh_mut().unwrap();
+        mesh.positions = vec![Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::ZERO, -Vec3::X, -Vec3::Y];
+        mesh.faces = vec![vec![0, 1, 2], vec![3, 4, 5]];
+        let mut lower = vec![1.0; 6];
+        let mut offsets = vec![Vec3::ZERO; 6];
+        match difference {
+            "shape" => offsets[3] = Vec3::Z,
+            "joint" => lower[3] = 0.0,
+            "weight" => {
+                lower[0] = 0.75;
+                lower[3] = 0.6;
+            }
+            _ => {}
+        }
+        mesh.groups[1].weights = lower.iter().map(|weight| 1.0 - weight).collect();
+        mesh.groups[0].weights = lower;
+        mesh.shape_keys[0].offsets = offsets;
+        scene.validate().unwrap();
+
+        for format in [Format::Gltf, Format::Glb] {
+            let bytes = export(&scene, format, None).unwrap();
+            let mut back = Scene::empty();
+            place(&mut back, import(&bytes, format).unwrap()).unwrap();
+            back.validate().unwrap();
+            let mesh = back.object_named("Column").unwrap().mesh().unwrap();
+            let count = if difference == "none" { 5 } else { 6 };
+            assert_eq!(mesh.vertex_count(), count, "wrong weld for coincident tips: {format:?} {difference}");
+            assert_eq!(mesh.faces.len(), 2);
+            for frame in [1.0, 11.0, 21.0] {
+                let error = worst(&posed(&scene, frame), &posed(&back, frame));
+                assert!(error < 2e-3, "{format:?} {difference} at frame {frame}: {error}");
+            }
+        }
+    }
+}
+
+#[test]
 fn hostile_skins_are_refused() {
     let bytes = export(&rigged(), Format::Gltf, None).unwrap();
     let json: Value = serde_json::from_slice(&bytes).unwrap();

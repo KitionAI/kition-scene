@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-extruded-vertex-attributes
+feature: scene.mesh.basics
+intent: >-
+  Extruding a region, individual faces or loose vertices keeps each copy's group
+  weight, shape offset and sculpt mask even when another vertex is closer to
+  the destination. Coincident source vertices keep their separate values.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/extruded_vertex_attributes.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: extruded_vertex_attributes }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

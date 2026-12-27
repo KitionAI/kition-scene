@@ -63,9 +63,7 @@ fn extrude_loose_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>, offset: Vec3) ->
     let edges = selected_edges(mesh, vertices);
     let mut copies: BTreeMap<u32, u32> = BTreeMap::new();
     for vertex in vertices {
-        let point = mesh.position(*vertex)?;
-        copies.insert(*vertex, mesh.vertex_count());
-        mesh.positions.push(point + offset);
+        copies.insert(*vertex, crate::vertex_data::extrude_vertex(mesh, *vertex, offset)?);
     }
     let copy = |vertex: u32| copies.get(&vertex).copied().unwrap_or(vertex);
     let mut on_edge = BTreeSet::new();
@@ -787,12 +785,12 @@ pub fn remove_split(mesh: &mut Mesh, vertices: &BTreeSet<u32>) {
 
 /// [`extrude_loose_raw`] with the mesh's texture coordinates carried through.
 pub fn extrude_loose(mesh: &mut Mesh, vertices: &BTreeSet<u32>, offset: Vec3) -> Result<BTreeSet<u32>> {
-    crate::uv::with_uvs(mesh, |mesh| extrude_loose_raw(mesh, vertices, offset))
+    crate::uv::with_face_data(mesh, |mesh| extrude_loose_raw(mesh, vertices, offset))
 }
 
 /// [`extrude_individual_raw`] with the mesh's texture coordinates carried through.
 pub fn extrude_individual(mesh: &mut Mesh, faces: &[u32], distance: f32) -> Result<BTreeSet<u32>> {
-    crate::uv::with_uvs(mesh, |mesh| extrude_individual_raw(mesh, faces, distance))
+    crate::uv::with_face_data(mesh, |mesh| extrude_individual_raw(mesh, faces, distance))
 }
 
 /// [`dissolve_vertices_raw`] with the mesh's texture coordinates carried through.

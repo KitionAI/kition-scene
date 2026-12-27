@@ -76,7 +76,7 @@ pub fn scale(mesh: &mut Mesh, vertices: &[u32], pivot: Vec3, factor: Vec3) -> Re
 /// `distance` along its mean normal (plus `offset`). The region's faces keep their indices.
 /// Returns the new side faces.
 pub fn extrude_region(mesh: &mut Mesh, faces: &[u32], distance: f32, offset: Vec3) -> Result<Vec<u32>> {
-    crate::uv::with_uvs(mesh, |mesh| extrude_region_inner(mesh, faces, distance, offset))
+    crate::uv::with_face_data(mesh, |mesh| extrude_region_inner(mesh, faces, distance, offset))
 }
 
 fn extrude_region_inner(mesh: &mut Mesh, faces: &[u32], distance: f32, offset: Vec3) -> Result<Vec<u32>> {
@@ -111,9 +111,7 @@ fn extrude_region_inner(mesh: &mut Mesh, faces: &[u32], distance: f32, offset: V
     for (a, b) in &outline {
         for vertex in [*a, *b] {
             if let std::collections::hash_map::Entry::Vacant(e) = copies.entry(vertex) {
-                let point = mesh.position(vertex)?;
-                e.insert(mesh.vertex_count());
-                mesh.positions.push(point);
+                e.insert(crate::vertex_data::extrude_vertex(mesh, vertex, Vec3::ZERO)?);
             }
         }
     }

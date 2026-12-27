@@ -101,6 +101,43 @@ fn append_duplicate_in_edit_mode_copies_weights_keys_and_uvs() {
 }
 
 #[test]
+fn duplicate_edges_keeps_a_wire_ring_after_reopening() {
+    let mut doc = new_doc();
+    run(&mut doc, "object.addCircle", json!({ "name": "Ring", "vertices": 6, "fill": "nothing" }));
+    let original = mesh(&doc, "Ring").edges();
+    assert_eq!(original.len(), 6);
+    edit(&mut doc, "Ring");
+    run(&mut doc, "edit.selectAll", json!({}));
+    let copy = run(&mut doc, "edit.duplicate", json!({ "offset": [0, 0, 2] }));
+    assert_eq!(copy["vertices"], json!([6, 7, 8, 9, 10, 11]));
+    object_mode(&mut doc);
+
+    let again = reopened(&mut doc);
+    let ring = mesh(&again, "Ring");
+    assert_eq!(ring.positions.len(), 12);
+    assert!(ring.faces.is_empty());
+    let edges = ring.edges();
+    assert_eq!(edges.len(), 12, "duplicate lost the wire ring edges");
+    for [a, b] in original {
+        assert!(edges.contains(&[a, b]));
+        assert!(edges.contains(&[a + 6, b + 6]));
+        assert_eq!(ring.positions[a as usize + 6], ring.positions[a as usize] + Vec3::Z * 2.0);
+    }
+}
+
+#[test]
+fn duplicate_edges_keeps_a_single_face_edge_without_copying_its_faces() {
+    let mut doc = new_doc();
+    let [a, b] = mesh(&doc, "Cube").edges()[0];
+    edit(&mut doc, "Cube");
+    run(&mut doc, "mesh.select", json!({ "vertices": [a, b] }));
+    run(&mut doc, "edit.duplicate", json!({ "offset": [3, 0, 0] }));
+    let cube = mesh(&doc, "Cube");
+    assert_eq!(cube.faces.len(), 6);
+    assert_eq!(cube.loose_edges, [[8, 9]]);
+}
+
+#[test]
 fn append_join_carries_groups_and_keys_by_name() {
     let mut doc = cube_with_group_and_key();
     run(&mut doc, "object.addCube", json!({ "name": "Other", "location": [4, 0, 0] }));

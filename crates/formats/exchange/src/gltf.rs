@@ -1367,8 +1367,8 @@ fn usable([a, b, c]: &[u32; 3]) -> bool {
     a != b && b != c && a != c && *a != u32::MAX && *b != u32::MAX && *c != u32::MAX
 }
 
-/// Choose from the primitives that still have a face or edge after welding. Use those same faces
-/// when reporting materials left out, once for the first object that shows this mesh.
+/// Choose from the primitives that still have a face or edge after welding. Use those same faces and
+/// edges when reporting materials left out, once for the first object that shows this mesh.
 fn mesh_material(
     document: &Document<'_>,
     mesh: &Value,
@@ -1430,14 +1430,10 @@ fn mesh_material(
     } else {
         wire
     };
-    let wires = faces.is_empty();
+    let without_faces = faces.is_empty();
     faces.remove(&shown);
     edges.remove(&shown);
-    if !faces.is_empty() {
-        left_out.materials(object, name(shown), faces.into_iter().map(name).collect());
-    } else if wires && !edges.is_empty() {
-        left_out.wires(object, name(shown), edges.into_iter().map(name).collect());
-    }
+    left_out.materials(object, name(shown), without_faces, faces.into_iter().map(name).collect(), edges.into_iter().map(name).collect());
     shown
 }
 

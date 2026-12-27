@@ -70,11 +70,13 @@ struct Group {
     /// Each face's corners' texture coordinate indices, where the file gives them.
     face_uvs: Vec<Vec<Option<u32>>>,
     lines: Vec<[u32; 2]>,
-    /// The first material the file names in it, which all its faces show; the one named before it, when
-    /// it names none of its own.
+    /// The first material the file names in it, which all its faces and lines show when any of them has it;
+    /// else they show the one named before it, which goes on.
     material: Option<String>,
     /// The materials its faces have in the file; `None`, no material.
     materials: BTreeSet<Option<String>>,
+    /// The materials its lines have in the file, likewise.
+    line_materials: BTreeSet<Option<String>>,
     smooth: bool,
 }
 
@@ -108,7 +110,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
     let mut positions: Vec<Vec3> = Vec::new();
     let mut coordinates: Vec<Vec2> = Vec::new();
     let mut groups: Vec<Group> = vec![Group { name: "Object".into(), ..Default::default() }];
-    // The material the file named last, which the faces that follow have.
+    // The material the file named last, which the faces and lines that follow have.
     let mut naming: Option<String> = None;
     let mut items = 0usize;
     for (number, line) in text.lines().enumerate() {
@@ -185,6 +187,9 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
                         if let [a, b] = pair
                             && a != b
                         {
+                            if !group.line_materials.contains(&naming) {
+                                group.line_materials.insert(naming.clone());
+                            }
                             group.lines.push([*a, *b]);
                         }
                     }
@@ -237,14 +242,18 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
             let edge = [local(*a, &mut mesh), local(*b, &mut mesh)];
             mesh.loose_edges.push(edge);
         }
-        // A `usemtl` holds until the next one, also over an `o` or a `g`.
-        let shown = group.material.or_else(|| group.materials.iter().flatten().next().cloned());
+        // A `usemtl` holds until the next one, also over an `o` or a `g`, and says nothing of what came before it.
+        let used = |material: &Option<String>| group.materials.contains(material) || group.line_materials.contains(material);
+        let shown = Some(group.material.clone()).filter(used).flatten().or_else(|| {
+            let carried = group.materials.iter().chain(&group.line_materials).flatten().next();
+            carried.cloned()
+        });
         if let Some(shown) = &shown {
-            let others = group.materials.into_iter().filter(|material| material.as_ref() != Some(shown));
-            let others: Vec<String> = others.map(|material| material.unwrap_or_else(|| crate::left_out::DEFAULT_MATERIAL.into())).collect();
-            if !others.is_empty() {
-                out.left_out.materials(&group.name, shown, others);
-            }
+            let others = |materials: BTreeSet<Option<String>>| -> Vec<String> {
+                let others = materials.into_iter().filter(|material| material.as_ref() != Some(shown));
+                others.map(|material| material.unwrap_or_else(|| crate::left_out::DEFAULT_MATERIAL.into())).collect()
+            };
+            out.left_out.materials(&group.name, shown, group.faces.is_empty(), others(group.materials), others(group.line_materials));
         }
         let material = shown.map(|name| {
             *material_index.entry(name.clone()).or_insert_with(|| {

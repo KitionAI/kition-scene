@@ -12,6 +12,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - An import names more of what it leaves out: a picture that cannot be drawn, for its damaged pixels, its size or its kind of JPEG, the occlusion and transmission textures of a glTF material, and the extensions a glTF file uses. The Chinese editor says all of it in Chinese.
 - An agent gets the file of a large movie. An export over 48 MB never ended.
 - An agent can move and delete comments too, by the same rules as everybody: its own, and in a scene it may edit anybody's. It reads and writes them in the one form every kit takes, and always as itself.
+- An import of a glTF, OBJ, FBX or USD file says when the edges of an object that belong to no face had another
+  material than its faces, and which one they show now, in the editor and in the answer an agent gets. A glTF or OBJ
+  file lost that material without a word, and an FBX or USD file called the edges faces.
 - Undo or Redo back to the saved scene leaves nothing unsaved. It counted as one more change, so an agent run that
   failed also lost the undo steps of the runs before it.
 - An agent can set the physics world and add a force field in one guarded run in any order. With the world first, the

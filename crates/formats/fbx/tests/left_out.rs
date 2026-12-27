@@ -1,5 +1,5 @@
-//! What an FBX file holds that its objects do not show is said: the materials of faces beyond the
-//! first, and pictures the file only names or that cannot be read.
+//! What an FBX file holds that its objects do not show is said: the materials of faces and lines beyond
+//! the first, and pictures the file only names or that cannot be read.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 use kition_scene_fbx::node::{self, Node, Prop};
@@ -72,6 +72,48 @@ fn the_materials_of_faces_beyond_the_first_are_said() {
         "An object here has one material, so all its faces show the same: Chair shows Wood, not Steel. To keep them, give the faces of each material \
          an object of their own in the file."
     );
+}
+
+/// A line is a polygon of two corners. Its material counts for the edge it comes in as, not for a
+/// face, and a polygon whose corners repeat comes in as neither.
+#[test]
+fn the_material_of_a_line_is_said() {
+    // The chair's corners, the last of a polygon as its complement, and the material of each polygon.
+    let chair = |corners: &[i32], slots: &[i32]| {
+        let mut nodes = file();
+        let (steel, chair) = (id(&mut nodes, "Material", "Steel"), id(&mut nodes, "Model", "Chair"));
+        section(&mut nodes, "Connections").push(Node::new("C", vec![Prop::String("OO".into()), Prop::I64(steel), Prop::I64(chair)]));
+        let is_chair = |node: &&mut Node| node.name == "Geometry" && node.prop(1).and_then(Prop::as_str).unwrap().starts_with("Chair");
+        let geometry = section(&mut nodes, "Objects").iter_mut().find(is_chair).unwrap();
+        for child in &mut geometry.children {
+            match child.name.as_str() {
+                "PolygonVertexIndex" => child.props = vec![Prop::I32Array(corners.to_vec())],
+                "LayerElementMaterial" => {
+                    for child in &mut child.children {
+                        match child.name.as_str() {
+                            "MappingInformationType" => child.props = vec![Prop::String("ByPolygon".into())],
+                            "Materials" => child.props = vec![Prop::I32Array(slots.to_vec())],
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        said(&nodes)
+    };
+    let sentence = |so: &str, parts: &str| {
+        Some(format!(
+            "An object here has one material, so {so}: Chair shows Wood, not Steel. To keep them, give the {parts} of each material an object of \
+             their own in the file."
+        ))
+    };
+    assert_eq!(chair(&[0, 1, !2, 0, !3], &[0, 1]), sentence("its edges without a face show that of its faces", "edges"));
+    assert_eq!(chair(&[0, 1, !2, 0, 2, !3, 0, !3], &[0, 1, 1]), sentence("all its faces and edges show the same", "faces and edges"));
+    assert_eq!(chair(&[0, !1, 2, !3], &[0, 1]), sentence("all its edges show the same", "edges"));
+    assert_eq!(chair(&[0, 1, !2, 0, !3], &[0, 0]), None);
+    assert_eq!(chair(&[0, 1, !2, 3, !3], &[0, 1]), None, "a line without a length");
+    assert_eq!(chair(&[0, 1, !2, 0, 3, !3], &[0, 1]), None, "a face without an area");
 }
 
 #[test]

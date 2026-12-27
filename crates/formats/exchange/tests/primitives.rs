@@ -272,7 +272,64 @@ fn gltf_materials_ignore_collapsed_faces_in_the_choice_and_the_warning() {
             assert_eq!(mesh(&imported, index).faces.len(), 1);
             assert_eq!(imported.objects[index].material, Some(1), "a collapsed face took the material of a surviving strip");
         }
-        assert_eq!(imported.left_out.said(), None);
+        // Red is lost on the edge alone: no face that comes in has it.
+        assert_eq!(imported.left_out.said(), Some(beside_faces("Node 0 shows Blue, not Red")));
+    }
+}
+
+/// What is said of an object whose edges take the material of its faces.
+fn beside_faces(shown: &str) -> String {
+    format!(
+        "An object here has one material, so its edges without a face show that of its faces: {shown}. To keep them, give the edges of each \
+         material an object of their own in the file."
+    )
+}
+
+/// Edges beside faces show the material of the faces. The import says which one they had: once for an
+/// object, and only for edges that come in with another material than the faces show.
+#[test]
+fn gltf_materials_of_the_wires_beside_faces_are_said() {
+    // The primitives' modes, indices and materials, in the file's order, the material the object gets
+    // and what is said.
+    type Case<'a> = (&'a [(u64, &'a [u16], Option<u64>)], Option<usize>, Option<String>);
+    let face: &[u16] = &[0, 1, 2];
+    let both = |shown: &str| {
+        Some(format!(
+            "An object here has one material, so all its faces and edges show the same: {shown}. To keep them, give the faces and edges of each \
+             material an object of their own in the file."
+        ))
+    };
+    let cases: [Case<'_>; 10] = [
+        (&[(4, face, Some(0)), (1, &[2, 3], Some(1))], Some(0), Some(beside_faces("Node 0 shows Red, not Blue"))),
+        // The lines come first in the file, and two of them have one material.
+        (
+            &[(3, &[2, 3, 4], Some(2)), (1, &[4, 5], Some(1)), (2, &[3, 4, 5], Some(2)), (5, &[0, 1, 2, 3], Some(0))],
+            Some(0),
+            Some(beside_faces("Node 0 shows Red, not Blue, Green")),
+        ),
+        (&[(4, face, None), (1, &[2, 3], Some(1))], None, Some(beside_faces("Node 0 shows the default material, not Blue"))),
+        (&[(4, face, Some(0)), (1, &[2, 3], None)], Some(0), Some(beside_faces("Node 0 shows Red, not the default material"))),
+        // A face loses its material as well: still one sentence for the object.
+        (&[(4, face, Some(0)), (4, &[1, 3, 2], Some(1)), (1, &[4, 5], Some(2))], Some(0), both("Node 0 shows Red, not Blue, Green")),
+        (&[(4, face, Some(0)), (4, &[1, 3, 2], Some(1)), (1, &[4, 5], Some(1))], Some(0), both("Node 0 shows Red, not Blue")),
+        // Nothing is lost: one material for both, or an edge without a length.
+        (&[(4, face, Some(0)), (1, &[2, 3], Some(0))], Some(0), None),
+        (&[(4, face, None), (1, &[2, 3], None)], None, None),
+        (&[(4, face, Some(0)), (1, &[3, 3], Some(1))], Some(0), None),
+        (&[(4, face, Some(0)), (1, &[2, 3], Some(0)), (3, &[4, 4, 4], Some(1))], Some(0), None),
+    ];
+    for (primitives, material, said) in cases {
+        let shown: Vec<(Option<u64>, &[u16])> = primitives.iter().map(|(mode, indices, _)| (Some(*mode), *indices)).collect();
+        let (mut json, bin) = parts(&BAND, &shown, 2);
+        json["materials"] = json!([{ "name": "Red" }, { "name": "Blue" }, { "name": "Green" }]);
+        for (index, (_, _, material)) in primitives.iter().enumerate() {
+            if let Some(material) = material {
+                json["meshes"][0]["primitives"][index]["material"] = json!(material);
+            }
+        }
+        let imported = import(&glb(json, bin), Format::Glb).unwrap();
+        assert_eq!(imported.objects.iter().map(|object| object.material).collect::<Vec<_>>(), [material; 2], "{primitives:?}");
+        assert_eq!(imported.left_out.said(), said, "{primitives:?}");
     }
 }
 

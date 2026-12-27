@@ -356,6 +356,34 @@ fn what_a_stage_shows_and_the_scene_does_not_is_said() {
     }
 }
 
+/// A face of two corners comes in as an edge: a part of the mesh with a material of its own may hold
+/// edges, faces or both, and what the import says names those that came in.
+#[test]
+fn the_material_of_a_part_of_edges_is_said() {
+    let said = |sizes: &str, corners: &str, part: &str| {
+        let mut stage = PARTS.to_string();
+        for (from, to) in [("[3, 3]", sizes), ("[0, 1, 2, 0, 2, 3]", corners), ("int[] indices = [1]", part)] {
+            assert_eq!(stage.matches(from).count(), 1, "{from}");
+            stage = stage.replace(from, to);
+        }
+        let said = kition_scene_usd::read(stage.as_bytes()).unwrap().left_out.said().unwrap();
+        said.strip_prefix("Pictures left out, so what they cover shows its plain colour: grain.png (it is not in the file).").unwrap().to_string()
+    };
+    let sentence = |so: &str, parts: &str| {
+        format!(
+            " An object here has one material, so {so}: Chair shows Wood, not Steel. To keep them, give the {parts} of each material an object of \
+             their own in the file."
+        )
+    };
+    let part = "int[] indices = [1]";
+    assert_eq!(said("[3, 2]", "[0, 1, 2, 0, 3]", part), sentence("its edges without a face show that of its faces", "edges"));
+    let two = "int[] indices = [1, 2]";
+    assert_eq!(said("[3, 3, 2]", "[0, 1, 2, 0, 2, 3, 0, 3]", two), sentence("all its faces and edges show the same", "faces and edges"));
+    assert_eq!(said("[2, 2]", "[0, 1, 2, 3]", part), sentence("all its edges show the same", "edges"));
+    assert_eq!(said("[3, 2]", "[0, 1, 2, 3, 3]", part), "", "an edge without a length");
+    assert_eq!(said("[3, 3]", "[0, 1, 2, 0, 3, 3]", part), "", "a face without an area");
+}
+
 #[test]
 fn distinct_skel_names_keep_a_child_on_the_second_joint() {
     use kition_scene_model::armature::{Armature, Bone};

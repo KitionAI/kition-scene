@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use kition_scene_exchange::left_out::{self, LeftOut, Pictures, Why};
+use kition_scene_exchange::left_out::{self, LeftOut, Pictures, Polygon, Why};
 use kition_scene_exchange::{Imported, ImportedChannel, ImportedObject};
 use kition_scene_model::armature::{Armature, Bone, roll_towards};
 use kition_scene_model::glam::{DMat3, DMat4, DVec3, Mat4, Vec2, Vec3};
@@ -475,9 +475,9 @@ pub fn import(nodes: &[Node]) -> Result<Imported, SceneError> {
             .children(*id)
             .find_map(|(child, _)| (child.name == "Material").then(|| child.prop(0).and_then(Prop::as_i64)).flatten())
             .and_then(|material| material_index.get(&material).copied());
-        let others = geometry.map(|geometry| other_materials(&document, *id, geometry)).unwrap_or_default();
-        if let Some(shown) = material.and_then(|material| imported.materials.get(material)).filter(|_| !others.is_empty()) {
-            imported.left_out.materials(object_name(node), &shown.name, others);
+        if let (Some(geometry), Some(shown), ObjectData::Mesh(mesh)) = (geometry, material.and_then(|at| imported.materials.get(at)), &data) {
+            let (faces, edges) = other_materials(&document, *id, geometry);
+            imported.left_out.materials(object_name(node), &shown.name, mesh.faces.is_empty(), faces, edges);
         }
         let index = imported.objects.len();
         imported.objects.push(ImportedObject {
@@ -497,13 +497,31 @@ pub fn import(nodes: &[Node]) -> Result<Imported, SceneError> {
     Ok(imported)
 }
 
-/// The materials that faces of `geometry` have beyond the first of the object `model`, which all its
-/// faces show.
-fn other_materials(document: &Document<'_>, model: i64, geometry: &Node) -> Vec<String> {
+/// The materials that the faces of `geometry`, and those that its lines, have beyond the first of the
+/// object `model`, which all of it shows.
+fn other_materials(document: &Document<'_>, model: i64, geometry: &Node) -> (Vec<String>, Vec<String>) {
     let materials: Vec<&Node> = document.children(model).filter(|(child, _)| child.name == "Material").map(|(child, _)| child).collect();
-    let slots = geometry.child("LayerElementMaterial").and_then(|element| element.child("Materials")).and_then(|node| node.prop(0));
-    let used: BTreeSet<i64> = slots.and_then(Prop::as_i64s).unwrap_or_default().into_iter().filter(|slot| *slot > 0).collect();
-    used.into_iter().filter_map(|slot| materials.get(usize::try_from(slot).ok()?).map(|material| object_name(material))).collect()
+    let Some(element) = geometry.child("LayerElementMaterial").filter(|_| materials.len() > 1) else { return Default::default() };
+    let same = element.child("MappingInformationType").and_then(|node| node.prop(0)).and_then(Prop::as_str) == Some("AllSame");
+    let slots = element.child("Materials").and_then(|node| node.prop(0)).and_then(Prop::as_i64s).unwrap_or_default();
+    let corners = geometry.child("PolygonVertexIndex").and_then(|node| node.prop(0)).and_then(Prop::as_i64s).unwrap_or_default();
+    let (mut faces, mut edges) = (BTreeSet::new(), BTreeSet::new());
+    // The last corner of a polygon is written as its complement.
+    for (at, polygon) in corners.split_inclusive(|corner| *corner < 0).enumerate() {
+        let Some(slot) = slots.get(if same { 0 } else { at }).filter(|slot| **slot > 0) else { continue };
+        let used = if polygon.len() == 2 { &mut edges } else { &mut faces };
+        if used.contains(slot) || polygon.last().is_none_or(|corner| *corner >= 0) {
+            continue;
+        }
+        let vertices: Vec<u32> = polygon.iter().filter_map(|corner| u32::try_from(if *corner < 0 { !*corner } else { *corner }).ok()).collect();
+        if Polygon::of(&vertices).is_some() {
+            used.insert(*slot);
+        }
+    }
+    let names = |slots: BTreeSet<i64>| -> Vec<String> {
+        slots.into_iter().filter_map(|slot| materials.get(usize::try_from(slot).ok()?).map(|material| object_name(material))).collect()
+    };
+    (names(faces), names(edges))
 }
 
 fn read_material(document: &Document<'_>, id: i64, node: &Node, images: &mut Vec<Image>, left_out: &mut LeftOut) -> Material {
@@ -674,9 +692,9 @@ fn read_mesh(document: &Document<'_>, geometry: &Node, model: &HashMap<String, V
     let mut faces = Vec::with_capacity(mesh.faces.len());
     let mut kept_faces = Vec::with_capacity(mesh.faces.len());
     for (index, face) in std::mem::take(&mut mesh.faces).into_iter().enumerate() {
-        match face.as_slice() {
-            [a, b] if a != b => mesh.loose_edges.push([*a, *b]),
-            _ if face.len() >= 3 && face.iter().collect::<BTreeSet<_>>().len() == face.len() => {
+        match (Polygon::of(&face), face.as_slice()) {
+            (Some(Polygon::Edge), [a, b]) => mesh.loose_edges.push([*a, *b]),
+            (Some(Polygon::Face), _) => {
                 faces.push(face);
                 kept_faces.push(index);
             }

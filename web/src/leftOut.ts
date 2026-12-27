@@ -8,7 +8,7 @@
 export type LeftOutPart =
   | { kind: 'pictures'; items: { name: string; why: string }[]; more: number }
   | { kind: 'maps'; map: string; items: string[]; more: number }
-  | { kind: 'materials' | 'wires'; items: { object: string; shown: string | null; others: (string | null)[]; more: number }[]; more: number }
+  | { kind: 'materials' | 'wires' | 'wiresBesideFaces' | 'facesAndWires'; items: { object: string; shown: string | null; others: (string | null)[]; more: number }[]; more: number }
   | { kind: 'points'; items: { object: string; count: number }[]; more: number }
   | { kind: 'animation' | 'extensions'; items: string[]; more: number }
 
@@ -27,6 +27,8 @@ export function leftOutText(parts: LeftOutPart[], t: Translate): string {
         return t('leftOutMap', { map: t(`leftOutMap_${part.map}`), materials: listed(part.items, part.more) })
       case 'materials':
       case 'wires':
+      case 'wiresBesideFaces':
+      case 'facesAndWires':
         return listed(
           part.items.map(({ object, shown, others, more }) =>
             t('leftOutMaterial', { object, shown: material(shown), others: listed(others.map(material), more) }),

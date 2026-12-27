@@ -269,6 +269,68 @@ fn an_obj_material_goes_on_to_the_next_object() {
     assert_eq!(imported.left_out.said(), None);
 }
 
+/// `l` lines after faces show the material of the faces, and the import says which one they had.
+#[test]
+fn the_material_an_obj_objects_wires_lose_is_said() {
+    let said = |rest: &str| {
+        let file = format!("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n{rest}");
+        import(file.as_bytes(), Format::Obj).unwrap().left_out.said()
+    };
+    let sentence = |so: &str, shown: &str, parts: &str| {
+        Some(format!(
+            "An object here has one material, so {so}: {shown}. To keep them, give the {parts} of each material an object of their own in the file."
+        ))
+    };
+    let beside = "its edges without a face show that of its faces";
+    // Two edges of one material are one thing to say, and each object has its own.
+    assert_eq!(
+        said("o Chair\nusemtl Wood\nf 1 2 3\nusemtl Steel\nl 2 4 3\no Table\nusemtl Oak\nf 1 2 3\nusemtl Brass\nl 2 4\n"),
+        sentence(beside, "Chair shows Wood, not Steel; Table shows Oak, not Brass", "edges")
+    );
+    assert_eq!(
+        said("o Chair\nusemtl Wood\nf 1 2 3\nusemtl Steel\nf 2 4 3\nusemtl Brass\nl 1 4\n"),
+        sentence("all its faces and edges show the same", "Chair shows Wood, not Steel, Brass", "faces and edges")
+    );
+    assert_eq!(
+        said("o Frame\nusemtl Wood\nl 1 2\nusemtl Steel\nl 2 4\n"),
+        sentence("all its edges show the same", "Frame shows Wood, not Steel", "edges")
+    );
+    // An object shows the first material the file names in it: here the one of its edge, which a face loses.
+    assert_eq!(
+        said("o Chair\nusemtl Steel\nl 2 4\nusemtl Wood\nf 1 2 3\n"),
+        sentence("all its faces show the same", "Chair shows Steel, not Wood", "faces")
+    );
+    // One material for both, and an edge without a length.
+    assert_eq!(said("o Chair\nusemtl Wood\nf 1 2 3\nl 2 4\n"), None);
+    assert_eq!(said("o Chair\nusemtl Wood\nf 1 2 3\nusemtl Steel\nl 4 4\n"), None);
+}
+
+/// An object of a scene has one material, for its faces and its edges alike: the formats that hold
+/// edges give it to both, so nothing is lost on the way out.
+#[test]
+fn an_export_gives_the_wires_the_material_of_the_faces() {
+    let mut scene = Scene::empty();
+    let mesh =
+        Mesh { positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::ONE], faces: vec![vec![0, 1, 2]], loose_edges: vec![[0, 3]], ..Mesh::default() };
+    let id = scene.add_object("Kite", ObjectData::mesh(mesh));
+    let material = scene.add_material("Copper");
+    scene.object_mut(id).unwrap().material = Some(material);
+    for format in [Format::Gltf, Format::Glb, Format::Obj] {
+        let bytes = export(&scene, format, None).unwrap();
+        if format == Format::Gltf {
+            let file: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            let written: Vec<_> =
+                file["meshes"][0]["primitives"].as_array().unwrap().iter().map(|part| (part["mode"].as_u64(), part["material"].as_u64())).collect();
+            assert_eq!(written, [(Some(4), Some(0)), (Some(1), Some(0))]);
+        }
+        let back = import(&bytes, format).unwrap();
+        let ObjectData::Mesh(kite) = &back.objects[0].data else { panic!("no mesh") };
+        assert_eq!((kite.faces.len(), kite.loose_edges.len()), (1, 1), "{format:?}");
+        assert_eq!(back.materials[back.objects[0].material.unwrap()].name, "Copper", "{format:?}");
+        assert_eq!(back.left_out.said(), None, "{format:?}");
+    }
+}
+
 #[test]
 fn formats_name_themselves() {
     for format in [Format::Glb, Format::Gltf, Format::Obj, Format::Stl] {

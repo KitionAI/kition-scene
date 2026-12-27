@@ -130,6 +130,8 @@ for (const answer of ['{"objects":[4],"warning":"Pictures left out: Bark."}', { 
     { kind: 'maps', map: 'occlusion', items: ['Steel', 'Wood'], more: 0 },
     { kind: 'maps', map: 'transmission', items: ['Glass'], more: 0 },
     { kind: 'materials', items: [{ object: 'Chair', shown: 'Wood', others: ['Steel', null], more: 0 }], more: 0 },
+    { kind: 'wiresBesideFaces', items: [{ object: 'Lamp', shown: 'Wood', others: ['Steel'], more: 0 }], more: 0 },
+    { kind: 'facesAndWires', items: [{ object: 'Shade', shown: 'Wood', others: ['Steel'], more: 0 }], more: 0 },
     { kind: 'points', items: [{ object: 'Scan', count: 100 }], more: 0 },
     { kind: 'animation', items: ['Arm'], more: 0 },
     { kind: 'extensions', items: ['ACME_own_format'], more: 0 },
@@ -150,6 +152,10 @@ for (const answer of ['{"objects":[4],"warning":"Pictures left out: Bark."}', { 
         'Textures left out, since a material here has none for them: occlusion of Steel, Wood; transmission of Glass. ' +
         'An object here has one material, so all its faces show the same: Chair shows Wood, not Steel, the default material. ' +
         'To keep them, give the faces of each material an object of their own in the file. ' +
+        'An object here has one material, so its edges without a face show that of its faces: Lamp shows Wood, not Steel. ' +
+        'To keep them, give the edges of each material an object of their own in the file. ' +
+        'An object here has one material, so all its faces and edges show the same: Shade shows Wood, not Steel. ' +
+        'To keep them, give the faces and edges of each material an object of their own in the file. ' +
         'Points left out, since a mesh here is faces and edges: 100 of Scan. ' +
         'Animation left out, since the file has more keys than Scene reads: Arm. ' +
         'Left out, since Scene does not read it: what the file says with ACME_own_format.',
@@ -161,7 +167,8 @@ for (const answer of ['{"objects":[4],"warning":"Pictures left out: Bark."}', { 
   step('both languages have every string', same(Object.keys(LEFT_OUT_EN).sort(), Object.keys(LEFT_OUT_ZH).sort()))
   // Every reason the engine gives has words (crates/formats/exchange/src/left_out.rs).
   const engine = readFileSync(new URL('../../crates/formats/exchange/src/left_out.rs', import.meta.url), 'utf8')
-  const reasons = [...engine.matchAll(/Self::\w+ => \("[^"]+", "(\w+)"\)/g)].map(([, name]) => name)
+  const why = engine.slice(engine.indexOf('impl Why {'), engine.indexOf('\n}\n', engine.indexOf('impl Why {')))
+  const reasons = [...why.matchAll(/Self::\w+ => \("[^"]+", "(\w+)"\)/g)].map(([, name]) => name)
   step('every reason has words', reasons.length >= 8 && reasons.every((why) => `leftOutWhy_${why}` in LEFT_OUT_EN), reasons.join(' '))
 }
 

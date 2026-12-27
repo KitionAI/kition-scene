@@ -147,6 +147,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   New vertices blend the weights, shape key offsets and sculpt masks of their own edge or face.
 - Ctrl/Cmd-click no longer extends a shortest path from the wrong vertex or face after a mesh edit,
   Undo or Redo changes the number of vertices or faces.
+- Separating faces, marking seams, stitching and moving UVs respect the exact faces in `elements.faces`.
+  Selecting a cube's top and bottom used to include all four sides as well. An explicitly empty
+  face list no longer unwraps the entire mesh.
 
 ## 0.2.2026122601
 

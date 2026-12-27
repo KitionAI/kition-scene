@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-separate-named-faces
+feature: scene.mesh.edit
+intent: >-
+  Separating a cube's two caps leaves the four sides on the original cube. The new
+  object has no connecting wires unless their endpoints are explicitly selected.
+  Marking, clearing and separating seams respect the same edges.
+  Keep the same split through undo, redo and reopening.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/named_targets.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: named_targets, filter: separate_named_faces_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

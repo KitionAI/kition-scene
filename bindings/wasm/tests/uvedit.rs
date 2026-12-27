@@ -163,3 +163,69 @@ fn the_knife_and_slide_tools() {
         SceneDocument::open("b.kscene", &before).unwrap().inspect().unwrap()["objects"]
     );
 }
+
+// Faces 4 and 5 are the starter cube's bottom and top. Together they use all eight vertices.
+#[test]
+fn named_uv_faces_keep_the_four_sides_unchanged() {
+    let mut doc = editing_cube();
+    let layout = |doc: &mut SceneDocument| run(doc, "uv.layout", json!({"all": true}))["faces"].clone();
+    let before = layout(&mut doc);
+    for (command, mut params) in [
+        ("uv.translate", json!({"offset": [0.25, 0.5]})),
+        ("uv.rotate", json!({"angle": 90, "pivot": [0.5, 0.5]})),
+        ("uv.scale", json!({"factor": [2, 0.5]})),
+    ] {
+        params["elements"] = json!({"object": "Cube", "faces": [4, 5]});
+        let result = run(&mut doc, command, params);
+        assert_eq!(result["corners"], 8, "{command} moved more than the named faces");
+        let after = layout(&mut doc);
+        for face in 0..4 {
+            assert_eq!(after[face]["uvs"], before[face]["uvs"]);
+        }
+        for face in [4, 5] {
+            assert_ne!(after[face]["uvs"], before[face]["uvs"]);
+        }
+        run(&mut doc, "edit.undo", json!({}));
+        assert_eq!(layout(&mut doc), before);
+        run(&mut doc, "edit.redo", json!({}));
+        assert_eq!(layout(&mut doc), after);
+        let mut reopened = doc.reopen("UV.kscene").unwrap();
+        run(&mut reopened, "mode.set", json!({"mode": "edit"}));
+        let saved = layout(&mut reopened);
+        for face in 0..6 {
+            assert_eq!(saved[face]["uvs"], after[face]["uvs"]);
+        }
+        run(&mut doc, "edit.undo", json!({}));
+    }
+}
+
+#[test]
+fn named_uv_faces_relax_only_the_island_with_a_moved_pin() {
+    let mut doc = editing_cube();
+    run(&mut doc, "mesh.markSeam", json!({}));
+    run(&mut doc, "uv.pin", json!({"elements": {"object": "Cube", "vertices": [0]}}));
+    run(&mut doc, "uv.liveUnwrap", json!({"on": true}));
+    let before = run(&mut doc, "uv.layout", json!({"all": true}));
+    let params = json!({"elements": {"object": "Cube", "faces": [4, 5]}, "offset": [0.25, 0.5]});
+    let result = run(&mut doc, "uv.translate", params);
+    // Vertex 0 belongs to three islands, but only the bottom pin moved.
+    assert_eq!(result["charts"], 1, "relaxed an unselected side sharing the pin");
+    assert_eq!(result["corners"], 8);
+    let after = run(&mut doc, "uv.layout", json!({"all": true}));
+    for face in 0..4 {
+        assert_eq!(after["faces"][face]["uvs"], before["faces"][face]["uvs"]);
+    }
+    assert_ne!(after["faces"][4]["uvs"], before["faces"][4]["uvs"]);
+}
+
+#[test]
+fn named_uv_faces_reject_a_drag_for_a_different_face_selection() {
+    let mut doc = editing_cube();
+    let before = run(&mut doc, "uv.layout", json!({}));
+    assert_eq!(before["faces"].as_array().unwrap().len(), 6);
+    let mut params = json!({"source": before["source"], "offset": [0.2, 0.3], "elements": {"object": "Cube", "faces": [4, 5]}});
+    assert!(doc.execute("uv.translate", params.clone()).is_err(), "accepted a drag for all six faces");
+    assert_eq!(run(&mut doc, "uv.layout", json!({})), before);
+    params["elements"]["faces"] = json!([0, 1, 2, 3, 4, 5]);
+    assert_eq!(run(&mut doc, "uv.translate", params)["corners"], 24);
+}

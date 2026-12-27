@@ -470,3 +470,83 @@ fn modes_particles_and_remesh_naming_an_object_wait_for_object_mode() {
     assert!(error.starts_with("not-allowed"), "{error}");
     assert_eq!(mesh_of(&doc, "Cube").positions.len(), 8, "the edited mesh is not remeshed");
 }
+
+// --- issue-separate-named-faces ----------------------------------------------------------
+
+#[test]
+fn separate_named_faces_keeps_the_sides_and_shared_corners() {
+    let mut doc = new_doc();
+    let caps = top_and_bottom(&doc);
+    assert_eq!(caps.len(), 2);
+    let original = mesh_of(&doc, "Cube").clone();
+    let check = |doc: &SceneDocument| {
+        let part = mesh_of(doc, "Caps");
+        let sides = mesh_of(doc, "Cube");
+        assert_eq!(part.faces.len(), 2, "Separate took the four unnamed sides");
+        assert!(part.loose_edges.is_empty(), "Separate added wires between the caps");
+        assert_eq!(part.positions, original.positions);
+        assert_eq!(sides.positions, original.positions);
+        assert_eq!(sides.faces.len(), 4);
+        for (index, face) in original.faces.iter().enumerate() {
+            assert_eq!(part.faces.contains(face), caps.contains(&index));
+            assert_eq!(sides.faces.contains(face), !caps.contains(&index));
+        }
+    };
+    run(&mut doc, "mesh.separate", json!({ "name": "Caps", "elements": { "object": "Cube", "faces": caps } }));
+    check(&doc);
+    run(&mut doc, "edit.undo", json!({}));
+    assert!(!has(&doc, "Caps"));
+    assert_eq!(mesh_of(&doc, "Cube").faces, original.faces);
+    run(&mut doc, "edit.redo", json!({}));
+    check(&doc);
+    check(&SceneDocument::open("Caps.kscene", &doc.save_file(None).unwrap()).unwrap());
+}
+
+#[test]
+fn separate_named_faces_takes_an_explicit_edge_between_them() {
+    let mut doc = new_doc();
+    let caps = top_and_bottom(&doc);
+    let cube = mesh_of(&doc, "Cube");
+    let edge = cube.edges().into_iter().find(|[a, b]| cube.positions[*a as usize].z != cube.positions[*b as usize].z).unwrap();
+    let elements = json!({ "object": "Cube", "faces": caps, "vertices": edge });
+    run(&mut doc, "mesh.separate", json!({ "name": "Caps", "elements": elements }));
+    let part = mesh_of(&doc, "Caps");
+    assert_eq!(part.loose_edges, [edge], "Separate lost the one named connecting edge");
+    assert_eq!(part.faces.len(), 2);
+    assert_eq!(mesh_of(&doc, "Cube").faces.len(), 4);
+}
+
+#[test]
+fn separate_named_faces_keep_seams_only_on_edges_that_move() {
+    let mut doc = new_doc();
+    let caps = top_and_bottom(&doc);
+    let marked = run(&mut doc, "mesh.markSeam", json!({"elements": {"object": "Cube"}}));
+    assert_eq!(marked["seams"], 12);
+    run(&mut doc, "mesh.separate", json!({"name": "Caps", "elements": {"object": "Cube", "faces": caps}}));
+    let check = |doc: &SceneDocument| {
+        let part = mesh_of(doc, "Caps");
+        assert_eq!(part.seams.len(), 8, "seams followed the four unselected edges");
+        assert!(part.edges().iter().all(|edge| part.seams.contains(edge)));
+        assert_eq!(mesh_of(doc, "Cube").seams.len(), 12);
+    };
+    check(&doc);
+    check(&SceneDocument::open("Marked.kscene", &doc.save_file(None).unwrap()).unwrap());
+}
+
+#[test]
+fn separate_named_faces_mark_and_clear_only_their_own_edges() {
+    let mut doc = new_doc();
+    let caps = top_and_bottom(&doc);
+    let cube = mesh_of(&doc, "Cube");
+    let edge = cube.edges().into_iter().find(|[a, b]| cube.positions[*a as usize].z != cube.positions[*b as usize].z).unwrap();
+    let mut params = json!({"elements": {"object": "Cube", "faces": caps}});
+    let marked = run(&mut doc, "mesh.markSeam", params.clone());
+    assert_eq!(marked["edges"], 8, "marking two faces also cut their connecting edges");
+    params["elements"]["vertices"] = json!(edge);
+    assert_eq!(run(&mut doc, "mesh.markSeam", params.clone())["seams"], 9);
+    params["elements"]["vertices"] = json!([]);
+    assert_eq!(run(&mut doc, "mesh.clearSeam", params)["edges"], 8);
+    assert_eq!(mesh_of(&doc, "Cube").seams, [edge]);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh_of(&doc, "Cube").seams.len(), 9);
+}

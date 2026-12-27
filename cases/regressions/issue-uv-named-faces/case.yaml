@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-uv-named-faces
+feature: scene.uv.editing
+intent: >-
+  Moving, turning or scaling the top and bottom UVs of a cube leaves its four sides
+  untouched even though all eight mesh vertices belong to the selection. A pin on a
+  seam relaxes only its moved island. A drag for all six faces cannot edit just two.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/uvedit.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: uvedit, filter: named_uv_faces_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

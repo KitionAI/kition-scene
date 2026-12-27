@@ -76,13 +76,23 @@ fn similarity(from: (Vec2, Vec2), to: (Vec2, Vec2)) -> Option<(Vec2, Vec2)> {
 
 /// Stitches the edges whose both ends are in `vertices`. Returns how many edges were stitched.
 pub fn stitch(mesh: &mut Mesh, vertices: &BTreeSet<u32>) -> Result<usize> {
+    stitch_where(mesh, |a, b| vertices.contains(&a) && vertices.contains(&b))
+}
+
+/// Stitch just the selected edges, regardless of their direction on either face.
+pub fn stitch_edges(mesh: &mut Mesh, edges: &[(u32, u32)]) -> Result<usize> {
+    let selected: BTreeSet<_> = edges.iter().map(|&(a, b)| (a.min(b), a.max(b))).collect();
+    stitch_where(mesh, |a, b| selected.contains(&(a.min(b), a.max(b))))
+}
+
+fn stitch_where(mesh: &mut Mesh, selected: impl Fn(u32, u32) -> bool) -> Result<usize> {
     if !mesh.has_uvs() || !mesh.uvs_aligned() {
         return Err(SceneError::Unsupported("the mesh has no texture coordinates to stitch".into()));
     }
     let mut by_edge: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
     for (face, corners) in mesh.faces.iter().enumerate() {
         for (a, b) in face_edges(corners) {
-            if vertices.contains(&a) && vertices.contains(&b) {
+            if selected(a, b) {
                 by_edge.entry((a.min(b), a.max(b))).or_default().push(face);
             }
         }

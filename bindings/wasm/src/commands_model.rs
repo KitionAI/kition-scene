@@ -247,15 +247,22 @@ pub fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Res
         }
         "mesh.separate" => {
             let Mode::Edit(id) = doc.session.mode else { return Err("not-allowed: not in edit mode".into()) };
-            let selection = doc.session.vertices.clone();
-            let original = doc.scene.object(id).map_err(|error| error.to_string())?.clone();
-            let mesh = original.mesh().ok_or("unsupported: the edited object is not a mesh")?;
-            let part = ops_topology::split_off(mesh, &selection);
+            let original = doc.scene.object_mut(id).map_err(|error| error.to_string())?;
+            let name = params::string(params, "name")?.map_or_else(|| original.name.clone(), str::to_string);
+            let mesh = original.mesh_mut().ok_or("unsupported: the edited object is not a mesh")?;
+            let selection = &doc.session.vertices;
+            let part = if let Some(faces) = &doc.session.faces {
+                ops_topology::separate_faces(mesh, selection, faces, &doc.session.named_vertices)
+            } else {
+                let part = ops_topology::split_off(mesh, selection);
+                ops_topology::remove_split(mesh, selection);
+                part
+            };
             if part.positions.is_empty() {
                 return Err("not-allowed: nothing is selected".into());
             }
-            let name = params::string(params, "name")?.map_or_else(|| original.name.clone(), str::to_string);
             let new_id = doc.scene.add_object(&name, ObjectData::mesh(part));
+            let original = doc.scene.object(id).map_err(|error| error.to_string())?.clone();
             let object = doc.scene.object_mut(new_id).map_err(|error| error.to_string())?;
             object.location = original.location;
             object.rotation = original.rotation;
@@ -265,10 +272,6 @@ pub fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Res
             object.material = original.material;
             object.modifiers = original.modifiers.clone();
             let name = object.name.clone();
-            edit_mesh(doc, |mesh, vertices| {
-                ops_topology::remove_split(mesh, vertices);
-                Ok(())
-            })?;
             doc.session.vertices.clear();
             Ok(json!({ "object": new_id, "name": name }))
         }

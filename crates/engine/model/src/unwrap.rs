@@ -279,7 +279,12 @@ pub fn live_unwrap(mesh: &mut Mesh, original: &Mesh, moved: &BTreeSet<u32>, meth
     check_chart_size(&charts)?;
     let mut changed = Vec::new();
     for chart in &mut charts {
-        if !chart.source.iter().any(|vertex| moved.contains(vertex) && mesh.pinned.contains(vertex)) {
+        // A pin on a seam can move on one island while its other corners stay put.
+        let pin_moved = chart.corner_vertex.iter().any(|(&(face, corner), &index)| {
+            chart.source.get(index).is_some_and(|vertex| moved.contains(vertex) && mesh.pinned.contains(vertex))
+                && mesh.corner_uv(face, corner) != original.corner_uv(face, corner)
+        });
+        if !pin_moved {
             continue;
         }
         let pins = chart_pins(mesh, chart)?;

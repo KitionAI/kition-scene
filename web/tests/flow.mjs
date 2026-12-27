@@ -5,6 +5,7 @@
 // KITION_SCENE_GL_SNAPSHOTS=<directory> one of the viewport per GPU state compared.
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import './graph-frames.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const server = await createServer({ configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })

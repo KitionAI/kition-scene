@@ -216,6 +216,58 @@ fn the_graph_editor_moves_retimes_and_deletes_keys() {
     assert_eq!(channels[0]["keys"].as_array().unwrap().len(), 1);
 }
 
+fn close_shape_keys() -> (SceneDocument, Value) {
+    let mut doc = SceneDocument::create("Graph.kscene", 320, 180).unwrap();
+    run(&mut doc, "shapeKey.add", json!({ "object": "Cube", "name": "Tall" }));
+    for (frame, value) in [(10.0, 0.25), (10.0005, 0.75)] {
+        run(&mut doc, "shapeKey.set", json!({ "object": "Cube", "name": "Tall", "value": value }));
+        run(&mut doc, "shapeKey.insertKey", json!({ "object": "Cube", "name": "Tall", "frame": frame }));
+    }
+    let info = doc.inspect().unwrap();
+    let channel = &info["animation"]["channels"][0];
+    assert_eq!(channel["keys"].as_array().unwrap().len(), 2);
+    let frame = &channel["keys"][1]["frame"];
+    let picked = json!({ "id": channel["object"], "property": channel["property"], "path": channel["path"], "frame": frame });
+    (doc, picked)
+}
+
+#[test]
+fn graph_subframe_interpolation_and_delete_pick_the_second_shape_key() {
+    let (mut doc, picked) = close_shape_keys();
+    let mut edit = picked.clone();
+    edit["interpolation"] = json!("constant");
+    run(&mut doc, "graph.setInterpolation", edit);
+    let keys = &doc.scene().animation.channels[0].keys;
+    assert_eq!(keys[1].interpolation, kition_scene_model::Interpolation::Constant, "edited the neighbouring shape key");
+    assert_eq!(keys[0].interpolation, kition_scene_model::Interpolation::Bezier);
+    run(&mut doc, "graph.deleteKey", picked);
+    assert_eq!(doc.scene().animation.channels[0].keys[0].value, 0.25);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(doc.scene().animation.channels[0].keys[1].value, 0.75);
+    run(&mut doc, "edit.redo", json!({}));
+    let reopened = SceneDocument::open("Graph.kscene", &doc.save_file(None).unwrap()).unwrap();
+    let keys = &reopened.scene().animation.channels[0].keys;
+    assert_eq!(keys.len(), 1);
+    assert_eq!((keys[0].frame, keys[0].value), (10.0, 0.25));
+}
+
+#[test]
+fn graph_subframe_move_keeps_the_requested_time_and_protects_the_neighbour() {
+    let (mut doc, mut picked) = close_shape_keys();
+    picked["toFrame"] = json!(10.00075);
+    picked["value"] = json!(0.5);
+    doc.execute("graph.moveKey", picked.clone()).expect("a distinct subframe should be allowed");
+    let keys = &doc.scene().animation.channels[0].keys;
+    assert_eq!((keys[0].frame, keys[0].value), (10.0, 0.25));
+    assert_eq!((keys[1].frame, keys[1].value), (10.00075, 0.5));
+    picked["frame"] = json!(10.00075);
+    for to in [10.0, 10.00005] {
+        picked["toFrame"] = json!(to);
+        assert!(doc.execute("graph.moveKey", picked.clone()).is_err());
+    }
+    assert_eq!(doc.scene().animation.channels[0].keys.len(), 2);
+}
+
 #[test]
 fn pose_shape_capture_is_editable_and_survives_reopening() {
     let mut doc = rigged();

@@ -57,6 +57,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Jump to Next Keyframe and Jump to Previous Keyframe move past fractional keys that round
   to the current frame. The playhead could get stuck on that frame.
 - Drivers keep reading the same shape key after a rename, even if another key takes its old name.
+- The graph editor keeps the selected subframe when clicking a key or dragging its value. Moving, deleting or changing the interpolation of closely spaced keys could edit a neighbour instead.
 
 ## 0.2.2026122601
 

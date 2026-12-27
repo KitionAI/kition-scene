@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-graph-subframe-target
+feature: scene.animation.timeline
+intent: >-
+  Two keys on a shape channel can be less than a thousandth of a frame apart.
+  Picking the latter must edit or delete only that key. A drag may move it to
+  another distinct subframe but may not overwrite the first key. Check undo,
+  redo and reopening the edited scene.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/rig.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: rig, filter: graph_subframe_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

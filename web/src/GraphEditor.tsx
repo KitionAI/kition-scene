@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { Button, Choice, useKitEditor, useReadOnly, type KitEngineInfo } from '@kition/sdk/editor'
-import { sceneToTweak, tweakToScene, type FModifierInfo, type NlaTweakInfo } from './AnimationData'
+import { graphDrop, sameGraphFrame, sceneToTweak, tweakToScene, type FModifierInfo, type NlaTweakInfo } from './AnimationData'
 import { FModifierPanel } from './FModifierPanel'
 import type { SceneInfo } from './scene'
 
@@ -100,7 +100,7 @@ export function GraphEditor({ info, engine }: { info: SceneInfo; engine: KitEngi
     const box = svg.current?.getBoundingClientRect()
     return box ? { px: event.clientX - box.left, py: event.clientY - box.top } : { px: 0, py: 0 }
   }
-  const pickedKey = picked ? channels[picked.channel]?.keys.find((key) => Math.abs(key.frame - picked.frame) < 1e-3) : undefined
+  const pickedKey = picked ? channels[picked.channel]?.keys.find((key) => sameGraphFrame(key.frame, picked.frame)) : undefined
   return (
     <section className="scene-graph" data-testid="scene-graph">
       <div className="scene-graph-header">
@@ -155,12 +155,14 @@ export function GraphEditor({ info, engine }: { info: SceneInfo; engine: KitEngi
         }}
         onPointerUp={() => {
           if (!drag) return
-          const moved = drag.frame !== Math.round(shown(channels[drag.picked.channel], drag.picked.frame)) || Math.abs(drag.value - (channels[drag.picked.channel]?.keys.find((key) => key.frame === drag.picked.frame)?.value ?? drag.value)) > 1e-6
           const channel = channels[drag.picked.channel]
-          const toFrame = channel ? sceneToTweak(tweakOf(channel), drag.frame) : drag.frame
-          if (moved) void run('graph.moveKey', { ...keyParams(drag.picked), toFrame, value: drag.value })
-          setPicked({ channel: drag.picked.channel, frame: Math.round(toFrame * 1000) / 1000 })
           setDrag(null)
+          const key = channel?.keys.find((key) => key.frame === drag.picked.frame)
+          if (!key) return
+          const { toFrame, retimed } = graphDrop(tweakOf(channel), key.frame, drag.frame)
+          if (!retimed && Math.abs(drag.value - key.value) <= 1e-6) return
+          void run('graph.moveKey', { ...keyParams(drag.picked), toFrame, value: drag.value })
+          setPicked({ channel: drag.picked.channel, frame: toFrame })
         }}
       >
         <line x1={x(Number(animation.frame ?? start))} x2={x(Number(animation.frame ?? start))} y1={0} y2={HEIGHT} className="scene-graph-now" />
@@ -192,7 +194,7 @@ export function GraphEditor({ info, engine }: { info: SceneInfo; engine: KitEngi
         {channels.map((channel, index) =>
           channel.keys.map((key) => {
             const dragging = drag && drag.picked.channel === index && drag.picked.frame === key.frame
-            const chosen = picked && picked.channel === index && Math.abs(picked.frame - key.frame) < 1e-3
+            const chosen = picked && picked.channel === index && sameGraphFrame(picked.frame, key.frame)
             return (
               <circle
                 key={`${index}-${key.frame}`}

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
-import { editor } from './support/editor.mjs'
+import { editor, editorShortcut } from './support/editor.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
@@ -63,8 +63,7 @@ try {
   await setNumber('linearMaxImpulse', 100)
   await setNumber('angularTargetVelocity', -57.29578)
   await setNumber('angularMaxImpulse', 10)
-  await kit.locator('.kui-app').focus()
-  await page.keyboard.press('Meta+z')
+  await editorShortcut(page, 'z')
   await until(async () => (await motor()).angularMaxImpulse === 1)
   await kit.getByTestId('scene-menu-Edit').click()
   await kit.getByTestId('scene-cmd-edit.redo').click()

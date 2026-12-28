@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
-import { editor, refusal } from './support/editor.mjs'
+import { editor, editorShortcut, refusal } from './support/editor.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
@@ -90,7 +90,7 @@ try {
   if (process.env.KITION_CURVES_SCREENSHOT) await page.screenshot({ path: process.env.KITION_CURVES_SCREENSHOT })
   const saved = await group()
   // Saved through the frame's Mod+S: the redesigned top bar has no Save button.
-  await kit.locator('.kui-app').first().press(`${(await page.evaluate(() => /Mac|iPhone|iPad/i.test(navigator.platform))) ? 'Meta' : 'Control'}+s`)
+  await editorShortcut(page, 's')
   await until(async () => (await page.evaluate(() => window.devHost.files.get('Sample.kscene').version)) > 1)
   await page.evaluate(async () => {
     const file = window.devHost.files.get('Sample.kscene')

@@ -10,6 +10,13 @@ export function editor(page) {
   return { run, details, select }
 }
 
+// Match kit-editor's platform in the frame. WebKit can report Mac even on a Linux runner.
+export async function editorShortcut(page, key) {
+  const app = page.frameLocator('#kit').locator('.kui-app').first()
+  const mac = await app.evaluate(() => /Mac|iPhone|iPad/i.test(navigator.platform))
+  await app.press(`${mac ? 'Meta' : 'Control'}+${key}`)
+}
+
 // A bad parameter can also reject a command. Check the reason in the viewer.
 export function refusal(page, command, params) {
   return page.evaluate(async step => {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
-import { editor } from './support/editor.mjs'
+import { editor, editorShortcut } from './support/editor.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
@@ -70,8 +70,7 @@ try {
   const moved = await layout()
   assert.deepEqual(vertex(moved, 0), vertex(before, 0))
   assert.notDeepEqual(vertex(moved, 12), vertex(before, 12))
-  await kit.locator('.kui-app').focus()
-  await page.keyboard.press('Meta+z')
+  await editorShortcut(page, 'z')
   await until(async () => JSON.stringify((await layout()).faces) === JSON.stringify(before.faces))
   await kit.getByTestId('scene-menu-Edit').click()
   await kit.getByTestId('scene-cmd-edit.redo').click()

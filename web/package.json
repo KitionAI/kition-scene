@@ -1,6 +1,6 @@
 {
   "name": "kition-scene-ui",
-  "version": "0.2.2026122801",
+  "version": "0.2.2026122821",
   "private": true,
   "packageManager": "pnpm@10.34.9",
   "description": "The Scene kit's own editor (Kition platform `docs/platform/kits/ui.md`), embedded by hosts over the Kit UI protocol.",
@@ -42,7 +42,7 @@
   },
   "dependencies": {
     "@kition/base": "0.2.2026122821",
-    "@kition/tessera": "0.2.2026122801",
+    "@kition/tessera": "0.2.2026122817",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

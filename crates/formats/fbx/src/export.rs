@@ -674,18 +674,20 @@ fn write_animation(
     if channels.is_empty() && simulated.is_empty() {
         return Ok(());
     }
-    let first = channels
-        .iter()
-        .filter_map(|channel| channel.keys.first().map(|key| key.frame))
-        .chain(simulated.values().map(|range| range.0))
-        .fold(f32::INFINITY, f32::min)
-        .floor() as i64;
-    let last = channels
-        .iter()
-        .filter_map(|channel| channel.keys.last().map(|key| key.frame))
-        .chain(simulated.values().map(|range| range.1))
-        .fold(f32::NEG_INFINITY, f32::max)
-        .ceil() as i64;
+    let range = |of: &dyn Fn(Id) -> bool| {
+        let keys = || channels.iter().filter(|channel| of(channel.target)).map(|channel| &channel.keys);
+        let starts = keys().filter_map(|keys| keys.first()).map(|key| key.frame).chain(simulated.values().map(|range| range.0));
+        let ends = keys().filter_map(|keys| keys.last()).map(|key| key.frame).chain(simulated.values().map(|range| range.1));
+        (starts.fold(f32::INFINITY, f32::min).floor() as i64, ends.fold(f32::NEG_INFINITY, f32::max).ceil() as i64)
+    };
+    let too_long = |(first, last): (i64, i64)| last - first >= MAX_FRAMES;
+    // The whole scene's, since an object can follow one that is not written. What is not written does
+    // not make the file too long.
+    let mut frames = range(&|_| true);
+    if too_long(frames) {
+        frames = range(&|id| ids.contains(&id));
+    }
+    let (first, last) = frames;
     if first > last {
         return Ok(());
     }
@@ -696,7 +698,7 @@ fn write_animation(
     if animated_objects.is_empty() {
         return Ok(());
     }
-    if last - first > MAX_FRAMES {
+    if too_long(frames) {
         return Err(SceneError::params(format!(
             "FBX export writes a key on every frame, up to 100,000 frames, and the keys here go from frame {first} to {last}: keep them closer together, or delete the ones far out"
         )));

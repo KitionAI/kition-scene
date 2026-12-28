@@ -469,6 +469,25 @@ fn an_animation_with_too_many_frames_is_refused() {
     }
     let error = kition_scene_fbx::write(&scene, None).unwrap_err().to_string();
     assert!(error.contains("100,000 frames") && error.contains("frame 1 to 100002"), "{error}");
+    // Frames 1 to 100,001 are one too many.
+    scene.animation.channels.iter_mut().filter_map(|channel| channel.keys.last_mut()).for_each(|key| key.frame = 100_001.0);
+    let error = kition_scene_fbx::write(&scene, None).unwrap_err().to_string();
+    assert!(error.contains("frame 1 to 100001"), "{error}");
+}
+
+/// The keys of an object that is not written do not count.
+#[test]
+fn an_animation_with_too_many_frames_elsewhere_leaves_the_chosen_object_alone() {
+    let mut scene = Scene::empty();
+    let (chosen, other) = (scene.add_object("Chosen", face(&[])), scene.add_object("Other", face(&[])));
+    for (id, frame) in [(chosen, 1.0), (chosen, 10.0), (other, 1.0), (other, 200_000.0)] {
+        scene.object_mut(id).unwrap().location.x = frame;
+        scene.insert_key(id, Property::Location, frame).unwrap();
+    }
+    assert!(kition_scene_fbx::write(&scene, None).is_err());
+    let back = read(&kition_scene_fbx::write(&scene, Some(&[chosen])).unwrap());
+    let last = back.animation.channels.iter().filter_map(|channel| channel.keys.last()).map(|key| key.frame).fold(0.0, f32::max);
+    assert!((last - 10.0).abs() < 1e-3, "{last}");
 }
 
 /// The file says when the scene plays and when its animation does, from the same zero.

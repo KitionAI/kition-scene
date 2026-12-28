@@ -8,7 +8,7 @@ layer: gate
 source: { kind: synthetic, from: crates/formats/fbx/tests/animated.rs, license: Apache-2.0 }
 input: []
 steps:
-  - cargo-test: { package: kition-scene-fbx, test: animated, filter: an_animation_with_too_many_frames_is_refused }
+  - cargo-test: { package: kition-scene-fbx, test: animated, filter: an_animation_with_too_many_frames }
 expected:
   - { actual: "out:exit", compare: exit, value: 0 }
 since: "2026-12-27"

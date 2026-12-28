@@ -38,6 +38,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   edges are numbered in different directions. The preview follows a twist at the end of a strip.
   Shared corners keep identical UVs so Live Unwrap does not split the island at a cut. When the strip
   crosses a face twice, both cuts now meet at a shared vertex as shown in the preview.
+- A comment that another app writes for somebody who may only comment is refused when the scene changed since the app read it. That was dropped on the way to the engine.
 
 ## 0.2.2026122801
 

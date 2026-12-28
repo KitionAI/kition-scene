@@ -284,11 +284,11 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   useEffect(() => {
     if (!doc || !host.readOnly) return
     const execute = doc.execute
-    doc.execute = async (command, params = {}, origin, agent) => {
+    doc.execute = async (command, params = {}, ...stated) => {
       if (WRITING_READS.has(command)) {
         throw Object.assign(new KitRpcError(-32000, `\`${command}\` is not allowed: the document is read-only`, { reason: 'read-only', command }), { reason: 'read-only' })
       }
-      return execute.call(doc, command, params, origin, agent)
+      return execute.call(doc, command, params, ...stated)
     }
     return () => {
       doc.execute = execute

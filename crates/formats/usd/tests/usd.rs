@@ -483,6 +483,31 @@ fn a_shape_key_plays_on_under_a_modifier() {
     }
 }
 
+/// The keys and layers of an object that is not written do not keep a chosen one from moving.
+#[test]
+fn an_animation_with_too_many_frames_elsewhere_leaves_the_chosen_object_moving() {
+    use kition_scene_model::fmodifier::{FModifier, FModifierKind};
+    use kition_scene_model::{Primitive, Property};
+    let mut scene = Scene::empty();
+    let mut plane = |name: &str| scene.add_object(name, ObjectData::mesh(Primitive::Plane { size: 2.0 }.build().unwrap()));
+    let (chosen, other) = (plane("Chosen"), plane("Other"));
+    for (id, frame) in [(chosen, 1.0), (chosen, 10.0), (other, 1.0), (other, 200_000.0)] {
+        scene.object_mut(id).unwrap().location.x = frame;
+        scene.insert_key(id, Property::Location, frame).unwrap();
+    }
+    for layered in [false, true] {
+        for channel in scene.animation.channels.iter_mut().filter(|_| layered) {
+            channel.modifiers.push(FModifier::new(FModifierKind::new("cycles").unwrap()));
+        }
+        let back = placed(kition_scene_usd::read(&kition_scene_usd::write(&scene, Some(&[chosen])).unwrap()).unwrap());
+        for frame in [1.0, 10.0] {
+            let at = back.at_frame(frame);
+            let x = by_name(&at, "Chosen").location.x;
+            assert!((x - frame).abs() < 1e-3, "layered {layered}, frame {frame}: {x}");
+        }
+    }
+}
+
 /// Pictures of one grey point, and one of eight by eight.
 const BRICKS: &[u8] = b"\x89PNG\x0d\x0a\x1a\x0a\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x00\x00\x00\x00:~\x9bU\x00\x00\x00\x0a\
       IDATx\xdac\x88\x02\x00\x00\x5c\x00[u<,\xd7\x00\x00\x00\x00IEND\xaeB`\x82";

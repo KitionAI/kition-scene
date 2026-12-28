@@ -258,9 +258,9 @@ const NODE: ObjectData = ObjectData::Empty { size: 1.0 };
 /// Writes the scene's visible objects (or `only`), under their ancestors' nodes, as binary FBX 7400.
 pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError> {
     // The NLA and F-curve modifiers go out as the keys they make on every frame.
-    let baked = scene.baked_animation()?;
-    let scene = baked.as_ref().unwrap_or(scene);
     let ids = chosen(scene, only, true)?;
+    let baked = scene.baked_animation_of(&ids)?;
+    let scene = baked.as_ref().unwrap_or(scene);
     let content: BTreeSet<Id> = chosen(scene, only, false)?.into_iter().collect();
     let mut writer = Writer { objects: Vec::new(), links: Vec::new(), ids: Ids { next: 1_000_000 }, counts: BTreeMap::new() };
     let from_scene = to_scene().inverse();
@@ -680,7 +680,7 @@ fn write_animation(
         let ends = keys().filter_map(|keys| keys.last()).map(|key| key.frame).chain(simulated.values().map(|range| range.1));
         (starts.fold(f32::INFINITY, f32::min).floor() as i64, ends.fold(f32::NEG_INFINITY, f32::max).ceil() as i64)
     };
-    let too_long = |(first, last): (i64, i64)| last - first >= MAX_FRAMES;
+    let too_long = |(first, last): (i64, i64)| first <= last && last - first >= MAX_FRAMES;
     // The whole scene's, since an object can follow one that is not written. What is not written does
     // not make the file too long.
     let mut frames = range(&|_| true);

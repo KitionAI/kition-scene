@@ -1058,8 +1058,19 @@ impl Scene {
     /// write it: each object's NLA and F-curve modifiers, over the timeline and every keyed or
     /// played frame. `None` when there is nothing to bake.
     pub fn baked_animation(&self) -> Result<Option<Scene>> {
-        let layered: Vec<Id> = self.objects.iter().filter(|object| !object.nla.is_empty()).map(|object| object.id).collect();
-        let modified = self.animation.channels.iter().any(|channel| channel.driver.is_none() && !channel.modifiers.is_empty());
+        self.baked(&|_| true)
+    }
+
+    /// [`Scene::baked_animation`] for a file with `ids` only: an object that is not among them does
+    /// not make the animation too long. It keeps its layers then, and moves by them.
+    pub fn baked_animation_of(&self, ids: &[Id]) -> Result<Option<Scene>> {
+        self.baked_animation().or_else(|_| self.baked(&|id| ids.contains(&id)))
+    }
+
+    fn baked(&self, wanted: &dyn Fn(Id) -> bool) -> Result<Option<Scene>> {
+        let layered: Vec<Id> = self.objects.iter().filter(|object| !object.nla.is_empty() && wanted(object.id)).map(|object| object.id).collect();
+        let modified =
+            self.animation.channels.iter().any(|channel| channel.driver.is_none() && !channel.modifiers.is_empty() && wanted(channel.target));
         if layered.is_empty() && !modified {
             return Ok(None);
         }
@@ -1074,7 +1085,11 @@ impl Scene {
         let mut out = self.clone();
         let timeline = self.animation.timeline;
         for channel in out.animation.channels.iter_mut() {
-            if channel.driver.is_some() || channel.modifiers.is_empty() || (layered.contains(&channel.target) && in_nla(channel)) {
+            if channel.driver.is_some()
+                || channel.modifiers.is_empty()
+                || !wanted(channel.target)
+                || (layered.contains(&channel.target) && in_nla(channel))
+            {
                 continue;
             }
             let (Some(first), Some(last)) = (channel.keys.first(), channel.keys.last()) else { continue };

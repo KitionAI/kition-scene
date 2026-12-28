@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 use kition_scene_fbx::node::{self, Node, Prop};
+use kition_scene_model::fmodifier::{FModifier, FModifierKind};
 use kition_scene_model::glam::{Mat4, Vec3};
 use kition_scene_model::{Armature, Bone, Mesh, Modifier, ModifierKind, ObjectData, Property, Scene, ShapeKey, VertexGroup};
 
@@ -488,6 +489,28 @@ fn an_animation_with_too_many_frames_elsewhere_leaves_the_chosen_object_alone() 
     let back = read(&kition_scene_fbx::write(&scene, Some(&[chosen])).unwrap());
     let last = back.animation.channels.iter().filter_map(|channel| channel.keys.last()).map(|key| key.frame).fold(0.0, f32::max);
     assert!((last - 10.0).abs() < 1e-3, "{last}");
+}
+
+/// Nor do its layers, which are not baked then, and a scene moved by a driver alone has no range.
+#[test]
+fn an_animation_with_too_many_frames_in_layers_elsewhere_leaves_the_chosen_object_alone() {
+    let mut scene = Scene::empty();
+    let (chosen, other) = (scene.add_object("Chosen", face(&[])), scene.add_object("Other", face(&[])));
+    for (id, frame) in [(chosen, 1.0), (chosen, 10.0), (other, 1.0), (other, 200_000.0)] {
+        scene.object_mut(id).unwrap().location.x = frame;
+        scene.insert_key(id, Property::Location, frame).unwrap();
+    }
+    for channel in &mut scene.animation.channels {
+        channel.modifiers.push(FModifier::new(FModifierKind::new("cycles").unwrap()));
+    }
+    assert!(kition_scene_fbx::write(&scene, None).is_err());
+    let back = read(&kition_scene_fbx::write(&scene, Some(&[chosen])).unwrap());
+    assert!(!back.animation.channels.is_empty());
+    for channel in &mut scene.animation.channels {
+        channel.keys.clear();
+        channel.modifiers.clear();
+    }
+    kition_scene_fbx::write(&scene, None).unwrap();
 }
 
 /// The file says when the scene plays and when its animation does, from the same zero.

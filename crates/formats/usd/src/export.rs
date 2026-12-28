@@ -777,12 +777,16 @@ impl Writer<'_> {
     }
 }
 
-/// The frames from the first key to the last, when anything is keyed (and the range is sane).
-fn key_range(scene: &Scene) -> Option<(i64, i64)> {
-    let channels = &scene.animation.channels;
-    let first = channels.iter().filter_map(|channel| channel.keys.first().map(|key| key.frame)).fold(f32::INFINITY, f32::min).floor() as i64;
-    let last = channels.iter().filter_map(|channel| channel.keys.last().map(|key| key.frame)).fold(f32::NEG_INFINITY, f32::max).ceil() as i64;
-    (!channels.is_empty() && first <= last && last - first <= 100_000).then_some((first, last))
+/// The frames from the first key to the last, when anything is keyed (and the range is sane): the
+/// whole scene's, since an object can follow one that is not written, or that of `ids`.
+fn key_range(scene: &Scene, ids: &[Id]) -> Option<(i64, i64)> {
+    let range = |wanted: &dyn Fn(Id) -> bool| {
+        let keys = || scene.animation.channels.iter().filter(|channel| wanted(channel.target)).map(|channel| &channel.keys);
+        let first = keys().filter_map(|keys| keys.first()).map(|key| key.frame).fold(f32::INFINITY, f32::min).floor() as i64;
+        let last = keys().filter_map(|keys| keys.last()).map(|key| key.frame).fold(f32::NEG_INFINITY, f32::max).ceil() as i64;
+        (first <= last && last - first <= 100_000).then_some((first, last))
+    };
+    range(&|_| true).or_else(|| range(&|id| ids.contains(&id)))
 }
 
 /// Local matrices at every frame of the animation, for objects whose transforms are keyed.
@@ -805,7 +809,7 @@ fn sample_animation(scene: &Scene, ids: &[Id], children: &BTreeMap<Option<Id>, V
     if animated.is_empty() {
         return Ok(samples);
     }
-    let Some((first, last)) = key_range(scene) else { return Ok(samples) };
+    let Some((first, last)) = key_range(scene, ids) else { return Ok(samples) };
     let mut stepper = scene.clone();
     for frame in first..=last {
         stepper.go_to_frame(frame as f32);
@@ -827,9 +831,9 @@ fn sample_animation(scene: &Scene, ids: &[Id], children: &BTreeMap<Option<Id>, V
 /// `package`, materials' images are referenced at package paths, returned with their hashes.
 pub fn export(scene: &Scene, only: Option<&[Id]>, package: bool) -> Result<(String, Vec<(String, String)>), SceneError> {
     // The NLA and F-curve modifiers go out as the keys they make on every frame.
-    let baked = scene.baked_animation()?;
-    let scene = baked.as_ref().unwrap_or(scene);
     let ids = chosen(scene, only, true)?;
+    let baked = scene.baked_animation_of(&ids)?;
+    let scene = baked.as_ref().unwrap_or(scene);
     let content: BTreeSet<Id> = chosen(scene, only, false)?.into_iter().collect();
     let mut children: BTreeMap<Option<Id>, Vec<Id>> = BTreeMap::new();
     for id in &ids {
@@ -857,7 +861,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>, package: bool) -> Result<(Stri
         skeletons: HashMap::new(),
         carriers: HashMap::new(),
         blends: BTreeMap::new(),
-        frames: key_range(scene),
+        frames: key_range(scene, &ids),
         package,
         files: Vec::new(),
         aspect: if scene.render.width > 0 { scene.render.height as f32 / scene.render.width as f32 } else { 9.0 / 16.0 },

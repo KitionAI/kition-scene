@@ -174,7 +174,7 @@ fn clip_scene(scene: &Scene, ids: &[Id], name: &str) -> Result<Option<Scene>, Sc
     let timeline = &mut out.animation.timeline;
     timeline.start = (first.floor() as i32).clamp(-limit, limit);
     timeline.end = (last.ceil() as i32).clamp(timeline.start, limit);
-    Ok(Some(match out.baked_animation()? {
+    Ok(Some(match out.baked_animation_of(ids)? {
         Some(baked) => baked,
         None => out,
     }))

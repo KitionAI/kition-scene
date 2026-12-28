@@ -452,7 +452,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>, binary: bool) -> Result<Vec<u8
     // (the NLA and F-curve modifiers baked into keys on every frame) as `Animation`.
     let clips = clips::clips(scene, &ids)?;
     let active = clips::active(scene, &ids);
-    let baked = active.baked_animation()?;
+    let baked = active.baked_animation_of(&ids)?;
     let scene = baked.as_ref().unwrap_or(&active);
     let requested: Option<BTreeSet<Id>> = only.map(|ids| ids.iter().copied().collect());
     let content = |object: &Object| !object.hidden && requested.as_ref().is_none_or(|set| set.contains(&object.id));

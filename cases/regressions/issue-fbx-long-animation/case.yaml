@@ -3,12 +3,13 @@ id: regressions/issue-fbx-long-animation
 feature: scene.file.import-export
 intent: >-
   FBX export left out an animation of more than 100,000 frames without a word. It is refused now, with
-  the first and the last frame.
+  the first and the last frame. An object that is not written does not count, whatever its layers.
 layer: gate
 source: { kind: synthetic, from: crates/formats/fbx/tests/animated.rs, license: Apache-2.0 }
 input: []
 steps:
   - cargo-test: { package: kition-scene-fbx, test: animated, filter: an_animation_with_too_many_frames }
+  - cargo-test: { package: kition-scene-usd, test: usd, filter: an_animation_with_too_many_frames }
 expected:
   - { actual: "out:exit", compare: exit, value: 0 }
 since: "2026-12-27"

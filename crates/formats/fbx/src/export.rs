@@ -671,17 +671,10 @@ fn write_animation(
     let channels = &scene.animation.channels;
     // Simulated rigid bodies move over their bake.
     let simulated: BTreeSet<Id> = ids.iter().copied().filter(|id| scene.simulated_range(*id).is_some()).collect();
-    let range = |of: &dyn Fn(Id) -> bool| scene.motion_range(of).map(|(first, last)| (first.floor() as i64, last.ceil() as i64));
-    let too_long = |(first, last): (i64, i64)| first <= last && last - first >= MAX_FRAMES;
     // The whole scene's. What is not written, and what nothing written follows, does not make the
     // file too long.
-    let Some(mut frames) = range(&|_| true) else { return Ok(()) };
-    if too_long(frames) {
-        let written = scene.with_followed(ids);
-        let Some(shorter) = range(&|id| written.contains(&id)) else { return Ok(()) };
-        frames = shorter;
-    }
-    let (first, last) = frames;
+    let Some((first, last)) = scene.sampled_range(ids, &scene.with_followed(ids), MAX_FRAMES - 1) else { return Ok(()) };
+    let (first, last) = (first.floor() as i64, last.ceil() as i64);
     let fps = frame_rate(scene);
     // What is animated: objects (their transforms), armatures (their bones), shape keys.
     // Constraints move an object, or the bones of an armature, that has no keys of its own.
@@ -695,7 +688,7 @@ fn write_animation(
     if animated_objects.is_empty() {
         return Ok(());
     }
-    if too_long(frames) {
+    if last - first >= MAX_FRAMES {
         return Err(SceneError::params(format!(
             "FBX export writes a key on every frame, up to 100,000 frames, and the keys here go from frame {first} to {last}: keep them closer together, or delete the ones far out"
         )));

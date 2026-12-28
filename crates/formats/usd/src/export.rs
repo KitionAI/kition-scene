@@ -105,8 +105,8 @@ struct Writer<'a> {
     kept_keys: HashMap<Id, Mesh>,
     /// Blend shapes by mesh, in stable order for each skeleton's animation.
     blends: BTreeMap<Id, BlendShapes>,
-    /// The frames sampled for animation (first, last), when anything is keyed.
-    frames: Option<(i64, i64)>,
+    /// The objects written, and what they follow.
+    written: BTreeSet<Id>,
     /// Whether the layer goes in a package, so its materials' images go beside it.
     package: bool,
     /// The images a package carries: (path in the package, image hash).
@@ -644,7 +644,8 @@ impl Writer<'_> {
                 self.line(depth + 1, &format!("float3[] translations = [{}]", translations.join(", ")));
             }
         }
-        if let Some((first, last)) = self.frames {
+        let moved: Vec<Id> = std::iter::once(rig).chain(shapes.iter().map(|(id, _)| *id)).collect();
+        if let Some((first, last)) = key_range(self.scene, &moved, &self.written) {
             let mut stepper = self.scene.clone();
             let mut joint_rows: Vec<(i64, JointValues)> = Vec::new();
             let mut weight_rows: Vec<(i64, Vec<String>)> = Vec::new();
@@ -777,23 +778,22 @@ impl Writer<'_> {
     }
 }
 
-/// The frames from the first motion to the last, when anything moves (and the range is sane): the
-/// whole scene's, or that of `ids` and what they follow.
-fn key_range(scene: &Scene, ids: &[Id]) -> Option<(i64, i64)> {
-    let range = |wanted: &dyn Fn(Id) -> bool| {
-        let (first, last) = scene.motion_range(wanted)?;
-        let (first, last) = (first.floor() as i64, last.ceil() as i64);
-        (first <= last && last - first <= 100_000).then_some((first, last))
-    };
-    range(&|_| true).or_else(|| {
-        let written = scene.with_followed(ids);
-        range(&|id| written.contains(&id))
-    })
+/// The frames over which `owners` are sampled ([`Scene::sampled_range`]), when anything moves them
+/// (and the range is sane).
+fn key_range(scene: &Scene, owners: &[Id], written: &BTreeSet<Id>) -> Option<(i64, i64)> {
+    let (first, last) = scene.sampled_range(owners, written, 100_000)?;
+    let (first, last) = (first.floor() as i64, last.ceil() as i64);
+    (first <= last && last - first <= 100_000).then_some((first, last))
 }
 
 /// Local matrices at every frame of the animation, for objects whose transforms are keyed or
 /// simulated, and those whose constraints follow one that moves.
-fn sample_animation(scene: &Scene, ids: &[Id], children: &BTreeMap<Option<Id>, Vec<Id>>) -> Result<HashMap<Id, Vec<(i64, Mat4)>>, SceneError> {
+fn sample_animation(
+    scene: &Scene,
+    ids: &[Id],
+    written: &BTreeSet<Id>,
+    children: &BTreeMap<Option<Id>, Vec<Id>>,
+) -> Result<HashMap<Id, Vec<(i64, Mat4)>>, SceneError> {
     let channels = &scene.animation.channels;
     let mut samples: HashMap<Id, Vec<(i64, Mat4)>> = HashMap::new();
     let animated: Vec<Id> = ids
@@ -810,22 +810,27 @@ fn sample_animation(scene: &Scene, ids: &[Id], children: &BTreeMap<Option<Id>, V
                 || scene.carried(*id)
         })
         .collect();
-    if animated.is_empty() {
-        return Ok(samples);
+    // Those that move over the same frames are sampled together.
+    let mut ranges: BTreeMap<(i64, i64), Vec<Id>> = BTreeMap::new();
+    for id in animated {
+        if let Some(range) = key_range(scene, &[id], written) {
+            ranges.entry(range).or_default().push(id);
+        }
     }
-    let Some((first, last)) = key_range(scene, ids) else { return Ok(samples) };
     let mut stepper = scene.clone();
-    for frame in first..=last {
-        stepper.go_to_frame(frame as f32);
-        for id in &animated {
-            let world = stepper.world_matrix(*id)?;
-            let object = stepper.object(*id)?;
-            let parent = object.parent.filter(|parent| children.get(&Some(*parent)).is_some_and(|list| list.contains(id)));
-            let local = match parent {
-                Some(parent) => stepper.world_matrix(parent)?.inverse() * world,
-                None => world,
-            };
-            samples.entry(*id).or_default().push((frame, local));
+    for ((first, last), animated) in ranges {
+        for frame in first..=last {
+            stepper.go_to_frame(frame as f32);
+            for id in &animated {
+                let world = stepper.world_matrix(*id)?;
+                let object = stepper.object(*id)?;
+                let parent = object.parent.filter(|parent| children.get(&Some(*parent)).is_some_and(|list| list.contains(id)));
+                let local = match parent {
+                    Some(parent) => stepper.world_matrix(parent)?.inverse() * world,
+                    None => world,
+                };
+                samples.entry(*id).or_default().push((frame, local));
+            }
         }
     }
     Ok(samples)
@@ -853,19 +858,20 @@ pub fn export(scene: &Scene, only: Option<&[Id]>, package: bool) -> Result<(Stri
             kept_keys.extend(object.evaluated_mesh_with_keys(scene).map(|mesh| (*id, mesh)));
         }
     }
+    let written = scene.with_followed(&ids);
     let mut writer = Writer {
         scene,
         out: String::new(),
         content,
         kept_keys,
         materials: HashMap::new(),
-        samples: sample_animation(scene, &ids, &children)?,
+        samples: sample_animation(scene, &ids, &written, &children)?,
         children,
         paths: HashMap::new(),
         skeletons: HashMap::new(),
         carriers: HashMap::new(),
         blends: BTreeMap::new(),
-        frames: key_range(scene, &ids),
+        written,
         package,
         files: Vec::new(),
         aspect: if scene.render.width > 0 { scene.render.height as f32 / scene.render.width as f32 } else { 9.0 / 16.0 },

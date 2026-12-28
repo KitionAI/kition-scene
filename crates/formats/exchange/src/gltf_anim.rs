@@ -332,15 +332,9 @@ pub(super) fn write_transform(
     }
 }
 
-/// The frames from the first motion to the last, for what follows other objects: the whole scene's, or,
-/// when those are too many to write, those of `ids` and what they follow.
-pub(super) fn key_range(scene: &Scene, ids: &[Id]) -> Option<(f32, f32)> {
-    let whole = scene.motion_range(|_| true)?;
-    if whole.1.ceil() as i64 - (whole.0.floor() as i64) < MAX_SAMPLES {
-        return Some(whole);
-    }
-    let written = scene.with_followed(ids);
-    scene.motion_range(|id| written.contains(&id))
+/// The frames over which `owner`, which follows other objects, is sampled ([`Scene::sampled_range`]).
+pub(super) fn key_range(scene: &Scene, owner: Id, written: &BTreeSet<Id>) -> Option<(f32, f32)> {
+    scene.sampled_range(&[owner], written, MAX_SAMPLES - 1)
 }
 
 /// The scene's object animation as glTF channels, or `None` when nothing exported moves.
@@ -354,14 +348,14 @@ pub(super) fn export(
     let animation = &scene.animation;
     // Constrained objects move with whatever their targets follow: they are sampled over every
     // key in the scene (their constraints baked in).
-    let everything = key_range(scene, ids);
+    let written = scene.with_followed(ids);
     // Driven objects follow their drivers' sources the same way.
     let constrained = |id: Id| {
         scene.object(id).is_ok_and(|object| object.constraints.iter().any(Constraint::acts))
             || animation.channels.iter().any(|channel| channel.target == id && channel.driver.is_some() && transform_channel(channel.property))
     };
     let keyed = animation.channels.iter().any(|channel| transform_channel(channel.property));
-    let follows = everything.is_some() && ids.iter().any(|id| constrained(*id));
+    let follows = ids.iter().any(|id| constrained(*id));
     let simulated = ids.iter().any(|id| scene.simulated_range(*id).is_some());
     if !(keyed || follows || simulated) {
         return Ok(None);
@@ -385,7 +379,7 @@ pub(super) fn export(
                 plan.last = plan.last.max(span.1);
                 plan.dense();
             }
-            if let (true, Some(span)) = (constrained(at), everything) {
+            if let Some(span) = constrained(at).then(|| key_range(scene, at, &written)).flatten() {
                 let plan = plans.entry(node).or_insert_with(|| Plan::new(span.0, span.1));
                 plan.first = plan.first.min(span.0);
                 plan.last = plan.last.max(span.1);

@@ -573,6 +573,36 @@ fn what_only_follows_by_a_constraint_moves_after_a_simulated_body() {
     }
 }
 
+/// One object with keys far from the frames of a simulation that moves another: both move, each over
+/// its own frames.
+#[test]
+fn an_animation_with_too_many_frames_elsewhere_leaves_far_keys_and_a_simulation_moving() {
+    use kition_scene_model::glam::Quat;
+    use kition_scene_model::physics::{Baked, BodyTrack, PhysicsCache};
+    use kition_scene_model::{Primitive, Property};
+    let mut scene = Scene::empty();
+    let mut plane = |name: &str| scene.add_object(name, ObjectData::mesh(Primitive::Plane { size: 2.0 }.build().unwrap()));
+    let (keyed, body) = (plane("Keyed"), plane("Body"));
+    for (frame, x) in [(200_000.0, 0.0), (200_010.0, 10.0)] {
+        scene.object_mut(keyed).unwrap().location.x = x;
+        scene.insert_key(keyed, Property::Location, frame).unwrap();
+    }
+    let frames: Vec<_> = (0..11).map(|step| (Vec3::new(step as f32, 3.0, 0.0), Quat::IDENTITY)).collect();
+    let bodies = [(body, BodyTrack { scale: Vec3::ONE, frames })].into_iter().collect();
+    let baked = Baked { start: 1, frames: 11, bodies, ..Baked::default() };
+    scene.physics_cache = PhysicsCache { baked: Some(std::sync::Arc::new(baked)), frame: Some(1.0), current: true };
+    // The body alone, too: keys that are not written do not matter to it.
+    for (only, name, from) in [(None, "Keyed", 200_000.0), (None, "Body", 1.0), (Some(&[body][..]), "Body", 1.0)] {
+        let back = placed(kition_scene_usd::read(&kition_scene_usd::write(&scene, only).unwrap()).unwrap());
+        for step in [0.0, 5.0, 10.0] {
+            let at = back.at_frame(from + step);
+            let x = by_name(&at, name).location.x;
+            let ours = scene.at_frame(from + step).world_matrix(by_name(&scene, name).id).unwrap().w_axis.x;
+            assert!((x - ours).abs() < 1e-2, "{name} at {}: {x}, not {ours}", from + step);
+        }
+    }
+}
+
 /// Pictures of one grey point, and one of eight by eight.
 const BRICKS: &[u8] = b"\x89PNG\x0d\x0a\x1a\x0a\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x00\x00\x00\x00:~\x9bU\x00\x00\x00\x0a\
       IDATx\xdac\x88\x02\x00\x00\x5c\x00[u<,\xd7\x00\x00\x00\x00IEND\xaeB`\x82";

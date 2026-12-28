@@ -75,6 +75,40 @@ fn an_animation_with_too_many_frames_elsewhere_leaves_what_follows_moving() {
     assert!(export(&scene, Format::Glb, None).is_err());
 }
 
+/// The frames of a simulation count only for what follows a body in it: a camera that tracks a goal
+/// standing still, with keys far from them, is written, and so is the body.
+#[test]
+fn an_animation_with_too_many_frames_elsewhere_leaves_keys_far_from_a_simulation_moving() {
+    use kition_scene_model::glam::Quat;
+    use kition_scene_model::physics::{Baked, BodyTrack, PhysicsCache};
+    let mut scene = Scene::starter();
+    let camera = scene.object_named("Camera").unwrap().id;
+    let goal = scene.add_object("Goal", ObjectData::Empty { size: 1.0 });
+    let body = scene.add_object("Body", ObjectData::Empty { size: 1.0 });
+    for (frame, x) in [(200_000.0, 1.0), (200_010.0, 2.0)] {
+        scene.object_mut(camera).unwrap().location.x = x;
+        scene.insert_key(camera, Property::Location, frame).unwrap();
+    }
+    scene.object_mut(camera).unwrap().constraints.push(Constraint::new(ConstraintKind::TrackTo {
+        target: Some(Target { object: goal, bone: None }),
+        track_axis: TrackAxis::NegZ,
+        up_axis: UpAxis::Y,
+    }));
+    let frames: Vec<_> = (0..11).map(|step| (Vec3::new(step as f32, 3.0, 0.0), Quat::IDENTITY)).collect();
+    let bodies = [(body, BodyTrack { scale: Vec3::ONE, frames })].into_iter().collect();
+    let baked = Baked { start: 1, frames: 11, bodies, ..Baked::default() };
+    scene.physics_cache = PhysicsCache { baked: Some(std::sync::Arc::new(baked)), frame: Some(1.0), current: true };
+    let bytes = export(&scene, Format::Glb, None).unwrap();
+    let mut back = Scene::empty();
+    place(&mut back, import(&bytes, Format::Glb).unwrap()).unwrap();
+    for (name, from) in [("Camera", 200_000.0), ("Body", 1.0)] {
+        for step in [0.0, 5.0, 10.0] {
+            let (ours, theirs) = (world(&scene, name, from + step), world(&back, name, from + step));
+            assert!(ours.abs_diff_eq(theirs, 1e-2), "{name} at {}:\n{ours:?}\n{theirs:?}", from + step);
+        }
+    }
+}
+
 /// So do bones that no keyed object moves: they are written over the frames of what is written.
 #[test]
 fn an_animation_with_too_many_frames_elsewhere_leaves_driven_bones_moving() {

@@ -1384,13 +1384,22 @@ impl Scene {
         all
     }
 
-    /// The first and the last frame at which an object `wanted` names has a key or moves in the shown
-    /// simulation.
-    pub fn motion_range(&self, wanted: impl Fn(Id) -> bool) -> Option<(f32, f32)> {
-        let keyed = self.animation.channels.iter().filter(|channel| wanted(channel.target));
-        let keyed = keyed.filter_map(|channel| Some((channel.keys.first()?.frame, channel.keys.last()?.frame)));
-        let simulated = self.objects.iter().filter(|object| wanted(object.id)).filter_map(|object| self.simulated_range(object.id));
-        keyed.chain(simulated).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    /// The frames over which an exporter samples `owners`, which move with what they follow: from the
+    /// first to the last key of the scene, or of `written` (what the file holds and what that follows)
+    /// or of what the owners follow, when more than `most` frames lie between them. Where a simulation
+    /// moves what they follow, its frames too; another one moves nothing of theirs. `None` when nothing
+    /// moves them. The last of the three can still be longer than `most`.
+    pub fn sampled_range(&self, owners: &[Id], written: &BTreeSet<Id>, most: i64) -> Option<(f32, f32)> {
+        let followed = self.with_followed(owners);
+        let simulated = followed.iter().filter_map(|id| self.simulated_range(*id)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
+        let range = |keyed: &dyn Fn(Id) -> bool| {
+            let keys = self.animation.channels.iter().filter(|channel| keyed(channel.target));
+            let keys = keys.filter_map(|channel| Some((channel.keys.first()?.frame, channel.keys.last()?.frame)));
+            keys.chain(simulated).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+        };
+        let fits = |(first, last): &(f32, f32)| last.ceil() as i64 - first.floor() as i64 <= most;
+        let shorter = || range(&|id| written.contains(&id)).filter(fits);
+        range(&|_| true).filter(fits).or_else(shorter).or_else(|| range(&|id| followed.contains(&id)))
     }
 
     /// Whether a constraint of object `id` acts while another object that `id` follows moves: `id`

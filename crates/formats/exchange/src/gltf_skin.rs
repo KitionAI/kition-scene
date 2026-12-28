@@ -324,6 +324,7 @@ pub(super) fn export_animation(scene: &Scene, ids: &[Id], rigs: &Rigs, writer: &
     let fps = scene.animation.timeline.fps;
     let mut tracks = Tracks::default();
     let mut stepper = scene.clone();
+    let written = scene.with_followed(ids);
     for joints in &rigs.joints {
         let Some(armature) = armature_of(scene, joints.armature) else { continue };
         let bone_channels = || {
@@ -337,7 +338,7 @@ pub(super) fn export_animation(scene: &Scene, ids: &[Id], rigs: &Rigs, writer: &
             armature.bones.iter().flat_map(|bone| &bone.constraints).any(Constraint::acts) || bone_channels().any(|channel| channel.driver.is_some());
         let mut plans: BTreeMap<usize, Sampling> = BTreeMap::new();
         if constrained {
-            let Some((start, end)) = super::anim::key_range(scene, &[ids, &[joints.armature]].concat()) else { continue };
+            let Some((start, end)) = super::anim::key_range(scene, joints.armature, &written) else { continue };
             for index in 0..armature.bones.len() {
                 let mut plan = Sampling::new(start, end);
                 plan.dense();

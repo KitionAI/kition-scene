@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-extruded-face-attributes
+feature: scene.mesh.basics
+intent: >-
+  Extruding overlapping faces and edges keeps each UV island, sculpt set, hidden
+  flag, seam and pin on its source. Walls follow the edge that created them and
+  a batch cannot use a newly created element as an input.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/extruded_face_attributes.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: extruded_face_attributes }
+  - cargo-test: { package: kition-scene-kit, test: edit_keeps_data, filter: extrude_then_drag_an_independent_uv_island }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

@@ -581,3 +581,350 @@ fn removed_index_action_before_the_tweaked_strip() {
     let tweak = doc.scene().object_named("Cube").unwrap().nla.tweak.clone().unwrap();
     assert_eq!((tweak.track, tweak.strip, tweak.action.as_str()), (0, 0, "Fall"), "still tweaking the Fall strip");
 }
+
+#[test]
+fn extrude_then_drag_an_independent_uv_island_and_reopen() {
+    let mut doc = new_doc();
+    let panel = json!({
+        "object":"Cube",
+        "positions":[[0,0,0],[1,0,0],[0,1,0],[0,0,0],[1,0,0],[0,1,0]],
+        "faces":[[0,1,2],[5,4,3]],
+        "faceUvs":[[[0,0],[1,0],[0,1]],[[1,1],[2,0],[1,0]]]
+    });
+    run(&mut doc, "mesh.setGeometry", panel);
+    let original = mesh(&doc, "Cube").clone();
+    run(&mut doc, "mesh.extrude", json!({"elements":{"object":"Cube","faces":[0]},"distance":0.5}));
+    let extruded = mesh(&doc, "Cube").clone();
+    assert_eq!(extruded.faces.len(), 5);
+    assert_eq!(&extruded.uvs[..2], &original.uvs);
+    // Two vertices now name an edge of a wall, never a request to unwrap every panel.
+    let edge = json!({"elements":{"object":"Cube","vertices":[0,1]}});
+    assert!(doc.execute("uv.unwrap", edge).is_err());
+    assert_eq!(mesh(&doc, "Cube"), &extruded);
+    let drag = json!({"elements":{"object":"Cube","faces":[1]},"offset":[0.25,0.5]});
+    assert_eq!(run(&mut doc, "uv.translate", drag)["corners"], 3);
+    let moved = mesh(&doc, "Cube").clone();
+    for i in [0, 2, 3, 4] {
+        assert_eq!(moved.uvs[i], extruded.uvs[i]);
+    }
+    assert_eq!(moved.uvs[1][0].to_array(), [1.25, 1.5]);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &extruded);
+    run(&mut doc, "edit.redo", json!({}));
+    let mut loaded = reopened(&mut doc);
+    assert_eq!(mesh(&loaded, "Cube"), &moved);
+    run(&mut loaded, "mesh.deleteFaces", json!({"elements":{"object":"Cube","faces":[0,2,3,4]}}));
+    assert_eq!(mesh(&loaded, "Cube").uvs, [moved.uvs[1].clone()]);
+    run(&mut loaded, "edit.undo", json!({}));
+    assert_eq!(mesh(&loaded, "Cube"), &moved);
+}
+
+#[test]
+fn inset_then_extrude_keeps_the_other_uv_island_through_history_and_reopen() {
+    let mut doc = new_doc();
+    let panel = json!({
+        "object":"Cube",
+        "positions":[[0,0,0],[1,0,0],[0,1,0],[0,0,0],[1,0,0],[0,1,0]],
+        "faces":[[0,1,2],[5,4,3]],
+        "faceUvs":[[[0,0],[1,0],[0,1]],[[2,1],[3,0],[2,0]]]
+    });
+    run(&mut doc, "mesh.setGeometry", panel);
+    let original = mesh(&doc, "Cube").clone();
+    let face = json!({"object":"Cube","faces":[0]});
+    run(&mut doc, "mesh.inset", json!({"elements":face,"thickness":0.125,"depth":0.25}));
+    let inset = mesh(&doc, "Cube").clone();
+    assert_eq!(inset.uvs[1], original.uvs[1], "inset replaced the back UV island");
+    assert_eq!(inset.faces.len(), 5);
+    run(&mut doc, "mesh.extrude", json!({"elements":face,"distance":0.5}));
+    let extruded = mesh(&doc, "Cube").clone();
+    assert_eq!(&extruded.uvs[..5], &inset.uvs);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &inset);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &original);
+    run(&mut doc, "edit.redo", json!({}));
+    run(&mut doc, "edit.redo", json!({}));
+    assert_eq!(mesh(&reopened(&mut doc), "Cube"), &extruded);
+}
+
+fn cut_back_panel() -> (SceneDocument, Mesh, Mesh) {
+    let mut doc = new_doc();
+    run(
+        &mut doc,
+        "mesh.setGeometry",
+        json!({
+            "object":"Cube",
+            "positions":[[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,0],[1,0,0],[1,1,0],[0,1,0]],
+            "faces":[[0,1,2,3],[7,6,5,4]],
+            "faceUvs":[[[0,0],[1,0],[1,1],[0,1]],[[2,1],[3,1],[3,0],[2,0]]]
+        }),
+    );
+    let original = mesh(&doc, "Cube").clone();
+    run(&mut doc, "mesh.loopCut", json!({"elements":{"object":"Cube","faces":[1]},"edge":[4,5],"factor":0.25}));
+    let cut = mesh(&doc, "Cube").clone();
+    (doc, original, cut)
+}
+
+#[test]
+fn loop_cut_then_extrude_keeps_the_cut_panel_on_its_own_island() {
+    let (mut doc, original, cut) = cut_back_panel();
+    assert_eq!(cut.uvs[0], original.uvs[0]);
+    assert_eq!(cut.uvs.len(), 3);
+    assert!(cut.uvs[1..].iter().flatten().all(|uv| uv.x >= 2.0), "the cut borrowed the front panel's UVs");
+    run(&mut doc, "mesh.extrude", json!({"elements":{"object":"Cube","faces":[1,2]},"distance":0.5}));
+    let raised = mesh(&doc, "Cube").clone();
+    assert_eq!(&raised.uvs[..3], &cut.uvs);
+    assert_eq!(raised.uvs.len(), 9);
+    assert!(raised.uvs[3..].iter().flatten().all(|uv| uv.x >= 2.0));
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &cut);
+    run(&mut doc, "edit.redo", json!({}));
+    let reopened = SceneDocument::open("Cut.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(mesh(&reopened, "Cube"), &raised);
+}
+
+#[test]
+fn dissolve_loop_cut_keeps_the_back_panel_through_history_and_reopen() {
+    let (mut doc, original, cut) = cut_back_panel();
+    run(&mut doc, "mesh.dissolveEdges", json!({"elements":{"object":"Cube","vertices":[8,9]}}));
+    let joined = mesh(&doc, "Cube").clone();
+    assert_eq!(joined.positions, original.positions);
+    assert_eq!(joined.uvs[0], original.uvs[0]);
+    assert_eq!(joined.faces[1].len(), 4);
+    for (&v, uv) in joined.faces[1].iter().zip(&joined.uvs[1]) {
+        assert_eq!(*uv, original.uvs[1][7 - v as usize]);
+    }
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &cut);
+    run(&mut doc, "edit.redo", json!({}));
+    assert_eq!(mesh(&reopened(&mut doc), "Cube"), &joined);
+}
+
+#[test]
+fn edit_cut_slide_then_merge_preserves_both_islands_through_history() {
+    let (mut doc, original, cut) = cut_back_panel();
+    let selection = json!({"object":"Cube","vertices":[8,9]});
+    run(&mut doc, "mesh.edgeSlide", json!({"elements":selection,"factor":0.5}));
+    let slid = mesh(&doc, "Cube").clone();
+    run(&mut doc, "mesh.merge", json!({"elements":selection}));
+    let merged = mesh(&doc, "Cube").clone();
+    assert_eq!(merged.positions.len(), 9);
+    for state in [&slid, &merged] {
+        assert_eq!(state.uvs[0], original.uvs[0]);
+        for i in [1, 2] {
+            for (&v, uv) in state.faces[i].iter().zip(&state.uvs[i]) {
+                let point = state.positions[v as usize];
+                assert_eq!([uv.x, uv.y], [point.x + 2., point.y]);
+            }
+        }
+    }
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &slid);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &cut);
+    run(&mut doc, "edit.redo", json!({}));
+    run(&mut doc, "edit.redo", json!({}));
+    assert_eq!(mesh(&reopened(&mut doc), "Cube"), &merged);
+}
+
+#[test]
+fn panel_edit_bisect_after_loop_cut_reopens_with_separate_uv_islands() {
+    let (mut doc, _, before) = cut_back_panel();
+    run(&mut doc, "mesh.bisect", json!({"elements":{"object":"Cube"},"point":[0,0.5,0],"normal":[0,1,0]}));
+    let bisected = mesh(&doc, "Cube").clone();
+    assert_eq!(bisected.faces.len(), 6);
+    for (index, face) in bisected.faces.iter().enumerate() {
+        for (&v, uv) in face.iter().zip(&bisected.uvs[index]) {
+            let xyz = bisected.positions[v as usize];
+            let offset = if index < 2 { 0.0 } else { 2.0 };
+            assert_eq!([uv.x, uv.y], [xyz.x + offset, xyz.y]);
+        }
+    }
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &before);
+    run(&mut doc, "edit.redo", json!({}));
+    assert_eq!(mesh(&reopened(&mut doc), "Cube"), &bisected);
+}
+
+#[test]
+fn panel_edit_separate_one_arm_after_cutting_and_reopening_a_notched_face() {
+    let mut doc = new_doc();
+    run(
+        &mut doc,
+        "mesh.setGeometry",
+        json!({
+            "object":"Cube",
+            "positions":[[0,0,0],[3,0,0],[3,3,0],[2,3,0],[2,1,0],[1,1,0],[1,3,0],[0,3,0]],
+            "faces":[[0,1,2,3,4,5,6,7]],
+            "faceUvs":[[[0,0],[3,0],[3,3],[2,3],[2,1],[1,1],[1,3],[0,3]]]
+        }),
+    );
+    let original = mesh(&doc, "Cube").clone();
+    run(&mut doc, "mesh.bisect", json!({"elements":{"object":"Cube"},"point":[0,2,0],"normal":[0,1,0],"clearInner":true}));
+    let result = mesh(&doc, "Cube").clone();
+    assert_eq!(result.faces.len(), 2);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &original);
+    run(&mut doc, "edit.redo", json!({}));
+    let mut loaded = reopened(&mut doc);
+    assert_eq!(mesh(&loaded, "Cube"), &result);
+    run(&mut loaded, "mesh.separate", json!({"name":"Arm","elements":{"object":"Cube","faces":[0]}}));
+    for name in ["Cube", "Arm"] {
+        let part = mesh(&loaded, name);
+        assert_eq!(part.faces.len(), 1);
+        assert_eq!(part.uvs[0].len(), 4);
+        assert_eq!(part.positions.len(), 4);
+        part.validate().unwrap();
+    }
+}
+
+#[test]
+fn panel_edit_symmetry_leaves_a_single_cap_after_bisect_and_reopen() {
+    let mut doc = new_doc();
+    run(&mut doc, "mode.set", json!({"mode":"edit"}));
+    run(
+        &mut doc,
+        "mesh.bisect",
+        json!({
+            "elements":{"object":"Cube"},"point":[0,0,0],"normal":[1,0,0],"clearInner":true,"fill":true
+        }),
+    );
+    let half = mesh(&doc, "Cube").clone();
+    assert_eq!(half.faces.len(), 6);
+    let mirror = json!({"elements":{"object":"Cube"},"axis":"x","direction":"positive"});
+    run(&mut doc, "mesh.symmetrize", mirror.clone());
+    let whole = mesh(&doc, "Cube").clone();
+    assert_eq!(whole.faces.len(), 11);
+    assert_eq!(whole.faces.iter().filter(|face| face.iter().all(|&v| whole.positions[v as usize].x == 0.0)).count(), 1);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &half);
+    run(&mut doc, "edit.redo", json!({}));
+    let mut saved = reopened(&mut doc);
+    assert_eq!(mesh(&saved, "Cube"), &whole);
+    run(&mut saved, "mesh.symmetrize", mirror);
+    assert_eq!(mesh(&saved, "Cube"), &whole);
+}
+
+#[test]
+fn panel_edit_loose_vertices_survive_cut_adjustment_history_and_reopen() {
+    let mut doc = new_doc();
+    run(
+        &mut doc,
+        "mesh.setGeometry",
+        json!({
+            "object":"Cube","positions":[[-1,3,0],[-2,-1,0],[2,-1,0],[0,4,0],[2,1,0],[-2,1,0],[1,5,0]],
+            "faces":[[1,2,4,5]],"faceUvs":[[[0,0],[1,0],[1,1],[0,1]]]
+        }),
+    );
+    run(&mut doc, "vertexGroup.assign", json!({"object":"Cube","name":"Guide","weight":0.75,"vertices":[6]}));
+    edit(&mut doc, "Cube");
+    let before = mesh(&doc, "Cube").clone();
+    let result = run(&mut doc, "mesh.bisect", json!({"point":[0,0,0],"normal":[1,0,0]}));
+    assert_eq!(mesh(&doc, "Cube").positions.len(), 9);
+    assert_eq!(result["cut"], 3);
+    run(&mut doc, "operation.set", json!({"params":{"clearInner":true}}));
+    let half = mesh(&doc, "Cube").clone();
+    assert_eq!(half.positions.len(), 6);
+    assert_eq!(half.faces.len(), 1);
+    assert!(!half.positions.contains(&Vec3::new(-1.0, 3.0, 0.0)));
+    assert!(half.positions.contains(&Vec3::new(0.0, 4.0, 0.0)));
+    let guide = half.positions.iter().position(|&p| p == Vec3::new(1.0, 5.0, 0.0)).unwrap();
+    assert_eq!(group(&half, "Guide")[guide], 0.75);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &before);
+    run(&mut doc, "edit.redo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &half);
+    run(&mut doc, "mesh.symmetrize", json!({"axis":"x","direction":"positive"}));
+    let whole = mesh(&doc, "Cube").clone();
+    assert_eq!(whole.positions.len(), 9);
+    assert_eq!(whole.faces.len(), 2);
+    assert_eq!(whole.uvs.len(), 2);
+    let copy = whole.positions.iter().position(|&p| p == Vec3::new(-1.0, 5.0, 0.0)).unwrap();
+    assert_eq!(group(&whole, "Guide")[copy], 0.75);
+    assert_eq!(mesh(&reopened(&mut doc), "Cube"), &whole);
+}
+
+#[test]
+fn panel_edit_bevel_keeps_a_weighted_guide_through_history_and_reopen() {
+    for command in ["mesh.bevel", "mesh.bevelVertices", "modifier.apply"] {
+        let mut doc = new_doc();
+        let cube = mesh(&doc, "Cube");
+        let mut positions: Vec<_> = cube.positions.iter().map(|p| p.to_array()).collect();
+        positions.push([3.0, 4.0, 5.0]);
+        let geometry = json!({"object":"Cube","positions":positions,"faces":cube.faces});
+        run(&mut doc, "mesh.setGeometry", geometry);
+        run(&mut doc, "vertexGroup.assign", json!({"object":"Cube","name":"Guide","weight":0.75,"vertices":[8]}));
+        let params = match command {
+            "modifier.apply" => {
+                run(&mut doc, "modifier.add", json!({"object":"Cube","kind":"bevel","segments":2,"width":0.125}));
+                json!({"object":"Cube","index":0})
+            }
+            "mesh.bevel" => json!({"elements":{"object":"Cube","vertices":[6,7]},"width":0.125,"segments":2}),
+            _ => json!({"elements":{"object":"Cube","vertices":[7]},"width":0.125}),
+        };
+        let before = mesh(&doc, "Cube").clone();
+        run(&mut doc, command, params);
+        let after = mesh(&doc, "Cube").clone();
+        assert!(after.faces.len() > before.faces.len(), "{command} did not bevel the cube");
+        let guide = after.positions.iter().position(|&p| p == Vec3::new(3.0, 4.0, 5.0)).unwrap();
+        assert_eq!(group(&after, "Guide")[guide], 0.75);
+        assert_eq!(group(&after, "Guide").iter().filter(|&&w| w != 0.0).count(), 1);
+        run(&mut doc, "edit.undo", json!({}));
+        assert_eq!(mesh(&doc, "Cube"), &before);
+        run(&mut doc, "edit.redo", json!({}));
+        assert_eq!(mesh(&doc, "Cube"), &after);
+        assert_eq!(mesh(&reopened(&mut doc), "Cube"), &after);
+    }
+}
+
+#[test]
+fn panel_edit_spin_only_sweeps_the_chosen_uv_layer_and_its_group() {
+    for angle in [90, -360] {
+        let mut doc = new_doc();
+        let panel = [[1, 0, 0], [2, 0, 0], [2, 0, 1], [1, 0, 1]];
+        run(
+            &mut doc,
+            "mesh.setGeometry",
+            json!({
+                "object":"Cube","positions":([panel,panel].concat()),"faces":[[0,1,2,3],[4,5,6,7]],
+                "faceUvs":[[[0,0],[1,0],[1,1],[0,1]],[[3,0],[4,0],[4,1],[3,1]]]
+            }),
+        );
+        run(&mut doc, "vertexGroup.assign", json!({"object":"Cube","name":"Back","vertices":[4,5,6,7],"weight":0.75}));
+        let before = mesh(&doc, "Cube").clone();
+        run(&mut doc, "mesh.spin", json!({"elements":{"object":"Cube","vertices":[4,5]},"steps":4,"angle":angle}));
+        let swept = mesh(&doc, "Cube").clone();
+        assert_eq!(swept.faces.len(), 6);
+        assert_eq!(&swept.uvs[..2], &before.uvs);
+        assert!(swept.uvs[2..].iter().flatten().all(|uv| (3.0..=4.0).contains(&uv.x)));
+        assert!(group(&swept, "Back")[4..].iter().all(|&weight| weight == 0.75));
+        run(&mut doc, "edit.undo", json!({}));
+        assert_eq!(mesh(&doc, "Cube"), &before);
+        run(&mut doc, "edit.redo", json!({}));
+        assert_eq!(mesh(&doc, "Cube"), &swept);
+        assert_eq!(mesh(&reopened(&mut doc), "Cube"), &swept);
+    }
+}
+
+#[test]
+fn panel_edit_spin_keeps_the_join_oriented_through_history_and_reopen() {
+    let mut doc = new_doc();
+    run(
+        &mut doc,
+        "mesh.setGeometry",
+        json!({
+            "object":"Cube","positions":[[1,0,0],[2,0,0],[2,0,1],[1,0,1]], "faces":[[0,1,2,3]],
+            "faceUvs":[[[3,0],[4,0],[4,1],[3,1]]]
+        }),
+    );
+    let before = mesh(&doc, "Cube").clone();
+    run(&mut doc, "mesh.spin", json!({"elements":{"object":"Cube","vertices":[0,1]},"steps":3,"angle":90}));
+    let after = mesh(&doc, "Cube").clone();
+    assert_eq!(after.faces.len(), 4);
+    assert!(kition_scene_model::mesh::face_edges(&after.faces[1]).any(|edge| edge == (1, 0)));
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &before);
+    run(&mut doc, "edit.redo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &after);
+    assert_eq!(mesh(&reopened(&mut doc), "Cube"), &after);
+}

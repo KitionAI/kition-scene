@@ -160,25 +160,46 @@ fn torus_face(points: &[Vec3], major: u32, minor: u32, major_radius: f32) -> Vec
     u.into_iter().zip(v).map(|(u, v)| Vec2::new(u, v)).collect()
 }
 
+/// Extrude and Spin leave the old face slots in place. Use the source
+/// edge's face even if another chart occupies the same positions. A wire
+/// has no source face. Region extrusion moves the cap after making walls,
+/// so its new corners still have a pending translation.
+pub(crate) fn append_wall(mesh: &mut Mesh, source: Option<usize>, wall: [u32; 4], pending: Vec3) {
+    if mesh.has_uvs() {
+        let uv = |vertex| {
+            let face = source?;
+            let corners = mesh.faces.get(face)?;
+            if let Some(i) = corners.iter().position(|&id| id == vertex) {
+                return Some(mesh.corner_uv(face, i));
+            }
+            let point = mesh.positions.get(vertex as usize)?;
+            Some(interpolate(mesh, face, *point + pending))
+        };
+        mesh.uvs.push(wall.map(|v| uv(v).unwrap_or(Vec2::ZERO)).to_vec());
+    }
+    if !mesh.face_sets.is_empty() {
+        mesh.face_sets.push(source.and_then(|i| mesh.face_sets.get(i)).copied().unwrap_or(0));
+    }
+    if !mesh.hidden.is_empty() {
+        mesh.hidden.push(source.and_then(|i| mesh.hidden.get(i)).copied().unwrap_or(false));
+    }
+    mesh.faces.push(wall.to_vec());
+}
+
 /// Runs an edit of the mesh and carries its texture coordinates through it, and its sculpt face
 /// sets and hidden faces (each face takes those of the old face it is, lies in, or is next to).
 pub fn with_uvs<T>(mesh: &mut Mesh, edit: impl FnOnce(&mut Mesh) -> T) -> T {
-    let vertex_data = crate::vertex_data::snapshot(mesh);
-    let out = with_face_data(mesh, edit);
-    crate::vertex_data::carry(vertex_data.as_ref(), mesh);
-    out
-}
-
-/// Carries UVs, seams and sculpt face data when the edit handles vertex data itself.
-pub(crate) fn with_face_data<T>(mesh: &mut Mesh, edit: impl FnOnce(&mut Mesh) -> T) -> T {
     let had_uvs = mesh.has_uvs() && mesh.uvs_aligned();
     let had_face_data = has_face_data(mesh);
     let before = (had_uvs || had_face_data).then(|| mesh.clone());
     let marks = crate::seams::Marks::of(mesh);
+    // Vertex groups and shape keys go along by position.
+    let vertex_data = crate::vertex_data::snapshot(mesh);
     let out = edit(mesh);
     if !marks.is_empty() || !mesh.seams.is_empty() || !mesh.pinned.is_empty() {
         crate::seams::carry(&marks, mesh);
     }
+    crate::vertex_data::carry(vertex_data.as_ref(), mesh);
     let Some(before) = before else {
         if !mesh.uvs_aligned() {
             mesh.uvs.clear();
@@ -267,6 +288,32 @@ fn carry_from(before: &Mesh, after: &mut Mesh, from: &[Option<usize>]) {
     after.uvs = uvs;
 }
 
+/// A bevel rebuilds old faces in place, then appends strips and corner patches.
+/// Match a new face only against the faces at the corners that made it. A nearer
+/// point can belong to a different shell or to no face at all.
+pub(crate) fn bevel_faces(before: &Mesh, after: &mut Mesh, owner: &HashMap<u32, u32>) {
+    let uvs = before.has_uvs() && before.uvs_aligned();
+    if !uvs && !has_face_data(before) {
+        return;
+    }
+    let mut incident = HashMap::<u32, Vec<usize>>::new();
+    for (i, face) in before.faces.iter().enumerate() {
+        for &vertex in face {
+            incident.entry(vertex).or_default().push(i);
+        }
+    }
+    let mut from: Vec<_> = (0..before.faces.len()).map(Some).collect();
+    for face in after.faces.iter().skip(before.faces.len()) {
+        let points = after.face_positions(face);
+        let candidates: BTreeSet<_> = face.iter().filter_map(|v| owner.get(v)).filter_map(|v| incident.get(v)).flatten().copied().collect();
+        from.push(candidates.into_iter().min_by(|a, b| fit(before, *a, &points).total_cmp(&fit(before, *b, &points))));
+    }
+    if uvs {
+        carry_from(before, after, &from);
+    }
+    carry_faces(before, after, &from);
+}
+
 /// The old face each face of `after` (an edit of `before`) comes from: the one with the same
 /// corner positions, else, of the old faces at any of its corners (or round the old vertex
 /// nearest its centre), the one it lies in or next to best.
@@ -341,7 +388,7 @@ fn fit(mesh: &Mesh, face: usize, points: &[Vec3]) -> f32 {
 
 /// The coordinate at `point` inside old face `face`: projected into its plane and found in the
 /// nearest of its triangles (clamped to it).
-fn interpolate(mesh: &Mesh, face: usize, point: Vec3) -> Vec2 {
+pub(crate) fn interpolate(mesh: &Mesh, face: usize, point: Vec3) -> Vec2 {
     let Some(corners) = mesh.faces.get(face) else { return Vec2::ZERO };
     let outline = mesh.face_positions(corners);
     let normal = newell_normal(&outline);

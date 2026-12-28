@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-dissolve-corners
+feature: scene.mesh.edit
+intent: >-
+  Dissolving edges, faces or vertices keeps the UV at each surviving boundary corner.
+  Cutting then dissolving a loop leaves the texture, seams, pins, paint and deformation
+  on their original panel, even with another panel at the same positions. Undo, redo
+  and reopening keep the result. A rejected selection changes nothing.
+layer: gate
+source: { kind: synthetic, from: crates/engine/model/tests/loop_cut_sides.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: loop_cut_sides, filter: dissolve_ }
+  - cargo-test: { package: kition-scene-kit, test: edit_keeps_data, filter: dissolve_loop_cut_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

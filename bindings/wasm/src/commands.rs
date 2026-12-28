@@ -1815,8 +1815,18 @@ fn edited(doc: &SceneDocument) -> Result<Id, String> {
 /// The edit selection a mesh edit works on: the selected vertices (it reads as their set), and the
 /// faces `elements.faces` named when it named them.
 pub(crate) struct Selection {
+    named_vertices: BTreeSet<u32>,
     vertices: BTreeSet<u32>,
     faces: Option<BTreeSet<u32>>,
+}
+
+impl Selection {
+    pub(crate) fn edge_selection(&self) -> kition_scene_model::ops_topology::EdgeSelection<'_> {
+        kition_scene_model::ops_topology::EdgeSelection {
+            vertices: if self.faces.is_some() { &self.named_vertices } else { &self.vertices },
+            faces: self.faces.as_ref(),
+        }
+    }
 }
 
 impl std::ops::Deref for Selection {
@@ -1841,7 +1851,8 @@ pub(crate) fn edit_mesh<T>(
     change: impl FnOnce(&mut kition_scene_model::Mesh, &Selection) -> Result<T, String>,
 ) -> Result<T, String> {
     let id = edited(doc)?;
-    let selection = Selection { vertices: doc.session.vertices.clone(), faces: doc.session.faces.clone() };
+    let selection =
+        Selection { named_vertices: doc.session.named_vertices.clone(), vertices: doc.session.vertices.clone(), faces: doc.session.faces.clone() };
     let mesh = doc.scene.object_mut(id).map_err(|error| error.to_string())?.mesh_mut().ok_or("unsupported: the edited object is not a mesh")?;
     change(mesh, &selection)
 }
@@ -2854,8 +2865,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let width = params::number(params, "width")?.unwrap_or(0.1);
             let segments = params::integer(params, "segments")?.unwrap_or(1);
             let made = edit_mesh(doc, |mesh, vertices| {
-                let edges: Vec<(u32, u32)> =
-                    mesh.edges().into_iter().filter(|[a, b]| vertices.contains(a) && vertices.contains(b)).map(|[a, b]| (a, b)).collect();
+                let edges = vertices.edge_selection().pairs(mesh);
                 if edges.is_empty() {
                     return Err("not-allowed: select edges to bevel".into());
                 }

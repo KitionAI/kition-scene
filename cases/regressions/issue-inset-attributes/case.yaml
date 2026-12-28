@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-inset-attributes
+feature: scene.mesh.basics
+intent: >-
+  An inset and its rim take their UVs, sculpt data, weights and shape offsets
+  from the selected panel. A second panel at the same positions keeps its
+  own attributes, seams and pins across extrusion, history and reopening.
+layer: gate
+source: { kind: synthetic, from: crates/engine/model/tests/inset_attributes.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: inset_attributes }
+  - cargo-test: { package: kition-scene-kit, test: edit_keeps_data, filter: inset_then_extrude_keeps_the_other_uv_island }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

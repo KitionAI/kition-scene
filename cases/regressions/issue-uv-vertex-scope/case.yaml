@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-uv-vertex-scope
+feature: scene.uv.editing
+intent: >-
+  Unwrap preserves both meshes when an explicit list of vertices encloses no
+  faces. An omitted selection keeps its whole-mesh behavior.
+dimension: function
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/uvedit.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: uvedit, filter: uv_scope_unwrap_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

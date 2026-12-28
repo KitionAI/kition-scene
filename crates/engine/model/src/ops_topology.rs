@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use glam::{Mat3, Vec3};
+use glam::{Mat3, Vec2, Vec3};
 
 use crate::error::{Result, SceneError};
 use crate::mesh::{Mesh, face_edges};
@@ -36,44 +36,93 @@ fn tidy_loose_edges(mesh: &mut Mesh) {
     mesh.loose_edges.retain(|[a, b]| !in_faces.contains(&key(*a, *b)) && seen.insert(key(*a, *b)));
 }
 
-/// The direction an existing face runs an edge in, if any face uses it.
-fn face_direction(mesh: &Mesh, a: u32, b: u32) -> Option<bool> {
-    mesh.faces.iter().find_map(|face| {
-        face_edges(face).find_map(|(x, y)| {
-            if (x, y) == (a, b) {
-                Some(true)
-            } else if (x, y) == (b, a) {
-                Some(false)
-            } else {
-                None
+/// Edges on the named faces, plus edges between vertices selected in
+/// their own right. Corners inherited from faces cannot select other edges.
+#[derive(Clone, Copy)]
+pub struct EdgeSelection<'a> {
+    pub vertices: &'a BTreeSet<u32>,
+    pub faces: Option<&'a BTreeSet<u32>>,
+}
+
+impl EdgeSelection<'_> {
+    pub fn pairs(self, mesh: &Mesh) -> Vec<(u32, u32)> {
+        if self.faces.is_none() {
+            return selected_edges(mesh, self.vertices);
+        }
+        self.walls(mesh).into_iter().map(|(a, b, _)| key(a, b)).collect()
+    }
+
+    /// A wall runs against its source face. Visit named faces first so a
+    /// shared edge takes its direction and UVs from the requested side.
+    fn walls(self, mesh: &Mesh) -> Vec<(u32, u32, Option<usize>)> {
+        let mut seen = BTreeSet::new();
+        let mut edges = Vec::new();
+        if let Some(faces) = self.faces {
+            for &f in faces {
+                let Some(corners) = mesh.faces.get(f as usize) else { continue };
+                for (a, b) in face_edges(corners) {
+                    if a != b && seen.insert(key(a, b)) {
+                        edges.push((b, a, Some(f as usize)));
+                    }
+                }
             }
-        })
-    })
+        }
+        if self.vertices.len() < 2 {
+            return edges;
+        }
+        let mut selected = |a, b| a != b && self.vertices.contains(&a) && self.vertices.contains(&b) && seen.insert(key(a, b));
+        for (face, corners) in mesh.faces.iter().enumerate() {
+            for (a, b) in face_edges(corners) {
+                if selected(a, b) {
+                    edges.push((b, a, Some(face)));
+                }
+            }
+        }
+        for &[a, b] in &mesh.loose_edges {
+            if selected(a, b) {
+                edges.push((a.min(b), a.max(b), None));
+            }
+        }
+        edges
+    }
+}
+
+/// Only a wire lacks a face to supply the winding. Propagate the direction
+/// from the attached walls in the first ring before orienting separate wires.
+fn orient_wire_walls(mesh: &mut Mesh, first: usize, edges: &[(u32, u32, Option<usize>)]) {
+    if let Some(attached) = edges.iter().position(|(_, _, source)| source.is_none()) {
+        crate::ops::orient_faces_from(mesh, first, attached);
+    }
 }
 
 /// Extrudes selected vertices and edges that are not part of selected faces: each edge pulls
 /// out a quad, each lone vertex an edge, all moved by `offset`. Returns the new vertices.
-fn extrude_loose_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>, offset: Vec3) -> Result<BTreeSet<u32>> {
+pub fn extrude_loose(mesh: &mut Mesh, vertices: &BTreeSet<u32>, offset: Vec3) -> Result<BTreeSet<u32>> {
     if !offset.is_finite() {
         return Err(SceneError::params("the offset must be numbers"));
     }
     if vertices.is_empty() {
         return Err(SceneError::params("nothing is selected"));
     }
-    let edges = selected_edges(mesh, vertices);
+    // A later input must not name a vertex created by this very operation.
+    if let Some(&last) = vertices.last() {
+        mesh.position(last)?;
+    }
+    crate::ops::drop_unaligned(mesh);
+    let edges = EdgeSelection { vertices, faces: None }.walls(mesh);
+    let first_wall = mesh.faces.len();
     let mut copies: BTreeMap<u32, u32> = BTreeMap::new();
     for vertex in vertices {
-        copies.insert(*vertex, crate::vertex_data::extrude_vertex(mesh, *vertex, offset)?);
+        copies.insert(*vertex, crate::vertex_data::copy_vertex(mesh, *vertex, offset)?);
     }
     let copy = |vertex: u32| copies.get(&vertex).copied().unwrap_or(vertex);
     let mut on_edge = BTreeSet::new();
-    for (a, b) in edges {
+    for &(a, b, source) in &edges {
         on_edge.insert(a);
         on_edge.insert(b);
-        // The new face runs the edge against the face already on it.
-        let face = if face_direction(mesh, a, b) == Some(true) { vec![b, a, copy(a), copy(b)] } else { vec![a, b, copy(b), copy(a)] };
-        mesh.faces.push(face);
+        crate::uv::append_wall(mesh, source, [a, b, copy(b), copy(a)], Vec3::ZERO);
     }
+    orient_wire_walls(mesh, first_wall, &edges);
     for vertex in vertices.iter().filter(|vertex| !on_edge.contains(vertex)) {
         mesh.loose_edges.push([*vertex, copy(*vertex)]);
     }
@@ -82,17 +131,15 @@ fn extrude_loose_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>, offset: Vec3) ->
 }
 
 /// Extrudes each face on its own along its normal. Returns the moved faces' vertices.
-fn extrude_individual_raw(mesh: &mut Mesh, faces: &[u32], distance: f32) -> Result<BTreeSet<u32>> {
-    let mut seen = BTreeSet::new();
+pub fn extrude_individual(mesh: &mut Mesh, faces: &[u32], distance: f32) -> Result<BTreeSet<u32>> {
+    // Validate the entire batch first, then preserve the caller's order and skip repeats.
+    let mut remaining = crate::ops::source_faces(mesh, faces)?;
     for face in faces {
-        if *face as usize >= mesh.faces.len() {
-            return Err(SceneError::not_found(format!("face {face}")));
-        }
-        if seen.insert(*face) {
+        if remaining.remove(face) {
             crate::ops::extrude_region(mesh, &[*face], distance, Vec3::ZERO)?;
         }
     }
-    Ok(seen.iter().filter_map(|face| mesh.faces.get(*face as usize)).flatten().copied().collect())
+    Ok(faces.iter().filter_map(|face| mesh.faces.get(*face as usize)).flatten().copied().collect())
 }
 
 /// A mesh's loose edges by vertex while vertices are dissolved, so a long chain needs one pass.
@@ -134,6 +181,31 @@ impl Wires {
     }
 }
 
+// Each directed boundary edge comes from exactly one of the joined faces. Its start
+// corner owns the UV, including when the two sides of a removed seam disagree.
+fn boundary_uvs(mesh: &Mesh, sources: &[usize], polygon: &[u32]) -> Option<Vec<Vec2>> {
+    if !mesh.has_uvs() {
+        return Some(Vec::new());
+    }
+    let mut corners = HashMap::new();
+    for &at in sources {
+        if let (Some(face), Some(row)) = (mesh.faces.get(at), mesh.uvs.get(at)) {
+            corners.extend(face_edges(face).zip(row.iter().copied()));
+        }
+    }
+    face_edges(polygon).map(|edge| corners.get(&edge).copied()).collect()
+}
+
+// As in Mesh::remove_left_over_vertices, keep pre-existing isolated points. Compact
+// the weights, mask and shape keys in the same order as the surviving vertices.
+pub(crate) fn remove_left_over_vertices(mesh: &mut Mesh, before: &[bool]) {
+    let mut keep = mesh.used_vertices();
+    for (used, was_used) in keep.iter_mut().zip(before) {
+        *used |= !was_used;
+    }
+    crate::ops::keep_vertices(mesh, &keep);
+}
+
 /// Dissolve a vertex between exactly two edges, joining its neighbours. `cornered`: it may be
 /// a face's corner.
 fn dissolve_pair(mesh: &mut Mesh, wires: &mut Wires, vertex: u32, cornered: bool) -> bool {
@@ -152,31 +224,49 @@ fn dissolve_pair(mesh: &mut Mesh, wires: &mut Wires, vertex: u32, cornered: bool
     if near.len() != 2 {
         return false;
     }
+    let (Some(&a), Some(&b)) = (near.first(), near.last()) else { return false };
     wires.remove(vertex);
-    if wired == 2
-        && let (Some(&a), Some(&b)) = (near.first(), near.last())
-    {
+    if wired == 2 {
         // Joined whatever the faces look like now: a face that has this edge can still lose it
         // to another vertex, and one can get it later. `Wires::store` settles that at the end.
         wires.join(a, b);
     }
+    let mut joined = wired == 2;
     if cornered {
-        for face in &mut mesh.faces {
-            face.retain(|corner| *corner != vertex);
+        for (at, face) in mesh.faces.iter_mut().enumerate() {
+            if let Some(i) = face.iter().position(|&corner| corner == vertex) {
+                face.remove(i);
+                joined |= face.len() >= 3;
+                if let Some(row) = mesh.uvs.get_mut(at) {
+                    row.remove(i);
+                }
+            }
         }
-        mesh.faces.retain(|face| face.len() >= 3);
+        if mesh.faces.iter().any(|face| face.len() < 3) {
+            let keep: Vec<_> = mesh.faces.iter().map(|face| face.len() >= 3).collect();
+            crate::ops::keep_faces(mesh, &keep);
+        }
+    }
+    // Losing a triangle alone must not mark the edge across from the removed corner.
+    if joined
+        && crate::seams::is_seam(mesh, a, vertex)
+        && crate::seams::is_seam(mesh, vertex, b)
+        && let Err(at) = mesh.seams.binary_search(&[a, b])
+    {
+        mesh.seams.insert(at, [a, b]);
     }
     true
 }
 
 /// Merges the faces round each vertex into one face without it (a vertex between two edges
 /// just leaves the faces it was in). Vertices on an open outline are left alone.
-fn dissolve_vertices_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>) -> Result<()> {
+pub fn dissolve_vertices(mesh: &mut Mesh, vertices: &BTreeSet<u32>) -> Result<()> {
     for vertex in vertices {
         if *vertex as usize >= mesh.positions.len() {
             return Err(SceneError::not_found(format!("vertex {vertex}")));
         }
     }
+    crate::ops::drop_unaligned(mesh);
     // A point that was loose stays unless it is one of these.
     let mut before = mesh.used_vertices();
     let mut cornered = vec![false; mesh.positions.len()];
@@ -240,25 +330,36 @@ fn dissolve_vertices_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>) -> Result<()
         if polygon.len() < 3 || distinct.len() != polygon.len() {
             continue;
         }
-        let mut index_set: BTreeSet<usize> = around.into_iter().collect();
-        let mut kept = Vec::with_capacity(mesh.faces.len());
-        for (at, face) in std::mem::take(&mut mesh.faces).into_iter().enumerate() {
-            if index_set.remove(&at) {
-                continue;
-            }
-            kept.push(face);
+        // A closed fan becomes the last face. Keep the first incident face's paint.
+        let Some(&first) = around.first() else { continue };
+        if mesh.has_uvs() {
+            let Some(row) = boundary_uvs(mesh, &around, &polygon) else { continue };
+            mesh.uvs.push(row);
         }
-        kept.push(polygon);
-        mesh.faces = kept;
+        if let Some(&set) = mesh.face_sets.get(first) {
+            mesh.face_sets.push(set);
+        }
+        if let Some(&hidden) = mesh.hidden.get(first) {
+            mesh.hidden.push(hidden);
+        }
+        mesh.faces.push(polygon);
+        let mut keep = vec![true; mesh.faces.len()];
+        for at in around {
+            if let Some(flag) = keep.get_mut(at) {
+                *flag = false;
+            }
+        }
+        crate::ops::keep_faces(mesh, &keep);
     }
     wires.store(mesh);
-    mesh.remove_left_over_vertices(&before);
+    remove_left_over_vertices(mesh, &before);
     Ok(())
 }
 
 /// Merges the two faces on each edge into one, then takes out vertices left between only two
 /// edges.
-fn dissolve_edges_raw(mesh: &mut Mesh, edges: &[(u32, u32)]) -> Result<()> {
+pub fn dissolve_edges(mesh: &mut Mesh, edges: &[(u32, u32)]) -> Result<()> {
+    crate::ops::drop_unaligned(mesh);
     let before = mesh.used_vertices();
     let mut ends = BTreeSet::new();
     for (a, b) in edges {
@@ -279,11 +380,21 @@ fn dissolve_edges_raw(mesh: &mut Mesh, edges: &[(u32, u32)]) -> Result<()> {
         if distinct.len() != merged.len() {
             continue;
         }
-        let (low, high) = ((*first).min(*second), (*first).max(*second));
-        mesh.faces.remove(high);
-        if let Some(slot) = mesh.faces.get_mut(low) {
+        let Some(row) = boundary_uvs(mesh, &faces, &merged) else { continue };
+        if let Some(slot) = mesh.uvs.get_mut(*first) {
+            *slot = row;
+            mesh.uvs.remove(*second);
+        }
+        if !mesh.face_sets.is_empty() {
+            mesh.face_sets.remove(*second);
+        }
+        if !mesh.hidden.is_empty() {
+            mesh.hidden.remove(*second);
+        }
+        if let Some(slot) = mesh.faces.get_mut(*first) {
             *slot = merged;
         }
+        mesh.faces.remove(*second);
         ends.insert(a);
         ends.insert(b);
     }
@@ -292,18 +403,19 @@ fn dissolve_edges_raw(mesh: &mut Mesh, edges: &[(u32, u32)]) -> Result<()> {
         dissolve_pair(mesh, &mut wires, vertex, true);
     }
     wires.store(mesh);
-    mesh.remove_left_over_vertices(&before);
+    remove_left_over_vertices(mesh, &before);
     Ok(())
 }
 
 /// Merges each connected group of faces whose outline is one loop into a single face. Returns
 /// the indices of the merged faces.
-fn dissolve_faces_raw(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
+pub fn dissolve_faces(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
     let selected: BTreeSet<usize> = faces.iter().map(|face| *face as usize).collect();
     if let Some(bad) = selected.iter().find(|face| **face >= mesh.faces.len()) {
         return Err(SceneError::not_found(format!("face {bad}")));
     }
     let before = mesh.used_vertices();
+    crate::ops::drop_unaligned(mesh);
     // Group by shared edges.
     let mut groups: Vec<Vec<usize>> = Vec::new();
     let mut left: BTreeSet<usize> = selected;
@@ -327,8 +439,8 @@ fn dissolve_faces_raw(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
         }
         groups.push(group);
     }
-    let mut replaced: BTreeMap<usize, Vec<u32>> = BTreeMap::new();
-    let mut dropped: BTreeSet<usize> = BTreeSet::new();
+    let mut replaced = BTreeSet::new();
+    let mut keep = vec![true; mesh.faces.len()];
     for group in groups {
         if group.len() < 2 {
             continue;
@@ -368,33 +480,37 @@ fn dissolve_faces_raw(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
         if !ok || polygon.len() != next.len() || polygon.len() < 3 {
             continue;
         }
-        let Some(&keep) = group.iter().min() else { continue };
-        replaced.insert(keep, polygon);
-        dropped.extend(group.into_iter().filter(|at| *at != keep));
-    }
-    let mut out = Vec::new();
-    let mut kept = Vec::with_capacity(mesh.faces.len());
-    for (at, face) in std::mem::take(&mut mesh.faces).into_iter().enumerate() {
-        if dropped.contains(&at) {
-            continue;
+        let Some((&first, rest)) = group.split_first() else { continue };
+        let Some(row) = boundary_uvs(mesh, &group, &polygon) else { continue };
+        if let Some(slot) = mesh.uvs.get_mut(first) {
+            *slot = row;
         }
-        if let Some(polygon) = replaced.remove(&at) {
-            out.push(index(kept.len()));
-            kept.push(polygon);
-        } else {
-            kept.push(face);
+        if let Some(slot) = mesh.faces.get_mut(first) {
+            *slot = polygon;
+        }
+        replaced.insert(first);
+        for &at in rest {
+            if let Some(flag) = keep.get_mut(at) {
+                *flag = false;
+            }
         }
     }
-    mesh.faces = kept;
-    mesh.remove_left_over_vertices(&before);
+    let out = keep
+        .iter()
+        .enumerate()
+        .filter(|(_, kept)| **kept)
+        .enumerate()
+        .filter_map(|(to, (from, _))| replaced.contains(&from).then_some(index(to)))
+        .collect();
+    crate::ops::keep_faces(mesh, &keep);
+    remove_left_over_vertices(mesh, &before);
     Ok(out)
 }
 
 /// The selected edges' vertices as ordered chains (paths or loops), one per connected piece.
-fn chains(mesh: &Mesh, vertices: &BTreeSet<u32>) -> Vec<(Vec<u32>, bool)> {
-    let edges = selected_edges(mesh, vertices);
+fn chains(edges: &[(u32, u32, Option<usize>)]) -> Vec<(Vec<u32>, bool)> {
     let mut near: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-    for (a, b) in &edges {
+    for (a, b, _) in edges {
         near.entry(*a).or_default().push(*b);
         near.entry(*b).or_default().push(*a);
     }
@@ -420,10 +536,44 @@ fn chains(mesh: &Mesh, vertices: &BTreeSet<u32>) -> Vec<(Vec<u32>, bool)> {
     out
 }
 
+// A bridge takes corners from its two rails; a cap takes them from the cut boundary.
+// Distinct islands can have the same positions, so only use faces incident to those edges.
+fn boundary_face(mesh: &mut Mesh, vertices: Vec<u32>, sources: &[Option<usize>]) {
+    if mesh.has_uvs() {
+        let uvs = vertices
+            .iter()
+            .zip(sources)
+            .map(|(v, source)| {
+                source
+                    .and_then(|face| {
+                        let slot = mesh.faces.get(face)?.iter().position(|id| id == v)?;
+                        Some(mesh.corner_uv(face, slot))
+                    })
+                    .unwrap_or(Vec2::ZERO)
+            })
+            .collect();
+        mesh.uvs.push(uvs);
+    }
+    let source = sources.iter().flatten().next().copied();
+    if !mesh.face_sets.is_empty() {
+        mesh.face_sets.push(source.and_then(|i| mesh.face_sets.get(i)).copied().unwrap_or(0));
+    }
+    if !mesh.hidden.is_empty() {
+        mesh.hidden.push(source.and_then(|i| mesh.hidden.get(i)).copied().unwrap_or(false));
+    }
+    mesh.faces.push(vertices);
+}
+
 /// Joins two selected edge loops (or paths) of the same length with a strip of quads. Returns
 /// the new faces.
-fn bridge_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>) -> Result<Vec<u32>> {
-    let pieces = chains(mesh, vertices);
+pub fn bridge(mesh: &mut Mesh, vertices: &BTreeSet<u32>) -> Result<Vec<u32>> {
+    bridge_selected(mesh, EdgeSelection { vertices, faces: None })
+}
+
+/// Bridge only the requested rails, retaining the incident face at each edge.
+pub fn bridge_selected(mesh: &mut Mesh, selection: EdgeSelection<'_>) -> Result<Vec<u32>> {
+    let edges = selection.walls(mesh);
+    let pieces = chains(&edges);
     let [(first, closed_a), (second, closed_b)] = pieces.as_slice() else {
         return Err(SceneError::params("select two edge loops to bridge"));
     };
@@ -456,160 +606,388 @@ fn bridge_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>) -> Result<Vec<u32>> {
         }
     }
     let Some((_, second)) = best else { return Err(SceneError::params("the loops cannot be lined up")) };
+    crate::ops::drop_unaligned(mesh);
     let mut made = Vec::new();
+    let sources: HashMap<_, _> = edges.into_iter().filter_map(|(a, b, f)| Some((key(a, b), (f?, b)))).collect();
+    let source = |a, b| sources.get(&key(a, b)).map(|&(face, start)| (face, start == a));
     let rungs = if closed { count } else { count - 1 };
     for slot in 0..rungs {
         let next = (slot + 1) % count;
         let (Some(&a0), Some(&a1), Some(&b0), Some(&b1)) = (first.get(slot), first.get(next), second.get(slot), second.get(next)) else { continue };
+        let a = source(a0, a1);
+        let b = source(b1, b0);
         let mut quad = vec![a0, a1, b1, b0];
-        // Run each rail against the face already on it.
-        if face_direction(mesh, a0, a1) == Some(true) || face_direction(mesh, b1, b0) == Some(true) {
+        let mut sources = [a.map(|edge| edge.0), a.map(|edge| edge.0), b.map(|edge| edge.0), b.map(|edge| edge.0)];
+        if matches!(a, Some((_, true))) || matches!(b, Some((_, true))) {
             quad.reverse();
+            sources.reverse();
         }
         made.push(index(mesh.faces.len()));
-        mesh.faces.push(quad);
+        boundary_face(mesh, quad, &sources);
     }
     tidy_loose_edges(mesh);
     Ok(made)
 }
 
-/// Cuts the mesh with a plane, optionally deleting what lies behind it (`clear_inner`) or in
-/// front (`clear_outer`) and filling the cut. Returns the vertices on the cut.
-fn bisect_raw(mesh: &mut Mesh, point: Vec3, normal: Vec3, clear_inner: bool, clear_outer: bool, fill: bool) -> Result<BTreeSet<u32>> {
-    let normal = normal.normalize_or_zero();
-    if !point.is_finite() || normal == Vec3::ZERO {
-        return Err(SceneError::params("the plane needs a point and a normal"));
+// Clipping a concave face can leave several disjoint outlines. Connecting the
+// crossings in face order would bridge the gaps between them. Keep the source
+// boundary off the plane, then join its ends in order along the cut instead.
+fn clipped_rings(mesh: &Mesh, face: &[u32], on_plane: impl Fn(u32) -> bool) -> Option<Vec<Vec<u32>>> {
+    let crossings = face.iter().copied().filter(|&v| on_plane(v));
+    crossings.clone().nth(2)?;
+    let mut line: Vec<_> = crossings.map(|v| Some((v, mesh.position(v).ok()?.as_dvec3()))).collect::<Option<_>>()?;
+    let mut rim = HashMap::new();
+    let mut incoming = BTreeSet::new();
+    for (a, b) in face_edges(face) {
+        if !on_plane(a) || !on_plane(b) {
+            rim.insert(a, b);
+            incoming.insert(b);
+        }
     }
-    let side = |p: Vec3| (p - point).dot(normal);
-    let mut cuts: HashMap<(u32, u32), u32> = HashMap::new();
-    let mut faces = Vec::with_capacity(mesh.faces.len() + 8);
-    for face in std::mem::take(&mut mesh.faces) {
-        let distances: Vec<f32> = face.iter().map(|vertex| side(mesh.positions.get(*vertex as usize).copied().unwrap_or(Vec3::ZERO))).collect();
-        let above = distances.iter().any(|d| *d > EPSILON);
-        let below = distances.iter().any(|d| *d < -EPSILON);
-        if !(above && below) {
-            faces.push(face);
+    // The intersections lie on a line. Sort along its widest coordinate, even
+    // when the panel is almost parallel to one of the coordinate axes.
+    let mut low = line.first()?.1;
+    let mut high = low;
+    for &(_, p) in &line {
+        low = low.min(p);
+        high = high.max(p);
+    }
+    let span = high - low;
+    let axis = if span.x >= span.y && span.x >= span.z {
+        glam::DVec3::X
+    } else if span.y >= span.z {
+        glam::DVec3::Y
+    } else {
+        glam::DVec3::Z
+    };
+    line.sort_by(|a, b| a.1.dot(axis).total_cmp(&b.1.dot(axis)));
+
+    // A single incident rim edge starts or ends an interval. A corner with
+    // two such edges just touches the cut. Keep it in both adjoining rings.
+    let mut cut = HashMap::new();
+    let mut forward = None;
+    for (&(a, _), &(b, _)) in line.iter().zip(line.iter().skip(1)) {
+        let enters = incoming.contains(&a);
+        if enters != rim.contains_key(&a) {
+            forward = if forward.is_none() { Some(enters) } else { None };
+        }
+        if let Some(direction) = forward {
+            let (from, to) = if direction { (a, b) } else { (b, a) };
+            cut.insert(from, to);
+        }
+    }
+    let mut rings = Vec::new();
+    for &start in face {
+        if on_plane(start) || !rim.contains_key(&start) {
             continue;
         }
-        let mut front = Vec::new();
-        let mut back = Vec::new();
-        let count = face.len();
-        for slot in 0..count {
-            let (Some(&a), Some(&b), Some(&da), Some(&db)) =
-                (face.get(slot), face.get((slot + 1) % count), distances.get(slot), distances.get((slot + 1) % count))
-            else {
+        let mut ring = vec![start];
+        let mut v = rim.remove(&start)?;
+        while v != start {
+            ring.push(v);
+            // At a shared tip, turn from the rim onto the cut or vice versa.
+            while let Some(next) = cut.remove(&v) {
+                v = next;
+                ring.push(v);
+                if rim.contains_key(&v) {
+                    break;
+                }
+            }
+            v = rim.remove(&v)?;
+        }
+        if ring.len() < 3 {
+            return None;
+        }
+        rings.push(ring);
+    }
+    (rim.is_empty() && cut.is_empty() && !rings.is_empty()).then_some(rings)
+}
+
+// A point on an oblique plane may round off it when stored. Project the half steps
+// toward the plane, so a second pass recognises that point without swallowing its
+// neighbours. The steps on either side of a power of two can differ.
+fn plane_distance(p: Vec3, point: glam::DVec3, normal: glam::DVec3) -> f64 {
+    let d = (p.as_dvec3() - point).dot(normal);
+    let half_step = |x: f32, n: f64| {
+        let toward = if d * n > 0.0 { x.next_down() } else { x.next_up() };
+        let step = if toward.is_finite() { (x - toward).abs() } else { x.abs() - x.abs().next_down() };
+        f64::from(step) * n.abs() * 0.5
+    };
+    let rounding = half_step(p.x, normal.x) + half_step(p.y, normal.y) + half_step(p.z, normal.z);
+    if d.abs() <= rounding { 0.0 } else { d }
+}
+
+type CapEdges = BTreeMap<u32, Vec<(u32, usize)>>;
+
+// The directed area of the reachable boundary gives its winding even when
+// the source shell is inside out. Measure relative to the cut to keep the
+// sign stable far from the origin. The walk consumes every edge we visit.
+fn cap_axis(mesh: &Mesh, next: &CapEdges, start: u32, normal: glam::DVec3) -> Result<glam::DVec3> {
+    let origin = mesh.position(start)?.as_dvec3();
+    let mut seen = BTreeSet::new();
+    let mut stack = vec![start];
+    let mut area = 0.;
+    while let Some(v) = stack.pop() {
+        if !seen.insert(v) {
+            continue;
+        }
+        let from = mesh.position(v)?.as_dvec3() - origin;
+        for &(to, _) in next.get(&v).into_iter().flatten() {
+            area += from.cross(mesh.position(to)?.as_dvec3() - origin).dot(normal);
+            stack.push(to);
+        }
+    }
+    Ok(if area < 0. { -normal } else { normal })
+}
+
+// Where two outlines meet more than once, taking an arbitrary exit can cap
+// the entire outline and add a reversed face across the gap. Take the next
+// ray clockwise from the ray back to the preceding corner instead.
+fn cap_exit(mesh: &Mesh, edges: &[(u32, usize)], v: u32, previous: u32, axis: glam::DVec3) -> Result<usize> {
+    let origin = mesh.position(v)?.as_dvec3();
+    let incoming = origin - mesh.position(previous)?.as_dvec3();
+    let incoming = incoming - axis * incoming.dot(axis);
+    let mut best = (0, f64::NEG_INFINITY);
+    for (i, &(to, _)) in edges.iter().enumerate() {
+        let out = mesh.position(to)?.as_dvec3() - origin;
+        let turn = incoming.cross(out).dot(axis).atan2(incoming.dot(out));
+        if turn > best.1 {
+            best = (i, turn);
+        }
+    }
+    Ok(best.0)
+}
+
+// Pair each vertex with the face on its outgoing boundary edge. A return
+// to a vertex closes just the part of the path starting there. Backtrack
+// from an open end so other branches can still close.
+fn cap_rings(mesh: &Mesh, mut next: CapEdges, normal: Option<glam::DVec3>) -> Result<Vec<Vec<(u32, usize)>>> {
+    let mut rings = Vec::new();
+    let mut path = Vec::new();
+    let mut at = HashMap::new();
+    while let Some(&start) = next.keys().next() {
+        let axis = normal.map(|n| cap_axis(mesh, &next, start, n)).transpose()?;
+        let mut v = start;
+        loop {
+            let Some(edges) = next.get_mut(&v).filter(|edges| !edges.is_empty()) else {
+                next.remove(&v);
+                let Some((from, _)) = path.pop() else { break };
+                at.remove(&from);
+                v = from;
                 continue;
             };
-            if da >= -EPSILON {
-                front.push(a);
-            }
-            if da <= EPSILON {
-                back.push(a);
-            }
-            if (da > EPSILON && db < -EPSILON) || (da < -EPSILON && db > EPSILON) {
-                let made = *cuts.entry(key(a, b)).or_insert_with(|| {
-                    let (pa, pb) = (
-                        mesh.positions.get(a as usize).copied().unwrap_or(Vec3::ZERO),
-                        mesh.positions.get(b as usize).copied().unwrap_or(Vec3::ZERO),
-                    );
-                    mesh.positions.push(pa.lerp(pb, da / (da - db)));
-                    index(mesh.positions.len() - 1)
-                });
-                front.push(made);
-                back.push(made);
-            }
-        }
-        for piece in [front, back] {
-            if piece.len() >= 3 {
-                faces.push(piece);
+            let i = match (axis, path.last()) {
+                (Some(axis), Some(&(prev, _))) if edges.len() > 1 => cap_exit(mesh, edges, v, prev, axis)?,
+                _ => edges.len() - 1,
+            };
+            let (following, source) = edges.swap_remove(i);
+            at.insert(v, path.len());
+            path.push((v, source));
+            v = following;
+            if let Some(&i) = at.get(&v) {
+                let ring = path.split_off(i);
+                for &(vertex, _) in &ring {
+                    at.remove(&vertex);
+                }
+                if ring.len() >= 3 {
+                    rings.push(ring);
+                }
             }
         }
     }
-    mesh.faces = faces;
-    // Loose edges are cut too.
-    let loose = std::mem::take(&mut mesh.loose_edges);
-    for [a, b] in loose {
-        let (pa, pb) = (mesh.position(a)?, mesh.position(b)?);
-        let (da, db) = (side(pa), side(pb));
-        if (da > EPSILON && db < -EPSILON) || (da < -EPSILON && db > EPSILON) {
-            let made = *cuts.entry(key(a, b)).or_insert_with(|| {
-                mesh.positions.push(pa.lerp(pb, da / (da - db)));
-                index(mesh.positions.len() - 1)
-            });
-            mesh.loose_edges.push([a, made]);
-            mesh.loose_edges.push([made, b]);
+    Ok(rings)
+}
+
+/// Cuts the mesh with a plane, optionally deleting what lies behind it (`clear_inner`) or in
+/// front (`clear_outer`) and filling the cut. Returns the vertices on the cut.
+pub fn bisect(mesh: &mut Mesh, point: Vec3, normal: Vec3, clear_inner: bool, clear_outer: bool, fill: bool) -> Result<BTreeSet<u32>> {
+    let normal = normal.as_dvec3().normalize_or_zero();
+    if !point.is_finite() || normal == glam::DVec3::ZERO {
+        return Err(SceneError::params("the plane needs a point and a normal"));
+    }
+    // Validate before moving face data out. An appended intersection must never
+    // make a missing endpoint valid.
+    for &v in mesh.faces.iter().flatten().chain(mesh.loose_edges.iter().flatten()) {
+        mesh.position(v)?;
+    }
+    crate::ops::drop_unaligned(mesh);
+    let was_used = mesh.used_vertices();
+    let epsilon = f64::from(EPSILON);
+    // Only the original vertices need classification. Every appended vertex is on the
+    // plane, even when the nearest storable position is more than epsilon away.
+    let distances: Vec<_> = mesh.positions.iter().map(|&p| plane_distance(p, point.as_dvec3(), normal)).collect();
+    let distance = |v: u32| distances.get(v as usize).copied().unwrap_or(0.0);
+    #[derive(Clone, Copy)]
+    struct Hit {
+        vertex: u32,
+        from: u32,
+        t: f32,
+    }
+    let mut cuts = HashMap::new();
+    let mut intersection = |mesh: &mut Mesh, a: u32, b: u32| -> Result<Option<Hit>> {
+        let (da, db) = (distance(a), distance(b));
+        if !((da > epsilon && db < -epsilon) || (da < -epsilon && db > epsilon)) {
+            return Ok(None);
+        }
+        let hit = match cuts.entry(key(a, b)) {
+            std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                // Measure from the nearer end. Going the other way can round the fraction
+                // to one and copy an endpoint's weights and UVs onto the cut.
+                let (from, to) = if da.abs() < db.abs() || (da.abs() == db.abs() && a < b) { (a, b) } else { (b, a) };
+                let t = distance(from) / (distance(from) - distance(to));
+                let p = mesh.position(from)?.as_dvec3().lerp(mesh.position(to)?.as_dvec3(), t);
+                let t = t as f32;
+                let vertex = crate::ops::add_cut_vertex(mesh, from, to, t, p.as_vec3());
+                *entry.insert(Hit { vertex, from, t })
+            }
+        };
+        Ok(Some(hit))
+    };
+    let old_uvs = std::mem::take(&mut mesh.uvs);
+    let sets = std::mem::take(&mut mesh.face_sets);
+    let hidden = std::mem::take(&mut mesh.hidden);
+    let emit = |mesh: &mut Mesh, source: usize, polygon: Vec<u32>, uvs: Vec<Vec2>| {
+        mesh.faces.push(polygon);
+        if !old_uvs.is_empty() {
+            mesh.uvs.push(uvs);
+        }
+        mesh.face_sets.extend(sets.get(source));
+        mesh.hidden.extend(hidden.get(source));
+    };
+    for (source, face) in std::mem::take(&mut mesh.faces).into_iter().enumerate() {
+        let above = face.iter().any(|&v| distance(v) > epsilon);
+        let below = face.iter().any(|&v| distance(v) < -epsilon);
+        let row = old_uvs.get(source);
+        if !(above && below) {
+            emit(mesh, source, face, row.cloned().unwrap_or_default());
+            continue;
+        }
+        let (mut front, mut back) = (Vec::new(), Vec::new());
+        let (mut front_uv, mut back_uv) = (Vec::new(), Vec::new());
+        for (slot, (a, b)) in face_edges(&face).enumerate() {
+            let next = (slot + 1) % face.len();
+            let da = distance(a);
+            let uv = row.and_then(|row| row.get(slot));
+            if da >= -epsilon {
+                front.push(a);
+                front_uv.extend(uv);
+            }
+            if da <= epsilon {
+                back.push(a);
+                back_uv.extend(uv);
+            }
+            if let Some(Hit { vertex: made, from, t }) = intersection(mesh, a, b)? {
+                front.push(made);
+                back.push(made);
+                if let (Some(&u), Some(&v)) = (uv, row.and_then(|row| row.get(next))) {
+                    let tex = if a == from { u.lerp(v, t) } else { v.lerp(u, t) };
+                    front_uv.push(tex);
+                    back_uv.push(tex);
+                }
+            }
+        }
+        for (piece, uvs) in [(front, front_uv), (back, back_uv)] {
+            if let Some(rings) = clipped_rings(mesh, &piece, |v| distance(v).abs() <= epsilon) {
+                let corners: HashMap<_, _> = piece.into_iter().zip(uvs).collect();
+                for ring in rings {
+                    let row = ring.iter().filter_map(|v| corners.get(v).copied()).collect();
+                    emit(mesh, source, ring, row);
+                }
+            } else if piece.len() >= 3 {
+                emit(mesh, source, piece, uvs);
+            }
+        }
+    }
+    for [a, b] in std::mem::take(&mut mesh.loose_edges) {
+        if let Some(Hit { vertex: made, .. }) = intersection(mesh, a, b)? {
+            mesh.loose_edges.extend([[a, made], [made, b]]);
         } else {
             mesh.loose_edges.push([a, b]);
         }
     }
-    let distances: Vec<f32> = mesh.positions.iter().map(|p| side(*p)).collect();
-    let distance = |vertex: u32| distances.get(vertex as usize).copied().unwrap_or(0.0);
+    for [a, b] in std::mem::take(&mut mesh.seams) {
+        if let Some(&Hit { vertex: mid, .. }) = cuts.get(&key(a, b)) {
+            mesh.seams.extend([[a, mid], [b, mid]]);
+        } else {
+            mesh.seams.push([a, b]);
+        }
+    }
     let gone = |vertices: &[u32]| -> bool {
-        let values: Vec<f32> = vertices.iter().map(|vertex| distance(*vertex)).collect();
-        (clear_inner && values.iter().all(|d| *d <= EPSILON) && values.iter().any(|d| *d < -EPSILON))
-            || (clear_outer && values.iter().all(|d| *d >= -EPSILON) && values.iter().any(|d| *d > EPSILON))
+        let values: Vec<f64> = vertices.iter().map(|vertex| distance(*vertex)).collect();
+        (clear_inner && values.iter().all(|d| *d <= epsilon) && values.iter().any(|d| *d < -epsilon))
+            || (clear_outer && values.iter().all(|d| *d >= -epsilon) && values.iter().any(|d| *d > epsilon))
     };
-    let faces_now = std::mem::take(&mut mesh.faces);
-    mesh.faces = faces_now.into_iter().filter(|face| !gone(face)).collect();
+    let keep: Vec<_> = mesh.faces.iter().map(|face| !gone(face)).collect();
+    // Only a discarded face can expose an edge to cap. An unrelated open panel
+    // in the plane keeps its boundary, even if another component is cut.
+    let mut exposed = HashMap::new();
+    if fill && (clear_inner || clear_outer) {
+        for (face, &kept) in mesh.faces.iter().zip(&keep) {
+            if !kept {
+                for (a, b) in face_edges(face) {
+                    if distance(a).abs() <= epsilon && distance(b).abs() <= epsilon {
+                        exposed.insert(key(a, b), 0usize);
+                    }
+                }
+            }
+        }
+    }
+    crate::ops::keep_faces(mesh, &keep);
     let loose_now = std::mem::take(&mut mesh.loose_edges);
     mesh.loose_edges = loose_now.into_iter().filter(|edge| !gone(edge)).collect();
-    if fill && (clear_inner || clear_outer) {
+    if !exposed.is_empty() {
         // The open outline on the plane, run backwards, closes the cut.
-        let mut uses: HashMap<(u32, u32), usize> = HashMap::new();
         for face in &mesh.faces {
             for (a, b) in face_edges(face) {
-                *uses.entry(key(a, b)).or_default() += 1;
+                if let Some(uses) = exposed.get_mut(&key(a, b)) {
+                    *uses += 1;
+                }
             }
         }
-        let mut next: BTreeMap<u32, u32> = BTreeMap::new();
-        for face in &mesh.faces {
+        let mut next = CapEdges::new();
+        for (i, face) in mesh.faces.iter().enumerate() {
             for (a, b) in face_edges(face) {
-                if uses.get(&key(a, b)) == Some(&1) && distance(a).abs() <= EPSILON && distance(b).abs() <= EPSILON {
-                    next.insert(b, a);
+                if exposed.get(&key(a, b)) == Some(&1) {
+                    next.entry(b).or_default().push((a, i));
                 }
             }
         }
-        let mut seen = BTreeSet::new();
-        let starts: Vec<u32> = next.keys().copied().collect();
-        for start in starts {
-            if seen.contains(&start) {
-                continue;
-            }
-            let mut ring = vec![start];
-            seen.insert(start);
-            let mut current = start;
-            let mut closed = false;
-            while let Some(&following) = next.get(&current) {
-                if following == start {
-                    closed = true;
-                    break;
+        // Only outlines meeting at multiple vertices can enclose a gap.
+        // Discard open paths before measuring winding. A dangling strip
+        // can otherwise reverse the sign of the area of a small opening.
+        let shared = next.values().filter(|edges| edges.len() > 1).count();
+        let mut rings = cap_rings(mesh, next, None)?;
+        if shared > 1 && rings.len() > 1 {
+            let mut closed = CapEdges::new();
+            for ring in rings {
+                for (&(v, source), &(to, _)) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+                    closed.entry(v).or_default().push((to, source));
                 }
-                if !seen.insert(following) {
-                    break;
-                }
-                ring.push(following);
-                current = following;
             }
-            if closed && ring.len() >= 3 {
-                mesh.faces.push(ring);
-            }
+            rings = cap_rings(mesh, closed, Some(normal))?;
+        }
+        for ring in rings {
+            let (vertices, sources): (Vec<_>, Vec<_>) = ring.into_iter().map(|(v, face)| (v, Some(face))).unzip();
+            boundary_face(mesh, vertices, &sources);
         }
     }
-    let cut: Vec<bool> = distances.iter().map(|d| d.abs() <= EPSILON).collect();
-    let mut keep_marks = vec![false; mesh.positions.len()];
-    for vertex in mesh.faces.iter().flatten().chain(mesh.loose_edges.iter().flatten()) {
-        if let Some(flag) = keep_marks.get_mut(*vertex as usize) {
-            *flag = true;
+    let mut keep_marks = mesh.used_vertices();
+    // A point that was already isolated belongs to the mesh in its own right.
+    // Only clearing its side can remove it. Drop orphans of discarded faces as before.
+    for ((keep, used), &d) in keep_marks.iter_mut().zip(was_used).zip(&distances) {
+        if !used {
+            *keep = !(clear_inner && d < -epsilon || clear_outer && d > epsilon);
         }
     }
-    mesh.remove_unused_vertices();
+    crate::ops::keep_vertices(mesh, &keep_marks);
     tidy_loose_edges(mesh);
     // The cut, numbered as the vertices are after unused ones went.
     let mut out = BTreeSet::new();
     let mut next_index = 0u32;
     for (at, used) in keep_marks.iter().enumerate() {
         if *used {
-            if cut.get(at).copied().unwrap_or(false) {
+            if distance(index(at)).abs() <= epsilon {
                 out.insert(next_index);
             }
             next_index += 1;
@@ -620,7 +998,7 @@ fn bisect_raw(mesh: &mut Mesh, point: Vec3, normal: Vec3, clear_inner: bool, cle
 
 /// Makes the mesh symmetric across a local axis plane through the origin: the side the
 /// direction comes from replaces the other side, joined on the plane.
-fn symmetrize_raw(mesh: &mut Mesh, axis: usize, positive_to_negative: bool) -> Result<()> {
+pub fn symmetrize(mesh: &mut Mesh, axis: usize, positive_to_negative: bool) -> Result<()> {
     let mut normal = Vec3::ZERO;
     match axis {
         0 => normal.x = 1.0,
@@ -629,24 +1007,31 @@ fn symmetrize_raw(mesh: &mut Mesh, axis: usize, positive_to_negative: bool) -> R
         _ => return Err(SceneError::params("the axis must be x, y, or z")),
     }
     let normal = if positive_to_negative { normal } else { -normal };
-    bisect(mesh, Vec3::ZERO, normal, true, false, false)?;
+    let on_plane = bisect(mesh, Vec3::ZERO, normal, true, false, false)?;
     let flip = Vec3::ONE - normal.abs() * 2.0;
     let mut copy = mesh.clone();
-    for point in &mut copy.positions {
-        *point *= flip;
+    copy.transform(glam::Mat4::from_scale(flip));
+    // A face in the mirror plane would weld back onto itself with reversed winding.
+    // Filter only the copy so distinct panels sharing the plane keep their own data.
+    if !on_plane.is_empty() {
+        let mirror: Vec<_> = copy.faces.iter().map(|face| face.iter().any(|v| !on_plane.contains(v))).collect();
+        crate::ops::keep_faces(&mut copy, &mirror);
     }
-    copy.flip_all();
     let original = mesh.vertex_count();
     let offset = mesh.append(&copy);
     let mut remap: Vec<u32> = (0..mesh.vertex_count()).collect();
     for vertex in 0..original {
-        let on_plane = mesh.positions.get(vertex as usize).is_some_and(|point| point.dot(normal).abs() <= EPSILON);
-        if on_plane && let Some(slot) = remap.get_mut((vertex + offset) as usize) {
+        if on_plane.contains(&vertex)
+            && let Some(slot) = remap.get_mut((vertex + offset) as usize)
+        {
             *slot = vertex;
         }
     }
     mesh.reindex(&remap);
-    mesh.remove_unused_vertices();
+    // Only the reflected points welded onto the plane are redundant. Both
+    // halves can also contain points that have no incident edge or face.
+    let keep: Vec<_> = remap.iter().enumerate().map(|(i, &to)| index(i) == to).collect();
+    crate::ops::keep_vertices(mesh, &keep);
     tidy_loose_edges(mesh);
     Ok(())
 }
@@ -654,7 +1039,20 @@ fn symmetrize_raw(mesh: &mut Mesh, axis: usize, positive_to_negative: bool) -> R
 /// Sweeps the selected edges (and lone vertices) round an axis through `center` in `steps`
 /// steps, making faces (and edges); a whole turn joins the end to the start. Turns clockwise
 /// looking down the axis. Returns the last ring.
-fn spin_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>, steps: u32, angle: f32, axis: Vec3, center: Vec3) -> Result<BTreeSet<u32>> {
+pub fn spin(mesh: &mut Mesh, vertices: &BTreeSet<u32>, steps: u32, angle: f32, axis: Vec3, center: Vec3) -> Result<BTreeSet<u32>> {
+    spin_selected(mesh, EdgeSelection { vertices, faces: None }, steps, angle, axis, center)
+}
+
+/// Spin the union of the selected points while making walls only on selected edges.
+pub fn spin_selected(mesh: &mut Mesh, selection: EdgeSelection<'_>, steps: u32, angle: f32, axis: Vec3, center: Vec3) -> Result<BTreeSet<u32>> {
+    let mut corners;
+    let vertices = if let Some(faces) = selection.faces {
+        corners = crate::ops::face_vertices(mesh, faces);
+        corners.extend(selection.vertices);
+        &corners
+    } else {
+        selection.vertices
+    };
     if !(1..=1024).contains(&steps) {
         return Err(SceneError::params("steps must be between 1 and 1024"));
     }
@@ -668,9 +1066,17 @@ fn spin_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>, steps: u32, angle: f32, a
     if (vertices.len() as u64).saturating_mul(u64::from(steps)) > 2_000_000 {
         return Err(SceneError::params("the spin would make too many vertices"));
     }
-    let edges = selected_edges(mesh, vertices);
-    let loose_before = edges.iter().all(|(a, b)| face_direction(mesh, *a, *b).is_none());
     let whole = (angle.abs() - std::f32::consts::TAU).abs() < 1e-4;
+    if whole && steps == 1 {
+        return Err(SceneError::params("a closed sweep needs at least two steps"));
+    }
+    // Check against the input, before the first ring could make a missing index valid.
+    if let Some(&last) = vertices.last() {
+        mesh.position(last)?;
+    }
+    crate::ops::drop_unaligned(mesh);
+    let edges = selection.walls(mesh);
+    let first_wall = mesh.faces.len();
     let order: Vec<u32> = vertices.iter().copied().collect();
     let mut rings: Vec<BTreeMap<u32, u32>> = vec![order.iter().map(|vertex| (*vertex, *vertex)).collect()];
     let made_steps = if whole { steps - 1 } else { steps };
@@ -681,38 +1087,44 @@ fn spin_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>, steps: u32, angle: f32, a
             let point = mesh.position(*vertex)?;
             ring.insert(*vertex, mesh.vertex_count());
             mesh.positions.push(center + turn * (point - center));
+            crate::vertex_data::copy_attributes(mesh, *vertex);
+            // Shape offsets turn with the ring, but never translate with its centre.
+            for key in &mut mesh.shape_keys {
+                if let Some(offset) = key.offsets.last_mut() {
+                    *offset = turn * *offset;
+                }
+            }
         }
         rings.push(ring);
     }
     if whole {
         rings.push(rings.first().cloned().unwrap_or_default());
     }
-    let on_edge: BTreeSet<u32> = edges.iter().flat_map(|(a, b)| [*a, *b]).collect();
+    let on_edge: BTreeSet<u32> = edges.iter().flat_map(|(a, b, _)| [*a, *b]).collect();
     for pair in rings.windows(2) {
         let [from, to] = pair else { continue };
         let at = |ring: &BTreeMap<u32, u32>, vertex: u32| ring.get(&vertex).copied().unwrap_or(vertex);
-        for (a, b) in &edges {
-            mesh.faces.push(vec![at(from, *a), at(from, *b), at(to, *b), at(to, *a)]);
+        for &(a, b, source) in &edges {
+            let wall = [at(from, a), at(from, b), at(to, b), at(to, a)];
+            crate::uv::append_wall(mesh, source, wall, Vec3::ZERO);
         }
         for vertex in order.iter().filter(|vertex| !on_edge.contains(vertex)) {
             mesh.loose_edges.push([at(from, *vertex), at(to, *vertex)]);
         }
     }
-    if loose_before && !edges.is_empty() {
-        crate::ops::recalculate_outside(mesh);
-    }
+    orient_wire_walls(mesh, first_wall, &edges);
     tidy_loose_edges(mesh);
     Ok(rings.last().map(|ring| ring.values().copied().collect()).unwrap_or_default())
 }
 
 /// Cuts each selected vertex off with a face through points `width` along its edges. Vertices
 /// on an open outline are left alone. Returns the new faces.
-fn bevel_vertices_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>, width: f32) -> Result<Vec<u32>> {
+pub fn bevel_vertices(original: &mut Mesh, vertices: &BTreeSet<u32>, width: f32) -> Result<Vec<u32>> {
     if !(width.is_finite() && width > 0.0) {
         return Err(SceneError::params("width must be a positive number"));
     }
     let mut uses: HashMap<(u32, u32), usize> = HashMap::new();
-    for face in &mesh.faces {
+    for face in &original.faces {
         for (a, b) in face_edges(face) {
             *uses.entry(key(a, b)).or_default() += 1;
         }
@@ -729,6 +1141,8 @@ fn bevel_vertices_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>, width: f32) -> 
     if chosen.is_empty() {
         return Err(SceneError::params("select vertices inside the surface to bevel"));
     }
+    let mut out = original.clone();
+    crate::ops::drop_unaligned(&mut out);
     let mut points: HashMap<(u32, u32), u32> = HashMap::new();
     let mut point_at = |mesh: &mut Mesh, vertex: u32, toward: u32| -> u32 {
         *points.entry((vertex, toward)).or_insert_with(|| {
@@ -743,7 +1157,7 @@ fn bevel_vertices_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>, width: f32) -> 
         })
     };
     let mut cap_edges: BTreeMap<u32, BTreeMap<u32, u32>> = BTreeMap::new();
-    let old = std::mem::take(&mut mesh.faces);
+    let old = std::mem::take(&mut out.faces);
     let mut faces = Vec::with_capacity(old.len() + chosen.len());
     for face in old {
         let count = face.len();
@@ -754,8 +1168,8 @@ fn bevel_vertices_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>, width: f32) -> 
                 continue;
             };
             if chosen.contains(&current) {
-                let incoming = point_at(mesh, current, previous);
-                let outgoing = point_at(mesh, current, next);
+                let incoming = point_at(&mut out, current, previous);
+                let outgoing = point_at(&mut out, current, next);
                 corners.push(incoming);
                 corners.push(outgoing);
                 // The face runs incoming→outgoing, so the cap runs outgoing→incoming.
@@ -766,7 +1180,7 @@ fn bevel_vertices_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>, width: f32) -> 
         }
         faces.push(corners);
     }
-    mesh.faces = faces;
+    out.faces = faces;
     let mut made = Vec::new();
     for edges in cap_edges.values() {
         let Some((&start, _)) = edges.iter().next() else { continue };
@@ -780,11 +1194,13 @@ fn bevel_vertices_raw(mesh: &mut Mesh, vertices: &BTreeSet<u32>, width: f32) -> 
             current = next;
         }
         if polygon.len() == edges.len() && polygon.len() >= 3 {
-            made.push(index(mesh.faces.len()));
-            mesh.faces.push(polygon);
+            made.push(index(out.faces.len()));
+            out.faces.push(polygon);
         }
     }
-    mesh.remove_unused_vertices();
+    let owner = points.iter().map(|(&(source, _), &made)| (made, source)).collect();
+    crate::bevel::finish(original, &mut out, &owner, |a, b| points.get(&(a, b)).copied())?;
+    *original = out;
     Ok(made)
 }
 
@@ -856,54 +1272,4 @@ fn remove_part(mesh: &mut Mesh, vertices: &BTreeSet<u32>, named: Option<&BTreeSe
     }
     crate::ops::keep_real_seams(&mut remainder);
     *mesh = remainder;
-}
-
-/// [`extrude_loose_raw`] with the mesh's texture coordinates carried through.
-pub fn extrude_loose(mesh: &mut Mesh, vertices: &BTreeSet<u32>, offset: Vec3) -> Result<BTreeSet<u32>> {
-    crate::uv::with_face_data(mesh, |mesh| extrude_loose_raw(mesh, vertices, offset))
-}
-
-/// [`extrude_individual_raw`] with the mesh's texture coordinates carried through.
-pub fn extrude_individual(mesh: &mut Mesh, faces: &[u32], distance: f32) -> Result<BTreeSet<u32>> {
-    crate::uv::with_face_data(mesh, |mesh| extrude_individual_raw(mesh, faces, distance))
-}
-
-/// [`dissolve_vertices_raw`] with the mesh's texture coordinates carried through.
-pub fn dissolve_vertices(mesh: &mut Mesh, vertices: &BTreeSet<u32>) -> Result<()> {
-    crate::uv::with_uvs(mesh, |mesh| dissolve_vertices_raw(mesh, vertices))
-}
-
-/// [`dissolve_edges_raw`] with the mesh's texture coordinates carried through.
-pub fn dissolve_edges(mesh: &mut Mesh, edges: &[(u32, u32)]) -> Result<()> {
-    crate::uv::with_uvs(mesh, |mesh| dissolve_edges_raw(mesh, edges))
-}
-
-/// [`dissolve_faces_raw`] with the mesh's texture coordinates carried through.
-pub fn dissolve_faces(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
-    crate::uv::with_uvs(mesh, |mesh| dissolve_faces_raw(mesh, faces))
-}
-
-/// [`bridge_raw`] with the mesh's texture coordinates carried through.
-pub fn bridge(mesh: &mut Mesh, vertices: &BTreeSet<u32>) -> Result<Vec<u32>> {
-    crate::uv::with_uvs(mesh, |mesh| bridge_raw(mesh, vertices))
-}
-
-/// [`bisect_raw`] with the mesh's texture coordinates carried through.
-pub fn bisect(mesh: &mut Mesh, point: Vec3, normal: Vec3, clear_inner: bool, clear_outer: bool, fill: bool) -> Result<BTreeSet<u32>> {
-    crate::uv::with_uvs(mesh, |mesh| bisect_raw(mesh, point, normal, clear_inner, clear_outer, fill))
-}
-
-/// [`symmetrize_raw`] with the mesh's texture coordinates carried through.
-pub fn symmetrize(mesh: &mut Mesh, axis: usize, positive_to_negative: bool) -> Result<()> {
-    crate::uv::with_uvs(mesh, |mesh| symmetrize_raw(mesh, axis, positive_to_negative))
-}
-
-/// [`spin_raw`] with the mesh's texture coordinates carried through.
-pub fn spin(mesh: &mut Mesh, vertices: &BTreeSet<u32>, steps: u32, angle: f32, axis: Vec3, center: Vec3) -> Result<BTreeSet<u32>> {
-    crate::uv::with_uvs(mesh, |mesh| spin_raw(mesh, vertices, steps, angle, axis, center))
-}
-
-/// [`bevel_vertices_raw`] with the mesh's texture coordinates carried through.
-pub fn bevel_vertices(mesh: &mut Mesh, vertices: &BTreeSet<u32>, width: f32) -> Result<Vec<u32>> {
-    crate::uv::with_uvs(mesh, |mesh| bevel_vertices_raw(mesh, vertices, width))
 }

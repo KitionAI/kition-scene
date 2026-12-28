@@ -557,7 +557,7 @@ features:
     commands: [mesh.select, mesh.inset, mesh.extrude]
     paths: [bindings/wasm/src/commands.rs, crates/engine/model/src/mesh.rs, bindings/wasm/tests/round_trip.rs]
     target: Blender
-    cases: [scene.mesh.basics/save-reopen, regressions/issue-extrude-offset, regressions/issue-extruded-vertex-attributes]
+    cases: [scene.mesh.basics/save-reopen, regressions/issue-extrude-offset, regressions/issue-extruded-vertex-attributes, regressions/issue-extruded-face-attributes, regressions/issue-inset-attributes]
     since: "2026-11-17"
   - id: scene.edit.history
     title: "Undo, redo, delete, duplicate and selection"
@@ -611,7 +611,7 @@ features:
     paths: [bindings/wasm/src/commands_model.rs, bindings/wasm/src/commands_uvedit.rs, bindings/wasm/src/tools.rs, bindings/wasm/examples/conformance.rs, crates/engine/model/src/ops_topology.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-edit-mode-named-object, regressions/issue-bisect-symmetrize-whole-mesh, regressions/issue-elements-faces-exact, regressions/issue-fill-uvs, regressions/issue-edit-face-sets, regressions/issue-split-weights, scene.mesh.edit/save-reopen, regressions/issue-duplicate-selected-edges, regressions/issue-dissolve-wire-vertices, regressions/issue-merge-loose-points, regressions/issue-winding-keeps-corners, regressions/issue-overlapping-face-deletion, regressions/issue-subdivide-attributes, regressions/issue-separate-named-faces, regressions/issue-dissolve-mixed-corner, regressions/issue-face-lists-out-of-step, regressions/issue-wire-topology]
+    cases: [regressions/issue-edit-mode-named-object, regressions/issue-bisect-symmetrize-whole-mesh, regressions/issue-elements-faces-exact, regressions/issue-fill-uvs, regressions/issue-edit-face-sets, regressions/issue-split-weights, regressions/issue-loop-cut-sides, regressions/issue-dissolve-corners, regressions/issue-cut-slide-merge, regressions/issue-panel-bridge-bisect, scene.mesh.edit/save-reopen, regressions/issue-duplicate-selected-edges, regressions/issue-dissolve-wire-vertices, regressions/issue-merge-loose-points, regressions/issue-winding-keeps-corners, regressions/issue-overlapping-face-deletion, regressions/issue-subdivide-attributes, regressions/issue-separate-named-faces, regressions/issue-dissolve-mixed-corner, regressions/issue-face-lists-out-of-step, regressions/issue-wire-topology]
     since: "2026-11-17"
   - id: scene.modifier.stack
     title: "Modifier stack"
@@ -806,7 +806,7 @@ features:
     paths: [bindings/wasm/src/commands_uv.rs, bindings/wasm/src/commands_uvedit.rs, bindings/wasm/examples/conformance.rs, bindings/wasm/src/check.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [scene.uv.editing/save-reopen, regressions/issue-uv-named-faces, regressions/issue-uv-selection-extent]
+    cases: [scene.uv.editing/save-reopen, regressions/issue-uv-named-faces, regressions/issue-uv-selection-extent, regressions/issue-uv-vertex-scope]
     since: "2026-11-17"
   - id: scene.animation.timeline
     title: "Keyframes, frames, drivers, keying sets, actions, NLA and the graph editor"

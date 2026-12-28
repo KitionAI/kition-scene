@@ -427,22 +427,25 @@ fn element(view: &View<'_>, element: usize, slot: usize) -> Option<f32> {
     }
 }
 
-/// How many joint sets a primitive has, from the first on, each with its joints and its weights.
-pub(super) fn joint_sets(primitive: &Value) -> usize {
-    let Some(attributes) = primitive.get("attributes") else { return 0 };
-    let has = |name: &str, set: usize| usize_of(attributes, &format!("{name}_{set}")).is_some();
-    (0..).take_while(|set| has("JOINTS", *set) && has("WEIGHTS", *set)).count()
+/// The numbers of a primitive's joint sets that have their joints and their weights, in order.
+pub(super) fn joint_sets(primitive: &Value) -> Vec<usize> {
+    let Some(attributes) = primitive.get("attributes").and_then(Value::as_object) else { return Vec::new() };
+    let numbers = attributes.keys().filter_map(|name| name.strip_prefix("JOINTS_")?.parse::<usize>().ok());
+    let mut sets: Vec<usize> = numbers.filter(|set| attributes.contains_key(&format!("WEIGHTS_{set}"))).collect();
+    sets.sort_unstable();
+    sets.dedup();
+    sets
 }
 
 /// Reads the joint and weight sets and the targets' POSITION of a primitive with `count` vertices.
 pub(super) fn read_extras(document: &Document<'_>, primitive: &Value, count: usize) -> Result<Extras, SceneError> {
     let mut extras = Extras::default();
     let sets = joint_sets(primitive);
-    if sets > kition_scene_model::armature::MAX_BONES.div_ceil(4) {
+    if sets.len() > kition_scene_model::armature::MAX_BONES.div_ceil(4) {
         return Err(invalid("a primitive has too many joint sets"));
     }
-    let mut views = Vec::with_capacity(sets);
-    for set in 0..sets {
+    let mut views = Vec::with_capacity(sets.len());
+    for set in &sets {
         let attribute = |name: &str| {
             primitive
                 .get("attributes")
@@ -464,7 +467,7 @@ pub(super) fn read_extras(document: &Document<'_>, primitive: &Value, count: usi
     if !views.is_empty() {
         extras.joints.reserve(count);
         for vertex in 0..count {
-            let mut influences = Vec::with_capacity(sets * 4);
+            let mut influences = Vec::with_capacity(sets.len() * 4);
             for (joints, weights, scale) in &views {
                 for slot in 0..4 {
                     let (Some(j), Some(w)) = (element(joints, vertex, slot), element(weights, vertex, slot)) else {

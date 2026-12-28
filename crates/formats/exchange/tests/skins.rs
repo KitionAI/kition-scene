@@ -261,5 +261,12 @@ fn gltf_joint_sets_without_their_other_half_are_left_out() {
         let attributes = &mut json["meshes"][0]["primitives"][0]["attributes"];
         attributes[format!("{name}_1")] = attributes[format!("{name}_0")].clone();
         assert_eq!(groups(&serde_json::to_vec(&json).unwrap()), whole, "{name}_1 alone");
+        // A whole set after it is read: here the first one, under the next number.
+        let attributes = json["meshes"][0]["primitives"][0]["attributes"].as_object_mut().unwrap();
+        for half in ["JOINTS", "WEIGHTS"] {
+            let taken = attributes.remove(&format!("{half}_0")).unwrap();
+            attributes.insert(format!("{half}_2"), taken);
+        }
+        assert_eq!(groups(&serde_json::to_vec(&json).unwrap()), whole, "a set after {name}_1 alone");
     }
 }

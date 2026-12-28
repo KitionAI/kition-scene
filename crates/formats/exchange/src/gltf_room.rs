@@ -76,7 +76,7 @@ pub(super) fn reading(document: &Document<'_>, mesh: &Value) -> u64 {
         let attribute = |name: &str| primitive.get("attributes").and_then(|attributes| usize_of(attributes, name));
         let Some(position) = attribute("POSITION").filter(|_| mode != POINTS) else { continue };
         let points = count(position);
-        let joints = size::<[(u32, f32); 4]>(super::skin::joint_sets(primitive));
+        let joints = size::<[(u32, f32); 4]>(super::skin::joint_sets(primitive).len());
         taken = taken.saturating_add((points as u64).saturating_mul(joints));
         let ends = usize_of(primitive, "indices").map_or(points, count);
         vertices = vertices.saturating_add(points);
@@ -131,10 +131,9 @@ type Kept = (SharedMesh, Option<usize>, usize);
 /// with other joints stay apart for the nodes with a skin only.
 type Read = (usize, bool);
 
-/// Whether a primitive of `mesh` names joints.
+/// Whether a primitive of `mesh` has a whole joint set.
 fn jointed(mesh: &Value) -> bool {
-    let primitives = mesh.get("primitives").and_then(Value::as_array).into_iter().flatten();
-    primitives.filter_map(|primitive| primitive.get("attributes")).any(|attributes| attributes.get("JOINTS_0").is_some())
+    mesh.get("primitives").and_then(Value::as_array).into_iter().flatten().any(|primitive| !super::skin::joint_sets(primitive).is_empty())
 }
 
 /// The meshes of a file as its nodes take them: each is read once, for the first node that shows it

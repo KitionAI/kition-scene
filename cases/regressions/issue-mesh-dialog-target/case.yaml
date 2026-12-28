@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-mesh-dialog-target
+feature: scene.mesh.edit
+intent: >-
+  Choosing Bisect or Symmetrize from the Mesh menu or F3 opens the dialog on
+  the current edit mesh. Cancel with a face selected and check that the mesh,
+  selection and undo history have not changed. From the viewport and command
+  palette, bisect through the selected vertices' centre, keep the cut selected
+  and adjustable, tilt the normal in the panel without losing the original Z
+  component, then undo. Switch objects, explicitly target the first mesh
+  from search, and undo. With the default target, cut and mirror on another
+  axis from the menu, undo and redo, and mirror from search. The first mesh
+  stays unchanged throughout these default actions. In Chinese, check that
+  the panel distinguishes the point on the cutting plane from a point light
+  and names the sides to clear and the direction of symmetry.
+layer: gate
+source: { kind: synthetic, from: web/tests/mesh-dialogs.mjs, license: Apache-2.0 }
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/mesh-dialogs.mjs, chromium] }
+  - exec: { cmd: [node, web/tests/mesh-dialogs.mjs, webkit] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+tags: [browser]
+requires: [chromium, webkit]
+since: "2026-12-28"
+timeout_s: 180

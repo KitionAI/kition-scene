@@ -10,6 +10,7 @@
 //!
 //! Two session commands: `operation.get` answers it, `operation.set` runs it again.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use kition_kit::KitCommand;
@@ -111,6 +112,19 @@ pub(crate) struct LastOperation {
 
 fn person(doc: &SceneDocument) -> bool {
     UndoScope::of(doc.origin.kind) == Some(UndoScope::Person)
+}
+
+/// The panel sends a whole vector when just one coordinate changes. Record the
+/// plane Bisect used, while the original vertices still exist in the undo step.
+pub(crate) fn replay_params<'a>(before: &crate::Step, command: &str, params: &'a Value) -> Cow<'a, Value> {
+    if command != "mesh.bisect" {
+        return Cow::Borrowed(params);
+    }
+    let Mode::Edit(id) = before.mode else { return Cow::Borrowed(params) };
+    let Some(mesh) = before.scene.object(id).ok().and_then(|object| object.mesh()) else { return Cow::Borrowed(params) };
+    let point = crate::params::vec3(params, "point").ok().flatten().unwrap_or_else(|| crate::commands_model::centre(mesh, &before.vertices));
+    let normal = crate::params::vec3(params, "normal").ok().flatten().unwrap_or(glam::Vec3::Z);
+    Cow::Owned(merged(params, &json!({ "point": point, "normal": normal })))
 }
 
 /// A command the person ran made a step: it becomes the last operation when the panel adjusts it.

@@ -39,6 +39,11 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   Shared corners keep identical UVs so Live Unwrap does not split the island at a cut. When the strip
   crosses a face twice, both cuts now meet at a shared vertex as shown in the preview.
 - A comment that another app writes for somebody who may only comment is refused when the scene changed since the app read it. That was dropped on the way to the engine.
+- Bisect and Symmetrize open their options from the viewport's Mesh menu and F3 search.
+  Previously they could change the whole mesh immediately. The dialog starts on the current
+  mesh in Edit Mode. Bisect uses the selection's centre by default, selects the cut and
+  lets you adjust it. Changing one coordinate in Adjust Last Operation keeps the other
+  coordinates of the cutting plane. You can still name a different mesh.
 
 ## 0.2.2026122801
 

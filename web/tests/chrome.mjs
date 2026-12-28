@@ -40,7 +40,8 @@ const passed = (name) => console.log(`PASS ${name} (${which}${modes ? `, ${modes
 const near = (a, b, tolerance = 1e-3) => Math.abs(a - b) <= tolerance
 
 try {
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html${modes ? `?modes=${modes}` : ''}`)
+  // The menu paths and operation names asserted below are the English ones.
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html?locale=en${modes ? `&modes=${modes}` : ''}`)
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 }).catch(async (error) => {
     console.log(`status: ${await page.evaluate(() => document.getElementById('status')?.textContent).catch(() => '?')}`)
     console.log(said.slice(-60).join('\n'))

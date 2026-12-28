@@ -1067,10 +1067,11 @@ pub fn execute(doc: &mut SceneDocument, command: &str, params: &Value) -> Result
                 doc.session = session;
                 return Err(format!("failed: the change would break the scene ({error})"));
             }
+            let replay = crate::operation::replay_params(&before, command, params);
             doc.committed(before)?;
             // A step of the person's: the last operation, which Adjust Last Operation reruns.
             if doc.content != content {
-                crate::operation::record_command(doc, command, params, selected, spec.title);
+                crate::operation::record_command(doc, command, &replay, selected, spec.title);
             }
             Ok(value)
         }

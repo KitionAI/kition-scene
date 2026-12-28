@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-bisect-plane-fields
+feature: scene.editor.adjust-last
+intent: >-
+  Adjust Last Operation shows the plane Bisect used, even when clearing removed
+  the selected vertices. Changing one component keeps the others. A reset uses
+  the original selection, a rejected normal preserves the cut, and a single
+  undo removes it.
+layer: gate
+source: { kind: probe, from: a cut on the starter cube, license: owned }
+input: []
+steps:
+  - cargo-test:
+      package: kition-scene-kit
+      test: editops
+      filter: adjust_bisect
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-28"
+timeout_s: 300

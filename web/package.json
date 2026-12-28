@@ -21,6 +21,7 @@
     "test:navigate": "node tests/navigate.mjs chromium && node tests/navigate.mjs webkit",
     "test:gizmo": "node tests/gizmo.mjs chromium && node tests/gizmo.mjs webkit",
     "test:chrome": "node tests/chrome.mjs chromium && node tests/chrome.mjs webkit",
+    "test:mesh-dialogs": "node tests/mesh-dialogs.mjs chromium && node tests/mesh-dialogs.mjs webkit",
     "test:select": "node tests/select.mjs chromium && node tests/select.mjs webkit",
     "test:fields": "node tests/fields.mjs chromium && node tests/fields.mjs webkit",
     "test:space-tap-repeat": "node tests/space-tap-repeat.mjs chromium; c=$?; node tests/space-tap-repeat.mjs webkit && exit $c",

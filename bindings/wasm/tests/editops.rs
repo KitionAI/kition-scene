@@ -376,3 +376,48 @@ fn loop_cut_preview_crossing_survives_undo_redo_and_reopening() {
     let reopened = SceneDocument::open("Ops.kscene", &doc.save_file(None).unwrap()).unwrap();
     assert_eq!(mesh(&reopened), &cut);
 }
+
+fn plane_field(doc: &mut SceneDocument, key: &str) -> Vec3 {
+    let operation = run(doc, "operation.get", json!({}))["operation"].clone();
+    let field = operation["fields"].as_array().unwrap().iter().find(|f| f["key"] == key).unwrap();
+    serde_json::from_value(field["value"].clone()).unwrap()
+}
+
+#[test]
+fn adjust_bisect_uses_the_plane_from_before_clearing() {
+    let mut doc = editing();
+    let points = &mesh(&doc).positions;
+    let centre = (points[0] + points[1] + points[3]) / 3.0;
+    run(&mut doc, "mesh.select", json!({ "vertices": [0, 1, 3] }));
+    run(&mut doc, "mesh.bisect", json!({ "clearInner": true }));
+    assert_eq!(mesh(&doc).faces.len(), 5);
+    assert_eq!(plane_field(&mut doc, "point"), centre);
+    let mut normal = plane_field(&mut doc, "normal");
+    assert_eq!(normal, Vec3::Z);
+    normal.x = 0.25;
+    run(&mut doc, "operation.set", json!({ "params": { "normal": normal } }));
+    let cut = mesh(&doc).positions.clone();
+    assert_eq!(mesh(&doc).faces.len(), 5);
+    assert_eq!(cut.iter().filter(|p| (**p - centre).dot(normal).abs() < 1e-5).count(), 4);
+    assert!(doc.execute("operation.set", json!({ "params": { "normal": [0, 0, 0] } })).is_err());
+    assert_eq!(mesh(&doc).positions, cut);
+    assert_eq!(plane_field(&mut doc, "normal"), normal);
+    run(&mut doc, "operation.set", json!({ "params": { "normal": null, "point": null } }));
+    assert_eq!(plane_field(&mut doc, "point"), centre);
+    assert_eq!(plane_field(&mut doc, "normal"), Vec3::Z);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc).positions.len(), 8);
+    assert_eq!(mesh(&doc).faces.len(), 6);
+}
+
+#[test]
+fn adjust_bisect_shows_explicit_vectors_and_empty_selection_defaults() {
+    let mut doc = editing();
+    run(&mut doc, "mesh.select", json!({ "vertices": [] }));
+    run(&mut doc, "mesh.bisect", json!({ "point": [0.5, 0, 0], "normal": { "x": 1, "y": 0, "z": 0 } }));
+    assert_eq!(plane_field(&mut doc, "point"), Vec3::X * 0.5);
+    assert_eq!(plane_field(&mut doc, "normal"), Vec3::X);
+    run(&mut doc, "operation.set", json!({ "params": { "point": null, "normal": null } }));
+    assert_eq!(plane_field(&mut doc, "point"), Vec3::ZERO);
+    assert_eq!(plane_field(&mut doc, "normal"), Vec3::Z);
+}

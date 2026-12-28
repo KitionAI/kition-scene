@@ -73,7 +73,7 @@ pub static SPECS: &[Spec] = &[
 ];
 
 /// The centre of the selected vertices (or the origin).
-fn centre(mesh: &Mesh, vertices: &BTreeSet<u32>) -> Vec3 {
+pub(crate) fn centre(mesh: &Mesh, vertices: &BTreeSet<u32>) -> Vec3 {
     let points: Vec<Vec3> = vertices.iter().filter_map(|vertex| mesh.positions.get(*vertex as usize)).copied().collect();
     if points.is_empty() { Vec3::ZERO } else { points.iter().copied().sum::<Vec3>() / points.len() as f32 }
 }

@@ -118,6 +118,9 @@ const FORM_ROWS: Record<string, Array<{ id: string; label: string; shortcut: str
 }
 const FORM_ROW_IDS = Object.values(FORM_ROWS).flatMap((rows) => rows.map((row) => row.id))
 
+// Both tools operate on the entire edit mesh, even with a single face selected.
+const isMeshDialog = (id: string) => id === 'mesh.bisect' || id === 'mesh.symmetrize'
+
 /** Rows of the editor's own menus (the header's, the right button's, the search) that start a modal. */
 const ROW_MODALS: Record<string, ModalKind | ModalOperation> = {
   ...MENU_MODALS,
@@ -211,8 +214,23 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }),
     [t],
   )
-  const editor = useKitEditorState(session, host, t, 'scene', phrase, undefined, editorOptions)
   const { doc, change, state } = session
+  const editTarget = state?.mode === 'edit' && state.editing != null ? `object:${state.editing}` : null
+  const commandDefaults = (command: KitCommand) => editTarget && isMeshDialog(command.id) ? { id: editTarget } : {}
+  const editor = useKitEditorState(session, host, t, 'scene', phrase, commandDefaults, editorOptions)
+
+  // Naming a mesh runs with a temporary selection. Use the editor's own selection
+  // for the default target so Bisect cuts through its centre and selects the cut.
+  // Keep explicit elements and other targets exactly as entered in the dialog.
+  const dialogId = editor.dialog?.command.id
+  const runDialog: typeof editor.run = (id, params, options) => {
+    if (id === dialogId && editTarget && params?.id === editTarget && params.vertices == null && params.faces == null) {
+      const { id: _target, ...operation } = params
+      return editor.run(id, operation, options)
+    }
+    return editor.run(id, params, options)
+  }
+  const frameEditor = dialogId && isMeshDialog(dialogId) ? { ...editor, run: runDialog } : editor
   useSceneLeases(host, doc, t)
   // The scene's attachments (images, the parts of meshes and hair) in the host's asset store
   // (assets.ts): kept there once, and the engine handed the bytes of those it names and lacks, at
@@ -1102,9 +1120,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       renderImage()
       return
     }
-    // Export and Import (F3's search finds them) go through the editor's own steps, as the File
-    // menu's rows do: the format dialog, the host's file picker.
-    if ((id === 'file.export' || id === 'file.import') && !params) {
+    // Use the frame menu's dialog or picker. An empty parameter object would
+    // make F3 and the viewport menu apply a default cut or mirror immediately.
+    if (params === undefined && (id === 'file.export' || id === 'file.import' || isMeshDialog(id))) {
       onCommand(id)
       return
     }
@@ -1365,7 +1383,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   ) : null
 
   return (
-    <KitEditorProvider editor={editor} tools={tools}>
+    <KitEditorProvider editor={frameEditor} tools={tools}>
       <div className="scene-editor-root" onKeyDownCapture={frameKeyDown} onKeyUpCapture={frameKeyUp}>
         <EditorFrame
           // An edit saves itself a moment later (KitCommon CM-S11): the top bar says Saved, and Save

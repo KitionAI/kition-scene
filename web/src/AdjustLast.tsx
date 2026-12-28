@@ -31,7 +31,7 @@ export function AdjustLast({ operation, hidden, t }: { operation: LastOperation 
   if (!operation || hidden) return null
   const set = (key: string, value: unknown) => void editor.run('operation.set', { params: { [key]: value } })
   const field = (item: OperationField) => {
-    const label = p(item.label)
+    const label = p(operation.command === 'mesh.bisect' && item.key === 'point' ? 'Point on Plane' : item.label)
     const testId = `scene-adjust-${item.key}`
     switch (item.kind) {
       case 'boolean':

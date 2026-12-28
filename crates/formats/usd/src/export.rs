@@ -792,7 +792,8 @@ fn key_range(scene: &Scene, ids: &[Id]) -> Option<(i64, i64)> {
     })
 }
 
-/// Local matrices at every frame of the animation, for objects whose transforms are keyed.
+/// Local matrices at every frame of the animation, for objects whose transforms are keyed, and those
+/// whose constraints follow one that is animated.
 fn sample_animation(scene: &Scene, ids: &[Id], children: &BTreeMap<Option<Id>, Vec<Id>>) -> Result<HashMap<Id, Vec<(i64, Mat4)>>, SceneError> {
     let channels = &scene.animation.channels;
     let mut samples: HashMap<Id, Vec<(i64, Mat4)>> = HashMap::new();
@@ -806,7 +807,7 @@ fn sample_animation(scene: &Scene, ids: &[Id], children: &BTreeMap<Option<Id>, V
                         channel.property,
                         kition_scene_model::Property::Location | kition_scene_model::Property::Rotation | kition_scene_model::Property::Scale
                     )
-            })
+            }) || scene.object(*id).is_ok_and(|object| scene.carried_by(*id, &object.constraints))
         })
         .collect();
     if animated.is_empty() {

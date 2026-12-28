@@ -694,8 +694,24 @@ fn write_animation(
     }
     let fps = frame_rate(scene);
     // What is animated: objects (their transforms), armatures (their bones), shape keys.
-    let animated_objects: Vec<Id> =
-        ids.iter().copied().filter(|id| simulated.contains_key(id) || channels.iter().any(|channel| channel.target == *id)).collect();
+    // Constraints move an object, or the bones of an armature, that has no keys of its own.
+    let (mut led, mut led_bones) = (BTreeSet::new(), BTreeSet::new());
+    for id in ids {
+        let object = scene.object(*id)?;
+        if scene.carried_by(*id, &object.constraints) {
+            led.insert(*id);
+        }
+        if let ObjectData::Armature(armature) = &object.data
+            && scene.carried_by(*id, armature.bones.iter().flat_map(|bone| &bone.constraints))
+        {
+            led_bones.insert(*id);
+        }
+    }
+    let animated_objects: Vec<Id> = ids
+        .iter()
+        .copied()
+        .filter(|id| simulated.contains_key(id) || led.contains(id) || led_bones.contains(id) || channels.iter().any(|channel| channel.target == *id))
+        .collect();
     if animated_objects.is_empty() {
         return Ok(());
     }
@@ -715,6 +731,7 @@ fn write_animation(
             let object = stepper.object(*id)?;
             let object_channels: Vec<_> = channels.iter().filter(|channel| channel.target == *id).collect();
             if simulated.contains_key(id)
+                || led.contains(id)
                 || object_channels.iter().any(|channel| {
                     matches!(
                         channel.property,
@@ -733,7 +750,7 @@ fn write_animation(
                 }
             }
             if let ObjectData::Armature(armature) = &object.data
-                && object_channels.iter().any(|channel| !channel.path.is_empty())
+                && (led_bones.contains(id) || object_channels.iter().any(|channel| !channel.path.is_empty()))
             {
                 let poses = kition_scene_model::constraints::bone_matrices(&stepper, *id, 0);
                 for bone in &armature.bones {

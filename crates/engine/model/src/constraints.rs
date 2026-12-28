@@ -1378,10 +1378,26 @@ impl Scene {
             let Ok(object) = self.object(id) else { continue };
             pending.extend(object.parent);
             let bones = armature_of(self, id).into_iter().flat_map(|armature| &armature.bones).flat_map(|bone| &bone.constraints);
-            let enabled = object.constraints.iter().chain(bones).filter(|constraint| constraint.enabled && constraint.influence > 0.0);
-            pending.extend(enabled.flat_map(|constraint| constraint.kind.targets()).map(|target| target.object));
+            let acting = object.constraints.iter().chain(bones).filter(|constraint| constraint.acts());
+            pending.extend(acting.flat_map(|constraint| constraint.kind.targets()).map(|target| target.object));
         }
         all
+    }
+
+    /// Whether one of `stack`, the constraints of object `id` or of its bones, acts while another
+    /// object that `id` follows is animated: `id` can move then without keys of its own.
+    pub fn carried_by<'a>(&self, id: Id, stack: impl IntoIterator<Item = &'a Constraint>) -> bool {
+        stack.into_iter().any(Constraint::acts) && {
+            let followed = self.with_followed(&[id]);
+            self.animation.channels.iter().any(|channel| channel.target != id && followed.contains(&channel.target))
+        }
+    }
+}
+
+impl Constraint {
+    /// Whether it can move its owner: it is on, and has influence.
+    pub fn acts(&self) -> bool {
+        self.enabled && self.influence > 0.0
     }
 }
 

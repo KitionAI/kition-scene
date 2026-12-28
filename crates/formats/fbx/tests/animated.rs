@@ -563,3 +563,41 @@ fn fbx_still_range_falls_back_only_when_needed() {
         }
     }
 }
+
+/// A goal that moves from X 0 to X 10 in ten frames, and two that only follow it by a constraint: an
+/// object, and a bone. A third has its constraint turned off.
+#[test]
+fn what_only_follows_by_a_constraint_moves() {
+    use kition_scene_model::constraints::{Constraint, ConstraintKind, Target, TrackAxis};
+    let mut scene = Scene::empty();
+    let goal = scene.add_object("Goal", ObjectData::Empty { size: 1.0 });
+    for (frame, x) in [(1.0, 0.0), (11.0, 10.0)] {
+        scene.object_mut(goal).unwrap().location = Vec3::new(x, 3.0, 0.0);
+        scene.insert_key(goal, Property::Location, frame).unwrap();
+    }
+    scene.go_to_frame(1.0);
+    let follow = || Constraint::new(ConstraintKind::DampedTrack { target: Some(Target { object: goal, bone: None }), track_axis: TrackAxis::Y });
+    let mut bone = Bone::new("Bone", Vec3::ZERO, Vec3::Z);
+    bone.constraints.push(follow());
+    scene.add_object("Rig", ObjectData::Armature(Armature { bones: vec![bone] }));
+    let (led, still) = (scene.add_object("Led", face(&[])), scene.add_object("Still", face(&[])));
+    scene.object_mut(led).unwrap().constraints.push(follow());
+    scene.object_mut(still).unwrap().constraints.push(Constraint { enabled: false, ..follow() });
+    let back = read(&kition_scene_fbx::write(&scene, None).unwrap());
+    let ahead = |scene: &Scene, name: &str, frame: f32| {
+        let at = scene.at_frame(frame);
+        let object = at.object_named(name).unwrap();
+        let world = at.world_matrix(object.id).unwrap();
+        let bone = kition_scene_model::constraints::bone_matrices(&at, object.id, 0).get("Bone").copied().unwrap_or(Mat4::IDENTITY);
+        (world * bone).transform_vector3(Vec3::Y).normalize()
+    };
+    for name in ["Led", "Rig", "Still"] {
+        for frame in FRAMES {
+            let (ours, theirs) = (ahead(&scene, name, frame), ahead(&back, name, frame));
+            assert!(ours.abs_diff_eq(theirs, 2e-3), "{name} at {frame}: {ours} and {theirs}");
+        }
+        assert_eq!(ahead(&back, name, 1.0).distance(ahead(&back, name, 11.0)) > 0.1, name != "Still", "{name}");
+    }
+    let still = back.object_named("Still").unwrap().id;
+    assert!(!back.animation.channels.iter().any(|channel| channel.target == still));
+}

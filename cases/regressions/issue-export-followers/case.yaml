@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-export-followers
+feature: scene.file.import-export
+intent: >-
+  An object or a bone that has no keys of its own and only follows a moving object by a constraint stood
+  still in FBX and USD exports. It moves now; one whose constraint is turned off stays still.
+layer: gate
+source: { kind: synthetic, from: crates/formats/fbx/tests/animated.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-fbx, test: animated, filter: what_only_follows_by_a_constraint_moves }
+  - cargo-test: { package: kition-scene-usd, test: usd, filter: what_only_follows_by_a_constraint_moves }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"

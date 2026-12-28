@@ -508,6 +508,40 @@ fn an_animation_with_too_many_frames_elsewhere_leaves_the_chosen_object_moving()
     }
 }
 
+/// An object that only follows a moving one by a constraint moves; one whose constraint is off has no
+/// samples.
+#[test]
+fn what_only_follows_by_a_constraint_moves() {
+    use kition_scene_model::constraints::{Constraint, ConstraintKind, Target, TrackAxis};
+    use kition_scene_model::{Primitive, Property};
+    let mut scene = Scene::empty();
+    let mut plane = |name: &str| scene.add_object(name, ObjectData::mesh(Primitive::Plane { size: 2.0 }.build().unwrap()));
+    let (goal, led, still) = (plane("Goal"), plane("Led"), plane("Still"));
+    for (frame, x) in [(1.0, 0.0), (11.0, 10.0)] {
+        scene.object_mut(goal).unwrap().location = Vec3::new(x, 3.0, 0.0);
+        scene.insert_key(goal, Property::Location, frame).unwrap();
+    }
+    scene.go_to_frame(1.0);
+    for (id, enabled) in [(led, true), (still, false)] {
+        let kind = ConstraintKind::DampedTrack { target: Some(Target { object: goal, bone: None }), track_axis: TrackAxis::Y };
+        scene.object_mut(id).unwrap().constraints.push(Constraint { enabled, ..Constraint::new(kind) });
+    }
+    let back = placed(kition_scene_usd::read(&kition_scene_usd::write(&scene, None).unwrap()).unwrap());
+    let ahead = |scene: &Scene, name: &str, frame: f32| {
+        let at = scene.at_frame(frame);
+        at.world_matrix(by_name(&at, name).id).unwrap().transform_vector3(Vec3::Y).normalize()
+    };
+    for name in ["Led", "Still"] {
+        for frame in [1.0, 6.0, 11.0] {
+            let (ours, theirs) = (ahead(&scene, name, frame), ahead(&back, name, frame));
+            assert!(ours.abs_diff_eq(theirs, 2e-3), "{name} at {frame}: {ours} and {theirs}");
+        }
+    }
+    assert!(ahead(&back, "Led", 1.0).distance(ahead(&back, "Led", 11.0)) > 0.1);
+    let still = by_name(&back, "Still").id;
+    assert!(!back.animation.channels.iter().any(|channel| channel.target == still));
+}
+
 /// Pictures of one grey point, and one of eight by eight.
 const BRICKS: &[u8] = b"\x89PNG\x0d\x0a\x1a\x0a\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x00\x00\x00\x00:~\x9bU\x00\x00\x00\x0a\
       IDATx\xdac\x88\x02\x00\x00\x5c\x00[u<,\xd7\x00\x00\x00\x00IEND\xaeB`\x82";

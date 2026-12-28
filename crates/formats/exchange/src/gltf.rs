@@ -578,7 +578,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>, binary: bool) -> Result<Vec<u8
     let mut names: Vec<String> = Vec::new();
     for (name, from) in std::iter::once(("Animation", scene)).chain(clips.iter().map(|clip| (clip.name.as_str(), &clip.scene))) {
         let mut tracks = anim::export(from, &ids, &index_of, &oriented, &mut writer)?.unwrap_or_default();
-        if let Some(poses) = skin::export_animation(from, &rigs, &mut writer)? {
+        if let Some(poses) = skin::export_animation(from, &ids, &rigs, &mut writer)? {
             tracks.extend(poses);
         }
         if tracks.channels.is_empty() {

@@ -317,8 +317,9 @@ fn key_range<'a>(channels: impl Iterator<Item = &'a kition_scene_model::Channel>
 }
 
 /// Pose and shape key animation as glTF channels and samplers (sampler indices from 0), each
-/// joint and morphed mesh sampled as an object's node is (see `gltf_anim`).
-pub(super) fn export_animation(scene: &Scene, rigs: &Rigs, writer: &mut Writer) -> Result<Option<Tracks>, SceneError> {
+/// joint and morphed mesh sampled as an object's node is (see `gltf_anim`); `ids` are the objects
+/// written.
+pub(super) fn export_animation(scene: &Scene, ids: &[Id], rigs: &Rigs, writer: &mut Writer) -> Result<Option<Tracks>, SceneError> {
     let fps = scene.animation.timeline.fps;
     let mut tracks = Tracks::default();
     let mut stepper = scene.clone();
@@ -334,7 +335,7 @@ pub(super) fn export_animation(scene: &Scene, rigs: &Rigs, writer: &mut Writer) 
         let constrained = armature.bones.iter().any(|bone| !bone.constraints.is_empty()) || bone_channels().any(|channel| channel.driver.is_some());
         let mut plans: BTreeMap<usize, Sampling> = BTreeMap::new();
         if constrained {
-            let Some((start, end)) = super::anim::key_range(scene, &[joints.armature]) else { continue };
+            let Some((start, end)) = super::anim::key_range(scene, &[ids, &[joints.armature]].concat()) else { continue };
             for index in 0..armature.bones.len() {
                 let mut plan = Sampling::new(start, end);
                 plan.dense();

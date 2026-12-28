@@ -1363,8 +1363,8 @@ fn curve_path(scene: &Scene, id: Id, depth: u32) -> Option<crate::constraint_mat
 }
 
 impl Scene {
-    /// `ids` and every object that moves them: parents, the targets of their constraints and their
-    /// bones', what their drivers read, and so on.
+    /// `ids` and every object that moves them: parents, the targets of their enabled constraints and
+    /// their bones', what their drivers read, and so on.
     pub fn with_followed(&self, ids: &[Id]) -> BTreeSet<Id> {
         let mut all = BTreeSet::new();
         let mut pending = ids.to_vec();
@@ -1378,7 +1378,8 @@ impl Scene {
             let Ok(object) = self.object(id) else { continue };
             pending.extend(object.parent);
             let bones = armature_of(self, id).into_iter().flat_map(|armature| &armature.bones).flat_map(|bone| &bone.constraints);
-            pending.extend(object.constraints.iter().chain(bones).flat_map(|constraint| constraint.kind.targets()).map(|target| target.object));
+            let enabled = object.constraints.iter().chain(bones).filter(|constraint| constraint.enabled && constraint.influence > 0.0);
+            pending.extend(enabled.flat_map(|constraint| constraint.kind.targets()).map(|target| target.object));
         }
         all
     }

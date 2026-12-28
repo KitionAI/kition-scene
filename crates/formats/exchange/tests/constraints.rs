@@ -59,6 +59,11 @@ fn an_animation_with_too_many_frames_elsewhere_leaves_what_follows_moving() {
         track_axis: TrackAxis::NegZ,
         up_axis: UpAxis::Y,
     }));
+    // Turned off, or without influence, a constraint follows nothing.
+    for (enabled, influence) in [(false, 1.0), (true, 0.0)] {
+        let kind = ConstraintKind::DampedTrack { target: Some(Target { object: other, bone: None }), track_axis: TrackAxis::Y };
+        scene.object_mut(camera).unwrap().constraints.push(Constraint { enabled, influence, ..Constraint::new(kind) });
+    }
     assert_eq!(scene.with_followed(&[camera]).into_iter().collect::<Vec<_>>(), [camera, goal]);
     let bytes = export(&scene, Format::Glb, Some(&[camera])).unwrap();
     let mut back = Scene::empty();
@@ -68,6 +73,55 @@ fn an_animation_with_too_many_frames_elsewhere_leaves_what_follows_moving() {
         assert!(ours.abs_diff_eq(theirs, 2e-3), "frame {frame}:\n{ours:?}\n{theirs:?}");
     }
     assert!(export(&scene, Format::Glb, None).is_err());
+}
+
+/// So do bones that no keyed object moves: they are written over the frames of what is written.
+#[test]
+fn an_animation_with_too_many_frames_elsewhere_leaves_driven_bones_moving() {
+    use kition_scene_model::animation::Channel;
+    use kition_scene_model::drivers::Driver;
+    use kition_scene_model::{Armature, Bone, Modifier, ModifierKind, Primitive};
+    let mut scene = Scene::empty();
+    let rig = scene.add_object("Rig", ObjectData::Armature(Armature { bones: vec![Bone::new("Bone", Vec3::ZERO, Vec3::new(0.0, 0.0, 2.0))] }));
+    let mesh = Primitive::Cylinder { vertices: 8, radius: 0.2, depth: 2.0, fill: kition_scene_model::Fill::Ngon }.build().unwrap();
+    let column = scene.add_object("Column", ObjectData::mesh(mesh));
+    scene.object_mut(column).unwrap().location = Vec3::new(0.0, 0.0, 1.0);
+    kition_scene_model::armature::bind(&mut scene, column, rig, true).unwrap();
+    scene.object_mut(column).unwrap().modifiers.push(Modifier::new(ModifierKind::Armature {
+        object: Some(rig),
+        preserve_volume: false,
+        deform: Default::default(),
+    }));
+    let goal = scene.add_object("Goal", ObjectData::Empty { size: 1.0 });
+    let other = scene.add_object("Other", ObjectData::Empty { size: 1.0 });
+    for (id, frame) in [(goal, 1.0_f32), (goal, 21.0), (other, 1.0), (other, 200_000.0)] {
+        scene.object_mut(id).unwrap().location = Vec3::new(frame.min(3.0), 2.0, 1.0);
+        scene.insert_key(id, Property::Location, frame).unwrap();
+    }
+    scene.animation.channels.push(Channel {
+        target: rig,
+        property: Property::BoneLocation,
+        index: 0,
+        path: "Bone".into(),
+        keys: vec![],
+        driver: Some(Driver { expression: "frame * 0.1".into(), ..Driver::default() }),
+        modifiers: vec![],
+    });
+    scene.go_to_frame(1.0);
+    let bytes = export(&scene, Format::Glb, Some(&[rig, column, goal])).unwrap();
+    let mut back = Scene::empty();
+    place(&mut back, import(&bytes, Format::Glb).unwrap()).unwrap();
+    let least = |scene: &Scene, frame: f32| {
+        let at = scene.at_frame(frame);
+        let object = at.object_named("Column").unwrap();
+        let world = at.world_matrix(object.id).unwrap();
+        object.evaluated_mesh(&at).unwrap().positions.iter().map(|point| world.transform_point3(*point).x).fold(f32::MAX, f32::min)
+    };
+    for frame in [1.0, 11.0, 21.0] {
+        let (ours, theirs) = (least(&scene, frame), least(&back, frame));
+        assert!((ours - theirs).abs() < 2e-3, "frame {frame}: {ours} and {theirs}");
+    }
+    assert!((least(&scene, 21.0) - least(&scene, 1.0)).abs() > 1.0);
 }
 
 #[test]

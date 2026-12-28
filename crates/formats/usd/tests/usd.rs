@@ -583,7 +583,8 @@ fn an_animation_with_too_many_frames_elsewhere_leaves_far_keys_and_a_simulation_
     let mut scene = Scene::empty();
     let mut plane = |name: &str| scene.add_object(name, ObjectData::mesh(Primitive::Plane { size: 2.0 }.build().unwrap()));
     let (keyed, body) = (plane("Keyed"), plane("Body"));
-    for (frame, x) in [(200_000.0, 0.0), (200_010.0, 10.0)] {
+    // A short way: so far out a frame number is exact to a sixtieth of a frame only.
+    for (frame, x) in [(200_000.0, 0.0), (200_010.0, 1.0)] {
         scene.object_mut(keyed).unwrap().location.x = x;
         scene.insert_key(keyed, Property::Location, frame).unwrap();
     }

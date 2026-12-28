@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-loop-cut-sides
+feature: scene.mesh.edit
+intent: >-
+  The preview and the cut follow the same side of every quad regardless of vertex numbering.
+  Sliding a cut interpolates the data on the crossed edges and each face's own UVs, including
+  at a seam, without moving pins or repainting overlapping faces. The island survives
+  live unwrap, extrusion, undo, redo and reopening. Preview segments match the cut
+  even when a closed strip returns to the first edge with its endpoints reversed.
+  When the strip crosses itself, both cuts meet at shared vertices in the same quad.
+layer: gate
+source: { kind: synthetic, from: crates/engine/model/tests/loop_cut_sides.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: loop_cut_sides }
+  - cargo-test: { package: kition-scene-kit, test: editops, filter: loop_cut_preview_ }
+  - cargo-test: { package: kition-scene-kit, test: edit_keeps_data, filter: loop_cut_then_extrude_keeps_the_cut_panel_on_its_own_island }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

@@ -1,0 +1,34 @@
+format: 1
+id: regressions/issue-panel-bridge-bisect
+feature: scene.mesh.edit
+intent: >-
+  Bridging two rails or bisecting a panel keeps each face's UVs and sculpt flags
+  on that panel, even if a second panel occupies the same positions. Split the
+  selected seams and interpolate vertex data on the affected edges, including
+  wires. Rejected bridges leave selection marks alone. Cut through a notch, retain
+  separate faces and their corner data, and fill each opening in a solid. Close
+  each loop at a shared vertex with its own edge data, leaving open paths alone.
+  Where two openings share both ends, preserve the gap and the signed area of
+  each cap across face orders and reversed winding, even beside an open sheet.
+  Check history, reopen the document and separate just one arm. Symmetrize a filled
+  cut twice. Keep every original panel in the mirror plane exactly once, even
+  where panels overlap, and mirror faces that touch the plane along an edge.
+  Keep isolated vertices and their data on the retained side, mirror them
+  once and keep points on the plane through adjustment, undo, redo and reopen.
+  Bevel edges or vertices without losing nearby isolated points or copying
+  another shell's weights, masks, shape keys or pins. Check the modifier too.
+  Spin an edge of the second panel and a separate wire. Keep the source
+  texture and weights, rotate shape offsets with the sweep and leave other
+  panels and pins alone through partial turns, closed turns and rejected edits.
+  Adjacent walls run their shared edges in opposite directions, including at
+  a panel corner and along an attached wire during Spin and Extrude.
+layer: gate
+source: { kind: synthetic, from: crates/engine/model/tests/loop_cut_sides.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: loop_cut_sides, filter: panel_edit_ }
+  - cargo-test: { package: kition-scene-kit, test: edit_keeps_data, filter: panel_edit_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

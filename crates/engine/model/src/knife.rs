@@ -372,17 +372,62 @@ pub fn edge_slide(mesh: &mut Mesh, vertices: &BTreeSet<u32>, factor: f32) -> Res
     }
     let rails = if factor >= 0.0 { plus } else { minus };
     let amount = factor.abs();
-    let mut moved = 0;
-    crate::uv::with_uvs(mesh, |mesh| {
-        let targets: Vec<(u32, Vec3)> = rails.iter().filter_map(|(vertex, rail)| Some((*vertex, *mesh.positions.get(*rail as usize)?))).collect();
-        for (vertex, target) in targets {
-            if let Some(point) = mesh.positions.get_mut(vertex as usize) {
-                *point = point.lerp(target, amount);
-                moved += 1;
+    if amount == 0. {
+        return Ok(rails.len());
+    }
+    // A slide never changes vertex or face identity. Pins, paint, shape keys
+    // and seams stay attached even when a vertex reaches the end of its rail.
+    for &rail in rails.values() {
+        mesh.position(rail)?;
+    }
+    crate::ops::drop_unaligned(mesh);
+    slide_uvs(mesh, vertices, &rails, amount);
+    for (&vertex, &rail) in &rails {
+        // Rails are outside the selection and do not move in this edit.
+        let target = mesh.position(rail)?;
+        if let Some(point) = mesh.positions.get_mut(vertex as usize) {
+            *point = point.lerp(target, amount);
+        }
+    }
+    Ok(rails.len())
+}
+
+// A side containing a rail knows where its corner goes. Copy the result
+// across the sliding edge only when BOTH endpoints shared their UVs.
+fn slide_uvs(mesh: &mut Mesh, selected: &BTreeSet<u32>, rails: &HashMap<u32, u32>, amount: f32) {
+    if !mesh.has_uvs() {
+        return;
+    }
+    struct Corner {
+        face: usize,
+        slot: usize,
+        edge: [Vec2; 2],
+        target: Option<Vec2>,
+    }
+    let mut sides: BTreeMap<(u32, u32), Vec<Corner>> = BTreeMap::new();
+    for (at, (face, row)) in mesh.faces.iter().zip(&mesh.uvs).enumerate() {
+        for (i, &vertex) in face.iter().enumerate() {
+            let Some(&rail) = rails.get(&vertex) else { continue };
+            let prev = (i + face.len() - 1) % face.len();
+            let next = (i + 1) % face.len();
+            for (along, across) in [(prev, next), (next, prev)] {
+                let Some(&other) = face.get(along).filter(|v| selected.contains(v)) else { continue };
+                let (Some(&start), Some(&end)) = (row.get(i), row.get(along)) else { continue };
+                let target = row.get(across).filter(|_| face.get(across) == Some(&rail)).map(|&uv| start.lerp(uv, amount));
+                sides.entry((vertex, other)).or_default().push(Corner { face: at, slot: i, edge: [start, end], target });
             }
         }
-    });
-    Ok(moved)
+    }
+    for corners in sides.values() {
+        for corner in corners {
+            let target = corner.target.or_else(|| corners.iter().filter(|other| other.edge == corner.edge).find_map(|other| other.target));
+            if let Some(uv) = target
+                && let Some(slot) = mesh.uvs.get_mut(corner.face).and_then(|row| row.get_mut(corner.slot))
+            {
+                *slot = uv;
+            }
+        }
+    }
 }
 
 /// Directions for the edges such that edges meeting at a vertex continue each other (a→b, b→c),

@@ -282,20 +282,16 @@ impl SceneDocument {
         let (Ok(world), Some(mesh)) = (self.scene.world_matrix(id), self.scene.object(id).ok().and_then(|object| object.mesh())) else {
             return Vec::new();
         };
-        let Ok((ring, closed)) = kition_scene_model::ops::edge_ring(mesh, edge) else { return Vec::new() };
+        let Ok((ring, _)) = kition_scene_model::ops::loop_cut_path(mesh, edge) else { return Vec::new() };
         let cuts = cuts.clamp(1, 64);
         let mut segments = Vec::new();
         for cut in 1..=cuts {
             let t = cut as f32 / (cuts + 1) as f32;
             let across = |(a, b): (u32, u32)| -> Option<Vec3> {
-                let (low, high) = (a.min(b), a.max(b));
-                Some(world.transform_point3(mesh.positions.get(low as usize)?.lerp(*mesh.positions.get(high as usize)?, t)))
+                Some(world.transform_point3(mesh.positions.get(a as usize)?.lerp(*mesh.positions.get(b as usize)?, t)))
             };
             let points: Vec<Vec3> = ring.iter().filter_map(|edge| across(*edge)).collect();
             segments.extend(points.windows(2).filter_map(|pair| if let [a, b] = pair { Some((*a, *b)) } else { None }));
-            if closed && let (Some(first), Some(last)) = (points.first(), points.last()) {
-                segments.push((*last, *first));
-            }
         }
         segments
     }

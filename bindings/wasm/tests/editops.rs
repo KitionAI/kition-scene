@@ -265,3 +265,114 @@ fn an_added_object_shows_its_size_and_segments() {
     assert!(matches!(cylinder.positions.len(), 16 | 18), "eight around, two rings: {}", cylinder.positions.len());
     assert!(!doc.inspect().unwrap()["operation"].is_null(), "and the panel stays");
 }
+
+#[test]
+fn loop_cut_preview_and_slide_use_the_same_sides_of_a_quad() {
+    let mut doc = editing();
+    run(
+        &mut doc,
+        "mesh.setGeometry",
+        json!({
+            "positions": [[-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, 1]],
+            "faces": [[0, 1, 2, 3]],
+            "faceUvs": [[[0, 0], [1, 0], [1, 1], [0, 1]]]
+        }),
+    );
+    let original = mesh(&doc).clone();
+    let at = screen(&doc, Vec3::new(0.0, 0.0, -1.0));
+    run(&mut doc, "modal.begin", json!({ "kind": "loopCut", "at": at }));
+    let preview = run(&mut doc, "modal.wheel", json!({ "delta": -100 }));
+    let lines = preview["loops"].as_array().unwrap();
+    assert_eq!(lines.len(), 2, "{preview}");
+    for line in lines {
+        assert_eq!(line[0], line[3], "the preview crossed the two cuts: {line}");
+    }
+    run(&mut doc, "modal.confirm", json!({}));
+    run(&mut doc, "modal.cancel", json!({}));
+    let cut = mesh(&doc);
+    for line in lines {
+        let x = line[0].as_f64().unwrap() as f32;
+        assert_eq!(cut.positions[4..].iter().filter(|point| (point.x - x).abs() < 1e-5).count(), 2);
+    }
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc), &original);
+    let answer = run(&mut doc, "mesh.loopCut", json!({ "edge": [0, 1], "factor": 0.25 }));
+    assert_eq!(answer["vertices"], json!([4, 5]));
+    let cut = mesh(&doc);
+    assert!(cut.positions[4..].iter().all(|point| point.x == -0.5));
+    for (face, row) in cut.faces.iter().zip(&cut.uvs) {
+        for (&vertex, uv) in face.iter().zip(row) {
+            assert_eq!(uv.x, (cut.positions[vertex as usize].x + 1.0) / 2.0);
+        }
+    }
+    let bytes = doc.save_file(None).unwrap();
+    let reopened = SceneDocument::open("Ops.kscene", &bytes).unwrap();
+    assert_eq!(mesh(&reopened), mesh(&doc));
+}
+
+#[test]
+fn loop_cut_preview_matches_the_closing_face_of_a_twisted_strip() {
+    let mut doc = editing();
+    // The strip comes back to the seed edge with its two ends exchanged.
+    run(
+        &mut doc,
+        "mesh.setGeometry",
+        json!({
+            "positions": [[-1,0,-1], [1,0,-1], [-0.5,-0.5,1], [0.5,0.5,1], [0.5,2,0], [-0.5,3,0]],
+            "faces": [[0,2,3,1], [2,4,5,3], [4,1,0,5]]
+        }),
+    );
+    let at = screen(&doc, Vec3::new(0.0, 0.0, -1.0));
+    let seed = run(&mut doc, "modal.begin", json!({ "kind":"loopCut", "at":at }));
+    assert_eq!(seed["edge"], json!([0, 1]));
+    let preview = run(&mut doc, "modal.wheel", json!({ "delta": -100 }));
+    let lines = preview["loops"].as_array().unwrap();
+    assert_eq!(lines.len(), 6);
+    run(&mut doc, "modal.confirm", json!({}));
+    run(&mut doc, "modal.cancel", json!({}));
+    let cut = mesh(&doc);
+    assert_eq!(cut.positions.len(), 12);
+    for line in lines {
+        let coords: [f32; 6] = serde_json::from_value(line.clone()).unwrap();
+        let [ax, ay, az, bx, by, bz] = coords;
+        let a = Vec3::new(ax, ay, az);
+        let b = Vec3::new(bx, by, bz);
+        assert!(
+            cut.edges().iter().any(|&[i, j]| {
+                let (p, q) = (cut.positions[i as usize], cut.positions[j as usize]);
+                (p.abs_diff_eq(a, 1e-5) && q.abs_diff_eq(b, 1e-5)) || (p.abs_diff_eq(b, 1e-5) && q.abs_diff_eq(a, 1e-5))
+            }),
+            "the preview segment {line} is missing from the cut"
+        );
+    }
+}
+
+#[test]
+fn loop_cut_preview_crossing_survives_undo_redo_and_reopening() {
+    let mut doc = editing();
+    run(
+        &mut doc,
+        "mesh.setGeometry",
+        json!({
+            "positions":[[0,0,0],[1,0,0],[1,0,1],[0,0,1],[1,0,1.7],[0,0,2],[1.7,0,1],[2,0,0],[2,0,2],[3,0,3]],
+            "faces":[[0,1,2,3],[3,2,4,5],[5,4,8,9],[9,8,6,7],[7,6,2,1]]
+        }),
+    );
+    let original = mesh(&doc).clone();
+    let at = screen(&doc, Vec3::new(0.5, 0., 0.));
+    let preview = run(&mut doc, "modal.begin", json!({"kind":"loopCut","at":at}));
+    assert_eq!(preview["edge"], json!([0, 1]));
+    assert_eq!(preview["loops"].as_array().unwrap().len(), 6);
+    run(&mut doc, "modal.confirm", json!({}));
+    run(&mut doc, "modal.cancel", json!({}));
+    let cut = mesh(&doc).clone();
+    assert_eq!(cut.faces.len(), 12);
+    let center = cut.positions.iter().position(|p| *p == Vec3::new(0.5, 0., 0.5)).unwrap() as u32;
+    assert_eq!(cut.edges().iter().filter(|edge| edge.contains(&center)).count(), 4);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc), &original);
+    run(&mut doc, "edit.redo", json!({}));
+    assert_eq!(mesh(&doc), &cut);
+    let reopened = SceneDocument::open("Ops.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(mesh(&reopened), &cut);
+}

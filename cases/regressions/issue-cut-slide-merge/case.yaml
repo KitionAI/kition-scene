@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-cut-slide-merge
+feature: scene.mesh.edit
+intent: >-
+  Sliding a loop cut or merging its ends keeps the original panel's UV island, pins,
+  paint and deformation separate from another panel at the same positions. Keep
+  shared corners together and intentional UV splits apart. Undo, redo and reopening
+  preserve both panels. Refusing an invalid selection changes nothing.
+layer: gate
+source: { kind: synthetic, from: crates/engine/model/tests/loop_cut_sides.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: loop_cut_sides, filter: edit_cut_ }
+  - cargo-test: { package: kition-scene-kit, test: edit_keeps_data, filter: edit_cut_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

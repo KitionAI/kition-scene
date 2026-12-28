@@ -4,6 +4,8 @@ feature: scene.mesh.edit
 intent: >-
   `elements.faces` selects exactly the named faces: naming a cube's top and bottom faces selects
   those two, not all six, though every side's corners belong to them.
+  Spin, Bridge, Bevel and Dissolve Edges use the named boundaries and edges
+  between explicitly selected vertices. New walls take UVs from the named face.
 layer: gate
 source:
   kind: synthetic

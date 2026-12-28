@@ -550,3 +550,97 @@ fn separate_named_faces_mark_and_clear_only_their_own_edges() {
     run(&mut doc, "edit.undo", json!({}));
     assert_eq!(mesh_of(&doc, "Cube").seams.len(), 9);
 }
+
+fn caps_with_uvs() -> SceneDocument {
+    let mut doc = new_doc();
+    let cube = mesh_of(&doc, "Cube");
+    let positions: Vec<_> = cube.positions.iter().map(|p| p.to_array()).collect();
+    let uvs: Vec<_> = (0..6).map(|i| vec![[i * 3, 0], [i * 3 + 1, 0], [i * 3 + 1, 1], [i * 3, 1]]).collect();
+    let params = json!({"object":"Cube","positions":positions,"faces":cube.faces,"faceUvs":uvs});
+    run(&mut doc, "mesh.setGeometry", params);
+    doc
+}
+
+#[test]
+fn elements_faces_spin_uses_only_the_caps_and_explicit_connectors() {
+    for extra in [false, true] {
+        let mut doc = caps_with_uvs();
+        let faces = top_and_bottom(&doc);
+        let original = mesh_of(&doc, "Cube").clone();
+        let link = original.edges().into_iter().find(|[a, b]| original.positions[*a as usize].z != original.positions[*b as usize].z).unwrap();
+        let mut target = json!({"object":"Cube","faces":faces});
+        if extra {
+            target["vertices"] = json!(link);
+        }
+        run(&mut doc, "mesh.spin", json!({"elements":target,"steps":3,"angle":90,"center":[3,0,0]}));
+        let after = mesh_of(&doc, "Cube").clone();
+        assert_eq!(after.faces.len(), if extra { 33 } else { 30 });
+        assert_eq!(&after.uvs[..6], &original.uvs);
+        for row in &after.uvs[6..] {
+            if !extra {
+                assert!(faces.iter().any(|&f| row.iter().all(|uv| (0.0..=1.0).contains(&(uv.x - (f * 3) as f32)))));
+            }
+        }
+        run(&mut doc, "edit.undo", json!({}));
+        assert_eq!(mesh_of(&doc, "Cube"), &original);
+        run(&mut doc, "edit.redo", json!({}));
+        assert_eq!(mesh_of(&SceneDocument::open("Caps.kscene", &doc.save_file(None).unwrap()).unwrap(), "Cube"), &after);
+    }
+}
+
+#[test]
+fn elements_faces_spin_prefers_the_named_side_of_a_seam() {
+    let mut doc = caps_with_uvs();
+    let cap = top_and_bottom(&doc)[1];
+    run(&mut doc, "mesh.spin", json!({"elements":{"object":"Cube","faces":[cap]},"steps":2,"angle":90,"center":[3,0,0]}));
+    let mesh = mesh_of(&doc, "Cube");
+    assert_eq!(mesh.faces.len(), 14);
+    assert!(mesh.uvs[6..].iter().flatten().all(|uv| (0.0..=1.0).contains(&(uv.x - (cap * 3) as f32))));
+}
+
+#[test]
+fn elements_faces_bridge_keeps_the_two_named_loops_and_their_uvs() {
+    let mut doc = caps_with_uvs();
+    let caps = top_and_bottom(&doc);
+    let before = mesh_of(&doc, "Cube").clone();
+    run(&mut doc, "mesh.bridge", json!({"elements":{"object":"Cube","faces":caps}}));
+    let mesh = mesh_of(&doc, "Cube");
+    assert_eq!(mesh.faces.len(), 10);
+    for (face, row) in mesh.faces[6..].iter().zip(&mesh.uvs[6..]) {
+        for (v, uv) in face.iter().zip(row) {
+            let (f, i) = caps.iter().find_map(|&f| before.faces[f].iter().position(|x| x == v).map(|i| (f, i))).unwrap();
+            assert_eq!(*uv, before.uvs[f][i]);
+        }
+    }
+}
+
+#[test]
+fn elements_faces_bevel_leaves_out_the_unnamed_connectors() {
+    use kition_scene_model::{mesh::face_edges, ops};
+    let mut doc = new_doc();
+    let caps = top_and_bottom(&doc);
+    let mut expected = mesh_of(&doc, "Cube").clone();
+    let edges: Vec<_> = caps.iter().flat_map(|&i| face_edges(&expected.faces[i])).collect();
+    ops::bevel_edges(&mut expected, &edges, 0.1, 2).unwrap();
+    run(&mut doc, "mesh.bevel", json!({"elements":{"object":"Cube","faces":caps},"width":0.1,"segments":2}));
+    assert_eq!(mesh_of(&doc, "Cube").faces.len(), expected.faces.len());
+    assert_eq!(mesh_of(&doc, "Cube").positions, expected.positions);
+}
+
+#[test]
+fn elements_faces_dissolve_does_not_touch_an_edge_between_two_named_faces() {
+    let mut doc = new_doc();
+    // Two triangles meet at 0--3. A separate triangle touches each endpoint.
+    run(
+        &mut doc,
+        "mesh.setGeometry",
+        json!({"object":"Cube",
+        "positions":[[0,0,0],[-1,0,1],[0,0,1],[2,0,0],[2,0,1],[3,0,1],[1,-1,0],[1,1,0]],
+        "faces":[[0,1,2],[3,4,5],[0,6,3],[3,7,0]]}),
+    );
+    let original = mesh_of(&doc, "Cube").clone();
+    run(&mut doc, "mesh.dissolveEdges", json!({"elements":{"object":"Cube","faces":[0,1]}}));
+    assert_eq!(mesh_of(&doc, "Cube").faces, original.faces);
+    run(&mut doc, "mesh.dissolveEdges", json!({"elements":{"object":"Cube","faces":[0,1],"vertices":[0,3]}}));
+    assert_eq!(mesh_of(&doc, "Cube").faces.len(), 3);
+}

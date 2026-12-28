@@ -160,19 +160,22 @@ fn torus_face(points: &[Vec3], major: u32, minor: u32, major_radius: f32) -> Vec
     u.into_iter().zip(v).map(|(u, v)| Vec2::new(u, v)).collect()
 }
 
-/// Extrusion keeps every existing face and corner in its original slot. Only the
-/// new walls need data. Use the actual edge, even when a different UV island
-/// occupies the same positions. A wire without a source face starts unpainted.
-pub(crate) fn extrude_side(mesh: &mut Mesh, source: Option<usize>, wall: [u32; 4], offset: Vec3) {
+/// Extrude and Spin leave the old face slots in place. Use the source
+/// edge's face even if another chart occupies the same positions. A wire
+/// has no source face. Region extrusion moves the cap after making walls,
+/// so its new corners still have a pending translation.
+pub(crate) fn append_wall(mesh: &mut Mesh, source: Option<usize>, wall: [u32; 4], pending: Vec3) {
     if mesh.has_uvs() {
-        let [a, b, ..] = wall;
-        let coordinates = source.and_then(|face| {
+        let uv = |vertex| {
+            let face = source?;
             let corners = mesh.faces.get(face)?;
-            let at = |vertex| corners.iter().position(|&id| id == vertex).map(|i| mesh.corner_uv(face, i));
-            let top = |vertex| mesh.positions.get(vertex as usize).map(|point| interpolate(mesh, face, *point + offset));
-            Some(vec![at(a)?, at(b)?, top(b)?, top(a)?])
-        });
-        mesh.uvs.push(coordinates.unwrap_or_else(|| vec![Vec2::ZERO; 4]));
+            if let Some(i) = corners.iter().position(|&id| id == vertex) {
+                return Some(mesh.corner_uv(face, i));
+            }
+            let point = mesh.positions.get(vertex as usize)?;
+            Some(interpolate(mesh, face, *point + pending))
+        };
+        mesh.uvs.push(wall.map(|v| uv(v).unwrap_or(Vec2::ZERO)).to_vec());
     }
     if !mesh.face_sets.is_empty() {
         mesh.face_sets.push(source.and_then(|i| mesh.face_sets.get(i)).copied().unwrap_or(0));
@@ -283,6 +286,32 @@ fn carry_from(before: &Mesh, after: &mut Mesh, from: &[Option<usize>]) {
         })
         .collect();
     after.uvs = uvs;
+}
+
+/// A bevel rebuilds old faces in place, then appends strips and corner patches.
+/// Match a new face only against the faces at the corners that made it. A nearer
+/// point can belong to a different shell or to no face at all.
+pub(crate) fn bevel_faces(before: &Mesh, after: &mut Mesh, owner: &HashMap<u32, u32>) {
+    let uvs = before.has_uvs() && before.uvs_aligned();
+    if !uvs && !has_face_data(before) {
+        return;
+    }
+    let mut incident = HashMap::<u32, Vec<usize>>::new();
+    for (i, face) in before.faces.iter().enumerate() {
+        for &vertex in face {
+            incident.entry(vertex).or_default().push(i);
+        }
+    }
+    let mut from: Vec<_> = (0..before.faces.len()).map(Some).collect();
+    for face in after.faces.iter().skip(before.faces.len()) {
+        let points = after.face_positions(face);
+        let candidates: BTreeSet<_> = face.iter().filter_map(|v| owner.get(v)).filter_map(|v| incident.get(v)).flatten().copied().collect();
+        from.push(candidates.into_iter().min_by(|a, b| fit(before, *a, &points).total_cmp(&fit(before, *b, &points))));
+    }
+    if uvs {
+        carry_from(before, after, &from);
+    }
+    carry_faces(before, after, &from);
 }
 
 /// The old face each face of `after` (an edit of `before`) comes from: the one with the same

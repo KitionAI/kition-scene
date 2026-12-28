@@ -146,13 +146,30 @@ fn fan(mesh: &Mesh, vertex: u32, corners: &[Corner]) -> Result<Vec<Corner>> {
     Ok(ordered)
 }
 
+/// Both kinds of bevel append points while the old corner indices are still
+/// valid. Carry data and shorten seams before dropping the replaced corners.
+pub(crate) fn finish(before: &Mesh, after: &mut Mesh, owner: &HashMap<u32, u32>, cut: impl Fn(u32, u32) -> Option<u32>) -> Result<()> {
+    for vertex in before.vertex_count()..after.vertex_count() {
+        let source = owner.get(&vertex).ok_or_else(|| unsupported("a bevel point has no source corner"))?;
+        crate::vertex_data::copy_attributes(after, *source);
+    }
+    for edge in &mut after.seams {
+        let [a, b] = *edge;
+        let (x, y) = key(cut(a, b).unwrap_or(a), cut(b, a).unwrap_or(b));
+        *edge = [x, y];
+    }
+    crate::uv::bevel_faces(before, after, owner);
+    let face_count = after.faces.len();
+    crate::ops_topology::remove_left_over_vertices(after, &before.used_vertices());
+    if after.faces.len() != face_count {
+        return Err(unsupported("the bevel collapsed a face"));
+    }
+    after.validate()
+}
+
 /// Bevels `edges` (vertex pairs) by `width` with `segments` faces across each. Returns the new
 /// faces (the strips and the corner patches); the faces around them keep their indices.
 pub fn bevel_edges(mesh: &mut Mesh, edges: &[(u32, u32)], width: f32, segments: u32) -> Result<Vec<u32>> {
-    crate::uv::with_uvs(mesh, |mesh| bevel_edges_inner(mesh, edges, width, segments))
-}
-
-fn bevel_edges_inner(mesh: &mut Mesh, edges: &[(u32, u32)], width: f32, segments: u32) -> Result<Vec<u32>> {
     if !(width.is_finite() && width > 0.0) {
         return Err(SceneError::params("the width must be a positive number"));
     }
@@ -224,6 +241,7 @@ fn bevel_edges_inner(mesh: &mut Mesh, edges: &[(u32, u32)], width: f32, segments
     let layout = if first.fits < 1.0 { plan.layout(width * first.fits * 0.999)? } else { first };
 
     let mut out = mesh.clone();
+    crate::ops::drop_unaligned(&mut out);
     let mut index: BTreeMap<(u32, Slot), u32> = BTreeMap::new();
     let mut owner: HashMap<u32, u32> = HashMap::new();
     let mut point = |out: &mut Mesh, owner: &mut HashMap<u32, u32>, vertex: u32, slot: Slot| -> Result<u32> {
@@ -386,16 +404,11 @@ fn bevel_edges_inner(mesh: &mut Mesh, edges: &[(u32, u32)], width: f32, segments
             }
             continue;
         }
-        fill(&mut out, &ring, segments, &mids, &owner, plan.mesh)?;
+        fill(&mut out, &ring, segments, &mids, &mut owner, plan.mesh)?;
     }
 
     let made: Vec<u32> = (first_new..out.faces.len()).map(|face| u32::try_from(face).unwrap_or(u32::MAX)).collect();
-    let face_count = out.faces.len();
-    out.remove_unused_vertices();
-    if out.faces.len() != face_count {
-        return Err(unsupported("the bevel collapsed a face"));
-    }
-    out.validate()?;
+    finish(mesh, &mut out, &owner, |a, b| index.get(&(a, Slot::Edge(b))).copied())?;
     if was_closed && !boundary_edges(&out).is_empty() {
         return Err(unsupported("the bevel would open the mesh"));
     }
@@ -404,7 +417,7 @@ fn bevel_edges_inner(mesh: &mut Mesh, edges: &[(u32, u32)], width: f32, segments
 }
 
 /// Closes the hole `ring` (already in face order) around a bevelled vertex.
-fn fill(out: &mut Mesh, ring: &[u32], segments: u32, mids: &BTreeSet<u32>, owner: &HashMap<u32, u32>, original: &Mesh) -> Result<()> {
+fn fill(out: &mut Mesh, ring: &[u32], segments: u32, mids: &BTreeSet<u32>, owner: &mut HashMap<u32, u32>, original: &Mesh) -> Result<()> {
     if ring.len() < 3 {
         return Err(unsupported("a corner left by the bevel has fewer than three sides"));
     }
@@ -415,8 +428,10 @@ fn fill(out: &mut Mesh, ring: &[u32], segments: u32, mids: &BTreeSet<u32>, owner
     // A centre point, pulled from the ring's mean towards the original vertex so the patch bulges.
     let points: Vec<Vec3> = ring.iter().map(|vertex| out.position(*vertex)).collect::<Result<_>>()?;
     let mean = points.iter().copied().sum::<Vec3>() / points.len() as f32;
-    let corner = ring.iter().find_map(|vertex| owner.get(vertex)).and_then(|vertex| original.position(*vertex).ok()).unwrap_or(mean);
+    let source = ring.iter().find_map(|vertex| owner.get(vertex)).copied().ok_or_else(|| unsupported("a patch has no source corner"))?;
+    let corner = original.position(source)?;
     let centre_index = out.vertex_count();
+    owner.insert(centre_index, source);
     out.positions.push(mean + (corner - mean) * 0.3);
     let count = ring.len();
     let start = ring.iter().position(|vertex| !mids.contains(vertex)).unwrap_or(0);

@@ -100,8 +100,14 @@ pub fn group_mut<'a>(mesh: &'a mut Mesh, name: &str) -> Option<&'a mut VertexGro
 pub(crate) fn copy_vertex(mesh: &mut Mesh, vertex: u32, offset: Vec3) -> Result<u32> {
     let point = mesh.position(vertex)?;
     let copy = mesh.vertex_count();
-    let source = vertex as usize;
     mesh.positions.push(point + offset);
+    copy_attributes(mesh, vertex);
+    Ok(copy)
+}
+
+/// Appends the attributes of an existing vertex to go with a new point.
+pub(crate) fn copy_attributes(mesh: &mut Mesh, vertex: u32) {
+    let source = vertex as usize;
     for group in &mut mesh.groups {
         group.weights.push(group.weights.get(source).copied().unwrap_or(0.0));
     }
@@ -111,7 +117,6 @@ pub(crate) fn copy_vertex(mesh: &mut Mesh, vertex: u32, offset: Vec3) -> Result<
     if !mesh.mask.is_empty() {
         mesh.mask.push(mesh.mask.get(source).copied().unwrap_or(0.0));
     }
-    Ok(copy)
 }
 
 /// Mixes the shape keys into the positions (and drops them: the result is a plain shape).

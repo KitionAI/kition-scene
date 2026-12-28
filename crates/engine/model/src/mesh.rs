@@ -673,6 +673,9 @@ impl Mesh {
         let map = |index: &u32| remap.get(*index as usize).copied();
         let carry = self.has_uvs() && self.uvs_aligned();
         let old_uvs = std::mem::take(&mut self.uvs);
+        let count = self.faces.len();
+        let sets = std::mem::take(&mut self.face_sets);
+        let hidden = std::mem::take(&mut self.hidden);
         let mut new_uvs = Vec::new();
         let mut faces = Vec::with_capacity(self.faces.len());
         for (number, face) in std::mem::take(&mut self.faces).into_iter().enumerate() {
@@ -701,6 +704,12 @@ impl Mesh {
             if out.len() >= 3 && distinct.len() == out.len() {
                 faces.push(out);
                 new_uvs.push(out_uvs);
+                if sets.len() == count {
+                    self.face_sets.extend(sets.get(number));
+                }
+                if hidden.len() == count {
+                    self.hidden.extend(hidden.get(number));
+                }
             }
         }
         self.faces = faces;

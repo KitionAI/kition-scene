@@ -129,7 +129,7 @@ pub fn extrude_region(mesh: &mut Mesh, faces: &[u32], distance: f32, offset: Vec
     let mut sides = Vec::new();
     for (source, a, b) in outline {
         sides.push(u32::try_from(mesh.faces.len()).unwrap_or(u32::MAX));
-        crate::uv::extrude_side(mesh, Some(source), [a, b, copy(b), copy(a)], delta);
+        crate::uv::append_wall(mesh, Some(source), [a, b, copy(b), copy(a)], delta);
     }
     let moved: BTreeSet<u32> = face_vertices(mesh, &region).into_iter().map(copy).collect();
     for face in &region {
@@ -249,19 +249,26 @@ pub(crate) fn keep_real_seams(mesh: &mut Mesh) {
     }
 }
 
-// Deletion knows exactly which elements survive. Looking them up by position
-// could copy paint, UVs or pins from a different surface at the same coordinates.
-fn keep_elements(mesh: &mut Mesh, faces: &[bool], vertices: &[bool]) {
-    fn keep<T>(data: &mut Vec<T>, flags: &[bool]) {
-        let mut flags = flags.iter();
-        data.retain(|_| flags.next().copied().unwrap_or(false));
-    }
+fn keep<T>(data: &mut Vec<T>, flags: &[bool]) {
+    let mut flags = flags.iter();
+    data.retain(|_| flags.next().copied().unwrap_or(false));
+}
 
-    drop_unaligned(mesh);
+// Deletion and dissolve know exactly which elements survive. Looking them up by position
+// could copy paint, UVs or pins from a different surface at the same coordinates.
+pub(crate) fn keep_faces(mesh: &mut Mesh, faces: &[bool]) {
     keep(&mut mesh.faces, faces);
     keep(&mut mesh.uvs, faces);
     keep(&mut mesh.face_sets, faces);
     keep(&mut mesh.hidden, faces);
+}
+
+pub(crate) fn keep_vertices(mesh: &mut Mesh, vertices: &[bool]) {
+    compact_vertices(mesh, vertices, u32::MAX);
+}
+
+// Removed vertices either disappear or share the index of a merge target.
+fn compact_vertices(mesh: &mut Mesh, vertices: &[bool], replacement: u32) {
     keep(&mut mesh.positions, vertices);
     keep(&mut mesh.mask, vertices);
     for group in &mut mesh.groups {
@@ -274,7 +281,7 @@ fn keep_elements(mesh: &mut Mesh, faces: &[bool], vertices: &[bool]) {
     let mut next = 0u32;
     let mut remap = Vec::with_capacity(vertices.len());
     for &kept in vertices {
-        remap.push(if kept { next } else { u32::MAX });
+        remap.push(if kept { next } else { replacement });
         next += u32::from(kept);
     }
     mesh.reindex(&remap);
@@ -295,7 +302,9 @@ pub fn delete_faces(mesh: &mut Mesh, faces: &[u32]) -> Result<()> {
             *flag = true;
         }
     }
-    keep_elements(mesh, &keep, &used);
+    drop_unaligned(mesh);
+    keep_faces(mesh, &keep);
+    keep_vertices(mesh, &used);
     Ok(())
 }
 
@@ -305,37 +314,46 @@ pub fn delete_vertices(mesh: &mut Mesh, vertices: &[u32]) -> Result<()> {
     let keep: Vec<bool> = (0..mesh.vertex_count()).map(|i| !selected.contains(&i)).collect();
     let faces: Vec<bool> = mesh.faces.iter().map(|face| face.iter().all(|v| !selected.contains(v))).collect();
     mesh.loose_edges.retain(|edge| edge.iter().all(|vertex| !selected.contains(vertex)));
-    keep_elements(mesh, &faces, &keep);
+    drop_unaligned(mesh);
+    keep_faces(mesh, &faces);
+    keep_vertices(mesh, &keep);
     Ok(())
 }
 
 /// Merges vertices into one at their centre. Returns the merged vertex's index.
 pub fn merge_at_center(mesh: &mut Mesh, vertices: &[u32]) -> Result<u32> {
-    crate::uv::with_uvs(mesh, |mesh| merge_at_center_inner(mesh, vertices))
-}
-
-fn merge_at_center_inner(mesh: &mut Mesh, vertices: &[u32]) -> Result<u32> {
     let selected = check_vertices(mesh, vertices)?;
     let Some(&target) = selected.first() else {
         return Err(SceneError::params("no vertices to merge"));
     };
-    let centre = selected.iter().filter_map(|vertex| mesh.positions.get(*vertex as usize)).copied().sum::<Vec3>() / selected.len() as f32;
+    if selected.len() == 1 {
+        return Ok(target);
+    }
+    drop_unaligned(mesh);
+    let sources: Vec<_> = selected.iter().copied().collect();
+    let n = sources.len() as f32;
+    let centre = sources.iter().filter_map(|&v| mesh.positions.get(v as usize)).map(|p| *p / n).sum::<Vec3>();
     if let Some(point) = mesh.positions.get_mut(target as usize) {
         *point = centre;
     }
-    // Remove only the other members of the selection. The centre and unselected
-    // points can be loose, and the lowest selected index stays the centre's index.
-    let mut remap = Vec::with_capacity(mesh.positions.len());
-    let mut next = 0u32;
-    let mut vertex = 0u32;
-    mesh.positions.retain(|_| {
-        let keep = vertex == target || !selected.contains(&vertex);
-        remap.push(if keep { next } else { target });
-        vertex += 1;
-        next += u32::from(keep);
-        keep
-    });
-    mesh.reindex(&remap);
+    mean_vertex_data(mesh, &sources, Some(target as usize));
+
+    // Only combine corners within the same face. A second chart at the same
+    // vertex keeps its own UV, even if both charts have identical positions.
+    for (face, row) in mesh.faces.iter().zip(&mut mesh.uvs) {
+        let count = face.iter().filter(|v| selected.contains(v)).count();
+        if count > 1 {
+            let uv = face.iter().zip(row.iter()).filter(|(v, _)| selected.contains(v)).map(|(_, uv)| *uv / count as f32).sum::<glam::Vec2>();
+            for (v, corner) in face.iter().zip(row) {
+                if selected.contains(v) {
+                    *corner = uv;
+                }
+            }
+        }
+    }
+    // The lowest selected index stays the centre's index, even for a loose point.
+    let keep: Vec<_> = (0..mesh.vertex_count()).map(|v| v == target || !selected.contains(&v)).collect();
+    compact_vertices(mesh, &keep, target);
     Ok(target)
 }
 
@@ -361,15 +379,21 @@ pub fn flip(mesh: &mut Mesh, faces: &[u32]) -> Result<()> {
 /// Makes the faces' windings agree across shared edges, then turns each closed piece so its
 /// normals point outwards (positive volume).
 pub fn recalculate_outside(mesh: &mut Mesh) {
+    orient_faces_from(mesh, 0, 0);
+}
+
+/// Only orient faces from `first` onward. The first `attached` faces
+/// already follow an existing boundary, which fixes their piece's direction.
+pub(crate) fn orient_faces_from(mesh: &mut Mesh, first: usize, attached: usize) {
     let mut by_edge: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
-    for (index, face) in mesh.faces.iter().enumerate() {
+    for (index, face) in mesh.faces.iter().enumerate().skip(first) {
         for (a, b) in face_edges(face) {
             by_edge.entry((a.min(b), a.max(b))).or_default().push(index);
         }
     }
     let count = mesh.faces.len();
     let mut seen = vec![false; count];
-    for start in 0..count {
+    for start in first..count {
         if seen.get(start).copied().unwrap_or(true) {
             continue;
         }
@@ -383,7 +407,7 @@ pub fn recalculate_outside(mesh: &mut Mesh) {
             let Some(face) = mesh.faces.get(current).cloned() else { continue };
             for (a, b) in face_edges(&face) {
                 for &other in by_edge.get(&(a.min(b), a.max(b))).map_or(&[][..], Vec::as_slice) {
-                    if seen.get(other).copied().unwrap_or(true) {
+                    if other < first + attached || seen.get(other).copied().unwrap_or(true) {
                         continue;
                     }
                     if let Some(flag) = seen.get_mut(other) {
@@ -397,6 +421,9 @@ pub fn recalculate_outside(mesh: &mut Mesh) {
                     queue.push_back(other);
                 }
             }
+        }
+        if start < first + attached {
+            continue;
         }
         let volume: f32 = piece
             .iter()
@@ -436,7 +463,7 @@ pub fn subdivide(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
                 let point = mesh.position(a)? * 0.5 + mesh.position(b)? * 0.5;
                 e.insert(mesh.vertex_count());
                 mesh.positions.push(point);
-                subdivide_vertex_data(mesh, &[a, b]);
+                mean_vertex_data(mesh, &[a, b], None);
             }
         }
     }
@@ -508,7 +535,7 @@ pub fn subdivide(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
         }
         let centre = mesh.vertex_count();
         mesh.positions.push(mesh.face_center(&face));
-        subdivide_vertex_data(mesh, &face);
+        mean_vertex_data(mesh, &face, None);
         let centre_uv = coords.map(|row| row.iter().map(|uv| *uv / count.max(1) as f32).sum::<glam::Vec2>());
         for corner in 0..count {
             let (Some(&current), Some(&after), Some(&before)) = (face.get(corner), mids.get(corner), mids.get((corner + count - 1) % count)) else {
@@ -527,27 +554,47 @@ pub fn subdivide(mesh: &mut Mesh, faces: &[u32]) -> Result<Vec<u32>> {
     Ok(made)
 }
 
-// The new point is the mean of the edge or face vertices. Use the same vertices for its data.
-fn subdivide_vertex_data(mesh: &mut Mesh, vertices: &[u32]) {
+// Subdivision appends the mean. Merge writes it to the surviving vertex.
+fn mean_vertex_data(mesh: &mut Mesh, vertices: &[u32], target: Option<usize>) {
+    fn put<T>(values: &mut Vec<T>, target: Option<usize>, value: T) {
+        if let Some(slot) = target.and_then(|at| values.get_mut(at)) {
+            *slot = value;
+        } else {
+            values.push(value);
+        }
+    }
     let n = vertices.len().max(1) as f32;
     let mean = |values: &[f32]| vertices.iter().filter_map(|v| values.get(*v as usize)).sum::<f32>() / n;
     for group in &mut mesh.groups {
-        group.weights.push(mean(&group.weights));
+        let weight = mean(&group.weights);
+        put(&mut group.weights, target, weight);
     }
     if !mesh.mask.is_empty() {
-        mesh.mask.push(mean(&mesh.mask));
+        let mask = mean(&mesh.mask);
+        put(&mut mesh.mask, target, mask);
     }
     for key in &mut mesh.shape_keys {
         // Divided first: the sum of large offsets can be beyond a number's range, their mean is not.
         let offset = vertices.iter().filter_map(|v| key.offsets.get(*v as usize)).map(|offset| *offset / n).sum::<Vec3>();
-        key.offsets.push(offset);
+        put(&mut key.offsets, target, offset);
     }
 }
 
 /// The ring of quads a loop cut across `edge` runs through: from the edge, across each quad to
 /// its opposite edge, both ways, until a non-quad, an open edge, or the start again. Returns the
-/// crossed edges in order and whether the ring closes.
+/// crossed edges in order and whether the ring closes. The seed runs from its lower index
+/// to its higher one. Each following edge runs from the same side of the strip.
 pub fn edge_ring(mesh: &Mesh, edge: (u32, u32)) -> Result<(Vec<(u32, u32)>, bool)> {
+    let (mut ring, closed) = loop_cut_path(mesh, edge)?;
+    if closed {
+        ring.pop();
+    }
+    Ok((ring, closed))
+}
+
+/// The edges for the preview, including the return to the first edge on a closed strip.
+/// A half twist brings the cut back to that edge with the endpoints exchanged.
+pub fn loop_cut_path(mesh: &Mesh, edge: (u32, u32)) -> Result<(Vec<(u32, u32)>, bool)> {
     let key = |a: u32, b: u32| (a.min(b), a.max(b));
     let mut by_edge: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
     for (index, face) in mesh.faces.iter().enumerate() {
@@ -566,10 +613,11 @@ pub fn edge_ring(mesh: &Mesh, edge: (u32, u32)) -> Result<(Vec<(u32, u32)>, bool
         }
         let position = (0..4).find(|slot| {
             let (Some(&a), Some(&b)) = (corners.get(*slot), corners.get((slot + 1) % 4)) else { return false };
-            key(a, b) == across
+            key(a, b) == key(across.0, across.1)
         })?;
         let (Some(&c), Some(&d)) = (corners.get((position + 2) % 4), corners.get((position + 3) % 4)) else { return None };
-        Some(key(c, d))
+        // Across a quad a→b→c→d, a and d lie on the same side.
+        Some(if *corners.get(position)? == across.0 { (d, c) } else { (c, d) })
     };
     let walk = |from_face: usize| -> (Vec<(u32, u32)>, bool) {
         let mut out = Vec::new();
@@ -577,14 +625,16 @@ pub fn edge_ring(mesh: &Mesh, edge: (u32, u32)) -> Result<(Vec<(u32, u32)>, bool
         let mut visited = BTreeSet::from([start]);
         loop {
             let Some(next) = opposite(face, across) else { return (out, false) };
-            if next == start {
+            let edge = key(next.0, next.1);
+            if edge == start {
+                out.push(next);
                 return (out, true);
             }
-            if !visited.insert(next) {
+            if !visited.insert(edge) {
                 return (out, false);
             }
             out.push(next);
-            let Some(other) = by_edge.get(&next).and_then(|faces| faces.iter().find(|candidate| **candidate != face).copied()) else {
+            let Some(other) = by_edge.get(&edge).and_then(|faces| faces.iter().find(|candidate| **candidate != face).copied()) else {
                 return (out, false);
             };
             face = other;
@@ -599,7 +649,8 @@ pub fn edge_ring(mesh: &Mesh, edge: (u32, u32)) -> Result<(Vec<(u32, u32)>, bool
     ring.extend(forward);
     if !closed && let Some(&backward_face) = first_faces.get(1) {
         let (backward, _) = walk(backward_face);
-        let mut before: Vec<(u32, u32)> = backward.into_iter().filter(|edge| !ring.contains(edge)).collect();
+        let seen: BTreeSet<_> = ring.iter().map(|&(a, b)| key(a, b)).collect();
+        let mut before: Vec<_> = backward.into_iter().filter(|&(a, b)| !seen.contains(&key(a, b))).collect();
         before.reverse();
         before.extend(ring);
         ring = before;
@@ -610,73 +661,180 @@ pub fn edge_ring(mesh: &Mesh, edge: (u32, u32)) -> Result<(Vec<(u32, u32)>, bool
 /// Cuts the quad ring across `edge` with `cuts` evenly spaced edge loops (`factor` slides a
 /// single cut between the two sides, 0.5 is the middle). Returns the new vertices.
 pub fn loop_cut(mesh: &mut Mesh, edge: (u32, u32), cuts: u32, factor: f32) -> Result<Vec<u32>> {
-    crate::uv::with_uvs(mesh, |mesh| loop_cut_inner(mesh, edge, cuts, factor))
-}
-
-fn loop_cut_inner(mesh: &mut Mesh, edge: (u32, u32), cuts: u32, factor: f32) -> Result<Vec<u32>> {
     if !(1..=64).contains(&cuts) {
         return Err(SceneError::params("cuts must be between 1 and 64"));
     }
     finite("factor", factor)?;
     let (ring, _) = edge_ring(mesh, edge)?;
-    // Each crossed edge gets `cuts` new vertices, ordered from the edge's low end; the ring's
-    // orientation decides which end is "first" so loops line up.
-    let mut along: HashMap<(u32, u32), Vec<u32>> = HashMap::new();
-    let mut made = Vec::new();
+    // Check the entire ring before a new vertex could make a missing endpoint valid.
+    for &(a, b) in &ring {
+        mesh.position(a)?;
+        mesh.position(b)?;
+    }
+    drop_unaligned(mesh);
     let fractions: Vec<f32> = if cuts == 1 { vec![factor.clamp(0.0, 1.0)] } else { (1..=cuts).map(|cut| cut as f32 / (cuts + 1) as f32).collect() };
-    for (a, b) in &ring {
-        let (pa, pb) = (mesh.position(*a)?, mesh.position(*b)?);
-        let mut list = Vec::new();
-        for t in &fractions {
-            list.push(mesh.vertex_count());
-            made.push(mesh.vertex_count());
-            mesh.positions.push(pa.lerp(pb, *t));
+    let first_vertex = mesh.vertex_count();
+    // Both directions share the new vertices. Each face uses its own corner UVs.
+    let mut along = HashMap::new();
+    for (a, b) in ring {
+        // Multiple cuts are symmetric. Preserve their existing vertex numbering.
+        let (a, b) = if cuts > 1 && a > b { (b, a) } else { (a, b) };
+        let mut points = Vec::new();
+        for &t in &fractions {
+            points.push((cut_point(mesh, a, b, t)?, t));
         }
-        along.insert((*a, *b), list);
+        // Both faces must use exactly the same interpolation. Reversing the order
+        // of the endpoints avoids rounding t through 1 - (1 - t) and opening a UV seam.
+        along.insert((b, a), (true, points.iter().rev().copied().collect()));
+        along.insert((a, b), (false, points));
     }
-    let ring_set: BTreeSet<(u32, u32)> = ring.iter().copied().collect();
-    let points_on = |a: u32, b: u32| -> Vec<u32> {
-        // The new vertices from a to b.
-        let low_first = along.get(&(a.min(b), a.max(b))).cloned().unwrap_or_default();
-        if a < b { low_first } else { low_first.into_iter().rev().collect() }
-    };
-    let old = std::mem::take(&mut mesh.faces);
-    for face in old {
-        let crossed: Vec<usize> = (0..face.len())
-            .filter(|slot| {
-                let (Some(&a), Some(&b)) = (face.get(*slot), face.get((slot + 1) % face.len())) else { return false };
-                ring_set.contains(&(a.min(b), a.max(b)))
-            })
-            .collect();
-        if face.len() == 4
-            && crossed.len() == 2
-            && let (Some(&first), Some(&second)) = (crossed.first(), crossed.get(1))
-            && second == first + 2
-        {
-            // Edge `first` runs a→b, edge `second` runs c→d (= the far side, reversed).
-            let corner = |slot: usize| face.get(slot % 4).copied().unwrap_or(0);
-            let (a, b, c, d) = (corner(first), corner(first + 1), corner(first + 2), corner(first + 3));
-            let near = points_on(a, b);
-            let far: Vec<u32> = points_on(d, c);
-            let mut left = (a, d);
-            for (n, f) in near.iter().zip(&far) {
-                mesh.faces.push(vec![left.0, *n, *f, left.1]);
-                left = (*n, *f);
+    for [a, b] in std::mem::take(&mut mesh.seams) {
+        let mut last = a;
+        if let Some((_, points)) = along.get(&(a, b)) {
+            for &(vertex, _) in points {
+                mesh.seams.push([last.min(vertex), last.max(vertex)]);
+                last = vertex;
             }
-            mesh.faces.push(vec![left.0, b, c, left.1]);
-            continue;
         }
-        // Faces at the ring's open ends take the new vertices as corners.
-        let mut corners = Vec::with_capacity(face.len() + crossed.len() * cuts as usize);
-        for (a, b) in face_edges(&face) {
+        mesh.seams.push([last.min(b), last.max(b)]);
+    }
+
+    let mut uvs = std::mem::take(&mut mesh.uvs).into_iter();
+    let mut sets = std::mem::take(&mut mesh.face_sets).into_iter();
+    let mut hidden = std::mem::take(&mut mesh.hidden).into_iter();
+    for face in std::mem::take(&mut mesh.faces) {
+        let source = uvs.next();
+        let mut crossed = Vec::new();
+        let mut corners = Vec::new();
+        let mut row = Vec::new();
+        for (i, (a, b)) in face_edges(&face).enumerate() {
             corners.push(a);
-            if ring_set.contains(&(a.min(b), a.max(b))) {
-                corners.extend(points_on(a, b));
+            let uv = source.as_ref().and_then(|uv| uv.get(i).zip(uv.get((i + 1) % face.len())));
+            if let Some((&start, _)) = uv {
+                row.push(start);
+            }
+            if let Some((reverse, points)) = along.get(&(a, b)) {
+                crossed.push((i, *reverse));
+                for &(vertex, t) in points {
+                    corners.push(vertex);
+                    if let Some((&start, &end)) = uv {
+                        row.push(if *reverse { end.lerp(start, t) } else { start.lerp(end, t) });
+                    }
+                }
             }
         }
-        mesh.faces.push(corners);
+        let first = mesh.faces.len();
+        if let (4, &[(0, bottom), (1, right), (2, _), (3, left)]) = (face.len(), crossed.as_slice()) {
+            // Interpolate between the two ends of each cut. A single cut can be
+            // off centre. Keep a possible half twist on the pair we interpolate.
+            let reverse = if cuts > 1 {
+                false
+            } else if right == left {
+                // Move the left side to the bottom. Each side has a corner and one cut.
+                corners.rotate_right(2);
+                if source.is_some() {
+                    row.rotate_right(2);
+                }
+                bottom
+            } else {
+                right
+            };
+            let grid = cut_grid(&corners, &fractions, reverse, |a, b, t| cut_point(mesh, a, b, t))?;
+            mesh.faces.extend(grid);
+            if source.is_some() {
+                mesh.uvs.extend(cut_grid(&row, &fractions, reverse, |a, b, t| Ok(a.lerp(b, t)))?);
+            }
+        } else {
+            let split = match (face.len(), crossed.as_slice()) {
+                (4, &[(0, _), (2, _)]) => Some(0),
+                (4, &[(1, _), (3, _)]) => Some(1),
+                _ => None,
+            };
+            cut_rows(corners, split, &mut mesh.faces);
+            if source.is_some() {
+                cut_rows(row, split, &mut mesh.uvs);
+            }
+        }
+        let children = mesh.faces.len() - first;
+        if let Some(set) = sets.next() {
+            mesh.face_sets.extend(std::iter::repeat_n(set, children));
+        }
+        if let Some(flag) = hidden.next() {
+            mesh.hidden.extend(std::iter::repeat_n(flag, children));
+        }
     }
-    Ok(made)
+    keep_real_seams(mesh);
+    Ok((first_vertex..mesh.vertex_count()).collect())
+}
+
+// A strip can cross the same quad in both directions. Its outline then consists of
+// four chains, each with a corner followed by the points on that edge. Join the
+// opposite chains with rows that share one new vertex at every crossing.
+fn cut_grid<T: Copy>(outline: &[T], levels: &[f32], reverse: bool, mut between: impl FnMut(T, T, f32) -> Result<T>) -> Result<Vec<Vec<T>>> {
+    let side = levels.len() + 1;
+    let (bottom, rest) = outline.split_at(side);
+    let (right, rest) = rest.split_at(side);
+    let (top, left) = rest.split_at(side);
+    let mut previous: Vec<_> = bottom.iter().chain(right.first()).copied().collect();
+    let mut faces = Vec::with_capacity(side * side);
+    let mut connect = |next: Vec<T>| {
+        for (a, b) in previous.windows(2).zip(next.windows(2)) {
+            faces.push(a.iter().chain(b.iter().rev()).copied().collect());
+        }
+        previous = next;
+    };
+    for ((&start, &end), &t) in left.iter().skip(1).rev().zip(right.iter().skip(1)).zip(levels) {
+        let mut row = vec![start];
+        for (&a, &b) in bottom.iter().skip(1).zip(top.iter().skip(1).rev()) {
+            row.push(if reverse { between(b, a, t)? } else { between(a, b, t)? });
+        }
+        row.push(end);
+        connect(row);
+    }
+    connect(top.iter().chain(left.first()).rev().copied().collect());
+    Ok(faces)
+}
+
+// A crossed quad has two chains running in opposite directions around its new outline.
+// Pair their segments in the same order for vertex indices and UVs. A face at the
+// end of the strip only gains corners.
+fn cut_rows<T: Copy>(mut outline: Vec<T>, split: Option<usize>, rows: &mut Vec<Vec<T>>) {
+    let Some(first) = split else {
+        rows.push(outline);
+        return;
+    };
+    outline.rotate_left(first);
+    let (near, far) = outline.split_at(outline.len() / 2);
+    for (a, b) in near.windows(2).zip(far.windows(2).rev()) {
+        rows.push([a, b].concat());
+    }
+}
+
+fn cut_point(mesh: &mut Mesh, a: u32, b: u32, t: f32) -> Result<u32> {
+    let point = mesh.position(a)?.lerp(mesh.position(b)?, t);
+    Ok(add_cut_vertex(mesh, a, b, t, point))
+}
+
+/// The caller computes the position, which may need more precision than a stored weight.
+pub(crate) fn add_cut_vertex(mesh: &mut Mesh, a: u32, b: u32, t: f32, point: Vec3) -> u32 {
+    let vertex = mesh.vertex_count();
+    mesh.positions.push(point);
+    let (a, b) = (a as usize, b as usize);
+    let extend = |values: &mut Vec<f32>| {
+        if let (Some(&x), Some(&y)) = (values.get(a), values.get(b)) {
+            values.push(x * (1.0 - t) + y * t);
+        }
+    };
+    extend(&mut mesh.mask);
+    for group in &mut mesh.groups {
+        extend(&mut group.weights);
+    }
+    for key in &mut mesh.shape_keys {
+        if let (Some(&x), Some(&y)) = (key.offsets.get(a), key.offsets.get(b)) {
+            key.offsets.push(x.lerp(y, t));
+        }
+    }
+    vertex
 }
 
 #[cfg(test)]

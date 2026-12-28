@@ -201,7 +201,7 @@ pub fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Res
         }
         "mesh.dissolveEdges" => {
             edit_mesh(doc, |mesh, vertices| {
-                let edges = ops_topology::selected_edges(mesh, vertices);
+                let edges = vertices.edge_selection().pairs(mesh);
                 if edges.is_empty() {
                     return Err("not-allowed: select edges to dissolve".into());
                 }
@@ -224,7 +224,7 @@ pub fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Res
         }
         "mesh.bridge" => {
             let made = edit_mesh(doc, |mesh, vertices| {
-                let made = ops_topology::bridge(mesh, vertices).map_err(|error| error.to_string())?;
+                let made = ops_topology::bridge_selected(mesh, vertices.edge_selection()).map_err(|error| error.to_string())?;
                 Ok(made.len())
             })?;
             Ok(json!({ "faces": made }))
@@ -296,8 +296,9 @@ pub fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Res
             let angle = params::number(params, "angle")?.unwrap_or(90.0).to_radians();
             let axis = params::vec3(params, "axis")?.unwrap_or(Vec3::Z);
             let center = params::vec3(params, "center")?.unwrap_or(Vec3::ZERO);
-            let made =
-                edit_mesh(doc, |mesh, vertices| ops_topology::spin(mesh, vertices, steps, angle, axis, center).map_err(|error| error.to_string()))?;
+            let made = edit_mesh(doc, |mesh, vertices| {
+                ops_topology::spin_selected(mesh, vertices.edge_selection(), steps, angle, axis, center).map_err(|error| error.to_string())
+            })?;
             doc.session.vertices = made;
             Ok(json!({ "vertices": doc.session.vertices.len() }))
         }

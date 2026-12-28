@@ -8,6 +8,38 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   and pins separate. A new inset keeps the weights, shape keys and mask of its own panel.
   A new wall takes its data from the edge that made it. Unwrapping an explicit selection of vertices that
   encloses no face now leaves the mesh alone instead of unwrapping every face.
+- Bridge, Bisect and Symmetrize keep overlapping panels' UVs, seams, pins and sculpt data
+  separate. A cut interpolates weights and shape offsets along the edge it splits, including
+  loose edges. Bisect keeps isolated points unless their side is cleared. Symmetrize
+  mirrors those points with their weights, masks and shape keys and keeps points on
+  the mirror plane once. Bevelling vertices or edges keeps isolated points and their pins,
+  even where two pieces overlap. A bevel now takes weights, shape keys, masks and face
+  data from the corners being cut. A Bevel modifier on a weighted mesh could do nothing.
+  Naming two faces in Spin, Bridge, Bevel or Dissolve Edges no longer selects
+  every edge between them. Spin and Bridge take UVs from the named side of a seam.
+  Spin keeps the selected edge's UVs, weights and mask, even where panels overlap.
+  Shape offsets rotate with each copy. Spinning a wire no longer flips unrelated faces.
+  Spin and Extrude keep adjacent walls facing the same way around corners
+  and where a wire joins a panel, regardless of vertex numbering.
+  Bisect keeps the cut selected and fills the opening even near an endpoint or
+  far from the origin. Repeating an oblique cut preserves its cap and UVs. Fill leaves unrelated
+  panels in the cutting plane alone. Repeating Symmetrize keeps each original face in the
+  mirror plane once, including a cap made by Bisect. Cutting across a notch now leaves each arm
+  as a separate face with its own UVs, so you can edit it on its own. When openings touch at one
+  or more vertices, Fill caps each outline with the correct winding and leaves gaps and open
+  paths alone. A rejected bridge leaves the mesh untouched.
+- Sliding a cut follows the UVs of its own edges, even where two islands meet at one corner.
+  Merge at Center keeps each chart separate and averages the selected points' weights, masks and
+  shape offsets. Both edits could copy data from another panel at the same position.
+- Dissolving a loop restores the full UV outline. Dissolving edges, faces or vertices could stretch a
+  texture across a single part of the old face or copy paint and pins from an overlapping panel.
+- Loop Cut keeps each panel's UVs and sculpt data through a later extrusion. On a rectangular strip,
+  its preview lines stay parallel and the whole cut slides from the same side, even when opposite
+  edges are numbered in different directions. The preview follows a twist at the end of a strip.
+  Shared corners keep identical UVs so Live Unwrap does not split the island at a cut. When the strip
+  crosses a face twice, both cuts now meet at a shared vertex as shown in the preview.
+
+## 0.2.2026122801
 
 - Meshes and pictures go on loading when the workspace stops answering for one of them: it is waited for a minute, and taken whenever it comes. Nothing else came in until the scene was opened again.
 - Origin to Geometry and Apply Transform refuse an object that its constraints or a physics bake would then move, and say what to do first. The object jumped.

@@ -81,7 +81,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ## Commands
 
-118 commands, by menu.
+120 commands, by menu.
 
 ### Edit
 
@@ -332,6 +332,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `sheenRoughness` number, Fibre roughness from 0 to 1
   - `specularTexture` string or null, Linear RGB dielectric specular levels (0.5 keeps the IOR reflection): an image of the scene by its id (`kition-asset:<sha256>`, as inspect and image.list give it), or null for none; material.setTexture loads a new one
   - `transmission` number, How much light passes through, 0 to 1 (glass at 1)
+  - `users` integer, How many use it, as scene_inspect reads it. Ignored on write
 - `material.delete` (writes): Deletes material `id`; refused while objects use it unless `force`.
   - `force` boolean, Delete it even though objects use it; they are left without a material (false)
   - `id` string, required, The material: a material id, "material:<n>"

@@ -275,6 +275,8 @@ export type SceneMaterial = {
   baseColor: [number, number, number, number]
   metallic: number
   roughness: number
+  sheenColor: [number, number, number]
+  sheenRoughness: number
   users: number
   /** The ids of the images in the material's slots (`kition-asset:<sha256>`). */
   baseColorTexture?: string | null

@@ -329,7 +329,12 @@ try {
     const material = (await named(name)).material
     return (await state()).materials.find((item) => item.id === material)
   }
-  await run([{ command: 'material.set', params: { material: (await materialOf('Cube')).id, metallic: 0.25, emission: [0.1, 0.2, 0.3] } }])
+  const material = (await materialOf('Cube')).id
+  const red = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGP4z8DwH4QZYAwAR8oH+WdZbrcAAAAASUVORK5CYII='
+  await run([
+    { command: 'material.set', params: { material, metallic: 0.25, emission: [0.1, 0.2, 0.3], sheenColor: [0.25, 0.125, 0], sheenRoughness: 0.75 } },
+    { command: 'material.setTexture', params: { material, slot: 'specular', base64: red, name: 'red.png' } },
+  ])
   await run([{ command: 'edit.duplicate', params: {} }])
   await until(async () => (await named('Cube.001')) != null, 'the cube is copied')
   await run([{ command: 'select.objects', params: { objects: ['Cube.001'] } }])
@@ -338,18 +343,43 @@ try {
   await users.waitFor()
   assert.equal((await users.textContent()).trim(), '2', 'two objects use the material')
   await shot('04-material-users')
+  const countBeforeCopy = (await state()).materials.length
   const shared = await materialOf('Cube')
+  assert.deepEqual(shared.sheenColor, [0.25, 0.125, 0])
+  assert.equal(shared.sheenRoughness, 0.75)
+  assert.match(shared.specularTexture, /^kition-asset:/)
+  const images = (await state()).images
   await users.click()
   await until(async () => (await materialOf('Cube.001'))?.id !== shared.id, 'the copy gets a material of its own')
   const own = await materialOf('Cube.001')
   assert.equal(own.name, `${shared.name}.001`)
   assert.equal(own.metallic, 0.25, 'with the same settings')
   assert.deepEqual(own.emission.map((value) => Math.round(value * 100) / 100), [0.1, 0.2, 0.3], 'its emission too')
+  assert.deepEqual(own, { ...shared, id: own.id, name: own.name, users: 1 }, 'the copy keeps all settings, including sheen and texture references')
+  const linked = images.map(image => image.materials.includes(shared.id) ? { ...image, materials: [...image.materials, own.id] } : image)
+  assert.deepEqual((await state()).images, linked, 'the same image now serves both materials')
   assert.equal((await materialOf('Cube')).id, shared.id, 'the cube keeps its material')
   assert.equal(await steadyUndo(), 'Batch Edit', 'one step')
   await until(async () => (await kit.getByTestId('scene-material-users').count()) === 0, 'one user now: no count')
   await run([{ command: 'edit.undo', params: {} }])
   await until(async () => (await materialOf('Cube.001'))?.id === shared.id && !(await state()).materials.some((item) => item.name === `${shared.name}.001`), 'one undo shares it again')
+  assert.deepEqual(await materialOf('Cube'), shared)
+  assert.deepEqual((await state()).images, images)
+  await run([{ command: 'edit.redo', params: {} }])
+  await until(async () => (await materialOf('Cube.001'))?.id === own.id, 'one redo brings the copy back')
+  assert.deepEqual(await materialOf('Cube.001'), own)
+  await run([{ command: 'material.set', params: { material: own.id, sheenRoughness: 0, specularTexture: null } }])
+  await until(async () => (await materialOf('Cube.001')).sheenRoughness === 0, 'the copy can change independently')
+  assert.ok(!(await materialOf('Cube.001')).specularTexture)
+  assert.deepEqual(await materialOf('Cube'), { ...shared, users: 1 }, 'the original still has its own sheen and image')
+  // Undo the edit and the split. A quick second click must not enqueue another copy.
+  await run([{ command: 'edit.undo' }, { command: 'edit.undo' }])
+  await users.dblclick()
+  await until(async () => (await materialOf('Cube.001'))?.id !== shared.id, 'the double click separates the users')
+  assert.equal(await steadyUndo(), 'Batch Edit')
+  assert.equal((await state()).materials.length, countBeforeCopy + 1, 'no unused second copy')
+  await run([{ command: 'edit.undo' }])
+  await until(async () => (await materialOf('Cube.001'))?.id === shared.id, 'one undo after a double click')
   passed('a shared material copied for one object')
 
   // A new mesh has no material: its swatch makes one for it.
@@ -366,6 +396,11 @@ try {
   assert.equal((await state()).materials.length, materialsBefore + 1, 'a new one')
   assert.equal(await steadyUndo(), 'Batch Edit', 'one step')
   await kit.getByTestId('scene-base-color').waitFor()
+  await run([{ command: 'edit.undo' }])
+  await swatch.dblclick()
+  await kit.getByTestId('scene-base-color').waitFor()
+  assert.equal(await steadyUndo(), 'Batch Edit')
+  assert.equal((await state()).materials.length, materialsBefore + 1, 'a double click on the empty swatch adds just one material')
   passed('a mesh without a material gets one from its swatch')
 
   // The label drag step does not determine how many decimal places a group input can show.

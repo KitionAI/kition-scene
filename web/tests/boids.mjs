@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { editor } from './support/editor.mjs'
 const which = process.argv[2] ?? 'chromium'
 const server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
 await server.listen()
@@ -9,8 +10,8 @@ const browser = await (which === 'webkit' ? webkit : chromium).launch()
 const page = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
-const run = async (command, params = {}) => (await page.evaluate(({ command, params }) => window.devHost.connection().ai.run([{ command, params }], false), { command, params })).completed[0].result
-const inspect = async () => (await page.evaluate(() => window.devHost.connection().ai.inspect())).details
+const agent = async (command, params = {}) => (await page.evaluate(({ command, params }) => window.devHost.connection().ai.run([{ command, params }], false), { command, params })).completed[0].result
+const { run, details: inspect, select } = editor(page)
 const settings = async () => (await inspect()).particles[0]
 const until = async check => { for (let i = 0; i < 200; i += 1) { if (await check()) return; await page.waitForTimeout(40) } throw new Error('Timed out waiting for boid controls') }
 try {
@@ -56,14 +57,15 @@ try {
   await kit.getByTestId('scene-boid-kind-1').selectOption('separate')
   await until(async () => (await settings()).boids.rules[1].kind === 'separate')
   await run('frame.set', { frame: 31 })
-  const at31 = await run('particle.stats', { object: 'Cube' })
+  const at31 = await agent('particle.stats', { object: 'Cube' })
   assert.equal(at31.alive, 8)
   assert(at31.meanPosition[0] > 1 && at31.meanPosition[2] > 1)
   const saved = await settings()
   await page.evaluate(() => window.devHost.connection().save())
   await page.evaluate(async () => { const file = window.devHost.files.get('Sample.kscene'); await window.devHost.open('Sample.kscene', file.bytes) })
   assert.deepEqual(await settings(), saved)
-  assert.deepEqual(await run('particle.stats', { object: 'Cube', frame: 31 }), at31)
+  assert.deepEqual(await agent('particle.stats', { object: 'Cube', frame: 31 }), at31)
+  await select('Cube')
   await open()
   if (process.env.KITION_BOIDS_SCREENSHOT) {
     await kit.getByTestId('scene-boids').scrollIntoViewIfNeeded()
@@ -77,6 +79,7 @@ try {
   await until(async () => (await settings()).physics === 'boids')
   assert.deepEqual((await settings()).boids, saved.boids)
   await page.evaluate(async () => { history.replaceState(null, '', '?role=viewer'); const file = window.devHost.files.get('Sample.kscene'); await window.devHost.open('Sample.kscene', file.bytes) })
+  await select('Cube')
   await open()
   assert(await kit.getByTestId('scene-particles-physics').isDisabled())
   assert(await kit.getByTestId('scene-boid-kind-0').isDisabled())

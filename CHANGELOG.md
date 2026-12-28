@@ -28,6 +28,17 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   as a separate face with its own UVs, so you can edit it on its own. When openings touch at one
   or more vertices, Fill caps each outline with the correct winding and leaves gaps and open
   paths alone. A rejected bridge leaves the mesh untouched.
+- During playback, clicking the Timeline ruler or entering a frame number now stops on the chosen frame.
+  The playhead could snap back or keep moving. The transport controls and arrow keys also hold their
+  destination in both the editor and the viewer. A step starts at the displayed frame even if
+  the next playback frame is still on its way.
+- Typing a rigid body motor's target speed or maximum impulse keeps up to six decimal places.
+  Small impulse limits no longer round to zero. The drag step is unchanged.
+- Clicking a material's user count to give one object its own copy now keeps its sheen colour
+  and roughness. The copy reuses the scene's images without loading them again. Double-clicking
+  the user count or an empty swatch no longer creates an extra unused material.
+- The browser checks for editor panels, selections, undo and reopening use the same editor commands
+  as a person. The camera and spline checks also verify why a read-only edit was refused.
 - Sliding a cut follows the UVs of its own edges, even where two islands meet at one corner.
   Merge at Center keeps each chart separate and averages the selected points' weights, masks and
   shape offsets. Both edits could copy data from another panel at the same position.

@@ -176,6 +176,9 @@ const addsObject = (id: string) => id.startsWith('object.add')
 /** The keys a Tessera list (the outliner, the bones) moves, opens and renames with on a focused row. */
 const LIST_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'F2'])
 
+// Only commands that choose a new position. Playback itself sends frame.set.
+const FRAME_NAVIGATION = new Set(['frame.start', 'frame.end', 'frame.previous', 'frame.next', 'animation.previousKey', 'animation.nextKey'])
+
 function keyMatches(shortcut: string, event: Pick<KeyboardEvent, 'code' | 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>) {
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false
   if (/^[A-Za-z]$/.test(shortcut)) return event.code === `Key${shortcut.toUpperCase()}`
@@ -192,8 +195,26 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // The person's view state: kept with the host after each save, never in the file.
   const viewState = useRef<SceneViewState | null>(null)
   const sessionOptions = useMemo(() => ({ viewState: () => (viewState.current ? { state: viewState.current } : undefined) }), [])
-  const session = useKitSession(host, manifest, describe, sessionOptions)
-  useSceneViewState(host, session, viewState)
+  const engineSession = useKitSession(host, manifest, describe, sessionOptions)
+  useSceneViewState(host, engineSession, viewState)
+  // Wait for the frame to resolve the command. Arrow keys can also belong to
+  // a field, a list or a modal tool, none of which should interrupt playback.
+  const session: typeof engineSession = {
+    ...engineSession,
+    run: (id, ...args) => {
+      if (!FRAME_NAVIGATION.has(id)) return engineSession.run(id, ...args)
+      const origin = playback.beforeNavigate?.()
+      if (origin == null || id === 'frame.start' || id === 'frame.end') return engineSession.run(id, ...args)
+      // Keep the restore and the jump together, without painting an intermediate frame.
+      // Keyboard shortcuts may already hold the session's input queue.
+      const [params, damage, options] = args
+      const jump = async () => {
+        await engineSession.run('frame.set', { frame: origin }, null, { inOrder: true, refresh: 'none' })
+        return engineSession.run(id, params, damage, { ...options, inOrder: true })
+      }
+      return options?.inOrder ? jump() : engineSession.inOrder(jump)
+    },
+  }
   // A command refused because there is nothing for it to act on (Show Hidden with nothing hidden,
   // Delete with nothing selected) says so in the status bar, not as an error card.
   const [note, setNote] = useState<{ text: string; serial: number } | null>(null)

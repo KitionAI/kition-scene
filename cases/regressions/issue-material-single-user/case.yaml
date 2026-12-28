@@ -4,9 +4,11 @@ feature: scene.editor.fields-animation
 intent: >-
   A material several objects share shows how many beside its drop-down; a click gives the active
   object a copy of its own (Material.001, with the same settings), one undo step, the others keep
-  the shared one. A mesh with no material shows an empty colour swatch whose click makes a
-  material for it, one step. Before, a copy's colour changed every object's and a new mesh needed
-  Material ▸ New Material first.
+  the shared one. The copy retains the sheen colour, roughness and texture references through
+  redo. Changing them on the copy leaves the original intact. A mesh with no material shows
+  an empty colour swatch whose click makes a material for it, one step. A double click on either
+  control creates just one material. Before, a copy's colour changed every object's and a new
+  mesh needed Material ▸ New Material first.
 layer: gate
 source:
   kind: probe

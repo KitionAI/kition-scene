@@ -8,7 +8,8 @@ const server = await createServer({ root: fileURLToPath(new URL('..', import.met
 await server.listen()
 const browser = await ({ chromium, webkit }[browserName]).launch()
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 960 } })
+  // The host's deletion notice below is checked in English.
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 960 } })
   page.on('pageerror', error => console.error(browserName, error.message))
   await page.addInitScript(() => {
     const post = MessagePort.prototype.postMessage

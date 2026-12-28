@@ -33,7 +33,7 @@ export function Timeline({ animation, hasSelection, info }: { animation: Animati
   const root = useRef<HTMLDivElement>(null)
   // The frame playback began at: Escape goes back to it.
   const began = useRef<number | null>(null)
-  /** Escape stopped playback: it goes back to `began`, not to the frame shown when it came. */
+  // A manual seek or Escape already chose where to stop. Only a pause restores the displayed frame.
   const stopped = useRef(false)
   // One frame request in flight; a newer request replaces the one waiting. The timeline says while
   // a frame is on its way (tests wait for it to land).
@@ -45,7 +45,13 @@ export function Timeline({ animation, hasSelection, info }: { animation: Animati
         seeking: (on) => (on ? root.current?.setAttribute('data-seeking', 'true') : root.current?.removeAttribute('data-seeking')),
       }),
   )
-  const goTo = (frame: number) => requests.goTo(frame)
+  const seek = (frame: number | null) => {
+    // Between ticks this request can be in flight by the time playback cleans up.
+    // Queueing a pause then would send the old playhead right after the chosen frame.
+    stopped.current = true
+    setPlaying(false)
+    if (frame != null) requests.goTo(frame)
+  }
   const typedFrame = useRef<number | null>(null)
 
   useEffect(() => {
@@ -62,15 +68,19 @@ export function Timeline({ animation, hasSelection, info }: { animation: Animati
     const request = (event: Event) => {
       const kind = (event as CustomEvent<PlaybackRequest>).detail
       if (kind === 'toggle') setPlaying((on) => !on)
-      else if (kind === 'stop') {
-        stopped.current = true
-        setPlaying(false)
-        if (began.current != null) goTo(began.current)
-      }
+      else if (kind === 'stop') seek(began.current)
+    }
+    playback.beforeNavigate = () => {
+      const active = playback.playing && !stopped.current
+      if (active) seek(null)
+      return requests.takeOrigin(active)
     }
     window.addEventListener(PLAYBACK_EVENT, request)
-    return () => window.removeEventListener(PLAYBACK_EVENT, request)
-    // `goTo` keeps one queue for the timeline's life.
+    return () => {
+      playback.beforeNavigate = null
+      window.removeEventListener(PLAYBACK_EVENT, request)
+    }
+    // `seek` keeps one queue for the timeline's life.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -86,7 +96,7 @@ export function Timeline({ animation, hasSelection, info }: { animation: Animati
     const begin = performance.now()
     const from = latest.current.animation.frame
     const tick = (now: number) => {
-      if (!requests.busy) goTo(playbackFrame(latest.current.animation, from, now - begin))
+      if (!stopped.current && !requests.busy) requests.goTo(playbackFrame(latest.current.animation, from, now - begin))
       handle = requestAnimationFrame(tick)
     }
     handle = requestAnimationFrame(tick)
@@ -95,7 +105,7 @@ export function Timeline({ animation, hasSelection, info }: { animation: Animati
       playback.playing = false
       // A frame still on its way, or landed but not drawn yet, would move a pause on past the frame
       // shown when it came (on a heavy scene, by a second or more): the shown frame follows it.
-      // Escape's own request (back to where playback began) stands.
+      // A manual seek or Escape has its own destination.
       if (!stopped.current) requests.pause()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -144,11 +154,15 @@ export function Timeline({ animation, hasSelection, info }: { animation: Animati
         <span className="scene-timeline-field scene-timeline-frame">
           <NumberField
             label={t('frame')} value={frame} step={1} min={-1048574} max={1048574} testId="scene-timeline-frame"
-            onChange={(value, final) => final && goTo(value)}
+            onChange={(value, final) => final && seek(value)}
+            onKeyDown={(event) => {
+              // Escape reports the displayed value too, but discards the entry.
+              if (event.key === 'Escape') typedFrame.current = null
+            }}
             onEntry={({ typing, value }) => {
-              // The field omits onChange for a number equal to its displayed
-              // value. That number may still be a seek while a pause settles.
-              if (!typing && !playing && value === frame && typedFrame.current === frame) goTo(frame)
+              // Confirming the displayed number omits onChange. It still ends playback
+              // or supersedes a pause that has yet to reach the engine.
+              if (!typing && value === frame && typedFrame.current === frame) seek(frame)
               typedFrame.current = typing ? value : null
             }}
           />
@@ -178,11 +192,10 @@ export function Timeline({ animation, hasSelection, info }: { animation: Animati
         data-testid="scene-timeline-ruler"
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId)
-          setPlaying(false)
-          goTo(frameAt(event.clientX))
+          seek(frameAt(event.clientX))
         }}
         onPointerMove={(event) => {
-          if (event.buttons & 1) goTo(frameAt(event.clientX))
+          if (event.buttons & 1) seek(frameAt(event.clientX))
         }}
       >
         {ticks.map((tick) => (

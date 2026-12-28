@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { editor } from './support/editor.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
@@ -10,8 +11,8 @@ const browser = await (which === 'webkit' ? webkit : chromium).launch()
 const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
-const run = async (command, params = {}) => (await page.evaluate(({ command, params }) => window.devHost.connection().ai.run([{ command, params }], false), { command, params })).completed[0].result
-const details = async () => (await page.evaluate(() => window.devHost.connection().ai.inspect())).details
+// The panel follows the person's selection, including after reopening a document.
+const { run, details, select } = editor(page)
 const motor = async () => (await details()).physics.objects.find(object => object.rigidConstraint)?.rigidConstraint
 const body = async name => (await details()).objects.find(object => object.name === name)
 const until = async check => {
@@ -31,7 +32,8 @@ try {
     const input = kit.getByTestId(`scene-constraint-${key}`).locator('input')
     await input.fill(String(value))
     await input.press('Enter')
-    await until(async () => (await motor())[key] === value)
+    // The worker stores these fields as f32. Compare the exact stored number.
+    await until(async () => (await motor())[key] === Math.fround(value))
   }
   await run('edit.selectAll')
   await run('edit.delete')
@@ -67,6 +69,13 @@ try {
   await kit.getByTestId('scene-menu-Edit').click()
   await kit.getByTestId('scene-cmd-edit.redo').click()
   await until(async () => (await motor()).angularMaxImpulse === 10)
+  // Drag increments must not round typed values, including small impulse caps.
+  await setNumber('linearTargetVelocity', -2.03125)
+  await setNumber('linearMaxImpulse', 0.03125)
+  await setNumber('angularMaxImpulse', 0.015625)
+  await setNumber('linearTargetVelocity', -2)
+  await setNumber('linearMaxImpulse', 100)
+  await setNumber('angularMaxImpulse', 10)
   await openSection('scene-physics-world')
   await kit.getByTestId('scene-physics-bake').click()
   await until(async () => (await details()).physics.state === 'baked')
@@ -81,6 +90,7 @@ try {
     const file = window.devHost.files.get('Sample.kscene')
     await window.devHost.open('Sample.kscene', file.bytes)
   })
+  await select('Motor')
   assert.deepEqual(await motor(), saved)
   assert.equal((await details()).physics.state, 'none')
   await openSection('scene-physics')
@@ -98,6 +108,7 @@ try {
     const file = window.devHost.files.get('Sample.kscene')
     await window.devHost.open('Sample.kscene', file.bytes)
   })
+  await select('Motor')
   await openSection('scene-physics')
   assert.deepEqual(await motor(), saved)
   for (const key of ['linearMotor', 'angularMotor']) assert(await kit.getByTestId(`scene-constraint-${key}`).isDisabled())

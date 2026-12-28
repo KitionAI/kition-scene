@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { editor } from './support/editor.mjs'
 const which = process.argv[2] ?? 'chromium'
 const server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
 await server.listen()
@@ -9,8 +10,7 @@ const browser = await (which === 'webkit' ? webkit : chromium).launch()
 const page = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
-const run = async (command, params = {}) => (await page.evaluate(({ command, params }) => window.devHost.connection().ai.run([{ command, params }], false), { command, params })).completed[0].result
-const inspect = async () => (await page.evaluate(() => window.devHost.connection().ai.inspect())).details
+const { run, details: inspect, select } = editor(page)
 const weights = async (name, system) => {
   const state = await inspect()
   const id = state.objects.find(object => object.name === name).id
@@ -18,7 +18,7 @@ const weights = async (name, system) => {
 }
 const until = async check => { for (let i = 0; i < 300; i += 1) { if (await check()) return; await page.waitForTimeout(40) } throw new Error('Timed out waiting for field weights') }
 try {
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html`)
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html?locale=en-US`)
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 })
   const kit = page.frameLocator('#kit')
   const open = async id => { const section = kit.getByTestId(id); await section.waitFor(); if ((await section.getAttribute('data-open')) !== 'true') await section.locator('.kui-panel-section-toggle').first().click() }
@@ -95,6 +95,7 @@ try {
   await kit.getByTestId('scene-physics-bake').click()
   await until(async () => (await inspect()).physics.state === 'baked')
   await page.evaluate(async () => { history.replaceState(null, '', '?role=viewer'); const file = window.devHost.files.get('Sample.kscene'); await window.devHost.open('Sample.kscene', file.bytes) })
+  await select('Soft')
   await open('scene-physics')
   assert(await kit.getByTestId('scene-soft-weight-gravity').locator('input').isDisabled())
   assert(await kit.getByTestId('scene-soft-weight-wind').locator('input').isDisabled())

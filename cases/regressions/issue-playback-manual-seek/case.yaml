@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-playback-manual-seek
+feature: scene.editor.fields-animation
+intent: >-
+  Clicking once on the ruler or confirming a frame during playback leaves
+  both the playhead and the engine at the chosen frame. Dragging, pausing
+  before a seek and stopping with Escape still work in the editor and viewer.
+  The transport controls and arrow shortcuts also stop on the requested
+  frame or key. If a tick is still in flight, step from the displayed
+  frame or the latest manual destination, even immediately after Pause.
+  Arrows editing a field leave playback running.
+layer: gate
+source: { kind: synthetic, from: web/tests/playback-seek.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/playback-seek.mjs, chromium] }
+  - exec: { cmd: [node, web/tests/playback-seek.mjs, webkit] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+tags: [browser]
+requires: [chromium, webkit]
+since: "2026-12-27"
+timeout_s: 300

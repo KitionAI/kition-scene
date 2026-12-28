@@ -180,3 +180,86 @@ fn hostile_skins_are_refused() {
     cycle["nodes"][0]["children"] = serde_json::json!([0]);
     assert!(import(&serde_json::to_vec(&cycle).unwrap(), Format::Gltf).is_err());
 }
+
+#[test]
+fn gltf_joint_sets_keep_every_influence_and_distinct_tips() {
+    let mut scene = Scene::empty();
+    let bones = (0..10).map(|i| Bone::new(format!("B{i}"), Vec3::ZERO, Vec3::Z)).collect();
+    let rig = scene.add_object("Rig", ObjectData::Armature(Armature { bones }));
+    let mut mesh = kition_scene_model::Mesh {
+        positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::ZERO, -Vec3::X, -Vec3::Y],
+        faces: vec![vec![0, 1, 2], vec![3, 4, 5]],
+        ..Default::default()
+    };
+    for i in 0..10 {
+        let mut weights = vec![0.0; 6];
+        if i < 4 {
+            weights.fill(1.0);
+        } else {
+            weights[2] = 0.5;
+            if i == 4 {
+                weights[0] = 0.5;
+            } else if i == 5 {
+                weights[3] = 0.5;
+            }
+        }
+        mesh.groups.push(VertexGroup { name: format!("B{i}"), weights });
+    }
+    let id = scene.add_object("Tips", ObjectData::mesh(mesh));
+    scene.object_mut(id).unwrap().modifiers.push(Modifier::new(ModifierKind::Armature {
+        object: Some(rig),
+        preserve_volume: false,
+        deform: Default::default(),
+    }));
+    for format in [Format::Gltf, Format::Glb] {
+        let bytes = export(&scene, format, None).unwrap();
+        if matches!(format, Format::Gltf) {
+            let json: Value = serde_json::from_slice(&bytes).unwrap();
+            let attributes = &json["meshes"][0]["primitives"][0]["attributes"];
+            let count = |attribute: &str| json["accessors"][attributes[attribute].as_u64().unwrap() as usize]["count"].clone();
+            for set in 0..3 {
+                assert_eq!(count(&format!("JOINTS_{set}")), count("POSITION"));
+                assert_eq!(count(&format!("WEIGHTS_{set}")), count("POSITION"));
+            }
+            assert!(attributes.get("JOINTS_3").is_none());
+        }
+        let mut back = Scene::empty();
+        place(&mut back, import(&bytes, format).unwrap()).unwrap();
+        back.validate().unwrap();
+        let mesh = back.object_named("Tips").unwrap().mesh().unwrap();
+        assert_eq!(mesh.positions.len(), 6);
+        assert_eq!(mesh.groups.len(), 10);
+        let tip = |face: usize| mesh.faces[face].iter().map(|&index| index as usize).find(|&i| mesh.positions[i] == Vec3::ZERO).unwrap();
+        let (first, second) = (tip(0), tip(1));
+        let weight = |bone: &str, vertex: usize| mesh.groups.iter().find(|group| group.name == bone).unwrap().weights[vertex];
+        assert!((weight("B4", first) - 1.0 / 9.0).abs() < 1e-6);
+        assert!((weight("B5", second) - 1.0 / 9.0).abs() < 1e-6);
+        assert_eq!(weight("B5", first), 0.0);
+        assert_eq!(weight("B4", second), 0.0);
+        let top = mesh.positions.iter().position(|point| point.abs_diff_eq(Vec3::Y, 1e-5)).unwrap();
+        assert!((weight("B9", top) - 1.0 / 14.0).abs() < 1e-6);
+        for vertex in 0..6 {
+            let sum: f32 = mesh.groups.iter().map(|group| group.weights[vertex]).sum();
+            assert!((sum - 1.0).abs() < 1e-6);
+        }
+    }
+}
+
+/// A file with joints and no weights to them, or the other way round, opens without that set.
+#[test]
+fn gltf_joint_sets_without_their_other_half_are_left_out() {
+    let bytes = export(&rigged(), Format::Gltf, None).unwrap();
+    let groups = |bytes: &[u8]| {
+        let mut back = Scene::empty();
+        place(&mut back, import(bytes, Format::Gltf).unwrap()).unwrap();
+        back.objects.iter().filter_map(|object| object.mesh()).flat_map(|mesh| mesh.groups.clone()).collect::<Vec<_>>()
+    };
+    let whole = groups(&bytes);
+    assert!(!whole.is_empty());
+    for name in ["JOINTS", "WEIGHTS"] {
+        let mut json: Value = serde_json::from_slice(&bytes).unwrap();
+        let attributes = &mut json["meshes"][0]["primitives"][0]["attributes"];
+        attributes[format!("{name}_1")] = attributes[format!("{name}_0")].clone();
+        assert_eq!(groups(&serde_json::to_vec(&json).unwrap()), whole, "{name}_1 alone");
+    }
+}

@@ -890,7 +890,7 @@ fn pose(prepared: &Prepared, world: glam::Mat4) -> Posed {
 
 /// The frames the shutter is open between, when motion blur is on: the scene at each step.
 fn shutter_scenes(scene: &Scene) -> Option<Vec<Scene>> {
-    let frame = scene.animation.timeline.frame as f32;
+    let frame = scene.nodes_frame();
     let (open, close) = scene.render.motion_blur.interval(frame)?;
     let span = (MOTION_STEPS - 1) as f32;
     Some((0..MOTION_STEPS).map(|step| scene.at_frame(open + (close - open) * step as f32 / span)).collect())

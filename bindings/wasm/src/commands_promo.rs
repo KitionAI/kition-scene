@@ -16,7 +16,7 @@ use std::f32::consts::{PI, TAU};
 use glam::{Mat3, Mat4, Quat, Vec3};
 use kition_kit::KitCommand;
 use kition_scene_model::scene::{euler_matrix, matrix_euler};
-use kition_scene_model::{Channel, Id, Interpolation, Keyframe, Light, LightKind, ObjectData, Property, Scene};
+use kition_scene_model::{Channel, ConstraintKind, Id, Interpolation, Keyframe, Light, LightKind, ObjectData, Property, Scene};
 use serde_json::{Value, json};
 
 use crate::params::{self, bad, schema as s};
@@ -735,6 +735,11 @@ fn camera_move(doc: &mut SceneDocument, params: &Value) -> Result<Value, String>
     let clip = lens_now.clip_start;
     let lens_to = params::metres_in(params, "lens", kition_scene_model::scene::LENS_RANGE, crate::commands::LENS_IS)?;
     let parented = object.parent.is_some();
+    let adds_location = object.constraints.iter().any(|constraint| {
+        constraint.enabled
+            && constraint.influence > 0.0
+            && matches!(constraint.kind, ConstraintKind::CopyLocation { target: Some(_), offset: true, .. })
+    });
     let location_now = object.location;
     let rotation_now = object.rotation;
     let world = evaluated.world_matrix(camera).map_err(|error| error.to_string())?;
@@ -795,10 +800,10 @@ fn camera_move(doc: &mut SceneDocument, params: &Value) -> Result<Value, String>
     for (index, (frame, place, aim, lens_share)) in samples.iter().enumerate() {
         // Samples are in world space. Key each one in its parent's frame at that time,
         // before the camera's own constraints, using the scene from before this bake.
+        if index > 0 && (parented || adds_location) {
+            evaluated.go_to_frame(*frame);
+        }
         let parent_inverse = if parented {
-            if index > 0 {
-                evaluated.go_to_frame(*frame);
-            }
             let inverse = evaluated.parent_frame(camera).map_err(|error| error.to_string())?.inverse();
             if !inverse.is_finite() {
                 return Err(bad("the camera's parent has no inverse"));
@@ -807,13 +812,32 @@ fn camera_move(doc: &mut SceneDocument, params: &Value) -> Result<Value, String>
         } else {
             Mat4::IDENTITY
         };
-        let look = crate::commands::look_rotation(*place, *aim).unwrap_or(previous);
-        let world = Mat4::from_rotation_translation(Quat::from_mat3(&euler_matrix(look)), *place);
-        let (_, rotation, location) = (parent_inverse * world).to_scale_rotation_translation();
         // The first key keeps the rotation the camera has (a roll, a shake) when it starts there.
         let kept = index == 0 && current && preset != "pullOut";
-        let rotation = if kept { rotation_now } else { unwrap(matrix_euler(Mat3::from_quat(rotation)), previous) };
-        let location = if kept { location_now } else { location };
+        let object = evaluated.object(camera).map_err(|error| error.to_string())?;
+        let rotation = if kept {
+            rotation_now
+        } else if let Some(look) = crate::commands::look_rotation(*place, *aim) {
+            let local = Mat3::from_mat4(parent_inverse) * euler_matrix(look);
+            let turn = crate::commands::aimed_rotation(local, Mat3::from_diagonal(object.scale), Vec3::Z, Vec3::Y)
+                .ok_or_else(|| bad("the camera cannot aim here"))?;
+            unwrap(turn, previous)
+        } else {
+            previous
+        };
+        let location = if kept {
+            location_now
+        } else if adds_location {
+            // A local offset follows the camera's turn. Measure it with the rotation
+            // that will play at this frame, then restore the scene used for sampling.
+            let (location, saved) = (object.location, object.rotation);
+            evaluated.object_mut(camera).map_err(|error| error.to_string())?.rotation = rotation;
+            let visible = evaluated.world_matrix(camera).map_err(|error| error.to_string())?.w_axis.truncate();
+            evaluated.object_mut(camera).map_err(|error| error.to_string())?.rotation = saved;
+            location + parent_inverse.transform_vector3(*place - visible)
+        } else {
+            parent_inverse.transform_point3(*place)
+        };
         previous = rotation;
         if !(location.is_finite() && rotation.is_finite()) {
             return Err(bad("the move does not work out to finite places"));

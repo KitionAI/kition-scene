@@ -846,7 +846,12 @@ fn document(scene: &Scene, writer: Writer) -> Result<Vec<Node>, SceneError> {
         .find(|(rate, _)| (fps - rate).abs() < 1e-6)
         .map_or(14, |(_, mode)| *mode);
     let timeline = &scene.animation.timeline;
-    let span = (ticks(i64::from(timeline.start), fps)?, ticks(i64::from(timeline.end.max(timeline.start)), fps)?);
+    let span = match (ticks(i64::from(timeline.start), fps), ticks(i64::from(timeline.end.max(timeline.start)), fps)) {
+        (Ok(start), Ok(stop)) => (start, stop),
+        // A still can use frame one when the playback range does not fit.
+        _ if scene.animation.channels.is_empty() && !writer.counts.contains_key("AnimationStack") => (0, 0),
+        (Err(error), _) | (_, Err(error)) => return Err(error),
+    };
     let creator = "Kition Scene";
     let mut definitions =
         vec![Node::new("Version", vec![Prop::I32(100)]), Node::new("Count", vec![Prop::I32(writer.counts.values().sum::<i32>() + 1)])];

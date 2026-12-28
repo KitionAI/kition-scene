@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-gltf-joint-sets
+feature: scene.file.import-export
+intent: >-
+  Write all joint sets with weights normalized across sets. Read them
+  back without joining vertices moved by different bones in the second set.
+layer: gate
+source: { kind: synthetic, from: crates/formats/exchange/tests/skins.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-exchange, test: skins, filter: gltf_joint_sets_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

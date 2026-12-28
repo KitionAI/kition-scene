@@ -3,8 +3,8 @@
 //! Bones go out as joint nodes: a joint's frame is the bone's own frame turned to Y-up as a
 //! whole (`C · W · P`, `C` the Z-up to Y-up change, `W` the armature's world matrix, `P` the bone's pose in the armature), so a
 //! joint's +Y runs along its bone. Root joints are children of the armature's node. A mesh
-//! deformed only by exported armatures goes out at rest with JOINTS_0 and WEIGHTS_0 (the four
-//! strongest bones of each vertex, summing to 1) and a skin per mesh whose inverse bind matrices
+//! deformed only by exported armatures goes out at rest with joint and weight sets
+//! (four bones per set, weights summing to 1 across all sets) and a skin per mesh whose inverse bind matrices
 //! take the mesh's bind space to each joint's rest frame. Shape keys go out as morph targets
 //! (position offsets) with their values as the mesh's weights and their names in
 //! `extras.targetNames`. Pose and shape key animation is sampled every frame, as object
@@ -35,8 +35,8 @@ type Influences = (Vec<[u16; 4]>, Vec<[f32; 4]>);
 /// What a mesh adds to its primitives: joints and weights per vertex, and shape keys.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Attributes {
-    /// Per mesh vertex: four joints (indices into the armature's bones) and their weights.
-    joints: Option<Influences>,
+    /// Joint and weight sets in order, strongest first.
+    joints: Vec<Influences>,
     /// Shape keys: name and an offset per mesh vertex, in Y-up.
     morphs: Vec<(String, Vec<Vec3>)>,
     /// The shape keys' values.
@@ -85,27 +85,27 @@ pub(super) fn plan(scene: &Scene, object: &Object, exported: &HashMap<Id, usize>
             .filter(|group| group.weights.len() == mesh.positions.len())
             .filter_map(|group| Some((*bone_index.get(group.name.as_str())?, group)))
             .collect();
-        let mut joints = Vec::with_capacity(mesh.positions.len());
-        let mut weights = Vec::with_capacity(mesh.positions.len());
+        let empty_set = || (vec![[0; 4]; mesh.positions.len()], vec![[0.0; 4]; mesh.positions.len()]);
+        attributes.joints.push(empty_set());
         for vertex in 0..mesh.positions.len() {
             let mut influences: Vec<(u16, f32)> = groups
                 .iter()
                 .filter_map(|(joint, group)| group.weights.get(vertex).filter(|weight| **weight > 0.0).map(|weight| (*joint, *weight)))
                 .collect();
             influences.sort_by(|a, b| b.1.total_cmp(&a.1));
-            influences.truncate(4);
             let total: f32 = influences.iter().map(|(_, weight)| weight).sum();
-            let (mut joint, mut weight) = ([0u16; 4], [0f32; 4]);
-            for (slot, (bone, value)) in influences.iter().enumerate() {
-                if let (Some(j), Some(w)) = (joint.get_mut(slot), weight.get_mut(slot)) {
-                    *j = *bone;
-                    *w = if total > 0.0 { value / total } else { 0.0 };
+            for (set, chunk) in influences.chunks(4).enumerate() {
+                if set == attributes.joints.len() {
+                    attributes.joints.push(empty_set());
+                }
+                let (joints, weights) = attributes.joints.get_mut(set)?;
+                let slots = joints.get_mut(vertex)?.iter_mut().zip(weights.get_mut(vertex)?);
+                for ((joint, weight), (bone, value)) in slots.zip(chunk) {
+                    *joint = *bone;
+                    *weight = value / total;
                 }
             }
-            joints.push(joint);
-            weights.push(weight);
         }
-        attributes.joints = Some((joints, weights));
     }
     Some(shaped(mesh, attributes, rig))
 }
@@ -167,13 +167,13 @@ impl Writer {
 /// names the mesh vertex of each).
 pub(super) fn attach(writer: &mut Writer, primitive: &mut Value, sources: &[u32], extra: &Attributes) {
     let pick = |index: &u32| *index as usize;
-    if let Some((joints, weights)) = &extra.joints {
+    for (set, (joints, weights)) in extra.joints.iter().enumerate() {
         let joints: Vec<[u16; 4]> = sources.iter().map(|index| joints.get(pick(index)).copied().unwrap_or_default()).collect();
         let weights: Vec<[f32; 4]> = sources.iter().map(|index| weights.get(pick(index)).copied().unwrap_or_default()).collect();
         let (joint, weight) = (writer.joints(&joints), writer.vec4s(&weights));
         if let Some(attributes) = primitive.get_mut("attributes").and_then(Value::as_object_mut) {
-            attributes.insert("JOINTS_0".into(), json!(joint));
-            attributes.insert("WEIGHTS_0".into(), json!(weight));
+            attributes.insert(format!("JOINTS_{set}"), json!(joint));
+            attributes.insert(format!("WEIGHTS_{set}"), json!(weight));
         }
     }
     if !extra.morphs.is_empty() {
@@ -407,11 +407,11 @@ pub(super) fn export_animation(scene: &Scene, rigs: &Rigs, writer: &mut Writer) 
 // ---------------------------------------------------------------------------------------------
 // Import
 
-/// What a primitive's vertices carry beside positions: four joints and weights each, and the
+/// What a primitive's vertices carry beside positions: joint indices and weights, and the
 /// morph targets' position offsets (Y-up).
 #[derive(Debug, Clone, Default)]
 pub(super) struct Extras {
-    pub joints: Vec<Option<([u32; 4], [f32; 4])>>,
+    pub joints: Vec<Vec<(u32, f32)>>,
     pub targets: Vec<Vec<Vec3>>,
 }
 
@@ -427,14 +427,30 @@ fn element(view: &View<'_>, element: usize, slot: usize) -> Option<f32> {
     }
 }
 
-/// Reads JOINTS_0, WEIGHTS_0, and the targets' POSITION of a primitive with `count` vertices.
+/// How many joint sets a primitive has, from the first on, each with its joints and its weights.
+pub(super) fn joint_sets(primitive: &Value) -> usize {
+    let Some(attributes) = primitive.get("attributes") else { return 0 };
+    let has = |name: &str, set: usize| usize_of(attributes, &format!("{name}_{set}")).is_some();
+    (0..).take_while(|set| has("JOINTS", *set) && has("WEIGHTS", *set)).count()
+}
+
+/// Reads the joint and weight sets and the targets' POSITION of a primitive with `count` vertices.
 pub(super) fn read_extras(document: &Document<'_>, primitive: &Value, count: usize) -> Result<Extras, SceneError> {
     let mut extras = Extras::default();
-    let attributes = primitive.get("attributes");
-    if let (Some(joints), Some(weights)) =
-        (attributes.and_then(|value| usize_of(value, "JOINTS_0")), attributes.and_then(|value| usize_of(value, "WEIGHTS_0")))
-    {
-        let (joints, weights) = (document.accessor(joints)?, document.accessor(weights)?);
+    let sets = joint_sets(primitive);
+    if sets > kition_scene_model::armature::MAX_BONES.div_ceil(4) {
+        return Err(invalid("a primitive has too many joint sets"));
+    }
+    let mut views = Vec::with_capacity(sets);
+    for set in 0..sets {
+        let attribute = |name: &str| {
+            primitive
+                .get("attributes")
+                .and_then(|values| usize_of(values, &format!("{name}_{set}")))
+                .ok_or_else(|| invalid("a primitive has incomplete joint and weight sets"))
+        };
+        let joints = document.accessor(attribute("JOINTS")?)?;
+        let weights = document.accessor(attribute("WEIGHTS")?)?;
         if joints.count != count || weights.count != count || joints.components != 4 || weights.components != 4 || joints.component == FLOAT {
             return Err(invalid("a primitive's joints or weights do not match its vertices"));
         }
@@ -443,19 +459,25 @@ pub(super) fn read_extras(document: &Document<'_>, primitive: &Value, count: usi
             UNSIGNED_SHORT => 65535.0,
             _ => 1.0,
         };
+        views.push((joints, weights, scale));
+    }
+    if !views.is_empty() {
+        extras.joints.reserve(count);
         for vertex in 0..count {
-            let mut joint = [0u32; 4];
-            let mut weight = [0f32; 4];
-            for slot in 0..4 {
-                let (Some(j), Some(w)) = (element(&joints, vertex, slot), element(&weights, vertex, slot)) else {
-                    return Err(invalid("a primitive's joints or weights cannot be read"));
-                };
-                if let (Some(js), Some(ws)) = (joint.get_mut(slot), weight.get_mut(slot)) {
-                    *js = j as u32;
-                    *ws = (w / scale).clamp(0.0, 1.0);
+            let mut influences = Vec::with_capacity(sets * 4);
+            for (joints, weights, scale) in &views {
+                for slot in 0..4 {
+                    let (Some(j), Some(w)) = (element(joints, vertex, slot), element(weights, vertex, slot)) else {
+                        return Err(invalid("a primitive's joints or weights cannot be read"));
+                    };
+                    if w > 0.0 {
+                        influences.push((j as u32, (w / scale).min(1.0)));
+                    }
                 }
             }
-            extras.joints.push(Some((joint, weight)));
+            // A joint can occupy any slot in any set. Weld by influence, ignoring padding.
+            influences.sort_unstable_by_key(|(joint, weight)| (*joint, weight.to_bits()));
+            extras.joints.push(influences);
         }
     }
     for target in primitive.get("targets").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
@@ -482,18 +504,8 @@ struct Deformation<'a> {
 }
 
 impl Deformation<'_> {
-    // A joint and its weight can occupy any slot. Empty slots have no influence.
-    fn joints(&self) -> [(u32, u32); 4] {
-        let mut influences = [(0, 0); 4];
-        if let Some(Some((joints, weights))) = self.extras.joints.get(self.vertex).filter(|_| self.skinned) {
-            for ((joint, weight), slot) in joints.iter().zip(weights).zip(&mut influences) {
-                if *weight > 0.0 {
-                    *slot = (*joint, weight.to_bits());
-                }
-            }
-            influences.sort_unstable();
-        }
-        influences
+    fn joints(&self) -> &[(u32, f32)] {
+        self.extras.joints.get(self.vertex).filter(|_| self.skinned).map_or(&[], Vec::as_slice)
     }
 
     fn offsets(&self) -> impl Iterator<Item = [u32; 3]> {
@@ -511,7 +523,9 @@ impl Eq for Deformation<'_> {}
 
 impl Hash for Deformation<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.joints().hash(state);
+        for (joint, weight) in self.joints() {
+            (joint, weight.to_bits()).hash(state);
+        }
         for offset in self.offsets() {
             offset.hash(state);
         }
@@ -521,7 +535,7 @@ impl Hash for Deformation<'_> {
 /// The vertices of a mesh, those at one place joined unless something moves them apart: a shape key,
 /// or for a `skinned` mesh the joints. Without a skin the joints move nothing.
 pub(super) fn weld(positions: &[Vec3], extras: &Extras, skinned: bool) -> (Vec<Vec3>, Vec<u32>) {
-    let skinned = skinned && extras.joints.iter().any(Option::is_some);
+    let skinned = skinned && extras.joints.iter().any(|joints| !joints.is_empty());
     if extras.targets.is_empty() && !skinned {
         return crate::weld_exact(positions);
     }
@@ -544,9 +558,7 @@ pub(super) fn welded_extras(
     for (target, extras) in remap.iter().zip(&raw.joints) {
         let Some(taken) = taken.get_mut(*target as usize).filter(|taken| !**taken) else { continue };
         *taken = true;
-        joints.extend(
-            extras.iter().flat_map(|(joints, weights)| joints.iter().zip(weights)).filter(|(_, weight)| **weight > 0.0).map(|(joint, _)| *joint),
-        );
+        joints.extend(extras.iter().map(|(joint, _)| *joint));
     }
     let bytes = joints.len() * size_of::<f32>() + raw.targets.len() * size_of::<Vec3>();
     fits((bytes as u64).saturating_mul(welded as u64))?;
@@ -561,14 +573,10 @@ pub(super) fn welded_extras(
         if let Some(flag) = taken.get_mut(target) {
             *flag = true;
         }
-        if let Some(Some((joints, weights))) = raw.joints.get(raw_index) {
-            for (joint, weight) in joints.iter().zip(weights) {
-                if *weight > 0.0 {
-                    let list = groups.entry(*joint).or_insert_with(|| vec![0.0; welded]);
-                    if let Some(slot) = list.get_mut(target) {
-                        *slot += *weight;
-                    }
-                }
+        for (joint, weight) in raw.joints.get(raw_index).into_iter().flatten() {
+            let list = groups.entry(*joint).or_insert_with(|| vec![0.0; welded]);
+            if let Some(slot) = list.get_mut(target) {
+                *slot += *weight;
             }
         }
         for (key, offsets) in keys.iter_mut().zip(&raw.targets) {

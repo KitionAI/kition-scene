@@ -358,6 +358,11 @@ pub(crate) fn identity_but_rounding(frame: Mat4, world: Mat4) -> bool {
         && difference.w_axis.abs().max_element() <= offset
 }
 
+/// A translation alone, allowing for the rounding of a parent times its inverse.
+fn translated(frame: Mat4) -> bool {
+    frame.w_axis.truncate() != Vec3::ZERO && Mat3::from_mat4(frame).abs_diff_eq(Mat3::IDENTITY, 8.0 * f32::EPSILON)
+}
+
 /// Each component of `angles` (degrees) in radians.
 pub fn radians(angles: Vec3) -> Vec3 {
     Vec3::new(angles.x.to_radians(), angles.y.to_radians(), angles.z.to_radians())
@@ -1606,7 +1611,9 @@ impl Scene {
         let object = self.object_mut(child)?;
         object.parent = parent;
         object.parent_inverse = inverse;
-        if parent.is_none() && frame != Mat4::IDENTITY {
+        if parent.is_none() && translated(frame) {
+            object.location += frame.w_axis.truncate();
+        } else if parent.is_none() && frame != Mat4::IDENTITY {
             let placed = frame * object.local_matrix();
             object.set_local_matrix(placed);
         }
@@ -1637,6 +1644,25 @@ impl Scene {
             let ancestor = std::iter::successors(parent, next).take(removed.len()).find(|id| !removed.contains_key(id));
             // The place to keep, taken while every parent and constraint target is still there.
             children.push((object.id, ancestor, self.parent_frame(object.id)?));
+        }
+        // At the root there is no parent inverse to carry a translation. Move
+        // the keys and strips too. Prepare them before removing anything, as
+        // a strip being tweaked or a full modifier stack can refuse the move.
+        let mut shifted = None;
+        for &(child, ancestor, frame) in &children {
+            if ancestor.is_none() && translated(frame) {
+                let keyed = self
+                    .animation
+                    .channels
+                    .iter()
+                    .any(|channel| channel.target == child && channel.property == crate::Property::Location && channel.driver.is_none());
+                if keyed || !self.object(child)?.nla.is_empty() {
+                    shifted.get_or_insert_with(|| self.clone()).move_location_animation(child, frame.w_axis.truncate())?;
+                }
+            }
+        }
+        if let Some(scene) = shifted {
+            *self = scene;
         }
         self.objects.retain(|object| !removed.contains_key(&object.id));
         for object in &mut self.objects {

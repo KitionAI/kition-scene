@@ -138,3 +138,20 @@ fn inspect_and_properties_read_the_scene() {
     assert_eq!(properties["metadata"], json!({}));
     assert_eq!(doc.save_file(None).unwrap(), before, "reading changes nothing");
 }
+
+#[test]
+fn export_loose_edges_names_only_affected_objects() {
+    let mut doc = scene();
+    run(&mut doc, "object.addCurveBezier", json!({ "name": "Thread" }));
+    for format in ["fbx", "usda", "usdc", "usdz", "stl"] {
+        let answer = run(&mut doc, "file.export", json!({ "format": format }));
+        assert!(answer["base64"].is_string());
+        let warning = answer["warnings"][0].as_str().unwrap();
+        assert!(warning.contains("Thread") && warning.contains("edges") && !warning.contains("Cube"), "{format} {warning}");
+        let cube = run(&mut doc, "file.export", json!({ "format": format, "ids": ["Cube"] }));
+        assert!(cube.get("warnings").is_none());
+    }
+    for format in ["glb", "gltf", "obj"] {
+        assert!(run(&mut doc, "file.export", json!({ "format": format })).get("warnings").is_none());
+    }
+}

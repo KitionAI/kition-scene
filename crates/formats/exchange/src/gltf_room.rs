@@ -69,13 +69,15 @@ pub(super) fn reading(document: &Document<'_>, mesh: &Value) -> u64 {
         document.list("accessors").get(accessor).and_then(|accessor| usize_of(accessor, "count")).filter(|count| *count <= MAX_ITEMS).unwrap_or(0)
     };
     // A position, a normal, a texture coordinate, joints with weights, and the vertex it is welded to.
-    let vertex = size::<(Vec3, u32)>(1) + size::<Option<Vec3>>(1) + size::<Option<Vec2>>(1) + size::<Option<([u32; 4], [f32; 4])>>(1);
+    let vertex = size::<(Vec3, u32)>(1) + size::<Option<Vec3>>(1) + size::<Option<Vec2>>(1) + size::<Vec<(u32, f32)>>(1);
     let (mut vertices, mut targets, mut taken) = (0usize, 0usize, 0u64);
     for primitive in mesh.get("primitives").and_then(Value::as_array).into_iter().flatten() {
         let mode = mode_read(primitive);
         let attribute = |name: &str| primitive.get("attributes").and_then(|attributes| usize_of(attributes, name));
         let Some(position) = attribute("POSITION").filter(|_| mode != POINTS) else { continue };
         let points = count(position);
+        let joints = size::<[(u32, f32); 4]>(super::skin::joint_sets(primitive));
+        taken = taken.saturating_add((points as u64).saturating_mul(joints));
         let ends = usize_of(primitive, "indices").map_or(points, count);
         vertices = vertices.saturating_add(points);
         targets = targets.max(primitive.get("targets").and_then(Value::as_array).map_or(0, Vec::len));

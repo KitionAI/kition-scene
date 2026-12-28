@@ -120,6 +120,9 @@ fn fbx_wires_survive_import_undo_and_reopen_for_a_circle_and_an_open_curve() {
     let path = source.scene().object_named("Path").unwrap().evaluated_mesh(source.scene()).unwrap();
     assert!(!path.loose_edges.is_empty());
     let file = run(&mut source, "file.export", json!({"format":"fbx","ids":["Loop","Path"]}));
+    let warning = file["warnings"][0].as_str().unwrap();
+    assert!(warning.contains("Loop") && warning.contains("Path") && warning.contains("two-corner polygons"), "{warning}");
+    assert!(!warning.contains("leaves out"), "{warning}");
     let mut target = doc();
     let answer = run(&mut target, "file.import", json!({"format":"fbx","base64":file["base64"]}));
     assert_eq!(answer["objects"].as_array().unwrap().len(), 2);

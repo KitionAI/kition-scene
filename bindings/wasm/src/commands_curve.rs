@@ -1092,6 +1092,25 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 Some(ids) => ids,
                 None => doc.session.editor.selected.clone(),
             };
+            // A mesh cannot supply a Spline IK path. Keep the rig and its curve together.
+            let selected: BTreeSet<_> = ids.iter().copied().collect();
+            for rig in &doc.scene.objects {
+                let ObjectData::Armature(armature) = &rig.data else { continue };
+                for bone in &armature.bones {
+                    for constraint in &bone.constraints {
+                        if let kition_scene_model::ConstraintKind::SplineIk { target: Some(target), .. } = &constraint.kind
+                            && selected.contains(&target.object)
+                            && let Ok(path) = doc.scene.object(target.object)
+                            && matches!(path.data, ObjectData::Curve(_))
+                        {
+                            return Err(format!(
+                                "not-allowed: {} is the Spline IK path for {} on {}. Change or clear the target first.",
+                                path.name, bone.name, rig.name
+                            ));
+                        }
+                    }
+                }
+            }
             // A profile, taper or text path may itself be converted earlier in the same batch.
             let scene = doc.scene.clone();
             let mut converted = Vec::new();

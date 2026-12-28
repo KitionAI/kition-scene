@@ -1572,6 +1572,7 @@ fn export(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
             crate::agent::parse(&doc.scene, value, crate::agent::Kind::Object, "ids")?;
         }
     }
+    let mut left_out = None;
     let (bytes, mime) = if picture {
         let scale = params::number(params, "scale")?.unwrap_or(1.0);
         if !(scale.is_finite() && (0.1..=4.0).contains(&scale)) {
@@ -1647,9 +1648,14 @@ fn export(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
             return Err(bad("`includeChildren` applies with `ids` only"));
         }
         let (scene, only) = crate::commands_particles::export_scene(doc, only);
+        left_out = exchange.edge_warning(&scene, only.as_deref())?;
         exchange.export(&scene, only.as_deref())?
     };
-    Ok(json!({ "format": format, "extension": format, "mime": mime, "base64": base64(&bytes) }))
+    let mut answer = json!({ "format": format, "extension": format, "mime": mime, "base64": base64(&bytes) });
+    if let (Some(left_out), Some(answer)) = (left_out, answer.as_object_mut()) {
+        answer.insert("warnings".into(), json!([left_out]));
+    }
+    Ok(answer)
 }
 
 /// `ids` and every descendant of them, in scene order.
@@ -2222,6 +2228,17 @@ fn set_material(scene: &mut Scene, id: Id, params: &Value) -> Result<(), String>
         scene.prune_images();
     }
     Ok(())
+}
+
+/// An uneven parent can shear the desired local frame. Keep the tracked axis
+/// exact and use the up axis to choose the roll.
+pub(crate) fn aimed_rotation(local: Mat3, stretch: Mat3, track: Vec3, up: Vec3) -> Option<Vec3> {
+    let tracked_axes = |axes: Mat3| {
+        let forward = (axes * track).try_normalize()?;
+        let side = forward.cross(axes * up).try_normalize()?;
+        Some(Mat3::from_cols(forward, side.cross(forward), side))
+    };
+    Some(matrix_euler(tracked_axes(local)? * tracked_axes(stretch)?.transpose()))
 }
 
 /// Rotation that makes an object's -Z look at `target` with +Y as close to world up as can be.
@@ -2811,12 +2828,10 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             // the location and scale fields stay (a constraint may move it: it is aimed from where
             // it is seen).
             let parent_world = doc.scene.parent_frame(id).map_err(|error| error.to_string())?;
-            let local = parent_world.inverse() * Mat4::from_rotation_translation(glam::Quat::from_mat3(&euler_matrix(rotation)), from);
+            let local = Mat3::from_mat4(parent_world.inverse()) * euler_matrix(rotation);
             let object = doc.scene.object_mut(id).map_err(|error| error.to_string())?;
-            let (scale, location) = (object.scale, object.location);
-            object.set_local_matrix(local);
-            object.scale = scale;
-            object.location = location;
+            object.rotation =
+                aimed_rotation(local, Mat3::from_diagonal(object.scale), Vec3::Z, Vec3::Y).ok_or_else(|| bad("the parent has no inverse"))?;
             Ok(json!({ "object": id, "rotation": rotation.to_array() }))
         }
         "mesh.extrude" if crate::commands_model::extrudes_loose(doc) => crate::commands_model::extrude_loose(doc, params),

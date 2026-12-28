@@ -289,3 +289,16 @@ fn the_picture_stays_when_nothing_moves() {
     scene.object_mut(id).unwrap().location.x = 0.5;
     same(&scene);
 }
+
+#[test]
+fn fractional_shutter_follows_the_rendered_frame() {
+    let mut scene = wall();
+    let id = square(&mut scene, "Slide", 0.5, Vec3::new(0.0, 0.0, -3.0), Vec3::ONE);
+    pass(&mut scene, id, Property::Location, Vec3::X);
+    scene.render.motion_blur.enabled = true;
+    let mut far = scene.at_frame(20.0).at_frame(2.5);
+    let blurred = draw(&far);
+    assert_eq!(blurred.color, draw(&scene.at_frame(2.5)).color);
+    far.render.motion_blur.enabled = false;
+    assert_ne!(blurred.color, draw(&far).color);
+}

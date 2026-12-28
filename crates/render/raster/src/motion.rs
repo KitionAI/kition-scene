@@ -141,7 +141,7 @@ impl Shutter {
         height: u32,
     ) -> Option<Self> {
         let camera = scene.camera?;
-        let frame = scene.animation.timeline.frame as f32;
+        let frame = scene.nodes_frame();
         let (start, end) = scene.render.motion_blur.interval(frame)?;
         let look = |scene: &Scene| Some(view::camera_view(scene, camera)?.fit(width, height, width, height).view_projection());
         let shown = look(scene)?;

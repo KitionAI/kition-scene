@@ -1196,7 +1196,7 @@ fn import_mesh(
         }
         let primitive_extras = skin::read_extras(document, primitive, points.len())?;
         if primitive_extras.joints.is_empty() {
-            vertex_extras.joints.extend(std::iter::repeat_n(None, points.len()));
+            vertex_extras.joints.extend(std::iter::repeat_with(Vec::new).take(points.len()));
         } else {
             vertex_extras.joints.extend(primitive_extras.joints);
         }

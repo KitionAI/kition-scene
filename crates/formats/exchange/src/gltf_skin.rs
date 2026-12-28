@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
 
 use kition_scene_model::armature::{Armature, Bone, armature_of, roll_towards};
+use kition_scene_model::constraints::Constraint;
 use kition_scene_model::glam::{Mat3, Mat4, Quat, Vec3};
 use kition_scene_model::scene::{matrix_euler, nearest_euler};
 use kition_scene_model::vertex_data::{ShapeKey, VertexGroup};
@@ -332,7 +333,8 @@ pub(super) fn export_animation(scene: &Scene, ids: &[Id], rigs: &Rigs, writer: &
         };
         // Constrained and driven bones move with what they follow: every bone is sampled over
         // every key in the scene, at every frame.
-        let constrained = armature.bones.iter().any(|bone| !bone.constraints.is_empty()) || bone_channels().any(|channel| channel.driver.is_some());
+        let constrained =
+            armature.bones.iter().flat_map(|bone| &bone.constraints).any(Constraint::acts) || bone_channels().any(|channel| channel.driver.is_some());
         let mut plans: BTreeMap<usize, Sampling> = BTreeMap::new();
         if constrained {
             let Some((start, end)) = super::anim::key_range(scene, &[ids, &[joints.armature]].concat()) else { continue };

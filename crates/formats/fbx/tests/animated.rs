@@ -601,3 +601,53 @@ fn what_only_follows_by_a_constraint_moves() {
     let still = back.object_named("Still").unwrap().id;
     assert!(!back.animation.channels.iter().any(|channel| channel.target == still));
 }
+
+/// The same after a goal that has no keys and moves in a simulation, and for a bone that is aimed at a
+/// goal standing still while its armature moves.
+#[test]
+fn what_only_follows_by_a_constraint_moves_after_a_simulated_body_and_in_a_moving_armature() {
+    use kition_scene_model::constraints::{Constraint, ConstraintKind, Target, TrackAxis};
+    use kition_scene_model::glam::Quat;
+    use kition_scene_model::physics::{Baked, BodyTrack, PhysicsCache};
+    for simulated in [true, false] {
+        let mut scene = Scene::empty();
+        let goal = scene.add_object("Goal", ObjectData::Empty { size: 1.0 });
+        scene.object_mut(goal).unwrap().location = Vec3::new(0.0, 3.0, 0.0);
+        let follow = || Constraint::new(ConstraintKind::DampedTrack { target: Some(Target { object: goal, bone: None }), track_axis: TrackAxis::Y });
+        let mut bone = Bone::new("Bone", Vec3::ZERO, Vec3::Z);
+        bone.constraints.push(follow());
+        let rig = scene.add_object("Rig", ObjectData::Armature(Armature { bones: vec![bone] }));
+        let led = scene.add_object("Led", face(&[]));
+        scene.object_mut(led).unwrap().constraints.push(follow());
+        if simulated {
+            let frames: Vec<_> = (0..11).map(|step| (Vec3::new(step as f32, 3.0, 0.0), Quat::IDENTITY)).collect();
+            let baked = Baked {
+                start: 1,
+                frames: frames.len(),
+                bodies: [(goal, BodyTrack { scale: Vec3::ONE, frames })].into_iter().collect(),
+                ..Baked::default()
+            };
+            scene.physics_cache = PhysicsCache { baked: Some(std::sync::Arc::new(baked)), frame: Some(1.0), current: true };
+        } else {
+            for (frame, x) in [(1.0, 0.0), (11.0, 10.0)] {
+                scene.object_mut(rig).unwrap().location.x = x;
+                scene.insert_key(rig, Property::Location, frame).unwrap();
+            }
+        }
+        scene.go_to_frame(1.0);
+        let back = read(&kition_scene_fbx::write(&scene, None).unwrap());
+        let turn = |scene: &Scene, name: &str, frame: f32| {
+            let at = scene.at_frame(frame);
+            let object = at.object_named(name).unwrap();
+            let bone = kition_scene_model::constraints::bone_matrices(&at, object.id, 0).get("Bone").copied().unwrap_or(Mat4::IDENTITY);
+            (at.world_matrix(object.id).unwrap() * bone).transform_vector3(Vec3::Y).normalize()
+        };
+        for (name, moves) in [("Led", simulated), ("Rig", true)] {
+            for frame in FRAMES {
+                let (ours, theirs) = (turn(&scene, name, frame), turn(&back, name, frame));
+                assert!(ours.abs_diff_eq(theirs, 2e-3), "{name} at {frame}, simulated {simulated}: {ours} and {theirs}");
+            }
+            assert_eq!(turn(&back, name, 1.0).distance(turn(&back, name, 11.0)) > 0.1, moves, "{name}, simulated {simulated}");
+        }
+    }
+}

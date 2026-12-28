@@ -10,6 +10,7 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - FBX exports keep loose edges on their own and beside faces, including the outlines of unfilled curves. Reading a line without UVs or normals no longer discards the texture coordinates or shading of neighbouring faces.
 - FBX export says that an animation of more than 100,000 frames cannot be written. It was left out silently.
 - FBX and USD exports move objects that only follow another by a constraint, and FBX the bones too. They stood still.
+- USD export writes the motion of simulated rigid bodies, as FBX and glTF do.
 - Water, clouds and the vector pass follow a fractional frame.
 - FBX can save a still at frame one when the playback range is too long for the file.
 - glTF keeps bone weights beyond the first four on each vertex, including when the file is opened again.

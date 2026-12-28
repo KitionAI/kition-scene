@@ -1384,13 +1384,36 @@ impl Scene {
         all
     }
 
-    /// Whether one of `stack`, the constraints of object `id` or of its bones, acts while another
-    /// object that `id` follows is animated: `id` can move then without keys of its own.
-    pub fn carried_by<'a>(&self, id: Id, stack: impl IntoIterator<Item = &'a Constraint>) -> bool {
-        stack.into_iter().any(Constraint::acts) && {
-            let followed = self.with_followed(&[id]);
-            self.animation.channels.iter().any(|channel| channel.target != id && followed.contains(&channel.target))
-        }
+    /// The first and the last frame at which an object `wanted` names has a key or moves in the shown
+    /// simulation.
+    pub fn motion_range(&self, wanted: impl Fn(Id) -> bool) -> Option<(f32, f32)> {
+        let keyed = self.animation.channels.iter().filter(|channel| wanted(channel.target));
+        let keyed = keyed.filter_map(|channel| Some((channel.keys.first()?.frame, channel.keys.last()?.frame)));
+        let simulated = self.objects.iter().filter(|object| wanted(object.id)).filter_map(|object| self.simulated_range(object.id));
+        keyed.chain(simulated).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
+
+    /// Whether a constraint of object `id` acts while another object that `id` follows moves: `id`
+    /// can move then without keys of its own.
+    pub fn carried(&self, id: Id) -> bool {
+        let acts = self.object(id).is_ok_and(|object| object.constraints.iter().any(Constraint::acts));
+        acts && self.followed_move(id, |other| other != id)
+    }
+
+    /// The same for the bones of armature `id`. They move in it also when only the armature does, and
+    /// what they follow stands still.
+    pub fn bones_carried(&self, id: Id) -> bool {
+        let acts = armature_of(self, id).is_some_and(|armature| armature.bones.iter().flat_map(|bone| &bone.constraints).any(Constraint::acts));
+        acts && self.followed_move(id, |_| true)
+    }
+
+    fn followed_move(&self, id: Id, counts: impl Fn(Id) -> bool) -> bool {
+        let followed = self.with_followed(&[id]);
+        let moves = |other: &Id| {
+            let animated = self.animation.channels.iter().any(|channel| channel.target == *other);
+            animated || self.simulated_range(*other).is_some()
+        };
+        followed.iter().any(|other| counts(*other) && moves(other))
     }
 }
 

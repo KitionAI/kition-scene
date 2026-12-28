@@ -670,47 +670,27 @@ fn write_animation(
 ) -> Result<(), SceneError> {
     let channels = &scene.animation.channels;
     // Simulated rigid bodies move over their bake.
-    let simulated: BTreeMap<Id, (f32, f32)> = ids.iter().filter_map(|id| Some((*id, scene.simulated_range(*id)?))).collect();
-    if channels.is_empty() && simulated.is_empty() {
-        return Ok(());
-    }
-    let range = |of: &dyn Fn(Id) -> bool| {
-        let keys = || channels.iter().filter(|channel| of(channel.target)).map(|channel| &channel.keys);
-        let starts = keys().filter_map(|keys| keys.first()).map(|key| key.frame).chain(simulated.values().map(|range| range.0));
-        let ends = keys().filter_map(|keys| keys.last()).map(|key| key.frame).chain(simulated.values().map(|range| range.1));
-        (starts.fold(f32::INFINITY, f32::min).floor() as i64, ends.fold(f32::NEG_INFINITY, f32::max).ceil() as i64)
-    };
+    let simulated: BTreeSet<Id> = ids.iter().copied().filter(|id| scene.simulated_range(*id).is_some()).collect();
+    let range = |of: &dyn Fn(Id) -> bool| scene.motion_range(of).map(|(first, last)| (first.floor() as i64, last.ceil() as i64));
     let too_long = |(first, last): (i64, i64)| first <= last && last - first >= MAX_FRAMES;
     // The whole scene's. What is not written, and what nothing written follows, does not make the
     // file too long.
-    let mut frames = range(&|_| true);
+    let Some(mut frames) = range(&|_| true) else { return Ok(()) };
     if too_long(frames) {
         let written = scene.with_followed(ids);
-        frames = range(&|id| written.contains(&id));
+        let Some(shorter) = range(&|id| written.contains(&id)) else { return Ok(()) };
+        frames = shorter;
     }
     let (first, last) = frames;
-    if first > last {
-        return Ok(());
-    }
     let fps = frame_rate(scene);
     // What is animated: objects (their transforms), armatures (their bones), shape keys.
     // Constraints move an object, or the bones of an armature, that has no keys of its own.
-    let (mut led, mut led_bones) = (BTreeSet::new(), BTreeSet::new());
-    for id in ids {
-        let object = scene.object(*id)?;
-        if scene.carried_by(*id, &object.constraints) {
-            led.insert(*id);
-        }
-        if let ObjectData::Armature(armature) = &object.data
-            && scene.carried_by(*id, armature.bones.iter().flat_map(|bone| &bone.constraints))
-        {
-            led_bones.insert(*id);
-        }
-    }
+    let led: BTreeSet<Id> = ids.iter().copied().filter(|id| scene.carried(*id)).collect();
+    let led_bones: BTreeSet<Id> = ids.iter().copied().filter(|id| scene.bones_carried(*id)).collect();
     let animated_objects: Vec<Id> = ids
         .iter()
         .copied()
-        .filter(|id| simulated.contains_key(id) || led.contains(id) || led_bones.contains(id) || channels.iter().any(|channel| channel.target == *id))
+        .filter(|id| simulated.contains(id) || led.contains(id) || led_bones.contains(id) || channels.iter().any(|channel| channel.target == *id))
         .collect();
     if animated_objects.is_empty() {
         return Ok(());
@@ -730,7 +710,7 @@ fn write_animation(
         for id in &animated_objects {
             let object = stepper.object(*id)?;
             let object_channels: Vec<_> = channels.iter().filter(|channel| channel.target == *id).collect();
-            if simulated.contains_key(id)
+            if simulated.contains(id)
                 || led.contains(id)
                 || object_channels.iter().any(|channel| {
                     matches!(

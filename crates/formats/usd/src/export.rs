@@ -777,13 +777,12 @@ impl Writer<'_> {
     }
 }
 
-/// The frames from the first key to the last, when anything is keyed (and the range is sane): the
+/// The frames from the first motion to the last, when anything moves (and the range is sane): the
 /// whole scene's, or that of `ids` and what they follow.
 fn key_range(scene: &Scene, ids: &[Id]) -> Option<(i64, i64)> {
     let range = |wanted: &dyn Fn(Id) -> bool| {
-        let keys = || scene.animation.channels.iter().filter(|channel| wanted(channel.target)).map(|channel| &channel.keys);
-        let first = keys().filter_map(|keys| keys.first()).map(|key| key.frame).fold(f32::INFINITY, f32::min).floor() as i64;
-        let last = keys().filter_map(|keys| keys.last()).map(|key| key.frame).fold(f32::NEG_INFINITY, f32::max).ceil() as i64;
+        let (first, last) = scene.motion_range(wanted)?;
+        let (first, last) = (first.floor() as i64, last.ceil() as i64);
         (first <= last && last - first <= 100_000).then_some((first, last))
     };
     range(&|_| true).or_else(|| {
@@ -792,8 +791,8 @@ fn key_range(scene: &Scene, ids: &[Id]) -> Option<(i64, i64)> {
     })
 }
 
-/// Local matrices at every frame of the animation, for objects whose transforms are keyed, and those
-/// whose constraints follow one that is animated.
+/// Local matrices at every frame of the animation, for objects whose transforms are keyed or
+/// simulated, and those whose constraints follow one that moves.
 fn sample_animation(scene: &Scene, ids: &[Id], children: &BTreeMap<Option<Id>, Vec<Id>>) -> Result<HashMap<Id, Vec<(i64, Mat4)>>, SceneError> {
     let channels = &scene.animation.channels;
     let mut samples: HashMap<Id, Vec<(i64, Mat4)>> = HashMap::new();
@@ -807,7 +806,8 @@ fn sample_animation(scene: &Scene, ids: &[Id], children: &BTreeMap<Option<Id>, V
                         channel.property,
                         kition_scene_model::Property::Location | kition_scene_model::Property::Rotation | kition_scene_model::Property::Scale
                     )
-            }) || scene.object(*id).is_ok_and(|object| scene.carried_by(*id, &object.constraints))
+            }) || scene.simulated_range(*id).is_some()
+                || scene.carried(*id)
         })
         .collect();
     if animated.is_empty() {

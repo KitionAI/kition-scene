@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use kition_scene_model::constraints::Constraint;
 use kition_scene_model::glam::{Mat3, Mat4, Quat, Vec3};
 use kition_scene_model::scene::{matrix_euler, nearest_euler};
 use kition_scene_model::{Id, Interpolation, ObjectData, Property, Scene, SceneError, SharedMesh};
@@ -331,19 +332,15 @@ pub(super) fn write_transform(
     }
 }
 
-/// The frames from the first key to the last, for what follows other objects: the whole scene's, or,
+/// The frames from the first motion to the last, for what follows other objects: the whole scene's, or,
 /// when those are too many to write, those of `ids` and what they follow.
 pub(super) fn key_range(scene: &Scene, ids: &[Id]) -> Option<(f32, f32)> {
-    let range = |wanted: &dyn Fn(Id) -> bool| {
-        let channels = scene.animation.channels.iter().filter(|channel| wanted(channel.target));
-        channels.filter_map(|channel| Some((channel.keys.first()?.frame, channel.keys.last()?.frame))).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
-    };
-    let whole = range(&|_| true)?;
+    let whole = scene.motion_range(|_| true)?;
     if whole.1.ceil() as i64 - (whole.0.floor() as i64) < MAX_SAMPLES {
         return Some(whole);
     }
     let written = scene.with_followed(ids);
-    range(&|id| written.contains(&id))
+    scene.motion_range(|id| written.contains(&id))
 }
 
 /// The scene's object animation as glTF channels, or `None` when nothing exported moves.
@@ -360,7 +357,7 @@ pub(super) fn export(
     let everything = key_range(scene, ids);
     // Driven objects follow their drivers' sources the same way.
     let constrained = |id: Id| {
-        scene.object(id).is_ok_and(|object| !object.constraints.is_empty())
+        scene.object(id).is_ok_and(|object| object.constraints.iter().any(Constraint::acts))
             || animation.channels.iter().any(|channel| channel.target == id && channel.driver.is_some() && transform_channel(channel.property))
     };
     let keyed = animation.channels.iter().any(|channel| transform_channel(channel.property));

@@ -172,3 +172,42 @@ fn a_constrained_bone_is_baked_into_the_skin_animation() {
     // The bone really moved with its target.
     assert!(posed(&scene, 1.0).iter().zip(posed(&scene, 11.0)).any(|(a, b)| a.distance(b) > 0.1));
 }
+
+/// Constraints that are turned off, or without influence, move nothing: what has them is not sampled
+/// over the frames of the others, however many those are.
+#[test]
+fn an_animation_with_too_many_frames_elsewhere_leaves_what_a_constraint_turned_off_holds() {
+    use kition_scene_model::{Armature, Bone, Modifier, ModifierKind, Primitive};
+    let mut scene = Scene::empty();
+    let mesh = Primitive::Cylinder { vertices: 8, radius: 0.2, depth: 2.0, fill: kition_scene_model::Fill::Ngon }.build().unwrap();
+    let column = scene.add_object("Column", ObjectData::mesh(mesh.clone()));
+    let far = scene.add_object("Far", ObjectData::mesh(mesh));
+    let off = |enabled, influence| {
+        let kind = ConstraintKind::DampedTrack { target: Some(Target { object: far, bone: None }), track_axis: TrackAxis::Y };
+        Constraint { enabled, influence, ..Constraint::new(kind) }
+    };
+    let mut bone = Bone::new("Bone", Vec3::ZERO, Vec3::new(0.0, 0.0, 2.0));
+    bone.constraints.extend([off(false, 1.0), off(true, 0.0)]);
+    scene.object_mut(column).unwrap().constraints.push(off(false, 1.0));
+    let rig = scene.add_object("Rig", ObjectData::Armature(Armature { bones: vec![bone] }));
+    kition_scene_model::armature::bind(&mut scene, column, rig, true).unwrap();
+    scene.object_mut(column).unwrap().modifiers.push(Modifier::new(ModifierKind::Armature {
+        object: Some(rig),
+        preserve_volume: false,
+        deform: Default::default(),
+    }));
+    for frame in [1.0, 200_000.0_f32] {
+        scene.object_mut(far).unwrap().location.x = frame.min(5.0);
+        scene.insert_key(far, Property::Location, frame).unwrap();
+    }
+    for key in scene.animation.channels.iter_mut().flat_map(|channel| &mut channel.keys) {
+        key.interpolation = kition_scene_model::Interpolation::Constant;
+    }
+    scene.go_to_frame(1.0);
+    let bytes = export(&scene, Format::Glb, None).unwrap();
+    let mut back = Scene::empty();
+    place(&mut back, import(&bytes, Format::Glb).unwrap()).unwrap();
+    for frame in [1.0, 200_000.0] {
+        assert!((world(&back, "Far", frame).w_axis.x - frame.min(5.0)).abs() < 1e-3, "frame {frame}");
+    }
+}

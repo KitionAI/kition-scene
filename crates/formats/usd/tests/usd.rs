@@ -542,6 +542,37 @@ fn what_only_follows_by_a_constraint_moves() {
     assert!(!back.animation.channels.iter().any(|channel| channel.target == still));
 }
 
+/// The same after a body that has no keys and moves in a simulation, and the body itself.
+#[test]
+fn what_only_follows_by_a_constraint_moves_after_a_simulated_body() {
+    use kition_scene_model::Primitive;
+    use kition_scene_model::constraints::{Constraint, ConstraintKind, Target, TrackAxis};
+    use kition_scene_model::glam::Quat;
+    use kition_scene_model::physics::{Baked, BodyTrack, PhysicsCache};
+    let mut scene = Scene::empty();
+    let mut plane = |name: &str| scene.add_object(name, ObjectData::mesh(Primitive::Plane { size: 2.0 }.build().unwrap()));
+    let (goal, led) = (plane("Goal"), plane("Led"));
+    let kind = ConstraintKind::DampedTrack { target: Some(Target { object: goal, bone: None }), track_axis: TrackAxis::Y };
+    scene.object_mut(led).unwrap().constraints.push(Constraint::new(kind));
+    scene.object_mut(goal).unwrap().location = Vec3::new(0.0, 3.0, 0.0);
+    let frames: Vec<_> = (0..11).map(|step| (Vec3::new(step as f32, 3.0, 0.0), Quat::IDENTITY)).collect();
+    let bodies = [(goal, BodyTrack { scale: Vec3::ONE, frames })].into_iter().collect();
+    let baked = Baked { start: 1, frames: 11, bodies, ..Baked::default() };
+    scene.physics_cache = PhysicsCache { baked: Some(std::sync::Arc::new(baked)), frame: Some(1.0), current: true };
+    let back = placed(kition_scene_usd::read(&kition_scene_usd::write(&scene, None).unwrap()).unwrap());
+    let world = |scene: &Scene, name: &str, frame: f32| {
+        let at = scene.at_frame(frame);
+        at.world_matrix(by_name(&at, name).id).unwrap()
+    };
+    for name in ["Goal", "Led"] {
+        for frame in [1.0, 6.0, 11.0] {
+            let (ours, theirs) = (world(&scene, name, frame), world(&back, name, frame));
+            assert!(ours.abs_diff_eq(theirs, 2e-3), "{name} at {frame}: {ours} and {theirs}");
+        }
+        assert!(!world(&back, name, 1.0).abs_diff_eq(world(&back, name, 11.0), 0.1), "{name}");
+    }
+}
+
 /// Pictures of one grey point, and one of eight by eight.
 const BRICKS: &[u8] = b"\x89PNG\x0d\x0a\x1a\x0a\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x00\x00\x00\x00:~\x9bU\x00\x00\x00\x0a\
       IDATx\xdac\x88\x02\x00\x00\x5c\x00[u<,\xd7\x00\x00\x00\x00IEND\xaeB`\x82";

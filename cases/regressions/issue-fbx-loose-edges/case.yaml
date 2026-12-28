@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-fbx-loose-edges
+feature: scene.file.import-export
+intent: >-
+  FBX keeps loose edges on their own and beside faces, with the same endpoints,
+  material and animation. A line without UVs or normals must not discard a
+  neighbouring face's texture coordinates or shading.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: "crates/formats/fbx/tests/loose_edges.rs, bindings/wasm/tests/formats.rs", license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-fbx, test: loose_edges }
+  - cargo-test: { package: kition-scene-kit, test: formats, filter: fbx_wires_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

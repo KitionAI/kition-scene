@@ -1,8 +1,8 @@
 //! A USDA layer into a scene's objects.
 //!
-//! Xformable prims become objects; an Xform whose only child is a mesh, camera, or light
-//! becomes one object with that data (the common layout of exported scenes), and a SkelRoot
-//! with one Skeleton child becomes the armature object. Skeletons are armatures, their
+//! Xformable prims become objects. An exporter's wrapper and its data usually become one
+//! object, unless that would give a sibling the wrong transform or change the motion between
+//! samples. A SkelRoot can likewise stand for its Skeleton. Skeletons are armatures, their
 //! animations bone keys; bound meshes get vertex groups, shape keys, and an Armature modifier
 //! (see [`crate::skel`]). Scopes, materials, and shaders make no objects. The stage's up axis and units are
 //! converted to the scene's Z-up metres.
@@ -252,10 +252,10 @@ pub fn import<'a>(layer: &'a Layer, assets: &'a [(String, &'a [u8])]) -> Result<
             && sample_times(&[prim]).is_empty();
         if grouping {
             for child in &prim.children {
-                walk(&mut stage, child, &format!("/{}/{}", prim.name, child.name), None, DMat4::IDENTITY, &mut imported, 1)?;
+                walk(&mut stage, child, &format!("/{}/{}", prim.name, child.name), None, &mut imported, 1)?;
             }
         } else {
-            walk(&mut stage, prim, &format!("/{}", prim.name), None, DMat4::IDENTITY, &mut imported, 0)?;
+            walk(&mut stage, prim, &format!("/{}", prim.name), None, &mut imported, 0)?;
         }
     }
     finish_skeletons(&stage, &mut imported);
@@ -297,30 +297,28 @@ fn finish_skeletons(stage: &Stage<'_>, imported: &mut Imported) {
 /// light, or (beside other children) its only data child of the same name, as exporters nest an
 /// object's data.
 fn merged_child(prim: &Prim) -> Option<&Prim> {
+    let only_child = prim.children.iter().filter(|other| role(other) != Role::Skip).take(2).count() == 1;
+    // A transformed data prim would move its siblings. Even on its own, an offset under a
+    // rotating parent follows an arc, which composing just the sampled matrices would flatten.
+    let can_merge = |child: &Prim| {
+        child.value("xformOpOrder").is_none_or(|order| order.items().is_empty())
+            || (only_child && !prim.properties.iter().any(|p| p.name.starts_with("xformOp:") && !p.samples.is_empty()))
+    };
     // A SkelRoot is the armature object of its one skeleton (the exporters' layout).
     if prim.type_name == "SkelRoot" {
         let mut skeletons = prim.children.iter().filter(|child| child.type_name == "Skeleton" && role(child) == Role::Data);
         if let (Some(skeleton), None) = (skeletons.next(), skeletons.next()) {
-            return Some(skeleton);
+            return can_merge(skeleton).then_some(skeleton);
         }
     }
     let mut data = prim.children.iter().filter(|child| role(child) == Role::Data);
     match (data.next(), data.next()) {
-        // Skipped children (a blend-shape carrier skeleton) do not count.
-        (Some(child), None) if prim.children.iter().filter(|other| role(other) != Role::Skip).count() == 1 || child.name == prim.name => Some(child),
+        (Some(child), None) if (only_child || child.name == prim.name) && can_merge(child) => Some(child),
         _ => None,
     }
 }
 
-fn walk(
-    stage: &mut Stage<'_>,
-    prim: &Prim,
-    path: &str,
-    parent: Option<usize>,
-    parent_file_world: DMat4,
-    imported: &mut Imported,
-    depth: usize,
-) -> Result<(), SceneError> {
+fn walk(stage: &mut Stage<'_>, prim: &Prim, path: &str, parent: Option<usize>, imported: &mut Imported, depth: usize) -> Result<(), SceneError> {
     if depth > 256 {
         return Err(invalid("prims nest too deep"));
     }
@@ -331,7 +329,7 @@ fn walk(
         Role::Skip => return Ok(()),
         Role::PassThrough => {
             for child in &prim.children {
-                walk(stage, child, &format!("{path}/{}", child.name), parent, parent_file_world, imported, depth + 1)?;
+                walk(stage, child, &format!("{path}/{}", child.name), parent, imported, depth + 1)?;
             }
             return Ok(());
         }
@@ -356,13 +354,10 @@ fn walk(
     };
     let to_scene = stage.to_scene;
     let (local, reset) = local_at(None);
-    // The file-space world, and the transform relative to the parent object in scene space.
-    let file_world = if reset { local } else { parent_file_world * local };
-    let relative = |local: DMat4| match (parent, reset) {
-        (None, _) => to_scene * if reset { local } else { parent_file_world * local },
-        (Some(_), false) => local,
-        (Some(_), true) => parent_file_world.inverse() * local,
-    };
+    // A reset starts a new transform chain. Cancelling just the parent's initial matrix
+    // would still pass on its animation, and would require an invertible parent.
+    let parent = if reset { None } else { parent };
+    let relative = |local: DMat4| if parent.is_none() { to_scene * local } else { local };
     let data = match data_prim {
         Some(data) => read_data(stage, data, &data_path, imported)?,
         None => (ObjectData::Empty { size: 1.0 }, None),
@@ -401,9 +396,15 @@ fn walk(
     if decomposed.is_some() {
         read_animation(stage, &transforms, index, &relative, &local_at, imported);
     }
-    if role(prim) == Role::Transform {
-        for child in prim.children.iter().filter(|child| data_prim.is_none_or(|data| !std::ptr::eq(*child, data))) {
-            walk(stage, child, &format!("{path}/{}", child.name), Some(index), file_world, imported, depth + 1)?;
+    // Data prims can have children too. When the data was folded into this object, skip
+    // only the extra object, keeping the original path for bindings below it.
+    for child in &prim.children {
+        if data_prim.is_some_and(|data| std::ptr::eq(child, data)) {
+            for nested in &child.children {
+                walk(stage, nested, &format!("{data_path}/{}", nested.name), Some(index), imported, depth + 2)?;
+            }
+        } else {
+            walk(stage, child, &format!("{path}/{}", child.name), Some(index), imported, depth + 1)?;
         }
     }
     Ok(())
@@ -803,25 +804,31 @@ fn texture(stage: &Stage<'_>, shader: &Prim, input: &str, imported: &mut Importe
     Some((hash, scale, output))
 }
 
-/// Metres per unit of a camera's lens and aperture values (tenths of a scene unit).
-fn lens_unit(meters: f64) -> f64 {
-    meters / 10.0
-}
-
 fn read_camera(prim: &Prim, meters: f64) -> Camera {
     let mut camera = Camera::default();
     let number = |name: &str, fallback: f64| prim.number(name).filter(|value| value.is_finite() && *value > 0.0).unwrap_or(fallback);
     let aperture = number("horizontalAperture", 20.955);
     // USD authors a fixed horizontal aperture, not an aspect-dependent fit policy.
     camera.sensor_fit = kition_scene_model::scene::SensorFit::Horizontal;
-    camera.sensor_height = (number("verticalAperture", 15.2908) * lens_unit(meters)) as f32;
+    // USD lenses and apertures are in tenths of a stage unit.
+    let mut unit = meters / 10.0;
     camera.orthographic = prim.value("projection").and_then(Value::as_str) == Some("orthographic");
     if camera.orthographic {
         camera.ortho_scale = (aperture / 10.0 * meters) as f32;
     } else {
-        camera.lens = (number("focalLength", 50.0) * lens_unit(meters)) as f32;
-        camera.sensor = (aperture * lens_unit(meters)) as f32;
+        use kition_scene_model::scene::{LENS_RANGE, SENSOR_RANGE};
+        // Even a default camera on a metre stage has a sensor too wide to store. Scale the
+        // lens and both apertures together only if needed, keeping the same field of view.
+        let focal = number("focalLength", 50.0);
+        let min = (f64::from(LENS_RANGE.0) / focal).max(f64::from(SENSOR_RANGE.0) / aperture);
+        let max = (f64::from(LENS_RANGE.1) / focal).min(f64::from(SENSOR_RANGE.1) / aperture);
+        if min <= max && min.is_finite() {
+            unit = unit.clamp(min, max);
+        }
+        camera.lens = (focal * unit) as f32;
+        camera.sensor = (aperture * unit) as f32;
     }
+    camera.sensor_height = (number("verticalAperture", 15.2908) * unit) as f32;
     if let Some([near, far, ..]) = prim.value("clippingRange").map(Value::numbers).as_deref()
         && near.is_finite()
         && far.is_finite()

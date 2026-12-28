@@ -19,6 +19,36 @@ fn run(doc: &mut SceneDocument, command: &str, params: Value) -> Value {
 }
 
 #[test]
+fn fbx_parent_order_survives_selected_export_undo_and_reopen() {
+    let mut source = doc();
+    run(&mut source, "object.addPlane", json!({"name":"Tag","location":[1,0,0]}));
+    run(&mut source, "object.addEmpty", json!({"name":"Holder"}));
+    run(&mut source, "object.parent", json!({"objects":["Tag"],"parent":"Holder"}));
+    for (frame, x) in [(1, 4), (11, 9)] {
+        run(&mut source, "object.transform", json!({"objects":["Holder"],"location":[x,0,0]}));
+        run(&mut source, "animation.insertKey", json!({"objects":["Holder"],"properties":["location"],"frame":frame}));
+    }
+    run(&mut source, "frame.set", json!({"frame":1}));
+    let exported = run(&mut source, "file.export", json!({"format":"fbx","ids":["Tag"]}));
+    let mut target = doc();
+    let answer = run(&mut target, "file.import", json!({"format":"fbx","base64":exported["base64"]}));
+    // file.import returns the roots of the imported hierarchy.
+    assert_eq!(answer["objects"], json!([target.scene().object_named("Holder").unwrap().id]));
+    assert_eq!(names(&target).len(), 5);
+    run(&mut target, "edit.undo", json!({}));
+    assert_eq!(names(&target), ["Cube", "Light", "Camera"]);
+    run(&mut target, "edit.redo", json!({}));
+    let mut reopened = SceneDocument::open("tags.kscene", &target.save_file(None).unwrap()).unwrap();
+    let child = reopened.scene().object_named("Tag").unwrap();
+    assert_eq!(child.parent, Some(reopened.scene().object_named("Holder").unwrap().id));
+    let id = child.id;
+    for (frame, x) in [(1, 5.0), (6, 7.5), (11, 10.0)] {
+        run(&mut reopened, "frame.set", json!({"frame":frame}));
+        assert!((reopened.scene().world_matrix(id).unwrap().w_axis.x - x).abs() < 1e-3);
+    }
+}
+
+#[test]
 fn fbx_usda_and_usdz_export_and_import_back_into_the_scene() {
     for (format, mime, magic) in [
         ("fbx", "application/octet-stream", "S2F5ZGFyYSBGQlggQmluYXJ5"),
@@ -80,6 +110,26 @@ fn curves_and_texts_go_out_to_fbx_and_usda_as_meshes() {
         assert!(back.iter().all(|object| object["kind"] == "mesh"), "{format}: {back:?}");
         assert!(back.iter().any(|object| object["mesh"]["faces"].as_u64().unwrap_or(0) > 0), "{format}: the text's faces came back");
     }
+}
+
+#[test]
+fn fbx_wires_survive_import_undo_and_reopen_for_a_circle_and_an_open_curve() {
+    let mut source = doc();
+    run(&mut source, "object.addCircle", json!({"name":"Loop","fill":"nothing","vertices":6}));
+    run(&mut source, "object.addCurveBezier", json!({"name":"Path"}));
+    let path = source.scene().object_named("Path").unwrap().evaluated_mesh(source.scene()).unwrap();
+    assert!(!path.loose_edges.is_empty());
+    let file = run(&mut source, "file.export", json!({"format":"fbx","ids":["Loop","Path"]}));
+    let mut target = doc();
+    let answer = run(&mut target, "file.import", json!({"format":"fbx","base64":file["base64"]}));
+    assert_eq!(answer["objects"].as_array().unwrap().len(), 2);
+    run(&mut target, "edit.undo", json!({}));
+    assert_eq!(names(&target), ["Cube", "Light", "Camera"]);
+    run(&mut target, "edit.redo", json!({}));
+    let opened = SceneDocument::open("lines.kscene", &target.save_file(None).unwrap()).unwrap();
+    let mesh = |name| opened.scene().object_named(name).unwrap().mesh().unwrap();
+    assert_eq!(mesh("Loop").loose_edges.len(), 6);
+    assert_eq!(mesh("Path").loose_edges, path.loose_edges);
 }
 
 fn unbase64(text: &str) -> Vec<u8> {
@@ -282,4 +332,98 @@ fn imported_clips_are_listed_and_switched_with_action_assign() {
     let exported = glb_json(&run(&mut doc, "file.export", json!({ "format": "glb" })));
     let names: Vec<&str> = exported["animations"].as_array().unwrap().iter().map(|animation| animation["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["Wave", "Nod", "Grin"]);
+}
+
+#[test]
+fn usd_hierarchy_import_selects_saves_and_exports_the_whole_rig() {
+    let file = br#"#usda 1.0
+def Xform "Rig" {
+    def Camera "Rig" {
+        def SphereLight "Pilot" {}
+    }
+    def Xform "Mount" { def RectLight "Mount" {} }
+}
+"#;
+    let mut doc = doc();
+    let answer = run(&mut doc, "file.import", json!({"format": "usda", "base64": base64(file)}));
+    // Only roots are selected. All descendants are added by the same undo step.
+    assert_eq!(answer["objects"], json!([doc.scene().object_named("Rig").unwrap().id]));
+    assert!(names(&doc).iter().any(|name| name == "Pilot"));
+    assert_eq!(doc.inspect().unwrap()["selection"]["objects"], answer["objects"]);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(names(&doc), ["Cube", "Light", "Camera"]);
+    run(&mut doc, "edit.redo", json!({}));
+    let mut saved = SceneDocument::open("rig.kscene", &doc.save_file(None).unwrap()).unwrap();
+    let objects = saved.inspect().unwrap()["objects"].as_array().unwrap().clone();
+    let rig = objects.iter().find(|o| o["name"] == "Rig").unwrap();
+    assert_eq!(rig["kind"], "camera");
+    for name in ["Pilot", "Mount"] {
+        assert_eq!(objects.iter().find(|o| o["name"] == name).unwrap()["parent"], rig["id"]);
+    }
+    for format in ["usda", "usdc", "usdz"] {
+        let out = run(&mut saved, "file.export", json!({"format": format, "ids": ["Rig"], "includeChildren": true}));
+        let back = kition_scene_usd::read(&unbase64(out["base64"].as_str().unwrap())).unwrap();
+        assert_eq!(back.objects.len(), 3, "{format}");
+        assert_eq!(back.objects[0].name, "Rig");
+        for child in &back.objects[1..] {
+            assert_eq!(child.parent, Some(0), "{format}: {}", child.name);
+        }
+    }
+}
+
+#[test]
+fn usd_hierarchy_a_nested_camera_keeps_its_frame_in_stage_units() {
+    use kition_scene_model::ObjectData;
+    // USD's default aperture is over two metres wide on a metre stage. The
+    // whole rig must still be editable, even for cameras below other data.
+    for meters in [1.0, 0.01, 0.0001] {
+        let file = format!(
+            r#"#usda 1.0
+(metersPerUnit = {meters})
+def SphereLight "Key" {{
+    def Camera "Lens" {{}}
+}}
+"#
+        );
+        let mut doc = doc();
+        run(&mut doc, "file.import", json!({"format":"usda", "base64":base64(file.as_bytes())}));
+        let saved = SceneDocument::open("light.kscene", &doc.save_file(None).unwrap()).unwrap();
+        let lens = saved.scene().object_named("Lens").unwrap();
+        assert_eq!(lens.parent, Some(saved.scene().object_named("Key").unwrap().id));
+        let ObjectData::Camera(camera) = &lens.data else { panic!("expected a camera") };
+        assert!((camera.sensor / camera.lens - 20.955 / 50.0).abs() < 1e-6);
+        assert!((camera.sensor_height / camera.lens - 15.2908 / 50.0).abs() < 1e-6);
+        if meters == 0.01 {
+            assert_eq!(camera.lens, 0.05);
+        }
+    }
+}
+
+#[test]
+fn obj_export_materials_survive_selected_export_import_undo_and_reopen() {
+    let mut source = doc();
+    for name in ["Coated", "Bare", "Copy", "Other"] {
+        run(&mut source, "object.addPlane", json!({"name":name}));
+    }
+    run(&mut source, "object.addCircle", json!({"name":"Outline", "fill":"nothing", "vertices":6}));
+    for (paint, objects) in [("Coat#1", vec!["Coated", "Copy"]), ("Coat#2", vec!["Other"])] {
+        let m = run(&mut source, "material.new", json!({"name":paint, "assign":false}));
+        run(&mut source, "material.assign", json!({"material":m["material"], "objects":objects}));
+    }
+    let out = run(&mut source, "file.export", json!({"format":"obj","ids":["Coated","Bare","Copy","Other","Outline"]}));
+    let mut target = doc();
+    let answer = run(&mut target, "file.import", json!({"format":"obj","base64":out["base64"]}));
+    assert_eq!(answer["objects"].as_array().unwrap().len(), 5);
+    assert!(answer.get("warning").is_none());
+    run(&mut target, "edit.undo", json!({}));
+    assert_eq!(names(&target), ["Cube", "Light", "Camera"]);
+    run(&mut target, "edit.redo", json!({}));
+    let saved = SceneDocument::open("paint.kscene", &target.save_file(None).unwrap()).unwrap();
+    let object = |name| saved.scene().object_named(name).unwrap();
+    let coat = object("Coated").material.unwrap();
+    assert_eq!(object("Copy").material, Some(coat));
+    assert_ne!(object("Other").material.unwrap(), coat);
+    assert_eq!(object("Bare").material, None);
+    assert_eq!(object("Outline").material, None);
+    assert_eq!(object("Outline").mesh().unwrap().loose_edges.len(), 6);
 }

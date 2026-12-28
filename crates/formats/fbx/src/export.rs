@@ -95,6 +95,13 @@ impl Ids {
     }
 }
 
+/// A file model and its frame, including the axis change for cameras and lights.
+struct Model<'a> {
+    object: &'a Object,
+    id: i64,
+    world: DMat4,
+}
+
 struct Writer {
     objects: Vec<Node>,
     links: Vec<Node>,
@@ -153,16 +160,24 @@ fn geometry_node(id: i64, name: &str, mesh: &Mesh) -> Node {
     let vertices: Vec<f64> = mesh.positions.iter().flat_map(|point| point.as_dvec3().to_array()).collect();
     let mut index = Vec::new();
     let mut normals: Vec<f64> = Vec::new();
+    let vertex_index = |vertex| i32::try_from(vertex).unwrap_or(i32::MAX);
     let corner_normals = mesh.corner_normals();
     for (face_index, face) in mesh.faces.iter().enumerate() {
         let flat = mesh.face_normal(face);
         for (corner, vertex) in face.iter().enumerate() {
-            let value = i32::try_from(*vertex).unwrap_or(i32::MAX);
-            index.push(if corner + 1 == face.len() { -value - 1 } else { value });
+            let value = vertex_index(*vertex);
+            index.push(if corner + 1 == face.len() { !value } else { value });
             let normal = corner_normals.get(face_index).and_then(|list| list.get(corner)).copied().unwrap_or(flat);
             normals.extend(normal.as_dvec3().to_array());
         }
     }
+    // A line is a two-corner polygon. Keep both slots in the ByPolygonVertex
+    // layers even though a wire has neither a surface normal nor face UVs.
+    for &[a, b] in &mesh.loose_edges {
+        index.extend([vertex_index(a), !vertex_index(b)]);
+        normals.extend([0.0; 6]);
+    }
+    let corners = index.len();
     let mut children = vec![
         Node::new("GeometryVersion", vec![Prop::I32(124)]),
         Node::new("Vertices", vec![Prop::F64Array(vertices)]),
@@ -180,15 +195,20 @@ fn geometry_node(id: i64, name: &str, mesh: &Mesh) -> Node {
             .with(vec![Node::new("Type", vec![s("LayerElementNormal")]), Node::new("TypedIndex", vec![Prop::I32(0)])]),
     ];
     if mesh.has_uvs() && mesh.uvs_aligned() {
-        let uvs: Vec<f64> = mesh.uvs.iter().flatten().flat_map(|uv| [f64::from(uv.x), f64::from(uv.y)]).collect();
+        let mut uvs: Vec<f64> = mesh.uvs.iter().flatten().flat_map(|uv| [f64::from(uv.x), f64::from(uv.y)]).collect();
         let count = uvs.len() / 2;
+        let mut indices: Vec<i32> = (0..count).map(|index| i32::try_from(index).unwrap_or(i32::MAX)).collect();
+        if !mesh.loose_edges.is_empty() {
+            uvs.extend([0.0, 0.0]);
+            indices.resize(corners, i32::try_from(count).unwrap_or(i32::MAX));
+        }
         children.push(Node::new("LayerElementUV", vec![Prop::I32(0)]).with(vec![
             Node::new("Version", vec![Prop::I32(101)]),
             Node::new("Name", vec![s("UVMap")]),
             Node::new("MappingInformationType", vec![s("ByPolygonVertex")]),
             Node::new("ReferenceInformationType", vec![s("IndexToDirect")]),
             Node::new("UV", vec![Prop::F64Array(uvs)]),
-            Node::new("UVIndex", vec![Prop::I32Array((0..count).map(|index| i32::try_from(index).unwrap_or(i32::MAX)).collect())]),
+            Node::new("UVIndex", vec![Prop::I32Array(indices)]),
         ]));
         layer.push(
             Node::new("LayerElement", Vec::new())
@@ -244,28 +264,33 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
     let content: BTreeSet<Id> = chosen(scene, only, false)?.into_iter().collect();
     let mut writer = Writer { objects: Vec::new(), links: Vec::new(), ids: Ids { next: 1_000_000 }, counts: BTreeMap::new() };
     let from_scene = to_scene().inverse();
-    // File-space world matrices (node frames) by object.
-    let mut fbx_world: HashMap<Id, DMat4> = HashMap::new();
-    let mut model_ids: HashMap<Id, i64> = HashMap::new();
+    // The scene keeps creation order. A child may precede its parent, so reserve every
+    // model and its file-space frame before writing links or computing local transforms.
+    let mut models = Vec::with_capacity(ids.len());
+    for id in &ids {
+        let object = scene.object(*id)?;
+        let world = scene.world_matrix(*id)?.as_dmat4() * turn(object, &content);
+        models.push(Model { object, id: writer.ids.take(), world: from_scene * world });
+    }
+    let by_object: HashMap<Id, _> = models.iter().map(|model| (model.object.id, model)).collect();
     let mut material_ids: HashMap<Id, i64> = HashMap::new();
     let mut bone_ids: HashMap<(Id, String), (i64, DMat4)> = HashMap::new();
     // The object each node hangs from in the file, and the channel of each shape key.
     let mut parents: HashMap<Id, Id> = HashMap::new();
     let mut shape_ids: HashMap<(Id, String), i64> = HashMap::new();
-    for id in &ids {
-        let object = scene.object(*id)?;
-        let world = scene.world_matrix(*id)?.as_dmat4() * turn(object, &content);
-        let file_world = from_scene * world;
-        fbx_world.insert(*id, file_world);
+    for &Model { object, id: model, world: file_world } in &models {
+        let id = &object.id;
         // Skinned meshes sit at the root, as the common exporters write them (their armature
         // moves them through the skin).
         let skinned = content.contains(id) && skin_of(scene, object).is_some();
-        let parent = object.parent.filter(|parent| ids.contains(parent) && !skinned);
-        parents.extend(parent.map(|parent| (*id, parent)));
-        let parent_world = parent.and_then(|parent| fbx_world.get(&parent).copied()).unwrap_or(DMat4::IDENTITY);
-        let local = parent_world.inverse() * file_world;
-        let model = writer.ids.take();
-        model_ids.insert(*id, model);
+        let parent = object.parent.filter(|_| !skinned).and_then(|parent| by_object.get(&parent));
+        let local = match parent {
+            Some(parent) => {
+                parents.insert(*id, parent.object.id);
+                parent.world.inverse() * file_world
+            }
+            None => file_world,
+        };
         let data = if whole(object, &content) { &object.data } else { &NODE };
         let class = match data {
             ObjectData::Mesh(_) | ObjectData::Curve(_) | ObjectData::Text(_) | ObjectData::Surface(_) => "Mesh",
@@ -274,7 +299,7 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
             ObjectData::Empty { .. } | ObjectData::Armature(_) | ObjectData::Lattice(_) => "Null",
         };
         writer.object("Model", model_node(model, &object.name, class, local));
-        writer.link(model, parent.and_then(|parent| model_ids.get(&parent).copied()).unwrap_or(0));
+        writer.link(model, parent.map_or(0, |parent| parent.id));
         match data {
             ObjectData::Mesh(_) | ObjectData::Curve(_) | ObjectData::Text(_) | ObjectData::Surface(_) => {
                 let Some(mesh) = written_mesh(scene, object) else { continue };
@@ -402,10 +427,8 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
         }
     }
     // Skins.
-    for id in &ids {
-        let object = scene.object(*id)?;
+    for &Model { object, id: model, world: mesh_world } in &models {
         let Some((mesh, rig)) = object.mesh().zip(skin_of(scene, object)) else { continue };
-        let (Some(model), Some(mesh_world)) = (model_ids.get(id).copied(), fbx_world.get(id).copied()) else { continue };
         let Some(geometry) = writer.links.iter().find_map(|link| match link.props.as_slice() {
             [Prop::String(kind), Prop::I64(child), Prop::I64(parent)]
                 if kind == "OO"
@@ -419,7 +442,8 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
             continue;
         };
         // The armature's world: the model the clusters' links are associated with.
-        let rig_world = fbx_world.get(&rig).copied().unwrap_or(DMat4::IDENTITY);
+        let rig_model = by_object.get(&rig);
+        let rig_world = rig_model.map_or(DMat4::IDENTITY, |model| model.world);
         let skin = writer.ids.take();
         writer.object(
             "Deformer",
@@ -432,10 +456,10 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
                 .with(vec![Node::new("Node", vec![Prop::I64(model)]), Node::new("Matrix", vec![matrix_prop(mesh_world)])]),
         ];
         // The armature's node too (readers place the skeleton by it).
-        if let (Some(rig_model), Some(rig_world)) = (model_ids.get(&rig).copied(), fbx_world.get(&rig).copied()) {
+        if let Some(rig) = rig_model {
             pose_nodes.push(
                 Node::new("PoseNode", Vec::new())
-                    .with(vec![Node::new("Node", vec![Prop::I64(rig_model)]), Node::new("Matrix", vec![matrix_prop(rig_world)])]),
+                    .with(vec![Node::new("Node", vec![Prop::I64(rig.id)]), Node::new("Matrix", vec![matrix_prop(rig_world)])]),
             );
         }
         for group in &mesh.groups {
@@ -475,10 +499,9 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
             Node::new("NbPoseNodes", vec![Prop::I32(count)]),
         ];
         children.extend(pose_nodes);
-        let name = scene.object(*id).map(|object| object.name.clone()).unwrap_or_default();
-        writer.object("Pose", Node::new("Pose", vec![Prop::I64(pose), class_name(&name, "Pose"), s("BindPose")]).with(children));
+        writer.object("Pose", Node::new("Pose", vec![Prop::I64(pose), class_name(&object.name, "Pose"), s("BindPose")]).with(children));
     }
-    write_animation(&mut writer, scene, &ids, &content, &model_ids, &parents, &bone_ids, &shape_ids)?;
+    write_animation(&mut writer, scene, &ids, &content, &by_object, &parents, &bone_ids, &shape_ids)?;
     Ok(crate::node::write_binary(&document(scene, writer)?))
 }
 
@@ -637,7 +660,7 @@ fn write_animation(
     scene: &Scene,
     ids: &[Id],
     content: &BTreeSet<Id>,
-    model_ids: &HashMap<Id, i64>,
+    models: &HashMap<Id, &Model<'_>>,
     parents: &HashMap<Id, Id>,
     bone_ids: &HashMap<(Id, String), (i64, DMat4)>,
     shape_ids: &HashMap<(Id, String), i64>,
@@ -694,8 +717,8 @@ fn write_animation(
                         .object(*parent)
                         .and_then(|parent_object| Ok(from_scene * stepper.world_matrix(*parent)?.as_dmat4() * turn(parent_object, content)))
                 })?;
-                if let Some(model) = model_ids.get(id) {
-                    transforms.entry(*model).or_default().push(trs(parent_world.inverse() * world));
+                if let Some(model) = models.get(id) {
+                    transforms.entry(model.id).or_default().push(trs(parent_world.inverse() * world));
                 }
             }
             if let ObjectData::Armature(armature) = &object.data

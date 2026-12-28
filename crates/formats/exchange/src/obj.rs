@@ -11,17 +11,25 @@ use kition_scene_model::{Id, Material, Mesh, ObjectData, Scene, SceneError};
 use crate::{Imported, ImportedObject, MAX_ITEMS, chosen, from_y_up, invalid, to_y_up};
 
 pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError> {
+    // A usemtl stays active across object boundaries. Write unassigned geometry first:
+    // even "off" is a possible material name. Keep scene order within each group.
+    let mut objects = Vec::new();
+    for id in chosen(scene, only, false)? {
+        let object = scene.object(id)?;
+        if !object.hidden {
+            objects.push((object, object.material.and_then(|id| scene.material(id).ok())));
+        }
+    }
+    objects.sort_by_key(|(_, material)| material.is_some());
+    let object_names = aliases(scene.objects.iter().map(|o| (o.id, o.name.as_str())), "Object");
+    let material_names = aliases(scene.materials.iter().map(|m| (m.id, m.name.as_str())), "Material");
     let mut out = String::from("# Kition Scene\n");
     let mut offset = 1u64;
     let mut uv_offset = 1u64;
-    for id in chosen(scene, only, false)? {
-        let object = scene.object(id)?;
-        if object.hidden {
-            continue;
-        }
+    for (object, material) in objects {
         let Some(mut mesh) = object.evaluated_mesh(scene) else { continue };
-        mesh.transform(scene.world_matrix(id)?);
-        let _ = writeln!(out, "o {}", one_line(&object.name));
+        mesh.transform(scene.world_matrix(object.id)?);
+        let _ = writeln!(out, "o {}", object_names.get(&object.id).unwrap_or(&object.name));
         for point in &mesh.positions {
             let point = to_y_up(*point);
             let _ = writeln!(out, "v {:.6} {:.6} {:.6}", point.x, point.y, point.z);
@@ -34,8 +42,8 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
             }
         }
         let _ = writeln!(out, "s {}", if mesh.smooth { "1" } else { "0" });
-        if let Some(material) = object.material.and_then(|material| scene.material(material).ok()) {
-            let _ = writeln!(out, "usemtl {}", one_line(&material.name));
+        if let Some(material) = material {
+            let _ = writeln!(out, "usemtl {}", material_names.get(&material.id).unwrap_or(&material.name));
         }
         let mut corner = uv_offset;
         for face in &mesh.faces {
@@ -59,8 +67,31 @@ pub fn export(scene: &Scene, only: Option<&[Id]>) -> Result<Vec<u8>, SceneError>
     Ok(out.into_bytes())
 }
 
-fn one_line(name: &str) -> String {
-    name.chars().map(|character| if character.is_control() { ' ' } else { character }).collect::<String>().trim().replace(' ', "_")
+/// Reserve literal names first. Allocate replacements across the scene so exporting a
+/// selection uses the same tokens as exporting the whole file. A shared material has one ID.
+fn aliases<'a>(items: impl Iterator<Item = (Id, &'a str)>, fallback: &str) -> HashMap<Id, String> {
+    let separator = |c: char| c.is_control() || c.is_whitespace() || matches!(c, '#' | '\\');
+    let mut taken = BTreeSet::new();
+    let mut pending = Vec::new();
+    for (id, name) in items {
+        if name.is_empty() || name.contains(separator) || !taken.insert(name.to_owned()) {
+            pending.push((id, name));
+        }
+    }
+    let mut aliases = HashMap::new();
+    let mut suffixes = HashMap::new();
+    for (id, name) in pending {
+        let name = name.trim();
+        let stem = if name.is_empty() { fallback.to_owned() } else { name.replace(separator, "_") };
+        let mut token = stem.clone();
+        while !taken.insert(token.clone()) {
+            let number = suffixes.entry(stem.clone()).or_insert(0usize);
+            *number += 1;
+            token = format!("{stem}.{number:03}");
+        }
+        aliases.insert(id, token);
+    }
+    aliases
 }
 
 #[derive(Default)]

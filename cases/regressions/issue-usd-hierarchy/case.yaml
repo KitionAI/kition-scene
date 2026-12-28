@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-usd-hierarchy
+feature: scene.file.import-export
+intent: >-
+  A USD camera, light or mesh keeps its children, even under an object's wrapper.
+  Each branch inherits only its own ancestors' motion. A reset starts a new chain
+  in stage coordinates. Import, undo, redo, save, reopen and export the rig with
+  its children in USDA, USDC and USDZ. A nested camera keeps its view even
+  when the stage units would otherwise prevent the rig from being stored.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/usd/tests/usd.rs, bindings/wasm/tests/formats.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-usd, test: usd, filter: usd_hierarchy_ }
+  - cargo-test: { package: kition-scene-kit, test: formats, filter: usd_hierarchy_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

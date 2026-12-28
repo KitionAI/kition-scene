@@ -675,54 +675,38 @@ fn read_mesh(document: &Document<'_>, geometry: &Node, model: &HashMap<String, V
     };
     let count = mesh.positions.len();
     let mut face: Vec<u32> = Vec::new();
-    // (corner, polygon, vertex) for every corner, in file order.
-    let mut corners: Vec<(usize, usize, u32)> = Vec::with_capacity(polygon_index.len());
+    // Only faces need UVs and normals. Keep their original corner and polygon
+    // numbers, since an intervening wire may have unassigned layer entries.
+    let mut corners = Vec::new();
+    let mut polygon = 0;
     for (corner, raw) in polygon_index.iter().enumerate() {
         let (index, last) = if *raw < 0 { (-raw - 1, true) } else { (*raw, false) };
         let vertex =
             u32::try_from(index).ok().filter(|vertex| (*vertex as usize) < count).ok_or_else(|| invalid("a face names a vertex outside the mesh"))?;
         face.push(vertex);
-        corners.push((corner, mesh.faces.len(), vertex));
-        if last {
-            mesh.faces.push(std::mem::take(&mut face));
+        if !last {
+            continue;
         }
-    }
-    // Edges without faces (FBX lists every edge; those of no face are loose).
-    // Two-corner "faces" are lines.
-    let mut faces = Vec::with_capacity(mesh.faces.len());
-    let mut kept_faces = Vec::with_capacity(mesh.faces.len());
-    for (index, face) in std::mem::take(&mut mesh.faces).into_iter().enumerate() {
         match (Polygon::of(&face), face.as_slice()) {
             (Some(Polygon::Edge), [a, b]) => mesh.loose_edges.push([*a, *b]),
             (Some(Polygon::Face), _) => {
-                faces.push(face);
-                kept_faces.push(index);
+                let first = corner + 1 - face.len();
+                corners.extend(face.iter().enumerate().map(|(slot, vertex)| (first + slot, polygon, *vertex)));
+                mesh.faces.push(std::mem::take(&mut face));
             }
             _ => {}
         }
+        polygon += 1;
+        face.clear();
     }
-    mesh.faces = faces;
     // UVs.
     if let Some(element) = geometry.child("LayerElementUV")
         && let Some(values) = element.child("UV").and_then(|node| node.prop(0)).and_then(Prop::as_f64s)
     {
         let uvs: Vec<Vec2> = values.as_chunks::<2>().0.iter().map(|[u, v]| Vec2::new(*u as f32, *v as f32)).collect();
         if let Some(per) = per_corner(element, &uvs, &corners, count) {
-            // Corners run polygon by polygon: regroup them, keeping the polygons kept.
-            let mut all: Vec<Vec<Vec2>> = Vec::new();
-            for (slot, (_, polygon, _)) in corners.iter().enumerate() {
-                if all.len() <= *polygon {
-                    all.resize_with(polygon + 1, Vec::new);
-                }
-                if let (Some(list), Some(uv)) = (all.get_mut(*polygon), per.get(slot)) {
-                    list.push(*uv);
-                }
-            }
-            let by_face: Vec<Vec<Vec2>> = kept_faces.iter().map(|index| all.get(*index).cloned().unwrap_or_default()).collect();
-            mesh.uvs = by_face;
-            if !mesh.uvs_aligned() {
-                mesh.uvs.clear();
-            }
+            let mut per = per.into_iter();
+            mesh.uvs = mesh.faces.iter().map(|face| per.by_ref().take(face.len()).collect()).collect();
         }
     }
     // Smooth when the stored normals differ from the faces' own.
@@ -731,18 +715,12 @@ fn read_mesh(document: &Document<'_>, geometry: &Node, model: &HashMap<String, V
     {
         let normals: Vec<DVec3> = values.as_chunks::<3>().0.iter().map(|normal| DVec3::from_array(*normal)).collect();
         if let Some(per) = per_corner(element, &normals, &corners, count) {
-            let mut differ = 0usize;
-            let mut total = 0usize;
-            for (slot, (_, face_index, _)) in corners.iter().enumerate() {
-                let Some(position) = kept_faces.iter().position(|kept| kept == face_index) else { continue };
-                let Some(face) = mesh.faces.get(position) else { continue };
+            let total = per.len();
+            let mut per = per.into_iter();
+            let mut differ = 0;
+            for face in &mesh.faces {
                 let flat = mesh.face_normal(face).as_dvec3();
-                if let Some(normal) = per.get(slot) {
-                    total += 1;
-                    if normal.normalize_or_zero().dot(flat) < 0.999 {
-                        differ += 1;
-                    }
-                }
+                differ += per.by_ref().take(face.len()).filter(|normal| normal.normalize_or_zero().dot(flat) < 0.999).count();
             }
             mesh.smooth = total > 0 && differ * 2 > total;
         }

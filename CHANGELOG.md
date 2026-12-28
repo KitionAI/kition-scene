@@ -4,6 +4,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- USD imports keep objects nested under cameras, lights and meshes. A camera on a moving arm follows the turn between keys, its own motion leaves siblings in place, and objects that reset the transform stack no longer follow the parent. A default camera in a file measured in metres no longer prevents the whole rig from opening.
+- OBJ export keeps unpainted faces and wires from taking the preceding object's material. Objects and materials keep distinct names even when spaces or number signs become underscores.
+- FBX exports keep a child attached when its parent was created later. Moving ancestors now carry their children, and animated children play in the same space as their still pose, including in a selection.
+- FBX exports keep loose edges on their own and beside faces, including the outlines of unfilled curves. Reading a line without UVs or normals no longer discards the texture coordinates or shading of neighbouring faces.
 - Extruding and insetting overlapping panels keeps their UV islands, sculpt face sets, hidden faces, seams
   and pins separate. A new inset keeps the weights, shape keys and mask of its own panel.
   A new wall takes its data from the edge that made it. Unwrapping an explicit selection of vertices that

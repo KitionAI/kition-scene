@@ -523,3 +523,130 @@ fn packages_carry_their_materials_images() {
     let text = kition_scene_usd::write(&scene, None).unwrap();
     assert!(!String::from_utf8(text).unwrap().contains("UsdUVTexture"));
 }
+
+#[test]
+fn usd_hierarchy_data_prims_keep_their_children_and_material_paths() {
+    // A camera is a parent both on its own and inside an exporter's wrapper.
+    for wrapper in [false, true] {
+        let camera = r#"
+        def Camera "Lens" {
+            double3 xformOp:translate.timeSamples = {0: (0, 0, 0), 24: (4, 0, 0)}
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+            def Scope "Lights" {
+                def SphereLight "Lamp" {
+                    double3 xformOp:translate = (1, 0, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                    def Mesh "Flag" {
+                        int[] faceVertexCounts = [3]
+                        int[] faceVertexIndices = [0, 1, 2]
+                        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+                        rel material:binding = <Paint>
+                        def Material "Paint" {
+                            def Shader "Surface" {
+                                uniform token info:id = "UsdPreviewSurface"
+                            }
+                        }
+                        def Xform "Pivot" {}
+                    }
+                }
+            }
+        }
+        "#;
+        let prim = if wrapper { format!("def Xform \"Lens\" {{ {camera} }}") } else { camera.to_string() };
+        let file = format!("#usda 1.0\n(metersPerUnit = 1\nupAxis = \"Z\"\ntimeCodesPerSecond = 24)\n{prim}");
+        let scene = placed(kition_scene_usd::read(file.as_bytes()).unwrap());
+        scene.validate().unwrap();
+        assert_eq!(scene.objects.len(), 4, "wrapped: {wrapper}");
+        let flag = by_name(&scene, "Flag");
+        assert_eq!(scene.material(flag.material.unwrap()).unwrap().name, "Paint");
+        for (child, parent) in [("Lamp", "Lens"), ("Flag", "Lamp"), ("Pivot", "Flag")] {
+            assert_eq!(by_name(&scene, child).parent, Some(by_name(&scene, parent).id));
+        }
+        for (frame, x) in [(0.0, 1.0), (0.5, 3.0), (1.0, 5.0)] {
+            let at = scene.at_frame(frame * scene.animation.timeline.fps);
+            assert!((at.world_matrix(by_name(&at, "Pivot").id).unwrap().w_axis.x - x).abs() < 1e-5);
+        }
+    }
+}
+
+#[test]
+fn usd_hierarchy_a_data_transform_only_moves_its_own_branch() {
+    let file = br#"#usda 1.0
+(metersPerUnit = 1
+upAxis = "Z"
+timeCodesPerSecond = 24)
+def Xform "Rig" {
+    double3 xformOp:translate = (10, 0, 0)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+    def Camera "Rig" {
+        custom string userProperties:blender:object_name = "Lens"
+        double3 xformOp:translate.timeSamples = {0: (2, 0, 0), 24: (6, 0, 0)}
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+    def Xform "Fill" {
+        double3 xformOp:translate = (1, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+        def SphereLight "Fill" {}
+    }
+}
+"#;
+    let scene = placed(kition_scene_usd::read(file).unwrap());
+    for (second, lens) in [(0.0, 12.0), (0.5, 14.0), (1.0, 16.0)] {
+        let at = scene.at_frame(second * scene.animation.timeline.fps);
+        for (name, x) in [("Fill", 11.0), ("Lens", lens)] {
+            let object = by_name(&at, name);
+            assert_eq!(at.world_matrix(object.id).unwrap().w_axis.x, x, "{name} at {second}s");
+            assert_eq!(object.parent, Some(by_name(&at, "Rig").id));
+        }
+    }
+}
+
+#[test]
+fn usd_hierarchy_reset_starts_a_new_transform_chain() {
+    let file = br#"#usda 1.0
+(metersPerUnit = 0.01
+upAxis = "Y"
+timeCodesPerSecond = 24)
+def Xform "Truck" {
+    double3 xformOp:translate.timeSamples = {0: (200, 0, 0), 24: (600, 0, 0)}
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+    def Xform "Stand" {
+        double3 xformOp:translate = (300, 100, 0)
+        uniform token[] xformOpOrder = ["!resetXformStack!", "xformOp:translate"]
+        def Camera "Viewer" {}
+        def Xform "Top" {
+            double3 xformOp:translate = (0, 50, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+}
+"#;
+    let scene = placed(kition_scene_usd::read(file).unwrap());
+    for second in [0.0, 0.5, 1.0] {
+        let at = scene.at_frame(second * scene.animation.timeline.fps);
+        let top = at.world_matrix(by_name(&at, "Top").id).unwrap().w_axis.truncate();
+        assert!(top.abs_diff_eq(Vec3::new(3.0, 0.0, 1.5), 1e-5), "{top} at {second}s");
+    }
+}
+
+#[test]
+fn usd_hierarchy_a_child_orbits_its_rotating_parent_between_keys() {
+    let file = br#"#usda 1.0
+(metersPerUnit = 1
+upAxis = "Z"
+timeCodesPerSecond = 24)
+def Xform "Arm" {
+    float xformOp:rotateZ.timeSamples = {0: 0, 24: 90}
+    uniform token[] xformOpOrder = ["xformOp:rotateZ"]
+    def Camera "Lens" {
+        double3 xformOp:translate = (2, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+"#;
+    let scene = placed(kition_scene_usd::read(file).unwrap());
+    let at = scene.at_frame(scene.animation.timeline.fps * 0.5);
+    let camera = at.objects.iter().find(|o| matches!(o.data, ObjectData::Camera(_))).unwrap();
+    let lens = at.world_matrix(camera.id).unwrap().w_axis.truncate();
+    assert!(lens.abs_diff_eq(Vec3::new(2.0_f32.sqrt(), 2.0_f32.sqrt(), 0.0), 1e-5), "{lens}");
+}

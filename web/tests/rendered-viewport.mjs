@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { editor } from './support/editor.mjs'
 const which = process.argv[2] ?? 'chromium'
 const root = new URL('../', import.meta.url).pathname
 const server = await createServer({ root, configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
@@ -19,7 +20,7 @@ const until = async (check, message) => {
   assert.fail(message)
 }
 try {
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html`)
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html?locale=en-US`)
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 })
   const kit = page.frameLocator('#kit')
   const frame = page.frames().find((item) => item.url().includes('index.html'))
@@ -29,8 +30,7 @@ try {
       for (const alert of document.querySelectorAll('[role="alert"]')) window.renderedViewportAlerts.push(alert.textContent)
     }).observe(document.body, { childList: true, subtree: true })
   })
-  const inspect = async () => (await page.evaluate(() => window.devHost.connection().ai.inspect())).details
-  const run = (command, params = {}) => page.evaluate(({ command, params }) => window.devHost.connection().ai.run([{ command, params }], false), { command, params })
+  const { run, details: inspect } = editor(page)
   const sample = () => frame.evaluate(() => {
     const canvas = document.querySelector('canvas.kui-canvas-surface')
     const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data

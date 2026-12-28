@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { editor, editorShortcut } from './support/editor.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
@@ -14,8 +15,7 @@ await page.addInitScript(() => window.localStorage.setItem('kit.scene.autosave',
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
 const fixture = JSON.parse(await readFile(new URL('../../crates/engine/model/tests/fixtures/multires-recovery-reference.json', import.meta.url), 'utf8')).cases[2].input
-const run = async (command, params = {}) => page.evaluate(({ command, params }) => window.devHost.connection().ai.run([{ command, params }], false), { command, params })
-const details = async () => (await page.evaluate(() => window.devHost.connection().ai.inspect())).details
+const { run, details } = editor(page)
 const cube = async () => (await details()).objects.find(o => o.name === 'Cube')
 const until = async check => {
   for (let i = 0; i < 200; i += 1) { if (await check()) return; await page.waitForTimeout(50) }
@@ -71,7 +71,7 @@ try {
   assert.deepEqual((await cube()).dimensions, rebuilt.dimensions)
   assert.equal((await details()).undo, undo)
   // Saved through the frame's Mod+S: the redesigned top bar has no Save button.
-  await kit.locator('.kui-app').first().press(`${(await page.evaluate(() => /Mac|iPhone|iPad/i.test(navigator.platform))) ? 'Meta' : 'Control'}+s`)
+  await editorShortcut(page, 's')
   await until(async () => (await page.evaluate(() => window.devHost.files.get('Sample.kscene').version)) > 1)
   await page.evaluate(async () => {
     const file = window.devHost.files.get('Sample.kscene')

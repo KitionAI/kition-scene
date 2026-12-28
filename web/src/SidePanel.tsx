@@ -40,7 +40,7 @@ import { ParticlesSection } from './Particles'
 import { MultiresFields, SculptSections } from './SculptPanel'
 import { GeometryNodesFields } from './NodeEditor'
 import { CompositingRows } from './Compositor'
-import { axisFlags, childrenOf, flagList, linearHex, type Modifier, type SceneInfo, type SceneMaterial, type SceneObject, type Vec3 } from './scene'
+import { axisFlags, childrenOf, flagList, linearHex, type Modifier, type SceneInfo, type SceneObject, type Vec3 } from './scene'
 
 const TYPE_ICONS: Record<SceneObject['kind'], IconComponent> = { mesh: BoxIcon, light: LightbulbIcon, camera: CameraIcon, empty: Move3dIcon, armature: WaypointsIcon, curve: SplineIcon, text: TypeIcon, lattice: Grid2x2Icon }
 const round = (value: number, digits = 4) => Math.round(value * 10 ** digits) / 10 ** digits
@@ -934,38 +934,6 @@ function ModifiersSection({ object, info }: { object: SceneObject; info: SceneIn
   )
 }
 
-/**
- * A copy of `material` (its settings, images and shader) for `object` alone, as one undo step:
- * the user count button beside a material shared by several objects. Answers the steps.
- */
-async function singleUserSteps(material: SceneMaterial, object: number, info: SceneInfo, doc: { invoke: <T>(name: string, ...args: unknown[]) => Promise<T> } | null) {
-  const name = uniqueName(material.name, info.materials.map((item) => item.name))
-  const settings: Record<string, unknown> = {}
-  for (const key of ['emission', 'emissionStrength', 'normalStrength', 'procedural', 'transmission', 'ior', 'alphaMode', 'alphaCutoff', 'shader'] as const) {
-    const value = (material as Record<string, unknown>)[key]
-    if (value !== undefined && value !== null) settings[key] = value
-  }
-  const steps: Array<{ command: string; params: Record<string, unknown> }> = [
-    { command: 'material.new', params: { name, baseColor: [...material.baseColor], metallic: material.metallic, roughness: material.roughness, assign: false } },
-  ]
-  if (Object.keys(settings).length) steps.push({ command: 'material.set', params: { material: name, ...settings } })
-  for (const slot of ['baseColor', 'metallicRoughness', 'normal', 'specular', 'emission'] as const) {
-    const hash = material[`${slot}Texture`]
-    if (!hash || !doc) continue
-    const bytes = await doc.invoke<Uint8Array>('imageBytes', hash)
-    const image = info.images.find((item) => item.asset === hash)
-    steps.push({ command: 'material.setTexture', params: { material: name, slot, base64: encodeBytes(bytes), name: image?.name ?? `${slot}.png` } })
-  }
-  steps.push({ command: 'material.assign', params: { material: name, objects: [object] } })
-  return steps
-}
-
-function encodeBytes(bytes: Uint8Array) {
-  let binary = ''
-  for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000))
-  return btoa(binary)
-}
-
 function MaterialSection({ object, info }: { object: SceneObject; info: SceneInfo }) {
   const editor = useKitEditor()
   const { phrase: p, t } = editor
@@ -974,18 +942,23 @@ function MaterialSection({ object, info }: { object: SceneObject; info: SceneInf
   const material = info.materials.find((item) => item.id === object.material) ?? null
   const users = material?.users ?? 0
   const described = useDescribedDefaults()
-  const singleUser = async () => {
-    if (!material) return
-    const steps = await singleUserSteps(material, object.id, info, editor.session.doc as never)
-    await runAsOne(editor, p('Material'), steps)
-  }
-  // A mesh with no material: its colour swatch makes one for it alone (Material, or Material.001…).
-  const newFor = () => {
-    const name = uniqueName('Material', info.materials.map((item) => item.name))
+  // The count and the empty swatch stay on screen until the editor receives the batch.
+  // A second click in that interval would leave a second, unused material.
+  const [creating, setCreating] = useState(false)
+  const createForObject = (base: string, settings: Record<string, unknown> = {}) => {
+    const name = uniqueName(base, info.materials.map((item) => item.name))
+    setCreating(true)
     void runAsOne(editor, p('Material'), [
-      { command: 'material.new', params: { name, assign: false } },
+      { command: 'material.new', params: { ...settings, name, assign: false } },
       { command: 'material.assign', params: { material: name, objects: [object.id] } },
-    ])
+    ]).finally(() => setCreating(false))
+  }
+  const singleUser = () => {
+    if (!material) return
+    // material.new accepts the inspected settings, including the scene's image IDs.
+    // The new material gets its own identity and user count.
+    const { id: _id, users: _users, name, ...settings } = material
+    createForObject(name, settings)
   }
   const choices: Array<readonly [string, string]> = [['none', t('noMaterial')], ...info.materials.map((item) => [String(item.id), item.name] as const), ['new', t('newMaterial')]]
   return (
@@ -1008,10 +981,10 @@ function MaterialSection({ object, info }: { object: SceneObject; info: SceneInf
         {material && users > 1 ? (
           <Button
             className="scene-material-users"
-            disabled={readOnly}
+            disabled={readOnly || creating}
             title={t('materialUsers', { count: users })}
             aria-label={t('materialUsers', { count: users })}
-            onClick={() => void singleUser()}
+            onClick={singleUser}
             data-testid="scene-material-users"
           >
             {users}
@@ -1020,7 +993,7 @@ function MaterialSection({ object, info }: { object: SceneObject; info: SceneInf
       </Row>
       {!material ? (
         <Row label={t('baseColor')}>
-          <SwatchButton className="scene-swatch" color={null} label={<code>{t('newMaterial')}</code>} disabled={readOnly} aria-label={t('materialAddColor')} title={t('materialAddColor')} onClick={newFor} data-testid="scene-material-add-color" />
+          <SwatchButton className="scene-swatch" color={null} label={<code>{t('newMaterial')}</code>} disabled={readOnly || creating} aria-label={t('materialAddColor')} title={t('materialAddColor')} onClick={() => createForObject('Material')} data-testid="scene-material-add-color" />
         </Row>
       ) : null}
       {material ? (

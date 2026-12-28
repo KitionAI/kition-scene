@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { editorShortcut, refusal } from './support/editor.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
@@ -19,7 +20,7 @@ const until = async check => {
   throw new Error('Timed out waiting for camera editor state')
 }
 try {
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html`)
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html?locale=en-US`)
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 })
   const kit = page.frameLocator('#kit')
   const openSection = async testId => {
@@ -72,7 +73,7 @@ try {
   if (process.env.KITION_CAMERA_SCREENSHOT) await page.screenshot({ path: process.env.KITION_CAMERA_SCREENSHOT })
   const before = await camera()
   // Saved through the frame's Mod+S: the redesigned top bar has no Save button.
-  await kit.locator('.kui-app').first().press(`${(await page.evaluate(() => /Mac|iPhone|iPad/i.test(navigator.platform))) ? 'Meta' : 'Control'}+s`)
+  await editorShortcut(page, 's')
   await until(async () => (await page.evaluate(() => window.devHost.files.get('Sample.kscene').version)) > 1)
   await page.evaluate(async () => {
     const file = window.devHost.files.get('Sample.kscene')
@@ -95,26 +96,23 @@ try {
   assert(await kit.getByTestId('scene-camera-sensor-fit').isDisabled())
   assert(await kit.getByTestId('scene-camera-sensor-height').locator('input').isDisabled())
   assert.deepEqual(await camera(), before)
-  const blocked = await page.evaluate(async () => {
-    try {
-      const result = await window.devHost.connection().ai.run([{ command: 'camera.set', params: { object: 'Camera', sensorFit: 'horizontal', sensorHeight: 0.035 } }], false)
-      return result.error != null || result.failed != null || (result.completed?.length ?? 0) === 0
-    } catch { return true }
-  })
+  const cameraId = (await details()).objects.find(object => object.name === 'Camera').id
+  const blocked = await refusal(page, 'camera.set', { id: cameraId, sensorFit: 'horizontal', sensorHeight: 0.035 })
   assert(blocked, 'the read-only worker rejects camera edits')
+  assert.match(blocked, /read-only/)
   assert.deepEqual(await camera(), before)
   assert.deepEqual(await page.evaluate(() => Array.from(new Uint8Array(window.devHost.files.get('Sample.kscene').bytes))), sourceBytes)
   // Save an orthographic variant, then reopen it read-only.
-  await page.evaluate(async () => {
+  await page.evaluate(async id => {
     history.replaceState(null, '', location.pathname)
     const file = window.devHost.files.get('Sample.kscene')
     await window.devHost.open('Sample.kscene', file.bytes)
-    await window.devHost.connection().ai.run([{ command: 'camera.set', params: { object: 'Camera', orthographic: true } }], false)
+    await window.devHost.connection().ai.run([{ command: 'camera.set', params: { id, orthographic: true } }], false)
     await window.devHost.connection().save()
     history.replaceState(null, '', '?role=viewer')
     const saved = window.devHost.files.get('Sample.kscene')
     await window.devHost.open('Sample.kscene', saved.bytes)
-  })
+  }, cameraId)
   await kit.locator('[data-testid="scene-outliner-item"][data-name="Camera"] .scene-outliner-name').click()
   await openSection('scene-camera')
   assert(await kit.getByTestId('scene-camera-sensor-fit').isDisabled())
@@ -124,16 +122,16 @@ try {
   await kit.getByTestId('scene-camera-sensor-fit').click({ force: true })
   assert.deepEqual(await page.evaluate(() => Array.from(new Uint8Array(window.devHost.files.get('Sample.kscene').bytes))), orthoBytes)
   assert.equal((await camera()).orthoScale, 7)
-  await page.evaluate(async () => {
+  await page.evaluate(async id => {
     history.replaceState(null, '', location.pathname)
     const file = window.devHost.files.get('Sample.kscene')
     await window.devHost.open('Sample.kscene', file.bytes)
-    await window.devHost.connection().ai.run([{ command: 'camera.set', params: { object: 'Camera', orthographic: false, sensorFit: 'horizontal' } }], false)
+    await window.devHost.connection().ai.run([{ command: 'camera.set', params: { id, orthographic: false, sensorFit: 'horizontal' } }], false)
     await window.devHost.connection().save()
     history.replaceState(null, '', '?role=viewer')
     const saved = window.devHost.files.get('Sample.kscene')
     await window.devHost.open('Sample.kscene', saved.bytes)
-  })
+  }, cameraId)
   await kit.locator('[data-testid="scene-outliner-item"][data-name="Camera"] .scene-outliner-name').click()
   await openSection('scene-camera')
   assert(await kit.getByTestId('scene-camera-sensor-width').locator('input').isDisabled())

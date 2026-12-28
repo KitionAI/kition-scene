@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { editor, editorShortcut, refusal } from './support/editor.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
@@ -12,7 +13,7 @@ const page = await browser.newPage({ viewport: { width: 1700, height: 1100 } })
 await page.addInitScript(() => window.localStorage.setItem('kit.scene.autosave', 'off'))
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
-const details = async () => (await page.evaluate(() => window.devHost.connection().ai.inspect())).details
+const { run, details, select: selectObject } = editor(page)
 const group = async () => (await details()).nodeGroups[0]
 const node = async kind => (await group()).nodes.find(node => node.kind === kind)
 const vertices = async () => (await details()).objects.find(object => object.name === 'Cube').mesh.evaluated.vertices
@@ -21,7 +22,7 @@ const until = async check => {
   throw new Error('Timed out waiting for spline node state')
 }
 try {
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html`)
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html?locale=en-US`)
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 })
   const kit = page.frameLocator('#kit')
   await kit.locator('[data-testid="scene-outliner-item"][data-name="Cube"] .scene-outliner-name').click()
@@ -42,15 +43,11 @@ try {
   const output = (await node('groupOutput')).id
   // Position the nodes through the same public command the editor's drag uses, then connect
   // the visible sockets with actual pointer drags.
-  await page.evaluate(async ids => {
-    const connection = window.devHost.connection()
-    const group = (await connection.ai.inspect()).details.nodeGroups[0]
-    const ops = ids.map((id, index) => {
-      const node = group.nodes.find(node => node.id === id)
-      return { command: 'node.moveNodes', params: { nodes: [id], offset: [index * 230 - node.location[0], 40 - node.location[1]] } }
-    })
-    await connection.ai.run(ops, false)
-  }, [source, kind, order, weight, output])
+  const { nodes } = await group()
+  for (const [index, id] of [source, kind, order, weight, output].entries()) {
+    const { location } = nodes.find(node => node.id === id)
+    await run('node.moveNodes', { nodes: [id], offset: [index * 230 - location[0], 40 - location[1]] })
+  }
   await kit.getByTestId('scene-nodes-frame').click()
   const connect = async (from, fromSocket, to, toSocket) => {
     const a = await kit.getByTestId(`scene-socket-${from}-out-${fromSocket}`).boundingBox()
@@ -93,7 +90,7 @@ try {
   if (process.env.KITION_CURVES_SCREENSHOT) await page.screenshot({ path: process.env.KITION_CURVES_SCREENSHOT })
   const saved = await group()
   // Saved through the frame's Mod+S: the redesigned top bar has no Save button.
-  await kit.locator('.kui-app').first().press(`${(await page.evaluate(() => /Mac|iPhone|iPad/i.test(navigator.platform))) ? 'Meta' : 'Control'}+s`)
+  await editorShortcut(page, 's')
   await until(async () => (await page.evaluate(() => window.devHost.files.get('Sample.kscene').version)) > 1)
   await page.evaluate(async () => {
     const file = window.devHost.files.get('Sample.kscene')
@@ -109,17 +106,14 @@ try {
     await window.devHost.open('Sample.kscene', file.bytes)
   })
   await until(async () => (await vertices()) === 9)
+  await selectObject('Cube')
   if (!(await kit.getByTestId('scene-nodes').isVisible())) await kit.getByTestId('scene-nodes-toggle').click()
   assert(await kit.getByTestId(`scene-node-${kind}-splineType`).isDisabled())
   assert(await kit.getByTestId(new RegExp(`^scene-node-${order}-Order-`)).isDisabled())
   assert(await kit.getByTestId(new RegExp(`^scene-node-${weight}-Weight-`)).isDisabled())
-  const blocked = await page.evaluate(async kind => {
-    try {
-      const result = await window.devHost.connection().ai.run([{ command: 'node.setValue', params: { node: kind, id: 'splineType', value: 'poly' } }], false)
-      return result.error != null || result.failed != null || (result.completed?.length ?? 0) === 0
-    } catch { return true }
-  }, kind)
+  const blocked = await refusal(page, 'node.setValue', { id: `node:${kind}`, socket: 'splineType', value: 'poly' })
   assert(blocked, 'read-only worker rejects spline edits')
+  assert.match(blocked, /read-only/)
   assert.deepEqual(await group(), saved)
   assert.deepEqual(await page.evaluate(() => Array.from(new Uint8Array(window.devHost.files.get('Sample.kscene').bytes))), bytes)
   assert.deepEqual(errors, [])

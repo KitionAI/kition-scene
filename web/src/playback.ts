@@ -8,8 +8,8 @@
 export const PLAYBACK_EVENT = 'scene-playback'
 export type PlaybackRequest = 'toggle' | 'stop'
 
-/** Whether the timeline plays now (it keeps this up to date). */
-export const playback = { playing: false }
+/** The mounted timeline stops the clock and supplies the origin of a relative jump. */
+export const playback = { playing: false, beforeNavigate: null as (() => number | null) | null }
 
 export function requestPlayback(request: PlaybackRequest) {
   window.dispatchEvent(new CustomEvent<PlaybackRequest>(PLAYBACK_EVENT, { detail: request }))
@@ -83,6 +83,20 @@ export class FrameRequests {
         this.seeking(false)
       }
     })()
+  }
+
+  /**
+   * A step or key jump must start at the displayed frame, not a later tick
+   * the engine has already received. A queued seek (including a pause)
+   * takes precedence. Consume it so it cannot undo the jump afterwards.
+   */
+  takeOrigin(playing: boolean) {
+    const queued = this.wanted
+    this.wanted = null
+    this.forced = false
+    if (queued != null || !playing) return queued
+    const shown = this.shown()
+    return this.inFlight || (this.landed != null && this.landed !== shown) ? shown : null
   }
 
   /** Playback begins: what landed before it is shown by now. */

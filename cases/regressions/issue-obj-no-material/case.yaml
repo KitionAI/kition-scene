@@ -1,0 +1,13 @@
+format: 1
+id: regressions/issue-obj-no-material
+feature: scene.file.import-export
+intent: >-
+  An object without a material came back from an OBJ file with the material of the object before it.
+layer: gate
+source: { kind: synthetic, from: crates/formats/exchange/tests/round_trip.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-exchange, test: round_trip, filter: an_object_without_a_material_has_none_in_obj }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"

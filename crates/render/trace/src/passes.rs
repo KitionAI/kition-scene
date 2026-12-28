@@ -129,7 +129,7 @@ pub fn geometry(scene: &Scene) -> Result<Geometry, String> {
     let mut still = scene.clone();
     still.render.motion_blur.enabled = false;
     let world = compile(&still, camera.clone(), Some(camera_id), None, true)?;
-    let frame = scene.animation.timeline.frame as f32;
+    let frame = scene.nodes_frame();
     let motion = !scene.render.motion_blur.enabled;
     let neighbours = motion.then(|| [scene.at_frame(frame - 1.0), scene.at_frame(frame + 1.0)]);
     // Each object's world matrix now and the frames either side, and the camera then.

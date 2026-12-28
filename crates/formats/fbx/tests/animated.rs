@@ -458,6 +458,19 @@ fn fbx_time_past_the_end_is_refused() {
     assert_eq!(keys(&back), Some(2), "a second a frame is in reach");
 }
 
+/// An animation too long to write is said, not left out of the file.
+#[test]
+fn an_animation_with_too_many_frames_is_refused() {
+    let mut scene = Scene::empty();
+    let face = scene.add_object("Face", face(&[]));
+    for (frame, x) in [(1.0, 0.0), (100_002.0, 1.0)] {
+        scene.object_mut(face).unwrap().location.x = x;
+        scene.insert_key(face, Property::Location, frame).unwrap();
+    }
+    let error = kition_scene_fbx::write(&scene, None).unwrap_err().to_string();
+    assert!(error.contains("100,000 frames") && error.contains("frame 1 to 100002"), "{error}");
+}
+
 /// The file says when the scene plays and when its animation does, from the same zero.
 #[test]
 fn fbx_time_of_the_scene_and_of_its_animation_agree() {

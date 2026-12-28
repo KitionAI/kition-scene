@@ -207,6 +207,22 @@ fn obj_keeps_polygons_in_world_space() {
     assert!(text.lines().any(|line| line.starts_with("v ") && line.ends_with(" 3.000000")), "{text}");
 }
 
+/// A `usemtl` goes on to the next object, so one without a material is not written after one with it.
+#[test]
+fn an_object_without_a_material_has_none_in_obj() {
+    let mut scene = Scene::empty();
+    let red = scene.add_material("Red");
+    for (name, material) in [("Painted", Some(red)), ("Bare", None), ("Second", Some(red)), ("Plain", None)] {
+        let id = scene.add_object(name, ObjectData::mesh(Primitive::Cube { size: 1.0 }.build().unwrap()));
+        scene.object_mut(id).unwrap().material = material;
+    }
+    let back = reimport(&scene, Format::Obj);
+    for (name, painted) in [("Painted", true), ("Bare", false), ("Second", true), ("Plain", false)] {
+        assert_eq!(back.object_named(name).unwrap().material.is_some(), painted, "{name}");
+        assert_same_shape(shape(&back, name), shape(&scene, name), 1e-5, name);
+    }
+}
+
 #[test]
 fn stl_keeps_triangles_in_world_space() {
     let mut scene = Scene::empty();

@@ -544,3 +544,14 @@ fn a_high_camera_sees_the_same_colours() {
     };
     assert!((seen(100.0) / seen(0.0) - 1.0).abs() < 0.1, "{} from above, {} on the ground", seen(100.0), seen(0.0));
 }
+
+/// The water and the clouds are where they are at the frame that is drawn, not at the playhead's.
+#[test]
+fn a_landscape_moves_with_the_fraction_of_a_frame() {
+    let mut scene = landscape(Vec3::new(0.0, 0.0, 2.0), Vec3::new(70.0, 0.0, 0.0));
+    scene.animation.timeline.fps = 1.0;
+    put(&mut scene, "River", Primitive::Plane { size: 80.0 }.build().unwrap(), Procedural::River, [0.1, 0.2, 0.3, 1.0]);
+    let drawn = picture(&scene.at_frame(2.5), 1, false);
+    assert_eq!(drawn.color, picture(&scene.at_frame(20.0).at_frame(2.5), 1, false).color, "the playhead was elsewhere");
+    assert_ne!(drawn.color, picture(&scene.at_frame(2.0), 1, false).color, "half a frame on");
+}

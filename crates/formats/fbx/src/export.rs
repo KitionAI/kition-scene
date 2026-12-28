@@ -654,6 +654,9 @@ fn ticks(frame: i64, fps: f64) -> Result<i64, SceneError> {
     )))
 }
 
+/// The longest animation written, in frames.
+const MAX_FRAMES: i64 = 100_000;
+
 /// Every frame of every animated object (and its bones and shape keys), as linear curves.
 fn write_animation(
     writer: &mut Writer,
@@ -683,7 +686,7 @@ fn write_animation(
         .chain(simulated.values().map(|range| range.1))
         .fold(f32::NEG_INFINITY, f32::max)
         .ceil() as i64;
-    if first > last || last - first > 100_000 {
+    if first > last {
         return Ok(());
     }
     let fps = frame_rate(scene);
@@ -692,6 +695,11 @@ fn write_animation(
         ids.iter().copied().filter(|id| simulated.contains_key(id) || channels.iter().any(|channel| channel.target == *id)).collect();
     if animated_objects.is_empty() {
         return Ok(());
+    }
+    if last - first > MAX_FRAMES {
+        return Err(SceneError::params(format!(
+            "FBX export writes a key on every frame, up to 100,000 frames, and the keys here go from frame {first} to {last}: keep them closer together, or delete the ones far out"
+        )));
     }
     let from_scene = to_scene().inverse();
     // Samples: (model id, T R S per frame) and (channel id, percent per frame).

@@ -8,6 +8,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - OBJ export keeps unpainted faces and wires from taking the preceding object's material. Objects and materials keep distinct names even when spaces or number signs become underscores.
 - FBX exports keep a child attached when its parent was created later. Moving ancestors now carry their children, and animated children play in the same space as their still pose, including in a selection.
 - FBX exports keep loose edges on their own and beside faces, including the outlines of unfilled curves. Reading a line without UVs or normals no longer discards the texture coordinates or shading of neighbouring faces.
+- FBX export says that an animation of more than 100,000 frames cannot be written. It was left out silently.
+- Water, clouds and the vector pass follow a fractional frame.
 - FBX can save a still at frame one when the playback range is too long for the file.
 - glTF keeps bone weights beyond the first four on each vertex, including when the file is opened again.
 - USD and STL exports name the objects whose loose edges are left out. FBX names the objects whose edges use two-corner polygons that some readers may skip.

@@ -281,6 +281,16 @@ fn the_vector_pass_matches_the_reference() {
     }
 }
 
+/// The vector pass is of the frame that is drawn, wherever the playhead was before.
+#[test]
+fn the_vector_pass_follows_the_fraction_of_a_frame() {
+    let scene = moving(false);
+    let vector = |scene: &Scene| geometry(scene).unwrap().passes["Vector"].clone();
+    let drawn = vector(&scene.at_frame(4.5));
+    assert_eq!(drawn, vector(&scene.at_frame(20.0).at_frame(4.5)));
+    assert!(drawn.iter().flatten().any(|value| value.abs() > 0.5), "something moves");
+}
+
 /// Shards' sums carry the light passes: merged, they give the single tracer's passes bit for bit.
 #[test]
 fn sharded_passes_merge_to_the_whole() {

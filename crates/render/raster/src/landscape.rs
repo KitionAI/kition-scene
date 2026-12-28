@@ -51,8 +51,7 @@ pub(super) fn is_cloud(scene: &Scene, object: &Object) -> bool {
 
 impl Terrain {
     pub(super) fn gather(scene: &Scene, meshes: &[(&Object, Arc<Prepared>, Mat4)]) -> Self {
-        let timeline = scene.animation.timeline;
-        let time = (timeline.frame as f32 - 1.) / timeline.fps.max(0.001);
+        let time = (scene.nodes_frame() - 1.) / scene.animation.timeline.fps.max(0.001);
         let sun = scene
             .objects
             .iter()

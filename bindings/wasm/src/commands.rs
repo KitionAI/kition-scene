@@ -2233,12 +2233,12 @@ fn set_material(scene: &mut Scene, id: Id, params: &Value) -> Result<(), String>
 /// An uneven parent can shear the desired local frame. Keep the tracked axis
 /// exact and use the up axis to choose the roll.
 pub(crate) fn aimed_rotation(local: Mat3, stretch: Mat3, track: Vec3, up: Vec3) -> Option<Vec3> {
-    let frame = |axes: Mat3| {
+    let tracked_axes = |axes: Mat3| {
         let forward = (axes * track).try_normalize()?;
         let side = forward.cross(axes * up).try_normalize()?;
         Some(Mat3::from_cols(forward, side.cross(forward), side))
     };
-    Some(matrix_euler(frame(local)? * frame(stretch)?.transpose()))
+    Some(matrix_euler(tracked_axes(local)? * tracked_axes(stretch)?.transpose()))
 }
 
 /// Rotation that makes an object's -Z look at `target` with +Y as close to world up as can be.

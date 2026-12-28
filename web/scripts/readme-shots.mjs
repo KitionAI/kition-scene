@@ -1,5 +1,5 @@
 // web/scripts/readme-shots.mjs: the README pictures of Kition Scene (assets/readme/), taken with
-// kition-sdk's shared runner (tools/readme-shots). Every shot opens the showcase sample "Glazed
+// kition-base's shared runner (tools/readme-shots). Every shot opens the showcase sample "Glazed
 // Donut with Sprinkles" in the development host, in Classic display mode.
 //
 //   node scripts/readme-shots.mjs [name ...]     # from web/, with the engine built in public/
@@ -7,8 +7,8 @@
 // The viewport draws on the GPU (WebGL2). Headless Chromium has none, so point CHROME at a browser
 // started with a WebGL implementation (docs/development.md shows a wrapper); without one the
 // viewport steps aside for the engine's software viewport. The sample comes from a
-// kition-showcase checkout next to this repository (or the one KITION_SHOWCASE names); kition-sdk
-// likewise (or KITION_SDK). Run it with no HTTP proxy set. When pngquant is installed, each picture
+// kition-showcase checkout next to this repository (or the one KITION_SHOWCASE names); kition-base
+// likewise (or KITION_BASE). Run it with no HTTP proxy set. When pngquant is installed, each picture
 // is then shrunk with --quality 70-90 --nofs.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -17,9 +17,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const workspace = path.resolve(web, '..', '..')
-const sdk = path.resolve(process.env.KITION_SDK ?? path.join(workspace, 'kition-sdk'))
+const base = path.resolve(process.env.KITION_BASE ?? path.join(workspace, 'kition-base'))
 const showcase = path.resolve(process.env.KITION_SHOWCASE ?? path.join(workspace, 'kition-showcase'))
-const { takeShots, sizeLines, sizeReport } = await import(pathToFileURL(path.join(sdk, 'tools/readme-shots/shots.mjs')).href)
+const { takeShots, sizeLines, sizeReport } = await import(pathToFileURL(path.join(base, 'tools/readme-shots/shots.mjs')).href)
 
 const sample = path.join(showcase, 'scene', 'glazed-donut-sprinkles', 'glazed-donut-sprinkles.kscene')
 

@@ -7,7 +7,7 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   resolve: {
-    // @kition/base may be linked from kition-sdk (KITION_LINK=1); one React for the page.
+    // @kition/base may be linked from kition-base (KITION_LINK=1); one React for the page.
     dedupe: ['react', 'react-dom'],
   },
   optimizeDeps: {
@@ -19,7 +19,7 @@ export default defineConfig({
   worker: { format: 'es' },
   server: {
     port: 5187,
-    fs: { allow: [fileURLToPath(new URL('..', import.meta.url)), fileURLToPath(new URL('../../kition-sdk', import.meta.url)), fileURLToPath(new URL('../../kition-tessera', import.meta.url))] },
+    fs: { allow: [fileURLToPath(new URL('..', import.meta.url)), fileURLToPath(new URL('../../kition-base', import.meta.url)), fileURLToPath(new URL('../../kition-tessera', import.meta.url))] },
   },
   build: {
     outDir: 'dist',

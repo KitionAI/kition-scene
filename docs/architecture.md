@@ -69,8 +69,8 @@ tests); the feature comparison with a desktop modeller is in `docs/parity/`.
 
 ## 3. File
 
-`.kscene` is the Kition document file of kition-sdk's `KitModel` (M25 to M27), read and written by
-kition-sdk's `kition-container` for the scene's format (`crates/formats/kscene`: media type
+`.kscene` is the Kition document file of kition-base's `KitModel` (M25 to M27), read and written by
+kition-base's `kition-container` for the scene's format (`crates/formats/kscene`: media type
 `application/vnd.kition.scene+zip`, format `kition-scene`, kit `kit.scene`): `mimetype` (stored
 first), `meta.json` (`format`, `formatVersion` 1, `kit`, `kdm`, `schemaVersion`, `docId`, in that
 order), `content.json` (the scene's content: the KDM content encoding of the KDM state's state,
@@ -214,7 +214,7 @@ edits are not merged. Its performance mode runs in `bindings/wasm/tests/perf.rs`
 
 ## 7. KDM state
 
-The document is a KDM state (`kition-sdk` `session`, engine contract 2), schema `kit.scene`
+The document is a KDM state (`kition-base` `session`, engine contract 2), schema `kit.scene`
 version 1 in `crates/kdm/kdm-model/model/schema.json` (frozen before the first release: an
 existing type never gains a container field). A person and agents edit one scene through one
 ordered line of changes; another session follows it by taking the changes in order, and a draft
@@ -313,7 +313,7 @@ every KDM state:
 
 ### 7.4 Performance budgets
 
-Measured by the performance mode of kition-sdk's `kition_convergence` (`cargo test --release -p
+Measured by the performance mode of kition-base's `kition_convergence` (`cargo test --release -p
 kition-scene-kit --test perf -- --ignored --nocapture`, native release, Apple M-series), on a
 scene built from random commands (50 objects, a 30.5 KB snapshot):
 
@@ -365,10 +365,10 @@ The editor assembles checkpoints. The host stores the file, KDM state snapshot a
 
 ### 7.5 File
 
-A `.kscene` file (format version 1) holds the scene's content, not its history (kition-sdk data
+A `.kscene` file (format version 1) holds the scene's content, not its history (kition-base data
 model 7.3, rule M16b). It is a ZIP of `mimetype`, `meta.json` (`format`, `formatVersion`, `kit`,
 `kdm`, `schemaVersion`, `docId`, and nothing a save changes), `content.json` (the KDM content
-encoding, kition-sdk data model 7.4, DEFLATE at a fixed level: the state with its document id and
+encoding, kition-base data model 7.4, DEFLATE at a fixed level: the state with its document id and
 object ids, and no version, lineage, actor or origin; no deleted or overwritten content); no
 asset bytes (a package carries them under `assets/<sha256>`, section 3) and no preview image. The
 history lives with the host (`snapshot()` of the live KDM state and its checkpoints), never in the

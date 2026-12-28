@@ -38,7 +38,7 @@
     "test:comments-panel": "node tests/comments-panel.mjs chromium && node tests/comments-panel.mjs webkit",
     "test:comments-by-hand": "node tests/comments-by-hand.mjs chromium && node tests/comments-by-hand.mjs webkit",
     "test:view-state": "node tests/view-state.mjs chromium && node tests/view-state.mjs webkit",
-    "test:contract": "node ../../kition-sdk/tools/check-manifest.mjs ../kit.json --module public/engine"
+    "test:contract": "node ../../kition-base/tools/check-manifest.mjs ../kit.json --module public/engine"
   },
   "dependencies": {
     "@kition/base": "0.2.2026122821",

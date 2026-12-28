@@ -26,21 +26,21 @@ kition-scene-blend = { path = "crates/formats/blend" }
 kition-scene-fbx = { path = "crates/formats/fbx" }
 kition-scene-usd = { path = "crates/formats/usd" }
 
-# kition-sdk, pinned by commit (one revision for every crate of it)
-kition-kit = { git = "https://github.com/KitionAI/kition-sdk", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
+# kition-base, pinned by commit (one revision for every crate of it)
+kition-kit = { git = "https://github.com/KitionPkg/kition-base", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
 # The files the kit brings, beside the executable a build writes.
-kition-resources = { git = "https://github.com/KitionAI/kition-sdk", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
-kition-fontbook = { git = "https://github.com/KitionAI/kition-sdk", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
-kition-media-assembly = { git = "https://github.com/KitionAI/kition-sdk", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
-kition-convergence = { git = "https://github.com/KitionAI/kition-sdk", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
-kition-headless = { git = "https://github.com/KitionAI/kition-sdk", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
-kition-kit-server = { git = "https://github.com/KitionAI/kition-sdk", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
+kition-resources = { git = "https://github.com/KitionPkg/kition-base", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
+kition-fontbook = { git = "https://github.com/KitionPkg/kition-base", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
+kition-media-assembly = { git = "https://github.com/KitionPkg/kition-base", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
+kition-convergence = { git = "https://github.com/KitionPkg/kition-base", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
+kition-headless = { git = "https://github.com/KitionPkg/kition-base", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
+kition-kit-server = { git = "https://github.com/KitionPkg/kition-base", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
 # A host of kit processes (`HeadlessKit`), for the `file.identity` tests.
-kition-kit-host = { git = "https://github.com/KitionAI/kition-sdk", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
+kition-kit-host = { git = "https://github.com/KitionPkg/kition-base", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
 # The kits' MCP server's tools (the library `kition mcp` serves), for the headless kit's end-to-end tests.
-kition-kits = { git = "https://github.com/KitionAI/kition-sdk", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
+kition-kits = { git = "https://github.com/KitionPkg/kition-base", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
 # The Kition document file (KitModel M25 to M27), the `.kscene` file's container.
-kition-container = { git = "https://github.com/KitionAI/kition-sdk", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
+kition-container = { git = "https://github.com/KitionPkg/kition-base", rev = "f5b0b92600734c3cc25e0ca959190792228c0f4e" }
 
 # foundation
 glam = { version = "0.30", default-features = false, features = ["std", "serde"] }

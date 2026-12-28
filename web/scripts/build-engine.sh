@@ -19,4 +19,4 @@ rm -f "$web/public/engine/.gitignore" "$web/public/engine/package.json"
 # page reads them that no host keeps them for. The engine carries Inter for text objects; it asks for
 # Droid Sans Fallback (Chinese and Japanese) or Nanum Gothic (Korean) once a scene's text has such
 # characters.
-node "${KITION_SDK_DIR:-$repo/../kition-sdk}/tools/resources.mjs" folder --kit "$repo" --out "$web/public"
+node "${KITION_BASE_DIR:-$repo/../kition-base}/tools/resources.mjs" folder --kit "$repo" --out "$web/public"

@@ -12,8 +12,8 @@ usage: cargo xtask <command>
 commands:
   ci        fmt --check, clippy -D warnings, test, wasm (stops at the first failure)
   wasm      cargo check --target wasm32-unknown-unknown for the engine crates
-  manifest  kition-sdk's tools/check-manifest.mjs on kit.json (needs node and a kition-sdk
-            checkout: KITION_SDK_DIR, or ../kition-sdk beside this repository)
+  manifest  kition-base's tools/check-manifest.mjs on kit.json (needs node and a kition-base
+            checkout: KITION_BASE_DIR, or ../kition-base beside this repository)
   eval      the layer: eval cases (kition-sdk's tools/eval-cases.mjs; real models). Only a
             maintainer starts it (docs/quality.md); agents never do. `eval --dry-run`
             calls no model
@@ -91,14 +91,14 @@ fn wasm() -> Result<(), String> {
 }
 
 fn manifest() -> Result<(), String> {
-    let sdk = std::env::var_os("KITION_SDK_DIR").map(PathBuf::from).unwrap_or_else(|| root().join("..").join("kition-sdk"));
+    let sdk = std::env::var_os("KITION_BASE_DIR").map(PathBuf::from).unwrap_or_else(|| root().join("..").join("kition-base"));
     let tool = sdk.join("tools").join("check-manifest.mjs");
     if !tool.is_file() {
-        return Err(format!("no {} (set KITION_SDK_DIR to a kition-sdk checkout)", tool.display()));
+        return Err(format!("no {} (set KITION_BASE_DIR to a kition-base checkout)", tool.display()));
     }
     let mut command = Command::new("node");
     command.current_dir(root()).arg(tool).arg("kit.json");
-    run(command, "node <kition-sdk>/tools/check-manifest.mjs kit.json")
+    run(command, "node <kition-base>/tools/check-manifest.mjs kit.json")
 }
 
 fn ci() -> Result<(), String> {

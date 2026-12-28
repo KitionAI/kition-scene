@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
-import { Textarea, useKitEditor } from '@kition/sdk/editor'
+import { Textarea, useKitEditor } from '@kition/base/editor'
 
 // The DOM owns the draft during composition. Each completed input submits only the
 // characters that changed, addressed in the text the person actually saw.

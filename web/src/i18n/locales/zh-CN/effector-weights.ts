@@ -1,4 +1,4 @@
-import type { Catalog } from '@kition/sdk/editor'
+import type { Catalog } from '@kition/base/editor'
 
 export const EFFECTOR_WEIGHTS_ZH: Catalog = {
   effectorWeights: '力场权重',

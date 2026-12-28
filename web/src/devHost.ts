@@ -1,5 +1,5 @@
 /** The development host (dev.html): opens `public/sample/Sample.kscene` (or `?sample=` another file there), or a file chosen in the page. */
-import { startDevHost } from '@kition/sdk/dev-host'
+import { startDevHost } from '@kition/base/dev-host'
 
 // Presence is served, so the editor shares its selection and pointer and shows the people the page
 // plays; view state too, so the person's view, selection and frame come back after a reload.

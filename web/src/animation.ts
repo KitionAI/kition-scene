@@ -1,4 +1,4 @@
-import type { KitEngineInfo } from '@kition/sdk/editor'
+import type { KitEngineInfo } from '@kition/base/editor'
 
 /** The timeline as the engine's `inspect()` reports it. */
 export type AnimationInfo = {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react'
-import { readViewState, writeViewState, type HostConnection, type useKitSession } from '@kition/sdk/editor'
+import { readViewState, writeViewState, type HostConnection, type useKitSession } from '@kition/base/editor'
 
 type Session = ReturnType<typeof useKitSession>
 /**

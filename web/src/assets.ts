@@ -28,7 +28,7 @@
  *
  * The host and the engine come in as plain functions, so this module runs without a browser.
  */
-import { assetHashOf } from '@kition/sdk/protocol'
+import { assetHashOf } from '@kition/base/protocol'
 
 /** A reference to bytes the host keeps (`KitModel` M30), as the engine lists them. */
 export type AssetRef = { asset: string; mime: string; name?: string; size?: number }

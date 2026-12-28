@@ -1,4 +1,4 @@
-import { Button, Checkbox, Choice, Disclosure, IconButton, MenuButton, MenuItem, PanelSection, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { Button, Checkbox, Choice, Disclosure, IconButton, MenuButton, MenuItem, PanelSection, useKitEditor, useReadOnly } from '@kition/base/editor'
 import { PlusIcon, TrashIcon } from '@kition/tessera/icons/react'
 import { ListBox } from '@kition/tessera/ui'
 import { useState } from 'react'

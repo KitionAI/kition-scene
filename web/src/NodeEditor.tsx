@@ -1,7 +1,7 @@
 import { ScenePanelOverlay } from './SceneOverlay'
 import { useGestureLease } from './sceneLeases'
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { Button, Checkbox, Choice, ContextMenu, IconButton, MenuItem, Select, TextInput, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { Button, Checkbox, Choice, ContextMenu, IconButton, MenuItem, Select, TextInput, useKitEditor, useReadOnly } from '@kition/base/editor'
 import { MenuGroup } from '@kition/tessera/ui'
 import { XIcon } from '@kition/tessera/icons/react'
 import type { Modifier, SceneInfo, SceneObject, Vec3 } from './scene'

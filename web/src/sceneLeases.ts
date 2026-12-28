@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { KitRpcError } from '@kition/sdk/protocol'
-import { colourOf, useKitEditor, kitLeases, withObjectLease, type HostConnection, type KitEngine, type LeaseOptions, type LeaseOutcome } from '@kition/sdk/editor'
+import { KitRpcError } from '@kition/base/protocol'
+import { colourOf, useKitEditor, kitLeases, withObjectLease, type HostConnection, type KitEngine, type LeaseOptions, type LeaseOutcome } from '@kition/base/editor'
 
 type Scope = { type: 'object'; page: string; id: string } | { type: 'page'; page: string }
 type Close = () => Promise<void>

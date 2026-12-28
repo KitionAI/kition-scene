@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react'
-import { Button, Checkbox, Choice, IconButton, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { Button, Checkbox, Choice, IconButton, useKitEditor, useReadOnly } from '@kition/base/editor'
 import { PinIcon, PinOffIcon, RotateCcwIcon, RotateCwIcon, ScissorsIcon, XIcon } from '@kition/tessera/icons/react'
 import { useImageUrl } from './TextureSlot'
 import type { SceneInfo } from './scene'

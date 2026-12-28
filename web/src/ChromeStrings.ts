@@ -1,4 +1,4 @@
-import type { Catalog } from '@kition/sdk/editor'
+import type { Catalog } from '@kition/base/editor'
 
 /** The viewport header's, the menus', the pie's, the search's and the status hints' strings. */
 export const CHROME_EN: Catalog = {

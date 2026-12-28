@@ -31,7 +31,7 @@ that was not there before.
 |---|---|
 | `crates/` | The engine (Rust), in groups: `engine/` (`model`, the document model; `nodes`, `shader`, `compositor`, `particles`, `physics`), `formats/` (`kscene`, `exchange` for glTF/OBJ/STL, `usd`, `fbx`, `blend`), `render/` (`raster`, the software renderer; `trace`, the path tracer) and `kdm/` (`kdm-model`, the scene as a KDM state) |
 | `bindings/` | `wasm`: `kition-scene-kit`, the engine behind Kition's `KitDocument` contract, compiled to WebAssembly for the editor; `headless`: `kition-scene`, the headless kit executable for Kition's agent |
-| `web/` | The kit's editor (React, on kition-sdk's `@kition/sdk/editor`); `web/dev.html` is a host for development |
+| `web/` | The kit's editor (React, on kition-sdk's `@kition/base/editor`); `web/dev.html` is a host for development |
 | `kit.json` | The kit manifest (KHP) |
 | `agent/` | The agent guide (`guide.md`) and checks |
 | `conformance/` | The agent conformance fixtures (`.kscene` scenes) that cases and tests refer to |
@@ -51,12 +51,12 @@ cd web && pnpm install && pnpm engine && pnpm test:flow   # the editor
 of the engine is in [architecture.md](architecture.md); the rules for every change are in
 [Rules](#rules) below and in [quality.md](quality.md).
 
-By default `pnpm install` in `web/` installs the published `@kition/sdk` and `@kition/tessera`
+By default `pnpm install` in `web/` installs the published `@kition/base` and `@kition/tessera`
 packages from npm, at the versions the committed `web/pnpm-lock.yaml` pins, so the editor needs no
-other checkout. The editor imports them by subpath (`@kition/sdk/editor`, `/host`, `/protocol`,
+other checkout. The editor imports them by subpath (`@kition/base/editor`, `/host`, `/protocol`,
 `/dev-host`; `@kition/tessera/icons`). To work against local checkouts instead, run
-`KITION_LINK=1 pnpm install` in `web/`: `web/.pnpmfile.cjs` then links `@kition/sdk` from the
-kition-sdk checkout's `packages/sdk` and `@kition/tessera` from the kition-tessera checkout's
+`KITION_LINK=1 pnpm install` in `web/`: `web/.pnpmfile.cjs` then links `@kition/base` from the
+kition-sdk checkout's `packages/base` and `@kition/tessera` from the kition-tessera checkout's
 `packages` next to this repository (or the ones `KITION_SDK` and `KITION_TESSERA` name),
 each one whose package is there. Both packages' `exports` point at their built `dist/`, so build
 them in the checkouts first. The linked install rewrites `web/pnpm-lock.yaml`; do not commit that
@@ -107,7 +107,7 @@ The engine contract is 2: the scene is a KDM state.
 
 - `bindings/wasm` keeps passing `kition_kit::testing::check_contract`, and `kit.json` passes
   kition-sdk's `tools/check-manifest.mjs` (`cargo xtask manifest`).
-- The editor (`web/`) draws on `@kition/sdk/editor` with the host's theme tokens; files go only
+- The editor (`web/`) draws on `@kition/base/editor` with the host's theme tokens; files go only
   through the host, and the engine never runs on the page's thread.
 
 ### Never crash

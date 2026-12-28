@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Dialog, TextInput, useKitEditor, type KitCommand } from '@kition/sdk/editor'
+import { Dialog, TextInput, useKitEditor, type KitCommand } from '@kition/base/editor'
 import { SuggestionList } from '@kition/tessera/ui'
 
 /** One thing the search finds: a command, where its menu row is, and its key. */

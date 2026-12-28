@@ -1,4 +1,4 @@
-import { Button, Choice, IconButton, useKitEditor } from '@kition/sdk/editor'
+import { Button, Choice, IconButton, useKitEditor } from '@kition/base/editor'
 import { TrashIcon } from '@kition/tessera/icons/react'
 import { NumberInput, Row } from './SidePanel'
 import type { BoidRule, BoidsInfo, ParticleSystemInfo, SceneInfo, SceneObject } from './scene'

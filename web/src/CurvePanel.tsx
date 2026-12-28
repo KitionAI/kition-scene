@@ -1,5 +1,5 @@
 import { TextBody } from './TextBody'
-import { Button, Checkbox, Choice, PanelSection, Segmented, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { Button, Checkbox, Choice, PanelSection, Segmented, useKitEditor, useReadOnly } from '@kition/base/editor'
 import { NumberInput, Row, useRun } from './SidePanel'
 import type { SceneInfo, SceneObject } from './scene'
 

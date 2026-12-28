@@ -1,4 +1,4 @@
-import { Choice, IconButton, useKitEditor } from '@kition/sdk/editor'
+import { Choice, IconButton, useKitEditor } from '@kition/base/editor'
 import { MagnetIcon } from '@kition/tessera/icons/react'
 import { ORIENTATIONS, PIVOT_POINTS, SNAP_TARGETS, type PivotPoint, type SceneInfo, type SnapTarget, type TransformOrientation } from './scene'
 import type { PointerMenuRow } from './PointerMenu'

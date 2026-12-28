@@ -2,7 +2,7 @@
 // development host: node tests/modes.mjs [chromium|webkit]
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
-import { runModeSmoke } from '@kition/sdk/dev-host/mode-smoke'
+import { runModeSmoke } from '@kition/base/dev-host/mode-smoke'
 
 await runModeSmoke({
   kit: 'kit.scene',

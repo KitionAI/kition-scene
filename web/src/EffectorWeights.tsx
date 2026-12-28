@@ -1,4 +1,4 @@
-import { useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { useKitEditor, useReadOnly } from '@kition/base/editor'
 import { NumberInput, Row } from './SidePanel'
 import type { EffectorWeightsInfo } from './PhysicsInfo'
 

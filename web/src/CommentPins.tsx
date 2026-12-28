@@ -20,7 +20,7 @@
  *   put where the person did not point (plan 5.2 D5, D9).
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
-import { CommentMarker, useFrameComments, useKitEditor, type CommentAnchor } from '@kition/sdk/editor'
+import { CommentMarker, useFrameComments, useKitEditor, type CommentAnchor } from '@kition/base/editor'
 import { focusEditor } from './NumberBox'
 
 /** A pin's size (Tessera's `CommentMarker`); pins on one spot step aside by this. */

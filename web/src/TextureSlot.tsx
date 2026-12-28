@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ImagePlusIcon, TrashIcon } from '@kition/tessera/icons/react'
-import { IconButton, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { IconButton, useKitEditor, useReadOnly } from '@kition/base/editor'
 import type { SceneInfo, SceneMaterial } from './scene'
 import { keepPickedImage } from './hostAssets'
 

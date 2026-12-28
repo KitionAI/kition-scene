@@ -6,7 +6,7 @@
  * Rotate, Scale, Rename, Search, the kind pickers) carry their icon in `App.tsx`. Registered once,
  * when the editor loads.
  */
-import { registerCommandIcons } from '@kition/sdk/editor'
+import { registerCommandIcons } from '@kition/base/editor'
 import {
   AccessibilityIcon,
   ActivityIcon,

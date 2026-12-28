@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CircleDotIcon, KeyframeIcon, KeyframeNextIcon, KeyframePreviousIcon, PauseIcon, PlayIcon, SkipBackIcon, SkipForwardIcon, TrashIcon } from '@kition/tessera/icons/react'
-import { IconButton, NumberField, TransportBar, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { IconButton, NumberField, TransportBar, useKitEditor, useReadOnly } from '@kition/base/editor'
 import type { AnimationInfo } from './animation'
 import { KeyingSetChoice } from './AnimationPanel'
 import { FrameRequests, PLAYBACK_EVENT, playback, playbackFrame, type PlaybackRequest } from './playback'

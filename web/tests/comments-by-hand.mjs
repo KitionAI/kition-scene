@@ -7,7 +7,7 @@
 //
 // Without --record it is a test: every check must pass (exit status 1 otherwise). With --record it
 // goes on after a failed check, takes a PNG of the 1440x900 page after each step into <dir> and
-// writes <dir>/result.json. A check that needs what the installed @kition/sdk lacks is skipped and
+// writes <dir>/result.json. A check that needs what the installed @kition/base lacks is skipped and
 // says so (found from the installed package, not from its version). Needs the engine built into
 // public/ (pnpm run engine). Run it with no HTTP proxy set.
 import { execFileSync } from 'node:child_process'

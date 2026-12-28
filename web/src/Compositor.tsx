@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type SyntheticEvent } from 'react'
-import { Button, Checkbox, Choice, ColorPicker, Popover, PopoverContent, PopoverTrigger, Select, TextInput, parseHex, rgbToHex, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { Button, Checkbox, Choice, ColorPicker, Popover, PopoverContent, PopoverTrigger, Select, TextInput, parseHex, rgbToHex, useKitEditor, useReadOnly } from '@kition/base/editor'
 import { SwatchButton, openFileChooser } from '@kition/tessera/ui'
 import { linearHex, type SceneInfo } from './scene'
 import type { NodeGroupInfo, NodeInfo } from './NodeEditorTypes'

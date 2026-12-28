@@ -1,4 +1,4 @@
-import { Button, Checkbox, Choice, IconButton, MenuButton, Popover, PopoverContent, PopoverTrigger, useKitEditor, type IconComponent } from '@kition/sdk/editor'
+import { Button, Checkbox, Choice, IconButton, MenuButton, Popover, PopoverContent, PopoverTrigger, useKitEditor, type IconComponent } from '@kition/base/editor'
 import { BlendIcon, CircleDashedIcon, CircleIcon, GlobeIcon, LayersIcon, SelectEdgeIcon, SelectFaceIcon, SelectVertexIcon, SunIcon } from '@kition/tessera/icons/react'
 import { MenuRows } from './PointerMenu'
 import { buildRows, headerMenus, MODE_LABELS, modesFor, type MenuContext, type SceneMode } from './menus'

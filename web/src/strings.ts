@@ -1,6 +1,6 @@
 import { EFFECTOR_WEIGHTS_ZH } from './i18n/locales/zh-CN/effector-weights'
 import { sensorFitZhCN } from './i18n/locales/zh-CN/sensor-fit'
-import type { Catalog } from '@kition/sdk/editor'
+import type { Catalog } from '@kition/base/editor'
 import { BOIDS_ZH } from './i18n/locales/zh-CN/boids'
 import { VIEWPORT7_ZH, VIEWPORT7_PHRASES_ZH } from './i18n/locales/zh-CN/rendered-viewport'
 import { UV7_ZH, UV7_PHRASES_ZH } from './i18n/locales/zh-CN/uv-live'

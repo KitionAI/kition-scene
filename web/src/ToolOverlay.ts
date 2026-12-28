@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import { useKitEditor, useKitTools } from '@kition/sdk/editor'
+import { useKitEditor, useKitTools } from '@kition/base/editor'
 import type { GpuViewport } from './GlViewport'
 import type { ModalTransform } from './modal'
 import { drawSelectionGestures, selectionGestures } from './selection'

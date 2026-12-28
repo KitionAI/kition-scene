@@ -1,4 +1,4 @@
-import { ContextMenu, MenuItem, MenuSeparator, SubMenu } from '@kition/sdk/editor'
+import { ContextMenu, MenuItem, MenuSeparator, SubMenu } from '@kition/base/editor'
 
 /** A row of a menu at the pointer (with `children`, a submenu), or a line between rows. */
 export type PointerMenuRow =

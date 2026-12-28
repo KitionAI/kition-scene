@@ -1,7 +1,7 @@
 import { MotionTools } from './MotionTools'
 import { LeaseFields } from './LeaseFields'
 import { PlusIcon, TrashIcon } from '@kition/tessera/icons/react'
-import { Button, Choice, IconButton, MenuButton, MenuItem, PanelSection, TextInput, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { Button, Choice, IconButton, MenuButton, MenuItem, PanelSection, TextInput, useKitEditor, useReadOnly } from '@kition/base/editor'
 import { AxisDistanceFields } from './AxisDistanceFields'
 import { MotionCurveFields } from './MotionCurveFields'
 import { BendTarget } from './BendTarget'

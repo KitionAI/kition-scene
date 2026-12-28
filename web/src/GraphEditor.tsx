@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Button, Choice, useKitEditor, useReadOnly, type KitEngineInfo } from '@kition/sdk/editor'
+import { Button, Choice, useKitEditor, useReadOnly, type KitEngineInfo } from '@kition/base/editor'
 import { graphDragFrame, graphDrop, sameGraphFrame, sceneToTweak, tweakToScene, type FModifierInfo, type NlaTweakInfo } from './AnimationData'
 import { FModifierPanel } from './FModifierPanel'
 import type { SceneInfo } from './scene'

@@ -3,7 +3,7 @@
  * `putAsset` and `getAsset` for one host connection, and the step a panel takes before it sets an
  * image it read from the workspace.
  */
-import { getAsset, hostKeepsAssets, putAsset, type HostConnection } from '@kition/sdk/editor'
+import { getAsset, hostKeepsAssets, putAsset, type HostConnection } from '@kition/base/editor'
 import { ImagesUnavailable, keepImage, type AssetStore, type SceneAssets } from './assets'
 
 /** The assets of the document each host connection shows, so a panel's image counts as kept. */

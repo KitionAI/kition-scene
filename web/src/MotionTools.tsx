@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Checkbox, Choice, TextInput, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { Button, Checkbox, Choice, TextInput, useKitEditor, useReadOnly } from '@kition/base/editor'
 import { animationOf } from './animation'
 import { NumberInput, Row } from './SidePanel'
 import type { SceneInfo, SceneObject } from './scene'

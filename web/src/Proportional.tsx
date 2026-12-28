@@ -1,4 +1,4 @@
-import { Checkbox, Choice, useKitEditor } from '@kition/sdk/editor'
+import { Checkbox, Choice, useKitEditor } from '@kition/base/editor'
 import type { SceneInfo } from './scene'
 
 export const FALLOFFS = ['smooth', 'sphere', 'root', 'linear', 'sharp', 'constant'] as const

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { PlusIcon, TrashIcon } from '@kition/tessera/icons/react'
-import { Button, Checkbox, Choice, IconButton, MenuButton, MenuItem, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { Button, Checkbox, Choice, IconButton, MenuButton, MenuItem, useKitEditor, useReadOnly } from '@kition/base/editor'
 import type { NlaStripInfo, ObjectNla } from './AnimationData'
 import type { AnimationInfo } from './animation'
 import { NumberInput, Row } from './SidePanel'

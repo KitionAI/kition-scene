@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Choice, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { Button, Choice, useKitEditor, useReadOnly } from '@kition/base/editor'
 import { NumberInput, Row } from './SidePanel'
 
 const curveNames = ['flightArc', 'smoothPulse', 'springPulse'] as const

@@ -1,4 +1,4 @@
-import { Choice, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { Choice, useKitEditor, useReadOnly } from '@kition/base/editor'
 import type { VariableTarget } from './AnimationData'
 import type { SceneInfo } from './scene'
 

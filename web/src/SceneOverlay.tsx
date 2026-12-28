@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { CollaborationMarks, CollaborationOverlay, type CollaborationLocate, useHistoryAuthors, useKitEditor, useLeases, usePresence, type PresenceRect } from '@kition/sdk/editor'
+import { CollaborationMarks, CollaborationOverlay, type CollaborationLocate, useHistoryAuthors, useKitEditor, useLeases, usePresence, type PresenceRect } from '@kition/base/editor'
 
 /** Project exactly the targets currently displayed. The engine returns viewport pixels,
  * which follow the local camera. Scroll and CSS sizing are resolved when the SDK paints. */

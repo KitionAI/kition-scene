@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { ContextMenu, KitDocumentCanvas, useKitEditor, useKitTools, type KitCanvasHandle, type KitCanvasView, type RasterView } from '@kition/sdk/editor'
+import { ContextMenu, KitDocumentCanvas, useKitEditor, useKitTools, type KitCanvasHandle, type KitCanvasView, type RasterView } from '@kition/base/editor'
 import type { SceneInfo } from './scene'
 import { WeightPaintControls } from './WeightPaint'
 import { SculptControls } from './Sculpt'

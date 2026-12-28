@@ -13,7 +13,7 @@ const stands = {
     export const useEffect = () => {}
     export const useLayoutEffect = (run) => { globalThis.leave = run() }
   `,
-  '@kition/sdk/editor': `
+  '@kition/base/editor': `
     export const colourOf = () => ''
     export const useKitEditor = () => ({})
     export const kitLeases = () => ({ list: () => [], reconfirm: async () => ({ granted: true }) })

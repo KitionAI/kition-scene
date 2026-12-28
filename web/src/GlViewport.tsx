@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { useKitEditor } from '@kition/sdk/editor'
+import { useKitEditor } from '@kition/base/editor'
 import { GlRenderer } from './gl/renderer'
 import { decodeGeometry, decodeWorld, type GlFrame } from './gl/protocol'
 import { multiply, projection, viewMatrix, type OrbitView, type Vec3 } from './gl/camera'

@@ -22,7 +22,7 @@ import {
   TextInput,
   useKitEditor,
   useReadOnly,
-} from '@kition/sdk/editor'
+} from '@kition/base/editor'
 import { SwatchButton, TreeView, type ListDropTarget, type ListRow } from '@kition/tessera/ui'
 import { NumberBox } from './NumberBox'
 import { runAsOne, runKeyed, uniqueName } from './keying'

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { KitRpcError } from '@kition/sdk/protocol'
+import { KitRpcError } from '@kition/base/protocol'
 import {
   Button,
   Checkbox,
@@ -29,7 +29,7 @@ import {
   type KitCommand,
   type KitOwnKey,
   type Phrases,
-} from '@kition/sdk/editor'
+} from '@kition/base/editor'
 import { MoveIcon, RotateCwIcon, ScalingIcon, SearchIcon, SliceIcon, TextCursorInputIcon } from '@kition/tessera/icons/react'
 import kitManifest from '../../kit.json'
 import { engineManifest } from './engine'

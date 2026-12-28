@@ -1,4 +1,4 @@
-import type { Catalog } from '@kition/sdk/editor'
+import type { Catalog } from '@kition/base/editor'
 
 /** What an import left out of a file (leftOut.ts). */
 export const LEFT_OUT_EN: Catalog = {

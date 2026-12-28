@@ -1,4 +1,4 @@
-import type { Catalog } from '@kition/sdk/editor'
+import type { Catalog } from '@kition/base/editor'
 
 export const NLA6_ZH: Catalog = {
   nlaAddTransition: '过渡到下一个',

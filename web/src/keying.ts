@@ -4,7 +4,7 @@
  * by its first command. Auto-keying a field's change, a material copied for one object, a new
  * material given to one object.
  */
-import type { useKitEditor } from '@kition/sdk/editor'
+import type { useKitEditor } from '@kition/base/editor'
 
 type Editor = ReturnType<typeof useKitEditor>
 type Step = { command: string; params: Record<string, unknown> }

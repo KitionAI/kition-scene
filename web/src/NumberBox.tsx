@@ -1,5 +1,5 @@
 import { useEffect, useRef, type MouseEvent } from 'react'
-import { NumberField } from '@kition/sdk/editor'
+import { NumberField } from '@kition/base/editor'
 import { parseNumberExpression, type NumberFieldHandle } from '@kition/tessera/ui'
 
 /** Digits after the point that `step` has (0.1 → 1, 1 → 0). */

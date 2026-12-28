@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { DiamondIcon, PlusIcon, TrashIcon } from '@kition/tessera/icons/react'
 import { ListBox } from '@kition/tessera/ui'
-import { Button, Checkbox, Choice, IconButton, PanelSection, Segmented, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { Button, Checkbox, Choice, IconButton, PanelSection, Segmented, useKitEditor, useReadOnly } from '@kition/base/editor'
 import { NumberInput, Row, VectorRow, leaveSelectAll, useRun } from './SidePanel'
 import type { VariableTarget } from './AnimationData'
 import { AxisDistanceFields, validPair, type AxisDistance } from './AxisDistanceFields'

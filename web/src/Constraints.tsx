@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, PlusIcon, TrashIcon } from '@kition/tessera/icons/react'
-import { Button, Checkbox, Choice, IconButton, MenuButton, MenuItem, PanelSection, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { Button, Checkbox, Choice, IconButton, MenuButton, MenuItem, PanelSection, useKitEditor, useReadOnly } from '@kition/base/editor'
 import { moreConstraintFields, SpaceRows } from './ConstraintFields'
 import { NumberInput, Row, VectorRow, useRun } from './SidePanel'
 import { axisFlags, flagList, type Constraint, type SceneInfo, type SceneObject, type Vec3 } from './scene'

@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { useKitEditor } from '@kition/sdk/editor'
+import { useKitEditor } from '@kition/base/editor'
 import { useGestureLease } from './sceneLeases'
 
 /** A text box owns the reservation until blur, a scrubber until release or cancel. */

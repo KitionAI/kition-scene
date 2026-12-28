@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useKitEditor } from '@kition/sdk/editor'
+import { useKitEditor } from '@kition/base/editor'
 
 type Progress = { samples: number; target: number; done: boolean; generation: number }
 

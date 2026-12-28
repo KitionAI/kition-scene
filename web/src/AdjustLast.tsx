@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Checkbox, Choice, Disclosure, useKitEditor } from '@kition/sdk/editor'
+import { Checkbox, Choice, Disclosure, useKitEditor } from '@kition/base/editor'
 import type { LastOperation, OperationField } from './scene'
 import { NumberBox } from './NumberBox'
 

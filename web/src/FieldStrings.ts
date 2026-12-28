@@ -1,4 +1,4 @@
-import type { Catalog } from '@kition/sdk/editor'
+import type { Catalog } from '@kition/base/editor'
 
 /** The number fields', the timeline's playback and auto-keying, and the material users' strings. */
 export const FIELD_EN: Catalog = {

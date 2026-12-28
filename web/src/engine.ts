@@ -1,4 +1,4 @@
-import { resourceAddress, type KitModuleManifest } from '@kition/sdk/editor'
+import { resourceAddress, type KitModuleManifest } from '@kition/base/editor'
 import lock from '../../resources.lock.json'
 
 /** The commands that write only comment threads (kit.json `collaboration.comments.commands`): a person who may only comment runs them. */

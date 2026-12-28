@@ -1,4 +1,4 @@
-import type { Catalog } from '@kition/sdk/editor'
+import type { Catalog } from '@kition/base/editor'
 
 /** Compositing's strings, spread into the editor's catalogs (`strings.ts`). */
 export const COMPOSITOR_STRINGS: Record<'en-US' | 'zh-CN', Catalog> = {

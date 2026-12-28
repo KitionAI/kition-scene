@@ -5,7 +5,7 @@
  * builder drops rows whose command the engine does not have and the separators they leave.
  * Labels are English and go through the editor's phrases.
  */
-import type { KitCommand } from '@kition/sdk/editor'
+import type { KitCommand } from '@kition/base/editor'
 import type { PointerMenuRow } from './PointerMenu'
 import type { SceneInfo } from './scene'
 

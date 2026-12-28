@@ -41,6 +41,35 @@ fn a_tracking_camera_is_baked_into_its_animation() {
     assert!(back.object_named("Camera").unwrap().constraints.is_empty());
 }
 
+/// The keys of an object that is not written, and that nothing written follows, do not count. What
+/// the camera follows does, written or not.
+#[test]
+fn an_animation_with_too_many_frames_elsewhere_leaves_what_follows_moving() {
+    let mut scene = Scene::starter();
+    let camera = scene.object_named("Camera").unwrap().id;
+    let goal = scene.add_object("Goal", ObjectData::Empty { size: 1.0 });
+    let other = scene.add_object("Other", ObjectData::Empty { size: 1.0 });
+    for (id, frame) in [(goal, 1.0_f32), (goal, 21.0), (other, 1.0), (other, 200_000.0)] {
+        scene.object_mut(id).unwrap().location = Vec3::new(frame.min(3.0), 2.0, 1.0);
+        scene.insert_key(id, Property::Location, frame).unwrap();
+    }
+    scene.go_to_frame(1.0);
+    scene.object_mut(camera).unwrap().constraints.push(Constraint::new(ConstraintKind::TrackTo {
+        target: Some(Target { object: goal, bone: None }),
+        track_axis: TrackAxis::NegZ,
+        up_axis: UpAxis::Y,
+    }));
+    assert_eq!(scene.with_followed(&[camera]).into_iter().collect::<Vec<_>>(), [camera, goal]);
+    let bytes = export(&scene, Format::Glb, Some(&[camera])).unwrap();
+    let mut back = Scene::empty();
+    place(&mut back, import(&bytes, Format::Glb).unwrap()).unwrap();
+    for frame in [1.0, 11.0, 21.0] {
+        let (ours, theirs) = (world(&scene, "Camera", frame), world(&back, "Camera", frame));
+        assert!(ours.abs_diff_eq(theirs, 2e-3), "frame {frame}:\n{ours:?}\n{theirs:?}");
+    }
+    assert!(export(&scene, Format::Glb, None).is_err());
+}
+
 #[test]
 fn a_constrained_bone_is_baked_into_the_skin_animation() {
     use kition_scene_model::{Armature, Bone, Modifier, ModifierKind, Primitive};

@@ -334,7 +334,7 @@ pub(super) fn export_animation(scene: &Scene, rigs: &Rigs, writer: &mut Writer) 
         let constrained = armature.bones.iter().any(|bone| !bone.constraints.is_empty()) || bone_channels().any(|channel| channel.driver.is_some());
         let mut plans: BTreeMap<usize, Sampling> = BTreeMap::new();
         if constrained {
-            let Some((start, end)) = key_range(scene.animation.channels.iter()) else { continue };
+            let Some((start, end)) = super::anim::key_range(scene, &[joints.armature]) else { continue };
             for index in 0..armature.bones.len() {
                 let mut plan = Sampling::new(start, end);
                 plan.dense();

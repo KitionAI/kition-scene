@@ -778,7 +778,7 @@ impl Writer<'_> {
 }
 
 /// The frames from the first key to the last, when anything is keyed (and the range is sane): the
-/// whole scene's, since an object can follow one that is not written, or that of `ids`.
+/// whole scene's, or that of `ids` and what they follow.
 fn key_range(scene: &Scene, ids: &[Id]) -> Option<(i64, i64)> {
     let range = |wanted: &dyn Fn(Id) -> bool| {
         let keys = || scene.animation.channels.iter().filter(|channel| wanted(channel.target)).map(|channel| &channel.keys);
@@ -786,7 +786,10 @@ fn key_range(scene: &Scene, ids: &[Id]) -> Option<(i64, i64)> {
         let last = keys().filter_map(|keys| keys.last()).map(|key| key.frame).fold(f32::NEG_INFINITY, f32::max).ceil() as i64;
         (first <= last && last - first <= 100_000).then_some((first, last))
     };
-    range(&|_| true).or_else(|| range(&|id| ids.contains(&id)))
+    range(&|_| true).or_else(|| {
+        let written = scene.with_followed(ids);
+        range(&|id| written.contains(&id))
+    })
 }
 
 /// Local matrices at every frame of the animation, for objects whose transforms are keyed.

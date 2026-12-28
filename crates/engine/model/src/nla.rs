@@ -1061,10 +1061,13 @@ impl Scene {
         self.baked(&|_| true)
     }
 
-    /// [`Scene::baked_animation`] for a file with `ids` only: an object that is not among them does
-    /// not make the animation too long. It keeps its layers then, and moves by them.
+    /// [`Scene::baked_animation`] for a file with `ids` only: an object that is not among them, and
+    /// that none of them follows, does not make the animation too long. It keeps its layers then.
     pub fn baked_animation_of(&self, ids: &[Id]) -> Result<Option<Scene>> {
-        self.baked_animation().or_else(|_| self.baked(&|id| ids.contains(&id)))
+        self.baked_animation().or_else(|_| {
+            let wanted = self.with_followed(ids);
+            self.baked(&|id| wanted.contains(&id))
+        })
     }
 
     fn baked(&self, wanted: &dyn Fn(Id) -> bool) -> Result<Option<Scene>> {

@@ -1362,6 +1362,28 @@ fn curve_path(scene: &Scene, id: Id, depth: u32) -> Option<crate::constraint_mat
     Some(crate::constraint_math::Path { points: points.iter().map(|point| world.transform_point3(*point)).collect(), radii })
 }
 
+impl Scene {
+    /// `ids` and every object that moves them: parents, the targets of their constraints and their
+    /// bones', what their drivers read, and so on.
+    pub fn with_followed(&self, ids: &[Id]) -> BTreeSet<Id> {
+        let mut all = BTreeSet::new();
+        let mut pending = ids.to_vec();
+        while let Some(id) = pending.pop() {
+            if !all.insert(id) {
+                continue;
+            }
+            for channel in self.animation.channels.iter().filter(|channel| channel.target == id) {
+                pending.extend(channel.driver.iter().flat_map(|driver| &driver.variables).flat_map(|variable| variable.source.objects()));
+            }
+            let Ok(object) = self.object(id) else { continue };
+            pending.extend(object.parent);
+            let bones = armature_of(self, id).into_iter().flat_map(|armature| &armature.bones).flat_map(|bone| &bone.constraints);
+            pending.extend(object.constraints.iter().chain(bones).flat_map(|constraint| constraint.kind.targets()).map(|target| target.object));
+        }
+        all
+    }
+}
+
 /// Dependencies between objects through parents and constraint targets (an armature depends
 /// on the targets of its bones' constraints): refuses a cycle.
 pub fn check_cycles(scene: &Scene) -> Result<()> {

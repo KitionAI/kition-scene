@@ -681,11 +681,12 @@ fn write_animation(
         (starts.fold(f32::INFINITY, f32::min).floor() as i64, ends.fold(f32::NEG_INFINITY, f32::max).ceil() as i64)
     };
     let too_long = |(first, last): (i64, i64)| first <= last && last - first >= MAX_FRAMES;
-    // The whole scene's, since an object can follow one that is not written. What is not written does
-    // not make the file too long.
+    // The whole scene's. What is not written, and what nothing written follows, does not make the
+    // file too long.
     let mut frames = range(&|_| true);
     if too_long(frames) {
-        frames = range(&|id| ids.contains(&id));
+        let written = scene.with_followed(ids);
+        frames = range(&|id| written.contains(&id));
     }
     let (first, last) = frames;
     if first > last {

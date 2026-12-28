@@ -10,6 +10,7 @@ input: []
 steps:
   - cargo-test: { package: kition-scene-fbx, test: animated, filter: an_animation_with_too_many_frames }
   - cargo-test: { package: kition-scene-usd, test: usd, filter: an_animation_with_too_many_frames }
+  - cargo-test: { package: kition-scene-exchange, test: constraints, filter: an_animation_with_too_many_frames }
 expected:
   - { actual: "out:exit", compare: exit, value: 0 }
 since: "2026-12-27"

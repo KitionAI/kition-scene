@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-delete-last-parent
+feature: scene.object.transform
+intent: >-
+  Deleting the last parent after a translation keeps the child's keyed
+  path and any shared action intact through undo, redo and reopening.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/world_results.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: world_results, filter: delete_last_parent_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

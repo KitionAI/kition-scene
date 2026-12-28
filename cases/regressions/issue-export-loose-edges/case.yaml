@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-export-loose-edges
+feature: scene.file.import-export
+intent: >-
+  FBX, USD and STL exports name the objects whose loose edges are left out.
+  A selection without those objects gives no warning.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/kit_common.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: kit_common, filter: export_loose_edges_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

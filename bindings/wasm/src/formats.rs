@@ -45,6 +45,28 @@ impl Exchange {
         .map_err(|error| error.to_string())
     }
 
+    /// Which objects in the export have edges the format leaves out.
+    pub fn edge_warning(self, scene: &Scene, only: Option<&[Id]>) -> Result<Option<String>, String> {
+        if matches!(self, Self::Basic(Format::Glb | Format::Gltf | Format::Obj)) {
+            return Ok(None);
+        }
+        let mut names = Vec::new();
+        for id in kition_scene_exchange::chosen(scene, only, false).map_err(|error| error.to_string())? {
+            let object = scene.object(id).map_err(|error| error.to_string())?;
+            if object.hidden && matches!(self, Self::Basic(Format::Stl)) {
+                continue;
+            }
+            let loose = match object.mesh() {
+                Some(mesh) if object.modifiers.iter().all(|modifier| !modifier.enabled) => !mesh.loose_edges.is_empty(),
+                _ => object.evaluated_mesh(scene).is_some_and(|mesh| !mesh.loose_edges.is_empty()),
+            };
+            if loose {
+                names.push(object.name.as_str());
+            }
+        }
+        Ok((!names.is_empty()).then(|| format!("The export leaves out loose edges on {}. Use glTF or OBJ to keep them.", names.join(", "))))
+    }
+
     /// The file's bytes and media type.
     pub fn export(self, scene: &Scene, only: Option<&[Id]>) -> Result<(Vec<u8>, &'static str), String> {
         match self {

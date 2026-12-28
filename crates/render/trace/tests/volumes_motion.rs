@@ -135,3 +135,22 @@ fn motion_blur_leaves_still_scenes_alone_and_smears_what_moves() {
     let differs = blurred.iter().zip(&sharp).filter(|(a, b)| (**a - **b).abs().max_element() > 0.05).count();
     assert!(differs > 20, "{differs} pixels changed");
 }
+
+#[test]
+fn fractional_shutter_follows_the_rendered_frame() {
+    let mut scene = Scene::starter();
+    scene.render.width = 48;
+    scene.render.height = 27;
+    let cube = scene.object_named("Cube").unwrap().id;
+    for (frame, x) in [(1.0, -1.0), (3.0, 1.0)] {
+        scene.object_mut(cube).unwrap().location.x = x;
+        scene.insert_key(cube, Property::Location, frame).unwrap();
+    }
+    scene.render.motion_blur.enabled = true;
+    scene.render.motion_blur.shutter = 1.0;
+    let mut far = scene.at_frame(20.0).at_frame(2.5);
+    let blurred = render(&far, 4);
+    assert_eq!(blurred, render(&scene.at_frame(2.0).at_frame(2.5), 4));
+    far.render.motion_blur.enabled = false;
+    assert_ne!(blurred, render(&far, 4));
+}

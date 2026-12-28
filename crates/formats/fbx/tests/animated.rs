@@ -482,3 +482,29 @@ fn fbx_time_of_the_scene_and_of_its_animation_agree() {
     assert_eq!([time(settings, "TimeSpanStart"), time(settings, "TimeSpanStop")], [-6.0, 2.0]);
     assert_eq!([time(stack, "LocalStart"), time(stack, "LocalStop")], [-6.0, 2.0]);
 }
+
+#[test]
+fn fbx_still_range_falls_back_only_when_needed() {
+    for (start, end, seconds) in [(-200_002, 2, [0.0, 0.0]), (1, 200_002, [0.0, 0.0]), (-1, 3, [-2000.0, 2000.0])] {
+        let mut scene = Scene::empty();
+        let timeline = &mut scene.animation.timeline;
+        (timeline.start, timeline.end, timeline.fps) = (start, end, 0.001);
+        let id = scene.add_object("Face", face(&[]));
+        let bytes = kition_scene_fbx::write(&scene, None).unwrap();
+        let back = read(&bytes);
+        assert_eq!(back.object_named("Face").unwrap().mesh().unwrap().faces.len(), 1);
+        assert!(back.animation.channels.is_empty());
+        let (nodes, _) = node::parse(&bytes).unwrap();
+        let settings = nodes.iter().find(|node| node.name == "GlobalSettings").unwrap();
+        let times = ["TimeSpanStart", "TimeSpanStop"].map(|name| {
+            let mut props = settings.children.iter().filter(|node| node.name == "Properties70").flat_map(|node| &node.children);
+            let value = props.find(|node| node.prop(0).and_then(Prop::as_str) == Some(name)).unwrap();
+            value.prop(4).and_then(Prop::as_i64).unwrap() as f64 / 46_186_158_000.0
+        });
+        assert!((times[0] - seconds[0]).abs() < 0.001 && (times[1] - seconds[1]).abs() < 0.001);
+        if end == 200_002 {
+            scene.insert_key(id, Property::Location, 1.0).unwrap();
+            assert!(kition_scene_fbx::write(&scene, None).is_err());
+        }
+    }
+}

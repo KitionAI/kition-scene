@@ -1163,6 +1163,22 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
             let mut trimmed = doc.scene.clone();
             let alone = stack_mut(&mut trimmed, object, bone.as_deref())?;
             let applied = alone.get(index).cloned().ok_or("not-found: the constraint")?;
+            let track = match &applied.kind {
+                ConstraintKind::TrackTo { track_axis, up_axis, .. } => {
+                    let axis = match track_axis.parts().0 {
+                        0 => Vec3::X,
+                        1 => Vec3::Y,
+                        _ => Vec3::Z,
+                    };
+                    let up = match up_axis {
+                        UpAxis::X => Vec3::X,
+                        UpAxis::Y => Vec3::Y,
+                        UpAxis::Z => Vec3::Z,
+                    };
+                    Some((axis, up))
+                }
+                _ => None,
+            };
             *alone = vec![applied];
             let world = owner_world(&trimmed, object, bone.as_deref())?;
             stack_mut(&mut doc.scene, object, bone.as_deref())?.remove(index);
@@ -1170,7 +1186,13 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
                 None => {
                     let parent_space = doc.scene.parent_frame(object).map_err(|error| error.to_string())?;
                     let owner = doc.scene.object_mut(object).map_err(|error| error.to_string())?;
-                    owner.set_local_matrix(parent_space.inverse() * world);
+                    let local = parent_space.inverse() * world;
+                    if let Some((axis, up)) = track {
+                        owner.rotation = crate::commands::aimed_rotation(Mat3::from_mat4(local), Mat3::from_diagonal(owner.scale), axis, up)
+                            .ok_or_else(|| bad("the tracked axes have no size"))?;
+                    } else {
+                        owner.set_local_matrix(local);
+                    }
                 }
                 Some(name) => {
                     let rig_world = doc.scene.world_matrix(object).map_err(|error| error.to_string())?;
@@ -1184,13 +1206,19 @@ fn run_change(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<
                     // The bone's rest frame as its (evaluated) parent puts it.
                     let rest = rig_world * *constraints::bone_matrices(&plain, object, 0).get(name).ok_or("not-found: the bone")?;
                     let pose = rest.inverse() * world;
-                    let (scale, rotation, location) = pose.to_scale_rotation_translation();
                     if let Some(bone) =
                         kition_scene_model::armature::armature_mut(&mut doc.scene, object).and_then(|armature| armature.bone_mut(name))
                     {
-                        bone.pose.location = location;
-                        bone.pose.rotation = kition_scene_model::scene::matrix_euler(Mat3::from_quat(rotation));
-                        bone.pose.scale = scale;
+                        if let Some((axis, up)) = track {
+                            let stretch = kition_scene_model::BonePose { rotation: Vec3::ZERO, ..bone.pose }.matrix(false);
+                            bone.pose.rotation = crate::commands::aimed_rotation(Mat3::from_mat4(pose), Mat3::from_mat4(stretch), axis, up)
+                                .ok_or_else(|| bad("the tracked axes have no size"))?;
+                        } else {
+                            let (scale, rotation, location) = pose.to_scale_rotation_translation();
+                            bone.pose.location = location;
+                            bone.pose.rotation = kition_scene_model::scene::matrix_euler(Mat3::from_quat(rotation));
+                            bone.pose.scale = scale;
+                        }
                     }
                 }
             }

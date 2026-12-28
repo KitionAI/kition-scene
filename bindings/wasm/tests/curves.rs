@@ -498,3 +498,22 @@ fn convert_guard_holds_the_animation_that_scales_the_bevel_profile() {
     assert!(held.iter().any(|field| field == "nla") && held.iter().any(|field| field == "nlaAction"), "{held:?}");
     assert!(fields(&doc, json!("scene")).iter().any(|field| field == "actions"), "and from the action its strip plays");
 }
+
+#[test]
+fn spline_ik_conversion_keeps_the_whole_batch_until_the_path_is_released() {
+    let mut doc = SceneDocument::create("Rig.kscene", 320, 180).unwrap();
+    run(&mut doc, "object.addCurvePath", json!({ "name": "Path", "location": [0, 5, 0] }));
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    run(&mut doc, "object.addText", json!({ "name": "Label" }));
+    run(&mut doc, "constraint.add", json!({ "object": "Rig", "bone": "Bone", "kind": "splineIk", "target": "Path", "chain": 1 }));
+    let before = doc.save_file(None).unwrap();
+    let batch = json!({ "objects": ["Label", "Path"] });
+    let error = doc.execute("object.convertToMesh", batch.clone()).unwrap_err();
+    assert!(error.contains("Spline IK") && error.contains("Path") && error.contains("Bone"), "{error}");
+    assert_eq!(doc.save_file(None).unwrap(), before);
+    run(&mut doc, "constraint.remove", json!({ "object": "Rig", "bone": "Bone", "index": 0 }));
+    run(&mut doc, "object.convertToMesh", batch);
+    for name in ["Label", "Path"] {
+        assert!(doc.scene().object_named(name).unwrap().mesh().is_some());
+    }
+}

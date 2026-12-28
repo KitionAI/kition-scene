@@ -933,3 +933,112 @@ fn joining_meshes_rests_on_the_children_they_leave() {
     run(&mut doc, "object.join", json!({}));
     near(world_at(&doc, "Child"), [4.0, 0.0, 2.0], "left in place");
 }
+
+#[test]
+fn aim_under_scale_keeps_the_tracked_axis_after_apply() {
+    for (axis, up, direction) in [("-z", "y", Vec3::NEG_Z), ("x", "z", Vec3::X), ("-y", "x", Vec3::NEG_Y)] {
+        let mut doc = new_doc();
+        run(&mut doc, "object.addEmpty", json!({ "name": "Stand" }));
+        run(&mut doc, "object.addEmpty", json!({ "name": "Goal", "location": [4, 2, 3] }));
+        run(&mut doc, "object.transform", json!({ "objects": "Stand", "rotation": [0, 0, 30], "scale": [1, 2, 1] }));
+        run(&mut doc, "object.parent", json!({ "objects": ["Cube"], "parent": "Stand" }));
+        run(&mut doc, "object.transform", json!({ "objects": "Stand", "scale": [3, 1, 2] }));
+        let params = json!({ "object": "Cube", "kind": "trackTo", "target": "Goal", "trackAxis": axis, "upAxis": up });
+        run(&mut doc, "constraint.add", params);
+        let wanted = Vec3::new(4.0, 2.0, 3.0).normalize().to_array();
+        near(world(&doc, "Cube").transform_vector3(direction).normalize(), wanted, "live");
+        run(&mut doc, "constraint.apply", json!({ "object": "Cube", "index": 0 }));
+        let doc = doc.reopen("Aim.kscene").unwrap();
+        near(world(&doc, "Cube").transform_vector3(direction).normalize(), wanted, "applied");
+        assert_eq!(doc.scene().object_named("Cube").unwrap().scale, Vec3::ONE);
+    }
+}
+
+#[test]
+fn aim_under_scale_camera_keys_take_the_offset_once() {
+    let mut doc = new_doc();
+    run(&mut doc, "object.addEmpty", json!({ "name": "Stand" }));
+    run(&mut doc, "object.addEmpty", json!({ "name": "Slide" }));
+    run(&mut doc, "object.parent", json!({ "objects": ["Camera"], "parent": "Stand" }));
+    run(&mut doc, "object.transform", json!({ "objects": "Stand", "scale": [2, 1, 3] }));
+    for (frame, x) in [(1, 2), (11, 4)] {
+        run(&mut doc, "object.transform", json!({ "objects": "Slide", "location": [x, 0, 0] }));
+        run(&mut doc, "animation.insertKey", json!({ "objects": "Slide", "properties": ["location"], "frame": frame }));
+    }
+    run(&mut doc, "constraint.add", json!({ "object": "Camera", "kind": "copyLocation", "target": "Slide", "offset": true }));
+    let params = json!({ "preset": "pushIn", "position": [6, -8, 4], "target": [0, 0, 0], "amount": 0.5, "start": 1, "duration": 10 });
+    run(&mut doc, "camera.move", params);
+    let mut doc = doc.reopen("Push.kscene").unwrap();
+    for (frame, place) in [(1, [6.0, -8.0, 4.0]), (11, [3.0, -4.0, 2.0])] {
+        run(&mut doc, "frame.set", json!({ "frame": frame }));
+        near(world_at(&doc, "Camera"), place, "camera");
+        let forward = world(&doc, "Camera").transform_vector3(Vec3::NEG_Z).normalize();
+        near(forward, (-Vec3::from_array(place)).normalize().to_array(), "aim");
+        let camera = kition_scene_raster::view::camera_view(doc.scene(), id_of(&doc, "Camera")).unwrap();
+        near(camera.view.transform_point3(Vec3::ZERO).normalize(), [0.0, 0.0, -1.0], "centre of the picture");
+    }
+}
+
+#[test]
+fn aim_under_scale_a_local_camera_offset_follows_the_keyed_turn() {
+    let mut doc = new_doc();
+    run(&mut doc, "object.addEmpty", json!({ "name": "Slide", "location": [2, 0, 0] }));
+    let constraint = json!({ "object": "Camera", "kind": "copyLocation", "target": "Slide", "ownerSpace": "local", "offset": true });
+    run(&mut doc, "constraint.add", constraint);
+    let params = json!({ "preset": "pushIn", "position": [8, 0, 0], "target": [0, 0, 0], "amount": 0.5, "start": 1, "duration": 10 });
+    run(&mut doc, "camera.move", params);
+    for (frame, x) in [(1, 8.0), (11, 4.0)] {
+        run(&mut doc, "frame.set", json!({ "frame": frame }));
+        near(world_at(&doc, "Camera"), [x, 0.0, 0.0], "local offset");
+    }
+}
+
+#[test]
+fn aim_under_scale_bone_and_look_at() {
+    let mut doc = new_doc();
+    run(&mut doc, "object.addArmature", json!({ "name": "Rig" }));
+    run(&mut doc, "object.parent", json!({ "objects": ["Cube"], "parent": "Rig" }));
+    run(&mut doc, "object.transform", json!({ "objects": "Rig", "scale": [3, 1, 2] }));
+    run(&mut doc, "object.addEmpty", json!({ "name": "Goal", "location": [4, 2, 3] }));
+    run(&mut doc, "object.lookAt", json!({ "object": "Cube", "target": [4, 2, 3] }));
+    let wanted = Vec3::new(4.0, 2.0, 3.0).normalize().to_array();
+    near(world(&doc, "Cube").transform_vector3(Vec3::NEG_Z).normalize(), wanted, "look at");
+    let settings = json!({ "object": "Rig", "bone": "Bone", "kind": "trackTo", "target": "Goal", "trackAxis": "y", "upAxis": "z" });
+    run(&mut doc, "constraint.add", settings);
+    run(&mut doc, "constraint.apply", json!({ "object": "Rig", "bone": "Bone", "index": 0 }));
+    let pose = kition_scene_model::constraints::bone_matrices(doc.scene(), id_of(&doc, "Rig"), 0);
+    let bone = world(&doc, "Rig") * pose["Bone"];
+    near(bone.transform_vector3(Vec3::Y).normalize(), wanted, "bone");
+}
+
+#[test]
+fn delete_last_parent_keeps_the_keyed_path() {
+    for strip in [false, true] {
+        let mut doc = new_doc();
+        run(&mut doc, "object.addEmpty", json!({ "name": "Parent", "location": [2, 0, 0] }));
+        run(&mut doc, "object.parent", json!({ "objects": ["Cube"], "parent": "Parent" }));
+        for (frame, x) in [(1, 0), (11, 2)] {
+            run(&mut doc, "frame.set", json!({ "frame": frame }));
+            run(&mut doc, "object.transform", json!({ "objects": "Cube", "location": [x, 1, 0], "rotation": [0, 0, 400] }));
+            run(&mut doc, "animation.insertKey", json!({ "objects": "Cube", "properties": ["location"] }));
+        }
+        if strip {
+            run(&mut doc, "nla.pushDown", json!({ "object": "Cube", "name": "Walk" }));
+        }
+        run(&mut doc, "object.translate", json!({ "objects": "Parent", "offset": [5, -1, 2] }));
+        let seen = |doc: &SceneDocument| [1.0, 6.5, 11.0].map(|frame| doc.scene().at_frame(frame).world_matrix(id_of(doc, "Cube")).unwrap());
+        let before = seen(&doc);
+        let walk = doc.scene().animation.action("Walk").cloned();
+        run(&mut doc, "edit.delete", json!({ "objects": ["Parent"] }));
+        run(&mut doc, "edit.undo", json!({}));
+        assert_eq!(seen(&doc), before);
+        run(&mut doc, "edit.redo", json!({}));
+        let doc = doc.reopen("Walk.kscene").unwrap();
+        assert_eq!(doc.scene().object_named("Cube").unwrap().parent, None);
+        assert_eq!(doc.scene().animation.action("Walk"), walk.as_ref());
+        near(rotation_degrees(&doc, "Cube"), [0.0, 0.0, 400.0], "rotation");
+        for (after, before) in seen(&doc).iter().zip(before) {
+            assert!(after.abs_diff_eq(before, 1e-4), "{after} != {before}");
+        }
+    }
+}

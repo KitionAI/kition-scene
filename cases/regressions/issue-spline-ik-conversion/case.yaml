@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-spline-ik-conversion
+feature: scene.object.transform
+intent: >-
+  A curve used for Spline IK must remain a curve. A refused batch
+  leaves the path, other selected objects and the rig intact.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/curves.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: curves, filter: spline_ik_conversion_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

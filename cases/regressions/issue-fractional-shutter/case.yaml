@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-fractional-shutter
+feature: scene.render.camera-blur
+intent: >-
+  A blurred picture at a fractional frame uses the same shutter in both
+  renderers regardless of where the playhead was before the render.
+layer: gate
+source: { kind: synthetic, from: crates/render/raster/tests/object_blur.rs, license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: object_blur, filter: fractional_shutter_ }
+  - cargo-test: { package: kition-scene-trace, test: volumes_motion, filter: fractional_shutter_ }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"

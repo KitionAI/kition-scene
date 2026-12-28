@@ -219,8 +219,17 @@ pub fn camera_view(scene: &Scene, id: Id) -> Option<CameraView> {
     let object = scene.object(id).ok()?;
     let ObjectData::Camera(camera) = &object.data else { return None };
     let world = scene.world_matrix(id).ok()?;
-    let (_, rotation, translation) = world.to_scale_rotation_translation();
-    Some(CameraView { view: Mat4::from_rotation_translation(rotation, translation).inverse(), camera: camera.clone() })
+    // A parent can shear the camera. Keep its line of sight and take the
+    // roll from its up axis before removing scale.
+    let pose = if object.parent.is_some() {
+        let back = world.z_axis.truncate().try_normalize()?;
+        let right = world.y_axis.truncate().cross(back).try_normalize()?;
+        Mat4::from_cols(right.extend(0.0), back.cross(right).extend(0.0), back.extend(0.0), world.w_axis)
+    } else {
+        let (_, rotation, translation) = world.to_scale_rotation_translation();
+        Mat4::from_rotation_translation(rotation, translation)
+    };
+    Some(CameraView { view: pose.inverse(), camera: camera.clone() })
 }
 
 impl CameraView {

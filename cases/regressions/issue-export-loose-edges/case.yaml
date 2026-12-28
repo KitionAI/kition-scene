@@ -2,7 +2,8 @@ format: 1
 id: regressions/issue-export-loose-edges
 feature: scene.file.import-export
 intent: >-
-  FBX, USD and STL exports name the objects whose loose edges are left out.
+  USD and STL exports name objects whose loose edges are left out. FBX names
+  objects with loose edges stored as two-corner polygons that a reader may skip.
   A selection without those objects gives no warning.
 layer: gate
 source: { kind: synthetic, from: bindings/wasm/tests/kit_common.rs, license: Apache-2.0 }

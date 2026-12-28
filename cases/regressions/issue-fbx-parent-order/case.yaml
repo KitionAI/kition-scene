@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-fbx-parent-order
+feature: scene.file.import-export
+intent: >-
+  A child created before its parent stays attached in a full or selected FBX export.
+  Unkeyed children follow moving ancestors and keyed children play in the correct frame.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: "crates/formats/fbx/tests/parent_order.rs, bindings/wasm/tests/formats.rs", license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-fbx, test: parent_order }
+  - cargo-test: { package: kition-scene-kit, test: formats, filter: fbx_parent_order_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 300

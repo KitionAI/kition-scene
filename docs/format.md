@@ -166,9 +166,9 @@ material). The editor shows it, and the answer of `file.import` has it as `warni
 | Format | Read | Written |
 | --- | --- | --- |
 | glTF, GLB | meshes with UVs, materials with their embedded images (base colour, metallic-roughness, normal map), alpha mode and cutoff, transmission and IOR, animation sampled per frame; geometry compressed with `KHR_draco_mesh_compression` and WebP images (`EXT_texture_webp`), and a file that requires another extension that packs or adds geometry, or one Scene does not know, is refused by its name | the same, not compressed; driven transforms are baked per frame |
-| OBJ | meshes with UVs | meshes with UVs |
+| OBJ | meshes with UVs, loose edges and material names | the same, without a separate material library. Objects without a material come first. Spaces, control characters, number signs and backslashes in names become underscores, with a numeric suffix where names would coincide |
 | STL | meshes | meshes |
-| FBX (binary 7.x and ASCII in, binary 7.4 out) | hierarchy, pivots and rotation orders, meshes with UVs, materials with embedded textures, cameras, lights, armatures with skin weights, shape keys, animation | the same |
+| FBX (binary 7.x and ASCII in, binary 7.4 out) | hierarchy, pivots and rotation orders, meshes with face UVs and loose edges (two-corner polygons), materials with embedded textures, cameras, lights, armatures with skin weights, shape keys, animation | the same |
 | USD (`.usda`, `.usdc`, `.usdz`) | transforms with time samples, meshes, preview-surface materials with their images, cameras, lights, skeletons with skin weights and joint animation, blend shapes with animated weights | the same, as USDA, binary USDC or USDZ with its images packaged; variants, payloads and references to other layers are not read |
 | `.blend` | objects, hierarchy, meshes, curves, texts, principled materials, cameras, lights, modifiers, object keyframes | not written |
 | PNG | images for materials and the world (with JPEG and Radiance HDR) | a render of the scene |

@@ -370,3 +370,100 @@ fn gltf_keeps_the_material_of_a_wire_ring() {
     let mixed = import(&serde_json::to_vec(&file).unwrap(), Format::Gltf).unwrap();
     assert_eq!(mixed.objects[0].material, Some(1));
 }
+
+#[test]
+fn obj_export_materials_do_not_spread_to_unpainted_faces() {
+    let back = reimport(&sample(), Format::Obj);
+    assert_eq!(back.object_named("Cylinder").unwrap().material, None);
+}
+
+#[test]
+fn obj_export_materials_do_not_spread_to_unpainted_wires() {
+    let back = reimport(&sample(), Format::Obj);
+    assert_eq!(back.object_named("Ring").unwrap().material, None);
+}
+
+#[test]
+fn obj_export_materials_distinguish_sanitized_names_and_preserve_sharing() {
+    let mut scene = Scene::empty();
+    let red = scene.add_material("Red Panel");
+    let green = scene.add_material("Red_Panel");
+    let first = scene.add_material("Tint#1");
+    let second = scene.add_material("Tint#2");
+    for (name, material) in [("One", red), ("Two", green), ("Three", first), ("Four", second), ("Five", red)] {
+        let id = scene.add_object(name, ObjectData::mesh(Primitive::Plane { size: 1.0 }.build().unwrap()));
+        scene.object_mut(id).unwrap().material = Some(material);
+    }
+    let back = reimport(&scene, Format::Obj);
+    let material = |name| back.object_named(name).unwrap().material.unwrap();
+    assert_eq!(material("One"), material("Five"));
+    let distinct: std::collections::BTreeSet<_> = ["One", "Two", "Three", "Four"].map(material).into_iter().collect();
+    assert_eq!(distinct.len(), 4, "{:?}", back.materials);
+}
+
+#[test]
+fn obj_export_materials_keep_literal_tokens_and_stable_selected_names() {
+    let mut scene = Scene::empty();
+    let mut ids = Vec::new();
+    for (index, label) in ["Part 1", "Part_1", "Part_1.001", "Part#1", "Part\u{2003}1", "Part\t1", "Tail\\", "off"].into_iter().enumerate() {
+        let id = scene.add_object(label, ObjectData::mesh(Primitive::Plane { size: 1.0 }.build().unwrap()));
+        let material = scene.add_material(label);
+        scene.object_mut(id).unwrap().material = Some(material);
+        scene.object_mut(id).unwrap().location.x = 2.0 * index as f32;
+        ids.push(id);
+    }
+    let tokens = |only: Option<&[u32]>| {
+        let text = String::from_utf8(export(&scene, Format::Obj, only).unwrap()).unwrap();
+        let names = |prefix: &str| text.lines().filter_map(|line| line.strip_prefix(prefix)).map(str::to_owned).collect::<Vec<_>>();
+        (names("o "), names("usemtl "))
+    };
+    let all = tokens(None);
+    assert_eq!(tokens(None), all);
+    let selected = tokens(Some(&[ids[0], ids[3]]));
+    for (names, subset) in [(&all.0, selected.0), (&all.1, selected.1)] {
+        assert_eq!(names.len(), ids.len());
+        assert_eq!(names.iter().collect::<std::collections::BTreeSet<_>>().len(), ids.len());
+        assert_eq!([&names[1], &names[2], &names[7]], ["Part_1", "Part_1.001", "off"]);
+        assert_eq!(subset, [names[0].clone(), names[3].clone()]);
+        for name in names {
+            assert!(!name.is_empty() && !name.contains(['#', '\\']) && !name.contains(char::is_whitespace), "{name:?}");
+        }
+    }
+}
+
+#[test]
+fn obj_export_materials_keep_indexed_uvs_and_edges_when_plain_objects_follow_painted_ones() {
+    let mut scene = Scene::empty();
+    let paint = scene.add_material("off");
+    let plane = Primitive::Plane { size: 1.0 }.build().unwrap();
+    let mut ids = vec![];
+    for (i, name) in ["First", "Plain", "Second", "Wire"].into_iter().enumerate() {
+        let mut mesh = plane.clone();
+        for uv in mesh.uvs.iter_mut().flatten() {
+            uv.x += i as f32;
+        }
+        if name == "Wire" {
+            mesh = Primitive::Circle { vertices: 5, radius: 0.5, fill: Fill::Nothing }.build().unwrap();
+        }
+        let id = scene.add_object(name, ObjectData::mesh(mesh));
+        let object = scene.object_mut(id).unwrap();
+        object.location.x = 3.0 * i as f32;
+        object.material = (i % 2 == 0).then_some(paint);
+        ids.push(id);
+    }
+    let invisible = scene.add_object("Hidden", ObjectData::mesh(plane));
+    scene.object_mut(invisible).unwrap().hidden = true;
+    ids.push(invisible);
+    ids.push(ids[0]);
+    let back = reimport_only(&scene, Format::Obj, &ids);
+    assert_eq!(back.objects.len(), 4);
+    assert_eq!(back.materials.len(), 1);
+    assert_eq!(back.materials[0].name, "off");
+    for name in ["First", "Plain", "Second", "Wire"] {
+        let original = scene.object_named(name).unwrap();
+        let object = back.object_named(name).unwrap();
+        assert_eq!(object.material.is_some(), original.material.is_some(), "{name}");
+        assert_same_shape(shape(&back, name), shape(&scene, name), 1e-5, name);
+        assert_eq!(object.mesh().unwrap().uvs, original.mesh().unwrap().uvs);
+    }
+}

@@ -4,9 +4,13 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- USD imports keep objects nested under cameras, lights and meshes. A camera on a moving arm follows the turn between keys, its own motion leaves siblings in place, and objects that reset the transform stack no longer follow the parent. A default camera in a file measured in metres no longer prevents the whole rig from opening.
+- OBJ export keeps unpainted faces and wires from taking the preceding object's material. Objects and materials keep distinct names even when spaces or number signs become underscores.
+- FBX exports keep a child attached when its parent was created later. Moving ancestors now carry their children, and animated children play in the same space as their still pose, including in a selection.
+- FBX exports keep loose edges on their own and beside faces, including the outlines of unfilled curves. Reading a line without UVs or normals no longer discards the texture coordinates or shading of neighbouring faces.
 - FBX can save a still at frame one when the playback range is too long for the file.
 - glTF keeps bone weights beyond the first four on each vertex, including when the file is opened again.
-- FBX, USD and STL exports name the objects whose loose edges are left out.
+- USD and STL exports name the objects whose loose edges are left out. FBX names the objects whose edges use two-corner polygons that some readers may skip.
 - Fast and path-traced renders now time motion blur from the requested frame, including fractions.
 - Convert to Mesh asks you to release a curve used by Spline IK before converting it.
 - Deleting a translated parent keeps its children’s location keys and strips on the same path.

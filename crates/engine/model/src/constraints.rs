@@ -1387,19 +1387,26 @@ impl Scene {
     /// The frames over which an exporter samples `owners`, which move with what they follow: from the
     /// first to the last key of the scene, or of `written` (what the file holds and what that follows)
     /// or of what the owners follow, when more than `most` frames lie between them. Where a simulation
-    /// moves what they follow, its frames too; another one moves nothing of theirs. `None` when nothing
-    /// moves them. The last of the three can still be longer than `most`.
+    /// moves what they follow, its frames too; another one moves nothing of theirs. When none of the three
+    /// fits, the frames of what the owners follow are left out: a parent that a simulation moves carries
+    /// its child without them. `None` when nothing moves the owners. Longer than `most` when nothing fits.
     pub fn sampled_range(&self, owners: &[Id], written: &BTreeSet<Id>, most: i64) -> Option<(f32, f32)> {
         let followed = self.with_followed(owners);
-        let simulated = followed.iter().filter_map(|id| self.simulated_range(*id)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
-        let range = |keyed: &dyn Fn(Id) -> bool| {
+        let join = |a: (f32, f32), b: (f32, f32)| (a.0.min(b.0), a.1.max(b.1));
+        let simulated = |ids: &mut dyn Iterator<Item = Id>| ids.filter_map(|id| self.simulated_range(id)).reduce(join);
+        let range = |keyed: &dyn Fn(Id) -> bool, simulated: Option<(f32, f32)>| {
             let keys = self.animation.channels.iter().filter(|channel| keyed(channel.target));
             let keys = keys.filter_map(|channel| Some((channel.keys.first()?.frame, channel.keys.last()?.frame)));
-            keys.chain(simulated).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+            keys.chain(simulated).reduce(join)
         };
         let fits = |(first, last): &(f32, f32)| last.ceil() as i64 - first.floor() as i64 <= most;
-        let shorter = || range(&|id| written.contains(&id)).filter(fits);
-        range(&|_| true).filter(fits).or_else(shorter).or_else(|| range(&|id| followed.contains(&id)))
+        let (every, own) = (simulated(&mut followed.iter().copied()), simulated(&mut owners.iter().copied()));
+        let fitting = |simulated| {
+            let shorter = || range(&|id| written.contains(&id), simulated).filter(fits);
+            let shortest = || range(&|id| followed.contains(&id), simulated).filter(fits);
+            range(&|_| true, simulated).filter(fits).or_else(shorter).or_else(shortest)
+        };
+        fitting(every).or_else(|| fitting(own)).or_else(|| range(&|id| followed.contains(&id), every))
     }
 
     /// Whether a constraint of object `id` acts while another object that `id` follows moves: `id`

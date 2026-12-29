@@ -53,7 +53,7 @@ fn emission_at(world: &World, triangle: u32, u: f32, v: f32, position: Vec3, dir
         let [n0, n1, n2] = data.normals;
         let smooth = (n0 * (1.0 - u - v) + n1 * u + n2 * v).normalize_or(facing);
         let seen = if smooth.dot(facing) < 0.0 { -smooth } else { smooth };
-        return program_closure(world, program, data, position, seen, facing, direction, u, v).emission;
+        return program_closure(world, program, data, position, seen, facing, direction, u, v, 0.0).emission;
     }
     let mut emission = material.emission;
     if let (Some(texture), Some(uv)) = (&material.emission_texture, uv_at(data, u, v)) {

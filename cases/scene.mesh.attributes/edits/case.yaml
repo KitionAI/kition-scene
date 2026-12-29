@@ -1,0 +1,20 @@
+format: 1
+id: scene.mesh.attributes/edits
+feature: scene.mesh.attributes
+intent: >-
+  Named values on a mesh's vertices stay with them: a new vertex takes the mean of those it lies between, a copy keeps its
+  vertex's value, a joined mesh reads zero where it has none, and modifiers and saving keep them. Values that do not fit
+  the vertices, or are not finite, are refused.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/model/tests/vertex_attributes.rs, crates/kdm/kdm-model/src/mesh_blob.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: vertex_attributes }
+  - cargo-test: { package: kition-scene-kdm, filter: "mesh_blob::tests" }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"

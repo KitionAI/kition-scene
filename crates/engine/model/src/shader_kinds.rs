@@ -69,6 +69,19 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         settings: &[],
     },
     NodeKind {
+        id: "attribute",
+        title: "Attribute",
+        category: "Input",
+        inputs: &[s("Name", SocketType::String, SocketDefault::Str(""))],
+        outputs: &[
+            out("Color", SocketType::Color),
+            out("Vector", SocketType::Vector),
+            named(out("Fac", SocketType::Float), "Factor"),
+            out("Alpha", SocketType::Float),
+        ],
+        settings: &[],
+    },
+    NodeKind {
         id: "geometryInfo",
         title: "Geometry",
         category: "Input",
@@ -389,7 +402,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         id: "bump",
         title: "Bump",
         category: "Vector",
-        inputs: &[float("Strength", 1.0), float("Distance", 0.001), float("Height", 1.0), NORMAL],
+        inputs: &[float("Strength", 1.0), float("Distance", 0.001), float("Filter Width", 0.1), float("Height", 1.0), NORMAL],
         outputs: &[out("Normal", SocketType::Vector)],
         settings: &[Setting { id: "invert", choices: BOOL, default: "false" }],
     },

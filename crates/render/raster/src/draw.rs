@@ -78,6 +78,8 @@ pub struct Fragment {
     pub tangent: Vec4,
     /// The triangle's own normal, on either side.
     pub face: Vec3,
+    /// The triangle's number in its mesh, where the drawing knows it.
+    pub triangle: u32,
 }
 
 impl Canvas {
@@ -256,7 +258,8 @@ impl Strip<'_> {
                         let normal = (corners[0].normal * p0 + corners[1].normal * p1 + corners[2].normal * p2).normalize_or_zero();
                         let uv = corners[0].uv * p0 + corners[1].uv * p1 + corners[2].uv * p2;
                         let tangent = corners[0].tangent * p0 + corners[1].tangent * p1 + corners[2].tangent * p2;
-                        let color = shade(Fragment { position, normal, x: x as u32, y: y as u32, uv, uv_per_pixel, tangent, face: across });
+                        let color =
+                            shade(Fragment { position, normal, x: x as u32, y: y as u32, uv, uv_per_pixel, tangent, face: across, triangle: NONE });
                         if flat {
                             *cached = Some(color);
                         }

@@ -5,10 +5,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 use kition_scene_model::node_tree::{NodeGroup, Tree};
 use kition_scene_model::{Id, Scene};
-use kition_scene_shader::{Flat, Pictures, Point, Program, Space};
+use kition_scene_shader::{Flat, Pictures, Point, Program, Reading, Space};
 
 use crate::{Fragment, Prepared};
 
@@ -66,12 +66,51 @@ fn only_brushes(group: &NodeGroup) -> bool {
 pub(crate) struct Graph {
     pub(crate) program: Arc<Program>,
     space: Space,
+    /// The mesh's attributes, when the program reads any.
+    reads: Option<Reads>,
+}
+
+/// The attributes a program reads of a mesh.
+#[derive(Debug, Clone)]
+struct Reads {
+    /// The corners' values, a triangle's together.
+    corners: Vec<[Vec4; 3]>,
+    /// Each triangle's first corner in the world, and how the shares of the others change from
+    /// there.
+    places: Vec<(Vec3, [Vec3; 2])>,
+}
+
+impl Reads {
+    fn of(program: &Program, prepared: &Prepared, world: Mat4) -> Option<Self> {
+        if program.attributes().is_empty() {
+            return None;
+        }
+        let point = |vertex: u32| prepared.mesh.positions.get(vertex as usize).map_or(Vec3::ZERO, |point| world.transform_point3(*point));
+        let place = |([a, b, c], _): &([u32; 3], u32)| {
+            let first = point(*a);
+            (first, Reading::slopes(point(*b) - first, point(*c) - first))
+        };
+        Some(Self {
+            corners: kition_scene_shader::corner_attributes(program, &prepared.mesh, &prepared.triangles),
+            places: prepared.triangles.iter().map(place).collect(),
+        })
+    }
+
+    /// The attributes at a point of triangle `triangle`.
+    fn at(&self, triangle: u32, position: Vec3, count: usize) -> Reading<'_> {
+        let (number, first) = (triangle as usize, (triangle as usize).saturating_mul(count));
+        let Some((corner, across)) = self.places.get(number) else { return Reading::default() };
+        let from = position - *corner;
+        let weights = Vec2::new(across[0].dot(from), across[1].dot(from));
+        Reading { corners: self.corners.get(first..first.saturating_add(count)).unwrap_or_default(), weights, across: *across }
+    }
 }
 
 impl Graph {
     pub(crate) fn new(program: Arc<Program>, prepared: &Prepared, world: Mat4) -> Self {
         let bounds = prepared.bounds;
-        Self { program, space: Space::new(world, bounds.min, bounds.max) }
+        let reads = Reads::of(&program, prepared, world);
+        Self { program, space: Space::new(world, bounds.min, bounds.max), reads }
     }
 
     /// The surface where every point is alike.
@@ -93,6 +132,9 @@ impl Graph {
         point.uv = fragment.uv;
         point.tangent = fragment.tangent;
         point.backfacing = backfacing;
+        if let Some(reads) = &self.reads {
+            point.reading = reads.at(fragment.triangle, fragment.position, self.program.attributes().len());
+        }
         let mut flat = self.program.eval(&point, &self.space).flatten();
         // Back on the fragment's side.
         flat.normal *= side;

@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use glam::{Vec2, Vec3};
+use glam::{Vec2, Vec3, Vec4};
 use kition_scene_model::Mesh;
 
 use crate::field::{Column, Scalar};
@@ -156,11 +156,9 @@ impl MeshComponent {
 }
 
 /// Drops data kept per vertex that topology changes cannot follow (shape keys, the sculpt mask;
-/// vertex groups travel as attributes while nodes evaluate).
+/// vertex groups and the mesh's attributes travel as attributes here while nodes evaluate).
 pub fn drop_vertex_data(mesh: &mut Mesh) {
-    mesh.shape_keys.clear();
-    mesh.mask.clear();
-    mesh.groups.clear();
+    kition_scene_model::vertex_data::clear(mesh);
 }
 
 /// Points of `positions` within `distance` of an earlier selected one map to it: the map from
@@ -539,22 +537,47 @@ pub fn zero_uvs(mesh: &mut Mesh) {
     }
 }
 
-/// A mesh's vertex groups as point attributes (and the groups taken off the mesh).
+/// A mesh's vertex groups and attributes as point attributes here (and taken off the mesh). A
+/// colour is read as a vector; its alpha stays behind.
 pub fn groups_to_attributes(component: &mut MeshComponent) {
+    for attribute in std::mem::take(&mut component.mesh.attributes) {
+        let values = attribute.values.iter().map(|value| Scalar::Vector(value.truncate())).collect();
+        component.attributes.insert(attribute.name, Attribute { domain: Domain::Point, values });
+    }
     for group in std::mem::take(&mut component.mesh.groups) {
         let values = group.weights.iter().map(|weight| Scalar::Float(*weight)).collect();
         component.attributes.insert(group.name, Attribute { domain: Domain::Point, values });
     }
 }
 
-/// Named number attributes on points as vertex groups (anonymous ones, starting with a dot,
-/// stay behind).
+/// Named number attributes on points as vertex groups, and vectors, and numbers a weight cannot
+/// hold, as the mesh's attributes (anonymous ones, starting with a dot, stay behind).
 pub fn attributes_to_groups(component: &MeshComponent, mesh: &mut Mesh) {
     let count = mesh.positions.len();
-    mesh.groups = component
-        .attributes
-        .iter()
-        .filter(|(name, attribute)| !name.starts_with('.') && attribute.domain == Domain::Point && attribute.values.len() == count)
+    let named = || {
+        component
+            .attributes
+            .iter()
+            .filter(|(name, attribute)| !name.starts_with('.') && attribute.domain == Domain::Point && attribute.values.len() == count)
+    };
+    let beyond = |value: &Scalar| match value {
+        Scalar::Vector(_) => true,
+        Scalar::Float(value) => !(0.0..=1.0).contains(value),
+        _ => false,
+    };
+    mesh.attributes = named()
+        .filter(|(_, attribute)| attribute.values.iter().any(beyond))
+        .map(|(name, attribute)| kition_scene_model::VertexAttribute {
+            name: name.clone(),
+            values: attribute
+                .values
+                .iter()
+                .map(|value| value.vector().extend(1.0))
+                .map(|value| if value.is_finite() { value } else { Vec4::ZERO })
+                .collect(),
+        })
+        .collect();
+    mesh.groups = named()
         .filter(|(_, attribute)| attribute.values.first().is_none_or(|value| matches!(value, Scalar::Float(_))))
         .map(|(name, attribute)| kition_scene_model::VertexGroup {
             name: name.clone(),

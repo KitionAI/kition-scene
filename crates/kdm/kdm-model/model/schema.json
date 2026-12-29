@@ -1592,7 +1592,7 @@
     "RenderSettings": {
       "members": {
         "landscape": { "kind": "boolean", "default": false, "description": "Fast camera landscape lighting, animated sky and procedural surfaces." },
-        "filterScale": { "kind": "number", "unit": "ratio", "minimum": 0, "maximum": 4, "default": 0, "description": "Fast camera filter radius divided by output pixel pitch. Zero keeps the box average." },
+        "filterScale": { "kind": "number", "unit": "ratio", "minimum": 0, "maximum": 4, "default": 0, "description": "Camera filter radius divided by output pixel pitch. Zero keeps the box average." },
         "width": { "minimum": 1, "maximum": 8192, "multipleOf": 1, "kind": "integer", "unit": "px" },
         "height": { "minimum": 1, "maximum": 8192, "multipleOf": 1, "kind": "integer", "unit": "px" },
         "compositor": {

@@ -189,7 +189,8 @@ pub(crate) fn draw_mesh(canvas: &mut Canvas, projector: &Projector, placed: &Pla
             continue;
         }
         let Some((corners, face)) = placed.corners(index) else { continue };
-        canvas.triangle(projector, corners, placed.id, face, placed.flat, &mut |fragment| shade(fragment, face));
+        let triangle = u32::try_from(index).unwrap_or(u32::MAX);
+        canvas.triangle(projector, corners, placed.id, face, placed.flat, &mut |fragment| shade(Fragment { triangle, ..fragment }, face));
     }
 }
 
@@ -243,7 +244,9 @@ impl<S: Send> Lanes<S> {
             for number in sorted.iter().filter_map(|run| run.get(index)).flatten() {
                 let Some((corners, face)) = placed.corners(*number as usize) else { continue };
                 let layers = see_through.then_some(&mut *layers);
-                strip.triangle(projector, corners, placed.id, face, placed.flat, layers, &mut |fragment| shade(state, fragment, face));
+                strip.triangle(projector, corners, placed.id, face, placed.flat, layers, &mut |fragment| {
+                    shade(state, Fragment { triangle: *number, ..fragment }, face)
+                });
             }
         });
     }

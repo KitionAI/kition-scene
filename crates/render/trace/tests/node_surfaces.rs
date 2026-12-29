@@ -175,3 +175,28 @@ fn a_small_glowing_tile_lights_a_floor_without_specks() {
     assert!((light.y / expected - 1.0).abs() < 0.06, "{light} against {expected}");
     assert!(stray < 0.08, "pixels beside one another are alike: {stray}");
 }
+
+#[test]
+fn a_mesh_attribute_colours_the_surface() {
+    // A sheet that glows with a colour going from red on the left to blue on the right.
+    let mut scene = scene(Vec3::new(0.0, 0.0, 6.0), 0.0, 0.0);
+    let material = surface(&mut scene, "emission", "Emission", &[]);
+    let (id, group) = (scene.take_id(), scene.node_groups.first_mut().unwrap());
+    let to = group.links[0].from;
+    group.nodes.push(Node { id, kind: "attribute".into(), location: [0.0, 0.0], values: [("Name".to_owned(), json!("tint"))].into() });
+    group.links.push(Link { from: id, from_socket: "Color".into(), to, to_socket: "Color".into() });
+    let sheet = put(&mut scene, "Sheet", Primitive::Plane { size: 4.0 }, material, false);
+    let look = |scene: &Scene| middle(scene, 8).0;
+    assert_eq!(look(&scene), Vec3::ZERO, "a mesh without the attribute reads zero");
+    let mesh = scene.object_mut(sheet).unwrap().mesh_mut().unwrap();
+    let share = |x: f32| x / 4.0 + 0.5;
+    let values = mesh.positions.iter().map(|point| glam_vec4(1.0 - share(point.x), 0.0, share(point.x))).collect();
+    mesh.attributes = vec![kition_scene_model::VertexAttribute { name: "tint".into(), values }];
+    assert!((look(&scene) - Vec3::new(0.5, 0.0, 0.5)).abs().max_element() < 0.02, "{}", look(&scene));
+    scene.object_mut(sheet).unwrap().location.x = -1.0;
+    assert!((look(&scene) - Vec3::new(0.25, 0.0, 0.75)).abs().max_element() < 0.02, "{}", look(&scene));
+}
+
+fn glam_vec4(r: f32, g: f32, b: f32) -> kition_scene_model::glam::Vec4 {
+    kition_scene_model::glam::Vec4::new(r, g, b, 1.0)
+}

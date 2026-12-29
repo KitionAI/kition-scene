@@ -53,6 +53,9 @@ pub struct Mesh {
     /// Shape keys: named offsets per vertex from these positions, mixed in by their values.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shape_keys: Vec<crate::vertex_data::ShapeKey>,
+    /// Attributes: named values per vertex, which a material's Attribute node reads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attributes: Vec<crate::vertex_data::VertexAttribute>,
     /// Sculpt mask per vertex, 0 (free) to 1 (protected from sculpt brushes); empty when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mask: Vec<f32>,
@@ -479,9 +482,8 @@ impl Mesh {
     }
 
     /// Adds `other`'s geometry, returning the offset its vertex indices got. Every list kept per
-    /// vertex or per face goes along: vertex groups and shape keys join by name (a vertex
-    /// takes weight 0 and offset 0 in a group or key its side lacks, and a key only `other` has
-    /// keeps its value), the sculpt mask is 0, face sets 0 and hidden flags off where a side has
+    /// vertex or per face goes along: vertex groups, shape keys and attributes join by name (a
+    /// vertex takes 0 in one its side lacks, and a key only `other` has keeps its value), the sculpt mask is 0, face sets 0 and hidden flags off where a side has
     /// none. Multiresolution levels no longer fit the joined faces (they are dropped, as after
     /// any change of topology).
     pub fn append(&mut self, other: &Mesh) -> u32 {
@@ -494,7 +496,7 @@ impl Mesh {
 
     /// A copy of the vertices `vertices` and the faces `faces` (whose corners are among them),
     /// renumbered in that order, with everything kept per vertex and per face: texture
-    /// coordinates, seams and pins between them, vertex group weights, shape key offsets, the
+    /// coordinates, seams and pins between them, vertex group weights, shape key offsets, attributes, the
     /// mask, face sets and hidden flags (what Duplicate copies).
     pub fn part(&self, vertices: &BTreeSet<u32>, faces: &[u32]) -> Result<Mesh> {
         let map: HashMap<u32, u32> = vertices.iter().enumerate().map(|(index, vertex)| (*vertex, u32::try_from(index).unwrap_or(u32::MAX))).collect();
@@ -537,6 +539,14 @@ impl Mesh {
                     value: key.value,
                 })
                 .collect();
+            part.attributes = self
+                .attributes
+                .iter()
+                .map(|attribute| crate::vertex_data::VertexAttribute {
+                    name: attribute.name.clone(),
+                    values: order.iter().map(|vertex| attribute.values.get(*vertex).copied().unwrap_or_default()).collect(),
+                })
+                .collect();
             if !self.mask.is_empty() {
                 part.mask = pick(&self.mask);
             }
@@ -544,14 +554,12 @@ impl Mesh {
         Ok(part)
     }
 
-    /// Joins `other`'s vertex groups, shape keys and mask onto this mesh's (before the positions).
+    /// Joins `other`'s vertex groups, shape keys, attributes and mask onto this mesh's (before the positions).
     fn append_vertex_data(&mut self, other: &Mesh, count: usize, extra: usize) {
         let aligned = |mesh: &Mesh, length: usize| crate::vertex_data::aligned(mesh) && mesh.positions.len() == length;
         let (mine, theirs) = (aligned(self, count), aligned(other, extra));
         if !mine {
-            self.groups.clear();
-            self.shape_keys.clear();
-            self.mask.clear();
+            crate::vertex_data::clear(self);
         }
         for group in &mut self.groups {
             let source = other.groups.iter().find(|candidate| candidate.name == group.name && theirs);
@@ -573,6 +581,17 @@ impl Mesh {
                 let mut offsets = vec![Vec3::ZERO; count];
                 offsets.extend((0..extra).map(|vertex| key.offsets.get(vertex).copied().unwrap_or(Vec3::ZERO)));
                 self.shape_keys.push(crate::vertex_data::ShapeKey { name: key.name.clone(), offsets, value: key.value });
+            }
+        }
+        for attribute in &mut self.attributes {
+            let source = other.attributes.iter().find(|candidate| candidate.name == attribute.name && theirs);
+            attribute.values.extend((0..extra).map(|vertex| source.and_then(|source| source.values.get(vertex)).copied().unwrap_or_default()));
+        }
+        for attribute in other.attributes.iter().filter(|_| theirs) {
+            if !self.attributes.iter().any(|mine| mine.name == attribute.name) {
+                let mut values = vec![glam::Vec4::ZERO; count];
+                values.extend((0..extra).map(|vertex| attribute.values.get(vertex).copied().unwrap_or_default()));
+                self.attributes.push(crate::vertex_data::VertexAttribute { name: attribute.name.clone(), values });
             }
         }
         let their_mask = theirs && other.mask.len() == extra && !other.mask.is_empty();

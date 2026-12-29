@@ -423,7 +423,17 @@ impl Source {
             let density = (q - p).perp_dot(r - p).abs() / area.max(1e-12);
             hit.distance * roughness.powi(2) * density.sqrt()
         };
-        Some(Fragment { position, normal, x: 0, y: 0, uv, uv_per_pixel, tangent: Vec4::ZERO, face: self.normals * flat })
+        Some(Fragment {
+            position,
+            normal,
+            x: 0,
+            y: 0,
+            uv,
+            uv_per_pixel,
+            tangent: Vec4::ZERO,
+            face: self.normals * flat,
+            triangle: u32::try_from(index).unwrap_or(u32::MAX),
+        })
     }
 }
 

@@ -737,7 +737,7 @@ static SPECS: &[Spec] = &[
                     "px",
                 ),
             ),
-            ("denoise", s::boolean("Smooth the remaining noise away once the preview is done (false)")),
+            ("denoise", s::boolean("Smooth the remaining noise away once the preview is done, and soften light focused through glass (false)")),
         ])
     }),
     spec("view.front", "Front", &["View", "Viewpoint"], Some("Alt+1"), false, Needs::Always, none),

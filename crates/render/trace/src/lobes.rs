@@ -349,6 +349,33 @@ impl Lobes {
         out
     }
 
+    /// Widens every shiny lobe to microfacet slopes of at least `slope`, for light that is on its
+    /// way to a surface which spreads it out anyway ([`blur_after`]).
+    pub fn soften(&mut self, slope: f32, outgoing: Vec3) {
+        let least = slope.clamp(0.0, 1.0).sqrt();
+        let mut changed = false;
+        let mut widen = |roughness: &mut f32| {
+            if *roughness < least {
+                *roughness = least;
+                changed = true;
+            }
+        };
+        for lobe in std::iter::once(&mut self.first).chain(&mut self.more) {
+            if let Some(coat) = &mut lobe.coat {
+                widen(&mut coat.roughness);
+            }
+            if let Body::Layered(layered) = &mut lobe.body {
+                widen(&mut layered.surface.roughness);
+                if layered.share > 0.0 {
+                    widen(&mut layered.glass.roughness);
+                }
+            }
+        }
+        if changed {
+            self.share_out(outgoing);
+        }
+    }
+
     fn all(&self) -> impl Iterator<Item = &Lobe> {
         std::iter::once(&self.first).chain(&self.more)
     }
@@ -445,6 +472,16 @@ impl Lobes {
     }
 }
 
+/// How wide the lobes of the surfaces a path meets next are at least, after bounces of which the
+/// widest was drawn with the density `least` (Kaplanyan and Dachsbacher, "Path Space
+/// Regularization for Holistic and Robust Light Transport", 2013). Light that reaches a matt wall
+/// by way of a mirror or a lens is spread out by the wall: seen from there a sharp lobe and a
+/// somewhat wider one look alike, but only the wider one can be joined to the lights, and the
+/// sharp one leaves specks. A path that has only met sharp lobes keeps them.
+pub fn blur_after(least: f32) -> f32 {
+    if least < 1.0 { 0.5 * (1.0 - least * least) } else { 0.0 }
+}
+
 /// The principled surface as a lobe of `weight`.
 fn principled(p: &Principled, weight: f32, normal: Vec3, eta: f32, turned: &dyn Fn(Vec3) -> Vec3) -> Lobe {
     let axes =
@@ -490,4 +527,60 @@ fn go_under(beneath: &mut Option<Beneath>, way: Beneath) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sampling::Rng;
+
+    fn polished() -> Lobes {
+        let surface = Surface {
+            sheen: Sheen::default(),
+            reflectance: Vec3::splat(0.04),
+            base: Vec3::ONE,
+            metallic: 1.0,
+            roughness: 0.05,
+            aspect: 1.0,
+            rise: Rise::Schlick,
+        };
+        Lobes::one(Frame::new(Vec3::Z), Layered { surface, glass: Dielectric { eta: 1.5, roughness: 0.0, tint: Vec3::ONE }, share: 0.0 })
+    }
+
+    #[test]
+    fn only_a_path_that_was_spread_out_is_blurred() {
+        assert_eq!(blur_after(f32::INFINITY), 0.0);
+        assert_eq!(blur_after(40.0), 0.0);
+        assert_eq!(blur_after(1.0), 0.0);
+        // Straight up off a matt wall, and close to its horizon.
+        assert!(blur_after(1.0 / PI) > 0.4);
+        assert!(blur_after(0.0) <= 0.5);
+    }
+
+    #[test]
+    fn a_softened_mirror_reflects_as_much_over_a_wider_angle() {
+        let outgoing = Vec3::new(0.5, 0.0, 0.75).normalize();
+        let beside = Vec3::new(-0.5, 0.45, 0.75).normalize();
+        let reflected = |lobes: &Lobes| {
+            let mut rng = Rng::for_sample(2, 7, 1);
+            let drawn = |rng: &mut Rng| lobes.sample(outgoing, rng.uniform(), rng.next2(), rng.uniform()).map_or(0.0, |sample| sample.weight.x);
+            (0..20_000).map(|_| drawn(&mut rng)).sum::<f32>() / 20_000.0
+        };
+        let sharp = polished();
+        let mut soft = polished();
+        soft.soften(blur_after(1.0 / PI), outgoing);
+        assert!(sharp.eval(outgoing, beside).x < 0.01, "{}", sharp.eval(outgoing, beside).x);
+        assert!(soft.eval(outgoing, beside).x > 0.1, "{}", soft.eval(outgoing, beside).x);
+        let (before, after) = (reflected(&sharp), reflected(&soft));
+        assert!((before - after).abs() < 0.05, "{before} {after}");
+    }
+
+    #[test]
+    fn a_matt_surface_is_left_alone() {
+        let mut wall = Lobes::matt(Vec3::Z);
+        let (outgoing, incoming) = (Vec3::new(0.3, 0.1, 0.9).normalize(), Vec3::new(-0.2, 0.5, 0.6).normalize());
+        let before = wall.eval(outgoing, incoming);
+        wall.soften(0.5, outgoing);
+        assert_eq!(wall.eval(outgoing, incoming), before);
+    }
 }

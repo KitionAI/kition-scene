@@ -88,12 +88,13 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
     let mut booleans = Vec::new();
     let mut hidden = Vec::new();
     let fps = frame_rate(&file);
+    let read_by_nodes = mesh::names_in_nodes(&file);
     for (index, block) in object_blocks.iter().enumerate() {
         let Some(block) = file.blocks.get(*block) else { continue };
         let object = file.view_in("Object", block, 0).ok_or_else(|| invalid("the file's objects have no layout"))?;
         let name = id_name(&object);
         let mut parts = match (object.int("type"), object.follow("data")) {
-            (Some(1), Some(data)) => mesh::read(&file, &data).map_err(|error| invalid(format!("{name}: {error}")))?.into_iter(),
+            (Some(1), Some(data)) => mesh::read(&file, &data, &read_by_nodes).map_err(|error| invalid(format!("{name}: {error}")))?.into_iter(),
             _ => Vec::new().into_iter(),
         };
         let (slot, mut data) = match parts.next() {

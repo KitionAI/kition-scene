@@ -72,9 +72,50 @@ impl Space {
     }
 }
 
+/// What a mesh's attributes are around a point: their values at the corners of its triangle.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Reading<'a> {
+    /// The corners' values of each attribute the shader group reads, in [`Program::attributes`]'
+    /// order; an attribute the mesh has not is zero.
+    pub corners: &'a [[Vec4; 3]],
+    /// The second and third corner's share of the point.
+    pub weights: Vec2,
+    /// How these two change with the position (zero where nothing asks).
+    pub across: [Vec3; 2],
+}
+
+impl Reading<'_> {
+    /// How the shares of a triangle's second and third corner change with the position, for the
+    /// edges from its first corner to them.
+    pub fn slopes(edge1: Vec3, edge2: Vec3) -> [Vec3; 2] {
+        let (aa, ab, bb) = (edge1.dot(edge1), edge1.dot(edge2), edge2.dot(edge2));
+        let det = aa * bb - ab * ab;
+        if det <= 1e-24 { [Vec3::ZERO; 2] } else { [(edge1 * bb - edge2 * ab) / det, (edge2 * aa - edge1 * ab) / det] }
+    }
+
+    fn value(&self, index: usize) -> Vec4 {
+        let [a, b, c] = self.corners.get(index).copied().unwrap_or([Vec4::ZERO; 3]);
+        a + (b - a) * self.weights.x + (c - a) * self.weights.y
+    }
+}
+
+/// The corners' values of the attributes `program` reads on each of a mesh's `triangles`, all of a
+/// triangle's together.
+pub fn corner_attributes(program: &Program, mesh: &kition_scene_model::Mesh, triangles: &[([u32; 3], u32)]) -> Vec<[Vec4; 3]> {
+    let columns: Vec<Option<Vec<Vec4>>> = program.attributes().iter().map(|name| kition_scene_model::vertex_data::named(mesh, name)).collect();
+    let mut out = Vec::with_capacity(if columns.is_empty() { 0 } else { triangles.len() * columns.len() });
+    for (corners, _) in triangles {
+        for column in &columns {
+            let at = |vertex: u32| column.as_ref().and_then(|values| values.get(vertex as usize)).copied().unwrap_or(Vec4::ZERO);
+            out.push(corners.map(at));
+        }
+    }
+    out
+}
+
 /// A surface point being shaded, in world space.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Point {
+pub struct Point<'a> {
     pub position: Vec3,
     /// The shading normal (interpolated), facing the side the point is seen from.
     pub normal: Vec3,
@@ -90,9 +131,13 @@ pub struct Point {
     pub tangent: Vec4,
     /// Seen from behind the face.
     pub backfacing: bool,
+    /// How wide a pixel of the picture is there, in metres; 0 when nobody knows.
+    pub footprint: f32,
+    /// The mesh's attributes there.
+    pub reading: Reading<'a>,
 }
 
-impl Point {
+impl Point<'_> {
     /// A point at `position` facing `normal`, seen along it, with no texture coordinates.
     pub fn at(position: Vec3, normal: Vec3) -> Self {
         Self {
@@ -105,6 +150,8 @@ impl Point {
             dpdv: Vec3::ZERO,
             tangent: Vec4::ZERO,
             backfacing: false,
+            footprint: 0.0,
+            reading: Reading::default(),
         }
     }
 
@@ -112,6 +159,8 @@ impl Point {
     pub fn moved(&self, offset: Vec3) -> Self {
         let mut out = *self;
         out.position += offset;
+        let [u, v] = self.reading.across;
+        out.reading.weights += Vec2::new(u.dot(offset), v.dot(offset));
         let (uu, uv, vv) = (self.dpdu.dot(self.dpdu), self.dpdu.dot(self.dpdv), self.dpdv.dot(self.dpdv));
         let det = uu * vv - uv * uv;
         if det.abs() > 1e-20 {

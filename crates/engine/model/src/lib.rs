@@ -78,4 +78,4 @@ pub use scene::{
 };
 pub use surface::{Surface, SurfacePrimitive};
 pub use text::{Text, TextAlign};
-pub use vertex_data::{ShapeKey, VertexGroup};
+pub use vertex_data::{ShapeKey, VertexAttribute, VertexGroup};

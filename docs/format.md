@@ -1139,7 +1139,7 @@ A range's lower and upper ends.
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `landscape` | boolean |  | `false` | Fast camera landscape lighting, animated sky and procedural surfaces. |
-| `filterScale` | number (≥ 0, ≤ 4) | fraction | `0` | Fast camera filter radius divided by output pixel pitch. Zero keeps the box average. |
+| `filterScale` | number (≥ 0, ≤ 4) | fraction | `0` | Camera filter radius divided by output pixel pitch. Zero keeps the box average. |
 | `width` | integer (≥ 1, ≤ 8192, multiple of 1) | pixels | required |  |
 | `height` | integer (≥ 1, ≤ 8192, multiple of 1) | pixels | required |  |
 | `compositor` | integer (≥ 1, ≤ 4294967295, multiple of 1) |  |  | The compositing node group (`NodeGroup.key`) renders pass through. |

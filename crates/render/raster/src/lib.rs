@@ -1727,6 +1727,7 @@ fn strand_section_uses_opposite_slopes_and_a_round_centre() {
                 uv_per_pixel: 0.,
                 face: Vec3::NEG_Z,
                 tangent: Vec3::X.extend(x),
+                triangle: 0,
             },
             Vec3::Z,
         )

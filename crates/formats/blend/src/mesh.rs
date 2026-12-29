@@ -4,9 +4,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use kition_scene_model::Mesh;
 use kition_scene_model::SceneError;
-use kition_scene_model::glam::{Vec2, Vec3};
+use kition_scene_model::glam::{Vec2, Vec3, Vec4};
+use kition_scene_model::{Mesh, VertexAttribute};
 
 use crate::file::{File, View, invalid};
 
@@ -18,6 +18,137 @@ struct Attribute<'a> {
     bytes: &'a [u8],
     single: bool,
     uv: bool,
+    domain: Domain,
+    /// What a shader can read of it.
+    kind: Option<Kind>,
+}
+
+/// What an attribute has a value for each of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Domain {
+    Point,
+    Edge,
+    Face,
+    Corner,
+}
+
+/// The value types a shader reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Bool,
+    Int,
+    Float,
+    Float2,
+    Float3,
+    /// Four sRGB bytes.
+    Bytes,
+    Color,
+}
+
+impl Kind {
+    /// The kind of an attribute's stored `data_type`.
+    fn stored(number: Option<i64>) -> Option<Self> {
+        Some(match number? {
+            0 => Self::Bool,
+            3 => Self::Int,
+            5 => Self::Float,
+            6 => Self::Float2,
+            7 => Self::Float3,
+            9 => Self::Bytes,
+            10 => Self::Color,
+            _ => return None,
+        })
+    }
+
+    /// The kind of a custom-data layer's `type`.
+    fn layer(number: Option<i64>) -> Option<Self> {
+        Some(match number? {
+            10 => Self::Float,
+            11 => Self::Int,
+            17 => Self::Bytes,
+            47 => Self::Color,
+            48 => Self::Float3,
+            49 => Self::Float2,
+            50 => Self::Bool,
+            _ => return None,
+        })
+    }
+
+    fn size(self) -> usize {
+        match self {
+            Self::Bool => 1,
+            Self::Int | Self::Float | Self::Bytes => 4,
+            Self::Float2 => 8,
+            Self::Float3 => 12,
+            Self::Color => 16,
+        }
+    }
+
+    /// The value of these bytes, as [`VertexAttribute`] keeps it.
+    fn value(self, bytes: &[u8]) -> Vec4 {
+        let word = |at: usize| bytes.as_chunks::<4>().0.get(at).copied().unwrap_or_default();
+        let float = |at: usize| Some(f32::from_le_bytes(word(at))).filter(|value| value.is_finite()).unwrap_or(0.0);
+        let number = |value: f32| Vec3::splat(value).extend(1.0);
+        match self {
+            Self::Bool => number(f32::from(u8::from(bytes.first().is_some_and(|byte| *byte != 0)))),
+            Self::Int => number(i32::from_le_bytes(word(0)) as f32),
+            Self::Float => number(float(0)),
+            Self::Float2 => Vec4::new(float(0), float(1), 0.0, 1.0),
+            Self::Float3 => Vec4::new(float(0), float(1), float(2), 1.0),
+            Self::Color => Vec4::new(float(0), float(1), float(2), float(3)),
+            Self::Bytes => {
+                let [r, g, b, a] = word(0).map(|byte| f32::from(byte) / 255.0);
+                let linear = |value: f32| if value <= 0.040_45 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) };
+                Vec4::new(linear(r), linear(g), linear(b), a)
+            }
+        }
+    }
+}
+
+/// The attributes named in `wanted`, a value for each vertex: one kept per face or per corner
+/// gives a vertex the mean of those around it.
+fn read_by_nodes(attributes: &[(String, Attribute<'_>)], wanted: &BTreeSet<String>, offsets: &[u32], corners: &[u32], out: &mut Mesh) {
+    let vertices = out.positions.len();
+    for (name, attribute) in attributes.iter().filter(|(name, _)| wanted.contains(name)) {
+        let Some(kind) = attribute.kind else { continue };
+        if out.attributes.len().saturating_add(1).saturating_mul(vertices) > crate::rig::MAX_WEIGHTS
+            || out.attributes.iter().any(|known| known.name == *name)
+        {
+            continue;
+        }
+        let at = |index: usize| {
+            let start = if attribute.single { 0 } else { index * kind.size() };
+            attribute.bytes.get(start..start + kind.size()).map(|bytes| kind.value(bytes))
+        };
+        let mut sums = vec![(Vec4::ZERO, 0.0f32); vertices];
+        let mut add = |vertex: u32, value: Option<Vec4>| {
+            if let (Some((sum, count)), Some(value)) = (sums.get_mut(vertex as usize), value) {
+                *sum += value;
+                *count += 1.0;
+            }
+        };
+        match attribute.domain {
+            Domain::Point => (0u32..).take(vertices).for_each(|vertex| add(vertex, at(vertex as usize))),
+            Domain::Corner => corners.iter().enumerate().for_each(|(corner, vertex)| add(*vertex, at(corner))),
+            Domain::Face => {
+                for (face, window) in offsets.windows(2).enumerate() {
+                    let [start, end] = window else { continue };
+                    let value = at(face);
+                    corners.get(*start as usize..*end as usize).unwrap_or_default().iter().for_each(|vertex| add(*vertex, value));
+                }
+            }
+            Domain::Edge => continue,
+        }
+        let values = sums.into_iter().map(|(sum, count)| if count > 0.0 { sum / count } else { Vec4::ZERO }).collect();
+        out.attributes.push(VertexAttribute { name: name.clone(), values });
+    }
+}
+
+/// The names the file's shader nodes read attributes by.
+pub fn names_in_nodes(file: &File) -> BTreeSet<String> {
+    let general = file.all("NodeShaderAttribute").filter_map(|node| node.text("name"));
+    let colors = file.all("NodeShaderVertexColor").filter_map(|node| node.text("layer_name"));
+    general.chain(colors).filter(|name| !name.is_empty()).collect()
 }
 
 /// Every attribute of the mesh, by name.
@@ -39,21 +170,27 @@ fn attributes<'a>(file: &'a File, mesh: &View<'a>) -> Vec<(String, Attribute<'a>
                 let single = attribute.int("storage_type") == Some(1) || data.info.name == "AttributeSingle";
                 let Some(values) = data.target("data") else { continue };
                 let uv = attribute.int("domain") == Some(3) && attribute.int("data_type") == Some(6);
-                out.push((name, Attribute { bytes: file.bytes(values), single, uv }));
+                let domain = match attribute.int("domain") {
+                    Some(1) => Domain::Edge,
+                    Some(2) => Domain::Face,
+                    Some(3) => Domain::Corner,
+                    _ => Domain::Point,
+                };
+                out.push((name, Attribute { bytes: file.bytes(values), single, uv, domain, kind: Kind::stored(attribute.int("data_type")) }));
             }
         }
     }
     // Older files: custom-data layers on each domain.
-    for domain in ["vdata", "edata", "pdata", "ldata"] {
-        let Some(data) = mesh.nested(domain) else { continue };
+    for (field, domain) in [("vdata", Domain::Point), ("edata", Domain::Edge), ("pdata", Domain::Face), ("ldata", Domain::Corner)] {
+        let Some(data) = mesh.nested(field) else { continue };
         let count = data.int("totlayer").unwrap_or(0).clamp(0, 10_000) as usize;
         let Some(block) = data.target("layers") else { continue };
         for index in 0..count.min(block.count) {
             let Some(layer) = file.view_in("CustomDataLayer", block, index) else { continue };
             let (Some(name), Some(values)) = (layer.text("name"), layer.target("data")) else { continue };
             if !out.iter().any(|(known, _)| *known == name) {
-                let uv = domain == "ldata" && layer.int("type") == Some(16);
-                out.push((name, Attribute { bytes: file.bytes(values), single: false, uv }));
+                let uv = domain == Domain::Corner && layer.int("type") == Some(16);
+                out.push((name, Attribute { bytes: file.bytes(values), single: false, uv, domain, kind: Kind::layer(layer.int("type")) }));
             }
         }
     }
@@ -105,8 +242,8 @@ fn shape_keys(file: &File, mesh: &View<'_>, out: &mut Mesh) -> Result<(), SceneE
     Ok(())
 }
 
-/// Reads one mesh per occupied material slot.
-pub fn read(file: &File, mesh: &View<'_>) -> Result<Vec<(usize, Mesh)>, SceneError> {
+/// Reads one mesh per occupied material slot, with the attributes named in `wanted`.
+pub fn read(file: &File, mesh: &View<'_>, wanted: &BTreeSet<String>) -> Result<Vec<(usize, Mesh)>, SceneError> {
     let count = |field: &str| -> Result<usize, SceneError> {
         let value = mesh.int(field).unwrap_or(0);
         usize::try_from(value).ok().filter(|value| *value <= MAX_ELEMENTS).ok_or_else(|| invalid(format!("the mesh's {field} is out of range")))
@@ -163,6 +300,7 @@ pub fn read(file: &File, mesh: &View<'_>) -> Result<Vec<(usize, Mesh)>, SceneErr
             }
             out.faces.push(face.to_vec());
         }
+        read_by_nodes(&attributes, wanted, &offsets, &corner_vertices, &mut out);
     }
     // Edges in no face are loose edges (a circle without a fill, a wire).
     if let Some(edges) = find(".edge_verts") {

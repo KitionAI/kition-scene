@@ -210,6 +210,11 @@ impl File {
         self.structs.get(block.sdna).map_or("", |info| info.name.as_str())
     }
 
+    /// The first struct of every block that holds ones of type `name`.
+    pub fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = View<'a>> {
+        self.blocks.iter().filter(move |block| self.struct_of(block) == name).filter_map(move |block| self.view_in(name, block, 0))
+    }
+
     /// A struct of type `name` at byte `at`, inside block `block`.
     pub fn view<'a>(&'a self, name: &str, at: usize, block: usize) -> Option<View<'a>> {
         Some(View { file: self, info: self.struct_named(name)?, at, block })

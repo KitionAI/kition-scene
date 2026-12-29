@@ -104,6 +104,8 @@ enum Op {
         frame: f32,
     },
     TextureCoordinate,
+    /// A named value of the mesh, by its place in the program's list.
+    Attribute(usize),
     GeometryInfo,
     Fresnel,
     LayerWeight,
@@ -205,6 +207,8 @@ pub struct Program {
     /// The Material Output's Volume.
     volume: Option<Src>,
     volume_varying: bool,
+    /// The names of the attributes its nodes read, each once.
+    attributes: Vec<String>,
 }
 
 fn json_val(value: &Value, kind: SocketType) -> Val {
@@ -336,7 +340,7 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
 
 /// Nodes that read the point themselves (beyond their inputs).
 fn reads_point(op: &Op) -> bool {
-    matches!(op, Op::TextureCoordinate | Op::GeometryInfo | Op::Fresnel | Op::Bump { .. } | Op::NormalMap { .. })
+    matches!(op, Op::TextureCoordinate | Op::Attribute(_) | Op::GeometryInfo | Op::Fresnel | Op::Bump { .. } | Op::NormalMap { .. })
 }
 
 /// Nodes that make surfaces: their Normal inputs follow the point without making the surface's
@@ -374,7 +378,7 @@ impl Program {
     /// Compiles a shader group of `scene` (its images decoded through `pictures`). A group whose
     /// Material Output has nothing in its Surface gives a black surface.
     pub fn new(scene: &Scene, group: &NodeGroup, pictures: &mut Pictures) -> Self {
-        let empty = Self { steps: Vec::new(), slots: 0, surface: None, varying: false, volume: None, volume_varying: false };
+        let empty = Self { steps: Vec::new(), slots: 0, surface: None, varying: false, volume: None, volume_varying: false, attributes: Vec::new() };
         if group.tree != Tree::Shader {
             return empty;
         }
@@ -420,13 +424,24 @@ impl Program {
             let index = kind.outputs.iter().position(|item| item.id == socket)?;
             Some(base_of.get(&from)? + index)
         };
+        let mut attributes: Vec<String> = Vec::new();
         let mut steps = Vec::new();
         let mut step_of: BTreeMap<u32, usize> = BTreeMap::new();
         let mut varying_slots = vec![false; slots];
         for id in &order {
             let Some(node) = group.node(*id) else { continue };
             let Some(kind) = node_tree::node_kind(&node.kind) else { continue };
-            let op = if node_tree::in_tree(&node.kind, Tree::Shader) { op_of(scene, node, kind, pictures) } else { Op::Unknown };
+            let op = if node.kind == "attribute" {
+                let name = node.values.get("Name").and_then(Value::as_str).unwrap_or_default();
+                Op::Attribute(attributes.iter().position(|known| known == name).unwrap_or_else(|| {
+                    attributes.push(name.to_owned());
+                    attributes.len() - 1
+                }))
+            } else if node_tree::in_tree(&node.kind, Tree::Shader) {
+                op_of(scene, node, kind, pictures)
+            } else {
+                Op::Unknown
+            };
             let mut varying = reads_point(&op);
             let inputs: Vec<Src> = kind
                 .inputs
@@ -511,7 +526,7 @@ impl Program {
         };
         let (surface, volume) = (input("Surface"), input("Volume"));
         let (varying, volume_varying) = (varies(&surface), varies(&volume));
-        Self { steps, slots, surface, varying, volume, volume_varying }
+        Self { steps, slots, surface, varying, volume, volume_varying, attributes }
     }
 
     /// Whether something links into the Material Output's Surface (a material with only a
@@ -549,6 +564,11 @@ impl Program {
             Op::Glossy => step.input(2) != Some(0.0),
             _ => false,
         })
+    }
+
+    /// The names of the attributes its nodes read, in the order [`crate::Reading`] gives their values.
+    pub fn attributes(&self) -> &[String] {
+        &self.attributes
     }
 
     /// Whether something links into the Material Output's Volume.
@@ -674,6 +694,11 @@ impl Program {
                 ]);
             }
             Op::SceneTime { seconds, frame } => outputs.extend([Val::F(*seconds), Val::F(*frame)]),
+            Op::Attribute(index) => {
+                let value = point.reading.value(*index);
+                let rgb = value.truncate();
+                outputs.extend([Val::C(value), Val::V(rgb), Val::F(rgb.element_sum() / 3.0), Val::F(value.w)]);
+            }
             Op::GeometryInfo => outputs.extend([
                 Val::V(point.position),
                 Val::V(point.normal),
@@ -889,8 +914,8 @@ impl Program {
             }
             Op::Mapping { kind } => outputs.push(Val::V(mapping(kind, v(0), v(1), v(2), v(3)))),
             Op::Bump { invert } => {
-                let normal = unit(3);
-                let height = f(2);
+                let normal = unit(4);
+                let height = f(3);
                 let distance = if *invert { -f(1) } else { f(1) };
                 let strength = f(0).max(0.0);
                 let bent = if step.height.is_empty() || distance == 0.0 {
@@ -902,7 +927,8 @@ impl Program {
                         if along != Vec3::ZERO { along } else { point.tangent_axis() }
                     };
                     let t2 = normal.cross(t1);
-                    let epsilon = BUMP_STEP * point.position.abs().max_element().max(1.0);
+                    let size = point.position.abs().max_element().max(1.0);
+                    let epsilon = if point.footprint > 0.0 { (point.footprint * f(2).max(0.0)).max(BUMP_FLOOR * size) } else { BUMP_STEP * size };
                     let at = |offset: Vec3| {
                         let moved = point.moved(offset);
                         let mut scratch = slots.to_vec();
@@ -910,7 +936,7 @@ impl Program {
                         for dependency in &step.height {
                             self.run(*dependency, &moved, space, &mut scratch, &mut scratch_closures, &mut scratch_outputs);
                         }
-                        step.inputs.get(2).map_or(0.0, |src| self.read(src, &moved, space, &scratch).f())
+                        step.inputs.get(3).map_or(0.0, |src| self.read(src, &moved, space, &scratch).f())
                     };
                     let gradient = t1 * ((at(t1 * epsilon) - height) / epsilon) + t2 * ((at(t2 * epsilon) - height) / epsilon);
                     (normal - gradient * distance).normalize_or_zero()
@@ -948,8 +974,10 @@ impl Program {
     }
 }
 
-/// How far Bump looks around a point for the height's slope, in metres.
+/// How far Bump looks around a point for the height's slope, in metres, where the width of a pixel
+/// is not known; and the least it looks, which positions' rounding still leaves a slope.
 const BUMP_STEP: f32 = 1e-3;
+const BUMP_FLOOR: f32 = 1e-5;
 
 fn push(closures: &mut Vec<Closure>, closure: Closure) -> Val {
     closures.push(closure);
@@ -1012,7 +1040,7 @@ fn ramp_at(stops: &[(f32, Vec4)], interpolation: &str, at: f32) -> Vec4 {
 }
 
 /// A point on a flat plane in world space facing +Z, for evaluating texture nodes alone.
-pub fn plane_point(uv: Vec2) -> Point {
+pub fn plane_point(uv: Vec2) -> Point<'static> {
     let mut point = Point::at(Vec3::new(2.0 * uv.x - 1.0, 2.0 * uv.y - 1.0, 0.0), Vec3::Z);
     point.uv = uv;
     point.dpdu = Vec3::X * 2.0;
@@ -1140,6 +1168,64 @@ mod tests {
         let Some((_, Lobe::Diffuse { normal, .. })) = closure.lobes.first() else { panic!() };
         let expected = Vec3::new(-1.0, 0.0, 1.0).normalize();
         assert!((*normal - expected).length() < 1e-3, "{normal}");
+    }
+
+    #[test]
+    fn an_attribute_is_mixed_across_its_triangle_and_bumps_the_normal() {
+        let scene = Scene::default();
+        let g = group(
+            vec![
+                node(1, "attribute", json!({ "Name": "height" })),
+                node(2, "bump", json!({ "Distance": 1.0 })),
+                node(3, "attribute", json!({ "Name": "tint" })),
+                node(4, "diffuseBsdf", json!({})),
+                node(5, "materialOutput", json!({})),
+            ],
+            vec![link(1, "Fac", 2, "Height"), link(2, "Normal", 4, "Normal"), link(3, "Color", 4, "Color"), link(4, "BSDF", 5, "Surface")],
+        );
+        let program = Program::new(&scene, &g, &mut Pictures::default());
+        assert!(program.varying());
+        // A triangle with corners (0, 0), (2, 0), (0, 2), whose height grows by 0.5 a metre along x.
+        let mut corners = vec![[Vec4::ZERO; 3]; 2];
+        for (index, name) in program.attributes().iter().enumerate() {
+            corners[index] = match name.as_str() {
+                "height" => [Vec4::ZERO, Vec4::new(1.0, 1.0, 1.0, 1.0), Vec4::ZERO],
+                _ => [Vec4::X, Vec4::Y, Vec4::Z],
+            };
+        }
+        let mut point = Point::at(Vec3::new(0.5, 1.0, 0.0), Vec3::Z);
+        point.reading =
+            crate::Reading { corners: &corners, weights: Vec2::new(0.25, 0.5), across: crate::Reading::slopes(Vec3::X * 2.0, Vec3::Y * 2.0) };
+        let closure = program.eval(&point, &Space::identity());
+        let Some((_, Lobe::Diffuse { normal, color, .. })) = closure.lobes.first() else { panic!() };
+        assert!((*color - Vec3::new(0.25, 0.25, 0.5)).length() < 1e-6, "{color}");
+        assert!((*normal - Vec3::new(-0.5, 0.0, 1.0).normalize()).length() < 1e-3, "{normal}");
+    }
+
+    #[test]
+    fn a_bump_looks_a_tenth_of_a_pixel_to_the_side() {
+        let scene = Scene::default();
+        // Stripes a millimetre apart are flat to a look of exactly one stripe, and steep to a short one.
+        let g = group(
+            vec![
+                node(1, "textureCoordinate", json!({})),
+                node(2, "waveTexture", json!({ "Scale": 1000.0 / 20.0 * std::f64::consts::TAU })),
+                node(3, "bump", json!({ "Distance": 0.001 })),
+                node(4, "diffuseBsdf", json!({})),
+                node(5, "materialOutput", json!({})),
+            ],
+            vec![link(1, "Object", 2, "Vector"), link(2, "Fac", 3, "Height"), link(3, "Normal", 4, "Normal"), link(4, "BSDF", 5, "Surface")],
+        );
+        let program = Program::new(&scene, &g, &mut Pictures::default());
+        let tilt = |footprint: f32| {
+            let mut point = plane_point(Vec2::new(0.500_1, 0.5));
+            point.footprint = footprint;
+            let closure = program.eval(&point, &Space::identity());
+            let Some((_, Lobe::Diffuse { normal, .. })) = closure.lobes.first() else { panic!() };
+            normal.x.abs()
+        };
+        assert!(tilt(0.01) < 0.05, "a pixel of ten stripes: {}", tilt(0.01));
+        assert!(tilt(0.000_5) > 0.5, "a pixel of half a stripe: {}", tilt(0.000_5));
     }
 
     #[test]

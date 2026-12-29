@@ -7,7 +7,7 @@ mod common;
 use std::collections::BTreeMap;
 
 use common::{INPUT, Tree};
-use kition_scene_model::glam::{Mat4, Vec3};
+use kition_scene_model::glam::{Mat4, Vec3, Vec4};
 use kition_scene_model::{GroupSocket, Mesh, Primitive, SocketType};
 use serde_json::json;
 
@@ -227,6 +227,31 @@ fn named_attributes_become_vertex_groups() {
     for (weight, point) in group.weights.iter().zip(&mesh.positions) {
         assert_eq!(*weight, point.z.clamp(0.0, 1.0));
     }
+}
+
+#[test]
+fn vectors_and_numbers_beyond_a_weight_stay_attributes() {
+    let mut tree = Tree::new();
+    let position = tree.add("position", json!({}));
+    let spot = tree.add("storeNamedAttribute", json!({ "Name": "spot", "dataType": "floatVector" }));
+    let age = tree.add("storeNamedAttribute", json!({ "Name": "age", "Value": 40.0 }));
+    let read = tree.add("namedAttribute", json!({ "Name": "tint", "dataType": "floatVector" }));
+    let copy = tree.add("storeNamedAttribute", json!({ "Name": "copy", "dataType": "floatVector" }));
+    tree.link(INPUT, "Geometry", spot, "Geometry");
+    tree.link(position, "Position", spot, "Value");
+    tree.link(spot, "Geometry", age, "Geometry");
+    tree.link(age, "Geometry", copy, "Geometry");
+    tree.link(read, "Attribute", copy, "Value");
+    tree.output(copy, "Geometry");
+    let mut mesh = cube();
+    let tint: Vec<Vec4> = mesh.positions.iter().map(|point| (*point * 0.5).extend(1.0)).collect();
+    mesh.attributes.push(kition_scene_model::VertexAttribute { name: "tint".into(), values: tint.clone() });
+    let mesh = tree.run(mesh).unwrap();
+    mesh.validate().unwrap();
+    let named = |name: &str| kition_scene_model::vertex_data::named(&mesh, name).unwrap();
+    assert_eq!(named("spot"), mesh.positions.iter().map(|point| point.extend(1.0)).collect::<Vec<Vec4>>());
+    assert_eq!(named("age"), [Vec4::new(40.0, 40.0, 40.0, 1.0); 8]);
+    assert_eq!((named("tint"), named("copy")), (tint.clone(), tint));
 }
 
 #[test]

@@ -271,7 +271,12 @@ fn twin_of(node: View<'_>, name: &str) -> Option<Twin> {
         "ShaderNodeMath" => twin("math").set("operation", MATH, first).flag("useClamp", second.unwrap_or(0) & 1 != 0),
         "ShaderNodeVectorMath" => twin("vectorMath").set("operation", VECTOR_MATH, first),
         "ShaderNodeMapping" => twin("mapping").set("vectorType", &["point", "texture", "vector", "normal"], first),
-        "ShaderNodeBump" => twin("bump").flag("invert", first.unwrap_or(0) != 0),
+        "ShaderNodeBump" => {
+            let bump = twin("bump").flag("invert", first.unwrap_or(0) != 0);
+            // Before the filter's width could be set it was a whole pixel.
+            let settable = inputs(node).any(|socket| socket.text("identifier").as_deref() == Some("Filter Width"));
+            if settable { bump } else { bump.value("Filter Width", json!(1.0)) }
+        }
         "ShaderNodeNormalMap" => twin("normalMap").set("space", &["tangent", "object", "world"], field("space")),
         "ShaderNodeSeparateColor" => twin("separateColor").set("mode", COLOR_MODES, field("mode")),
         "ShaderNodeCombineColor" => twin("combineColor").set("mode", COLOR_MODES, field("mode")),
@@ -298,6 +303,14 @@ fn twin_of(node: View<'_>, name: &str) -> Option<Twin> {
         }
         "ShaderNodeTexCoord" => twin("textureCoordinate").only_if(node.pointer("id") == 0),
         "ShaderNodeUVMap" => twin("textureCoordinate"),
+        // Only what the mesh itself keeps: an object's own properties stay behind.
+        "ShaderNodeAttribute" => twin("attribute").value("Name", json!(stored?.text("name")?)).only_if(field("type").unwrap_or(0) == 0),
+        // Without a name it is the mesh's active colour, which a material cannot tell.
+        "ShaderNodeVertexColor" => {
+            let name = stored?.text("layer_name")?;
+            let known = !name.is_empty();
+            twin("attribute").value("Name", json!(name)).only_if(known)
+        }
         "ShaderNodeNewGeometry" => twin("geometryInfo"),
         "ShaderNodeFresnel" => twin("fresnel"),
         "ShaderNodeLayerWeight" => twin("layerWeight"),
@@ -501,7 +514,12 @@ impl Reader<'_> {
                         self.whole = false;
                         continue;
                     }
-                    self.needed |= node.text("idname").as_deref() == Some("ShaderNodeTexCoord") && output != "UV";
+                    self.needed |= match node.text("idname").as_deref() {
+                        Some("ShaderNodeTexCoord") => output != "UV",
+                        // Nothing in a material's own fields follows the mesh's attributes.
+                        Some("ShaderNodeAttribute" | "ShaderNodeVertexColor") => true,
+                        _ => false,
+                    };
                     for input in ours {
                         self.needed |= kind.id == "principledBsdf" && beyond_fields(input.id);
                         self.links.push(Link { from, from_socket: output.clone(), to: id, to_socket: input.id.into() });

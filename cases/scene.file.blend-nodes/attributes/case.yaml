@@ -1,0 +1,18 @@
+format: 1
+id: scene.file.blend-nodes/attributes
+feature: scene.file.blend-nodes
+intent: >-
+  The attributes a .blend file's materials read come in with the mesh. One kept per face or per corner gives each vertex the
+  mean of those around it, and one no material reads stays behind.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/blend/tests/node_attributes.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-blend, test: node_attributes }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"

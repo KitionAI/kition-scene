@@ -311,3 +311,21 @@ fn light_and_diffuse_nodes_reflect_nothing() {
         assert!(seen.abs_diff_eq(expected, 1e-3), "{kind}: {seen}, not {expected}");
     }
 }
+
+#[test]
+fn a_mesh_attribute_colours_each_point() {
+    let (mut scene, principled) = plate();
+    set(&mut scene, principled, "Emission Strength", json!(1.0));
+    set(&mut scene, principled, "Base Color", json!([0.0, 0.0, 0.0, 1.0]));
+    set(&mut scene, principled, "IOR", json!(1.0));
+    feed(&mut scene, "attribute", json!({ "Name": "tint" }), "Color", principled, "Emission Color");
+    let mesh = scene.objects.iter_mut().find_map(|object| object.mesh_mut()).unwrap();
+    let values = mesh.positions.iter().map(|point| glam::Vec4::new(point.x / 4.0 + 0.5, point.y / 4.0 + 0.5, 0.25, 1.0)).collect();
+    mesh.attributes = vec![kition_scene_model::VertexAttribute { name: "tint".into(), values }];
+    let image = draw(&scene);
+    for (x, y) in SPOTS {
+        let here = middle(x, y);
+        let expected = Vec3::new(here.x / 4.0 + 0.5, here.y / 4.0 + 0.5, 0.25);
+        assert!((at(&image, x, y) - expected).abs().max_element() < 2e-3, "({x}, {y}): {} against {expected}", at(&image, x, y));
+    }
+}

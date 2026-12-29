@@ -751,8 +751,8 @@ impl Modifier {
     }
 }
 
-/// `out`, which a modifier made from `mesh`, with the coordinates and vertex groups it has no
-/// longer. `bare`: the modifier makes a mesh of its own with neither (a boolean).
+/// `out`, which a modifier made from `mesh`, with the coordinates, vertex groups and attributes it
+/// has no longer. `bare`: the modifier makes a mesh of its own with neither (a boolean).
 fn carried(mesh: &Mesh, mut out: Mesh, bare: bool) -> Mesh {
     // Modifiers that make faces of their own (boolean, screw) get coordinates from the faces
     // they came from; a result without them never keeps a broken layer.
@@ -761,13 +761,17 @@ fn carried(mesh: &Mesh, mut out: Mesh, bare: bool) -> Mesh {
     } else if !out.uvs_aligned() {
         out.uvs.clear();
     }
-    // Vertex groups go along by position, so an Armature modifier further down still finds them.
+    // Vertex groups and attributes go along by position, so an Armature modifier further down and
+    // the material still find them.
     let lost = !crate::vertex_data::aligned(&out) || (bare && !crate::vertex_data::has_vertex_data(&out));
-    if crate::vertex_data::has_vertex_data(mesh) && crate::vertex_data::aligned(mesh) && lost && (bare || !mesh.groups.is_empty()) {
+    if crate::vertex_data::has_vertex_data(mesh)
+        && crate::vertex_data::aligned(mesh)
+        && lost
+        && (bare || !mesh.groups.is_empty() || !mesh.attributes.is_empty())
+    {
         crate::vertex_data::carry(crate::vertex_data::snapshot(mesh).as_ref(), &mut out);
     } else if !crate::vertex_data::aligned(&out) {
-        out.groups.clear();
-        out.shape_keys.clear();
+        crate::vertex_data::clear(&mut out);
     }
     out
 }
@@ -1038,6 +1042,7 @@ fn triangulate(mesh: &Mesh) -> Mesh {
         uvs,
         groups: mesh.groups.clone(),
         shape_keys: mesh.shape_keys.clone(),
+        attributes: mesh.attributes.clone(),
         ..Default::default()
     }
 }

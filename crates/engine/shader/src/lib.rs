@@ -1,8 +1,9 @@
 //! The Scene kit's shader nodes: a material's shader group (`Tree::Shader`) compiled once into a
 //! [`Program`] and evaluated at surface points into a [`Closure`] (the lobes a renderer scatters
 //! light with, the light the surface sends out, and what it lets through). The tracer evaluates the group at the hit and
-//! draws a single representative surface ([`Closure::flatten`]). The software rasterizer
-//! does the same at each point a camera render shows, and reads constant direction settings once per object.
+//! scatters light off every lobe. The software rasterizer evaluates it at each point a camera
+//! render shows, draws a single representative surface ([`Closure::flatten`]), and reads constant
+//! direction settings once per object.
 //!
 //! The nodes' outputs are checked by the tests of each module and by the renderers' reference
 //! tests.
@@ -19,7 +20,7 @@ pub mod voronoi;
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 
 pub use brush::Brush;
-pub use closure::{Closure, Flat, Lobe, Phase, Principled, VolumeLobe, grazing_reflectance};
+pub use closure::{Closure, Flat, Lobe, Phase, Principled, VolumeLobe, grazing_reflectance, normal_reflectance};
 pub use program::Program;
 pub use textures::{Picture, Pictures};
 

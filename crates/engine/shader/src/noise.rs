@@ -8,7 +8,7 @@
 use glam::{Vec2, Vec3};
 
 /// A 32-bit integer mix (Wellons' lowbias32).
-pub fn mix32(mut x: u32) -> u32 {
+pub const fn mix32(mut x: u32) -> u32 {
     x ^= x >> 16;
     x = x.wrapping_mul(0x7feb_352d);
     x ^= x >> 15;
@@ -94,12 +94,19 @@ pub fn snoise3(p: Vec3) -> f32 {
     let cell = p.floor();
     let t = p - cell;
     let (i, j, k) = (cell.x as i32, cell.y as i32, cell.z as i32);
-    let h = |a: i32, b: i32, c: i32| hash3(i + a, j + b, k + c, 13);
     let (u, v, w) = (fade(t.x), fade(t.y), fade(t.z));
-    let g = |a: i32, b: i32, c: i32| grad3(h(a, b, c), t.x - a as f32, t.y - b as f32, t.z - c as f32);
-    let near = lerp(lerp(g(0, 0, 0), g(1, 0, 0), u), lerp(g(0, 1, 0), g(1, 1, 0), u), v);
-    let far = lerp(lerp(g(0, 0, 1), g(1, 0, 1), u), lerp(g(0, 1, 1), g(1, 1, 1), u), v);
-    SCALE_3D * lerp(near, far, w)
+    // `hash3(x, y, z, 13)`, with the parts neighbouring corners share worked out once.
+    const SEED: u32 = mix32(13);
+    let layer = |c: i32| {
+        let depth = mix32(((k + c) as u32).wrapping_add(SEED));
+        let row = |b: i32| {
+            let along = mix32(((j + b) as u32).wrapping_add(depth));
+            let corner = |a: i32| grad3(mix32(((i + a) as u32).wrapping_add(along)), t.x - a as f32, t.y - b as f32, t.z - c as f32);
+            lerp(corner(0), corner(1), u)
+        };
+        lerp(row(0), row(1), v)
+    };
+    SCALE_3D * lerp(layer(0), layer(1), w)
 }
 
 /// Where noise is taken: a number, a point in the plane, or one in space.
@@ -273,8 +280,9 @@ const OFFSETS: [Vec3; 5] = [
     Vec3::new(8.5, 36.75, 59.25),
 ];
 
-/// The Noise Texture: its factor and colour at `p` (already scaled).
-pub fn noise_texture(p: Domain, kind: &str, f: &Fractal, distortion: f32, normalize: bool) -> (f32, Vec3) {
+/// The Noise Texture: its factor and colour at `p` (already scaled). The colour's green and blue
+/// are two more noises: without `colored` they are left at the factor.
+pub fn noise_texture(p: Domain, kind: &str, f: &Fractal, distortion: f32, normalize: bool, colored: bool) -> (f32, Vec3) {
     let p = if distortion != 0.0 {
         let offset = Vec3::new(p.moved(OFFSETS[0]).snoise(), p.moved(OFFSETS[1]).snoise(), p.moved(OFFSETS[2]).snoise()) * distortion;
         p.moved(offset)
@@ -282,6 +290,9 @@ pub fn noise_texture(p: Domain, kind: &str, f: &Fractal, distortion: f32, normal
         p
     };
     let value = fractal(kind, p, f, normalize);
+    if !colored {
+        return (value, Vec3::splat(value));
+    }
     let green = fractal(kind, p.moved(OFFSETS[3]), f, normalize);
     let blue = fractal(kind, p.moved(OFFSETS[4]), f, normalize);
     (value, Vec3::new(value, green, blue))

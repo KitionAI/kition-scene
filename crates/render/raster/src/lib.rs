@@ -1315,8 +1315,7 @@ impl LightInfo {
             if cosine <= 0. {
                 return Vec3::ZERO;
             }
-            let halfway = normal.dot((eye + direction).normalize_or_zero());
-            sheen.response(outgoing, cosine, halfway) * cosine
+            sheen.response(outgoing, cosine, eye.dot(direction)) * cosine
         };
         let emitter::Emitter::Rectangle { u, v } = self.emitter else { return projected(to_light) };
         let centre = to_light * distance_squared.sqrt();
@@ -1557,7 +1556,7 @@ impl Lights {
         let cos_o = normal.dot(to_eye).clamp(0., 1.);
         let broad = if point.scatter > 0. { point.sheen.diffuse_albedo() } else { Vec3::ZERO };
         let fibre = point.sheen.albedo(cos_o).lerp(broad, point.scatter);
-        let through = Vec3::ONE - fibre;
+        let through = point.sheen.leaves(fibre);
         let unperturbed = if point.unperturbed.dot(to_eye) < 0. { -point.unperturbed } else { point.unperturbed };
         let diffuse_color = base * (1.0 - metallic);
         let specular_color = point.reflectance.lerp(base, metallic);

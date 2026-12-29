@@ -1,0 +1,20 @@
+format: 1
+id: scene.render.traced-materials/light
+feature: scene.render.traced-materials
+intent: >-
+  A small surface that gives light lights a floor as strongly as its size and distance say, and at 16 samples pixels beside
+  one another are alike. The numbers a pixel's samples draw fill every grid evenly, and those of two pixels are unrelated.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/trace/tests/node_surfaces.rs, crates/render/trace/src/sampling.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, test: node_surfaces, filter: a_small_glowing_tile }
+  - cargo-test: { package: kition-scene-trace, filter: "sampling::tests" }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

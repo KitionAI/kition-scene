@@ -111,6 +111,9 @@ enum Op {
     Diffuse,
     Glossy,
     Glass,
+    Translucent,
+    Subsurface,
+    Sheen,
     Transparent,
     Emission,
     VolumeAbsorption,
@@ -129,6 +132,8 @@ enum Op {
         dims: String,
         kind: String,
         normalize: bool,
+        /// Something reads the Color output.
+        colored: bool,
     },
     Voronoi {
         dims: Dims,
@@ -284,6 +289,9 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
         "diffuseBsdf" => Op::Diffuse,
         "glossyBsdf" => Op::Glossy,
         "glassBsdf" => Op::Glass,
+        "translucentBsdf" => Op::Translucent,
+        "subsurfaceScattering" => Op::Subsurface,
+        "sheenBsdf" => Op::Sheen,
         "transparentBsdf" => Op::Transparent,
         "emission" => Op::Emission,
         "volumeAbsorption" => Op::VolumeAbsorption,
@@ -297,7 +305,7 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
                 node.values.get("Image").and_then(Value::as_str).filter(|hash| !hash.is_empty()).and_then(|hash| pictures.get(scene, hash, srgb));
             Op::Image { picture, extension: Extension::parse(&setting("extension")), closest: setting("interpolation") == "closest" }
         }
-        "noiseTexture" => Op::Noise { dims: setting("noiseDimensions"), kind: setting("noiseType"), normalize: flag("normalize") },
+        "noiseTexture" => Op::Noise { dims: setting("noiseDimensions"), kind: setting("noiseType"), normalize: flag("normalize"), colored: true },
         "voronoiTexture" => Op::Voronoi {
             dims: Dims::parse(&setting("voronoiDimensions")),
             distance: setting("distance"),
@@ -334,7 +342,7 @@ fn reads_point(op: &Op) -> bool {
 /// Nodes that make surfaces: their Normal inputs follow the point without making the surface's
 /// values vary.
 fn makes_surface(op: &Op) -> bool {
-    matches!(op, Op::Principled | Op::Diffuse | Op::Glossy | Op::Glass)
+    matches!(op, Op::Principled | Op::Diffuse | Op::Glossy | Op::Glass | Op::Translucent | Op::Subsurface | Op::Sheen)
 }
 
 impl crate::Brush {
@@ -457,6 +465,20 @@ impl Program {
             step_of.insert(*id, steps.len());
             steps.push(Step { op, inputs, base, height: Vec::new() });
         }
+        // A noise's colour is worked out only when something reads it.
+        let read: Vec<usize> = steps
+            .iter()
+            .flat_map(|step| &step.inputs)
+            .filter_map(|src| match src {
+                Src::Slot(slot) => Some(*slot),
+                _ => None,
+            })
+            .collect();
+        for step in &mut steps {
+            if let Op::Noise { colored, .. } = &mut step.op {
+                *colored = read.contains(&(step.base + 1));
+            }
+        }
         // Bump nodes run what their Height reads again at nearby points.
         for (id, &index) in &step_of {
             if !matches!(steps.get(index).map(|step| &step.op), Some(Op::Bump { .. })) {
@@ -512,6 +534,11 @@ impl Program {
     /// Whether the surface may be metal somewhere.
     pub fn metal(&self) -> bool {
         self.steps.iter().any(|step| matches!(step.op, Op::Glossy) || matches!(step.op, Op::Principled) && step.input(1) != Some(0.0))
+    }
+
+    /// Whether the surface may give light somewhere.
+    pub fn emits(&self) -> bool {
+        self.steps.iter().any(|step| matches!(step.op, Op::Emission) || matches!(step.op, Op::Principled) && step.input(24) != Some(0.0))
     }
 
     /// Whether the surface depends on which way the texture coordinates run along it.
@@ -737,6 +764,17 @@ impl Program {
                 let lobe = Lobe::Glass { color: c(0).truncate(), roughness: f(1).clamp(0.0, 1.0), ior: f(2).max(1e-3), normal: unit(3) };
                 outputs.push(push(closures, Closure::lobe(lobe)));
             }
+            Op::Translucent => {
+                outputs.push(push(closures, Closure::lobe(Lobe::Translucent { color: c(0).truncate(), normal: unit(1) })));
+            }
+            Op::Subsurface => {
+                let lobe = Lobe::Subsurface { color: c(0).truncate(), radius: v(2) * f(1), normal: unit(3) };
+                outputs.push(push(closures, Closure::lobe(lobe)));
+            }
+            Op::Sheen => {
+                let lobe = Lobe::Sheen { color: c(0).truncate(), roughness: f(1).clamp(0.0, 1.0), normal: unit(2) };
+                outputs.push(push(closures, Closure::lobe(lobe)));
+            }
             Op::Transparent => outputs.push(push(closures, Closure { transparent: c(0).truncate(), ..Closure::default() })),
             Op::Emission => outputs.push(push(closures, Closure { emission: c(0).truncate() * f(1), ..Closure::default() })),
             // Volumes, per metre and unit density: absorption
@@ -785,10 +823,10 @@ impl Program {
                 outputs.push(Val::C(color.truncate().extend(1.0)));
                 outputs.push(Val::F(color.w));
             }
-            Op::Noise { dims, kind, normalize } => {
+            Op::Noise { dims, kind, normalize, colored } => {
                 let fractal = Fractal { detail: f(2), roughness: f(3), lacunarity: f(4), offset: f(5), gain: f(6) };
                 let p = Domain::of(dims, v(0) * f(1));
-                let (value, color) = noise_texture(p, kind, &fractal, f(7), *normalize);
+                let (value, color) = noise_texture(p, kind, &fractal, f(7), *normalize, *colored);
                 outputs.push(Val::F(value));
                 outputs.push(Val::C(color.extend(1.0)));
             }

@@ -1,6 +1,7 @@
 //! Surfaces: what a shader group gives a point. A closure is a weighted sum of scattering lobes
 //! (the Principled BSDF's layers, diffuse, glossy, and glass) with light it sends out and light it
-//! lets straight through; Mix Shader blends two, Add Shader sums them. The tracer draws one representative surface ([`Closure::flatten`]).
+//! lets straight through; Mix Shader blends two, Add Shader sums them. The tracer scatters light
+//! off every lobe; the fast camera draws one representative surface ([`Closure::flatten`]).
 
 use glam::Vec3;
 
@@ -42,7 +43,7 @@ impl Principled {
 }
 
 /// The reflectance at normal incidence of a dielectric with index of refraction `ior` in air (1.5 for a value that is none).
-fn normal_reflectance(ior: f32) -> f32 {
+pub fn normal_reflectance(ior: f32) -> f32 {
     let ior = if ior.is_finite() && ior > 0.0 { ior } else { 1.5 };
     ((ior - 1.0) / (ior + 1.0)).powi(2)
 }
@@ -79,6 +80,24 @@ pub enum Lobe {
         color: Vec3,
         roughness: f32,
         ior: f32,
+        normal: Vec3,
+    },
+    /// Light that comes out evenly on the other side (paper, a leaf, a lampshade).
+    Translucent {
+        color: Vec3,
+        normal: Vec3,
+    },
+    /// Light that goes in, wanders, and comes out nearby (wax, skin, marble); `radius` is how
+    /// far each channel goes on average, in metres.
+    Subsurface {
+        color: Vec3,
+        radius: Vec3,
+        normal: Vec3,
+    },
+    /// A layer of fibres alone.
+    Sheen {
+        color: Vec3,
+        roughness: f32,
         normal: Vec3,
     },
 }
@@ -174,6 +193,9 @@ impl Closure {
                 Lobe::Diffuse { color, normal, .. } => (*color, 0.0, 1.0, 0.0, 1.5, *normal, Vec3::ZERO),
                 Lobe::Glossy { color, roughness, normal, .. } => (*color, 1.0, *roughness, 0.0, 1.5, *normal, Vec3::ZERO),
                 Lobe::Glass { color, roughness, ior, normal } => (*color, 0.0, *roughness, 1.0, *ior, *normal, Vec3::splat(normal_reflectance(*ior))),
+                Lobe::Translucent { color, normal } | Lobe::Subsurface { color, normal, .. } | Lobe::Sheen { color, normal, .. } => {
+                    (*color, 0.0, 1.0, 0.0, 1.5, *normal, Vec3::ZERO)
+                }
             };
             base += b * share;
             metallic += m * share;

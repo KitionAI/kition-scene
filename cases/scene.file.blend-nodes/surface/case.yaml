@@ -1,0 +1,19 @@
+format: 1
+id: scene.file.blend-nodes/surface
+feature: scene.file.blend-nodes
+intent: >-
+  A material of a .blend file that is made of nodes comes in with them: their links, their settings and the values set on them,
+  with node groups laid out in place. A material whose own fields say all of it gets no shader group.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/blend/tests/node_materials.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-blend, test: node_materials, filter: a_material }
+  - cargo-test: { package: kition-scene-blend, test: node_materials, filter: a_surface }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"

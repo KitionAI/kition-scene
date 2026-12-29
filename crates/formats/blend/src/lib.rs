@@ -184,10 +184,13 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
     }
     let mut images = surface::Images::default();
     for (slot, material) in materials.into_iter().enumerate() {
-        imported.materials.push(images.material(material, surfaces.get(&slot).copied().flatten()));
+        let (material, shader) = images.material(material, surfaces.get(&slot).copied().flatten());
+        imported.shaders.extend(shader.map(|shader| (imported.materials.len(), shader)));
+        imported.materials.push(material);
     }
-    let used: std::collections::HashSet<_> = imported.materials.iter().flat_map(|m| m.images()).collect();
-    imported.images = images.values.into_iter().filter(|image| used.contains(&image.hash)).collect();
+    let in_shaders = imported.shaders.iter().flat_map(|(_, shader)| shader.images());
+    let used: std::collections::HashSet<&str> = imported.materials.iter().flat_map(|m| m.images()).map(String::as_str).chain(in_shaders).collect();
+    imported.images = images.values.into_iter().filter(|image| used.contains(image.hash.as_str())).collect();
     imported.left_out = images.left_out;
     for &(index, slot, operand) in &booleans {
         if matches!(modifiers.get(index).and_then(|list| list.get(slot)).map(|m| &m.kind), Some(ModifierKind::Armature { .. }))
@@ -429,7 +432,7 @@ fn read_camera(camera: &View<'_>) -> Camera {
     out
 }
 
-/// Object-linked slots override the material on the mesh.
+/// Object-linked slots override the material on the mesh, curve, or text.
 fn material_slot<'a>(file: &'a File, object: &View<'a>, slot: usize) -> Option<View<'a>> {
     let resolve = |owner: &View<'a>| {
         let table = owner.target("mat")?;
@@ -443,7 +446,7 @@ fn material_slot<'a>(file: &'a File, object: &View<'a>, slot: usize) -> Option<V
     {
         return Some(material);
     }
-    resolve(&object.follow("data").filter(|data| data.info.name == "Mesh")?)
+    resolve(&object.follow("data")?)
 }
 
 /// The object's modifiers Kition Scene knows, in order, and their operands as object indices.

@@ -1,11 +1,13 @@
 //! Resolve connected surface inputs. Images are taken only from the file's packed data.
 
+mod graph;
 mod maps;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use kition_scene_exchange::left_out::{self, LeftOut, Pictures, Why};
 use kition_scene_model::glam::Vec3;
+use kition_scene_model::node_tree::NodeGroup;
 use kition_scene_model::{AlphaMode, Image, Material, World};
 
 use crate::file::View;
@@ -154,7 +156,18 @@ impl Images {
         hash
     }
 
-    pub fn material(&mut self, data: View<'_>, mesh: Option<&kition_scene_model::Mesh>) -> Material {
+    /// A material, and the shader group that gives its surface when its own fields cannot say all
+    /// of it (they are what the material viewport shows then).
+    pub fn material(&mut self, data: View<'_>, mesh: Option<&kition_scene_model::Mesh>) -> (Material, Option<NodeGroup>) {
+        let material = self.fields(data, mesh);
+        let principled = shader(data, "ShaderNodeBsdfPrincipled").is_some();
+        // Nodes without a counterpart leave the fields as the closest there is; without a
+        // Principled BSDF there are no fields to read, and the nodes that are known say more.
+        let graph = graph::read(data, self).filter(|graph| graph.needed && (graph.whole || !principled));
+        (material, graph.map(|graph| graph.group))
+    }
+
+    fn fields(&mut self, data: View<'_>, mesh: Option<&kition_scene_model::Mesh>) -> Material {
         let mut out = Material::new(0, id_name(&data));
         if let (Some(r), Some(g), Some(b)) = (data.f32("r"), data.f32("g"), data.f32("b")) {
             out.base_color = [r, g, b, data.f32("a").unwrap_or(1.0)];
@@ -177,7 +190,7 @@ impl Images {
                     colour = Some(input);
                     out.base_color_texture =
                         maps::strand_colour(input).map(|map| self.store(map)).or_else(|| image(input, false).and_then(|data| self.packed(data)));
-                    out.base_color = if out.base_color_texture.is_some() { [1.; 4] } else { rgba(input).unwrap_or(out.base_color) };
+                    out.base_color = if out.base_color_texture.is_some() { [1.; 4] } else { graph::average(input, 0).unwrap_or(out.base_color) };
                 }
                 Some("Normal") => {
                     if let Some(base) = image(input, false).and_then(|data| self.packed(data)) {
@@ -191,6 +204,7 @@ impl Images {
                     }
                 }
                 Some("Sheen Roughness") => out.sheen_roughness = scalar(input).unwrap_or(0.5).clamp(0., 1.),
+                Some("Transmission Weight") => out.transmission = scalar(input).unwrap_or(0.).clamp(0., 1.),
                 Some("IOR") => out.ior = scalar(input).unwrap_or(out.ior).clamp(1., 10.),
                 Some("Metallic") => out.metallic = scalar(input).unwrap_or(out.metallic).clamp(0., 1.),
                 Some("Roughness") => {

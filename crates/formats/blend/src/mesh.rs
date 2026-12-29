@@ -66,6 +66,45 @@ fn words(bytes: &[u8], count: usize, stride: usize) -> Result<Vec<u32>, SceneErr
     Ok(bytes.as_chunks::<4>().0.iter().map(|word| u32::from_le_bytes(*word)).collect())
 }
 
+/// The most shape keys read from one mesh.
+const MAX_SHAPE_KEYS: usize = 1024;
+
+/// The mesh's relative shape keys: each keeps its own positions, and gives an offset from the
+/// shape it is relative to.
+fn shape_keys(file: &File, mesh: &View<'_>, out: &mut Mesh) -> Result<(), SceneError> {
+    let Some(key) = mesh.follow("key").filter(|key| key.int("type").unwrap_or(1) == 1) else { return Ok(()) };
+    let mut shapes = Vec::new();
+    for block in crate::list(key, "block", MAX_SHAPE_KEYS) {
+        let positions: Vec<Vec3> = match block.target("data") {
+            Some(data) if data.len / 12 >= out.positions.len() => words(file.bytes(data), out.positions.len(), 12)?
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|[x, y, z]| Vec3::new(f32::from_bits(*x), f32::from_bits(*y), f32::from_bits(*z)))
+                .collect(),
+            // A shape kept for another topology says nothing about these vertices.
+            _ => return Ok(()),
+        };
+        if positions.iter().any(|at| !at.is_finite()) {
+            return Err(invalid("a shape key is not finite"));
+        }
+        let muted = block.int("flag").unwrap_or(0) & 1 != 0;
+        let value = if muted { 0.0 } else { block.f32("curval").filter(|value| value.is_finite()).unwrap_or(0.0) };
+        shapes.push((block.text("name").unwrap_or_default(), positions, block.int("relative").unwrap_or(0), value));
+    }
+    let Some(basis) = shapes.first().map(|(_, positions, _, _)| positions.clone()) else { return Ok(()) };
+    let (low, high) = kition_scene_model::vertex_data::SHAPE_KEY_RANGE;
+    for (name, positions, relative, value) in shapes.iter().skip(1) {
+        let from = usize::try_from(*relative).ok().and_then(|index| shapes.get(index)).map_or(&basis, |(_, positions, _, _)| positions);
+        let offsets = positions.iter().zip(from).map(|(at, from)| *at - *from).collect();
+        let base = if name.is_empty() { "Key" } else { name.as_str() };
+        let name = kition_scene_model::scene::unique_name(base, |name| out.shape_keys.iter().any(|key| key.name == name));
+        out.shape_keys.push(kition_scene_model::vertex_data::ShapeKey { name, offsets, value: value.clamp(low, high) });
+    }
+    out.positions = basis;
+    Ok(())
+}
+
 /// Reads one mesh per occupied material slot.
 pub fn read(file: &File, mesh: &View<'_>) -> Result<Vec<(usize, Mesh)>, SceneError> {
     let count = |field: &str| -> Result<usize, SceneError> {
@@ -152,6 +191,7 @@ pub fn read(file: &File, mesh: &View<'_>) -> Result<Vec<(usize, Mesh)>, SceneErr
         }
     };
     crate::rig::weights(*mesh, &mut out)?;
+    shape_keys(file, mesh, &mut out)?;
     out.validate()?;
     let slots = mesh.int("totcol").unwrap_or(0).clamp(0, 32767) as usize;
     let Some(indices) = find("material_index").filter(|_| slots > 1 && faces > 0) else {

@@ -167,6 +167,15 @@ impl Images {
         (material, graph.map(|graph| graph.group))
     }
 
+    /// The shader group that gives the world's light from each direction, with its images, when
+    /// the world has nodes that say more than one colour.
+    pub fn sky(&mut self, data: View<'_>) -> Option<(NodeGroup, Vec<Image>)> {
+        let graph = graph::read_world(data, self)?;
+        let used: HashSet<&str> = graph.group.images().collect();
+        let images = self.values.iter().filter(|image| used.contains(image.hash.as_str())).cloned().collect();
+        Some((graph.group, images))
+    }
+
     fn fields(&mut self, data: View<'_>, mesh: Option<&kition_scene_model::Mesh>) -> Material {
         let mut out = Material::new(0, id_name(&data));
         if let (Some(r), Some(g), Some(b)) = (data.f32("r"), data.f32("g"), data.f32("b")) {

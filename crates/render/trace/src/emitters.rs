@@ -5,8 +5,8 @@
 
 use glam::Vec3;
 
-use crate::bsdf::luminance;
 use crate::bvh::Triangle;
+use crate::lights::brightness;
 use crate::sampling::Rng;
 use crate::{MaterialData, World, coverage_at, program_closure, uv_at};
 
@@ -35,6 +35,8 @@ pub struct Emitters {
 
 /// A point that gives light, seen from the place it lights.
 pub struct EmitterSample {
+    /// The triangle it is on.
+    pub triangle: u32,
     pub direction: Vec3,
     pub distance: f32,
     /// The light arriving, already divided by how likely the point was.
@@ -46,7 +48,8 @@ pub struct EmitterSample {
 /// The light a triangle's surface gives at a point of it, towards the side `direction` comes from
 /// (times how much of the surface is there).
 fn emission_at(world: &World, triangle: u32, u: f32, v: f32, position: Vec3, direction: Vec3) -> Vec3 {
-    let Some(data) = world.shading.get(triangle as usize) else { return Vec3::ZERO };
+    let Some(data) = world.shading_of(triangle) else { return Vec3::ZERO };
+    let data = &*data;
     let Some(material) = world.materials.get(data.material as usize) else { return Vec3::ZERO };
     if let Some(program) = &material.program {
         let facing = if data.geometric.dot(direction) < 0.0 { data.geometric } else { -data.geometric };
@@ -78,10 +81,10 @@ impl Emitters {
         let mut total = 0.0f64;
         let mut found = Vec::new();
         for (index, triangle) in candidates {
-            let Some(data) = world.shading.get(*index as usize) else { continue };
+            let Some(data) = world.shading_of(*index) else { continue };
             let area = 0.5 * triangle.edge1.cross(triangle.edge2).length();
             let centre = triangle.a + (triangle.edge1 + triangle.edge2) / 3.0;
-            let light = luminance(emission_at(world, *index, 1.0 / 3.0, 1.0 / 3.0, centre, -data.geometric));
+            let light = brightness(emission_at(world, *index, 1.0 / 3.0, 1.0 / 3.0, centre, -data.geometric));
             if area > 0.0 && light > 0.0 && light.is_finite() {
                 total += f64::from(area * light);
                 found.push((*index, *triangle, light, total));
@@ -111,13 +114,22 @@ impl Emitters {
         if density <= 0.0 {
             return 0.0;
         }
-        let cos = world.shading.get(triangle as usize).map_or(0.0, |data| data.geometric.dot(direction).abs());
+        let cos = world.shading_of(triangle).map_or(0.0, |data| data.geometric.dot(direction).abs());
         density * distance * distance / cos.max(1e-6)
     }
 
-    /// Light reaching `point` from one point of the emitting surfaces; `normal` is the side the
-    /// place is lit from, unless light goes `through` it.
-    pub fn sample(&self, world: &World, point: Vec3, normal: Vec3, through: bool, rng: &mut Rng) -> Option<EmitterSample> {
+    /// Light reaching `point` from one point of the emitting surfaces; `sides` are the two ways
+    /// the place may face and be lit from, unless light goes `through` it; `sends` is what the
+    /// surface there sends on of light from a direction, against what a matt white one does.
+    pub fn sample(
+        &self,
+        world: &World,
+        point: Vec3,
+        sides: [Vec3; 2],
+        through: bool,
+        sends: impl Fn(Vec3) -> f32,
+        rng: &mut Rng,
+    ) -> Option<EmitterSample> {
         let mut drawn = [(0u32, Vec3::ZERO, 0.0f32, 0.0f32, 0.0f32); CANDIDATES];
         let mut upto = [0.0f32; CANDIDATES];
         let mut sum = 0.0;
@@ -134,17 +146,20 @@ impl Emitters {
             let offset = place - point;
             let distance2 = offset.length_squared();
             let direction = offset / distance2.sqrt().max(1e-9);
-            let lit = normal.dot(direction);
+            let [flat, round] = sides;
+            let lit = if through { flat.dot(direction) } else { flat.dot(direction).max(round.dot(direction)) };
             if distance2 <= 1e-10 || (lit <= 0.0 && !through) {
                 continue;
             }
-            let Some(data) = world.shading.get(*index as usize) else { continue };
+            let Some(data) = world.shading_of(*index) else { continue };
             let facing = data.geometric.dot(direction).abs() / distance2;
-            // How much light the pick could bring, before anything in the way or the surface's
-            // own gloss is looked at.
-            let target = light * facing * lit.abs().max(0.05);
             let density = self.density.get(*index as usize).copied().unwrap_or(0.0);
-            if density > 0.0 && target > 0.0 {
+            if density <= 0.0 || facing <= 0.0 {
+                continue;
+            }
+            // How much light the pick could bring, before anything in the way is looked at.
+            let target = light * facing * lit.abs().max(0.05) * sends(direction);
+            if target > 0.0 {
                 sum += target / density;
                 *end = sum;
                 *slot = (*index, place, a, b, target);
@@ -159,10 +174,11 @@ impl Emitters {
         let offset = place - point;
         let distance = offset.length();
         let direction = offset / distance;
-        let facing = world.shading.get(index as usize)?.geometric.dot(direction).abs() / (distance * distance);
+        let facing = world.shading_of(index)?.geometric.dot(direction).abs() / (distance * distance);
         let emission = emission_at(world, index, u, v, place, direction);
         let contribution = emission * (facing * sum / (CANDIDATES as f32 * target));
         (contribution.max_element() > 0.0).then_some(EmitterSample {
+            triangle: index,
             direction,
             distance,
             contribution,

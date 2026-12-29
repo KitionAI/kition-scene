@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use kition_kit::session::BlobSource;
+use kition_scene_model::corner_normals::CornerNormals;
 use kition_scene_model::glam::{Vec2, Vec3, Vec4};
 use kition_scene_model::parallel;
 use kition_scene_model::{Mesh, SceneError};
@@ -41,6 +42,9 @@ struct Tail {
     /// Smooth by angle, in degrees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     smooth_angle: Option<f32>,
+    /// The normals corners have of their own (absent for none): three numbers each, in face order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    own_normals: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     groups: Vec<kition_scene_model::vertex_data::VertexGroup>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -161,6 +165,11 @@ pub fn encode(mesh: &Mesh) -> Vec<u8> {
     let tail = serde_json::to_vec(&Tail {
         smooth: mesh.smooth,
         smooth_angle: mesh.smooth_angle,
+        own_normals: mesh
+            .own_normals
+            .as_ref()
+            .filter(|_| mesh.has_own_normals())
+            .map(|own| encode_floats(own.turned().iter().flat_map(|normal| normal.to_array()))),
         groups: mesh.groups.clone(),
         shape_keys: mesh.shape_keys.clone(),
         attributes: mesh
@@ -273,6 +282,7 @@ pub fn decode(bytes: &[u8]) -> Result<Mesh, SceneError> {
         return Err(invalid("a mesh blob's smoothing angle is out of range"));
     }
     mesh.smooth_angle = tail.smooth_angle;
+    mesh.own_normals = tail.own_normals.map(|own| CornerNormals::kept(&mesh.faces, decode_offsets(&own)?)).transpose()?;
     mesh.groups = tail.groups;
     mesh.shape_keys = tail.shape_keys;
     mesh.attributes = tail
@@ -407,6 +417,21 @@ mod tests {
         }
         assert!(meshes.get(&damaged.key, || damaged.assemble(&blobs)).unwrap().is_err());
         assert!(meshes.get(&absent.key, || absent.assemble(&blobs)).is_none());
+    }
+
+    #[test]
+    fn the_normals_corners_have_of_their_own_round_trip() {
+        let mut can = Primitive::Cylinder { vertices: 12, radius: 1.0, depth: 2.0, fill: Default::default() }.build().unwrap();
+        can.smooth = true;
+        let given: Vec<Vec<Vec3>> =
+            can.faces.iter().map(|face| (0..face.len()).map(|corner| Vec3::new(0.1 * corner as f32, 0.5, 1.0).normalize()).collect()).collect();
+        can.set_own_normals(&given);
+        let read = decode(&encode(&can)).unwrap();
+        assert!(read.has_own_normals());
+        assert_eq!(read, can);
+        // Normals of faces that are no longer there are not kept.
+        can.faces.pop();
+        assert!(!decode(&encode(&can)).unwrap().has_own_normals());
     }
 
     #[test]

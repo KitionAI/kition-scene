@@ -648,7 +648,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     let order = see_through_last(&casters, eye, |index| surfaces.get(index).is_some_and(Surface::see_through));
     // The landscape paints its sky last. Until then alpha holds how much of each pixel is covered,
     // so that an edge mixes with that sky.
-    let painted_sky = scene.render.landscape && scene.world.image.is_none();
+    let painted_sky = scene.render.landscape && !scene.world.is_pictured();
     let sky = if painted_sky { [0.0; 4] } else { [background.x, background.y, background.z, 1.0] };
     let mut canvas = Canvas::new(big_width, big_height, sky);
     // Ambient occlusion needs the depth picture first: draw depth, estimate, then shade.
@@ -1376,7 +1376,7 @@ impl Lights {
             let ObjectData::Light(light) = &object.data else { continue };
             let Ok(world) = scene.world_matrix(object.id) else { continue };
             // Material views share the centre-light model with the GPU viewport.
-            let emitter = if camera { emitter::Emitter::new(light.kind, light.radius, world) } else { emitter::Emitter::Centre };
+            let emitter = if camera { emitter::Emitter::new(light.kind, light.radius, light.height, world) } else { emitter::Emitter::Centre };
             lights.push(LightInfo {
                 id: object.id,
                 kind: light.kind,

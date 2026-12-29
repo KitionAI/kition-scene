@@ -243,14 +243,27 @@ impl Layered {
         value
     }
 
+    /// [`Layered::eval`] where the matt parts have a normal of their own ([`Surface::eval_about`]).
+    pub fn eval_about(&self, outgoing: Vec3, incoming: Vec3, matt: [f32; 2], lit: f32) -> Vec3 {
+        let mut value = Vec3::ZERO;
+        if self.share < 1.0 {
+            value += self.surface.eval_about(outgoing, incoming, matt, lit) * (1.0 - self.share);
+        }
+        if self.share > 0.0 {
+            value += self.glass.eval(outgoing, incoming) * self.share;
+        }
+        value
+    }
+
     /// The diffuse part of [`Layered::eval`] (the glass and the specular layer are glossy).
     pub fn diffuse(&self, outgoing: Vec3, incoming: Vec3) -> Vec3 {
         if self.share >= 1.0 { Vec3::ZERO } else { self.surface.diffuse(outgoing, incoming) * (1.0 - self.share) }
     }
 
-    /// The diffuse colour (for the diffuse passes).
-    pub fn diffuse_color(&self, cos_out: f32) -> Vec3 {
-        self.surface.diffuse_color(cos_out) * (1.0 - self.share).max(0.0)
+    /// The diffuse colour (for the diffuse passes), seen at `cos_out`, and at `matt_out` by the
+    /// normal of the matt parts.
+    pub fn diffuse_color(&self, cos_out: f32, matt_out: f32) -> Vec3 {
+        self.surface.diffuse_color_about(cos_out, matt_out) * (1.0 - self.share).max(0.0)
     }
 
     /// The glossy colour seen at `cos_out` (for the glossy passes): the specular layer's, and
@@ -268,6 +281,16 @@ impl Layered {
             pdf += self.glass.pdf(outgoing, incoming) * self.share;
         }
         pdf
+    }
+
+    /// How often [`Layered::sample`] draws from the matt base, seen at `cos_out`.
+    pub fn matt_chance(&self, cos_out: f32) -> f32 {
+        (1.0 - self.share).max(0.0) * (1.0 - self.surface.specular_chance(cos_out))
+    }
+
+    /// Whether [`Layered::sample`] draws from the matt base with these numbers.
+    pub fn draws_matt(&self, cos_out: f32, choice: f32, second: f32) -> bool {
+        choice >= self.share && second >= self.surface.specular_chance(cos_out)
     }
 
     /// Draws a direction from one layer, chosen by its share; the weight is the whole surface's.

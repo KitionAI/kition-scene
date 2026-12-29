@@ -59,11 +59,11 @@ fn seen(world: &World, width: u32, height: u32) -> Vec<Seen> {
 fn first_seen(world: &World, origin: Vec3, direction: Vec3, rng: &mut Rng) -> Seen {
     let mut from = origin;
     for _ in 0..MAX_EXCLUDED {
-        let Some((hit, start, _)) = crate::nearest(world, from, direction, 0.5, rng) else { return NOTHING };
-        let Some(data) = world.shading.get(hit.triangle as usize) else { return NOTHING };
+        let Some((hit, start, _)) = crate::nearest(world, from, direction, crate::Rays::CAMERA, 0.5, rng) else { return NOTHING };
+        let Some(data) = world.shading_of(hit.triangle) else { return NOTHING };
         let position = start + direction * hit.distance;
         let usage = world.line_art.get(data.object as usize).copied().unwrap_or_default();
-        let mut normal = world.normals_at(hit.triangle, data, 0.5).0;
+        let mut normal = world.normals_at(hit.triangle, &data, 0.5).0;
         if normal.dot(direction) > 0.0 {
             normal = -normal;
         }

@@ -183,7 +183,7 @@ fn named_by_name(scene: &Scene, params: &Value, objects: &[&str]) -> Vec<Id> {
         let Some(name) = value.as_str().filter(|name| !name.is_empty() && !name.bytes().all(|byte| byte.is_ascii_digit())) else { continue };
         let id = match key {
             "material" => scene.materials.iter().find(|material| material.name == name).map(|material| material.id),
-            "group" | "shader" | "volume" => scene.node_groups.iter().find(|group| group.name == name).map(|group| group.id),
+            "group" | "shader" | "volume" | "surface" => scene.node_groups.iter().find(|group| group.name == name).map(|group| group.id),
             _ => scene.object_named(name).map(|object| object.id),
         };
         found.extend(id);

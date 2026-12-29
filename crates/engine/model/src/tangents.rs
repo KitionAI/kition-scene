@@ -65,8 +65,8 @@ pub fn corner_tangents(mesh: &Mesh) -> Vec<Vec<Vec4>> {
     }
     let face_normals = parallel::map(&mesh.faces, 1024, |face| mesh.face_normal(face));
     let vertex_normals = if mesh.smooth { mesh.vertex_normals() } else { Vec::new() };
-    // Smooth by angle: corners have normals of their own.
-    let split = if mesh.smooth && mesh.smooth_angle.is_some() { mesh.corner_normals() } else { Vec::new() };
+    // Corners may have normals of their own.
+    let split = if mesh.splits_normals() { mesh.corner_normals() } else { Vec::new() };
     let normal_at = |face: usize, corner: usize, vertex: u32| -> Vec3 {
         if let Some(normal) = split.get(face).and_then(|normals| normals.get(corner)) {
             return *normal;

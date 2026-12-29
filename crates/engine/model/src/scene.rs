@@ -42,6 +42,19 @@ pub struct Light {
     /// A spot's cone angle, in degrees.
     #[serde(default = "Light::default_spot_size")]
     pub spot_size: f32,
+    /// How much of a spot's cone its edge softens over: 0 sharp, 1 from the middle on.
+    #[serde(default = "Light::default_spot_blend", skip_serializing_if = "Light::is_default_blend")]
+    pub spot_blend: f32,
+    /// An area light's other side (along its Y), in metres; `None` for a square one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f32>,
+    /// An area light is the ellipse in its rectangle (a disc in a square).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub round: bool,
+    /// A point or spot light shines as a disc that faces each place it lights, not as a ball:
+    /// what stands close to it or inside it is lit without a harsh edge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub soft_falloff: bool,
 }
 
 impl Light {
@@ -53,6 +66,15 @@ impl Light {
         45.0
     }
 
+    fn default_spot_blend() -> f32 {
+        0.15
+    }
+
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    fn is_default_blend(blend: &f32) -> bool {
+        *blend == Self::default_spot_blend()
+    }
+
     /// A light of `kind` with the power a new one gets.
     pub fn new(kind: LightKind) -> Self {
         let power = match kind {
@@ -60,7 +82,78 @@ impl Light {
             LightKind::Sun => 1.0,
             LightKind::Area => 1000.0,
         };
-        Self { kind, color: Vec3::ONE, power, radius: Self::default_radius(), spot_size: Self::default_spot_size() }
+        Self {
+            kind,
+            color: Vec3::ONE,
+            power,
+            radius: Self::default_radius(),
+            spot_size: Self::default_spot_size(),
+            spot_blend: Self::default_spot_blend(),
+            height: None,
+            round: false,
+            soft_falloff: false,
+        }
+    }
+}
+
+/// Where an object is left out of path-traced pictures while it is there elsewhere: a lamp that
+/// lights a room but shows in no mirror, a wall the camera looks through. Stored and read as the
+/// list of what does not see it (`["camera", "glossy"]`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Vec<Viewer>", into = "Vec<Viewer>")]
+pub struct Unseen {
+    /// The camera does not see it.
+    pub by_camera: bool,
+    /// Matt surfaces get no light from it.
+    pub by_diffuse: bool,
+    /// It has no reflection in glossy surfaces.
+    pub by_glossy: bool,
+    /// It does not show through glass.
+    pub by_transmission: bool,
+}
+
+/// What can see an object in a path-traced picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Viewer {
+    Camera,
+    /// Matt surfaces, by the light they get from it.
+    Diffuse,
+    /// Glossy surfaces, by their reflections.
+    Glossy,
+    /// What is behind glass.
+    Transmission,
+}
+
+impl From<Vec<Viewer>> for Unseen {
+    fn from(viewers: Vec<Viewer>) -> Self {
+        let has = |viewer| viewers.contains(&viewer);
+        Self {
+            by_camera: has(Viewer::Camera),
+            by_diffuse: has(Viewer::Diffuse),
+            by_glossy: has(Viewer::Glossy),
+            by_transmission: has(Viewer::Transmission),
+        }
+    }
+}
+
+impl From<Unseen> for Vec<Viewer> {
+    fn from(unseen: Unseen) -> Self {
+        let all = [
+            (unseen.by_camera, Viewer::Camera),
+            (unseen.by_diffuse, Viewer::Diffuse),
+            (unseen.by_glossy, Viewer::Glossy),
+            (unseen.by_transmission, Viewer::Transmission),
+        ];
+        all.into_iter().filter_map(|(is, viewer)| is.then_some(viewer)).collect()
+    }
+}
+
+impl Unseen {
+    /// Whether it is there for everything.
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    pub fn is_none(&self) -> bool {
+        *self == Self::default()
     }
 }
 
@@ -284,6 +377,9 @@ pub struct Object {
     /// in the shadow of others.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub casts_shadow: bool,
+    /// What does not see it in path-traced pictures, as if it were not there.
+    #[serde(default, rename = "unseenBy", skip_serializing_if = "Unseen::is_none")]
+    pub unseen: Unseen,
     /// How it takes part in Freestyle lines.
     #[serde(default, skip_serializing_if = "LineArtUsage::is_include")]
     pub line_art: LineArtUsage,
@@ -392,6 +488,7 @@ impl Object {
             parent_inverse: Mat4::IDENTITY,
             hidden: false,
             casts_shadow: true,
+            unseen: Unseen::default(),
             line_art: LineArtUsage::Include,
             material: None,
             modifiers: Vec::new(),
@@ -1046,6 +1143,18 @@ pub struct World {
     /// thickness of a landscape's air from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<Id>,
+    /// A shader group (`Tree::Shader`) whose Material Output's Surface is the light from each
+    /// direction, in place of the colour and the image: a sky that fades towards the horizon. Its
+    /// coordinates are the direction. `strength` and `rotation` act on it as on an image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<Id>,
+}
+
+impl World {
+    /// Whether the light differs from direction to direction: an image or a shader group gives it.
+    pub fn is_pictured(&self) -> bool {
+        self.image.is_some() || self.surface.is_some()
+    }
 }
 
 fn one() -> f32 {
@@ -1054,7 +1163,7 @@ fn one() -> f32 {
 
 impl Default for World {
     fn default() -> Self {
-        Self { color: Vec3::splat(0.050_88), strength: 1.0, image: None, rotation: 0.0, volume: None }
+        Self { color: Vec3::splat(0.050_88), strength: 1.0, image: None, rotation: 0.0, volume: None, surface: None }
     }
 }
 
@@ -1816,6 +1925,11 @@ impl Scene {
             && self.node_group(group).is_none_or(|group| group.tree != crate::node_tree::Tree::Shader)
         {
             return Err(SceneError::InvalidFile("the world's volume group is missing or not a shader group".into()));
+        }
+        if let Some(group) = self.world.surface
+            && self.node_group(group).is_none_or(|group| group.tree != crate::node_tree::Tree::Shader)
+        {
+            return Err(SceneError::InvalidFile("the world's surface group is missing or not a shader group".into()));
         }
         let blur = &self.render.motion_blur;
         if !(blur.shutter.is_finite() && blur.shutter >= 0.0) {

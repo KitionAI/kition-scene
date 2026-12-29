@@ -116,8 +116,8 @@ fn way_out(world: &World, object: u32, mut origin: Vec3, direction: Vec3, reach:
     let mut gone = 0.0;
     for _ in 0..8 {
         let mut hit = world.intersect(origin, direction, reach - gone, false, time)?;
-        let data = world.shading.get(hit.triangle as usize)?;
-        let (outward, smooth) = world.normals_at(hit.triangle, data, time);
+        let data = world.shading_of(hit.triangle)?;
+        let (outward, smooth) = world.normals_at(hit.triangle, &data, time);
         if data.object == object && outward.dot(direction) > 0.0 {
             hit.distance += gone;
             return Some((hit, outward, smooth));

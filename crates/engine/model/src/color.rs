@@ -16,9 +16,11 @@
 //!   ToneMapping, Apache-2.0): colours below 0.76 pass through unchanged and highlights compress
 //!   towards white.
 //!
-//! Looks act on the display-encoded picture (a 2.2 power): Punchy (Wrensch's ASC CDL: power 1.35,
-//! saturation 1.4), Greyscale, and High and Low Contrast (contrast of 1.3 and 0.75 about the
-//! encoded middle grey).
+//! Punchy (Wrensch's ASC CDL: power 1.35, saturation 1.4) and Greyscale act on the display-encoded
+//! picture (a 2.2 power). So do the contrasts, about the encoded middle grey; but with AgX they
+//! act on the light before its sigmoid: every channel's stops from middle grey are scaled, so
+//! shadows and highlights still roll off, and a little saturation makes up for what the scaling
+//! does to it.
 
 use serde::{Deserialize, Serialize};
 
@@ -64,20 +66,52 @@ pub enum Look {
     None,
     Punchy,
     Greyscale,
+    VeryHighContrast,
     HighContrast,
+    MediumHighContrast,
+    MediumLowContrast,
     LowContrast,
+    VeryLowContrast,
 }
 
 impl Look {
-    pub const NAMES: [&'static str; 5] = ["none", "punchy", "greyscale", "highContrast", "lowContrast"];
+    pub const NAMES: [&'static str; 9] = [
+        "none",
+        "punchy",
+        "greyscale",
+        "veryHighContrast",
+        "highContrast",
+        "mediumHighContrast",
+        "mediumLowContrast",
+        "lowContrast",
+        "veryLowContrast",
+    ];
+
+    /// The contrast of the encoded picture, that of the light's stops, and the saturation of
+    /// those; `None` for a look that is no contrast.
+    fn contrast(self) -> Option<(f32, f32, f32)> {
+        match self {
+            Self::None | Self::Punchy | Self::Greyscale => None,
+            Self::VeryHighContrast => Some((1.5, 1.57, 0.9)),
+            Self::HighContrast => Some((1.3, 1.4, 0.95)),
+            Self::MediumHighContrast => Some((1.15, 1.2, 1.0)),
+            Self::MediumLowContrast => Some((0.87, 0.9, 1.05)),
+            Self::LowContrast => Some((0.75, 0.8, 1.1)),
+            Self::VeryLowContrast => Some((0.62, 0.7, 1.15)),
+        }
+    }
 
     pub fn name(self) -> &'static str {
         match self {
             Self::None => "none",
             Self::Punchy => "punchy",
             Self::Greyscale => "greyscale",
+            Self::VeryHighContrast => "veryHighContrast",
             Self::HighContrast => "highContrast",
+            Self::MediumHighContrast => "mediumHighContrast",
+            Self::MediumLowContrast => "mediumLowContrast",
             Self::LowContrast => "lowContrast",
+            Self::VeryLowContrast => "veryLowContrast",
         }
     }
 
@@ -86,8 +120,12 @@ impl Look {
             "none" => Some(Self::None),
             "punchy" => Some(Self::Punchy),
             "greyscale" => Some(Self::Greyscale),
+            "veryHighContrast" => Some(Self::VeryHighContrast),
             "highContrast" => Some(Self::HighContrast),
+            "mediumHighContrast" => Some(Self::MediumHighContrast),
+            "mediumLowContrast" => Some(Self::MediumLowContrast),
             "lowContrast" => Some(Self::LowContrast),
+            "veryLowContrast" => Some(Self::VeryLowContrast),
             _ => None,
         }
     }
@@ -159,18 +197,22 @@ impl ColorManagement {
     }
 }
 
+fn luma(rgb: [f32; 3]) -> f32 {
+    rgb.iter().zip(LUMA).map(|(value, weight)| value * weight).sum()
+}
+
 /// A look applied to display-encoded `rgb`; `pivot` is middle grey's encoded value.
 fn look(look: Look, rgb: [f32; 3], pivot: f32) -> [f32; 3] {
-    let luma = |rgb: [f32; 3]| rgb.iter().zip(LUMA).map(|(value, weight)| value * weight).sum::<f32>();
+    if let Some((contrast, ..)) = look.contrast() {
+        return rgb.map(|value| pivot + (value - pivot) * contrast);
+    }
     match look {
-        Look::None => rgb,
         Look::Punchy => {
             let before = luma(rgb);
             rgb.map(|value| before + 1.4 * (value.max(0.0).powf(1.35) - before))
         }
         Look::Greyscale => [luma(rgb); 3],
-        Look::HighContrast => rgb.map(|value| pivot + (value - pivot) * 1.3),
-        Look::LowContrast => rgb.map(|value| pivot + (value - pivot) * 0.75),
+        _ => rgb,
     }
 }
 
@@ -195,9 +237,16 @@ const AGX_HUE_SHIFT: f32 = 0.4;
 // https://github.com/EaryChow/AgX_LUT_Gen/blob/main/AgXBaseRec2020.py
 const AGX_POWER: f32 = 2.4;
 
-/// Display-linear light for scene light `rgb`, with `graded` applied to the encoded picture.
+/// Display-linear light for scene light `rgb`, with the look `graded`.
 fn agx(rgb: [f32; 3], graded: Look) -> [f32; 3] {
-    let inset = mul(AGX_INSET, rgb);
+    let mut inset = mul(AGX_INSET, rgb);
+    let contrast = graded.contrast();
+    if let Some((_, contrast, saturation)) = contrast {
+        // Nothing is so dark that it has no stops.
+        let stops = inset.map(|value| (value.max(1e-10) / MIDDLE_GREY).log2() * contrast);
+        let grey = luma(stops);
+        inset = stops.map(|value| MIDDLE_GREY * (grey + saturation * (value - grey)).clamp(-64.0, 64.0).exp2());
+    }
     let curved = inset.map(|value| agx_curve(value).powf(AGX_POWER));
     let [before, ..] = hsv(inset);
     let [after, saturation, value] = hsv(curved);
@@ -205,7 +254,7 @@ fn agx(rgb: [f32; 3], graded: Look) -> [f32; 3] {
     let shift = after - before;
     let formed = from_hsv([before + AGX_HUE_SHIFT * (shift - shift.round()), saturation, value]);
     let shown = into_range(mul(AGX_OUTSET, formed));
-    if graded == Look::None {
+    if graded == Look::None || contrast.is_some() {
         return shown;
     }
     let encoded = shown.map(|value| value.clamp(0.0, 1.0).powf(1.0 / AGX_POWER));
@@ -357,6 +406,20 @@ mod tests {
         assert!(near(neutral.apply([0.5, 0.3, 0.2]), [0.46, 0.26, 0.16], 1e-6));
         let white = neutral.apply([10.0; 3]);
         assert!(white[0] > 0.97 && white[0] <= 1.0, "{white:?}");
+    }
+
+    #[test]
+    fn contrast_scales_the_stops_of_the_light_before_the_agx_curve() {
+        let plain = ColorManagement { view: ViewTransform::Agx, ..ColorManagement::default() };
+        for (look, contrast) in [(Look::VeryHighContrast, 1.57), (Look::MediumHighContrast, 1.2), (Look::LowContrast, 0.8)] {
+            let graded = ColorManagement { look, ..plain };
+            for stops in [-3.0f32, -1.0, 0.0, 1.0, 3.0] {
+                let light = |stops: f32| [MIDDLE_GREY * stops.exp2(); 3];
+                assert!(near(graded.apply(light(stops)), plain.apply(light(stops * contrast)), 1e-4), "{look:?} at {stops}");
+            }
+            // Black stays black, and what is far too bright white.
+            assert!(graded.apply([0.0; 3])[0] < 1e-3 && graded.apply([1e6; 3])[1] > 0.99, "{look:?}");
+        }
     }
 
     #[test]

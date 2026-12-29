@@ -20,10 +20,10 @@ Third-party material
 - AgX's matrices for Rec. 709 light and the hue blend (https://github.com/google/filament,
   filament/src/ToneMapper.cpp; in crates/engine/model/src/color.rs): Copyright (C) 2023 The Android
   Open Source Project, Apache License 2.0.
-- The rational functions for the reflectance and the lobe of scattering fibres
-  (https://github.com/AcademySoftwareFoundation/MaterialX,
-  libraries/pbrlib/genglsl/lib/mx_microfacet_sheen.glsl; in crates/engine/shader/src/sheen.rs):
-  Copyright Contributors to the MaterialX Project, Apache License 2.0.
+- The table of the reflectance and the lobe of scattering fibres
+  (https://github.com/tizian/ltc-sheen, fitting/python/data/ltc_table_sheen_volume.cpp; in
+  crates/engine/shader/src/fibres.rs): Tizian Zeltner, Brent Burley and Matt Jen-Yuan Chiang,
+  Apache License 2.0.
 - The lattice hash of the noise textures (https://github.com/AcademySoftwareFoundation/MaterialX,
   libraries/stdlib/genglsl/lib/mx_noise.glsl, after Bob Jenkins' lookup3, public domain; in
   crates/engine/shader/src/noise.rs): Copyright Contributors to the MaterialX Project, Apache

@@ -1557,7 +1557,7 @@ fn studio(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
         object.rotation = rotation;
         object.scale = Vec3::ONE;
         object.hidden = false;
-        object.data = ObjectData::Light(Light { kind, color, power, radius, spot_size: cone });
+        object.data = ObjectData::Light(Light { color, power, radius, spot_size: cone, ..Light::new(kind) });
         made.push(json!({ "name": object.name, "object": id }));
     }
     doc.scene.world.strength = rig.world;

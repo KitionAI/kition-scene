@@ -718,6 +718,9 @@ fn run(doc: &mut SceneDocument, command: &str, params: &Value) -> Result<Value, 
             if scene.world.volume == Some(id) {
                 scene.world.volume = None;
             }
+            if scene.world.surface == Some(id) {
+                scene.world.surface = None;
+            }
             for object in &mut scene.objects {
                 for modifier in &mut object.modifiers {
                     if let ModifierKind::GeometryNodes { group, inputs } = &mut modifier.kind

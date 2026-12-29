@@ -9,17 +9,24 @@ mod reflection;
 use std::f32::consts::PI;
 use std::sync::OnceLock;
 
-use glam::{Mat3, Vec2, Vec3};
-use kition_scene_model::Scene;
+use glam::{Mat3, Mat4, Vec2, Vec3};
+use kition_scene_model::node_tree::Tree;
+use kition_scene_model::{Scene, parallel};
+use kition_scene_shader::{Pictures, Point, Program, Space};
 
 use crate::texture::decode_linear;
 
 /// The largest image side kept for lighting; bigger images are box-reduced.
 const MAX_LIGHT_SIDE: usize = 1024;
+/// How many directions around the world a shader group is worked out for (half as many from the
+/// nadir to the zenith).
+const SHADED_WIDTH: usize = 1024;
 
 /// A world image ready for lookups and sampling.
 #[derive(Debug)]
 pub struct Environment {
+    /// A hash of the texels.
+    key: u64,
     width: usize,
     height: usize,
     /// Linear radiance per texel, top row first, times the world's strength.
@@ -46,12 +53,17 @@ pub struct EnvironmentSample {
 }
 
 impl Environment {
-    /// The scene's world image, when it has one that can be read.
+    /// The scene's world as its shader group gives it, else its world image, when it has either
+    /// and it can be read.
     pub fn of(scene: &Scene) -> Option<Self> {
+        let (strength, rotation) = (scene.world.strength.max(0.0), scene.world.rotation.to_radians());
+        if let Some(texels) = shaded(scene) {
+            return Some(Self::new(SHADED_WIDTH, SHADED_WIDTH / 2, texels, strength, rotation));
+        }
         let image = scene.image(scene.world.image.as_deref()?)?;
         let (width, height, texels) = decode_linear(image, true)?;
         let texels: Vec<Vec3> = texels.into_iter().map(|texel| texel.truncate().max(Vec3::ZERO)).collect();
-        Some(Self::new(width, height, texels, scene.world.strength.max(0.0), scene.world.rotation.to_radians()))
+        Some(Self::new(width, height, texels, strength, rotation))
     }
 
     /// An environment from linear texels (top row first).
@@ -81,7 +93,24 @@ impl Environment {
             *value /= total.max(1e-12);
         }
         let sh = irradiance_coefficients(width, height, &texels);
-        Self { width, height, texels, turn: Mat3::from_rotation_z(rotation), rows, columns, total, sh, reflections: OnceLock::new() }
+        let mut hash = crate::cache::Fnv::new();
+        for texel in &texels {
+            for channel in texel.to_array() {
+                hash.word(channel.to_bits());
+            }
+        }
+        Self {
+            key: hash.finish(),
+            width,
+            height,
+            texels,
+            turn: Mat3::from_rotation_z(rotation),
+            rows,
+            columns,
+            total,
+            sh,
+            reflections: OnceLock::new(),
+        }
     }
 
     /// Where a world direction lands in the image (u, v in 0..1, v up).
@@ -98,6 +127,11 @@ impl Environment {
         let theta = (uv.y - 0.5) * PI;
         let local = Vec3::new(theta.cos() * phi.cos(), theta.cos() * phi.sin(), theta.sin());
         self.turn.transpose() * local
+    }
+
+    /// Which light it is: another picture, group or strength has another key.
+    pub fn key(&self) -> u64 {
+        self.key
     }
 
     /// The image's size, after any reduction for lighting.
@@ -184,6 +218,31 @@ impl Environment {
             + (c[3] * x + c[1] * y + c[2] * z) * (2.0 * c2);
         (e / PI).max(Vec3::ZERO)
     }
+}
+
+/// The light a shader group gives the world from every direction, as an image's texels; `None`
+/// without a group that has a surface.
+fn shaded(scene: &Scene) -> Option<Vec<Vec3>> {
+    let group = scene.node_group(scene.world.surface?).filter(|group| group.tree == Tree::Shader)?;
+    let program = Program::new(scene, group, &mut Pictures::default());
+    if !program.has_surface() {
+        return None;
+    }
+    // Where a point is, and its generated coordinates, are the direction itself.
+    let space = Space::new(Mat4::IDENTITY, Vec3::ZERO, Vec3::ONE);
+    let height = SHADED_WIDTH / 2;
+    let rows: Vec<usize> = (0..height).collect();
+    let texels = parallel::map(&rows, 8, |y| {
+        let theta = (0.5 - (*y as f32 + 0.5) / height as f32) * PI;
+        let texel = |x: usize| {
+            let phi = (0.5 - (x as f32 + 0.5) / SHADED_WIDTH as f32) * 2.0 * PI;
+            let direction = Vec3::new(theta.cos() * phi.cos(), theta.cos() * phi.sin(), theta.sin());
+            let light = program.eval(&Point::at(direction, -direction), &space).emission;
+            if light.is_finite() { light.max(Vec3::ZERO) } else { Vec3::ZERO }
+        };
+        (0..SHADED_WIDTH).map(texel).collect::<Vec<_>>()
+    });
+    Some(texels.into_iter().flatten().collect())
 }
 
 fn luminance(c: Vec3) -> f32 {

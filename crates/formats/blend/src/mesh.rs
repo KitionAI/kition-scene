@@ -9,32 +9,34 @@ use kition_scene_model::glam::{Vec2, Vec3, Vec4};
 use kition_scene_model::{Mesh, VertexAttribute};
 
 use crate::file::{File, View, invalid};
+use crate::normals::{Corners, Marks, Set};
 
 /// The largest mesh read.
 const MAX_ELEMENTS: usize = 20_000_000;
 
 /// A named attribute's bytes and element count (`single` when one value stands for all).
-struct Attribute<'a> {
-    bytes: &'a [u8],
-    single: bool,
+pub(crate) struct Attribute<'a> {
+    pub bytes: &'a [u8],
+    pub single: bool,
     uv: bool,
-    domain: Domain,
+    pub domain: Domain,
     /// What a shader can read of it.
-    kind: Option<Kind>,
+    pub kind: Option<Kind>,
 }
 
 /// What an attribute has a value for each of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Domain {
+pub(crate) enum Domain {
     Point,
     Edge,
     Face,
     Corner,
+    Curve,
 }
 
 /// The value types a shader reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Bool,
     Int,
     Float,
@@ -74,7 +76,7 @@ impl Kind {
         })
     }
 
-    fn size(self) -> usize {
+    pub fn size(self) -> usize {
         match self {
             Self::Bool => 1,
             Self::Int | Self::Float | Self::Bytes => 4,
@@ -85,7 +87,7 @@ impl Kind {
     }
 
     /// The value of these bytes, as [`VertexAttribute`] keeps it.
-    fn value(self, bytes: &[u8]) -> Vec4 {
+    pub fn value(self, bytes: &[u8]) -> Vec4 {
         let word = |at: usize| bytes.as_chunks::<4>().0.get(at).copied().unwrap_or_default();
         let float = |at: usize| Some(f32::from_le_bytes(word(at))).filter(|value| value.is_finite()).unwrap_or(0.0);
         let number = |value: f32| Vec3::splat(value).extend(1.0);
@@ -137,7 +139,7 @@ fn read_by_nodes(attributes: &[(String, Attribute<'_>)], wanted: &BTreeSet<Strin
                     corners.get(*start as usize..*end as usize).unwrap_or_default().iter().for_each(|vertex| add(*vertex, value));
                 }
             }
-            Domain::Edge => continue,
+            Domain::Edge | Domain::Curve => continue,
         }
         let values = sums.into_iter().map(|(sum, count)| if count > 0.0 { sum / count } else { Vec4::ZERO }).collect();
         out.attributes.push(VertexAttribute { name: name.clone(), values });
@@ -153,8 +155,14 @@ pub fn names_in_nodes(file: &File) -> BTreeSet<String> {
 
 /// Every attribute of the mesh, by name.
 fn attributes<'a>(file: &'a File, mesh: &View<'a>) -> Vec<(String, Attribute<'a>)> {
+    // Older files: custom-data layers on each domain.
+    named(file, mesh, &[("vdata", Domain::Point), ("edata", Domain::Edge), ("pdata", Domain::Face), ("ldata", Domain::Corner)])
+}
+
+/// Every attribute `owner` stores, by name, and then those of its older custom-data `layers`.
+pub(crate) fn named<'a>(file: &'a File, owner: &View<'a>, layers: &[(&str, Domain)]) -> Vec<(String, Attribute<'a>)> {
     let mut out = Vec::new();
-    if let Some(storage) = mesh.nested("attribute_storage") {
+    if let Some(storage) = owner.nested("attribute_storage") {
         let count = storage.int("dna_attributes_num").unwrap_or(0).clamp(0, 10_000) as usize;
         if let Some(block) = storage.target("dna_attributes") {
             for index in 0..count.min(block.count) {
@@ -174,23 +182,23 @@ fn attributes<'a>(file: &'a File, mesh: &View<'a>) -> Vec<(String, Attribute<'a>
                     Some(1) => Domain::Edge,
                     Some(2) => Domain::Face,
                     Some(3) => Domain::Corner,
+                    Some(4) => Domain::Curve,
                     _ => Domain::Point,
                 };
                 out.push((name, Attribute { bytes: file.bytes(values), single, uv, domain, kind: Kind::stored(attribute.int("data_type")) }));
             }
         }
     }
-    // Older files: custom-data layers on each domain.
-    for (field, domain) in [("vdata", Domain::Point), ("edata", Domain::Edge), ("pdata", Domain::Face), ("ldata", Domain::Corner)] {
-        let Some(data) = mesh.nested(field) else { continue };
+    for (field, domain) in layers {
+        let Some(data) = owner.nested(field) else { continue };
         let count = data.int("totlayer").unwrap_or(0).clamp(0, 10_000) as usize;
         let Some(block) = data.target("layers") else { continue };
         for index in 0..count.min(block.count) {
             let Some(layer) = file.view_in("CustomDataLayer", block, index) else { continue };
             let (Some(name), Some(values)) = (layer.text("name"), layer.target("data")) else { continue };
             if !out.iter().any(|(known, _)| *known == name) {
-                let uv = domain == Domain::Corner && layer.int("type") == Some(16);
-                out.push((name, Attribute { bytes: file.bytes(values), single: false, uv, domain, kind: Kind::layer(layer.int("type")) }));
+                let uv = *domain == Domain::Corner && layer.int("type") == Some(16);
+                out.push((name, Attribute { bytes: file.bytes(values), single: false, uv, domain: *domain, kind: Kind::layer(layer.int("type")) }));
             }
         }
     }
@@ -239,6 +247,53 @@ fn shape_keys(file: &File, mesh: &View<'_>, out: &mut Mesh) -> Result<(), SceneE
         out.shape_keys.push(kition_scene_model::vertex_data::ShapeKey { name, offsets, value: value.clamp(low, high) });
     }
     out.positions = basis;
+    Ok(())
+}
+
+/// Gives the mesh the normals its corners have of their own, when flat faces, sharp edges or
+/// normals set by hand make them differ from those of plain smooth shading.
+fn own_normals(attributes: &[(String, Attribute<'_>)], mesh: &View<'_>, faces: usize, out: &mut Mesh) -> Result<(), SceneError> {
+    let find = |name: &str| attributes.iter().find(|(known, _)| known == name).map(|(_, attribute)| attribute);
+    let flags = |name: &str, count: usize| match find(name).filter(|flags| flags.kind == Some(Kind::Bool)) {
+        Some(flags) => (0..count).map(|index| flags.bytes.get(if flags.single { 0 } else { index }).is_some_and(|flag| *flag != 0)).collect(),
+        None => Vec::new(),
+    };
+    let edges = usize::try_from(mesh.int("totedge").unwrap_or(0)).ok().filter(|edges| *edges <= MAX_ELEMENTS).unwrap_or(0);
+    let count: usize = out.faces.iter().map(Vec::len).sum();
+    let set = match find("custom_normal").filter(|set| set.domain == Domain::Corner && !set.single) {
+        Some(set) if set.kind == Some(Kind::Float3) => {
+            let read = |bytes: &[u8]| Kind::Float3.value(bytes).truncate();
+            Set::Free(set.bytes.as_chunks::<12>().0.iter().map(|bytes| read(bytes)).collect())
+        }
+        Some(set) => Set::Leaning(
+            set.bytes.as_chunks::<4>().0.iter().map(|[a, b, c, d]| [i16::from_le_bytes([*a, *b]), i16::from_le_bytes([*c, *d])]).collect(),
+        ),
+        None => Set::None,
+    };
+    let marks = Marks { flat_faces: flags("sharp_face", faces), sharp_edges: flags("sharp_edge", edges), set };
+    let mixed = marks.flat_faces.iter().any(|flat| *flat) && marks.flat_faces.iter().any(|flat| !*flat);
+    let is_set = match &marks.set {
+        Set::None => false,
+        Set::Leaning(set) => set.iter().any(|set| *set != [0, 0]),
+        Set::Free(_) => true,
+    };
+    let some_smooth = marks.flat_faces.is_empty() || marks.flat_faces.iter().any(|flat| !*flat);
+    let sharp = some_smooth && marks.sharp_edges.iter().any(|sharp| *sharp);
+    if count == 0 || !(mixed || sharp || is_set) {
+        return Ok(());
+    }
+    let Some(corner_edges) = find(".corner_edge").filter(|edges| !edges.single) else { return Ok(()) };
+    let corner_edges = words(corner_edges.bytes, count, 4)?;
+    let vertices: Vec<u32> = out.faces.iter().flatten().copied().collect();
+    let mut starts = Vec::with_capacity(faces + 1);
+    starts.push(0u32);
+    for face in &out.faces {
+        starts.push(starts.last().copied().unwrap_or(0).saturating_add(u32::try_from(face.len()).unwrap_or(u32::MAX)));
+    }
+    let corners = Corners { positions: &out.positions, faces: &starts, vertices: &vertices, edges: &corner_edges };
+    let mut normals = crate::normals::corner_normals(&corners, edges, &marks).into_iter();
+    let normals: Vec<Vec<Vec3>> = out.faces.iter().map(|face| normals.by_ref().take(face.len()).collect()).collect();
+    out.set_own_normals(&normals);
     Ok(())
 }
 
@@ -328,6 +383,7 @@ pub fn read(file: &File, mesh: &View<'_>, wanted: &BTreeSet<String>) -> Result<V
             marked * 2 < faces
         }
     };
+    own_normals(&attributes, mesh, faces, &mut out)?;
     crate::rig::weights(*mesh, &mut out)?;
     shape_keys(file, mesh, &mut out)?;
     out.validate()?;

@@ -11,8 +11,11 @@
 
 mod action;
 mod anim;
+mod collections;
+mod curves;
 mod file;
 mod mesh;
+mod normals;
 mod rig;
 mod shape;
 mod strands;
@@ -21,10 +24,14 @@ mod surface;
 use std::collections::HashMap;
 
 use kition_scene_exchange::{Imported, ImportedObject};
+use kition_scene_model::color::Look;
 use kition_scene_model::glam::{Mat3, Mat4, Quat, Vec3};
 use kition_scene_model::modifiers::{ModifierKind, ScrewAxis};
+use kition_scene_model::node_tree::NodeGroup;
 use kition_scene_model::scene::matrix_euler;
-use kition_scene_model::{Camera, Id, Light, LightKind, Modifier, ObjectData, RenderSettings, Scene, SceneError, World};
+use kition_scene_model::{
+    Camera, Id, Image, Light, LightKind, Modifier, ObjectData, RenderSettings, Scene, SceneError, SharedMesh, Timeline, Unseen, World,
+};
 
 pub use file::File;
 use file::{View, invalid};
@@ -41,10 +48,16 @@ pub struct BlendScene {
     pub hidden: Vec<usize>,
     /// Modifiers whose operand is another imported object: (object, modifier, operand).
     pub booleans: Vec<(usize, usize, usize)>,
+    /// Objects that cast no shadow, or that some light does not find.
+    pub shown: Vec<(usize, bool, Unseen)>,
     /// The scene camera, as an object index.
     pub camera: Option<usize>,
     pub world: Option<World>,
+    /// The shader group that gives the world's light, and the images it needs.
+    pub sky: Option<(NodeGroup, Vec<Image>)>,
     pub render: Option<RenderSettings>,
+    /// The frames the file plays, their rate, and the frame it was saved at.
+    pub timeline: Option<Timeline>,
 }
 
 /// The largest number of objects read.
@@ -83,20 +96,33 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
     let mut material_index: HashMap<usize, usize> = HashMap::new();
     let mut materials = Vec::new();
     let mut coats = strands::Coats::default();
-    let mut additional = Vec::new();
+    let mut additional: Vec<(ImportedObject, Option<Sides>)> = Vec::new();
     let mut modifiers = Vec::new();
+    let scene = file.blocks.iter().find(|block| &block.code == b"SC\0\0").and_then(|block| file.view_in("Scene", block, 0));
+    let shown = scene.and_then(collections::shown);
     let mut booleans = Vec::new();
     let mut hidden = Vec::new();
+    let mut shown_to: Vec<(usize, bool, Unseen)> = Vec::new();
     let fps = frame_rate(&file);
     let read_by_nodes = mesh::names_in_nodes(&file);
+    let mut meshes: HashMap<usize, Vec<(usize, SharedMesh)>> = HashMap::new();
     for (index, block) in object_blocks.iter().enumerate() {
         let Some(block) = file.blocks.get(*block) else { continue };
         let object = file.view_in("Object", block, 0).ok_or_else(|| invalid("the file's objects have no layout"))?;
         let name = id_name(&object);
+        // Objects of one mesh share it.
         let mut parts = match (object.int("type"), object.follow("data")) {
-            (Some(1), Some(data)) => mesh::read(&file, &data, &read_by_nodes).map_err(|error| invalid(format!("{name}: {error}")))?.into_iter(),
-            _ => Vec::new().into_iter(),
-        };
+            (Some(1), Some(data)) => match meshes.get(&data.block) {
+                Some(known) => known.clone(),
+                None => {
+                    let read = mesh::read(&file, &data, &read_by_nodes).map_err(|error| invalid(format!("{name}: {error}")))?;
+                    let read: Vec<(usize, SharedMesh)> = read.into_iter().map(|(slot, mesh)| (slot, mesh.into())).collect();
+                    meshes.entry(data.block).or_insert(read).clone()
+                }
+            },
+            _ => Vec::new(),
+        }
+        .into_iter();
         let (slot, mut data) = match parts.next() {
             Some((slot, mesh)) => (slot, ObjectData::mesh(mesh)),
             None => (0, object_data(&file, &object).map_err(|error| invalid(format!("{name}: {error}")))?),
@@ -113,31 +139,52 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
         if let ObjectData::Mesh(mesh) = &mut data {
             coats.read(object, index, mesh, &mut material_for)?;
         }
+        let mut slots: Vec<(usize, SharedMesh)> = match &data {
+            ObjectData::Mesh(mesh) => vec![(slot, mesh.clone())],
+            _ => Vec::new(),
+        };
         for (slot, part) in parts {
             if object_blocks.len() + additional.len() >= MAX_OBJECTS {
                 return Err(invalid("too many mesh parts"));
             }
-            additional.push(ImportedObject {
-                name: format!("{name} · {}", slot + 1),
-                data: ObjectData::mesh(part),
-                location: Vec3::ZERO,
-                rotation: Vec3::ZERO,
-                scale: Vec3::ONE,
-                parent: Some(index),
-                parent_inverse: Mat4::IDENTITY,
-                material: material_for(slot),
-            });
+            slots.push((slot, part.clone()));
+            additional.push((part_of(index, format!("{name} · {}", slot + 1), part, material_for(slot)), None));
         }
         let (location, rotation, scale) = transform(&object);
         let parent = object.target("parent").and_then(|block| index_of.get(&block.index)).copied().filter(|parent| *parent != index);
         let parent_inverse = if parent.is_some() { matrix(&object, "parentinv").unwrap_or(Mat4::IDENTITY) } else { Mat4::IDENTITY };
-        let (list, operands) = read_modifiers(&file, &object, &index_of);
+        let (mut list, operands, linings) = read_modifiers(&file, &object, &index_of);
+        // A thickness whose inside or edge wears another of the object's materials: those sides
+        // are objects of their own.
+        if let Some(lining) = linings {
+            let last = object.int("totcol").and_then(|count| usize::try_from(count).ok()).unwrap_or(1).saturating_sub(1);
+            for (slot, part) in slots {
+                let worn = |offset: i64| usize::try_from(slot as i64 + offset).unwrap_or(0).min(last);
+                let (inside, edge) = (worn(lining.inside), worn(lining.edge));
+                for other in [inside, edge].into_iter().take(if inside == edge { 1 } else { 2 }).filter(|other| *other != slot) {
+                    if object_blocks.len() + additional.len() >= MAX_OBJECTS {
+                        return Err(invalid("too many mesh parts"));
+                    }
+                    let sides = Sides { modifier: lining.modifier, outer: false, inner: other == inside, rim: lining.rim && other == edge };
+                    let twin = part_of(index, format!("{name} · {} {}", slot + 1, other + 1), part.clone(), material_for(other));
+                    additional.push((twin, Some(sides)));
+                }
+            }
+            Sides { modifier: lining.modifier, outer: true, inner: lining.inside == 0, rim: lining.rim && lining.edge == 0 }.keep(&mut list);
+        }
         for (slot, operand) in operands {
             booleans.push((index, slot, operand));
         }
-        // The scene has one visibility flag. Exclude viewport and render helpers.
-        if object.int("restrictflag").unwrap_or(0) & 5 != 0 {
+        // The scene has one visibility flag. Exclude viewport and render helpers, and what only
+        // stands in the file for something else to use.
+        if object.int("restrictflag").unwrap_or(0) & 5 != 0 || shown.as_ref().is_some_and(|shown| !shown.contains(&block.index)) {
             hidden.push(index);
+        }
+        // How it takes part in pictures.
+        let flags = object.int("restrictflag").unwrap_or(0);
+        let unseen = Unseen { by_camera: flags & 8 != 0, by_diffuse: flags & 16 != 0, by_glossy: flags & 32 != 0, by_transmission: flags & 64 != 0 };
+        if flags & 256 != 0 || !unseen.is_none() {
+            shown_to.push((index, flags & 256 == 0, unseen));
         }
         modifiers.push(list);
         imported.animation.extend(anim::read(&file, &object, index, fps));
@@ -147,13 +194,19 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
     // transform (including animation) and uses the same modifier stack in that space.
     let original_links = booleans.len();
     let mut hidden_parts = Vec::new();
-    for part in additional {
+    for (part, sides) in additional {
         let Some(parent) = part.parent else { continue };
         let index = imported.objects.len();
         if hidden.binary_search(&parent).is_ok() {
             hidden_parts.push(index);
         }
-        modifiers.push(modifiers.get(parent).cloned().unwrap_or_default());
+        let mut list = modifiers.get(parent).cloned().unwrap_or_default();
+        if let Some(sides) = sides {
+            sides.keep(&mut list);
+        }
+        modifiers.push(list);
+        let like_parent = shown_to.iter().find(|(object, _, _)| *object == parent).copied();
+        shown_to.extend(like_parent.map(|(_, casts, unseen)| (index, casts, unseen)));
         // Source links are in object order. Only copy this parent's links.
         let links = booleans.get(..original_links).unwrap_or_default();
         let first = links.partition_point(|(source, _, _)| *source < parent);
@@ -166,6 +219,45 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
         imported.objects.push(part);
     }
     hidden.extend(hidden_parts);
+    // What an empty that stands for a collection shows, there. The copies share their meshes.
+    let mut parts_of: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (index, part) in imported.objects.iter().enumerate().skip(object_blocks.len()) {
+        if let Some(parent) = part.parent {
+            parts_of.entry(parent).or_default().push(index);
+        }
+    }
+    let groups = collections::Collections::new(&file, &index_of, &imported.objects);
+    let mut copies = Vec::new();
+    for (index, block) in object_blocks.iter().enumerate() {
+        let Some(object) = file.blocks.get(*block).and_then(|block| file.view_in("Object", block, 0)) else { continue };
+        if hidden.contains(&index) {
+            continue;
+        }
+        copies.extend(groups.copies(object, index, MAX_OBJECTS.saturating_sub(imported.objects.len() + copies.len())));
+    }
+    let links = booleans.clone();
+    for copy in copies {
+        let sources = std::iter::once(copy.of).chain(parts_of.get(&copy.of).into_iter().flatten().copied());
+        for source in sources {
+            let Some(original) = imported.objects.get(source).filter(|object| collections::shows(&object.data)) else { continue };
+            let index = imported.objects.len();
+            let twin = ImportedObject {
+                name: original.name.clone(),
+                data: original.data.clone(),
+                location: Vec3::ZERO,
+                rotation: Vec3::ZERO,
+                scale: Vec3::ONE,
+                parent: Some(copy.at),
+                parent_inverse: copy.offset,
+                material: original.material,
+            };
+            imported.objects.push(twin);
+            modifiers.push(modifiers.get(source).cloned().unwrap_or_default());
+            let like_source = shown_to.iter().find(|(object, _, _)| *object == source).copied();
+            shown_to.extend(like_source.map(|(_, casts, unseen)| (index, casts, unseen)));
+            booleans.extend(links.iter().filter(|(user, _, _)| *user == source).map(|(_, slot, operand)| (index, *slot, *operand)));
+        }
+    }
     // Object-space fields can be baked only when the texture belongs to
     // one surface. Do not imprint the first mesh on other users of a material.
     let mut surfaces = HashMap::new();
@@ -191,8 +283,7 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
     }
     let in_shaders = imported.shaders.iter().flat_map(|(_, shader)| shader.images());
     let used: std::collections::HashSet<&str> = imported.materials.iter().flat_map(|m| m.images()).map(String::as_str).chain(in_shaders).collect();
-    imported.images = images.values.into_iter().filter(|image| used.contains(image.hash.as_str())).collect();
-    imported.left_out = images.left_out;
+    imported.images = images.values.iter().filter(|image| used.contains(image.hash.as_str())).cloned().collect();
     for &(index, slot, operand) in &booleans {
         if matches!(modifiers.get(index).and_then(|list| list.get(slot)).map(|m| &m.kind), Some(ModifierKind::Armature { .. }))
             && matches!(imported.objects.get(operand).map(|object| &object.data), Some(ObjectData::Armature(_)))
@@ -203,11 +294,21 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
     // The scene: its camera, world, and picture size.
     let mut camera = None;
     let mut world = None;
+    let mut sky = None;
     let mut render = None;
-    if let Some(scene) = file.blocks.iter().find(|block| &block.code == b"SC\0\0").and_then(|block| file.view_in("Scene", block, 0)) {
+    let mut timeline = None;
+    if let Some(scene) = scene {
         camera = scene.target("camera").and_then(|block| index_of.get(&block.index)).copied();
-        world = scene.follow("world").and_then(surface::world);
+        if let Some(data) = scene.follow("world") {
+            world = surface::world(data);
+            sky = images.sky(data);
+            // The nodes have the strength in them.
+            if let Some(world) = world.as_mut().filter(|_| sky.is_some()) {
+                world.strength = 1.0;
+            }
+        }
         if let Some(settings) = scene.nested("r") {
+            timeline = frames(&settings, fps);
             let percent = settings.number("size").filter(|value| *value > 0.0).unwrap_or(100.0) / 100.0;
             if let (Some(width), Some(height)) = (settings.number("xsch"), settings.number("ysch")) {
                 let width = (width * percent).round().clamp(1.0, 8192.0) as u32;
@@ -217,6 +318,9 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
                 if let Some(view) = scene.nested("view_settings") {
                     if view.text("view_transform").as_deref() == Some("AgX") {
                         output.color_management.view = kition_scene_model::color::ViewTransform::Agx;
+                        // A look is named after the view it is for.
+                        let look = view.text("look").and_then(|look| look_named(look.strip_prefix("AgX - ")?));
+                        output.color_management.look = look.unwrap_or_default();
                     }
                     output.color_management.exposure = view.f32("exposure").filter(|value| value.is_finite()).unwrap_or(0.).clamp(-10., 10.);
                 }
@@ -224,11 +328,12 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
             }
         }
     }
+    imported.left_out = images.left_out;
     if let Some(name) = action {
         let clip = action::read(&file, name, &imported.objects, &object_blocks, fps)?;
         imported.clips.push(clip);
     }
-    Ok(BlendScene { imported, coats: coats.items, modifiers, hidden, booleans, camera, world, render })
+    Ok(BlendScene { imported, coats: coats.items, modifiers, hidden, booleans, shown: shown_to, camera, world, sky, render, timeline })
 }
 
 /// The scene's frame rate (24 when the file has none).
@@ -241,6 +346,14 @@ fn frame_rate(file: &File) -> f32 {
     if fps.is_finite() && fps > 0.0 { fps } else { 24.0 }
 }
 
+/// The frames the scene plays and the one it is at.
+fn frames(settings: &View<'_>, fps: f32) -> Option<Timeline> {
+    let limit = kition_scene_model::animation::MAX_FRAME;
+    let at = |field: &str| settings.int(field).map(|frame| frame.clamp(i64::from(-limit), i64::from(limit)) as i32);
+    let (start, end, frame) = (at("sfra")?, at("efra")?, at("cfra")?);
+    Some(Timeline { start, end: end.max(start.saturating_add(1)).min(limit), fps: fps.min(1000.0), frame })
+}
+
 /// Reads a `.blend` file as objects to place (without modifiers; see [`place`]).
 pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
     read(bytes).map(|file| file.imported)
@@ -248,11 +361,21 @@ pub fn import(bytes: &[u8]) -> Result<Imported, SceneError> {
 
 /// Adds a read file's objects to `scene` with their modifiers (a boolean's operand becomes the
 /// placed object) and visibility, and makes the file's camera the scene camera when the scene
-/// has none. Returns the new top-level object ids.
+/// has none. A scene with nothing in it also takes the file's world, picture settings and
+/// frames, so that what moves stands where the file left it. Returns the new top-level object ids.
 pub fn place(scene: &mut Scene, file: BlendScene) -> Result<Vec<Id>, SceneError> {
     let before = scene.objects.len();
     let first_material = scene.materials.len();
+    // The keys land on the scene's frames, and the objects where its current frame has them.
+    let still = scene.animation.channels.is_empty() && scene.animation.actions.is_empty();
+    let timeline = file.timeline.filter(|_| before == 0 && still);
+    if let Some(timeline) = timeline {
+        scene.animation.timeline = timeline;
+    }
     let top = kition_scene_exchange::place(scene, file.imported)?;
+    if let Some(timeline) = timeline {
+        scene.animation.timeline = timeline;
+    }
     for coat in file.coats {
         let mut system = coat.system;
         system.material = coat.material.and_then(|slot| scene.materials.get(first_material.checked_add(slot)?)).map(|m| m.id);
@@ -264,6 +387,16 @@ pub fn place(scene: &mut Scene, file: BlendScene) -> Result<Vec<Id>, SceneError>
     if before == 0 {
         if let Some(world) = file.world {
             scene.world = world;
+        }
+        if let Some((mut group, images)) = file.sky {
+            for image in images {
+                scene.add_image(image);
+            }
+            group.renumber(|| scene.take_id());
+            group.name = kition_scene_model::scene::unique_name(&group.name, |name| scene.node_groups.iter().any(|group| group.name == name));
+            group.validate(&scene.node_groups)?;
+            scene.world.surface = Some(group.id);
+            scene.node_groups.push(group);
         }
         if let Some(render) = file.render {
             scene.render = render;
@@ -284,6 +417,12 @@ pub fn place(scene: &mut Scene, file: BlendScene) -> Result<Vec<Id>, SceneError>
             && let ModifierKind::Boolean { object, .. } | ModifierKind::Armature { object, .. } = &mut modifier.kind
         {
             *object = Some(*other);
+        }
+    }
+    for (index, casts_shadow, unseen) in file.shown {
+        if let Some(id) = placed.get(index) {
+            let object = scene.object_mut(*id)?;
+            (object.casts_shadow, object.unseen) = (casts_shadow, unseen);
         }
     }
     for index in file.hidden {
@@ -357,6 +496,21 @@ fn ordered_rotation(angles: Vec3, mode: i64) -> Mat3 {
     }
 }
 
+/// The look the file calls this.
+fn look_named(name: &str) -> Option<Look> {
+    Some(match name {
+        "Punchy" => Look::Punchy,
+        "Greyscale" => Look::Greyscale,
+        "Very High Contrast" => Look::VeryHighContrast,
+        "High Contrast" => Look::HighContrast,
+        "Medium High Contrast" => Look::MediumHighContrast,
+        "Medium Low Contrast" => Look::MediumLowContrast,
+        "Low Contrast" => Look::LowContrast,
+        "Very Low Contrast" => Look::VeryLowContrast,
+        _ => return None,
+    })
+}
+
 fn object_data(file: &File, object: &View<'_>) -> Result<ObjectData, SceneError> {
     let kind = object.int("type").unwrap_or(0);
     let data = object.follow("data");
@@ -364,6 +518,7 @@ fn object_data(file: &File, object: &View<'_>) -> Result<ObjectData, SceneError>
         (25, Some(data)) if data.info.name == "bArmature" => ObjectData::Armature(rig::read(*object, data)?),
         (2, Some(curve)) => shape::read_curve(file, &curve)?,
         (4, Some(curve)) => shape::read_text(file, &curve)?,
+        (27, Some(strands)) => ObjectData::mesh(curves::read(file, &strands)?),
         (10, Some(lamp)) => ObjectData::Light(read_light(&lamp)),
         (11, Some(camera)) => ObjectData::Camera(read_camera(&camera)),
         _ => ObjectData::Empty { size: object.f32("empty_drawsize").filter(|size| size.is_finite() && *size > 0.0).unwrap_or(1.0) },
@@ -395,6 +550,15 @@ fn read_light(lamp: &View<'_>) -> Light {
     let radius = if kind == LightKind::Area { lamp.f32("area_size") } else { lamp.f32("radius") };
     if let Some(radius) = radius.filter(|radius| radius.is_finite()) {
         light.radius = radius.max(0.0);
+    }
+    // A rectangle and an ellipse have two sides.
+    if kind == LightKind::Area && matches!(lamp.int("area_shape"), Some(1 | 5)) {
+        light.height = finite("area_sizey").map(|side| side.max(0.0));
+    }
+    light.round = kind == LightKind::Area && matches!(lamp.int("area_shape"), Some(4 | 5));
+    light.soft_falloff = matches!(kind, LightKind::Point | LightKind::Spot) && lamp.int("mode").unwrap_or(0) & (1 << 21) != 0;
+    if let Some(blend) = finite("spotblend") {
+        light.spot_blend = blend.clamp(0.0, 1.0);
     }
     if let Some(spot) = lamp.f32("spotsize").filter(|spot| spot.is_finite() && *spot > 0.0) {
         light.spot_size = spot.to_degrees();
@@ -450,10 +614,53 @@ fn material_slot<'a>(file: &'a File, object: &View<'a>, slot: usize) -> Option<V
     resolve(&object.follow("data")?)
 }
 
+/// A thickness that wears other materials: which modifier it is, and how many slots on from the
+/// surface's own material those of its inside and its edge are.
+#[derive(Debug, Clone, Copy)]
+struct Lining {
+    modifier: usize,
+    inside: i64,
+    edge: i64,
+    /// Whether it has a rim at all.
+    rim: bool,
+}
+
+/// The sides of a thickness one object is made of.
+#[derive(Debug, Clone, Copy)]
+struct Sides {
+    modifier: usize,
+    outer: bool,
+    inner: bool,
+    rim: bool,
+}
+
+impl Sides {
+    fn keep(self, list: &mut [Modifier]) {
+        if let Some(ModifierKind::Solidify { rim, outer, inner, .. }) = list.get_mut(self.modifier).map(|modifier| &mut modifier.kind) {
+            (*rim, *outer, *inner) = (self.rim, self.outer, self.inner);
+        }
+    }
+}
+
+/// A further object of the one at `index`, where it is, for faces of another material.
+fn part_of(index: usize, name: String, mesh: SharedMesh, material: Option<usize>) -> ImportedObject {
+    ImportedObject {
+        name,
+        data: ObjectData::mesh(mesh),
+        location: Vec3::ZERO,
+        rotation: Vec3::ZERO,
+        scale: Vec3::ONE,
+        parent: Some(index),
+        parent_inverse: Mat4::IDENTITY,
+        material,
+    }
+}
+
 /// The object's modifiers Kition Scene knows, in order, and their operands as object indices.
-fn read_modifiers(file: &File, object: &View<'_>, index_of: &HashMap<usize, usize>) -> (Vec<Modifier>, Vec<(usize, usize)>) {
+fn read_modifiers(file: &File, object: &View<'_>, index_of: &HashMap<usize, usize>) -> (Vec<Modifier>, Vec<(usize, usize)>, Option<Lining>) {
     let mut out = Vec::new();
     let mut operands = Vec::new();
+    let mut lining = None;
     let mut next = object.nested("modifiers").and_then(|list| list.target("first"));
     let mut guard = 0;
     while let Some(block) = next {
@@ -470,6 +677,10 @@ fn read_modifiers(file: &File, object: &View<'_>, index_of: &HashMap<usize, usiz
         let enabled = header.and_then(|header| header.int("mode")).is_none_or(|mode| mode & 1 != 0);
         let number = |field: &str| view.f32(field).filter(|value| value.is_finite());
         let int = |field: &str| view.int(field);
+        if kind_name == "SolidifyModifierData" && enabled && lining.is_none() {
+            let (inside, edge) = (int("mat_ofs").unwrap_or(0), int("mat_ofs_rim").unwrap_or(0));
+            lining = (inside != 0 || edge != 0).then_some(Lining { modifier: out.len(), inside, edge, rim: int("flag").unwrap_or(1) & 1 != 0 });
+        }
         let kind = match kind_name.as_str() {
             "MirrorModifierData" => {
                 let flag = int("flag").unwrap_or(8);
@@ -491,6 +702,8 @@ fn read_modifiers(file: &File, object: &View<'_>, index_of: &HashMap<usize, usiz
                 thickness: number("offset").unwrap_or(0.01),
                 offset: number("offset_fac").unwrap_or(-1.0),
                 rim: int("flag").unwrap_or(1) & 1 != 0,
+                outer: true,
+                inner: true,
             }),
             "TriangulateModifierData" => Some(ModifierKind::Triangulate),
             "WeldModifierData" => Some(ModifierKind::Weld { distance: number("merge_dist").unwrap_or(0.001) }),
@@ -580,5 +793,5 @@ fn read_modifiers(file: &File, object: &View<'_>, index_of: &HashMap<usize, usiz
         modifier.enabled = enabled;
         out.push(modifier);
     }
-    (out, operands)
+    (out, operands, lining)
 }

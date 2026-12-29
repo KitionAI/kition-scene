@@ -44,6 +44,11 @@ fn yes() -> bool {
     true
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_yes(value: &bool) -> bool {
+    *value
+}
+
 /// What a modifier does, and its settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -86,6 +91,12 @@ pub enum ModifierKind {
         /// Closes the open edges between the two surfaces.
         #[serde(default = "yes")]
         rim: bool,
+        /// The outer and the inner surface are there. An object of one material has the lining of
+        /// a coat in another one as a second object, of its inner surface alone.
+        #[serde(default = "yes", skip_serializing_if = "is_yes")]
+        outer: bool,
+        #[serde(default = "yes", skip_serializing_if = "is_yes")]
+        inner: bool,
     },
     /// Cuts every face into triangles.
     Triangulate,
@@ -681,7 +692,7 @@ impl Modifier {
                 }
                 out
             }
-            ModifierKind::Solidify { thickness, offset, rim } => solidify(mesh, *thickness, *offset, *rim),
+            ModifierKind::Solidify { thickness, offset, rim, outer, inner } => solidify(mesh, *thickness, *offset, *rim, [*outer, *inner]),
             ModifierKind::Triangulate => triangulate(mesh),
             ModifierKind::Weld { distance } => {
                 let mut out = mesh.clone();
@@ -1090,7 +1101,7 @@ pub fn boundary_edges(mesh: &Mesh) -> Vec<(u32, u32)> {
     found.into_iter().flatten().collect()
 }
 
-fn solidify(mesh: &Mesh, thickness: f32, offset: f32, rim: bool) -> Mesh {
+fn solidify(mesh: &Mesh, thickness: f32, offset: f32, rim: bool, [with_outer, with_inner]: [bool; 2]) -> Mesh {
     let normals = mesh.vertex_normals();
     // The outer surface moves by (offset + 1) / 2 of the thickness along the normal, the inner by
     // (offset - 1) / 2.
@@ -1101,14 +1112,28 @@ fn solidify(mesh: &Mesh, thickness: f32, offset: f32, rim: bool) -> Mesh {
     let shift = |distance: f32| -> Vec<Vec3> { mesh.positions.iter().zip(&normals).map(|(point, normal)| *point + *normal * distance).collect() };
     out.positions = shift(outer);
     out.positions.extend(shift(inner));
-    out.faces = mesh.faces.clone();
-    out.faces.extend(mesh.faces.iter().map(|face| face.iter().rev().map(|index| index + count).collect()));
+    if with_outer {
+        out.faces.clone_from(&mesh.faces);
+    }
+    if with_inner {
+        out.faces.extend(mesh.faces.iter().map(|face| face.iter().rev().map(|index| index + count).collect()));
+    }
     let carry = mesh.has_uvs() && mesh.uvs_aligned();
     if carry {
         // The inner surface wears the outer one's coordinates; the rim takes its edge's.
-        out.uvs = mesh.uvs.clone();
-        out.uvs.extend(mesh.uvs.iter().map(|uvs| uvs.iter().rev().copied().collect()));
+        if with_outer {
+            out.uvs.clone_from(&mesh.uvs);
+        }
+        if with_inner {
+            out.uvs.extend(mesh.uvs.iter().map(|uvs| uvs.iter().rev().copied().collect()));
+        }
     }
+    // The outer surface keeps the normals its corners have of their own, the inner one's face away.
+    let mut own = mesh.own_corner_normals().map(|normals| {
+        let inner = normals.iter().map(|face| face.iter().rev().map(|normal| -*normal).collect());
+        let inner: Vec<Vec<Vec3>> = if with_inner { inner.collect() } else { Vec::new() };
+        if with_outer { [normals, inner].concat() } else { inner }
+    });
     if rim {
         let mut corner_of: HashMap<(u32, u32), (glam::Vec2, glam::Vec2)> = HashMap::new();
         if carry {
@@ -1125,6 +1150,10 @@ fn solidify(mesh: &Mesh, thickness: f32, offset: f32, rim: bool) -> Mesh {
                 out.uvs.push(vec![ub, ua, ua, ub]);
             }
         }
+    }
+    if let Some(own) = &mut own {
+        own.extend(out.faces.iter().skip(own.len()).map(|face| vec![out.face_normal(face); face.len()]));
+        out.set_own_normals(own);
     }
     out.loose_edges = mesh.loose_edges.clone();
     out
@@ -1338,7 +1367,7 @@ mod tests {
     #[test]
     fn solidify_closes_a_plane() {
         let plane = Primitive::Plane { size: 2.0 }.build().unwrap();
-        let out = solidify(&plane, 0.1, -1.0, true);
+        let out = solidify(&plane, 0.1, -1.0, true, [true, true]);
         assert_eq!(out.positions.len(), 8);
         assert_eq!(out.faces.len(), 6);
         assert!(boundary_edges(&out).is_empty());

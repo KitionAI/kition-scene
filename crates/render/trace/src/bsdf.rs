@@ -124,7 +124,7 @@ impl Surface {
     }
 
     /// The share of samples spent on the specular lobe.
-    fn specular_chance(&self, cos_out: f32) -> f32 {
+    pub(crate) fn specular_chance(&self, cos_out: f32) -> f32 {
         let spec = luminance(self.fresnel(cos_out));
         let diffuse = luminance(self.base) * (1.0 - self.metallic.clamp(0.0, 1.0));
         (spec / (spec + diffuse).max(1e-6)).clamp(0.1, 0.9)
@@ -153,13 +153,35 @@ impl Surface {
         if cos_o <= 0.0 || cos_i <= 0.0 {
             return Vec3::ZERO;
         }
+        let diffuse = self.base * (1.0 - self.metallic.clamp(0.0, 1.0)) * self.under(cos_o) / PI;
+        (self.over(cos_o) * (self.specular(outgoing, incoming) + diffuse) + self.sheen.response(cos_o, cos_i, outgoing.dot(incoming)) / PI) * cos_i
+    }
+
+    /// [`Surface::eval`] where the matt base and the fibres have a normal of their own: `matt` is
+    /// the cosines of the two directions with that one, and `lit` how much light its bumps let on.
+    pub fn eval_about(&self, outgoing: Vec3, incoming: Vec3, matt: [f32; 2], lit: f32) -> Vec3 {
+        let [cos_o, cos_i] = matt;
+        let shiny = if outgoing.z > 0.0 && incoming.z > 0.0 { self.specular(outgoing, incoming) * incoming.z } else { Vec3::ZERO };
+        if cos_i <= 0.0 {
+            return self.over(cos_o) * shiny;
+        }
+        let diffuse = self.base * (1.0 - self.metallic.clamp(0.0, 1.0)) * self.under(outgoing.z.max(0.0)) / PI;
+        let fibres = self.sheen.response(cos_o, cos_i, outgoing.dot(incoming)) / PI;
+        self.over(cos_o) * (shiny + diffuse * (cos_i * lit)) + fibres * (cos_i * lit)
+    }
+
+    /// The specular layer of [`Surface::eval`], for directions over the surface.
+    fn specular(&self, outgoing: Vec3, incoming: Vec3) -> Vec3 {
+        let (cos_o, cos_i) = (outgoing.z, incoming.z);
         let half = (outgoing + incoming).normalize_or_zero();
         let fresnel = self.fresnel(outgoing.dot(half));
         let single = fresnel * (self.distribution(half) * self.masking(outgoing) * self.masking(incoming) / (4.0 * cos_o * cos_i));
-        let specular = if self.rise == Rise::Schlick { single + self.spread(cos_o, cos_i) } else { single * (Vec3::ONE + self.rebounds(cos_o)) };
-        let diffuse = self.base * (1.0 - self.metallic.clamp(0.0, 1.0)) * self.under(cos_o) / PI;
-        let through = self.sheen.leaves(self.sheen.albedo(cos_o));
-        (through * (specular + diffuse) + self.sheen.response(cos_o, cos_i, outgoing.dot(incoming)) / PI) * cos_i
+        if self.rise == Rise::Schlick { single + self.spread(cos_o, cos_i) } else { single * (Vec3::ONE + self.rebounds(cos_o)) }
+    }
+
+    /// What the fibres leave for all that is under them, seen at `cos_out`.
+    fn over(&self, cos_out: f32) -> Vec3 {
+        self.sheen.leaves(self.sheen.albedo(cos_out))
     }
 
     /// What is left of light that meets the microfacets again and again, darkened by each meeting,
@@ -199,7 +221,13 @@ impl Surface {
     /// The diffuse base's colour seen at `cos_out`: what the specular layer over it lets
     /// through.
     pub fn diffuse_color(&self, cos_out: f32) -> Vec3 {
-        self.sheen.leaves(self.sheen.albedo(cos_out)) * self.base * (1.0 - self.metallic.clamp(0.0, 1.0)) * self.under(cos_out.max(0.0))
+        self.diffuse_color_about(cos_out, cos_out)
+    }
+
+    /// [`Surface::diffuse_color`] where the matt base and the fibres are seen at `matt_out`, by a
+    /// normal of their own.
+    pub fn diffuse_color_about(&self, cos_out: f32, matt_out: f32) -> Vec3 {
+        self.over(matt_out) * self.base * (1.0 - self.metallic.clamp(0.0, 1.0)) * self.under(cos_out.max(0.0))
     }
 
     /// What the dielectric part's reflection leaves for the base under it, seen at `cos_out`.

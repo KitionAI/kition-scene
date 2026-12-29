@@ -207,6 +207,7 @@ fn twin_of(node: View<'_>, name: &str) -> Option<Twin> {
         "ShaderNodeSubsurfaceScattering" => twin("subsurfaceScattering"),
         "ShaderNodeBsdfSheen" => twin("sheenBsdf"),
         "ShaderNodeEmission" => twin("emission"),
+        "ShaderNodeBackground" => twin("emission").renamed(&[], &[("Background", "Emission")]),
         "ShaderNodeMixShader" => twin("mixShader"),
         "ShaderNodeAddShader" => twin("addShader"),
         "ShaderNodeVolumeAbsorption" => twin("volumeAbsorption"),
@@ -352,7 +353,8 @@ fn kept(socket: View<'_>, kind: &Socket) -> Option<Value> {
     match kind.kind {
         SocketType::Float => Some(json!(scalar(socket)?)),
         SocketType::Vector => {
-            let values = numbers(3)?;
+            // A number stands for three alike.
+            let values = numbers(3).filter(|values| values.len() == 3).or_else(|| Some(vec![scalar(socket)?; 3]))?;
             let turned: Vec<f32> = if kind.is_angle() { values.iter().map(|angle| angle.to_degrees()).collect() } else { values };
             (turned.len() == 3).then(|| json!(turned))
         }
@@ -549,15 +551,34 @@ fn beyond_fields(input: &str) -> bool {
     )
 }
 
-/// The active output node of a tree.
-fn output(tree: View<'_>) -> Option<View<'_>> {
-    let outputs = || list(tree, "nodes", 10_000).filter(|node| node.text("idname").as_deref() == Some("ShaderNodeOutputMaterial"));
+/// The active output node of a tree, of the kind `name`.
+fn output<'a>(tree: View<'a>, name: &str) -> Option<View<'a>> {
+    let outputs = || list(tree, "nodes", 10_000).filter(|node| node.text("idname").as_deref() == Some(name));
     outputs().find(|node| node.int("flag").unwrap_or(0) & 64 != 0).or_else(|| outputs().next())
 }
 
 /// Reads the nodes that give a material its surface and volume.
 pub fn read(data: View<'_>, images: &mut Images) -> Option<Graph> {
-    let end = output(data.follow("nodetree")?)?;
+    read_to(data, "ShaderNodeOutputMaterial", images)
+}
+
+/// Reads the nodes that give the world its light, when every one of them has the same meaning
+/// here and something is linked into the background.
+pub fn read_world(data: View<'_>, images: &mut Images) -> Option<Graph> {
+    let end = output(data.follow("nodetree")?, "ShaderNodeOutputWorld")?;
+    let surface = inputs(end).find(|socket| socket.text("identifier").as_deref() == Some("Surface"))?;
+    let plain = surface
+        .follow("link")
+        .and_then(|link| link.follow("fromnode"))
+        .is_none_or(|node| node.text("idname").as_deref() == Some("ShaderNodeBackground") && inputs(node).all(|socket| socket.pointer("link") == 0));
+    if plain {
+        return None;
+    }
+    read_to(data, "ShaderNodeOutputWorld", images).filter(|graph| graph.whole)
+}
+
+fn read_to(data: View<'_>, end: &str, images: &mut Images) -> Option<Graph> {
+    let end = output(data.follow("nodetree")?, end)?;
     let mut reader = Reader {
         images,
         nodes: vec![Node { id: 1, kind: "materialOutput".into(), location: [300.0, 0.0], values: Default::default() }],

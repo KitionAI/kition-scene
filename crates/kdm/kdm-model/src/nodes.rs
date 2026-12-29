@@ -580,13 +580,16 @@ pub fn repair(tx: &mut Tx<'_>) -> KdmResult<bool> {
         tx.set(&root, "render", render)?;
         wrote = true;
     }
-    // The world lets go of a volume group that is gone.
+    // The world lets go of a volume or surface group that is gone.
     let mut world = tx.get(&root, "world")?;
-    if let Some(group) = world.get("volume").and_then(Value::as_u64)
-        && !shaders.contains(&group)
+    let gone = |world: &Value, key: &str| world.get(key).and_then(Value::as_u64).is_some_and(|group| !shaders.contains(&group));
+    let lost: Vec<&str> = ["volume", "surface"].into_iter().filter(|key| gone(&world, key)).collect();
+    if !lost.is_empty()
         && let Some(map) = world.as_object_mut()
     {
-        map.remove("volume");
+        for key in lost {
+            map.remove(key);
+        }
         tx.set(&root, "world", world)?;
         wrote = true;
     }

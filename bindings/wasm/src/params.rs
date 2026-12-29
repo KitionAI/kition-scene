@@ -392,7 +392,9 @@ pub fn object_parameters(command: &str, schema: Option<&Value>, targets: Option<
     use std::sync::{Mutex, OnceLock, PoisonError};
     static LISTS: OnceLock<Mutex<HashMap<Vec<String>, &'static [&'static str]>>> = OnceLock::new();
     fn walk(node: &Value, path: String, found: &mut Vec<String>) {
-        if names_ids(node) || (matches!(path.as_str(), "group" | "shader" | "volume") && node.get("type").and_then(Value::as_str) == Some("json")) {
+        if names_ids(node)
+            || (matches!(path.as_str(), "group" | "shader" | "volume" | "surface") && node.get("type").and_then(Value::as_str) == Some("json"))
+        {
             found.push(path.clone());
         }
         if let Some(properties) = node.get("properties").and_then(Value::as_object) {
@@ -436,7 +438,7 @@ pub fn object_types(
         .map(|path| {
             let types: &'static [&'static str] = match path.rsplit('.').next().unwrap_or(path) {
                 "material" => &["Material"],
-                "group" | "shader" | "volume" => &["NodeGroup"],
+                "group" | "shader" | "volume" | "surface" => &["NodeGroup"],
                 "node" | "nodes" => &["Node"],
                 "from" | "to" if command.starts_with("node.") => &["Node"],
                 "id" if command.starts_with("graph.") => &["Object", "Material"],

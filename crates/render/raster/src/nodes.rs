@@ -13,7 +13,11 @@ use kition_scene_shader::{Flat, Pictures, Point, Program, Reading, Space};
 use crate::{Fragment, Prepared};
 
 /// The frame and the frames a second a group was compiled for, when it reads the scene's time.
-type Moment = Option<(f32, f32)>;
+pub(crate) type Moment = Option<(f32, f32)>;
+
+pub(crate) fn moment(scene: &Scene, group: &NodeGroup) -> Moment {
+    group.nodes.iter().any(|node| node.kind == "sceneTime").then(|| (scene.nodes_frame(), scene.animation.timeline.fps))
+}
 
 /// The compiled shader groups of a scene, each with the group and the time it was made from.
 #[derive(Debug, Default)]
@@ -36,7 +40,7 @@ impl Programs {
         if group.tree != Tree::Shader || only_brushes(group) {
             return None;
         }
-        let moment = group.nodes.iter().any(|node| node.kind == "sceneTime").then(|| (scene.nodes_frame(), scene.animation.timeline.fps));
+        let moment = moment(scene, group);
         if let Some((_, _, program)) = self.entries.get(&group.id).filter(|(stored, at, _)| *at == moment && stored == group) {
             return drawn(program);
         }

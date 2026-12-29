@@ -2,14 +2,15 @@
 use glam::Vec3;
 use kition_scene_model::Material;
 
+use crate::fibres::{FIBRES, SIDE};
+
 /// How the fibres send light on.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Form {
     /// The Charlie distribution, as glTF's sheen has it; `power` is one over the squared roughness.
     Charlie { power: f32 },
     /// Light that scatters from fibre to fibre before it leaves: Zeltner, Burley and Chiang's fit
-    /// ("Practical Multiple-Scattering Sheen Using Linearly Transformed Cosines", 2022), with the
-    /// rational functions MaterialX gives for its table (`mx_microfacet_sheen.glsl`, Apache-2.0).
+    /// ("Practical Multiple-Scattering Sheen Using Linearly Transformed Cosines", 2022).
     Scattered { roughness: f32 },
 }
 
@@ -38,7 +39,8 @@ impl Sheen {
     }
 
     /// What the layer sends on, scaled by π like a diffuse albedo: `cos_o` and `cos_i` are the
-    /// cosines of the two directions with the normal, `between` the cosine between them.
+    /// cosines of the two directions with the normal, `between` the cosine between them. A normal
+    /// that leans away from the eye has a `cos_o` under zero.
     pub fn response(self, cos_o: f32, cos_i: f32, between: f32) -> Vec3 {
         if self.color == Vec3::ZERO {
             return Vec3::ZERO;
@@ -46,6 +48,7 @@ impl Sheen {
         match self.form {
             // Neubelt and Pettineo's visibility.
             Form::Charlie { power } => {
+                let cos_o = cos_o.max(0.);
                 let cos_h = (cos_o + cos_i) / (2. + 2. * between).max(1e-12).sqrt();
                 let sin2 = (1. - cos_h * cos_h).clamp(0., 1.);
                 let distribution = (2. + power) * sin2.powf(0.5 * power);
@@ -56,10 +59,10 @@ impl Sheen {
                 let sin_o = (1. - cos_o * cos_o).max(0.).sqrt();
                 let along = if sin_o > 1e-6 { (between - cos_o * cos_i) / sin_o } else { 0. };
                 let across2 = (1. - cos_i * cos_i - along * along).max(0.);
-                let (stretch, lean) = lobe(cos_o.clamp(0., 1.), roughness);
+                let [stretch, lean, sent] = fibres(cos_o, roughness);
                 let x = stretch * along + lean * cos_i;
                 let length2 = x * x + stretch * stretch * across2 + cos_i * cos_i;
-                self.albedo(cos_o) * (stretch / length2.max(1e-9)).powi(2)
+                self.color * (sent * (stretch / length2.max(1e-9)).powi(2))
             }
         }
     }
@@ -150,23 +153,23 @@ impl Sheen {
     }
 }
 
-/// The share of light scattering fibres send on, seen at `cos`.
-fn scattered_albedo(cos: f32, roughness: f32) -> f32 {
-    let (x, y) = (cos, roughness);
-    let spread = y * (0.0206607 + 1.58491 * y) / (0.0379424 + y * (1.32227 + y));
-    let middle = y * (-0.193854 + y * (-1.14885 + y * (1.7932 - 0.95943 * y * y))) / (0.046391 + y);
-    let floor = y * (0.000654023 + (-0.0207818 + 0.119681 * y) * y) / (1.26264 + y * (-1.92021 + y));
-    let away = (x - middle) / spread;
-    ((-0.5 * away * away).exp() / (spread * std::f32::consts::TAU.sqrt()) + floor).clamp(0., 1.)
+/// The lobe of scattering fibres seen at `cos`: how far it is stretched and leant over (the two
+/// numbers of the matrix that takes it back to a cosine lobe), and the share of light it sends on.
+fn fibres(cos: f32, roughness: f32) -> [f32; 3] {
+    let place = |value: f32| {
+        let at = value.clamp(0., 1.) * (SIDE - 1) as f32;
+        let whole = at.floor().min((SIDE - 2) as f32);
+        (whole as usize, at - whole)
+    };
+    let ((row, down), (column, along)) = (place(roughness), place(cos));
+    let entry = |row: usize, column: usize| FIBRES.get(row).and_then(|row| row.get(column)).map_or(Vec3::ZERO, |entry| Vec3::from(*entry));
+    let mixed = |row: usize| entry(row, column).lerp(entry(row, column + 1), along);
+    mixed(row).lerp(mixed(row + 1), down).to_array()
 }
 
-/// How far scattering fibres' lobe is stretched and leant over, seen at `cos`: the two numbers of
-/// the matrix that takes it back to a cosine lobe.
-fn lobe(cos: f32, roughness: f32) -> (f32, f32) {
-    let (x, y) = (cos, roughness);
-    let stretch = (2.58126 * x + 0.813703 * y) * y / (1. + 0.310327 * x * x + 2.60994 * x * y);
-    let lean = (1. - x).max(0.).sqrt() * (y - 1.) * y * y * y / (0.0000254053 + 1.71228 * x - 1.71506 * x * y + 1.34174 * y * y);
-    (stretch, lean)
+fn scattered_albedo(cos: f32, roughness: f32) -> f32 {
+    let [_, _, sent] = fibres(cos, roughness);
+    sent
 }
 
 #[cfg(test)]

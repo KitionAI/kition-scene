@@ -36,6 +36,10 @@ pub struct Mesh {
     /// (degrees) stay sharp (Shade Smooth by Angle); `None` smooths every edge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smooth_angle: Option<f32>,
+    /// Normals the corners have of their own, in place of those smooth shading works out
+    /// ([`Mesh::set_own_normals`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_normals: Option<crate::corner_normals::CornerNormals>,
     /// Texture coordinates per face corner, parallel to `faces` (each list as long as its face);
     /// empty when the mesh has none. U goes right and V up.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -133,6 +137,9 @@ impl SharedMesh {
             mesh.hair_ribbons.hash(&mut hasher);
             mesh.smooth.hash(&mut hasher);
             mesh.smooth_angle.map(f32::to_bits).hash(&mut hasher);
+            for normal in mesh.own_normals.iter().flat_map(|own| own.turned()) {
+                normal.to_array().map(f32::to_bits).hash(&mut hasher);
+            }
             for point in &mesh.positions {
                 point.to_array().map(f32::to_bits).hash(&mut hasher);
             }
@@ -316,8 +323,12 @@ impl Mesh {
     /// Normals per face corner, parallel to `faces`: each face's own when flat; when smooth, the
     /// vertex's ([`Mesh::vertex_normals`]); and when smooth by angle, the mean over the faces
     /// around the vertex that can be reached from the corner's face without crossing a sharp
-    /// edge (one whose faces meet at more than the angle, or with other than two faces).
+    /// edge (one whose faces meet at more than the angle, or with other than two faces). Normals
+    /// the corners have of their own come before those of smooth shading.
     pub fn corner_normals(&self) -> Vec<Vec<Vec3>> {
+        if let Some(own) = self.own_corner_normals() {
+            return own;
+        }
         if !self.smooth {
             return self.faces.iter().map(|face| vec![self.face_normal(face); face.len()]).collect();
         }
@@ -457,14 +468,27 @@ impl Mesh {
     /// where `transform` puts it.
     pub fn transform(&mut self, transform: Mat4) {
         let levels = crate::multires::shown_for_transform(self);
+        let normals = self.own_corner_normals();
         for point in &mut self.positions {
             *point = transform.transform_point3(*point);
         }
         for offset in self.shape_keys.iter_mut().flat_map(|key| key.offsets.iter_mut()) {
             *offset = transform.transform_vector3(*offset);
         }
-        if transform.determinant() < 0.0 {
+        let mirrors = transform.determinant() < 0.0;
+        if mirrors {
             self.flip_all();
+        }
+        if let Some(mut normals) = normals {
+            let turn = glam::Mat3::from_mat4(transform);
+            let turn = if turn.determinant() == 0.0 { glam::Mat3::IDENTITY } else { turn.inverse().transpose() };
+            for face in &mut normals {
+                face.iter_mut().for_each(|normal| *normal = (turn * *normal).normalize_or_zero());
+                if mirrors {
+                    face.reverse();
+                }
+            }
+            self.set_own_normals(&normals);
         }
         if let Some(levels) = levels {
             crate::multires::transformed(self, &levels, transform);
@@ -473,8 +497,16 @@ impl Mesh {
 
     /// Reverses every face's winding.
     pub fn flip_all(&mut self) {
+        let normals = self.own_corner_normals();
         for face in &mut self.faces {
             face.reverse();
+        }
+        if let Some(mut normals) = normals {
+            for face in &mut normals {
+                face.iter_mut().for_each(|normal| *normal = -*normal);
+                face.reverse();
+            }
+            self.set_own_normals(&normals);
         }
         for uvs in &mut self.uvs {
             uvs.reverse();
@@ -491,7 +523,13 @@ impl Mesh {
         let (faces, extra_faces) = (self.faces.len(), other.faces.len());
         self.append_vertex_data(other, count, extra);
         self.append_face_data(other, faces, extra_faces);
-        self.append_geometry(other)
+        // Where one side's corners have normals of their own, the other's keep what they show.
+        let normals = (self.has_own_normals() || other.has_own_normals()).then(|| [self.corner_normals(), other.corner_normals()].concat());
+        let offset = self.append_geometry(other);
+        if let Some(normals) = normals {
+            self.set_own_normals(&normals);
+        }
+        offset
     }
 
     /// A copy of the vertices `vertices` and the faces `faces` (whose corners are among them),
@@ -506,6 +544,8 @@ impl Mesh {
         let face_sets = self.face_sets.len() == self.faces.len() && !self.face_sets.is_empty();
         let hidden = self.hidden.len() == self.faces.len() && !self.hidden.is_empty();
         let uvs = self.has_uvs() && self.uvs_aligned();
+        let normals = self.own_corner_normals();
+        let mut own = Vec::new();
         for face in faces {
             let Some(corners) = self.faces.get(*face as usize) else { continue };
             let mapped: Vec<u32> = corners.iter().filter_map(|corner| map.get(corner).copied()).collect();
@@ -513,6 +553,7 @@ impl Mesh {
                 continue;
             }
             part.faces.push(mapped);
+            own.extend(normals.as_ref().and_then(|normals| normals.get(*face as usize)).cloned());
             if uvs {
                 part.uvs.push(self.uvs.get(*face as usize).cloned().unwrap_or_default());
             }
@@ -522,6 +563,9 @@ impl Mesh {
             if hidden {
                 part.hidden.push(self.hidden.get(*face as usize).copied().unwrap_or(false));
             }
+        }
+        if normals.is_some() {
+            part.set_own_normals(&own);
         }
         let both = |[a, b]: [u32; 2]| Some([*map.get(&a)?, *map.get(&b)?]);
         part.seams = self.seams.iter().filter_map(|edge| both(*edge)).map(|[a, b]| [a.min(b), a.max(b)]).collect();

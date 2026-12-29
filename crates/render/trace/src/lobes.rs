@@ -15,8 +15,8 @@ use crate::sampling::{Frame, cosine_hemisphere, cosine_pdf};
 /// The index of refraction of what a Subsurface Scattering node is made of: skin, wax, milk.
 const SKIN_IOR: f32 = 1.4;
 
-/// The cosine below which a bent normal is turned back towards the eye.
-const LEAST_COSINE: f32 = 0.02;
+/// How far over the surface, as a cosine to its normal, the mirrored view is kept.
+const MIRROR_CLEARS: f32 = 0.01;
 
 /// A clear dielectric layer over a lobe: lacquer, varnish, a car's paint.
 #[derive(Debug, Clone, Copy)]
@@ -92,6 +92,11 @@ enum Body {
 struct Lobe {
     weight: f32,
     frame: Frame,
+    /// The normal the matt part is lit by, where it leans too far for the shiny part to have it
+    /// too ([`seen_normal`]).
+    matt: Option<Vec3>,
+    /// The surface's own normal, where a bump or a normal map turned the lobe away from it.
+    smooth: Option<Vec3>,
     body: Body,
     coat: Option<Coat>,
     /// How likely [`Lobes::sample`] takes this lobe, and its coat when it does.
@@ -101,24 +106,69 @@ struct Lobe {
 
 impl Lobe {
     fn new(weight: f32, frame: Frame, body: Body) -> Self {
-        Self { weight, frame, body, coat: None, chance: 1.0, coat_chance: 0.0 }
+        Self { weight, frame, matt: None, smooth: None, body, coat: None, chance: 1.0, coat_chance: 0.0 }
+    }
+
+    /// The same lobe, its matt part lit by a normal of its own.
+    fn lit_by(self, matt: Vec3) -> Self {
+        Self { matt: (matt != self.frame.normal).then_some(matt), ..self }
+    }
+
+    fn matt_normal(&self) -> Vec3 {
+        self.matt.unwrap_or(self.frame.normal)
+    }
+
+    /// How much light from `incoming` the bumps let onto their matt parts.
+    fn lit(&self, incoming: Vec3) -> f32 {
+        self.smooth.map_or(1.0, |smooth| bump_shadow(smooth, self.matt_normal(), incoming))
     }
 
     fn body_eval(&self, outgoing: Vec3, incoming: Vec3) -> Vec3 {
         let (o, i) = (self.frame.to_local(outgoing), self.frame.to_local(incoming));
         match &self.body {
+            Body::Layered(layered) if self.matt.is_some() || self.smooth.is_some() => {
+                let matt = self.matt_normal();
+                layered.eval_about(o, i, [matt.dot(outgoing), matt.dot(incoming)], self.lit(incoming))
+            }
             Body::Layered(layered) => layered.eval(o, i),
-            Body::Through(color) if o.z > 0.0 && i.z < 0.0 => *color * (-i.z / PI),
-            Body::Through(_) => Vec3::ZERO,
+            Body::Through(_) => self.body_diffuse(outgoing, incoming),
+        }
+    }
+
+    /// The matt part of [`Lobe::body_eval`].
+    fn body_diffuse(&self, outgoing: Vec3, incoming: Vec3) -> Vec3 {
+        let seen = self.frame.normal.dot(outgoing);
+        let cos = self.matt_normal().dot(incoming);
+        match &self.body {
+            _ if seen <= 0.0 => Vec3::ZERO,
+            Body::Layered(layered) => layered.diffuse_color(seen, self.matt_normal().dot(outgoing)) * (cos.max(0.0) / PI * self.lit(incoming)),
+            Body::Through(color) => *color * ((-cos).max(0.0) / PI * self.lit(incoming)),
         }
     }
 
     fn body_pdf(&self, outgoing: Vec3, incoming: Vec3) -> f32 {
         let (o, i) = (self.frame.to_local(outgoing), self.frame.to_local(incoming));
         match &self.body {
-            Body::Layered(layered) => layered.pdf(o, i),
-            Body::Through(_) if o.z > 0.0 && i.z < 0.0 => cosine_pdf(-i.z),
+            Body::Layered(layered) => match self.matt {
+                Some(matt) if o.z > 0.0 => layered.pdf(o, i) + layered.matt_chance(o.z) * (cosine_pdf(matt.dot(incoming)) - cosine_pdf(i.z)),
+                _ => layered.pdf(o, i),
+            },
+            Body::Through(_) if o.z > 0.0 => cosine_pdf(-self.matt_normal().dot(incoming)),
             Body::Through(_) => 0.0,
+        }
+    }
+
+    /// Draws a direction light comes to the body from.
+    fn body_sample(&self, outgoing: Vec3, choice: f32, u: Vec2, second: f32) -> Option<Vec3> {
+        let o = self.frame.to_local(outgoing);
+        if o.z <= 0.0 {
+            return None;
+        }
+        let about_matt = || Frame::new(self.matt_normal()).to_world(cosine_hemisphere(u));
+        match &self.body {
+            Body::Layered(layered) if self.matt.is_some() && layered.draws_matt(o.z, choice, second) => Some(about_matt()),
+            Body::Layered(layered) => layered.sample(o, choice, u, second).map(|sample| self.frame.to_world(sample.direction)),
+            Body::Through(_) => Some(-about_matt()),
         }
     }
 
@@ -141,16 +191,15 @@ impl Lobe {
     }
 
     fn diffuse(&self, outgoing: Vec3, incoming: Vec3) -> Vec3 {
-        let part = match &self.body {
-            Body::Layered(layered) => layered.diffuse(self.frame.to_local(outgoing), self.frame.to_local(incoming)),
-            Body::Through(_) => self.body_eval(outgoing, incoming),
-        };
-        part * self.under(outgoing)
+        self.body_diffuse(outgoing, incoming) * self.under(outgoing)
     }
 
     fn diffuse_color(&self, outgoing: Vec3) -> Vec3 {
         let part = match &self.body {
-            Body::Layered(layered) => layered.diffuse_color(self.frame.normal.dot(outgoing).clamp(0.0, 1.0)),
+            Body::Layered(layered) => {
+                let seen = |normal: Vec3| normal.dot(outgoing).clamp(0.0, 1.0);
+                layered.diffuse_color(seen(self.frame.normal), seen(self.matt_normal()))
+            }
             Body::Through(color) => *color,
         };
         part * self.under(outgoing)
@@ -193,16 +242,42 @@ pub struct Lobes {
     pub beneath: Option<Beneath>,
 }
 
-/// Turns a bent normal to the side of the face the point is seen from, and up from under the
-/// horizon of the view, so a bump never leaves a black speck where it leans away.
+/// The normal a shiny surface mirrors about. A bump, or the smoothing of a coarse mesh, can lean
+/// a normal so far that the view mirrored about it runs into the surface, or that it faces away
+/// from the view, and the surface would go black there. It is then turned towards the way the
+/// surface really faces, just until the mirrored view clears it.
 pub fn seen_normal(normal: Vec3, geometric: Vec3, outgoing: Vec3) -> Vec3 {
-    let normal = if normal.dot(geometric) < 0.0 { -normal } else { normal };
+    let up = geometric.dot(outgoing);
+    let least = up.min(MIRROR_CLEARS);
     let cos = normal.dot(outgoing);
-    if cos >= LEAST_COSINE {
+    if cos > 0.0 && 2.0 * cos * normal.dot(geometric) - up >= least {
         return normal;
     }
-    let turned = (normal + outgoing * (LEAST_COSINE - cos)).normalize_or_zero();
-    if turned == Vec3::ZERO { geometric } else { turned }
+    let aside = (normal - geometric * normal.dot(geometric)).normalize_or_zero();
+    if up <= 0.0 || aside == Vec3::ZERO {
+        return geometric;
+    }
+    // Leaning by the angle a towards `aside`, the mirrored view is up · cos 2a + along · sin 2a
+    // over the surface; the largest a that leaves `least` of it.
+    let along = aside.dot(outgoing);
+    let lean = 0.5 * (along.atan2(up) + (least / up.hypot(along)).clamp(-1.0, 1.0).acos());
+    let (sin, cos) = lean.sin_cos();
+    (geometric * cos + aside * sin).normalize_or(geometric)
+}
+
+/// The share of the light from `incoming` a matt surface keeps where a bump or a normal map turned
+/// its normal from `smooth` to `bent`: bumps that lean to a light low over the surface stand in
+/// the shadow of others, and without this the light ends there in a hard, wrong line. They shadow
+/// each other as the facets of a surface do that is rough by how far they lean (Estevez, Lecocq
+/// and Stein, "A Microfacet-Based Shadowing Function to Solve the Bump Terminator Problem", Ray
+/// Tracing Gems, 2019).
+fn bump_shadow(smooth: Vec3, bent: Vec3, incoming: Vec3) -> f32 {
+    let tan2 = |cos: f32| {
+        let cos2 = (cos * cos).clamp(1e-12, 1.0);
+        (1.0 - cos2) / cos2
+    };
+    let alpha2 = (0.125 * tan2(smooth.dot(bent))).min(1.0);
+    2.0 / (1.0 + (1.0 + alpha2 * tan2(smooth.dot(incoming))).sqrt())
 }
 
 /// The frame of a normal, its tangent along the wide side of a brushed finish.
@@ -214,6 +289,18 @@ pub fn frame_of(normal: Vec3, wide: Option<Vec3>) -> Frame {
 }
 
 impl Lobes {
+    /// The same surface, its one lobe turned away from the normal `smooth` by a bump.
+    pub fn bent_from(mut self, smooth: Vec3) -> Self {
+        self.first.smooth = (self.first.matt_normal().dot(smooth).abs() < 1.0 - 1e-6).then_some(smooth);
+        self
+    }
+
+    /// The same surface, the matt part of its one lobe lit by the normal `matt`.
+    pub fn lit_by(mut self, matt: Vec3) -> Self {
+        self.first = self.first.lit_by(matt);
+        self
+    }
+
     /// A plain material's one lobe.
     pub fn one(frame: Frame, layered: Layered) -> Self {
         Self { first: Lobe::new(1.0, frame, Body::Layered(layered)), more: Vec::new(), transmits: layered.share > 0.0, beneath: None }
@@ -242,11 +329,13 @@ impl Lobes {
         let mut lobes: Vec<Lobe> = Vec::new();
         let mut beneath: Option<Beneath> = None;
         let mut transmits = false;
-        let turned = |own: Vec3| seen_normal(if own == Vec3::ZERO { normal } else { own }, geometric, outgoing);
+        let leaning = |own: Vec3| if own == Vec3::ZERO { normal } else { own };
+        let turned = |own: Vec3| seen_normal(leaning(own), geometric, outgoing);
         let eta = |ior: f32| {
             let ior = if ior.is_finite() && ior > 0.0 { ior } else { 1.5 };
             if entering { ior } else { 1.0 / ior }
         };
+        let bent = |own: Vec3| (own != Vec3::ZERO && own.dot(normal).abs() < 1.0 - 1e-6).then_some(normal);
         let matt = |color: Vec3| Surface {
             sheen: Sheen::default(),
             reflectance: Vec3::ZERO,
@@ -264,7 +353,8 @@ impl Lobes {
             }
             match part {
                 Part::Principled(p) => {
-                    let lobe = principled(p, weight, turned(p.normal), eta(p.ior), &turned);
+                    let lobe =
+                        Lobe { smooth: bent(p.normal), ..principled(p, weight, turned(p.normal), eta(p.ior), &turned).lit_by(leaning(p.normal)) };
                     let under = p.subsurface * (1.0 - p.metallic) * (1.0 - p.transmission);
                     let radius = p.subsurface_radius.max(Vec3::ZERO) * p.subsurface_scale.max(0.0);
                     if under > 0.0 && radius.max_element() > 1e-6 {
@@ -296,7 +386,8 @@ impl Lobes {
                     transmits |= p.transmission * (1.0 - p.metallic) > 0.0;
                 }
                 Part::Diffuse { color, normal, .. } => {
-                    lobes.push(Lobe::new(weight, Frame::new(turned(*normal)), Body::Layered(solid(matt(*color)))));
+                    let lobe = Lobe::new(weight, Frame::new(turned(*normal)), Body::Layered(solid(matt(*color))));
+                    lobes.push(Lobe { smooth: bent(*normal), ..lobe.lit_by(leaning(*normal)) });
                 }
                 Part::Glossy { color, roughness, anisotropy, rotation, normal, tangent } => {
                     let normal = turned(*normal);
@@ -315,7 +406,8 @@ impl Lobes {
                     transmits = true;
                 }
                 Part::Translucent { color, normal } => {
-                    lobes.push(Lobe::new(weight, Frame::new(turned(*normal)), Body::Through(color.clamp(Vec3::ZERO, Vec3::ONE))));
+                    let lobe = Lobe::new(weight, Frame::new(turned(*normal)), Body::Through(color.clamp(Vec3::ZERO, Vec3::ONE)));
+                    lobes.push(Lobe { smooth: bent(*normal), ..lobe.lit_by(leaning(*normal)) });
                     transmits = true;
                 }
                 Part::Subsurface { color, radius, normal } => {
@@ -332,12 +424,14 @@ impl Lobes {
                         };
                         go_under(&mut beneath, way);
                     } else {
-                        lobes.push(Lobe::new(weight, Frame::new(turned(*normal)), Body::Layered(solid(matt(*color)))));
+                        let lobe = Lobe::new(weight, Frame::new(turned(*normal)), Body::Layered(solid(matt(*color))));
+                        lobes.push(lobe.lit_by(leaning(*normal)));
                     }
                 }
                 Part::Sheen { color, roughness, normal } => {
                     let surface = Surface { sheen: Sheen::scattered(*color, *roughness), ..matt(Vec3::ZERO) };
-                    lobes.push(Lobe::new(weight, Frame::new(turned(*normal)), Body::Layered(solid(surface))));
+                    let lobe = Lobe::new(weight, Frame::new(turned(*normal)), Body::Layered(solid(surface)));
+                    lobes.push(Lobe { smooth: bent(*normal), ..lobe.lit_by(leaning(*normal)) });
                 }
             }
         }
@@ -455,13 +549,7 @@ impl Lobes {
                 }
                 inner = ((inner - picked.coat_chance) / (1.0 - picked.coat_chance)).clamp(0.0, 1.0 - f32::EPSILON);
             }
-            let local = picked.frame.to_local(outgoing);
-            let drawn = match &picked.body {
-                Body::Layered(layered) => layered.sample(local, inner, u, second)?.direction,
-                Body::Through(_) if local.z > 0.0 => -cosine_hemisphere(u),
-                Body::Through(_) => return None,
-            };
-            picked.frame.to_world(drawn)
+            picked.body_sample(outgoing, inner, u, second)?
         }
         .normalize_or_zero();
         let pdf = self.pdf(outgoing, direction);
@@ -576,11 +664,122 @@ mod tests {
     }
 
     #[test]
+    fn a_bump_takes_light_away_as_it_leans_and_the_light_sinks() {
+        let up = Vec3::Z;
+        let at = |degrees: f32| Vec3::new(degrees.to_radians().sin(), 0.0, degrees.to_radians().cos());
+        // Without a bump nothing goes, and straight from above nothing does either.
+        assert_eq!(bump_shadow(up, up, at(89.0)), 1.0);
+        assert!((bump_shadow(up, at(60.0), up) - 1.0).abs() < 1e-6);
+        // More goes the lower the light and the steeper the bump, down to all of it at the horizon.
+        let lower: Vec<f32> = [10.0, 40.0, 70.0, 85.0, 89.9].map(|light| bump_shadow(up, at(30.0), at(light))).into();
+        assert!(lower.is_sorted_by(|a, b| a > b) && lower[4] < 0.02, "{lower:?}");
+        let steeper: Vec<f32> = [5.0, 20.0, 50.0].map(|lean| bump_shadow(up, at(lean), at(70.0))).into();
+        assert!(steeper.is_sorted_by(|a, b| a > b), "{steeper:?}");
+    }
+
+    #[test]
     fn a_matt_surface_is_left_alone() {
         let mut wall = Lobes::matt(Vec3::Z);
         let (outgoing, incoming) = (Vec3::new(0.3, 0.1, 0.9).normalize(), Vec3::new(-0.2, 0.5, 0.6).normalize());
         let before = wall.eval(outgoing, incoming);
         wall.soften(0.5, outgoing);
         assert_eq!(wall.eval(outgoing, incoming), before);
+    }
+    /// Seen at 12 degrees over the surface, with a normal that leans away from the view.
+    fn seen_low(lean: f32) -> (Vec3, Vec3, Vec3) {
+        let at = |degrees: f32| Vec3::new(degrees.to_radians().cos(), 0.0, degrees.to_radians().sin());
+        (at(90.0 + lean), at(12.0), Vec3::new(-0.6, 0.0, 0.8))
+    }
+
+    fn plastic(normal: Vec3, outgoing: Vec3, base: Vec3) -> Lobes {
+        let paint = Principled {
+            base,
+            metallic: 0.0,
+            roughness: 0.7,
+            ior: 1.5,
+            normal: Vec3::ZERO,
+            subsurface: 0.0,
+            subsurface_radius: Vec3::ZERO,
+            subsurface_scale: 0.0,
+            specular_level: 0.5,
+            specular_tint: Vec3::ONE,
+            anisotropic: 0.0,
+            anisotropic_rotation: 0.0,
+            tangent: Vec3::ZERO,
+            transmission: 0.0,
+            coat: 0.0,
+            coat_roughness: 0.0,
+            coat_ior: 1.5,
+            coat_tint: Vec3::ONE,
+            coat_normal: Vec3::ZERO,
+            sheen: 0.0,
+            sheen_roughness: 0.5,
+            sheen_tint: Vec3::ONE,
+        };
+        Lobes::of(&Closure::lobe(Part::Principled(paint)), normal, Vec3::Z, outgoing, true)
+    }
+
+    #[test]
+    fn a_shiny_surface_whose_normal_leans_away_mirrors_just_over_itself() {
+        let (_, outgoing, incoming) = seen_low(0.0);
+        // As long as the mirrored view clears the surface the normal is kept.
+        let (slight, ..) = seen_low(5.0);
+        assert_eq!(seen_normal(slight, Vec3::Z, outgoing), slight);
+        let kept = seen_normal(seen_low(8.0).0, Vec3::Z, outgoing);
+        let mirrored = kept * (2.0 * kept.dot(outgoing)) - outgoing;
+        assert!((mirrored.z - 0.01).abs() < 1e-4, "{mirrored}");
+        // How far it leans past that makes no difference, even when it faces away.
+        let black = |lean: f32| plastic(seen_low(lean).0, outgoing, Vec3::ZERO).eval(outgoing, incoming).x * PI;
+        for lean in [11.0, 30.0, 60.0] {
+            assert!((black(lean) - black(8.0)).abs() < 1e-4, "{lean}: {} {}", black(lean), black(8.0));
+        }
+        assert!((black(30.0) - 0.102).abs() < 0.002 && (black(0.0) - 0.115).abs() < 0.002, "{} {}", black(30.0), black(0.0));
+    }
+
+    #[test]
+    fn a_matt_surface_is_lit_by_the_normal_it_has() {
+        let mut left = Vec::new();
+        for lean in [8.0, 11.0, 30.0, 60.0] {
+            let (normal, outgoing, incoming) = seen_low(lean);
+            let wall = Closure::lobe(Part::Diffuse { color: Vec3::ONE, roughness: 0.0, normal: Vec3::ZERO });
+            let wall = Lobes::of(&wall, normal, Vec3::Z, outgoing, true);
+            let lit = wall.eval(outgoing, incoming).x * PI;
+            assert!((lit - normal.dot(incoming)).abs() < 1e-5, "{lean}: {lit}");
+            // Under a reflection, less what that takes at the angle it is seen at.
+            let (white, black) = (plastic(normal, outgoing, Vec3::ONE), plastic(normal, outgoing, Vec3::ZERO));
+            left.push((white.eval(outgoing, incoming).x - black.eval(outgoing, incoming).x) * PI / normal.dot(incoming));
+        }
+        assert!(left.iter().all(|part| (part - left[0]).abs() < 1e-4 && (0.88..0.93).contains(part)), "{left:?}");
+    }
+
+    #[test]
+    fn fibres_stand_on_the_normal_the_surface_has() {
+        for (lean, expected) in [(0.0, 0.0916), (8.0, 0.0642), (30.0, 0.0343), (60.0, 0.0462)] {
+            let (normal, outgoing, incoming) = seen_low(lean);
+            let cloth = Closure::lobe(Part::Sheen { color: Vec3::ONE, roughness: 0.5, normal: Vec3::ZERO });
+            let sent = Lobes::of(&cloth, normal, Vec3::Z, outgoing, true).eval(outgoing, incoming).x * PI;
+            assert!((sent - expected).abs() < 0.0002, "{lean}: {sent}, not {expected}");
+        }
+    }
+
+    #[test]
+    fn a_leaning_surface_is_sampled_as_it_is_lit() {
+        let (normal, outgoing, _) = seen_low(50.0);
+        let lobes = plastic(normal, outgoing, Vec3::ONE);
+        let mut rng = Rng::for_sample(4, 9, 6);
+        let count = 60_000;
+        let (mut drawn, mut even, mut density) = (0.0, 0.0, 0.0);
+        for _ in 0..count {
+            let sample = lobes.sample(outgoing, rng.uniform(), rng.next2(), rng.uniform());
+            drawn += sample.map_or(0.0, |sample| sample.weight.x) / count as f32;
+            let u = rng.next2();
+            let (z, turn) = (1.0 - 2.0 * u.x, 2.0 * PI * u.y);
+            let side = (1.0 - z * z).max(0.0).sqrt();
+            let incoming = Vec3::new(side * turn.cos(), side * turn.sin(), z);
+            even += lobes.eval(outgoing, incoming).x * 4.0 * PI / count as f32;
+            density += lobes.pdf(outgoing, incoming) * 4.0 * PI / count as f32;
+        }
+        assert!((drawn - even).abs() < 0.02, "{drawn} {even}");
+        assert!(density < 1.01, "{density}");
     }
 }

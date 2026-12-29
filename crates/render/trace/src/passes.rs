@@ -161,7 +161,7 @@ pub fn geometry(scene: &Scene) -> Result<Geometry, String> {
                 for i in 0..SIDE {
                     let (px, py) = (x as f32 + (i as f32 + 0.5) / SIDE as f32, y as f32 + (j as f32 + 0.5) / SIDE as f32);
                     let (origin, direction) = camera.ray(px, py);
-                    let Some(hit) = world.intersect(origin, direction, f32::INFINITY, false, 0.5) else {
+                    let Some(hit) = world.seen_by_camera(origin, direction) else {
                         let light = crate::world_light(&world, direction);
                         if let Some(slot) = environment.get_mut(index) {
                             for (value, channel) in slot.iter_mut().zip(light.to_array()) {
@@ -171,8 +171,8 @@ pub fn geometry(scene: &Scene) -> Result<Geometry, String> {
                         }
                         continue;
                     };
-                    let Some(data) = world.shading.get(hit.triangle as usize) else { continue };
-                    let (outward, [n0, n1, n2]) = world.normals_at(hit.triangle, data, 0.5);
+                    let Some(data) = world.shading_of(hit.triangle) else { continue };
+                    let (outward, [n0, n1, n2]) = world.normals_at(hit.triangle, &data, 0.5);
                     let w = 1.0 - hit.u - hit.v;
                     let mut shading = (n0 * w + n1 * hit.u + n2 * hit.v).normalize_or_zero();
                     if shading == Vec3::ZERO {
@@ -261,7 +261,7 @@ impl Names {
 
 /// The render's world and the triangle the scene camera sees at picture point (`x`, `y`)
 /// (fractions of the render from its top left), if it sees one there.
-fn seen_at(scene: &Scene, x: f32, y: f32) -> Result<Option<(World, usize)>, String> {
+fn seen_at(scene: &Scene, x: f32, y: f32) -> Result<Option<(World, u32)>, String> {
     let camera_id = scene.camera.ok_or("not-allowed: the scene has no camera")?;
     let (width, height) = (scene.render.width.max(1), scene.render.height.max(1));
     if !(x.is_finite() && y.is_finite()) {
@@ -272,15 +272,15 @@ fn seen_at(scene: &Scene, x: f32, y: f32) -> Result<Option<(World, usize)>, Stri
     still.render.motion_blur.enabled = false;
     let world = compile(&still, camera.clone(), Some(camera_id), None, true)?;
     let (origin, direction) = camera.ray(x.clamp(0.0, 1.0) * width as f32, y.clamp(0.0, 1.0) * height as f32);
-    let Some(hit) = world.intersect(origin, direction, f32::INFINITY, false, 0.5) else { return Ok(None) };
-    Ok(Some((world, hit.triangle as usize)))
+    let Some(hit) = world.seen_by_camera(origin, direction) else { return Ok(None) };
+    Ok(Some((world, hit.triangle)))
 }
 
 /// The object, material, and asset names Cryptomatte gives the surface at picture point
 /// (`x`, `y`) (fractions of the render from its top left), if the camera sees one there.
 pub fn names_at(scene: &Scene, x: f32, y: f32) -> Result<Option<[Option<String>; 3]>, String> {
     let Some((world, triangle)) = seen_at(scene, x, y)? else { return Ok(None) };
-    let Some(data) = world.shading.get(triangle) else { return Ok(None) };
+    let Some(data) = world.shading_of(triangle) else { return Ok(None) };
     let names = Names::new(scene, &world);
     let object = data.object as usize;
     Ok(Some([names.objects.get(object).cloned(), names.materials.get(data.material as usize).cloned().flatten(), names.assets.get(object).cloned()]))
@@ -289,5 +289,5 @@ pub fn names_at(scene: &Scene, x: f32, y: f32) -> Result<Option<[Option<String>;
 /// The object whose surface the camera sees at picture point (`x`, `y`), as [`names_at`] names it.
 pub fn object_at(scene: &Scene, x: f32, y: f32) -> Result<Option<Id>, String> {
     let Some((world, triangle)) = seen_at(scene, x, y)? else { return Ok(None) };
-    Ok(world.shading.get(triangle).and_then(|data| world.objects.get(data.object as usize)).copied())
+    Ok(world.shading_of(triangle).and_then(|data| world.objects.get(data.object as usize)).copied())
 }

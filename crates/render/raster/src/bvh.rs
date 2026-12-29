@@ -76,6 +76,8 @@ pub struct Bvh {
     triangles: Vec<Triangle>,
     /// The original index of each triangle in leaf order.
     order: Vec<u32>,
+    /// The place in leaf order of each triangle, by its original index.
+    slots: Vec<u32>,
 }
 
 const BINS: usize = 12;
@@ -247,12 +249,29 @@ impl Bvh {
         let (nodes, order) = build_nodes(&bounds, &centroids);
         let nothing = Triangle { a: Vec3::ZERO, edge1: Vec3::ZERO, edge2: Vec3::ZERO };
         let ordered = parallel::map(&order, GRAIN, |index| triangles.get(*index as usize).copied().unwrap_or(nothing));
-        Self { nodes, triangles: ordered, order }
+        let mut slots = vec![0; order.len()];
+        for (slot, index) in (0u32..).zip(&order) {
+            slots.get_mut(*index as usize).into_iter().for_each(|place| *place = slot);
+        }
+        Self { nodes, triangles: ordered, order, slots }
+    }
+
+    /// Triangle `index` of those the hierarchy was built over.
+    pub fn triangle(&self, index: u32) -> Option<&Triangle> {
+        self.triangles.get(*self.slots.get(index as usize)? as usize)
     }
 
     /// Whether the hierarchy holds nothing.
     pub fn is_empty(&self) -> bool {
         self.triangles.is_empty()
+    }
+
+    /// The box around every triangle; `None` without any.
+    pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
+        if self.is_empty() {
+            return None;
+        }
+        self.nodes.first().map(|root| (root.min, root.max))
     }
 
     /// The nearest hit along the ray in (`near`, `far`), or with `any`, the first one found.
@@ -264,6 +283,31 @@ impl Bvh {
             let (t, u, v) = self.triangles.get(slot)?.intersect(origin, direction, near, far)?;
             Some(Hit { distance: t, triangle: self.order.get(slot).copied().unwrap_or(0), u, v })
         })
+    }
+}
+
+/// A hierarchy over boxes that hold things of their own to hit.
+#[derive(Debug, Clone, Default)]
+pub struct BoxBvh {
+    nodes: Vec<Node>,
+    order: Vec<u32>,
+}
+
+impl BoxBvh {
+    /// Builds the hierarchy over boxes given by their least and greatest corners.
+    pub fn build(bounds: &[(Vec3, Vec3)]) -> Self {
+        let centres: Vec<Vec3> = bounds.iter().map(|(min, max)| (*min + *max) * 0.5).collect();
+        let (nodes, order) = build_nodes(bounds, &centres);
+        Self { nodes, order }
+    }
+
+    /// The nearest hit along the ray nearer than `far`, or with `any`, the first one found:
+    /// `test` looks in the box of a number for a hit nearer than the distance it is given.
+    pub fn intersect(&self, origin: Vec3, direction: Vec3, far: f32, any: bool, mut test: impl FnMut(u32, f32) -> Option<Hit>) -> Option<Hit> {
+        if self.order.is_empty() {
+            return None;
+        }
+        walk(&self.nodes, origin, direction, far, any, |slot, far| test(self.order.get(slot).copied()?, far))
     }
 }
 

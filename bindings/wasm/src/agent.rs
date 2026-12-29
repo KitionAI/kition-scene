@@ -304,7 +304,7 @@ static KEPT: &[Kept] = &[
     kept(
         "light.add",
         Names::Scene,
-        "Adds a light (`lightKind` point, sun, spot or area; `color`, `power`, `radius`, `spotSize`) at `location` (rotation, scale, `name`), under `parent` when given, and answers its `id`. A light shines along its own -Z: aim it with `rotation` or object.lookAt.",
+        "Adds a light (`lightKind` point, sun, spot or area; `color`, `power`, `radius`, `spotSize`, and the shape settings of light.set) at `location` (rotation, scale, `name`), under `parent` when given, and answers its `id`. A light shines along its own -Z: aim it with `rotation` or object.lookAt.",
     ),
     kept(
         "camera.add",
@@ -340,7 +340,7 @@ static KEPT: &[Kept] = &[
     kept(
         "object.set",
         Names::Objects,
-        "Changes the objects `ids`: `name` (one id only), `hidden`, `castsShadow` (whether they keep light from what is behind them), `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).",
+        "Changes the objects `ids`: `name` (one id only), `hidden`, `castsShadow` (whether they keep light from what is behind them), `unseenBy` (what does not see them in path-traced renders: camera, diffuse, glossy, transmission), `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).",
     ),
     kept(
         "object.transform",
@@ -483,13 +483,17 @@ static KEPT: &[Kept] = &[
         "Loads the image `path` (a .png or .jpg in the workspace) into slot `slot` of material `id`, or empties the slot with `clear`.",
     ),
     // Lights, cameras, the world and the render.
-    kept("light.set", Names::Object, "Changes light `id`: `lightKind`, `color`, `power` (watts; W/m² for a sun), `radius`, `spotSize` (degrees)."),
+    kept(
+        "light.set",
+        Names::Object,
+        "Changes light `id`: `lightKind`, `color`, `power` (watts; W/m² for a sun), `radius`, `spotSize` (degrees), `spotBlend`, `height`, `round`, `softFalloff`.",
+    ),
     kept(
         "camera.set",
         Names::Object,
         "Changes camera `id`: `lens`, clipping (`clipStart`, `clipEnd`), the sensor (`sensor`, `sensorHeight`, `sensorFit`: auto, horizontal or vertical; lens and sensor in metres), orthographic, and depth of field (`dof`, as scene_inspect reads it).",
     ),
-    kept("world.set", Names::Scene, "Changes the world: its `color`, `strength`, `rotation`, `image`, `volume`."),
+    kept("world.set", Names::Scene, "Changes the world: its `color`, `strength`, `rotation`, `image`, `volume`, `surface`."),
     kept("world.setImage", Names::Scene, "Loads the image `path` (an .hdr, .png or .jpg in the workspace) as the world's light, or clears it."),
     kept("render.set", Names::Scene, "Changes the render settings: size, motion blur, ambient occlusion, colour management, lines."),
     // Node groups: a material's surface, the world's air, a mesh's modifier.
@@ -775,6 +779,7 @@ fn light_add_schema() -> Value {
         ("radius", s::quantity(crate::commands::LIGHT_SIZE, "m")),
         ("spotSize", s::quantity("Spot cone angle in degrees", "deg")),
     ];
+    fields.extend(crate::commands::light_shape());
     placement(&mut fields);
     s::of(fields)
 }
@@ -826,6 +831,7 @@ fn object_set_schema() -> Value {
             "castsShadow",
             s::boolean("Whether they keep light from what is behind them; without, they are still drawn, lit and in the shadow of others"),
         ),
+        ("unseenBy", crate::commands::unseen_by()),
         ("material", material_ref()),
         ("lineArt", s::choice("How they take part in Freestyle lines", &["include", "occlusionOnly", "exclude"])),
         ("smooth", s::boolean("Meshes: smooth shading")),
@@ -862,7 +868,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
         "mesh.add" => mesh_add(doc, params),
         "light.add" => made(doc, "object.addLight", params, &["lightKind", "color", "power"], |doc, id, params| {
             let mut rest = Map::new();
-            for key in ["radius", "spotSize"] {
+            for key in ["radius", "spotSize", "spotBlend", "height", "round", "softFalloff"] {
                 if let Some(value) = params.get(key).filter(|value| !value.is_null()) {
                     rest.insert(key.into(), value.clone());
                 }
@@ -1017,6 +1023,7 @@ fn object_set(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> 
     let name = params::string(params, "name")?.map(str::trim);
     let hidden = params::boolean(params, "hidden")?;
     let casts_shadow = params::boolean(params, "castsShadow")?;
+    let unseen = crate::commands::unseen_param(params)?;
     let line_art = match params::string(params, "lineArt")? {
         Some(name) => Some(
             kition_scene_model::LineArtUsage::from_name(name)
@@ -1050,12 +1057,13 @@ fn object_set(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> 
     if name.is_none()
         && hidden.is_none()
         && casts_shadow.is_none()
+        && unseen.is_none()
         && line_art.is_none()
         && material.is_none()
         && smooth.is_none()
         && smooth_angle.is_none()
     {
-        return Err(bad("give at least one of `name`, `hidden`, `castsShadow`, `material`, `lineArt`, `smooth`, `smoothAngle`"));
+        return Err(bad("give at least one of `name`, `hidden`, `castsShadow`, `unseenBy`, `material`, `lineArt`, `smooth`, `smoothAngle`"));
     }
     for id in &ids {
         if let Some(name) = name {
@@ -1073,6 +1081,7 @@ fn object_set(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> 
         if let Some(casts) = casts_shadow {
             object.casts_shadow = casts;
         }
+        object.unseen = unseen.unwrap_or(object.unseen);
         if let Some(usage) = line_art {
             object.line_art = usage;
         }
@@ -1085,6 +1094,8 @@ fn object_set(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> 
         if smooth.is_some() || smooth_angle.is_some() {
             let label = object.name.clone();
             let mesh = object.mesh_mut().ok_or_else(|| bad(format!("{label} is not a mesh: `smooth` and `smoothAngle` are a mesh's")))?;
+            // Shading asked for takes the place of normals the corners brought with them.
+            mesh.own_normals = None;
             if let Some(smooth) = smooth {
                 mesh.smooth = smooth;
             }
@@ -1697,7 +1708,7 @@ fn description(node: &Value) -> String {
 fn ref_kind_of(command: &str, key: &str) -> Kind {
     match key {
         "material" => Kind::Material,
-        "shader" | "volume" | "group" => Kind::NodeGroup,
+        "shader" | "volume" | "surface" | "group" => Kind::NodeGroup,
         "from" | "to" if command.starts_with("node.") => Kind::Node,
         _ => Kind::Object,
     }
@@ -2365,6 +2376,7 @@ pub(crate) fn reads(doc: &SceneDocument, mut inspected: Value) -> Value {
             world.insert("color".into(), color_out(&color));
         }
         retype(world, "volume", Kind::NodeGroup);
+        retype(world, "surface", Kind::NodeGroup);
     }
     if let Some(render) = top.get_mut("render").and_then(Value::as_object_mut) {
         retype(render, "compositor", Kind::NodeGroup);

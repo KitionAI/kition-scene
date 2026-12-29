@@ -11,6 +11,7 @@ pub mod compositor_kinds;
 pub mod constraint_math;
 pub mod constraints;
 mod copies;
+pub mod corner_normals;
 pub mod csg;
 pub mod curve;
 pub mod dissolve;
@@ -56,6 +57,7 @@ pub mod stored_forms;
 pub mod surface;
 pub mod tangents;
 pub mod text;
+pub mod tga;
 pub mod unwrap;
 pub mod uv;
 pub mod vertex_data;
@@ -74,7 +76,7 @@ pub use node_tree::{GroupSocket, Link, Node, NodeGroup, SocketType};
 pub use primitives::{Fill, Primitive};
 pub use scene::{
     AlphaMode, AmbientOcclusion, Camera, DepthOfField, Freestyle, Id, IdAllocator, Image, ImageFormat, Light, LightKind, LineArtUsage, Material,
-    MotionBlur, Object, ObjectData, RenderSettings, Scene, ShutterPosition, TextureSlot, World,
+    MotionBlur, Object, ObjectData, RenderSettings, Scene, ShutterPosition, TextureSlot, Unseen, World,
 };
 pub use surface::{Surface, SurfacePrimitive};
 pub use text::{Text, TextAlign};

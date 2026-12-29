@@ -10,6 +10,7 @@
 
 mod brush;
 pub mod closure;
+mod fibres;
 pub mod noise;
 pub mod program;
 mod sheen;

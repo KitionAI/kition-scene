@@ -86,6 +86,8 @@ impl Pictures {
     /// The picture in `bytes`, or why it does not come in.
     pub fn read(&self, name: impl Into<String>, bytes: Vec<u8>) -> Result<Image, Why> {
         let size = bytes.len();
+        // A TGA picture comes in as a PNG of the same pixels.
+        let bytes = kition_scene_model::tga::to_png(&bytes).unwrap_or(bytes);
         let image = Image::new(name, bytes).map_err(|_| refused(size))?;
         let mut room = self.room.get();
         let problem = pixels::unreadable(&image, &mut room);

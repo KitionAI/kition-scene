@@ -139,7 +139,7 @@ fn describe(id: &str) -> &'static str {
             "Sets how `objects` (names or ids; the selection without it) take part in Freestyle lines: `include`, `occlusionOnly` or `exclude`."
         }
         "object.shadow" => {
-            "Sets whether `objects` (names or ids; the selection without it) keep light from what is behind them (`castsShadow`). Without, they are still drawn, lit and in the shadow of others: far hills, clouds, a wall out of the picture."
+            "Sets whether `objects` (names or ids; the selection without it) keep light from what is behind them (`castsShadow`). Without, they are still drawn, lit and in the shadow of others: far hills, clouds, a wall out of the picture. `unseenBy` lists what does not see them in path-traced renders: `camera`, `diffuse`, `glossy`, `transmission`."
         }
         "object.hide" => "Hides `objects` (names or ids; the selection without it) in the viewport and renders.",
         "object.reveal" => "Shows `objects` (names or ids; the selection without it) again, or every hidden object without it.",
@@ -206,11 +206,13 @@ fn describe(id: &str) -> &'static str {
         "material.assign" => "Assigns material `material` to `objects` (names or ids; the selection without it).",
         "material.clear" => "Removes the materials from `objects` (names or ids; the selection without it).",
         "material.delete" => "Deletes material `material`; refused while objects use it unless `force`.",
-        "light.set" => "Changes light `object` (else the selected light): lightKind, color, power, radius, spot size.",
+        "light.set" => {
+            "Changes light `object` (else the selected light): lightKind, color, power, radius, spot size and the softness of its edge, an area light's `height` and whether it is `round`, soft falloff."
+        }
         "camera.set" => {
             "Changes camera `object`: lens, clipping, sensor width (`sensor`), `sensorHeight` (0.001–0.2 m), `sensorFit` (auto, horizontal, vertical), depth of field and aperture blades. Auto fits sensor width to the longer render dimension; Horizontal holds width; Vertical holds sensor height. Orthographic scale follows the same fitted dimension. Square render pixels only."
         }
-        "world.set" => "Sets the world background color and strength, rotation and volume.",
+        "world.set" => "Sets the world background color and strength, rotation, volume, and the nodes that give its light (`surface`).",
         "render.set" => {
             "Sets render width and height, motion blur and shutter, ambient occlusion (on, distance, strength), colour management (view transform, look, exposure), and Freestyle lines over path-traced renders (on, thickness, colour, crease angle)."
         }

@@ -14,7 +14,7 @@ commands:
   wasm      cargo check --target wasm32-unknown-unknown for the engine crates
   manifest  kition-base's tools/check-manifest.mjs on kit.json (needs node and a kition-base
             checkout: KITION_BASE_DIR, or ../kition-base beside this repository)
-  eval      the layer: eval cases (kition-sdk's tools/eval-cases.mjs; real models). Only a
+  eval      the layer: eval cases (kition-base's tools/eval-cases.mjs; real models). Only a
             maintainer starts it (docs/quality.md); agents never do. `eval --dry-run`
             calls no model
 ";
@@ -91,8 +91,8 @@ fn wasm() -> Result<(), String> {
 }
 
 fn manifest() -> Result<(), String> {
-    let sdk = std::env::var_os("KITION_BASE_DIR").map(PathBuf::from).unwrap_or_else(|| root().join("..").join("kition-base"));
-    let tool = sdk.join("tools").join("check-manifest.mjs");
+    let base = std::env::var_os("KITION_BASE_DIR").map(PathBuf::from).unwrap_or_else(|| root().join("..").join("kition-base"));
+    let tool = base.join("tools").join("check-manifest.mjs");
     if !tool.is_file() {
         return Err(format!("no {} (set KITION_BASE_DIR to a kition-base checkout)", tool.display()));
     }
@@ -126,13 +126,13 @@ fn ci() -> Result<(), String> {
     Ok(())
 }
 
-/// The `layer: eval` cases through kition-sdk's runner (`tools/eval-cases.mjs`); its guard asks
+/// The `layer: eval` cases through kition-base's runner (`tools/eval-cases.mjs`); its guard asks
 /// the person at the terminal before any model call.
 fn eval(args: &[String]) -> Result<(), String> {
     let root = root();
-    let sdk = std::env::var_os("KITION_SDK_DIR").map(PathBuf::from).unwrap_or_else(|| root.join("..").join("kition-sdk"));
+    let base = std::env::var_os("KITION_BASE_DIR").map(PathBuf::from).unwrap_or_else(|| root.join("..").join("kition-base"));
     let status = Command::new("node")
-        .arg(sdk.join("tools").join("eval-cases.mjs"))
+        .arg(base.join("tools").join("eval-cases.mjs"))
         .arg("--repo")
         .arg(&root)
         .args(args)

@@ -41,6 +41,15 @@ else
   echo "[quality-gate] no ../kition-base/tools/vocabulary-known.json beside this checkout: vocabulary check skipped" >&2
 fi
 
+# And the layers under a kit: of Kition it takes kition-base and what that stands on, never another
+# kit and never the SDK, in its manifests, its locks, its tools and its tests. The kit's CI run and
+# Kition's kit-ci.sh check the same.
+if [[ -f "$REPO_DIR/../kition-base/tools/check-kit-deps.mjs" ]]; then
+  CHECK_COMMAND="$CHECK_COMMAND && node ../kition-base/tools/check-kit-deps.mjs --repo ."
+else
+  echo "[quality-gate] no ../kition-base/tools/check-kit-deps.mjs beside this checkout: dependency check skipped" >&2
+fi
+
 cd "$REPO_DIR"
 echo "[quality-gate] running: $CHECK_COMMAND" >&2
 

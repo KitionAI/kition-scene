@@ -4,6 +4,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+## 0.2.2026122913
+
+- Changes since 0.2.2026122821.
+
 ## 0.2.2026122821
 
 - USD imports keep objects nested under cameras, lights and meshes. A camera on a moving arm follows the turn between keys, its own motion leaves siblings in place, and objects that reset the transform stack no longer follow the parent. A default camera in a file measured in metres no longer prevents the whole rig from opening.

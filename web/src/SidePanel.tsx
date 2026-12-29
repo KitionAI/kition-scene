@@ -1137,6 +1137,27 @@ function LightSection({ object }: { object: SceneObject }) {
           <NumberInput label={t('spotSize')} value={light.spotSize} min={1} max={180} step={1} unit="°" onCommit={(spotSize) => run('light.set', { ...target, spotSize })} />
         </Row>
       ) : null}
+      {light.lightKind === 'spot' ? (
+        <Row label={t('spotBlend')}>
+          <NumberInput label={t('spotBlend')} value={light.spotBlend ?? 0.15} min={0} max={1} step={0.01} track onCommit={(spotBlend) => run('light.set', { ...target, spotBlend })} testId="scene-light-spot-blend" />
+        </Row>
+      ) : null}
+      {light.lightKind !== 'sun' ? (
+        <Row label={t(light.lightKind === 'area' ? 'width' : 'lightRadius')}>
+          <NumberInput label={t(light.lightKind === 'area' ? 'width' : 'lightRadius')} value={light.radius} min={0} max={1000} step={0.05} unit="m" onCommit={(radius) => run('light.set', { ...target, radius })} testId="scene-light-radius" />
+        </Row>
+      ) : null}
+      {light.lightKind === 'area' ? (
+        <>
+          <Row label={t('height')}>
+            <NumberInput label={t('height')} value={light.height ?? light.radius} min={0} max={1000} step={0.05} unit="m" onCommit={(height) => run('light.set', { ...target, height })} testId="scene-light-height" />
+          </Row>
+          <Checkbox label={t('lightRound')} checked={light.round === true} disabled={readOnly} onChange={(round) => run('light.set', { ...target, round })} testId="scene-light-round" />
+        </>
+      ) : null}
+      {light.lightKind === 'point' || light.lightKind === 'spot' ? (
+        <Checkbox label={t('softFalloff')} checked={light.softFalloff === true} disabled={readOnly} onChange={(softFalloff) => run('light.set', { ...target, softFalloff })} testId="scene-light-soft-falloff" />
+      ) : null}
     </PanelSection>
   )
 }
@@ -1310,8 +1331,12 @@ function SceneSection({ info }: { info: SceneInfo }) {
             ['none', t('lookNone')],
             ['punchy', t('lookPunchy')],
             ['greyscale', t('lookGreyscale')],
+            ['veryHighContrast', t('lookVeryHighContrast')],
             ['highContrast', t('lookHighContrast')],
+            ['mediumHighContrast', t('lookMediumHighContrast')],
+            ['mediumLowContrast', t('lookMediumLowContrast')],
             ['lowContrast', t('lookLowContrast')],
+            ['veryLowContrast', t('lookVeryLowContrast')],
           ]}
           testId="scene-look"
           onChange={(look) => run('render.set', { look })}
@@ -1360,7 +1385,20 @@ function SceneSection({ info }: { info: SceneInfo }) {
       <Row label={t('worldImage')}>
         <WorldImageSlot info={info} />
       </Row>
-      {info.world.image ? (
+      {shaderGroups.length > 0 ? (
+        <Row label={t('worldSurface')}>
+          <Choice
+            label={t('worldSurface')}
+            quiet
+            value={info.world.surface != null ? String(info.world.surface) : 'none'}
+            disabled={readOnly}
+            choices={[['none', t('noneChoice')], ...shaderGroups.map((group) => [String(group.id), group.name] as const)]}
+            testId="scene-world-surface"
+            onChange={(value) => run('world.set', { surface: value === 'none' ? null : Number(value) })}
+          />
+        </Row>
+      ) : null}
+      {info.world.image || info.world.surface != null ? (
         <Row label={t('worldRotation')}>
           <NumberInput label={t('worldRotation')} value={info.world.rotation} min={-360} max={360} step={1} unit="°" onCommit={(rotation) => run('world.set', { rotation })} testId="scene-world-rotation" />
         </Row>

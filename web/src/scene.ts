@@ -139,6 +139,10 @@ export type PaintMirror = { x: boolean; topology: boolean; groups: boolean }
 export type PaintTool = 'brush' | 'linearGradient' | 'radialGradient' | 'sampleWeight'
 const PAINT_TOOLS: PaintTool[] = ['brush', 'linearGradient', 'radialGradient', 'sampleWeight']
 
+/** The grades of a render's colour management. */
+const LOOKS = ['none', 'punchy', 'greyscale', 'veryHighContrast', 'highContrast', 'mediumHighContrast', 'mediumLowContrast', 'lowContrast', 'veryLowContrast'] as const
+export type Look = (typeof LOOKS)[number]
+
 export type SceneObject = {
   id: number
   name: string
@@ -153,7 +157,8 @@ export type SceneObject = {
   mesh: { vertices: number; edges: number; faces: number; smooth: boolean; smoothAngle?: number | null; evaluated: { vertices: number; faces: number }; multiresLevels?: number; faceSets?: number; hiddenFaces?: number } | null
   dimensions: Vec3 | null
   modifiers: Modifier[]
-  light: { lightKind: string; color: Vec3; power: number; radius: number; spotSize: number } | null
+  /** `spotBlend`, `height`, `round` and `softFalloff` are there where they are not a new light's. */
+  light: { lightKind: string; color: Vec3; power: number; radius: number; spotSize: number; spotBlend?: number; height?: number; round?: boolean; softFalloff?: boolean } | null
   camera: {
     lens: number
     sensor: number
@@ -322,8 +327,8 @@ export type SceneInfo = {
   images: SceneImage[]
   nodeGroups: import('./NodeEditorTypes').NodeGroupInfo[]
   camera: number | null
-  /** The world: its colour or image, and the shader group whose volume fills it. */
-  world: { color: Vec3; strength: number; image: string | null; rotation: number; volume: number | null }
+  /** The world: its colour, image or the shader group that gives its light, and the one whose volume fills it. */
+  world: { color: Vec3; strength: number; image: string | null; rotation: number; volume: number | null; surface: number | null }
   /** The render size, the compositing group renders pass through and whether they do, and
    *  motion blur. */
   render: {
@@ -343,7 +348,7 @@ export type SceneInfo = {
     filterScale: number
     /** Colour management: view transform, look, and exposure in stops. */
     view: 'standard' | 'agx' | 'khronosPbrNeutral'
-    look: 'none' | 'punchy' | 'greyscale' | 'highContrast' | 'lowContrast'
+    look: Look
     exposure: number
   }
   /** Object mode, a mesh's edit mode, or an armature's edit or pose mode. */
@@ -517,6 +522,7 @@ export function describe(info: KitEngineInfo): SceneInfo {
       image: typeof raw.world?.image === 'string' ? raw.world.image : null,
       rotation: Number(raw.world?.rotation ?? 0),
       volume: typeof raw.world?.volume === 'number' ? raw.world.volume : null,
+      surface: typeof raw.world?.surface === 'number' ? raw.world.surface : null,
     },
     render: {
       width: Number(raw.render?.width ?? 1920),
@@ -532,7 +538,7 @@ export function describe(info: KitEngineInfo): SceneInfo {
       landscape: raw.render?.landscape === true,
       filterScale: Number(raw.render?.filterScale ?? 0),
       view: raw.render?.view === 'agx' || raw.render?.view === 'khronosPbrNeutral' ? raw.render.view : 'standard',
-      look: ['punchy', 'greyscale', 'highContrast', 'lowContrast'].includes(raw.render?.look) ? raw.render.look : 'none',
+      look: LOOKS.includes(raw.render?.look) ? raw.render.look : 'none',
       exposure: Number(raw.render?.exposure ?? 0),
     },
     mode: ['edit', 'armatureEdit', 'pose', 'weightPaint', 'curveEdit', 'textEdit', 'latticeEdit', 'sculpt', 'particleEdit'].includes(mode.mode) ? mode.mode : 'object',

@@ -4,6 +4,16 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Path-traced renders show light under a surface (skin, wax, marble), thin sheets lit from behind,
+  coats and fibres of a material's shader nodes. They showed as plain paint.
+- Three shader nodes: Subsurface Scattering, Translucent BSDF and Sheen BSDF.
+- Surfaces that give light light the scene around them without specks, however small they are, and
+  path-traced renders have less noise at the same number of samples.
+- Opening a .blend file brings in the nodes of its materials, with the node groups inside them, the
+  materials of curves and text, and the shape keys of meshes with their values. Node materials came
+  in as one colour.
+- AgX keeps the hue of bright saturated colours and leaves no channel of a deep colour clipped at zero.
+
 ## 0.2.2026122913
 
 - Changes since 0.2.2026122821.

@@ -3,12 +3,13 @@
 //! sees of the nearest ones: the distance to the nearest (F1) or second nearest (F2), a smoothed
 //! F1 (Quilez's smooth Voronoi), the distance to the nearest cell edge, or half the distance from
 //! the nearest feature point to its own nearest neighbour (the n-sphere radius). Fractal detail
-//! sums octaves as fBm does. Our hash places the points, so the cells are the kit's own while
-//! their statistics match the reference values.
+//! sums octaves as fBm does. The points are placed by the hashes of Jarzynski and Olano, "Hash
+//! Functions for GPU Rendering" (JCGT 9(3), 2020), on signed numbers, and for the noise of a number
+//! by lookup3, as other makers of this texture place them (checked against reference values).
 
 use glam::{Vec2, Vec3};
 
-use crate::noise::unit3;
+use crate::noise::{scatter1, scatter2, scatter3};
 
 /// How distances are measured.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -89,12 +90,22 @@ impl Dims {
     }
 
     fn offset(self, cell: [i32; 3], randomness: f32) -> Vec3 {
-        self.flatten(unit3(cell[0], cell[1], cell[2], 101) * randomness)
+        let there = match self {
+            Self::D1 => Vec3::new(scatter1(&[cell[0] as f32]), 0.0, 0.0),
+            Self::D2 => scatter2(cell[0], cell[1]).extend(0.0),
+            Self::D3 => scatter3(cell[0], cell[1], cell[2]),
+        };
+        there * randomness
     }
 }
 
-fn cell_color(cell: [i32; 3]) -> Vec3 {
-    unit3(cell[0], cell[1], cell[2], 202)
+fn cell_color(dims: Dims, cell: [i32; 3]) -> Vec3 {
+    let along = cell[0] as f32;
+    match dims {
+        Dims::D1 => Vec3::new(scatter1(&[along]), scatter1(&[along, 1.0]), scatter1(&[along, 2.0])),
+        Dims::D2 => scatter3(cell[0], cell[1], 0),
+        Dims::D3 => scatter3(cell[0], cell[1], cell[2]),
+    }
 }
 
 /// One cell and its feature point relative to the cell the point is in.
@@ -120,7 +131,7 @@ pub fn nearest(dims: Dims, p: Vec3, metric: Metric, randomness: f32, second: boo
     for step in dims.neighbours(1) {
         let (cell, point) = feature_point(dims, base, step, randomness);
         let distance = metric.distance(point - local);
-        let found = Feature { distance, color: cell_color(cell), position: point + origin(base) };
+        let found = Feature { distance, color: cell_color(dims, cell), position: point + origin(base) };
         if distance < first.distance {
             next = first;
             first = found;
@@ -150,7 +161,7 @@ pub fn smooth(dims: Dims, p: Vec3, metric: Metric, randomness: f32, smoothness: 
         let mut correction = smoothness * h * (1.0 - h);
         out.distance = out.distance + (distance - out.distance) * h - correction;
         correction /= 1.0 + 3.0 * smoothness;
-        out.color = out.color.lerp(cell_color(cell), h) - Vec3::splat(correction);
+        out.color = out.color.lerp(cell_color(dims, cell), h) - Vec3::splat(correction);
         out.position = out.position.lerp(point, h) - Vec3::splat(correction);
     }
     out.position += origin(base);

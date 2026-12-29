@@ -24,6 +24,10 @@ Third-party material
   (https://github.com/AcademySoftwareFoundation/MaterialX,
   libraries/pbrlib/genglsl/lib/mx_microfacet_sheen.glsl; in crates/engine/shader/src/sheen.rs):
   Copyright Contributors to the MaterialX Project, Apache License 2.0.
+- The lattice hash of the noise textures (https://github.com/AcademySoftwareFoundation/MaterialX,
+  libraries/stdlib/genglsl/lib/mx_noise.glsl, after Bob Jenkins' lookup3, public domain; in
+  crates/engine/shader/src/noise.rs): Copyright Contributors to the MaterialX Project, Apache
+  License 2.0.
 - Khronos PBR Neutral tone mapper (https://github.com/KhronosGroup/ToneMapping; in
   crates/engine/model/src/color.rs): Apache License 2.0.
 - MPL-2.0 crates used unmodified (source on crates.io): symphonia, symphonia-bundle-flac,

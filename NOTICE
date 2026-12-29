@@ -17,6 +17,13 @@ Third-party material
 - Minimal AgX Implementation (https://iolite-engine.com/blog_posts/minimal_agx_implementation; in
   crates/engine/model/src/color.rs): Copyright (c) 2024 Missing Deadlines (Benjamin Wrensch),
   MIT License.
+- AgX's matrices for Rec. 709 light and the hue blend (https://github.com/google/filament,
+  filament/src/ToneMapper.cpp; in crates/engine/model/src/color.rs): Copyright (C) 2023 The Android
+  Open Source Project, Apache License 2.0.
+- The rational functions for the reflectance and the lobe of scattering fibres
+  (https://github.com/AcademySoftwareFoundation/MaterialX,
+  libraries/pbrlib/genglsl/lib/mx_microfacet_sheen.glsl; in crates/engine/shader/src/sheen.rs):
+  Copyright Contributors to the MaterialX Project, Apache License 2.0.
 - Khronos PBR Neutral tone mapper (https://github.com/KhronosGroup/ToneMapping; in
   crates/engine/model/src/color.rs): Apache License 2.0.
 - MPL-2.0 crates used unmodified (source on crates.io): symphonia, symphonia-bundle-flac,

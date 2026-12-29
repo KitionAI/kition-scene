@@ -16,8 +16,8 @@ tests); the feature comparison with a desktop modeller is in `docs/parity/`.
 
 - **Units and axes.** Metres; Z up; right-handed. Rotations are XYZ Euler angles (X applied
   first) in degrees, stored, read and written alike; the math converts to radians where it turns.
-- **Scene.** Objects in a parent hierarchy; materials; a world (background colour and strength,
-  and a shader group whose volume fills it); render settings (picture size, compositing, motion
+- **Scene.** Objects in a parent hierarchy; materials; a world (background colour, image or a shader
+  group for the light from each direction, its strength, and a shader group whose volume fills it); render settings (picture size, compositing, motion
   blur); the active camera. Ids are stable `u32`s, never reused.
 - **Objects.** Location, rotation, scale, parent (with a parent-inverse matrix, so parenting
   never moves a child), hidden, material, modifier stack, and data: a mesh, a light (point, sun,

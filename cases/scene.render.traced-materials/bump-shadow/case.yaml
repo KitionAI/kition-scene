@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.traced-materials/bump-shadow
+feature: scene.render.traced-materials
+intent: >-
+  Light low over a bumped surface fades as the bumps shade each other: more the lower the light and the steeper the
+  bump, none without a bump.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/trace/src/lobes.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, filter: a_bump_takes_light_away }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

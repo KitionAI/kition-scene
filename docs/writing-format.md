@@ -52,7 +52,7 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `kind` | `active`, `passive` | `physics.rigidBody.add` |
 | `lightKind` | `point`, `sun`, `spot`, `area` | `light.set`, `light.add` |
 | `lineArt` | `include`, `occlusionOnly`, `exclude` | `object.set` |
-| `look` | `none`, `punchy`, `greyscale`, `highContrast`, `lowContrast` | `render.set` |
+| `look` | `none`, `punchy`, `greyscale`, `veryHighContrast`, `highContrast`, `mediumHighContrast`, `mediumLowContrast`, `lowContrast`, `veryLowContrast` | `render.set` |
 | `method` | `angleBased`, `conformal`, `minimumStretch` | `uv.unwrap` |
 | `mode` | `twist`, `bend`, `taper`, `stretch`, `collapse`, `unsubdivide`, `planar` | `modifier.add`, `modifier.set` |
 | `operation` | `difference`, `union`, `intersect` | `modifier.add`, `modifier.set` |
@@ -271,6 +271,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `group` string, geometryNodes: the node group's id (node.newGroup makes one): a node group id, "nodeGroup:<n>"
   - `id` string, required, The modifier: a modifier id, "modifier:<n>"
   - `image` string, displace: an image's id (`kition-asset:<sha256>`, from image.list or inspect) whose brightness pushes; null for none
+  - `inner` boolean, solidify: make the inner surface (true)
   - `inputs` object, geometryNodes: values of the group's inputs by name; what an object or a material input takes is its id
   - `invertVertexGroup` boolean, armature, inertia, relax or smooth: use one minus that group's weights
   - `iterations` integer, decimate unsubdivide: half steps of subdivision to undo, 0 to 16
@@ -288,6 +289,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `offset` number, solidify: -1 grows inwards, 1 outwards; wireframe: -1 to 1; shrinkwrap: metres kept from the surface
   - `operand` string, boolean and shrinkwrap: the other mesh object; lattice: the lattice object; armature: the armature: an object id, "object:<n>"
   - `operation` string, one of `difference` | `union` | `intersect`, boolean: what to keep
+  - `outer` boolean, solidify: make the outer surface (true)
   - `positive` boolean, shrinkwrap project: cast along the vertex normal (true)
   - `preserveVolume` boolean, armature: blend bones as dual quaternions. Smooth: restore rest detail after deformation on matching topology (false)
   - `ratio` number, decimate collapse: the share of triangles to keep, 0 to 1
@@ -336,12 +338,16 @@ No schema states a default; the parameter descriptions name the defaults that ex
 - `material.delete` (writes): Deletes material `id`; refused while objects use it unless `force`.
   - `force` boolean, Delete it even though objects use it; they are left without a material (false)
   - `id` string, required, The material: a material id, "material:<n>"
-- `light.set` (writes): Changes light `id`: `lightKind`, `color`, `power` (watts; W/m² for a sun), `radius`, `spotSize` (degrees).
+- `light.set` (writes): Changes light `id`: `lightKind`, `color`, `power` (watts; W/m² for a sun), `radius`, `spotSize` (degrees), `spotBlend`, `height`, `round`, `softFalloff`.
   - `color` object, Colour: {rgbFloat: [r, g, b], alpha?}, linear, not clamped (a light or an emission may go above 1); alpha 0 to 1, left out when 1
+  - `height` number or null, An area light's other side in metres, along its Y (`radius` is the side along X); null for a square one
   - `id` string, required, The object: an object id, "object:<n>"
   - `lightKind` string, one of `point` | `sun` | `spot` | `area`, Which light it is (the object's own kind is `light`)
   - `power` number, Watts (W/m² for a sun)
   - `radius` number, Point or spot radius in metres, or area side length in metres before local X and Y scaling
+  - `round` boolean, An area light is the ellipse in its rectangle, a disc in a square, in path-traced renders
+  - `softFalloff` boolean, A point or spot light shines as a disc that faces each place it lights, not as a ball, in path-traced renders: what is close to it or inside it is lit without a harsh edge
+  - `spotBlend` number, How much of a spot's cone its edge softens over in path-traced renders, 0 (sharp) to 1 (from the middle on); 0.15 when never set
   - `spotSize` number, Spot cone angle in degrees
 - `camera.set` (writes): Changes camera `id`: `lens`, clipping (`clipStart`, `clipEnd`), the sensor (`sensor`, `sensorHeight`, `sensorFit`: auto, horizontal or vertical; lens and sensor in metres), orthographic, and depth of field (`dof`, as scene_inspect reads it).
   - `clipEnd` number, Farthest distance drawn, metres
@@ -380,8 +386,9 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `width` number, backdrop: width in metres (20)
   - `xSubdivisions` integer, grid: faces along X (10)
   - `ySubdivisions` integer, grid: faces along Y (10)
-- `light.add` (writes): Adds a light (`lightKind` point, sun, spot or area; `color`, `power`, `radius`, `spotSize`) at `location` (rotation, scale, `name`), under `parent` when given, and answers its `id`. A light shines along its own -Z: aim it with `rotation` or object.lookAt.
+- `light.add` (writes): Adds a light (`lightKind` point, sun, spot or area; `color`, `power`, `radius`, `spotSize`, and the shape settings of light.set) at `location` (rotation, scale, `name`), under `parent` when given, and answers its `id`. A light shines along its own -Z: aim it with `rotation` or object.lookAt.
   - `color` object, Colour: {rgbFloat: [r, g, b], alpha?}, linear, not clamped (a light or an emission may go above 1); alpha 0 to 1, left out when 1
+  - `height` number or null, An area light's other side in metres, along its Y (`radius` is the side along X); null for a square one
   - `lightKind` string, one of `point` | `sun` | `spot` | `area`, Which light (point)
   - `location` number[], Where it goes, in metres [x, y, z]
   - `name` string, Its name (a unique one is made from the kind when left out)
@@ -389,7 +396,10 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `power` number, Watts (W/m² for a sun)
   - `radius` number, Point or spot radius in metres, or area side length in metres before local X and Y scaling
   - `rotation` number[], Rotation in degrees, XYZ Euler [x, y, z]
+  - `round` boolean, An area light is the ellipse in its rectangle, a disc in a square, in path-traced renders
   - `scale` number[], Scale [x, y, z]
+  - `softFalloff` boolean, A point or spot light shines as a disc that faces each place it lights, not as a ball, in path-traced renders: what is close to it or inside it is lit without a harsh edge
+  - `spotBlend` number, How much of a spot's cone its edge softens over in path-traced renders, 0 (sharp) to 1 (from the middle on); 0.15 when never set
   - `spotSize` number, Spot cone angle in degrees
 - `camera.add` (writes): Adds a camera (`lens`, the focal length in metres: 0.05 is a 50 mm lens) at `location` (rotation, scale, `name`), under `parent` when given, and answers its `id`; the scene's first camera becomes its active one. A camera looks along its own -Z: aim it with `rotation` or object.lookAt.
   - `lens` number, Focal length in metres, 0.001 to 5 (0.05)
@@ -449,7 +459,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `resolution` object, Points along U, V and W, each 1 to 64: {u, v, w}
   - `rotation` number[], Rotation in degrees, XYZ Euler [x, y, z]
   - `scale` number[], Scale [x, y, z]
-- `object.set` (writes): Changes the objects `ids`: `name` (one id only), `hidden`, `castsShadow` (whether they keep light from what is behind them), `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).
+- `object.set` (writes): Changes the objects `ids`: `name` (one id only), `hidden`, `castsShadow` (whether they keep light from what is behind them), `unseenBy` (what does not see them in path-traced renders: camera, diffuse, glossy, transmission), `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).
   - `castsShadow` boolean, Whether they keep light from what is behind them; without, they are still drawn, lit and in the shadow of others
   - `hidden` boolean, Hidden in the viewport and renders
   - `ids` string[], required, The objects: object ids, ["object:<n>", ...]
@@ -458,6 +468,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `name` string, A new name; with one object only
   - `smooth` boolean, Meshes: smooth shading
   - `smoothAngle` number or null, Meshes: with smooth shading, edges sharper than this many degrees stay sharp, 0 to 180; null for none
+  - `unseenBy` string[], What does not see them in path-traced renders, as if they were not there: camera, diffuse (matt surfaces get no light from them), glossy (no reflection of them), transmission (not through glass). [] for none; the whole list is replaced
 - `animation.setKey` (writes): Keys `property` of `id` at whole frame `frame` to `value`: location, rotation (degrees) and scale [x, y, z] and hidden (true or false) of an object; power and color of a light; lens of a camera; baseColor of a material (`id` a material id). Replaces a key on that frame.
   - `frame` integer, required, The frame of the key, a whole number
   - `id` string, required, What is keyed: an object id, "object:<n>"; for baseColor a material id, "material:<n>"
@@ -698,6 +709,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `group` string, geometryNodes: the node group's id (node.newGroup makes one): a node group id, "nodeGroup:<n>"
   - `id` string, required, The object: an object id, "object:<n>"
   - `image` string, displace: an image's id (`kition-asset:<sha256>`, from image.list or inspect) whose brightness pushes; null for none
+  - `inner` boolean, solidify: make the inner surface (true)
   - `inputs` object, geometryNodes: values of the group's inputs by name; what an object or a material input takes is its id
   - `invertVertexGroup` boolean, armature, inertia, relax or smooth: use one minus that group's weights
   - `iterations` integer, decimate unsubdivide: half steps of subdivision to undo, 0 to 16
@@ -714,6 +726,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `offset` number, solidify: -1 grows inwards, 1 outwards; wireframe: -1 to 1; shrinkwrap: metres kept from the surface
   - `operand` string, boolean and shrinkwrap: the other mesh object; lattice: the lattice object; armature: the armature: an object id, "object:<n>"
   - `operation` string, one of `difference` | `union` | `intersect`, boolean: what to keep
+  - `outer` boolean, solidify: make the outer surface (true)
   - `positive` boolean, shrinkwrap project: cast along the vertex normal (true)
   - `preserveVolume` boolean, armature: blend bones as dual quaternions. Smooth: restore rest detail after deformation on matching topology (false)
   - `ratio` number, decimate collapse: the share of triangles to keep, 0 to 1
@@ -756,10 +769,11 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ### Render
 
-- `world.set` (writes): Changes the world: its `color`, `strength`, `rotation`, `image`, `volume`.
+- `world.set` (writes): Changes the world: its `color`, `strength`, `rotation`, `image`, `volume`, `surface`.
   - `color` object, Background colour: {rgbFloat: [r, g, b], alpha?}, linear, not clamped (a light or an emission may go above 1); alpha 0 to 1, left out when 1
   - `rotation` number, Degrees the world image is turned about the up axis
   - `strength` number, How strongly it (or its image) lights the scene
+  - `surface` string, A shader group whose Surface is the light from each direction, in place of the colour and the image (a sky that fades towards the horizon): its Geometry and Texture Coordinate nodes give the direction; or null for none: a node group id, "nodeGroup:<n>"
   - `volume` string, A shader group whose Volume fills the world in path-traced renders and sets how thick the air of a landscape is in fast ones, or null for none: a node group id, "nodeGroup:<n>"
 - `render.set` (writes): Changes the render settings: size, motion blur, ambient occlusion, colour management, lines.
   - `ao` boolean, Ambient occlusion in fast renders: creases and covered places get less of the world's light (on)
@@ -773,14 +787,14 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `landscape` boolean, Use the procedural sky, atmosphere and material detail in fast camera renders
   - `lineColor` object, Freestyle lines' colour (black): {rgbFloat: [r, g, b], alpha?}, linear, not clamped (a light or an emission may go above 1); alpha 0 to 1, left out when 1
   - `lineThickness` number, Freestyle lines' width in pixels at the render size, 0 to 64 (1)
-  - `look` string, one of `none` | `punchy` | `greyscale` | `highContrast` | `lowContrast`, A grade after the view transform (none)
+  - `look` string, one of `none` | `punchy` | `greyscale` | `veryHighContrast` | `highContrast` | `mediumHighContrast` | `mediumLowContrast` | `lowContrast` | `veryLowContrast`, A grade after the view transform (none)
   - `motionBlur` boolean, Blur what moves while the shutter is open, the camera or an object, in fast and in path-traced renders
   - `shutter` number, How long the shutter is open, in frames (0.5)
   - `shutterPosition` string, one of `center` | `start` | `end`, Where the shutter opens around the frame (center)
   - `view` string, one of `standard` | `agx` | `khronosPbrNeutral`, Colour management's view transform (standard): standard clips at white, agx and khronosPbrNeutral roll highlights off
   - `width` integer, Pixels
 - `world.setImage` (writes): Loads the image `path` (an .hdr, .png or .jpg in the workspace) as the world's light, or clears it.
-  - `clear` boolean, Remove the image: the world colour shows and lights again
+  - `clear` boolean, Remove the image (or the nodes that took its place): the world colour shows and lights again
   - `path` file, An equirectangular .hdr, .png, or .jpg, by its path in the workspace
   - `rotation` number, Degrees the image is turned about the up axis
   - `strength` number, How strongly the world lights the scene

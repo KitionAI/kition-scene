@@ -1,0 +1,21 @@
+format: 1
+id: scene.render.light-shapes/many-lights
+feature: scene.render.light-shapes
+intent: >-
+  Twenty-four lamps of very different powers, of which each place looks at a few, give the light that each gives alone
+  added up; and a weak lamp that a polished floor mirrors to the camera is clear among thirty far brighter ones,
+  because lamps are picked by what the surface sends on of their light.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/trace/tests/lamps.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, test: lamps, filter: many_lights }
+  - cargo-test: { package: kition-scene-trace, test: lamps, filter: a_lamp_mirrored }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

@@ -26,6 +26,27 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   off a mirror: such light is softened a little instead.
 - Path-traced renders follow the render's pixel filter (`filterScale`), as fast ones do.
 - AgX keeps the hue of bright saturated colours and leaves no channel of a deep colour clipped at zero.
+- Opening a .blend file brings in whole scenes: the objects of a collection where an empty stands for
+  it, hair, the nodes of the world, Targa pictures, the normals and sharp edges of meshes, the other
+  materials of a thickness inside and on its rim, the shape of lights, and what an object is hidden
+  from. Objects kept for something else to use are hidden, where they stood in the picture.
+- Opening a .blend file in an empty scene also takes its frame range, its frame rate and the frame it
+  was saved at, so what moves stands where it was left. It stood at its first key.
+- Lights have more shapes in path-traced renders. An area light has its own `height` and can be `round`;
+  a spot has the softness of its edge (`spotBlend`); a point or spot light with `softFalloff` lights
+  what is close to it without a harsh edge.
+- An object can be hidden from the camera, from matt or glossy surfaces, or from what is behind glass
+  in path-traced renders: `unseenBy` in `object.set` and `object.shadow`.
+- A shader group can give the world its light from each direction: `surface` in `world.set`.
+- Path-traced renders of a mesh that stands in many places keep it once, so a forest fits in memory, and
+  scenes with many lights look at the ones that matter to each place.
+- Light low over a bumped surface fades instead of ending in a hard line, in path-traced renders.
+- Coarse meshes with smooth normals look round in path-traced renders: the light ends in a soft edge
+  instead of steps along the triangles, and a shiny side seen at a low angle is no longer dark.
+- Meshes can have normals of their own at their corners, kept through moves, joins and saving.
+- Solidify can leave out its outer or inner surface (`outer`, `inner`).
+- Four more looks (very high, medium high, medium low and very low contrast), and under AgX the contrast
+  looks grade the light instead of the display picture.
 
 ## 0.2.2026122913
 

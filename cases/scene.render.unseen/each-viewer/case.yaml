@@ -1,0 +1,21 @@
+format: 1
+id: scene.render.unseen/each-viewer
+feature: scene.render.unseen
+intent: >-
+  An object that the camera, matt surfaces, glossy ones or what is behind glass do not see is not there for them, and
+  there for the rest. The setting is saved, undone and offered to agents.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/trace/tests/unseen.rs, bindings/wasm/tests/render_settings.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, test: unseen, filter: see }
+  - cargo-test: { package: kition-scene-trace, test: unseen, filter: unseen_through }
+  - cargo-test: { package: kition-scene-kit, test: render_settings, filter: "what_does_not_see_an_object_is_its_setting" }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

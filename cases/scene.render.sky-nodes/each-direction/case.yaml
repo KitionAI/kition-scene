@@ -1,0 +1,21 @@
+format: 1
+id: scene.render.sky-nodes/each-direction
+feature: scene.render.sky-nodes
+intent: >-
+  A shader group gives the world its light from each direction, turned and made stronger as an image is; an even one
+  lights as the world colour does. The setting is saved, an image takes its place, and the world lets go of a deleted
+  group.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/trace/tests/unseen.rs, bindings/wasm/tests/render_settings.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, test: unseen, filter: sky_of_nodes }
+  - cargo-test: { package: kition-scene-kit, test: render_settings, filter: "a_shader_group_gives_the_world_its_light" }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

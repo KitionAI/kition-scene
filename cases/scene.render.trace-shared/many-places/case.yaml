@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.trace-shared/many-places
+feature: scene.render.trace-shared
+intent: >-
+  A mesh that stands in twelve places, turned, squashed and mirrored, is kept once and looks as if each place had its
+  own.
+layer: gate
+dimension: performance
+source:
+  kind: synthetic
+  from: crates/render/trace/src/shared.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, filter: a_mesh_in_many_places }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

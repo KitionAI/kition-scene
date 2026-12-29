@@ -1,0 +1,18 @@
+format: 1
+id: scene.file.blend-nodes/tga
+feature: scene.file.blend-nodes
+intent: >-
+  Targa pictures, plain, run-length coded, grey and colour mapped, are read as they are.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/engine/model/src/tga.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, filter: "tga::" }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

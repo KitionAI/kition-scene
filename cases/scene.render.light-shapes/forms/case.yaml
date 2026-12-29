@@ -1,0 +1,22 @@
+format: 1
+id: scene.render.light-shapes/forms
+feature: scene.render.light-shapes
+intent: >-
+  An area light is a square, a rectangle or an ellipse, a point or spot light a ball or a disc that faces what it
+  lights, and a spot softens over its share of the cone: each gives a floor the light its form does. They are light
+  settings, saved, undone and offered to agents.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/trace/tests/lamps.rs, bindings/wasm/tests/render_settings.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, test: lamps, filter: "a_" }
+  - cargo-test: { package: kition-scene-kit, test: render_settings, filter: "a_light_keeps_the_shape_it_is_given" }
+  - cargo-test: { package: kition-scene-kit, test: render_settings, filter: "an_agent_adds_a_light_with_its_shape" }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

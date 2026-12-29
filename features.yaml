@@ -176,9 +176,9 @@ features:
     priority: P1
     status: partial
     commands: [node.newGroup, node.addNode, node.link, node.setValue, render.trace.start, file.export]
-    paths: [crates/render/trace/src/bsdf.rs, crates/render/trace/src/lobes.rs, crates/render/trace/src/subsurface.rs, crates/render/trace/src/emitters.rs, crates/render/trace/src/sampling.rs, crates/render/trace/src/lib.rs, crates/engine/shader/src/**]
-    cases: [scene.render.traced-materials/layers, scene.render.traced-materials/light]
-    gap: Light under a surface leaves through the same object only and takes no notice of what stands inside. A material's own fields keep the simpler edge reflection; its nodes have the exact one. Light focused through glass is found by chance and leaves specks.
+    paths: [crates/render/trace/src/bsdf.rs, crates/render/trace/src/glass.rs, crates/render/trace/src/lobes.rs, crates/render/trace/src/subsurface.rs, crates/render/trace/src/emitters.rs, crates/render/trace/src/sampling.rs, crates/render/trace/src/lib.rs, crates/engine/shader/src/**]
+    cases: [scene.render.traced-materials/layers, scene.render.traced-materials/light, scene.render.traced-materials/detail, scene.render.traced-materials/glass]
+    gap: Light under a surface leaves through the same object only and takes no notice of what stands inside. A material's own fields keep the simpler edge reflection; its nodes have the exact one. Light focused through glass keeps its specks unless the render is denoised, and is softened when it is. Pictures on a surface are not blurred with distance.
     since: "2026-12-29"
   - id: scene.render.brushed-metal
     title: Directional highlights on metal with a Principled or Glossy surface
@@ -612,6 +612,16 @@ features:
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     since: "2026-11-17"
+  - id: scene.mesh.attributes
+    title: "Named values on a mesh's vertices that materials read"
+    dimension: [function, fidelity]
+    priority: P1
+    status: partial
+    commands: [node.addNode, node.setValue, node.link, file.import]
+    paths: [crates/engine/model/src/vertex_data.rs, crates/engine/model/src/shader_kinds.rs, crates/engine/shader/src/**, crates/engine/nodes/src/ops.rs, crates/render/raster/src/nodes.rs, crates/render/trace/src/lib.rs, crates/kdm/kdm-model/src/mesh_blob.rs]
+    cases: [scene.mesh.attributes/edits, scene.mesh.attributes/material]
+    gap: They come from imports and node groups; no command or brush paints them, and glTF, FBX, OBJ and USD files neither bring nor take vertex colours. A subdivided surface takes the value of the nearest vertex. The material viewport does not show them.
+    since: "2026-12-29"
   - id: scene.mesh.edit
     title: "Mesh editing: select modes, extrude, inset, bevel, loop cut and the other Edit Mode tools"
     dimension: [function]
@@ -723,8 +733,8 @@ features:
     status: partial
     commands: [file.import]
     paths: [crates/formats/blend/src/surface.rs, crates/formats/blend/src/surface/graph.rs, crates/formats/blend/src/mesh.rs, crates/formats/exchange/src/lib.rs]
-    cases: [scene.file.blend-nodes/surface, scene.file.blend-nodes/shapes]
-    gap: Attribute and vertex colour nodes, curves on colours, sky and brick textures, displacement and the world's nodes are left out. Pictures come in when they are packed in the file. Keys on a node's value stay behind.
+    cases: [scene.file.blend-nodes/surface, scene.file.blend-nodes/shapes, scene.file.blend-nodes/attributes, scene.file.blend-nodes/noise]
+    gap: Paint kept per face or per corner is blurred over the faces that share a vertex. Curves on colours, sky and brick textures, displacement and the world's nodes are left out. Pictures come in when they are packed in the file. Keys on a node's value stay behind.
     since: "2026-12-29"
   - id: scene.platform.color-scheme
     title: "The viewport's background, grid and frame shade follow the host's light or dark color scheme, live; the scene's colours, the file and renders do not"

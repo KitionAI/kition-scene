@@ -12,6 +12,19 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Opening a .blend file brings in the nodes of its materials, with the node groups inside them, the
   materials of curves and text, and the shape keys of meshes with their values. Node materials came
   in as one colour.
+- Meshes keep named values on their vertices (colours, vectors and numbers) through edits, modifiers
+  and saving. A material reads them with the new Attribute node, and node groups can store them. They
+  come in from .blend files, so a mesh coloured by its vertices is no longer white.
+- Bump has a Filter Width: a path-traced render reads the slope a tenth of a pixel to the side
+  instead of a fixed millimetre, so wood grain and other fine bumps glint as they should.
+- The Noise, Wave and Voronoi textures have their spots and cells where other makers of these textures
+  have them, so a .blend file's grain, stains and scales are where they were when it was saved. Scenes
+  that already have these textures show a different pattern of the same kind.
+- Rough glass passes all the light on in path-traced renders; frosted glass came out half as bright.
+- A lamp mirrored in a polished or lacquered surface is as bright as it is. It was dimmed.
+- Denoised path-traced renders have no specks from light that reaches a matt surface through glass or
+  off a mirror: such light is softened a little instead.
+- Path-traced renders follow the render's pixel filter (`filterScale`), as fast ones do.
 - AgX keeps the hue of bright saturated colours and leaves no channel of a deep colour clipped at zero.
 
 ## 0.2.2026122913

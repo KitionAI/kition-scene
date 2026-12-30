@@ -539,14 +539,13 @@ impl Shader {
                 };
                 let place = first("p", format!("bent_noise({dims}u, {} * {}, {})", v(0), f(1), f(7)));
                 let sums = first("f", format!("Fractal({}, {}, {}, {}, {})", f(2), f(3), f(4), f(5), f(6)));
-                let at = |place: String| format!("fractal({kind}, {dims}u, {place}, {sums}, {normalize})");
-                let value = first("v", at(place.clone()));
-                let color = if *colored {
-                    let other = |index: usize| at(format!("{place} + apart({dims}u, {index}u)"));
-                    format!("vec4f({value}, {}, {}, 1.0)", other(dims), other(dims + 1))
-                } else {
-                    format!("vec4f(vec3f({value}), 1.0)")
-                };
+                let noise = |name: &str| format!("{name}({kind}, {dims}u, {place}, {sums}, {normalize})");
+                if *colored {
+                    let color = first("c", noise("colored_noise"));
+                    return Some(vec![Term::new(F, format!("{color}.x")), Term::new(C, format!("vec4f({color}, 1.0)"))]);
+                }
+                let value = first("v", noise("fractal"));
+                let color = format!("vec4f(vec3f({value}), 1.0)");
                 vec![Term::new(F, value), Term::new(C, color)]
             }
             Op::Checker => {

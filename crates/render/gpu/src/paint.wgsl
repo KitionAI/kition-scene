@@ -18,21 +18,35 @@ fn covered(flat: Flat, p: Point) -> f32 {
     return share * (1.0 - transmission * (1.0 - fresnel) * 0.9);
 }
 
+// Compilers write out the nodes wherever they are called: `flat_at` is called at one place, for a sample's
+// own surface, a layer and what a ray met alike.
 @fragment
 fn paint(@builtin(position) at: vec4f) -> Packed {
     let here = vec2u(at.xy);
-    if (points.layers == 0u) {
-        let seen = textureLoad(ids, here, 0).xy;
-        return packed(flat_at(point_at(seen.x, seen.y, here + frame.corner)), 1.0);
-    }
     let layer = LAYER * (points.first + here.y * points.size.x + here.x);
-    if (points.layers == 2u) {
-        let p = met_point(layer);
-        let flat = flat_at(p);
-        return packed(flat, select(covered(flat, p), 0.0, absent(p)));
+    let met = points.layers == 2u;
+    var seen: vec2u;
+    var place = here;
+    if (points.layers == 0u) {
+        seen = textureLoad(ids, here, 0).xy;
+    } else {
+        seen = vec2u(layers[layer] - 1u, layers[layer + LAYER_TRIANGLE]);
+        place = place_of(layer);
     }
-    let place = layers[layer + LAYER_PLACE];
-    let p = point_at(layers[layer] - 1u, layers[layer + LAYER_TRIANGLE], vec2u(place & 0xffffu, place >> 16u) + frame.corner);
+    place += frame.corner;
+    var shares: vec2f;
+    if (met) { shares = met_shares(layer); } else { shares = shares_under(seen.x, seen.y, place); }
+    var p = point_of(seen.x, seen.y, shares);
+    p.place = place;
+    var incoming = unit_or_zero(frame.eye - p.position);
+    if (met) {
+        incoming = met_way(layer);
+        p.tangent = vec4f(0.0);
+    }
+    p = seen_along(p, incoming);
     let flat = flat_at(p);
-    return packed(flat, covered(flat, p));
+    var share = 1.0;
+    if (points.layers != 0u) { share = covered(flat, p); }
+    if (met && absent(p)) { share = 0.0; }
+    return packed(flat, share);
 }

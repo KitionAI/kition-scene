@@ -159,14 +159,19 @@ fn shares_at(at: vec2f, a: vec4f, b: vec4f, c: vec4f) -> vec2f {
 // Clip space's place of a sample, from the corner of a picture of `size` samples.
 fn spot(place: vec2u, size: vec2u) -> vec2f { return (vec2f(place) + 0.5) / vec2f(size) * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0); }
 
-// The point of a triangle under a sample of the whole picture, as the camera sees it.
-fn point_at(record: u32, triangle: u32, place: vec2u) -> Point {
+// The shares of a triangle's second and third corner under a sample of the whole picture.
+fn shares_under(record: u32, triangle: u32, place: vec2u) -> vec2f {
     let first = records[record].triangles + 4u * triangle;
     let clip = records[record].clip;
     let a = clip * vec4f(vertex_place(record, words[first]), 1.0);
     let b = clip * vec4f(vertex_place(record, words[first + 1u]), 1.0);
     let c = clip * vec4f(vertex_place(record, words[first + 2u]), 1.0);
-    var p = point_of(record, triangle, shares_at(spot(place, frame.size), a, b, c));
+    return shares_at(spot(place, frame.size), a, b, c);
+}
+
+// The point of a triangle under a sample of the whole picture, as the camera sees it.
+fn point_at(record: u32, triangle: u32, place: vec2u) -> Point {
+    var p = point_of(record, triangle, shares_under(record, triangle, place));
     p.place = place;
     return seen_along(p, unit_or_zero(frame.eye - p.position));
 }

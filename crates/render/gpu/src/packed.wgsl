@@ -12,6 +12,13 @@ struct Packed {
 fn shorter(x: f32) -> u32 { return min(bitcast<u32>(x) + 0x400u, 0xffffffffu) >> 11u; }
 fn longer(bits: u32) -> f32 { return bitcast<f32>(bits << 11u); }
 
+// Two numbers from 0 to 1 in 16 bits each, as `pack2x16unorm` has them. Where that one packs a constant for
+// the first target, the compiler of Apple's GPUs drops a number of the second.
+fn unorms(x: vec2f) -> u32 {
+    let whole = vec2u(round(clamp(x, vec2f(0.0), vec2f(1.0)) * 65535.0));
+    return whole.x | (whole.y << 16u);
+}
+
 fn packed(flat: Flat, covered: f32) -> Packed {
     let r = shorter(flat.emission.x);
     let g = shorter(flat.emission.y);
@@ -24,9 +31,9 @@ fn packed(flat: Flat, covered: f32) -> Packed {
     let share = select(select(u32(round(covered * 65535.0)), 65535u, covered >= 0.999), 0u, !(covered > 0.001));
     var to: Packed;
     to.first = vec4u(
-        pack2x16unorm(flat.base.xy),
-        pack2x16unorm(vec2f(flat.base.z, flat.metallic)),
-        pack2x16unorm(vec2f(flat.roughness, 0.0)) | (pack2x16float(vec2f(flat.reflectance.x, 0.0)) << 16u),
+        unorms(flat.base.xy),
+        unorms(vec2f(flat.base.z, flat.metallic)),
+        unorms(vec2f(flat.roughness, 0.0)) | (pack2x16float(vec2f(flat.reflectance.x, 0.0)) << 16u),
         pack2x16float(flat.reflectance.yz),
     );
     to.second = vec4u(r | (g << 21u), (g >> 11u) | (b << 10u), normal.x | (share << 24u), normal.y | ((share >> 8u) << 24u));

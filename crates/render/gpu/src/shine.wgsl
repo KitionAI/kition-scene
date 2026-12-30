@@ -23,7 +23,7 @@ fn shine(@builtin(global_invocation_id) id: vec3u) {
     } else {
         record = layers[layer] - 1u;
         triangle = layers[layer + LAYER_TRIANGLE];
-        place = vec2u(layers[layer + LAYER_PLACE] & 0xffffu, layers[layer + LAYER_PLACE] >> 16u);
+        place = place_of(layer);
     }
     if (record == NOTHING) { return; }
     let more = textureLoad(second, here, 0);
@@ -53,7 +53,9 @@ fn glow(@builtin(global_invocation_id) id: vec3u) {
     if (hit >= arrayLength(&layers) || layers[hit] == 0u) { return; }
     let more = textureLoad(second, here, 0);
     let flat = unpacked(textureLoad(first, here, 0), more);
-    let p = met_point(hit);
+    var p = point_of(layers[hit] - 1u, layers[hit + LAYER_TRIANGLE], met_shares(hit));
+    p.place = place_of(hit) + frame.corner;
+    p = seen_along(p, met_way(hit));
     let away = bitcast<f32>(layers[hit + HIT_DISTANCE]);
     var light = vec3f(0.0);
     if (covering(more) <= 0.001) {

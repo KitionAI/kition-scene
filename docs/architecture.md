@@ -129,8 +129,9 @@ host's store (`kition_scene_kdm::blobs::recall`). See section 7.5 for the KDM st
   browser's WebGPU and answers other requests meanwhile, and `file.export` draws what the GPU leaves, or
   everything where a page has no GPU. A scene of 73 objects and 30 materials at 1280×720 and 2×2 samples
   takes 0.35 s in Chromium on an M4, where the engine alone, on its one thread, takes 20 s. A browser
-  compiles a material's shaders the first time it meets them, one after another, some 10 s for that scene
-  and longer on a busy machine; the system keeps them on disk. A
+  compiles a material's shaders the first time it meets them, one after another: 2 s for a new scene, some
+  11 s for that one, half of whose materials make something of their own light, and longer on a busy
+  machine; the system keeps them on disk. A
   picture waits 3 s for them, then the engine draws it and the next one has them; a movie waits. The page's
   GPU draws one picture at a time, and is sent what it draws rather than having it written to its memory:
   WebKit, which the desktop app has on a Mac, answers such a request only after the shaders, and with

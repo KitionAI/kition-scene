@@ -306,82 +306,52 @@ const RIDGED = 2u;
 const HYBRID = 3u;
 const TERRAIN = 4u;
 
+// Compilers write out every function where it is called, and a noise is long: each is called at one place
+// in a loop, whatever kind it is of.
 fn fractal(kind: u32, dimensions: u32, p: vec3f, f: Fractal, normalized: bool) -> f32 {
     let detail = clamp(f.detail, 0.0, 15.0);
     let whole = i32(floor(detail));
     let rest = detail - floor(detail);
+    let last = select(whole, whole + 1, rest > 0.0 && kind != RIDGED);
+    var value = select(0.0, 1.0, kind == MULTIFRACTAL);
     var scale = 1.0;
     var strength = 1.0;
-    if (kind == MULTIFRACTAL) {
-        var value = 1.0;
-        for (var octave = 0; octave <= whole; octave++) {
-            value *= strength * snoise(dimensions, p * scale) + 1.0;
-            strength *= f.roughness;
-            scale *= f.lacunarity;
-        }
-        if (rest > 0.0) { value *= rest * strength * snoise(dimensions, p * scale) + 1.0; }
-        return value;
-    }
-    if (kind == TERRAIN) {
-        var value = f.offset + snoise(dimensions, p);
-        strength = f.roughness;
-        scale = f.lacunarity;
-        for (var octave = 1; octave <= whole; octave++) {
-            value += (snoise(dimensions, p * scale) + f.offset) * strength * value;
-            strength *= f.roughness;
-            scale *= f.lacunarity;
-        }
-        if (rest > 0.0) { value += rest * (snoise(dimensions, p * scale) + f.offset) * strength * value; }
-        return value;
-    }
-    if (kind == HYBRID) {
-        var value = 0.0;
-        var weight = 1.0;
-        for (var octave = 0; octave <= whole; octave++) {
-            if (weight <= 0.001) { break; }
-            weight = min(weight, 1.0);
-            let signal = (snoise(dimensions, p * scale) + f.offset) * strength;
-            strength *= f.roughness;
-            value += weight * signal;
-            weight *= f.gain * signal;
-            scale *= f.lacunarity;
-        }
-        if (rest > 0.0 && weight > 0.001) { value += rest * min(weight, 1.0) * (snoise(dimensions, p * scale) + f.offset) * strength; }
-        return value;
-    }
-    if (kind == RIDGED) {
-        let first = f.offset - abs(snoise(dimensions, p));
-        var signal = first * first;
-        var value = signal;
-        strength = f.roughness;
-        scale = f.lacunarity;
-        for (var octave = 1; octave <= whole; octave++) {
-            let weight = clamp(signal * f.gain, 0.0, 1.0);
-            let next = f.offset - abs(snoise(dimensions, p * scale));
-            signal = next * next * weight;
-            value += signal * strength;
-            strength *= f.roughness;
-            scale *= f.lacunarity;
-        }
-        return value;
-    }
+    var weight = 1.0;
     var most = 0.0;
-    var sum = 0.0;
-    for (var octave = 0; octave <= whole; octave++) {
-        sum += snoise(dimensions, p * scale) * strength;
-        most += strength;
-        strength *= clamp(f.roughness, 0.0, 1.0);
+    for (var octave = 0; octave <= last; octave++) {
+        if (kind == HYBRID && weight <= 0.001) { break; }
+        // Of the last one only a part.
+        let part = select(1.0, rest, octave > whole);
+        let noise = snoise(dimensions, p * scale);
+        if (kind == MULTIFRACTAL) {
+            value *= part * strength * noise + 1.0;
+        } else if (kind == TERRAIN) {
+            if (octave == 0) { value = f.offset + noise; } else { value += part * (noise + f.offset) * strength * value; }
+        } else if (kind == HYBRID) {
+            weight = min(weight, 1.0);
+            let signal = (noise + f.offset) * strength;
+            value += part * weight * signal;
+            weight *= f.gain * signal;
+        } else if (kind == RIDGED) {
+            let ridge = f.offset - abs(noise);
+            let signal = ridge * ridge * weight;
+            value += signal * strength;
+            weight = clamp(signal * f.gain, 0.0, 1.0);
+        } else {
+            let sum = value + noise * strength;
+            if (octave > whole) { return between(evened_out(value, most, normalized), evened_out(sum, most + strength, normalized), rest); }
+            value = sum;
+            most += strength;
+        }
+        strength *= select(f.roughness, clamp(f.roughness, 0.0, 1.0), kind == FBM);
         scale *= f.lacunarity;
     }
-    var value = sum;
-    if (normalized) { value = 0.5 * sum / max(most, 1e-12) + 0.5; }
-    if (rest > 0.0) {
-        var last = sum + snoise(dimensions, p * scale) * strength;
-        if (normalized) { last = 0.5 * last / max(most + strength, 1e-12) + 0.5; }
-        value = between(value, last, rest);
-    }
+    if (kind == FBM) { return evened_out(value, most, normalized); }
     return value;
 }
+
+// A sum of octaves as a share of the most that it can be.
+fn evened_out(sum: f32, most: f32, normalized: bool) -> f32 { return select(sum, 0.5 * sum / max(most, 1e-12) + 0.5, normalized); }
 
 // How far apart the noises are that make a distortion's axes and the colour's green and blue.
 fn apart(dimensions: u32, index: u32) -> vec3f {
@@ -396,9 +366,20 @@ fn apart(dimensions: u32, index: u32) -> vec3f {
 
 fn bent_noise(dimensions: u32, p: vec3f, distortion: f32) -> vec3f {
     if (distortion == 0.0) { return p; }
-    var by = vec3f(snoise(dimensions, p + apart(dimensions, 0u)), snoise(dimensions, p + apart(dimensions, 1u)), 0.0);
-    if (dimensions > 2u) { by.z = snoise(dimensions, p + apart(dimensions, 2u)); }
+    var by = vec3f(0.0);
+    for (var axis = 0u; axis < dimensions; axis++) { by[axis] = snoise(dimensions, p + apart(dimensions, axis)); }
     return p + by * distortion;
+}
+
+// Three noises side by side.
+fn colored_noise(kind: u32, dimensions: u32, p: vec3f, f: Fractal, normalized: bool) -> vec3f {
+    var sums = vec3f(0.0);
+    for (var part = 0u; part < 3u; part++) {
+        var place = p;
+        if (part > 0u) { place += apart(dimensions, dimensions + part - 1u); }
+        sums[part] = fractal(kind, dimensions, place, f, normalized);
+    }
+    return sums;
 }
 
 // ---- pictures

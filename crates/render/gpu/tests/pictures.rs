@@ -1,0 +1,303 @@
+//! Whole pictures drawn by a GPU as the software renderer draws them.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+
+mod alike;
+
+use alike::{Nodes, both, gpu, options, put, seen_from, sun};
+use kition_scene_gpu::Gpu;
+use kition_scene_model::glam::Vec3;
+use kition_scene_model::{AlphaMode, Camera, Id, Light, LightKind, Mesh, ObjectData, Primitive, Scene};
+use kition_scene_raster::{RenderOptions, render_camera_by, render_camera_cached};
+use serde_json::json;
+
+const RED: [f32; 4] = [0.8, 0.2, 0.1, 1.0];
+const GREEN: [f32; 4] = [0.2, 0.7, 0.3, 1.0];
+const GREY: [f32; 4] = [0.6, 0.6, 0.6, 1.0];
+
+fn plain(scene: &mut Scene, color: [f32; 4]) -> Id {
+    let id = scene.add_material("Plain");
+    let material = scene.material_mut(id).unwrap();
+    (material.base_color, material.roughness) = (color, 0.5);
+    id
+}
+
+/// A material that lets through all but `alpha` of what is behind it.
+fn film(scene: &mut Scene, color: [f32; 4], alpha: f32) -> Id {
+    let id = plain(scene, [color[0], color[1], color[2], alpha]);
+    scene.material_mut(id).unwrap().alpha_mode = AlphaMode::Blend;
+    id
+}
+
+fn shape(primitive: Primitive, smooth: bool) -> Mesh {
+    let mut mesh = primitive.build().unwrap();
+    mesh.smooth = smooth;
+    mesh
+}
+
+fn ball(radius: f32) -> Mesh {
+    shape(Primitive::UvSphere { radius, segments: 40, rings: 20 }, true)
+}
+
+fn floor(scene: &mut Scene) {
+    let grey = plain(scene, GREY);
+    put(scene, "Floor", shape(Primitive::Plane { size: 30.0 }, false), Vec3::ZERO, grey);
+}
+
+/// A view from 8 m away and 5 m up, that looks down at the middle.
+fn view(size: [u32; 2]) -> Scene {
+    seen_from(Vec3::new(0.0, -8.0, 5.0), Vec3::new(60.0, 0.0, 0.0), Camera { lens: 0.04, ..Camera::default() }, size)
+}
+
+/// A ball, a cube, a cylinder and a ring on the floor in a sun's light.
+fn still(size: [u32; 2]) -> Scene {
+    let mut scene = view(size);
+    floor(&mut scene);
+    let (red, green) = (plain(&mut scene, RED), plain(&mut scene, GREEN));
+    put(&mut scene, "Ball", ball(1.0), Vec3::new(-2.0, 0.3, 1.0), red);
+    let cube = put(&mut scene, "Cube", shape(Primitive::Cube { size: 1.4 }, false), Vec3::new(1.5, 1.0, 0.8), green);
+    scene.object_mut(cube).unwrap().rotation = Vec3::new(10.0, 0.0, 33.0);
+    let mut can = shape(Primitive::Cylinder { vertices: 24, radius: 0.5, depth: 1.5, fill: Default::default() }, true);
+    can.smooth_angle = Some(40.0);
+    let can = put(&mut scene, "Can", can, Vec3::new(0.0, -1.5, 0.75), red);
+    // Turned inside out by a mirror.
+    scene.object_mut(can).unwrap().scale = Vec3::new(-1.0, 1.3, 1.0);
+    let ring = Primitive::Torus { major_segments: 32, minor_segments: 12, major_radius: 0.8, minor_radius: 0.2 };
+    let ring = put(&mut scene, "Ring", shape(ring, true), Vec3::new(0.3, 1.5, 2.2), green);
+    scene.object_mut(ring).unwrap().rotation = Vec3::new(70.0, 20.0, 0.0);
+    sun(&mut scene, Vec3::new(35.0, 25.0, 0.0), 0.5, Vec3::new(1.0, 0.95, 0.85));
+    scene
+}
+
+/// How many of a thousand pixels may differ: a few on edges, more with one sample to a pixel.
+fn few(samples: u32) -> usize {
+    if samples < 2 { 4 } else { 2 }
+}
+
+#[test]
+fn solids_and_their_shadows() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = still([240, 160]);
+    for samples in 1..=4 {
+        both(gpu, &scene, &options(samples)).check(&format!("{samples} samples"), few(samples));
+    }
+    both(gpu, &scene, &RenderOptions { shadows: false, ..options(2) }).check("no shadows", few(2));
+    // Two more suns, one of them sharp and one that casts none; something that casts none either.
+    sun(&mut scene, Vec3::new(50.0, -40.0, 10.0), 0.0, Vec3::new(0.2, 0.4, 1.0));
+    let soft = sun(&mut scene, Vec3::new(20.0, -60.0, 0.0), 4.0, Vec3::new(0.5, 0.1, 0.2));
+    both(gpu, &scene, &options(2)).check("three suns", few(2));
+    scene.object_mut(soft).unwrap().casts_shadow = false;
+    scene.objects.iter_mut().find(|object| object.name == "Ball").unwrap().casts_shadow = false;
+    both(gpu, &scene, &options(2)).check("without a sun's shadows and a ball's", few(2));
+}
+
+#[test]
+fn without_perspective() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = still([200, 160]);
+    let camera = scene.camera.unwrap();
+    let ObjectData::Camera(camera) = &mut scene.object_mut(camera).unwrap().data else { panic!("a camera") };
+    (camera.orthographic, camera.ortho_scale) = (true, 7.0);
+    both(gpu, &scene, &options(2)).check("orthographic", few(2));
+}
+
+#[test]
+fn close_to_the_eye_and_far_away() {
+    let Some(gpu) = gpu() else { return };
+    // The floor passes under the camera and out to the horizon, and a tube goes around it.
+    let mut scene =
+        seen_from(Vec3::new(0.3, 0.2, 0.4), Vec3::new(86.0, 3.0, 12.0), Camera { lens: 0.024, clip_end: 1000.0, ..Camera::default() }, [240, 135]);
+    let (grey, red) = (plain(&mut scene, GREY), plain(&mut scene, RED));
+    put(&mut scene, "Ground", shape(Primitive::Plane { size: 900.0 }, false), Vec3::ZERO, grey);
+    let tube = shape(Primitive::Cylinder { vertices: 12, radius: 1.5, depth: 9.0, fill: kition_scene_model::Fill::Nothing }, false);
+    let tube = put(&mut scene, "Tube", tube, Vec3::new(0.0, 1.0, 0.6), red);
+    scene.object_mut(tube).unwrap().rotation = Vec3::new(90.0, 0.0, 0.0);
+    sun(&mut scene, Vec3::new(40.0, 30.0, 0.0), 0.1, Vec3::ONE);
+    both(gpu, &scene, &options(2)).check("in a tube", few(2));
+    scene.object_mut(tube).unwrap().location.y = 30.0;
+    both(gpu, &scene, &options(1)).check("before a tube", few(1));
+}
+
+#[test]
+fn what_is_seen_through() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = still([240, 160]);
+    let (blue, thin) = (film(&mut scene, [0.1, 0.2, 0.9, 1.0], 0.45), film(&mut scene, GREEN, 0.2));
+    put(&mut scene, "Bubble", ball(1.1), Vec3::new(-0.6, -1.4, 1.3), blue);
+    let sheet = put(&mut scene, "Sheet", shape(Primitive::Plane { size: 3.0 }, false), Vec3::new(1.0, -0.6, 1.2), thin);
+    scene.object_mut(sheet).unwrap().rotation = Vec3::new(65.0, 20.0, 0.0);
+    // One that goes through the others and through the floor.
+    let cross = put(&mut scene, "Cross", shape(Primitive::Cube { size: 1.6 }, false), Vec3::new(0.2, -1.2, 0.5), thin);
+    scene.object_mut(cross).unwrap().rotation = Vec3::new(15.0, 25.0, 40.0);
+    for samples in [1, 2] {
+        both(gpu, &scene, &options(samples)).check(&format!("films, {samples} samples"), 5);
+    }
+    // Glass, clear and rough and half there.
+    for (transmission, roughness, metallic) in [(1.0, 0.0, 0.0), (0.7, 0.6, 0.0), (0.5, 0.9, 0.5)] {
+        let glass = scene.material_mut(blue).unwrap();
+        (glass.alpha_mode, glass.base_color, glass.transmission, glass.roughness, glass.metallic) =
+            (AlphaMode::Opaque, [0.7, 0.9, 1.0, 1.0], transmission, roughness, metallic);
+        both(gpu, &scene, &options(2)).check(&format!("glass that lets {transmission} through"), 5);
+    }
+    // There or not there, by its alpha.
+    for (alpha, few) in [(0.3, 5), (0.7, 5)] {
+        let clipped = scene.material_mut(blue).unwrap();
+        (clipped.alpha_mode, clipped.transmission, clipped.metallic, clipped.base_color[3]) = (AlphaMode::Clip, 0.0, 0.0, alpha);
+        both(gpu, &scene, &options(2)).check(&format!("clipped at {alpha}"), few);
+    }
+}
+
+/// Holes in the squares of a checker, which let some of the light through where they are not.
+fn lace(scene: &mut Scene, scale: f32, alpha: f32) -> Id {
+    let mut nodes = Nodes::default();
+    let at = nodes.add("textureCoordinate", json!({}));
+    // A sheet must not lie where one check ends and another begins.
+    let moved = nodes.from("vectorMath", json!({ "operation": "add", "Vector_001": [0.02, 0.03, 0.05] }), &[("Vector", at, "Object")]);
+    let checks = nodes.from("checkerTexture", json!({ "Scale": scale }), &[("Vector", moved, "Vector")]);
+    let part = nodes.from("math", json!({ "operation": "multiply", "Value_001": alpha }), &[("Value", checks, "Fac")]);
+    let hole = nodes.add("transparentBsdf", json!({}));
+    let cloth = nodes.add("diffuseBsdf", json!({ "Color": RED }));
+    let mix = nodes.from("mixShader", json!({}), &[("Fac", part, "Value"), ("Shader", hole, "BSDF"), ("Shader_001", cloth, "BSDF")]);
+    nodes.material(scene, mix, "Shader")
+}
+
+#[test]
+fn holes_and_the_light_through_them() {
+    let Some(gpu) = gpu() else { return };
+    for (alpha, scale) in [(1.0, 3.0), (0.6, 3.0), (0.4, 11.0)] {
+        for mode in [AlphaMode::Opaque, AlphaMode::Clip, AlphaMode::Blend] {
+            let mut scene = still([240, 160]);
+            let lace = lace(&mut scene, scale, alpha);
+            scene.material_mut(lace).unwrap().alpha_mode = mode;
+            let sheet = put(&mut scene, "Lace", shape(Primitive::Plane { size: 3.5 }, false), Vec3::new(0.4, -0.5, 2.2), lace);
+            scene.object_mut(sheet).unwrap().rotation = Vec3::new(20.0, 8.0, 30.0);
+            put(&mut scene, "Lace ball", ball(0.9), Vec3::new(-1.0, -1.8, 1.0), lace);
+            both(gpu, &scene, &options(2)).check(&format!("{mode:?} lace, {alpha} there"), 8);
+        }
+    }
+}
+
+#[test]
+fn films_dim_the_light() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = still([240, 160]);
+    let (blue, thin) = (film(&mut scene, [0.1, 0.2, 0.9, 1.0], 0.45), film(&mut scene, GREEN, 0.2));
+    for (at, material) in [(2.0, blue), (2.6, thin), (3.1, blue)] {
+        let sheet = put(&mut scene, "Film", shape(Primitive::Plane { size: 2.5 }, false), Vec3::new(at - 2.5, 0.2, at), material);
+        scene.object_mut(sheet).unwrap().rotation = Vec3::new(5.0, at * 4.0, 20.0);
+    }
+    sun(&mut scene, Vec3::new(10.0, -30.0, 0.0), 1.5, Vec3::new(0.6, 0.6, 0.9));
+    both(gpu, &scene, &options(2)).check("three films over a floor", 5);
+}
+
+/// The sides turned away from the eye as an outline, the others not there at all.
+#[test]
+fn outlines_of_one_side() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = still([240, 160]);
+    let mut nodes = Nodes::default();
+    let point = nodes.add("geometryInfo", json!({}));
+    let ink = nodes.add("emission", json!({ "Color": [0.02, 0.0, 0.05, 1.0] }));
+    let hole = nodes.add("transparentBsdf", json!({}));
+    let mix = nodes.from("mixShader", json!({}), &[("Fac", point, "Backfacing"), ("Shader", ink, "Emission"), ("Shader_001", hole, "BSDF")]);
+    let ink = nodes.material(&mut scene, mix, "Shader");
+    let mut shell = ball(1.08);
+    for face in &mut shell.faces {
+        face.reverse();
+    }
+    for uv in &mut shell.uvs {
+        uv.reverse();
+    }
+    put(&mut scene, "Shell", shell, Vec3::new(-2.0, 0.3, 1.0), ink);
+    both(gpu, &scene, &options(2)).check("an outline", 5);
+}
+
+#[test]
+fn larger_than_the_room_kept_for_it() {
+    let Some(gpu) = gpu() else { return };
+    // More samples than are drawn at once.
+    both(gpu, &still([720, 420]), &options(4)).check("in bands", few(4));
+    // More layers, and more dimmed places in the shadow maps of three suns, than there is room for
+    // at first: a GPU that has drawn nothing yet has to find that out.
+    let fresh = Gpu::open().unwrap();
+    let mut scene = view([720, 480]);
+    floor(&mut scene);
+    let thin = film(&mut scene, GREEN, 0.15);
+    for layer in 0..5 {
+        let at = Vec3::new(0.0, -2.0 + 0.3 * layer as f32, 0.5 + 0.4 * layer as f32);
+        let sheet = put(&mut scene, "Film", shape(Primitive::Plane { size: 9.0 }, false), at, thin);
+        let object = scene.object_mut(sheet).unwrap();
+        (object.rotation, object.casts_shadow) = (Vec3::new(3.0 * layer as f32, 2.0, 0.0), layer == 4);
+    }
+    // Something wide around it, so that no shadow map is all film.
+    let grey = plain(&mut scene, GREY);
+    for x in [-9.0, 9.0] {
+        put(&mut scene, "Post", shape(Primitive::Cube { size: 1.0 }, false), Vec3::new(x, 3.0, 0.5), grey);
+    }
+    for lean in [-20.0, 5.0, 25.0] {
+        sun(&mut scene, Vec3::new(20.0, lean, 0.0), 0.1, Vec3::splat(0.4));
+    }
+    both(&fresh, &scene, &options(2)).check("five films", few(2));
+}
+
+/// Meshes, shaders and images are kept from picture to picture: none may be taken for another's.
+#[test]
+fn one_picture_after_another() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = still([160, 100]);
+    let lace = lace(&mut scene, 3.0, 1.0);
+    let first = both(gpu, &scene, &options(1));
+    first.check("the first", few(1));
+    for turn in 1..4 {
+        let step = turn as f32;
+        let name = ["Ball", "Cube", "Ring"][turn - 1];
+        let object = scene.objects.iter_mut().find(|object| object.name == name).unwrap();
+        (object.location.z, object.rotation.x) = (object.location.z + 0.2 * step, 30.0 * step);
+        object.material = Some(lace);
+        if let ObjectData::Mesh(mesh) = &mut object.data {
+            mesh.positions.iter_mut().for_each(|at| at.x *= 1.0 + 0.1 * step);
+        }
+        both(gpu, &scene, &options(1)).check(&format!("after {turn} changes"), 8);
+    }
+    let again = both(gpu, &still([160, 100]), &options(1));
+    assert_eq!(first.gpu.color, again.gpu.color);
+}
+
+/// As a picture for a screen, light brighter than white is cut off sample by sample.
+#[test]
+fn for_a_screen() {
+    let Some(gpu) = gpu() else { return };
+    let scene = still([200, 120]);
+    let drawn = render_camera_by(&scene, &options(3), &mut Default::default(), false, gpu).unwrap();
+    let software = render_camera_cached(&scene, &options(3), &mut Default::default()).unwrap();
+    let far = drawn.color.iter().zip(&software.color).filter(|(a, b)| alike::apart(**a, **b) > alike::STEP).count();
+    assert!(far * 1000 <= software.color.len() * few(3), "{far}");
+}
+
+/// Drawn by the software renderer alone, whoever is asked.
+#[test]
+fn pictures_it_leaves() {
+    let Some(gpu) = gpu() else { return };
+    let same = |scene: &Scene, options: &RenderOptions, name: &str| {
+        let pair = both(gpu, scene, options);
+        assert!(!pair.drew, "{name}: the GPU drew it after all");
+        assert_eq!(pair.gpu.color, pair.software.color, "{name}");
+    };
+    let scene = still([80, 50]);
+    same(&scene, &RenderOptions { ambient_occlusion: true, ..options(1) }, "covered places");
+    let mut lamp = scene.clone();
+    let id = lamp.add_object("Lamp", ObjectData::Light(Light { power: 200.0, ..Light::new(LightKind::Point) }));
+    lamp.object_mut(id).unwrap().location = Vec3::new(1.0, -2.0, 4.0);
+    same(&lamp, &options(1), "a lamp");
+    let mut mirror = scene.clone();
+    let metal = mirror.objects.iter().find(|object| object.name == "Ball").unwrap().material.unwrap();
+    let metal = mirror.material_mut(metal).unwrap();
+    (metal.metallic, metal.roughness) = (1.0, 0.1);
+    same(&mirror, &options(1), "a mirror");
+    let mut fibres = scene.clone();
+    let cloth = fibres.objects.iter().find(|object| object.name == "Ball").unwrap().material.unwrap();
+    fibres.material_mut(cloth).unwrap().sheen_color = Vec3::splat(0.5);
+    same(&fibres, &options(1), "fibres");
+    let mut dark = scene.clone();
+    dark.objects.retain(|object| !matches!(object.data, ObjectData::Light(_)));
+    same(&dark, &options(1), "no light of its own");
+}

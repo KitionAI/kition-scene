@@ -1,0 +1,23 @@
+[package]
+name = "kition-scene-gpu"
+description = "The Scene kit's fast camera renders drawn by a GPU, sample for sample as the software renderer draws them."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+kition-scene-model = { workspace = true }
+kition-scene-raster = { workspace = true }
+kition-scene-shader = { workspace = true }
+bytemuck = { workspace = true }
+glam = { workspace = true }
+wgpu = { workspace = true }
+
+[dev-dependencies]
+png = { workspace = true }
+serde_json = { workspace = true }

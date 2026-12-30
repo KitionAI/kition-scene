@@ -209,7 +209,32 @@ fn srgb(byte: u8) -> f32 {
     if value <= 0.040_45 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
 }
 
+/// A picture's texels as they are kept.
+#[derive(Debug, Clone, Copy)]
+pub enum Kept<'a> {
+    /// RGBA bytes; the colours are sRGB's when `srgb`.
+    Bytes {
+        texels: &'a [[u8; 4]],
+        srgb: bool,
+    },
+    Light(&'a [[f32; 3]]),
+}
+
 impl Picture {
+    /// Its width and height.
+    pub fn size(&self) -> [usize; 2] {
+        [self.width, self.height]
+    }
+
+    /// Its texels, row by row from the top.
+    pub fn kept(&self) -> Kept<'_> {
+        match &self.texels {
+            // Half of white is less than half of the light.
+            Texels::Bytes(texels, light) => Kept::Bytes { texels, srgb: light.get(128).is_some_and(|half| *half < 0.4) },
+            Texels::Light(texels) => Kept::Light(texels),
+        }
+    }
+
     /// Decodes a scene image; `srgb` for colour images (high dynamic range images are linear).
     pub fn decode(scene: &Scene, hash: &str, srgb_colors: bool) -> Option<Self> {
         let image = scene.image(hash)?;

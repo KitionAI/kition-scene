@@ -1,0 +1,483 @@
+//! Fast camera renders drawn by a GPU. The software renderer still decides everything about a
+//! picture (its meshes, surfaces and lights, and where shadow maps look) and hands it over as a
+//! [`Picture`]; this crate works out its samples as that renderer would, and gives them back. What it
+//! cannot draw that way it declines, and the software renderer draws it.
+//!
+//! A picture is drawn in four steps. First the suns see the meshes, in shadow maps. Then each sample
+//! finds which triangle it sees. Then each kind of surface (one way that nodes are linked, with its
+//! images) lights the samples that see it: what is hidden costs nothing. Last, see-through surfaces
+//! are laid over that, each sample's layers from the farthest to the nearest.
+
+mod cast;
+mod device;
+mod meshes;
+mod shaders;
+mod words;
+
+use std::ops::Range;
+use std::sync::{Arc, Mutex};
+
+use glam::{Mat4, Vec3};
+use kition_scene_model::{AlphaMode, parallel};
+use kition_scene_raster::Canvas;
+use kition_scene_raster::draw::NONE;
+use kition_scene_raster::painter::{Painter, Picture, Work};
+use wgpu::BufferUsages;
+
+use cast::Shadows;
+use device::Device;
+use meshes::{Depths, Look, Shapes, Stops};
+use shaders::{COLOR, DEPTH, Fixed, IDS, KINDS, Part, Shaders, Written};
+use words::Words;
+
+/// The most samples drawn at once: a larger picture is drawn in bands.
+const BAND: u64 = 1 << 22;
+
+/// The words of a sample's result: its colour, distance, object and face.
+const RESULT: u64 = 7;
+
+/// The bytes of a see-through layer.
+const LAYER: u64 = 32;
+
+/// The bytes before the samples in what is read back: how many layers and dimmed places there were.
+const COUNTS: u64 = 16;
+
+/// A GPU that draws camera renders.
+#[derive(Debug)]
+pub struct Gpu {
+    device: Device,
+    fixed: Fixed,
+    state: Mutex<State>,
+}
+
+/// What is kept from picture to picture.
+#[derive(Debug, Default)]
+struct State {
+    shaders: Shaders,
+    shapes: Shapes,
+    /// How many see-through layers the last pictures needed, and how many places of shadow maps
+    /// that something dims.
+    room: u64,
+    dims_room: u64,
+}
+
+impl Gpu {
+    /// Opens the machine's GPU, or says why there is none that can draw.
+    pub fn open() -> Result<Self, String> {
+        let device = Device::open()?;
+        let fixed = Fixed::new(&device);
+        match device.fault() {
+            Some(fault) => Err(fault.to_owned()),
+            None => Ok(Self { device, fixed, state: Mutex::default() }),
+        }
+    }
+
+    /// What went wrong, if something did: it draws nothing from then on.
+    pub fn fault(&self) -> Option<&str> {
+        self.device.fault()
+    }
+}
+
+impl Painter for Gpu {
+    fn paint(&self, picture: &Picture) -> Option<Canvas> {
+        if self.device.broken() {
+            return None;
+        }
+        let mut state = self.state.lock().ok()?;
+        let canvas = self.draw(&mut state, picture)?;
+        (!self.device.broken()).then_some(canvas)
+    }
+}
+
+/// The samples of one kind of surface.
+struct Kind {
+    written: Arc<Written>,
+    images: wgpu::BindGroup,
+    /// Some sample may see it.
+    seen: bool,
+}
+
+/// A picture ready to be drawn: its kinds of surface, and what each of its works does.
+struct Plan<'a> {
+    picture: &'a Picture<'a>,
+    depths: Depths,
+    kinds: Vec<Kind>,
+    turns: Vec<Turn>,
+    words: wgpu::Buffer,
+    records: wgpu::Buffer,
+    names: wgpu::Buffer,
+}
+
+impl Plan<'_> {
+    /// The works with their numbers among the records and what they do.
+    fn turns(&self) -> impl Iterator<Item = (u32, &Work<'_>, &Turn)> {
+        (0u32..).zip(self.picture.works.iter().zip(&self.turns)).map(|(index, (work, turn))| (index, work, turn))
+    }
+
+    fn kind(&self, turn: &Turn) -> Option<&Kind> {
+        self.kinds.get(turn.kind as usize)
+    }
+}
+
+struct Turn {
+    kind: u32,
+    way: Way,
+    stops: Stops,
+}
+
+/// How a part of a picture came out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Drawn {
+    Well,
+    /// There were more see-through layers than room for them.
+    Crowded,
+    /// There were more dimmed places in the shadow maps than room for them.
+    Dim,
+}
+
+/// How a work's samples are found, and whether it is laid over what is behind it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Way {
+    hides: Hides,
+    laid: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Hides {
+    /// Nothing behind it anywhere.
+    Never,
+    Whole,
+    /// By its side or its alpha.
+    Sided,
+    /// Where its nodes say so.
+    Nodes,
+}
+
+impl Way {
+    fn of(work: &Work) -> Self {
+        let nodes = work.nodes.is_some_and(|nodes| nodes.sheet.is_some());
+        let sides = work.nodes.map_or([work.alpha; 2], |nodes| nodes.sides);
+        let part = if nodes { Hides::Nodes } else { Hides::Sided };
+        match work.alpha_mode {
+            _ if work.transmission > 0.0 => Self { hides: Hides::Never, laid: true },
+            AlphaMode::Opaque => Self { hides: if work.one_sided { part } else { Hides::Whole }, laid: false },
+            AlphaMode::Clip => Self { hides: part, laid: false },
+            AlphaMode::Blend if nodes => Self { hides: part, laid: true },
+            AlphaMode::Blend => {
+                let whole = sides.map(|side| side >= 0.999);
+                Self { hides: if whole.contains(&true) { part } else { Hides::Never }, laid: whole.contains(&false) }
+            }
+        }
+    }
+}
+
+/// The values of a material without nodes, as its shader reads them.
+fn plain(work: &Work) -> Vec<f32> {
+    let mut numbers = work.base.to_array().to_vec();
+    numbers.extend([work.metallic, work.roughness]);
+    numbers.extend(work.reflectance.to_array());
+    numbers.push(work.alpha);
+    numbers.extend(work.emission.to_array());
+    numbers.push(work.transmission);
+    numbers
+}
+
+/// The corners to draw of a mesh.
+fn corners(work: &Work) -> Range<u32> {
+    0..u32::try_from(3 * work.mesh.triangles.len()).unwrap_or(0)
+}
+
+/// How often a picture is drawn again with more room.
+const TRIES: usize = 4;
+
+impl Gpu {
+    fn draw(&self, state: &mut State, picture: &Picture) -> Option<Canvas> {
+        let (width, height) = (picture.width, picture.height);
+        if width == 0 || height == 0 || width > self.device.limits.max_texture_dimension_2d || picture.works.is_empty() {
+            return None;
+        }
+        let plan = self.plan(state, picture)?;
+        let samples = picture.samples.max(1);
+        let rows = u32::try_from(BAND / u64::from(width)).ok()?.min(self.device.limits.max_texture_dimension_2d) / samples * samples;
+        let rows = rows.max(samples).min(height);
+        let mut canvas = Canvas::new(width, height, [0.0; 4]);
+        for _ in 0..TRIES {
+            let shadows = self.cast(state, &plan)?;
+            let mut first = 0;
+            let mut drawn = Drawn::Well;
+            let mut tries = 0;
+            while first < height && drawn != Drawn::Dim && tries < TRIES {
+                let end = (first + rows).min(height);
+                drawn = self.band(state, &plan, &shadows, first..end, &mut canvas)?;
+                if drawn == Drawn::Well {
+                    first = end;
+                } else {
+                    tries += 1;
+                }
+            }
+            if drawn == Drawn::Well {
+                return Some(canvas);
+            }
+        }
+        None
+    }
+
+    fn plan<'a>(&self, state: &mut State, picture: &'a Picture) -> Option<Plan<'a>> {
+        // The filter of a camera render's sun.
+        if picture.lamps.iter().any(|lamp| !lamp.shadow.sheets.is_empty() && lamp.shadow.taps < 4) {
+            return None;
+        }
+        let depths = Depths::of(picture)?;
+        state.shaders.write(picture.works.iter().filter_map(|work| work.nodes.as_ref()));
+        let written = picture.works.iter().map(|work| match &work.nodes {
+            Some(nodes) => state.shaders.of(nodes),
+            None => Some(Arc::new(Written::plain(plain(work)))),
+        });
+        let written = written.collect::<Option<Vec<_>>>()?;
+        let shadowed = picture.lamps.iter().any(|lamp| !lamp.shadow.sheets.is_empty());
+        let mut wanted = Vec::new();
+        let mut kinds: Vec<Kind> = Vec::new();
+        let mut looks = Vec::with_capacity(written.len());
+        let mut turns = Vec::with_capacity(written.len());
+        for (work, own) in picture.works.iter().zip(&written) {
+            let way = Way::of(work);
+            let stops = if shadowed { Stops::of(work) } else { Stops::Nothing };
+            let hides = way.hides != Hides::Never;
+            let nodes = work.nodes.is_some_and(|nodes| nodes.sheet.is_some());
+            let (all, some) = if let Stops::Parts { all, some } = stops { (all && nodes, some && nodes) } else { (false, false) };
+            let parts =
+                [(Part::Leaves, way.hides == Hides::Nodes), (Part::Lights, hides), (Part::Lays, way.laid), (Part::Stops, all), (Part::Dims, some)];
+            wanted.extend(parts.into_iter().filter(|(_, needed)| *needed).map(|(part, _)| (Arc::clone(own), part)));
+            let same = |kind: &Kind| {
+                let alike = |(a, b): (&Arc<_>, &Arc<_>)| Arc::ptr_eq(a, b);
+                kind.written.text == own.text && kind.written.pictures.iter().zip(&own.pictures).all(alike)
+            };
+            let kind = match kinds.iter().position(same) {
+                Some(kind) => kind,
+                None => {
+                    let images = state.shaders.images(&self.device, own)?;
+                    kinds.push(Kind { written: Arc::clone(own), images, seen: false });
+                    kinds.len() - 1
+                }
+            };
+            if let Some(kind) = kinds.get_mut(kind) {
+                kind.seen |= hides;
+            }
+            looks.push(Look { numbers: &own.numbers, follows_tangent: own.follows_tangent, kind: kind as u32 });
+            turns.push(Turn { kind: kind as u32, way, stops });
+        }
+        if kinds.len() > KINDS {
+            return None;
+        }
+        state.shaders.compile(&self.device, &self.fixed, &wanted);
+        let (meshes, records, names) = meshes::lay_out(&picture.works, &looks, &depths, &mut state.shapes)?;
+        let storage = BufferUsages::STORAGE;
+        let words = self.device.filled("words", storage, &meshes.all())?;
+        let records = self.device.filled("records", storage, &[records.run()])?;
+        let names = self.device.filled("names", storage, &[names.run()])?;
+        Some(Plan { picture, depths, kinds, turns, words, records, names })
+    }
+
+    /// Resources in the order of a layout's bindings.
+    fn bound(&self, layout: &wgpu::BindGroupLayout, resources: &[wgpu::BindingResource]) -> wgpu::BindGroup {
+        let entries: Vec<_> = (0..).zip(resources).map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource: resource.clone() }).collect();
+        self.device.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout, entries: &entries })
+    }
+
+    /// Draws some rows of a picture; `None` when that failed.
+    fn band(&self, state: &mut State, plan: &Plan, shadows: &Shadows, band: Range<u32>, canvas: &mut Canvas) -> Option<Drawn> {
+        let (device, picture, depths) = (&self.device, plan.picture, &plan.depths);
+        let (width, height) = (picture.width, band.end - band.start);
+        let samples = u64::from(width) * u64::from(height);
+        let laid = plan.turns.iter().any(|turn| turn.way.laid);
+        let room = if laid { state.room.max(1 << 20) } else { 0 };
+        let length = samples * RESULT * 4;
+        if !device.holds(room * LAYER) || !device.holds(length) {
+            return None;
+        }
+        let frame = device.filled("frame", BufferUsages::UNIFORM, &[frame(picture, &band, room, 0).run()])?;
+        let mut words = Words::default();
+        words.wholes([width, height]).number(depths.near).whole(u32::from(picture.perspective)).vector(picture.background).number(depths.far);
+        let place = device.filled("band", BufferUsages::UNIFORM, &[words.run()])?;
+        let heads = device.room("heads", BufferUsages::STORAGE | BufferUsages::COPY_SRC, 8 + 4 * samples);
+        let layers = device.room("layers", BufferUsages::STORAGE, room * LAYER);
+        let out = device.room("out", BufferUsages::STORAGE | BufferUsages::COPY_SRC, length);
+        let answer = device.room("answer", BufferUsages::MAP_READ | BufferUsages::COPY_DST, COUNTS + length);
+
+        let ids = device.target("ids", IDS, width, height);
+        let depth = device.target("depth", DEPTH, width, height);
+        let sorted = device.target("kinds", DEPTH, width, height);
+        let color = device.target("color", COLOR, width, height);
+
+        let view = |view| wgpu::BindingResource::TextureView(view);
+        let common = [&frame, &plan.words, &plan.records, &shadows.sheets].map(wgpu::Buffer::as_entire_binding);
+        let common = self.bound(&self.fixed.frame, &common);
+        let ids_only = self.bound(&self.fixed.ids, &[view(&ids)]);
+        let [place, heads_all, layers_all, out_all, names, words] =
+            [&place, &heads, &layers, &out, &plan.names, &plan.words].map(wgpu::Buffer::as_entire_binding);
+        let [lamps, lists, dims] = [&shadows.lamps, &shadows.lists, &shadows.dims].map(wgpu::Buffer::as_entire_binding);
+        let nearest = wgpu::BindingResource::Sampler(&self.fixed.nearest);
+        let seen = [view(&ids), view(&depth), heads_all.clone(), layers_all.clone(), lamps, view(&shadows.maps), nearest, lists, dims];
+        let seen = self.bound(&self.fixed.seen, &seen);
+        let resolving = [place, view(&color), view(&ids), view(&depth), heads_all, layers_all, out_all, names, words];
+        let resolving = self.bound(&self.fixed.resolving, &resolving);
+
+        let mut encoder = device.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        {
+            let none = wgpu::Color { r: f64::from(NONE), g: f64::from(NONE), b: 0.0, a: 0.0 };
+            let mut pass = begin(&mut encoder, "seen", Some((&ids, none)), &depth, Some(wgpu::LoadOp::Clear(0.0)));
+            pass.set_bind_group(0, &common, &[]);
+            // What is see-through hides what is behind it in places only: it comes last.
+            for last in [false, true] {
+                for (index, work, turn) in plan.turns().filter(|(_, _, turn)| turn.way.laid == last && turn.way.hides != Hides::Never) {
+                    match turn.way.hides {
+                        Hides::Whole => pass.set_pipeline(&self.fixed.whole),
+                        Hides::Nodes => {
+                            let kind = plan.kind(turn)?;
+                            pass.set_pipeline(state.shaders.pipeline(&kind.written, Part::Leaves)?);
+                            pass.set_bind_group(1, &kind.images, &[]);
+                        }
+                        _ => pass.set_pipeline(&self.fixed.sided),
+                    }
+                    pass.draw(corners(work), index..index + 1);
+                }
+            }
+        }
+        {
+            let mut pass = begin(&mut encoder, "kinds", None, &sorted, Some(wgpu::LoadOp::Clear(0.0)));
+            pass.set_pipeline(&self.fixed.sorted);
+            pass.set_bind_group(0, &common, &[]);
+            pass.set_bind_group(1, &ids_only, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        {
+            let mut pass = begin(&mut encoder, "light", Some((&color, wgpu::Color::TRANSPARENT)), &sorted, None);
+            pass.set_bind_group(0, &common, &[]);
+            pass.set_bind_group(2, &seen, &[]);
+            for (index, kind) in (0u32..).zip(&plan.kinds).filter(|(_, kind)| kind.seen) {
+                pass.set_pipeline(state.shaders.pipeline(&kind.written, Part::Lights)?);
+                pass.set_bind_group(1, &kind.images, &[]);
+                pass.draw(0..3, index..index + 1);
+            }
+        }
+        if laid {
+            let mut pass = begin(&mut encoder, "layers", None, &depth, None);
+            pass.set_bind_group(0, &common, &[]);
+            pass.set_bind_group(2, &seen, &[]);
+            for (index, work, turn) in plan.turns().filter(|(_, _, turn)| turn.way.laid) {
+                let kind = plan.kind(turn)?;
+                pass.set_pipeline(state.shaders.pipeline(&kind.written, Part::Lays)?);
+                pass.set_bind_group(1, &kind.images, &[]);
+                pass.draw(corners(work), index..index + 1);
+            }
+        }
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+            pass.set_pipeline(&self.fixed.resolve);
+            pass.set_bind_group(0, &resolving, &[]);
+            pass.dispatch_workgroups(width.div_ceil(8), height.div_ceil(8), 1);
+        }
+        encoder.copy_buffer_to_buffer(&heads, 0, &answer, 0, 8);
+        encoder.copy_buffer_to_buffer(&shadows.lists, 0, &answer, 8, 4);
+        encoder.copy_buffer_to_buffer(&out, 0, &answer, COUNTS, length);
+        device.queue.submit([encoder.finish()]);
+        if device.broken() {
+            return None;
+        }
+        let first = band.start as usize * width as usize;
+        device.read(&answer, |bytes| {
+            let (counts, bytes) = bytes.split_at_checked(COUNTS as usize)?;
+            let [count, full, dims, _] = *bytemuck::cast_slice::<u8, u32>(counts) else { return None };
+            if full != 0 {
+                return None;
+            }
+            let more = |count: u32| u64::from(count) + u64::from(count) / 4;
+            if u64::from(dims) > shadows.room {
+                state.dims_room = more(dims);
+                return Some(Drawn::Dim);
+            }
+            if u64::from(count) > room {
+                state.room = more(count);
+                return Some(Drawn::Crowded);
+            }
+            fill(canvas, first, samples as usize, bytes)?;
+            Some(Drawn::Well)
+        })?
+    }
+}
+
+/// Begins a pass that draws into `color`, cleared to a value, and tests against `depth`, which is
+/// kept as it is without `clear`.
+fn begin<'e>(
+    encoder: &'e mut wgpu::CommandEncoder,
+    label: &str,
+    color: Option<(&wgpu::TextureView, wgpu::Color)>,
+    depth: &wgpu::TextureView,
+    clear: Option<wgpu::LoadOp<f32>>,
+) -> wgpu::RenderPass<'e> {
+    let color = color.map(|(view, clear)| wgpu::RenderPassColorAttachment {
+        view,
+        depth_slice: None,
+        resolve_target: None,
+        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store },
+    });
+    let depth = wgpu::RenderPassDepthStencilAttachment {
+        view: depth,
+        depth_ops: clear.map(|load| wgpu::Operations { load, store: wgpu::StoreOp::Store }),
+        stencil_ops: None,
+    };
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some(label),
+        color_attachments: if color.is_some() { std::slice::from_ref(&color) } else { &[] },
+        depth_stencil_attachment: Some(depth),
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    })
+}
+
+/// The frame as the shaders read it.
+fn frame(picture: &Picture, band: &Range<u32>, room: u64, dims_room: u64) -> Words {
+    // The camera's space, whose Z goes ahead.
+    let ahead = picture.view.inverse() * Mat4::from_scale(Vec3::new(1.0, 1.0, -1.0));
+    let inverse = ahead.inverse();
+    let (ahead, inverse) = if inverse.is_finite() { (ahead, inverse) } else { (Mat4::IDENTITY, Mat4::IDENTITY) };
+    let rows = (band.end - band.start).max(1) as f32;
+    let times = picture.height as f32 / rows;
+    let mut words = Words::default();
+    words.matrix(ahead).matrix(inverse);
+    words.numbers([1.0, times, 0.0, 1.0 - times + 2.0 * band.start as f32 / rows]);
+    words.vector(picture.eye).whole(u32::from(picture.perspective));
+    words.vector(picture.view.inverse().transform_vector3(Vec3::NEG_Z)).whole(picture.lamps.len() as u32);
+    words.vector(picture.background).whole(picture.samples);
+    words.wholes([picture.width, picture.height, 0, band.start, picture.width, band.end - band.start]);
+    words.wholes([room, dims_room].map(|room| u32::try_from(room).unwrap_or(u32::MAX)));
+    words
+}
+
+/// Puts a band's samples into the picture, from the sample `first` on.
+fn fill(canvas: &mut Canvas, first: usize, samples: usize, bytes: &[u8]) -> Option<()> {
+    let words: &[u32] = bytemuck::cast_slice(bytes);
+    let (colors, rest) = words.split_at_checked(4 * samples)?;
+    let (depths, rest) = rest.split_at_checked(samples)?;
+    let (objects, rest) = rest.split_at_checked(samples)?;
+    let faces = rest.get(..samples)?;
+    let end = first + samples;
+    let Canvas { color, depth, object, face, .. } = canvas;
+    let (color, depth, object, face) =
+        (color.get_mut(first..end)?, depth.get_mut(first..end)?, object.get_mut(first..end)?, face.get_mut(first..end)?);
+    let colors: &[[f32; 4]] = bytemuck::cast_slice(colors);
+    parallel::rows(color, parallel::GRAIN, |row, part| {
+        let from = row * parallel::GRAIN;
+        if let Some(own) = colors.get(from..from + part.len()) {
+            part.copy_from_slice(own);
+        }
+    });
+    let depths: &[f32] = bytemuck::cast_slice(depths);
+    for (depth, own) in depth.iter_mut().zip(depths) {
+        *depth = if *own < 0.0 { f32::INFINITY } else { *own };
+    }
+    object.copy_from_slice(objects);
+    face.copy_from_slice(faces);
+    Some(())
+}

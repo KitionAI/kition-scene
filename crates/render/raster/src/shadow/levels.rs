@@ -105,6 +105,11 @@ impl Viewer {
         squares.reverse();
         squares
     }
+
+    /// The maps to add to a sun's map of `whole`, with nothing drawn in them.
+    pub(super) fn nearer(&self, whole: &Face) -> Vec<Face> {
+        self.squares(whole).into_iter().map(|square| whole.over(square)).collect()
+    }
 }
 
 impl Face {

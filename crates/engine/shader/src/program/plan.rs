@@ -24,10 +24,22 @@ struct Later {
 /// The input a step reads first, and those that wait for its value.
 #[derive(Debug, Clone)]
 pub(super) struct Choice {
-    first: usize,
+    pub(super) first: usize,
     /// It counts from 0 to 1.
-    clamp: bool,
+    pub(super) clamp: bool,
     later: Vec<Later>,
+}
+
+impl Choice {
+    /// Whether an input waits for the first one's value.
+    pub(super) fn waits(&self, input: usize) -> bool {
+        self.later.iter().any(|later| later.input == input)
+    }
+
+    /// The inputs that wait, each with the value of the first that takes nothing of it.
+    pub(super) fn waiting(&self) -> impl Iterator<Item = (usize, f32)> + '_ {
+        self.later.iter().map(|later| (later.input, later.unless))
+    }
 }
 
 /// The input to read first, whether it is held between 0 and 1, and other inputs with the value of
@@ -56,7 +68,7 @@ fn gives_values(op: &Op) -> bool {
 }
 
 /// The step whose outputs a slot is one of: the steps' slots follow each other.
-fn owner(steps: &[Step], slot: usize) -> Option<usize> {
+pub(super) fn owner(steps: &[Step], slot: usize) -> Option<usize> {
     steps.partition_point(|step| step.base <= slot).checked_sub(1)
 }
 

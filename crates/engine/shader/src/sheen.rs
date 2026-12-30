@@ -33,6 +33,11 @@ impl Sheen {
         Self { color, form: Form::Charlie { power: material.sheen_roughness.clamp(0.07, 1.).powi(2).recip() } }
     }
 
+    /// Whether there are any fibres.
+    pub fn is_some(self) -> bool {
+        self.color != Vec3::ZERO
+    }
+
     /// The layer the shader nodes describe: a colour (its weight in it) and a roughness.
     pub fn scattered(color: Vec3, roughness: f32) -> Self {
         Self { color: color.clamp(Vec3::ZERO, Vec3::ONE), form: Form::Scattered { roughness: roughness.clamp(0.07, 1.) } }

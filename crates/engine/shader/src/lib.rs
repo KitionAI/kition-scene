@@ -22,8 +22,8 @@ use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 
 pub use brush::Brush;
 pub use closure::{Closure, Flat, Lobe, Phase, Principled, VolumeLobe, grazing_reflectance, normal_reflectance};
-pub use program::{Lit, Program, Scratch};
-pub use textures::{Picture, Pictures};
+pub use program::{Lit, NODES, Program, Scratch, Shader};
+pub use textures::{Kept, Picture, Pictures};
 
 /// Whose space a direction or a place is told in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

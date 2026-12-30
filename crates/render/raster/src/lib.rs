@@ -19,6 +19,7 @@ mod local;
 mod meshes;
 mod motion;
 mod nodes;
+pub mod painter;
 pub mod peers;
 pub mod shadow;
 pub mod texture;
@@ -217,6 +218,8 @@ impl Default for RenderOptions {
 
 /// Shadow map sizes: final renders, and the material viewport.
 const RENDER_SHADOW_SIZE: u32 = 2048;
+/// How many samples of it across the edge of a shadow.
+const RENDER_SHADOW_TAPS: u32 = 4;
 const VIEWPORT_SHADOW_SIZE: u32 = 1024;
 /// Shadow filter taps per side in the material viewport.
 const VIEWPORT_SHADOW_TAPS: u32 = 2;
@@ -604,17 +607,35 @@ pub fn render_camera_with(scene: &Scene, options: &RenderOptions) -> Result<Canv
 
 /// [`render_camera_with`] with meshes kept in `cache` between pictures.
 pub fn render_camera_cached(scene: &Scene, options: &RenderOptions, cache: &mut MeshCache) -> Result<Canvas, String> {
-    render_camera_light(scene, options, cache, false)
+    render_camera_light(scene, options, cache, false, None)
 }
 
 /// [`render_camera_cached`], keeping light brighter than white and the depth, object and
 /// face of the nearest sample in each pixel. Filtered reconstruction precedes the
 /// display transform. The default box average keeps the per-sample display transform.
 pub fn render_camera_passes(scene: &Scene, options: &RenderOptions, cache: &mut MeshCache) -> Result<Canvas, String> {
-    render_camera_light(scene, options, cache, true)
+    render_camera_light(scene, options, cache, true, None)
 }
 
-fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshCache, hdr: bool) -> Result<Canvas, String> {
+/// [`render_camera_cached`] (or, with `hdr`, [`render_camera_passes`]) with the samples drawn by
+/// `painter`, where it can.
+pub fn render_camera_by(
+    scene: &Scene,
+    options: &RenderOptions,
+    cache: &mut MeshCache,
+    hdr: bool,
+    painter: &dyn painter::Painter,
+) -> Result<Canvas, String> {
+    render_camera_light(scene, options, cache, hdr, Some(painter))
+}
+
+fn render_camera_light(
+    scene: &Scene,
+    options: &RenderOptions,
+    cache: &mut MeshCache,
+    hdr: bool,
+    painter: Option<&dyn painter::Painter>,
+) -> Result<Canvas, String> {
     let camera = scene.camera.ok_or("the scene has no camera")?;
     let view = view::camera_view(scene, camera).ok_or("the scene camera is not a camera")?;
     let samples = options.samples.clamp(1, 4);
@@ -637,14 +658,26 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     lights.sample_grid = samples;
     lights.environment = cache.environment(scene);
     let casters: Vec<(Id, Arc<Prepared>, Mat4)> = meshes.iter().map(|(object, prepared, world)| (object.id, Arc::clone(prepared), *world)).collect();
-    if options.shadows {
+    let settings = scene.render.ambient_occlusion;
+    let occluded = options.ambient_occlusion && settings.enabled && !meshes.is_empty();
+    let viewer = options.shadows.then(|| {
         let nearest =
             if lights.lights.iter().any(|light| light.kind == LightKind::Sun) { nearest_depth(&view, width, height, &casters) } else { 0.0 };
-        let viewer = shadow::Viewer::new(&view.fit(width, height, width, height), height, nearest);
+        shadow::Viewer::new(&view.fit(width, height, width, height), height, nearest)
+    });
+    let finish = Finish { scene, view: &view, meshes: &meshes, surfaces: &surfaces, samples, hdr };
+    if let Some(painter) = painter.filter(|_| !occluded)
+        && !local::reflective(scene, &meshes, &surfaces, cache)
+        && let Some(picture) = painter::picture(scene, &meshes, &surfaces, &lights, &projector, samples, viewer.as_ref())
+        && let Some(canvas) = painter.paint(&picture)
+    {
+        return Ok(finish.of(canvas, None, None));
+    }
+    if let Some(viewer) = viewer {
         let clouds = |id: Id| scene.render.landscape && scene.object(id).is_ok_and(|object| landscape::is_cloud(scene, object));
         let grounded: Vec<_> = casters.iter().filter(|(id, _, _)| !clouds(*id)).cloned().collect();
         let worn: HashMap<Id, &Surface> = casters.iter().map(|(id, _, _)| *id).zip(&surfaces).collect();
-        lights.cast_shadows(scene, &grounded, RENDER_SHADOW_SIZE, 4, Some((&viewer, &worn)), cache);
+        lights.cast_shadows(scene, &grounded, RENDER_SHADOW_SIZE, RENDER_SHADOW_TAPS, Some((&viewer, &worn)), cache);
     }
     let eye = projector.eye();
     let studio = Studio::new(&projector);
@@ -656,9 +689,7 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
     let sky = if painted_sky { [0.0; 4] } else { [background.x, background.y, background.z, 1.0] };
     let mut canvas = Canvas::new(big_width, big_height, sky);
     // Ambient occlusion needs the depth picture first: draw depth, estimate, then shade.
-    let settings = scene.render.ambient_occlusion;
     let mut bounce_distance = None;
-    let occluded = options.ambient_occlusion && settings.enabled && !meshes.is_empty();
     // Nodes take longer to work out than which surface is nearest: only that one's are.
     let depth_first = occluded || surfaces.iter().any(|surface| surface.graph.is_some() && !surface.see_through());
     if depth_first {
@@ -812,28 +843,47 @@ fn render_camera_light(scene: &Scene, options: &RenderOptions, cache: &mut MeshC
             break;
         }
     }
-    let display = (!hdr).then_some(&scene.render.color_management);
-    let lens = dof::Lens::new(scene, &view);
-    let size = scene.render.filter_scale;
-    let shutter = motion::Shutter::open(scene, &meshes, |index| surfaces.get(index).is_some_and(Surface::see_through), width, height);
-    if !scene.render.landscape && lens.is_none() && shutter.is_none() && size <= 0.0 {
-        return Ok(downsample(canvas, samples, display, 0.));
+    Ok(finish.of(canvas, veil, terrain))
+}
+
+/// What is done to a picture once its samples are drawn.
+struct Finish<'a> {
+    scene: &'a Scene,
+    view: &'a view::CameraView,
+    meshes: &'a [(&'a kition_scene_model::Object, Arc<Prepared>, Mat4)],
+    surfaces: &'a [Surface],
+    samples: u32,
+    hdr: bool,
+}
+
+impl Finish<'_> {
+    /// The picture of these samples, with the see-through layers and the air of a landscape.
+    fn of(&self, canvas: Canvas, veil: Option<Canvas>, terrain: Option<Arc<landscape::Terrain>>) -> Canvas {
+        let &Self { scene, view, meshes, surfaces, samples, hdr } = self;
+        let (width, height) = (scene.render.width, scene.render.height);
+        let display = (!hdr).then_some(&scene.render.color_management);
+        let lens = dof::Lens::new(scene, view);
+        let size = scene.render.filter_scale;
+        let shutter = motion::Shutter::open(scene, meshes, |index| surfaces.get(index).is_some_and(Surface::see_through), width, height);
+        if !scene.render.landscape && lens.is_none() && shutter.is_none() && size <= 0.0 {
+            return downsample(canvas, samples, display, 0.);
+        }
+        let mut image = downsample(canvas, samples, None, size);
+        if let Some(terrain) = terrain.as_deref() {
+            let veil = veil.map(|canvas| downsample(canvas, samples, None, size));
+            landscape::finish(scene, &mut image, veil.as_ref(), &view.fit(width, height, width, height), terrain);
+        }
+        if let Some(shutter) = shutter {
+            shutter.blur(&mut image, &view.fit(width, height, width, height));
+        }
+        if let Some(lens) = lens {
+            lens.apply(&mut image);
+        }
+        if let Some(display) = display {
+            apply_display(&mut image, display);
+        }
+        image
     }
-    let mut image = downsample(canvas, samples, None, size);
-    if let Some(terrain) = terrain.as_deref() {
-        let veil = veil.map(|canvas| downsample(canvas, samples, None, size));
-        landscape::finish(scene, &mut image, veil.as_ref(), &view.fit(width, height, width, height), terrain);
-    }
-    if let Some(shutter) = shutter {
-        shutter.blur(&mut image, &view.fit(width, height, width, height));
-    }
-    if let Some(lens) = lens {
-        lens.apply(&mut image);
-    }
-    if let Some(display) = display {
-        apply_display(&mut image, display);
-    }
-    Ok(image)
 }
 
 /// The depth of the nearest thing in a camera's picture, read from a small one.

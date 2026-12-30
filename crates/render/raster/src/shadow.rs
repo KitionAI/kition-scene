@@ -135,6 +135,41 @@ pub struct ShadowMap {
     taps: u32,
 }
 
+/// Where one of a sun's depth pictures looks, for whoever draws it elsewhere.
+#[derive(Debug, Clone, Copy)]
+pub struct Sheet {
+    pub view_projection: Mat4,
+    /// The depth of a point, as a dot product with (point, 1).
+    pub depth_row: Vec4,
+    /// Texels each way, and the size of one in the world.
+    pub size: u32,
+    pub texel: f32,
+}
+
+/// A sun's depth pictures before anything is drawn into them.
+#[derive(Debug, Clone, Default)]
+pub struct Outline {
+    /// The finest first.
+    pub sheets: Vec<Sheet>,
+    /// How wide the shadows' edges are, in texels, and the samples across them.
+    pub softness: f32,
+    pub taps: u32,
+}
+
+impl Outline {
+    /// Those of a sun as wide as `radius` that shines along `direction` on `casters`, with the finer
+    /// ones that `viewer` needs.
+    pub(crate) fn of_sun(direction: Vec3, radius: f32, casters: &Casters, viewer: &Viewer, size: u32, taps: u32) -> Self {
+        let bounds = sun_bounds(casters, direction);
+        let plan = ShadowPlan::new(LightKind::Sun, Vec3::ZERO, direction, 0.0, radius, bounds, size, taps).filter(|_| !casters.is_empty());
+        let Some((plan, view)) = plan.and_then(|plan| Some((plan.faces.first().copied()?, plan))) else { return Self::default() };
+        let whole = Face::new(plan.view, plan.projection, plan.size, plan.orthographic, plan.texel);
+        let sheet = |face: &Face| Sheet { view_projection: face.view_projection, depth_row: face.depth_row, size: face.size, texel: face.texel };
+        let sheets = viewer.nearer(&whole).iter().chain([&whole]).map(sheet).collect();
+        Self { sheets, softness: view.softness, taps: view.taps }
+    }
+}
+
 /// Geometry that casts shadows: prepared meshes and their world matrices.
 pub type Casters = [(Arc<Prepared>, Mat4)];
 

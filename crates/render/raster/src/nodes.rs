@@ -174,6 +174,11 @@ impl Graph {
         Self { look, space: Space::new(world, bounds.min, bounds.max).seen_from(camera), reads }
     }
 
+    /// The corners' values of the attributes the nodes read, each triangle's together.
+    pub(crate) fn attributes(&self) -> &[[Vec4; 3]] {
+        self.reads.as_ref().map_or(&[], |reads| &reads.corners)
+    }
+
     /// The surface where every point is alike.
     pub(crate) fn constant(&self) -> Option<Flat> {
         let program = &self.look.program;

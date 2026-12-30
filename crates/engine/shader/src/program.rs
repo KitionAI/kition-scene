@@ -5,6 +5,7 @@
 //! average).
 
 mod plan;
+mod wgsl;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -21,6 +22,7 @@ use crate::noise::{Domain, Fractal, noise_texture};
 use crate::textures::{self, Extension, Interpolation, Picture, Pictures, Wave};
 use crate::voronoi::{self, Dims, Metric};
 use crate::{Frame, Point, Space};
+pub use wgsl::{NODES, Shader};
 
 /// The light a surface sends towards the viewer, its own included: what the renderer around a
 /// program answers when a Shader to RGB node asks.
@@ -105,10 +107,12 @@ enum Op {
     Invert,
     Math {
         op: fn(f32, f32, f32) -> f32,
+        name: String,
         clamp: bool,
     },
     VectorMath {
         op: fn(Vec3, Vec3, Vec3, f32) -> Vec3,
+        name: String,
     },
     SeparateXyz,
     CombineXyz,
@@ -314,8 +318,8 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
             Op::MixColor { blend: Blend::parse(&setting("blendType")), clamp_factor: flag("clampFactor"), clamp_result: flag("clampResult") }
         }
         "invert" => Op::Invert,
-        "math" => Op::Math { op: math_op(&setting("operation")), clamp: flag("useClamp") },
-        "vectorMath" => Op::VectorMath { op: vector_math_op(&setting("operation")) },
+        "math" => Op::Math { op: math_op(&setting("operation")), name: setting("operation"), clamp: flag("useClamp") },
+        "vectorMath" => Op::VectorMath { op: vector_math_op(&setting("operation")), name: setting("operation") },
         "separateXyz" => Op::SeparateXyz,
         "combineXyz" => Op::CombineXyz,
         "mapRange" => {
@@ -786,7 +790,7 @@ impl Program {
     fn run_plain(&self, step: &Step, point: &Point, space: &Space, slots: &mut [Val]) -> bool {
         let input = |at: usize| step.inputs.get(at).map_or(Val::None, |src| self.read(src, point, space, slots));
         let value = match &step.op {
-            Op::Math { op, clamp } => {
+            Op::Math { op, clamp, .. } => {
                 let value = op(input(0).f(), input(1).f(), input(2).f());
                 Val::F(if *clamp { value.clamp(0.0, 1.0) } else { value })
             }
@@ -843,7 +847,7 @@ impl Program {
                 let color = c(0).to_array();
                 outputs.push(Val::C(Vec4::from(compositor_color::invert(color, f(1), f(2) > 0.5, f(3) > 0.5))));
             }
-            Op::VectorMath { op } => {
+            Op::VectorMath { op, .. } => {
                 let out = op(v(0), v(1), v(2), f(3));
                 outputs.push(Val::V(out));
                 outputs.push(Val::F(out.x));

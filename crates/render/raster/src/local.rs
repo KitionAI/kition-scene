@@ -205,6 +205,18 @@ pub(super) struct Rays<'a> {
     room: Room,
 }
 
+/// Whether a surface mirrors what is around it.
+pub(super) fn reflective(scene: &Scene, meshes: &[(&Object, Arc<Prepared>, Mat4)], surfaces: &[Surface], cache: &mut MeshCache) -> bool {
+    meshes.iter().zip(surfaces).any(|((object, _, _), surface)| match cache.programs.of(scene, object.material) {
+        Some(look) if look.program.varying() => look.program.metal(),
+        Some(_) => surface.glossy_metal(),
+        None => object
+            .material
+            .and_then(|id| scene.material(id).ok())
+            .is_some_and(|m| m.metallic > MIN_METAL && (m.roughness < MAX_ROUGHNESS || m.metallic_roughness_texture.is_some())),
+    })
+}
+
 impl Reflections {
     pub(super) fn build(
         scene: &Scene,
@@ -217,14 +229,7 @@ impl Reflections {
         terrain: Option<Arc<crate::landscape::Terrain>>,
     ) -> Option<Self> {
         let (before, veiled) = (cache.reflections.take(), cache.veils.take());
-        let reflective = meshes.iter().zip(surfaces).any(|((object, _, _), surface)| match cache.programs.of(scene, object.material) {
-            Some(look) if look.program.varying() => look.program.metal(),
-            Some(_) => surface.glossy_metal(),
-            None => object
-                .material
-                .and_then(|id| scene.material(id).ok())
-                .is_some_and(|m| m.metallic > MIN_METAL && (m.roughness < MAX_ROUGHNESS || m.metallic_roughness_texture.is_some())),
-        });
+        let reflective = reflective(scene, meshes, surfaces, cache);
         let bounce = bounce_distance.and_then(|distance| bounce::Bounce::new(projector, samples, distance));
         if !reflective && bounce.is_none() {
             return None;

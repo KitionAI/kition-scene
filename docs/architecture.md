@@ -104,6 +104,21 @@ host's store (`kition_scene_kdm::blobs::recall`). See section 7.5 for the KDM st
   ambient: a plain world colour lights diffusely and is reflected, so metals and gloss show it). Overlays: ground grid with coloured X/Y axes, selection outlines, origins, edit-mode
   vertices/edges/selected faces, camera/light/empty gizmos, and the dimmed outside of the camera
   frame. Final renders go through the scene camera at the render size with supersampling.
+- **GPU renderer** (`crates/render/gpu`, wgpu): draws the samples of a fast camera render on a GPU. The
+  software renderer still prepares the picture (meshes, surfaces, lights, where the shadow maps look)
+  and finishes it (pixel filter, focus, shutter, display transform); between the two it hands a
+  `Picture` to a `Painter` (`crates/render/raster/src/painter.rs`, `render_camera_by`), and draws the
+  samples itself when the painter declines. Each sample first finds the triangle it sees; then each way
+  that a material's nodes are linked, written as WGSL by `crates/engine/shader/src/program/wgsl.rs`,
+  lights only the samples that see it; see-through surfaces are laid over that, each sample's from the
+  farthest to the nearest. The shaders hold no numbers of the materials, so one serves all that differ
+  only in those, and moving scenes compile nothing. The picture is the software renderer's: tests
+  compare the two pixel by pixel, node by node. It takes scenes lit by suns and a plain world. It
+  leaves to the software renderer: other lights, world images, landscapes, ambient occlusion, metal
+  polished enough to mirror what is around it, the image slots of a material without nodes, fibres,
+  brushed metal, and the Voronoi, Wave, Gradient and Bump nodes, normal maps in object or world space,
+  HSL, volumes, and the rarer operations of Math and Mix. No binding uses it yet: renders in the editor
+  and from the command line are the software renderer's.
 - **Commands** (`bindings/wasm/src/commands.rs`): every menu item and agent action, each with a
   JSON parameter schema, a menu path, a shortcut, and an availability rule. Scene changes run on
   the document and become one undo step; failures roll back.

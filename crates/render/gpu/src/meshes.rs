@@ -1,7 +1,7 @@
 //! A picture's meshes, surfaces, lights and shadows as words.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use glam::{Mat3, Mat4, Vec3, Vec4};
 use kition_scene_model::{AlphaMode, LightKind, parallel};
@@ -71,20 +71,46 @@ impl Shape {
     }
 }
 
-/// The meshes of the last picture as words: most stand still from one picture to the next.
+/// The meshes of the last pictures as words: most stand still from one picture to the next.
 #[derive(Debug, Default)]
-pub(crate) struct Shapes(HashMap<(usize, bool), (Weak<Prepared>, Arc<Shape>)>);
+pub(crate) struct Shapes(Mutex<Known>);
+
+#[derive(Debug, Default)]
+struct Known {
+    shapes: HashMap<(usize, bool), Kept>,
+    pictures: u64,
+}
+
+#[derive(Debug)]
+struct Kept {
+    mesh: Weak<Prepared>,
+    shape: Arc<Shape>,
+    /// The last picture that showed it.
+    shown: u64,
+}
+
+/// For how many pictures a mesh is kept that none of them shows. Those who draw a movie side by side have
+/// meshes of their own each.
+const KEPT: u64 = 16;
 
 impl Shapes {
     /// The words of each mesh, which is given with whether its surface follows its tangents.
-    fn of(&mut self, meshes: &[(&Arc<Prepared>, bool)]) -> Vec<Arc<Shape>> {
+    fn of(&self, meshes: &[(&Arc<Prepared>, bool)]) -> Vec<Arc<Shape>> {
         let key = |(mesh, follows): &(&Arc<Prepared>, bool)| (Arc::as_ptr(mesh) as usize, *follows);
-        let known = std::mem::take(&mut self.0);
-        let shapes = parallel::map(meshes, 1, |entry| {
-            let kept = known.get(&key(entry)).filter(|(mesh, _)| mesh.upgrade().is_some_and(|mesh| Arc::ptr_eq(&mesh, entry.0)));
-            kept.map_or_else(|| Arc::new(Shape::of(entry.0, entry.1)), |(_, shape)| Arc::clone(shape))
-        });
-        self.0 = meshes.iter().zip(&shapes).map(|(entry, shape)| (key(entry), (Arc::downgrade(entry.0), Arc::clone(shape)))).collect();
+        let known = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let found: Vec<_> = {
+            let known = known();
+            let kept = |entry| known.shapes.get(&key(entry)).filter(|kept| kept.mesh.upgrade().is_some_and(|mesh| Arc::ptr_eq(&mesh, entry.0)));
+            meshes.iter().map(|entry| (entry, kept(entry).map(|kept| Arc::clone(&kept.shape)))).collect()
+        };
+        // Others look theirs up meanwhile.
+        let shapes = parallel::map(&found, 1, |((mesh, follows), kept)| kept.clone().unwrap_or_else(|| Arc::new(Shape::of(mesh, *follows))));
+        let mut known = known();
+        known.pictures += 1;
+        let shown = known.pictures;
+        let entries = meshes.iter().zip(&shapes);
+        known.shapes.extend(entries.map(|(entry, shape)| (key(entry), Kept { mesh: Arc::downgrade(entry.0), shape: Arc::clone(shape), shown })));
+        known.shapes.retain(|_, kept| kept.mesh.strong_count() > 0 && kept.shown + KEPT > shown);
         shapes
     }
 }
@@ -144,6 +170,12 @@ impl Depths {
             clip.z_axis = Vec4::W - (row - Vec4::W * low) / range;
             near -= low / projection.z_axis.z;
             far = -range / projection.z_axis.z;
+            // All depths lie equally far apart. Where that is more than a twentieth of a pixel, what is
+            // close together would lie at the same.
+            let pixel = 2.0 * picture.samples.max(1) as f32 / (projection.x_axis.x.abs() * picture.width as f32);
+            if far * f32::EPSILON / 2.0 > pixel / 20.0 {
+                return None;
+            }
         }
         let good = near.is_finite() && far.is_finite() && (near > 0.0 || !picture.perspective) && clip.is_finite();
         good.then(|| Self { near, far, clip: clip.transpose() })
@@ -152,7 +184,7 @@ impl Depths {
 
 /// Lays out the meshes with their surfaces: the words they are read from, and a record for each.
 /// `None` when they are too many for 32-bit places.
-pub(crate) fn lay_out(works: &[Work], looks: &[Look], depths: &Depths, shapes: &mut Shapes) -> Option<(Runs, Words, Words)> {
+pub(crate) fn lay_out(works: &[Work], looks: &[Look], depths: &Depths, shapes: &Shapes) -> Option<(Runs, Words, Words)> {
     let entries: Vec<_> = works.iter().zip(looks).map(|(work, look)| (work.mesh, look.follows_tangent)).collect();
     let runs = shapes.of(&entries);
     let pairs: Vec<_> = works.iter().zip(looks).collect();
@@ -213,10 +245,8 @@ fn there(work: &Work) -> ([f32; 2], f32) {
         (None, AlphaMode::Clip) => [f32::from(u8::from(work.alpha >= work.alpha_cutoff)); 2],
         (None, AlphaMode::Blend) => [work.alpha; 2],
     };
-    let varies = work.nodes.is_some_and(|nodes| nodes.sheet.is_some());
     let least = match work.alpha_mode {
         AlphaMode::Opaque => f32::MIN_POSITIVE,
-        AlphaMode::Clip if varies => work.alpha_cutoff,
         AlphaMode::Clip => work.alpha_cutoff.max(f32::MIN_POSITIVE),
         AlphaMode::Blend => 0.999,
     };

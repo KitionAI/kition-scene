@@ -48,6 +48,8 @@ pub mod gl;
 #[cfg(target_arch = "wasm32")]
 mod gpu;
 mod inspect;
+#[cfg(not(target_arch = "wasm32"))]
+mod machine_gpu;
 mod modal;
 mod movie;
 mod operation;
@@ -79,6 +81,8 @@ pub use agent::{agent_reads, kept_commands, shared_commands};
 /// Has the headless kit set text in the fonts the kit brings, read once text needs them, as a page does
 /// by itself (engine contract E9c).
 pub use kition_scene_model::text::fonts_from_package;
+#[cfg(not(target_arch = "wasm32"))]
+pub use machine_gpu::draws_with_gpu;
 pub use tools::ToolState;
 
 /// Whether every save of this process is a package ([`saves_packages`]).

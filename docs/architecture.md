@@ -124,7 +124,8 @@ host's store (`kition_scene_kdm::blobs::recall`). See section 7.5 for the KDM st
   leaves to the software renderer: scenes without a lamp, world images, landscapes, metal
   polished enough to mirror what is around it, the image slots of a material without nodes, fibres,
   brushed metal, and the Voronoi, Wave, Gradient and Bump nodes, normal maps in object or world space,
-  HSL, volumes, and the rarer operations of Math and Mix. The editor's render dialog asks for it
+  HSL, volumes, and the rarer operations of Math and Mix, and a view without perspective of things so far
+  apart in depth that the GPU could not tell the near ones apart. The editor's render dialog asks for it
   (`bindings/wasm/src/gpu.rs`, `web/src/pageRender.ts`): the engine in the page's worker draws with the
   browser's WebGPU and answers other requests meanwhile, and `file.export` draws what the GPU leaves, or
   everything where a page has no GPU. A scene of 73 objects and 30 materials at 1280×720 and 2×2 samples
@@ -138,7 +139,17 @@ host's store (`kition_scene_kdm::blobs::recall`). See section 7.5 for the KDM st
   nothing after 15 s. On macOS 15 that WebKit has no WebGPU, and the engine draws.
   The dialog's movies (`movie::page` in `bindings/wasm/src/movie.rs`) are made the same way, frame by frame
   of a copy of the document, with the software renderer for the frames the GPU leaves. `file.export`
-  itself, and with it the command line, draws with the software renderer.
+  itself draws with the software renderer in the editor.
+  The headless `kition-scene`, which the command line and agents export through, has the machine's own GPU
+  draw (Metal, Vulkan or Direct3D 12; `bindings/wasm/src/machine_gpu.rs`): pictures and the frames of movies
+  whose scene has more than 16,000 triangles, more than four lamps or a material with nodes. The software
+  renderer draws lighter ones as soon on several cores, without shaders to wait for, and everything where
+  there is no GPU or a sandbox keeps the kit from it. The workers of a movie share the GPU, four of them where
+  nobody says how many: each evaluates its frame, writes its meshes for the GPU and finishes the picture while
+  the GPU draws another's. On an M4, at 1280×720 and 2×2 samples, scenes of some 40 objects and 30 materials
+  with nodes take 0.35 to 0.5 s a picture instead of 2.1 to 4.2 s, and 24 frames 1.9 to 2.9 s instead of
+  16 to 29 s. The first picture of new materials takes some seconds more, until the system has compiled and
+  kept their shaders.
 - **Commands** (`bindings/wasm/src/commands.rs`): every menu item and agent action, each with a
   JSON parameter schema, a menu path, a shortcut, and an availability rule. Scene changes run on
   the document and become one undo step; failures roll back.

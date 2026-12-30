@@ -8,7 +8,7 @@ use wgpu::{BufferUsages, TextureUsages, TextureViewDescriptor};
 
 use crate::device::{Device, Scratch};
 use crate::meshes::NOTHING;
-use crate::shaders::{Corners, DEPTH, IDS, OPEN, Shaders};
+use crate::shaders::{Corners, DEPTH, IDS, OPEN};
 use crate::words::Words;
 use crate::{Gpu, Plan, Points, Stage, Targets, frame, view};
 
@@ -73,7 +73,7 @@ pub(crate) struct Open<'d> {
 
 impl Gpu {
     /// Looks around each pixel, from the distances of all samples. `None` when they are too many.
-    pub(crate) fn look_around(&self, shaders: &Shaders, plan: &Plan) -> Option<Open<'_>> {
+    pub(crate) fn look_around(&self, plan: &Plan) -> Option<Open<'_>> {
         let (device, picture) = (Scratch::new(&self.device), plan.picture);
         let single = |width, height| {
             device.targets("open", OPEN, width, height, 1, TextureUsages::STORAGE_BINDING).create_view(&TextureViewDescriptor::default())
@@ -105,7 +105,7 @@ impl Gpu {
             let common = [&frame, &plan.words, &plan.records, &sheets].map(wgpu::Buffer::as_entire_binding);
             let common = self.bound(&self.fixed.frame, &common);
             // What is see-through hides no light.
-            plan.see(&mut encoder, &self.fixed, shaders, &common, [&ids, &depth], |work, _| !work.see_through())?;
+            plan.see(&mut encoder, &self.fixed, &common, [&ids, &depth], |work, _| !work.see_through())?;
             let begin = device.filled("begin", BufferUsages::UNIFORM, &[&[first, 0, 0, 0]])?;
             let bound = [eye.as_entire_binding(), distances.as_entire_binding(), view(&depth), begin.as_entire_binding()];
             compute(&mut encoder, &corners.measure, &[(0, &self.bound(&corners.measuring, &bound))], [width, rows]);

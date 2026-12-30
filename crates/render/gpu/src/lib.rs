@@ -19,9 +19,7 @@ mod shaders;
 mod words;
 
 use std::ops::Range;
-#[cfg(not(target_arch = "wasm32"))]
-use std::sync::PoisonError;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use glam::{Mat4, Vec3};
 use kition_scene_model::{AlphaMode, Scene, parallel};
@@ -53,6 +51,14 @@ const BAND_BACK: u64 = 1 << 20;
 /// The surfaces of a list are worked out so many rows of it at a time.
 const DOWN: u32 = 1024;
 
+/// Whether a GPU draws a picture sooner than the software renderer on a processor with several cores. A few
+/// lamps on some thousand triangles, whose materials have no nodes, take that no longer than they take a GPU,
+/// and nobody waits for shaders.
+pub fn is_heavy(picture: &Picture<'_>) -> bool {
+    let triangles: usize = picture.works.iter().map(|work| work.mesh.triangles.len()).sum();
+    triangles > 16_000 || picture.lamps.len() > 4 || picture.works.iter().any(|work| work.nodes.is_some())
+}
+
 /// The bytes before the samples in what is read back: how many layers and dimmed places there were.
 const COUNTS: u64 = 16;
 
@@ -63,14 +69,14 @@ pub struct Gpu {
     fixed: Fixed,
     /// Made for the first picture that needs them.
     corners: OnceLock<Corners>,
+    shaders: Mutex<Shaders>,
+    shapes: Shapes,
     state: Mutex<State>,
 }
 
 /// What is kept from picture to picture.
 #[derive(Debug, Default)]
 struct State {
-    shaders: Shaders,
-    shapes: Shapes,
     /// Of the see-through layers, and of the places of shadow maps that something dims.
     layers: Crowd,
     dims: Crowd,
@@ -123,7 +129,9 @@ impl Gpu {
         device.checked(watch).await;
         match device.fault() {
             Some(fault) => Err(fault.to_owned()),
-            None => Ok(Self { device, fixed, corners: OnceLock::new(), state: Mutex::default() }),
+            None => {
+                Ok(Self { device, fixed, corners: OnceLock::new(), shaders: Mutex::default(), shapes: Shapes::default(), state: Mutex::default() })
+            }
         }
     }
 
@@ -134,12 +142,22 @@ impl Gpu {
 
     /// A camera render, as [`kition_scene_raster::render_camera_cached`] draws it, or with `hdr`
     /// [`kition_scene_raster::render_camera_passes`]. `None` when this GPU cannot draw it that way.
+    /// Several threads may ask for pictures at once: the GPU draws one after another, and what the
+    /// processor does for each goes on meanwhile.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn render(&self, scene: &Scene, options: &RenderOptions, cache: &mut MeshCache, hdr: bool) -> Result<Option<Canvas>, String> {
         let shot = Shot::new(scene, options, hdr, cache)?;
-        let Some(picture) = shot.picture(cache) else { return Ok(None) };
+        let canvas = shot.picture(cache).and_then(|picture| self.samples(&picture));
+        Ok(canvas.map(|canvas| shot.finish(canvas)))
+    }
+
+    /// The samples of a picture. `None` when this GPU cannot draw it as the software renderer does.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn samples(&self, picture: &Picture<'_>) -> Option<Canvas> {
+        let looks = device::wait(self.look(picture))?;
+        let plan = device::wait(self.plan(looks, picture))?;
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        Ok(device::wait(self.draw(&mut state, &picture, || true)).map(|canvas| shot.finish(canvas)))
+        device::wait(self.draw(&mut state, &plan))
     }
 
     /// The same in a browser, which goes on with other things while its GPU draws: `cache` is free
@@ -158,8 +176,12 @@ impl Gpu {
     ) -> Result<Option<Canvas>, String> {
         let shot = Shot::new(scene, options, hdr, &mut cache.borrow_mut())?;
         let Some(picture) = shot.picture(&mut cache.borrow_mut()) else { return Ok(None) };
+        let Some(looks) = self.look(&picture).await.filter(|_| go_on()) else { return Ok(None) };
         let mut state = self.state.get_mut().map(std::mem::take).unwrap_or_default();
-        let canvas = self.draw(&mut state, &picture, go_on).await;
+        let canvas = match self.plan(looks, &picture).await {
+            Some(plan) => self.draw(&mut state, &plan).await,
+            None => None,
+        };
         self.state = Mutex::new(state);
         Ok(canvas.map(|canvas| shot.finish(canvas)))
     }
@@ -168,6 +190,7 @@ impl Gpu {
 /// One kind of surface: those that one shader works out from the same images.
 struct Kind {
     paint: Arc<Written>,
+    paints: Option<wgpu::RenderPipeline>,
     images: wgpu::BindGroup,
     /// Some sample may see it, it may lie over what one sees, and a ray may meet it.
     seen: bool,
@@ -178,7 +201,19 @@ struct Kind {
 /// How much of some surfaces is there, by one shader and the same images.
 struct Sheet {
     written: Arc<Written>,
+    leaves: Option<wgpu::RenderPipeline>,
+    stops: Option<wgpu::RenderPipeline>,
     images: wgpu::BindGroup,
+}
+
+/// What the surfaces of a picture look like: their kinds, the shaders they take, and for each work its own
+/// look, the number of its kind and what it does.
+struct Looks {
+    wanted: Vec<(Arc<Written>, Part)>,
+    depths: Depths,
+    kinds: Vec<Kind>,
+    sheets: Vec<Sheet>,
+    works: Vec<(shaders::Look, u32, Turn)>,
 }
 
 /// A picture ready to be drawn: its kinds of surface, and what each of its works does.
@@ -228,7 +263,6 @@ impl Plan<'_> {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         fixed: &Fixed,
-        shaders: &Shaders,
         common: &wgpu::BindGroup,
         [ids, depth]: [&wgpu::TextureView; 2],
         shown: impl Fn(&Work, &Turn) -> bool,
@@ -242,7 +276,7 @@ impl Plan<'_> {
             for (index, work, turn) in turns {
                 match self.sheet(turn).filter(|_| turn.way.hides == Hides::Nodes) {
                     Some(sheet) => {
-                        pass.set_pipeline(shaders.pipeline(&sheet.written, Part::Leaves)?);
+                        pass.set_pipeline(sheet.leaves.as_ref()?);
                         pass.set_bind_group(1, &sheet.images, &[]);
                     }
                     None if turn.way.hides == Hides::Whole => pass.set_pipeline(&fixed.whole),
@@ -290,7 +324,6 @@ impl Targets {
 struct Stage<'s> {
     gpu: &'s Gpu,
     device: &'s Scratch<'s>,
-    shaders: &'s Shaders,
     plan: &'s Plan<'s>,
     shadows: &'s Shadows<'s>,
     common: wgpu::BindGroup,
@@ -312,7 +345,7 @@ impl Stage<'_> {
         targets: &Targets,
         then: &wgpu::ComputePipeline,
     ) -> Option<()> {
-        let Self { gpu, device, shaders, plan, shadows, common, ids, color, .. } = self;
+        let Self { gpu, device, plan, shadows, common, ids, color, .. } = self;
         let Targets { size, sorted, first, second } = targets;
         let mode = match which {
             Points::Seen => 0,
@@ -342,7 +375,7 @@ impl Stage<'_> {
                     Points::Met => kind.met,
                 };
                 for (index, kind) in (0u32..).zip(&plan.kinds).filter(|(_, kind)| wanted(kind)) {
-                    pass.set_pipeline(shaders.pipeline(&kind.paint, Part::Paints)?);
+                    pass.set_pipeline(kind.paints.as_ref()?);
                     pass.set_bind_group(1, &kind.images, &[]);
                     pass.draw(0..3, index..index + 1);
                 }
@@ -414,7 +447,8 @@ fn plain(work: &Work) -> Vec<f32> {
     let mut numbers = work.base.to_array().to_vec();
     numbers.extend([work.metallic, work.roughness]);
     numbers.extend(work.reflectance.to_array());
-    numbers.push(work.alpha);
+    // One that is clipped is there or it is not.
+    numbers.push(if work.alpha_mode == AlphaMode::Clip { f32::from(u8::from(work.alpha >= work.alpha_cutoff)) } else { work.alpha });
     numbers.extend(work.emission.to_array());
     numbers.push(work.transmission);
     numbers
@@ -429,28 +463,42 @@ fn corners(work: &Work) -> Range<u32> {
 const TRIES: usize = 4;
 
 impl Gpu {
-    /// The samples of a picture.
-    async fn draw(&self, state: &mut State, picture: &Picture<'_>, go_on: impl Fn() -> bool) -> Option<Canvas> {
+    /// How the surfaces of a picture look, with their shaders.
+    async fn look(&self, picture: &Picture<'_>) -> Option<Looks> {
         let (width, height) = (picture.width, picture.height);
         if self.device.broken() || width == 0 || height == 0 || width > self.device.limits.max_texture_dimension_2d || picture.works.is_empty() {
             return None;
         }
         let watch = self.device.watch();
-        let plan = self.plan(state, picture)?;
-        if !self.device.checked(watch).await || !go_on() {
-            return None;
-        }
+        let looks = {
+            let mut shaders = self.shaders.lock().unwrap_or_else(PoisonError::into_inner);
+            self.looks(&mut shaders, picture).map(|looks| self.with_shaders(&mut shaders, looks))
+        };
+        if self.device.checked(watch).await { looks } else { None }
+    }
+
+    /// The meshes of a picture and their surfaces, where the GPU reads them.
+    async fn plan<'a>(&'a self, looks: Looks, picture: &'a Picture<'a>) -> Option<Plan<'a>> {
+        let watch = self.device.watch();
+        let plan = self.laid_out(looks, picture);
+        if self.device.checked(watch).await { plan } else { None }
+    }
+
+    /// The samples of a picture.
+    async fn draw(&self, state: &mut State, plan: &Plan<'_>) -> Option<Canvas> {
+        let picture = plan.picture;
+        let (width, height) = (picture.width, picture.height);
         let margin = if plan.met().is_some() { REACH * picture.samples.max(1) } else { 0 };
         let rows = plan.rows(&self.device.limits, margin);
         let mut canvas = Canvas::new(width, height, [0.0; 4]);
         let watch = self.device.watch();
-        let open = self.look_around(&state.shaders, &plan)?;
+        let open = self.look_around(plan)?;
         if !self.device.checked(watch).await {
             return None;
         }
         for _ in 0..TRIES {
             let watch = self.device.watch();
-            let shadows = self.cast(state, &plan, &open.view)?;
+            let shadows = self.cast(state, plan, &open.view)?;
             if !self.device.checked(watch).await {
                 return None;
             }
@@ -462,7 +510,7 @@ impl Gpu {
             while first < height && drawn != Drawn::Dim && tries < TRIES {
                 let end = (first + rows).min(height);
                 let around = first.saturating_sub(margin)..(end + margin).min(height);
-                drawn = self.band(state, &plan, &shadows, &open.view, [&around, &(first..end)], &mut canvas, &mut started).await?;
+                drawn = self.band(state, plan, &shadows, &open.view, [&around, &(first..end)], &mut canvas, &mut started).await?;
                 if drawn == Drawn::TooMany {
                     return None;
                 }
@@ -479,24 +527,23 @@ impl Gpu {
         None
     }
 
-    fn plan<'a>(&'a self, state: &mut State, picture: &'a Picture) -> Option<Plan<'a>> {
+    fn looks(&self, shaders: &mut Shaders, picture: &Picture) -> Option<Looks> {
         // The filter of a camera render's sun.
         if picture.lamps.iter().any(|lamp| !lamp.shadow.sheets.is_empty() && lamp.shadow.taps < 4) {
             return None;
         }
         let depths = Depths::of(picture)?;
-        state.shaders.write(picture.works.iter().filter_map(|work| work.nodes.as_ref()));
+        shaders.write(picture.works.iter().filter_map(|work| work.nodes.as_ref()));
         let written = picture.works.iter().map(|work| match &work.nodes {
-            Some(nodes) => state.shaders.of(nodes),
+            Some(nodes) => shaders.of(nodes),
             None => Some(shaders::Look::plain(plain(work))),
         });
         let written = written.collect::<Option<Vec<_>>>()?;
         let shadowed = picture.lamps.iter().any(|lamp| !lamp.shadow.sheets.is_empty());
         let mut wanted = Vec::new();
         let (mut kinds, mut sheets): (Vec<Kind>, Vec<Sheet>) = Default::default();
-        let mut looks = Vec::with_capacity(written.len());
-        let mut turns = Vec::with_capacity(written.len());
-        for (work, own) in picture.works.iter().zip(&written) {
+        let mut works = Vec::with_capacity(written.len());
+        for (work, own) in picture.works.iter().zip(written) {
             let way = Way::of(work);
             let stops = if shadowed { Stops::of(work) } else { Stops::Nothing };
             let sheet = match &own.sheet {
@@ -504,7 +551,12 @@ impl Gpu {
                 Some(written) => Some(match sheets.iter().position(|sheet| sheet.written.same(written)) {
                     Some(sheet) => sheet,
                     None => {
-                        sheets.push(Sheet { written: Arc::clone(written), images: state.shaders.images(&self.device, written)? });
+                        sheets.push(Sheet {
+                            written: Arc::clone(written),
+                            leaves: None,
+                            stops: None,
+                            images: shaders.images(&self.device, written)?,
+                        });
                         sheets.len() - 1
                     }
                 }),
@@ -517,8 +569,8 @@ impl Gpu {
             let kind = match kinds.iter().position(|kind| kind.paint.same(&own.paint)) {
                 Some(kind) => kind,
                 None => {
-                    let images = state.shaders.images(&self.device, &own.paint)?;
-                    kinds.push(Kind { paint: Arc::clone(&own.paint), images, seen: false, laid: false, met: false });
+                    let images = shaders.images(&self.device, &own.paint)?;
+                    kinds.push(Kind { paint: Arc::clone(&own.paint), paints: None, images, seen: false, laid: false, met: false });
                     kinds.len() - 1
                 }
             };
@@ -527,24 +579,41 @@ impl Gpu {
                 kind.laid |= way.laid;
                 kind.met |= !work.see_through();
             }
-            looks.push(Look {
-                numbers: &own.paint.numbers,
-                sheet: own.sheet.as_ref().map_or(&[], |sheet| &sheet.numbers),
-                follows_tangent: own.paint.follows_tangent || own.sheet.as_ref().is_some_and(|sheet| sheet.follows_tangent),
-                kind: kind as u32,
-            });
-            turns.push(Turn { sheet, way, stops });
+            works.push((own, kind as u32, Turn { sheet, way, stops }));
         }
         if kinds.len() > KINDS {
             return None;
         }
-        state.shaders.compile(&self.device, &self.fixed, &wanted);
-        let (meshes, records, names) = meshes::lay_out(&picture.works, &looks, &depths, &mut state.shapes)?;
+        Some(Looks { wanted, depths, kinds, sheets, works })
+    }
+
+    fn with_shaders(&self, shaders: &mut Shaders, mut looks: Looks) -> Looks {
+        shaders.compile(&self.device, &self.fixed, &looks.wanted);
+        for kind in &mut looks.kinds {
+            kind.paints = shaders.pipeline(&kind.paint, Part::Paints).cloned();
+        }
+        for sheet in &mut looks.sheets {
+            [sheet.leaves, sheet.stops] = [Part::Leaves, Part::Stops].map(|part| shaders.pipeline(&sheet.written, part).cloned());
+        }
+        looks
+    }
+
+    fn laid_out<'a>(&'a self, looks: Looks, picture: &'a Picture<'a>) -> Option<Plan<'a>> {
+        let Looks { depths, kinds, sheets, works, .. } = looks;
+        let looks = works.iter().map(|(own, kind, _)| Look {
+            numbers: &own.paint.numbers,
+            sheet: own.sheet.as_ref().map_or(&[], |sheet| &sheet.numbers),
+            follows_tangent: own.paint.follows_tangent || own.sheet.as_ref().is_some_and(|sheet| sheet.follows_tangent),
+            kind: *kind,
+        });
+        let looks: Vec<_> = looks.collect();
+        let (meshes, records, names) = meshes::lay_out(&picture.works, &looks, &depths, &self.shapes)?;
         let storage = BufferUsages::STORAGE;
         let device = Scratch::new(&self.device);
         let words = device.filled("words", storage, &meshes.all())?;
         let records = device.filled("records", storage, &[records.run()])?;
         let names = device.filled("names", storage, &[names.run()])?;
+        let turns = works.into_iter().map(|(_, _, turn)| turn).collect();
         Some(Plan { _held: device, picture, depths, kinds, sheets, turns, words, records, names })
     }
 
@@ -597,7 +666,6 @@ impl Gpu {
         let stage = Stage {
             gpu: self,
             device,
-            shaders: &state.shaders,
             plan,
             shadows,
             common: self.bound(&self.fixed.frame, &common),
@@ -608,7 +676,7 @@ impl Gpu {
         let Stage { common, ids, color, .. } = &stage;
 
         let mut encoder = device.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        plan.see(&mut encoder, &self.fixed, &state.shaders, common, [ids, &depth], |_, _| true)?;
+        plan.see(&mut encoder, &self.fixed, common, [ids, &depth], |_, _| true)?;
         if let Some(met) = plan.met() {
             back.find(&stage, &mut encoder, &mut state.trees, met, open)?;
         }

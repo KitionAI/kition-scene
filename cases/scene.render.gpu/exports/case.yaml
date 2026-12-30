@@ -1,0 +1,16 @@
+format: 1
+id: scene.render.gpu/exports
+feature: scene.render.gpu
+intent: >-
+  The headless kit's exports of a picture and of a movie are drawn by the machine's GPU as the engine draws
+  them, a movie is the same bytes however many workers draw it, and in the kits' sandbox, which can keep the
+  GPU from the kit, the export is as good. On a machine without a GPU the engine draws them all.
+layer: gate
+dimension: performance
+source: { kind: synthetic, from: bindings/headless/tests/gpu.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene, test: gpu }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

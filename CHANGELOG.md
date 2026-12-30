@@ -8,6 +8,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   second instead of many: scenes lit by lamps, with or without ambient occlusion. The picture is the same.
   Other scenes are rendered as before, and so may be the first render of new materials, while the browser gets
   ready for them.
+- Pictures and movies that agents and the command line export are drawn by the machine's GPU: pictures of
+  larger scenes in a fraction of the time, movies up to ten times as fast. Scenes that the GPU cannot draw the
+  same way, small ones, and machines without one are rendered as before. The first picture of new materials
+  can take some seconds more.
 - Export MP4 in the render dialog draws its frames with the GPU too, shows how many are drawn, and can be
   cancelled. The editor goes on working meanwhile; it stood still until the movie was done.
 - Path-traced renders show light under a surface (skin, wax, marble), thin sheets lit from behind,
@@ -17,6 +21,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   places on it were a little off from one pixel to the next.
 - A material whose nodes leave parts of it out by a normal map shows what is behind it there in fast
   renders. The background showed instead.
+- Fast renders colour the light that comes back from a stretched or bent surface by the same True Normal that
+  the surface itself shows, and a clipped material whose cutoff is 0 has holes where its nodes leave
+  everything out. They were black.
 - The light that comes back to an upright wall from what is close to it is as smooth in fast renders as on
   other surfaces. It had a fine noise.
 - A fast render larger than the memory of a browser tab is refused with a message; it stopped the engine.

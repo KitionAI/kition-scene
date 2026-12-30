@@ -247,6 +247,65 @@ fn light_comes_back_from_every_surface() {
     }
 }
 
+/// What the rays meet is coloured by the way its triangles face, which its size and its bend turn.
+#[test]
+fn light_comes_back_from_what_shows_its_own_normal() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = still([240, 160]);
+    let mut nodes = Nodes::default();
+    let point = nodes.add("geometryInfo", json!({}));
+    let parts = nodes.from("vectorMath", json!({ "operation": "absolute" }), &[("Vector", point, "True Normal")]);
+    let paler = nodes.from("vectorMath", json!({ "operation": "multiply", "Vector_001": [0.3, 0.3, 0.3] }), &[("Vector", parts, "Vector")]);
+    let cloth = nodes.from("diffuseBsdf", json!({}), &[("Color", paler, "Vector")]);
+    let shown = nodes.material(&mut scene, cloth, "BSDF");
+    let mut bent = shape(Primitive::Plane { size: 2.0 }, false);
+    bent.positions[0].z += 0.9;
+    let wall = put(&mut scene, "Bent wall", bent, Vec3::new(0.0, 2.2, 1.0), shown);
+    let wall = scene.object_mut(wall).unwrap();
+    (wall.rotation, wall.scale) = (Vec3::new(80.0, 0.0, 0.0), Vec3::new(3.0, 1.5, 0.4));
+    scene.render.ambient_occlusion.distance = Some(2.0);
+    both(gpu, &scene, &cornered(2)).check("light from what shows its normal", 8);
+}
+
+/// Where nothing of a surface is there is a hole, even if nothing is enough for it to be drawn.
+#[test]
+fn holes_where_nothing_is_enough() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = still([240, 160]);
+    let lace = lace(&mut scene, 3.0, 1.0);
+    let material = scene.material_mut(lace).unwrap();
+    (material.alpha_mode, material.alpha_cutoff) = (AlphaMode::Clip, 0.0);
+    let wall = put(&mut scene, "Lace wall", shape(Primitive::Plane { size: 4.0 }, false), Vec3::new(0.0, 2.2, 2.0), lace);
+    scene.object_mut(wall).unwrap().rotation = Vec3::new(90.0, 0.0, 0.0);
+    put(&mut scene, "Lace ball", ball(0.9), Vec3::new(-1.0, -1.8, 1.0), lace);
+    scene.render.ambient_occlusion.distance = Some(1.0);
+    let pair = both(gpu, &scene, &options(2));
+    pair.check("holes where nothing is enough", 8);
+    let material = scene.material_mut(lace).unwrap();
+    material.alpha_cutoff = 0.5;
+    let halves = both(gpu, &scene, &options(2));
+    assert_eq!(pair.software.object, halves.software.object, "the holes are the same");
+    assert_eq!(pair.software.color, halves.software.color, "the shadows of the holes are the same");
+    scene.material_mut(lace).unwrap().alpha_cutoff = 0.0;
+    both(gpu, &scene, &cornered(2)).check("holes where nothing is enough, in corners", 8);
+}
+
+/// Soot in a light so strong that it is seen.
+#[test]
+fn the_darkest_surfaces() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = dark([160, 100]);
+    for color in [2e-6, 1e-5, 6e-5] {
+        let soot = plain(&mut scene, [color, 2.0 * color, 3.0 * color, 1.0]);
+        let material = scene.material_mut(soot).unwrap();
+        (material.ior, material.roughness) = (1.0, 1.0);
+        scene.objects.iter_mut().filter(|object| object.material.is_some()).for_each(|object| object.material = Some(soot));
+        let mut lit = scene.clone();
+        lamp(&mut lit, Light { power: 0.8 / color, radius: 0.1, ..Light::new(LightKind::Point) }, Vec3::new(0.0, -3.0, 3.0), Vec3::ZERO);
+        both(gpu, &lit, &options(1)).check(&format!("a surface of {color}"), few(1));
+    }
+}
+
 #[test]
 fn without_perspective() {
     let Some(gpu) = gpu() else { return };
@@ -521,4 +580,11 @@ fn pictures_it_leaves() {
     let mut dark = scene.clone();
     dark.objects.retain(|object| !matches!(object.data, ObjectData::Light(_)));
     same(&dark, &options(1), "no light of its own");
+    // What is far away along parallel lines leaves the GPU too few depths for the rest.
+    let mut wide = scene.clone();
+    let ObjectData::Camera(camera) = &mut wide.object_mut(scene.camera.unwrap()).unwrap().data else { panic!("a camera") };
+    (camera.orthographic, camera.ortho_scale, camera.clip_end) = (true, 7.0, 1e9);
+    let red = plain(&mut wide, RED);
+    put(&mut wide, "Moon", ball(1.0), Vec3::new(0.0, 1e7, -5e6), red);
+    same(&wide, &options(1), "something very far away");
 }

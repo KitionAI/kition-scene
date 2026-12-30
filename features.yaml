@@ -693,7 +693,7 @@ features:
     commands: [material.set, render.set, render.image, render.animation]
     paths: [crates/render/raster/src/local.rs, crates/render/raster/src/local/bounce.rs, crates/render/raster/src/local/satin.rs, crates/render/raster/src/lib.rs]
     gap: One short bounce from directly lit surfaces to uniform opaque receivers. Limited to the ambient occlusion distance and triangle budget.
-    cases: [scene.render.diffuse-bounce/nearby-light, regressions/issue-light-comes-back-smoothly]
+    cases: [scene.render.diffuse-bounce/nearby-light, regressions/issue-light-comes-back-smoothly, regressions/issue-true-normal-in-bounce]
     since: "2026-12-15"
   - id: scene.render.local-reflections
     title: Scene reflections on polished and satin metal in fast camera renders
@@ -790,10 +790,10 @@ features:
     dimension: [performance, fidelity, function]
     priority: P1
     status: partial
-    paths: [crates/render/gpu/**, crates/render/raster/src/shot.rs, crates/engine/shader/src/program/wgsl.rs, bindings/wasm/src/gpu.rs, web/src/pageRender.ts, web/src/RenderDialog.tsx]
+    paths: [crates/render/gpu/**, crates/render/raster/src/shot.rs, crates/engine/shader/src/program/wgsl.rs, bindings/wasm/src/gpu.rs, web/src/pageRender.ts, web/src/RenderDialog.tsx, bindings/wasm/src/machine_gpu.rs, bindings/headless/src/main.rs]
     target: Blender
-    gap: "Scenes lit by lamps with a plain world. World images, landscapes, mirroring metal, fibres and some nodes are left to the software renderer, and file.export and the command line draw everything with it."
-    cases: [scene.render.gpu/pictures, scene.render.gpu/editor]
+    gap: "Scenes lit by lamps with a plain world. World images, landscapes, mirroring metal, fibres and some nodes are left to the software renderer, and in the editor file.export draws everything with it."
+    cases: [scene.render.gpu/pictures, scene.render.gpu/editor, scene.render.gpu/exports]
     since: "2026-12-29"
   - id: scene.file.import-export
     title: "Import and export"

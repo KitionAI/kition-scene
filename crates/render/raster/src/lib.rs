@@ -1969,11 +1969,9 @@ impl Surface {
         let coverage = match self.alpha_mode {
             kition_scene_model::AlphaMode::Opaque => 1.0,
             kition_scene_model::AlphaMode::Clip => {
-                if point.alpha >= self.alpha_cutoff {
-                    1.0
-                } else {
-                    0.0
-                }
+                // Where the nodes leave all of it out there is a hole, even if the cutoff is nothing.
+                let there = point.alpha > 0.0 || self.graph.is_none();
+                f32::from(u8::from(there && point.alpha >= self.alpha_cutoff))
             }
             kition_scene_model::AlphaMode::Blend => point.alpha.clamp(0.0, 1.0),
         };

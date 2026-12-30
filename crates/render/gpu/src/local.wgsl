@@ -151,11 +151,13 @@ fn dielectric_gloss(lamp: u32, normal: vec3f, eye: vec3f, toward: vec3f, squared
 // The gloss of a metal, relative to a unit Lambertian, wider by the lamp's size.
 fn metal_gloss(lamp: u32, normal: vec3f, directions: vec3f, squared: f32, power_of: f32) -> f32 {
     let middle = unit_or_zero(directions);
-    let alignment = max(dot(normal, middle), 0.0);
+    var alignment = max(dot(normal, middle), 0.0);
     let projected = squared * dot(directions, directions);
     var exponent = power_of;
     var gain = 1.0;
     if (power_of > 0.0 && projected > 1e-12) {
+        // Hardly more than one is a lot to a high power.
+        if (lamps[lamp].shape == BALL || lamps[lamp].shape == PANEL) { alignment = min(alignment, 1.0); }
         if (lamps[lamp].shape == BALL) {
             let variance = min(lamps[lamp].u.x * lamps[lamp].u.x / projected, 1.0) * 0.25;
             gain = 1.0 / (1.0 + power_of * variance);

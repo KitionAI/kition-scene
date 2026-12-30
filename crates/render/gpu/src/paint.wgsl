@@ -9,7 +9,7 @@
 fn covered(flat: Flat, p: Point) -> f32 {
     let mode = records[p.record].alpha_mode;
     var share = 1.0;
-    if (mode == 1u) { share = select(0.0, 1.0, flat.alpha >= records[p.record].cutoff); }
+    if (mode == 1u) { share = select(0.0, 1.0, flat.alpha > 0.0 && flat.alpha >= records[p.record].cutoff); }
     if (mode == 2u) { share = clamp(flat.alpha, 0.0, 1.0); }
     let transmission = clamp(flat.transmission, 0.0, 1.0);
     if (transmission <= 0.0) { return share; }

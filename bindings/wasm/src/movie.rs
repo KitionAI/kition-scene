@@ -15,13 +15,24 @@ pub(crate) const MAX_FRAMES: u32 = MAX_DURATION * 240;
 const MAX_MOVIE: u64 = 160 * MIB;
 const MAX_WORKERS: u32 = 8;
 
+/// As many keep a GPU busy that draws their pictures one after another. More of them only take memory.
+#[cfg(not(target_arch = "wasm32"))]
+const GPU_WORKERS: u32 = 4;
+
 /// The render workers of a movie whose caller names none: one a processor core, up to
-/// [`MAX_WORKERS`]; one on the web. The movie is the same bytes however many draw it.
-fn default_workers() -> u32 {
-    if cfg!(target_arch = "wasm32") {
-        return 1;
-    }
-    std::thread::available_parallelism().map_or(1, |cores| u32::try_from(cores.get()).unwrap_or(MAX_WORKERS).min(MAX_WORKERS))
+/// [`MAX_WORKERS`], or up to [`GPU_WORKERS`] where a GPU draws its first frame; one on the web.
+#[cfg(not(target_arch = "wasm32"))]
+fn default_workers(doc: &SceneDocument, order: &Order) -> Result<u32, String> {
+    let scene = doc.render_scene_at(Some(order.start as f32), order.scale, None)?;
+    let options = kition_scene_raster::RenderOptions { samples: order.samples, ..Default::default() };
+    let gpu = crate::machine_gpu::draws(&scene, &options, &mut doc.meshes.borrow_mut(), false)?;
+    let most = if gpu { GPU_WORKERS } else { MAX_WORKERS };
+    Ok(std::thread::available_parallelism().map_or(1, |cores| u32::try_from(cores.get()).unwrap_or(most).min(most)))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn default_workers(_: &SceneDocument, _: &Order) -> Result<u32, String> {
+    Ok(1)
 }
 
 pub(crate) fn audio_schema() -> Value {
@@ -188,9 +199,12 @@ pub(crate) fn order(doc: &SceneDocument, args: &Value, start: i32, frames: u32, 
 }
 
 pub(crate) fn render(doc: &SceneDocument, args: &Value, order: Order) -> Result<Value, String> {
+    let workers = match params::integer(args, "workers")? {
+        Some(workers) => workers,
+        None => default_workers(doc, &order)?,
+    };
     let Order { raw, start, samples, scale, sound } = order;
     let RawFrames { size: [width, height], fps, count: frames, .. } = raw;
-    let workers = params::integer(args, "workers")?.unwrap_or_else(default_workers);
     if !(1..=MAX_WORKERS).contains(&workers) || (cfg!(target_arch = "wasm32") && workers > 1) {
         return Err(bad("expected 1 to 8 native workers, 1 on the web"));
     }

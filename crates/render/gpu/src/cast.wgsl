@@ -53,7 +53,7 @@ fn stopping(seen: Seen) -> f32 {
     // A shadow knows no tangents.
     p.tangent = vec4f(0.0);
     let share = there(p);
-    if (records[seen.record].alpha_mode == 1u) { return select(0.0, 1.0, share >= records[seen.record].cutoff); }
+    if (records[seen.record].alpha_mode == 1u) { return select(0.0, 1.0, share > 0.0 && share >= records[seen.record].cutoff); }
     return clamp(share, 0.0, 1.0);
 }
 

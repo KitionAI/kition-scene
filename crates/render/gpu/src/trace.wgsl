@@ -62,12 +62,12 @@ fn entered(own: Box, origin: vec3f, inverse: vec3f, far: f32) -> f32 {
     return select(-1.0, enters, enters <= leaves * 1.000001);
 }
 
-const DEEP = 48u;
+const DEEP = 64u;
 
 fn follow(moves: bool, origin: vec3f, direction: vec3f, near: f32, best: ptr<function, Met>) {
     let inverse = 1.0 / select(direction, vec3f(1e-20), abs(direction) < vec3f(1e-20));
     let facets = tree(moves, 0u).x;
-    var stack: array<u32, 48>;
+    var stack: array<u32, DEEP>;
     var top = 1u;
     while (top > 0u) {
         top--;

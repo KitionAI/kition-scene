@@ -103,7 +103,8 @@ fn evened(at: u32, step: vec2i) -> vec3f {
     let centre = starts.list[at];
     let pixel = vec2i(vec2u(centre.place & 0xffffu, centre.place >> 16u) / frame.grid);
     let down = step.y != 0;
-    var total = select(centre.light, centre.across, down);
+    var total = centre.light;
+    if (down) { total = centre.across; }
     var weight = 1.0;
     // Both ways along the patch, to a gap, a crease or a jump in depth.
     for (var way = -1; way < 2; way += 2) {
@@ -113,7 +114,8 @@ fn evened(at: u32, step: vec2i) -> vec3f {
             let own = &starts.list[near - 1u];
             if (dot((*own).normal, centre.normal) < 0.97 || abs((*own).depth - centre.depth) > 0.02 * centre.depth * f32(offset)) { break; }
             let part = 1.0 - f32(offset) / f32(REACH + 1u);
-            total += select((*own).light, (*own).across, down) * part;
+            // Only what the pass before this one wrote: others write the other now.
+            if (down) { total += (*own).across * part; } else { total += (*own).light * part; }
             weight += part;
         }
     }

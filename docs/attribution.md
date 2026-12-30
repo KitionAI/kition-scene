@@ -21,13 +21,13 @@ headless `kition-scene` executable.
 | ruzstd | MIT | direct (zstd-compressed `.blend` files) |
 | miniz_oxide | MIT OR Zlib OR Apache-2.0 | direct (FBX's zlib arrays) |
 
-The GPU renderer (`crates/render/gpu`), in the engine that the editor loads, links these as well:
+The GPU renderer (`crates/render/gpu`), in the engine that the editor loads and in the headless `kition-scene`, links these as well:
 
 | Library | Licence | Through |
 |---|---|---|
-| wgpu | MIT OR Apache-2.0 | direct (WebGPU in a page; Metal, Vulkan and Direct3D 12, with naga, in the tests) |
+| wgpu | MIT OR Apache-2.0 | direct (WebGPU in a page; Metal, Vulkan and Direct3D 12, with wgpu-core, wgpu-hal and naga, in the headless kit) |
 | bytemuck | Zlib OR Apache-2.0 OR MIT | direct (numbers as bytes) |
-| futures-util | MIT OR Apache-2.0 | direct (one picture at a time) |
+| futures-util | MIT OR Apache-2.0 | direct (one picture at a time in a page) |
 
 No code of another application is in this kit, and no GPL, AGPL or LGPL code.
 

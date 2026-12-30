@@ -6,7 +6,7 @@ use wgpu::{BufferUsages, TextureViewDescriptor, TextureViewDimension};
 use crate::device::Scratch;
 use crate::meshes::{Stops, lamps};
 use crate::panes::Panes;
-use crate::shaders::{DEPTH, Part};
+use crate::shaders::DEPTH;
 use crate::{Crowd, Gpu, Plan, State, begin, corners, frame, view};
 
 /// The bytes of a dimmed place.
@@ -90,7 +90,7 @@ impl Gpu {
                     (Stops::All, _) => pass.set_pipeline(&self.fixed.solid),
                     (Stops::Parts { .. }, None) => pass.set_pipeline(&self.fixed.stops),
                     (Stops::Parts { .. }, Some(sheet)) => {
-                        pass.set_pipeline(state.shaders.pipeline(&sheet.written, Part::Stops)?);
+                        pass.set_pipeline(sheet.stops.as_ref()?);
                         pass.set_bind_group(1, &sheet.images, &[]);
                     }
                 }

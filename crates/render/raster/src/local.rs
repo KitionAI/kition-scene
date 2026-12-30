@@ -464,12 +464,14 @@ impl Source {
         let normal = (a * w + b * hit.u + c * hit.v).try_normalize()?;
         let [p, q, r] = mesh.triangle_uvs.get(index).copied().unwrap_or([Vec2::ZERO; 3]);
         let uv = p * w + q * hit.u + r * hit.v;
+        // The triangle's own normal, as the camera's samples have it, however the face is bent.
+        let [a, b, c] = vertices.map(|i| mesh.mesh.positions.get(i as usize).copied().unwrap_or_default());
+        let across = self.normals * (b - a).cross(c - a);
         // Approximate the cone footprint on the reflected triangle in UV space.
         let uv_per_pixel = if mesh.triangle_uvs.is_empty() {
             0.0
         } else {
-            let [a, b, c] = vertices.map(|i| mesh.mesh.positions.get(i as usize).copied().unwrap_or_default());
-            let area = self.normals.mul_vec3((b - a).cross(c - a)).length() / self.normals.determinant().abs();
+            let area = across.length() / self.normals.determinant().abs();
             let density = (q - p).perp_dot(r - p).abs() / area.max(1e-12);
             hit.distance * roughness.powi(2) * density.sqrt()
         };
@@ -481,7 +483,7 @@ impl Source {
             uv,
             uv_per_pixel,
             tangent: Vec4::ZERO,
-            face: self.normals * flat,
+            face: across.normalize_or_zero(),
             triangle: u32::try_from(index).unwrap_or(u32::MAX),
         })
     }

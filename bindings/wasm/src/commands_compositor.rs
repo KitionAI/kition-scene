@@ -408,10 +408,13 @@ pub fn camera_png(doc: &SceneDocument, scene: &Scene, samples: u32) -> Result<Ve
 /// Camera pixels after compositing and display conversion, shared by still and movie renders.
 pub(crate) fn camera_rgba(doc: &SceneDocument, scene: &Scene, samples: u32) -> Result<Vec<u8>, String> {
     let options = kition_scene_raster::RenderOptions { samples, ..Default::default() };
-    if !compositing(scene) {
-        return developed(scene, &kition_scene_raster::render_camera_cached(scene, &options, &mut doc.meshes.borrow_mut())?);
+    let (hdr, meshes) = (compositing(scene), &mut doc.meshes.borrow_mut());
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(canvas) = crate::machine_gpu::canvas(scene, &options, meshes, hdr)? {
+        return developed(scene, &canvas);
     }
-    developed(scene, &kition_scene_raster::render_camera_passes(scene, &options, &mut doc.meshes.borrow_mut())?)
+    let draw = if hdr { kition_scene_raster::render_camera_passes } else { kition_scene_raster::render_camera_cached };
+    developed(scene, &draw(scene, &options, meshes)?)
 }
 
 /// The pixels of a fast render as its file shows them: of one that keeps light brighter than white

@@ -29,5 +29,8 @@ serde_json = { workspace = true }
 kition-kits = { workspace = true }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 zip = { workspace = true }
+# What the machine's GPU draws, beside what the engine does (tests/gpu.rs).
+kition-scene-gpu = { workspace = true }
+kition-scene-model = { workspace = true }
 # file.identity and file.fork through the real process (tests/identity.rs).
 kition-kit-host = { workspace = true }

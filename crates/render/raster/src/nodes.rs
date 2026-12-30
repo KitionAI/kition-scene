@@ -333,7 +333,7 @@ impl Patch<'_> {
         };
         let alpha = self.gauze.graph.there(&fragment, towards(position), scratch);
         match self.gauze.cutoff {
-            Some(cutoff) => f32::from(u8::from(alpha >= cutoff)),
+            Some(cutoff) => f32::from(u8::from(alpha > 0.0 && alpha >= cutoff)),
             None => alpha.clamp(0.0, 1.0),
         }
     }

@@ -1,6 +1,6 @@
 // What a surface is at a point in eight words, between the shader of its nodes and the one that lights
-// it: numbers from 0 to 1 in 16 bits, reflectance in half floats, light in 21-bit floats, the normal as
-// two 24-bit places on an octahedron.
+// it: numbers from 0 to 1 in 16 bits (of colours the roots, as soot in a strong light is seen too),
+// reflectance in half floats, light in 21-bit floats, the normal as two 24-bit places on an octahedron.
 
 const OWN_NORMAL = 0xffffffu;
 
@@ -29,10 +29,11 @@ fn packed(flat: Flat, covered: f32) -> Packed {
     }
     // Hardly there is not there, and nearly whole is whole.
     let share = select(select(u32(round(covered * 65535.0)), 65535u, covered >= 0.999), 0u, !(covered > 0.001));
+    let base = sqrt(max(flat.base, vec3f(0.0)));
     var to: Packed;
     to.first = vec4u(
-        unorms(flat.base.xy),
-        unorms(vec2f(flat.base.z, flat.metallic)),
+        unorms(base.xy),
+        unorms(vec2f(base.z, flat.metallic)),
         unorms(vec2f(flat.roughness, 0.0)) | (pack2x16float(vec2f(flat.reflectance.x, 0.0)) << 16u),
         pack2x16float(flat.reflectance.yz),
     );
@@ -43,7 +44,8 @@ fn packed(flat: Flat, covered: f32) -> Packed {
 fn unpacked(first: vec4u, second: vec4u) -> Flat {
     var flat: Flat;
     let rest = unpack2x16unorm(first.y);
-    flat.base = vec3f(unpack2x16unorm(first.x), rest.x);
+    let base = vec3f(unpack2x16unorm(first.x), rest.x);
+    flat.base = base * base;
     flat.metallic = rest.y;
     flat.roughness = unpack2x16unorm(first.z).x;
     flat.reflectance = vec3f(unpack2x16float(first.z).y, unpack2x16float(first.w));

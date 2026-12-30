@@ -5,8 +5,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 ## Unreleased
 
 - The render dialog's fast renders are drawn by the GPU where the browser has WebGPU, in a fraction of a
-  second instead of many: scenes lit by lamps, without ambient occlusion. The picture is the same. Other
-  scenes are rendered as before, and so may be the first render of new materials, while the browser gets
+  second instead of many: scenes lit by lamps, with or without ambient occlusion. The picture is the same.
+  Other scenes are rendered as before, and so may be the first render of new materials, while the browser gets
   ready for them.
 - Export MP4 in the render dialog draws its frames with the GPU too, shows how many are drawn, and can be
   cancelled. The editor goes on working meanwhile; it stood still until the movie was done.
@@ -17,6 +17,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   places on it were a little off from one pixel to the next.
 - A material whose nodes leave parts of it out by a normal map shows what is behind it there in fast
   renders. The background showed instead.
+- The light that comes back to an upright wall from what is close to it is as smooth in fast renders as on
+  other surfaces. It had a fine noise.
 - A fast render larger than the memory of a browser tab is refused with a message; it stopped the engine.
 - Surfaces that give light light the scene around them without specks, however small they are, and
   path-traced renders have less noise at the same number of samples.

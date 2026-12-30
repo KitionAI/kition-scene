@@ -256,6 +256,18 @@ impl Bvh {
         Self { nodes, triangles: ordered, order, slots }
     }
 
+    /// The boxes of the hierarchy, for whoever walks it elsewhere: the least corner, the greatest, the
+    /// first child (the second is the next one) or the first triangle in leaf order, and how many
+    /// triangles there are, none in a box of boxes.
+    pub fn boxes(&self) -> impl Iterator<Item = (Vec3, Vec3, u32, u32)> + '_ {
+        self.nodes.iter().map(|node| (node.min, node.max, node.first, node.count))
+    }
+
+    /// The triangles in leaf order, each with its number among those the hierarchy was built over.
+    pub fn leaves(&self) -> impl Iterator<Item = (&Triangle, u32)> {
+        self.triangles.iter().zip(self.order.iter().copied())
+    }
+
     /// Triangle `index` of those the hierarchy was built over.
     pub fn triangle(&self, index: u32) -> Option<&Triangle> {
         self.triangles.get(*self.slots.get(index as usize)? as usize)

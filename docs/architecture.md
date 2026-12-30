@@ -116,8 +116,12 @@ host's store (`kition_scene_kdm::blobs::recall`). See section 7.5 for the KDM st
   serves all that differ only in those, and moving scenes compile nothing. The picture is the software renderer's: tests
   compare the two pixel by pixel, node by node. It takes scenes lit by lamps of
   every kind and a plain world: it draws the shadow maps of suns itself, and looks up those that the software
-  renderer drew of other lamps, which hold more than depths. It
-  leaves to the software renderer: world images, landscapes, ambient occlusion, metal
+  renderer drew of other lamps, which hold more than depths. With ambient occlusion it first finds the
+  distance of every sample of the picture, and works out from them how much of the sky each pixel sees; the
+  light that comes back to a corner it finds by following rays in a compute shader, through the boxes that
+  the software renderer's own rays follow, and what they meet goes through the same two steps as what a
+  sample sees. It
+  leaves to the software renderer: scenes without a lamp, world images, landscapes, metal
   polished enough to mirror what is around it, the image slots of a material without nodes, fibres,
   brushed metal, and the Voronoi, Wave, Gradient and Bump nodes, normal maps in object or world space,
   HSL, volumes, and the rarer operations of Math and Mix. The editor's render dialog asks for it

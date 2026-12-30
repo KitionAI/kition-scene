@@ -12,6 +12,7 @@ fn shine(@builtin(global_invocation_id) id: vec3u) {
     let here = id.xy;
     if (any(here >= points.size)) { return; }
     let layer = LAYER * (points.first + here.y * points.size.x + here.x);
+    if (points.layers != 0u && layer >= arrayLength(&layers)) { return; }
     var record: u32;
     var triangle: u32;
     var place = here;
@@ -41,4 +42,45 @@ fn shine(@builtin(global_invocation_id) id: vec3u) {
         layers[layer + LAYER_LIGHT + 1u] = bitcast<u32>(light.y);
         layers[layer + LAYER_LIGHT + 2u] = bitcast<u32>(light.z);
     }
+}
+
+// The light that what a ray met sends back along it: that of the lamps on a matt surface.
+@compute @workgroup_size(8, 8)
+fn glow(@builtin(global_invocation_id) id: vec3u) {
+    let here = id.xy;
+    if (any(here >= points.size)) { return; }
+    let hit = LAYER * (points.first + here.y * points.size.x + here.x);
+    if (hit >= arrayLength(&layers) || layers[hit] == 0u) { return; }
+    let more = textureLoad(second, here, 0);
+    let flat = unpacked(textureLoad(first, here, 0), more);
+    let p = met_point(hit);
+    let away = bitcast<f32>(layers[hit + HIT_DISTANCE]);
+    var light = vec3f(0.0);
+    if (covering(more) <= 0.001) {
+        layers[hit + HIT_AGAIN] = 1u;
+    } else {
+        let color = flat.base * (1.0 - flat.metallic);
+        if (any(color > vec3f(0.0))) {
+            let pixel = p.place / frame.grid;
+            let phase = (pixel.x & 2u) + ((pixel.y & 2u) >> 1u);
+            // A rounded surface that the ray just touches may face it where its triangle does not.
+            let normal = select(p.normal, -p.normal, dot(p.normal, p.incoming) < 0.0);
+            for (var lamp = 0u; lamp < frame.lamps; lamp++) {
+                let from_lamp = incident(lamp, p.position);
+                let cosine = dot(normal, from_lamp.toward);
+                if (cosine <= 0.0) { continue; }
+                light += from_lamp.strength * (cosine * visible(lamp, p.position, normal, from_lamp.toward, phase));
+            }
+            light *= color;
+            // Less towards the end of its reach, and none too bright, so that no single ray stands out.
+            let reached = away / frame.reach;
+            let left = 1.0 - reached * reached;
+            light *= left * left / (1.0 + max(max(light.x, light.y), light.z) * 0.25);
+            if (!all(abs(light) < vec3f(3e38))) { light = vec3f(0.0); }
+        }
+    }
+    layers[hit] = 0u;
+    layers[hit + LAYER_LIGHT] = bitcast<u32>(light.x);
+    layers[hit + LAYER_LIGHT + 1u] = bitcast<u32>(light.y);
+    layers[hit + LAYER_LIGHT + 2u] = bitcast<u32>(light.z);
 }

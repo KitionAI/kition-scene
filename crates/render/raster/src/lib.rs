@@ -29,7 +29,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
-use kition_scene_model::{Bounds, Id, LightKind, Mesh, ObjectData, Scene, parallel};
+use kition_scene_model::{Id, LightKind, Mesh, ObjectData, Scene, parallel};
 use kition_scene_shader::{Brush, Space, grazing_reflectance};
 use serde::{Deserialize, Serialize};
 
@@ -673,9 +673,7 @@ fn draw_shot(mut shot: Shot, cache: &mut MeshCache) -> Result<Canvas, String> {
         });
     }
     let occlusion = if occluded {
-        let boxes = parallel::map(meshes, 1, |(object, prepared, world)| (object.id, prepared.mesh.bounds(*world)));
-        let boxes: HashMap<Id, Bounds> = boxes.into_iter().filter(|(_, bounds)| !bounds.is_empty()).collect();
-        let radius = settings.distance_for(scene.bounds_with(None, |object, _| boxes.get(&object.id).copied()).size().length());
+        let radius = shot.occluding_distance();
         let mut occlusion = ao::occlusion(&canvas.depth, projector, samples, width, height, radius);
         for factor in &mut occlusion.factor {
             *factor = settings.weaken(*factor);

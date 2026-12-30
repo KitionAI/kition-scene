@@ -12,18 +12,13 @@ struct Packed {
 fn shorter(x: f32) -> u32 { return min(bitcast<u32>(x) + 0x400u, 0xffffffffu) >> 11u; }
 fn longer(bits: u32) -> f32 { return bitcast<f32>(bits << 11u); }
 
-// The octahedron's lower half folded out around its upper one.
-fn unfolded(at: vec2f) -> vec2f { return (1.0 - abs(at.yx)) * select(vec2f(-1.0), vec2f(1.0), at >= vec2f(0.0)); }
-
 fn packed(flat: Flat, covered: f32) -> Packed {
     let r = shorter(flat.emission.x);
     let g = shorter(flat.emission.y);
     let b = shorter(flat.emission.z);
     var normal = vec2u(OWN_NORMAL);
     if (any(flat.normal != vec3f(0.0))) {
-        let n = flat.normal / (abs(flat.normal.x) + abs(flat.normal.y) + abs(flat.normal.z));
-        let at = select(unfolded(n.xy), n.xy, n.z >= 0.0);
-        normal = vec2u(round(clamp(at * 0.5 + 0.5, vec2f(0.0), vec2f(1.0)) * 16777214.0));
+        normal = vec2u(round(clamp(on_octahedron(flat.normal) * 0.5 + 0.5, vec2f(0.0), vec2f(1.0)) * 16777214.0));
     }
     // Hardly there is not there, and nearly whole is whole.
     let share = select(select(u32(round(covered * 65535.0)), 65535u, covered >= 0.999), 0u, !(covered > 0.001));
@@ -48,9 +43,7 @@ fn unpacked(first: vec4u, second: vec4u) -> Flat {
     flat.emission = vec3f(longer(second.x & 0x1fffffu), longer((second.x >> 21u) | ((second.y & 0x3ffu) << 11u)), longer(second.y >> 10u));
     let normal = second.zw & vec2u(OWN_NORMAL);
     if (any(normal != vec2u(OWN_NORMAL))) {
-        let at = vec2f(normal) / 16777214.0 * 2.0 - 1.0;
-        let height = 1.0 - abs(at.x) - abs(at.y);
-        flat.normal = normalize(vec3f(select(unfolded(at), at, height >= 0.0), height));
+        flat.normal = off_octahedron(vec2f(normal) / 16777214.0 * 2.0 - 1.0);
     }
     return flat;
 }

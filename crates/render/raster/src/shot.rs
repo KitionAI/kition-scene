@@ -7,11 +7,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3, Vec4};
-use kition_scene_model::{AlphaMode, Bounds, Id, LightKind, Object, Scene};
+use kition_scene_model::{AlphaMode, AmbientOcclusion, Bounds, Id, LightKind, Object, Scene, parallel};
 use kition_scene_shader::Program;
 
 use crate::draw::Fragment;
 pub use crate::emitter::Emitter;
+pub use crate::local::Tree;
 use crate::meshes::{Lanes, Placed, Turn};
 use crate::nodes::{Cover, Graph};
 use crate::shadow::{Outline, ShadowMap, Viewer};
@@ -77,6 +78,28 @@ impl<'a> Shot<'a> {
         Ok(Self { scene, view, projector, meshes, surfaces, casters, lights, viewer, occluded, samples, hdr })
     }
 
+    /// How far away something makes a corner darker.
+    pub(crate) fn occluding_distance(&self) -> f32 {
+        let boxes = parallel::map(&self.meshes, 1, |(object, prepared, world)| (object.id, prepared.mesh.bounds(*world)));
+        let boxes: HashMap<Id, Bounds> = boxes.into_iter().filter(|(_, bounds)| !bounds.is_empty()).collect();
+        let around = self.scene.bounds_with(None, |object, _| boxes.get(&object.id).copied());
+        self.scene.render.ambient_occlusion.distance_for(around.size().length())
+    }
+
+    /// The corners that are darker, and the light that comes back there.
+    fn occlusion(&self, cache: &mut MeshCache) -> Occlusion {
+        let Self { scene, projector, meshes, surfaces, lights, viewer, samples, .. } = self;
+        let strength = scene.render.ambient_occlusion.strength;
+        let strength = if strength.is_finite() { strength.clamp(0.0, AmbientOcclusion::MAX_STRENGTH) } else { 1.0 };
+        let distance = self.occluding_distance();
+        let lit = viewer.is_some() && lights.lights.iter().any(|light| light.power.max_element() > 0.0);
+        let bounce = (lit && surfaces.iter().any(receives)).then(|| {
+            let near = local::Reflections::build(scene, meshes, surfaces, cache, projector, *samples, Some(distance), None)?;
+            near.bounces().then(|| near.trees().into_iter().map(|(tree, works)| Met { tree, works }).collect())
+        });
+        Occlusion { distance, strength, bounce: bounce.flatten() }
+    }
+
     /// Draws the shadow maps of some lights.
     pub(crate) fn cast_shadows(&self, lights: &mut Lights, cache: &mut MeshCache) {
         let Self { scene, surfaces, casters, viewer, .. } = self;
@@ -90,7 +113,7 @@ impl<'a> Shot<'a> {
     /// The samples to draw, when another can draw them as this crate does.
     pub fn picture(&self, cache: &mut MeshCache) -> Option<Picture<'_>> {
         let Self { scene, projector, meshes, surfaces, lights, .. } = self;
-        if self.occluded || lights.environment.is_some() || lights.lights.is_empty() || scene.render.landscape {
+        if lights.environment.is_some() || lights.lights.is_empty() || scene.render.landscape {
             return None;
         }
         let shown = || lights.lights.iter().filter(|light| light.power != Vec3::ZERO);
@@ -125,6 +148,7 @@ impl<'a> Shot<'a> {
                 alpha_cutoff: surface.alpha_cutoff,
                 one_sided: surface.one_sided,
                 casts: casting(object, mesh),
+                receives: receives(surface),
                 nodes,
             })
         });
@@ -154,6 +178,7 @@ impl<'a> Shot<'a> {
             perspective: projector.perspective,
             eye: projector.eye(),
             background: scene.world.color * scene.world.strength,
+            occlusion: self.occluded.then(|| self.occlusion(cache)),
             works,
             lamps,
         })
@@ -228,8 +253,41 @@ pub struct Picture<'a> {
     pub eye: Vec3,
     /// Behind everything, and the light that comes from all around.
     pub background: Vec3,
+    /// Corners get less of that light.
+    pub occlusion: Option<Occlusion>,
     pub works: Vec<Work<'a>>,
     pub lamps: Vec<Lamp>,
+}
+
+/// The most pixels of one mesh whose light from close by is evened out: more of them show none.
+pub const MOST_EVENED: usize = local::MOST_EVENED;
+
+/// What makes corners darker than what is open.
+#[derive(Debug)]
+pub struct Occlusion {
+    /// How far away something does, in metres, and how strongly.
+    pub distance: f32,
+    pub strength: f32,
+    /// Light comes back from what is as close as that: what its rays can meet. `None` when it does not.
+    pub bounce: Option<Vec<Met>>,
+}
+
+/// Meshes that rays can meet, sorted for them.
+#[derive(Debug)]
+pub struct Met {
+    pub tree: Arc<Tree>,
+    /// The work that each of its meshes is.
+    pub works: Vec<u32>,
+}
+
+/// Whether light that comes back from what is close shows on a surface: on one that is the same all over.
+fn receives(surface: &Surface) -> bool {
+    surface.alpha_mode == AlphaMode::Opaque
+        && surface.transmission <= 0.0
+        && surface.graph.is_none()
+        && !surface.textured()
+        && surface.metallic < 1.0
+        && surface.base.max_element() > 0.0
 }
 
 /// The nodes of a surface.
@@ -267,11 +325,18 @@ pub struct Work<'a> {
     pub one_sided: bool,
     /// It keeps light from what is behind it.
     pub casts: bool,
+    /// Light that comes back from what is close shows on it.
+    pub receives: bool,
     /// What gives the values above point by point.
     pub nodes: Option<Nodes<'a>>,
 }
 
 impl Work<'_> {
+    /// Whether the surface may leave parts of itself out where a ray meets it.
+    pub fn may_be_missing(&self) -> bool {
+        self.one_sided || self.alpha_mode == AlphaMode::Clip
+    }
+
     /// Whether what is behind the surface may show through it.
     pub fn see_through(&self) -> bool {
         self.alpha_mode == AlphaMode::Blend || self.transmission > 0.0

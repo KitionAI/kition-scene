@@ -13,7 +13,9 @@ fn sorted(@builtin(position) at: vec4f) -> Kind {
     if (points.layers == 0u) {
         record = textureLoad(ids, here, 0).x;
     } else {
-        record = layers[LAYER * (points.first + here.y * points.size.x + here.x)] - 1u;
+        let at = LAYER * (points.first + here.y * points.size.x + here.x);
+        if (at >= arrayLength(&layers)) { discard; }
+        record = layers[at] - 1u;
     }
     if (record == NOTHING) { discard; }
     return Kind(f32(records[record].kind + 1u) / 1024.0);

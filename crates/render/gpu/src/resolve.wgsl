@@ -7,6 +7,8 @@ struct Band {
     perspective: u32,
     background: vec3f,
     far: f32,
+    // Whether light comes back from what is close to corners.
+    bounced: u32,
 }
 
 struct Heads {
@@ -26,6 +28,14 @@ struct Heads {
 // The object of each record, and where the faces of its triangles are.
 @group(0) @binding(7) var<storage, read> names: array<vec2u>;
 @group(0) @binding(8) var<storage, read> words: array<u32>;
+
+// For each sample the place where the rays start whose light it shows, counted from one, and the list of
+// those places: four words, and then as many for each as they have.
+@group(0) @binding(9) var<storage, read> partners: array<u32>;
+@group(0) @binding(10) var<storage, read> starts: array<u32>;
+
+const START = 16u;
+const START_LIGHT = 8u;
 
 const NOTHING = 0xffffffffu;
 const MOST = 48u;
@@ -62,6 +72,10 @@ fn resolve(@builtin(global_invocation_id) id: vec3u) {
     var face = NOTHING;
     if (seen.x != NOTHING) {
         color = vec4f(textureLoad(colors, id.xy, 0).rgb, 1.0);
+        if (band.bounced != 0u && partners[slot] != 0u) {
+            let light = 4u + START * (partners[slot] - 1u) + START_LIGHT;
+            color = vec4f(max(color.rgb + bitcast<vec3f>(vec3u(starts[light], starts[light + 1u], starts[light + 2u])), vec3f(0.0)), 1.0);
+        }
         depth = distance_of(textureLoad(depths, id.xy, 0));
         let own = named(seen.x, seen.y);
         object = own.x;

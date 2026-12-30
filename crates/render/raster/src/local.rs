@@ -19,6 +19,8 @@ use crate::{Around, Fragment, Lights, LitBy, MeshCache, Prepared, Projector, Roo
 // Bound transient acceleration data, more tightly in the web worker's 4 GiB. A larger
 // scene uses the filtered world throughout, never a partial set of possible occluders.
 const MAX_TRIANGLES: usize = if cfg!(target_pointer_width = "64") { 33_554_432 } else { 524_288 };
+/// The most pixels of one mesh whose rays are kept.
+pub(super) const MOST_EVENED: usize = satin::MAX_PIXELS;
 pub(super) const MIN_METAL: f32 = 0.18;
 pub(super) const MAX_ROUGHNESS: f32 = 0.42;
 /// The see-through surfaces lit along one ray. What is left over shows what stands behind them all.
@@ -26,6 +28,8 @@ const MAX_VEILS: usize = 8;
 
 struct Source {
     id: Id,
+    /// Its place among the picture's meshes.
+    index: u32,
     prepared: Arc<Prepared>,
     normals: Mat3,
     surface: Surface,
@@ -48,13 +52,23 @@ type Placed = (Weak<Prepared>, Mat4);
 
 /// Some of the scene's meshes in one hierarchy. Each triangle names its mesh and its place in it.
 #[derive(Debug)]
-pub(crate) struct Tree {
+pub struct Tree {
     meshes: Vec<Placed>,
     triangles: Bvh,
     indices: Vec<(u32, u32)>,
 }
 
 impl Tree {
+    /// The hierarchy, whose triangles are numbered as [`Tree::names`] lists them.
+    pub fn triangles(&self) -> &Bvh {
+        &self.triangles
+    }
+
+    /// The mesh that each triangle is of, and its number there.
+    pub fn names(&self) -> &[(u32, u32)] {
+        &self.indices
+    }
+
     fn build(layout: &[Placed], sources: &[Source], slots: &[u32]) -> Option<Self> {
         let count = size(sources, slots);
         let named: Vec<_> =
@@ -235,7 +249,7 @@ impl Reflections {
             return None;
         }
         let (mut solid, mut veils) = ((Vec::new(), Vec::new()), (Vec::new(), Vec::new()));
-        for ((object, prepared, world), surface) in meshes.iter().zip(surfaces) {
+        for (index, ((object, prepared, world), surface)) in (0u32..).zip(meshes.iter().zip(surfaces)) {
             // A landscape lays what is see-through over its reflections. Elsewhere it stays out of them.
             if prepared.triangles.is_empty() || (surface.see_through() && terrain.is_none()) {
                 continue;
@@ -249,7 +263,7 @@ impl Reflections {
             // Material edits can reuse the triangle hierarchy. Keep the evaluated
             // finish with this frame's sources, outside the cached geometry.
             let brush = crate::brushing(scene, object.material, *world).map(Box::new);
-            sources.push(Source { id: object.id, prepared: Arc::clone(prepared), normals, surface: surface.clone(), brush });
+            sources.push(Source { id: object.id, index, prepared: Arc::clone(prepared), normals, surface: surface.clone(), brush });
         }
         if !fits(solid.1.iter().chain(&veils.1).map(|source| source.prepared.triangles.len())) {
             return None;
@@ -260,6 +274,20 @@ impl Reflections {
         cache.veils = veils.as_ref().map(|group| Arc::clone(&group.geometry));
         let pixels = ((projector.width / samples) as usize).saturating_mul((projector.height / samples) as usize);
         Some(Self { terrain, solid, veils, bounce, divisible: pixels <= satin::MAX_PIXELS })
+    }
+
+    /// Whether light comes back from what is close.
+    pub(super) fn bounces(&self) -> bool {
+        self.bounce.is_some()
+    }
+
+    /// What stops a ray, for whoever sends them elsewhere: the hierarchies, and for each of their meshes
+    /// its place among the picture's.
+    pub(super) fn trees(&self) -> Vec<(Arc<Tree>, Vec<u32>)> {
+        let Group { geometry, sources } = &self.solid;
+        let index = |slot: &u32| sources.get(*slot as usize).map_or(u32::MAX, |source| source.index);
+        let parts = std::iter::once(&geometry.still).chain(&geometry.moving);
+        parts.map(|part| (Arc::clone(&part.tree), part.slots.iter().map(index).collect())).collect()
     }
 
     /// The rays of the whole picture.

@@ -26,6 +26,11 @@ fn paint(@builtin(position) at: vec4f) -> Packed {
         return packed(flat_at(point_at(seen.x, seen.y, here + frame.corner)), 1.0);
     }
     let layer = LAYER * (points.first + here.y * points.size.x + here.x);
+    if (points.layers == 2u) {
+        let p = met_point(layer);
+        let flat = flat_at(p);
+        return packed(flat, select(covered(flat, p), 0.0, absent(p)));
+    }
     let place = layers[layer + LAYER_PLACE];
     let p = point_at(layers[layer] - 1u, layers[layer + LAYER_TRIANGLE], vec2u(place & 0xffffu, place >> 16u) + frame.corner);
     let flat = flat_at(p);

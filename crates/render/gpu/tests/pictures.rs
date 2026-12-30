@@ -6,8 +6,8 @@ mod alike;
 use alike::{Nodes, both, gpu, options, put, seen_from, sun};
 use kition_scene_gpu::Gpu;
 use kition_scene_model::glam::Vec3;
-use kition_scene_model::{AlphaMode, Camera, Id, Light, LightKind, Mesh, ObjectData, Primitive, Scene};
-use kition_scene_raster::{RenderOptions, render_camera_cached};
+use kition_scene_model::{AlphaMode, Camera, Fill, Id, Light, LightKind, Mesh, ObjectData, Primitive, Scene};
+use kition_scene_raster::{RenderOptions, render_camera_cached, render_camera_passes};
 use serde_json::json;
 
 const RED: [f32; 4] = [0.8, 0.2, 0.1, 1.0];
@@ -167,6 +167,83 @@ fn what_lamps_shine_through() {
             scene.object_mut(wire).unwrap().rotation = Vec3::new(90.0, 0.0, 15.0 * x as f32);
         }
         both(gpu, &scene, &options(2)).check(&format!("films before a {kind:?} of {radius}"), 8);
+    }
+}
+
+fn cornered(samples: u32) -> RenderOptions {
+    RenderOptions { ambient_occlusion: true, ..options(samples) }
+}
+
+/// Two walls and a box in the corner, all of surfaces with nodes: light comes back to none of them.
+#[test]
+fn corners_are_darker() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = still([240, 160]);
+    let lace = lace(&mut scene, 3.0, 1.0);
+    scene.objects.iter_mut().filter(|object| object.material.is_some()).for_each(|object| object.material = Some(lace));
+    for samples in 1..=3 {
+        both(gpu, &scene, &cornered(samples)).check(&format!("dark corners, {samples} samples"), 8);
+    }
+    let settings = &mut scene.render.ambient_occlusion;
+    (settings.distance, settings.strength) = (Some(1.5), 2.5);
+    both(gpu, &scene, &cornered(2)).check("dark corners, far and strong", 8);
+    let camera = scene.camera.unwrap();
+    let ObjectData::Camera(camera) = &mut scene.object_mut(camera).unwrap().data else { panic!("a camera") };
+    (camera.orthographic, camera.ortho_scale) = (true, 7.0);
+    both(gpu, &scene, &cornered(2)).check("dark corners without perspective", 8);
+}
+
+#[test]
+fn light_comes_back_to_corners() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = still([240, 160]);
+    for samples in 1..=4 {
+        both(gpu, &scene, &cornered(samples)).check(&format!("light in corners, {samples} samples"), few(samples));
+    }
+    lamp(&mut scene, Light { power: 300.0, radius: 0.4, ..Light::new(LightKind::Point) }, Vec3::new(-2.0, -3.0, 3.0), Vec3::ZERO);
+    let settings = &mut scene.render.ambient_occlusion;
+    (settings.distance, settings.strength) = (Some(1.5), 2.0);
+    both(gpu, &scene, &cornered(2)).check("light in corners from far", few(2));
+    both(gpu, &scene, &RenderOptions { shadows: false, ..cornered(2) }).check("no light in corners without shadows", few(2));
+}
+
+/// Rays that just touch a wide curve of few flat faces: it is as round as its normals say, not as its faces.
+#[test]
+fn light_comes_back_along_a_curve() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = still([240, 160]);
+    let red = plain(&mut scene, RED);
+    let bowl = Primitive::Cylinder { vertices: 8, radius: 4.0, depth: 3.0, fill: Fill::Nothing };
+    put(&mut scene, "Bowl", shape(bowl, true), Vec3::new(0.0, 0.5, 1.5), red);
+    scene.render.ambient_occlusion.distance = Some(6.0);
+    for samples in 1..=2 {
+        both(gpu, &scene, &cornered(samples)).check(&format!("light along a curve, {samples} samples"), 8);
+    }
+}
+
+/// What the rays meet has holes, and a film that they do not meet; something moves and the rest does not.
+#[test]
+fn light_comes_back_from_every_surface() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = still([240, 160]);
+    let (cut, blue) = (lace(&mut scene, 5.0, 1.0), film(&mut scene, [0.1, 0.2, 0.9, 1.0], 0.45));
+    scene.material_mut(cut).unwrap().alpha_mode = AlphaMode::Clip;
+    let wall = |scene: &mut Scene, name: &str, at: Vec3, turn: Vec3, material: Id| {
+        let wall = put(scene, name, shape(Primitive::Plane { size: 4.0 }, false), at, material);
+        scene.object_mut(wall).unwrap().rotation = turn;
+    };
+    let red = plain(&mut scene, RED);
+    wall(&mut scene, "Back", Vec3::new(0.0, 2.4, 2.0), Vec3::new(90.0, 0.0, 0.0), cut);
+    wall(&mut scene, "Side", Vec3::new(2.4, 0.4, 2.0), Vec3::new(0.0, 90.0, 0.0), red);
+    wall(&mut scene, "Film", Vec3::new(0.2, 0.0, 0.3), Vec3::new(3.0, 0.0, 0.0), blue);
+    scene.render.ambient_occlusion.distance = Some(1.0);
+    let mut cache = Default::default();
+    for turn in 0..3 {
+        let ring = scene.objects.iter_mut().find(|object| object.name == "Ring").unwrap();
+        ring.location.z -= 0.4 * turn as f32;
+        let drawn = gpu.render(&scene, &cornered(2), &mut cache, true).unwrap().unwrap();
+        let software = render_camera_passes(&scene, &cornered(2), &mut Default::default()).unwrap();
+        alike::Pair { software, gpu: drawn, drew: true }.check(&format!("light from every surface, {turn}"), 8);
     }
 }
 
@@ -432,7 +509,6 @@ fn pictures_it_leaves() {
         assert_eq!(pair.gpu.color, pair.software.color, "{name}");
     };
     let scene = still([80, 50]);
-    same(&scene, &RenderOptions { ambient_occlusion: true, ..options(1) }, "covered places");
     let mut mirror = scene.clone();
     let metal = mirror.objects.iter().find(|object| object.name == "Ball").unwrap().material.unwrap();
     let metal = mirror.material_mut(metal).unwrap();

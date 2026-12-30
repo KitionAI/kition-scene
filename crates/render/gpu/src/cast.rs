@@ -7,7 +7,7 @@ use crate::device::Scratch;
 use crate::meshes::{Stops, lamps};
 use crate::panes::Panes;
 use crate::shaders::{DEPTH, Part};
-use crate::{Gpu, Plan, State, begin, corners, frame};
+use crate::{Crowd, Gpu, Plan, State, begin, corners, frame, view};
 
 /// The bytes of a dimmed place.
 pub(crate) const DIM: u64 = 16;
@@ -26,7 +26,7 @@ pub(crate) struct Shadows<'d> {
 }
 
 impl Gpu {
-    pub(crate) fn cast(&self, state: &mut State, plan: &Plan) -> Option<Shadows<'_>> {
+    pub(crate) fn cast(&self, state: &mut State, plan: &Plan, open: &wgpu::TextureView) -> Option<Shadows<'_>> {
         let (device, picture) = (Scratch::new(&self.device), plan.picture);
         let sizes: Vec<u32> = picture.lamps.iter().flat_map(|lamp| &lamp.shadow.sheets).map(|sheet| sheet.size).collect();
         let count = u32::try_from(sizes.len()).ok()?;
@@ -36,7 +36,7 @@ impl Gpu {
         }
         let dims = count > 0 && plan.turns.iter().any(|turn| turn.stops.some());
         let texels = u64::from(count) * u64::from(size) * u64::from(size);
-        let room = if dims { state.dims.room(texels, device.most(DIM)) } else { 0 };
+        let room = if dims { state.dims.room(texels, Crowd::LEAST, device.most(DIM)) } else { 0 };
         let length = if dims { 4 + 4 * texels } else { 4 };
         if !device.holds(length) {
             return None;
@@ -63,10 +63,11 @@ impl Gpu {
                 lists.as_entire_binding(),
                 places.as_entire_binding(),
                 panes.words.as_entire_binding(),
+                view(open),
             ],
         );
 
-        let frame = device.filled("frame", BufferUsages::UNIFORM, &[frame(picture, &(0..picture.height), 0, room).run()])?;
+        let frame = device.filled("frame", BufferUsages::UNIFORM, &[frame(picture, &(0..picture.height), [0, room, 0]).run()])?;
         let common = [&frame, &plan.words, &plan.records, &sheets].map(wgpu::Buffer::as_entire_binding);
         let common = self.bound(&self.fixed.frame, &common);
         let mut encoder = device.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());

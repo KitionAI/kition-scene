@@ -25,8 +25,14 @@ struct Frame {
     band: vec2u,
     // How many see-through layers there is room for.
     room: u32,
-    // And how many places of shadow maps that are dimmed.
+    // How many places of shadow maps that are dimmed, and how many places that rays start from.
     dims_room: u32,
+    starts_room: u32,
+    // Whether corners get less light from all around.
+    occluded: u32,
+    // How far the rays go that find the light which comes back there.
+    reach: f32,
+    spare: u32,
 }
 
 struct Record {
@@ -62,7 +68,8 @@ struct Record {
     far_side: u32,
     // Where the numbers begin that say how much of it is there.
     sheet: u32,
-    spare: u32,
+    // Whether light that comes back from what is close shows on it.
+    receives: u32,
 }
 
 // A sun's shadow map: what it sees, as depths from 0, the nearest, to 1, nothing.

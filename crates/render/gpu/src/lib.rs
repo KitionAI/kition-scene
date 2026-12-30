@@ -3,13 +3,15 @@
 //! [`Picture`]; this crate works out its samples as that renderer would, and gives them back. What it
 //! cannot draw that way it declines, and the software renderer draws it.
 //!
-//! A picture is drawn in steps. First the suns see the meshes, in shadow maps. Then each sample finds
-//! which triangle it sees. Then each kind of surface (one way that nodes are linked, with its images)
+//! A picture is drawn in steps. First the suns see the meshes, in shadow maps. With ambient occlusion
+//! every pixel then finds how much of the sky it sees. Then each sample finds which triangle it sees. Then each kind of surface (one way that nodes are linked, with its images)
 //! works out what it is where a sample sees it: what is hidden costs nothing. One shader lights all of
-//! them. See-through surfaces are listed for each sample, take the same two steps, and are laid over that
+//! them. Light that comes back to corners is found by rays, and what they meet is worked out and lit like
+//! the rest. See-through surfaces are listed for each sample, take the same two steps, and are laid over that
 //! from the farthest to the nearest.
 
 mod cast;
+mod corners;
 mod device;
 mod meshes;
 mod panes;
@@ -19,20 +21,21 @@ mod words;
 use std::ops::Range;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::PoisonError;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use glam::{Mat4, Vec3};
 use kition_scene_model::{AlphaMode, Scene, parallel};
 use kition_scene_raster::draw::NONE;
-use kition_scene_raster::shot::{Picture, Shot, Work};
+use kition_scene_raster::shot::{MOST_EVENED, Met, Picture, Shot, Work};
 use kition_scene_raster::{Canvas, MeshCache, RenderOptions};
 use wgpu::{BufferUsages, TextureUsages};
 
 use cast::{DIM, Shadows};
+use corners::{ACROSS, Back, REACH, START, Trees, compute};
 use device::{Device, Scratch};
 use meshes::{Depths, Look, Shapes, Stops};
 use panes::Panes;
-use shaders::{COLOR, DEPTH, Fixed, IDS, KINDS, PACK, Part, Shaders, Written};
+use shaders::{COLOR, Corners, DEPTH, Fixed, IDS, KINDS, PACK, Part, Shaders, Written};
 use words::Words;
 
 /// The most samples drawn at once: a larger picture is drawn in bands.
@@ -44,8 +47,11 @@ const RESULT: u64 = 7;
 /// The bytes of a see-through layer.
 const LAYER: u64 = 40;
 
-/// The surfaces of layers are worked out so many at a time, squared.
-const CHUNK: u32 = 1024;
+/// The most pixels of a band whose corners light comes back to.
+const BAND_BACK: u64 = 1 << 20;
+
+/// The surfaces of a list are worked out so many rows of it at a time.
+const DOWN: u32 = 1024;
 
 /// The bytes before the samples in what is read back: how many layers and dimmed places there were.
 const COUNTS: u64 = 16;
@@ -55,6 +61,8 @@ const COUNTS: u64 = 16;
 pub struct Gpu {
     device: Device,
     fixed: Fixed,
+    /// Made for the first picture that needs them.
+    corners: OnceLock<Corners>,
     state: Mutex<State>,
 }
 
@@ -66,8 +74,12 @@ struct State {
     /// Of the see-through layers, and of the places of shadow maps that something dims.
     layers: Crowd,
     dims: Crowd,
+    /// Of the places in a pixel that rays start from.
+    starts: Crowd,
     /// The shadow maps of lamps.
     panes: Option<Panes>,
+    /// What rays can meet.
+    trees: Trees,
 }
 
 /// How many of something that nobody counts beforehand there are to a place: to a sample, or to a
@@ -76,12 +88,12 @@ struct State {
 struct Crowd(f64);
 
 impl Crowd {
-    /// The fewest there is ever room for.
+    /// The fewest layers and dimmed places there is ever room for.
     const LEAST: u64 = 1 << 20;
 
-    /// How many to have room for at so many places, and never more than `most`.
-    fn room(&self, places: u64, most: u64) -> u64 {
-        ((self.0 * places as f64) as u64).max(Self::LEAST).min(most)
+    /// How many to have room for at so many places: no fewer than `least`, and never more than `most`.
+    fn room(&self, places: u64, least: u64, most: u64) -> u64 {
+        ((self.0 * places as f64) as u64).max(least).min(most)
     }
 
     /// There were `count` after all: a few more next time. `None` when they are more than `most`.
@@ -111,7 +123,7 @@ impl Gpu {
         device.checked(watch).await;
         match device.fault() {
             Some(fault) => Err(fault.to_owned()),
-            None => Ok(Self { device, fixed, state: Mutex::default() }),
+            None => Ok(Self { device, fixed, corners: OnceLock::new(), state: Mutex::default() }),
         }
     }
 
@@ -157,9 +169,10 @@ impl Gpu {
 struct Kind {
     paint: Arc<Written>,
     images: wgpu::BindGroup,
-    /// Some sample may see it, and it may lie over what one sees.
+    /// Some sample may see it, it may lie over what one sees, and a ray may meet it.
     seen: bool,
     laid: bool,
+    met: bool,
 }
 
 /// How much of some surfaces is there, by one shader and the same images.
@@ -191,6 +204,155 @@ impl Plan<'_> {
     fn sheet(&self, turn: &Turn) -> Option<&Sheet> {
         self.sheets.get(turn.sheet?)
     }
+
+    /// What rays can meet, where light comes back to corners.
+    fn met(&self) -> Option<&[Met]> {
+        self.picture.occlusion.as_ref()?.bounce.as_deref()
+    }
+
+    /// How many rows of samples to draw at a time, with `margin` more on either side of them where
+    /// that is not all of the picture.
+    fn rows(&self, limits: &wgpu::Limits, margin: u32) -> u32 {
+        let (width, samples) = (self.picture.width, self.picture.samples.max(1));
+        let samples_back = BAND_BACK * u64::from(samples * samples);
+        let most = if margin > 0 { BAND.min(samples_back) } else { BAND };
+        let rows = u32::try_from(most / u64::from(width)).unwrap_or(u32::MAX).min(limits.max_texture_dimension_2d);
+        if rows >= self.picture.height {
+            return self.picture.height;
+        }
+        rows.saturating_sub(2 * margin).max(samples) / samples * samples
+    }
+
+    /// Draws which triangle each sample sees, of the works that are `shown`.
+    fn see(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        fixed: &Fixed,
+        shaders: &Shaders,
+        common: &wgpu::BindGroup,
+        [ids, depth]: [&wgpu::TextureView; 2],
+        shown: impl Fn(&Work, &Turn) -> bool,
+    ) -> Option<()> {
+        let none = wgpu::Color { r: f64::from(NONE), g: f64::from(NONE), b: 0.0, a: 0.0 };
+        let mut pass = begin(encoder, "seen", &[(ids, none)], depth, Some(wgpu::LoadOp::Clear(0.0)));
+        pass.set_bind_group(0, common, &[]);
+        // What is see-through hides what is behind it in places only: it comes last.
+        for last in [false, true] {
+            let turns = self.turns().filter(|(_, work, turn)| turn.way.laid == last && turn.way.hides != Hides::Never && shown(work, turn));
+            for (index, work, turn) in turns {
+                match self.sheet(turn).filter(|_| turn.way.hides == Hides::Nodes) {
+                    Some(sheet) => {
+                        pass.set_pipeline(shaders.pipeline(&sheet.written, Part::Leaves)?);
+                        pass.set_bind_group(1, &sheet.images, &[]);
+                    }
+                    None if turn.way.hides == Hides::Whole => pass.set_pipeline(&fixed.whole),
+                    None => pass.set_pipeline(&fixed.sided),
+                }
+                pass.draw(corners(work), index..index + 1);
+            }
+        }
+        Some(())
+    }
+}
+
+/// What points a step works out the surfaces of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Points {
+    /// What the samples of a band see.
+    Seen,
+    /// A list of see-through layers, or of what rays met.
+    Laid,
+    Met,
+}
+
+/// Pictures that surfaces are worked out in, before they are lit.
+struct Targets {
+    size: [u32; 2],
+    sorted: wgpu::TextureView,
+    first: wgpu::TextureView,
+    second: wgpu::TextureView,
+}
+
+impl Targets {
+    /// For a picture of `size`, or as much of it as is worked out at a time.
+    fn new(device: &Scratch, [width, rows]: [u32; 2]) -> Self {
+        let target = |label, format| device.target(label, format, width, rows);
+        Self { size: [width, rows], sorted: target("kinds", DEPTH), first: target("first", PACK), second: target("second", PACK) }
+    }
+
+    /// For a list of so many.
+    fn listed(device: &Scratch, count: u64) -> Self {
+        Self::new(device, [ACROSS, u32::try_from(count.div_ceil(u64::from(ACROSS))).unwrap_or(DOWN).min(DOWN)])
+    }
+}
+
+/// What the steps of a band share.
+struct Stage<'s> {
+    gpu: &'s Gpu,
+    device: &'s Scratch<'s>,
+    shaders: &'s Shaders,
+    plan: &'s Plan<'s>,
+    shadows: &'s Shadows<'s>,
+    common: wgpu::BindGroup,
+    /// Its size, which triangle each sample sees, and the light that it sends.
+    band: [u32; 2],
+    ids: wgpu::TextureView,
+    color: wgpu::TextureView,
+}
+
+impl Stage<'_> {
+    /// Works out the surfaces of points, each kind by its own shader, and then runs `then` for all of them.
+    /// Those of a list are as many as `count` at most.
+    fn work_out(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        which: Points,
+        list: &wgpu::Buffer,
+        count: u64,
+        targets: &Targets,
+        then: &wgpu::ComputePipeline,
+    ) -> Option<()> {
+        let Self { gpu, device, shaders, plan, shadows, common, ids, color, .. } = self;
+        let Targets { size, sorted, first, second } = targets;
+        let mode = match which {
+            Points::Seen => 0,
+            Points::Laid => 1,
+            Points::Met => 2,
+        };
+        let at_once = u64::from(size[0]) * u64::from(size[1]);
+        for from in (0..if which == Points::Seen { 1 } else { count }).step_by(usize::try_from(at_once).ok()?) {
+            let points = device.filled("points", BufferUsages::UNIFORM, &[&[mode, u32::try_from(from).ok()?, size[0], size[1]]])?;
+            let listed = gpu.bound(&gpu.fixed.points, &[points.as_entire_binding(), view(ids), list.as_entire_binding()]);
+            {
+                let mut pass = begin(encoder, "kinds", &[], sorted, Some(wgpu::LoadOp::Clear(0.0)));
+                pass.set_pipeline(&gpu.fixed.sorted);
+                pass.set_bind_group(0, common, &[]);
+                pass.set_bind_group(3, &listed, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            {
+                let clear = wgpu::Color::TRANSPARENT;
+                let mut pass = begin(encoder, "paint", &[(first, clear), (second, clear)], sorted, None);
+                pass.set_bind_group(0, common, &[]);
+                pass.set_bind_group(2, &shadows.lights, &[]);
+                pass.set_bind_group(3, &listed, &[]);
+                let wanted = |kind: &Kind| match which {
+                    Points::Seen => kind.seen,
+                    Points::Laid => kind.laid,
+                    Points::Met => kind.met,
+                };
+                for (index, kind) in (0u32..).zip(&plan.kinds).filter(|(_, kind)| wanted(kind)) {
+                    pass.set_pipeline(shaders.pipeline(&kind.paint, Part::Paints)?);
+                    pass.set_bind_group(1, &kind.images, &[]);
+                    pass.draw(0..3, index..index + 1);
+                }
+            }
+            let shining = [points.as_entire_binding(), view(ids), view(first), view(second), view(color), list.as_entire_binding()];
+            let shining = gpu.bound(&gpu.fixed.shining, &shining);
+            compute(encoder, then, &[(0, common), (2, &shadows.lights), (3, &shining)], *size);
+        }
+        Some(())
+    }
 }
 
 struct Turn {
@@ -207,6 +369,8 @@ enum Drawn {
     Crowded,
     /// There were more dimmed places in the shadow maps than room for them.
     Dim,
+    /// More rays start than the software renderer keeps.
+    TooMany,
 }
 
 /// How a work's samples are found, and whether it is laid over what is behind it.
@@ -276,22 +440,32 @@ impl Gpu {
         if !self.device.checked(watch).await || !go_on() {
             return None;
         }
-        let samples = picture.samples.max(1);
-        let rows = u32::try_from(BAND / u64::from(width)).ok()?.min(self.device.limits.max_texture_dimension_2d) / samples * samples;
-        let rows = rows.max(samples).min(height);
+        let margin = if plan.met().is_some() { REACH * picture.samples.max(1) } else { 0 };
+        let rows = plan.rows(&self.device.limits, margin);
         let mut canvas = Canvas::new(width, height, [0.0; 4]);
+        let watch = self.device.watch();
+        let open = self.look_around(&state.shaders, &plan)?;
+        if !self.device.checked(watch).await {
+            return None;
+        }
         for _ in 0..TRIES {
             let watch = self.device.watch();
-            let shadows = self.cast(state, &plan)?;
+            let shadows = self.cast(state, &plan, &open.view)?;
             if !self.device.checked(watch).await {
                 return None;
             }
             let mut first = 0;
             let mut drawn = Drawn::Well;
             let mut tries = 0;
+            // The places that rays started from, of whichever mesh.
+            let mut started = 0;
             while first < height && drawn != Drawn::Dim && tries < TRIES {
                 let end = (first + rows).min(height);
-                drawn = self.band(state, &plan, &shadows, first..end, &mut canvas).await?;
+                let around = first.saturating_sub(margin)..(end + margin).min(height);
+                drawn = self.band(state, &plan, &shadows, &open.view, [&around, &(first..end)], &mut canvas, &mut started).await?;
+                if drawn == Drawn::TooMany {
+                    return None;
+                }
                 if drawn == Drawn::Well {
                     first = end;
                 } else {
@@ -344,13 +518,14 @@ impl Gpu {
                 Some(kind) => kind,
                 None => {
                     let images = state.shaders.images(&self.device, &own.paint)?;
-                    kinds.push(Kind { paint: Arc::clone(&own.paint), images, seen: false, laid: false });
+                    kinds.push(Kind { paint: Arc::clone(&own.paint), images, seen: false, laid: false, met: false });
                     kinds.len() - 1
                 }
             };
             if let Some(kind) = kinds.get_mut(kind) {
                 kind.seen |= way.hides != Hides::Never;
                 kind.laid |= way.laid;
+                kind.met |= !work.see_through();
             }
             looks.push(Look {
                 numbers: &own.paint.numbers,
@@ -379,129 +554,93 @@ impl Gpu {
         self.device.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout, entries: &entries })
     }
 
-    /// Draws some rows of a picture; `None` when that failed.
-    async fn band(&self, state: &mut State, plan: &Plan<'_>, shadows: &Shadows<'_>, band: Range<u32>, canvas: &mut Canvas) -> Option<Drawn> {
+    /// Draws the rows `band` of a picture and keeps the rows `kept`; `None` when that failed.
+    #[allow(clippy::too_many_arguments)]
+    async fn band(
+        &self,
+        state: &mut State,
+        plan: &Plan<'_>,
+        shadows: &Shadows<'_>,
+        open: &wgpu::TextureView,
+        [band, kept]: [&Range<u32>; 2],
+        canvas: &mut Canvas,
+        started: &mut usize,
+    ) -> Option<Drawn> {
         let (device, picture, depths) = (&Scratch::new(&self.device), plan.picture, &plan.depths);
         let (width, height) = (picture.width, band.end - band.start);
         let samples = u64::from(width) * u64::from(height);
         let laid = plan.turns.iter().any(|turn| turn.way.laid);
-        let room = if laid { state.layers.room(samples, device.most(LAYER)) } else { 0 };
+        let room = if laid { state.layers.room(samples, Crowd::LEAST, device.most(LAYER)) } else { 0 };
+        let pixels = samples / u64::from(picture.samples.max(1).pow(2));
+        // Most pixels show one mesh, and one side of it.
+        let starts_room =
+            plan.met().map_or(0, |_| state.starts.room(pixels, pixels + pixels / 4 + 1024, device.most(START.max(2 * corners::HIT)) - 1));
         let length = samples * RESULT * 4;
         if !device.holds(length) {
             return None;
         }
         let watch = device.watch();
-        let frame = device.filled("frame", BufferUsages::UNIFORM, &[frame(picture, &band, room, 0).run()])?;
+        let frame = device.filled("frame", BufferUsages::UNIFORM, &[frame(picture, band, [room, 0, starts_room]).run()])?;
         let mut words = Words::default();
         words.wholes([width, height]).number(depths.near).whole(u32::from(picture.perspective)).vector(picture.background).number(depths.far);
+        words.wholes([u32::from(starts_room > 0), 0, 0, 0]);
         let place = device.filled("band", BufferUsages::UNIFORM, &[words.run()])?;
         let heads = device.room("heads", BufferUsages::STORAGE | BufferUsages::COPY_SRC, 8 + 4 * samples);
         let layers = device.room("layers", BufferUsages::STORAGE, room * LAYER);
         let out = device.room("out", BufferUsages::STORAGE | BufferUsages::COPY_SRC, length);
         let answer = device.room("answer", BufferUsages::MAP_READ | BufferUsages::COPY_DST, COUNTS + length);
+        let back = Back::new(device, starts_room, samples);
 
-        let ids = device.target("ids", IDS, width, height);
         let depth = device.target("depth", DEPTH, width, height);
         let drawn = device.targets("color", COLOR, width, height, 1, TextureUsages::STORAGE_BINDING);
-        let color = drawn.create_view(&wgpu::TextureViewDescriptor::default());
-
         let common = [&frame, &plan.words, &plan.records, &shadows.sheets].map(wgpu::Buffer::as_entire_binding);
-        let common = self.bound(&self.fixed.frame, &common);
-        let [place, heads_all, layers_all, out_all, names, words] =
-            [&place, &heads, &layers, &out, &plan.names, &plan.words].map(wgpu::Buffer::as_entire_binding);
-        let laying = self.bound(&self.fixed.laying, &[view(&depth), heads_all.clone(), layers_all.clone()]);
-        let resolving = [place, view(&color), view(&ids), view(&depth), heads_all, layers_all, out_all, names, words];
-        let resolving = self.bound(&self.fixed.resolving, &resolving);
+        let stage = Stage {
+            gpu: self,
+            device,
+            shaders: &state.shaders,
+            plan,
+            shadows,
+            common: self.bound(&self.fixed.frame, &common),
+            band: [width, height],
+            ids: device.target("ids", IDS, width, height),
+            color: drawn.create_view(&wgpu::TextureViewDescriptor::default()),
+        };
+        let Stage { common, ids, color, .. } = &stage;
 
         let mut encoder = device.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        {
-            let none = wgpu::Color { r: f64::from(NONE), g: f64::from(NONE), b: 0.0, a: 0.0 };
-            let mut pass = begin(&mut encoder, "seen", &[(&ids, none)], &depth, Some(wgpu::LoadOp::Clear(0.0)));
-            pass.set_bind_group(0, &common, &[]);
-            // What is see-through hides what is behind it in places only: it comes last.
-            for last in [false, true] {
-                for (index, work, turn) in plan.turns().filter(|(_, _, turn)| turn.way.laid == last && turn.way.hides != Hides::Never) {
-                    match plan.sheet(turn).filter(|_| turn.way.hides == Hides::Nodes) {
-                        Some(sheet) => {
-                            pass.set_pipeline(state.shaders.pipeline(&sheet.written, Part::Leaves)?);
-                            pass.set_bind_group(1, &sheet.images, &[]);
-                        }
-                        None if turn.way.hides == Hides::Whole => pass.set_pipeline(&self.fixed.whole),
-                        None => pass.set_pipeline(&self.fixed.sided),
-                    }
-                    pass.draw(corners(work), index..index + 1);
-                }
-            }
+        plan.see(&mut encoder, &self.fixed, &state.shaders, common, [ids, &depth], |_, _| true)?;
+        if let Some(met) = plan.met() {
+            back.find(&stage, &mut encoder, &mut state.trees, met, open)?;
         }
-        let light = |encoder: &mut wgpu::CommandEncoder, layers_from: Option<u32>, [width, height]: [u32; 2]| {
-            let points = [u32::from(layers_from.is_some()), layers_from.unwrap_or(0), width, height];
-            let points = device.filled("points", BufferUsages::UNIFORM, &[&points])?;
-            let sorted = device.target("kinds", DEPTH, width, height);
-            let [first, second] = ["first", "second"].map(|label| device.target(label, PACK, width, height));
-            let listed = self.bound(&self.fixed.points, &[points.as_entire_binding(), view(&ids), layers.as_entire_binding()]);
-            {
-                let mut pass = begin(encoder, "kinds", &[], &sorted, Some(wgpu::LoadOp::Clear(0.0)));
-                pass.set_pipeline(&self.fixed.sorted);
-                pass.set_bind_group(0, &common, &[]);
-                pass.set_bind_group(3, &listed, &[]);
-                pass.draw(0..3, 0..1);
-            }
-            {
-                let clear = wgpu::Color::TRANSPARENT;
-                let mut pass = begin(encoder, "paint", &[(&first, clear), (&second, clear)], &sorted, None);
-                pass.set_bind_group(0, &common, &[]);
-                pass.set_bind_group(2, &shadows.lights, &[]);
-                pass.set_bind_group(3, &listed, &[]);
-                let wanted = |kind: &Kind| if layers_from.is_some() { kind.laid } else { kind.seen };
-                for (index, kind) in (0u32..).zip(&plan.kinds).filter(|(_, kind)| wanted(kind)) {
-                    pass.set_pipeline(state.shaders.pipeline(&kind.paint, Part::Paints)?);
-                    pass.set_bind_group(1, &kind.images, &[]);
-                    pass.draw(0..3, index..index + 1);
-                }
-            }
-            let shining = [points.as_entire_binding(), view(&ids), view(&first), view(&second), view(&color), layers.as_entire_binding()];
-            let shining = self.bound(&self.fixed.shining, &shining);
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
-            pass.set_pipeline(&self.fixed.shine);
-            pass.set_bind_group(0, &common, &[]);
-            pass.set_bind_group(2, &shadows.lights, &[]);
-            pass.set_bind_group(3, &shining, &[]);
-            pass.dispatch_workgroups(width.div_ceil(8), height.div_ceil(8), 1);
-            Some(())
-        };
-        light(&mut encoder, None, [width, height])?;
+        stage.work_out(&mut encoder, Points::Seen, &layers, 0, &Targets::new(device, [width, height]), &self.fixed.shine)?;
         if laid {
+            let laying = self.bound(&self.fixed.laying, &[view(&depth), heads.as_entire_binding(), layers.as_entire_binding()]);
             {
                 let mut pass = begin(&mut encoder, "layers", &[], &depth, None);
                 pass.set_pipeline(&self.fixed.lay);
-                pass.set_bind_group(0, &common, &[]);
+                pass.set_bind_group(0, common, &[]);
                 pass.set_bind_group(3, &laying, &[]);
                 for (index, work, _) in plan.turns().filter(|(_, _, turn)| turn.way.laid) {
                     pass.draw(corners(work), index..index + 1);
                 }
             }
-            let chunk = CHUNK * CHUNK;
-            for from in (0..u32::try_from(room).ok()?).step_by(chunk as usize) {
-                light(&mut encoder, Some(from), [CHUNK; 2])?;
-            }
+            stage.work_out(&mut encoder, Points::Laid, &layers, room, &Targets::listed(device, room), &self.fixed.shine)?;
         }
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
-            pass.set_pipeline(&self.fixed.resolve);
-            pass.set_bind_group(0, &resolving, &[]);
-            pass.dispatch_workgroups(width.div_ceil(8), height.div_ceil(8), 1);
-        }
+        let [place, heads_all, layers_all, out_all, names, words, partners, starts] =
+            [&place, &heads, &layers, &out, &plan.names, &plan.words, &back.partners, &back.starts].map(wgpu::Buffer::as_entire_binding);
+        let resolving = [place, view(color), view(ids), view(&depth), heads_all, layers_all, out_all, names, words, partners, starts];
+        compute(&mut encoder, &self.fixed.resolve, &[(0, &self.bound(&self.fixed.resolving, &resolving))], [width, height]);
         encoder.copy_buffer_to_buffer(&heads, 0, &answer, 0, 8);
         encoder.copy_buffer_to_buffer(&shadows.lists, 0, &answer, 8, 4);
+        encoder.copy_buffer_to_buffer(&back.starts, 0, &answer, 12, 4);
         encoder.copy_buffer_to_buffer(&out, 0, &answer, COUNTS, length);
         device.queue.submit([encoder.finish()]);
         if !device.checked(watch).await {
             return None;
         }
-        let first = band.start as usize * width as usize;
         let read = device.read(&answer, |bytes| {
             let (counts, bytes) = bytes.split_at_checked(COUNTS as usize)?;
-            let [count, full, dims, _] = *bytemuck::cast_slice::<u8, u32>(counts) else { return None };
+            let [count, full, dims, starts] = *bytemuck::cast_slice::<u8, u32>(counts) else { return None };
             if full != 0 {
                 return None;
             }
@@ -511,7 +650,15 @@ impl Gpu {
             if u64::from(count) > room {
                 return state.layers.grow(count, samples, device.most(LAYER)).map(|()| Drawn::Crowded);
             }
-            fill(canvas, first, samples as usize, bytes)?;
+            if u64::from(starts) > starts_room {
+                return state.starts.grow(starts, pixels, device.most(START.max(2 * corners::HIT)) - 1).map(|()| Drawn::Crowded);
+            }
+            // The software renderer shows no such light on a mesh where it would be more than this.
+            *started += starts as usize;
+            if u64::from(picture.height) * pixels / u64::from(height) > MOST_EVENED as u64 && *started > MOST_EVENED {
+                return Some(Drawn::TooMany);
+            }
+            fill(canvas, width as usize, [band, kept], bytes)?;
             Some(Drawn::Well)
         });
         read.await?
@@ -555,7 +702,7 @@ fn begin<'e>(
 }
 
 /// The frame as the shaders read it.
-fn frame(picture: &Picture, band: &Range<u32>, room: u64, dims_room: u64) -> Words {
+fn frame(picture: &Picture, band: &Range<u32>, rooms: [u64; 3]) -> Words {
     // The camera's space, whose Z goes ahead.
     let ahead = picture.view.inverse() * Mat4::from_scale(Vec3::new(1.0, 1.0, -1.0));
     let inverse = ahead.inverse();
@@ -569,18 +716,21 @@ fn frame(picture: &Picture, band: &Range<u32>, room: u64, dims_room: u64) -> Wor
     words.vector(picture.view.inverse().transform_vector3(Vec3::NEG_Z)).whole(picture.lamps.len() as u32);
     words.vector(picture.background).whole(picture.samples);
     words.wholes([picture.width, picture.height, 0, band.start, picture.width, band.end - band.start]);
-    words.wholes([room, dims_room].map(|room| u32::try_from(room).unwrap_or(u32::MAX)));
+    words.wholes(rooms.map(|room| u32::try_from(room).unwrap_or(u32::MAX))).whole(u32::from(picture.occlusion.is_some()));
+    words.number(picture.occlusion.as_ref().map_or(0.0, |occlusion| occlusion.distance)).whole(0);
     words
 }
 
-/// Puts a band's samples into the picture, from the sample `first` on.
-fn fill(canvas: &mut Canvas, first: usize, samples: usize, bytes: &[u8]) -> Option<()> {
+/// Puts the rows `kept` of a band's samples into the picture.
+fn fill(canvas: &mut Canvas, width: usize, [band, kept]: [&Range<u32>; 2], bytes: &[u8]) -> Option<()> {
     let words: &[u32] = bytemuck::cast_slice(bytes);
-    let (colors, rest) = words.split_at_checked(4 * samples)?;
-    let (depths, rest) = rest.split_at_checked(samples)?;
-    let (objects, rest) = rest.split_at_checked(samples)?;
-    let faces = rest.get(..samples)?;
-    let end = first + samples;
+    let all = width * (band.end - band.start) as usize;
+    let own = width * (kept.start - band.start) as usize..width * (kept.end - band.start) as usize;
+    // One value for each sample of the band after another: four for its colour, then its distance and so on.
+    let part = |from: usize| words.get(from * all..)?.get(own.clone());
+    let colors = words.get(4 * own.start..4 * own.end)?;
+    let (depths, objects, faces) = (part(4)?, part(5)?, part(6)?);
+    let (first, end) = (width * kept.start as usize, width * kept.end as usize);
     let Canvas { color, depth, object, face, .. } = canvas;
     let (color, depth, object, face) =
         (color.get_mut(first..end)?, depth.get_mut(first..end)?, object.get_mut(first..end)?, face.get_mut(first..end)?);
@@ -607,13 +757,13 @@ mod tests {
     #[test]
     fn a_crowded_picture_leaves_room_for_the_next() {
         let (mut crowd, most) = (Crowd::default(), 4_000_000);
-        assert_eq!(crowd.room(1000, most), Crowd::LEAST);
+        assert_eq!(crowd.room(1000, Crowd::LEAST, most), Crowd::LEAST);
         // Nearly all there can be room for: the next picture has room for all of it, and no more.
         assert_eq!(crowd.grow(3_900_000, 2_000_000, most), Some(()));
-        assert_eq!(crowd.room(2_000_000, most), most);
+        assert_eq!(crowd.room(2_000_000, Crowd::LEAST, most), most);
         // A small one needs little, though it be as crowded.
-        assert_eq!(crowd.room(1000, most), Crowd::LEAST);
+        assert_eq!(crowd.room(1000, Crowd::LEAST, most), Crowd::LEAST);
         assert_eq!(crowd.grow(4_000_001, 2_000_000, most), None);
-        assert_eq!(crowd.room(1000, most), Crowd::LEAST);
+        assert_eq!(crowd.room(1000, Crowd::LEAST, most), Crowd::LEAST);
     }
 }

@@ -12,18 +12,22 @@ use wgpu::{BindingType, BufferBindingType, CompareFunction, ShaderStages, Textur
 
 use crate::device::Device;
 
-const SCENE: &str = include_str!("scene.wgsl");
+const AROUND: &str = include_str!("around.wgsl");
+const SCENE: &str = concat!(include_str!("around.wgsl"), include_str!("scene.wgsl"));
 const LIGHT: &str = concat!(include_str!("light.wgsl"), include_str!("local.wgsl"));
 const PACKED: &str = include_str!("packed.wgsl");
 const POINTS: &str = include_str!("points.wgsl");
-const PAINT: &str = include_str!("paint.wgsl");
+const PAINT: &str = concat!(include_str!("met.wgsl"), include_str!("paint.wgsl"));
 const PARTLY: &str = include_str!("partly.wgsl");
 const CAST: &str = include_str!("cast.wgsl");
 const SEEN: &str = include_str!("seen.wgsl");
 const SORTED: &str = include_str!("sorted.wgsl");
 const LAY: &str = include_str!("lay.wgsl");
-const SHINE: &str = include_str!("shine.wgsl");
+const SHINE: &str = concat!(include_str!("met.wgsl"), include_str!("shine.wgsl"));
 const RESOLVE: &str = include_str!("resolve.wgsl");
+const OCCLUDE: &str = include_str!("occlude.wgsl");
+const GATHER: &str = concat!(include_str!("starts.wgsl"), include_str!("gather.wgsl"));
+const TRACE: &str = concat!(include_str!("starts.wgsl"), include_str!("trace.wgsl"));
 
 /// A material without nodes: its values are the numbers.
 const PLAIN: &str = "fn flat_at(p: Point) -> Flat {
@@ -36,6 +40,7 @@ pub(crate) const COLOR: TextureFormat = TextureFormat::Rgba32Float;
 pub(crate) const PACK: TextureFormat = TextureFormat::Rgba32Uint;
 pub(crate) const IDS: TextureFormat = TextureFormat::Rg32Uint;
 pub(crate) const DEPTH: TextureFormat = TextureFormat::Depth32Float;
+pub(crate) const OPEN: TextureFormat = TextureFormat::R32Float;
 
 /// How many kinds of surface a picture may have: each is a depth of its own.
 pub(crate) const KINDS: usize = 1000;
@@ -43,9 +48,9 @@ pub(crate) const KINDS: usize = 1000;
 /// How many lights a picture may have.
 pub(crate) const LAMPS: usize = 256;
 
-/// The textures a material's shader reads besides its own images: which triangles are seen, and the
-/// shadow maps.
-const OWN_TEXTURES: usize = 2;
+/// The textures a material's shader reads besides its own images: which triangles are seen, the shadow
+/// maps, and how much of the light from all around each pixel gets.
+const OWN_TEXTURES: usize = 3;
 
 /// Nodes as a shader, with the numbers and images it reads.
 #[derive(Debug, Default)]
@@ -240,6 +245,7 @@ impl Fixed {
             buffer(3, shading, READ),
             buffer(4, shading, READ),
             buffer(5, shading, READ),
+            texture(6, shading, UNFILTERED),
         ]);
         let points = device.layout(&[buffer(0, fragment, uniform), texture(1, fragment, TextureSampleType::Uint), buffer(2, fragment, READ)]);
         let laying = device.layout(&[texture(0, fragment, TextureSampleType::Depth), buffer(1, fragment, WRITE), buffer(2, fragment, WRITE)]);
@@ -264,6 +270,8 @@ impl Fixed {
             buffer(6, compute, WRITE),
             buffer(7, compute, READ),
             buffer(8, compute, READ),
+            buffer(9, compute, READ),
+            buffer(10, compute, READ),
         ]);
         let nearer = || depth(true, CompareFunction::Greater);
         let (corner, caster) = ((&module, "corner"), (&module, "caster"));
@@ -302,6 +310,62 @@ impl Fixed {
             shine,
             resolve,
         }
+    }
+}
+
+/// The shaders that darken corners and find the light that comes back there.
+#[derive(Debug)]
+pub(crate) struct Corners {
+    pub(crate) measuring: wgpu::BindGroupLayout,
+    pub(crate) occluding: wgpu::BindGroupLayout,
+    pub(crate) evening: wgpu::BindGroupLayout,
+    pub(crate) gathering: wgpu::BindGroupLayout,
+    pub(crate) tracing: wgpu::BindGroupLayout,
+    pub(crate) measure: wgpu::ComputePipeline,
+    pub(crate) occlude: wgpu::ComputePipeline,
+    pub(crate) even: wgpu::ComputePipeline,
+    pub(crate) begin: wgpu::ComputePipeline,
+    pub(crate) gather: wgpu::ComputePipeline,
+    pub(crate) across: wgpu::ComputePipeline,
+    pub(crate) down: wgpu::ComputePipeline,
+    pub(crate) trace: wgpu::ComputePipeline,
+    pub(crate) glow: wgpu::ComputePipeline,
+}
+
+impl Corners {
+    pub(crate) fn new(device: &Device, fixed: &Fixed) -> Self {
+        let (compute, uniform) = (ShaderStages::COMPUTE, BufferBindingType::Uniform);
+        let access = wgpu::StorageTextureAccess::WriteOnly;
+        let open = BindingType::StorageTexture { access, format: OPEN, view_dimension: TextureViewDimension::D2 };
+        let open = |binding| wgpu::BindGroupLayoutEntry { binding, visibility: compute, ty: open, count: None };
+        let depths = texture(2, compute, TextureSampleType::Depth);
+        let measuring = device.layout(&[buffer(0, compute, uniform), buffer(1, compute, WRITE), depths, buffer(3, compute, uniform)]);
+        let occluding = device.layout(&[buffer(0, compute, uniform), buffer(1, compute, WRITE), open(2)]);
+        let evening = device.layout(&[buffer(0, compute, uniform), texture(1, compute, UNFILTERED), open(2)]);
+        let gathering = device.layout(&[
+            texture(0, compute, TextureSampleType::Uint),
+            texture(1, compute, UNFILTERED),
+            buffer(2, compute, WRITE),
+            buffer(3, compute, WRITE),
+            buffer(4, compute, READ),
+        ]);
+        let tracing = device.layout(&[
+            buffer(0, compute, uniform),
+            buffer(1, compute, READ),
+            buffer(2, compute, WRITE),
+            buffer(3, compute, READ),
+            buffer(4, compute, READ),
+            buffer(5, compute, READ),
+        ]);
+        let looks = |layout, entry| device.computes(&[Some(layout)], &[AROUND, OCCLUDE], entry);
+        let (measure, occlude, even) = (looks(&measuring, "measure"), looks(&occluding, "occlude"), looks(&evening, "even"));
+        let gathers = [Some(&fixed.frame), None, None, Some(&gathering)];
+        let [begin, gather, across, down] =
+            ["begin", "gather", "across", "down"].map(|entry| device.computes(&gathers, &[NODES, SCENE, POINTS, GATHER], entry));
+        let trace = device.computes(&[Some(&fixed.frame), None, None, Some(&tracing)], &[NODES, SCENE, POINTS, TRACE], "trace");
+        let lit = [Some(&fixed.frame), None, Some(&fixed.lights), Some(&fixed.shining)];
+        let glow = device.computes(&lit, &[NODES, SCENE, LIGHT, PACKED, POINTS, SHINE], "glow");
+        Self { measuring, occluding, evening, gathering, tracing, measure, occlude, even, begin, gather, across, down, trace, glow }
     }
 }
 
@@ -503,6 +567,9 @@ mod tests {
             &[NODES, SCENE, POINTS, LAY],
             &[NODES, SCENE, LIGHT, PACKED, POINTS, SHINE],
             &[NODES, SCENE, PACKED, POINTS, PLAIN, PAINT],
+            &[AROUND, OCCLUDE],
+            &[NODES, SCENE, POINTS, GATHER],
+            &[NODES, SCENE, POINTS, TRACE],
         ] {
             assert_eq!(fault(fixed), None);
         }
@@ -537,6 +604,9 @@ mod tests {
                 [NODES, SCENE, POINTS, LAY].concat(),
                 [NODES, SCENE, LIGHT, PACKED, POINTS, SHINE].concat(),
                 [NODES, SCENE, PACKED, POINTS, PLAIN, PAINT].concat(),
+                [AROUND, OCCLUDE].concat(),
+                [NODES, SCENE, POINTS, GATHER].concat(),
+                [NODES, SCENE, POINTS, TRACE].concat(),
             ];
             all.extend(texts.iter().flat_map(|(_, texts)| texts.iter().cloned()));
             std::fs::write(to, serde_json::to_vec(&all).unwrap()).unwrap();

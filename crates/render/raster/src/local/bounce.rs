@@ -45,7 +45,7 @@ impl Rays<'_> {
         }
         let phase = (x & 1) * 8 + (y & 1) * 4 + (x & 2) + ((y & 2) >> 1);
         let Some(&sample) = bounce.directions.get(phase as usize) else { return };
-        let (u, v) = normal.any_orthonormal_pair();
+        let (u, v) = crate::ao::across(normal);
         let side = u * sample.x + v * sample.y;
         let up = normal * sample.z;
         let bias = origin_bias(primary.position);

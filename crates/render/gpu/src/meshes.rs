@@ -197,7 +197,7 @@ pub(crate) fn lay_out(works: &[Work], looks: &[Look], depths: &Depths, shapes: &
             AlphaMode::Blend => 2,
         };
         records.wholes([work.object, look.kind, u32::from(work.mesh.closed), mode]);
-        records.number(work.alpha_cutoff).wholes([u32::from(far_side(work)), numbers + look.numbers.len() as u32, 0]);
+        records.number(work.alpha_cutoff).wholes([u32::from(far_side(work)), numbers + look.numbers.len() as u32, u32::from(work.receives)]);
         names.wholes([work.object, place(places.triangles)]);
     }
     Some((Runs { runs, rest }, records, names))

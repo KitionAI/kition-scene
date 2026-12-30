@@ -46,6 +46,8 @@ struct Veil {
 @group(2) @binding(3) var<storage, read> dimmed: array<u32>;
 @group(2) @binding(4) var<storage, read> veils: array<Veil>;
 @group(2) @binding(5) var<storage, read> panes: array<u32>;
+// How much of the light from all around each pixel gets.
+@group(2) @binding(6) var occlusion: texture_2d<f32>;
 
 const BORDER = 16.0;
 
@@ -174,7 +176,9 @@ fn lighted(flat: Flat, position: vec3f, own_normal: vec3f, shadow_normal: vec3f,
     let gloss = (1.0 - roughness) * (1.0 - roughness);
     let facing = max(dot(normal, to_eye), 0.0);
     let fresnel = specular_color + max(vec3f(edge) - specular_color, vec3f(0.0)) * fifth(1.0 - facing) * gloss;
-    var total = (diffuse_color + fresnel) * frame.background + flat.emission;
+    var open = 1.0;
+    if (frame.occluded != 0u) { open = textureLoad(occlusion, place / frame.grid, 0).x; }
+    var total = (diffuse_color + fresnel) * frame.background * open + flat.emission;
     let phase = phase_of(place);
     for (var lamp = 0u; lamp < frame.lamps; lamp++) {
         let light = incident(lamp, position);
@@ -212,8 +216,9 @@ fn lit_normal(flat: Flat, p: Point) -> vec3f {
     return folded(own, flat.normal * p.side, p.incoming);
 }
 
-// What nodes are told of the light that a surface sends to the viewer.
+// What nodes are told of the light that a surface sends to the viewer. What a ray meets tells them none.
 fn lit(c: Closure, p: Point) -> vec3f {
+    if (points.layers == 2u) { return unlit(c, p); }
     let flat = flattened(c);
     let normal = lit_normal(flat, p);
     return lighted(flat, p.position, normal, normal, p.incoming, p.place) * flat.alpha;

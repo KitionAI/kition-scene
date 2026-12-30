@@ -19,9 +19,9 @@ mod local;
 mod meshes;
 mod motion;
 mod nodes;
-pub mod painter;
 pub mod peers;
 pub mod shadow;
+pub mod shot;
 pub mod texture;
 pub mod view;
 
@@ -39,6 +39,7 @@ pub use view::{Axis, Projector, ViewState};
 
 use draw::{Corner, Fragment, hex};
 use meshes::{Lanes, Placed, Turn, draw_mesh};
+use shot::Shot;
 
 /// How surfaces are drawn.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -607,82 +608,35 @@ pub fn render_camera_with(scene: &Scene, options: &RenderOptions) -> Result<Canv
 
 /// [`render_camera_with`] with meshes kept in `cache` between pictures.
 pub fn render_camera_cached(scene: &Scene, options: &RenderOptions, cache: &mut MeshCache) -> Result<Canvas, String> {
-    render_camera_light(scene, options, cache, false, None)
+    draw_shot(Shot::new(scene, options, false, cache)?, cache)
 }
 
 /// [`render_camera_cached`], keeping light brighter than white and the depth, object and
 /// face of the nearest sample in each pixel. Filtered reconstruction precedes the
 /// display transform. The default box average keeps the per-sample display transform.
 pub fn render_camera_passes(scene: &Scene, options: &RenderOptions, cache: &mut MeshCache) -> Result<Canvas, String> {
-    render_camera_light(scene, options, cache, true, None)
+    draw_shot(Shot::new(scene, options, true, cache)?, cache)
 }
 
-/// [`render_camera_cached`] (or, with `hdr`, [`render_camera_passes`]) with the samples drawn by
-/// `painter`, where it can.
-pub fn render_camera_by(
-    scene: &Scene,
-    options: &RenderOptions,
-    cache: &mut MeshCache,
-    hdr: bool,
-    painter: &dyn painter::Painter,
-) -> Result<Canvas, String> {
-    render_camera_light(scene, options, cache, hdr, Some(painter))
-}
-
-fn render_camera_light(
-    scene: &Scene,
-    options: &RenderOptions,
-    cache: &mut MeshCache,
-    hdr: bool,
-    painter: Option<&dyn painter::Painter>,
-) -> Result<Canvas, String> {
-    let camera = scene.camera.ok_or("the scene has no camera")?;
-    let view = view::camera_view(scene, camera).ok_or("the scene camera is not a camera")?;
-    let samples = options.samples.clamp(1, 4);
+/// Draws a camera render's samples and makes its picture of them.
+fn draw_shot(mut shot: Shot, cache: &mut MeshCache) -> Result<Canvas, String> {
+    let mut lights = std::mem::take(&mut shot.lights);
+    let Shot { scene, view, projector, meshes, surfaces, casters, viewer, occluded, samples, .. } = &shot;
+    let (scene, samples, occluded) = (*scene, *samples, *occluded);
     let (width, height) = (scene.render.width, scene.render.height);
-    let (big_width, big_height) = (width.saturating_mul(samples), height.saturating_mul(samples));
-    let projector = view.fit(big_width, big_height, width, height);
+    let (big_width, big_height) = (projector.width, projector.height);
     let background = scene.world.color * scene.world.strength;
-    cache.retain(scene);
-    let shown: Vec<_> =
-        scene.objects.iter().filter(|object| !object.hidden).filter_map(|object| Some((object, scene.world_matrix(object.id).ok()?))).collect();
-    let objects: Vec<_> = shown.iter().map(|(object, _)| *object).collect();
-    let prepared = cache.get_all(scene, &objects);
-    let meshes: Vec<(&kition_scene_model::Object, Arc<Prepared>, Mat4)> =
-        shown.into_iter().zip(prepared).filter_map(|((object, world), prepared)| Some((object, prepared?, world))).collect();
-    let camera_at = view.view.inverse();
-    cache.programs.gather(scene, meshes.iter().filter_map(|(object, _, _)| object.material));
-    let surfaces: Vec<Surface> =
-        meshes.iter().map(|(object, prepared, world)| Surface::drawn(scene, object.material, prepared, *world, camera_at, cache)).collect();
-    let mut lights = Lights::of(scene, true);
-    lights.sample_grid = samples;
-    lights.environment = cache.environment(scene);
-    let casters: Vec<(Id, Arc<Prepared>, Mat4)> = meshes.iter().map(|(object, prepared, world)| (object.id, Arc::clone(prepared), *world)).collect();
     let settings = scene.render.ambient_occlusion;
-    let occluded = options.ambient_occlusion && settings.enabled && !meshes.is_empty();
-    let viewer = options.shadows.then(|| {
-        let nearest =
-            if lights.lights.iter().any(|light| light.kind == LightKind::Sun) { nearest_depth(&view, width, height, &casters) } else { 0.0 };
-        shadow::Viewer::new(&view.fit(width, height, width, height), height, nearest)
-    });
-    let finish = Finish { scene, view: &view, meshes: &meshes, surfaces: &surfaces, samples, hdr };
-    if let Some(painter) = painter.filter(|_| !occluded)
-        && !local::reflective(scene, &meshes, &surfaces, cache)
-        && let Some(picture) = painter::picture(scene, &meshes, &surfaces, &lights, &projector, samples, viewer.as_ref())
-        && let Some(canvas) = painter.paint(&picture)
-    {
-        return Ok(finish.of(canvas, None, None));
-    }
     if let Some(viewer) = viewer {
         let clouds = |id: Id| scene.render.landscape && scene.object(id).is_ok_and(|object| landscape::is_cloud(scene, object));
         let grounded: Vec<_> = casters.iter().filter(|(id, _, _)| !clouds(*id)).cloned().collect();
-        let worn: HashMap<Id, &Surface> = casters.iter().map(|(id, _, _)| *id).zip(&surfaces).collect();
-        lights.cast_shadows(scene, &grounded, RENDER_SHADOW_SIZE, RENDER_SHADOW_TAPS, Some((&viewer, &worn)), cache);
+        let worn: HashMap<Id, &Surface> = casters.iter().map(|(id, _, _)| *id).zip(surfaces).collect();
+        lights.cast_shadows(scene, &grounded, RENDER_SHADOW_SIZE, RENDER_SHADOW_TAPS, Some((viewer, &worn)), cache);
     }
     let eye = projector.eye();
-    let studio = Studio::new(&projector);
+    let studio = Studio::new(projector);
     // What the materials' nodes let through counts here.
-    let order = see_through_last(&casters, eye, |index| surfaces.get(index).is_some_and(Surface::see_through));
+    let order = see_through_last(casters, eye, |index| surfaces.get(index).is_some_and(Surface::see_through));
     // The landscape paints its sky last. Until then alpha holds how much of each pixel is covered,
     // so that an edge mixes with that sky.
     let painted_sky = scene.render.landscape && !scene.world.is_pictured();
@@ -696,13 +650,13 @@ fn render_camera_light(
         let cutout = |surface: &Surface| surface.alpha_mode == kition_scene_model::AlphaMode::Clip;
         let mut lanes = Lanes::new(big_width, big_height, samples, false, |_, _| Room::default());
         // Only what hides the world gives occlusion.
-        let hiding = meshes.iter().zip(&surfaces).enumerate().filter(|(_, (_, surface))| !surface.see_through());
+        let hiding = meshes.iter().zip(surfaces).enumerate().filter(|(_, (_, surface))| !surface.see_through());
         let turns = hiding.map(|(index, ((object, prepared, world), surface))| Turn {
-            placed: Placed::new(&projector, prepared, *world, object.id, !cutout(surface) && !surface.one_sided, false),
+            placed: Placed::new(projector, prepared, *world, object.id, !cutout(surface) && !surface.one_sided, false),
             index,
             see_through: false,
         });
-        lanes.draw(&mut canvas, &projector, turns, |room, index, fragment| {
+        lanes.draw(&mut canvas, projector, turns, |room, index, fragment| {
             let alpha = match surfaces.get(index) {
                 Some(surface) if surface.missing(&fragment, eye, room) => 0.0,
                 Some(surface) if cutout(surface) => surface.coverage(&surface.at(&fragment, eye, &mut Around::dark(room)), &fragment, eye),
@@ -712,14 +666,16 @@ fn render_camera_light(
         });
     }
     let occlusion = if occluded {
-        let boxes = parallel::map(&meshes, 1, |(object, prepared, world)| (object.id, prepared.mesh.bounds(*world)));
+        let boxes = parallel::map(meshes, 1, |(object, prepared, world)| (object.id, prepared.mesh.bounds(*world)));
         let boxes: HashMap<Id, Bounds> = boxes.into_iter().filter(|(_, bounds)| !bounds.is_empty()).collect();
         let radius = settings.distance_for(scene.bounds_with(None, |object, _| boxes.get(&object.id).copied()).size().length());
-        let mut occlusion = ao::occlusion(&canvas.depth, &projector, samples, width, height, radius);
+        let mut occlusion = ao::occlusion(&canvas.depth, projector, samples, width, height, radius);
         for factor in &mut occlusion.factor {
             *factor = settings.weaken(*factor);
         }
-        if options.shadows && occlusion.factor.iter().any(|&factor| factor < 1.0) && lights.lights.iter().any(|light| light.power.max_element() > 0.0)
+        if viewer.is_some()
+            && occlusion.factor.iter().any(|&factor| factor < 1.0)
+            && lights.lights.iter().any(|light| light.power.max_element() > 0.0)
         {
             bounce_distance = Some(radius);
         }
@@ -736,11 +692,11 @@ fn render_camera_light(
         // The nearest first: what it hides is not looked at.
         let nearest = order.iter().rev().copied().filter(|index| hides(*index));
         let turns = nearest.filter_map(|index| Some((index, meshes.get(index)?))).map(|(index, (object, prepared, world))| Turn {
-            placed: Placed::new(&projector, prepared, *world, object.id, false, false),
+            placed: Placed::new(projector, prepared, *world, object.id, false, false),
             index,
             see_through: false,
         });
-        lanes.draw(&mut canvas, &projector, turns, |room, index, fragment| {
+        lanes.draw(&mut canvas, projector, turns, |room, index, fragment| {
             let graph = surfaces.get(index).and_then(|surface| surface.graph.as_ref());
             let towards = (eye - fragment.position).normalize_or_zero();
             [0.0, 0.0, 0.0, graph.map_or(0.0, |graph| f32::from(u8::from(graph.there(&fragment, towards, &mut room.scratch) >= 1.0)))]
@@ -755,11 +711,11 @@ fn render_camera_light(
         canvas.color.fill(sky);
     }
     if let Some(environment) = &lights.environment {
-        fill_environment(&mut canvas, &projector, environment);
+        fill_environment(&mut canvas, projector, environment);
     }
-    let terrain = scene.render.landscape.then(|| Arc::new(landscape::Terrain::gather(scene, &meshes)));
-    let reflections = local::Reflections::build(scene, &meshes, &surfaces, cache, &projector, samples, bounce_distance, terrain.clone());
-    let mut rays = reflections.as_ref().map(|near| near.rays(&projector, samples));
+    let terrain = scene.render.landscape.then(|| Arc::new(landscape::Terrain::gather(scene, meshes)));
+    let reflections = local::Reflections::build(scene, meshes, surfaces, cache, projector, samples, bounce_distance, terrain.clone());
+    let mut rays = reflections.as_ref().map(|near| near.rays(projector, samples));
     let whole = reflections.as_ref().is_some_and(|near| !near.divisible);
     let mut lanes = Lanes::new(big_width, big_height, samples, whole, |first, rows| Stroke {
         terms: Terms::default(),
@@ -789,7 +745,7 @@ fn render_camera_light(
     // face too (the viewport works a flat face out once).
     let place = |index: usize| {
         let (object, prepared, world) = meshes.get(index)?;
-        let placed = Placed::new(&projector, prepared, *world, object.id, false, turned.get(index).copied().unwrap_or(false));
+        let placed = Placed::new(projector, prepared, *world, object.id, false, turned.get(index).copied().unwrap_or(false));
         Some(Turn { placed, index, see_through: surfaces.get(index)?.see_through() })
     };
     let shade = |Stroke { terms, rays, room }: &mut Stroke, index: usize, fragment: Fragment| {
@@ -823,88 +779,27 @@ fn render_camera_light(
         if let Some(rays) = &mut rays {
             for (turn, surface) in drawn.filter_map(|index| place(index).zip(surfaces.get(index))) {
                 if turn.see_through {
-                    lanes.draw(&mut canvas, &projector, [turn], shade);
+                    lanes.draw(&mut canvas, projector, [turn], shade);
                     continue;
                 }
                 rays.begin(surface);
                 for rays in lanes.lanes.iter_mut().filter_map(|lane| lane.state.rays.as_mut()) {
                     rays.begin(surface);
                 }
-                lanes.draw(&mut canvas, &projector, [turn], shade);
+                lanes.draw(&mut canvas, projector, [turn], shade);
                 for strip in lanes.lanes.iter_mut().filter_map(|lane| lane.state.rays.as_mut()) {
                     rays.join(strip);
                 }
                 rays.finish(&mut canvas);
             }
         } else {
-            lanes.draw(&mut canvas, &projector, drawn.filter_map(place), shade);
+            lanes.draw(&mut canvas, projector, drawn.filter_map(place), shade);
         }
         if !lanes.resolve(&mut canvas, veil.as_mut(), &air)? {
             break;
         }
     }
-    Ok(finish.of(canvas, veil, terrain))
-}
-
-/// What is done to a picture once its samples are drawn.
-struct Finish<'a> {
-    scene: &'a Scene,
-    view: &'a view::CameraView,
-    meshes: &'a [(&'a kition_scene_model::Object, Arc<Prepared>, Mat4)],
-    surfaces: &'a [Surface],
-    samples: u32,
-    hdr: bool,
-}
-
-impl Finish<'_> {
-    /// The picture of these samples, with the see-through layers and the air of a landscape.
-    fn of(&self, canvas: Canvas, veil: Option<Canvas>, terrain: Option<Arc<landscape::Terrain>>) -> Canvas {
-        let &Self { scene, view, meshes, surfaces, samples, hdr } = self;
-        let (width, height) = (scene.render.width, scene.render.height);
-        let display = (!hdr).then_some(&scene.render.color_management);
-        let lens = dof::Lens::new(scene, view);
-        let size = scene.render.filter_scale;
-        let shutter = motion::Shutter::open(scene, meshes, |index| surfaces.get(index).is_some_and(Surface::see_through), width, height);
-        if !scene.render.landscape && lens.is_none() && shutter.is_none() && size <= 0.0 {
-            return downsample(canvas, samples, display, 0.);
-        }
-        let mut image = downsample(canvas, samples, None, size);
-        if let Some(terrain) = terrain.as_deref() {
-            let veil = veil.map(|canvas| downsample(canvas, samples, None, size));
-            landscape::finish(scene, &mut image, veil.as_ref(), &view.fit(width, height, width, height), terrain);
-        }
-        if let Some(shutter) = shutter {
-            shutter.blur(&mut image, &view.fit(width, height, width, height));
-        }
-        if let Some(lens) = lens {
-            lens.apply(&mut image);
-        }
-        if let Some(display) = display {
-            apply_display(&mut image, display);
-        }
-        image
-    }
-}
-
-/// The depth of the nearest thing in a camera's picture, read from a small one.
-fn nearest_depth(view: &view::CameraView, width: u32, height: u32, casters: &[(Id, Arc<Prepared>, Mat4)]) -> f32 {
-    let scale = (128.0 / width.max(height).max(1) as f32).min(1.0);
-    let (across, down) = (((width as f32 * scale) as u32).max(1), ((height as f32 * scale) as u32).max(1));
-    let projector = view.fit(across, down, width, height);
-    let mut canvas = Canvas::new(across, down, [0.0; 4]);
-    let mut lanes = Lanes::new(across, down, 1, false, |_, _| f32::INFINITY);
-    let forward = projector.view.row(2);
-    let turns = casters.iter().map(|(id, prepared, world)| Turn {
-        placed: Placed::new(&projector, prepared, *world, *id, false, false),
-        index: 0,
-        see_through: false,
-    });
-    lanes.draw(&mut canvas, &projector, turns, |nearest, _, fragment| {
-        *nearest = nearest.min(-forward.dot(fragment.position.extend(1.0)));
-        [0.0; 4]
-    });
-    let nearest = lanes.lanes.iter().map(|lane| lane.state).fold(f32::INFINITY, f32::min);
-    if nearest.is_finite() { nearest } else { 0.0 }
+    Ok(shot.finished(canvas, veil, terrain))
 }
 
 /// What a strip of the picture needs to light its points, kept so that nothing is allocated for each.
@@ -1504,6 +1399,7 @@ impl LightInfo {
 }
 
 /// The scene's lights, ready for shading.
+#[derive(Default)]
 struct Lights {
     camera: bool,
     sample_grid: u32,

@@ -1579,6 +1579,32 @@ pub(crate) fn unbase64(text: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Refuses what an exported movie cannot be asked with.
+fn check_movie(doc: &SceneDocument, params: &Value) -> Result<(), String> {
+    if doc.scene.camera.is_none() {
+        return Err(bad("set the scene camera before exporting a movie"));
+    }
+    if params::number(params, "scale")?.is_some_and(|scale| scale < 0.1) {
+        return Err(bad("MP4 scale must be between 0.1 and 1"));
+    }
+    if params::integer(params, "samples")?.is_some_and(|n| !(1..=4).contains(&n)) {
+        return Err(bad("samples must be between 1 and 4"));
+    }
+    for key in ["start", "end"] {
+        if params.get(key).is_some_and(|v| v.as_i64().and_then(|n| i32::try_from(n).ok()).is_none()) {
+            return Err(bad(format!("{key} must be an integer scene frame")));
+        }
+    }
+    Ok(())
+}
+
+/// The movie `file.export` makes with these parameters.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn movie_order(doc: &SceneDocument, params: &Value) -> Result<crate::movie::Order, String> {
+    check_movie(doc, params)?;
+    crate::commands_anim::movie_order(doc, params)
+}
+
 /// `file.export`: the scene (or the objects `ids` names) in an exchange format, or a PNG or MP4
 /// through the scene camera, as base64 (KitCommon 1.0, section 3.1). A parameter that does not
 /// apply to the format is refused, not ignored (CM-F3).
@@ -1602,20 +1628,7 @@ fn export(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
         return Err(bad(format!("`{other}` does not apply to {format}")));
     }
     if format == "mp4" {
-        if doc.scene.camera.is_none() {
-            return Err(bad("set the scene camera before exporting a movie"));
-        }
-        if params::number(params, "scale")?.is_some_and(|scale| scale < 0.1) {
-            return Err(bad("MP4 scale must be between 0.1 and 1"));
-        }
-        if params::integer(params, "samples")?.is_some_and(|n| !(1..=4).contains(&n)) {
-            return Err(bad("samples must be between 1 and 4"));
-        }
-        for key in ["start", "end"] {
-            if params.get(key).is_some_and(|v| v.as_i64().and_then(|n| i32::try_from(n).ok()).is_none()) {
-                return Err(bad(format!("{key} must be an integer scene frame")));
-            }
-        }
+        check_movie(doc, params)?;
         return crate::commands_anim::render_animation(doc, params);
     }
     if crate::agent::is_agent(doc) {

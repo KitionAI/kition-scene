@@ -1,8 +1,9 @@
 //! The GPU itself, and buffers and textures on it.
 
-use std::future::Future;
-use std::pin::pin;
-use std::sync::{Arc, OnceLock, mpsc};
+use std::cell::RefCell;
+use std::future::{Future, poll_fn};
+use std::ops::Deref;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll, Waker};
 
 use kition_scene_model::parallel;
@@ -21,9 +22,10 @@ pub(crate) struct Device {
     fault: Arc<OnceLock<String>>,
 }
 
-/// Waits for what is ready at once outside a browser.
-fn wait<T>(future: impl Future<Output = T>) -> T {
-    let mut future = pin!(future);
+/// Waits for a GPU. Outside a browser, whose page has to go on meanwhile.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn wait<T>(future: impl Future<Output = T>) -> T {
+    let mut future = std::pin::pin!(future);
     let mut context = Context::from_waker(Waker::noop());
     loop {
         if let Poll::Ready(value) = future.as_mut().poll(&mut context) {
@@ -33,19 +35,43 @@ fn wait<T>(future: impl Future<Output = T>) -> T {
     }
 }
 
+/// Whether a buffer became readable, once that is known, and who waits to know it.
+#[derive(Debug, Default)]
+struct Told(Mutex<(Option<bool>, Option<Waker>)>);
+
+impl Told {
+    fn tell(&self, readable: bool) {
+        let waker = self.0.lock().ok().and_then(|mut held| {
+            held.0 = Some(readable);
+            held.1.take()
+        });
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }
+
+    fn poll(&self, context: &Context) -> Poll<bool> {
+        let Ok(mut held) = self.0.lock() else { return Poll::Ready(false) };
+        if held.0.is_none() {
+            held.1 = Some(context.waker().clone());
+        }
+        held.0.map_or(Poll::Pending, Poll::Ready)
+    }
+}
+
 impl Device {
-    pub(crate) fn open() -> Result<Self, String> {
-        let backends = wgpu::Backends::METAL | wgpu::Backends::VULKAN | wgpu::Backends::DX12;
+    pub(crate) async fn open() -> Result<Self, String> {
+        let backends = wgpu::Backends::PRIMARY;
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
         let options = wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() };
-        let adapter = wait(instance.request_adapter(&options)).map_err(|error| error.to_string())?;
+        let adapter = instance.request_adapter(&options).await.map_err(|error| error.to_string())?;
         // A processor that stands in for a GPU is no faster than the renderer it would stand in for.
         if adapter.get_info().device_type == wgpu::DeviceType::Cpu {
             return Err("The only GPU is one the processor stands in for".into());
         }
         let limits = adapter.limits();
         let described = wgpu::DeviceDescriptor { label: Some("scene"), required_limits: limits.clone(), ..Default::default() };
-        let (device, queue) = wait(adapter.request_device(&described)).map_err(|error| error.to_string())?;
+        let (device, queue) = adapter.request_device(&described).await.map_err(|error| error.to_string())?;
         let fault = Arc::new(OnceLock::new());
         let note = Arc::clone(&fault);
         device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
@@ -71,55 +97,8 @@ impl Device {
         bytes <= self.limits.max_buffer_size && bytes <= self.limits.max_storage_buffer_binding_size
     }
 
-    /// An empty buffer of `length` bytes, or a few more.
-    pub(crate) fn room(&self, label: &str, usage: BufferUsages, length: u64) -> wgpu::Buffer {
-        // An empty list still has to hold one of what it lists.
-        let size = length.max(512).next_multiple_of(16);
-        self.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
-    }
-
-    /// A buffer that holds runs of words one after another.
-    pub(crate) fn filled(&self, label: &str, usage: BufferUsages, runs: &[&[u32]]) -> Option<wgpu::Buffer> {
-        let length: u64 = runs.iter().map(|run| 4 * placed(run.len() as u64)).sum();
-        if !self.holds(length) {
-            return None;
-        }
-        let size = length.max(512).next_multiple_of(16);
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: true });
-        let mut at = 0;
-        let mut parts = Vec::with_capacity(runs.len());
-        for run in runs.iter().filter(|run| !run.is_empty()) {
-            let bytes = 4 * run.len() as u64;
-            parts.push((run, buffer.slice(at..at + bytes).get_mapped_range_mut().ok()?));
-            at += 4 * placed(run.len() as u64);
-        }
-        parallel::each(&mut parts, |_, (run, part)| part.copy_from_slice(bytemuck::cast_slice(run)));
-        drop(parts);
-        buffer.unmap();
-        Some(buffer)
-    }
-
-    /// A picture to draw into and to read from.
-    pub(crate) fn target(&self, label: &str, format: TextureFormat, width: u32, height: u32) -> wgpu::TextureView {
-        self.targets(label, format, width, height, 1).create_view(&wgpu::TextureViewDescriptor::default())
-    }
-
-    /// Several of one size.
-    pub(crate) fn targets(&self, label: &str, format: TextureFormat, width: u32, height: u32, count: u32) -> wgpu::Texture {
-        self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
-            size: Extent3d { width, height, depth_or_array_layers: count },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        })
-    }
-
     /// An image of a material. `None` when it is too large.
-    pub(crate) fn image(&self, picture: &Picture) -> Option<wgpu::TextureView> {
+    pub(crate) fn image(&self, picture: &Picture) -> Option<wgpu::Texture> {
         let [width, height] = picture.size().map(|side| u32::try_from(side).unwrap_or(u32::MAX));
         let most = self.limits.max_texture_dimension_2d;
         if width == 0 || height == 0 || width > most || height > most {
@@ -147,21 +126,123 @@ impl Device {
         });
         let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(height) };
         self.queue.write_texture(texture.as_image_copy(), bytes, layout, size);
-        Some(texture.create_view(&wgpu::TextureViewDescriptor::default()))
+        Some(texture)
+    }
+
+    /// Begins to watch for what is asked of the GPU wrongly, until [`Device::checked`].
+    pub(crate) fn watch(&self) -> wgpu::ErrorScopeGuard {
+        self.device.push_error_scope(wgpu::ErrorFilter::Validation)
+    }
+
+    /// Whether nothing went wrong so far. A browser tells that later only. What another picture asks
+    /// for meanwhile must not end up under this watch, so it ends here, before anyone waits.
+    pub(crate) fn checked(&self, watch: wgpu::ErrorScopeGuard) -> impl Future<Output = bool> {
+        let error = watch.pop();
+        async move {
+            if let Some(error) = error.await {
+                let _ = self.fault.set(error.to_string());
+            }
+            !self.broken()
+        }
     }
 
     /// Waits for a buffer to be readable and reads it.
-    pub(crate) fn read<R>(&self, buffer: &wgpu::Buffer, read: impl FnOnce(&[u8]) -> R) -> Option<R> {
-        let (done, ready) = mpsc::channel();
-        buffer.map_async(wgpu::MapMode::Read, .., move |result| {
-            let _ = done.send(result.is_ok());
-        });
+    pub(crate) async fn read<R>(&self, buffer: &wgpu::Buffer, read: impl FnOnce(&[u8]) -> R) -> Option<R> {
+        let told = Arc::new(Told::default());
+        let teller = Arc::clone(&told);
+        buffer.map_async(wgpu::MapMode::Read, .., move |result| teller.tell(result.is_ok()));
+        // In a browser this does nothing: it tells by itself.
         self.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
-        if !ready.recv().ok()? {
+        if !poll_fn(|context| told.poll(context)).await {
             return None;
         }
         let result = buffer.get_mapped_range(..).ok().map(|view| read(&view));
         buffer.unmap();
         result
+    }
+}
+
+/// What a picture is drawn with: its buffers and textures, given back with this. In a browser nothing
+/// else gives them back before it tidies up, and it does not see how large they are.
+#[derive(Debug)]
+pub(crate) struct Scratch<'d> {
+    device: &'d Device,
+    buffers: RefCell<Vec<wgpu::Buffer>>,
+    textures: RefCell<Vec<wgpu::Texture>>,
+}
+
+impl Deref for Scratch<'_> {
+    type Target = Device;
+
+    fn deref(&self) -> &Device {
+        self.device
+    }
+}
+
+impl Drop for Scratch<'_> {
+    fn drop(&mut self) {
+        self.buffers.get_mut().iter().for_each(wgpu::Buffer::destroy);
+        self.textures.get_mut().iter().for_each(wgpu::Texture::destroy);
+    }
+}
+
+impl<'d> Scratch<'d> {
+    pub(crate) fn new(device: &'d Device) -> Self {
+        Self { device, buffers: RefCell::default(), textures: RefCell::default() }
+    }
+
+    fn keep(&self, buffer: wgpu::Buffer) -> wgpu::Buffer {
+        self.buffers.borrow_mut().push(buffer.clone());
+        buffer
+    }
+
+    /// An empty buffer of `length` bytes, or a few more.
+    pub(crate) fn room(&self, label: &str, usage: BufferUsages, length: u64) -> wgpu::Buffer {
+        // An empty list still has to hold one of what it lists.
+        let size = length.max(512).next_multiple_of(16);
+        self.keep(self.device.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false }))
+    }
+
+    /// A buffer that holds runs of words one after another.
+    pub(crate) fn filled(&self, label: &str, usage: BufferUsages, runs: &[&[u32]]) -> Option<wgpu::Buffer> {
+        let length: u64 = runs.iter().map(|run| 4 * placed(run.len() as u64)).sum();
+        if !self.holds(length) {
+            return None;
+        }
+        let size = length.max(512).next_multiple_of(16);
+        let buffer =
+            self.keep(self.device.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: true }));
+        let mut at = 0;
+        let mut parts = Vec::with_capacity(runs.len());
+        for run in runs.iter().filter(|run| !run.is_empty()) {
+            let bytes = 4 * run.len() as u64;
+            parts.push((run, buffer.slice(at..at + bytes).get_mapped_range_mut().ok()?));
+            at += 4 * placed(run.len() as u64);
+        }
+        parallel::each(&mut parts, |_, (run, part)| part.copy_from_slice(bytemuck::cast_slice(run)));
+        drop(parts);
+        buffer.unmap();
+        Some(buffer)
+    }
+
+    /// A picture to draw into and to read from.
+    pub(crate) fn target(&self, label: &str, format: TextureFormat, width: u32, height: u32) -> wgpu::TextureView {
+        self.targets(label, format, width, height, 1).create_view(&wgpu::TextureViewDescriptor::default())
+    }
+
+    /// Several of one size.
+    pub(crate) fn targets(&self, label: &str, format: TextureFormat, width: u32, height: u32, count: u32) -> wgpu::Texture {
+        let texture = self.device.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: Extent3d { width, height, depth_or_array_layers: count },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        self.textures.borrow_mut().push(texture.clone());
+        texture
     }
 }

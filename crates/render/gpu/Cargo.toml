@@ -16,7 +16,13 @@ kition-scene-raster = { workspace = true }
 kition-scene-shader = { workspace = true }
 bytemuck = { workspace = true }
 glam = { workspace = true }
-wgpu = { workspace = true }
+
+# The machine's own ways to its GPU, and the page's.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+wgpu = { workspace = true, features = ["parking_lot", "metal", "vulkan", "dx12"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { workspace = true, features = ["webgpu", "fragile-send-sync-non-atomic-wasm"] }
 
 [dev-dependencies]
 png = { workspace = true }

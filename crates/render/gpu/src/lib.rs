@@ -15,17 +15,19 @@ mod shaders;
 mod words;
 
 use std::ops::Range;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::PoisonError;
 use std::sync::{Arc, Mutex};
 
 use glam::{Mat4, Vec3};
-use kition_scene_model::{AlphaMode, parallel};
-use kition_scene_raster::Canvas;
+use kition_scene_model::{AlphaMode, Scene, parallel};
 use kition_scene_raster::draw::NONE;
-use kition_scene_raster::painter::{Painter, Picture, Work};
+use kition_scene_raster::shot::{Picture, Shot, Work};
+use kition_scene_raster::{Canvas, MeshCache, RenderOptions};
 use wgpu::BufferUsages;
 
 use cast::Shadows;
-use device::Device;
+use device::{Device, Scratch};
 use meshes::{Depths, Look, Shapes, Stops};
 use shaders::{COLOR, DEPTH, Fixed, IDS, KINDS, Part, Shaders, Written};
 use words::Words;
@@ -63,9 +65,22 @@ struct State {
 
 impl Gpu {
     /// Opens the machine's GPU, or says why there is none that can draw.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn open() -> Result<Self, String> {
-        let device = Device::open()?;
+        device::wait(Self::opened())
+    }
+
+    /// Opens the browser's GPU, or says why there is none that can draw.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn open() -> Result<Self, String> {
+        Self::opened().await
+    }
+
+    async fn opened() -> Result<Self, String> {
+        let device = Device::open().await?;
+        let watch = device.watch();
         let fixed = Fixed::new(&device);
+        device.checked(watch).await;
         match device.fault() {
             Some(fault) => Err(fault.to_owned()),
             None => Ok(Self { device, fixed, state: Mutex::default() }),
@@ -76,16 +91,35 @@ impl Gpu {
     pub fn fault(&self) -> Option<&str> {
         self.device.fault()
     }
-}
 
-impl Painter for Gpu {
-    fn paint(&self, picture: &Picture) -> Option<Canvas> {
-        if self.device.broken() {
-            return None;
+    /// A camera render, as [`kition_scene_raster::render_camera_cached`] draws it, or with `hdr`
+    /// [`kition_scene_raster::render_camera_passes`]. `None` when this GPU cannot draw it that way.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn render(&self, scene: &Scene, options: &RenderOptions, cache: &mut MeshCache, hdr: bool) -> Result<Option<Canvas>, String> {
+        let shot = Shot::new(scene, options, hdr, cache)?;
+        let Some(picture) = shot.picture(cache) else { return Ok(None) };
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(device::wait(self.draw(&mut state, &picture)).map(|canvas| shot.finish(canvas)))
+    }
+
+    /// The same in a browser, which goes on with other things while its GPU draws: `cache` is free
+    /// meanwhile.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn render(
+        &self,
+        scene: &Scene,
+        options: &RenderOptions,
+        cache: &std::cell::RefCell<MeshCache>,
+        hdr: bool,
+    ) -> Result<Option<Canvas>, String> {
+        let shot = Shot::new(scene, options, hdr, &mut cache.borrow_mut())?;
+        let Some(picture) = shot.picture(&mut cache.borrow_mut()) else { return Ok(None) };
+        let mut state = self.state.lock().map(|mut kept| std::mem::take(&mut *kept)).unwrap_or_default();
+        let canvas = self.draw(&mut state, &picture).await;
+        if let Ok(mut kept) = self.state.lock() {
+            *kept = state;
         }
-        let mut state = self.state.lock().ok()?;
-        let canvas = self.draw(&mut state, picture)?;
-        (!self.device.broken()).then_some(canvas)
+        Ok(canvas.map(|canvas| shot.finish(canvas)))
     }
 }
 
@@ -99,6 +133,7 @@ struct Kind {
 
 /// A picture ready to be drawn: its kinds of surface, and what each of its works does.
 struct Plan<'a> {
+    _held: Scratch<'a>,
     picture: &'a Picture<'a>,
     depths: Depths,
     kinds: Vec<Kind>,
@@ -191,24 +226,33 @@ fn corners(work: &Work) -> Range<u32> {
 const TRIES: usize = 4;
 
 impl Gpu {
-    fn draw(&self, state: &mut State, picture: &Picture) -> Option<Canvas> {
+    /// The samples of a picture.
+    async fn draw(&self, state: &mut State, picture: &Picture<'_>) -> Option<Canvas> {
         let (width, height) = (picture.width, picture.height);
-        if width == 0 || height == 0 || width > self.device.limits.max_texture_dimension_2d || picture.works.is_empty() {
+        if self.device.broken() || width == 0 || height == 0 || width > self.device.limits.max_texture_dimension_2d || picture.works.is_empty() {
             return None;
         }
+        let watch = self.device.watch();
         let plan = self.plan(state, picture)?;
+        if !self.device.checked(watch).await {
+            return None;
+        }
         let samples = picture.samples.max(1);
         let rows = u32::try_from(BAND / u64::from(width)).ok()?.min(self.device.limits.max_texture_dimension_2d) / samples * samples;
         let rows = rows.max(samples).min(height);
         let mut canvas = Canvas::new(width, height, [0.0; 4]);
         for _ in 0..TRIES {
+            let watch = self.device.watch();
             let shadows = self.cast(state, &plan)?;
+            if !self.device.checked(watch).await {
+                return None;
+            }
             let mut first = 0;
             let mut drawn = Drawn::Well;
             let mut tries = 0;
             while first < height && drawn != Drawn::Dim && tries < TRIES {
                 let end = (first + rows).min(height);
-                drawn = self.band(state, &plan, &shadows, first..end, &mut canvas)?;
+                drawn = self.band(state, &plan, &shadows, first..end, &mut canvas).await?;
                 if drawn == Drawn::Well {
                     first = end;
                 } else {
@@ -222,7 +266,7 @@ impl Gpu {
         None
     }
 
-    fn plan<'a>(&self, state: &mut State, picture: &'a Picture) -> Option<Plan<'a>> {
+    fn plan<'a>(&'a self, state: &mut State, picture: &'a Picture) -> Option<Plan<'a>> {
         // The filter of a camera render's sun.
         if picture.lamps.iter().any(|lamp| !lamp.shadow.sheets.is_empty() && lamp.shadow.taps < 4) {
             return None;
@@ -272,10 +316,11 @@ impl Gpu {
         state.shaders.compile(&self.device, &self.fixed, &wanted);
         let (meshes, records, names) = meshes::lay_out(&picture.works, &looks, &depths, &mut state.shapes)?;
         let storage = BufferUsages::STORAGE;
-        let words = self.device.filled("words", storage, &meshes.all())?;
-        let records = self.device.filled("records", storage, &[records.run()])?;
-        let names = self.device.filled("names", storage, &[names.run()])?;
-        Some(Plan { picture, depths, kinds, turns, words, records, names })
+        let device = Scratch::new(&self.device);
+        let words = device.filled("words", storage, &meshes.all())?;
+        let records = device.filled("records", storage, &[records.run()])?;
+        let names = device.filled("names", storage, &[names.run()])?;
+        Some(Plan { _held: device, picture, depths, kinds, turns, words, records, names })
     }
 
     /// Resources in the order of a layout's bindings.
@@ -285,8 +330,8 @@ impl Gpu {
     }
 
     /// Draws some rows of a picture; `None` when that failed.
-    fn band(&self, state: &mut State, plan: &Plan, shadows: &Shadows, band: Range<u32>, canvas: &mut Canvas) -> Option<Drawn> {
-        let (device, picture, depths) = (&self.device, plan.picture, &plan.depths);
+    async fn band(&self, state: &mut State, plan: &Plan<'_>, shadows: &Shadows<'_>, band: Range<u32>, canvas: &mut Canvas) -> Option<Drawn> {
+        let (device, picture, depths) = (&Scratch::new(&self.device), plan.picture, &plan.depths);
         let (width, height) = (picture.width, band.end - band.start);
         let samples = u64::from(width) * u64::from(height);
         let laid = plan.turns.iter().any(|turn| turn.way.laid);
@@ -295,6 +340,7 @@ impl Gpu {
         if !device.holds(room * LAYER) || !device.holds(length) {
             return None;
         }
+        let watch = device.watch();
         let frame = device.filled("frame", BufferUsages::UNIFORM, &[frame(picture, &band, room, 0).run()])?;
         let mut words = Words::default();
         words.wholes([width, height]).number(depths.near).whole(u32::from(picture.perspective)).vector(picture.background).number(depths.far);
@@ -381,11 +427,11 @@ impl Gpu {
         encoder.copy_buffer_to_buffer(&shadows.lists, 0, &answer, 8, 4);
         encoder.copy_buffer_to_buffer(&out, 0, &answer, COUNTS, length);
         device.queue.submit([encoder.finish()]);
-        if device.broken() {
+        if !device.checked(watch).await {
             return None;
         }
         let first = band.start as usize * width as usize;
-        device.read(&answer, |bytes| {
+        let read = device.read(&answer, |bytes| {
             let (counts, bytes) = bytes.split_at_checked(COUNTS as usize)?;
             let [count, full, dims, _] = *bytemuck::cast_slice::<u8, u32>(counts) else { return None };
             if full != 0 {
@@ -402,7 +448,8 @@ impl Gpu {
             }
             fill(canvas, first, samples as usize, bytes)?;
             Some(Drawn::Well)
-        })?
+        });
+        read.await?
     }
 }
 

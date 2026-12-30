@@ -1,0 +1,149 @@
+// The render dialog's fast render and its movie: the page's GPU draws them as the engine does (or leaves
+// them to the engine), and the engine goes on answering meanwhile. A browser without WebGPU has the engine
+// draw all.
+import assert from 'node:assert/strict'
+import { chromium, webkit } from 'playwright'
+import { createServer } from 'vite'
+import { editor } from './support/editor.mjs'
+
+const which = process.argv[2] ?? 'chromium'
+const root = new URL('../', import.meta.url).pathname
+const server = await createServer({ root, configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
+await server.listen()
+const browser = await (which === 'webkit' ? webkit : chromium).launch(which === 'webkit' ? {} : { args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] })
+const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
+const errors = []
+page.on('pageerror', (error) => errors.push(error.message))
+page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
+try {
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html?locale=en-US`)
+  await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 })
+  const kit = page.frameLocator('#kit')
+  const frame = page.frames().find((item) => item.url().includes('index.html'))
+  const { run } = editor(page)
+  const progress = kit.getByTestId('scene-render-progress')
+  // Opens the dialog, and answers who drew its picture and how that differs from the exported one.
+  const rendered = async () => {
+    await kit.getByTestId('scene-menu-Render').click()
+    await kit.getByTestId('scene-cmd-render.image').click()
+    await progress.and(kit.locator('[data-state="done"]')).waitFor({ timeout: 60000 })
+    const by = await progress.getAttribute('data-by')
+    const apart = await frame.evaluate(async () => {
+      const pixels = async (blob) => {
+        const image = await createImageBitmap(blob)
+        const context = new OffscreenCanvas(image.width, image.height).getContext('2d')
+        context.drawImage(image, 0, 0)
+        return context.getImageData(0, 0, image.width, image.height).data
+      }
+      const shown = await pixels(await (await fetch(document.querySelector('[data-testid="scene-render-image"]').src)).blob())
+      const answer = JSON.parse(await window.kitScene.engine().execute('file.export', { format: 'png' }))
+      const exported = await pixels(await (await fetch(`data:image/png;base64,${answer.base64}`)).blob())
+      let apart = 0
+      const colors = new Set()
+      for (let at = 0; at < exported.length; at += 4) {
+        apart += [0, 1, 2, 3].some((part) => Math.abs(exported[at + part] - shown[at + part]) > 1)
+        colors.add(exported[at] * 65536 + exported[at + 1] * 256 + exported[at + 2])
+      }
+      return { apart: shown.length === exported.length ? apart / (exported.length / 4) : 1, colors: colors.size }
+    })
+    await page.keyboard.press('Escape')
+    await kit.getByTestId('scene-render-dialog').waitFor({ state: 'detached' })
+    assert.ok(apart.colors > 100, `there is a picture: ${apart.colors} colours`)
+    return { by, apart: apart.apart }
+  }
+  // Not one that the processor stands in for, as on a machine without a GPU.
+  const gpu = await frame.evaluate(async () => (await navigator.gpu?.requestAdapter())?.info.isFallbackAdapter === false)
+  if (which === 'chromium' && process.platform === 'darwin') assert.ok(gpu, 'the test browser has WebGPU')
+  const drawer = gpu ? 'gpu' : 'engine'
+  await run('render.set', { width: 480, height: 270, ao: false })
+
+  // A sun's light: opaque, clear and see-through surfaces, and shadows through them.
+  await run('light.set', { object: 'Light', lightKind: 'sun', power: 3, radius: 0.01 })
+  await run('object.transform', { objects: 'Light', rotation: [35, 25, 0] })
+  await run('object.addPlane', { name: 'Floor', size: 20, location: [0, 0, -1] })
+  await run('object.addUvSphere', { name: 'Ball', location: [2, -1.5, 0.2] })
+  await run('material.new', { object: 'Ball', name: 'Film' })
+  await run('material.set', { material: 'Film', baseColor: [0.9, 0.3, 0.2, 0.5], alphaMode: 'blend' })
+  await run('material.assign', { objects: 'Ball', material: 'Film' })
+  const sunny = await rendered()
+  assert.equal(sunny.by, drawer, 'who draws a scene in the sun')
+  assert.ok(sunny.apart <= 0.002, `the exported picture is another one: ${sunny.apart}`)
+  // Drawn again after a change, from what the GPU has kept.
+  await run('object.transform', { objects: 'Cube', location: [-1, 0.5, 0.3], rotation: [10, 0, 30] })
+  const moved = await rendered()
+  assert.equal(moved.by, drawer)
+  assert.ok(moved.apart <= 0.002, `after a change: ${moved.apart}`)
+
+  // The engine answers while its GPU draws, and a newer render takes the place of an older one.
+  const answers = await frame.evaluate(async () => {
+    const doc = window.kitScene.engine()
+    const picture = async () => {
+      for (;;) {
+        const bytes = await doc.invoke('gpuImage')
+        if (bytes) return bytes.length
+        await new Promise((resolve) => setTimeout(resolve, 4))
+      }
+    }
+    await doc.invoke('gpuRender', 4)
+    const early = await doc.invoke('gpuImage')
+    await doc.invoke('gpuRender', 1)
+    const last = await picture()
+    return { early: early === undefined, last, again: (await doc.invoke('gpuImage')) === undefined }
+  })
+  assert.deepEqual({ ...answers, last: answers.last > 0 }, { early: gpu, last: gpu, again: true })
+
+  // A movie, frame by frame, while the engine answers: `answers` counts what it answered in between.
+  await run('render.set', { width: 160, height: 90 })
+  await run('frame.range', { start: 3, end: 8 })
+  const movie = () =>
+    frame.evaluate(async () => {
+      const doc = window.kitScene.engine()
+      const params = { format: 'mp4' }
+      const given = await doc.invoke('movieStart', JSON.stringify(params))
+      const number = await doc.invoke('movieStart', JSON.stringify(params))
+      const older = await doc.invoke('movieFile', given).then(() => 'a file', (error) => error.message)
+      const seen = new Set()
+      let file
+      while (!(file = await doc.invoke('movieFile', number))) {
+        seen.add(JSON.parse(await doc.invoke('movieProgress')).drawn)
+        await new Promise((resolve) => setTimeout(resolve, 1))
+      }
+      const last = JSON.parse(await doc.invoke('movieProgress'))
+      const { base64 } = JSON.parse(await doc.execute('file.export', params))
+      const exported = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0))
+      const same = file.length === exported.length && file.every((byte, at) => byte === exported[at])
+      return { older, seen: seen.size, last, same, kind: String.fromCharCode(...file.slice(4, 8)) }
+    })
+  const drawn = await movie()
+  assert.match(drawn.older, /cancelled/)
+  assert.ok(drawn.seen > 1, `the engine answered between frames: ${drawn.seen}`)
+  assert.deepEqual(drawn.last, { drawn: 6, frames: 6 })
+  assert.equal(drawn.kind, 'ftyp')
+  // From the dialog: saved, and given up.
+  await kit.getByTestId('scene-menu-Render').click()
+  await kit.getByTestId('scene-cmd-render.image').click()
+  await progress.and(kit.locator('[data-state="done"]')).waitFor({ timeout: 60000 })
+  await kit.getByTestId('scene-render-movie').click()
+  await kit.getByText(/\.mp4/).first().waitFor({ timeout: 60000 })
+  await run('frame.range', { start: 1, end: 200 })
+  await kit.getByTestId('scene-render-movie').click()
+  await kit.getByTestId('scene-render-movie').getByText(/[1-9]\d* \/ 200/).waitFor({ timeout: 60000 })
+  await kit.getByTestId('scene-render-cancel').click()
+  await kit.getByTestId('scene-render-start').waitFor({ timeout: 60000 })
+  await page.keyboard.press('Escape')
+  await kit.getByTestId('scene-render-dialog').waitFor({ state: 'detached' })
+  await run('frame.range', { start: 3, end: 8 })
+
+  // What the GPU does not draw as the engine does is left to the engine.
+  await run('render.set', { ao: true })
+  assert.equal((await movie()).same, true, 'the engine makes the movie that file.export writes')
+  assert.deepEqual(await rendered(), { by: 'engine', apart: 0 })
+  await run('render.set', { ao: false })
+  await run('light.set', { object: 'Light', lightKind: 'point', power: 1000 })
+  assert.deepEqual(await rendered(), { by: 'engine', apart: 0 })
+  assert.deepEqual(errors, [])
+  console.log(`PASS ${which}: fast renders by the ${gpu ? 'GPU' : 'engine'} are the exported pictures (${sunny.apart}, ${moved.apart} of the pixels a step apart), what the GPU leaves the engine draws, and a movie is made while the engine answers`)
+} finally {
+  await browser.close()
+  await server.close()
+}

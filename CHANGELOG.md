@@ -4,6 +4,11 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- The render dialog's fast renders are drawn by the GPU where the browser has WebGPU, in a fraction of a
+  second instead of many: scenes lit by suns, without ambient occlusion. The picture is the same. Other
+  scenes are rendered as before.
+- Export MP4 in the render dialog draws its frames with the GPU too, shows how many are drawn, and can be
+  cancelled. The editor goes on working meanwhile; it stood still until the movie was done.
 - Path-traced renders show light under a surface (skin, wax, marble), thin sheets lit from behind,
   coats and fibres of a material's shader nodes. They showed as plain paint.
 - Three shader nodes: Subsurface Scattering, Translucent BSDF and Sheen BSDF.

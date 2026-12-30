@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.gpu/editor
+feature: scene.render.gpu
+intent: >-
+  The render dialog's fast render, drawn by the page's GPU where the browser has WebGPU, is the picture
+  file.export writes; the engine answers meanwhile, a newer render takes the place of an older one, and what
+  the GPU leaves the engine draws.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: web/tests/gpu-render.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [node, web/tests/gpu-render.mjs, chromium] }
+  - exec: { cmd: [node, web/tests/gpu-render.mjs, webkit] }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+requires: [chromium, webkit]
+since: "2026-12-29"
+timeout_s: 120

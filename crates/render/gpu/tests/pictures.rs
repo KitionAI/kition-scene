@@ -7,7 +7,7 @@ use alike::{Nodes, both, gpu, options, put, seen_from, sun};
 use kition_scene_gpu::Gpu;
 use kition_scene_model::glam::Vec3;
 use kition_scene_model::{AlphaMode, Camera, Id, Light, LightKind, Mesh, ObjectData, Primitive, Scene};
-use kition_scene_raster::{RenderOptions, render_camera_by, render_camera_cached};
+use kition_scene_raster::{RenderOptions, render_camera_cached};
 use serde_json::json;
 
 const RED: [f32; 4] = [0.8, 0.2, 0.1, 1.0];
@@ -267,7 +267,7 @@ fn one_picture_after_another() {
 fn for_a_screen() {
     let Some(gpu) = gpu() else { return };
     let scene = still([200, 120]);
-    let drawn = render_camera_by(&scene, &options(3), &mut Default::default(), false, gpu).unwrap();
+    let drawn = gpu.render(&scene, &options(3), &mut Default::default(), false).unwrap().unwrap();
     let software = render_camera_cached(&scene, &options(3), &mut Default::default()).unwrap();
     let far = drawn.color.iter().zip(&software.color).filter(|(a, b)| alike::apart(**a, **b) > alike::STEP).count();
     assert!(far * 1000 <= software.color.len() * few(3), "{far}");

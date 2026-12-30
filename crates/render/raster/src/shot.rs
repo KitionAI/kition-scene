@@ -1,0 +1,271 @@
+//! A camera render with its scene worked out: what it shows, before its samples are drawn, and how
+//! they become a picture. This crate draws them itself. Someone else may instead, such as a GPU:
+//! a [`Picture`] is everything that decides a sample's colour, by reference. There is one only
+//! where another can draw as this crate does.
+
+use std::sync::Arc;
+
+use glam::{Mat4, Vec3, Vec4};
+use kition_scene_model::{AlphaMode, Bounds, Id, LightKind, Object, Scene};
+use kition_scene_shader::Program;
+
+use crate::draw::Fragment;
+use crate::meshes::{Lanes, Placed, Turn};
+use crate::nodes::{Cover, Graph};
+use crate::shadow::{Outline, Viewer};
+use crate::view::{CameraView, Projector, camera_view};
+use crate::{
+    Canvas, LightInfo, Lights, MeshCache, Prepared, RENDER_SHADOW_SIZE, RENDER_SHADOW_TAPS, RenderOptions, Surface, casts_shadow, dof, downsample,
+    emitter, landscape, local, motion,
+};
+
+/// A camera render before its samples are drawn.
+pub struct Shot<'a> {
+    pub(crate) scene: &'a Scene,
+    pub(crate) view: CameraView,
+    /// Of the samples, not of the pixels.
+    pub(crate) projector: Projector,
+    pub(crate) meshes: Vec<(&'a Object, Arc<Prepared>, Mat4)>,
+    pub(crate) surfaces: Vec<Surface>,
+    pub(crate) casters: Vec<(Id, Arc<Prepared>, Mat4)>,
+    pub(crate) lights: Lights,
+    /// Where shadow maps are looked at from, when lights cast shadows.
+    pub(crate) viewer: Option<Viewer>,
+    /// Corners are darker than what is open.
+    pub(crate) occluded: bool,
+    pub(crate) samples: u32,
+    /// Light brighter than white is kept.
+    hdr: bool,
+}
+
+impl<'a> Shot<'a> {
+    /// Works out what a camera render shows. With `hdr` its picture keeps light brighter than white,
+    /// as that of [`crate::render_camera_passes`] does.
+    pub fn new(scene: &'a Scene, options: &RenderOptions, hdr: bool, cache: &mut MeshCache) -> Result<Self, String> {
+        let camera = scene.camera.ok_or("the scene has no camera")?;
+        let view = camera_view(scene, camera).ok_or("the scene camera is not a camera")?;
+        let samples = options.samples.clamp(1, 4);
+        let (width, height) = (scene.render.width, scene.render.height);
+        let projector = view.fit(width.saturating_mul(samples), height.saturating_mul(samples), width, height);
+        cache.retain(scene);
+        let shown: Vec<_> =
+            scene.objects.iter().filter(|object| !object.hidden).filter_map(|object| Some((object, scene.world_matrix(object.id).ok()?))).collect();
+        let objects: Vec<_> = shown.iter().map(|(object, _)| *object).collect();
+        let prepared = cache.get_all(scene, &objects);
+        let meshes: Vec<(&Object, Arc<Prepared>, Mat4)> =
+            shown.into_iter().zip(prepared).filter_map(|((object, world), prepared)| Some((object, prepared?, world))).collect();
+        let camera_at = view.view.inverse();
+        cache.programs.gather(scene, meshes.iter().filter_map(|(object, _, _)| object.material));
+        let surfaces: Vec<Surface> =
+            meshes.iter().map(|(object, prepared, world)| Surface::drawn(scene, object.material, prepared, *world, camera_at, cache)).collect();
+        let mut lights = Lights::of(scene, true);
+        lights.sample_grid = samples;
+        lights.environment = cache.environment(scene);
+        let casters: Vec<(Id, Arc<Prepared>, Mat4)> =
+            meshes.iter().map(|(object, prepared, world)| (object.id, Arc::clone(prepared), *world)).collect();
+        let occluded = options.ambient_occlusion && scene.render.ambient_occlusion.enabled && !meshes.is_empty();
+        let viewer = options.shadows.then(|| {
+            let nearest =
+                if lights.lights.iter().any(|light| light.kind == LightKind::Sun) { nearest_depth(&view, width, height, &casters) } else { 0.0 };
+            Viewer::new(&view.fit(width, height, width, height), height, nearest)
+        });
+        Ok(Self { scene, view, projector, meshes, surfaces, casters, lights, viewer, occluded, samples, hdr })
+    }
+
+    /// The samples to draw, when another can draw them as this crate does.
+    pub fn picture(&self, cache: &mut MeshCache) -> Option<Picture<'_>> {
+        let Self { scene, projector, meshes, surfaces, lights, .. } = self;
+        if self.occluded || lights.environment.is_some() || lights.lights.is_empty() || scene.render.landscape {
+            return None;
+        }
+        let shown = || lights.lights.iter().filter(|light| light.power != Vec3::ZERO);
+        if shown().any(|light| light.kind != LightKind::Sun || !matches!(light.emitter, emitter::Emitter::Centre)) {
+            return None;
+        }
+        if local::reflective(scene, meshes, surfaces, cache) {
+            return None;
+        }
+        let viewer = self.viewer.as_ref();
+        let casting = |object: &Object, mesh: &Prepared| viewer.is_some() && casts_shadow(scene, object.id, mesh);
+        let casters: Vec<_> =
+            meshes.iter().filter(|(object, mesh, _)| casting(object, mesh)).map(|(_, mesh, world)| (Arc::clone(mesh), *world)).collect();
+        let shadow = |light: &LightInfo| match viewer.filter(|_| light.casts) {
+            Some(viewer) => Outline::of_sun(light.direction, light.radius, &casters, viewer, RENDER_SHADOW_SIZE, RENDER_SHADOW_TAPS),
+            None => Outline::default(),
+        };
+        let lamps = shown().map(|light| Lamp { direction: light.direction, power: light.power, shadow: shadow(light) }).collect();
+        let works = meshes.iter().zip(surfaces).map(|((object, mesh, world), surface)| {
+            let brushed = crate::brushing(scene, object.material, *world).is_some();
+            let plain = !(brushed || mesh.mesh.hair_ribbons || surface.textured() || surface.sheen.is_some());
+            let nodes = surface.graph.as_ref().map(nodes);
+            plain.then_some(Work {
+                object: object.id,
+                mesh,
+                bounds: mesh.bounds,
+                world: *world,
+                base: surface.base,
+                metallic: surface.metallic,
+                roughness: surface.roughness,
+                emission: surface.emission,
+                reflectance: surface.reflectance,
+                alpha: surface.alpha,
+                transmission: surface.transmission,
+                alpha_mode: surface.alpha_mode,
+                alpha_cutoff: surface.alpha_cutoff,
+                one_sided: surface.one_sided,
+                casts: casting(object, mesh),
+                nodes,
+            })
+        });
+        let works = works.collect::<Option<Vec<_>>>()?;
+        Some(Picture {
+            width: projector.width,
+            height: projector.height,
+            samples: self.samples,
+            view: projector.view,
+            projection: projector.projection,
+            perspective: projector.perspective,
+            eye: projector.eye(),
+            background: scene.world.color * scene.world.strength,
+            works,
+            lamps,
+        })
+    }
+
+    /// The picture of the samples of [`Shot::picture`].
+    pub fn finish(&self, canvas: Canvas) -> Canvas {
+        self.finished(canvas, None, None)
+    }
+
+    /// The picture of these samples, with the see-through layers and the air of a landscape.
+    pub(crate) fn finished(&self, canvas: Canvas, veil: Option<Canvas>, terrain: Option<Arc<landscape::Terrain>>) -> Canvas {
+        let Self { scene, view, meshes, surfaces, samples, hdr, .. } = self;
+        let (scene, samples) = (*scene, *samples);
+        let (width, height) = (scene.render.width, scene.render.height);
+        let display = (!hdr).then_some(&scene.render.color_management);
+        let lens = dof::Lens::new(scene, view);
+        let size = scene.render.filter_scale;
+        let shutter = motion::Shutter::open(scene, meshes, |index| surfaces.get(index).is_some_and(Surface::see_through), width, height);
+        if !scene.render.landscape && lens.is_none() && shutter.is_none() && size <= 0.0 {
+            return downsample(canvas, samples, display, 0.);
+        }
+        let mut image = downsample(canvas, samples, None, size);
+        if let Some(terrain) = terrain.as_deref() {
+            let veil = veil.map(|canvas| downsample(canvas, samples, None, size));
+            landscape::finish(scene, &mut image, veil.as_ref(), &view.fit(width, height, width, height), terrain);
+        }
+        if let Some(shutter) = shutter {
+            shutter.blur(&mut image, &view.fit(width, height, width, height));
+        }
+        if let Some(lens) = lens {
+            lens.apply(&mut image);
+        }
+        if let Some(display) = display {
+            crate::apply_display(&mut image, display);
+        }
+        image
+    }
+}
+
+/// The depth of the nearest thing in a camera's picture, read from a small one.
+fn nearest_depth(view: &CameraView, width: u32, height: u32, casters: &[(Id, Arc<Prepared>, Mat4)]) -> f32 {
+    let scale = (128.0 / width.max(height).max(1) as f32).min(1.0);
+    let (across, down) = (((width as f32 * scale) as u32).max(1), ((height as f32 * scale) as u32).max(1));
+    let projector = view.fit(across, down, width, height);
+    let mut canvas = Canvas::new(across, down, [0.0; 4]);
+    let mut lanes = Lanes::new(across, down, 1, false, |_, _| f32::INFINITY);
+    let forward = projector.view.row(2);
+    let turns = casters.iter().map(|(id, prepared, world)| Turn {
+        placed: Placed::new(&projector, prepared, *world, *id, false, false),
+        index: 0,
+        see_through: false,
+    });
+    lanes.draw(&mut canvas, &projector, turns, |nearest: &mut f32, _, fragment: Fragment| {
+        *nearest = nearest.min(-forward.dot(fragment.position.extend(1.0)));
+        [0.0; 4]
+    });
+    let nearest = lanes.lanes.iter().map(|lane| lane.state).fold(f32::INFINITY, f32::min);
+    if nearest.is_finite() { nearest } else { 0.0 }
+}
+
+/// A picture to draw.
+#[derive(Debug)]
+pub struct Picture<'a> {
+    /// Its size in samples, and how many of them a pixel has each way.
+    pub width: u32,
+    pub height: u32,
+    pub samples: u32,
+    pub view: Mat4,
+    pub projection: Mat4,
+    pub perspective: bool,
+    pub eye: Vec3,
+    /// Behind everything, and the light that comes from all around.
+    pub background: Vec3,
+    pub works: Vec<Work<'a>>,
+    pub lamps: Vec<Lamp>,
+}
+
+/// The nodes of a surface.
+#[derive(Debug, Clone, Copy)]
+pub struct Nodes<'a> {
+    /// Tells the nodes from any others.
+    pub key: u64,
+    pub program: &'a Program,
+    /// The program that gives how much is there, where that changes from point to point.
+    pub sheet: Option<&'a Program>,
+    /// How much is there on the front and on the back otherwise.
+    pub sides: [f32; 2],
+    /// The mesh's attributes that the program reads, each triangle's together.
+    pub attributes: &'a [[Vec4; 3]],
+}
+
+/// A mesh to draw, with its surface.
+#[derive(Debug, Clone, Copy)]
+pub struct Work<'a> {
+    pub object: Id,
+    pub mesh: &'a Arc<Prepared>,
+    /// The mesh's box in its own space.
+    pub bounds: Bounds,
+    pub world: Mat4,
+    pub base: Vec3,
+    pub metallic: f32,
+    pub roughness: f32,
+    pub emission: Vec3,
+    pub reflectance: Vec3,
+    pub alpha: f32,
+    pub transmission: f32,
+    pub alpha_mode: AlphaMode,
+    pub alpha_cutoff: f32,
+    /// One of its sides is not there at all, and the other hides what is behind it.
+    pub one_sided: bool,
+    /// It keeps light from what is behind it.
+    pub casts: bool,
+    /// What gives the values above point by point.
+    pub nodes: Option<Nodes<'a>>,
+}
+
+impl Work<'_> {
+    /// Whether what is behind the surface may show through it.
+    pub fn see_through(&self) -> bool {
+        self.alpha_mode == AlphaMode::Blend || self.transmission > 0.0
+    }
+}
+
+/// A sun.
+#[derive(Debug)]
+pub struct Lamp {
+    pub direction: Vec3,
+    pub power: Vec3,
+    /// The depth pictures to draw for it. Without any, nothing keeps its light away.
+    pub shadow: Outline,
+}
+
+fn nodes(graph: &Graph) -> Nodes<'_> {
+    let look = &graph.look;
+    let (sheet, sides) = match &look.cover {
+        Cover::Whole => (None, [1.0; 2]),
+        Cover::Sides(sides) => (None, *sides),
+        Cover::Nodes(sheet) => (Some(sheet), [1.0; 2]),
+    };
+    Nodes { key: look.key, program: &look.program, sheet, sides, attributes: graph.attributes() }
+}

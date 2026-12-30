@@ -3,6 +3,7 @@
 
 use wgpu::{BufferUsages, TextureViewDescriptor, TextureViewDimension};
 
+use crate::device::Scratch;
 use crate::meshes::{Stops, lamps};
 use crate::shaders::{DEPTH, Part};
 use crate::{Gpu, Plan, State, begin, corners, frame};
@@ -11,7 +12,8 @@ use crate::{Gpu, Plan, State, begin, corners, frame};
 const DIM: u64 = 16;
 
 /// Shadow maps, and what is needed to look them up.
-pub(crate) struct Shadows {
+pub(crate) struct Shadows<'d> {
+    _held: Scratch<'d>,
     pub(crate) maps: wgpu::TextureView,
     pub(crate) lamps: wgpu::Buffer,
     pub(crate) sheets: wgpu::Buffer,
@@ -23,8 +25,8 @@ pub(crate) struct Shadows {
 }
 
 impl Gpu {
-    pub(crate) fn cast(&self, state: &mut State, plan: &Plan) -> Option<Shadows> {
-        let (device, picture) = (&self.device, plan.picture);
+    pub(crate) fn cast(&self, state: &mut State, plan: &Plan) -> Option<Shadows<'_>> {
+        let (device, picture) = (Scratch::new(&self.device), plan.picture);
         let sizes: Vec<u32> = picture.lamps.iter().flat_map(|lamp| &lamp.shadow.sheets).map(|sheet| sheet.size).collect();
         let count = u32::try_from(sizes.len()).ok()?;
         let size = sizes.iter().copied().max().unwrap_or(1);
@@ -45,7 +47,7 @@ impl Gpu {
         let texture = device.targets("maps", DEPTH, size, size, count.max(1));
         let maps = texture.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() });
         if count == 0 {
-            return Some(Shadows { maps, lamps, sheets, lists, dims: places, room });
+            return Some(Shadows { _held: device, maps, lamps, sheets, lists, dims: places, room });
         }
 
         let frame = device.filled("frame", BufferUsages::UNIFORM, &[frame(picture, &(0..picture.height), 0, room).run()])?;
@@ -101,6 +103,6 @@ impl Gpu {
             }
         }
         device.queue.submit([encoder.finish()]);
-        (!device.broken()).then_some(Shadows { maps, lamps, sheets, lists, dims: places, room })
+        Some(Shadows { _held: device, maps, lamps, sheets, lists, dims: places, room })
     }
 }

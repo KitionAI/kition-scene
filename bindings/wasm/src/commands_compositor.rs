@@ -409,10 +409,17 @@ pub fn camera_png(doc: &SceneDocument, scene: &Scene, samples: u32) -> Result<Ve
 pub(crate) fn camera_rgba(doc: &SceneDocument, scene: &Scene, samples: u32) -> Result<Vec<u8>, String> {
     let options = kition_scene_raster::RenderOptions { samples, ..Default::default() };
     if !compositing(scene) {
-        let canvas = kition_scene_raster::render_camera_cached(scene, &options, &mut doc.meshes.borrow_mut())?;
+        return developed(scene, &kition_scene_raster::render_camera_cached(scene, &options, &mut doc.meshes.borrow_mut())?);
+    }
+    developed(scene, &kition_scene_raster::render_camera_passes(scene, &options, &mut doc.meshes.borrow_mut())?)
+}
+
+/// The pixels of a fast render as its file shows them: of one that keeps light brighter than white
+/// where [`compositing`] is on.
+pub(crate) fn developed(scene: &Scene, canvas: &kition_scene_raster::Canvas) -> Result<Vec<u8>, String> {
+    if !compositing(scene) {
         return Ok(canvas.to_rgba8());
     }
-    let canvas = kition_scene_raster::render_camera_passes(scene, &options, &mut doc.meshes.borrow_mut())?;
     let pixels = composite(scene, canvas.width, canvas.height, canvas.color.clone(), Some(&canvas.depth), &Extra::default())?;
     Ok(to_rgba8(&pixels, &scene.render.color_management))
 }

@@ -204,6 +204,44 @@
       "returns": "Uint8Array",
       "description": "The scene rendered through its camera at the render size and through its compositing group when compositing is on, as PNG bytes (samples per pixel side, 1 to 4)."
     },
+    "gpuRender": {
+      "params": [
+        "samples: u32"
+      ],
+      "returns": "void",
+      "description": "Has the page's GPU draw what file.export writes as a PNG (samples per pixel side, 1 to 4) while the engine goes on answering. A render under way is forgotten."
+    },
+    "gpuImage": {
+      "params": [],
+      "returns": "Uint8Array | undefined",
+      "description": "The picture of the last gpuRender as PNG bytes, once: undefined while it is drawn, and no bytes when the GPU cannot draw it as the engine does (no WebGPU, lights other than suns, ambient occlusion and more): file.export draws it then."
+    },
+    "movieStart": {
+      "params": [
+        "params: string"
+      ],
+      "returns": "number",
+      "description": "Makes the MP4 that file.export writes with these parameters (JSON), of the scene as it is now, frame by frame while the engine goes on answering, by the page's GPU where it can; answers the movie's number. One under way is given up."
+    },
+    "movieProgress": {
+      "params": [],
+      "returns": "string",
+      "description": "How far the movie under way is, as JSON: the frames drawn, and all frames."
+    },
+    "movieFile": {
+      "params": [
+        "movie: u32"
+      ],
+      "returns": "Uint8Array | undefined",
+      "description": "A movie's MP4 bytes, once: undefined while it is made. Fails when the movie did, or was given up."
+    },
+    "movieCancel": {
+      "params": [
+        "movie: u32"
+      ],
+      "returns": "void",
+      "description": "Gives up a movie under way."
+    },
     "imageBytes": {
       "params": [
         "hash: string"

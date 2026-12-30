@@ -708,25 +708,34 @@ pub(crate) fn frames_drawn(doc: &SceneDocument, params: &Value) -> Vec<i32> {
     }
 }
 
-pub(crate) fn render_animation(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
+/// How large the pictures of an animation are: samples a side of a pixel, the scale, and the pixels.
+fn picture_size(doc: &SceneDocument, params: &Value) -> Result<(u32, f32, [u32; 2]), String> {
     let samples = params::integer(params, "samples")?.unwrap_or(1).clamp(1, 4);
-    let (start, end, step, count) = frame_range(doc, params)?;
     let scale = params::number(params, "scale")?.unwrap_or(1.);
     if scale <= 0. || scale > 1. {
         return Err(bad("scale must be above zero and at most 1"));
     }
     let side = |n: u32| ((n as f32 * scale).round() as u32).max(1);
-    let size = [side(doc.scene.render.width), side(doc.scene.render.height)];
-    let [width, height] = size;
+    Ok((samples, scale, [side(doc.scene.render.width), side(doc.scene.render.height)]))
+}
+
+/// The movie that `params` ask for.
+pub(crate) fn movie_order(doc: &SceneDocument, params: &Value) -> Result<crate::movie::Order, String> {
+    let (start, _, step, count) = frame_range(doc, params)?;
+    let (samples, scale, size) = picture_size(doc, params)?;
+    if step != 1 {
+        return Err(bad("MP4 renders every frame, step must be 1"));
+    }
+    let frames = u32::try_from(count).map_err(|_| bad("movie range is too long"))?;
+    crate::movie::order(doc, params, start, frames, samples, scale, size)
+}
+
+pub(crate) fn render_animation(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
+    let (start, end, step, count) = frame_range(doc, params)?;
+    let (samples, scale, [width, height]) = picture_size(doc, params)?;
     let pixels = u64::from(width) * u64::from(height) * u64::from(samples * samples);
     match params::string(params, "format")?.unwrap_or("zip") {
-        "mp4" => {
-            if step != 1 {
-                return Err(bad("MP4 renders every frame, step must be 1"));
-            }
-            let frames = u32::try_from(count).map_err(|_| bad("movie range is too long"))?;
-            return crate::movie::render(doc, params, start, frames, samples, scale, size);
-        }
+        "mp4" => return crate::movie::render(doc, params, movie_order(doc, params)?),
         "zip" if ["audio", "quality", "workers"].iter().any(|field| params.get(*field).is_some()) => {
             return Err(bad("audio, quality and workers require MP4"));
         }

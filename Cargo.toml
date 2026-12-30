@@ -17,6 +17,7 @@ kition-scene-particles = { path = "crates/engine/particles" }
 kition-scene-nodes = { path = "crates/engine/nodes" }
 kition-scene-compositor = { path = "crates/engine/compositor" }
 kition-scene-shader = { path = "crates/engine/shader" }
+kition-scene-gpu = { path = "crates/render/gpu" }
 kition-scene-raster = { path = "crates/render/raster" }
 kition-scene-trace = { path = "crates/render/trace" }
 kition-scene-kscene = { path = "crates/formats/kscene" }
@@ -48,7 +49,7 @@ glam = { version = "0.30", default-features = false, features = ["std", "serde"]
 ttf-parser = { version = "0.25", default-features = false, features = ["std", "variable-fonts"] }
 serde = { version = "1", features = ["derive"] }
 # the GPU, for camera renders outside the browser (MIT OR Apache-2.0)
-wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal", "vulkan", "dx12"] }
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
 bytemuck = "1"
 # one pool of threads for the software renderer (native; the web engine has one thread)
 rayon = "1"

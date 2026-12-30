@@ -65,8 +65,8 @@ fn stopped(sheet: u32, position: vec2f, depth: f32) -> f32 {
     let stored = textureGather(maps, nearest, (corner + 1.0) / size, sheet).wzxy;
     let columns = corner.x + vec4f(0.0, 1.0, 0.0, 1.0);
     let rows = corner.y + vec4f(0.0, 0.0, 1.0, 1.0);
-    let inside = columns >= vec4f(0.0) & rows >= vec4f(0.0) & columns < vec4f(size) & rows < vec4f(size);
-    var blocked = select(vec4f(0.0), vec4f(1.0), inside & stored < vec4f(min(depth, 1.0)));
+    let inside = (columns >= vec4f(0.0)) & (rows >= vec4f(0.0)) & (columns < vec4f(size)) & (rows < vec4f(size));
+    var blocked = select(vec4f(0.0), vec4f(1.0), inside & (stored < vec4f(min(depth, 1.0))));
     let first = sheets[sheet].dimmed;
     if (first != NOTHING) {
         for (var texel = 0u; texel < 4u; texel++) {

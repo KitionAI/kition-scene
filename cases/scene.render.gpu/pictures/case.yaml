@@ -1,0 +1,16 @@
+format: 1
+id: scene.render.gpu/pictures
+feature: scene.render.gpu
+intent: >-
+  A GPU draws solids, shadows, films, cut-outs and every node it has a shader for as the software renderer
+  does, pixel by pixel, and leaves the other scenes to it. On a machine without a GPU only the shaders are
+  checked.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/render/gpu/tests/pictures.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-gpu }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-29"

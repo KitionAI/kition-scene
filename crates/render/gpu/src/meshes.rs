@@ -6,7 +6,7 @@ use std::sync::{Arc, Weak};
 use glam::{Mat3, Mat4, Vec3, Vec4};
 use kition_scene_model::{AlphaMode, parallel};
 use kition_scene_raster::cache::Prepared;
-use kition_scene_raster::painter::{Picture, Work};
+use kition_scene_raster::shot::{Picture, Work};
 
 use crate::words::{Words, placed};
 

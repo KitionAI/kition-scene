@@ -6,7 +6,7 @@ use std::collections::hash_map::Entry;
 use std::sync::{Arc, Weak};
 
 use kition_scene_model::parallel;
-use kition_scene_raster::painter::Nodes;
+use kition_scene_raster::shot::Nodes;
 use kition_scene_shader::{NODES, Picture, Shader};
 use wgpu::{BindingType, BufferBindingType, CompareFunction, ShaderStages, TextureFormat, TextureSampleType, TextureViewDimension};
 
@@ -233,6 +233,20 @@ impl Fixed {
     }
 }
 
+/// An image of a material on the GPU, for as long as there is one.
+#[derive(Debug)]
+struct Shown {
+    picture: Weak<Picture>,
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+}
+
+impl Drop for Shown {
+    fn drop(&mut self) {
+        self.texture.destroy();
+    }
+}
+
 /// The shaders of the materials seen so far.
 #[derive(Debug, Default)]
 pub(crate) struct Shaders {
@@ -240,7 +254,7 @@ pub(crate) struct Shaders {
     written: HashMap<u64, Option<Arc<Written>>>,
     modules: HashMap<String, Module>,
     layouts: HashMap<usize, wgpu::BindGroupLayout>,
-    images: HashMap<usize, (Weak<Picture>, wgpu::TextureView)>,
+    images: HashMap<usize, Shown>,
 }
 
 #[derive(Debug, Default)]
@@ -316,14 +330,16 @@ impl Shaders {
 
     /// The images a shader shows, bound for it. `None` when one is too large.
     pub(crate) fn images(&mut self, device: &Device, written: &Written) -> Option<wgpu::BindGroup> {
-        self.images.retain(|_, (picture, _)| picture.strong_count() > 0);
+        self.images.retain(|_, shown| shown.picture.strong_count() > 0);
         for picture in &written.pictures {
             let key = Arc::as_ptr(picture) as usize;
             if let Entry::Vacant(place) = self.images.entry(key) {
-                place.insert((Arc::downgrade(picture), device.image(picture)?));
+                let texture = device.image(picture)?;
+                let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+                place.insert(Shown { picture: Arc::downgrade(picture), texture, view });
             }
         }
-        let views = written.pictures.iter().map(|picture| self.images.get(&(Arc::as_ptr(picture) as usize)).map(|(_, view)| view));
+        let views = written.pictures.iter().map(|picture| self.images.get(&(Arc::as_ptr(picture) as usize)).map(|shown| &shown.view));
         let views = views.collect::<Option<Vec<_>>>()?;
         let entries: Vec<_> =
             (0..).zip(views).map(|(binding, view)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(view) }).collect();
@@ -420,6 +436,12 @@ mod tests {
                     }
                 }
             }
+        }
+        // To have a browser compile them too, which is stricter: all of them as a file.
+        if let Ok(to) = std::env::var("SHADERS_OUT") {
+            let mut all = vec![[NODES, SCENE, SEEN, PARTLY, CAST].concat(), RESOLVE.into(), [NODES, SCENE, LIGHT, PLAIN, DRAW].concat()];
+            all.extend(texts.iter().map(|(_, text)| [NODES, SCENE, LIGHT, text, DRAW].concat()));
+            std::fs::write(to, serde_json::to_vec(&all).unwrap()).unwrap();
         }
         let faults: Vec<_> =
             parallel::map(&texts, 1, |(name, text)| fault(&[NODES, SCENE, LIGHT, text, DRAW]).map(|fault| format!("{name}: {fault}")));

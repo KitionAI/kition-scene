@@ -1,15 +1,13 @@
 //! The same scene drawn by a GPU and by the software renderer, pixel for pixel.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-use std::cell::Cell;
 use std::sync::OnceLock;
 
 use kition_scene_gpu::Gpu;
 use kition_scene_model::glam::Vec3;
 use kition_scene_model::node_tree::{Link, Node, NodeGroup, Tree};
 use kition_scene_model::{Camera, Id, Light, LightKind, Mesh, ObjectData, Scene};
-use kition_scene_raster::painter::{Painter, Picture};
-use kition_scene_raster::{Canvas, RenderOptions, render_camera_by, render_camera_passes};
+use kition_scene_raster::{Canvas, RenderOptions, render_camera_passes};
 use serde_json::Value;
 
 /// The machine's GPU. Without one there is nothing to compare: the test says so and ends.
@@ -21,20 +19,6 @@ pub fn gpu() -> Option<&'static Gpu> {
             eprintln!("skipped, there is no GPU: {why}");
             None
         }
-    }
-}
-
-/// Notes whether the GPU drew the picture or left it.
-struct Watched<'a> {
-    gpu: &'a Gpu,
-    drew: Cell<bool>,
-}
-
-impl Painter for Watched<'_> {
-    fn paint(&self, picture: &Picture) -> Option<Canvas> {
-        let canvas = self.gpu.paint(picture);
-        self.drew.set(canvas.is_some());
-        canvas
     }
 }
 
@@ -50,11 +34,11 @@ pub fn options(samples: u32) -> RenderOptions {
 }
 
 pub fn both(gpu: &Gpu, scene: &Scene, options: &RenderOptions) -> Pair {
-    let watched = Watched { gpu, drew: Cell::new(false) };
-    let drawn = render_camera_by(scene, options, &mut Default::default(), true, &watched).unwrap();
+    let drawn = gpu.render(scene, options, &mut Default::default(), true).unwrap();
     let software = render_camera_passes(scene, options, &mut Default::default()).unwrap();
     assert_eq!(gpu.fault(), None);
-    Pair { software, gpu: drawn, drew: watched.drew.get() }
+    let drew = drawn.is_some();
+    Pair { gpu: drawn.unwrap_or_else(|| software.clone()), software, drew }
 }
 
 /// How far apart two colours are, brighter ones by their own measure.

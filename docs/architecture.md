@@ -121,8 +121,13 @@ host's store (`kition_scene_kdm::blobs::recall`). See section 7.5 for the KDM st
   (`bindings/wasm/src/gpu.rs`, `web/src/pageRender.ts`): the engine in the page's worker draws with the
   browser's WebGPU and answers other requests meanwhile, and `file.export` draws what the GPU leaves, or
   everything where a page has no GPU. A scene of 73 objects and 30 materials at 1280×720 and 2×2 samples
-  takes 0.35 s in Chromium on an M4, where the engine alone, on its one thread, takes 20 s. A material's
-  shader is compiled the first time the browser meets it (some 0.35 s each) and kept on disk after that.
+  takes 0.35 s in Chromium on an M4, where the engine alone, on its one thread, takes 20 s. A browser
+  compiles a material's shaders the first time it meets them, several for each material and one after
+  another, some 10 to 20 s for that scene and longer on a busy machine; the system keeps them on disk. A
+  picture waits 3 s for them, then the engine draws it and the next one has them; a movie waits. The page's
+  GPU draws one picture at a time, and is sent what it draws rather than having it written to its memory:
+  WebKit, which the desktop app has on a Mac, answers such a request only after the shaders, and with
+  nothing after 15 s. On macOS 15 that WebKit has no WebGPU, and the engine draws.
   The dialog's movies (`movie::page` in `bindings/wasm/src/movie.rs`) are made the same way, frame by frame
   of a copy of the document, with the software renderer for the frames the GPU leaves. `file.export`
   itself, and with it the command line, draws with the software renderer.

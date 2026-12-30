@@ -4,6 +4,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use futures_util::lock::Mutex;
+use kition_kit::wasm_bindgen::{JsCast, JsValue};
 use kition_scene_gpu::Gpu;
 use kition_scene_model::Scene;
 use kition_scene_raster::{Canvas, MeshCache, RenderOptions};
@@ -12,42 +14,89 @@ use crate::SceneDocument;
 use crate::commands_compositor::{compositing, developed};
 
 thread_local! {
-    /// The page's GPU, once it was asked for: `None` when it has none that can draw.
-    static OPEN: RefCell<Option<Option<Rc<Gpu>>>> = const { RefCell::new(None) };
+    /// The page's GPU, once it was asked for: `None` when it has none that can draw. It draws one
+    /// picture at a time, the next ones wait here.
+    static PAGE_GPU: Rc<Mutex<Option<Option<Gpu>>>> = Rc::default();
     /// The render under way, or the last one's picture until the editor takes it.
     static UNDER_WAY: RefCell<Rc<Drawing>> = RefCell::default();
 }
 
-/// A render's picture as a PNG once it is there: empty when the GPU leaves it to the software
+/// How long a picture waits for its shaders to be compiled before it is left to the software renderer,
+/// in milliseconds. A browser that met them before needs a second or so, one that did not much longer:
+/// it goes on with them, for the next picture.
+const PATIENCE: i32 = 3000;
+
+/// How far a render is.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Stage {
+    #[default]
+    Compiling,
+    Drawing,
+    /// It has its picture, or nobody waits for one any more.
+    Over,
+}
+
+/// A render, and its picture as a PNG once it is there: empty when the GPU leaves it to the software
 /// renderer.
 #[derive(Default)]
-struct Drawing(Cell<Option<Result<Vec<u8>, String>>>);
+struct Drawing {
+    stage: Cell<Stage>,
+    picture: Cell<Option<Result<Vec<u8>, String>>>,
+}
 
-/// The page's GPU. One that failed is let go, and opened again for the next picture.
-async fn page_gpu() -> Option<Rc<Gpu>> {
-    if let Some(known) = OPEN.with_borrow(Clone::clone)
-        && known.as_ref().is_none_or(|gpu| gpu.fault().is_none())
-    {
-        return known;
+impl Drawing {
+    fn end(&self, picture: Result<Vec<u8>, String>) {
+        if self.stage.replace(Stage::Over) != Stage::Over {
+            self.picture.set(Some(picture));
+        }
     }
-    let gpu = Gpu::open().await.ok().map(Rc::new);
-    OPEN.set(Some(gpu.clone()));
-    gpu
+
+    /// Its shaders are compiled: whether its picture is still waited for.
+    fn compiled(&self) -> bool {
+        let waited = self.stage.get() != Stage::Over;
+        if waited {
+            self.stage.set(Stage::Drawing);
+        }
+        waited
+    }
 }
 
 /// A camera render by the page's GPU, ready to be [`developed`]; `None` when it leaves that to the
-/// software renderer.
-pub(crate) async fn canvas(scene: &Scene, options: &RenderOptions, meshes: &RefCell<MeshCache>) -> Result<Option<Canvas>, String> {
-    match page_gpu().await {
-        Some(gpu) => gpu.render(scene, options, meshes, compositing(scene)).await,
-        None => Ok(None),
+/// software renderer, or `go_on` says no once its shaders are compiled. A GPU that failed is let go,
+/// and opened again for the next picture.
+pub(crate) async fn canvas(
+    scene: &Scene,
+    options: &RenderOptions,
+    meshes: &RefCell<MeshCache>,
+    go_on: impl Fn() -> bool,
+) -> Result<Option<Canvas>, String> {
+    let page = PAGE_GPU.with(Rc::clone);
+    let mut page = page.lock().await;
+    if page.as_ref().is_none_or(|gpu| gpu.as_ref().is_some_and(|gpu| gpu.fault().is_some())) {
+        *page = Some(Gpu::open().await.ok());
+    }
+    match &mut *page {
+        Some(Some(gpu)) => gpu.render(scene, options, meshes, compositing(scene), go_on).await,
+        _ => Ok(None),
     }
 }
 
-async fn drawn(scene: &Scene, samples: u32, meshes: &RefCell<MeshCache>) -> Result<Vec<u8>, String> {
+async fn drawn(scene: &Scene, samples: u32, meshes: &RefCell<MeshCache>, drawing: &Drawing) -> Result<Vec<u8>, String> {
     let options = RenderOptions { samples, ..RenderOptions::default() };
-    let Some(canvas) = canvas(scene, &options, meshes).await? else { return Ok(Vec::new()) };
+    let Some(canvas) = canvas(scene, &options, meshes, || drawing.compiled()).await? else { return Ok(Vec::new()) };
     crate::encode_png(scene.render.width, scene.render.height, &developed(scene, &canvas)?)
+}
+
+/// Lets the worker take its next messages, for so many milliseconds.
+pub(crate) async fn pause(milliseconds: i32) {
+    let next = js_sys::Promise::new(&mut |done, _| {
+        let timer = js_sys::Reflect::get(&js_sys::global(), &"setTimeout".into());
+        match timer.ok().and_then(|timer| timer.dyn_into::<js_sys::Function>().ok()) {
+            Some(timer) => drop(timer.call2(&JsValue::NULL, &done, &milliseconds.into())),
+            None => drop(done.call0(&JsValue::NULL)),
+        }
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(next).await;
 }
 
 impl SceneDocument {
@@ -57,15 +106,22 @@ impl SceneDocument {
         let scene = crate::commands_particles::render_scene(self, self.scene.clone());
         let meshes = Rc::clone(&self.meshes);
         let drawing = Rc::new(Drawing::default());
-        UNDER_WAY.set(Rc::clone(&drawing));
+        UNDER_WAY.replace(Rc::clone(&drawing)).stage.set(Stage::Over);
+        let waited = Rc::clone(&drawing);
         wasm_bindgen_futures::spawn_local(async move {
-            let picture = drawn(&scene, samples, &meshes).await;
-            drawing.0.set(Some(picture));
+            let picture = drawn(&scene, samples, &meshes, &drawing).await;
+            drawing.end(picture);
+        });
+        wasm_bindgen_futures::spawn_local(async move {
+            pause(PATIENCE).await;
+            if waited.stage.get() == Stage::Compiling {
+                waited.end(Ok(Vec::new()));
+            }
         });
     }
 }
 
 /// The picture of the last [`SceneDocument::gpu_render`]; `None` while it is drawn.
 pub(crate) fn picture() -> Option<Result<Vec<u8>, String>> {
-    UNDER_WAY.with_borrow(|drawing| drawing.0.take())
+    UNDER_WAY.with_borrow(|drawing| drawing.picture.take())
 }

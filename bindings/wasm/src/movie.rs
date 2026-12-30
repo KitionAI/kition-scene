@@ -224,7 +224,6 @@ pub(crate) mod page {
     use std::rc::Rc;
 
     use kition_kit::KitDocument;
-    use kition_kit::wasm_bindgen::{JsCast, JsValue};
     use kition_media_assembly::MovieWriter;
     use kition_scene_raster::RenderOptions;
     use serde_json::{Value, json};
@@ -276,12 +275,12 @@ pub(crate) mod page {
         let mut writer = MovieWriter::new(&mut pictures, &raw, None).map_err(failed)?;
         for frame in 0..raw.count {
             // Between two frames the worker answers the page.
-            breathe().await;
+            crate::gpu::pause(0).await;
             if making.given_up.get() {
                 return Err("cancelled".into());
             }
             let scene = doc.render_scene_at(Some((start + i64::from(frame)) as f32), scale, None)?;
-            let pixels = match crate::gpu::canvas(&scene, &options, &doc.meshes).await? {
+            let pixels = match crate::gpu::canvas(&scene, &options, &doc.meshes, || true).await? {
                 Some(canvas) => crate::commands_compositor::developed(&scene, &canvas)?,
                 None => crate::commands_compositor::camera_rgba(doc, &scene, samples)?,
             };
@@ -290,18 +289,6 @@ pub(crate) mod page {
         }
         writer.finish().map_err(failed)?;
         Ok(sound(pictures)?.0.into_inner())
-    }
-
-    /// Lets the worker take its next message.
-    async fn breathe() {
-        let next = js_sys::Promise::new(&mut |done, _| {
-            let timer = js_sys::Reflect::get(&js_sys::global(), &"setTimeout".into());
-            match timer.ok().and_then(|timer| timer.dyn_into::<js_sys::Function>().ok()) {
-                Some(timer) => drop(timer.call2(&JsValue::NULL, &done, &0.into())),
-                None => drop(done.call0(&JsValue::NULL)),
-            }
-        });
-        let _ = wasm_bindgen_futures::JsFuture::from(next).await;
     }
 
     /// How many of its frames are drawn.

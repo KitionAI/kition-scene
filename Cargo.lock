@@ -1334,6 +1334,7 @@ name = "kition-scene-kit"
 version = "0.2.2026122913"
 dependencies = [
  "base64",
+ "futures-util",
  "glam",
  "image",
  "js-sys",

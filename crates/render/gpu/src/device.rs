@@ -6,7 +6,6 @@ use std::ops::Deref;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll, Waker};
 
-use kition_scene_model::parallel;
 use kition_scene_shader::{Kept, Picture};
 use wgpu::{BufferUsages, Extent3d, TextureFormat, TextureUsages};
 
@@ -203,7 +202,25 @@ impl<'d> Scratch<'d> {
         self.keep(self.device.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false }))
     }
 
+    /// A buffer that holds runs of words one after another. A browser is sent them: it can have a page
+    /// wait for memory to write them to until all shaders are compiled, or have none after a while.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn filled(&self, label: &str, usage: BufferUsages, runs: &[&[u32]]) -> Option<wgpu::Buffer> {
+        let length: u64 = runs.iter().map(|run| 4 * placed(run.len() as u64)).sum();
+        if !self.holds(length) {
+            return None;
+        }
+        let buffer = self.room(label, usage | BufferUsages::COPY_DST, length);
+        let mut at = 0;
+        for run in runs.iter().filter(|run| !run.is_empty()) {
+            self.queue.write_buffer(&buffer, at, bytemuck::cast_slice(run));
+            at += 4 * placed(run.len() as u64);
+        }
+        Some(buffer)
+    }
+
     /// A buffer that holds runs of words one after another.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn filled(&self, label: &str, usage: BufferUsages, runs: &[&[u32]]) -> Option<wgpu::Buffer> {
         let length: u64 = runs.iter().map(|run| 4 * placed(run.len() as u64)).sum();
         if !self.holds(length) {
@@ -219,7 +236,7 @@ impl<'d> Scratch<'d> {
             parts.push((run, buffer.slice(at..at + bytes).get_mapped_range_mut().ok()?));
             at += 4 * placed(run.len() as u64);
         }
-        parallel::each(&mut parts, |_, (run, part)| part.copy_from_slice(bytemuck::cast_slice(run)));
+        kition_scene_model::parallel::each(&mut parts, |_, (run, part)| part.copy_from_slice(bytemuck::cast_slice(run)));
         drop(parts);
         buffer.unmap();
         Some(buffer)

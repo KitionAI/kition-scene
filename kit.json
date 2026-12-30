@@ -214,7 +214,7 @@
     "gpuImage": {
       "params": [],
       "returns": "Uint8Array | undefined",
-      "description": "The picture of the last gpuRender as PNG bytes, once: undefined while it is drawn, and no bytes when the GPU cannot draw it as the engine does (no WebGPU, lights other than suns, ambient occlusion and more): file.export draws it then."
+      "description": "The picture of the last gpuRender as PNG bytes, once: undefined while it is drawn, and no bytes when the GPU cannot draw it as the engine does (no WebGPU, lights other than suns, ambient occlusion and more) or when its shaders are not compiled within some seconds, which goes on for the next picture: file.export draws it then."
     },
     "movieStart": {
       "params": [

@@ -27,6 +27,7 @@ The GPU renderer (`crates/render/gpu`), in the engine that the editor loads, lin
 |---|---|---|
 | wgpu | MIT OR Apache-2.0 | direct (WebGPU in a page; Metal, Vulkan and Direct3D 12, with naga, in the tests) |
 | bytemuck | Zlib OR Apache-2.0 OR MIT | direct (numbers as bytes) |
+| futures-util | MIT OR Apache-2.0 | direct (one picture at a time) |
 
 No code of another application is in this kit, and no GPL, AGPL or LGPL code.
 

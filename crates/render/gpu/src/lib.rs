@@ -99,26 +99,28 @@ impl Gpu {
         let shot = Shot::new(scene, options, hdr, cache)?;
         let Some(picture) = shot.picture(cache) else { return Ok(None) };
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        Ok(device::wait(self.draw(&mut state, &picture)).map(|canvas| shot.finish(canvas)))
+        Ok(device::wait(self.draw(&mut state, &picture, || true)).map(|canvas| shot.finish(canvas)))
     }
 
     /// The same in a browser, which goes on with other things while its GPU draws: `cache` is free
-    /// meanwhile.
+    /// meanwhile. The GPU is not: reading a picture back must not have to wait for the shaders of
+    /// another, some browsers give up on that. `go_on` is asked once this picture's shaders are
+    /// compiled, which takes a browser many seconds where it meets them for the first time; they are
+    /// kept even when it says no.
     #[cfg(target_arch = "wasm32")]
     pub async fn render(
-        &self,
+        &mut self,
         scene: &Scene,
         options: &RenderOptions,
         cache: &std::cell::RefCell<MeshCache>,
         hdr: bool,
+        go_on: impl Fn() -> bool,
     ) -> Result<Option<Canvas>, String> {
         let shot = Shot::new(scene, options, hdr, &mut cache.borrow_mut())?;
         let Some(picture) = shot.picture(&mut cache.borrow_mut()) else { return Ok(None) };
-        let mut state = self.state.lock().map(|mut kept| std::mem::take(&mut *kept)).unwrap_or_default();
-        let canvas = self.draw(&mut state, &picture).await;
-        if let Ok(mut kept) = self.state.lock() {
-            *kept = state;
-        }
+        let mut state = self.state.get_mut().map(std::mem::take).unwrap_or_default();
+        let canvas = self.draw(&mut state, &picture, go_on).await;
+        self.state = Mutex::new(state);
         Ok(canvas.map(|canvas| shot.finish(canvas)))
     }
 }
@@ -227,14 +229,14 @@ const TRIES: usize = 4;
 
 impl Gpu {
     /// The samples of a picture.
-    async fn draw(&self, state: &mut State, picture: &Picture<'_>) -> Option<Canvas> {
+    async fn draw(&self, state: &mut State, picture: &Picture<'_>, go_on: impl Fn() -> bool) -> Option<Canvas> {
         let (width, height) = (picture.width, picture.height);
         if self.device.broken() || width == 0 || height == 0 || width > self.device.limits.max_texture_dimension_2d || picture.works.is_empty() {
             return None;
         }
         let watch = self.device.watch();
         let plan = self.plan(state, picture)?;
-        if !self.device.checked(watch).await {
+        if !self.device.checked(watch).await || !go_on() {
             return None;
         }
         let samples = picture.samples.max(1);

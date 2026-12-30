@@ -16,9 +16,9 @@ async function answered(doc: KitEngine, every: number, wanted: () => boolean, me
 
 /**
  * A fast render by the page's GPU, `samples` per side of a pixel, as a PNG. `null` when the GPU leaves
- * the picture to the engine's own renderer (there is no WebGPU here, or the scene has something the GPU
- * does not draw the same way), or when it is no longer `wanted`. The engine answers other requests
- * while the GPU draws.
+ * the picture to the engine's own renderer (there is no WebGPU here, the scene has something the GPU does
+ * not draw the same way, or its shaders are not compiled within some seconds, which goes on for the next
+ * picture), or when it is no longer `wanted`. The engine answers other requests while the GPU draws.
  */
 export async function gpuRender(doc: KitEngine, samples: number, wanted: () => boolean): Promise<Uint8Array | null> {
   await doc.invoke('gpuRender', samples)

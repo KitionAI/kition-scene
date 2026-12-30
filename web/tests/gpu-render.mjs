@@ -55,6 +55,22 @@ try {
   const gpu = await frame.evaluate(async () => (await navigator.gpu?.requestAdapter())?.info.isFallbackAdapter === false)
   if (which === 'chromium' && process.platform === 'darwin') assert.ok(gpu, 'the test browser has WebGPU')
   const drawer = gpu ? 'gpu' : 'engine'
+  // A picture waits only so long for its shaders, and a machine may need longer for new ones: has them
+  // compiled for the scene as it is now.
+  const compiled = async () => {
+    if (!gpu) return
+    const drawn = await frame.evaluate(async () => {
+      const doc = window.kitScene.engine()
+      for (const until = performance.now() + 60000; performance.now() < until; ) {
+        await doc.invoke('gpuRender', 1)
+        let bytes
+        while (!(bytes = await doc.invoke('gpuImage'))) await new Promise((resolve) => setTimeout(resolve, 8))
+        if (bytes.length) return true
+      }
+      return false
+    })
+    assert.ok(drawn, 'the GPU draws the scene once its shaders are compiled')
+  }
   await run('render.set', { width: 480, height: 270, ao: false })
 
   // A sun's light: opaque, clear and see-through surfaces, and shadows through them.
@@ -65,14 +81,40 @@ try {
   await run('material.new', { object: 'Ball', name: 'Film' })
   await run('material.set', { material: 'Film', baseColor: [0.9, 0.3, 0.2, 0.5], alphaMode: 'blend' })
   await run('material.assign', { objects: 'Ball', material: 'Film' })
+  await compiled()
   const sunny = await rendered()
   assert.equal(sunny.by, drawer, 'who draws a scene in the sun')
   assert.ok(sunny.apart <= 0.002, `the exported picture is another one: ${sunny.apart}`)
   // Drawn again after a change, from what the GPU has kept.
   await run('object.transform', { objects: 'Cube', location: [-1, 0.5, 0.3], rotation: [10, 0, 30] })
+  await compiled()
   const moved = await rendered()
   assert.equal(moved.by, drawer)
   assert.ok(moved.apart <= 0.002, `after a change: ${moved.apart}`)
+
+  // A picture whose shaders take too long is the engine's, and the GPU has them for the next one.
+  if (gpu) {
+    const compiling = (slow) =>
+      Promise.all(page.workers().map((worker) => worker.evaluate((slow) => {
+        const { prototype } = GPUDevice
+        self.told ??= prototype.popErrorScope
+        if (slow) {
+          const compiled = new Promise((resolve) => (self.compiled = resolve))
+          prototype.popErrorScope = function () {
+            const told = self.told.call(this)
+            return compiled.then(() => told)
+          }
+        } else {
+          prototype.popErrorScope = self.told
+          self.compiled()
+        }
+      }, slow)))
+    await compiling(true)
+    assert.deepEqual(await rendered(), { by: 'engine', apart: 0 })
+    await compiling(false)
+    await compiled()
+    assert.equal((await rendered()).by, 'gpu')
+  }
 
   // The engine answers while its GPU draws, and a newer render takes the place of an older one.
   const answers = await frame.evaluate(async () => {

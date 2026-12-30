@@ -196,6 +196,35 @@ fn a_sheet_with_holes_shows_and_lights_what_is_under_them() {
     assert!(picture.iter().all(|color| color.abs_diff_eq(Vec3::Y, 2e-3)), "{picture:?}");
 }
 
+/// How much of it is there follows its texture coordinates: a normal bent all the way along them does
+/// not point up at all, and the sheet lies flat.
+#[test]
+fn a_sheet_whose_holes_follow_its_texture_coordinates_shows_what_is_under_it() {
+    let mut scene = scene();
+    let sheet = material(
+        &mut scene,
+        &[
+            ("normalMap", json!({ "Color": [1.0, 0.5, 0.5, 1.0] })),
+            ("separateXyz", json!({})),
+            ("transparentBsdf", json!({})),
+            ("emission", json!({ "Color": [1.0, 0.0, 0.0, 1.0] })),
+            ("mixShader", json!({})),
+            ("materialOutput", json!({})),
+        ],
+        &[(1, "Normal", 2, "Vector"), (2, "Z", 5, "Fac"), (3, "BSDF", 5, "Shader"), (4, "Emission", 5, "Shader_001"), (5, "Shader", 6, "Surface")],
+    );
+    let floor = material(
+        &mut scene,
+        &[("emission", json!({ "Color": [0.0, 1.0, 0.0, 1.0] })), ("materialOutput", json!({}))],
+        &[(1, "Emission", 2, "Surface")],
+    );
+    put(&mut scene, "Floor", Primitive::Plane { size: 4.0 }, Vec3::ZERO, floor);
+    put(&mut scene, "Sheet", Primitive::Plane { size: 2.0 }, Vec3::Z, sheet);
+    let [through, beside] = seen(&scene, false, [(0.0, 0.0), (1.5, 0.0)]);
+    close(through, Vec3::Y);
+    close(beside, Vec3::Y);
+}
+
 #[test]
 fn nodes_follow_the_camera() {
     let mut scene = scene();

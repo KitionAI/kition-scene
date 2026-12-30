@@ -34,6 +34,10 @@ pub(crate) const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 /// How many kinds of surface a picture may have: each is a depth of its own.
 pub(crate) const KINDS: usize = 1000;
 
+/// The textures a material's shader reads besides its own images: what is seen, how far it is, and the
+/// shadow maps.
+const OWN_TEXTURES: usize = 3;
+
 /// A material's nodes as a shader.
 #[derive(Debug)]
 pub(crate) struct Written {
@@ -328,8 +332,11 @@ impl Shaders {
         self.modules.get(&written.text)?.parts.get(&part)
     }
 
-    /// The images a shader shows, bound for it. `None` when one is too large.
+    /// The images a shader shows, bound for it. `None` when one is too large or they are too many.
     pub(crate) fn images(&mut self, device: &Device, written: &Written) -> Option<wgpu::BindGroup> {
+        if written.pictures.len() + OWN_TEXTURES > device.limits.max_sampled_textures_per_shader_stage as usize {
+            return None;
+        }
         self.images.retain(|_, shown| shown.picture.strong_count() > 0);
         for picture in &written.pictures {
             let key = Arc::as_ptr(picture) as usize;

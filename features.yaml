@@ -783,7 +783,7 @@ features:
     paths: [bindings/wasm/src/commands_render.rs, bindings/wasm/src/commands_anim.rs, bindings/wasm/src/commands_world.rs, bindings/wasm/src/files.rs, crates/render/raster/src/draw.rs]
     target: Blender
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [scene.render.lights-world/save-reopen, regressions/issue-far-ground]
+    cases: [scene.render.lights-world/save-reopen, regressions/issue-far-ground, regressions/issue-holes-follow-uv]
     since: "2026-11-17"
   - id: scene.render.gpu
     title: "Fast renders drawn by the GPU, as the software renderer draws them"

@@ -8,7 +8,7 @@ const MOVIE_MS = 100
 async function answered(doc: KitEngine, every: number, wanted: () => boolean, method: string, ...args: unknown[]): Promise<Uint8Array | null> {
   while (wanted()) {
     const file = await doc.invoke<Uint8Array | undefined>(method, ...args)
-    if (file) return file
+    if (file) return wanted() ? file : null
     await new Promise((resolve) => setTimeout(resolve, every))
   }
   return null
@@ -21,8 +21,8 @@ async function answered(doc: KitEngine, every: number, wanted: () => boolean, me
  * picture), or when it is no longer `wanted`. The engine answers other requests while the GPU draws.
  */
 export async function gpuRender(doc: KitEngine, samples: number, wanted: () => boolean): Promise<Uint8Array | null> {
-  await doc.invoke('gpuRender', samples)
-  const picture = await answered(doc, PICTURE_MS, wanted, 'gpuImage')
+  const render = await doc.invoke<number>('gpuRender', samples)
+  const picture = await answered(doc, PICTURE_MS, wanted, 'gpuImage', render)
   return picture?.length ? picture : null
 }
 

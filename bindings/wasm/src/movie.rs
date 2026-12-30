@@ -231,9 +231,18 @@ pub(crate) mod page {
     use super::{Movie, Order};
     use crate::SceneDocument;
 
-    thread_local! {
-        /// The movie being made, or the last one until the editor takes it.
-        static UNDER_WAY: RefCell<Rc<Making>> = RefCell::default();
+    /// A document's movie being made, or its last one until the editor takes it. It is given up once
+    /// another takes its place or the document is closed.
+    #[derive(Default)]
+    pub(crate) struct Movies(RefCell<Held>);
+
+    #[derive(Default)]
+    struct Held(Rc<Making>);
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            self.0.give_up();
+        }
     }
 
     #[derive(Default)]
@@ -246,24 +255,56 @@ pub(crate) mod page {
         made: Cell<Option<Result<Vec<u8>, String>>>,
     }
 
+    impl Making {
+        /// Nobody wants it: no more frames are drawn, and its file is not kept.
+        fn give_up(&self) {
+            self.given_up.set(true);
+            self.made.take();
+        }
+
+        /// Whether it is still wanted.
+        fn goes_on(&self) -> Result<(), String> {
+            if self.given_up.get() { Err("cancelled".into()) } else { Ok(()) }
+        }
+    }
+
     impl SceneDocument {
         /// Makes the movie that `file.export` writes with these parameters, frame by frame, of the
-        /// document as it is now, and answers its number. One under way is given up.
+        /// document as it is now, and answers its number. One of this document under way is given up.
         pub(crate) fn movie_start(&self, params: &Value) -> Result<u32, String> {
             let order = crate::commands::movie_order(self, params)?;
             // The movie has a document of its own, as a worker of the headless engine has.
             let doc = Self::open("animation.kscene", &self.save_package()?)?;
-            let number = UNDER_WAY.with_borrow(|before| {
-                before.given_up.set(true);
-                before.number + 1
-            });
+            let number = crate::gpu::numbered();
             let making = Rc::new(Making { number, frames: order.raw.count, ..Making::default() });
-            UNDER_WAY.set(Rc::clone(&making));
+            self.movies.0.replace(Held(Rc::clone(&making)));
             wasm_bindgen_futures::spawn_local(async move {
                 let made = make(&doc, order, &making).await;
-                making.made.set(Some(made));
+                if making.goes_on().is_ok() {
+                    making.made.set(Some(made));
+                }
             });
             Ok(number)
+        }
+
+        /// How many of the frames of its last movie are drawn.
+        pub(crate) fn movie_progress(&self) -> Value {
+            let making = &self.movies.0.borrow().0;
+            json!({ "drawn": making.drawn.get(), "frames": making.frames })
+        }
+
+        /// The file of a movie, once it is made; a later one took the place of one given up.
+        pub(crate) fn movie_file(&self, number: u32) -> Option<Result<Vec<u8>, String>> {
+            let making = &self.movies.0.borrow().0;
+            if making.number == number && making.goes_on().is_ok() { making.made.take() } else { Some(Err("cancelled".into())) }
+        }
+
+        /// Gives up a movie, whether it is being made or made.
+        pub(crate) fn movie_give_up(&self, number: u32) {
+            let making = &self.movies.0.borrow().0;
+            if making.number == number {
+                making.give_up();
+            }
         }
     }
 
@@ -276,9 +317,7 @@ pub(crate) mod page {
         for frame in 0..raw.count {
             // Between two frames the worker answers the page.
             crate::gpu::pause(0).await;
-            if making.given_up.get() {
-                return Err("cancelled".into());
-            }
+            making.goes_on()?;
             let scene = doc.render_scene_at(Some((start + i64::from(frame)) as f32), scale, None)?;
             let pixels = match crate::gpu::canvas(&scene, &options, &doc.meshes, || true).await? {
                 Some(canvas) => crate::commands_compositor::developed(&scene, &canvas)?,
@@ -287,22 +326,8 @@ pub(crate) mod page {
             writer.push(&pixels).map_err(failed)?;
             making.drawn.set(frame + 1);
         }
+        making.goes_on()?;
         writer.finish().map_err(failed)?;
         Ok(sound(pictures)?.0.into_inner())
-    }
-
-    /// How many of its frames are drawn.
-    pub(crate) fn progress() -> Value {
-        UNDER_WAY.with_borrow(|making| json!({ "drawn": making.drawn.get(), "frames": making.frames }))
-    }
-
-    /// The file of a movie, once it is made; a later one took the place of one given up.
-    pub(crate) fn file(number: u32) -> Option<Result<Vec<u8>, String>> {
-        UNDER_WAY.with_borrow(|making| if making.number == number { making.made.take() } else { Some(Err("cancelled".into())) })
-    }
-
-    /// Makes no more frames of a movie.
-    pub(crate) fn give_up(number: u32) {
-        UNDER_WAY.with_borrow(|making| making.given_up.set(making.given_up.get() || making.number == number));
     }
 }

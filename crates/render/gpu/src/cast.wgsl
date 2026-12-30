@@ -50,7 +50,10 @@ fn stopping(seen: Seen) -> f32 {
     let b = way * vec4f(vertex_place(seen.record, words[first + 1u]), 1.0);
     let c = way * vec4f(vertex_place(seen.record, words[first + 2u]), 1.0);
     let shares = shares_at(spot(vec2u(seen.place.xy), vec2u((*s).size)), a, b, c);
-    let share = there(seen_along(point_of(seen.record, seen.triangle, shares), (*s).toward));
+    var p = seen_along(point_of(seen.record, seen.triangle, shares), (*s).toward);
+    // A shadow knows no tangents.
+    p.tangent = vec4f(0.0);
+    let share = there(p);
     if (records[seen.record].alpha_mode == 1u) { return select(0.0, 1.0, share >= records[seen.record].cutoff); }
     return clamp(share, 0.0, 1.0);
 }
@@ -66,6 +69,7 @@ fn dims_light(seen: Seen) {
     if (seen.place.z >= textureLoad(solid, here, 0)) { discard; }
     let share = stopping(seen);
     if (share <= 0.0 || share >= 1.0) { discard; }
+    if (atomicLoad(&dims_first.count) >= COUNTED) { discard; }
     let at = atomicAdd(&dims_first.count, 1u);
     if (at >= frame.dims_room) { discard; }
     let next = atomicExchange(&dims_first.first[sheets[casting.x].dimmed + here.y * sheets[casting.x].size + here.x - 1u], at + 1u);

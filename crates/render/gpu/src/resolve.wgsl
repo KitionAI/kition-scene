@@ -89,6 +89,14 @@ fn resolve(@builtin(global_invocation_id) id: vec3u) {
         for (var at = 0u; at < count; at++) {
             let layer = order[at];
             let covered = layers[layer].covered;
+            // One that is whole here hides what is behind it, as a solid surface does.
+            if (covered >= 0.999) {
+                color = vec4f(layers[layer].light, 1.0);
+                depth = distance_of(layers[layer].depth);
+                object = layers[layer].object;
+                face = layers[layer].face;
+                continue;
+            }
             color = vec4f(color.rgb + (layers[layer].light - color.rgb) * covered, color.a + (1.0 - color.a) * covered);
             if (covered >= 0.5) {
                 object = layers[layer].object;

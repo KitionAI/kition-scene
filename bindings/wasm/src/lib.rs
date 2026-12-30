@@ -327,6 +327,11 @@ pub struct SceneDocument {
     cache: RefCell<Option<Cached>>,
     /// Evaluated meshes and shadow maps kept between pictures (orbiting reuses them).
     meshes: Meshes,
+    /// The render and the movie that the page's GPU draws while the engine goes on (never saved).
+    #[cfg(target_arch = "wasm32")]
+    render: gpu::Render,
+    #[cfg(target_arch = "wasm32")]
+    movies: movie::page::Movies,
     /// The drawn meshes' ray hierarchies kept between rays (the cursor, snapping; never saved).
     rays: RefCell<ray::Rays>,
     /// The drawn meshes for picking, as of a revision (never saved).
@@ -472,6 +477,10 @@ impl SceneDocument {
             writes_later: cfg!(target_arch = "wasm32"),
             cache: RefCell::new(None),
             meshes: Meshes::default(),
+            #[cfg(target_arch = "wasm32")]
+            render: gpu::Render::default(),
+            #[cfg(target_arch = "wasm32")]
+            movies: movie::page::Movies::default(),
             rays: RefCell::default(),
             ray_cache: RefCell::default(),
             gl_shown: false,
@@ -1588,23 +1597,23 @@ mod web {
         }
 
         /// Has the page's GPU draw a fast render (`samples` per side, 1 to 4), the picture
-        /// `file.export` writes, while the engine goes on: `gpuImage` answers it. One under way is
-        /// forgotten.
+        /// `file.export` writes, while the engine goes on, and answers its number: `gpuImage` has the
+        /// picture. One of this document under way is forgotten.
         #[wasm_bindgen(js_name = gpuRender)]
-        pub fn gpu_render(&self, samples: u32) {
-            self.0.gpu_render(samples);
+        pub fn gpu_render(&self, samples: u32) -> u32 {
+            self.0.gpu_render(samples)
         }
 
-        /// The picture of the last `gpuRender` as PNG bytes, once: nothing while it is drawn, and no
-        /// bytes at all when the page's GPU cannot draw it as the software renderer does.
+        /// A render's picture as PNG bytes, once: nothing while it is drawn, and no bytes at all when
+        /// the page's GPU cannot draw it as the software renderer does.
         #[wasm_bindgen(js_name = gpuImage)]
-        pub fn gpu_image(&self) -> Result<Option<Vec<u8>>, JsError> {
-            crate::gpu::picture().transpose().map_err(|error| JsError::new(&error))
+        pub fn gpu_image(&self, number: u32) -> Result<Option<Vec<u8>>, JsError> {
+            self.0.gpu_picture(number).transpose().map_err(|error| JsError::new(&error))
         }
 
         /// Makes the movie that `file.export` writes with these parameters (JSON), of the scene as it
         /// is now, while the engine goes on, and answers its number: `movieFile` has the file. One
-        /// under way is given up.
+        /// of this document under way is given up.
         #[wasm_bindgen(js_name = movieStart)]
         pub fn movie_start(&self, params: &str) -> Result<u32, JsError> {
             let params = serde_json::from_str(params).map_err(|error| JsError::new(&error.to_string()))?;
@@ -1614,19 +1623,19 @@ mod web {
         /// How far the movie is, as JSON: the frames `drawn`, and all `frames`.
         #[wasm_bindgen(js_name = movieProgress)]
         pub fn movie_progress(&self) -> String {
-            crate::movie::page::progress().to_string()
+            self.0.movie_progress().to_string()
         }
 
         /// A movie's file, once: nothing while it is made.
         #[wasm_bindgen(js_name = movieFile)]
         pub fn movie_file(&self, number: u32) -> Result<Option<Vec<u8>>, JsError> {
-            crate::movie::page::file(number).transpose().map_err(|error| JsError::new(&error))
+            self.0.movie_file(number).transpose().map_err(|error| JsError::new(&error))
         }
 
-        /// Gives up a movie under way.
+        /// Gives up a movie, whether it is being made or made.
         #[wasm_bindgen(js_name = movieCancel)]
         pub fn movie_cancel(&self, number: u32) {
-            crate::movie::page::give_up(number);
+            self.0.movie_give_up(number);
         }
 
         /// Advances the path-traced render by about `budget` milliseconds; answers its progress

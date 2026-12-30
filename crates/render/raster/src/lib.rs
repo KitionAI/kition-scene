@@ -642,6 +642,18 @@ fn draw_shot(mut shot: Shot, cache: &mut MeshCache) -> Result<Canvas, String> {
     let painted_sky = scene.render.landscape && !scene.world.is_pictured();
     let sky = if painted_sky { [0.0; 4] } else { [background.x, background.y, background.z, 1.0] };
     let mut canvas = Canvas::new(big_width, big_height, sky);
+    let brushes: Vec<_> = meshes.iter().map(|(object, _, world)| brushing(scene, object.material, *world)).collect();
+    // Which meshes are lit along their texture coordinates.
+    let turned: Vec<bool> = surfaces
+        .iter()
+        .zip(&brushes)
+        .map(|(surface, brush)| {
+            surface.normal_texture.is_some() || surface.graph.as_ref().is_some_and(|graph| graph.look.program.follows_tangent()) || brush.is_some()
+        })
+        .collect();
+    let turning: Vec<_> = meshes.iter().zip(&turned).filter(|(_, turned)| **turned).map(|((_, prepared, _), _)| prepared).collect();
+    parallel::map(&turning, 1, |prepared| prepared.triangle_tangents().len());
+    let turned = |index: usize| turned.get(index).copied().unwrap_or(false);
     // Ambient occlusion needs the depth picture first: draw depth, estimate, then shade.
     let mut bounce_distance = None;
     // Nodes take longer to work out than which surface is nearest: only that one's are.
@@ -652,7 +664,7 @@ fn draw_shot(mut shot: Shot, cache: &mut MeshCache) -> Result<Canvas, String> {
         // Only what hides the world gives occlusion.
         let hiding = meshes.iter().zip(surfaces).enumerate().filter(|(_, (_, surface))| !surface.see_through());
         let turns = hiding.map(|(index, ((object, prepared, world), surface))| Turn {
-            placed: Placed::new(projector, prepared, *world, object.id, !cutout(surface) && !surface.one_sided, false),
+            placed: Placed::new(projector, prepared, *world, object.id, !cutout(surface) && !surface.one_sided, turned(index)),
             index,
             see_through: false,
         });
@@ -692,7 +704,7 @@ fn draw_shot(mut shot: Shot, cache: &mut MeshCache) -> Result<Canvas, String> {
         // The nearest first: what it hides is not looked at.
         let nearest = order.iter().rev().copied().filter(|index| hides(*index));
         let turns = nearest.filter_map(|index| Some((index, meshes.get(index)?))).map(|(index, (object, prepared, world))| Turn {
-            placed: Placed::new(projector, prepared, *world, object.id, false, false),
+            placed: Placed::new(projector, prepared, *world, object.id, false, turned(index)),
             index,
             see_through: false,
         });
@@ -722,17 +734,6 @@ fn draw_shot(mut shot: Shot, cache: &mut MeshCache) -> Result<Canvas, String> {
         rays: rays.as_ref().map(|rays| rays.strip(first, rows)),
         room: Room::default(),
     });
-    let brushes: Vec<_> = meshes.iter().map(|(object, _, world)| brushing(scene, object.material, *world)).collect();
-    // Which meshes are lit along their texture coordinates.
-    let turned: Vec<bool> = surfaces
-        .iter()
-        .zip(&brushes)
-        .map(|(surface, brush)| {
-            surface.normal_texture.is_some() || surface.graph.as_ref().is_some_and(|graph| graph.look.program.follows_tangent()) || brush.is_some()
-        })
-        .collect();
-    let turning: Vec<_> = meshes.iter().zip(&turned).filter(|(_, turned)| **turned).map(|((_, prepared, _), _)| prepared).collect();
-    parallel::map(&turning, 1, |prepared| prepared.triangle_tangents().len());
     // The landscape paints its air last too: what is see-through waits for it, each in the air of its own distance.
     let sight = landscape::Sight::new(&view.fit(width, height, width, height), width, height);
     let air = |slot: usize, depth: f32, object: Id, [r, g, b]: [f32; 3]| {
@@ -745,7 +746,7 @@ fn draw_shot(mut shot: Shot, cache: &mut MeshCache) -> Result<Canvas, String> {
     // face too (the viewport works a flat face out once).
     let place = |index: usize| {
         let (object, prepared, world) = meshes.get(index)?;
-        let placed = Placed::new(projector, prepared, *world, object.id, false, turned.get(index).copied().unwrap_or(false));
+        let placed = Placed::new(projector, prepared, *world, object.id, false, turned(index));
         Some(Turn { placed, index, see_through: surfaces.get(index)?.see_through() })
     };
     let shade = |Stroke { terms, rays, room }: &mut Stroke, index: usize, fragment: Fragment| {

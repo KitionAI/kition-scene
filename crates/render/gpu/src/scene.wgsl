@@ -1,6 +1,8 @@
 // The picture's meshes as the GPU reads them, and the point of a surface that a sample sees.
 
 const NOTHING = 0xffffffffu;
+// More of anything are not counted: far more than there can be room for.
+const COUNTED = 0xf0000000u;
 
 struct Frame {
     // The camera's space (X right, Y up, Z ahead) to the world's and back.

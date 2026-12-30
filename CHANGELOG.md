@@ -15,6 +15,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Three shader nodes: Subsurface Scattering, Translucent BSDF and Sheen BSDF.
 - Fast renders of a ground that reaches from under the camera to the horizon are exact far away, where
   places on it were a little off from one pixel to the next.
+- A material whose nodes leave parts of it out by a normal map shows what is behind it there in fast
+  renders. The background showed instead.
+- A fast render larger than the memory of a browser tab is refused with a message; it stopped the engine.
 - Surfaces that give light light the scene around them without specks, however small they are, and
   path-traced renders have less noise at the same number of samples.
 - Opening a .blend file brings in the nodes of its materials, with the node groups inside them, the

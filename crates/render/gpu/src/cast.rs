@@ -9,7 +9,7 @@ use crate::shaders::{DEPTH, Part};
 use crate::{Gpu, Plan, State, begin, corners, frame};
 
 /// The bytes of a dimmed place.
-const DIM: u64 = 16;
+pub(crate) const DIM: u64 = 16;
 
 /// Shadow maps, and what is needed to look them up.
 pub(crate) struct Shadows<'d> {
@@ -20,8 +20,9 @@ pub(crate) struct Shadows<'d> {
     /// The number of dimmed places, then the first of each texel.
     pub(crate) lists: wgpu::Buffer,
     pub(crate) dims: wgpu::Buffer,
-    /// How many dimmed places there is room for.
+    /// How many dimmed places there is room for, and how many texels.
     pub(crate) room: u64,
+    pub(crate) texels: u64,
 }
 
 impl Gpu {
@@ -34,9 +35,10 @@ impl Gpu {
             return None;
         }
         let dims = count > 0 && plan.turns.iter().any(|turn| turn.stops.some());
-        let room = if dims { state.dims_room.max(1 << 20) } else { 0 };
-        let length = if dims { 4 + 4 * u64::from(count) * u64::from(size) * u64::from(size) } else { 4 };
-        if !device.holds(length) || !device.holds(room * DIM) {
+        let texels = u64::from(count) * u64::from(size) * u64::from(size);
+        let room = if dims { state.dims.room(texels, device.most(DIM)) } else { 0 };
+        let length = if dims { 4 + 4 * texels } else { 4 };
+        if !device.holds(length) {
             return None;
         }
         let (lamps, sheets) = lamps(picture, dims)?;
@@ -47,7 +49,7 @@ impl Gpu {
         let texture = device.targets("maps", DEPTH, size, size, count.max(1));
         let maps = texture.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() });
         if count == 0 {
-            return Some(Shadows { _held: device, maps, lamps, sheets, lists, dims: places, room });
+            return Some(Shadows { _held: device, maps, lamps, sheets, lists, dims: places, room, texels });
         }
 
         let frame = device.filled("frame", BufferUsages::UNIFORM, &[frame(picture, &(0..picture.height), 0, room).run()])?;
@@ -103,6 +105,6 @@ impl Gpu {
             }
         }
         device.queue.submit([encoder.finish()]);
-        Some(Shadows { _held: device, maps, lamps, sheets, lists, dims: places, room })
+        Some(Shadows { _held: device, maps, lamps, sheets, lists, dims: places, room, texels })
     }
 }

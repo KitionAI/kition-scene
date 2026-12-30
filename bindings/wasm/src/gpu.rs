@@ -17,8 +17,14 @@ thread_local! {
     /// The page's GPU, once it was asked for: `None` when it has none that can draw. It draws one
     /// picture at a time, the next ones wait here.
     static PAGE_GPU: Rc<Mutex<Option<Option<Gpu>>>> = Rc::default();
-    /// The render under way, or the last one's picture until the editor takes it.
-    static UNDER_WAY: RefCell<Rc<Drawing>> = RefCell::default();
+    /// The number of the last render or movie that a document of the page began.
+    static LAST: Cell<u32> = const { Cell::new(0) };
+}
+
+/// A number that no other render or movie of the page has.
+pub(crate) fn numbered() -> u32 {
+    LAST.set(LAST.get().wrapping_add(1));
+    LAST.get()
 }
 
 /// How long a picture waits for its shaders to be compiled before it is left to the software renderer,
@@ -40,6 +46,7 @@ enum Stage {
 /// renderer.
 #[derive(Default)]
 struct Drawing {
+    number: u32,
     stage: Cell<Stage>,
     picture: Cell<Option<Result<Vec<u8>, String>>>,
 }
@@ -58,6 +65,20 @@ impl Drawing {
             self.stage.set(Stage::Drawing);
         }
         waited
+    }
+}
+
+/// A document's render under way, or its last one until the editor takes the picture. Nobody waits for
+/// it once another takes its place or the document is closed.
+#[derive(Default)]
+pub(crate) struct Render(RefCell<Held>);
+
+#[derive(Default)]
+struct Held(Rc<Drawing>);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.stage.set(Stage::Over);
     }
 }
 
@@ -100,13 +121,14 @@ pub(crate) async fn pause(milliseconds: i32) {
 }
 
 impl SceneDocument {
-    /// Has the page's GPU draw the scene as it is now, as `file.export` renders it: a render under
-    /// way is forgotten.
-    pub(crate) fn gpu_render(&self, samples: u32) {
+    /// Has the page's GPU draw the scene as it is now, as `file.export` renders it, and answers the
+    /// render's number: one of this document under way is forgotten.
+    pub(crate) fn gpu_render(&self, samples: u32) -> u32 {
         let scene = crate::commands_particles::render_scene(self, self.scene.clone());
         let meshes = Rc::clone(&self.meshes);
-        let drawing = Rc::new(Drawing::default());
-        UNDER_WAY.replace(Rc::clone(&drawing)).stage.set(Stage::Over);
+        let number = numbered();
+        let drawing = Rc::new(Drawing { number, ..Drawing::default() });
+        self.render.0.replace(Held(Rc::clone(&drawing)));
         let waited = Rc::clone(&drawing);
         wasm_bindgen_futures::spawn_local(async move {
             let picture = drawn(&scene, samples, &meshes, &drawing).await;
@@ -118,10 +140,13 @@ impl SceneDocument {
                 waited.end(Ok(Vec::new()));
             }
         });
+        number
     }
-}
 
-/// The picture of the last [`SceneDocument::gpu_render`]; `None` while it is drawn.
-pub(crate) fn picture() -> Option<Result<Vec<u8>, String>> {
-    UNDER_WAY.with_borrow(|drawing| drawing.picture.take())
+    /// The picture of a [`SceneDocument::gpu_render`], once: `None` while it is drawn. A later one
+    /// took the place of one that is cancelled.
+    pub(crate) fn gpu_picture(&self, number: u32) -> Option<Result<Vec<u8>, String>> {
+        let held = self.render.0.borrow();
+        if held.0.number == number { held.0.picture.take() } else { Some(Err("cancelled".into())) }
+    }
 }

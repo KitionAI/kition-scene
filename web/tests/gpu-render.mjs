@@ -62,9 +62,9 @@ try {
     const drawn = await frame.evaluate(async () => {
       const doc = window.kitScene.engine()
       for (const until = performance.now() + 60000; performance.now() < until; ) {
-        await doc.invoke('gpuRender', 1)
+        const render = await doc.invoke('gpuRender', 1)
         let bytes
-        while (!(bytes = await doc.invoke('gpuImage'))) await new Promise((resolve) => setTimeout(resolve, 8))
+        while (!(bytes = await doc.invoke('gpuImage', render))) await new Promise((resolve) => setTimeout(resolve, 8))
         if (bytes.length) return true
       }
       return false
@@ -116,27 +116,30 @@ try {
     assert.equal((await rendered()).by, 'gpu')
   }
 
-  // The engine answers while its GPU draws, and a newer render takes the place of an older one.
+  // The engine answers while its GPU draws. A newer render takes the place of an older one, whose
+  // picture nobody gets then: not whoever asks for it either.
   const answers = await frame.evaluate(async () => {
     const doc = window.kitScene.engine()
-    const picture = async () => {
+    const picture = async (render) => {
       for (;;) {
-        const bytes = await doc.invoke('gpuImage')
+        const bytes = await doc.invoke('gpuImage', render)
         if (bytes) return bytes.length
         await new Promise((resolve) => setTimeout(resolve, 4))
       }
     }
-    await doc.invoke('gpuRender', 4)
-    const early = await doc.invoke('gpuImage')
-    await doc.invoke('gpuRender', 1)
-    const last = await picture()
-    return { early: early === undefined, last, again: (await doc.invoke('gpuImage')) === undefined }
+    const first = await doc.invoke('gpuRender', 4)
+    const early = await doc.invoke('gpuImage', first)
+    const second = await doc.invoke('gpuRender', 1)
+    const older = await picture(first).then(() => 'a picture', (error) => error.message)
+    const last = await picture(second)
+    return { early: early === undefined, older, last, again: (await doc.invoke('gpuImage', second)) === undefined }
   })
-  assert.deepEqual({ ...answers, last: answers.last > 0 }, { early: gpu, last: gpu, again: true })
+  assert.match(answers.older, /cancelled/)
+  assert.deepEqual({ ...answers, older: '', last: answers.last > 0 }, { early: gpu, older: '', last: gpu, again: true })
 
   // A movie, frame by frame, while the engine answers: `answers` counts what it answered in between.
   await run('render.set', { width: 160, height: 90 })
-  await run('frame.range', { start: 3, end: 8 })
+  await run('frame.range', { start: 3, end: 26 })
   const movie = () =>
     frame.evaluate(async () => {
       const doc = window.kitScene.engine()
@@ -151,15 +154,21 @@ try {
         await new Promise((resolve) => setTimeout(resolve, 1))
       }
       const last = JSON.parse(await doc.invoke('movieProgress'))
+      // Given up once it is made: its file is gone.
+      const made = await doc.invoke('movieStart', JSON.stringify(params))
+      while (JSON.parse(await doc.invoke('movieProgress')).drawn < 24) await new Promise((resolve) => setTimeout(resolve, 1))
+      await doc.invoke('movieCancel', made)
+      const gone = await doc.invoke('movieFile', made).then(() => 'a file', (error) => error.message)
       const { base64 } = JSON.parse(await doc.execute('file.export', params))
       const exported = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0))
       const same = file.length === exported.length && file.every((byte, at) => byte === exported[at])
-      return { older, seen: seen.size, last, same, kind: String.fromCharCode(...file.slice(4, 8)) }
+      return { older, gone, seen: seen.size, last, same, kind: String.fromCharCode(...file.slice(4, 8)) }
     })
   const drawn = await movie()
   assert.match(drawn.older, /cancelled/)
+  assert.match(drawn.gone, /cancelled/)
   assert.ok(drawn.seen > 1, `the engine answered between frames: ${drawn.seen}`)
-  assert.deepEqual(drawn.last, { drawn: 6, frames: 6 })
+  assert.deepEqual(drawn.last, { drawn: 24, frames: 24 })
   assert.equal(drawn.kind, 'ftyp')
   // From the dialog: saved, and given up.
   await kit.getByTestId('scene-menu-Render').click()
@@ -174,7 +183,7 @@ try {
   await kit.getByTestId('scene-render-start').waitFor({ timeout: 60000 })
   await page.keyboard.press('Escape')
   await kit.getByTestId('scene-render-dialog').waitFor({ state: 'detached' })
-  await run('frame.range', { start: 3, end: 8 })
+  await run('frame.range', { start: 3, end: 26 })
 
   // What the GPU does not draw as the engine does is left to the engine.
   await run('render.set', { ao: true })

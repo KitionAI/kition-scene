@@ -208,20 +208,22 @@
       "params": [
         "samples: u32"
       ],
-      "returns": "void",
-      "description": "Has the page's GPU draw what file.export writes as a PNG (samples per pixel side, 1 to 4) while the engine goes on answering. A render under way is forgotten."
+      "returns": "number",
+      "description": "Has the page's GPU draw what file.export writes as a PNG (samples per pixel side, 1 to 4) while the engine goes on answering; answers the render's number. One of this document under way is forgotten."
     },
     "gpuImage": {
-      "params": [],
+      "params": [
+        "render: u32"
+      ],
       "returns": "Uint8Array | undefined",
-      "description": "The picture of the last gpuRender as PNG bytes, once: undefined while it is drawn, and no bytes when the GPU cannot draw it as the engine does (no WebGPU, lights other than suns, ambient occlusion and more) or when its shaders are not compiled within some seconds, which goes on for the next picture: file.export draws it then."
+      "description": "The picture of a gpuRender as PNG bytes, once: undefined while it is drawn, and no bytes when the GPU cannot draw it as the engine does (no WebGPU, lights other than suns, ambient occlusion and more) or when its shaders are not compiled within some seconds, which goes on for the next picture: file.export draws it then."
     },
     "movieStart": {
       "params": [
         "params: string"
       ],
       "returns": "number",
-      "description": "Makes the MP4 that file.export writes with these parameters (JSON), of the scene as it is now, frame by frame while the engine goes on answering, by the page's GPU where it can; answers the movie's number. One under way is given up."
+      "description": "Makes the MP4 that file.export writes with these parameters (JSON), of the scene as it is now, frame by frame while the engine goes on answering, by the page's GPU where it can; answers the movie's number. One of this document under way is given up."
     },
     "movieProgress": {
       "params": [],
@@ -240,7 +242,7 @@
         "movie: u32"
       ],
       "returns": "void",
-      "description": "Gives up a movie under way."
+      "description": "Gives up a movie, whether it is being made or made: its file is not kept."
     },
     "imageBytes": {
       "params": [

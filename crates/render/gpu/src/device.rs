@@ -96,6 +96,12 @@ impl Device {
         bytes <= self.limits.max_buffer_size && bytes <= self.limits.max_storage_buffer_binding_size
     }
 
+    /// How many things of `bytes` bytes a list has room for that nobody knows the length of: at most
+    /// 1 GiB, and what a shader can read.
+    pub(crate) fn most(&self, bytes: u64) -> u64 {
+        self.limits.max_buffer_size.min(self.limits.max_storage_buffer_binding_size).min(1 << 30) / bytes
+    }
+
     /// An image of a material. `None` when it is too large.
     pub(crate) fn image(&self, picture: &Picture) -> Option<wgpu::Texture> {
         let [width, height] = picture.size().map(|side| u32::try_from(side).unwrap_or(u32::MAX));

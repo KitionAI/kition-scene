@@ -83,6 +83,14 @@ pub struct Fragment {
 }
 
 impl Canvas {
+    /// Whether there can be memory for a canvas of this size: in a browser there is little.
+    pub fn fits(width: u32, height: u32) -> bool {
+        // A colour, a depth, an object and a face to each pixel.
+        const PIXEL: u64 = 28;
+        let count = u64::from(width).saturating_mul(u64::from(height));
+        count.saturating_mul(PIXEL) <= isize::MAX.unsigned_abs() as u64
+    }
+
     /// A canvas filled with `background` (linear RGBA).
     pub fn new(width: u32, height: u32, background: [f32; 4]) -> Self {
         let count = (width as usize).saturating_mul(height as usize);

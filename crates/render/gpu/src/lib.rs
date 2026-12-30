@@ -26,7 +26,7 @@ use kition_scene_raster::shot::{Picture, Shot, Work};
 use kition_scene_raster::{Canvas, MeshCache, RenderOptions};
 use wgpu::BufferUsages;
 
-use cast::Shadows;
+use cast::{DIM, Shadows};
 use device::{Device, Scratch};
 use meshes::{Depths, Look, Shapes, Stops};
 use shaders::{COLOR, DEPTH, Fixed, IDS, KINDS, Part, Shaders, Written};
@@ -57,10 +57,30 @@ pub struct Gpu {
 struct State {
     shaders: Shaders,
     shapes: Shapes,
-    /// How many see-through layers the last pictures needed, and how many places of shadow maps
-    /// that something dims.
-    room: u64,
-    dims_room: u64,
+    /// Of the see-through layers, and of the places of shadow maps that something dims.
+    layers: Crowd,
+    dims: Crowd,
+}
+
+/// How many of something that nobody counts beforehand there are to a place: to a sample, or to a
+/// texel of the shadow maps. That is what earlier pictures needed, of whatever size they were.
+#[derive(Debug, Default)]
+struct Crowd(f64);
+
+impl Crowd {
+    /// The fewest there is ever room for.
+    const LEAST: u64 = 1 << 20;
+
+    /// How many to have room for at so many places, and never more than `most`.
+    fn room(&self, places: u64, most: u64) -> u64 {
+        ((self.0 * places as f64) as u64).max(Self::LEAST).min(most)
+    }
+
+    /// There were `count` after all: a few more next time. `None` when they are more than `most`.
+    fn grow(&mut self, count: u32, places: u64, most: u64) -> Option<()> {
+        self.0 = self.0.max(1.25 * f64::from(count) / places.max(1) as f64);
+        (u64::from(count) <= most).then_some(())
+    }
 }
 
 impl Gpu {
@@ -337,9 +357,9 @@ impl Gpu {
         let (width, height) = (picture.width, band.end - band.start);
         let samples = u64::from(width) * u64::from(height);
         let laid = plan.turns.iter().any(|turn| turn.way.laid);
-        let room = if laid { state.room.max(1 << 20) } else { 0 };
+        let room = if laid { state.layers.room(samples, device.most(LAYER)) } else { 0 };
         let length = samples * RESULT * 4;
-        if !device.holds(room * LAYER) || !device.holds(length) {
+        if !device.holds(length) {
             return None;
         }
         let watch = device.watch();
@@ -439,14 +459,11 @@ impl Gpu {
             if full != 0 {
                 return None;
             }
-            let more = |count: u32| u64::from(count) + u64::from(count) / 4;
             if u64::from(dims) > shadows.room {
-                state.dims_room = more(dims);
-                return Some(Drawn::Dim);
+                return state.dims.grow(dims, shadows.texels, device.most(DIM)).map(|()| Drawn::Dim);
             }
             if u64::from(count) > room {
-                state.room = more(count);
-                return Some(Drawn::Crowded);
+                return state.layers.grow(count, samples, device.most(LAYER)).map(|()| Drawn::Crowded);
             }
             fill(canvas, first, samples as usize, bytes)?;
             Some(Drawn::Well)
@@ -529,4 +546,22 @@ fn fill(canvas: &mut Canvas, first: usize, samples: usize, bytes: &[u8]) -> Opti
     object.copy_from_slice(objects);
     face.copy_from_slice(faces);
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Crowd;
+
+    #[test]
+    fn a_crowded_picture_leaves_room_for_the_next() {
+        let (mut crowd, most) = (Crowd::default(), 4_000_000);
+        assert_eq!(crowd.room(1000, most), Crowd::LEAST);
+        // Nearly all there can be room for: the next picture has room for all of it, and no more.
+        assert_eq!(crowd.grow(3_900_000, 2_000_000, most), Some(()));
+        assert_eq!(crowd.room(2_000_000, most), most);
+        // A small one needs little, though it be as crowded.
+        assert_eq!(crowd.room(1000, most), Crowd::LEAST);
+        assert_eq!(crowd.grow(4_000_001, 2_000_000, most), None);
+        assert_eq!(crowd.room(1000, most), Crowd::LEAST);
+    }
 }

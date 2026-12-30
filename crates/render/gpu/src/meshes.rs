@@ -110,8 +110,8 @@ impl Runs {
 /// How the picture's depths are kept: near is 1, and what is farther less.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Depths {
+    /// The nearest distance, and how far beyond it a depth of 0 lies along parallel lines.
     pub(crate) near: f32,
-    /// How far a depth of 0 lies beyond the nearest, along parallel lines.
     pub(crate) far: f32,
     /// World to clip space.
     pub(crate) clip: Mat4,
@@ -120,17 +120,24 @@ pub(crate) struct Depths {
 impl Depths {
     pub(crate) fn of(picture: &Picture) -> Option<Self> {
         let projection = picture.projection;
-        let near = projection.w_axis.z / projection.z_axis.z;
+        let mut near = projection.w_axis.z / projection.z_axis.z;
         let mut clip = (projection * picture.view).transpose();
         let mut far = 0.0;
         if picture.perspective {
             // The depth over the distance: ever finer towards the eye, and never past the farthest.
             clip.z_axis = Vec4::new(0.0, 0.0, 0.0, near);
         } else {
+            // Between the nearest corner of a mesh, or where the camera begins to see, and the farthest,
+            // with a little room: what the camera could see besides says nothing.
             let row = clip.z_axis;
-            let farthest = picture.works.iter().flat_map(corners).map(|corner| row.dot(corner.extend(1.0))).fold(1.0f32, f32::max) * 1.001;
-            clip.z_axis = Vec4::W - row / farthest;
-            far = -farthest / projection.z_axis.z;
+            let depths = picture.works.iter().flat_map(corners).map(|corner| row.dot(corner.extend(1.0)));
+            let (low, high) = depths.fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), depth| (low.min(depth), high.max(depth)));
+            let room = ((high - low) * 1e-3).max(1e-3 * projection.z_axis.z.abs());
+            let low = (low - room).max(0.0);
+            let range = (high + room - low).max(room);
+            clip.z_axis = Vec4::W - (row - Vec4::W * low) / range;
+            near -= low / projection.z_axis.z;
+            far = -range / projection.z_axis.z;
         }
         let good = near.is_finite() && far.is_finite() && (near > 0.0 || !picture.perspective) && clip.is_finite();
         good.then(|| Self { near, far, clip: clip.transpose() })
@@ -190,12 +197,20 @@ pub(crate) fn lay_out(works: &[Work], looks: &[Look], depths: &Depths, shapes: &
 }
 
 /// How much of a surface is there on its front and its back where its nodes do not say so point by
-/// point, and how much must be there for it to hide what is behind.
+/// point, and how much must be there for it to hide what is behind. A side with nothing there is not
+/// drawn at all.
 fn there(work: &Work) -> ([f32; 2], f32) {
-    let sides = work.nodes.map_or([work.alpha; 2], |nodes| nodes.sides);
+    let sides = match (&work.nodes, work.alpha_mode) {
+        (Some(nodes), _) => nodes.sides,
+        (None, AlphaMode::Opaque) => [1.0; 2],
+        (None, AlphaMode::Clip) => [f32::from(u8::from(work.alpha >= work.alpha_cutoff)); 2],
+        (None, AlphaMode::Blend) => [work.alpha; 2],
+    };
+    let varies = work.nodes.is_some_and(|nodes| nodes.sheet.is_some());
     let least = match work.alpha_mode {
-        AlphaMode::Opaque => 0.0,
-        AlphaMode::Clip => work.alpha_cutoff,
+        AlphaMode::Opaque => f32::MIN_POSITIVE,
+        AlphaMode::Clip if varies => work.alpha_cutoff,
+        AlphaMode::Clip => work.alpha_cutoff.max(f32::MIN_POSITIVE),
         AlphaMode::Blend => 0.999,
     };
     (sides, least)

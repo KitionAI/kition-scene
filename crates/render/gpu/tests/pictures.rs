@@ -98,6 +98,10 @@ fn without_perspective() {
     let ObjectData::Camera(camera) = &mut scene.object_mut(camera).unwrap().data else { panic!("a camera") };
     (camera.orthographic, camera.ortho_scale) = (true, 7.0);
     both(gpu, &scene, &options(2)).check("orthographic", few(2));
+    // One that sees as far as it can: what is close together still lies one before the other.
+    let ObjectData::Camera(camera) = &mut scene.object_mut(scene.camera.unwrap()).unwrap().data else { panic!("a camera") };
+    camera.clip_end = 1e9;
+    both(gpu, &scene, &options(2)).check("orthographic, very far", few(2));
 }
 
 #[test]
@@ -144,6 +148,44 @@ fn what_is_seen_through() {
         (clipped.alpha_mode, clipped.transmission, clipped.metallic, clipped.base_color[3]) = (AlphaMode::Clip, 0.0, 0.0, alpha);
         both(gpu, &scene, &options(2)).check(&format!("clipped at {alpha}"), few);
     }
+    // Nothing of it is there, and that is enough.
+    let clipped = scene.material_mut(blue).unwrap();
+    (clipped.alpha_cutoff, clipped.base_color[3]) = (0.0, 0.0);
+    both(gpu, &scene, &options(2)).check("clipped at nothing", 5);
+}
+
+/// Glass in some places and none in others, which hide what is behind them.
+#[test]
+fn glass_in_places() {
+    let Some(gpu) = gpu() else { return };
+    // In the squares of a checker.
+    let mut scene = still([240, 160]);
+    let mut nodes = Nodes::default();
+    let at = nodes.add("textureCoordinate", json!({}));
+    let checks = nodes.from("checkerTexture", json!({ "Scale": 3.0 }), &[("Vector", at, "Generated")]);
+    let glass = nodes.from("principledBsdf", json!({ "Base Color": GREEN, "Roughness": 0.2 }), &[("Transmission Weight", checks, "Fac")]);
+    let glass = nodes.material(&mut scene, glass, "BSDF");
+    put(&mut scene, "Bubble", ball(1.1), Vec3::new(-0.6, -1.4, 1.3), glass);
+    both(gpu, &scene, &options(2)).check("glass in squares", 8);
+    // On one side, with nothing on the other.
+    for [front, back] in [["glass", "hole"], ["hole", "glass"]] {
+        let mut scene = still([240, 160]);
+        let mut nodes = Nodes::default();
+        let point = nodes.add("geometryInfo", json!({}));
+        let mut side = |what: &str| match what {
+            "glass" => nodes.add("principledBsdf", json!({ "Base Color": GREEN, "Roughness": 0.2, "Transmission Weight": 0.8 })),
+            _ => nodes.add("transparentBsdf", json!({})),
+        };
+        let (front_side, back_side) = (side(front), side(back));
+        let mix =
+            nodes.from("mixShader", json!({}), &[("Fac", point, "Backfacing"), ("Shader", front_side, "BSDF"), ("Shader_001", back_side, "BSDF")]);
+        let glass = nodes.material(&mut scene, mix, "Shader");
+        let mut bowl = ball(1.1);
+        bowl.faces.truncate(bowl.faces.len() / 2);
+        bowl.uvs.truncate(bowl.faces.len());
+        put(&mut scene, "Bowl", bowl, Vec3::new(-0.6, -1.4, 1.3), glass);
+        both(gpu, &scene, &options(2)).check(&format!("{front} in front, {back} behind"), 8);
+    }
 }
 
 /// Holes in the squares of a checker, which let some of the light through where they are not.
@@ -187,6 +229,22 @@ fn films_dim_the_light() {
     }
     sun(&mut scene, Vec3::new(10.0, -30.0, 0.0), 1.5, Vec3::new(0.6, 0.6, 0.9));
     both(gpu, &scene, &options(2)).check("three films over a floor", 5);
+}
+
+/// A sheet that is there where its bent normal points up. A shadow knows no tangents to bend it along.
+#[test]
+fn holes_that_follow_tangents() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = still([240, 160]);
+    let mut nodes = Nodes::default();
+    let bent = nodes.add("normalMap", json!({ "Color": [0.9, 0.5, 0.7, 1.0] }));
+    let parts = nodes.from("separateXyz", json!({}), &[("Vector", bent, "Normal")]);
+    let hole = nodes.add("transparentBsdf", json!({}));
+    let cloth = nodes.add("diffuseBsdf", json!({ "Color": RED }));
+    let mix = nodes.from("mixShader", json!({}), &[("Fac", parts, "Z"), ("Shader", hole, "BSDF"), ("Shader_001", cloth, "BSDF")]);
+    let sheet = nodes.material(&mut scene, mix, "Shader");
+    put(&mut scene, "Sheet", shape(Primitive::Plane { size: 2.5 }, false), Vec3::new(0.0, 0.0, 2.6), sheet);
+    both(gpu, &scene, &options(2)).check("a bent sheet", 8);
 }
 
 /// The sides turned away from the eye as an outline, the others not there at all.
@@ -271,6 +329,17 @@ fn for_a_screen() {
     let software = render_camera_cached(&scene, &options(3), &mut Default::default()).unwrap();
     let far = drawn.color.iter().zip(&software.color).filter(|(a, b)| alike::apart(**a, **b) > alike::STEP).count();
     assert!(far * 1000 <= software.color.len() * few(3), "{far}");
+}
+
+/// One that no memory holds is refused before anything is drawn.
+#[test]
+fn far_too_large() {
+    let scene = still([u32::MAX, u32::MAX]);
+    let refused = render_camera_cached(&scene, &options(2), &mut Default::default()).err().unwrap();
+    assert!(refused.contains("too large"), "{refused}");
+    if let Some(gpu) = gpu() {
+        assert!(gpu.render(&scene, &options(2), &mut Default::default(), false).is_err());
+    }
 }
 
 /// Drawn by the software renderer alone, whoever is asked.

@@ -55,9 +55,13 @@ fn laid(seen: Seen) {
     let here = vec2u(seen.place.xy);
     if (seen.place.z <= textureLoad(depths, here, 0)) { discard; }
     let p = point_at(seen.record, seen.triangle, here + frame.corner);
+    // A side that is not there at all shows nothing, whatever the surface would be.
+    if (select(records[seen.record].sides.x, records[seen.record].sides.y, p.backfacing) <= 0.0) { discard; }
     let flat = flat_at(p);
     let share = covered(flat, p);
     if (!(share > 0.001)) { discard; }
+    // Counted only up to a point: the count must not begin again from none.
+    if (atomicLoad(&heads.count) >= COUNTED) { discard; }
     let at = atomicAdd(&heads.count, 1u);
     if (at >= frame.room) { discard; }
     var layer: Layer;

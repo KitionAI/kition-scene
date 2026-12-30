@@ -46,6 +46,9 @@ impl<'a> Shot<'a> {
         let view = camera_view(scene, camera).ok_or("the scene camera is not a camera")?;
         let samples = options.samples.clamp(1, 4);
         let (width, height) = (scene.render.width, scene.render.height);
+        if !Canvas::fits(width.saturating_mul(samples), height.saturating_mul(samples)) {
+            return Err(format!("a picture of {width} x {height} pixels with {samples} x {samples} samples each is too large to draw here"));
+        }
         let projector = view.fit(width.saturating_mul(samples), height.saturating_mul(samples), width, height);
         cache.retain(scene);
         let shown: Vec<_> =

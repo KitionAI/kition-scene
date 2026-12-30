@@ -1,16 +1,34 @@
-// Suns with their shadow maps, and the light from all around: the sums of `Lights` and `ShadowMap`
-// for a GPU.
+// The lights, the shadow maps of suns, and the light from all around: the sums of `Lights` and
+// `ShadowMap` for a GPU.
 
 struct Lamp {
     direction: vec3f,
-    // Its first shadow map, the finest, and how many it has.
+    // Of a sun its first shadow map, the finest, and how many it has. Of others where their depth
+    // pictures begin among `panes`, and how many there are.
     first: u32,
     power: vec3f,
     count: u32,
+    position: vec3f,
+    kind: u32,
+    // A panel's half axes; the radius of a ball is the first number.
+    u: vec3f,
+    shape: u32,
+    v: vec3f,
+    // The cosine of half the angle of a spot's cone.
+    edge: f32,
     softness: f32,
     taps: f32,
-    spare: vec2f,
+    // The lamp's radius where its shadows have soft edges.
+    radius: f32,
+    spare: f32,
 }
+
+const SUN = 0u;
+const SPOT = 1u;
+const AREA_LIGHT = 2u;
+
+const BALL = 1u;
+const PANEL = 2u;
 
 // Part of a shadow map's texel that something dims without stopping all light.
 struct Veil {
@@ -27,6 +45,7 @@ struct Veil {
 @group(2) @binding(2) var nearest: sampler;
 @group(2) @binding(3) var<storage, read> dimmed: array<u32>;
 @group(2) @binding(4) var<storage, read> veils: array<Veil>;
+@group(2) @binding(5) var<storage, read> panes: array<u32>;
 
 const BORDER = 16.0;
 
@@ -110,7 +129,7 @@ fn reaching(sheet: u32, lamp: u32, point: vec3f, normal: vec3f, to_light: vec3f,
 
 // How much of a sun reaches a point: by the finest of its maps, blended into the next one towards
 // the border.
-fn visible(lamp: u32, point: vec3f, surface_normal: vec3f, to_light: vec3f, phase: u32) -> f32 {
+fn sun_reaching(lamp: u32, point: vec3f, surface_normal: vec3f, to_light: vec3f, phase: u32) -> f32 {
     let count = lamps[lamp].count;
     if (count == 0u) { return 1.0; }
     let normal = select(surface_normal, -surface_normal, dot(surface_normal, to_light) < 0.0);
@@ -134,24 +153,9 @@ fn visible(lamp: u32, point: vec3f, surface_normal: vec3f, to_light: vec3f, phas
     return lit;
 }
 
-// The gloss of a dielectric, relative to a unit Lambertian.
-fn dielectric_gloss(normal: vec3f, eye: vec3f, light: vec3f, roughness: f32) -> f32 {
-    let view = clamp(dot(normal, eye), 0.0, 1.0);
-    let incoming = clamp(dot(normal, light), 0.0, 1.0);
-    let cosine = clamp(dot(normal, unit_or_zero(light + eye)), 0.0, 1.0);
-    let alpha = clamp(roughness, 0.03, 1.0) * clamp(roughness, 0.03, 1.0);
-    let alpha2 = alpha * alpha;
-    let cos2 = cosine * cosine;
-    let slope = cos2 + (1.0 - cos2) / alpha2;
-    let smith_view = sqrt(alpha2 + (1.0 - alpha2) * view * view);
-    let smith_incoming = sqrt(alpha2 + (1.0 - alpha2) * incoming * incoming);
-    let visibility = 0.5 / max(incoming * smith_view + view * smith_incoming, 1e-6);
-    return visibility / (alpha2 * slope * slope);
-}
-
-fn metal_gloss(normal: vec3f, directions: vec3f, power_of: f32) -> f32 {
-    let alignment = max(dot(normal, unit_or_zero(directions)), 0.0);
-    return power(alignment, power_of) * (power_of + 8.0) / (8.0 * PI);
+fn visible(lamp: u32, point: vec3f, normal: vec3f, toward: vec3f, phase: u32) -> f32 {
+    if (lamps[lamp].kind == SUN) { return sun_reaching(lamp, point, normal, toward, phase); }
+    return lamp_reaching(lamp, point, normal, toward, phase);
 }
 
 // The light a surface sends to the viewer: `normal` is the one it is lit with, `shadow_normal` the
@@ -173,19 +177,23 @@ fn lighted(flat: Flat, position: vec3f, own_normal: vec3f, shadow_normal: vec3f,
     var total = (diffuse_color + fresnel) * frame.background + flat.emission;
     let phase = phase_of(place);
     for (var lamp = 0u; lamp < frame.lamps; lamp++) {
-        let to_light = -lamps[lamp].direction;
+        let light = incident(lamp, position);
+        let to_light = light.toward;
         let cosine = max(dot(normal, to_light), 0.0);
-        if (cosine <= 0.0) { continue; }
-        var reflected: vec3f;
+        let lambert = select(0.0, matt(lamp, normal, to_light, light.squared), metallic < 1.0);
+        if (cosine <= 0.0 && lambert <= 0.0) { continue; }
+        var reflected = vec3f(0.0);
         if (metallic < 1.0) {
-            let specular = dielectric_gloss(normal, to_eye, to_light, roughness);
-            reflected = (1.0 - flat.reflectance) * base * cosine + flat.reflectance * (specular * cosine);
-            if (metallic > 0.0) { reflected = mix(reflected, base * (metal_gloss(normal, to_light + to_eye, shininess) * cosine), metallic); }
-        } else {
-            reflected = specular_color * (metal_gloss(normal, to_light + to_eye, shininess) * cosine);
+            let specular = dielectric_gloss(lamp, normal, to_eye, to_light, light.squared, roughness);
+            reflected = (1.0 - flat.reflectance) * base * lambert + flat.reflectance * (specular * cosine);
         }
+        if (metallic > 0.0) {
+            let shining = base * (metal_gloss(lamp, normal, to_light + to_eye, light.squared, shininess) * cosine);
+            reflected = select(mix(reflected, shining, metallic), shining, metallic >= 1.0);
+        }
+        reflected *= light.strength;
         if (all(reflected == vec3f(0.0))) { continue; }
-        total += reflected * lamps[lamp].power / PI * visible(lamp, position, shadow_normal, to_light, phase);
+        total += reflected * visible(lamp, position, shadow_normal, to_light, phase);
     }
     return total;
 }

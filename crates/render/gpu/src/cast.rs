@@ -5,6 +5,7 @@ use wgpu::{BufferUsages, TextureViewDescriptor, TextureViewDimension};
 
 use crate::device::Scratch;
 use crate::meshes::{Stops, lamps};
+use crate::panes::Panes;
 use crate::shaders::{DEPTH, Part};
 use crate::{Gpu, Plan, State, begin, corners, frame};
 
@@ -40,7 +41,13 @@ impl Gpu {
         if !device.holds(length) {
             return None;
         }
-        let (lamps, sheets) = lamps(picture, dims)?;
+        let maps = || picture.lamps.iter().filter_map(|lamp| lamp.map.as_ref());
+        if !state.panes.as_ref().is_some_and(|panes| panes.are(maps())) {
+            state.panes = None;
+            state.panes = Some(Panes::new(&self.device, maps())?);
+        }
+        let panes = state.panes.as_ref()?;
+        let (lamps, sheets) = lamps(picture, &panes.places, dims)?;
         let lamps = device.filled("lamps", BufferUsages::UNIFORM, &[lamps.run()])?;
         let sheets = device.filled("sheets", BufferUsages::STORAGE, &[sheets.run()])?;
         let lists = device.room("lists", BufferUsages::STORAGE | BufferUsages::COPY_SRC, length);
@@ -55,6 +62,7 @@ impl Gpu {
                 wgpu::BindingResource::Sampler(&self.fixed.nearest),
                 lists.as_entire_binding(),
                 places.as_entire_binding(),
+                panes.words.as_entire_binding(),
             ],
         );
 

@@ -4,15 +4,16 @@ use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 use glam::{Mat3, Mat4, Vec3, Vec4};
-use kition_scene_model::{AlphaMode, parallel};
+use kition_scene_model::{AlphaMode, LightKind, parallel};
 use kition_scene_raster::cache::Prepared;
-use kition_scene_raster::shot::{Picture, Work};
+use kition_scene_raster::shadow::ShadowMap;
+use kition_scene_raster::shot::{Emitter, Picture, Work};
 
 use crate::shaders::LAMPS;
 use crate::words::{Words, placed};
 
 /// The words of a light.
-const LAMP: usize = 16;
+const LAMP: usize = 24;
 
 /// "Not there" as a place among the words.
 pub(crate) const NOTHING: u32 = u32::MAX;
@@ -264,18 +265,36 @@ fn far_side(work: &Work) -> bool {
     work.mesh.closed && work.alpha_mode != AlphaMode::Blend && !(work.nodes.is_some() && (work.one_sided || work.alpha_mode != AlphaMode::Opaque))
 }
 
-/// The lamps and their shadow maps. `dimmed` says whether something lets part of the light through:
-/// the maps then have a list for each texel.
-pub(crate) fn lamps(picture: &Picture, dimmed: bool) -> Option<(Words, Words)> {
+/// The lamps, and the shadow maps of suns; `panes` says where those of the others are. `dimmed` says
+/// whether something lets part of a sun's light through: the maps then have a list for each texel.
+pub(crate) fn lamps(picture: &Picture, panes: &[[u32; 2]], dimmed: bool) -> Option<(Words, Words)> {
     if picture.lamps.len() > LAMPS {
         return None;
     }
     let (mut lamps, mut sheets) = (Words::default(), Words::default());
     let (mut first, mut lists) = (0u32, 1u32);
+    let mut panes = panes.iter();
     for lamp in &picture.lamps {
         let count = u32::try_from(lamp.shadow.sheets.len()).ok()?;
-        lamps.vector(lamp.direction).whole(first).vector(lamp.power).whole(count);
-        lamps.number(lamp.shadow.softness).number(lamp.shadow.taps as f32).wholes([0; 2]);
+        let map = lamp.map.as_deref();
+        let [begin, many] = match map {
+            Some(_) => *panes.next()?,
+            None => [first, count],
+        };
+        let kind = match lamp.kind {
+            LightKind::Sun => 0,
+            LightKind::Spot => 1,
+            LightKind::Area => 2,
+            LightKind::Point => 3,
+        };
+        let (shape, u, v) = match lamp.emitter {
+            Emitter::Centre => (0, Vec3::ZERO, Vec3::ZERO),
+            Emitter::Sphere { radius } => (1, Vec3::splat(radius), Vec3::ZERO),
+            Emitter::Rectangle { u, v } => (2, u, v),
+        };
+        let (softness, radius, taps) = map.map_or((lamp.shadow.softness, 0.0, lamp.shadow.taps), ShadowMap::filter);
+        lamps.vector(lamp.direction).whole(begin).vector(lamp.power).whole(many).vector(lamp.position).whole(kind);
+        lamps.vector(u).whole(shape).vector(v).number((lamp.spot_size / 2.0).cos()).numbers([softness, taps as f32, radius, 0.0]);
         first = first.checked_add(count)?;
         let Some(row) = lamp.shadow.sheets.first().map(|sheet| sheet.depth_row) else { continue };
         let depths = picture.works.iter().filter(|work| work.casts).flat_map(corners).map(|corner| row.dot(corner.extend(1.0)));

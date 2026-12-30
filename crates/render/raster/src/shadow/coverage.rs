@@ -14,6 +14,18 @@ pub(super) struct Coverage {
     samples: Vec<Sample>,
 }
 
+/// The same as plain lists.
+#[derive(Clone, Debug, Default)]
+pub struct Partial {
+    /// For each square of a picture the number of its texels' lists among [`Partial::cells`], or
+    /// `u32::MAX` when none has any. Empty when that is so everywhere.
+    pub tiles: Vec<u32>,
+    /// The first sample of each texel of a square, and how many it has.
+    pub cells: Vec<[u32; 2]>,
+    /// The part of the light that each stops, its depth, and where in the texel it is, from the middle.
+    pub samples: Vec<[f32; 4]>,
+}
+
 #[derive(Clone, Debug)]
 struct Tile {
     cells: [Cell; TILE * TILE],
@@ -155,6 +167,19 @@ impl Coverage {
         let footprint = Footprint { size, first: self.layers.len(), side: 0. };
         self.add(footprint, x, y, opacity, depth, Vec2::ZERO);
         true
+    }
+
+    pub(super) fn partial(&self) -> Partial {
+        let mut partial = Partial::default();
+        if !self.has_layers() {
+            return partial;
+        }
+        for tile in &self.tiles {
+            partial.tiles.push(tile.as_ref().map_or(u32::MAX, |_| partial.cells.len() as u32));
+            partial.cells.extend(tile.iter().flat_map(|tile| &tile.cells).map(|cell| [cell.first, cell.count]));
+        }
+        partial.samples.extend(self.samples.iter().map(|sample| [sample.opacity, sample.depth, sample.offset.x, sample.offset.y]));
+        partial
     }
 
     pub(super) fn has_layers(&self) -> bool {

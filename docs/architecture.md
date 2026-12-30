@@ -114,8 +114,10 @@ host's store (`kition_scene_kdm::blobs::recall`). See section 7.5 for the KDM st
   it; then one shader lights them all. See-through surfaces go the same way, listed for each sample, and are
   laid over that from the farthest to the nearest. The shaders hold no numbers of the materials, so one
   serves all that differ only in those, and moving scenes compile nothing. The picture is the software renderer's: tests
-  compare the two pixel by pixel, node by node. It takes scenes lit by suns and a plain world. It
-  leaves to the software renderer: other lights, world images, landscapes, ambient occlusion, metal
+  compare the two pixel by pixel, node by node. It takes scenes lit by lamps of
+  every kind and a plain world: it draws the shadow maps of suns itself, and looks up those that the software
+  renderer drew of other lamps, which hold more than depths. It
+  leaves to the software renderer: world images, landscapes, ambient occlusion, metal
   polished enough to mirror what is around it, the image slots of a material without nodes, fibres,
   brushed metal, and the Voronoi, Wave, Gradient and Bump nodes, normal maps in object or world space,
   HSL, volumes, and the rarer operations of Math and Mix. The editor's render dialog asks for it

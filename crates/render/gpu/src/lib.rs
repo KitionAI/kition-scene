@@ -12,6 +12,7 @@
 mod cast;
 mod device;
 mod meshes;
+mod panes;
 mod shaders;
 mod words;
 
@@ -30,6 +31,7 @@ use wgpu::{BufferUsages, TextureUsages};
 use cast::{DIM, Shadows};
 use device::{Device, Scratch};
 use meshes::{Depths, Look, Shapes, Stops};
+use panes::Panes;
 use shaders::{COLOR, DEPTH, Fixed, IDS, KINDS, PACK, Part, Shaders, Written};
 use words::Words;
 
@@ -64,6 +66,8 @@ struct State {
     /// Of the see-through layers, and of the places of shadow maps that something dims.
     layers: Crowd,
     dims: Crowd,
+    /// The shadow maps of lamps.
+    panes: Option<Panes>,
 }
 
 /// How many of something that nobody counts beforehand there are to a place: to a sample, or to a

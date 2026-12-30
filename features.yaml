@@ -792,7 +792,7 @@ features:
     status: partial
     paths: [crates/render/gpu/**, crates/render/raster/src/shot.rs, crates/engine/shader/src/program/wgsl.rs, bindings/wasm/src/gpu.rs, web/src/pageRender.ts, web/src/RenderDialog.tsx]
     target: Blender
-    gap: "Scenes lit by suns with a plain world. Point, spot and area lights, ambient occlusion, world images, landscapes, mirroring metal, fibres and some nodes are left to the software renderer, and file.export and the command line draw everything with it."
+    gap: "Scenes lit by lamps with a plain world. Ambient occlusion, world images, landscapes, mirroring metal, fibres and some nodes are left to the software renderer, and file.export and the command line draw everything with it."
     cases: [scene.render.gpu/pictures, scene.render.gpu/editor]
     since: "2026-12-29"
   - id: scene.file.import-export

@@ -151,6 +151,52 @@ impl Device {
         }
     }
 
+    /// An empty buffer of `length` bytes, or a few more.
+    fn empty(&self, label: &str, usage: BufferUsages, length: u64) -> wgpu::Buffer {
+        // An empty list still has to hold one of what it lists.
+        let size = length.max(512).next_multiple_of(16);
+        self.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
+    }
+
+    /// A buffer that holds runs of words one after another. A browser is sent them: it can have a page
+    /// wait for memory to write them to until all shaders are compiled, or have none after a while.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn filled(&self, label: &str, usage: BufferUsages, runs: &[&[u32]]) -> Option<wgpu::Buffer> {
+        let length: u64 = runs.iter().map(|run| 4 * placed(run.len() as u64)).sum();
+        if !self.holds(length) {
+            return None;
+        }
+        let buffer = self.empty(label, usage | BufferUsages::COPY_DST, length);
+        let mut at = 0;
+        for run in runs.iter().filter(|run| !run.is_empty()) {
+            self.queue.write_buffer(&buffer, at, bytemuck::cast_slice(run));
+            at += 4 * placed(run.len() as u64);
+        }
+        Some(buffer)
+    }
+
+    /// A buffer that holds runs of words one after another.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn filled(&self, label: &str, usage: BufferUsages, runs: &[&[u32]]) -> Option<wgpu::Buffer> {
+        let length: u64 = runs.iter().map(|run| 4 * placed(run.len() as u64)).sum();
+        if !self.holds(length) {
+            return None;
+        }
+        let size = length.max(512).next_multiple_of(16);
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: true });
+        let mut at = 0;
+        let mut parts = Vec::with_capacity(runs.len());
+        for run in runs.iter().filter(|run| !run.is_empty()) {
+            let bytes = 4 * run.len() as u64;
+            parts.push((run, buffer.slice(at..at + bytes).get_mapped_range_mut().ok()?));
+            at += 4 * placed(run.len() as u64);
+        }
+        kition_scene_model::parallel::each(&mut parts, |_, (run, part)| part.copy_from_slice(bytemuck::cast_slice(run)));
+        drop(parts);
+        buffer.unmap();
+        Some(buffer)
+    }
+
     /// Waits for a buffer to be readable and reads it.
     pub(crate) async fn read<R>(&self, buffer: &wgpu::Buffer, read: impl FnOnce(&[u8]) -> R) -> Option<R> {
         let told = Arc::new(Told::default());
@@ -203,49 +249,12 @@ impl<'d> Scratch<'d> {
 
     /// An empty buffer of `length` bytes, or a few more.
     pub(crate) fn room(&self, label: &str, usage: BufferUsages, length: u64) -> wgpu::Buffer {
-        // An empty list still has to hold one of what it lists.
-        let size = length.max(512).next_multiple_of(16);
-        self.keep(self.device.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false }))
+        self.keep(self.device.empty(label, usage, length))
     }
 
-    /// A buffer that holds runs of words one after another. A browser is sent them: it can have a page
-    /// wait for memory to write them to until all shaders are compiled, or have none after a while.
-    #[cfg(target_arch = "wasm32")]
+    /// [`Device::filled`], given back with this.
     pub(crate) fn filled(&self, label: &str, usage: BufferUsages, runs: &[&[u32]]) -> Option<wgpu::Buffer> {
-        let length: u64 = runs.iter().map(|run| 4 * placed(run.len() as u64)).sum();
-        if !self.holds(length) {
-            return None;
-        }
-        let buffer = self.room(label, usage | BufferUsages::COPY_DST, length);
-        let mut at = 0;
-        for run in runs.iter().filter(|run| !run.is_empty()) {
-            self.queue.write_buffer(&buffer, at, bytemuck::cast_slice(run));
-            at += 4 * placed(run.len() as u64);
-        }
-        Some(buffer)
-    }
-
-    /// A buffer that holds runs of words one after another.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn filled(&self, label: &str, usage: BufferUsages, runs: &[&[u32]]) -> Option<wgpu::Buffer> {
-        let length: u64 = runs.iter().map(|run| 4 * placed(run.len() as u64)).sum();
-        if !self.holds(length) {
-            return None;
-        }
-        let size = length.max(512).next_multiple_of(16);
-        let buffer =
-            self.keep(self.device.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: true }));
-        let mut at = 0;
-        let mut parts = Vec::with_capacity(runs.len());
-        for run in runs.iter().filter(|run| !run.is_empty()) {
-            let bytes = 4 * run.len() as u64;
-            parts.push((run, buffer.slice(at..at + bytes).get_mapped_range_mut().ok()?));
-            at += 4 * placed(run.len() as u64);
-        }
-        kition_scene_model::parallel::each(&mut parts, |_, (run, part)| part.copy_from_slice(bytemuck::cast_slice(run)));
-        drop(parts);
-        buffer.unmap();
-        Some(buffer)
+        self.device.filled(label, usage, runs).map(|buffer| self.keep(buffer))
     }
 
     /// A picture to draw into and to read from.

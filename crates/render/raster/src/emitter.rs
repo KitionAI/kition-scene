@@ -7,8 +7,9 @@
 use glam::{Mat4, Vec2, Vec3};
 use kition_scene_model::LightKind;
 
-#[derive(Clone, Copy)]
-pub(super) enum Emitter {
+/// What a lamp shines from: a place without a size, a ball around it, or a panel by its half axes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Emitter {
     Centre,
     Sphere { radius: f32 },
     Rectangle { u: Vec3, v: Vec3 },

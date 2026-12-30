@@ -13,7 +13,7 @@ use wgpu::{BindingType, BufferBindingType, CompareFunction, ShaderStages, Textur
 use crate::device::Device;
 
 const SCENE: &str = include_str!("scene.wgsl");
-const LIGHT: &str = include_str!("light.wgsl");
+const LIGHT: &str = concat!(include_str!("light.wgsl"), include_str!("local.wgsl"));
 const PACKED: &str = include_str!("packed.wgsl");
 const POINTS: &str = include_str!("points.wgsl");
 const PAINT: &str = include_str!("paint.wgsl");
@@ -239,6 +239,7 @@ impl Fixed {
             entry(2, shading, BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering)),
             buffer(3, shading, READ),
             buffer(4, shading, READ),
+            buffer(5, shading, READ),
         ]);
         let points = device.layout(&[buffer(0, fragment, uniform), texture(1, fragment, TextureSampleType::Uint), buffer(2, fragment, READ)]);
         let laying = device.layout(&[texture(0, fragment, TextureSampleType::Depth), buffer(1, fragment, WRITE), buffer(2, fragment, WRITE)]);

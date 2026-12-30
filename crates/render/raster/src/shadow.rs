@@ -25,8 +25,10 @@ use kition_scene_shader::Scratch;
 use crate::cache::Prepared;
 use crate::nodes::{Gauze, Patch};
 use crate::texture::Texture;
+pub use coverage::Partial;
 use kition_scene_model::parallel;
 pub(crate) use levels::Viewer;
+pub use penumbra::{Footprint as Area, TILE as SQUARE};
 use solid::texels;
 
 /// How a caster lets light through by its alpha.
@@ -133,6 +135,30 @@ pub struct ShadowMap {
     pub(super) rectangle: Option<[Vec3; 2]>,
     /// Filter taps per side (2 in the viewport, 4 in renders).
     taps: u32,
+}
+
+/// One of the depth pictures of a lamp with what helps to look it up, for whoever does that elsewhere.
+#[derive(Debug)]
+pub struct Pane<'a> {
+    pub view: Mat4,
+    pub view_projection: Mat4,
+    /// The depth of a point, as a dot product with (point, 1).
+    pub depth_row: Vec4,
+    /// Texels each way, and the size of one a metre from the lamp.
+    pub size: u32,
+    pub texel: f32,
+    /// How many texels away a look goes at most.
+    pub reach: u32,
+    /// The depth of each texel, infinite where there is nothing; none at all where the whole picture is empty.
+    pub depth: &'a [f32],
+    /// The nearest thing that lets part of the light through at each texel, and that part. None where
+    /// there is no such thing.
+    pub near: &'a [f32],
+    pub pass: &'a [f32],
+    /// What a look from each square of [`SQUARE`] texels can meet, for a lamp that has a size.
+    pub areas: &'a [Area],
+    /// What else lets part of the light through, or covers part of a texel.
+    pub coverage: Partial,
 }
 
 /// Where one of a sun's depth pictures looks, for whoever draws it elsewhere.
@@ -741,6 +767,29 @@ impl ShadowMap {
             Arc::new(drawn)
         });
         Some(Self { faces, centre: plan.centre, softness: plan.softness, taps: plan.taps, source_radius, rectangle: None })
+    }
+
+    /// Its depth pictures: six around a point or an area light, one ahead of a spot.
+    pub fn panes(&self) -> impl Iterator<Item = Pane<'_>> {
+        self.faces.iter().map(|face| Pane {
+            view: face.view,
+            view_projection: face.view_projection,
+            depth_row: face.depth_row,
+            size: face.size,
+            texel: face.texel,
+            reach: face.filter_radius as u32,
+            depth: &face.depth,
+            near: &face.near,
+            pass: &face.pass,
+            areas: &face.footprints,
+            coverage: face.coverage.partial(),
+        })
+    }
+
+    /// The lamp's radius in texels a metre away, its radius where its shadows have soft edges, or 0,
+    /// and how many places a hard one is looked up at each way.
+    pub fn filter(&self) -> (f32, f32, u32) {
+        (self.softness, self.source_radius, self.taps)
     }
 
     /// How much of the light reaches `point` (0 in full shadow, 1 fully lit).

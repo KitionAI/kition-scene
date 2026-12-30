@@ -3,6 +3,7 @@
 //! a [`Picture`] is everything that decides a sample's colour, by reference. There is one only
 //! where another can draw as this crate does.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3, Vec4};
@@ -10,13 +11,14 @@ use kition_scene_model::{AlphaMode, Bounds, Id, LightKind, Object, Scene};
 use kition_scene_shader::Program;
 
 use crate::draw::Fragment;
+pub use crate::emitter::Emitter;
 use crate::meshes::{Lanes, Placed, Turn};
 use crate::nodes::{Cover, Graph};
-use crate::shadow::{Outline, Viewer};
+use crate::shadow::{Outline, ShadowMap, Viewer};
 use crate::view::{CameraView, Projector, camera_view};
 use crate::{
     Canvas, LightInfo, Lights, MeshCache, Prepared, RENDER_SHADOW_SIZE, RENDER_SHADOW_TAPS, RenderOptions, Surface, casts_shadow, dof, downsample,
-    emitter, landscape, local, motion,
+    landscape, local, motion,
 };
 
 /// A camera render before its samples are drawn.
@@ -75,6 +77,16 @@ impl<'a> Shot<'a> {
         Ok(Self { scene, view, projector, meshes, surfaces, casters, lights, viewer, occluded, samples, hdr })
     }
 
+    /// Draws the shadow maps of some lights.
+    pub(crate) fn cast_shadows(&self, lights: &mut Lights, cache: &mut MeshCache) {
+        let Self { scene, surfaces, casters, viewer, .. } = self;
+        let Some(viewer) = viewer else { return };
+        let clouds = |id: Id| scene.render.landscape && scene.object(id).is_ok_and(|object| landscape::is_cloud(scene, object));
+        let grounded: Vec<_> = casters.iter().filter(|(id, _, _)| !clouds(*id)).cloned().collect();
+        let worn: HashMap<Id, &Surface> = casters.iter().map(|(id, _, _)| *id).zip(surfaces).collect();
+        lights.cast_shadows(scene, &grounded, RENDER_SHADOW_SIZE, RENDER_SHADOW_TAPS, Some((viewer, &worn)), cache);
+    }
+
     /// The samples to draw, when another can draw them as this crate does.
     pub fn picture(&self, cache: &mut MeshCache) -> Option<Picture<'_>> {
         let Self { scene, projector, meshes, surfaces, lights, .. } = self;
@@ -82,9 +94,6 @@ impl<'a> Shot<'a> {
             return None;
         }
         let shown = || lights.lights.iter().filter(|light| light.power != Vec3::ZERO);
-        if shown().any(|light| light.kind != LightKind::Sun || !matches!(light.emitter, emitter::Emitter::Centre)) {
-            return None;
-        }
         if local::reflective(scene, meshes, surfaces, cache) {
             return None;
         }
@@ -92,11 +101,10 @@ impl<'a> Shot<'a> {
         let casting = |object: &Object, mesh: &Prepared| viewer.is_some() && casts_shadow(scene, object.id, mesh);
         let casters: Vec<_> =
             meshes.iter().filter(|(object, mesh, _)| casting(object, mesh)).map(|(_, mesh, world)| (Arc::clone(mesh), *world)).collect();
-        let shadow = |light: &LightInfo| match viewer.filter(|_| light.casts) {
+        let shadow = |light: &LightInfo| match viewer.filter(|_| light.casts && light.kind == LightKind::Sun) {
             Some(viewer) => Outline::of_sun(light.direction, light.radius, &casters, viewer, RENDER_SHADOW_SIZE, RENDER_SHADOW_TAPS),
             None => Outline::default(),
         };
-        let lamps = shown().map(|light| Lamp { direction: light.direction, power: light.power, shadow: shadow(light) }).collect();
         let works = meshes.iter().zip(surfaces).map(|((object, mesh, world), surface)| {
             let brushed = crate::brushing(scene, object.material, *world).is_some();
             let plain = !(brushed || mesh.mesh.hair_ribbons || surface.textured() || surface.sheen.is_some());
@@ -121,6 +129,22 @@ impl<'a> Shot<'a> {
             })
         });
         let works = works.collect::<Option<Vec<_>>>()?;
+        // The maps of lamps are drawn here: they keep more than depths. That takes a while, so it is last.
+        let near = shown().filter(|light| light.kind != LightKind::Sun).cloned().collect();
+        let mut near = Lights { lights: near, ..Lights::default() };
+        self.cast_shadows(&mut near, cache);
+        let map = |light: &LightInfo| near.lights.iter().find(|own| own.id == light.id)?.shadow.clone();
+        let lamps = shown().map(|light| Lamp {
+            kind: light.kind,
+            position: light.position,
+            direction: light.direction,
+            power: light.power,
+            spot_size: light.spot_size,
+            emitter: light.emitter,
+            shadow: shadow(light),
+            map: map(light),
+        });
+        let lamps = lamps.collect();
         Some(Picture {
             width: projector.width,
             height: projector.height,
@@ -254,13 +278,20 @@ impl Work<'_> {
     }
 }
 
-/// A sun.
+/// A light.
 #[derive(Debug)]
 pub struct Lamp {
+    pub kind: LightKind,
+    pub position: Vec3,
     pub direction: Vec3,
     pub power: Vec3,
-    /// The depth pictures to draw for it. Without any, nothing keeps its light away.
+    /// How wide a spot's cone is, in radians.
+    pub spot_size: f32,
+    pub emitter: Emitter,
+    /// The depth pictures to draw for a sun. Without any, nothing keeps its light away.
     pub shadow: Outline,
+    /// The shadow map of any other light, unless nothing keeps its light away.
+    pub map: Option<Arc<ShadowMap>>,
 }
 
 fn nodes(graph: &Graph) -> Nodes<'_> {

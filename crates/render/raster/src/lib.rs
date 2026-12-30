@@ -627,12 +627,7 @@ fn draw_shot(mut shot: Shot, cache: &mut MeshCache) -> Result<Canvas, String> {
     let (big_width, big_height) = (projector.width, projector.height);
     let background = scene.world.color * scene.world.strength;
     let settings = scene.render.ambient_occlusion;
-    if let Some(viewer) = viewer {
-        let clouds = |id: Id| scene.render.landscape && scene.object(id).is_ok_and(|object| landscape::is_cloud(scene, object));
-        let grounded: Vec<_> = casters.iter().filter(|(id, _, _)| !clouds(*id)).cloned().collect();
-        let worn: HashMap<Id, &Surface> = casters.iter().map(|(id, _, _)| *id).zip(surfaces).collect();
-        lights.cast_shadows(scene, &grounded, RENDER_SHADOW_SIZE, RENDER_SHADOW_TAPS, Some((viewer, &worn)), cache);
-    }
+    shot.cast_shadows(&mut lights, cache);
     let eye = projector.eye();
     let studio = Studio::new(projector);
     // What the materials' nodes let through counts here.
@@ -1329,6 +1324,7 @@ impl Studio {
 }
 
 /// One light, ready for shading.
+#[derive(Clone)]
 struct LightInfo {
     id: Id,
     kind: LightKind,

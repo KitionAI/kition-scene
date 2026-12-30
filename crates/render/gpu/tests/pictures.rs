@@ -90,6 +90,86 @@ fn solids_and_their_shadows() {
     both(gpu, &scene, &options(2)).check("without a sun's shadows and a ball's", few(2));
 }
 
+/// A lamp at a place, turned by an angle about each axis (degrees).
+fn lamp(scene: &mut Scene, light: Light, at: Vec3, rotation: Vec3) -> Id {
+    let id = scene.add_object("Lamp", ObjectData::Light(light));
+    let object = scene.object_mut(id).unwrap();
+    (object.location, object.rotation) = (at, rotation);
+    id
+}
+
+/// The things of [`still`] without its sun.
+fn dark(size: [u32; 2]) -> Scene {
+    let mut scene = still(size);
+    scene.objects.retain(|object| !matches!(object.data, ObjectData::Light(_)));
+    scene
+}
+
+#[test]
+fn lamps_and_their_shadows() {
+    let Some(gpu) = gpu() else { return };
+    let high = Vec3::new(1.0, -2.0, 4.0);
+    let lights = [
+        (Light { power: 700.0, ..Light::new(LightKind::Point) }, high, Vec3::ZERO),
+        (Light { power: 900.0, spot_size: 55.0, ..Light::new(LightKind::Spot) }, high, Vec3::new(20.0, 12.0, 0.0)),
+        (Light { power: 300.0, height: None, ..Light::new(LightKind::Area) }, high, Vec3::new(25.0, 10.0, 30.0)),
+        (Light { power: 300.0, height: Some(0.3), ..Light::new(LightKind::Area) }, high, Vec3::new(25.0, 10.0, 30.0)),
+        // It stands on the floor, partly below the horizon of what it lights.
+        (Light { power: 200.0, height: Some(2.0), ..Light::new(LightKind::Area) }, Vec3::new(-4.0, -1.5, 0.7), Vec3::new(0.0, -90.0, 10.0)),
+    ];
+    for (light, at, rotation) in lights {
+        for radius in [0.0, 0.1, 0.8, 2.5] {
+            let mut scene = dark([240, 160]);
+            let (kind, height) = (light.kind, light.height);
+            lamp(&mut scene, Light { radius, ..light.clone() }, at, rotation);
+            both(gpu, &scene, &options(2)).check(&format!("{kind:?} {radius} by {height:?} at {}", at.x), few(2));
+        }
+    }
+}
+
+/// What a lamp shines on is metal, partly metal, smooth or rough; several lamps and a sun shine at once.
+#[test]
+fn lamps_on_every_surface() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = still([240, 160]);
+    lamp(&mut scene, Light { power: 300.0, radius: 0.4, ..Light::new(LightKind::Point) }, Vec3::new(-2.0, -3.0, 3.0), Vec3::ZERO);
+    lamp(&mut scene, Light { power: 200.0, radius: 1.2, ..Light::new(LightKind::Area) }, Vec3::new(2.5, -2.0, 3.0), Vec3::new(30.0, 30.0, 0.0));
+    lamp(&mut scene, Light { power: 400.0, radius: 0.2, ..Light::new(LightKind::Spot) }, Vec3::new(0.0, 3.0, 4.0), Vec3::new(-30.0, 0.0, 0.0));
+    for samples in [1, 3] {
+        both(gpu, &scene, &options(samples)).check(&format!("four lights, {samples} samples"), few(samples));
+    }
+    both(gpu, &scene, &RenderOptions { shadows: false, ..options(2) }).check("four lights without shadows", few(2));
+    let metal = scene.objects.iter().find(|object| object.name == "Ball").unwrap().material.unwrap();
+    for (metallic, roughness) in [(1.0, 0.8), (1.0, 0.65), (0.5, 0.5), (0.0, 0.1)] {
+        let metal = scene.material_mut(metal).unwrap();
+        (metal.metallic, metal.roughness) = (metallic, roughness);
+        both(gpu, &scene, &options(2)).check(&format!("{metallic} metal, {roughness} rough"), few(2));
+    }
+}
+
+/// Films, cut-outs and wires before lamps: shadow maps that hold more than depths.
+#[test]
+fn what_lamps_shine_through() {
+    let Some(gpu) = gpu() else { return };
+    for (kind, radius) in [(LightKind::Point, 0.0), (LightKind::Point, 0.3), (LightKind::Area, 1.5), (LightKind::Spot, 0.2)] {
+        let mut scene = dark([240, 160]);
+        lamp(&mut scene, Light { power: 500.0, radius, spot_size: 70.0, ..Light::new(kind) }, Vec3::new(0.5, -1.0, 5.0), Vec3::new(5.0, 5.0, 0.0));
+        let (blue, thin, red) = (film(&mut scene, [0.1, 0.2, 0.9, 1.0], 0.45), film(&mut scene, GREEN, 0.2), plain(&mut scene, RED));
+        for (at, material) in [(2.0, blue), (2.6, thin), (3.1, blue)] {
+            let sheet = put(&mut scene, "Film", shape(Primitive::Plane { size: 2.0 }, false), Vec3::new(at - 2.5, 0.2, at), material);
+            scene.object_mut(sheet).unwrap().rotation = Vec3::new(5.0, at * 4.0, 20.0);
+        }
+        let lace = lace(&mut scene, 3.0, 0.6);
+        put(&mut scene, "Lace", ball(0.6), Vec3::new(2.5, -1.5, 1.2), lace);
+        for x in 0..6 {
+            let wire = Primitive::Cylinder { vertices: 6, radius: 0.006, depth: 3.0, fill: Default::default() };
+            let wire = put(&mut scene, "Wire", shape(wire, false), Vec3::new(-3.0 + 0.3 * x as f32, -2.0, 1.4), red);
+            scene.object_mut(wire).unwrap().rotation = Vec3::new(90.0, 0.0, 15.0 * x as f32);
+        }
+        both(gpu, &scene, &options(2)).check(&format!("films before a {kind:?} of {radius}"), 8);
+    }
+}
+
 #[test]
 fn without_perspective() {
     let Some(gpu) = gpu() else { return };
@@ -353,10 +433,6 @@ fn pictures_it_leaves() {
     };
     let scene = still([80, 50]);
     same(&scene, &RenderOptions { ambient_occlusion: true, ..options(1) }, "covered places");
-    let mut lamp = scene.clone();
-    let id = lamp.add_object("Lamp", ObjectData::Light(Light { power: 200.0, ..Light::new(LightKind::Point) }));
-    lamp.object_mut(id).unwrap().location = Vec3::new(1.0, -2.0, 4.0);
-    same(&lamp, &options(1), "a lamp");
     let mut mirror = scene.clone();
     let metal = mirror.objects.iter().find(|object| object.name == "Ball").unwrap().material.unwrap();
     let metal = mirror.material_mut(metal).unwrap();

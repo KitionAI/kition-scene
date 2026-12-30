@@ -20,7 +20,11 @@ try {
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 })
   const kit = page.frameLocator('#kit')
   const frame = page.frames().find((item) => item.url().includes('index.html'))
-  const { run } = editor(page)
+  // A command that fails shows a card, and the test would go on with another scene than it means to.
+  const run = async (command, params) => {
+    await editor(page).run(command, params)
+    assert.deepEqual(await kit.locator('.kui-toast[data-level="error"]').allTextContents(), [], `${command} works`)
+  }
   const progress = kit.getByTestId('scene-render-progress')
   // Opens the dialog, and answers who drew its picture and how that differs from the exported one.
   const rendered = async () => {
@@ -71,14 +75,21 @@ try {
     })
     assert.ok(drawn, 'the GPU draws the scene once its shaders are compiled')
   }
-  await run('render.set', { width: 480, height: 270, ao: false })
-
-  // A sun's light: opaque, clear and see-through surfaces, and shadows through them.
-  await run('light.set', { object: 'Light', lightKind: 'sun', power: 3, radius: 0.01 })
-  await run('object.transform', { objects: 'Light', rotation: [35, 25, 0] })
+  await run('render.set', { width: 480, height: 270 })
   await run('object.addPlane', { name: 'Floor', size: 20, location: [0, 0, -1] })
   await run('object.addUvSphere', { name: 'Ball', location: [2, -1.5, 0.2] })
-  await run('material.new', { object: 'Ball', name: 'Film' })
+
+  // As a new scene is lit: by a lamp, with ambient occlusion and the light that comes back to corners.
+  await compiled()
+  const fresh = await rendered()
+  assert.equal(fresh.by, drawer, 'who draws a new scene')
+  assert.ok(fresh.apart <= 0.002, `the exported picture of a new scene is another one: ${fresh.apart}`)
+
+  // A sun's light: opaque, clear and see-through surfaces, and shadows through them.
+  await run('render.set', { ao: false })
+  await run('light.set', { object: 'Light', lightKind: 'sun', power: 3, radius: 0.01 })
+  await run('object.transform', { objects: 'Light', rotation: [35, 25, 0] })
+  await run('material.new', { name: 'Film', assign: false })
   await run('material.set', { material: 'Film', baseColor: [0.9, 0.3, 0.2, 0.5], alphaMode: 'blend' })
   await run('material.assign', { objects: 'Ball', material: 'Film' })
   await compiled()
@@ -186,14 +197,14 @@ try {
   await run('frame.range', { start: 3, end: 26 })
 
   // What the GPU does not draw as the engine does is left to the engine.
-  await run('render.set', { ao: true })
+  await run('material.set', { material: 'Film', baseColor: [0.9, 0.8, 0.6, 1], alphaMode: 'opaque', metallic: 1, roughness: 0.1 })
   assert.equal((await movie()).same, true, 'the engine makes the movie that file.export writes')
   assert.deepEqual(await rendered(), { by: 'engine', apart: 0 })
-  await run('render.set', { ao: false })
-  await run('light.set', { object: 'Light', lightKind: 'point', power: 1000 })
+  await run('material.set', { material: 'Film', metallic: 0 })
+  await run('object.hide', { objects: 'Light' })
   assert.deepEqual(await rendered(), { by: 'engine', apart: 0 })
   assert.deepEqual(errors, [])
-  console.log(`PASS ${which}: fast renders by the ${gpu ? 'GPU' : 'engine'} are the exported pictures (${sunny.apart}, ${moved.apart} of the pixels a step apart), what the GPU leaves the engine draws, and a movie is made while the engine answers`)
+  console.log(`PASS ${which}: fast renders by the ${gpu ? 'GPU' : 'engine'} are the exported pictures (${fresh.apart}, ${sunny.apart}, ${moved.apart} of the pixels a step apart), what the GPU leaves the engine draws, and a movie is made while the engine answers`)
 } finally {
   await browser.close()
   await server.close()

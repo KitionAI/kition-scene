@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-long-face-tilts-normal
+feature: scene.mesh.smooth-by-angle
+intent: >-
+  A smooth normal between a long face and a narrow one lies halfway between them: each face counts by its
+  angle at the vertex, not by its size, so a bevel beside a large face shows its shading.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/model/src/mesh.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, filter: a_long_face_does_not_tilt_the_normal }
+  - cargo-test: { package: kition-scene-model, filter: corner_normals_follow_the_faces_joined }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-30"

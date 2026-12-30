@@ -1,0 +1,20 @@
+format: 1
+id: scene.file.blend-nodes/noise
+feature: scene.file.blend-nodes
+intent: >-
+  A Noise Texture has its spots, and a Voronoi Texture its cells, in the same places as in the program that saved the file:
+  in one, two and three dimensions, with distortion, and in their colours.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/shader/tests/fixtures/noise-reference.json, crates/engine/shader/tests/fixtures/voronoi-reference.json
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-shader, test: noise_reference }
+  - cargo-test: { package: kition-scene-shader, test: voronoi_reference }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

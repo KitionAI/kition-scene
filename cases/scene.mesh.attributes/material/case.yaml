@@ -1,0 +1,22 @@
+format: 1
+id: scene.mesh.attributes/material
+feature: scene.mesh.attributes
+intent: >-
+  An Attribute node gives a material the mesh's named value at each point, mixed across the face, in fast and path-traced
+  renders, and a bump follows it. Vectors and large numbers a node group stores under a name reach the material too.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/node_materials.rs, crates/render/trace/tests/node_surfaces.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-shader, filter: an_attribute_is_mixed }
+  - cargo-test: { package: kition-scene-raster, test: node_materials, filter: a_mesh_attribute }
+  - cargo-test: { package: kition-scene-trace, test: node_surfaces, filter: a_mesh_attribute }
+  - cargo-test: { package: kition-scene-nodes, test: eval, filter: vectors_and_numbers }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Checkbox, Dialog, NumberField, Segmented, toast, useKitEditor, type HostConnection } from '@kition/base/editor'
 import { encodeBase64 } from './TextureSlot'
 import { engineManifest, fontAddresses } from './engine'
+import { gpuRender, movieFile, type MovieProgress } from './pageRender'
 import { MAX_TRACE_WORKERS, TracePool, autoTraceWorkers, traceWorkersAvailable } from './trace/tracePool'
 
 /** How a render is made: the rasterizer at once, or the path tracer a little at a time. */
@@ -18,6 +19,8 @@ type Status = {
   /** How long the render took, once done (milliseconds), and the workers that made it (1: the engine's own). */
   elapsed?: number
   workers?: number
+  /** Who drew a fast render. */
+  by?: 'gpu' | 'engine'
 }
 type TraceProgress = { samples: number; target: number; fraction: number; done: boolean }
 
@@ -61,11 +64,13 @@ export function RenderDialog({
   const cueId = useRef(0)
   const [cues, setCues] = useState<Cue[]>([])
   const [picking, setPicking] = useState(false)
-  const [exporting, setExporting] = useState(false)
+  const [movie, setMovie] = useState<MovieProgress | null>(null)
+  const exporting = movie !== null
   const [picture, setPicture] = useState<Picture | null>(null)
   const [status, setStatus] = useState<Status>({ state: 'idle', fraction: 0, samples: 0, target: 0 })
   // The render under way; a newer render or closing the dialog stops it.
   const run = useRef(0)
+  const movieRun = useRef(0)
   const pool = useRef<TracePool | null>(null)
   const latest = useRef(editor)
   latest.current = editor
@@ -98,12 +103,15 @@ export function RenderDialog({
       setStatus({ state: 'running', fraction: 0, samples: 0, target: how === 'path' ? count : 1 })
       try {
         if (how === 'fast') {
-          // The picture File > Export… writes as PNG (file.export's defaults), so Save Image here
-          // and the export write the same file.
-          const answer = JSON.parse(await doc.execute('file.export', { format: 'png', samples: 2, scale: 1 })) as { base64: string }
+          // The picture File > Export… writes as PNG (file.export's defaults): the GPU draws it as
+          // the engine would, or leaves it to the engine.
+          let bytes = await gpuRender(doc, 2, () => mine === run.current)
           if (mine !== run.current) return
-          show(decodeBase64(answer.base64))
-          setStatus({ state: 'done', fraction: 1, samples: 1, target: 1 })
+          const by = bytes ? 'gpu' : 'engine'
+          bytes ??= decodeBase64((JSON.parse(await doc.execute('file.export', { format: 'png', samples: 2, scale: 1 })) as { base64: string }).base64)
+          if (mine !== run.current) return
+          show(bytes)
+          setStatus({ state: 'done', fraction: 1, samples: 1, target: 1, elapsed: Math.round(performance.now() - started), by })
           return
         }
         if (split > 1 && traceWorkersAvailable()) {
@@ -213,16 +221,19 @@ export function RenderDialog({
   const saveMovie = async () => {
     const doc = editor.session.doc
     if (!doc || exporting || running) return
-    setExporting(true)
+    const mine = ++movieRun.current
+    setMovie({ drawn: 0, frames: 0 })
     try {
       const audio = cues.map(({ data, name, frame, gain, loop, offset, fadeIn, fadeOut }) => ({ data, name, frame, gain, loop, offset, fadeIn, fadeOut }))
-      const movie = JSON.parse(await doc.execute('file.export', { format: 'mp4', audio })) as { base64: string }
-      const written = await host.exportFile(`${base}.mp4`, decodeBase64(movie.base64))
+      const wanted = () => mine === movieRun.current
+      const file = await movieFile(doc, { format: 'mp4', audio }, (now) => wanted() && setMovie((shown) => shown && now), wanted)
+      if (!file) return
+      const written = await host.exportFile(`${base}.mp4`, file)
       toast('success', t('exported', { name: written.split('/').pop() ?? written }))
     } catch (error) {
       editor.report(t('exportFailed'), error)
     } finally {
-      setExporting(false)
+      setMovie(null)
     }
   }
   return (
@@ -235,8 +246,8 @@ export function RenderDialog({
       actions={
         <>
           <Button onClick={onClose}>{t('close')}</Button>
-          {running ? (
-            <Button onClick={cancel} data-testid="scene-render-cancel">
+          {running || exporting ? (
+            <Button onClick={exporting ? () => void (movieRun.current += 1) : cancel} data-testid="scene-render-cancel">
               {t('cancel')}
             </Button>
           ) : (
@@ -246,6 +257,7 @@ export function RenderDialog({
           )}
           <Button disabled={running || exporting || picking} onClick={() => void saveMovie()} data-testid="scene-render-movie">
             {t(exporting ? 'renderingMovie' : 'saveMovie')}
+            {movie?.frames ? <span className="tabular-nums"> {movie.drawn} / {movie.frames}</span> : null}
           </Button>
           <Button
             variant="primary"
@@ -343,6 +355,7 @@ export function RenderDialog({
         data-state={status.state}
         data-elapsed-ms={status.elapsed}
         data-workers={status.workers}
+        data-by={status.by}
         data-testid="scene-render-progress"
       >
         <div className="scene-render-bar">

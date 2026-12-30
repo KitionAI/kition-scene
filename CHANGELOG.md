@@ -4,6 +4,90 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- The render dialog's fast renders are drawn by the GPU where the browser has WebGPU, in a fraction of a
+  second instead of many: scenes lit by lamps, with or without ambient occlusion. The picture is the same.
+  Other scenes are rendered as before, and so may be the first render of new materials, while the browser gets
+  ready for them.
+- Pictures and movies that agents and the command line export are drawn by the machine's GPU: pictures of
+  larger scenes in a fraction of the time, movies up to ten times as fast. Scenes that the GPU cannot draw the
+  same way, small ones, and machines without one are rendered as before. The first picture of new materials
+  can take some seconds more.
+- Export MP4 in the render dialog draws its frames with the GPU too, shows how many are drawn, and can be
+  cancelled. The editor goes on working meanwhile; it stood still until the movie was done.
+- Path-traced renders show light under a surface (skin, wax, marble), thin sheets lit from behind,
+  coats and fibres of a material's shader nodes. They showed as plain paint.
+- Three shader nodes: Subsurface Scattering, Translucent BSDF and Sheen BSDF.
+- Fast renders of a ground that reaches from under the camera to the horizon are exact far away, where
+  places on it were a little off from one pixel to the next.
+- A material whose nodes leave parts of it out by a normal map shows what is behind it there in fast
+  renders. The background showed instead.
+- Fast renders colour the light that comes back from a stretched or bent surface by the same True Normal that
+  the surface itself shows, and a clipped material whose cutoff is 0 has holes where its nodes leave
+  everything out. They were black.
+- The light that comes back to an upright wall from what is close to it is as smooth in fast renders as on
+  other surfaces. It had a fine noise.
+- A fast render larger than the memory of a browser tab is refused with a message; it stopped the engine.
+- Surfaces that give light light the scene around them without specks, however small they are, and
+  path-traced renders have less noise at the same number of samples.
+- Opening a .blend file brings in the nodes of its materials, with the node groups inside them, the
+  materials of curves and text, and the shape keys of meshes with their values. Node materials came
+  in as one colour.
+- Meshes keep named values on their vertices (colours, vectors and numbers) through edits, modifiers
+  and saving. A material reads them with the new Attribute node, and node groups can store them. They
+  come in from .blend files, so a mesh coloured by its vertices is no longer white.
+- Bump has a Filter Width: a path-traced render reads the slope a tenth of a pixel to the side
+  instead of a fixed millimetre, so wood grain and other fine bumps glint as they should.
+- The Noise, Wave and Voronoi textures have their spots and cells where other makers of these textures
+  have them, so a .blend file's grain, stains and scales are where they were when it was saved. Scenes
+  that already have these textures keep their pattern, which is the `classic` one of the nodes' new Pattern
+  setting.
+- Smooth surfaces keep their shading beside large faces: each face counts by its angle at a corner, not by
+  its size. A narrow bevel next to a long side looked flat.
+- Path-traced renders give a material's own fields the exact reflection at a slant that shader nodes have.
+  It was a quarter too weak around 60 degrees.
+- Rough glass passes all the light on in path-traced renders; frosted glass came out half as bright.
+- A lamp mirrored in a polished or lacquered surface is as bright as it is. It was dimmed.
+- Denoised path-traced renders have no specks from light that reaches a matt surface through glass or
+  off a mirror: such light is softened a little instead.
+- Path-traced renders follow the render's pixel filter (`filterScale`), as fast ones do.
+- AgX keeps the hue of bright saturated colours and leaves no channel of a deep colour clipped at zero.
+- Opening a .blend file brings in whole scenes: the objects of a collection where an empty stands for
+  it, hair, the nodes of the world, Targa pictures, the normals and sharp edges of meshes, the other
+  materials of a thickness inside and on its rim, the shape of lights, and what an object is hidden
+  from. Objects kept for something else to use are hidden, where they stood in the picture.
+- Opening a .blend file in an empty scene also takes its frame range, its frame rate and the frame it
+  was saved at, so what moves stands where it was left. It stood at its first key.
+- Lights have more shapes in path-traced renders. An area light has its own `height` and can be `round`;
+  a spot has the softness of its edge (`spotBlend`); a point or spot light with `softFalloff` lights
+  what is close to it without a harsh edge.
+- An object can be hidden from the camera, from matt or glossy surfaces, or from what is behind glass
+  in path-traced renders: `unseenBy` in `object.set` and `object.shadow`.
+- A shader group can give the world its light from each direction: `surface` in `world.set`.
+- Path-traced renders of a mesh that stands in many places keep it once, so a forest fits in memory, and
+  scenes with many lights look at the ones that matter to each place.
+- Light low over a bumped surface fades instead of ending in a hard line, in path-traced renders.
+- Coarse meshes with smooth normals look round in path-traced renders: the light ends in a soft edge
+  instead of steps along the triangles, and a shiny side seen at a low angle is no longer dark.
+- Meshes can have normals of their own at their corners, kept through moves, joins and saving.
+- Solidify can leave out its outer or inner surface (`outer`, `inner`).
+- Three shader nodes for drawn looks: Shader to RGB makes a colour of the light on a surface, Vector
+  Transform turns directions, places and normals between the world, the object and the camera, and Camera
+  Data tells how far a point is. Fast and path-traced renders have them, and .blend files bring them in.
+- Fast renders of scenes with many shader nodes take much less time: values that are the same everywhere
+  are worked out once, a side of a mix that is not there is left alone, and what is hidden is not shaded. Path-traced renders no longer look for light on surfaces that only give it.
+- Light falls through the holes that a material's nodes leave in fast renders.
+- A light can shine without shadows: `castsShadow` in `object.set` and `object.shadow` for a light.
+- Subdivided meshes and shells keep the named values and the weights of their vertices. They lost them,
+  so colours read from them went black.
+- A mesh keeps more than one layout of texture coordinates, and the Attribute node reads one by its name.
+- OpenEXR pictures come in, as world images (`world.setImage`) and with .blend files. A scene keeps them
+  as HDR pictures, which now take less room.
+- Image Texture has a smooth `cubic` interpolation. A colour image that is partly transparent gives as
+  much of its colour as is there, unless its Alpha is read.
+- Math's Ping-Pong starts from zero as it should; it was half a turn off.
+- Four more looks (very high, medium high, medium low and very low contrast), and under AgX the contrast
+  looks grade the light instead of the display picture.
+
 ## 0.2.2026122913
 
 - Changes since 0.2.2026122821.

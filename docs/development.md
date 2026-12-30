@@ -185,7 +185,8 @@ also takes these options and defaults to a ZIP of PNGs when the format is omitte
 Start and end are inclusive. The encoder consumes one camera frame at a time at the scene's
 whole frame rate (1–240 fps). Dimensions after scaling must be even. Scale is greater than
 zero and at most one. Quality is the quantizer (0–51, smaller gives more detail).
-Native hosts may set `workers` to 1–8 (default 1) to render camera frames in parallel.
+Native hosts may set `workers` to 1–8 to render camera frames in parallel (by default one a processor core,
+and at most four where a GPU draws the frames).
 All frames share one pool of threads (`kition_scene_model::parallel`), which also draws a single
 picture on every core.
 The web engine uses one worker. The result includes `base64`, `mime`, `extension`, `width`, `height`, `frames` and `fps`.

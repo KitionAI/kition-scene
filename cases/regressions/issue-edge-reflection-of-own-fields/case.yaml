@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-edge-reflection-of-own-fields
+feature: scene.render.traced-materials
+intent: >-
+  A material's own fields reflect at a slant as its shader nodes do, by the exact equations: the direct and the
+  indirect light and the colour of the glossy passes are the reference's.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/trace/tests/fixtures/passes/still.PASSES.json
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, test: passes_reference, filter: the_light_and_geometric_passes_match_the_reference }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

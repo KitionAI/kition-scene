@@ -73,6 +73,9 @@ pub fn inspect(doc: &SceneDocument) -> Value {
             if !object.casts_shadow {
                 map.insert("castsShadow".into(), json!(false));
             }
+            if !object.unseen.is_none() {
+                map.insert("unseenBy".into(), json!(object.unseen));
+            }
             if !object.line_art.is_include() {
                 map.insert("lineArt".into(), json!(object.line_art.name()));
             }
@@ -176,10 +179,20 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                         LightKind::Spot => "spot",
                         LightKind::Area => "area",
                     };
-                    map.insert(
-                        "light".into(),
-                        json!({ "lightKind": kind, "color": triple(light.color), "power": short(light.power), "radius": short(light.radius), "spotSize": short(light.spot_size) }),
-                    );
+                    // What a new light does not have is read only where it was given.
+                    let new = kition_scene_model::Light::new(light.kind);
+                    let read = without_nulls(json!({
+                        "lightKind": kind,
+                        "color": triple(light.color),
+                        "power": short(light.power),
+                        "radius": short(light.radius),
+                        "height": light.height.map(short),
+                        "round": light.round.then_some(true),
+                        "spotSize": short(light.spot_size),
+                        "spotBlend": (light.spot_blend != new.spot_blend).then(|| short(light.spot_blend)),
+                        "softFalloff": light.soft_falloff.then_some(true),
+                    }));
+                    map.insert("light".into(), read);
                 }
                 ObjectData::Camera(camera) => {
                     map.insert(
@@ -286,6 +299,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
             "image": crate::image_id_value(scene.world.image.as_deref()),
             "rotation": short(scene.world.rotation),
             "volume": scene.world.volume,
+            "surface": scene.world.surface,
         })),
         "render": {
             "width": scene.render.width,

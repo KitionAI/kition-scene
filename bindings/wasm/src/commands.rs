@@ -37,6 +37,47 @@ pub(crate) enum Needs {
 
 pub(crate) const LIGHT_SIZE: &str = "Point or spot radius in metres, or area side length in metres before local X and Y scaling";
 
+/// The parameters of a light's shape beside its size, for `light.set` and `light.add`.
+pub(crate) fn light_shape() -> Vec<(&'static str, Value)> {
+    vec![
+        (
+            "spotBlend",
+            s::quantity(
+                "How much of a spot's cone its edge softens over in path-traced renders, 0 (sharp) to 1 (from the middle on); 0.15 when never set",
+                "ratio",
+            ),
+        ),
+        (
+            "height",
+            json!({ "oneOf": [{ "type": "number", "unit": "m" }, { "type": "null" }], "description": "An area light's other side in metres, along its Y (`radius` is the side along X); null for a square one" }),
+        ),
+        ("round", s::boolean("An area light is the ellipse in its rectangle, a disc in a square, in path-traced renders")),
+        (
+            "softFalloff",
+            s::boolean(
+                "A point or spot light shines as a disc that faces each place it lights, not as a ball, in path-traced renders: what is close to it or inside it is lit without a harsh edge",
+            ),
+        ),
+    ]
+}
+
+/// The parameter that says what does not see an object.
+pub(crate) fn unseen_by() -> Value {
+    json!({
+        "type": "array",
+        "items": { "type": "string", "enum": ["camera", "diffuse", "glossy", "transmission"] },
+        "description": "What does not see them in path-traced renders, as if they were not there: camera, diffuse (matt surfaces get no light from them), glossy (no reflection of them), transmission (not through glass). [] for none; the whole list is replaced",
+    })
+}
+
+/// [`unseen_by`]'s value, if given.
+pub(crate) fn unseen_param(params: &Value) -> Result<Option<kition_scene_model::Unseen>, String> {
+    let Some(value) = params.get("unseenBy").filter(|value| !value.is_null()) else { return Ok(None) };
+    serde_json::from_value(value.clone())
+        .map(Some)
+        .map_err(|_| bad(format!("`unseenBy` got {value}: it is a list of camera, diffuse, glossy, transmission")))
+}
+
 pub(crate) struct Spec {
     id: &'static str,
     title: &'static str,
@@ -153,6 +194,8 @@ fn modifier_settings() -> Vec<(&'static str, Value)> {
         ("thickness", s::quantity("solidify: the shell's thickness in metres", "m")),
         ("offset", s::number("solidify: -1 grows inwards, 1 outwards; wireframe: -1 to 1; shrinkwrap: metres kept from the surface")),
         ("rim", s::boolean("solidify: close the open edges")),
+        ("outer", s::boolean("solidify: make the outer surface (true)")),
+        ("inner", s::boolean("solidify: make the inner surface (true)")),
         ("distance", s::quantity("weld: the distance that joins vertices", "m")),
         (
             "factor",
@@ -402,10 +445,11 @@ static SPECS: &[Spec] = &[
             ("objects", s::objects("The objects; the selection when left out")),
             (
                 "castsShadow",
-                s::required(s::boolean(
-                    "Whether the objects keep light from what is behind them. Without, they are still drawn, lit and in the shadow of others",
-                )),
+                s::boolean(
+                    "Whether the objects keep light from what is behind them. Without, they are still drawn, lit and in the shadow of others. For a light, whether things cast a shadow in it",
+                ),
             ),
+            ("unseenBy", unseen_by()),
         ])
     }),
     spec("object.reveal", "Show Hidden", &["Object", "Show/Hide"], Some("Alt+H"), true, Needs::ObjectMode, || {
@@ -582,14 +626,16 @@ static SPECS: &[Spec] = &[
     }),
     // Lights, cameras, world, render.
     spec("light.set", "Light Settings", &[], None, true, Needs::Always, || {
-        s::of(vec![
+        let mut fields = vec![
             ("object", s::object("The light; the active object when left out")),
             ("lightKind", s::choice("Which light it is (the object's own kind is `light`)", &["point", "sun", "spot", "area"])),
             ("color", s::color("Colour")),
             ("power", s::number("Watts (W/m² for a sun)")),
             ("radius", s::quantity(LIGHT_SIZE, "m")),
             ("spotSize", s::quantity("Spot cone angle in degrees", "deg")),
-        ])
+        ];
+        fields.extend(light_shape());
+        s::of(fields)
     }),
     spec("camera.set", "Camera Settings", &[], None, true, Needs::Always, || {
         s::of(vec![
@@ -635,6 +681,10 @@ static SPECS: &[Spec] = &[
             (
                 "volume",
                 json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A shader group (id or name) whose Volume fills the world in path-traced renders and sets how thick the air of a landscape is in fast ones, or null for none" }),
+            ),
+            (
+                "surface",
+                json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "description": "A shader group (id or name) whose Surface is the light from each direction, in place of the colour and the image (a sky that fades towards the horizon): its Geometry and Texture Coordinate nodes give the direction; or null for none" }),
             ),
         ])
     }),
@@ -684,7 +734,12 @@ static SPECS: &[Spec] = &[
             ),
             ("start", s::integer_quantity("Formats: mp4. First frame, inclusive (timeline start)", "frame")),
             ("end", s::integer_quantity("Formats: mp4. Last frame, inclusive (timeline end)", "frame")),
-            ("workers", s::integer("Formats: mp4. Render workers, 1 to 8 natively (one a processor core) or 1 in the editor (1)")),
+            (
+                "workers",
+                s::integer(
+                    "Formats: mp4. Render workers, 1 to 8 natively (one a processor core, at most 4 where a GPU draws) or 1 in the editor (1)",
+                ),
+            ),
             ("quality", s::integer("Formats: mp4. Quantizer from 0 to 51, lower is finer (18)")),
             ("audio", crate::movie::audio_schema()),
             (
@@ -737,7 +792,7 @@ static SPECS: &[Spec] = &[
                     "px",
                 ),
             ),
-            ("denoise", s::boolean("Smooth the remaining noise away once the preview is done (false)")),
+            ("denoise", s::boolean("Smooth the remaining noise away once the preview is done, and soften light focused through glass (false)")),
         ])
     }),
     spec("view.front", "Front", &["View", "Viewpoint"], Some("Alt+1"), false, Needs::Always, none),
@@ -1529,6 +1584,32 @@ pub(crate) fn unbase64(text: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Refuses what an exported movie cannot be asked with.
+fn check_movie(doc: &SceneDocument, params: &Value) -> Result<(), String> {
+    if doc.scene.camera.is_none() {
+        return Err(bad("set the scene camera before exporting a movie"));
+    }
+    if params::number(params, "scale")?.is_some_and(|scale| scale < 0.1) {
+        return Err(bad("MP4 scale must be between 0.1 and 1"));
+    }
+    if params::integer(params, "samples")?.is_some_and(|n| !(1..=4).contains(&n)) {
+        return Err(bad("samples must be between 1 and 4"));
+    }
+    for key in ["start", "end"] {
+        if params.get(key).is_some_and(|v| v.as_i64().and_then(|n| i32::try_from(n).ok()).is_none()) {
+            return Err(bad(format!("{key} must be an integer scene frame")));
+        }
+    }
+    Ok(())
+}
+
+/// The movie `file.export` makes with these parameters.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn movie_order(doc: &SceneDocument, params: &Value) -> Result<crate::movie::Order, String> {
+    check_movie(doc, params)?;
+    crate::commands_anim::movie_order(doc, params)
+}
+
 /// `file.export`: the scene (or the objects `ids` names) in an exchange format, or a PNG or MP4
 /// through the scene camera, as base64 (KitCommon 1.0, section 3.1). A parameter that does not
 /// apply to the format is refused, not ignored (CM-F3).
@@ -1552,20 +1633,7 @@ fn export(doc: &SceneDocument, params: &Value) -> Result<Value, String> {
         return Err(bad(format!("`{other}` does not apply to {format}")));
     }
     if format == "mp4" {
-        if doc.scene.camera.is_none() {
-            return Err(bad("set the scene camera before exporting a movie"));
-        }
-        if params::number(params, "scale")?.is_some_and(|scale| scale < 0.1) {
-            return Err(bad("MP4 scale must be between 0.1 and 1"));
-        }
-        if params::integer(params, "samples")?.is_some_and(|n| !(1..=4).contains(&n)) {
-            return Err(bad("samples must be between 1 and 4"));
-        }
-        for key in ["start", "end"] {
-            if params.get(key).is_some_and(|v| v.as_i64().and_then(|n| i32::try_from(n).ok()).is_none()) {
-                return Err(bad(format!("{key} must be an integer scene frame")));
-            }
-        }
+        check_movie(doc, params)?;
         return crate::commands_anim::render_animation(doc, params);
     }
     if crate::agent::is_agent(doc) {
@@ -2716,11 +2784,20 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
         }
         "object.shadow" => {
             let ids = chosen(doc, params)?;
-            let casts = params::boolean(params, "castsShadow")?.ok_or_else(|| bad("`castsShadow` is required"))?;
-            for id in &ids {
-                doc.scene.object_mut(*id).map_err(|error| error.to_string())?.casts_shadow = casts;
+            let casts = params::boolean(params, "castsShadow")?;
+            let unseen = unseen_param(params)?;
+            if casts.is_none() && unseen.is_none() {
+                return Err(bad("give `castsShadow`, `unseenBy` or both"));
             }
-            Ok(json!({ "objects": ids, "castsShadow": casts }))
+            for id in &ids {
+                let object = doc.scene.object_mut(*id).map_err(|error| error.to_string())?;
+                object.casts_shadow = casts.unwrap_or(object.casts_shadow);
+                object.unseen = unseen.unwrap_or(object.unseen);
+            }
+            let mut answer = serde_json::Map::from_iter([("objects".to_owned(), json!(ids))]);
+            answer.extend(casts.map(|casts| ("castsShadow".to_owned(), json!(casts))));
+            answer.extend(unseen.map(|unseen| ("unseenBy".to_owned(), json!(unseen))));
+            Ok(Value::Object(answer))
         }
         "object.hide" => {
             let ids = chosen(doc, params)?;
@@ -2771,6 +2848,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
                 if let Some(mesh) = doc.scene.object_mut(id).map_err(|error| error.to_string())?.mesh_mut() {
                     mesh.smooth = smooth;
                     mesh.smooth_angle = angle;
+                    mesh.own_normals = None;
                     changed.push(id);
                 }
             }
@@ -3263,6 +3341,14 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let power = params::number(params, "power")?;
             let radius = params::number(params, "radius")?;
             let spot = params::number(params, "spotSize")?;
+            let blend = params::number_in(params, "spotBlend", (0.0, 1.0), "how much of the cone its edge softens over")?;
+            let height = match params.get("height") {
+                None => None,
+                Some(Value::Null) => Some(None),
+                Some(_) => Some(params::number_in(params, "height", (0.0, 1e6), "an area light's side along its Y, in metres")?),
+            };
+            let round = params::boolean(params, "round")?;
+            let soft = params::boolean(params, "softFalloff")?;
             let object = doc.scene.object_mut(id).map_err(|error| error.to_string())?;
             let ObjectData::Light(light) = &mut object.data else { return Err(bad(format!("{} is not a light", object.name))) };
             if let Some(kind) = kind {
@@ -3286,6 +3372,10 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             if let Some(spot) = spot {
                 light.spot_size = spot.clamp(1.0, 180.0);
             }
+            light.spot_blend = blend.unwrap_or(light.spot_blend);
+            light.height = height.unwrap_or(light.height);
+            light.round = round.unwrap_or(light.round);
+            light.soft_falloff = soft.unwrap_or(light.soft_falloff);
             Ok(json!({ "object": id }))
         }
         "camera.set" => {
@@ -3409,6 +3499,9 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             }
             if let Some(value) = params.get("volume") {
                 doc.scene.world.volume = crate::commands_nodes::shader_ref(&doc.scene, value)?;
+            }
+            if let Some(value) = params.get("surface") {
+                doc.scene.world.surface = crate::commands_nodes::shader_ref(&doc.scene, value)?;
             }
             Ok(json!({ "world": true }))
         }

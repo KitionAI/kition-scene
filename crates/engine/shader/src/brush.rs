@@ -14,7 +14,7 @@ pub struct Brush {
 }
 
 impl Brush {
-    pub(crate) fn new(amount: f32, turns: f32, tangent: Vec3) -> Option<Self> {
+    pub fn new(amount: f32, turns: f32, tangent: Vec3) -> Option<Self> {
         if amount == 0.0 || !amount.is_finite() || !turns.is_finite() || !tangent.is_finite() {
             return None;
         }

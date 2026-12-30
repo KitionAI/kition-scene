@@ -13,12 +13,12 @@ const TITLE: &str = "World Image";
 
 fn schema() -> Value {
     s::of(vec![
-        ("path", s::string("An equirectangular .hdr, .png, or .jpg, by its path in the workspace")),
+        ("path", s::string("An equirectangular .hdr, .exr, .png, or .jpg, by its path in the workspace")),
         ("base64", s::string("The image's bytes, instead of a path")),
         ("name", s::string("The image's name, with base64")),
         ("rotation", s::quantity("Degrees the image is turned about the up axis", "deg")),
         ("strength", s::number("How strongly the world lights the scene")),
-        ("clear", s::boolean("Remove the image: the world colour shows and lights again")),
+        ("clear", s::boolean("Remove the image (or the nodes that took its place): the world colour shows and lights again")),
     ])
 }
 
@@ -77,7 +77,7 @@ fn set_image(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
         doc.scene.world.strength = strength.max(0.0);
     }
     if params::boolean(params, "clear")?.unwrap_or(false) {
-        doc.scene.world.image = None;
+        (doc.scene.world.image, doc.scene.world.surface) = (None, None);
         doc.scene.prune_images();
         return Ok(json!({ "image": Value::Null }));
     }
@@ -95,12 +95,15 @@ fn set_image(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
         }
         return Err(bad("give `path`, `base64`, `clear`, or a new `rotation` or `strength`"));
     };
+    // A scene keeps the light of an OpenEXR picture as an HDR one.
+    let bytes = kition_scene_model::exr::to_hdr(&bytes).unwrap_or(bytes);
     let image = Image::new(name, bytes).map_err(|error| error.to_string())?;
     let Some((width, height, _)) = kition_scene_raster::texture::decode_linear(&image, true) else {
-        return Err(bad("the image cannot be read (an .hdr, PNG, or JPEG up to 8192 pixels on a side)"));
+        return Err(bad("the image cannot be read (an .hdr, .exr, PNG, or JPEG up to 8192 pixels on a side)"));
     };
     let hash = doc.scene.add_image(image);
-    doc.scene.world.image = Some(hash.clone());
+    // The image takes the place of the nodes that made the light.
+    (doc.scene.world.image, doc.scene.world.surface) = (Some(hash.clone()), None);
     doc.scene.prune_images();
     Ok(json!({ "image": crate::image_id(&hash), "width": width, "height": height }))
 }

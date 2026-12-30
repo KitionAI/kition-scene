@@ -4,7 +4,7 @@
 
 use glam::{DVec2, Vec2, Vec4};
 
-use super::{CasterAlpha, penumbra::TILE};
+use super::{Skin, penumbra::TILE};
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Coverage {
@@ -12,6 +12,18 @@ pub(super) struct Coverage {
     tiles: Vec<Option<Box<Tile>>>,
     layers: Vec<Layer>,
     samples: Vec<Sample>,
+}
+
+/// The same as plain lists.
+#[derive(Clone, Debug, Default)]
+pub struct Partial {
+    /// For each square of a picture the number of its texels' lists among [`Partial::cells`], or
+    /// `u32::MAX` when none has any. Empty when that is so everywhere.
+    pub tiles: Vec<u32>,
+    /// The first sample of each texel of a square, and how many it has.
+    pub cells: Vec<[u32; 2]>,
+    /// The part of the light that each stops, its depth, and where in the texel it is, from the middle.
+    pub samples: Vec<[f32; 4]>,
 }
 
 #[derive(Clone, Debug)]
@@ -100,7 +112,7 @@ impl Coverage {
         (side >= 1.0 / 64.0).then_some(Footprint { size, first: self.layers.len(), side })
     }
 
-    pub(super) fn draw(&mut self, footprint: Footprint, clips: [Vec4; 3], uvs: Option<[Vec2; 3]>, alpha: Option<&CasterAlpha>, through_shell: bool) {
+    pub(super) fn draw(&mut self, footprint: Footprint, clips: [Vec4; 3], uvs: Option<[Vec2; 3]>, skin: Option<&Skin>, through_shell: bool) {
         let Footprint { size, side, .. } = footprint;
         let inset = 0.5 * (1.0 - side);
         let weight = (side * side).recip() as f32;
@@ -133,9 +145,9 @@ impl Coverage {
                 if !depth.is_finite() || depth <= 0.0 {
                     continue;
                 }
-                let opacity = alpha.map_or(1.0, |material| {
+                let opacity = skin.map_or(1.0, |skin| {
                     let uv = uvs.map(|[ta, tb, tc]| (ta * u as f32 + tb * v as f32 + tc * w as f32) * depth);
-                    let a = material.at(uv);
+                    let a = skin.at(uv);
                     if through_shell { a * (2.0 - a) } else { a }
                 });
                 if opacity > 0.0 {
@@ -155,6 +167,19 @@ impl Coverage {
         let footprint = Footprint { size, first: self.layers.len(), side: 0. };
         self.add(footprint, x, y, opacity, depth, Vec2::ZERO);
         true
+    }
+
+    pub(super) fn partial(&self) -> Partial {
+        let mut partial = Partial::default();
+        if !self.has_layers() {
+            return partial;
+        }
+        for tile in &self.tiles {
+            partial.tiles.push(tile.as_ref().map_or(u32::MAX, |_| partial.cells.len() as u32));
+            partial.cells.extend(tile.iter().flat_map(|tile| &tile.cells).map(|cell| [cell.first, cell.count]));
+        }
+        partial.samples.extend(self.samples.iter().map(|sample| [sample.opacity, sample.depth, sample.offset.x, sample.offset.y]));
+        partial
     }
 
     pub(super) fn has_layers(&self) -> bool {

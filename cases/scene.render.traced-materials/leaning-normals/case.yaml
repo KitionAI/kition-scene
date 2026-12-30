@@ -1,0 +1,22 @@
+format: 1
+id: scene.render.traced-materials/leaning-normals
+feature: scene.render.traced-materials
+intent: >-
+  Where a smooth normal leans away from the view, a shiny surface mirrors just over itself instead of going dark, and
+  a matt or a fibrous one is lit by the normal it has.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/trace/src/lobes.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, filter: a_shiny_surface_whose_normal_leans_away }
+  - cargo-test: { package: kition-scene-trace, filter: a_matt_surface_is_lit_by_the_normal }
+  - cargo-test: { package: kition-scene-trace, filter: fibres_stand_on_the_normal }
+  - cargo-test: { package: kition-scene-trace, filter: a_leaning_surface_is_sampled }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

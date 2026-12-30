@@ -233,9 +233,7 @@ pub(crate) fn drop_unaligned(mesh: &mut Mesh) {
         mesh.uvs.clear();
     }
     if !crate::vertex_data::aligned(mesh) {
-        mesh.groups.clear();
-        mesh.shape_keys.clear();
-        mesh.mask.clear();
+        crate::vertex_data::clear(mesh);
     }
 }
 
@@ -276,6 +274,9 @@ fn compact_vertices(mesh: &mut Mesh, vertices: &[bool], replacement: u32) {
     }
     for key in &mut mesh.shape_keys {
         keep(&mut key.offsets, vertices);
+    }
+    for attribute in &mut mesh.attributes {
+        keep(&mut attribute.values, vertices);
     }
 
     let mut next = 0u32;
@@ -578,6 +579,10 @@ fn mean_vertex_data(mesh: &mut Mesh, vertices: &[u32], target: Option<usize>) {
         let offset = vertices.iter().filter_map(|v| key.offsets.get(*v as usize)).map(|offset| *offset / n).sum::<Vec3>();
         put(&mut key.offsets, target, offset);
     }
+    for attribute in &mut mesh.attributes {
+        let value = vertices.iter().filter_map(|v| attribute.values.get(*v as usize)).map(|value| *value / n).sum::<glam::Vec4>();
+        put(&mut attribute.values, target, value);
+    }
 }
 
 /// The ring of quads a loop cut across `edge` runs through: from the edge, across each quad to
@@ -832,6 +837,11 @@ pub(crate) fn add_cut_vertex(mesh: &mut Mesh, a: u32, b: u32, t: f32, point: Vec
     for key in &mut mesh.shape_keys {
         if let (Some(&x), Some(&y)) = (key.offsets.get(a), key.offsets.get(b)) {
             key.offsets.push(x.lerp(y, t));
+        }
+    }
+    for attribute in &mut mesh.attributes {
+        if let (Some(&x), Some(&y)) = (attribute.values.get(a), attribute.values.get(b)) {
+            attribute.values.push(x.lerp(y, t));
         }
     }
     vertex

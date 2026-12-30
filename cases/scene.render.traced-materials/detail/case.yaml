@@ -1,0 +1,20 @@
+format: 1
+id: scene.render.traced-materials/detail
+feature: scene.render.traced-materials
+intent: >-
+  A path-traced picture shows fine detail as wide as its pixels: a bump looks a tenth of a pixel to the side for its slope,
+  and an edge is as soft as the render's filter is wide.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/trace/tests/pixel_filter.rs, crates/engine/shader/src/program.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, test: pixel_filter }
+  - cargo-test: { package: kition-scene-shader, filter: a_bump_looks }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

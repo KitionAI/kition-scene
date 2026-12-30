@@ -408,11 +408,21 @@ pub fn camera_png(doc: &SceneDocument, scene: &Scene, samples: u32) -> Result<Ve
 /// Camera pixels after compositing and display conversion, shared by still and movie renders.
 pub(crate) fn camera_rgba(doc: &SceneDocument, scene: &Scene, samples: u32) -> Result<Vec<u8>, String> {
     let options = kition_scene_raster::RenderOptions { samples, ..Default::default() };
+    let (hdr, meshes) = (compositing(scene), &mut doc.meshes.borrow_mut());
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(canvas) = crate::machine_gpu::canvas(scene, &options, meshes, hdr)? {
+        return developed(scene, &canvas);
+    }
+    let draw = if hdr { kition_scene_raster::render_camera_passes } else { kition_scene_raster::render_camera_cached };
+    developed(scene, &draw(scene, &options, meshes)?)
+}
+
+/// The pixels of a fast render as its file shows them: of one that keeps light brighter than white
+/// where [`compositing`] is on.
+pub(crate) fn developed(scene: &Scene, canvas: &kition_scene_raster::Canvas) -> Result<Vec<u8>, String> {
     if !compositing(scene) {
-        let canvas = kition_scene_raster::render_camera_cached(scene, &options, &mut doc.meshes.borrow_mut())?;
         return Ok(canvas.to_rgba8());
     }
-    let canvas = kition_scene_raster::render_camera_passes(scene, &options, &mut doc.meshes.borrow_mut())?;
     let pixels = composite(scene, canvas.width, canvas.height, canvas.color.clone(), Some(&canvas.depth), &Extra::default())?;
     Ok(to_rgba8(&pixels, &scene.render.color_management))
 }

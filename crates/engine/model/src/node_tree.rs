@@ -1754,6 +1754,28 @@ impl NodeGroup {
         }
     }
 
+    /// The images the group's nodes show, by hash.
+    pub fn images(&self) -> impl Iterator<Item = &str> {
+        self.nodes
+            .iter()
+            .filter(|node| matches!(node.kind.as_str(), "imageTexture" | "image"))
+            .filter_map(|node| node.values.get("Image")?.as_str())
+            .filter(|hash| !hash.is_empty())
+    }
+
+    /// Gives the group and its nodes new ids, keeping its links.
+    pub fn renumber(&mut self, mut next: impl FnMut() -> Id) {
+        self.id = next();
+        let new: BTreeMap<Id, Id> = self.nodes.iter().map(|node| (node.id, next())).collect();
+        for node in &mut self.nodes {
+            node.id = new.get(&node.id).copied().unwrap_or(node.id);
+        }
+        for link in &mut self.links {
+            link.from = new.get(&link.from).copied().unwrap_or(link.from);
+            link.to = new.get(&link.to).copied().unwrap_or(link.to);
+        }
+    }
+
     /// The node with `id`.
     pub fn node(&self, id: Id) -> Option<&Node> {
         self.nodes.iter().find(|node| node.id == id)

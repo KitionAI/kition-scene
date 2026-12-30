@@ -104,6 +104,10 @@ setting's id, so two people setting two values of one node both keep theirs:
 { "$type": "Link", "from": 20, "fromSocket": "Value", "to": 21, "toSocket": "Value" }
 ```
 
+A Noise, Voronoi or Wave Texture's `pattern` says where its spots and cells are: `standard` (where other
+makers of the same textures have them) or `classic` (where Scene first had them). The kit always writes
+it. A record without it is `classic`: it is from before there were two.
+
 A **rigid body constraint**'s per-axis limits and springs (`Object.physics.rigidConstraint`) hold
 only the axes that have one: `"linearLimits": { "x": [0, 0.5] }`, `"angularSprings": { "z": 2.5 }`.
 
@@ -418,7 +422,7 @@ tool id `object:` + `key`.
 | --- | --- | --- | --- |
 | `animation` | list | `Channel` |  |
 | `bones` | list | `Bone` |  |
-| `castsShadow` | boolean |  | optional, `false` when the object keeps no light from what is behind it; it is still drawn, lit and in the shadow of others. Left out when it casts a shadow. |
+| `castsShadow` | boolean |  | optional, `false` when the object keeps no light from what is behind it; it is still drawn, lit and in the shadow of others. Of a light, `false` when nothing casts a shadow in its light. Left out when it casts a shadow. |
 | `constraints` | list | `Constraint` |  |
 | `data` | json | object tagged by `kind`: `mesh`, `light`, `camera`, `empty`, `armature`, `curve`, `text`, `lattice`, `surface`; members `power`, `radius`, `spotSize`, `lens`, `sensor`, `sensorHeight`, `clipStart`, `clipEnd` and 16 more | What the object is, told apart by `kind` (the same word as the object's `kind`). A mesh's geometry is the `mesh` asset, an armature's bones are its `bones` records and a text's letters its `text` field, so their data holds only `kind`. |
 | `hair` | blob | [`kdm.AssetRef`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#kdmassetref) | optional |
@@ -441,6 +445,7 @@ tool id `object:` + `key`.
 | `scale` | json | [`Vector`](#vector) | position, The scale along each local axis, 1 being the object's own size. |
 | `text` | text | plain text |  |
 | `tweak` | json | [`Tweak`](#tweak); members `track`, `strip` | optional, The NLA strip being tweaked: its action's keys are the object's own until tweaking ends. |
+| `unseenBy` | json | array of one of `camera`, `diffuse`, `glossy`, `transmission` | optional, What does not see the object in path-traced renders, as if it were not there: the camera, matt surfaces (they get no light from it), glossy ones (they do not reflect it), what is behind glass. Left out when everything does. |
 
 `Object.data` members:
 
@@ -475,7 +480,7 @@ tool id `object:` + `key`.
 
 Told apart by `kind`:
 - `mesh`: no further members
-- `light`: `lightKind`: one of `point`, `sun`, `spot`, `area`; `color`: [`Rgb`](#rgb); `power`: number; `radius`: number; `spotSize`: number
+- `light`: `lightKind`: one of `point`, `sun`, `spot`, `area`; `color`: [`Rgb`](#rgb); `power`: number; `radius`: number; `height`: number (≥ 0) (optional); `round`: boolean (optional); `spotSize`: number; `spotBlend`: number (≥ 0, ≤ 1) (optional); `softFalloff`: boolean (optional)
 - `camera`: `lens`: number; `sensor`: number; `sensorHeight`: number; `sensorFit`: one of `auto`, `horizontal`, `vertical`; `clipStart`: number; `clipEnd`: number; `orthographic`: boolean; `orthoScale`: number; `dof`: object: `enabled`, `fStop`, `focusDistance`, `focusObject`, `blades`, `rotation`, `ratio` (optional)
 - `empty`: `size`: number
 - `armature`: no further members
@@ -843,7 +848,7 @@ Told apart by `kind`:
 - `mirror`: `axes`: [`Axes`](#axes); `merge`: boolean; `mergeThreshold`: number
 - `array`: `count`: integer; `relativeOffset`: [`Vector`](#vector); `constantOffset`: [`Vector`](#vector); `merge`: boolean
 - `subdivision`: `levels`: integer
-- `solidify`: `thickness`: number; `offset`: number; `rim`: boolean
+- `solidify`: `thickness`: number; `offset`: number; `rim`: boolean; `outer`: boolean (optional); `inner`: boolean (optional)
 - `triangulate`: no further members
 - `weld`: `distance`: number
 - `inertia`: `factor`: number; `frequency`: number; `damping`: number; `vertexGroup`: string (optional); `invertVertexGroup`: boolean (optional)
@@ -1139,7 +1144,7 @@ A range's lower and upper ends.
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `landscape` | boolean |  | `false` | Fast camera landscape lighting, animated sky and procedural surfaces. |
-| `filterScale` | number (≥ 0, ≤ 4) | fraction | `0` | Fast camera filter radius divided by output pixel pitch. Zero keeps the box average. |
+| `filterScale` | number (≥ 0, ≤ 4) | fraction | `0` | Camera filter radius divided by output pixel pitch. Zero keeps the box average. |
 | `width` | integer (≥ 1, ≤ 8192, multiple of 1) | pixels | required |  |
 | `height` | integer (≥ 1, ≤ 8192, multiple of 1) | pixels | required |  |
 | `compositor` | integer (≥ 1, ≤ 4294967295, multiple of 1) |  |  | The compositing node group (`NodeGroup.key`) renders pass through. |
@@ -1170,7 +1175,7 @@ A range's lower and upper ends.
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `view` | one of `standard`, `agx`, `khronosPbrNeutral` |  | required | The view transform. |
-| `look` | one of `none`, `punchy`, `greyscale`, `highContrast`, `lowContrast` |  | required | The grade after the view transform. |
+| `look` | one of `none`, `punchy`, `greyscale`, `veryHighContrast`, `highContrast`, `mediumHighContrast`, `mediumLowContrast`, `lowContrast`, `veryLowContrast` |  | required | The grade after the view transform. |
 | `exposure` | number |  | required | Stops: light is scaled by 2 to this power. |
 
 ### `Rgb`
@@ -1272,6 +1277,7 @@ Value: [number, number, number].
 | `image` | string |  |  | An equirectangular image the world shows and lights with instead of its colour: an `Image` of the scene by its asset reference (`kition-asset:<sha256>`, its `asset`). |
 | `rotation` | number | degrees | `0` | The image's turn about the up axis. |
 | `volume` | integer (≥ 1, ≤ 4294967295, multiple of 1) |  |  | A shader node group (`NodeGroup.key`) whose Material Output's volume fills the space between surfaces. |
+| `surface` | integer (≥ 1, ≤ 4294967295, multiple of 1) |  |  | A shader node group (`NodeGroup.key`) whose Material Output's surface is the light from each direction, in place of the colour and the image. Its coordinates are the direction; `strength` and `rotation` act on it as on an image. |
 
 ## Domain units
 

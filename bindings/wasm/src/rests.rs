@@ -308,7 +308,8 @@ const RULES: &[Rule] = &[
     rule(&["object.rename"], Who::Object, &["name"], At::Here, &[]),
     rule(&["object.hide"], Who::Objects, &["hidden"], At::Here, &[]),
     rule(&["object.lineArt"], Who::Objects, &["lineArt"], At::Here, &[]),
-    rule(&["object.shadow"], Who::Objects, &["castsShadow"], At::Here, &[]),
+    // object.shadow replaces the members it is given (`dynamic`).
+    rule(&["object.shadow"], Who::Objects, &[], At::Here, &[]),
     // object.order moves the object to an index of the scene's objects. The list is held by the
     // insertion window `place::under` gives (a premise on the root's whole `objects` would refuse
     // every insertion elsewhere in the list).
@@ -337,8 +338,9 @@ const RULES: &[Rule] = &[
     rule(&["world.set", "world.setImage"], Who::Nobody, &[], At::Here, &["world"]),
     rule(&["render.set"], Who::Nobody, &[], At::Here, &["render"]),
     // file.import: keys land by the timeline's fps, a camera becomes the scene's when it has none,
-    // a scene with no animation takes the frame range of the keys that play, and the file's
-    // animations become actions with names the scene's do not have.
+    // a scene with no animation takes the frame range of the keys that play (an empty one a .blend
+    // file's own frames), and the file's animations become actions with names the scene's do not
+    // have.
     rule(&["file.import"], Who::Nobody, &[], At::Here, &["camera", "timeline", "actions"]),
     // UV projections read each mesh's local positions and faces; reset only each face's corner
     // count; clear nothing.
@@ -734,7 +736,7 @@ fn any_id(scene: &Scene, key: &str, value: &Value) -> Option<Id> {
     }
     match key.rsplit('.').next().unwrap_or(key) {
         "material" => scene.materials.iter().find(|material| material.name == name).map(|material| material.id),
-        "group" | "shader" | "volume" => scene.node_groups.iter().find(|group| group.name == name).map(|group| group.id),
+        "group" | "shader" | "volume" | "surface" => scene.node_groups.iter().find(|group| group.name == name).map(|group| group.id),
         _ => scene.object_named(name).map(|object| object.id),
     }
 }
@@ -882,11 +884,12 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
             }
             rests.exist(&["material"]);
         }
-        "object.set" => {
+        "object.set" | "object.shadow" => {
             let fields: Vec<&str> = [
                 ("name", "name"),
                 ("hidden", "hidden"),
                 ("castsShadow", "castsShadow"),
+                ("unseenBy", "unseenBy"),
                 ("lineArt", "lineArt"),
                 ("material", "material"),
                 ("smooth", "mesh"),
@@ -1177,7 +1180,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
         }
         "camera.set" => rests.exist(&["dof.focusObject"]),
         "text.set" | "object.addText" => rests.exist(&["followCurve"]),
-        "world.set" => rests.exist(&["volume"]),
+        "world.set" => rests.exist(&["volume", "surface"]),
         _ => {}
     }
     match command {

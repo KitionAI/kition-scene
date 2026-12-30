@@ -1,0 +1,21 @@
+format: 1
+id: scene.render.traced-materials/glass
+feature: scene.render.traced-materials
+intent: >-
+  Rough white glass passes all the light on, a lamp mirrored by a polished surface is as bright as it is, and in a denoised
+  picture light focused through glass has no specks.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/trace/tests/softened_light.rs, crates/render/trace/src/glass.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, test: softened_light }
+  - cargo-test: { package: kition-scene-trace, filter: rough_white_glass }
+  - cargo-test: { package: kition-scene-trace, filter: a_softened_mirror }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

@@ -4,6 +4,9 @@
 //! three (a colour read as a number is its luminance, a vector its
 //! average).
 
+mod plan;
+mod wgsl;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -11,14 +14,25 @@ use glam::{Mat3, Vec2, Vec3, Vec4};
 use kition_scene_compositor::color::{self as compositor_color, Blend};
 use kition_scene_model::Scene;
 use kition_scene_model::node_tree::{self, Implicit, Node, NodeGroup, NodeKind, SocketDefault, SocketType, Tree};
-use kition_scene_nodes::field::{map_range, math, vector_math};
+use kition_scene_nodes::field::{map_range, math_op, vector_math_op};
 use serde_json::Value;
 
+use crate::classic::{self, ClassicCells};
 use crate::closure::{Closure, Lobe, Phase, Principled, VolumeLobe};
 use crate::noise::{Domain, Fractal, noise_texture};
-use crate::textures::{self, Extension, Picture, Pictures, Wave};
-use crate::voronoi::{self, Dims, Metric};
-use crate::{Point, Space};
+use crate::textures::{self, Extension, Interpolation, Picture, Pictures, Wave};
+use crate::voronoi::{self, Dims, Found, Metric};
+use crate::{Frame, Point, Space};
+pub use wgsl::{NODES, Shader};
+
+/// The light a surface sends towards the viewer, its own included: what the renderer around a
+/// program answers when a Shader to RGB node asks.
+pub type Lit<'a> = dyn FnMut(&Closure) -> Vec3 + 'a;
+
+/// A surface that no lamp shines on.
+fn unlit(closure: &Closure) -> Vec3 {
+    closure.emission
+}
 
 /// A value between nodes.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -72,8 +86,16 @@ enum Src {
     Implicit(Implicit),
 }
 
+/// How Vector Transform takes its vector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    Vector,
+    Point,
+    Normal,
+}
+
 /// A node with its settings parsed.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Op {
     Output,
     Value,
@@ -85,11 +107,13 @@ enum Op {
     },
     Invert,
     Math {
-        op: String,
+        op: fn(f32, f32, f32) -> f32,
+        name: String,
         clamp: bool,
     },
     VectorMath {
-        op: String,
+        op: fn(Vec3, Vec3, Vec3, f32) -> Vec3,
+        name: String,
     },
     SeparateXyz,
     CombineXyz,
@@ -104,13 +128,24 @@ enum Op {
         frame: f32,
     },
     TextureCoordinate,
+    /// A named value of the mesh, by its place in the program's list.
+    Attribute(usize),
     GeometryInfo,
+    CameraData,
+    VectorTransform {
+        turn: Turn,
+        from: Frame,
+        to: Frame,
+    },
     Fresnel,
     LayerWeight,
     Principled,
     Diffuse,
     Glossy,
     Glass,
+    Translucent,
+    Subsurface,
+    Sheen,
     Transparent,
     Emission,
     VolumeAbsorption,
@@ -120,21 +155,32 @@ enum Op {
     PrincipledVolume,
     MixShader,
     AddShader,
+    /// The light a surface sends to the viewer, as a colour.
+    ShaderToRgb,
+    /// A surface of which only what passes straight through it matters: its opacity is the one input.
+    Sheet,
     Image {
         picture: Option<Arc<Picture>>,
         extension: Extension,
-        closest: bool,
+        interpolation: Interpolation,
+        /// The colour is that of what is there of the picture: something reads it without the Alpha
+        /// output that says how much that is.
+        weighted: bool,
     },
     Noise {
         dims: String,
         kind: String,
         normalize: bool,
+        /// Something reads the Color output.
+        colored: bool,
+        classic: bool,
     },
     Voronoi {
         dims: Dims,
         distance: String,
         feature: String,
         normalize: bool,
+        classic: bool,
     },
     Gradient {
         kind: String,
@@ -145,6 +191,7 @@ enum Op {
         bands: String,
         rings: String,
         profile: String,
+        classic: bool,
     },
     ColorRamp {
         stops: Vec<(f32, Vec4)>,
@@ -169,13 +216,18 @@ enum Op {
     Unknown,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Step {
     op: Op,
     /// One per input socket of the kind, in order.
     inputs: Vec<Src>,
-    /// The first of the node's output slots (one per output socket of the kind).
+    /// It is the only one to read the surfaces that link into it.
+    alone: bool,
+    /// The first of the node's output slots (one per output socket of the kind), and how many.
     base: usize,
+    count: usize,
+    /// Which inputs are worked out only for some values of another.
+    choice: Option<plan::Choice>,
     /// For Bump: the steps its Height reads, in order, to run again at nearby points.
     height: Vec<usize>,
 }
@@ -196,10 +248,15 @@ pub struct Program {
     steps: Vec<Step>,
     slots: usize,
     surface: Option<Src>,
+    /// The steps the surface needs at every point.
+    surface_steps: Vec<usize>,
     varying: bool,
     /// The Material Output's Volume.
     volume: Option<Src>,
+    volume_steps: Vec<usize>,
     volume_varying: bool,
+    /// The names of the attributes its nodes read, each once.
+    attributes: Vec<String>,
 }
 
 fn json_val(value: &Value, kind: SocketType) -> Val {
@@ -265,8 +322,8 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
             Op::MixColor { blend: Blend::parse(&setting("blendType")), clamp_factor: flag("clampFactor"), clamp_result: flag("clampResult") }
         }
         "invert" => Op::Invert,
-        "math" => Op::Math { op: setting("operation"), clamp: flag("useClamp") },
-        "vectorMath" => Op::VectorMath { op: setting("operation") },
+        "math" => Op::Math { op: math_op(&setting("operation")), name: setting("operation"), clamp: flag("useClamp") },
+        "vectorMath" => Op::VectorMath { op: vector_math_op(&setting("operation")), name: setting("operation") },
         "separateXyz" => Op::SeparateXyz,
         "combineXyz" => Op::CombineXyz,
         "mapRange" => {
@@ -278,12 +335,25 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
         }
         "textureCoordinate" => Op::TextureCoordinate,
         "geometryInfo" => Op::GeometryInfo,
+        "cameraData" => Op::CameraData,
+        "vectorTransform" => Op::VectorTransform {
+            turn: match setting("transformType").as_str() {
+                "point" => Turn::Point,
+                "normal" => Turn::Normal,
+                _ => Turn::Vector,
+            },
+            from: Frame::parse(&setting("convertFrom")),
+            to: Frame::parse(&setting("convertTo")),
+        },
         "fresnel" => Op::Fresnel,
         "layerWeight" => Op::LayerWeight,
         "principledBsdf" => Op::Principled,
         "diffuseBsdf" => Op::Diffuse,
         "glossyBsdf" => Op::Glossy,
         "glassBsdf" => Op::Glass,
+        "translucentBsdf" => Op::Translucent,
+        "subsurfaceScattering" => Op::Subsurface,
+        "sheenBsdf" => Op::Sheen,
         "transparentBsdf" => Op::Transparent,
         "emission" => Op::Emission,
         "volumeAbsorption" => Op::VolumeAbsorption,
@@ -291,18 +361,26 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
         "principledVolume" => Op::PrincipledVolume,
         "mixShader" => Op::MixShader,
         "addShader" => Op::AddShader,
+        "shaderToRgb" => Op::ShaderToRgb,
         "imageTexture" => {
             let srgb = setting("colorSpace") != "nonColor";
-            let picture =
-                node.values.get("Image").and_then(Value::as_str).filter(|hash| !hash.is_empty()).and_then(|hash| pictures.get(scene, hash, srgb));
-            Op::Image { picture, extension: Extension::parse(&setting("extension")), closest: setting("interpolation") == "closest" }
+            let picture = textures::shown(node).and_then(|(hash, srgb)| pictures.get(scene, hash, srgb));
+            let interpolation = Interpolation::parse(&setting("interpolation"));
+            Op::Image { picture, extension: Extension::parse(&setting("extension")), interpolation, weighted: srgb }
         }
-        "noiseTexture" => Op::Noise { dims: setting("noiseDimensions"), kind: setting("noiseType"), normalize: flag("normalize") },
+        "noiseTexture" => Op::Noise {
+            dims: setting("noiseDimensions"),
+            kind: setting("noiseType"),
+            normalize: flag("normalize"),
+            colored: true,
+            classic: setting("pattern") == "classic",
+        },
         "voronoiTexture" => Op::Voronoi {
             dims: Dims::parse(&setting("voronoiDimensions")),
             distance: setting("distance"),
             feature: setting("feature"),
             normalize: flag("normalize"),
+            classic: setting("pattern") == "classic",
         },
         "gradientTexture" => Op::Gradient { kind: setting("gradientType") },
         "checkerTexture" => Op::Checker,
@@ -311,6 +389,7 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
             bands: setting("bandsDirection"),
             rings: setting("ringsDirection"),
             profile: setting("waveProfile"),
+            classic: setting("pattern") == "classic",
         },
         "colorRamp" => {
             let mut stops = ramp(node);
@@ -328,13 +407,14 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
 
 /// Nodes that read the point themselves (beyond their inputs).
 fn reads_point(op: &Op) -> bool {
-    matches!(op, Op::TextureCoordinate | Op::GeometryInfo | Op::Fresnel | Op::Bump { .. } | Op::NormalMap { .. })
+    let shape = matches!(op, Op::TextureCoordinate | Op::Attribute(_) | Op::GeometryInfo | Op::Fresnel | Op::Bump { .. } | Op::NormalMap { .. });
+    shape || matches!(op, Op::CameraData | Op::VectorTransform { turn: Turn::Point, .. } | Op::ShaderToRgb)
 }
 
 /// Nodes that make surfaces: their Normal inputs follow the point without making the surface's
 /// values vary.
 fn makes_surface(op: &Op) -> bool {
-    matches!(op, Op::Principled | Op::Diffuse | Op::Glossy | Op::Glass)
+    matches!(op, Op::Principled | Op::Diffuse | Op::Glossy | Op::Glass | Op::Translucent | Op::Subsurface | Op::Sheen)
 }
 
 impl crate::Brush {
@@ -362,16 +442,70 @@ impl crate::Brush {
     }
 }
 
+/// Room a [`Program`] works in, kept from point to point.
+#[derive(Debug, Default)]
+pub struct Scratch {
+    slots: Vec<Val>,
+    closures: Vec<Closure>,
+    outputs: Vec<Val>,
+    /// For every step the last point it was run for, and the point being worked out.
+    ran: Vec<u32>,
+    point: u32,
+}
+
+impl Scratch {
+    /// Makes room for another point of a program with so many steps and slots.
+    fn begin(&mut self, steps: usize, slots: usize) {
+        if self.ran.len() < steps {
+            self.ran.resize(steps, 0);
+        }
+        if self.slots.len() < slots {
+            self.slots.resize(slots, Val::None);
+        }
+        self.closures.clear();
+        self.point = self.point.wrapping_add(1);
+        if self.point == 0 {
+            self.ran.fill(0);
+            self.point = 1;
+        }
+    }
+
+    fn ran(&self, step: usize) -> bool {
+        self.ran.get(step) == Some(&self.point)
+    }
+
+    fn mark(&mut self, step: usize) {
+        if let Some(ran) = self.ran.get_mut(step) {
+            *ran = self.point;
+        }
+    }
+}
+
 impl Program {
     /// Compiles a shader group of `scene` (its images decoded through `pictures`). A group whose
     /// Material Output has nothing in its Surface gives a black surface.
     pub fn new(scene: &Scene, group: &NodeGroup, pictures: &mut Pictures) -> Self {
-        let empty = Self { steps: Vec::new(), slots: 0, surface: None, varying: false, volume: None, volume_varying: false };
-        if group.tree != Tree::Shader {
-            return empty;
-        }
+        let (program, names, colours) = Self::drafted(scene, group, pictures);
+        program.settled(&names, &colours)
+    }
+
+    /// A step for every node that leads to an end, with what tells each from others with the same
+    /// inputs, and which slots hold a colour.
+    fn drafted(scene: &Scene, group: &NodeGroup, pictures: &mut Pictures) -> (Self, Vec<String>, Vec<bool>) {
+        let empty = Self {
+            steps: Vec::new(),
+            slots: 0,
+            surface: None,
+            surface_steps: Vec::new(),
+            varying: false,
+            volume: None,
+            volume_steps: Vec::new(),
+            volume_varying: false,
+            attributes: Vec::new(),
+        };
         // The last Material Output is the one that counts.
-        let Some(output) = group.nodes.iter().rev().find(|node| node.kind == "materialOutput") else { return empty };
+        let output = group.nodes.iter().rev().find(|node| node.kind == "materialOutput");
+        let Some(output) = output.filter(|_| group.tree == Tree::Shader) else { return (empty, Vec::new(), Vec::new()) };
         let mut incoming: BTreeMap<(u32, &str), (u32, &str)> = BTreeMap::new();
         for link in &group.links {
             incoming.insert((link.to, link.to_socket.as_str()), (link.from, link.from_socket.as_str()));
@@ -400,11 +534,13 @@ impl Program {
         visit(output.id, group, &incoming, &mut state, &mut order);
         // Slots: each node's outputs in turn.
         let mut base_of: BTreeMap<u32, usize> = BTreeMap::new();
+        let mut colours = Vec::new();
         let mut slots = 0;
         for id in &order {
             let Some(kind) = group.node(*id).and_then(|node| node_tree::node_kind(&node.kind)) else { continue };
             base_of.insert(*id, slots);
             slots += kind.outputs.len();
+            colours.extend(kind.outputs.iter().map(|socket| socket.kind == SocketType::Color));
         }
         let slot_of = |from: u32, socket: &str| -> Option<usize> {
             let node = group.node(from)?;
@@ -412,13 +548,25 @@ impl Program {
             let index = kind.outputs.iter().position(|item| item.id == socket)?;
             Some(base_of.get(&from)? + index)
         };
+        let mut attributes: Vec<String> = Vec::new();
         let mut steps = Vec::new();
-        let mut step_of: BTreeMap<u32, usize> = BTreeMap::new();
+        // What tells a step from others with the same inputs.
+        let mut names: Vec<String> = Vec::new();
         let mut varying_slots = vec![false; slots];
         for id in &order {
             let Some(node) = group.node(*id) else { continue };
             let Some(kind) = node_tree::node_kind(&node.kind) else { continue };
-            let op = if node_tree::in_tree(&node.kind, Tree::Shader) { op_of(scene, node, kind, pictures) } else { Op::Unknown };
+            let op = if node.kind == "attribute" {
+                let name = node.values.get("Name").and_then(Value::as_str).unwrap_or_default();
+                Op::Attribute(attributes.iter().position(|known| known == name).unwrap_or_else(|| {
+                    attributes.push(name.to_owned());
+                    attributes.len() - 1
+                }))
+            } else if node_tree::in_tree(&node.kind, Tree::Shader) {
+                op_of(scene, node, kind, pictures)
+            } else {
+                Op::Unknown
+            };
             let mut varying = reads_point(&op);
             let inputs: Vec<Src> = kind
                 .inputs
@@ -454,33 +602,26 @@ impl Program {
                     *flag = varying;
                 }
             }
-            step_of.insert(*id, steps.len());
-            steps.push(Step { op, inputs, base, height: Vec::new() });
+            names.push(format!("{} {:?}", node.kind, node.values));
+            steps.push(Step { op, inputs, base, count: kind.outputs.len(), choice: None, height: Vec::new(), alone: false });
         }
-        // Bump nodes run what their Height reads again at nearby points.
-        for (id, &index) in &step_of {
-            if !matches!(steps.get(index).map(|step| &step.op), Some(Op::Bump { .. })) {
-                continue;
+        // A noise's colour is worked out only when something reads it.
+        let read: Vec<usize> = steps
+            .iter()
+            .flat_map(|step| &step.inputs)
+            .filter_map(|src| match src {
+                Src::Slot(slot) => Some(*slot),
+                _ => None,
+            })
+            .collect();
+        for (step, name) in steps.iter_mut().zip(&mut names) {
+            let second = read.contains(&(step.base + 1));
+            match &mut step.op {
+                Op::Noise { colored, .. } => *colored = second,
+                Op::Image { weighted, .. } => *weighted &= !second,
+                _ => continue,
             }
-            let mut needed: Vec<usize> = Vec::new();
-            let mut stack: Vec<u32> = incoming.get(&(*id, "Height")).map(|(from, _)| *from).into_iter().collect();
-            while let Some(at) = stack.pop() {
-                let Some(&step) = step_of.get(&at) else { continue };
-                if needed.contains(&step) {
-                    continue;
-                }
-                needed.push(step);
-                for ((to, _), (from, _)) in incoming.range((at, "")..) {
-                    if *to != at {
-                        break;
-                    }
-                    stack.push(*from);
-                }
-            }
-            needed.sort_unstable();
-            if let Some(step) = steps.get_mut(index) {
-                step.height = needed;
-            }
+            name.push_str(if second { " both" } else { " first" });
         }
         let input = |socket: &str| incoming.get(&(output.id, socket)).and_then(|(from, from_socket)| slot_of(*from, from_socket)).map(Src::Slot);
         let varies = |src: &Option<Src>| match src {
@@ -489,13 +630,63 @@ impl Program {
         };
         let (surface, volume) = (input("Surface"), input("Volume"));
         let (varying, volume_varying) = (varies(&surface), varies(&volume));
-        Self { steps, slots, surface, varying, volume, volume_varying }
+        let program =
+            Self { steps, slots, surface, surface_steps: Vec::new(), varying, volume, volume_steps: Vec::new(), volume_varying, attributes };
+        (program, names, colours)
     }
 
     /// Whether something links into the Material Output's Surface (a material with only a
     /// volume has no surface: light passes its boundary unchanged).
     pub fn has_surface(&self) -> bool {
         self.surface.is_some()
+    }
+
+    /// The program that gives only what passes straight through the surface: everything that has no
+    /// say in that is left out.
+    pub fn sheet(&self) -> Self {
+        let mut steps = self.steps.clone();
+        for step in &mut steps {
+            if makes_surface(&step.op) || matches!(step.op, Op::Emission) {
+                let opacity = match (&step.op, step.inputs.get(4)) {
+                    (Op::Principled, Some(alpha)) => alpha.clone(),
+                    _ => Src::Const(Val::F(1.0)),
+                };
+                (step.op, step.inputs) = (Op::Sheet, vec![opacity]);
+            }
+        }
+        let sheet = Self {
+            steps,
+            slots: self.slots,
+            surface: self.surface.clone(),
+            surface_steps: Vec::new(),
+            varying: self.varying,
+            volume: None,
+            volume_steps: Vec::new(),
+            volume_varying: false,
+            attributes: self.attributes.clone(),
+        };
+        sheet.trimmed()
+    }
+
+    /// How much of the surface is there on its front and on its back, when that is all it follows.
+    /// Asked of a [`Program::sheet`].
+    pub fn sides(&self) -> Option<[f32; 2]> {
+        const BACKFACING: usize = 5;
+        let faces: Vec<usize> = self.steps.iter().filter(|step| matches!(step.op, Op::GeometryInfo)).map(|step| step.base).collect();
+        let sided = |src: &Src| match src {
+            Src::Const(_) => true,
+            Src::Slot(slot) => faces.iter().all(|base| *slot < *base || *slot >= base + BACKFACING),
+            Src::Implicit(_) => false,
+        };
+        let plain = |step: &Step| (matches!(step.op, Op::GeometryInfo) || !reads_point(&step.op)) && step.inputs.iter().all(sided);
+        if !self.steps.iter().all(plain) {
+            return None;
+        }
+        Some([false, true].map(|backfacing| {
+            let mut point = Point::at(Vec3::ZERO, Vec3::Z);
+            point.backfacing = backfacing;
+            self.eval(&point, &Space::identity()).coverage()
+        }))
     }
 
     /// Whether the surface may let light straight through somewhere: a Transparent BSDF, or a
@@ -514,6 +705,11 @@ impl Program {
         self.steps.iter().any(|step| matches!(step.op, Op::Glossy) || matches!(step.op, Op::Principled) && step.input(1) != Some(0.0))
     }
 
+    /// Whether the surface may give light somewhere.
+    pub fn emits(&self) -> bool {
+        self.steps.iter().any(|step| matches!(step.op, Op::Emission) || matches!(step.op, Op::Principled) && step.input(24) != Some(0.0))
+    }
+
     /// Whether the surface depends on which way the texture coordinates run along it.
     pub fn follows_tangent(&self) -> bool {
         self.steps.iter().any(|step| match step.op {
@@ -522,6 +718,11 @@ impl Program {
             Op::Glossy => step.input(2) != Some(0.0),
             _ => false,
         })
+    }
+
+    /// The names of the attributes its nodes read, in the order [`crate::Reading`] gives their values.
+    pub fn attributes(&self) -> &[String] {
+        &self.attributes
     }
 
     /// Whether something links into the Material Output's Volume.
@@ -537,7 +738,7 @@ impl Program {
     /// The volume at a point (`point.normal` is unused there; the incoming direction is the
     /// ray's): its lobes and the light it sends out per metre.
     pub fn eval_volume(&self, point: &Point, space: &Space) -> Closure {
-        self.eval_output(self.volume.as_ref(), point, space)
+        self.eval_output(self.volume.as_ref(), &self.volume_steps, point, space, &mut Scratch::default(), &mut unlit)
     }
 
     /// Whether the surface's values change from point to point (textures, coordinates, bumps).
@@ -545,25 +746,43 @@ impl Program {
         self.varying
     }
 
-    /// The surface at a point.
+    /// The surface at a point, where no lamp shines.
     pub fn eval(&self, point: &Point, space: &Space) -> Closure {
-        self.eval_output(self.surface.as_ref(), point, space)
+        self.eval_lit(point, space, &mut Scratch::default(), &mut unlit)
     }
 
-    fn eval_output(&self, output: Option<&Src>, point: &Point, space: &Space) -> Closure {
+    /// The surface at a point. `lit` is the light a surface has there: Shader to RGB makes a colour
+    /// of it. `scratch` is room to work in, for whoever evaluates many points.
+    pub fn eval_lit(&self, point: &Point, space: &Space, scratch: &mut Scratch, lit: &mut Lit) -> Closure {
+        self.eval_output(self.surface.as_ref(), &self.surface_steps, point, space, scratch, lit)
+    }
+
+    /// Whether something follows where the camera is, beyond the side a point is seen from.
+    pub fn follows_camera(&self) -> bool {
+        let camera = |step: &Step| match step.op {
+            Op::CameraData => true,
+            Op::VectorTransform { from, to, .. } => from == Frame::Camera || to == Frame::Camera,
+            _ => false,
+        };
+        self.steps.iter().any(camera)
+    }
+
+    /// Whether the surface's look follows the light on it: it has a Shader to RGB node.
+    pub fn follows_light(&self) -> bool {
+        self.steps.iter().any(|step| matches!(step.op, Op::ShaderToRgb))
+    }
+
+    fn eval_output(&self, output: Option<&Src>, steps: &[usize], point: &Point, space: &Space, scratch: &mut Scratch, lit: &mut Lit) -> Closure {
         let Some(Src::Slot(surface)) = output else { return Closure::default() };
-        let mut slots = vec![Val::None; self.slots];
-        let mut closures: Vec<Closure> = Vec::new();
-        let mut outputs = Vec::new();
-        for index in 0..self.steps.len() {
-            self.run(index, point, space, &mut slots, &mut closures, &mut outputs);
-        }
-        match slots.get(*surface) {
-            Some(Val::S(index)) => closures.get(*index).cloned().unwrap_or_default(),
+        scratch.begin(self.steps.len(), self.slots);
+        self.run_all(steps, point, space, scratch, lit);
+        match scratch.slots.get(*surface) {
+            Some(Val::S(index)) => scratch.closures.get_mut(*index).map(std::mem::take).unwrap_or_default(),
             _ => Closure::default(),
         }
     }
 
+    #[inline]
     fn read(&self, src: &Src, point: &Point, space: &Space, slots: &[Val]) -> Val {
         match src {
             Src::Const(value) => *value,
@@ -578,9 +797,46 @@ impl Program {
         }
     }
 
+    /// Runs a step that only counts, as most do, straight into its slots; says whether it was one.
+    #[inline]
+    fn run_plain(&self, step: &Step, point: &Point, space: &Space, slots: &mut [Val]) -> bool {
+        let input = |at: usize| step.inputs.get(at).map_or(Val::None, |src| self.read(src, point, space, slots));
+        let value = match &step.op {
+            Op::Math { op, clamp, .. } => {
+                let value = op(input(0).f(), input(1).f(), input(2).f());
+                Val::F(if *clamp { value.clamp(0.0, 1.0) } else { value })
+            }
+            Op::MixColor { blend, clamp_factor, clamp_result } => {
+                let factor = input(0).f();
+                let factor = if *clamp_factor { factor.clamp(0.0, 1.0) } else { factor };
+                let mixed = Vec4::from(compositor_color::mix(*blend, factor, input(1).c().to_array(), input(2).c().to_array()));
+                Val::C(if *clamp_result { mixed.clamp(Vec4::ZERO, Vec4::ONE) } else { mixed })
+            }
+            Op::Value => Val::F(input(0).f()),
+            Op::Rgb => Val::C(input(0).c()),
+            Op::CombineXyz => Val::V(Vec3::new(input(0).f(), input(1).f(), input(2).f())),
+            Op::SeparateXyz => {
+                let value = input(0).v();
+                for (slot, value) in slots.iter_mut().skip(step.base).zip(value.to_array()) {
+                    *slot = Val::F(value);
+                }
+                return true;
+            }
+            _ => return false,
+        };
+        if let Some(slot) = slots.get_mut(step.base) {
+            *slot = value;
+        }
+        true
+    }
+
     /// Runs one step. `outputs` is room for its values, kept from step to step.
-    fn run(&self, index: usize, point: &Point, space: &Space, slots: &mut [Val], closures: &mut Vec<Closure>, outputs: &mut Vec<Val>) {
+    #[allow(clippy::too_many_arguments)]
+    fn run(&self, index: usize, point: &Point, space: &Space, slots: &mut [Val], closures: &mut Vec<Closure>, outputs: &mut Vec<Val>, lit: &mut Lit) {
         let Some(step) = self.steps.get(index) else { return };
+        if self.run_plain(step, point, space, slots) {
+            return;
+        }
         let input = |at: usize| step.inputs.get(at).map_or(Val::None, |src| self.read(src, point, space, slots));
         let f = |at: usize| input(at).f();
         let v = |at: usize| input(at).v();
@@ -589,42 +845,25 @@ impl Program {
             let n = v(at).normalize_or_zero();
             if n == Vec3::ZERO { point.normal } else { n }
         };
-        let shader = |at: usize, closures: &[Closure]| match input(at) {
+        let shader = |at: usize, closures: &mut [Closure]| match input(at) {
+            Val::S(index) if step.alone => closures.get_mut(index).map(std::mem::take).unwrap_or_default(),
             Val::S(index) => closures.get(index).cloned().unwrap_or_default(),
             _ => Closure::default(),
         };
         outputs.clear();
         match &step.op {
             Op::Output | Op::Unknown => {}
-            Op::Value => outputs.push(Val::F(f(0))),
-            Op::Rgb => outputs.push(Val::C(c(0))),
-            Op::MixColor { blend, clamp_factor, clamp_result } => {
-                let factor = if *clamp_factor { f(0).clamp(0.0, 1.0) } else { f(0) };
-                let mixed = compositor_color::mix(*blend, factor, c(1).to_array(), c(2).to_array());
-                let mut out = Vec4::from(mixed);
-                if *clamp_result {
-                    out = out.clamp(Vec4::ZERO, Vec4::ONE);
-                }
-                outputs.push(Val::C(out));
-            }
+            // Done above.
+            Op::Value | Op::Rgb | Op::MixColor { .. } | Op::Math { .. } | Op::SeparateXyz | Op::CombineXyz => {}
             Op::Invert => {
                 let color = c(0).to_array();
                 outputs.push(Val::C(Vec4::from(compositor_color::invert(color, f(1), f(2) > 0.5, f(3) > 0.5))));
             }
-            Op::Math { op, clamp } => {
-                let value = math(op, f(0), f(1), f(2));
-                outputs.push(Val::F(if *clamp { value.clamp(0.0, 1.0) } else { value }));
-            }
-            Op::VectorMath { op } => {
-                let out = vector_math(op, v(0), v(1), v(2), f(3));
+            Op::VectorMath { op, .. } => {
+                let out = op(v(0), v(1), v(2), f(3));
                 outputs.push(Val::V(out));
                 outputs.push(Val::F(out.x));
             }
-            Op::SeparateXyz => {
-                let value = v(0);
-                outputs.extend([Val::F(value.x), Val::F(value.y), Val::F(value.z)]);
-            }
-            Op::CombineXyz => outputs.push(Val::V(Vec3::new(f(0), f(1), f(2)))),
             Op::MapRange { vector, interpolation, clamp } => {
                 if *vector {
                     let (value, from_min, from_max, to_min, to_max) = (v(6), v(7), v(8), v(9), v(10));
@@ -647,6 +886,11 @@ impl Program {
                 ]);
             }
             Op::SceneTime { seconds, frame } => outputs.extend([Val::F(*seconds), Val::F(*frame)]),
+            Op::Attribute(index) => {
+                let value = point.reading.value(*index);
+                let rgb = value.truncate();
+                outputs.extend([Val::C(value), Val::V(rgb), Val::F(rgb.element_sum() / 3.0), Val::F(value.w)]);
+            }
             Op::GeometryInfo => outputs.extend([
                 Val::V(point.position),
                 Val::V(point.normal),
@@ -655,6 +899,15 @@ impl Program {
                 Val::V(point.incoming),
                 Val::F(f32::from(point.backfacing)),
             ]),
+            Op::CameraData => {
+                let seen = space.view(point.position);
+                outputs.extend([Val::V(seen.normalize_or_zero()), Val::F(seen.z.abs()), Val::F(seen.length())]);
+            }
+            Op::VectorTransform { turn, from, to } => outputs.push(Val::V(match turn {
+                Turn::Vector => space.turn_vector(*from, *to, v(0)),
+                Turn::Point => space.turn_point(*from, *to, v(0)),
+                Turn::Normal => space.turn_normal(*from, *to, v(0)),
+            })),
             Op::Fresnel => {
                 let ior = f(0).max(1e-5);
                 let eta = if point.backfacing { 1.0 / ior } else { ior };
@@ -737,6 +990,17 @@ impl Program {
                 let lobe = Lobe::Glass { color: c(0).truncate(), roughness: f(1).clamp(0.0, 1.0), ior: f(2).max(1e-3), normal: unit(3) };
                 outputs.push(push(closures, Closure::lobe(lobe)));
             }
+            Op::Translucent => {
+                outputs.push(push(closures, Closure::lobe(Lobe::Translucent { color: c(0).truncate(), normal: unit(1) })));
+            }
+            Op::Subsurface => {
+                let lobe = Lobe::Subsurface { color: c(0).truncate(), radius: v(2) * f(1), normal: unit(3) };
+                outputs.push(push(closures, Closure::lobe(lobe)));
+            }
+            Op::Sheen => {
+                let lobe = Lobe::Sheen { color: c(0).truncate(), roughness: f(1).clamp(0.0, 1.0), normal: unit(2) };
+                outputs.push(push(closures, Closure::lobe(lobe)));
+            }
             Op::Transparent => outputs.push(push(closures, Closure { transparent: c(0).truncate(), ..Closure::default() })),
             Op::Emission => outputs.push(push(closures, Closure { emission: c(0).truncate() * f(1), ..Closure::default() })),
             // Volumes, per metre and unit density: absorption
@@ -772,29 +1036,45 @@ impl Program {
             }
             Op::MixShader => {
                 let factor = f(0).clamp(0.0, 1.0);
-                let mixed = shader(1, closures).scaled(1.0 - factor) + shader(2, closures).scaled(factor);
+                let mixed = if factor == 0.0 {
+                    shader(1, closures)
+                } else if factor == 1.0 {
+                    shader(2, closures)
+                } else {
+                    shader(1, closures).scaled(1.0 - factor) + shader(2, closures).scaled(factor)
+                };
                 outputs.push(push(closures, mixed));
             }
             Op::AddShader => {
                 let sum = shader(0, closures) + shader(1, closures);
                 outputs.push(push(closures, sum));
             }
-            Op::Image { picture, extension, closest } => {
+            Op::ShaderToRgb => {
+                let closure = shader(0, closures);
+                outputs.push(Val::C(lit(&closure).extend(1.0)));
+                outputs.push(Val::F(closure.coverage()));
+            }
+            Op::Sheet => {
+                let clear = 1.0 - f(0).clamp(0.0, 1.0);
+                outputs.push(push(closures, Closure { transparent: Vec3::splat(clear), ..Closure::default() }));
+            }
+            Op::Image { picture, extension, interpolation, weighted } => {
                 let uv = v(0).truncate();
-                let color = picture.as_ref().map_or(Vec4::new(1.0, 0.0, 1.0, 1.0), |picture| picture.sample(uv, *extension, *closest));
-                outputs.push(Val::C(color.truncate().extend(1.0)));
+                let color = picture.as_ref().map_or(Vec4::new(1.0, 0.0, 1.0, 1.0), |picture| picture.sample(uv, *extension, *interpolation));
+                let part = if *weighted { color.w } else { 1.0 };
+                outputs.push(Val::C((color.truncate() * part).extend(1.0)));
                 outputs.push(Val::F(color.w));
             }
-            Op::Noise { dims, kind, normalize } => {
+            Op::Noise { dims, kind, normalize, colored, classic } => {
                 let fractal = Fractal { detail: f(2), roughness: f(3), lacunarity: f(4), offset: f(5), gain: f(6) };
                 let p = Domain::of(dims, v(0) * f(1));
-                let (value, color) = noise_texture(p, kind, &fractal, f(7), *normalize);
+                let texture = if *classic { classic::noise_texture } else { noise_texture };
+                let (value, color) = texture(p, kind, &fractal, f(7), *normalize, *colored);
                 outputs.push(Val::F(value));
                 outputs.push(Val::C(color.extend(1.0)));
             }
-            Op::Voronoi { dims, distance, feature, normalize } => {
+            Op::Voronoi { dims, distance, feature, normalize, classic } => {
                 let scale = f(1);
-                let p = v(0) * scale;
                 let settings = voronoi::Settings {
                     dims: *dims,
                     metric: Metric::parse(distance, f(6)),
@@ -805,19 +1085,19 @@ impl Program {
                     smoothness: f(5),
                     normalize: *normalize,
                 };
-                match feature.as_str() {
-                    "distanceToEdge" => {
-                        outputs.extend([Val::F(voronoi::edge_distance(*dims, p, settings.randomness)), Val::None, Val::None, Val::F(0.0)])
-                    }
-                    "nSphereRadius" => {
-                        outputs.extend([Val::F(0.0), Val::None, Val::None, Val::F(voronoi::sphere_radius(*dims, p, settings.randomness))])
-                    }
-                    _ => {
-                        let found = voronoi::texture(feature, p, &settings);
+                let found = if *classic {
+                    voronoi::outputs(feature, v(0) * scale, &settings.of(ClassicCells(*dims)))
+                } else {
+                    voronoi::outputs(feature, v(0) * scale, &settings)
+                };
+                outputs.extend(match found {
+                    Found::Edge(distance) => [Val::F(distance), Val::None, Val::None, Val::F(0.0)],
+                    Found::Radius(radius) => [Val::F(0.0), Val::None, Val::None, Val::F(radius)],
+                    Found::Feature(found) => {
                         let position = if scale != 0.0 { found.position / scale } else { Vec3::ZERO };
-                        outputs.extend([Val::F(found.distance), Val::C(found.color.extend(1.0)), Val::V(position), Val::F(0.0)]);
+                        [Val::F(found.distance), Val::C(found.color.extend(1.0)), Val::V(position), Val::F(0.0)]
                     }
-                }
+                });
             }
             Op::Gradient { kind } => {
                 let value = textures::gradient(kind, v(0)).clamp(0.0, 1.0);
@@ -829,10 +1109,10 @@ impl Program {
                 outputs.push(Val::C(if first { c(1) } else { c(2) }));
                 outputs.push(Val::F(f32::from(first)));
             }
-            Op::Wave { kind, bands, rings, profile } => {
+            Op::Wave { kind, bands, rings, profile, classic } => {
                 let wave =
                     Wave { kind, bands, rings, profile, distortion: f(2), detail: f(3), detail_scale: f(4), detail_roughness: f(5), phase: f(6) };
-                let value = textures::wave(&wave, v(0) * f(1));
+                let value = textures::wave(&wave, v(0) * f(1), *classic);
                 outputs.push(Val::C(Vec4::new(value, value, value, 1.0)));
                 outputs.push(Val::F(value));
             }
@@ -851,8 +1131,8 @@ impl Program {
             }
             Op::Mapping { kind } => outputs.push(Val::V(mapping(kind, v(0), v(1), v(2), v(3)))),
             Op::Bump { invert } => {
-                let normal = unit(3);
-                let height = f(2);
+                let normal = unit(4);
+                let height = f(3);
                 let distance = if *invert { -f(1) } else { f(1) };
                 let strength = f(0).max(0.0);
                 let bent = if step.height.is_empty() || distance == 0.0 {
@@ -864,15 +1144,16 @@ impl Program {
                         if along != Vec3::ZERO { along } else { point.tangent_axis() }
                     };
                     let t2 = normal.cross(t1);
-                    let epsilon = BUMP_STEP * point.position.abs().max_element().max(1.0);
-                    let at = |offset: Vec3| {
+                    let size = point.position.abs().max_element().max(1.0);
+                    let epsilon = if point.footprint > 0.0 { (point.footprint * f(2).max(0.0)).max(BUMP_FLOOR * size) } else { BUMP_STEP * size };
+                    let mut at = |offset: Vec3| {
                         let moved = point.moved(offset);
                         let mut scratch = slots.to_vec();
                         let (mut scratch_closures, mut scratch_outputs) = (Vec::new(), Vec::new());
                         for dependency in &step.height {
-                            self.run(*dependency, &moved, space, &mut scratch, &mut scratch_closures, &mut scratch_outputs);
+                            self.run(*dependency, &moved, space, &mut scratch, &mut scratch_closures, &mut scratch_outputs, lit);
                         }
-                        step.inputs.get(2).map_or(0.0, |src| self.read(src, &moved, space, &scratch).f())
+                        step.inputs.get(3).map_or(0.0, |src| self.read(src, &moved, space, &scratch).f())
                     };
                     let gradient = t1 * ((at(t1 * epsilon) - height) / epsilon) + t2 * ((at(t2 * epsilon) - height) / epsilon);
                     (normal - gradient * distance).normalize_or_zero()
@@ -902,16 +1183,18 @@ impl Program {
                 outputs.push(Val::V(if out == Vec3::ZERO { normal } else { out }));
             }
         }
-        for (offset, value) in outputs.iter().enumerate() {
-            if let Some(slot) = slots.get_mut(step.base + offset) {
-                *slot = *value;
-            }
+        // An output the step has no value for is empty, whatever another point left there.
+        let values = outputs.iter().copied().chain(std::iter::repeat(Val::None));
+        for (slot, value) in slots.iter_mut().skip(step.base).take(step.count).zip(values) {
+            *slot = value;
         }
     }
 }
 
-/// How far Bump looks around a point for the height's slope, in metres.
+/// How far Bump looks around a point for the height's slope, in metres, where the width of a pixel
+/// is not known; and the least it looks, which positions' rounding still leaves a slope.
 const BUMP_STEP: f32 = 1e-3;
+const BUMP_FLOOR: f32 = 1e-5;
 
 fn push(closures: &mut Vec<Closure>, closure: Closure) -> Val {
     closures.push(closure);
@@ -974,7 +1257,7 @@ fn ramp_at(stops: &[(f32, Vec4)], interpolation: &str, at: f32) -> Vec4 {
 }
 
 /// A point on a flat plane in world space facing +Z, for evaluating texture nodes alone.
-pub fn plane_point(uv: Vec2) -> Point {
+pub fn plane_point(uv: Vec2) -> Point<'static> {
     let mut point = Point::at(Vec3::new(2.0 * uv.x - 1.0, 2.0 * uv.y - 1.0, 0.0), Vec3::Z);
     point.uv = uv;
     point.dpdu = Vec3::X * 2.0;
@@ -1102,6 +1385,64 @@ mod tests {
         let Some((_, Lobe::Diffuse { normal, .. })) = closure.lobes.first() else { panic!() };
         let expected = Vec3::new(-1.0, 0.0, 1.0).normalize();
         assert!((*normal - expected).length() < 1e-3, "{normal}");
+    }
+
+    #[test]
+    fn an_attribute_is_mixed_across_its_triangle_and_bumps_the_normal() {
+        let scene = Scene::default();
+        let g = group(
+            vec![
+                node(1, "attribute", json!({ "Name": "height" })),
+                node(2, "bump", json!({ "Distance": 1.0 })),
+                node(3, "attribute", json!({ "Name": "tint" })),
+                node(4, "diffuseBsdf", json!({})),
+                node(5, "materialOutput", json!({})),
+            ],
+            vec![link(1, "Fac", 2, "Height"), link(2, "Normal", 4, "Normal"), link(3, "Color", 4, "Color"), link(4, "BSDF", 5, "Surface")],
+        );
+        let program = Program::new(&scene, &g, &mut Pictures::default());
+        assert!(program.varying());
+        // A triangle with corners (0, 0), (2, 0), (0, 2), whose height grows by 0.5 a metre along x.
+        let mut corners = vec![[Vec4::ZERO; 3]; 2];
+        for (index, name) in program.attributes().iter().enumerate() {
+            corners[index] = match name.as_str() {
+                "height" => [Vec4::ZERO, Vec4::new(1.0, 1.0, 1.0, 1.0), Vec4::ZERO],
+                _ => [Vec4::X, Vec4::Y, Vec4::Z],
+            };
+        }
+        let mut point = Point::at(Vec3::new(0.5, 1.0, 0.0), Vec3::Z);
+        point.reading =
+            crate::Reading { corners: &corners, weights: Vec2::new(0.25, 0.5), across: crate::Reading::slopes(Vec3::X * 2.0, Vec3::Y * 2.0) };
+        let closure = program.eval(&point, &Space::identity());
+        let Some((_, Lobe::Diffuse { normal, color, .. })) = closure.lobes.first() else { panic!() };
+        assert!((*color - Vec3::new(0.25, 0.25, 0.5)).length() < 1e-6, "{color}");
+        assert!((*normal - Vec3::new(-0.5, 0.0, 1.0).normalize()).length() < 1e-3, "{normal}");
+    }
+
+    #[test]
+    fn a_bump_looks_a_tenth_of_a_pixel_to_the_side() {
+        let scene = Scene::default();
+        // Stripes a millimetre apart are flat to a look of exactly one stripe, and steep to a short one.
+        let g = group(
+            vec![
+                node(1, "textureCoordinate", json!({})),
+                node(2, "waveTexture", json!({ "Scale": 1000.0 / 20.0 * std::f64::consts::TAU })),
+                node(3, "bump", json!({ "Distance": 0.001 })),
+                node(4, "diffuseBsdf", json!({})),
+                node(5, "materialOutput", json!({})),
+            ],
+            vec![link(1, "Object", 2, "Vector"), link(2, "Fac", 3, "Height"), link(3, "Normal", 4, "Normal"), link(4, "BSDF", 5, "Surface")],
+        );
+        let program = Program::new(&scene, &g, &mut Pictures::default());
+        let tilt = |footprint: f32| {
+            let mut point = plane_point(Vec2::new(0.500_1, 0.5));
+            point.footprint = footprint;
+            let closure = program.eval(&point, &Space::identity());
+            let Some((_, Lobe::Diffuse { normal, .. })) = closure.lobes.first() else { panic!() };
+            normal.x.abs()
+        };
+        assert!(tilt(0.01) < 0.05, "a pixel of ten stripes: {}", tilt(0.01));
+        assert!(tilt(0.000_5) > 0.5, "a pixel of half a stripe: {}", tilt(0.000_5));
     }
 
     #[test]

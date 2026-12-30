@@ -1,0 +1,18 @@
+format: 1
+id: scene.render.node-materials/holes
+feature: scene.render.node-materials
+intent: >-
+  A sheet whose nodes leave holes in it shows what is behind them in a fast render, and light falls through them.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/drawn_look.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: drawn_look, filter: a_sheet_with_holes_shows_and_lights_what_is_under_them }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

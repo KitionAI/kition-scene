@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-far-ground
+feature: scene.render.lights-world
+intent: >-
+  A ground four kilometres wide, seen from a metre and a half above it, lies where it is from under the
+  camera to the horizon: each pixel's distance is that of the ray through it, and does not waver along a
+  row.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/far_ground.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: far_ground }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-29"

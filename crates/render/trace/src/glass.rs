@@ -6,6 +6,7 @@
 //! surface are transmitted.
 
 use std::f32::consts::PI;
+use std::sync::OnceLock;
 
 use glam::{Vec2, Vec3};
 
@@ -63,7 +64,89 @@ fn sample_visible_normal(outgoing: Vec3, alpha: f32, u: Vec2) -> Vec3 {
     Vec3::new(alpha * n.x, alpha * n.y, n.z.max(1e-6)).normalize_or_zero()
 }
 
+/// How finely [`kept`] is tabulated: over the cosine and the roughness, and over the relative
+/// index, evenly in its logarithm from 1/3 to 3.
+const STEPS: usize = 16;
+const INDICES: usize = 13;
+const WIDEST_INDEX: f32 = 3.0;
+
+/// The share of light a rough boundary passes on, either way, when each ray meets one microfacet
+/// only. The rest would meet more of them before it leaves, and none of it is lost.
+fn kept(cos_out: f32, roughness: f32, eta: f32) -> f32 {
+    static TABLE: OnceLock<Vec<f32>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut out = Vec::with_capacity(INDICES * STEPS * STEPS);
+        for n in 0..INDICES {
+            let eta = WIDEST_INDEX.powf(n as f32 / (INDICES - 1) as f32 * 2.0 - 1.0);
+            for r in 0..STEPS {
+                for c in 0..STEPS {
+                    let glass = Dielectric { eta, roughness: r as f32 / (STEPS - 1) as f32, tint: Vec3::ONE };
+                    out.push(glass.passed_on((c as f32 / (STEPS - 1) as f32).max(0.02)));
+                }
+            }
+        }
+        out
+    });
+    let place = |value: f32, count: usize| {
+        let at = value.clamp(0.0, 1.0) * (count - 1) as f32;
+        (at.floor() as usize, at - at.floor())
+    };
+    let ((n, tn), (r, tr), (c, tc)) =
+        (place((eta.max(1e-3).ln() / WIDEST_INDEX.ln() + 1.0) * 0.5, INDICES), place(roughness, STEPS), place(cos_out, STEPS));
+    let mut sum = 0.0;
+    for (dn, wn) in [(0, 1.0 - tn), (1, tn)] {
+        for (dr, wr) in [(0, 1.0 - tr), (1, tr)] {
+            for (dc, wc) in [(0, 1.0 - tc), (1, tc)] {
+                let at = ((n + dn).min(INDICES - 1) * STEPS + (r + dr).min(STEPS - 1)) * STEPS + (c + dc).min(STEPS - 1);
+                sum += table.get(at).copied().unwrap_or(1.0) * wn * wr * wc;
+            }
+        }
+    }
+    sum
+}
+
 impl Dielectric {
+    /// [`kept`], worked out for one direction.
+    fn passed_on(&self, cos: f32) -> f32 {
+        const SIDE: u32 = 12;
+        let outgoing = Vec3::new((1.0 - cos * cos).max(0.0).sqrt(), 0.0, cos);
+        let alpha = self.alpha();
+        let mut sum = 0.0;
+        for i in 0..SIDE {
+            for j in 0..SIDE {
+                let half = sample_visible_normal(outgoing, alpha, Vec2::new((i as f32 + 0.5) / SIDE as f32, (j as f32 + 0.5) / SIDE as f32));
+                let reflected = fresnel(outgoing.dot(half), self.eta);
+                for (share, way) in [(reflected, self.reflect(outgoing, half)), (1.0 - reflected, self.refract(outgoing, half))] {
+                    sum += way.map_or(0.0, |way| share * smith_g1(alpha, way.z));
+                }
+            }
+        }
+        sum / (SIDE * SIDE) as f32
+    }
+
+    /// What makes up for the light [`kept`] leaves out (Turquin, "Practical multiple scattering
+    /// compensation for microfacet models", 2019).
+    fn made_up(&self, cos_out: f32) -> f32 {
+        if self.roughness < 0.1 { 1.0 } else { 1.0 / kept(cos_out, self.roughness, self.eta).max(0.1) }
+    }
+
+    /// The outgoing direction mirrored in a microfacet, when that leads away from the surface.
+    fn reflect(&self, outgoing: Vec3, half: Vec3) -> Option<Vec3> {
+        let reflected = half * (2.0 * outgoing.dot(half)) - outgoing;
+        (reflected.z > 0.0).then_some(reflected)
+    }
+
+    /// Snell: the outgoing direction bent through a microfacet into the other side.
+    fn refract(&self, outgoing: Vec3, half: Vec3) -> Option<Vec3> {
+        let (eta, cos_o) = (self.eta, outgoing.dot(half));
+        let sin2_t = (1.0 - cos_o * cos_o).max(0.0) / (eta * eta);
+        if sin2_t >= 1.0 {
+            return None;
+        }
+        let refracted = -outgoing / eta + half * (cos_o / eta - (1.0 - sin2_t).sqrt());
+        (refracted.z < 0.0).then(|| refracted.normalize_or_zero())
+    }
+
     fn alpha(&self) -> f32 {
         (self.roughness.clamp(0.0, 1.0).powi(2)).max(1e-3)
     }
@@ -98,8 +181,9 @@ impl Dielectric {
         let d = ggx_d(alpha, half.z);
         let g = smith_g1(alpha, outgoing.z) * smith_g1(alpha, incoming.z);
         let f = fresnel(outgoing.dot(half), self.eta);
+        let made_up = self.made_up(outgoing.z);
         if incoming.z > 0.0 {
-            Vec3::splat(d * g * f / (4.0 * outgoing.z * incoming.z.abs())) * incoming.z.abs()
+            Vec3::splat(made_up * d * g * f / (4.0 * outgoing.z * incoming.z.abs())) * incoming.z.abs()
         } else {
             let denominator = (incoming.dot(half) + outgoing.dot(half) / etap).powi(2) * outgoing.z * incoming.z.abs();
             if denominator <= 1e-20 {
@@ -107,7 +191,7 @@ impl Dielectric {
             }
             // Radiance is compressed into the denser side: divide by the relative index squared.
             let value = d * g * (1.0 - f) * (incoming.dot(half) * outgoing.dot(half) / denominator).abs() / (etap * etap);
-            self.tint * value * incoming.z.abs()
+            self.tint * made_up * value * incoming.z.abs()
         }
     }
 
@@ -134,22 +218,7 @@ impl Dielectric {
             return None;
         }
         let half = sample_visible_normal(outgoing, self.alpha(), u);
-        let cos_o = outgoing.dot(half);
-        let f = fresnel(cos_o, self.eta);
-        if choice < f {
-            let reflected = half * (2.0 * cos_o) - outgoing;
-            (reflected.z > 0.0).then_some(reflected)
-        } else {
-            // Snell: refract the outgoing direction through the microfacet into the other side.
-            let eta = self.eta;
-            let sin2_t = (1.0 - cos_o * cos_o).max(0.0) / (eta * eta);
-            if sin2_t >= 1.0 {
-                return None;
-            }
-            let cos_t = (1.0 - sin2_t).sqrt();
-            let refracted = -outgoing / eta + half * (cos_o / eta - cos_t);
-            (refracted.z < 0.0).then(|| refracted.normalize_or_zero())
-        }
+        if choice < fresnel(outgoing.dot(half), self.eta) { self.reflect(outgoing, half) } else { self.refract(outgoing, half) }
     }
 }
 
@@ -174,14 +243,27 @@ impl Layered {
         value
     }
 
+    /// [`Layered::eval`] where the matt parts have a normal of their own ([`Surface::eval_about`]).
+    pub fn eval_about(&self, outgoing: Vec3, incoming: Vec3, matt: [f32; 2], lit: f32) -> Vec3 {
+        let mut value = Vec3::ZERO;
+        if self.share < 1.0 {
+            value += self.surface.eval_about(outgoing, incoming, matt, lit) * (1.0 - self.share);
+        }
+        if self.share > 0.0 {
+            value += self.glass.eval(outgoing, incoming) * self.share;
+        }
+        value
+    }
+
     /// The diffuse part of [`Layered::eval`] (the glass and the specular layer are glossy).
     pub fn diffuse(&self, outgoing: Vec3, incoming: Vec3) -> Vec3 {
         if self.share >= 1.0 { Vec3::ZERO } else { self.surface.diffuse(outgoing, incoming) * (1.0 - self.share) }
     }
 
-    /// The diffuse colour (for the diffuse passes).
-    pub fn diffuse_color(&self, cos_out: f32) -> Vec3 {
-        self.surface.diffuse_color(cos_out) * (1.0 - self.share).max(0.0)
+    /// The diffuse colour (for the diffuse passes), seen at `cos_out`, and at `matt_out` by the
+    /// normal of the matt parts.
+    pub fn diffuse_color(&self, cos_out: f32, matt_out: f32) -> Vec3 {
+        self.surface.diffuse_color_about(cos_out, matt_out) * (1.0 - self.share).max(0.0)
     }
 
     /// The glossy colour seen at `cos_out` (for the glossy passes): the specular layer's, and
@@ -199,6 +281,16 @@ impl Layered {
             pdf += self.glass.pdf(outgoing, incoming) * self.share;
         }
         pdf
+    }
+
+    /// How often [`Layered::sample`] draws from the matt base, seen at `cos_out`.
+    pub fn matt_chance(&self, cos_out: f32) -> f32 {
+        (1.0 - self.share).max(0.0) * (1.0 - self.surface.specular_chance(cos_out))
+    }
+
+    /// Whether [`Layered::sample`] draws from the matt base with these numbers.
+    pub fn draws_matt(&self, cos_out: f32, choice: f32, second: f32) -> bool {
+        choice >= self.share && second >= self.surface.specular_chance(cos_out)
     }
 
     /// Draws a direction from one layer, chosen by its share; the weight is the whole surface's.
@@ -254,6 +346,28 @@ mod tests {
         }
     }
 
+    /// White glass in even light cannot be seen, however rough it is.
+    #[test]
+    fn rough_white_glass_passes_all_the_light_on() {
+        for roughness in [0.15f32, 0.45, 0.75, 1.0] {
+            for eta in [1.33f32, 1.5, 2.2, 1.0 / 1.33, 1.0 / 1.5, 1.0 / 2.2] {
+                let glass = Dielectric { eta, roughness, tint: Vec3::ONE };
+                for cos in [0.15f32, 0.5, 0.95] {
+                    let outgoing = Vec3::new((1.0 - cos * cos).sqrt(), 0.0, cos);
+                    let mut rng = Rng::for_sample(3, 8, 5);
+                    let mut sum = 0.0;
+                    for _ in 0..20_000 {
+                        let Some(incoming) = glass.sample(outgoing, rng.uniform(), rng.next2()) else { continue };
+                        let scale = if incoming.z < 0.0 { eta * eta } else { 1.0 };
+                        sum += glass.eval(outgoing, incoming).x / glass.pdf(outgoing, incoming).max(1e-9) * scale;
+                    }
+                    let total = sum / 20_000.0;
+                    assert!((total - 1.0).abs() < 0.04, "roughness {roughness} eta {eta} cos {cos}: {total}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn sampling_density_matches_eval_on_both_sides() {
         let layered = Layered {
@@ -264,6 +378,7 @@ mod tests {
                 metallic: 0.0,
                 roughness: 0.4,
                 aspect: 1.0,
+                rise: crate::bsdf::Rise::Fresnel,
             },
             glass: Dielectric { eta: 1.45, roughness: 0.3, tint: Vec3::splat(0.9) },
             share: 0.7,

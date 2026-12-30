@@ -1,0 +1,22 @@
+format: 1
+id: scene.file.blend-nodes/scene-parts
+feature: scene.file.blend-nodes
+intent: >-
+  A .blend file brings the objects of a collection where an empty stands for it, hair as thin tubes, the other
+  materials of a thickness inside and on its rim, corner normals and sharp edges, the shapes of lights, what does not
+  see an object, a sky made of nodes, and the look. An empty scene also takes its frames: what moves stands where it
+  stood at the frame the file was saved at.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/blend/tests/fixtures/scene-parts.blend (made for this test)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-blend, test: scene_parts }
+  - cargo-test: { package: kition-scene-blend, test: synthetic }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

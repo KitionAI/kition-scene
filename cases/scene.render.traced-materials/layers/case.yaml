@@ -1,0 +1,25 @@
+format: 1
+id: scene.render.traced-materials/layers
+feature: scene.render.traced-materials
+intent: >-
+  In a path-traced render the layers a shader group describes send light on as they do by hand. Wax gives back the colour it
+  states and lets light through further with a larger radius, a thin sheet glows with the light behind it, varnish reflects
+  4 % over what it covers, and felt is lit at its rim.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/trace/tests/node_surfaces.rs
+  license: owned
+  note: "Scattering fibres after Zeltner, Burley and Chiang (2022); the walk under a surface after Kulla and Conty (2017)."
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, test: node_surfaces, filter: wax }
+  - cargo-test: { package: kition-scene-trace, test: node_surfaces, filter: a_thin_sheet }
+  - cargo-test: { package: kition-scene-trace, test: node_surfaces, filter: varnish }
+  - cargo-test: { package: kition-scene-trace, test: node_surfaces, filter: felt }
+  - cargo-test: { package: kition-scene-shader, filter: "sheen::tests" }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

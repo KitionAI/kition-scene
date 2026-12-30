@@ -78,6 +78,8 @@ fn still() -> Scene {
     m.emission = Vec3::new(1.0, 0.8, 0.4);
     m.emission_strength = 5.0;
     m.roughness = 1.0;
+    // The reference's box only gives light: its glossy passes are black where the box is seen.
+    m.ior = 1.0;
     mesh(&mut scene, "Lamp", Primitive::Cube { size: 0.4 }, Vec3::new(0.5, -1.5, 0.2), glow, false);
     scene
 }
@@ -167,7 +169,7 @@ fn traced(scene: &Scene, samples: u32) -> BTreeMap<String, Vec<[f32; 4]>> {
 
 /// How far each light and geometric pass of `still` may be from the reference's block means
 /// (largest block difference, and the total's share) at 128 samples against the reference
-/// values' 512: all matched in shape, the light split following the tracer's own surface model.
+/// values' 512.
 fn tolerance(pass: &str) -> (f32, f32) {
     match pass {
         "Normal" => (0.02, 0.005),
@@ -177,11 +179,9 @@ fn tolerance(pass: &str) -> (f32, f32) {
         "Diffuse Color" => (0.025, 0.025),
         "Diffuse Direct" => (0.22, 0.02),
         "Diffuse Indirect" => (0.045, 0.035),
-        // The specular layer's colour is an estimate (21% more than the reference over the
-        // picture), and its light follows from it.
-        "Glossy Color" => (0.12, 0.21),
-        "Glossy Direct" => (0.37, 0.045),
-        _ => (0.14, 0.045),
+        "Glossy Color" => (0.02, 0.04),
+        "Glossy Direct" => (0.05, 0.03),
+        _ => (0.07, 0.03),
     }
 }
 

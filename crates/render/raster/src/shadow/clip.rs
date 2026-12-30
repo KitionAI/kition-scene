@@ -4,7 +4,7 @@
 use glam::{Mat4, Vec2, Vec4};
 use kition_scene_model::Bounds;
 
-use super::{CasterAlpha, Face};
+use super::{Face, Skin};
 
 /// A single separating plane is enough to skip an entire mesh on this face.
 /// Test in object space, including the overlap between adjacent cube faces.
@@ -36,7 +36,7 @@ impl Corner {
 }
 
 impl Face {
-    pub(super) fn clipped(&mut self, vertices: [(Vec4, f32); 3], uvs: Option<[Vec2; 3]>, alpha: Option<&CasterAlpha>) {
+    pub(super) fn clipped(&mut self, vertices: [(Vec4, f32); 3], uvs: Option<[Vec2; 3]>, skin: Option<&Skin>, blended: bool) {
         let mut polygon = Vec::with_capacity(8);
         let mut next = Vec::with_capacity(8);
         for ((clip, depth), uv) in vertices.into_iter().zip(uvs.unwrap_or_default()) {
@@ -69,7 +69,7 @@ impl Face {
                 continue;
             }
             let points = corners.map(|v| (v.clip, v.depth));
-            self.project(points, uvs.map(|_| corners.map(|v| v.uv)), alpha);
+            self.project(points, uvs.map(|_| corners.map(|v| v.uv)), skin, blended);
         }
     }
 }

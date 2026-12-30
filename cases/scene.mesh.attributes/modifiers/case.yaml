@@ -1,0 +1,19 @@
+format: 1
+id: scene.mesh.attributes/modifiers
+feature: scene.mesh.attributes
+intent: >-
+  A shell and a finer mesh keep the named values and the weights of the vertices they were made from: a wall has
+  those of the sheet, a new vertex the mean of the ends of its edge or of the corners of its face.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/model/src/modifiers.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, filter: a_shell_and_a_finer_mesh_keep_what_their_vertices_have }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.traced-materials/round-edge
+feature: scene.render.traced-materials
+intent: >-
+  On a coarse mesh with smooth normals the light ends where the normals turn from it, in a soft round edge, not at the
+  sides of the flat triangles.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/trace/tests/round_edge.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, test: round_edge }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

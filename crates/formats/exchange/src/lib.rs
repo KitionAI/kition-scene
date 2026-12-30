@@ -69,7 +69,10 @@ pub struct Imported {
     pub objects: Vec<ImportedObject>,
     /// Materials; their ids are ignored ([`place`] gives new ones).
     pub materials: Vec<Material>,
-    /// Images the materials name by hash.
+    /// Shader groups that give materials their surfaces, by index into `materials`; the groups'
+    /// and their nodes' ids are theirs alone ([`place`] gives new ones).
+    pub shaders: Vec<(usize, kition_scene_model::node_tree::NodeGroup)>,
+    /// Images the materials and shader groups name by hash.
     pub images: Vec<kition_scene_model::Image>,
     /// Keyframes the objects play: their own keys.
     pub animation: Vec<ImportedChannel>,
@@ -233,6 +236,17 @@ pub fn place_imported(scene: &mut Scene, imported: Imported) -> Result<Placed, S
         let slot = scene.material_mut(id)?;
         *slot = Material { id, name: slot.name.clone(), ..material.clone() };
         material_ids.push(id);
+    }
+    for (index, mut group) in imported.shaders {
+        let material = *material_ids.get(index).ok_or_else(|| invalid("a shader group is for a material that is not there"))?;
+        if let Some(hash) = group.images().find(|hash| scene.image(hash).is_none()) {
+            return Err(invalid(format!("shader group {} names an image that is not there: {hash}", group.name)));
+        }
+        group.renumber(|| scene.take_id());
+        group.name = kition_scene_model::scene::unique_name(&group.name, |name| scene.node_groups.iter().any(|group| group.name == name));
+        group.validate(&scene.node_groups)?;
+        scene.material_mut(material)?.shader = Some(group.id);
+        scene.node_groups.push(group);
     }
     let mut ids = Vec::with_capacity(count);
     for object in &imported.objects {

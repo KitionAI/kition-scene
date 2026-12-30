@@ -1,15 +1,18 @@
 //! A mesh's bytes (`docs/architecture.md` section 7.1; kept as assets in parts, [`crate::geometry`]): the binary geometry buffer (positions,
 //! faces, loose edges, UVs, seams, pins; magic `KSMB`, little-endian) followed by a JSON tail
-//! with the shading, vertex groups, shape keys, the sculpt mask, face sets, hidden faces, and
-//! multiresolution offsets (base64 little-endian floats, one string per level). Decoding checks
+//! with the shading, vertex groups, shape keys, attributes, the sculpt mask, face sets, hidden
+//! faces, and multiresolution offsets (attributes and offsets as base64 little-endian floats, one
+//! string per attribute and per level). Decoding checks
 //! every count and index.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use kition_kit::session::BlobSource;
-use kition_scene_model::glam::{Vec2, Vec3};
+use kition_scene_model::corner_normals::CornerNormals;
+use kition_scene_model::glam::{Vec2, Vec3, Vec4};
 use kition_scene_model::parallel;
+use kition_scene_model::uv_sets::{MAX_UV_SETS, UvSet};
 use kition_scene_model::{Mesh, SceneError};
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +27,14 @@ fn invalid(message: impl Into<String>) -> SceneError {
     SceneError::InvalidFile(message.into())
 }
 
+/// Numbers by name: an attribute has four for each vertex.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Attribute {
+    name: String,
+    values: String,
+}
+
 #[derive(Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct Tail {
@@ -32,10 +43,20 @@ struct Tail {
     /// Smooth by angle, in degrees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     smooth_angle: Option<f32>,
+    /// The normals corners have of their own (absent for none): three numbers each, in face order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    own_normals: Option<String>,
+    /// More texture coordinates, by name (absent for none): two numbers for each corner, in face
+    /// order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    uv_sets: Vec<Attribute>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     groups: Vec<kition_scene_model::vertex_data::VertexGroup>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     shape_keys: Vec<kition_scene_model::vertex_data::ShapeKey>,
+    /// Attributes, by name (absent in older blobs, read as none).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    attributes: Vec<Attribute>,
     /// The sculpt mask (absent in older blobs, read as none).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     mask: Vec<f32>,
@@ -49,9 +70,9 @@ struct Tail {
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/// Offsets as base64 of little-endian floats.
-fn encode_offsets(offsets: &[Vec3]) -> String {
-    let bytes: Vec<u8> = offsets.iter().flat_map(|offset| offset.to_array()).flat_map(f32::to_le_bytes).collect();
+/// Numbers as base64 of little-endian floats.
+fn encode_floats(values: impl Iterator<Item = f32>) -> String {
+    let bytes: Vec<u8> = values.flat_map(f32::to_le_bytes).collect();
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let word = chunk.iter().enumerate().fold(0u32, |word, (index, byte)| word | u32::from(*byte) << (16 - 8 * index));
@@ -67,32 +88,36 @@ fn encode_offsets(offsets: &[Vec3]) -> String {
     out
 }
 
-/// The offsets of [`encode_offsets`]' text.
-fn decode_offsets(text: &str) -> Result<Vec<Vec3>, SceneError> {
+/// The numbers of [`encode_floats`]' text, which come `each` at a time.
+fn decode_floats(text: &str, each: usize) -> Result<Vec<f32>, SceneError> {
     let mut bytes = Vec::with_capacity(text.len() / 4 * 3);
     let digits = text.trim_end_matches('=').as_bytes();
     for chunk in digits.chunks(4) {
         let mut word = 0u32;
         for (index, digit) in chunk.iter().enumerate() {
-            let value = BASE64.iter().position(|known| known == digit).ok_or_else(|| invalid("a mesh blob's multiresolution offsets are damaged"))?;
-            word |= (value as u32) << (18 - 6 * index);
+            let value = match digit {
+                b'A'..=b'Z' => digit - b'A',
+                b'a'..=b'z' => digit - b'a' + 26,
+                b'0'..=b'9' => digit - b'0' + 52,
+                b'+' => 62,
+                b'/' => 63,
+                _ => return Err(invalid("a mesh blob's numbers are damaged")),
+            };
+            word |= u32::from(value) << (18 - 6 * index);
         }
         for index in 0..chunk.len().saturating_sub(1) {
             bytes.push((word >> (16 - 8 * index)) as u8);
         }
     }
-    if bytes.len() % 12 != 0 {
-        return Err(invalid("a mesh blob's multiresolution offsets are cut short"));
+    if bytes.len() % (4 * each) != 0 {
+        return Err(invalid("a mesh blob's numbers are cut short"));
     }
-    Ok(bytes
-        .as_chunks::<12>()
-        .0
-        .iter()
-        .map(|chunk| {
-            let float = |at: usize| f32::from_le_bytes([0, 1, 2, 3].map(|offset| chunk.get(at + offset).copied().unwrap_or(0)));
-            Vec3::new(float(0), float(4), float(8))
-        })
-        .collect())
+    Ok(bytes.as_chunks::<4>().0.iter().map(|bytes| f32::from_le_bytes(*bytes)).collect())
+}
+
+/// Multiresolution offsets of [`encode_floats`]' text.
+fn decode_offsets(text: &str) -> Result<Vec<Vec3>, SceneError> {
+    Ok(decode_floats(text, 3)?.as_chunks::<3>().0.iter().map(|offset| Vec3::from_array(*offset)).collect())
 }
 
 /// The blob of `mesh`.
@@ -137,13 +162,34 @@ pub fn encode(mesh: &Mesh) -> Vec<u8> {
         out.extend(vertex.to_le_bytes());
     }
     let faces = mesh.faces.len();
-    let multires =
-        if kition_scene_model::multires::levels(mesh) > 0 { mesh.multires.iter().map(|level| encode_offsets(level)).collect() } else { Vec::new() };
+    let multires = if kition_scene_model::multires::levels(mesh) > 0 {
+        mesh.multires.iter().map(|level| encode_floats(level.iter().flat_map(|offset| offset.to_array()))).collect()
+    } else {
+        Vec::new()
+    };
     let tail = serde_json::to_vec(&Tail {
         smooth: mesh.smooth,
         smooth_angle: mesh.smooth_angle,
+        own_normals: mesh
+            .own_normals
+            .as_ref()
+            .filter(|_| mesh.has_own_normals())
+            .map(|own| encode_floats(own.turned().iter().flat_map(|normal| normal.to_array()))),
+        uv_sets: mesh
+            .fitting_uv_sets()
+            .into_iter()
+            .map(|set| Attribute { name: set.name.clone(), values: encode_floats(set.corners().iter().flat_map(|uv| uv.to_array())) })
+            .collect(),
         groups: mesh.groups.clone(),
         shape_keys: mesh.shape_keys.clone(),
+        attributes: mesh
+            .attributes
+            .iter()
+            .map(|attribute| Attribute {
+                name: attribute.name.clone(),
+                values: encode_floats(attribute.values.iter().flat_map(|value| value.to_array())),
+            })
+            .collect(),
         mask: mesh.mask.clone(),
         face_sets: if mesh.face_sets.len() == faces { mesh.face_sets.clone() } else { Vec::new() },
         hidden: if mesh.hidden.len() == faces { mesh.hidden.clone() } else { Vec::new() },
@@ -246,8 +292,21 @@ pub fn decode(bytes: &[u8]) -> Result<Mesh, SceneError> {
         return Err(invalid("a mesh blob's smoothing angle is out of range"));
     }
     mesh.smooth_angle = tail.smooth_angle;
+    mesh.own_normals = tail.own_normals.map(|own| CornerNormals::kept(&mesh.faces, decode_offsets(&own)?)).transpose()?;
+    for set in tail.uv_sets.iter().take(MAX_UV_SETS) {
+        let corners = decode_floats(&set.values, 2)?.as_chunks::<2>().0.iter().map(|uv| Vec2::from_array(*uv)).collect();
+        mesh.uv_sets.push(UvSet::new(set.name.clone(), &mesh.faces, corners)?);
+    }
     mesh.groups = tail.groups;
     mesh.shape_keys = tail.shape_keys;
+    mesh.attributes = tail
+        .attributes
+        .into_iter()
+        .map(|attribute| {
+            let values = decode_floats(&attribute.values, 4)?.as_chunks::<4>().0.iter().map(|value| Vec4::from_array(*value)).collect();
+            Ok(kition_scene_model::VertexAttribute { name: attribute.name, values })
+        })
+        .collect::<Result<_, SceneError>>()?;
     mesh.mask = tail.mask;
     mesh.face_sets = tail.face_sets;
     mesh.hidden = tail.hidden;
@@ -329,6 +388,8 @@ mod tests {
         for (index, offset) in ball.multires[0].iter_mut().enumerate() {
             *offset = Vec3::new(index as f32 * 0.001, -0.5, 1.0 / 3.0);
         }
+        let values = ball.positions.iter().map(|point| point.extend(1.0 / 3.0)).collect();
+        ball.attributes = vec![kition_scene_model::VertexAttribute { name: "place".into(), values }];
         let bytes = encode(&ball);
         assert_eq!(decode(&bytes).unwrap(), ball);
         assert!(decode(b"KSMB\xff\xff\xff\xff").is_err());
@@ -338,6 +399,31 @@ mod tests {
         let mut longer = bytes.clone();
         longer.push(0);
         assert!(decode(&longer).is_err());
+    }
+
+    #[test]
+    fn sets_of_texture_coordinates_come_back() {
+        let mut cube = Primitive::Cube { size: 1.0 }.build().unwrap();
+        let corners: Vec<Vec2> = (0..24).map(|corner| Vec2::new(corner as f32 / 3.0, -1.5)).collect();
+        for name in ["flat", "sleeve"] {
+            cube.uv_sets.push(UvSet::new(name, &cube.faces, corners.clone()).unwrap());
+        }
+        let back = decode(&encode(&cube)).unwrap();
+        assert_eq!(back, cube);
+        assert_eq!(back.uv_set("sleeve").unwrap().concat(), corners);
+        // One left from before an edit of the faces does not go into the file.
+        cube.faces.pop();
+        assert!(decode(&encode(&cube)).unwrap().uv_sets.is_empty());
+    }
+
+    #[test]
+    fn numbers_come_back_from_their_text_or_are_refused() {
+        let numbers = [0.0, -1.5, f32::MAX, 1.0 / 3.0, f32::MIN_POSITIVE, 7.0, -0.0, 2.5];
+        let text = encode_floats(numbers.into_iter());
+        assert_eq!(decode_floats(&text, 4).unwrap(), numbers);
+        assert!(decode_floats(&text, 3).is_err(), "eight numbers are not threes");
+        assert!(decode_floats(&text[..text.len() - 6], 4).is_err());
+        assert!(decode_floats("AAA?", 1).is_err());
     }
 
     #[test]
@@ -360,6 +446,21 @@ mod tests {
         }
         assert!(meshes.get(&damaged.key, || damaged.assemble(&blobs)).unwrap().is_err());
         assert!(meshes.get(&absent.key, || absent.assemble(&blobs)).is_none());
+    }
+
+    #[test]
+    fn the_normals_corners_have_of_their_own_round_trip() {
+        let mut can = Primitive::Cylinder { vertices: 12, radius: 1.0, depth: 2.0, fill: Default::default() }.build().unwrap();
+        can.smooth = true;
+        let given: Vec<Vec<Vec3>> =
+            can.faces.iter().map(|face| (0..face.len()).map(|corner| Vec3::new(0.1 * corner as f32, 0.5, 1.0).normalize()).collect()).collect();
+        can.set_own_normals(&given);
+        let read = decode(&encode(&can)).unwrap();
+        assert!(read.has_own_normals());
+        assert_eq!(read, can);
+        // Normals of faces that are no longer there are not kept.
+        can.faces.pop();
+        assert!(!decode(&encode(&can)).unwrap().has_own_normals());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Data a mesh keeps per vertex beside its positions: vertex groups (named weights, which the
-//! Armature modifier deforms by) and shape keys (named offsets from the basis shape, mixed in by
-//! their values). Both stay parallel to the positions. Extrusion and inset copy the source vertex's
+//! Armature modifier deforms by), shape keys (named offsets from the basis shape, mixed in by
+//! their values) and attributes (named values shader nodes read). All stay parallel to the positions. Extrusion and inset copy the source vertex's
 //! data directly. Edits without an explicit mapping carry the data by position ([`carry`]).
 
 mod shape_edit;
@@ -9,7 +9,7 @@ pub use shape_edit::{ShapeEdit, ShapeSmoothing};
 
 use std::collections::HashMap;
 
-use glam::Vec3;
+use glam::{Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, SceneError};
@@ -37,26 +37,45 @@ pub struct ShapeKey {
     pub value: f32,
 }
 
+/// A named value per vertex, which a material's Attribute node reads: a colour with its alpha, a
+/// vector with 1 after it, or a number in the first three places with 1 after them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VertexAttribute {
+    pub name: String,
+    /// One value per vertex.
+    pub values: Vec<Vec4>,
+}
+
 /// The range a shape key value may take.
 pub const SHAPE_KEY_RANGE: (f32, f32) = (-10.0, 10.0);
 
-/// Whether the mesh has vertex groups or shape keys.
+/// Whether the mesh has vertex groups, shape keys, attributes or a mask.
 pub fn has_vertex_data(mesh: &Mesh) -> bool {
-    !mesh.groups.is_empty() || !mesh.shape_keys.is_empty() || !mesh.mask.is_empty()
+    !mesh.groups.is_empty() || !mesh.shape_keys.is_empty() || !mesh.attributes.is_empty() || !mesh.mask.is_empty()
 }
 
-/// Whether every group and key has exactly one entry per vertex.
+/// Whether every group, key and attribute has exactly one entry per vertex.
 pub fn aligned(mesh: &Mesh) -> bool {
     let count = mesh.positions.len();
     mesh.groups.iter().all(|group| group.weights.len() == count)
         && mesh.shape_keys.iter().all(|key| key.offsets.len() == count)
+        && mesh.attributes.iter().all(|attribute| attribute.values.len() == count)
         && (mesh.mask.is_empty() || mesh.mask.len() == count)
 }
 
-/// Checks the groups and keys of a mesh read from a file.
+/// Drops everything kept per vertex.
+pub fn clear(mesh: &mut Mesh) {
+    mesh.groups.clear();
+    mesh.shape_keys.clear();
+    mesh.attributes.clear();
+    mesh.mask.clear();
+}
+
+/// Checks the groups, keys and attributes of a mesh read from a file.
 pub fn check(mesh: &Mesh) -> Result<()> {
     if !aligned(mesh) {
-        return Err(SceneError::InvalidFile("the vertex groups or shape keys do not match the vertices".into()));
+        return Err(SceneError::InvalidFile("the vertex groups, shape keys or attributes do not match the vertices".into()));
     }
     let mut names = std::collections::BTreeSet::new();
     for group in &mesh.groups {
@@ -78,7 +97,27 @@ pub fn check(mesh: &Mesh) -> Result<()> {
             return Err(SceneError::InvalidFile(format!("shape key `{}` is not finite", key.name)));
         }
     }
+    for attribute in &mesh.attributes {
+        if attribute.name.is_empty() || !names.insert(("attribute", attribute.name.as_str())) {
+            return Err(SceneError::InvalidFile(format!("attribute name `{}` is empty or repeated", attribute.name)));
+        }
+        if attribute.values.iter().any(|value| !value.is_finite()) {
+            return Err(SceneError::InvalidFile(format!("attribute `{}` is not finite", attribute.name)));
+        }
+    }
     Ok(())
+}
+
+/// What the name `name` gives at a vertex: the attribute of that name, or the weights of the
+/// vertex group of that name as a number.
+pub fn named(mesh: &Mesh, name: &str) -> Option<Vec<Vec4>> {
+    let count = mesh.positions.len();
+    let attribute = mesh.attributes.iter().find(|attribute| attribute.name == name && attribute.values.len() == count);
+    let number = |weight: &f32| Vec3::splat(*weight).extend(1.0);
+    attribute.map(|attribute| attribute.values.clone()).or_else(|| {
+        let group = group(mesh, name).filter(|group| group.weights.len() == count)?;
+        Some(group.weights.iter().map(number).collect())
+    })
 }
 
 /// The vertex group named `name`.
@@ -114,6 +153,9 @@ pub(crate) fn copy_attributes(mesh: &mut Mesh, vertex: u32) {
     for key in &mut mesh.shape_keys {
         key.offsets.push(key.offsets.get(source).copied().unwrap_or(Vec3::ZERO));
     }
+    for attribute in &mut mesh.attributes {
+        attribute.values.push(attribute.values.get(source).copied().unwrap_or(Vec4::ZERO));
+    }
     if !mesh.mask.is_empty() {
         mesh.mask.push(mesh.mask.get(source).copied().unwrap_or(0.0));
     }
@@ -141,6 +183,7 @@ pub struct Snapshot {
     positions: Vec<Vec3>,
     groups: Vec<VertexGroup>,
     shape_keys: Vec<ShapeKey>,
+    attributes: Vec<VertexAttribute>,
     mask: Vec<f32>,
 }
 
@@ -150,8 +193,47 @@ pub fn snapshot(mesh: &Mesh) -> Option<Snapshot> {
         positions: mesh.positions.clone(),
         groups: mesh.groups.clone(),
         shape_keys: mesh.shape_keys.clone(),
+        attributes: mesh.attributes.clone(),
         mask: mesh.mask.clone(),
     })
+}
+
+/// Which old vertices each new one is the mean of, in the order of the new ones.
+#[derive(Debug, Default)]
+pub(crate) struct Sources {
+    old: Vec<u32>,
+    ends: Vec<usize>,
+}
+
+impl Sources {
+    pub(crate) fn push(&mut self, old: &[u32]) {
+        self.old.extend_from_slice(old);
+        self.ends.push(self.old.len());
+    }
+
+    /// The new vertices' values of what `values` holds for the old.
+    fn mean<T: Copy + Default + std::ops::Add<Output = T> + std::ops::Mul<f32, Output = T>>(&self, values: &[T]) -> Vec<T> {
+        let mut start = 0;
+        let mut one = |end: &usize| {
+            let old = self.old.get(start..*end).unwrap_or_default();
+            start = *end;
+            let share = 1.0 / old.len().max(1) as f32;
+            old.iter().filter_map(|index| values.get(*index as usize)).fold(T::default(), |sum, value| sum + *value * share)
+        };
+        self.ends.iter().map(&mut one).collect()
+    }
+
+    /// Gives `after`, whose vertices these are, the vertex groups, attributes and mask of `before`.
+    pub(crate) fn carry(&self, before: &Mesh, after: &mut Mesh) {
+        if !aligned(before) {
+            return;
+        }
+        let groups = before.groups.iter();
+        after.groups = groups.map(|group| VertexGroup { name: group.name.clone(), weights: self.mean(&group.weights) }).collect();
+        let attributes = before.attributes.iter();
+        after.attributes = attributes.map(|one| VertexAttribute { name: one.name.clone(), values: self.mean(&one.values) }).collect();
+        after.mask = if before.mask.is_empty() { Vec::new() } else { self.mean(&before.mask) };
+    }
 }
 
 fn cell_of(point: Vec3, size: f32) -> (i64, i64, i64) {
@@ -217,9 +299,7 @@ pub(crate) fn sources(before: &[Vec3], after: &[Vec3]) -> Vec<Option<usize>> {
 pub fn carry(before: Option<&Snapshot>, after: &mut Mesh) {
     let Some(before) = before else {
         if !aligned(after) {
-            after.groups.clear();
-            after.shape_keys.clear();
-            after.mask.clear();
+            clear(after);
         }
         return;
     };
@@ -227,6 +307,7 @@ pub fn carry(before: Option<&Snapshot>, after: &mut Mesh) {
         && after.positions == before.positions
         && after.groups.len() == before.groups.len()
         && after.shape_keys.len() == before.shape_keys.len()
+        && after.attributes.len() == before.attributes.len()
         && after.mask.len() == before.mask.len()
     {
         return;
@@ -247,6 +328,14 @@ pub fn carry(before: Option<&Snapshot>, after: &mut Mesh) {
             name: key.name.clone(),
             offsets: from.iter().map(|source| source.and_then(|index| key.offsets.get(index)).copied().unwrap_or(Vec3::ZERO)).collect(),
             value: key.value,
+        })
+        .collect();
+    after.attributes = before
+        .attributes
+        .iter()
+        .map(|attribute| VertexAttribute {
+            name: attribute.name.clone(),
+            values: from.iter().map(|source| source.and_then(|index| attribute.values.get(index)).copied().unwrap_or(Vec4::ZERO)).collect(),
         })
         .collect();
     after.mask = if before.mask.is_empty() {

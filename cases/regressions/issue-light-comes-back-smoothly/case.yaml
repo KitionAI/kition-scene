@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-light-comes-back-smoothly
+feature: scene.render.diffuse-bounce
+intent: >-
+  The light that comes back to an upright wall from what is close to it is looked for in the same directions
+  all over the wall. Rounding of the way the wall faces turned them from pixel to pixel, which left a fine
+  noise in fast renders.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/src/ao.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, filter: a_wall_has_the_same_directions_across_it_all_over }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

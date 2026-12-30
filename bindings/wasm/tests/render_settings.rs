@@ -83,6 +83,21 @@ fn the_world_image_is_kept_saved_and_cleared() {
 }
 
 #[test]
+fn a_world_image_may_be_an_exr() {
+    let mut doc = starter();
+    let sky = include_bytes!("scenes/glow.exr");
+    let set = run(&mut doc, "world.setImage", json!({ "base64": base64(sky), "name": "Glow.exr" }));
+    assert_eq!((set["width"].as_u64(), set["height"].as_u64()), (Some(4), Some(2)));
+    // The scene keeps its light, brighter than white, in a file that every reader of a scene knows.
+    let scene = doc.scene();
+    let kept = scene.image(scene.world.image.as_deref().unwrap()).unwrap();
+    let (_, _, pixels) = hdr::decode(&kept.bytes).unwrap();
+    assert!(pixels.iter().flatten().any(|value| *value > 1.5), "{pixels:?}");
+    assert!(doc.execute("world.setImage", json!({ "base64": base64(&sky[..300]) })).is_err());
+    assert_eq!(doc.inspect().unwrap()["world"]["image"], set["image"], "a damaged one changes nothing");
+}
+
+#[test]
 fn freestyle_lines_are_render_settings() {
     let mut doc = starter();
     let render = |doc: &SceneDocument| doc.inspect().unwrap()["render"].clone();
@@ -179,4 +194,90 @@ fn duplicate_camera_focus_follows_the_selected_subject() {
     run(&mut doc, "edit.delete", json!({ "objects": "Cube" }));
     assert_eq!(focus(&doc, "Camera.001"), copy);
     assert_eq!(focus(&doc, "Camera.002"), Value::Null);
+}
+
+#[test]
+fn a_light_keeps_the_shape_it_is_given() {
+    let mut doc = starter();
+    let light = |doc: &SceneDocument| {
+        doc.inspect().unwrap()["objects"].as_array().unwrap().iter().find(|object| object["name"] == "Light").unwrap()["light"].clone()
+    };
+    let new = light(&doc);
+    assert!(["spotBlend", "height", "round", "softFalloff"].iter().all(|key| new[key].is_null()), "a new light says nothing of them: {new}");
+    run(&mut doc, "light.set", json!({ "object": "Light", "lightKind": "spot", "spotBlend": 0.5, "softFalloff": true }));
+    assert_eq!((light(&doc)["spotBlend"].clone(), light(&doc)["softFalloff"].clone()), (json!(0.5), json!(true)));
+    run(&mut doc, "light.set", json!({ "object": "Light", "lightKind": "area", "radius": 2, "height": 0.5, "round": true }));
+    assert_eq!((light(&doc)["height"].clone(), light(&doc)["round"].clone()), (json!(0.5), json!(true)));
+    let reopened = SceneDocument::open("t.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(light(&reopened), light(&doc));
+    // What cannot be is refused, and changes nothing.
+    for wrong in [json!({ "spotBlend": 1.5 }), json!({ "height": -1 }), json!({ "height": "tall" }), json!({ "round": 1 })] {
+        let mut params = wrong.clone();
+        params["object"] = json!("Light");
+        assert!(doc.execute("light.set", params).is_err(), "{wrong}");
+    }
+    assert_eq!(light(&reopened), light(&doc));
+    run(&mut doc, "light.set", json!({ "object": "Light", "height": null }));
+    assert_eq!(light(&doc)["height"], Value::Null, "a square again");
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(light(&doc)["height"], json!(0.5));
+}
+
+#[test]
+fn an_agent_adds_a_light_with_its_shape() {
+    let mut doc = starter();
+    let agent = kition_kit::kdm::Origin::agent("agent:studio");
+    doc.execute_as("light.add", json!({ "lightKind": "area", "name": "Strip", "radius": 2, "height": 0.25, "round": true }), &agent).unwrap();
+    let kition_scene_model::ObjectData::Light(strip) = &doc.scene().object_named("Strip").unwrap().data else { panic!("a light") };
+    assert_eq!((strip.radius, strip.height, strip.round, strip.soft_falloff), (2.0, Some(0.25), true, false));
+}
+
+#[test]
+fn what_does_not_see_an_object_is_its_setting() {
+    let mut doc = starter();
+    let cube = |doc: &SceneDocument| {
+        doc.inspect().unwrap()["objects"].as_array().unwrap().iter().find(|object| object["name"] == "Cube").unwrap()["unseenBy"].clone()
+    };
+    assert_eq!(cube(&doc), Value::Null, "everything sees an object by default, and that goes unsaid");
+    let answer = run(&mut doc, "object.shadow", json!({ "objects": ["Cube"], "unseenBy": ["glossy", "camera"] }));
+    assert_eq!(answer["unseenBy"], json!(["camera", "glossy"]));
+    assert_eq!(cube(&doc), json!(["camera", "glossy"]));
+    assert!(doc.scene().object_named("Cube").unwrap().casts_shadow, "its shadow is another setting");
+    assert!(doc.execute("object.shadow", json!({ "objects": ["Cube"], "unseenBy": ["mirror"] })).is_err());
+    let reopened = SceneDocument::open("t.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(cube(&reopened), cube(&doc));
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(cube(&doc), Value::Null);
+    // An agent has the same in object.set, and takes it back with an empty list.
+    let agent = kition_kit::kdm::Origin::agent("agent:studio");
+    let id = doc.agent_inspect().unwrap()["objects"].as_array().unwrap().iter().find(|object| object["name"] == "Cube").unwrap()["id"].clone();
+    doc.execute_as("object.set", json!({ "ids": [id], "unseenBy": ["diffuse"] }), &agent).unwrap();
+    assert_eq!(cube(&doc), json!(["diffuse"]));
+    doc.execute_as("object.set", json!({ "ids": [id], "unseenBy": [] }), &agent).unwrap();
+    assert_eq!(cube(&doc), Value::Null);
+}
+
+#[test]
+fn a_shader_group_gives_the_world_its_light() {
+    let mut doc = starter();
+    let world = |doc: &SceneDocument| doc.inspect().unwrap()["world"]["surface"].clone();
+    let group = run(&mut doc, "node.newGroup", json!({ "tree": "shader", "name": "Sky" }))["group"].clone();
+    assert_eq!(world(&doc), Value::Null);
+    run(&mut doc, "world.set", json!({ "surface": group }));
+    assert_eq!(world(&doc), group);
+    let reopened = SceneDocument::open("t.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(world(&reopened), group);
+    // An image takes its place, and so does the colour when the world is cleared.
+    let sky = hdr::encode(8, 4, &[[1.0, 0.5, 0.25]; 32]);
+    run(&mut doc, "world.setImage", json!({ "base64": base64(&sky), "name": "sky.hdr" }));
+    assert_eq!(world(&doc), Value::Null);
+    run(&mut doc, "edit.undo", json!({}));
+    run(&mut doc, "world.setImage", json!({ "clear": true }));
+    assert_eq!(world(&doc), Value::Null);
+    // The world lets go of a group that is deleted.
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(world(&doc), group);
+    run(&mut doc, "node.removeGroup", json!({ "group": group }));
+    assert_eq!(world(&doc), Value::Null);
+    assert!(doc.execute("world.set", json!({ "surface": "No such group" })).is_err());
 }

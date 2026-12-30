@@ -23,6 +23,15 @@ const KERNEL: [[f32; 3]; 12] = [
     [-0.70, -0.32, 0.52],
 ];
 
+/// Two directions across a unit vector and each other. They turn over only where the vector points well
+/// down: an upright wall, whose normal is level but for rounding, has the same ones all over.
+pub(crate) fn across(normal: Vec3) -> (Vec3, Vec3) {
+    let side = if normal.z < -0.5 { -1.0 } else { 1.0 };
+    let a = -1.0 / (side + normal.z);
+    let b = normal.x * normal.y * a;
+    (Vec3::new(1.0 + side * normal.x * normal.x * a, side * b, -side * normal.x), Vec3::new(b, side + normal.y * normal.y * a, -normal.y))
+}
+
 /// The occlusion picture: 1 where a point sees all of the sky, lower where it sees less.
 pub struct Occlusion {
     pub width: u32,
@@ -104,7 +113,7 @@ pub fn occlusion(depth: &[f32], projector: &Projector, scale: u32, width: u32, h
             if normal == Vec3::ZERO {
                 continue;
             }
-            let (tangent, bitangent) = normal.any_orthonormal_pair();
+            let (tangent, bitangent) = across(normal);
             // Turn the kernel per pixel (a 4 × 4 pattern) so its banding becomes noise the blur
             // removes.
             let angle = ((x % 4) * 4 + (y % 4)) as f32 * std::f32::consts::FRAC_PI_8;
@@ -157,4 +166,21 @@ pub fn occlusion(depth: &[f32], projector: &Projector, scale: u32, width: u32, h
         }
     });
     Occlusion { width, height, factor }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wall_has_the_same_directions_across_it_all_over() {
+        for normal in [Vec3::X, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z, Vec3::new(0.6, 0.0, -0.8), Vec3::new(0.6, 0.64, 0.48)] {
+            let (u, v) = across(normal);
+            assert!(u.is_normalized() && v.is_normalized(), "{normal}");
+            assert!(u.dot(v).abs() < 1e-6 && u.cross(v).distance(normal) < 1e-6, "{normal}");
+        }
+        let level = |z: f32| across(Vec3::new(1.0, 0.0, z));
+        let ((u, v), (s, t)) = (level(1e-8), level(-1e-8));
+        assert!(u.distance(s) < 1e-6 && v.distance(t) < 1e-6);
+    }
 }

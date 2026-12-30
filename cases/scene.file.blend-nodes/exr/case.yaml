@@ -1,0 +1,20 @@
+format: 1
+id: scene.file.blend-nodes/exr
+feature: scene.file.blend-nodes
+intent: >-
+  OpenEXR pictures of every common layout and compression come in with their light, those written from front to
+  back with an empty table of blocks too; damaged and oversized ones are refused.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/engine/model/src/exr.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, filter: exr }
+  - cargo-test: { package: kition-scene-model, filter: hdr }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

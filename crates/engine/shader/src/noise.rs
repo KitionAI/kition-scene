@@ -1,46 +1,96 @@
 //! Gradient noise and its fractal sums, as the Noise and Wave textures use them: Perlin's
 //! improved noise (quintic fade, gradients picked by an integer hash of the lattice point) in one,
 //! two, and three dimensions, and the fractal sums of "Texturing and Modeling: A Procedural
-//! Approach" (fBm, multifractal, ridged and hybrid multifractal, hetero terrain). The hash is our
-//! own, so the pattern is the kit's own while its statistics match the reference values: the
-//! output scale of each dimension is fitted to the reference spread.
+//! Approach" (fBm, multifractal, ridged and hybrid multifractal, hetero terrain). The lattice
+//! hash and the output scales are the ones MaterialX's noise nodes use (Bob Jenkins' lookup3), so
+//! a pattern made elsewhere with the same standard noise falls in the same places here.
 
 use glam::{Vec2, Vec3};
 
-/// A 32-bit integer mix (Wellons' lowbias32).
-pub fn mix32(mut x: u32) -> u32 {
-    x ^= x >> 16;
-    x = x.wrapping_mul(0x7feb_352d);
-    x ^= x >> 15;
-    x = x.wrapping_mul(0x846c_a68b);
-    x ^= x >> 16;
-    x
+/// The last mix of Bob Jenkins' lookup3 hash (public domain).
+fn finish(mut a: u32, mut b: u32, mut c: u32) -> u32 {
+    c = (c ^ b).wrapping_sub(b.rotate_left(14));
+    a = (a ^ c).wrapping_sub(c.rotate_left(11));
+    b = (b ^ a).wrapping_sub(a.rotate_left(25));
+    c = (c ^ b).wrapping_sub(b.rotate_left(16));
+    a = (a ^ c).wrapping_sub(c.rotate_left(4));
+    b = (b ^ a).wrapping_sub(a.rotate_left(14));
+    (c ^ b).wrapping_sub(b.rotate_left(24))
 }
 
-/// The hash of a lattice point.
-pub fn hash3(x: i32, y: i32, z: i32, seed: u32) -> u32 {
-    mix32((x as u32).wrapping_add(mix32((y as u32).wrapping_add(mix32((z as u32).wrapping_add(mix32(seed)))))))
+/// What the hash of a lattice point with `dimensions` numbers starts from.
+const fn start(dimensions: u32) -> u32 {
+    0xdead_beef_u32.wrapping_add(dimensions << 2).wrapping_add(13)
 }
 
-/// A number from 0 to 1 from a hash.
-pub fn unit(hash: u32) -> f32 {
-    (hash >> 8) as f32 / (1u32 << 24) as f32
+fn lattice1(i: i32) -> u32 {
+    const S: u32 = start(1);
+    finish(S.wrapping_add(i as u32), S, S)
 }
 
-/// Three numbers from 0 to 1 for a lattice point.
-pub fn unit3(x: i32, y: i32, z: i32, seed: u32) -> Vec3 {
-    Vec3::new(unit(hash3(x, y, z, seed)), unit(hash3(x, y, z, seed.wrapping_add(1))), unit(hash3(x, y, z, seed.wrapping_add(2))))
+fn lattice2(i: i32, j: i32) -> u32 {
+    const S: u32 = start(2);
+    finish(S.wrapping_add(i as u32), S.wrapping_add(j as u32), S)
 }
 
-fn fade(t: f32) -> f32 {
+fn lattice3(i: i32, j: i32, k: i32) -> u32 {
+    const S: u32 = start(3);
+    finish(S.wrapping_add(i as u32), S.wrapping_add(j as u32), S.wrapping_add(k as u32))
+}
+
+/// A number from 0 to 1 for one or two numbers, by their bits.
+pub fn scatter1(of: &[f32]) -> f32 {
+    let base = start(of.len() as u32);
+    let word = |index: usize| of.get(index).map_or(base, |value| base.wrapping_add(value.to_bits()));
+    finish(word(0), word(1), base) as f32 / u32::MAX as f32
+}
+
+/// The factor and the step of the congruential generator in Jarzynski and Olano's hashes.
+const FACTOR: i32 = 1_664_525;
+const STEP: i32 = 1_013_904_223;
+
+fn stepped(x: i32) -> i32 {
+    x.wrapping_mul(FACTOR).wrapping_add(STEP)
+}
+
+/// The low 31 bits as a number from 0 to 1.
+fn portion(x: i32) -> f32 {
+    (x & i32::MAX) as f32 / i32::MAX as f32
+}
+
+/// Two numbers from 0 to 1 for a lattice point in the plane ("pcg2d").
+pub fn scatter2(x: i32, y: i32) -> Vec2 {
+    let (mut x, mut y) = (stepped(x), stepped(y));
+    x = x.wrapping_add(y.wrapping_mul(FACTOR));
+    y = y.wrapping_add(x.wrapping_mul(FACTOR));
+    (x, y) = (x ^ (x >> 16), y ^ (y >> 16));
+    x = x.wrapping_add(y.wrapping_mul(FACTOR));
+    y = y.wrapping_add(x.wrapping_mul(FACTOR));
+    Vec2::new(portion(x), portion(y))
+}
+
+/// Three numbers from 0 to 1 for a lattice point in space ("pcg3d").
+pub fn scatter3(x: i32, y: i32, z: i32) -> Vec3 {
+    let (mut x, mut y, mut z) = (stepped(x), stepped(y), stepped(z));
+    x = x.wrapping_add(y.wrapping_mul(z));
+    y = y.wrapping_add(z.wrapping_mul(x));
+    z = z.wrapping_add(x.wrapping_mul(y));
+    (x, y, z) = (x ^ (x >> 16), y ^ (y >> 16), z ^ (z >> 16));
+    x = x.wrapping_add(y.wrapping_mul(z));
+    y = y.wrapping_add(z.wrapping_mul(x));
+    z = z.wrapping_add(x.wrapping_mul(y));
+    Vec3::new(portion(x), portion(y), portion(z))
+}
+
+pub(crate) fn fade(t: f32) -> f32 {
     t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 }
 
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
+pub(crate) fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
-fn grad3(hash: u32, x: f32, y: f32, z: f32) -> f32 {
+pub(crate) fn grad3(hash: u32, x: f32, y: f32, z: f32) -> f32 {
     let h = hash & 15;
     let u = if h < 8 { x } else { y };
     let v = if h < 4 {
@@ -53,28 +103,28 @@ fn grad3(hash: u32, x: f32, y: f32, z: f32) -> f32 {
     (if h & 1 == 0 { u } else { -u }) + (if h & 2 == 0 { v } else { -v })
 }
 
-fn grad2(hash: u32, x: f32, y: f32) -> f32 {
+pub(crate) fn grad2(hash: u32, x: f32, y: f32) -> f32 {
     let h = hash & 7;
     let (u, v) = if h < 4 { (x, y) } else { (y, x) };
     (if h & 1 == 0 { u } else { -u }) + (if h & 2 == 0 { 2.0 * v } else { -2.0 * v })
 }
 
-fn grad1(hash: u32, x: f32) -> f32 {
+pub(crate) fn grad1(hash: u32, x: f32) -> f32 {
     let h = hash & 15;
     let g = 1.0 + (h & 7) as f32;
     if h & 8 == 0 { g * x } else { -g * x }
 }
 
-/// Output scales fitted to the reference spread (signed noise from about −1 to 1).
-const SCALE_1D: f32 = 0.188;
-const SCALE_2D: f32 = 0.66;
+/// Output scales: signed noise from about −1 to 1.
+const SCALE_1D: f32 = 0.25;
+const SCALE_2D: f32 = 0.6616;
 const SCALE_3D: f32 = 0.982;
 
 /// Signed noise of a number, about −1 to 1.
 pub fn snoise1(x: f32) -> f32 {
     let (cell, t) = (x.floor(), x - x.floor());
     let i = cell as i32;
-    SCALE_1D * lerp(grad1(hash3(i, 0, 0, 11), t), grad1(hash3(i + 1, 0, 0, 11), t - 1.0), fade(t))
+    SCALE_1D * lerp(grad1(lattice1(i), t), grad1(lattice1(i.wrapping_add(1)), t - 1.0), fade(t))
 }
 
 /// Signed noise of a point in the plane, about −1 to 1.
@@ -82,7 +132,7 @@ pub fn snoise2(p: Vec2) -> f32 {
     let cell = p.floor();
     let t = p - cell;
     let (i, j) = (cell.x as i32, cell.y as i32);
-    let h = |a: i32, b: i32| hash3(i + a, j + b, 0, 12);
+    let h = |a: i32, b: i32| lattice2(i.wrapping_add(a), j.wrapping_add(b));
     let (u, v) = (fade(t.x), fade(t.y));
     let bottom = lerp(grad2(h(0, 0), t.x, t.y), grad2(h(1, 0), t.x - 1.0, t.y), u);
     let top = lerp(grad2(h(0, 1), t.x, t.y - 1.0), grad2(h(1, 1), t.x - 1.0, t.y - 1.0), u);
@@ -94,12 +144,16 @@ pub fn snoise3(p: Vec3) -> f32 {
     let cell = p.floor();
     let t = p - cell;
     let (i, j, k) = (cell.x as i32, cell.y as i32, cell.z as i32);
-    let h = |a: i32, b: i32, c: i32| hash3(i + a, j + b, k + c, 13);
     let (u, v, w) = (fade(t.x), fade(t.y), fade(t.z));
-    let g = |a: i32, b: i32, c: i32| grad3(h(a, b, c), t.x - a as f32, t.y - b as f32, t.z - c as f32);
-    let near = lerp(lerp(g(0, 0, 0), g(1, 0, 0), u), lerp(g(0, 1, 0), g(1, 1, 0), u), v);
-    let far = lerp(lerp(g(0, 0, 1), g(1, 0, 1), u), lerp(g(0, 1, 1), g(1, 1, 1), u), v);
-    SCALE_3D * lerp(near, far, w)
+    let layer = |c: i32| {
+        let row = |b: i32| {
+            let corner =
+                |a: i32| grad3(lattice3(i.wrapping_add(a), j.wrapping_add(b), k.wrapping_add(c)), t.x - a as f32, t.y - b as f32, t.z - c as f32);
+            lerp(corner(0), corner(1), u)
+        };
+        lerp(row(0), row(1), v)
+    };
+    SCALE_3D * lerp(layer(0), layer(1), w)
 }
 
 /// Where noise is taken: a number, a point in the plane, or one in space.
@@ -119,8 +173,22 @@ impl Domain {
             _ => Self::D3(p),
         }
     }
+}
 
-    pub fn snoise(self) -> f32 {
+/// Somewhere a fractal sum takes its octaves: a [`Domain`] in the standard pattern, or
+/// [`crate::classic::Classic`].
+pub trait Place: Copy {
+    /// Signed noise there, about −1 to 1.
+    fn snoise(self) -> f32;
+
+    fn scaled(self, factor: f32) -> Self;
+
+    /// The point moved by `offset` (only the components it has).
+    fn moved(self, offset: Vec3) -> Self;
+}
+
+impl Place for Domain {
+    fn snoise(self) -> f32 {
         match self {
             Self::D1(x) => snoise1(x),
             Self::D2(p) => snoise2(p),
@@ -128,7 +196,7 @@ impl Domain {
         }
     }
 
-    pub fn scaled(self, factor: f32) -> Self {
+    fn scaled(self, factor: f32) -> Self {
         match self {
             Self::D1(x) => Self::D1(x * factor),
             Self::D2(p) => Self::D2(p * factor),
@@ -136,8 +204,7 @@ impl Domain {
         }
     }
 
-    /// The point moved by `offset` (only the components it has).
-    pub fn moved(self, offset: Vec3) -> Self {
+    fn moved(self, offset: Vec3) -> Self {
         match self {
             Self::D1(x) => Self::D1(x + offset.x),
             Self::D2(p) => Self::D2(p + offset.truncate()),
@@ -160,7 +227,7 @@ pub struct Fractal {
 }
 
 /// fBm: octaves summed, from 0 to 1 around 0.5 when `normalize` (else signed).
-pub fn fbm(p: Domain, f: &Fractal, normalize: bool) -> f32 {
+pub fn fbm(p: impl Place, f: &Fractal, normalize: bool) -> f32 {
     let detail = f.detail.clamp(0.0, 15.0);
     let (mut scale, mut amplitude, mut most, mut sum) = (1.0f32, 1.0f32, 0.0f32, 0.0f32);
     for _ in 0..=detail.floor() as u32 {
@@ -180,7 +247,7 @@ pub fn fbm(p: Domain, f: &Fractal, normalize: bool) -> f32 {
 }
 
 /// Multifractal: octaves multiplied.
-pub fn multifractal(p: Domain, f: &Fractal) -> f32 {
+pub fn multifractal(p: impl Place, f: &Fractal) -> f32 {
     let detail = f.detail.clamp(0.0, 15.0);
     let (mut value, mut power, mut scale) = (1.0f32, 1.0f32, 1.0f32);
     for _ in 0..=detail.floor() as u32 {
@@ -196,7 +263,7 @@ pub fn multifractal(p: Domain, f: &Fractal) -> f32 {
 }
 
 /// Hetero terrain: octaves scaled by the height so far.
-pub fn hetero_terrain(p: Domain, f: &Fractal) -> f32 {
+pub fn hetero_terrain(p: impl Place, f: &Fractal) -> f32 {
     let detail = f.detail.clamp(0.0, 15.0);
     let mut value = f.offset + p.snoise();
     let (mut power, mut scale) = (f.roughness, f.lacunarity);
@@ -213,7 +280,7 @@ pub fn hetero_terrain(p: Domain, f: &Fractal) -> f32 {
 }
 
 /// Hybrid multifractal: octaves weighted by the ones before.
-pub fn hybrid_multifractal(p: Domain, f: &Fractal) -> f32 {
+pub fn hybrid_multifractal(p: impl Place, f: &Fractal) -> f32 {
     let detail = f.detail.clamp(0.0, 15.0);
     let (mut value, mut weight, mut power, mut scale) = (0.0f32, 1.0f32, 1.0f32, 1.0f32);
     let octaves = detail.floor() as u32;
@@ -237,7 +304,7 @@ pub fn hybrid_multifractal(p: Domain, f: &Fractal) -> f32 {
 }
 
 /// Ridged multifractal: sharp ridges where the noise crosses zero.
-pub fn ridged_multifractal(p: Domain, f: &Fractal) -> f32 {
+pub fn ridged_multifractal(p: impl Place, f: &Fractal) -> f32 {
     let detail = f.detail.clamp(0.0, 15.0);
     let mut signal = (f.offset - p.snoise().abs()).powi(2);
     let mut value = signal;
@@ -253,7 +320,7 @@ pub fn ridged_multifractal(p: Domain, f: &Fractal) -> f32 {
 }
 
 /// The fractal sum `kind` names.
-pub fn fractal(kind: &str, p: Domain, f: &Fractal, normalize: bool) -> f32 {
+pub fn fractal(kind: &str, p: impl Place, f: &Fractal, normalize: bool) -> f32 {
     match kind {
         "multifractal" => multifractal(p, f),
         "ridgedMultifractal" => ridged_multifractal(p, f),
@@ -263,28 +330,37 @@ pub fn fractal(kind: &str, p: Domain, f: &Fractal, normalize: bool) -> f32 {
     }
 }
 
-/// Offsets that move the Color output's green and blue (and distortion's three axes) to
-/// unrelated noise.
-const OFFSETS: [Vec3; 5] = [
-    Vec3::new(13.5, 51.25, 7.75),
-    Vec3::new(91.5, 3.25, 40.75),
-    Vec3::new(27.25, 70.5, 88.5),
-    Vec3::new(64.75, 19.5, 5.25),
-    Vec3::new(8.5, 36.75, 59.25),
+/// How far apart the noises are that make a distortion's axes and the Color output's green and
+/// blue, measured from reference values: the axes take the first ones, one each, and the two
+/// colours those that follow.
+const APART: [Vec3; 5] = [
+    Vec3::new(186.031_28, 114.955_956, 154.447_51),
+    Vec3::new(199.84, 162.292_6, 154.048_23),
+    Vec3::new(111.633_84, 157.369_38, 199.088_1),
+    Vec3::new(165.445_28, 162.768_22, 193.408_42),
+    Vec3::new(155.580_92, 177.154_63, 138.140_03),
 ];
 
-/// The Noise Texture: its factor and colour at `p` (already scaled).
-pub fn noise_texture(p: Domain, kind: &str, f: &Fractal, distortion: f32, normalize: bool) -> (f32, Vec3) {
-    let p = if distortion != 0.0 {
-        let offset = Vec3::new(p.moved(OFFSETS[0]).snoise(), p.moved(OFFSETS[1]).snoise(), p.moved(OFFSETS[2]).snoise()) * distortion;
-        p.moved(offset)
-    } else {
-        p
+/// The same for the noise of a number.
+const APART_1D: [Vec3; 3] = [Vec3::new(158.242_58, 0.0, 0.0), Vec3::new(114.836_05, 0.0, 0.0), Vec3::new(188.488_7, 0.0, 0.0)];
+
+/// The Noise Texture: its factor and colour at `p` (already scaled). The colour's green and blue
+/// are two more noises: without `colored` they are left at the factor.
+pub fn noise_texture(p: Domain, kind: &str, f: &Fractal, distortion: f32, normalize: bool, colored: bool) -> (f32, Vec3) {
+    let apart: &[Vec3] = if matches!(p, Domain::D1(_)) { &APART_1D } else { &APART };
+    let axes = match p {
+        Domain::D1(_) => 1,
+        Domain::D2(_) => 2,
+        Domain::D3(_) => 3,
     };
-    let value = fractal(kind, p, f, normalize);
-    let green = fractal(kind, p.moved(OFFSETS[3]), f, normalize);
-    let blue = fractal(kind, p.moved(OFFSETS[4]), f, normalize);
-    (value, Vec3::new(value, green, blue))
+    let far = |index: usize| p.moved(apart.get(index).copied().unwrap_or(Vec3::ZERO)).snoise();
+    let bent = if distortion != 0.0 { p.moved(Vec3::new(far(0), far(1), if axes > 2 { far(2) } else { 0.0 }) * distortion) } else { p };
+    let value = fractal(kind, bent, f, normalize);
+    if !colored {
+        return (value, Vec3::splat(value));
+    }
+    let other = |index: usize| fractal(kind, bent.moved(apart.get(index).copied().unwrap_or(Vec3::ZERO)), f, normalize);
+    (value, Vec3::new(value, other(axes), other(axes + 1)))
 }
 
 #[cfg(test)]

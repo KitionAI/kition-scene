@@ -18,11 +18,16 @@
 pub mod bsdf;
 pub use kition_scene_raster::bvh;
 mod denoise;
+mod emitters;
 pub mod glass;
 pub mod lights;
 mod lines;
+pub mod lobes;
 pub mod passes;
+mod rays;
 pub mod sampling;
+mod shared;
+mod subsurface;
 pub mod volume;
 
 use std::collections::HashMap;
@@ -35,15 +40,18 @@ use kition_scene_raster::cache::Prepared;
 use kition_scene_raster::environment::Environment;
 use kition_scene_raster::texture::{Texture, TextureCache};
 use kition_scene_raster::view::{Projector, camera_view};
-use kition_scene_shader::{Flat, Pictures, Point, Program, Space};
+use kition_scene_shader::{Closure, Pictures, Point, Program, Reading, Scratch, Space};
 use serde::{Deserialize, Serialize};
 
-use bsdf::Surface;
+use bsdf::{Rise, Surface};
 use bvh::{Bvh, MotionBvh, Triangle};
+use emitters::Emitters;
 use glass::{Dielectric, Layered};
-use lights::Shape;
+use lights::{Lamp, LightSample, Shape};
+use lobes::{Lobes, blur_after};
 use passes::{Sample, Sums as PassSums};
-use sampling::{Frame, Rng, power_heuristic};
+use rays::Rays;
+use sampling::{Frame, Purpose, Rng, power_heuristic};
 use volume::Medium;
 
 /// How a render is made.
@@ -54,10 +62,12 @@ pub struct TraceOptions {
     pub samples: u32,
     /// The longest path, in bounces after the first hit.
     pub bounces: u32,
-    /// Smooths the noise away, guided by surface colours and normals.
+    /// Smooths the noise away, guided by surface colours and normals, and softens light that
+    /// reaches a matt surface through glass or off a mirror ([`lobes::blur_after`]), which leaves
+    /// specks otherwise. Without it such light keeps its sharp edges.
     pub denoise: bool,
     pub seed: u64,
-    /// The brightest a sample of light that bounced may be (10 by default); 0 leaves it
+    /// The brightest a sample of light that bounced more than once may be (10 by default); 0 leaves it
     /// unclamped.
     pub clamp_indirect: f32,
     /// How often light may scatter in a volume before the path ends; 0 (the default) lights each
@@ -78,8 +88,9 @@ impl Default for TraceOptions {
 pub const MAX_SAMPLES: u32 = 4096;
 /// The longest path.
 pub const MAX_BOUNCES: u32 = 32;
-/// The most triangles a render takes (a moving triangle counts once per time it is kept at).
-pub const MAX_TRIANGLES: usize = 4_000_000;
+/// The most triangles a render keeps (a moving triangle counts once per time it is kept at, a mesh
+/// that stands in many places once for all of them).
+pub const MAX_TRIANGLES: usize = 8_000_000;
 /// The times across the shutter that moving objects and cameras are kept at.
 pub const MOTION_STEPS: usize = 9;
 /// The most surfaces of volumes a path passes through.
@@ -118,8 +129,8 @@ struct MaterialData {
     /// The shader group, when the material has one: it gives the surface in place of the
     /// values above.
     program: Option<Arc<Program>>,
-    /// The group's surface may let light through (its values vary or it is not opaque).
-    program_alpha: bool,
+    /// What passes straight through the group's surface, when some may.
+    cover: Option<Arc<Program>>,
     /// Whether the material has a surface; one with only a volume lets light past its boundary.
     surface: bool,
     /// The volume inside the material's closed meshes.
@@ -147,7 +158,7 @@ impl MaterialData {
             transmission: 0.0,
             ior: 1.5,
             program: None,
-            program_alpha: false,
+            cover: None,
             surface: true,
             medium: None,
         }
@@ -180,6 +191,18 @@ struct Shading {
     material: u32,
     /// The object's index in `World::spaces`.
     object: u32,
+    /// The triangle's place in `World::reads`; past its end for one whose material reads no
+    /// attributes.
+    read: u32,
+}
+
+/// A triangle whose material reads attributes of the mesh.
+#[derive(Debug, Clone, Copy)]
+struct Read {
+    /// Where its corners begin in `World::attributes`.
+    first: u32,
+    /// How its second and third corner's shares change with the position, at the frame.
+    across: [Vec3; 2],
 }
 
 /// A thin lens: depth of field for perspective cameras.
@@ -237,7 +260,7 @@ struct World {
     bvh: Bvh,
     shading: Vec<Shading>,
     materials: Vec<MaterialData>,
-    lights: Vec<Shape>,
+    lights: Vec<Lamp>,
     background: Vec3,
     /// The world image, lighting the scene in place of `background`.
     environment: Option<Arc<Environment>>,
@@ -253,6 +276,8 @@ struct World {
     moving: Vec<Triangle>,
     moving_normals: Vec<[Vec3; 3]>,
     steps: usize,
+    /// Meshes that stand in many places, kept once; their triangles are numbered past `shading`.
+    shared: shared::Shared,
     /// How many triangles do not move.
     still: u32,
     /// Each object's space, for shader groups, and the object it is.
@@ -263,6 +288,10 @@ struct World {
     /// Whether each object keeps light from what is behind it, and whether any does not.
     casts_shadow: Vec<bool>,
     all_cast: bool,
+    /// The rays that do not meet each object, and whether anything, a light or an object, is
+    /// missed by any.
+    unseen: Vec<Rays>,
+    some_unseen: bool,
     /// The material each material slot is (none for the fallback surface).
     material_ids: Vec<Option<Id>>,
     /// The world's volume.
@@ -271,6 +300,15 @@ struct World {
     light_points: Vec<Vec3>,
     /// Some medium scatters light.
     media: bool,
+    /// The still surfaces that give light, for lighting others straight from them.
+    emitters: Emitters,
+    /// The corners' values of the attributes shader groups read, a triangle's together.
+    attributes: Vec<[Vec4; 3]>,
+    reads: Vec<Read>,
+    /// How wide a pixel is at the camera, and how much wider for each metre from it.
+    pixel: Vec2,
+    /// How many pixels wide the window is that camera samples are spread by (0: the pixel).
+    window: f32,
 }
 
 /// The first bytes of a shard's sums.
@@ -714,10 +752,7 @@ impl Tracer {
         for x in 0..width {
             let pixel = u64::from(y) * u64::from(width) + u64::from(x);
             let mut rng = Rng::for_sample(self.options.seed, pixel, u64::from(pass));
-            let jitter = rng.next2();
-            let lens_sample = world.eyes.iter().any(|eye| eye.lens.is_some()).then(|| rng.next2());
-            let time = if world.steps > 1 { rng.uniform() } else { 0.5 };
-            let (origin, direction) = world.camera_ray(x as f32 + jitter.x, y as f32 + jitter.y, lens_sample, time);
+            let (origin, direction, time) = world.camera_sample(x, y, &mut rng);
             let mut sample = self.passes.as_ref().map(|_| Sample::default());
             let (radiance, albedo, normal) = radiance(world, &self.options, origin, direction, time, &mut rng, sample.as_mut());
             if let (Some(passes), Some(sample)) = (self.passes.as_mut(), sample) {
@@ -744,10 +779,7 @@ fn row_samples(world: &World, options: &TraceOptions, width: u32, y: u32, pass: 
         .map(|x| {
             let pixel = u64::from(y) * u64::from(width) + u64::from(x);
             let mut rng = Rng::for_sample(options.seed, pixel, u64::from(pass));
-            let jitter = rng.next2();
-            let lens_sample = world.eyes.iter().any(|eye| eye.lens.is_some()).then(|| rng.next2());
-            let time = if world.steps > 1 { rng.uniform() } else { 0.5 };
-            let (origin, direction) = world.camera_ray(x as f32 + jitter.x, y as f32 + jitter.y, lens_sample, time);
+            let (origin, direction, time) = world.camera_sample(x, y, &mut rng);
             let (radiance, albedo, normal) = radiance(world, options, origin, direction, time, &mut rng, None);
             [if radiance.is_finite() { radiance } else { Vec3::ZERO }, albedo, normal]
         })
@@ -774,6 +806,18 @@ impl Eye {
 }
 
 impl World {
+    /// A camera ray for one sample of pixel (`x`, `y`), and its time across the shutter.
+    fn camera_sample(&self, x: u32, y: u32, rng: &mut Rng) -> (Vec3, Vec3, f32) {
+        let mut jitter = rng.next2();
+        if self.window > 0.0 {
+            jitter = Vec2::new(sampling::window_offset(jitter.x, self.window), sampling::window_offset(jitter.y, self.window)) + 0.5;
+        }
+        let lens = self.eyes.iter().any(|eye| eye.lens.is_some()).then(|| rng.next2());
+        let time = if self.steps > 1 { rng.uniform() } else { 0.5 };
+        let (origin, direction) = self.camera_ray(x as f32 + jitter.x, y as f32 + jitter.y, lens, time);
+        (origin, direction, time)
+    }
+
     /// The camera's ray at `time` (0 to 1 across the shutter): between the eyes on either side.
     fn camera_ray(&self, x: f32, y: f32, lens: Option<Vec2>, time: f32) -> (Vec3, Vec3) {
         let first = self.eyes.first().map_or((Vec3::ZERO, Vec3::NEG_Z), |eye| eye.ray(x, y, lens));
@@ -788,12 +832,39 @@ impl World {
 
     /// Whether the object of triangle `index` keeps light from what is behind it.
     fn casts_shadow_at(&self, index: u32) -> bool {
-        self.all_cast || self.shading.get(index as usize).and_then(|data| self.casts_shadow.get(data.object as usize)).is_none_or(|casts| *casts)
+        self.all_cast || self.shading_of(index).and_then(|data| self.casts_shadow.get(data.object as usize)).is_none_or(|casts| *casts)
+    }
+
+    /// The rays that do not meet the object of triangle `index`.
+    fn unseen_at(&self, index: u32) -> Rays {
+        if !self.some_unseen {
+            return Rays::NONE;
+        }
+        self.shading_of(index).and_then(|data| self.unseen.get(data.object as usize)).copied().unwrap_or(Rays::NONE)
+    }
+
+    /// The nearest triangle the camera sees along a ray, whatever its alpha.
+    fn seen_by_camera(&self, mut origin: Vec3, direction: Vec3) -> Option<bvh::Hit> {
+        let mut gone = 0.0;
+        for _ in 0..MAX_CROSSINGS {
+            let hit = self.intersect(origin, direction, f32::INFINITY, false, 0.5)?;
+            if !self.unseen_at(hit.triangle).covers(Rays::CAMERA) {
+                return Some(bvh::Hit { distance: hit.distance + gone, ..hit });
+            }
+            let next = offset(origin + direction * hit.distance, direction, direction);
+            gone += next.distance(origin);
+            origin = next;
+        }
+        None
     }
 
     /// The nearest triangle along a ray at `time`, still or moving.
     fn intersect(&self, origin: Vec3, direction: Vec3, far: f32, any: bool, time: f32) -> Option<bvh::Hit> {
-        let still = self.bvh.intersect(origin, direction, 0.0, far, any);
+        let mut still = self.bvh.intersect(origin, direction, 0.0, far, any);
+        if !self.shared.is_empty() && !(any && still.is_some()) {
+            let far = still.map_or(far, |hit| hit.distance);
+            still = self.shared.intersect(origin, direction, far, any).or(still);
+        }
         if self.motion.is_empty() || (any && still.is_some()) {
             return still;
         }
@@ -828,6 +899,18 @@ impl World {
             geometric = -geometric;
         }
         (if geometric == Vec3::ZERO { data.geometric } else { geometric }, normals)
+    }
+
+    /// The ways along the first and the second side of triangle `index` at `time`.
+    fn sides_at(&self, index: u32, time: f32) -> Option<[Vec3; 2]> {
+        let triangle = match index.checked_sub(self.still) {
+            None => *self.bvh.triangle(index)?,
+            Some(moving) => match self.moving_at(moving as usize, time) {
+                Some((triangle, _)) => triangle,
+                None => return self.shared.sides(index),
+            },
+        };
+        Some([triangle.edge1, triangle.edge2])
     }
 
     /// The media a path starts in from the camera: the world's.
@@ -888,6 +971,47 @@ fn pose(prepared: &Prepared, world: glam::Mat4) -> Posed {
     posed
 }
 
+/// What the triangles of a posed object are shaded with.
+struct Corners<'a> {
+    prepared: &'a Prepared,
+    posed: &'a Posed,
+    tangents: &'a [[Vec4; 3]],
+    turn: Mat3,
+    mirrored: bool,
+}
+
+impl<'a> Corners<'a> {
+    fn of(prepared: &'a Prepared, posed: &'a Posed, world: glam::Mat4, tangents: bool) -> Self {
+        let tangents = if tangents { prepared.triangle_tangents() } else { &[] };
+        Self { prepared, posed, tangents, turn: Mat3::from_mat4(world), mirrored: world.determinant() < 0.0 }
+    }
+
+    /// Each triangle with its number and its shading, for material slot `material` and the object
+    /// at `object` in the world, whose reads of attributes begin at `read`.
+    fn shadings(&self, material: u32, object: u32, read: Option<usize>) -> impl Iterator<Item = (usize, Triangle, Shading)> {
+        self.posed.triangles.iter().zip(&self.posed.normals).zip(&self.posed.geometric).enumerate().map(
+            move |(index, ((triangle, normals), geometric))| {
+                // World tangents as the fast renderer makes them (a mirror flips the bitangent).
+                let tangents = self.tangents.get(index).map(|corners| {
+                    corners.map(|tangent| {
+                        (self.turn * tangent.truncate()).normalize_or_zero().extend(tangent.w * if self.mirrored { -1.0 } else { 1.0 })
+                    })
+                });
+                let data = Shading {
+                    normals: *normals,
+                    uvs: self.prepared.triangle_uvs.get(index).copied(),
+                    tangents,
+                    geometric: *geometric,
+                    material,
+                    object,
+                    read: read.and_then(|first| u32::try_from(first + index).ok()).unwrap_or(u32::MAX),
+                };
+                (index, *triangle, data)
+            },
+        )
+    }
+}
+
 /// The frames the shutter is open between, when motion blur is on: the scene at each step.
 fn shutter_scenes(scene: &Scene) -> Option<Vec<Scene>> {
     let frame = scene.nodes_frame();
@@ -915,8 +1039,12 @@ fn compile(
     meshes: Option<&HashMap<Id, Arc<Prepared>>>,
     motion_blur: bool,
 ) -> Result<World, String> {
+    let seen_from = camera.view.inverse();
     let mut textures = TextureCache::default();
     let mut pictures = Pictures::default();
+    let groups =
+        scene.objects.iter().filter(|object| !object.hidden).filter_map(|object| scene.node_group(scene.material(object.material?).ok()?.shader?));
+    pictures.gather(scene, groups.filter(|group| group.tree == Tree::Shader));
     let mut material_slots: HashMap<Option<Id>, u32> = HashMap::new();
     let mut materials: Vec<MaterialData> = Vec::new();
     let mut triangles = Vec::new();
@@ -925,35 +1053,52 @@ fn compile(
     let mut objects = Vec::new();
     let mut line_art = Vec::new();
     let mut casts_shadow = Vec::new();
+    let mut unseen = Vec::new();
     let mut material_ids = Vec::new();
     // Moving triangles, kept apart until the still ones are all in.
     let mut moving_shading: Vec<Shading> = Vec::new();
+    let mut attributes: Vec<[Vec4; 3]> = Vec::new();
+    let mut reads: Vec<Read> = Vec::new();
     let mut moving: Vec<Triangle> = Vec::new();
     let mut moving_normals: Vec<[Vec3; 3]> = Vec::new();
     let shutter = if motion_blur { shutter_scenes(scene) } else { None };
     let steps = shutter.as_ref().map_or(1, Vec::len);
+    // Meshes many objects draw, each prepared once, and the forms made of them (with or without
+    // tangents).
+    let alike = shared::alike(scene);
+    let mut prepared_alike: HashMap<usize, Arc<Prepared>> = HashMap::new();
+    let mut forms: HashMap<(usize, bool), usize> = HashMap::new();
+    let mut shared = shared::Shared::default();
+    let mut kept = 0usize;
     for (object_index, object) in scene.objects.iter().enumerate().filter(|(_, object)| !object.hidden) {
         if !object.has_geometry() {
             continue;
         }
-        let prepared = match meshes {
-            Some(meshes) => match meshes.get(&object.id) {
+        let kind = alike.get(&object.id).copied();
+        let known = kind.and_then(|kind| prepared_alike.get(&kind)).map(Arc::clone);
+        let prepared = match (known, meshes) {
+            (Some(prepared), _) => prepared,
+            (None, Some(meshes)) => match meshes.get(&object.id) {
                 Some(prepared) => Arc::clone(prepared),
                 None => continue,
             },
-            None => match object.evaluated_mesh(scene) {
+            (None, None) => match object.evaluated_mesh(scene) {
                 Some(mesh) => Arc::new(Prepared::new(mesh)),
                 None => continue,
             },
         };
+        if let Some(kind) = kind {
+            prepared_alike.entry(kind).or_insert_with(|| Arc::clone(&prepared));
+        }
         let Ok(world) = scene.world_matrix(object.id) else { continue };
         let space_index = u32::try_from(spaces.len()).unwrap_or(0);
         let local = prepared.mesh.bounds(glam::Mat4::IDENTITY);
-        let space = Space::new(world, local.min, local.max);
+        let space = Space::new(world, local.min, local.max).seen_from(seen_from);
         spaces.push(space);
         objects.push(object.id);
         line_art.push(object.line_art);
         casts_shadow.push(object.casts_shadow);
+        unseen.push(Rays::without(object.unseen));
         let slot = *material_slots.entry(object.material).or_insert_with(|| {
             material_ids.push(object.material);
             let mut data = object.material.and_then(|id| scene.material(id).ok()).map_or_else(MaterialData::fallback, |material| MaterialData {
@@ -978,22 +1123,48 @@ fn compile(
                     .and_then(|id| scene.node_group(id))
                     .filter(|group| group.tree == Tree::Shader)
                     .map(|group| Arc::new(Program::new(scene, group, &mut pictures))),
-                program_alpha: false,
+                cover: None,
                 surface: true,
                 medium: None,
             });
             if let Some(program) = data.program.clone() {
                 data.surface = program.has_surface() || !program.has_volume();
                 data.medium = medium_of(&program, world.transform_point3((local.min + local.max) * 0.5), &space);
-                data.program_alpha =
-                    data.surface && (program.varying() || program.eval(&Point::at(Vec3::ZERO, Vec3::Z), &space).flatten().alpha < 1.0);
+                let clear = || program.varying() || program.eval(&Point::at(Vec3::ZERO, Vec3::Z), &space).coverage() < 1.0;
+                data.cover = (data.surface && program.passes_light() && clear()).then(|| Arc::new(program.sheet()));
             }
             materials.push(data);
             u32::try_from(materials.len() - 1).unwrap_or(0)
         });
         let wants_tangents = materials.get(slot as usize).is_some_and(|material| material.normal_texture.is_some() || material.program.is_some());
-        let turn = Mat3::from_mat4(world);
-        let mirrored = world.determinant() < 0.0;
+        // A mesh many objects draw is kept once, unless its light is sampled, its attributes are
+        // read, or it moves: those need its triangles where they are.
+        let plain = materials.get(slot as usize).is_some_and(|material| {
+            !emitters::gives_light(material) && material.program.as_ref().is_none_or(|program| program.attributes().is_empty())
+        });
+        let rests = shutter.as_ref().is_none_or(|scenes| scenes.iter().all(|at| shared::rests(object, scene, at.objects.get(object_index), at)));
+        if let Some(kind) = kind.filter(|_| plain && rests) {
+            let form = match forms.get(&(kind, wants_tangents)) {
+                Some(form) => *form,
+                None => {
+                    let posed = pose(&prepared, glam::Mat4::IDENTITY);
+                    let (own, own_shading): (Vec<Triangle>, Vec<Shading>) = Corners::of(&prepared, &posed, glam::Mat4::IDENTITY, wants_tangents)
+                        .shadings(0, 0, None)
+                        .filter(|(_, _, data)| data.geometric != Vec3::ZERO)
+                        .map(|(_, triangle, data)| (triangle, data))
+                        .unzip();
+                    kept += own.len();
+                    let form = shared.keep(shared::Form::new(own, own_shading));
+                    forms.insert((kind, wants_tangents), form);
+                    form
+                }
+            };
+            shared.place(form, world, slot, space_index);
+            if triangles.len() + moving.len() + kept > MAX_TRIANGLES {
+                return Err("invalid-params: the scene has too many triangles to path trace".into());
+            }
+            continue;
+        }
         let posed = pose(&prepared, world);
         // The object at each time across the shutter, when it moves and keeps its triangles.
         let poses: Option<Vec<Posed>> = shutter.as_ref().and_then(|scenes| {
@@ -1011,43 +1182,43 @@ fn compile(
                 .any(|other| other.triangles.iter().zip(&posed.triangles).any(|(a, b)| a.a != b.a || a.edge1 != b.edge1 || a.edge2 != b.edge2));
             (fits && moves).then_some(poses)
         });
-        let object_tangents = if wants_tangents { prepared.triangle_tangents() } else { &[] };
-        for (index, ((triangle, normals), geometric)) in posed.triangles.iter().zip(&posed.normals).zip(&posed.geometric).enumerate() {
-            if *geometric == Vec3::ZERO && poses.is_none() {
+        let mut first_read = None;
+        if let Some(program) =
+            materials.get(slot as usize).and_then(|material| material.program.as_ref()).filter(|program| !program.attributes().is_empty())
+        {
+            let (first, each) = (attributes.len(), program.attributes().len());
+            first_read = Some(reads.len());
+            attributes.extend(kition_scene_shader::corner_attributes(program, &prepared.mesh, &prepared.triangles));
+            reads.extend(posed.triangles.iter().enumerate().map(|(index, triangle)| Read {
+                first: u32::try_from(first + index * each).unwrap_or(u32::MAX),
+                across: Reading::slopes(triangle.edge1, triangle.edge2),
+            }));
+        }
+        for (index, triangle, data) in Corners::of(&prepared, &posed, world, wants_tangents).shadings(slot, space_index, first_read) {
+            if data.geometric == Vec3::ZERO && poses.is_none() {
                 continue;
             }
-            // World tangents as the fast renderer makes them (a mirror flips the bitangent).
-            let tangents = object_tangents.get(index).map(|corner_tangents| {
-                corner_tangents.map(|tangent| (turn * tangent.truncate()).normalize_or_zero().extend(tangent.w * if mirrored { -1.0 } else { 1.0 }))
-            });
-            let data = Shading {
-                normals: *normals,
-                uvs: prepared.triangle_uvs.get(index).copied(),
-                tangents,
-                geometric: *geometric,
-                material: slot,
-                object: space_index,
-            };
             match &poses {
                 Some(poses) => {
                     moving_shading.push(data);
                     for other in poses {
-                        moving.push(other.triangles.get(index).copied().unwrap_or(*triangle));
-                        moving_normals.push(other.normals.get(index).copied().unwrap_or(*normals));
+                        moving.push(other.triangles.get(index).copied().unwrap_or(triangle));
+                        moving_normals.push(other.normals.get(index).copied().unwrap_or(data.normals));
                     }
                 }
                 None => {
-                    triangles.push(*triangle);
+                    triangles.push(triangle);
                     shading.push(data);
                 }
             }
-            if triangles.len() + moving.len() > MAX_TRIANGLES {
+            if triangles.len() + moving.len() + kept > MAX_TRIANGLES {
                 return Err("invalid-params: the scene has too many triangles to path trace".into());
             }
         }
     }
     let still = u32::try_from(triangles.len()).map_err(|_| "invalid-params: the scene has too many triangles to path trace")?;
     shading.extend(moving_shading);
+    shared.finish(shading.len()).ok_or("invalid-params: the scene has too many triangles to path trace")?;
     let background = scene.world.color.max(Vec3::ZERO) * scene.world.strength.max(0.0);
     let environment = Environment::of(scene).map(Arc::new);
     let medium = scene
@@ -1056,7 +1227,7 @@ fn compile(
         .and_then(|id| scene.node_group(id))
         .filter(|group| group.tree == Tree::Shader)
         .and_then(|group| medium_of(&Program::new(scene, group, &mut pictures), Vec3::ZERO, &Space::identity()));
-    let alpha = materials.iter().any(|material| material.alpha_mode != AlphaMode::Opaque || material.program_alpha || !material.surface);
+    let alpha = materials.iter().any(|material| material.alpha_mode != AlphaMode::Opaque || material.cover.is_some() || !material.surface);
     let media = medium.is_some() || materials.iter().any(|material| material.medium.is_some());
     // The camera at each time, when it moves.
     let lens = camera_id.and_then(|id| lens_of(scene, id, &camera));
@@ -1085,13 +1256,35 @@ fn compile(
     let lights = lights::collect(scene);
     let light_points = lights
         .iter()
-        .filter_map(|light| match light {
+        .filter_map(|light| match &light.shape {
             Shape::Sphere { centre, .. } | Shape::Rect { centre, .. } => Some(*centre),
             Shape::Sun { .. } => None,
         })
         .collect();
-    Ok(World {
+    let gives: Vec<bool> = materials.iter().map(emitters::gives_light).collect();
+    let candidates: Vec<(u32, Triangle)> = if gives.contains(&true) {
+        let lit = |data: &Shading| gives.get(data.material as usize).copied().unwrap_or(false);
+        triangles
+            .iter()
+            .zip(&shading)
+            .enumerate()
+            .filter(|(_, (_, data))| lit(data))
+            .map(|(index, (triangle, _))| (index as u32, *triangle))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let window = scene.render.filter_scale;
+    // A pixel in the middle of the picture, at the camera and a metre from it.
+    let pixel = eyes.first().map_or(Vec2::ZERO, |eye| {
+        let (x, y) = (width as f32 * 0.5, height as f32 * 0.5);
+        let ((from, along), (from_next, along_next)) = (eye.camera.ray(x, y), eye.camera.ray(x + 1.0, y));
+        Vec2::new(from.distance(from_next), along.distance(along_next))
+    });
+    let some_unseen = unseen.iter().chain(lights.iter().map(|light| &light.unseen)).any(|rays| *rays != Rays::NONE);
+    let mut world = World {
         bvh: Bvh::build(triangles),
+        shared,
         shading,
         materials,
         lights,
@@ -1109,11 +1302,21 @@ fn compile(
         line_art,
         all_cast: casts_shadow.iter().all(|casts| *casts),
         casts_shadow,
+        some_unseen,
+        unseen,
         material_ids,
         medium,
         media,
         light_points,
-    })
+        emitters: Emitters::default(),
+        attributes,
+        reads,
+        pixel,
+        // The setting is how far the filter reaches to each side.
+        window: if window.is_finite() { 2.0 * window.clamp(0.0, 4.0) } else { 0.0 },
+    };
+    world.emitters = Emitters::of(&world, &candidates);
+    Ok(world)
 }
 
 /// The camera's thin lens, when depth of field is on (perspective cameras only).
@@ -1149,14 +1352,67 @@ fn lens_of(scene: &Scene, camera_id: Id, projector: &Projector) -> Option<Lens> 
     })
 }
 
+/// The round surface a coarse mesh stands for, near a point of one of its flat triangles.
+/// Where light comes in low, the flat triangles stand in the shadow of their own edges though
+/// the smooth normals still turn to the light, and the shadow's edge follows the triangles. A
+/// shadow ray that starts on the round surface has the edge where the normals have it (Hanika,
+/// "Hacking the Shadow Terminator", Ray Tracing Gems II, 2021).
+#[derive(Debug, Clone, Copy)]
+struct Round {
+    /// Which way the round surface faces, on the side it is seen from.
+    normal: Vec3,
+    /// The point of it over the place on the triangle.
+    place: Vec3,
+}
+
+/// The cosine of a light to a triangle's flat side under which its shadow rays start higher the
+/// lower it is, up to the round surface.
+const LOW_LIGHT: f32 = 0.1;
+
+impl Round {
+    /// Over `position`, at `u` and `v` of a triangle with these sides and normals (on the side it
+    /// is seen from, `facing`). `None` where the triangle is as flat as it looks.
+    fn over(position: Vec3, facing: Vec3, [u, v]: [f32; 2], sides: [Vec3; 2], normals: [Vec3; 3]) -> Option<Self> {
+        if normals.iter().all(|normal| normal.dot(facing) > 0.9999) {
+            return None;
+        }
+        let shares = [1.0 - u - v, u, v];
+        let mut place = position;
+        let mut normal = Vec3::ZERO;
+        for (number, (corner, share)) in normals.into_iter().zip(shares).enumerate() {
+            // From the corner to the position, and how far that is under the corner's own plane.
+            let along = [if number == 1 { u - 1.0 } else { u }, if number == 2 { v - 1.0 } else { v }];
+            let [first, second] = sides;
+            let [a, b] = along;
+            let depth = (first * a + second * b).dot(corner).min(0.0);
+            place -= corner * (depth * share);
+            normal += corner * share;
+        }
+        Some(Self { normal: normal.try_normalize()?, place })
+    }
+
+    /// Whether light from `direction` gets here though it comes from under the flat triangle.
+    fn over_edge(&self, geometric: Vec3, direction: Vec3) -> bool {
+        direction.dot(geometric) <= 0.0 && direction.dot(self.normal) > 0.0
+    }
+
+    /// Where the way towards `direction` starts when that is low over the triangle.
+    fn start(&self, position: Vec3, geometric: Vec3, direction: Vec3) -> Option<Vec3> {
+        let low = 1.0 - direction.dot(geometric) / LOW_LIGHT;
+        (low > 0.0).then(|| offset(position.lerp(self.place, low.min(1.0)), geometric, geometric))
+    }
+}
+
 struct SurfaceHit {
     position: Vec3,
     geometric: Vec3,
+    round: Option<Round>,
     shading: Vec3,
-    layered: Layered,
-    wide: Option<Vec3>,
+    lobes: Lobes,
     emission: Vec3,
     albedo: Vec3,
+    /// The object's index in `World::spaces`.
+    object: u32,
 }
 
 /// The texture coordinates at a point of a triangle.
@@ -1165,8 +1421,76 @@ fn uv_at(data: &Shading, u: f32, v: f32) -> Option<Vec2> {
     Some(t0 * (1.0 - u - v) + t1 * u + t2 * v)
 }
 
-/// A shader group's surface at a point of a triangle, seen along `direction`.
-fn program_at(
+thread_local! {
+    /// Room for looking at shader groups.
+    static ROOM: std::cell::Cell<Scratch> = std::cell::Cell::default();
+}
+
+/// The light a surface has of its own, for a Shader to RGB node where no other matters.
+fn own_light(closure: &Closure) -> Vec3 {
+    closure.emission
+}
+
+/// A place whose look follows the light that falls on it.
+struct Lit<'a> {
+    world: &'a World,
+    position: Vec3,
+    /// The normal there, and the way the triangle faces, on the side it is seen from.
+    shading: Vec3,
+    geometric: Vec3,
+    round: Option<Round>,
+    outgoing: Vec3,
+    entering: bool,
+    /// The volumes it is in.
+    inside: &'a Inside,
+    step: u32,
+    time: f32,
+}
+
+impl Lit<'_> {
+    /// The light `closure` sends on there: its own, that of every light and that of the world, which
+    /// comes from all around with nothing in its way. Nodes that go on from this may do anything with
+    /// it, such as a step from dark to bright: so no light is left to chance that need not be.
+    fn sends(&self, closure: &Closure, rng: &mut Rng) -> Vec3 {
+        let (world, outgoing, geometric) = (self.world, self.outgoing, self.geometric);
+        let lobes = Lobes::of(closure, self.shading, geometric, outgoing, self.entering);
+        if !lobes.faces(outgoing) {
+            return closure.emission;
+        }
+        let around = world.environment.as_ref().map_or(world.background, |environment| environment.diffuse(self.shading));
+        let mut sum = (lobes.diffuse_color(outgoing) + lobes.glossy_color(outgoing)) * around;
+        for (number, light) in world.lights.iter().enumerate() {
+            rng.turn(self.step, Purpose::Light(number as u32));
+            let Some(sample) = light.shape.sample(self.position, rng.next2()) else { continue };
+            let direction = sample.direction;
+            let over_edge = self.round.is_some_and(|round| round.over_edge(geometric, direction));
+            if light.unseen.covers(Rays::DIFFUSE) || direction.dot(geometric) <= 0.0 && !over_edge && !lobes.transmits {
+                continue;
+            }
+            let arriving = lobes.eval(outgoing, direction) * sample.contribution;
+            if arriving.max_element() <= 0.0 {
+                continue;
+            }
+            let start = self.round.and_then(|round| round.start(self.position, geometric, direction));
+            let start = start.unwrap_or_else(|| offset(self.position, geometric, direction));
+            sum += arriving * reaching(world, light, start, &sample, self.time, self.inside, rng);
+        }
+        closure.emission + sum * closure.coverage()
+    }
+}
+
+/// How much of the light sampled from `light` gets to `start`.
+fn reaching(world: &World, light: &Lamp, start: Vec3, sample: &LightSample, time: f32, inside: &Inside, rng: &mut Rng) -> Vec3 {
+    if !light.shadows {
+        return Vec3::ONE;
+    }
+    let reach = if sample.distance.is_finite() { sample.distance * (1.0 - 1e-4) } else { f32::INFINITY };
+    transmittance(world, start, sample.direction, reach, time, inside, rng)
+}
+
+/// A shader group's surface at a point of a triangle, seen along `direction`, where `lit` is the
+/// light a surface has.
+fn program_closure(
     world: &World,
     program: &Program,
     data: &Shading,
@@ -1176,7 +1500,9 @@ fn program_at(
     direction: Vec3,
     u: f32,
     v: f32,
-) -> Flat {
+    footprint: f32,
+    lit: &mut kition_scene_shader::Lit,
+) -> Closure {
     let space = world.spaces.get(data.object as usize).copied().unwrap_or_else(Space::identity);
     let mut point = Point::at(position, shading);
     point.true_normal = geometric;
@@ -1186,23 +1512,32 @@ fn program_at(
     if let Some([t0, t1, t2]) = data.tangents {
         point.tangent = t0 * (1.0 - u - v) + t1 * u + t2 * v;
     }
-    program.eval(&point, &space).flatten()
+    point.footprint = footprint;
+    if let Some(read) = world.reads.get(data.read as usize) {
+        let first = read.first as usize;
+        let corners = world.attributes.get(first..first + program.attributes().len()).unwrap_or_default();
+        point.reading = Reading { corners, weights: Vec2::new(u, v), across: read.across };
+    }
+    // Looking at one surface may ask for others: those find no room here and make their own.
+    let mut room = ROOM.take();
+    let closure = program.eval_lit(&point, &space, &mut room, lit);
+    ROOM.set(room);
+    closure
 }
 
 /// How much of a triangle's surface is there at a point (alpha); 0 for a material with only a
 /// volume.
 fn coverage_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direction: Vec3, distance: f32) -> f32 {
-    let Some(data) = world.shading.get(triangle as usize) else { return 1.0 };
+    let Some(data) = world.shading_of(triangle) else { return 1.0 };
+    let data = &*data;
     let Some(material) = world.materials.get(data.material as usize) else { return 1.0 };
     if !material.surface {
         return 0.0;
     }
-    if let Some(program) = &material.program {
-        if !material.program_alpha {
-            return 1.0;
-        }
+    if material.program.is_some() {
+        let Some(cover) = &material.cover else { return 1.0 };
         let position = origin + direction * distance;
-        return program_at(world, program, data, position, data.geometric, data.geometric, direction, u, v).alpha;
+        return program_closure(world, cover, data, position, data.geometric, data.geometric, direction, u, v, 0.0, &mut own_light).coverage();
     }
     if material.alpha_mode == AlphaMode::Opaque {
         return 1.0;
@@ -1219,11 +1554,11 @@ type Inside = Vec<u32>;
 
 /// Crossing triangle `triangle` along `direction`: entering or leaving its material's volume.
 fn cross(world: &World, inside: &mut Inside, triangle: u32, direction: Vec3, time: f32) {
-    let Some(data) = world.shading.get(triangle as usize) else { return };
+    let Some(data) = world.shading_of(triangle) else { return };
     if !bounds_medium(world, triangle) {
         return;
     }
-    let (outward, _) = world.normals_at(triangle, data, time);
+    let (outward, _) = world.normals_at(triangle, &data, time);
     if outward.dot(direction) < 0.0 {
         if inside.len() < 16 {
             inside.push(data.material);
@@ -1233,20 +1568,21 @@ fn cross(world: &World, inside: &mut Inside, triangle: u32, direction: Vec3, tim
     }
 }
 
-/// The nearest surface along a ray that is there: surfaces with alpha are passed through as
-/// often as they are not there. A volume's boundary that is not there stops the search too
+/// The nearest surface along one of `rays` that is there: surfaces such rays do not meet are
+/// passed through, and those with alpha as often as they are not there. A volume's boundary that is not there stops the search too
 /// (the medium changes there): the answer says to pass it. Answers the hit, where its ray
 /// started, and whether to pass it.
-fn nearest(world: &World, mut origin: Vec3, direction: Vec3, time: f32, rng: &mut Rng) -> Option<(bvh::Hit, Vec3, bool)> {
+fn nearest(world: &World, mut origin: Vec3, direction: Vec3, rays: Rays, time: f32, rng: &mut Rng) -> Option<(bvh::Hit, Vec3, bool)> {
     for _ in 0..MAX_CROSSINGS {
         let hit = world.intersect(origin, direction, f32::INFINITY, false, time)?;
-        if !world.alpha || rng.uniform() < coverage_at(world, hit.triangle, hit.u, hit.v, origin, direction, hit.distance) {
+        let met = !world.unseen_at(hit.triangle).covers(rays);
+        if met && (!world.alpha || rng.uniform() < coverage_at(world, hit.triangle, hit.u, hit.v, origin, direction, hit.distance)) {
             return Some((hit, origin, false));
         }
         if world.media && bounds_medium(world, hit.triangle) {
             return Some((hit, origin, true));
         }
-        let geometric = world.shading.get(hit.triangle as usize).map_or(direction, |data| world.normals_at(hit.triangle, data, time).0);
+        let geometric = world.shading_of(hit.triangle).map_or(direction, |data| world.normals_at(hit.triangle, &data, time).0);
         origin = offset(origin + direction * hit.distance, geometric, direction);
     }
     None
@@ -1254,11 +1590,7 @@ fn nearest(world: &World, mut origin: Vec3, direction: Vec3, time: f32, rng: &mu
 
 /// Whether a triangle's material has a volume.
 fn bounds_medium(world: &World, triangle: u32) -> bool {
-    world
-        .shading
-        .get(triangle as usize)
-        .and_then(|data| world.materials.get(data.material as usize))
-        .is_some_and(|material| material.medium.is_some())
+    world.shading_of(triangle).and_then(|data| world.materials.get(data.material as usize)).is_some_and(|material| material.medium.is_some())
 }
 
 /// How much light gets from `origin` along `direction` for `reach` metres, through the volumes
@@ -1286,7 +1618,7 @@ fn transmittance(world: &World, mut origin: Vec3, direction: Vec3, reach: f32, t
         if casts && rng.uniform() < coverage_at(world, hit.triangle, hit.u, hit.v, origin, direction, hit.distance) {
             return Vec3::ZERO;
         }
-        let geometric = world.shading.get(hit.triangle as usize).map_or(direction, |data| world.normals_at(hit.triangle, data, time).0);
+        let geometric = world.shading_of(hit.triangle).map_or(direction, |data| world.normals_at(hit.triangle, &data, time).0);
         if casts {
             cross(world, &mut inside, hit.triangle, direction, time);
         }
@@ -1301,8 +1633,21 @@ fn transmittance(world: &World, mut origin: Vec3, direction: Vec3, reach: f32, t
 }
 
 #[allow(clippy::too_many_arguments)]
-fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direction: Vec3, distance: f32, time: f32) -> Option<SurfaceHit> {
-    let data = world.shading.get(triangle as usize)?;
+fn surface_at(
+    world: &World,
+    triangle: u32,
+    u: f32,
+    v: f32,
+    origin: Vec3,
+    direction: Vec3,
+    distance: f32,
+    footprint: f32,
+    time: f32,
+    inside: &Inside,
+    step: u32,
+    rng: &mut Rng,
+) -> Option<SurfaceHit> {
+    let data = &*world.shading_of(triangle)?;
     let material = world.materials.get(data.material as usize)?;
     let w = 1.0 - u - v;
     let (outward, [n0, n1, n2]) = world.normals_at(triangle, data, time);
@@ -1311,30 +1656,32 @@ fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direct
         shading = outward;
     }
     let position = origin + direction * distance;
+    // Two-sided: the side the ray arrives on is the front.
+    let entering = outward.dot(direction) < 0.0;
+    let geometric = if entering { outward } else { -outward };
+    // The normals go with the side, however far a model's own lean from its faces.
+    let seen = if entering { shading } else { -shading };
+    let corners = [n0, n1, n2].map(|normal| if entering { normal } else { -normal });
+    let round = world.sides_at(triangle, time).and_then(|sides| Round::over(position, geometric, [u, v], sides, corners));
+    if let Some(program) = &material.program {
+        let place = Lit { world, position, shading: seen, geometric, round, outgoing: -direction, entering, inside, step, time };
+        let mut lit = |closure: &Closure| place.sends(closure, rng);
+        let closure = program_closure(world, program, data, position, seen, geometric, direction, u, v, footprint, &mut lit);
+        let lobes = Lobes::of(&closure, seen, geometric, -direction, entering);
+        // Light the surface gives is that of the part of it that is there.
+        let coverage = closure.coverage();
+        let emission = if coverage > 0.0 { closure.emission / coverage } else { closure.emission };
+        let flat = closure.flatten();
+        let shading = if flat.normal == Vec3::ZERO { seen } else { flat.normal };
+        let albedo = albedo_guide(flat.base, emission);
+        return Some(SurfaceHit { position, geometric, round, shading, lobes, emission, albedo, object: data.object });
+    }
     let uv = uv_at(data, u, v);
-    let mut brush = None;
     let mut base = material.base;
     let (mut metallic, mut roughness) = (material.metallic, material.roughness);
-    let (mut emission, mut transmission, mut ior) = (material.emission, material.transmission, material.ior);
-    let mut of_nodes = None;
-    if let Some(program) = &material.program {
-        // The shader group's surface, as one principled surface standing for its lobes.
-        let entering = outward.dot(direction) < 0.0;
-        let facing = if entering { outward } else { -outward };
-        let seen = if shading.dot(facing) < 0.0 { -shading } else { shading };
-        let flat = program_at(world, program, data, position, seen, facing, direction, u, v);
-        brush = flat.brush;
-        base = flat.base;
-        metallic = flat.metallic;
-        roughness = flat.roughness;
-        emission = flat.emission;
-        transmission = flat.transmission.clamp(0.0, 1.0);
-        of_nodes = Some(flat.reflectance);
-        ior = if flat.ior.is_finite() && flat.ior > 0.0 { flat.ior } else { 1.5 };
-        if flat.normal != Vec3::ZERO {
-            shading = flat.normal;
-        }
-    } else if let Some(uv) = uv {
+    let mut mapped = false;
+    let mut emission = material.emission;
+    if let Some(uv) = uv {
         if let Some(texture) = &material.base_texture {
             base *= texture.sample(uv, 0.0).truncate();
         }
@@ -1359,34 +1706,36 @@ fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direct
                 let z = sample.z * 2.0 - 1.0;
                 let bent = (tangent_axis * x + bitangent * y + shading * z).normalize_or_zero();
                 if bent != Vec3::ZERO {
-                    shading = bent;
+                    (shading, mapped) = (bent, true);
                 }
             }
         }
     }
-    // Two-sided: the side the ray arrives on is the front.
-    let entering = outward.dot(direction) < 0.0;
-    let geometric = if entering { outward } else { -outward };
-    if shading.dot(geometric) < 0.0 {
-        shading = -shading;
-    }
+    let leaning = if entering { shading } else { -shading };
+    let shading = lobes::seen_normal(leaning, geometric, -direction);
     let metallic = metallic.clamp(0.0, 1.0);
-    let axes = brush.and_then(|b| b.axes(shading, Vec3::ZERO, roughness));
-    let (wide, aspect) = axes.map_or((None, 1.0), |(t, a)| (Some(t), a));
-    let mut reflectance = of_nodes.unwrap_or_else(|| Vec3::splat(kition_scene_model::scene::dielectric_reflectance(ior)));
-    if material.program.is_none()
-        && let Some(texture) = &material.specular_texture
-    {
+    let mut reflectance = Vec3::splat(kition_scene_model::scene::dielectric_reflectance(material.ior));
+    if let Some(texture) = &material.specular_texture {
         let level = texture.sample(uv.unwrap_or_default(), 0.0).truncate();
         reflectance = (reflectance * level * 2.0).min(Vec3::ONE);
     }
-    let sheen = if material.program.is_some() { Default::default() } else { material.sheen };
-    let surface = Surface { sheen, reflectance, base: base.clamp(Vec3::ZERO, Vec3::ONE), metallic, roughness: roughness.clamp(0.0, 1.0), aspect };
+    let surface = Surface {
+        sheen: material.sheen,
+        reflectance,
+        base: base.clamp(Vec3::ZERO, Vec3::ONE),
+        metallic,
+        roughness: roughness.clamp(0.0, 1.0),
+        aspect: 1.0,
+        rise: Rise::Fresnel,
+    };
     // Glass is the dielectric part's transmission, tinted by the base colour.
-    let glass = Dielectric { eta: if entering { ior } else { 1.0 / ior }, roughness: surface.roughness, tint: surface.base };
-    let share = (transmission * (1.0 - metallic)).clamp(0.0, 1.0);
+    let eta = if entering { material.ior } else { 1.0 / material.ior };
+    let glass = Dielectric { eta, roughness: surface.roughness, tint: surface.base };
+    let share = (material.transmission * (1.0 - metallic)).clamp(0.0, 1.0);
     let albedo = albedo_guide(surface.base, emission);
-    Some(SurfaceHit { position, geometric, shading, wide, layered: Layered { surface, glass, share }, emission, albedo })
+    let lobes = Lobes::one(Frame::new(shading), Layered { surface, glass, share }).lit_by(leaning);
+    let lobes = if mapped { lobes.bent_from(seen) } else { lobes };
+    Some(SurfaceHit { position, geometric, round, shading, lobes, emission, albedo, object: data.object })
 }
 
 /// The colour the denoiser tells surfaces apart by: the base colour, and an emissive surface's
@@ -1394,6 +1743,11 @@ fn surface_at(world: &World, triangle: u32, u: f32, v: f32, origin: Vec3, direct
 /// base colour every one of them would be black alike, and the filter would average across them.
 fn albedo_guide(base: Vec3, emission: Vec3) -> Vec3 {
     (base + emission).min(Vec3::ONE)
+}
+
+/// Whether a triangle is seen from inside its object: `facing` is not its outward side.
+fn inside_out(world: &World, triangle: u32, facing: Vec3, time: f32) -> bool {
+    world.shading_of(triangle).is_some_and(|data| world.normals_at(triangle, &data, time).0.dot(facing) < 0.0)
 }
 
 /// A point just off a surface, on the side `towards` points.
@@ -1407,9 +1761,14 @@ fn clamp_sample(value: Vec3, limit: f32) -> Vec3 {
     if limit > 0.0 && peak > limit { value * (limit / peak) } else { value }
 }
 
-/// The nearest light along a ray closer than `far`.
-fn light_hit(world: &World, origin: Vec3, direction: Vec3, far: f32) -> Option<(f32, Vec3, f32)> {
-    world.lights.iter().filter_map(|light| light.hit(origin, direction)).filter(|(distance, _, _)| *distance < far).min_by(|a, b| a.0.total_cmp(&b.0))
+/// The nearest light along one of `rays` closer than `far`: how far it is, its radiance, and how
+/// densely the place the ray comes from, which looked at the lights by `picks`, drew that direction.
+fn light_hit(world: &World, origin: Vec3, direction: Vec3, rays: Rays, picks: &lights::Picks, far: f32) -> Option<(f32, Vec3, f32)> {
+    let met = world.lights.iter().enumerate().filter(|(_, light)| !light.unseen.covers(rays));
+    met.filter_map(|(number, light)| Some((light.shape.hit(origin, direction)?, picks.chance(number))))
+        .map(|((distance, radiance, pdf), chance)| (distance, radiance, pdf * chance))
+        .filter(|(distance, _, _)| *distance < far)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
 }
 
 /// The world's light along a direction that escapes the scene.
@@ -1566,10 +1925,9 @@ fn medium_light(
 ) -> Vec3 {
     let mut total = Vec3::ZERO;
     for light in &world.lights {
-        let Some(sample) = light.sample(point, rng.next2()) else { continue };
+        let Some(sample) = light.shape.sample(point, rng.next2()) else { continue };
         let phase = medium.phase(direction, sample.direction);
-        let reach = if sample.distance.is_finite() { sample.distance * (1.0 - 1e-4) } else { f32::INFINITY };
-        let through = transmittance(world, point, sample.direction, reach, time, inside, rng);
+        let through = reaching(world, light, point, &sample, time, inside, rng);
         if through.max_element() <= 0.0 {
             continue;
         }
@@ -1607,15 +1965,28 @@ fn radiance(
     let mut throughput = Vec3::ONE;
     let mut first = (Vec3::ZERO, Vec3::ZERO);
     let mut last_pdf = 0.0f32;
+    // The least density a bounce of the path was drawn with: how far its light has been spread.
+    let mut least_pdf = f32::INFINITY;
+    // How far the path has come from the camera.
+    let mut travelled = 0.0f32;
+    // The last bounce was off a surface that was lit straight from the emitters too.
+    let mut met_emitters = false;
     let mut inside: Inside = Vec::new();
+    // What the ray is to what does not meet every kind of ray.
+    let mut rays = Rays::CAMERA;
+    // Which lights the last bounce looked at.
+    let mut picks = lights::Picks::default();
     // Bounces off surfaces and scatterings in volumes so far.
     let (mut depth, mut scatterings) = (0u32, 0u32);
     let mut crossings = 0;
-    for _ in 0..(options.bounces + options.volume_bounces + 3 + MAX_CROSSINGS) {
+    for step in 0..(options.bounces + options.volume_bounces + 3 + MAX_CROSSINGS) {
+        rng.turn(step, Purpose::Travel);
         let indirect = depth > 0 || scatterings > 0;
-        let add = |total: &mut Vec3, value: Vec3| {
-            *total += if indirect { clamp_sample(value, options.clamp_indirect) } else { value };
-        };
+        // An emitter `met` by the first bounce lights the first surface straight, as one sampled
+        // from there does: a lamp mirrored in glass is as bright as it is.
+        let bounced = depth + scatterings;
+        let limited = |value: Vec3, met: bool| if bounced > u32::from(met) { clamp_sample(value, options.clamp_indirect) } else { value };
+        let add = |total: &mut Vec3, value: Vec3, met: bool| *total += limited(value, met);
         // Light reaching the camera from a bounce off the first surface: direct when an emitter
         // is found right after the first bounce, indirect otherwise.
         let credit = |passes: &mut Option<&mut Sample>, value: Vec3, emitter: bool| {
@@ -1623,7 +1994,7 @@ fn radiance(
             if depth == 0 || scatterings > 0 {
                 return;
             }
-            let value = clamp_sample(value, options.clamp_indirect);
+            let value = limited(value, emitter);
             let (diffuse, glossy) = (value * diffuse_share, value * (Vec3::ONE - diffuse_share));
             if emitter && depth == 1 {
                 sample.diffuse_direct += diffuse;
@@ -1633,9 +2004,9 @@ fn radiance(
                 sample.glossy_indirect += glossy;
             }
         };
-        let found = nearest(world, origin, direction, time, rng);
+        let found = nearest(world, origin, direction, rays, time, rng);
         let mut surface_distance = found.as_ref().map_or(f32::INFINITY, |(hit, start, _)| hit.distance + start.distance(origin));
-        let light = if indirect { light_hit(world, origin, direction, surface_distance) } else { None };
+        let light = if indirect { light_hit(world, origin, direction, rays, &picks, surface_distance) } else { None };
         if let Some((distance, _, _)) = light {
             surface_distance = distance;
         }
@@ -1645,23 +2016,28 @@ fn radiance(
         {
             let bounce = scatterings < options.volume_bounces;
             let (passage, emitted) = pass(world, &medium, origin, direction, surface_distance, bounce, &mut throughput, rng);
-            add(&mut total, emitted);
+            add(&mut total, emitted, false);
             match passage {
                 Passage::Through => {}
                 Passage::Lit(t, weight) => {
                     let gathered = medium_light(world, &medium, origin + direction * t, direction, weight, false, time, &inside, rng);
-                    add(&mut total, gathered);
+                    add(&mut total, gathered, false);
                 }
                 Passage::Scattered(t) => {
                     let point = origin + direction * t;
                     scatterings += 1;
                     let gathered = medium_light(world, &medium, point, direction, throughput, true, time, &inside, rng);
-                    add(&mut total, gathered);
+                    add(&mut total, gathered, false);
                     let (next, pdf) = medium.sample_phase(direction, rng.uniform(), rng.next2());
                     if next == Vec3::ZERO || pdf <= 0.0 {
                         break;
                     }
                     last_pdf = pdf;
+                    least_pdf = least_pdf.min(pdf);
+                    met_emitters = false;
+                    rays = Rays::DIFFUSE;
+                    picks.all();
+                    travelled += origin.distance(point);
                     origin = point;
                     direction = next;
                     if depth + scatterings >= 3 {
@@ -1682,7 +2058,7 @@ fn radiance(
         // light sampling.
         if let Some((_, light_radiance, light_pdf)) = light {
             let value = throughput * light_radiance * power_heuristic(last_pdf, light_pdf);
-            add(&mut total, value);
+            add(&mut total, value, true);
             credit(&mut passes, value, true);
             break;
         }
@@ -1693,7 +2069,7 @@ fn radiance(
                 Some(environment) if indirect => power_heuristic(last_pdf, environment.pdf(direction)),
                 _ => 1.0,
             };
-            add(&mut total, throughput * light * weight);
+            add(&mut total, throughput * light * weight, true);
             credit(&mut passes, throughput * light * weight, true);
             if !indirect {
                 first = (light, Vec3::ZERO);
@@ -1707,109 +2083,190 @@ fn radiance(
                 break;
             }
             cross(world, &mut inside, hit.triangle, direction, time);
-            let geometric = world.shading.get(hit.triangle as usize).map_or(direction, |data| world.normals_at(hit.triangle, data, time).0);
+            let geometric = world.shading_of(hit.triangle).map_or(direction, |data| world.normals_at(hit.triangle, &data, time).0);
+            travelled += surface_distance;
             origin = offset(start + direction * hit.distance, geometric, direction);
             continue;
         }
-        let Some(point) = surface_at(world, hit.triangle, hit.u, hit.v, start, direction, hit.distance, time) else { break };
+        let footprint = world.pixel.x + world.pixel.y * (travelled + surface_distance);
+        let point = surface_at(world, hit.triangle, hit.u, hit.v, start, direction, hit.distance, footprint, time, &inside, step, rng);
+        let Some(point) = point else { break };
+        let mut outgoing = -direction;
         if !indirect {
             first = (point.albedo, point.shading);
             if let Some(sample) = passes.as_deref_mut() {
                 sample.emission += point.emission;
-                let cos = point.shading.dot(-direction).clamp(0.0, 1.0);
-                sample.diffuse_color += point.layered.diffuse_color(cos);
-                sample.glossy_color += point.layered.glossy_color(cos);
+                sample.diffuse_color += point.lobes.diffuse_color(outgoing);
+                sample.glossy_color += point.lobes.glossy_color(outgoing);
             }
         }
-        add(&mut total, throughput * point.emission);
-        credit(&mut passes, throughput * point.emission, true);
-        if depth > options.bounces {
+        if point.emission != Vec3::ZERO {
+            // A bounce that meets an emitter shares the work with sampling the emitters.
+            let drawn = if met_emitters { world.emitters.pdf(world, hit.triangle, direction, surface_distance) } else { 0.0 };
+            let value = throughput * point.emission * if drawn > 0.0 { power_heuristic(last_pdf, drawn) } else { 1.0 };
+            add(&mut total, value, true);
+            credit(&mut passes, value, true);
+        }
+        if depth > options.bounces || point.lobes.black {
             break;
         }
-        let frame = match point.wide {
-            Some(tangent) => Frame { tangent, bitangent: point.shading.cross(tangent), normal: point.shading },
-            None => Frame::new(point.shading),
+        let SurfaceHit { mut position, mut geometric, mut round, mut lobes, object, .. } = point;
+        let blur = blur_after(least_pdf);
+        if options.denoise && blur > 0.0 {
+            lobes.soften(blur, outgoing);
+        }
+        if let Some(beneath) = lobes.beneath {
+            // Some paths go in under the surface and on from where they come out.
+            rng.turn(step, Purpose::Under);
+            if rng.uniform() < beneath.chance {
+                throughput *= beneath.weight / beneath.chance;
+                let outward = if inside_out(world, hit.triangle, geometric, time) { -geometric } else { geometric };
+                let exit = subsurface::walk(world, object, &beneath, position, outward, outgoing, time, rng);
+                throughput *= exit.weight;
+                if throughput.max_element() <= 0.0 {
+                    break;
+                }
+                (position, geometric, round) = (exit.position, exit.geometric, None);
+                lobes = Lobes::matt(exit.shading);
+                outgoing = exit.shading;
+            } else {
+                throughput /= 1.0 - beneath.chance;
+            }
+        }
+        if !lobes.faces(outgoing) {
+            break;
+        }
+        let through_surface = lobes.transmits;
+        let round = round.filter(|_| !through_surface);
+        // Where the way towards a light, or on, starts.
+        let start_to = |direction: Vec3| {
+            round.and_then(|round| round.start(position, geometric, direction)).unwrap_or_else(|| offset(position, geometric, direction))
         };
-        let outgoing = frame.to_local(-direction);
-        if outgoing.z <= 0.0 {
-            break;
-        }
-        let glassy = point.layered.share > 0.0;
-        // Light sampling: one sample of every light.
-        for light in &world.lights {
-            let Some(sample) = light.sample(point.position, rng.next2()) else { continue };
-            if sample.direction.dot(point.geometric) <= 0.0 && !glassy {
-                continue;
-            }
-            let incoming = frame.to_local(sample.direction);
-            let response = point.layered.eval(outgoing, incoming);
-            if response.max_element() <= 0.0 {
-                continue;
-            }
-            let start = offset(point.position, point.geometric, sample.direction);
-            let reach = if sample.distance.is_finite() { sample.distance * (1.0 - 1e-4) } else { f32::INFINITY };
-            let through = transmittance(world, start, sample.direction, reach, time, &inside, rng);
-            if through.max_element() <= 0.0 {
-                continue;
-            }
-            let weight = if sample.pdf > 0.0 { power_heuristic(sample.pdf, point.layered.pdf(outgoing, incoming)) } else { 1.0 };
-            let value = throughput * through * response * sample.contribution * weight;
-            add(&mut total, value);
+        // Light from under the triangle that gets over its edge: no bounce goes that way.
+        let over_edge = |direction: Vec3| round.is_some_and(|round| round.over_edge(geometric, direction));
+        let weigh = |pdf: f32, direction: Vec3| if over_edge(direction) { 1.0 } else { power_heuristic(pdf, lobes.pdf(outgoing, direction)) };
+        // A lit place's light, counted into the picture and its passes.
+        let light_up = |total: &mut Vec3, passes: &mut Option<&mut Sample>, direction: Vec3, response: Vec3, unseen: Rays, arriving: Vec3| {
+            let value = throughput * response * arriving;
+            add(total, value, false);
             if depth == 0 {
                 if let Some(passes) = passes.as_deref_mut() {
-                    let diffuse = throughput * through * point.layered.diffuse(outgoing, incoming) * sample.contribution * weight;
+                    let diffuse = if unseen.covers(Rays::DIFFUSE) { Vec3::ZERO } else { lobes.diffuse(outgoing, direction) };
+                    let diffuse = throughput * diffuse * arriving;
                     passes.diffuse_direct += diffuse;
                     passes.glossy_direct += value - diffuse;
                 }
             } else {
-                credit(&mut passes, value, false);
+                credit(passes, value, false);
             }
+        };
+        // What the surface sends towards the viewer of light from a direction it can be lit from,
+        // by something the `unseen` rays do not meet.
+        let response_to = |direction: Vec3, unseen: Rays| {
+            let crosses = direction.dot(geometric) <= 0.0 && !over_edge(direction);
+            if crosses && !through_surface {
+                return None;
+            }
+            let mut response = lobes.eval(outgoing, direction);
+            if unseen != Rays::NONE {
+                let (diffuse, glossy) = (Rays::DIFFUSE.through(crosses), Rays::GLOSSY.through(crosses));
+                let part = lobes.diffuse(outgoing, direction).min(response);
+                response = match (unseen.covers(diffuse), unseen.covers(glossy)) {
+                    (false, false) => response,
+                    (true, false) => response - part,
+                    (false, true) => part,
+                    (true, true) => Vec3::ZERO,
+                };
+            }
+            (response.max_element() > 0.0).then_some(response)
+        };
+        // Light sampling: one sample of every light, or of many only of those picked by how much
+        // they may bring here.
+        let sides = [geometric, round.map_or(geometric, |round| round.normal)];
+        // How much of light from a direction leaves towards the viewer, against a matt white
+        // surface; never much less than of light from all around, as a lamp has a width.
+        let around = lights::brightness(lobes.diffuse_color(outgoing) + lobes.glossy_color(outgoing));
+        let sends = |direction: Vec3| {
+            let [flat, round] = sides;
+            let cos = if through_surface { flat.dot(direction).abs() } else { flat.dot(direction).max(round.dot(direction)) };
+            let sent = lights::brightness(lobes.eval(outgoing, direction)) * std::f32::consts::PI / cos.max(0.05);
+            sent.max(0.25 * around).max(1e-3)
+        };
+        let place = lights::Place { from: position, facing: (!through_surface).then_some(sides), depth };
+        picks.choose(&world.lights, &place, sends);
+        for (number, light) in world.lights.iter().enumerate() {
+            rng.turn(step, Purpose::Light(number as u32));
+            let Some(chance) = picks.draw(number, rng) else { continue };
+            let Some(sample) = light.shape.sample(position, rng.next2()) else { continue };
+            let Some(response) = response_to(sample.direction, light.unseen) else { continue };
+            let through = reaching(world, light, start_to(sample.direction), &sample, time, &inside, rng);
+            if through.max_element() <= 0.0 {
+                continue;
+            }
+            let weight = if sample.pdf > 0.0 { weigh(sample.pdf * chance, sample.direction) } else { 1.0 };
+            light_up(&mut total, &mut passes, sample.direction, response, light.unseen, through * sample.contribution * weight / chance);
         }
         // World image sampling.
+        rng.turn(step, Purpose::World);
         if let Some(environment) = &world.environment
             && let Some(sample) = environment.sample(rng.next2())
-            && (sample.direction.dot(point.geometric) > 0.0 || glassy)
+            && let Some(response) = response_to(sample.direction, Rays::NONE)
         {
-            let incoming = frame.to_local(sample.direction);
-            let response = point.layered.eval(outgoing, incoming);
-            if response.max_element() > 0.0 {
-                let start = offset(point.position, point.geometric, sample.direction);
-                let through = transmittance(world, start, sample.direction, f32::INFINITY, time, &inside, rng);
+            let start = start_to(sample.direction);
+            let through = transmittance(world, start, sample.direction, f32::INFINITY, time, &inside, rng);
+            if through.max_element() > 0.0 {
+                let weight = weigh(sample.pdf, sample.direction);
+                light_up(&mut total, &mut passes, sample.direction, response, Rays::NONE, through * sample.radiance / sample.pdf * weight);
+            }
+        }
+        // Surfaces that give light.
+        met_emitters = !world.emitters.is_empty();
+        if met_emitters {
+            rng.turn(step, Purpose::Emitter);
+            if let Some(sample) = world.emitters.sample(world, position, sides, through_surface, sends, rng)
+                && let unseen = world.unseen_at(sample.triangle)
+                && let Some(response) = response_to(sample.direction, unseen)
+            {
+                let start = start_to(sample.direction);
+                let reach = sample.distance * (1.0 - 1e-3);
+                let through = transmittance(world, start, sample.direction, reach, time, &inside, rng);
                 if through.max_element() > 0.0 {
-                    let weight = power_heuristic(sample.pdf, point.layered.pdf(outgoing, incoming));
-                    let value = throughput * through * response * sample.radiance / sample.pdf * weight;
-                    add(&mut total, value);
-                    if depth == 0 {
-                        if let Some(passes) = passes.as_deref_mut() {
-                            let diffuse = throughput * through * point.layered.diffuse(outgoing, incoming) * sample.radiance / sample.pdf * weight;
-                            passes.diffuse_direct += diffuse;
-                            passes.glossy_direct += value - diffuse;
-                        }
-                    } else {
-                        credit(&mut passes, value, false);
-                    }
+                    let weight = weigh(sample.pdf, sample.direction);
+                    light_up(&mut total, &mut passes, sample.direction, response, unseen, through * sample.contribution * weight);
                 }
             }
         }
         // The next bounce.
-        let Some(next) = point.layered.sample(outgoing, rng.uniform(), rng.next2(), rng.uniform()) else { break };
-        let new_direction = frame.to_world(next.direction).normalize_or_zero();
+        rng.turn(step, Purpose::Bounce);
+        let Some(next) = lobes.sample(outgoing, rng.uniform(), rng.next2(), rng.uniform()) else { break };
+        let new_direction = next.direction;
         // A reflection stays on the arriving side, a transmission crosses to the other.
-        let crossing = next.direction.z < 0.0;
-        if (new_direction.dot(point.geometric) <= 0.0) != crossing {
+        let crossing = new_direction.dot(geometric) <= 0.0;
+        if crossing && (!through_surface || new_direction.dot(point.shading) > 0.0) {
             break;
         }
         if crossing {
             cross(world, &mut inside, hit.triangle, new_direction, time);
         }
         if depth == 0 {
-            let whole = point.layered.eval(outgoing, next.direction);
-            let part = point.layered.diffuse(outgoing, next.direction);
+            let whole = lobes.eval(outgoing, new_direction);
+            let part = lobes.diffuse(outgoing, new_direction);
             let share = |part: f32, whole: f32| if whole > 1e-12 { (part / whole).clamp(0.0, 1.0) } else { 0.0 };
             diffuse_share = Vec3::new(share(part.x, whole.x), share(part.y, whole.y), share(part.z, whole.z));
         }
         throughput *= next.weight;
+        if world.some_unseen {
+            // The ray goes on as a diffuse or a glossy one, as often as the light it brings is.
+            let (whole, part) = (lobes.eval(outgoing, new_direction), lobes.diffuse(outgoing, new_direction));
+            let share = if whole.max_element() > 0.0 { (part.element_sum() / whole.element_sum()).clamp(0.0, 1.0) } else { 1.0 };
+            let diffuse = rng.uniform() < share;
+            let (kept, chance) = if diffuse { (part, share) } else { (whole - part, 1.0 - share) };
+            let level = |kept: f32, whole: f32| if whole > 0.0 { (kept / (whole * chance)).max(0.0) } else { 0.0 };
+            throughput *= Vec3::new(level(kept.x, whole.x), level(kept.y, whole.y), level(kept.z, whole.z));
+            rays = if diffuse { Rays::DIFFUSE } else { Rays::GLOSSY }.through(crossing);
+        }
         last_pdf = next.pdf;
+        least_pdf = least_pdf.min(next.pdf);
         depth += 1;
         if depth + scatterings >= 3 {
             let survive = throughput.max_element().min(0.95);
@@ -1818,7 +2275,8 @@ fn radiance(
             }
             throughput /= survive;
         }
-        origin = offset(point.position, point.geometric, new_direction);
+        travelled += surface_distance;
+        origin = start_to(new_direction);
         direction = new_direction;
     }
     (total, first.0, first.1)

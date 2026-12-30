@@ -1,0 +1,20 @@
+format: 1
+id: scene.render.node-materials/pictures
+feature: scene.render.node-materials
+intent: >-
+  A picture read smoothly (cubic) is alike in its middle and over its edges. One that is partly there gives as
+  much of its colour as is there, and the colour itself where its alpha is read too.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/shader/src/textures.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-shader, filter: a_cubic_picture_is_smooth_and_alike_at_its_edges }
+  - cargo-test: { package: kition-scene-raster, test: drawn_look, filter: a_picture_read_for_its_alpha_keeps_the_colour_under_it }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

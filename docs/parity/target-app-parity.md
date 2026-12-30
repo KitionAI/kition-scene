@@ -44,7 +44,7 @@ what the kit lacks or does otherwise.
 | `scene.files.usdc` Export binary USD layers with typed scene data | P1 | has | — | — |
 | `scene.material.manage` Materials | P1 | partial | Blender | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |
 | `scene.mesh.edit` Mesh editing: select modes, extrude, inset, bevel, loop cut and the other Edit Mode tools | P1 | partial | Blender | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |
-| `scene.mesh.smooth-by-angle` Shade Smooth by Angle (split normals at sharp edges) | P1 | has | Blender | The angle is a mesh setting rather than a Smooth by Angle modifier or marked sharp edges; no Keep Sharp Edges option, and imports do not read sharp edges. Normals are area-weighted, as plain smooth shading here. |
+| `scene.mesh.smooth-by-angle` Shade Smooth by Angle (split normals at sharp edges) | P1 | has | Blender | The angle is a mesh setting rather than a Smooth by Angle modifier or marked sharp edges; no Keep Sharp Edges option, and imports do not read sharp edges. |
 | `scene.mode.switch` Object, Edit, Pose, Sculpt and Weight Paint modes | P1 | partial | Blender | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |
 | `scene.modifier.stack` Modifier stack | P1 | partial | Blender | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |
 | `scene.nodes.geometry` Geometry node groups | P1 | partial | Blender | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |

@@ -470,7 +470,7 @@ impl SceneDocument {
         let environment = environment.map(|environment| {
             let (w, h) = environment.size();
             json!({
-                "key": format!("{}:{}:{w}x{h}", scene.world.image.as_deref().unwrap_or(""), scene.world.strength.to_bits()),
+                "key": format!("{:016x}:{w}x{h}", environment.key()),
                 "coefficients": environment.coefficients().iter().flat_map(|c| c.to_array()).collect::<Vec<f32>>(),
                 "turn": environment.turn().to_cols_array(),
             })

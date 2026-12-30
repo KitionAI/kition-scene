@@ -32,7 +32,7 @@ static SPECS: &[Spec] = &[
                     "volumeBounces",
                     s::integer("How often light may scatter in a volume before the path ends (0: each point in a volume is lit directly only)"),
                 ),
-                ("denoise", s::boolean("Smooth the remaining noise away (false)")),
+                ("denoise", s::boolean("Smooth the remaining noise away, and soften light focused through glass (false)")),
                 ("frame", s::quantity("The frame to render; the current frame when left out", "frame")),
                 ("seed", s::integer("Changes the noise pattern (0)")),
                 ("wait", s::boolean("Render to the end and answer the image at once (false)")),

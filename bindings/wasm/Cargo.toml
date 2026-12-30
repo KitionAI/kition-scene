@@ -21,6 +21,8 @@ kition-scene-physics = { workspace = true }
 kition-scene-nodes = { workspace = true }
 kition-scene-compositor = { workspace = true }
 kition-scene-raster = { workspace = true }
+# Fast renders by the page's GPU, and by the machine's in the headless kit.
+kition-scene-gpu = { workspace = true }
 kition-scene-trace = { workspace = true }
 kition-scene-kscene = { workspace = true }
 kition-scene-kdm = { workspace = true }
@@ -34,9 +36,12 @@ serde_json = { workspace = true }
 png = { workspace = true }
 zip = { workspace = true }
 
-# The page's clock, for when a comment is written (WebAssembly has no system clock).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# The page's clock, for when a comment is written (WebAssembly has no system clock).
 js-sys = "0.3"
+# The page's GPU draws one picture after another.
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+wasm-bindgen-futures = "0.4"
 
 [dev-dependencies]
 base64 = "0.22"

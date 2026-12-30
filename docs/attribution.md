@@ -16,9 +16,18 @@ headless `kition-scene` executable.
 | sha2 | MIT OR Apache-2.0 | direct (content addresses of blobs) |
 | zune-jpeg | MIT OR Apache-2.0 OR Zlib | direct (JPEG images) |
 | image-webp | MIT OR Apache-2.0 | direct (WebP pictures of glTF files) |
+| exr | BSD-3-Clause | direct (OpenEXR pictures) |
 | draco-core | Apache-2.0 | direct (compressed geometry of glTF files) |
 | ruzstd | MIT | direct (zstd-compressed `.blend` files) |
 | miniz_oxide | MIT OR Zlib OR Apache-2.0 | direct (FBX's zlib arrays) |
+
+The GPU renderer (`crates/render/gpu`), in the engine that the editor loads and in the headless `kition-scene`, links these as well:
+
+| Library | Licence | Through |
+|---|---|---|
+| wgpu | MIT OR Apache-2.0 | direct (WebGPU in a page; Metal, Vulkan and Direct3D 12, with wgpu-core, wgpu-hal and naga, in the headless kit) |
+| bytemuck | Zlib OR Apache-2.0 OR MIT | direct (numbers as bytes) |
+| futures-util | MIT OR Apache-2.0 | direct (one picture at a time in a page) |
 
 No code of another application is in this kit, and no GPL, AGPL or LGPL code.
 

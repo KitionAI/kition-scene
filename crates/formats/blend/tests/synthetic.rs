@@ -820,3 +820,55 @@ fn corrective_smooth_imports_original_rest_and_group_settings() {
         }
     }
 }
+
+/// An object that slides from 0 at frame 1 to 8 at frame 9, saved at `frame` of 1 to 40.
+fn sliding_file(frame: i32) -> Vec<u8> {
+    let mut schema: Vec<_> = STRUCTS.iter().copied().filter(|(name, _)| *name != "Object").collect();
+    let extra: &[Struct] = &[
+        ("Object", &[("ID", "id"), ("int", "type"), ("void", "*data"), ("void", "*adt")]),
+        ("AnimData", &[("void", "*action")]),
+        ("bAction", &[("ID", "id"), ("ListBase", "curves")]),
+        ("FCurve", &[("void", "*next"), ("void", "*rna_path"), ("void", "*bezt"), ("int", "totvert"), ("int", "array_index")]),
+        ("BezTriple", &[("float", "vec[3][3]"), ("int", "ipo")]),
+        ("RenderData", &[("int", "sfra"), ("int", "efra"), ("int", "cfra"), ("float", "frs_sec"), ("float", "frs_sec_base")]),
+        ("Scene", &[("RenderData", "r")]),
+    ];
+    schema.extend_from_slice(extra);
+    let w = Writer::with_structs(&schema);
+    let mut out = b"BLENDER17-01v0502".to_vec();
+    block(&mut out, b"SC\0\0", w.sdna("Scene"), 1, &[ints(&[1, 40, frame]), floats(&[30., 1.])].concat(), 1);
+    block(&mut out, b"OB\0\0", w.sdna("Object"), 2, &[id("OBSled"), ints(&[0]), pointers(&[0, 3])].concat(), 1);
+    block(&mut out, b"DATA", w.sdna("AnimData"), 3, &pointers(&[4]), 1);
+    block(&mut out, b"AC\0\0", w.sdna("bAction"), 4, &[id("ACSlide"), pointers(&[5, 5])].concat(), 1);
+    block(&mut out, b"DATA", w.sdna("FCurve"), 5, &[pointers(&[0, 6, 7]), ints(&[2, 0])].concat(), 1);
+    block(&mut out, b"DATA", w.sdna("raw_data"), 6, b"location\0", 1);
+    let keys = [floats(&[1., 0., 0., 1., 0., 0., 1., 0., 0.]), ints(&[1]), floats(&[9., 8., 0., 9., 8., 0., 9., 8., 0.]), ints(&[1])].concat();
+    block(&mut out, b"DATA", w.sdna("BezTriple"), 7, &keys, 2);
+    block(&mut out, b"DNA1", 0, 90, &w.dna(), 1);
+    block(&mut out, b"ENDB", 0, 0, &[], 0);
+    out
+}
+
+#[test]
+fn an_empty_scene_takes_the_files_frames_and_stands_where_it_was_saved() {
+    use kition_scene_model::Timeline;
+    for (frame, x) in [(1, 0.0), (4, 3.0), (9, 8.0), (30, 8.0)] {
+        let mut scene = Scene::empty();
+        kition_scene_blend::place(&mut scene, kition_scene_blend::read(&sliding_file(frame)).unwrap()).unwrap();
+        assert_eq!(scene.animation.timeline, Timeline { start: 1, end: 40, fps: 30.0, frame });
+        let sled = scene.object_named("Sled").unwrap();
+        assert!((sled.location.x - x).abs() < 1e-4, "frame {frame}: {}", sled.location.x);
+        let keys: Vec<f32> = scene.animation.channels[0].keys.iter().map(|key| key.frame).collect();
+        assert!((keys[0] - 1.0).abs() < 1e-4 && (keys[1] - 9.0).abs() < 1e-4, "{keys:?}");
+    }
+}
+
+#[test]
+fn a_scene_with_objects_keeps_its_own_frames() {
+    let mut scene = Scene::empty();
+    kition_scene_blend::place(&mut scene, kition_scene_blend::read(&sliding_file(4)).unwrap()).unwrap();
+    scene.animation.timeline.fps = 24.0;
+    let before = scene.animation.timeline;
+    kition_scene_blend::place(&mut scene, kition_scene_blend::read(&sliding_file(30)).unwrap()).unwrap();
+    assert_eq!(scene.animation.timeline, before);
+}

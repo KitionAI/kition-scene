@@ -172,8 +172,8 @@ fn mesh_json(writer: &mut Writer, mesh: &Mesh, name: &str, material: Option<(usi
         let mut coordinates: Vec<Vec2> = Vec::new();
         // The mesh vertex each written vertex is (for joints, weights, and shape offsets).
         let mut sources: Vec<u32> = Vec::new();
-        // Smooth by angle gives corners their own normals: each face then gets its own corners.
-        let (positions, normals, indices) = if mesh.smooth && mesh.smooth_angle.is_none() && !uvs {
+        // Corners may have normals of their own: each face then gets its own corners.
+        let (positions, normals, indices) = if mesh.smooth && !mesh.splits_normals() && !uvs {
             let positions: Vec<Vec3> = mesh.positions.iter().map(|point| to_y_up(*point)).collect();
             let normals: Vec<Vec3> = mesh.vertex_normals().into_iter().map(to_y_up).collect();
             let indices: Vec<u32> = triangles.iter().flat_map(|(triangle, _)| *triangle).collect();

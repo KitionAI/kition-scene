@@ -17,6 +17,7 @@ kition-scene-particles = { path = "crates/engine/particles" }
 kition-scene-nodes = { path = "crates/engine/nodes" }
 kition-scene-compositor = { path = "crates/engine/compositor" }
 kition-scene-shader = { path = "crates/engine/shader" }
+kition-scene-gpu = { path = "crates/render/gpu" }
 kition-scene-raster = { path = "crates/render/raster" }
 kition-scene-trace = { path = "crates/render/trace" }
 kition-scene-kscene = { path = "crates/formats/kscene" }
@@ -47,6 +48,9 @@ glam = { version = "0.30", default-features = false, features = ["std", "serde"]
 # glyph outlines for text objects
 ttf-parser = { version = "0.25", default-features = false, features = ["std", "variable-fonts"] }
 serde = { version = "1", features = ["derive"] }
+# the GPU, for camera renders outside the browser (MIT OR Apache-2.0)
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
+bytemuck = "1"
 # one pool of threads for the software renderer (native; the web engine has one thread)
 rayon = "1"
 # the processor time of a thread (tests)
@@ -58,6 +62,8 @@ png = "0.17"
 # .blend files are often zstd-compressed (pure Rust, MIT)
 # FBX arrays are zlib streams (pure Rust, MIT OR Zlib OR Apache-2.0)
 miniz_oxide = { version = "0.8", default-features = false, features = ["std", "with-alloc"] }
+# OpenEXR pictures (pure Rust, BSD-3-Clause)
+exr = { version = "1.74", default-features = false }
 ruzstd = { version = "0.8", default-features = false, features = ["std"] }
 sha2 = "0.10"
 zune-jpeg = { version = "0.4", default-features = false, features = ["std"] }

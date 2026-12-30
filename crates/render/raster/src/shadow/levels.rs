@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
 
-use super::{CasterAlpha, Casters, Face, ShadowMap, local_bounds};
+use super::{Casters, Face, ShadowMap, Through, local_bounds};
 use crate::cache::Fnv;
 use crate::view::Projector;
 use kition_scene_model::parallel;
@@ -105,6 +105,11 @@ impl Viewer {
         squares.reverse();
         squares
     }
+
+    /// The maps to add to a sun's map of `whole`, with nothing drawn in them.
+    pub(super) fn nearer(&self, whole: &Face) -> Vec<Face> {
+        self.squares(whole).into_iter().map(|square| whole.over(square)).collect()
+    }
 }
 
 impl Face {
@@ -129,14 +134,7 @@ impl Face {
 impl ShadowMap {
     /// This sun's map with finer ones for `viewer` before it. `kept` holds the last picture's
     /// (each with its key, which begins with `key`) and receives this one's.
-    pub(crate) fn nearer(
-        &self,
-        viewer: &Viewer,
-        casters: &Casters,
-        alphas: &[Option<CasterAlpha>],
-        key: u64,
-        kept: &mut Vec<(u64, Arc<Face>)>,
-    ) -> Option<Self> {
+    pub(crate) fn nearer(&self, viewer: &Viewer, casters: &Casters, through: Through, key: u64, kept: &mut Vec<(u64, Arc<Face>)>) -> Option<Self> {
         let whole = self.faces.last()?;
         let previous = std::mem::take(kept);
         let squares: Vec<_> = viewer
@@ -156,7 +154,7 @@ impl ShadowMap {
         *kept = parallel::map(&squares, 1, |(own, square, face)| {
             let face = face.clone().unwrap_or_else(|| {
                 let mut face = whole.over(*square);
-                face.draw(casters, alphas, &bounds);
+                face.draw(casters, through, &bounds);
                 face.coverage.pack();
                 Arc::new(face)
             });
@@ -216,7 +214,7 @@ mod tests {
     }
 
     fn nearer(map: &ShadowMap, casters: &Casters, viewer: &Viewer, kept: &mut Vec<(u64, Arc<Face>)>) -> ShadowMap {
-        map.nearer(viewer, casters, &[], 7, kept).unwrap()
+        map.nearer(viewer, casters, Through::default(), 7, kept).unwrap()
     }
 
     #[test]

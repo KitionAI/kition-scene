@@ -304,6 +304,7 @@ pub fn split_edges(component: &mut MeshComponent, selected: &[bool]) -> Result<(
     mesh.groups.clear();
     mesh.pinned.clear();
     mesh.shape_keys.clear();
+    mesh.attributes.clear();
     mesh.mask.clear();
     Ok(())
 }

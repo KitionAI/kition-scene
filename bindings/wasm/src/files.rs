@@ -6,10 +6,10 @@ use kition_kit::files::FileParam;
 
 /// Every file or folder parameter of the kit's commands.
 /// The scene formats `file.import` reads, and the pictures images take (`ImageFormat`; the world's
-/// environment also takes Radiance `.hdr`).
+/// environment also takes Radiance `.hdr` and OpenEXR `.exr`).
 const SCENES: &[&str] = &["glb", "gltf", "obj", "stl", "fbx", "usd", "usda", "usdc", "usdz", "blend"];
 const PICTURES: &[&str] = &["png", "jpg", "jpeg"];
-const ENVIRONMENTS: &[&str] = &["png", "jpg", "jpeg", "hdr"];
+const ENVIRONMENTS: &[&str] = &["png", "jpg", "jpeg", "hdr", "exr"];
 
 pub const FILES: &[FileParam] = &[
     FileParam::read("file.import", "path", SCENES),

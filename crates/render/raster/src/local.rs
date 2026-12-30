@@ -14,11 +14,13 @@ use kition_scene_model::{Id, Object, Scene};
 use kition_scene_shader::{Brush, Space};
 
 use crate::bvh::{Bvh, Hit, Triangle};
-use crate::{Fragment, Lights, MeshCache, Prepared, Projector, Studio, Surface, SurfacePoint, Terms};
+use crate::{Around, Fragment, Lights, LitBy, MeshCache, Prepared, Projector, Room, Studio, Surface, SurfacePoint, Terms};
 
 // Bound transient acceleration data, more tightly in the web worker's 4 GiB. A larger
 // scene uses the filtered world throughout, never a partial set of possible occluders.
 const MAX_TRIANGLES: usize = if cfg!(target_pointer_width = "64") { 33_554_432 } else { 524_288 };
+/// The most pixels of one mesh whose rays are kept.
+pub(super) const MOST_EVENED: usize = satin::MAX_PIXELS;
 pub(super) const MIN_METAL: f32 = 0.18;
 pub(super) const MAX_ROUGHNESS: f32 = 0.42;
 /// The see-through surfaces lit along one ray. What is left over shows what stands behind them all.
@@ -26,6 +28,8 @@ const MAX_VEILS: usize = 8;
 
 struct Source {
     id: Id,
+    /// Its place among the picture's meshes.
+    index: u32,
     prepared: Arc<Prepared>,
     normals: Mat3,
     surface: Surface,
@@ -48,13 +52,23 @@ type Placed = (Weak<Prepared>, Mat4);
 
 /// Some of the scene's meshes in one hierarchy. Each triangle names its mesh and its place in it.
 #[derive(Debug)]
-pub(crate) struct Tree {
+pub struct Tree {
     meshes: Vec<Placed>,
     triangles: Bvh,
     indices: Vec<(u32, u32)>,
 }
 
 impl Tree {
+    /// The hierarchy, whose triangles are numbered as [`Tree::names`] lists them.
+    pub fn triangles(&self) -> &Bvh {
+        &self.triangles
+    }
+
+    /// The mesh that each triangle is of, and its number there.
+    pub fn names(&self) -> &[(u32, u32)] {
+        &self.indices
+    }
+
     fn build(layout: &[Placed], sources: &[Source], slots: &[u32]) -> Option<Self> {
         let count = size(sources, slots);
         let named: Vec<_> =
@@ -202,6 +216,19 @@ pub(super) struct Rays<'a> {
     terms: Terms,
     filter: satin::Filter,
     diffuse: Option<satin::Filter>,
+    room: Room,
+}
+
+/// Whether a surface mirrors what is around it.
+pub(super) fn reflective(scene: &Scene, meshes: &[(&Object, Arc<Prepared>, Mat4)], surfaces: &[Surface], cache: &mut MeshCache) -> bool {
+    meshes.iter().zip(surfaces).any(|((object, _, _), surface)| match cache.programs.of(scene, object.material) {
+        Some(look) if look.program.varying() => look.program.metal(),
+        Some(_) => surface.glossy_metal(),
+        None => object
+            .material
+            .and_then(|id| scene.material(id).ok())
+            .is_some_and(|m| m.metallic > MIN_METAL && (m.roughness < MAX_ROUGHNESS || m.metallic_roughness_texture.is_some())),
+    })
 }
 
 impl Reflections {
@@ -216,20 +243,13 @@ impl Reflections {
         terrain: Option<Arc<crate::landscape::Terrain>>,
     ) -> Option<Self> {
         let (before, veiled) = (cache.reflections.take(), cache.veils.take());
-        let reflective = meshes.iter().zip(surfaces).any(|((object, _, _), surface)| match cache.programs.of(scene, object.material) {
-            Some(program) if program.varying() => program.metal(),
-            Some(_) => surface.glossy_metal(),
-            None => object
-                .material
-                .and_then(|id| scene.material(id).ok())
-                .is_some_and(|m| m.metallic > MIN_METAL && (m.roughness < MAX_ROUGHNESS || m.metallic_roughness_texture.is_some())),
-        });
+        let reflective = reflective(scene, meshes, surfaces, cache);
         let bounce = bounce_distance.and_then(|distance| bounce::Bounce::new(projector, samples, distance));
         if !reflective && bounce.is_none() {
             return None;
         }
         let (mut solid, mut veils) = ((Vec::new(), Vec::new()), (Vec::new(), Vec::new()));
-        for ((object, prepared, world), surface) in meshes.iter().zip(surfaces) {
+        for (index, ((object, prepared, world), surface)) in (0u32..).zip(meshes.iter().zip(surfaces)) {
             // A landscape lays what is see-through over its reflections. Elsewhere it stays out of them.
             if prepared.triangles.is_empty() || (surface.see_through() && terrain.is_none()) {
                 continue;
@@ -243,7 +263,7 @@ impl Reflections {
             // Material edits can reuse the triangle hierarchy. Keep the evaluated
             // finish with this frame's sources, outside the cached geometry.
             let brush = crate::brushing(scene, object.material, *world).map(Box::new);
-            sources.push(Source { id: object.id, prepared: Arc::clone(prepared), normals, surface: surface.clone(), brush });
+            sources.push(Source { id: object.id, index, prepared: Arc::clone(prepared), normals, surface: surface.clone(), brush });
         }
         if !fits(solid.1.iter().chain(&veils.1).map(|source| source.prepared.triangles.len())) {
             return None;
@@ -256,10 +276,24 @@ impl Reflections {
         Some(Self { terrain, solid, veils, bounce, divisible: pixels <= satin::MAX_PIXELS })
     }
 
+    /// Whether light comes back from what is close.
+    pub(super) fn bounces(&self) -> bool {
+        self.bounce.is_some()
+    }
+
+    /// What stops a ray, for whoever sends them elsewhere: the hierarchies, and for each of their meshes
+    /// its place among the picture's.
+    pub(super) fn trees(&self) -> Vec<(Arc<Tree>, Vec<u32>)> {
+        let Group { geometry, sources } = &self.solid;
+        let index = |slot: &u32| sources.get(*slot as usize).map_or(u32::MAX, |source| source.index);
+        let parts = std::iter::once(&geometry.still).chain(&geometry.moving);
+        parts.map(|part| (Arc::clone(&part.tree), part.slots.iter().map(index).collect())).collect()
+    }
+
     /// The rays of the whole picture.
     pub(super) fn rays(&self, projector: &Projector, samples: u32) -> Rays<'_> {
         let filter = || satin::Filter::new(projector, samples);
-        Rays { near: self, terms: Terms::default(), filter: filter(), diffuse: self.bounce.as_ref().map(|_| filter()) }
+        Rays { near: self, terms: Terms::default(), filter: filter(), diffuse: self.bounce.as_ref().map(|_| filter()), room: Room::default() }
     }
 }
 
@@ -267,7 +301,7 @@ impl Rays<'_> {
     /// The rays of `rows` rows from row `first`, counted in samples.
     pub(super) fn strip(&self, first: u32, rows: u32) -> Self {
         let diffuse = self.diffuse.as_ref().map(|filter| filter.strip(first, rows));
-        Self { near: self.near, terms: Terms::default(), filter: self.filter.strip(first, rows), diffuse }
+        Self { near: self.near, terms: Terms::default(), filter: self.filter.strip(first, rows), diffuse, room: Room::default() }
     }
 
     /// Takes over what a strip's rays brought back for the mesh begun in both.
@@ -323,13 +357,15 @@ impl Rays<'_> {
             lights.terms(scene, studio, origin, fragment, &sample, &mut self.terms, None, brush);
             Vec3::from(lights.resolve(&self.terms, fragment, 1.0))
         };
-        let solid = near.solid.nearest(primary, origin, direction, bias, f32::INFINITY, point.roughness);
+        let mut around = Around { lit_by: Some(LitBy { scene, lights, studio, ambient: 1.0 }), room: &mut self.room };
+        let solid = near.solid.nearest(primary, origin, direction, bias, f32::INFINITY, point.roughness, &mut around);
         let depth = solid.as_ref().map_or(f32::INFINITY, |contact| contact.distance);
         let contact = solid.map(|contact| (contact.id, contact.distance, lit(contact)));
         // What is see-through lies over that, the nearest first, each in the air of its own distance.
         let (mut veil, mut clear, mut from) = (Vec3::ZERO, 1.0, bias);
         for _ in 0..MAX_VEILS {
-            let Some(contact) = near.veils.as_ref().and_then(|veils| veils.nearest(primary, origin, direction, from, depth, point.roughness)) else {
+            let veils = near.veils.as_ref();
+            let Some(contact) = veils.and_then(|veils| veils.nearest(primary, origin, direction, from, depth, point.roughness, &mut around)) else {
                 break;
             };
             let (id, distance, cover) = (contact.id, contact.distance, contact.cover);
@@ -369,7 +405,17 @@ fn origin_bias(position: Vec3) -> f32 {
 }
 
 impl Group {
-    fn nearest(&self, primary: Fragment, origin: Vec3, direction: Vec3, bias: f32, far: f32, roughness: f32) -> Option<Contact<'_>> {
+    #[allow(clippy::too_many_arguments)]
+    fn nearest<'s>(
+        &'s self,
+        primary: Fragment,
+        origin: Vec3,
+        direction: Vec3,
+        bias: f32,
+        far: f32,
+        roughness: f32,
+        around: &mut Around,
+    ) -> Option<Contact<'s>> {
         let mut near = bias;
         // A clipped texel does not block the next surface. Limit the work of
         // repeatedly crossing stacks of masked geometry.
@@ -380,7 +426,11 @@ impl Group {
             let fragment = source.fragment(triangle as usize, hit, at, roughness)?;
             // The lighting sample belongs to the same camera subpixel.
             let mut fragment = Fragment { x: primary.x, y: primary.y, ..fragment };
-            let sample = source.surface.at(&fragment, origin);
+            if source.surface.missing(&fragment, origin, around.room) {
+                near = hit.distance;
+                continue;
+            }
+            let sample = source.surface.at(&fragment, origin, around);
             let cover = source.surface.coverage(&sample, &fragment, origin);
             if cover <= 0.001 {
                 near = hit.distance;
@@ -414,16 +464,28 @@ impl Source {
         let normal = (a * w + b * hit.u + c * hit.v).try_normalize()?;
         let [p, q, r] = mesh.triangle_uvs.get(index).copied().unwrap_or([Vec2::ZERO; 3]);
         let uv = p * w + q * hit.u + r * hit.v;
+        // The triangle's own normal, as the camera's samples have it, however the face is bent.
+        let [a, b, c] = vertices.map(|i| mesh.mesh.positions.get(i as usize).copied().unwrap_or_default());
+        let across = self.normals * (b - a).cross(c - a);
         // Approximate the cone footprint on the reflected triangle in UV space.
         let uv_per_pixel = if mesh.triangle_uvs.is_empty() {
             0.0
         } else {
-            let [a, b, c] = vertices.map(|i| mesh.mesh.positions.get(i as usize).copied().unwrap_or_default());
-            let area = self.normals.mul_vec3((b - a).cross(c - a)).length() / self.normals.determinant().abs();
+            let area = across.length() / self.normals.determinant().abs();
             let density = (q - p).perp_dot(r - p).abs() / area.max(1e-12);
             hit.distance * roughness.powi(2) * density.sqrt()
         };
-        Some(Fragment { position, normal, x: 0, y: 0, uv, uv_per_pixel, tangent: Vec4::ZERO, face: self.normals * flat })
+        Some(Fragment {
+            position,
+            normal,
+            x: 0,
+            y: 0,
+            uv,
+            uv_per_pixel,
+            tangent: Vec4::ZERO,
+            face: across.normalize_or_zero(),
+            triangle: u32::try_from(index).unwrap_or(u32::MAX),
+        })
     }
 }
 

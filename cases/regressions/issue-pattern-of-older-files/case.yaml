@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-pattern-of-older-files
+feature: scene.file.blend-nodes
+intent: >-
+  Noise, Voronoi and Wave Textures of a file that does not say their pattern keep the spots and cells they were
+  made with. New ones have the standard pattern, and their records say so.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/shader/tests/fixtures/classic-reference.json
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-shader, test: classic_reference }
+  - cargo-test: { package: kition-scene-kdm, test: nodes, filter: textures_without_a_pattern_keep_the_classic_one }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-30"

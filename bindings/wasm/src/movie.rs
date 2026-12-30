@@ -15,13 +15,24 @@ pub(crate) const MAX_FRAMES: u32 = MAX_DURATION * 240;
 const MAX_MOVIE: u64 = 160 * MIB;
 const MAX_WORKERS: u32 = 8;
 
+/// As many keep a GPU busy that draws their pictures one after another. More of them only take memory.
+#[cfg(not(target_arch = "wasm32"))]
+const GPU_WORKERS: u32 = 4;
+
 /// The render workers of a movie whose caller names none: one a processor core, up to
-/// [`MAX_WORKERS`]; one on the web. The movie is the same bytes however many draw it.
-fn default_workers() -> u32 {
-    if cfg!(target_arch = "wasm32") {
-        return 1;
-    }
-    std::thread::available_parallelism().map_or(1, |cores| u32::try_from(cores.get()).unwrap_or(MAX_WORKERS).min(MAX_WORKERS))
+/// [`MAX_WORKERS`], or up to [`GPU_WORKERS`] where a GPU draws its first frame; one on the web.
+#[cfg(not(target_arch = "wasm32"))]
+fn default_workers(doc: &SceneDocument, order: &Order) -> Result<u32, String> {
+    let scene = doc.render_scene_at(Some(order.start as f32), order.scale, None)?;
+    let options = kition_scene_raster::RenderOptions { samples: order.samples, ..Default::default() };
+    let gpu = crate::machine_gpu::draws(&scene, &options, &mut doc.meshes.borrow_mut(), false)?;
+    let most = if gpu { GPU_WORKERS } else { MAX_WORKERS };
+    Ok(std::thread::available_parallelism().map_or(1, |cores| u32::try_from(cores.get()).unwrap_or(most).min(most)))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn default_workers(_: &SceneDocument, _: &Order) -> Result<u32, String> {
+    Ok(1)
 }
 
 pub(crate) fn audio_schema() -> Value {
@@ -60,6 +71,16 @@ impl<F: FnMut() -> io::Result<Vec<u8>>> Read for Frames<F> {
         }
         self.pixels.read(dst)
     }
+}
+
+/// A movie to make, once everything it was asked with is checked.
+pub(crate) struct Order {
+    raw: RawFrames,
+    start: i64,
+    samples: u32,
+    scale: f32,
+    /// Lays the sound under the pictures.
+    sound: Box<dyn FnOnce(Movie) -> Result<Movie, String>>,
 }
 
 fn encode(raw: RawFrames, next: impl FnMut() -> io::Result<Vec<u8>>) -> Result<Movie, String> {
@@ -122,7 +143,7 @@ fn parallel(doc: &SceneDocument, raw: RawFrames, start: i64, scale: f32, samples
 
 // Bound the compressed result too. The muxer seeks back to patch its headers.
 #[derive(Default)]
-struct Movie(Cursor<Vec<u8>>);
+pub(crate) struct Movie(Cursor<Vec<u8>>);
 impl Write for Movie {
     fn write(&mut self, b: &[u8]) -> io::Result<usize> {
         if self.0.position().saturating_add(b.len() as u64) > MAX_MOVIE {
@@ -145,7 +166,8 @@ impl Seek for Movie {
     }
 }
 
-pub(crate) fn render(doc: &SceneDocument, args: &Value, start: i32, frames: u32, samples: u32, scale: f32, size: [u32; 2]) -> Result<Value, String> {
+/// A movie of `frames` frames from `start` on, `size` pixels large, as `args` ask for it.
+pub(crate) fn order(doc: &SceneDocument, args: &Value, start: i32, frames: u32, samples: u32, scale: f32, size: [u32; 2]) -> Result<Order, String> {
     let rate = doc.scene.animation.timeline.fps;
     if !(1.0..=240.0).contains(&rate) || rate.fract() != 0.0 {
         return Err(bad("MP4 needs a whole frame rate from 1 to 240"));
@@ -163,14 +185,31 @@ pub(crate) fn render(doc: &SceneDocument, args: &Value, start: i32, frames: u32,
     if frames > MAX_DURATION * fps || pixels > 16_777_216 || pixels.saturating_mul(u64::from(frames)) > 2_500_000_000 {
         return Err(bad("movie too long or large, use a shorter range or smaller scale"));
     }
-    let workers = params::integer(args, "workers")?.unwrap_or_else(default_workers);
+    let mix = Soundtrack::from_frames(frames, fps, start, args).and_then(Soundtrack::finish).map_err(bad)?;
+    let sound = Box::new(|pictures: Movie| {
+        if mix.is_none() {
+            return Ok(pictures);
+        }
+        let mut dest = Movie::default();
+        media::assemble(vec![pictures.0.into_inner()], &mut dest, Assembly { mix, ..Default::default() }).map_err(|e| format!("failed: {e}"))?;
+        Ok(dest)
+    });
+    let raw = RawFrames { size, fps, count: frames, quality: quality as u8, rgba: true };
+    Ok(Order { raw, start: i64::from(start), samples, scale, sound })
+}
+
+pub(crate) fn render(doc: &SceneDocument, args: &Value, order: Order) -> Result<Value, String> {
+    let workers = match params::integer(args, "workers")? {
+        Some(workers) => workers,
+        None => default_workers(doc, &order)?,
+    };
+    let Order { raw, start, samples, scale, sound } = order;
+    let RawFrames { size: [width, height], fps, count: frames, .. } = raw;
     if !(1..=MAX_WORKERS).contains(&workers) || (cfg!(target_arch = "wasm32") && workers > 1) {
         return Err(bad("expected 1 to 8 native workers, 1 on the web"));
     }
-    let mix = Soundtrack::from_frames(frames, fps, start, args).and_then(Soundtrack::finish).map_err(bad)?;
-    let mut frame = i64::from(start);
-    let raw = RawFrames { size, fps, count: frames, quality: quality as u8, rgba: true };
-    let mut dest = if workers == 1 {
+    let pictures = if workers == 1 {
+        let mut frame = start;
         encode(raw, || {
             let rgba = picture(doc, frame, scale, samples)?;
             frame += 1;
@@ -179,18 +218,130 @@ pub(crate) fn render(doc: &SceneDocument, args: &Value, start: i32, frames: u32,
     } else {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            parallel(doc, raw, frame, scale, samples, workers)?
+            parallel(doc, raw, start, scale, samples, workers)?
         }
         #[cfg(target_arch = "wasm32")]
         {
             return Err(bad("parallel rendering requires a native host"));
         }
     };
-    if mix.is_some() {
-        let video = std::mem::take(&mut dest).0.into_inner();
-        media::assemble(vec![video], &mut dest, Assembly { mix, ..Default::default() }).map_err(|e| format!("failed: {e}"))?;
-    }
+    let dest = sound(pictures)?;
     Ok(
         json!({"frames":frames,"fps":fps,"width":width,"height":height,"mime":"video/mp4","extension":"mp4","base64":crate::commands::base64(dest.0.get_ref())}),
     )
+}
+
+/// A movie that the page makes while its engine goes on answering.
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod page {
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+
+    use kition_kit::KitDocument;
+    use kition_media_assembly::MovieWriter;
+    use kition_scene_raster::RenderOptions;
+    use serde_json::{Value, json};
+
+    use super::{Movie, Order};
+    use crate::SceneDocument;
+
+    /// A document's movie being made, or its last one until the editor takes it. It is given up once
+    /// another takes its place or the document is closed.
+    #[derive(Default)]
+    pub(crate) struct Movies(RefCell<Held>);
+
+    #[derive(Default)]
+    struct Held(Rc<Making>);
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            self.0.give_up();
+        }
+    }
+
+    #[derive(Default)]
+    struct Making {
+        /// Tells it from the movies before it.
+        number: u32,
+        drawn: Cell<u32>,
+        frames: u32,
+        given_up: Cell<bool>,
+        made: Cell<Option<Result<Vec<u8>, String>>>,
+    }
+
+    impl Making {
+        /// Nobody wants it: no more frames are drawn, and its file is not kept.
+        fn give_up(&self) {
+            self.given_up.set(true);
+            self.made.take();
+        }
+
+        /// Whether it is still wanted.
+        fn goes_on(&self) -> Result<(), String> {
+            if self.given_up.get() { Err("cancelled".into()) } else { Ok(()) }
+        }
+    }
+
+    impl SceneDocument {
+        /// Makes the movie that `file.export` writes with these parameters, frame by frame, of the
+        /// document as it is now, and answers its number. One of this document under way is given up.
+        pub(crate) fn movie_start(&self, params: &Value) -> Result<u32, String> {
+            let order = crate::commands::movie_order(self, params)?;
+            // The movie has a document of its own, as a worker of the headless engine has.
+            let doc = Self::open("animation.kscene", &self.save_package()?)?;
+            let number = crate::gpu::numbered();
+            let making = Rc::new(Making { number, frames: order.raw.count, ..Making::default() });
+            self.movies.0.replace(Held(Rc::clone(&making)));
+            wasm_bindgen_futures::spawn_local(async move {
+                let made = make(&doc, order, &making).await;
+                if making.goes_on().is_ok() {
+                    making.made.set(Some(made));
+                }
+            });
+            Ok(number)
+        }
+
+        /// How many of the frames of its last movie are drawn.
+        pub(crate) fn movie_progress(&self) -> Value {
+            let making = &self.movies.0.borrow().0;
+            json!({ "drawn": making.drawn.get(), "frames": making.frames })
+        }
+
+        /// The file of a movie, once it is made; a later one took the place of one given up.
+        pub(crate) fn movie_file(&self, number: u32) -> Option<Result<Vec<u8>, String>> {
+            let making = &self.movies.0.borrow().0;
+            if making.number == number && making.goes_on().is_ok() { making.made.take() } else { Some(Err("cancelled".into())) }
+        }
+
+        /// Gives up a movie, whether it is being made or made.
+        pub(crate) fn movie_give_up(&self, number: u32) {
+            let making = &self.movies.0.borrow().0;
+            if making.number == number {
+                making.give_up();
+            }
+        }
+    }
+
+    async fn make(doc: &SceneDocument, order: Order, making: &Making) -> Result<Vec<u8>, String> {
+        let Order { raw, start, samples, scale, sound } = order;
+        let failed = |error| format!("failed: {error}");
+        let options = RenderOptions { samples, ..RenderOptions::default() };
+        let mut pictures = Movie::default();
+        let mut writer = MovieWriter::new(&mut pictures, &raw, None).map_err(failed)?;
+        for frame in 0..raw.count {
+            // Between two frames the worker answers the page.
+            crate::gpu::pause(0).await;
+            making.goes_on()?;
+            let scene = doc.render_scene_at(Some((start + i64::from(frame)) as f32), scale, None)?;
+            let pixels = match crate::gpu::canvas(&scene, &options, &doc.meshes, || true).await? {
+                Some(canvas) => crate::commands_compositor::developed(&scene, &canvas)?,
+                None => crate::commands_compositor::camera_rgba(doc, &scene, samples)?,
+            };
+            writer.push(&pixels).map_err(failed)?;
+            making.drawn.set(frame + 1);
+        }
+        making.goes_on()?;
+        writer.finish().map_err(failed)?;
+        Ok(sound(pictures)?.0.into_inner())
+    }
 }

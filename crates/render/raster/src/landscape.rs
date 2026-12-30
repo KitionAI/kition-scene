@@ -58,7 +58,7 @@ impl Terrain {
             .find(|object| !object.hidden && matches!(&object.data, ObjectData::Light(light) if light.kind == LightKind::Sun))
             .and_then(|object| scene.world_matrix(object.id).ok())
             .map_or(v(0.4, -0.5, 0.77), |world| world.transform_vector3(Vec3::Z).normalize_or(Vec3::Z));
-        let mut terrain = Self { time, sun, environment: scene.world.image.is_some(), haze: haze(scene), ..Self::default() };
+        let mut terrain = Self { time, sun, environment: scene.world.is_pictured(), haze: haze(scene), ..Self::default() };
         let materials: HashMap<_, _> = scene.materials.iter().map(|m| (m.id, m)).collect();
         for (object, prepared, world) in meshes {
             let Some(&material) = object.material.and_then(|id| materials.get(&id)) else { continue };
@@ -879,7 +879,7 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, veil: Option<&Canvas>, 
         // How much of the pixel things cover: the sky shows through the rest.
         let covered = alpha.clamp(0., 1.);
         let empty = id == NONE || !depth.is_finite();
-        let behind = (scene.world.image.is_none() && (empty || covered < 1.)).then(|| terrain.sky(ray));
+        let behind = (!scene.world.is_pictured() && (empty || covered < 1.)).then(|| terrain.sky(ray));
         let mut c = if empty {
             let Some(sky) = behind else {
                 *pixel = through(v(red, green, blue)).extend(alpha).to_array();
@@ -916,7 +916,7 @@ pub(super) fn finish(scene: &Scene, canvas: &mut Canvas, veil: Option<&Canvas>, 
         let luminance = c.dot(v(0.2126, 0.7152, 0.0722));
         let vignette = (1. - 0.052 * (ray.length_squared() - 1.)).max(0.81);
         c = (Vec3::splat(luminance).lerp(c, 1.018) * gain * v(1.045, 1.012, 0.998) - Vec3::splat(0.008)) * vignette;
-        *pixel = c.max(Vec3::ZERO).extend(if scene.world.image.is_none() { 1. } else { alpha }).to_array();
+        *pixel = c.max(Vec3::ZERO).extend(if !scene.world.is_pictured() { 1. } else { alpha }).to_array();
     };
     parallel::rows(&mut canvas.color, w, |y, row| row.iter_mut().enumerate().for_each(|(x, pixel)| paint(x, y, pixel)));
     // A see-through surface that hides more than it shows is what a pixel is said to be of.

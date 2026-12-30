@@ -28,6 +28,9 @@ pub const DISTRIBUTIONS: &[&str] = &["ggx", "multiGgx"];
 pub const GRADIENT_TYPES: &[&str] = &["linear", "quadratic", "easing", "diagonal", "spherical", "quadraticSphere", "radial"];
 /// The Noise Texture's fractal kinds.
 pub const NOISE_TYPES: &[&str] = &["fbm", "multifractal", "ridgedMultifractal", "hybridMultifractal", "heteroTerrain"];
+/// Where a procedural texture has its spots and cells: where other makers of the same texture have
+/// them, or where Scene first had them, which a file's textures keep that say neither.
+pub const PATTERNS: &[&str] = &["standard", "classic"];
 /// The dimensions procedural textures work in.
 pub const DIMENSIONS: &[&str] = &["1d", "2d", "3d"];
 /// Voronoi distance metrics.
@@ -41,6 +44,8 @@ const MUSGRAVE_GAIN: &[&str] = &["ridgedMultifractal", "hybridMultifractal"];
 pub const RAMP_INTERPOLATIONS: &[&str] = &["linear", "constant", "ease"];
 /// Volume Scatter's phase functions: how scattered light spreads around its direction.
 pub const PHASES: &[&str] = &["henyeyGreenstein", "rayleigh"];
+/// The spaces Vector Transform goes between; the camera's has X right, Y up and Z ahead.
+pub const SPACES: &[&str] = &["world", "object", "camera"];
 /// Colour models of Separate and Combine Color.
 pub const COLOR_MODES: &[&str] = &["rgb", "hsv", "hsl"];
 
@@ -69,6 +74,19 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         settings: &[],
     },
     NodeKind {
+        id: "attribute",
+        title: "Attribute",
+        category: "Input",
+        inputs: &[s("Name", SocketType::String, SocketDefault::Str(""))],
+        outputs: &[
+            out("Color", SocketType::Color),
+            out("Vector", SocketType::Vector),
+            named(out("Fac", SocketType::Float), "Factor"),
+            out("Alpha", SocketType::Float),
+        ],
+        settings: &[],
+    },
+    NodeKind {
         id: "geometryInfo",
         title: "Geometry",
         category: "Input",
@@ -81,6 +99,14 @@ pub static SHADER_KINDS: &[NodeKind] = &[
             out("Incoming", SocketType::Vector),
             out("Backfacing", SocketType::Float),
         ],
+        settings: &[],
+    },
+    NodeKind {
+        id: "cameraData",
+        title: "Camera Data",
+        category: "Input",
+        inputs: &[],
+        outputs: &[out("View Vector", SocketType::Vector), out("View Z Depth", SocketType::Float), out("View Distance", SocketType::Float)],
         settings: &[],
     },
     NodeKind {
@@ -165,6 +191,30 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         settings: &[Setting { id: "distribution", choices: DISTRIBUTIONS, default: "multiGgx" }],
     },
     NodeKind {
+        id: "translucentBsdf",
+        title: "Translucent BSDF",
+        category: "Shader",
+        inputs: &[color("Color", GREY), NORMAL],
+        outputs: &[out("BSDF", SocketType::Shader)],
+        settings: &[],
+    },
+    NodeKind {
+        id: "subsurfaceScattering",
+        title: "Subsurface Scattering",
+        category: "Shader",
+        inputs: &[color("Color", GREY), float("Scale", 0.05), vector("Radius", [1.0, 0.2, 0.1]), NORMAL],
+        outputs: &[named(out("BSSRDF", SocketType::Shader), "BSDF")],
+        settings: &[],
+    },
+    NodeKind {
+        id: "sheenBsdf",
+        title: "Sheen BSDF",
+        category: "Shader",
+        inputs: &[color("Color", GREY), float("Roughness", 0.5), NORMAL],
+        outputs: &[out("BSDF", SocketType::Shader)],
+        settings: &[],
+    },
+    NodeKind {
         id: "transparentBsdf",
         title: "Transparent BSDF",
         category: "Shader",
@@ -234,7 +284,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         inputs: &[implicit(vector("Vector", [0.0, 0.0, 0.0]), Implicit::Uv), s("Image", SocketType::String, SocketDefault::Str(""))],
         outputs: &[out("Color", SocketType::Color), out("Alpha", SocketType::Float)],
         settings: &[
-            Setting { id: "interpolation", choices: &["linear", "closest"], default: "linear" },
+            Setting { id: "interpolation", choices: &["linear", "closest", "cubic"], default: "linear" },
             Setting { id: "extension", choices: &["repeat", "extend", "clip", "mirror"], default: "repeat" },
             Setting { id: "colorSpace", choices: &["srgb", "nonColor"], default: "srgb" },
         ],
@@ -258,6 +308,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
             Setting { id: "noiseDimensions", choices: DIMENSIONS, default: "3d" },
             Setting { id: "noiseType", choices: NOISE_TYPES, default: "fbm" },
             Setting { id: "normalize", choices: BOOL, default: "true" },
+            Setting { id: "pattern", choices: PATTERNS, default: "standard" },
         ],
     },
     NodeKind {
@@ -285,6 +336,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
             Setting { id: "distance", choices: DISTANCES, default: "euclidean" },
             Setting { id: "feature", choices: FEATURES, default: "f1" },
             Setting { id: "normalize", choices: BOOL, default: "false" },
+            Setting { id: "pattern", choices: PATTERNS, default: "standard" },
         ],
     },
     NodeKind {
@@ -322,6 +374,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
             Setting { id: "bandsDirection", choices: &["x", "y", "z", "diagonal"], default: "x" },
             Setting { id: "ringsDirection", choices: &["x", "y", "z", "spherical"], default: "x" },
             Setting { id: "waveProfile", choices: &["sin", "saw", "tri"], default: "sin" },
+            Setting { id: "pattern", choices: PATTERNS, default: "standard" },
         ],
     },
     NodeKind {
@@ -331,6 +384,14 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         inputs: &[named(float("Fac", 0.5), "Factor"), s("ramp", SocketType::Ramp, SocketDefault::None)],
         outputs: &[out("Color", SocketType::Color), out("Alpha", SocketType::Float)],
         settings: &[Setting { id: "interpolation", choices: RAMP_INTERPOLATIONS, default: "linear" }],
+    },
+    NodeKind {
+        id: "shaderToRgb",
+        title: "Shader to RGB",
+        category: "Converter",
+        inputs: &[shader("Shader")],
+        outputs: &[out("Color", SocketType::Color), out("Alpha", SocketType::Float)],
+        settings: &[],
     },
     NodeKind {
         id: "separateColor",
@@ -365,7 +426,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         id: "bump",
         title: "Bump",
         category: "Vector",
-        inputs: &[float("Strength", 1.0), float("Distance", 0.001), float("Height", 1.0), NORMAL],
+        inputs: &[float("Strength", 1.0), float("Distance", 0.001), float("Filter Width", 0.1), float("Height", 1.0), NORMAL],
         outputs: &[out("Normal", SocketType::Vector)],
         settings: &[Setting { id: "invert", choices: BOOL, default: "false" }],
     },
@@ -376,6 +437,18 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         inputs: &[float("Strength", 1.0), color("Color", [0.5, 0.5, 1.0, 1.0])],
         outputs: &[out("Normal", SocketType::Vector)],
         settings: &[Setting { id: "space", choices: &["tangent", "object", "world"], default: "tangent" }],
+    },
+    NodeKind {
+        id: "vectorTransform",
+        title: "Vector Transform",
+        category: "Vector",
+        inputs: &[vector("Vector", [0.5, 0.5, 0.5])],
+        outputs: &[out("Vector", SocketType::Vector)],
+        settings: &[
+            Setting { id: "transformType", choices: &["vector", "point", "normal"], default: "vector" },
+            Setting { id: "convertFrom", choices: SPACES, default: "world" },
+            Setting { id: "convertTo", choices: SPACES, default: "object" },
+        ],
     },
 ];
 

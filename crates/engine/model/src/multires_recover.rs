@@ -190,6 +190,7 @@ fn face_map(old: &Mesh, new: &Mesh, vertices: &[u32]) -> Result<Vec<usize>> {
 pub(super) fn recover(mesh: &Mesh) -> Result<(Mesh, Vec<u32>)> {
     if !mesh.groups.is_empty()
         || !mesh.shape_keys.is_empty()
+        || !mesh.attributes.is_empty()
         || !mesh.mask.is_empty()
         || !mesh.face_sets.is_empty()
         || !mesh.hidden.is_empty()
@@ -197,7 +198,7 @@ pub(super) fn recover(mesh: &Mesh) -> Result<(Mesh, Vec<u32>)> {
         || !mesh.pinned.is_empty()
     {
         return Err(SceneError::params(
-            "recovery cannot retain vertex groups, shape keys, masks, face sets, hidden faces, seams, or UV pins; remove those data first",
+            "recovery cannot retain vertex groups, shape keys, attributes, masks, face sets, hidden faces, seams, or UV pins; remove those data first",
         ));
     }
     let topology = Topology::new(mesh)?;

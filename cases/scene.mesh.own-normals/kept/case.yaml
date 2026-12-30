@@ -1,0 +1,21 @@
+format: 1
+id: scene.mesh.own-normals/kept
+feature: scene.mesh.own-normals
+intent: >-
+  Corners keep the normals they are given when the mesh turns, is mirrored, joined, taken apart and saved, until its
+  faces change or it is shaded another way.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: crates/engine/model/src/corner_normals.rs, crates/kdm/kdm-model/src/mesh_blob.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, filter: "corner_normals::" }
+  - cargo-test: { package: kition-scene-kdm, filter: the_normals_corners_have }
+  - cargo-test: { package: kition-scene-blend, test: scene_parts, filter: corners_keep }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

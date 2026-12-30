@@ -254,6 +254,7 @@ pub fn read(kdm_state: &KdmState, blobs: &dyn BlobSource, meshes: &mut MeshCache
         };
         object.hidden = field(kdm_state, &id, "hidden").as_bool().unwrap_or(false);
         object.casts_shadow = field(kdm_state, &id, "castsShadow").as_bool().unwrap_or(true);
+        object.unseen = parse_or(field(kdm_state, &id, "unseenBy"), "what does not see an object")?;
         object.line_art = match field(kdm_state, &id, "lineArt") {
             Value::Null => kition_scene_model::LineArtUsage::Include,
             Value::String(usage) => {

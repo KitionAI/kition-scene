@@ -105,7 +105,7 @@ impl Prepared {
     pub fn moved(earlier: &Prepared, mesh: Mesh) -> Self {
         let face_normals = parallel::map(&mesh.faces, 1024, |face| mesh.face_normal(face));
         let vertex_normals = if mesh.smooth { mesh.vertex_normals() } else { Vec::new() };
-        let split_normals = if splits(&mesh) { split_normals(&mesh, &mesh.corner_triangles()) } else { Vec::new() };
+        let split_normals = if mesh.splits_normals() { split_normals(&mesh, &mesh.corner_triangles()) } else { Vec::new() };
         Self {
             triangles: earlier.triangles.clone(),
             triangle_uvs: earlier.triangle_uvs.clone(),
@@ -143,15 +143,10 @@ impl Prepared {
     }
 }
 
-/// Whether a mesh's corners have normals of their own (smooth by angle).
-fn splits(mesh: &Mesh) -> bool {
-    mesh.smooth && mesh.smooth_angle.is_some()
-}
-
 /// The corner normals of `triangles` (corners as positions within their face), when the mesh
 /// splits them; empty otherwise.
 fn split_normals(mesh: &Mesh, triangles: &[([u32; 3], u32)]) -> Vec<[Vec3; 3]> {
-    if !splits(mesh) {
+    if !mesh.splits_normals() {
         return Vec::new();
     }
     let corners = mesh.corner_normals();
@@ -161,8 +156,27 @@ fn split_normals(mesh: &Mesh, triangles: &[([u32; 3], u32)]) -> Vec<[Vec3; 3]> {
     })
 }
 
-/// What a prepared world image was made from: the image's hash, and the strength and turn bits.
-type EnvironmentKey = (String, u32, u32);
+/// What a prepared world image was made from: the image or the shader group, and the strength and
+/// turn bits.
+type EnvironmentKey = (Sky, u32, u32);
+
+/// What gives the light from each direction.
+#[derive(Debug, PartialEq)]
+enum Sky {
+    /// An image, by its hash.
+    Image(String),
+    /// A shader group, and the time it was worked out for when it reads the time.
+    Surface(Box<kition_scene_model::node_tree::NodeGroup>, crate::nodes::Moment),
+}
+
+impl Sky {
+    fn of(scene: &Scene) -> Option<Self> {
+        match scene.world.surface.and_then(|id| scene.node_group(id)) {
+            Some(group) => Some(Self::Surface(Box::new(group.clone()), crate::nodes::moment(scene, group))),
+            None => scene.world.image.clone().map(Self::Image),
+        }
+    }
+}
 
 /// Prepared meshes by object, each with the key of what it was made from.
 #[derive(Debug, Default)]
@@ -239,6 +253,7 @@ impl MeshCache {
         hash.word(u32::from(mesh.hair_ribbons));
         hash.word(u32::from(mesh.smooth));
         hash.word(mesh.smooth_angle.map_or(u32::MAX, f32::to_bits));
+        hash.word(u32::from(mesh.has_own_normals()));
         for point in &mesh.positions {
             for value in point.to_array() {
                 hash.word(value.to_bits());
@@ -270,11 +285,11 @@ impl MeshCache {
 
     /// The scene's world image ready for lighting (kept while the image, strength, and turn stay).
     pub fn environment(&mut self, scene: &Scene) -> Option<Arc<crate::environment::Environment>> {
-        let Some(hash) = scene.world.image.clone() else {
+        let Some(sky) = Sky::of(scene) else {
             self.environment = None;
             return None;
         };
-        let key = (hash, scene.world.strength.to_bits(), scene.world.rotation.to_bits());
+        let key = (sky, scene.world.strength.to_bits(), scene.world.rotation.to_bits());
         if let Some((stored, environment)) = &self.environment
             && *stored == key
         {

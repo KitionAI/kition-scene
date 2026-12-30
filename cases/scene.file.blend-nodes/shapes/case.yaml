@@ -1,0 +1,18 @@
+format: 1
+id: scene.file.blend-nodes/shapes
+feature: scene.file.blend-nodes
+intent: >-
+  A curve of a .blend file keeps its material, and a mesh its shape keys with the values they stand at.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/blend/tests/node_materials.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-blend, test: node_materials, filter: a_curve_keeps }
+  - cargo-test: { package: kition-scene-blend, test: node_materials, filter: shape_keys }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"

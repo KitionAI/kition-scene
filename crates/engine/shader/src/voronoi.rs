@@ -3,12 +3,13 @@
 //! sees of the nearest ones: the distance to the nearest (F1) or second nearest (F2), a smoothed
 //! F1 (Quilez's smooth Voronoi), the distance to the nearest cell edge, or half the distance from
 //! the nearest feature point to its own nearest neighbour (the n-sphere radius). Fractal detail
-//! sums octaves as fBm does. Our hash places the points, so the cells are the kit's own while
-//! their statistics match the reference values.
+//! sums octaves as fBm does. The points are placed by the hashes of Jarzynski and Olano, "Hash
+//! Functions for GPU Rendering" (JCGT 9(3), 2020), on signed numbers, and for the noise of a number
+//! by lookup3, as other makers of this texture place them (checked against reference values).
 
 use glam::{Vec2, Vec3};
 
-use crate::noise::unit3;
+use crate::noise::{scatter1, scatter2, scatter3};
 
 /// How distances are measured.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -70,7 +71,7 @@ impl Dims {
         }
     }
 
-    fn flatten(self, p: Vec3) -> Vec3 {
+    pub(crate) fn flatten(self, p: Vec3) -> Vec3 {
         match self {
             Self::D1 => Vec3::new(p.x, 0.0, 0.0),
             Self::D2 => Vec3::new(p.x, p.y, 0.0),
@@ -87,20 +88,46 @@ impl Dims {
         };
         (-rz..=rz).flat_map(move |k| (-ry..=ry).flat_map(move |j| (-reach..=reach).map(move |i| [i, j, k])))
     }
+}
 
-    fn offset(self, cell: [i32; 3], randomness: f32) -> Vec3 {
-        self.flatten(unit3(cell[0], cell[1], cell[2], 101) * randomness)
+/// Where the feature points of a pattern are and what colour its cells have: [`Dims`] in the
+/// standard pattern, or [`crate::classic::ClassicCells`].
+pub trait Cells: Copy {
+    fn dims(self) -> Dims;
+
+    /// A cell's feature point from the cell's corner, each number from 0 to 1.
+    fn place(self, cell: [i32; 3]) -> Vec3;
+
+    fn color(self, cell: [i32; 3]) -> Vec3;
+}
+
+impl Cells for Dims {
+    fn dims(self) -> Dims {
+        self
+    }
+
+    fn place(self, cell: [i32; 3]) -> Vec3 {
+        match self {
+            Self::D1 => Vec3::new(scatter1(&[cell[0] as f32]), 0.0, 0.0),
+            Self::D2 => scatter2(cell[0], cell[1]).extend(0.0),
+            Self::D3 => scatter3(cell[0], cell[1], cell[2]),
+        }
+    }
+
+    fn color(self, cell: [i32; 3]) -> Vec3 {
+        let along = cell[0] as f32;
+        match self {
+            Self::D1 => Vec3::new(scatter1(&[along]), scatter1(&[along, 1.0]), scatter1(&[along, 2.0])),
+            Self::D2 => scatter3(cell[0], cell[1], 0),
+            Self::D3 => scatter3(cell[0], cell[1], cell[2]),
+        }
     }
 }
 
-fn cell_color(cell: [i32; 3]) -> Vec3 {
-    unit3(cell[0], cell[1], cell[2], 202)
-}
-
 /// One cell and its feature point relative to the cell the point is in.
-fn feature_point(dims: Dims, base: [i32; 3], step: [i32; 3], randomness: f32) -> ([i32; 3], Vec3) {
+fn feature_point(cells: impl Cells, base: [i32; 3], step: [i32; 3], randomness: f32) -> ([i32; 3], Vec3) {
     let cell = [base[0] + step[0], base[1] + step[1], base[2] + step[2]];
-    (cell, Vec3::new(step[0] as f32, step[1] as f32, step[2] as f32) + dims.offset(cell, randomness))
+    (cell, Vec3::new(step[0] as f32, step[1] as f32, step[2] as f32) + cells.place(cell) * randomness)
 }
 
 fn split(dims: Dims, p: Vec3) -> ([i32; 3], Vec3) {
@@ -114,13 +141,14 @@ fn origin(base: [i32; 3]) -> Vec3 {
 }
 
 /// The nearest feature (`second` for the second nearest).
-pub fn nearest(dims: Dims, p: Vec3, metric: Metric, randomness: f32, second: bool) -> Feature {
+pub fn nearest(cells: impl Cells, p: Vec3, metric: Metric, randomness: f32, second: bool) -> Feature {
+    let dims = cells.dims();
     let (base, local) = split(dims, p);
     let (mut first, mut next) = (Feature { distance: f32::MAX, ..Feature::default() }, Feature { distance: f32::MAX, ..Feature::default() });
     for step in dims.neighbours(1) {
-        let (cell, point) = feature_point(dims, base, step, randomness);
+        let (cell, point) = feature_point(cells, base, step, randomness);
         let distance = metric.distance(point - local);
-        let found = Feature { distance, color: cell_color(cell), position: point + origin(base) };
+        let found = Feature { distance, color: cells.color(cell), position: point + origin(base) };
         if distance < first.distance {
             next = first;
             first = found;
@@ -132,12 +160,13 @@ pub fn nearest(dims: Dims, p: Vec3, metric: Metric, randomness: f32, second: boo
 }
 
 /// Quilez's smooth F1: the distance, colour, and position blended over nearby cells.
-pub fn smooth(dims: Dims, p: Vec3, metric: Metric, randomness: f32, smoothness: f32) -> Feature {
+pub fn smooth(cells: impl Cells, p: Vec3, metric: Metric, randomness: f32, smoothness: f32) -> Feature {
+    let dims = cells.dims();
     let (base, local) = split(dims, p);
     let smoothness = (smoothness * 0.5).clamp(0.0, 0.5);
     let mut out = Feature { distance: 8.0, color: Vec3::ZERO, position: Vec3::ZERO };
     for step in dims.neighbours(2) {
-        let (cell, point) = feature_point(dims, base, step, randomness);
+        let (cell, point) = feature_point(cells, base, step, randomness);
         let distance = metric.distance(point - local);
         let h = if smoothness > 0.0 {
             let x = (0.5 + 0.5 * (out.distance - distance) / smoothness).clamp(0.0, 1.0);
@@ -150,7 +179,7 @@ pub fn smooth(dims: Dims, p: Vec3, metric: Metric, randomness: f32, smoothness: 
         let mut correction = smoothness * h * (1.0 - h);
         out.distance = out.distance + (distance - out.distance) * h - correction;
         correction /= 1.0 + 3.0 * smoothness;
-        out.color = out.color.lerp(cell_color(cell), h) - Vec3::splat(correction);
+        out.color = out.color.lerp(cells.color(cell), h) - Vec3::splat(correction);
         out.position = out.position.lerp(point, h) - Vec3::splat(correction);
     }
     out.position += origin(base);
@@ -158,12 +187,13 @@ pub fn smooth(dims: Dims, p: Vec3, metric: Metric, randomness: f32, smoothness: 
 }
 
 /// The distance to the nearest cell edge (euclidean).
-pub fn edge_distance(dims: Dims, p: Vec3, randomness: f32) -> f32 {
+pub fn edge_distance(cells: impl Cells, p: Vec3, randomness: f32) -> f32 {
+    let dims = cells.dims();
     let (base, local) = split(dims, p);
     let mut closest = Vec3::ZERO;
     let mut best = f32::MAX;
     for step in dims.neighbours(1) {
-        let (_, point) = feature_point(dims, base, step, randomness);
+        let (_, point) = feature_point(cells, base, step, randomness);
         let to = point - local;
         if to.length_squared() < best {
             best = to.length_squared();
@@ -172,7 +202,7 @@ pub fn edge_distance(dims: Dims, p: Vec3, randomness: f32) -> f32 {
     }
     let mut edge = f32::MAX;
     for step in dims.neighbours(2) {
-        let (_, point) = feature_point(dims, base, step, randomness);
+        let (_, point) = feature_point(cells, base, step, randomness);
         let to = point - local;
         let between = to - closest;
         if between.length_squared() > 1e-8 {
@@ -183,11 +213,12 @@ pub fn edge_distance(dims: Dims, p: Vec3, randomness: f32) -> f32 {
 }
 
 /// Half the distance from the nearest feature point to its own nearest neighbour.
-pub fn sphere_radius(dims: Dims, p: Vec3, randomness: f32) -> f32 {
+pub fn sphere_radius(cells: impl Cells, p: Vec3, randomness: f32) -> f32 {
+    let dims = cells.dims();
     let (base, local) = split(dims, p);
     let (mut closest, mut cell, mut best) = (Vec3::ZERO, [0; 3], f32::MAX);
     for step in dims.neighbours(1) {
-        let (_, point) = feature_point(dims, base, step, randomness);
+        let (_, point) = feature_point(cells, base, step, randomness);
         let distance = point.distance(local);
         if distance < best {
             best = distance;
@@ -201,7 +232,7 @@ pub fn sphere_radius(dims: Dims, p: Vec3, randomness: f32) -> f32 {
             continue;
         }
         let around = [cell[0] + step[0], cell[1] + step[1], cell[2] + step[2]];
-        let (_, point) = feature_point(dims, base, around, randomness);
+        let (_, point) = feature_point(cells, base, around, randomness);
         nearest = nearest.min(point.distance(closest));
     }
     nearest * 0.5
@@ -209,8 +240,8 @@ pub fn sphere_radius(dims: Dims, p: Vec3, randomness: f32) -> f32 {
 
 /// The Voronoi Texture's settings.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Settings {
-    pub dims: Dims,
+pub struct Settings<C = Dims> {
+    pub dims: C,
     pub metric: Metric,
     pub randomness: f32,
     pub detail: f32,
@@ -220,9 +251,36 @@ pub struct Settings {
     pub normalize: bool,
 }
 
+impl Settings {
+    /// The same settings over other cells.
+    pub fn of<C: Cells>(self, cells: C) -> Settings<C> {
+        let Self { metric, randomness, detail, roughness, lacunarity, smoothness, normalize, .. } = self;
+        Settings { dims: cells, metric, randomness, detail, roughness, lacunarity, smoothness, normalize }
+    }
+}
+
+/// What the Voronoi Texture's `feature` setting asks for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Found {
+    /// The distance to the nearest edge between cells.
+    Edge(f32),
+    /// The n-sphere radius.
+    Radius(f32),
+    Feature(Feature),
+}
+
+/// What the Voronoi Texture gives at `p` (already scaled).
+pub fn outputs(feature: &str, p: Vec3, s: &Settings<impl Cells>) -> Found {
+    match feature {
+        "distanceToEdge" => Found::Edge(edge_distance(s.dims, p, s.randomness)),
+        "nSphereRadius" => Found::Radius(sphere_radius(s.dims, p, s.randomness)),
+        _ => Found::Feature(texture(feature, p, s)),
+    }
+}
+
 /// The Voronoi Texture's F1, F2, or smooth F1 at `p` (already scaled), fractal when it has
 /// detail; the position comes back in `p`'s units.
-pub fn texture(feature: &str, p: Vec3, s: &Settings) -> Feature {
+pub fn texture(feature: &str, p: Vec3, s: &Settings<impl Cells>) -> Feature {
     let one = |q: Vec3| match feature {
         "f2" => nearest(s.dims, q, s.metric, s.randomness, true),
         "smoothF1" => smooth(s.dims, q, s.metric, s.randomness, s.smoothness),
@@ -232,7 +290,7 @@ pub fn texture(feature: &str, p: Vec3, s: &Settings) -> Feature {
     if detail == 0.0 {
         let mut found = one(p);
         if s.normalize {
-            found.distance /= max_distance(s.dims, s.metric, s.randomness, feature);
+            found.distance /= max_distance(s.dims.dims(), s.metric, s.randomness, feature);
         }
         return found;
     }
@@ -250,7 +308,7 @@ pub fn texture(feature: &str, p: Vec3, s: &Settings) -> Feature {
         scale *= s.lacunarity;
     }
     if s.normalize {
-        sum.distance /= most * max_distance(s.dims, s.metric, s.randomness, feature);
+        sum.distance /= most * max_distance(s.dims.dims(), s.metric, s.randomness, feature);
         sum.color /= most;
     }
     sum

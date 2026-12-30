@@ -10,7 +10,8 @@ use super::Face;
 
 // A fixed pattern in light space avoids frame-to-frame sampling noise. Keep
 // the search and the final filter bounded even when a caster touches the lamp.
-pub(super) const TILE: usize = 16;
+/// Texels each way of the squares that share what a look can meet.
+pub const TILE: usize = 16;
 const OUTER: [Vec2; 8] = [
     Vec2::new(0.88, 0.0),
     Vec2::new(-0.88, 0.0),
@@ -76,11 +77,14 @@ struct Receiver<'a> {
 /// A tile plus enough surrounding tiles to hold the search and filter
 /// for every receiver in the tile, including linear interpolation.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Footprint {
-    nearest: f32,
-    position: Vec2,
-    opaque_max: f32,
-    partial: bool,
+pub struct Footprint {
+    /// The least depth, and where that is.
+    pub nearest: f32,
+    pub position: Vec2,
+    /// The greatest depth of what lets no light through.
+    pub opaque_max: f32,
+    /// Something covers part of a texel, or lets part of the light through behind the nearest such thing.
+    pub partial: bool,
 }
 
 impl Footprint {

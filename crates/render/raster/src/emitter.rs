@@ -7,15 +7,17 @@
 use glam::{Mat4, Vec2, Vec3};
 use kition_scene_model::LightKind;
 
-#[derive(Clone, Copy)]
-pub(super) enum Emitter {
+/// What a lamp shines from: a place without a size, a ball around it, or a panel by its half axes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Emitter {
     Centre,
     Sphere { radius: f32 },
     Rectangle { u: Vec3, v: Vec3 },
 }
 
 impl Emitter {
-    pub(super) fn new(kind: LightKind, radius: f32, world: Mat4) -> Self {
+    /// `height` is an area light's other side, when it is not square.
+    pub(super) fn new(kind: LightKind, radius: f32, height: Option<f32>, world: Mat4) -> Self {
         if !(radius > 0.0 && radius.is_finite()) {
             return Self::Centre;
         }
@@ -24,7 +26,7 @@ impl Emitter {
             LightKind::Point | LightKind::Spot => Self::Sphere { radius },
             LightKind::Area => {
                 let u = world.transform_vector3(Vec3::X * (radius * 0.5));
-                let v = world.transform_vector3(Vec3::Y * (radius * 0.5));
+                let v = world.transform_vector3(Vec3::Y * (height.unwrap_or(radius) * 0.5));
                 let extent = u.length_squared() + v.length_squared();
                 if extent.is_finite() && extent > 0.0 { Self::Rectangle { u, v } } else { Self::Centre }
             }

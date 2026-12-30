@@ -231,6 +231,11 @@ impl<'a> Edit<'a> {
                 (key.offsets.get(a as usize).copied().unwrap_or(Vec3::ZERO) + key.offsets.get(b as usize).copied().unwrap_or(Vec3::ZERO)) * 0.5;
             key.offsets.push(value);
         }
+        for attribute in &mut mesh.attributes {
+            let at = |vertex: u32| attribute.values.get(vertex as usize).copied().unwrap_or_default();
+            let value = (at(a) + at(b)) * 0.5;
+            attribute.values.push(value);
+        }
         index
     }
 
@@ -485,6 +490,12 @@ impl<'a> Edit<'a> {
                 *slot = (*slot + other) * 0.5;
             }
         }
+        for attribute in &mut mesh.attributes {
+            let other = attribute.values.get(b as usize).copied().unwrap_or_default();
+            if let Some(slot) = attribute.values.get_mut(a as usize) {
+                *slot = (*slot + other) * 0.5;
+            }
+        }
         for face in &removed {
             if let Some(flag) = self.dead_faces.get_mut(*face) {
                 *flag = true;
@@ -586,6 +597,13 @@ impl<'a> Edit<'a> {
         for key in &mut mesh.shape_keys {
             let mut index = 0;
             key.offsets.retain(|_| {
+                index += 1;
+                alive(index - 1)
+            });
+        }
+        for attribute in &mut mesh.attributes {
+            let mut index = 0;
+            attribute.values.retain(|_| {
                 index += 1;
                 alive(index - 1)
             });

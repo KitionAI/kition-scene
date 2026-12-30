@@ -1,7 +1,7 @@
 //! Radiance RGBE (`.hdr`) images: high dynamic range pictures, as world images come. Reads the
 //! text header, the `-Y height +X width` resolution line (rows top to bottom; other orders are
-//! flipped into it), and scanlines that are flat or run-length encoded per channel. Writes flat
-//! files (for tests and exports).
+//! flipped into it), and scanlines that are flat or run-length encoded per channel. Writes
+//! run-length encoded files.
 
 /// The largest side read.
 const MAX_SIDE: usize = 16384;
@@ -10,6 +10,14 @@ const MAX_PIXELS: usize = 64 * 1024 * 1024;
 
 /// A decoded image: width, height, and linear RGB per pixel, top row first.
 pub type Decoded = (usize, usize, Vec<[f32; 3]>);
+
+/// The light of a file whose pixels are sRGB values, as some programs write them, in a file of its own.
+pub fn from_srgb(bytes: &[u8]) -> Option<Vec<u8>> {
+    let (width, height, mut pixels) = decode(bytes)?;
+    let light = |value: f32| if value <= 0.040_45 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) };
+    pixels.iter_mut().flatten().for_each(|value| *value = light(*value));
+    Some(encode(width, height, &pixels))
+}
 
 /// Decodes an RGBE file; `None` when it is not one or is damaged.
 pub fn decode(bytes: &[u8]) -> Option<Decoded> {
@@ -141,13 +149,51 @@ fn linear_to_rgbe([r, g, b]: [f32; 3]) -> [u8; 4] {
     [byte(r), byte(g), byte(b), (exponent + 128).clamp(0, 255) as u8]
 }
 
-/// Encodes linear RGB pixels (top row first) as a flat RGBE file.
+/// Encodes linear RGB pixels (top row first) as an RGBE file.
 pub fn encode(width: usize, height: usize, pixels: &[[f32; 3]]) -> Vec<u8> {
     let mut out = format!("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y {height} +X {width}\n").into_bytes();
-    for pixel in pixels.iter().take(width * height) {
-        out.extend(linear_to_rgbe(*pixel));
+    let runs = u16::try_from(width).ok().filter(|width| (8..32768).contains(width));
+    for row in pixels.chunks(width.max(1)).take(height) {
+        let row: Vec<[u8; 4]> = row.iter().copied().map(linear_to_rgbe).collect();
+        let Some(width) = runs.filter(|width| usize::from(*width) == row.len()) else {
+            out.extend(row.as_flattened());
+            continue;
+        };
+        out.extend([2, 2]);
+        out.extend(width.to_be_bytes());
+        for channel in 0..4 {
+            let bytes: Vec<u8> = row.iter().filter_map(|pixel| pixel.get(channel)).copied().collect();
+            pack(&bytes, &mut out);
+        }
     }
     out
+}
+
+/// Writes one channel of a scanline: runs of one value (128 and their length, then the value) and
+/// stretches as they are (their length, then the values), at most 127 and 128 long.
+fn pack(mut bytes: &[u8], out: &mut Vec<u8>) {
+    let run = |bytes: &[u8]| bytes.iter().take(127).take_while(|byte| Some(*byte) == bytes.first()).count();
+    while let Some(first) = bytes.first() {
+        let same = run(bytes);
+        // A run of fewer than four takes no less room than as part of a stretch.
+        let taken = if same >= 4 {
+            out.extend([128 + same as u8, *first]);
+            same
+        } else {
+            let mut length = same;
+            while length < bytes.len().min(128) {
+                match run(bytes.get(length..).unwrap_or_default()) {
+                    next @ 0..4 => length += next.max(1),
+                    _ => break,
+                }
+            }
+            let length = length.min(128);
+            out.push(length as u8);
+            out.extend(bytes.iter().take(length));
+            length
+        };
+        bytes = bytes.get(taken..).unwrap_or_default();
+    }
 }
 
 #[cfg(test)]
@@ -166,6 +212,22 @@ mod tests {
                 assert!((a[channel] - b[channel]).abs() <= tolerance, "{a:?} {b:?}");
             }
         }
+    }
+
+    #[test]
+    fn even_rows_take_less_room() {
+        // Stretches of one value, of changing ones, and of both, across several widths.
+        for width in [1, 7, 8, 9, 127, 128, 129, 300] {
+            let pixels: Vec<[f32; 3]> =
+                (0..width * 3).map(|index| if index % 40 < 25 { [0.5, 0.25, 0.125] } else { [index as f32, (index / 3) as f32, 1.0] }).collect();
+            let bytes = encode(width, 3, &pixels);
+            let (wide, high, back) = decode(&bytes).unwrap();
+            assert_eq!((wide, high, back.len()), (width, 3, pixels.len()));
+            for (a, b) in pixels.iter().zip(&back) {
+                assert!((0..3).all(|channel| (a[channel] - b[channel]).abs() <= a[0].max(a[1]).max(a[2]) / 128.0), "{width}: {a:?} {b:?}");
+            }
+        }
+        assert!(encode(300, 3, &[[0.5; 3]; 900]).len() < 300);
     }
 
     #[test]

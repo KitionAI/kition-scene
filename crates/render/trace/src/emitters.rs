@@ -8,7 +8,7 @@ use glam::Vec3;
 use crate::bvh::Triangle;
 use crate::lights::brightness;
 use crate::sampling::Rng;
-use crate::{MaterialData, World, coverage_at, program_closure, uv_at};
+use crate::{MaterialData, World, coverage_at, own_light, program_closure, uv_at};
 
 /// How many points are drawn for the one that is kept.
 const CANDIDATES: usize = 8;
@@ -56,7 +56,7 @@ fn emission_at(world: &World, triangle: u32, u: f32, v: f32, position: Vec3, dir
         let [n0, n1, n2] = data.normals;
         let smooth = (n0 * (1.0 - u - v) + n1 * u + n2 * v).normalize_or(facing);
         let seen = if smooth.dot(facing) < 0.0 { -smooth } else { smooth };
-        return program_closure(world, program, data, position, seen, facing, direction, u, v, 0.0).emission;
+        return program_closure(world, program, data, position, seen, facing, direction, u, v, 0.0, &mut own_light).emission;
     }
     let mut emission = material.emission;
     if let (Some(texture), Some(uv)) = (&material.emission_texture, uv_at(data, u, v)) {
@@ -65,11 +65,12 @@ fn emission_at(world: &World, triangle: u32, u: f32, v: f32, position: Vec3, dir
     emission * coverage_at(world, triangle, u, v, position, direction, 0.0)
 }
 
-/// Whether a material's surface may give light.
+/// Whether a material's surface may give light of its own. What a Shader to RGB node makes of the
+/// light on a surface is not known before it is looked at: only paths that meet it find that.
 pub fn gives_light(material: &MaterialData) -> bool {
     material.surface
         && match &material.program {
-            Some(program) => program.emits(),
+            Some(program) => program.emits() && !program.follows_light(),
             None => material.emission.max_element() > 0.0,
         }
 }

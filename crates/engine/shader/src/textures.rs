@@ -5,7 +5,8 @@ use std::f32::consts::PI;
 use std::sync::Arc;
 
 use glam::{Vec2, Vec3, Vec4};
-use kition_scene_model::{ImageFormat, Scene};
+use kition_scene_model::node_tree::{self, Node, NodeGroup};
+use kition_scene_model::{ImageFormat, Scene, parallel};
 
 use crate::noise::{Domain, Fractal, fbm};
 
@@ -128,12 +129,33 @@ fn hsl_to_rgb([h, s, l]: [f32; 3]) -> [f32; 3] {
     [channel(0.0), channel(8.0), channel(4.0)]
 }
 
-/// An image decoded to linear RGBA (colour images from sRGB), rows from the top.
+/// An image read as linear RGBA (colour images from sRGB), rows from the top.
 #[derive(Debug)]
 pub struct Picture {
-    pub width: usize,
-    pub height: usize,
-    pub texels: Vec<Vec4>,
+    width: usize,
+    height: usize,
+    texels: Texels,
+}
+
+#[derive(Debug)]
+enum Texels {
+    /// As a PNG or a JPEG gives them, with the light each value of a colour stands for.
+    Bytes(Vec<[u8; 4]>, Box<[f32; 256]>),
+    Light(Vec<[f32; 3]>),
+}
+
+impl Texels {
+    #[inline]
+    fn at(&self, index: usize) -> Vec4 {
+        match self {
+            Self::Bytes(texels, light) => {
+                let [r, g, b, a] = texels.get(index).copied().unwrap_or_default();
+                let of = |byte: u8| light.get(usize::from(byte)).copied().unwrap_or(0.0);
+                Vec4::new(of(r), of(g), of(b), f32::from(a) / 255.0)
+            }
+            Self::Light(texels) => texels.get(index).map_or(Vec4::ZERO, |[r, g, b]| Vec4::new(*r, *g, *b, 1.0)),
+        }
+    }
 }
 
 /// How an image is read past its edges.
@@ -156,6 +178,32 @@ impl Extension {
     }
 }
 
+/// How an image is read between its texels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Interpolation {
+    Linear,
+    Closest,
+    /// Four texels each way by the weights of a cubic B-spline: smooth however far it is enlarged,
+    /// and a little soft.
+    Cubic,
+}
+
+impl Interpolation {
+    pub fn parse(text: &str) -> Self {
+        match text {
+            "closest" => Self::Closest,
+            "cubic" => Self::Cubic,
+            _ => Self::Linear,
+        }
+    }
+}
+
+/// The weights of a uniform cubic B-spline's four texels at `t` between the middle two.
+fn spline(t: f32) -> [f32; 4] {
+    let (t2, t3) = (t * t, t * t * t);
+    [(1.0 - 3.0 * t + 3.0 * t2 - t3) / 6.0, (4.0 - 6.0 * t2 + 3.0 * t3) / 6.0, (1.0 + 3.0 * t + 3.0 * t2 - 3.0 * t3) / 6.0, t3 / 6.0]
+}
+
 fn srgb(byte: u8) -> f32 {
     let value = f32::from(byte) / 255.0;
     if value <= 0.040_45 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
@@ -167,13 +215,14 @@ impl Picture {
         let image = scene.image(hash)?;
         if image.format == ImageFormat::Hdr {
             let (width, height, pixels) = kition_scene_model::hdr::decode(&image.bytes)?;
-            return Some(Self { width, height, texels: pixels.into_iter().map(|[r, g, b]| Vec4::new(r, g, b, 1.0)).collect() });
+            return Some(Self { width, height, texels: Texels::Light(pixels) });
         }
         let (width, height, rgba) = kition_scene_model::pixels::decode_rgba8(image)?;
-        let channel = |byte: u8| if srgb_colors { srgb(byte) } else { f32::from(byte) / 255.0 };
-        let texels =
-            rgba.as_chunks::<4>().0.iter().map(|[r, g, b, a]| Vec4::new(channel(*r), channel(*g), channel(*b), f32::from(*a) / 255.0)).collect();
-        Some(Self { width, height, texels })
+        let mut light = Box::new([0.0; 256]);
+        for (byte, light) in (0..=u8::MAX).zip(light.iter_mut()) {
+            *light = if srgb_colors { srgb(byte) } else { f32::from(byte) / 255.0 };
+        }
+        Some(Self { width, height, texels: Texels::Bytes(rgba.as_chunks().0.to_vec(), light) })
     }
 
     fn texel(&self, x: i64, y: i64, extension: Extension) -> Vec4 {
@@ -190,29 +239,57 @@ impl Picture {
             }
         };
         match (place(x, w), place(y, h)) {
-            (Some(x), Some(y)) => self.texels.get((y * w + x) as usize).copied().unwrap_or(Vec4::ZERO),
+            (Some(x), Some(y)) => self.texels.at((y * w + x) as usize),
             _ => Vec4::ZERO,
         }
     }
 
-    /// The colour at `uv` (V up), bilinear or nearest.
-    pub fn sample(&self, uv: Vec2, extension: Extension, closest: bool) -> Vec4 {
-        if self.width == 0 || self.height == 0 {
+    /// The colour at `uv` (V up).
+    pub fn sample(&self, uv: Vec2, extension: Extension, interpolation: Interpolation) -> Vec4 {
+        if self.width == 0 || self.height == 0 || !uv.is_finite() {
             return Vec4::ZERO;
         }
         let x = uv.x * self.width as f32;
         let y = (1.0 - uv.y) * self.height as f32;
-        if closest {
+        if interpolation == Interpolation::Closest {
             return self.texel(x.floor() as i64, y.floor() as i64, extension);
         }
         let (x, y) = (x - 0.5, y - 0.5);
         let (x0, y0) = (x.floor(), y.floor());
         let (fx, fy) = (x - x0, y - y0);
         let (x0, y0) = (x0 as i64, y0 as i64);
+        if interpolation == Interpolation::Cubic {
+            let across = spline(fx);
+            let mut sum = Vec4::ZERO;
+            // Away from the edges the texels are where they are.
+            let (w, h) = (self.width as i64, self.height as i64);
+            if x0 >= 1 && y0 >= 1 && x0 + 2 < w && y0 + 2 < h {
+                for (row, down) in (y0 - 1..).zip(spline(fy)) {
+                    let first = (row * w + x0 - 1) as usize;
+                    for (index, weight) in (first..).zip(across) {
+                        sum += self.texels.at(index) * (weight * down);
+                    }
+                }
+                return sum;
+            }
+            for (row, down) in (-1..).zip(spline(fy)) {
+                for (column, weight) in (-1..).zip(across) {
+                    sum += self.texel(x0 + column, y0 + row, extension) * (weight * down);
+                }
+            }
+            return sum;
+        }
         let top = self.texel(x0, y0, extension).lerp(self.texel(x0 + 1, y0, extension), fx);
         let bottom = self.texel(x0, y0 + 1, extension).lerp(self.texel(x0 + 1, y0 + 1, extension), fx);
         top.lerp(bottom, fy)
     }
+}
+
+/// The image an Image Texture node shows, by its hash, and whether its colours are sRGB.
+pub(crate) fn shown(node: &Node) -> Option<(&str, bool)> {
+    let kind = node_tree::node_kind(&node.kind).filter(|_| node.kind == "imageTexture")?;
+    let hash = node.values.get("Image")?.as_str().filter(|hash| !hash.is_empty())?;
+    Some((hash, node_tree::setting(node, kind, "colorSpace") != "nonColor"))
 }
 
 /// Decoded images by hash and colour space, kept between programs.
@@ -222,12 +299,24 @@ pub struct Pictures {
 }
 
 impl Pictures {
+    /// Decodes the pictures the image textures of `groups` show, side by side, for [`Pictures::get`].
+    pub fn gather<'a>(&mut self, scene: &Scene, groups: impl Iterator<Item = &'a NodeGroup>) {
+        let shown = groups.flat_map(|group| &group.nodes).filter_map(shown);
+        let mut wanted: Vec<(String, bool)> =
+            shown.map(|(hash, srgb)| (hash.to_owned(), srgb)).filter(|one| !self.entries.contains_key(one)).collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        let pictures = parallel::map(&wanted, 1, |(hash, srgb)| Picture::decode(scene, hash, *srgb).map(Arc::new));
+        self.entries.extend(wanted.into_iter().zip(pictures));
+    }
+
     pub fn get(&mut self, scene: &Scene, hash: &str, srgb_colors: bool) -> Option<Arc<Picture>> {
         self.entries.entry((hash.to_owned(), srgb_colors)).or_insert_with(|| Picture::decode(scene, hash, srgb_colors).map(Arc::new)).clone()
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::*;
 
@@ -242,9 +331,29 @@ mod tests {
     }
 
     #[test]
+    fn a_cubic_picture_is_smooth_and_alike_at_its_edges() {
+        let lit = |x: usize, y: usize| {
+            let mut texels = vec![[0.0; 3]; 64];
+            texels[y * 8 + x] = [1.0; 3];
+            Picture { width: 8, height: 8, texels: Texels::Light(texels) }
+        };
+        let at = |picture: &Picture, x: f32, y: f32| picture.sample(Vec2::new(x / 8.0, 1.0 - y / 8.0), Extension::Repeat, Interpolation::Cubic).x;
+        let middle = lit(3, 4);
+        // In the middle of a texel two thirds of it each way, a texel further a sixth, two further nothing.
+        for (away, share) in [(0.0, 2.0 / 3.0), (1.0, 1.0 / 6.0), (0.5, 23.0 / 48.0), (2.0, 0.0)] {
+            assert!((at(&middle, 3.5 + away, 4.5) - share * 2.0 / 3.0).abs() < 1e-5, "{away}");
+        }
+        // Over the edges, where texels are looked for on the other side, the same spot.
+        let corner = lit(0, 7);
+        for (x, y) in [(0.1, 0.2), (-0.7, 0.4), (1.3, -1.6), (-1.2, -0.9)] {
+            assert!((at(&middle, 3.5 + x, 4.5 + y) - at(&corner, 0.5 + x, 7.5 + y)).abs() < 1e-5, "{x} {y}");
+        }
+    }
+
+    #[test]
     fn pictures_extend_clip_and_mirror() {
-        let picture = Picture { width: 2, height: 1, texels: vec![Vec4::splat(0.0), Vec4::splat(1.0)] };
-        let at = |u: f32, extension| picture.sample(Vec2::new(u, 0.5), extension, true).x;
+        let picture = Picture { width: 2, height: 1, texels: Texels::Light(vec![[0.0; 3], [1.0; 3]]) };
+        let at = |u: f32, extension| picture.sample(Vec2::new(u, 0.5), extension, Interpolation::Closest).x;
         assert_eq!(at(1.2, Extension::Repeat), 0.0);
         assert_eq!(at(1.2, Extension::Extend), 1.0);
         assert_eq!(at(1.2, Extension::Clip), 0.0);

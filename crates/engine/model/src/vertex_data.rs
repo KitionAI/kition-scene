@@ -198,6 +198,44 @@ pub fn snapshot(mesh: &Mesh) -> Option<Snapshot> {
     })
 }
 
+/// Which old vertices each new one is the mean of, in the order of the new ones.
+#[derive(Debug, Default)]
+pub(crate) struct Sources {
+    old: Vec<u32>,
+    ends: Vec<usize>,
+}
+
+impl Sources {
+    pub(crate) fn push(&mut self, old: &[u32]) {
+        self.old.extend_from_slice(old);
+        self.ends.push(self.old.len());
+    }
+
+    /// The new vertices' values of what `values` holds for the old.
+    fn mean<T: Copy + Default + std::ops::Add<Output = T> + std::ops::Mul<f32, Output = T>>(&self, values: &[T]) -> Vec<T> {
+        let mut start = 0;
+        let mut one = |end: &usize| {
+            let old = self.old.get(start..*end).unwrap_or_default();
+            start = *end;
+            let share = 1.0 / old.len().max(1) as f32;
+            old.iter().filter_map(|index| values.get(*index as usize)).fold(T::default(), |sum, value| sum + *value * share)
+        };
+        self.ends.iter().map(&mut one).collect()
+    }
+
+    /// Gives `after`, whose vertices these are, the vertex groups, attributes and mask of `before`.
+    pub(crate) fn carry(&self, before: &Mesh, after: &mut Mesh) {
+        if !aligned(before) {
+            return;
+        }
+        let groups = before.groups.iter();
+        after.groups = groups.map(|group| VertexGroup { name: group.name.clone(), weights: self.mean(&group.weights) }).collect();
+        let attributes = before.attributes.iter();
+        after.attributes = attributes.map(|one| VertexAttribute { name: one.name.clone(), values: self.mean(&one.values) }).collect();
+        after.mask = if before.mask.is_empty() { Vec::new() } else { self.mean(&before.mask) };
+    }
+}
+
 fn cell_of(point: Vec3, size: f32) -> (i64, i64, i64) {
     ((point.x / size).floor() as i64, (point.y / size).floor() as i64, (point.z / size).floor() as i64)
 }

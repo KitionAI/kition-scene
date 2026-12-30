@@ -445,7 +445,9 @@ static SPECS: &[Spec] = &[
             ("objects", s::objects("The objects; the selection when left out")),
             (
                 "castsShadow",
-                s::boolean("Whether the objects keep light from what is behind them. Without, they are still drawn, lit and in the shadow of others"),
+                s::boolean(
+                    "Whether the objects keep light from what is behind them. Without, they are still drawn, lit and in the shadow of others. For a light, whether things cast a shadow in it",
+                ),
             ),
             ("unseenBy", unseen_by()),
         ])

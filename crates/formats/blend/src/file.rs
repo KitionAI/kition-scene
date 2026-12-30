@@ -55,6 +55,8 @@ pub struct File {
     by_old: HashMap<u64, Vec<usize>>,
     pub structs: Vec<StructInfo>,
     by_name: HashMap<String, usize>,
+    /// The version that wrote it, as `402` for 4.2.
+    pub version: u32,
 }
 
 /// zstd frames one after another (a file may hold several, then a seek table in a skippable
@@ -140,6 +142,8 @@ impl File {
         if !large && data.get(8) != Some(&b'v') {
             return Err(invalid("big-endian .blend files are not supported"));
         }
+        let digits = if large { data.get(13..17) } else { data.get(9..12) };
+        let version = digits.and_then(|digits| std::str::from_utf8(digits).ok()?.parse().ok()).unwrap_or(0);
         let mut blocks = Vec::new();
         let mut at = header;
         loop {
@@ -184,7 +188,7 @@ impl File {
         for block in blocks.iter().filter(|block| block.old != 0) {
             by_old.entry(block.old).or_default().push(block.index);
         }
-        Ok(Self { data, blocks, by_old, structs, by_name })
+        Ok(Self { data, blocks, by_old, structs, by_name, version })
     }
 
     /// The block a pointer in block `from` names. The writer may reuse an address for

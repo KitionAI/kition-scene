@@ -2,7 +2,7 @@
 //! meaning, with its settings, its unlinked values, and its links; node groups are laid out in
 //! place, reroutes are skipped, and only what reaches the surface is read.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use kition_scene_model::Id;
 use kition_scene_model::node_tree::{self, Implicit, Link, Node, NodeGroup, NodeKind, Socket, SocketDefault, SocketType, Tree};
@@ -189,7 +189,7 @@ fn unlinked(node: View<'_>, name: &str) -> bool {
 }
 
 /// The counterpart of a node, or `None` for one without.
-fn twin_of(node: View<'_>, name: &str) -> Option<Twin> {
+fn twin_of(node: View<'_>, name: &str, further_uvs: &BTreeSet<String>) -> Option<Twin> {
     let stored = node.follow("storage");
     let field = |field: &str| stored.and_then(|view| view.int(field));
     let (first, second) = (node.int("custom1"), node.int("custom2"));
@@ -239,7 +239,7 @@ fn twin_of(node: View<'_>, name: &str) -> Option<Twin> {
             let plain = node.follow("id").and_then(|image| image.nested("colorspace_settings")).and_then(|space| space.text("name"));
             let linear = plain.is_some_and(|name| matches!(name.as_str(), "Non-Color" | "Raw" | "Generic Data" | "Linear Rec.709" | "Linear"));
             twin("imageTexture")
-                .set("interpolation", &["linear", "closest", "linear", "linear"], field("interpolation"))
+                .set("interpolation", &["linear", "closest", "cubic", "cubic"], field("interpolation"))
                 .set("extension", &["repeat", "extend", "clip", "mirror"], field("extension"))
                 .set("colorSpace", &["srgb", "nonColor"], Some(i64::from(linear)))
                 .only_if(field("projection").unwrap_or(0) == 0)
@@ -303,7 +303,10 @@ fn twin_of(node: View<'_>, name: &str) -> Option<Twin> {
             twin("value").value("Value", json!(value))
         }
         "ShaderNodeTexCoord" => twin("textureCoordinate").only_if(node.pointer("id") == 0),
-        "ShaderNodeUVMap" => twin("textureCoordinate"),
+        "ShaderNodeUVMap" => match stored.and_then(|view| view.text("uv_map")).filter(|name| further_uvs.contains(name)) {
+            Some(name) => twin("attribute").value("Name", json!(name)).renamed(&[], &[("UV", "Vector")]),
+            None => twin("textureCoordinate"),
+        },
         // Only what the mesh itself keeps: an object's own properties stay behind.
         "ShaderNodeAttribute" => twin("attribute").value("Name", json!(stored?.text("name")?)).only_if(field("type").unwrap_or(0) == 0),
         // Without a name it is the mesh's active colour, which a material cannot tell.
@@ -313,6 +316,15 @@ fn twin_of(node: View<'_>, name: &str) -> Option<Twin> {
             twin("attribute").value("Name", json!(name)).only_if(known)
         }
         "ShaderNodeNewGeometry" => twin("geometryInfo"),
+        "ShaderNodeCameraData" => twin("cameraData"),
+        "ShaderNodeShaderToRGB" => twin("shaderToRgb"),
+        "ShaderNodeVectorTransform" => {
+            let frames = &["world", "object", "camera"];
+            twin("vectorTransform")
+                .set("transformType", &["vector", "point", "normal"], field("type"))
+                .set("convertFrom", frames, field("convert_from"))
+                .set("convertTo", frames, field("convert_to"))
+        }
         "ShaderNodeFresnel" => twin("fresnel"),
         "ShaderNodeLayerWeight" => twin("layerWeight"),
         "ShaderNodeMix" => {
@@ -429,7 +441,7 @@ impl Reader<'_> {
         self.made.insert(key.clone(), None);
         let name = node.text("idname")?;
         let muted = node.int("flag").unwrap_or(0) & 512 != 0;
-        let Some(twin) = twin_of(node, &name).filter(|_| !muted && self.nodes.len() < MAX_NODES) else {
+        let Some(twin) = twin_of(node, &name, &self.images.further_uvs).filter(|_| !muted && self.nodes.len() < MAX_NODES) else {
             self.whole = false;
             return None;
         };
@@ -437,7 +449,10 @@ impl Reader<'_> {
         self.whole &= twin.whole;
         self.needed |= !matches!(twin.kind, "principledBsdf" | "imageTexture" | "normalMap" | "separateColor" | "textureCoordinate");
         self.needed |= twin.kind == "imageTexture"
-            && twin.settings.iter().any(|setting| matches!(setting, ("interpolation", "closest") | ("extension", "extend" | "clip" | "mirror")));
+            && twin
+                .settings
+                .iter()
+                .any(|setting| matches!(setting, ("interpolation", "closest" | "cubic") | ("extension", "extend" | "clip" | "mirror")));
         let id = Id::try_from(self.nodes.len() + 1).ok()?;
         let place = node.floats("location").filter(|at| at.len() == 2 && at.iter().all(|v| v.is_finite()));
         let location = place.and_then(|at| <[f32; 2]>::try_from(at).ok()).unwrap_or_default();
@@ -520,6 +535,7 @@ impl Reader<'_> {
                         Some("ShaderNodeTexCoord") => output != "UV",
                         // Nothing in a material's own fields follows the mesh's attributes.
                         Some("ShaderNodeAttribute" | "ShaderNodeVertexColor") => true,
+                        Some("ShaderNodeUVMap") => output != "UV",
                         _ => false,
                     };
                     for input in ours {

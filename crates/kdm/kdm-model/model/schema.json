@@ -336,7 +336,7 @@
           "description": "The inverse of the parent's world matrix when the parent was set, so parenting does not move the object; left out when it is the identity."
         },
         "hidden": { "kind": "boolean", "label": "hidden" },
-        "castsShadow": { "kind": "boolean", "optional": true, "description": "`false` when the object keeps no light from what is behind it; it is still drawn, lit and in the shadow of others. Left out when it casts a shadow." },
+        "castsShadow": { "kind": "boolean", "optional": true, "description": "`false` when the object keeps no light from what is behind it; it is still drawn, lit and in the shadow of others. Of a light, `false` when nothing casts a shadow in its light. Left out when it casts a shadow." },
         "unseenBy": {
           "kind": "json",
           "optional": true,

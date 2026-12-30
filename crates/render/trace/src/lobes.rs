@@ -240,6 +240,8 @@ pub struct Lobes {
     /// Light can go through to the other side.
     pub transmits: bool,
     pub beneath: Option<Beneath>,
+    /// Whether nothing scatters light there.
+    pub black: bool,
 }
 
 /// The normal a shiny surface mirrors about. A bump, or the smoothing of a coarse mesh, can lean
@@ -303,7 +305,7 @@ impl Lobes {
 
     /// A plain material's one lobe.
     pub fn one(frame: Frame, layered: Layered) -> Self {
-        Self { first: Lobe::new(1.0, frame, Body::Layered(layered)), more: Vec::new(), transmits: layered.share > 0.0, beneath: None }
+        Self { first: Lobe::new(1.0, frame, Body::Layered(layered)), more: Vec::new(), transmits: layered.share > 0.0, beneath: None, black: false }
     }
 
     /// A white, matt place facing `normal`: where light comes out from under a surface.
@@ -435,10 +437,11 @@ impl Lobes {
                 }
             }
         }
+        let black = lobes.is_empty() && beneath.is_none();
         let mut all = lobes.into_iter();
         // A surface with nothing to scatter light off is black.
         let first = all.next().unwrap_or_else(|| Lobe::new(1.0, Frame::new(turned(Vec3::ZERO)), Body::Layered(solid(matt(Vec3::ZERO)))));
-        let mut out = Self { first, more: all.collect(), transmits, beneath };
+        let mut out = Self { first, more: all.collect(), transmits, beneath, black };
         out.share_out(outgoing);
         out
     }

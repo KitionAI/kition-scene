@@ -22,8 +22,26 @@ use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 
 pub use brush::Brush;
 pub use closure::{Closure, Flat, Lobe, Phase, Principled, VolumeLobe, grazing_reflectance, normal_reflectance};
-pub use program::Program;
+pub use program::{Lit, Program, Scratch};
 pub use textures::{Picture, Pictures};
+
+/// Whose space a direction or a place is told in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Frame {
+    World,
+    Object,
+    Camera,
+}
+
+impl Frame {
+    pub fn parse(text: &str) -> Self {
+        match text {
+            "object" => Self::Object,
+            "camera" => Self::Camera,
+            _ => Self::World,
+        }
+    }
+}
 
 /// Where an object's surface points sit: its transform and the box generated coordinates span.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -34,6 +52,9 @@ pub struct Space {
     normal_to_world: Mat3,
     min: Vec3,
     size: Vec3,
+    /// The camera's space: X right, Y up and Z ahead.
+    world_to_camera: Mat4,
+    camera_to_world: Mat4,
 }
 
 impl Space {
@@ -42,7 +63,55 @@ impl Space {
         let world_to_object = object_to_world.inverse();
         let world_to_object = if world_to_object.is_finite() { world_to_object } else { Mat4::IDENTITY };
         let normal_to_world = Mat3::from_mat4(world_to_object).transpose();
-        Self { world_to_object, object_to_world, normal_to_world, min, size: max - min }
+        Self {
+            world_to_object,
+            object_to_world,
+            normal_to_world,
+            min,
+            size: max - min,
+            world_to_camera: Mat4::IDENTITY,
+            camera_to_world: Mat4::IDENTITY,
+        }
+    }
+
+    /// The space as the camera at `camera` (looking along its −Z, with Y up) sees it.
+    pub fn seen_from(mut self, camera: Mat4) -> Self {
+        let ahead = camera * Mat4::from_scale(Vec3::new(1.0, 1.0, -1.0));
+        let inverse = ahead.inverse();
+        if inverse.is_finite() {
+            (self.camera_to_world, self.world_to_camera) = (ahead, inverse);
+        }
+        self
+    }
+
+    /// A world point in the camera's space.
+    pub fn view(&self, world: Vec3) -> Vec3 {
+        self.world_to_camera.transform_point3(world)
+    }
+
+    /// The matrices from a frame to the world and back.
+    fn frame(&self, frame: Frame) -> [&Mat4; 2] {
+        match frame {
+            Frame::World => [&Mat4::IDENTITY; 2],
+            Frame::Object => [&self.object_to_world, &self.world_to_object],
+            Frame::Camera => [&self.camera_to_world, &self.world_to_camera],
+        }
+    }
+
+    /// A direction told in another frame.
+    pub fn turn_vector(&self, from: Frame, to: Frame, vector: Vec3) -> Vec3 {
+        if from == to { vector } else { self.frame(to)[1].transform_vector3(self.frame(from)[0].transform_vector3(vector)) }
+    }
+
+    /// A place told in another frame.
+    pub fn turn_point(&self, from: Frame, to: Frame, point: Vec3) -> Vec3 {
+        if from == to { point } else { self.frame(to)[1].transform_point3(self.frame(from)[0].transform_point3(point)) }
+    }
+
+    /// A normal told in another frame: it stays square to its surface.
+    pub fn turn_normal(&self, from: Frame, to: Frame, normal: Vec3) -> Vec3 {
+        let turned = |matrix: &Mat4, normal: Vec3| Mat3::from_mat4(*matrix).transpose() * normal;
+        (if from == to { normal } else { turned(self.frame(to)[0], turned(self.frame(from)[1], normal)) }).normalize_or_zero()
     }
 
     /// World space as the object's, over the unit box around the origin.
@@ -103,12 +172,28 @@ impl Reading<'_> {
 /// The corners' values of the attributes `program` reads on each of a mesh's `triangles`, all of a
 /// triangle's together.
 pub fn corner_attributes(program: &Program, mesh: &kition_scene_model::Mesh, triangles: &[([u32; 3], u32)]) -> Vec<[Vec4; 3]> {
-    let columns: Vec<Option<Vec<Vec4>>> = program.attributes().iter().map(|name| kition_scene_model::vertex_data::named(mesh, name)).collect();
+    /// Values for each corner of each face, or for each vertex.
+    enum Column {
+        Corners(Vec<Vec<Vec2>>),
+        Vertices(Vec<Vec4>),
+    }
+    let column = |name: &String| {
+        let corners = mesh.uv_set(name).map(Column::Corners);
+        corners.or_else(|| kition_scene_model::vertex_data::named(mesh, name).map(Column::Vertices))
+    };
+    let columns: Vec<Option<Column>> = program.attributes().iter().map(column).collect();
     let mut out = Vec::with_capacity(if columns.is_empty() { 0 } else { triangles.len() * columns.len() });
-    for (corners, _) in triangles {
+    for (corners, face) in triangles {
+        let slots = mesh.faces.get(*face as usize).map_or([0; 3], |face| corners.map(|vertex| face.iter().position(|at| *at == vertex).unwrap_or(0)));
         for column in &columns {
-            let at = |vertex: u32| column.as_ref().and_then(|values| values.get(vertex as usize)).copied().unwrap_or(Vec4::ZERO);
-            out.push(corners.map(at));
+            out.push(match column {
+                Some(Column::Vertices(values)) => corners.map(|vertex| values.get(vertex as usize).copied().unwrap_or(Vec4::ZERO)),
+                Some(Column::Corners(faces)) => {
+                    let values = faces.get(*face as usize);
+                    slots.map(|slot| values.and_then(|values| values.get(slot)).map_or(Vec4::ZERO, |uv| Vec4::new(uv.x, uv.y, 0.0, 1.0)))
+                }
+                None => [Vec4::ZERO; 3],
+            });
         }
     }
     out
@@ -182,5 +267,34 @@ impl Point<'_> {
         }
         let around = along(Vec3::Z.cross(self.position));
         if around != Vec3::ZERO { around } else { along(if normal.x.abs() < 0.9 { Vec3::X } else { Vec3::Y }) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_space_turns_what_it_is_told_between_its_frames() {
+        // An object twice as wide, a quarter turn about Z, and a camera that looks along world X.
+        let object = Mat4::from_translation(Vec3::new(1.0, 2.0, 3.0))
+            * Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2)
+            * Mat4::from_scale(Vec3::new(2.0, 1.0, 1.0));
+        let camera = Mat4::look_to_rh(Vec3::X * -4.0, Vec3::X, Vec3::Z).inverse();
+        let space = Space::new(object, Vec3::splat(-1.0), Vec3::splat(1.0)).seen_from(camera);
+        let close = |found: Vec3, expected: Vec3| assert!(found.abs_diff_eq(expected, 1e-5), "{found}, not {expected}");
+        // Ahead of the camera is Z, its right X (world −Y here) and its up Y.
+        close(space.view(Vec3::new(6.0, -1.0, 2.0)), Vec3::new(1.0, 2.0, 10.0));
+        close(space.turn_vector(Frame::World, Frame::Camera, Vec3::X), Vec3::Z);
+        close(space.turn_point(Frame::Object, Frame::World, Vec3::X), Vec3::new(1.0, 4.0, 3.0));
+        close(space.turn_vector(Frame::Object, Frame::World, Vec3::X), Vec3::Y * 2.0);
+        // A slope of the object keeps square to its surface though the object is drawn out.
+        let (along, across) = (Vec3::new(1.0, -1.0, 0.0), Vec3::new(1.0, 1.0, 0.0));
+        let (surface, normal) = (space.turn_vector(Frame::Object, Frame::Camera, along), space.turn_normal(Frame::Object, Frame::Camera, across));
+        assert!(surface.dot(normal).abs() < 1e-5 && (normal.length() - 1.0).abs() < 1e-5, "{surface} {normal}");
+        for (from, to) in [(Frame::World, Frame::Object), (Frame::Object, Frame::Camera), (Frame::Camera, Frame::World)] {
+            let there = space.turn_point(from, to, Vec3::new(0.3, -0.2, 0.9));
+            close(space.turn_point(to, from, there), Vec3::new(0.3, -0.2, 0.9));
+        }
     }
 }

@@ -183,8 +183,11 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
         // How it takes part in pictures.
         let flags = object.int("restrictflag").unwrap_or(0);
         let unseen = Unseen { by_camera: flags & 8 != 0, by_diffuse: flags & 16 != 0, by_glossy: flags & 32 != 0, by_transmission: flags & 64 != 0 };
-        if flags & 256 != 0 || !unseen.is_none() {
-            shown_to.push((index, flags & 256 == 0, unseen));
+        // A lamp has the say of its own light.
+        let lamp = object.follow("data").filter(|_| object.int("type") == Some(10));
+        let casts = flags & 256 == 0 && lamp.and_then(|lamp| lamp.int("mode")).is_none_or(|mode| mode & 1 != 0);
+        if !casts || !unseen.is_none() {
+            shown_to.push((index, casts, unseen));
         }
         modifiers.push(list);
         imported.animation.extend(anim::read(&file, &object, index, fps));
@@ -275,7 +278,7 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
             surfaces.insert(slot, None);
         }
     }
-    let mut images = surface::Images::default();
+    let mut images = surface::Images::beside(mesh::further_uvs(&file));
     for (slot, material) in materials.into_iter().enumerate() {
         let (material, shader) = images.material(material, surfaces.get(&slot).copied().flatten());
         imported.shaders.extend(shader.map(|shader| (imported.materials.len(), shader)));
@@ -315,6 +318,7 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
                 let height = (height * percent).round().clamp(1.0, 8192.0) as u32;
                 let filter_scale = settings.f32("gauss").filter(|s| s.is_finite()).unwrap_or(0.).clamp(0., 4.);
                 let mut output = RenderSettings { width, height, filter_scale, ..RenderSettings::default() };
+                output.ambient_occlusion.enabled = !unshaded(&file, &scene, &settings);
                 if let Some(view) = scene.nested("view_settings") {
                     if view.text("view_transform").as_deref() == Some("AgX") {
                         output.color_management.view = kition_scene_model::color::ViewTransform::Agx;
@@ -334,6 +338,14 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
         imported.clips.push(clip);
     }
     Ok(BlendScene { imported, coats: coats.items, modifiers, hidden, booleans, shown: shown_to, camera, world, sky, render, timeline })
+}
+
+/// Whether a scene is one that is drawn fast, with its rays off: corners get as much of the world's
+/// light there as open places do.
+fn unshaded(file: &File, scene: &View<'_>, settings: &View<'_>) -> bool {
+    const RAYS: i64 = 1 << 14;
+    let fast = file.version >= 402 && settings.text("engine").is_some_and(|engine| engine.starts_with("BLENDER_EEVEE"));
+    fast && scene.nested("eevee").and_then(|eevee| eevee.int("flag")).is_some_and(|flags| flags & RAYS == 0)
 }
 
 /// The scene's frame rate (24 when the file has none).
@@ -698,13 +710,19 @@ fn read_modifiers(file: &File, object: &View<'_>, index_of: &HashMap<usize, usiz
                 Some(ModifierKind::Array { count, relative_offset: relative, constant_offset: constant, merge: int("flags").unwrap_or(0) & 1 != 0 })
             }
             "SubsurfModifierData" => Some(ModifierKind::Subdivision { levels: int("levels").unwrap_or(1).clamp(0, 6) as u32 }),
-            "SolidifyModifierData" => Some(ModifierKind::Solidify {
-                thickness: number("offset").unwrap_or(0.01),
-                offset: number("offset_fac").unwrap_or(-1.0),
-                rim: int("flag").unwrap_or(1) & 1 != 0,
-                outer: true,
-                inner: true,
-            }),
+            "SolidifyModifierData" => {
+                let flags = int("flag").unwrap_or(1);
+                // Turned inside out, the shell is the one grown the other way: the two walls
+                // change places, and with them what faces out.
+                let side = if flags & 32 != 0 { -1.0 } else { 1.0 };
+                Some(ModifierKind::Solidify {
+                    thickness: side * number("offset").unwrap_or(0.01),
+                    offset: side * number("offset_fac").unwrap_or(-1.0),
+                    rim: flags & 1 != 0,
+                    outer: true,
+                    inner: true,
+                })
+            }
             "TriangulateModifierData" => Some(ModifierKind::Triangulate),
             "WeldModifierData" => Some(ModifierKind::Weld { distance: number("merge_dist").unwrap_or(0.001) }),
             "SmoothModifierData" | "CorrectiveSmoothModifierData" => {

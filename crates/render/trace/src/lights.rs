@@ -17,6 +17,8 @@ pub struct Lamp {
     pub shape: Shape,
     /// The rays that do not meet it.
     pub unseen: Rays,
+    /// Whether what is in the way of its light keeps it off.
+    pub shadows: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -86,7 +88,7 @@ pub fn collect(scene: &Scene) -> Vec<Lamp> {
         let centre = world.transform_point3(Vec3::ZERO);
         let axis = world.transform_vector3(Vec3::NEG_Z).normalize_or_zero();
         let unseen = Rays::without(object.unseen);
-        let mut push = |shape| out.push(Lamp { shape, unseen });
+        let mut push = |shape| out.push(Lamp { shape, unseen, shadows: object.casts_shadow });
         match light.kind {
             LightKind::Point | LightKind::Spot => {
                 let spot = (light.kind == LightKind::Spot).then(|| Spot {
@@ -415,6 +417,7 @@ mod tests {
         let lamp = |centre: Vec3, power: f32| Lamp {
             shape: Shape::Sphere { centre, radius: 0.0, intensity: Vec3::splat(power), spot: None, soft: false },
             unseen: Rays::NONE,
+            shadows: true,
         };
         let mut lamps: Vec<Lamp> = (0..30).map(|index| lamp(Vec3::new(index as f32 - 15.0, 5.0, 1.0), 100.0)).collect();
         lamps.push(lamp(Vec3::Z * 3.0, 1.0));

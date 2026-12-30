@@ -116,10 +116,17 @@ pub struct Images {
     by_block: HashMap<usize, String>,
     /// The pictures it does not read.
     pub left_out: LeftOut,
+    /// The names of texture coordinates that are not a mesh's own.
+    further_uvs: std::collections::BTreeSet<String>,
     pictures: Pictures,
 }
 
 impl Images {
+    /// With the names of the texture coordinates that are not a mesh's own.
+    pub fn beside(further_uvs: std::collections::BTreeSet<String>) -> Self {
+        Self { further_uvs, ..Self::default() }
+    }
+
     /// The picture `data` packs, by its hash; one that does not come in is noted.
     fn packed(&mut self, data: View<'_>) -> Option<String> {
         match self.read(data) {
@@ -138,11 +145,19 @@ impl Images {
             return Ok(hash.clone());
         }
         let size = packed.int("size").and_then(|size| usize::try_from(size).ok()).ok_or(left_out::DAMAGED)?;
-        if size > kition_scene_model::scene::MAX_IMAGE_BYTES {
+        let bytes = data.file.bytes(block);
+        // An OpenEXR picture is kept in another format, which takes less room.
+        let exr = kition_scene_model::exr::is_exr(bytes);
+        let most = if exr { kition_scene_model::exr::MAX_BYTES } else { kition_scene_model::scene::MAX_IMAGE_BYTES };
+        if size > most {
             return Err(left_out::refused(size));
         }
-        let bytes = data.file.bytes(block).get(..size).ok_or(left_out::DAMAGED)?;
-        let image = self.pictures.read(id_name(&data), bytes.to_vec())?;
+        let bytes = bytes.get(..size).ok_or(left_out::DAMAGED)?;
+        let mut image = self.pictures.read(id_name(&data), bytes.to_vec())?;
+        if exr && data.nested("colorspace_settings").and_then(|space| space.text("name")).as_deref() == Some("sRGB") {
+            let light = kition_scene_model::hdr::from_srgb(&image.bytes).ok_or(left_out::DAMAGED)?;
+            image = Image::new(image.name, light).map_err(|_| left_out::DAMAGED)?;
+        }
         let hash = self.store(image);
         self.by_block.insert(block.index, hash.clone());
         Ok(hash)

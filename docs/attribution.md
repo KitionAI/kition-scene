@@ -16,6 +16,7 @@ headless `kition-scene` executable.
 | sha2 | MIT OR Apache-2.0 | direct (content addresses of blobs) |
 | zune-jpeg | MIT OR Apache-2.0 OR Zlib | direct (JPEG images) |
 | image-webp | MIT OR Apache-2.0 | direct (WebP pictures of glTF files) |
+| exr | BSD-3-Clause | direct (OpenEXR pictures) |
 | draco-core | Apache-2.0 | direct (compressed geometry of glTF files) |
 | ruzstd | MIT | direct (zstd-compressed `.blend` files) |
 | miniz_oxide | MIT OR Zlib OR Apache-2.0 | direct (FBX's zlib arrays) |

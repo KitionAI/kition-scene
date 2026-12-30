@@ -12,6 +12,7 @@ use kition_kit::session::BlobSource;
 use kition_scene_model::corner_normals::CornerNormals;
 use kition_scene_model::glam::{Vec2, Vec3, Vec4};
 use kition_scene_model::parallel;
+use kition_scene_model::uv_sets::{MAX_UV_SETS, UvSet};
 use kition_scene_model::{Mesh, SceneError};
 use serde::{Deserialize, Serialize};
 
@@ -26,7 +27,7 @@ fn invalid(message: impl Into<String>) -> SceneError {
     SceneError::InvalidFile(message.into())
 }
 
-/// An attribute: four numbers for each vertex.
+/// Numbers by name: an attribute has four for each vertex.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Attribute {
@@ -45,6 +46,10 @@ struct Tail {
     /// The normals corners have of their own (absent for none): three numbers each, in face order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     own_normals: Option<String>,
+    /// More texture coordinates, by name (absent for none): two numbers for each corner, in face
+    /// order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    uv_sets: Vec<Attribute>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     groups: Vec<kition_scene_model::vertex_data::VertexGroup>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -170,6 +175,11 @@ pub fn encode(mesh: &Mesh) -> Vec<u8> {
             .as_ref()
             .filter(|_| mesh.has_own_normals())
             .map(|own| encode_floats(own.turned().iter().flat_map(|normal| normal.to_array()))),
+        uv_sets: mesh
+            .fitting_uv_sets()
+            .into_iter()
+            .map(|set| Attribute { name: set.name.clone(), values: encode_floats(set.corners().iter().flat_map(|uv| uv.to_array())) })
+            .collect(),
         groups: mesh.groups.clone(),
         shape_keys: mesh.shape_keys.clone(),
         attributes: mesh
@@ -283,6 +293,10 @@ pub fn decode(bytes: &[u8]) -> Result<Mesh, SceneError> {
     }
     mesh.smooth_angle = tail.smooth_angle;
     mesh.own_normals = tail.own_normals.map(|own| CornerNormals::kept(&mesh.faces, decode_offsets(&own)?)).transpose()?;
+    for set in tail.uv_sets.iter().take(MAX_UV_SETS) {
+        let corners = decode_floats(&set.values, 2)?.as_chunks::<2>().0.iter().map(|uv| Vec2::from_array(*uv)).collect();
+        mesh.uv_sets.push(UvSet::new(set.name.clone(), &mesh.faces, corners)?);
+    }
     mesh.groups = tail.groups;
     mesh.shape_keys = tail.shape_keys;
     mesh.attributes = tail
@@ -385,6 +399,21 @@ mod tests {
         let mut longer = bytes.clone();
         longer.push(0);
         assert!(decode(&longer).is_err());
+    }
+
+    #[test]
+    fn sets_of_texture_coordinates_come_back() {
+        let mut cube = Primitive::Cube { size: 1.0 }.build().unwrap();
+        let corners: Vec<Vec2> = (0..24).map(|corner| Vec2::new(corner as f32 / 3.0, -1.5)).collect();
+        for name in ["flat", "sleeve"] {
+            cube.uv_sets.push(UvSet::new(name, &cube.faces, corners.clone()).unwrap());
+        }
+        let back = decode(&encode(&cube)).unwrap();
+        assert_eq!(back, cube);
+        assert_eq!(back.uv_set("sleeve").unwrap().concat(), corners);
+        // One left from before an edit of the faces does not go into the file.
+        cube.faces.pop();
+        assert!(decode(&encode(&cube)).unwrap().uv_sets.is_empty());
     }
 
     #[test]

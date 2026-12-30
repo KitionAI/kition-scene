@@ -13,7 +13,7 @@ const TITLE: &str = "World Image";
 
 fn schema() -> Value {
     s::of(vec![
-        ("path", s::string("An equirectangular .hdr, .png, or .jpg, by its path in the workspace")),
+        ("path", s::string("An equirectangular .hdr, .exr, .png, or .jpg, by its path in the workspace")),
         ("base64", s::string("The image's bytes, instead of a path")),
         ("name", s::string("The image's name, with base64")),
         ("rotation", s::quantity("Degrees the image is turned about the up axis", "deg")),
@@ -95,9 +95,11 @@ fn set_image(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> {
         }
         return Err(bad("give `path`, `base64`, `clear`, or a new `rotation` or `strength`"));
     };
+    // A scene keeps the light of an OpenEXR picture as an HDR one.
+    let bytes = kition_scene_model::exr::to_hdr(&bytes).unwrap_or(bytes);
     let image = Image::new(name, bytes).map_err(|error| error.to_string())?;
     let Some((width, height, _)) = kition_scene_raster::texture::decode_linear(&image, true) else {
-        return Err(bad("the image cannot be read (an .hdr, PNG, or JPEG up to 8192 pixels on a side)"));
+        return Err(bad("the image cannot be read (an .hdr, .exr, PNG, or JPEG up to 8192 pixels on a side)"));
     };
     let hash = doc.scene.add_image(image);
     // The image takes the place of the nodes that made the light.

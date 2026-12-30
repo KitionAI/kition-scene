@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kition_scene_model::SceneError;
 use kition_scene_model::glam::{Vec2, Vec3, Vec4};
+use kition_scene_model::uv_sets::{MAX_UV_SETS, UvSet};
 use kition_scene_model::{Mesh, VertexAttribute};
 
 use crate::file::{File, View, invalid};
@@ -111,7 +112,7 @@ impl Kind {
 /// gives a vertex the mean of those around it.
 fn read_by_nodes(attributes: &[(String, Attribute<'_>)], wanted: &BTreeSet<String>, offsets: &[u32], corners: &[u32], out: &mut Mesh) {
     let vertices = out.positions.len();
-    for (name, attribute) in attributes.iter().filter(|(name, _)| wanted.contains(name)) {
+    for (name, attribute) in attributes.iter().filter(|(name, attribute)| !attribute.uv && wanted.contains(name)) {
         let Some(kind) = attribute.kind else { continue };
         if out.attributes.len().saturating_add(1).saturating_mul(vertices) > crate::rig::MAX_WEIGHTS
             || out.attributes.iter().any(|known| known.name == *name)
@@ -146,11 +147,53 @@ fn read_by_nodes(attributes: &[(String, Attribute<'_>)], wanted: &BTreeSet<Strin
     }
 }
 
-/// The names the file's shader nodes read attributes by.
+/// The names the file's shader nodes read attributes by, those of texture coordinates that are
+/// not a mesh's own among them.
 pub fn names_in_nodes(file: &File) -> BTreeSet<String> {
     let general = file.all("NodeShaderAttribute").filter_map(|node| node.text("name"));
     let colors = file.all("NodeShaderVertexColor").filter_map(|node| node.text("layer_name"));
-    general.chain(colors).filter(|name| !name.is_empty()).collect()
+    general.chain(colors).filter(|name| !name.is_empty()).chain(further_uvs(file)).collect()
+}
+
+/// The names of texture coordinates which a UV Map node reads and which some mesh has beside its
+/// own.
+pub fn further_uvs(file: &File) -> BTreeSet<String> {
+    let named: BTreeSet<String> = file.all("NodeShaderUVMap").filter_map(|node| node.text("uv_map")).filter(|name| !name.is_empty()).collect();
+    let mut found = BTreeSet::new();
+    for mesh in file.all("Mesh").filter(|_| !named.is_empty()) {
+        let attributes = attributes(file, &mesh);
+        let own = own_uvs(file, &mesh, &attributes);
+        let others = attributes.iter().filter(|(name, layer)| layer.uv && own != Some(name) && named.contains(name));
+        found.extend(others.map(|(name, _)| name.clone()));
+    }
+    found
+}
+
+/// The name of the texture coordinates a mesh is drawn with.
+fn own_uvs<'a>(file: &File, mesh: &View<'_>, attributes: &'a [(String, Attribute<'_>)]) -> Option<&'a String> {
+    let uv_name = |field| {
+        let bytes = file.bytes(mesh.target(field)?);
+        std::str::from_utf8(bytes.split(|b| *b == 0).next()?).ok()
+    };
+    let layers = || attributes.iter().filter(|(_, layer)| layer.uv);
+    ["default_uv_map_attribute", "active_uv_map_attribute"]
+        .into_iter()
+        .filter_map(uv_name)
+        .find_map(|chosen| layers().find(|(name, _)| name == chosen))
+        .or_else(|| layers().next())
+        .map(|(name, _)| name)
+}
+
+/// The coordinates of a face's corners, `start` to `end`, in a layer.
+fn uvs_of(layer: &Attribute<'_>, corners: std::ops::Range<usize>) -> Result<Vec<Vec2>, SceneError> {
+    let read = |corner: usize| {
+        let index = if layer.single { 0 } else { corner * 8 };
+        let bytes = layer.bytes.get(index..index + 8).ok_or_else(|| invalid("the mesh UV layer is cut short"))?;
+        let word = |at: usize| f32::from_le_bytes(bytes.as_chunks::<4>().0.get(at).copied().unwrap_or_default());
+        let uv = Vec2::new(word(0), word(1));
+        if uv.is_finite() { Ok(uv) } else { Err(invalid("a mesh UV is not finite")) }
+    };
+    corners.map(read).collect()
 }
 
 /// Every attribute of the mesh, by name.
@@ -319,16 +362,7 @@ pub fn read(file: &File, mesh: &View<'_>, wanted: &BTreeSet<String>) -> Result<V
         let offsets = words(file.bytes(offsets), faces + 1, 4)?;
         let corner = find(".corner_vert").ok_or_else(|| invalid("a mesh has faces but no corners"))?;
         let corner_vertices = words(corner.bytes, corners, 4)?;
-        let uv_name = |field| {
-            let bytes = file.bytes(mesh.target(field)?);
-            std::str::from_utf8(bytes.split(|b| *b == 0).next()?).ok()
-        };
-        let layer = ["default_uv_map_attribute", "active_uv_map_attribute"]
-            .into_iter()
-            .filter_map(uv_name)
-            .filter_map(find)
-            .find(|layer| layer.uv)
-            .or_else(|| attributes.iter().find(|(_, layer)| layer.uv).map(|(_, layer)| layer));
+        let layer = own_uvs(file, mesh, &attributes).and_then(|name| find(name));
         let mut total = 0usize;
         for window in offsets.windows(2) {
             let [start, end] = window else { continue };
@@ -339,21 +373,12 @@ pub fn read(file: &File, mesh: &View<'_>, wanted: &BTreeSet<String>) -> Result<V
                 return Err(invalid("the mesh has overlapping face offsets"));
             }
             if let Some(layer) = layer {
-                let mut coords = Vec::with_capacity(face.len());
-                for corner in start..end {
-                    let index = if layer.single { 0 } else { corner * 8 };
-                    let Some([a, b, c, d, e, f, g, h]) = layer.bytes.get(index..index + 8) else {
-                        return Err(invalid("the mesh UV layer is cut short"));
-                    };
-                    let uv = Vec2::new(f32::from_le_bytes([*a, *b, *c, *d]), f32::from_le_bytes([*e, *f, *g, *h]));
-                    if !uv.is_finite() {
-                        return Err(invalid("a mesh UV is not finite"));
-                    }
-                    coords.push(uv);
-                }
-                out.uvs.push(coords);
+                out.uvs.push(uvs_of(layer, start..end)?);
             }
             out.faces.push(face.to_vec());
+        }
+        for (name, layer) in attributes.iter().filter(|(name, layer)| layer.uv && wanted.contains(name)).take(MAX_UV_SETS) {
+            out.uv_sets.push(UvSet::new(name.clone(), &out.faces, uvs_of(layer, 0..corners)?)?);
         }
         read_by_nodes(&attributes, wanted, &offsets, &corner_vertices, &mut out);
     }

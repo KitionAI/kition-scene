@@ -417,23 +417,28 @@ fn smooth_min(a: f32, b: f32, c: f32) -> f32 {
 
 /// The Math node's operations, on numbers.
 pub fn math(op: &str, a: f32, b: f32, c: f32) -> f32 {
+    math_op(op)(a, b, c)
+}
+
+/// One of [`math`]'s operations on its own, for work that repeats it.
+pub fn math_op(op: &str) -> fn(f32, f32, f32) -> f32 {
     match op {
-        "add" => a + b,
-        "subtract" => a - b,
-        "multiply" => a * b,
-        "divide" => safe_divide(a, b),
-        "multiplyAdd" => a * b + c,
-        "power" if a >= 0.0 || b.fract() == 0.0 => a.powf(b),
-        "logarithm" if a > 0.0 && b > 0.0 && b != 1.0 => a.ln() / b.ln(),
-        "sqrt" if a > 0.0 => a.sqrt(),
-        "inverseSqrt" if a > 0.0 => 1.0 / a.sqrt(),
-        "absolute" => a.abs(),
-        "exponent" => a.exp(),
-        "minimum" => a.min(b),
-        "maximum" => a.max(b),
-        "lessThan" => f32::from(u8::from(a < b)),
-        "greaterThan" => f32::from(u8::from(a > b)),
-        "sign" => {
+        "add" => |a, b, _| a + b,
+        "subtract" => |a, b, _| a - b,
+        "multiply" => |a, b, _| a * b,
+        "divide" => |a, b, _| safe_divide(a, b),
+        "multiplyAdd" => |a, b, c| a * b + c,
+        "power" => |a, b, _| if a >= 0.0 || b.fract() == 0.0 { a.powf(b) } else { 0.0 },
+        "logarithm" => |a, b, _| if a > 0.0 && b > 0.0 && b != 1.0 { a.ln() / b.ln() } else { 0.0 },
+        "sqrt" => |a, _, _| if a > 0.0 { a.sqrt() } else { 0.0 },
+        "inverseSqrt" => |a, _, _| if a > 0.0 { 1.0 / a.sqrt() } else { 0.0 },
+        "absolute" => |a, _, _| a.abs(),
+        "exponent" => |a, _, _| a.exp(),
+        "minimum" => |a, b, _| a.min(b),
+        "maximum" => |a, b, _| a.max(b),
+        "lessThan" => |a, b, _| f32::from(u8::from(a < b)),
+        "greaterThan" => |a, b, _| f32::from(u8::from(a > b)),
+        "sign" => |a, _, _| {
             if a > 0.0 {
                 1.0
             } else if a < 0.0 {
@@ -441,33 +446,33 @@ pub fn math(op: &str, a: f32, b: f32, c: f32) -> f32 {
             } else {
                 0.0
             }
-        }
-        "compare" => f32::from(u8::from((a - b).abs() <= c.max(1e-5))),
-        "smoothMin" => smooth_min(a, b, c),
-        "smoothMax" => -smooth_min(-a, -b, c),
-        "round" => (a + 0.5).floor(),
-        "floor" => a.floor(),
-        "ceil" => a.ceil(),
-        "trunc" => a.trunc(),
-        "fract" => a - a.floor(),
-        "modulo" if b != 0.0 => a % b,
-        "flooredModulo" if b != 0.0 => a - (a / b).floor() * b,
-        "wrap" => wrap(a, b, c),
-        "snap" if b != 0.0 => (a / b).floor() * b,
-        "pingpong" if b != 0.0 => (wrap(a, b * 2.0, 0.0) - b).abs(),
-        "sine" => a.sin(),
-        "cosine" => a.cos(),
-        "tangent" => a.tan(),
-        "arcsine" if (-1.0..=1.0).contains(&a) => a.asin(),
-        "arccosine" if (-1.0..=1.0).contains(&a) => a.acos(),
-        "arctangent" => a.atan(),
-        "arctan2" => a.atan2(b),
-        "sinh" => a.sinh(),
-        "cosh" => a.cosh(),
-        "tanh" => a.tanh(),
-        "radians" => a.to_radians(),
-        "degrees" => a.to_degrees(),
-        _ => 0.0,
+        },
+        "compare" => |a, b, c| f32::from(u8::from((a - b).abs() <= c.max(1e-5))),
+        "smoothMin" => smooth_min,
+        "smoothMax" => |a, b, c| -smooth_min(-a, -b, c),
+        "round" => |a, _, _| (a + 0.5).floor(),
+        "floor" => |a, _, _| a.floor(),
+        "ceil" => |a, _, _| a.ceil(),
+        "trunc" => |a, _, _| a.trunc(),
+        "fract" => |a, _, _| a - a.floor(),
+        "modulo" => |a, b, _| if b != 0.0 { a % b } else { 0.0 },
+        "flooredModulo" => |a, b, _| if b != 0.0 { a - (a / b).floor() * b } else { 0.0 },
+        "wrap" => wrap,
+        "snap" => |a, b, _| if b != 0.0 { (a / b).floor() * b } else { 0.0 },
+        "pingpong" => |a, b, _| if b != 0.0 { (wrap(a - b, b * 2.0, 0.0) - b).abs() } else { 0.0 },
+        "sine" => |a, _, _| a.sin(),
+        "cosine" => |a, _, _| a.cos(),
+        "tangent" => |a, _, _| a.tan(),
+        "arcsine" => |a, _, _| if (-1.0..=1.0).contains(&a) { a.asin() } else { 0.0 },
+        "arccosine" => |a, _, _| if (-1.0..=1.0).contains(&a) { a.acos() } else { 0.0 },
+        "arctangent" => |a, _, _| a.atan(),
+        "arctan2" => |a, b, _| a.atan2(b),
+        "sinh" => |a, _, _| a.sinh(),
+        "cosh" => |a, _, _| a.cosh(),
+        "tanh" => |a, _, _| a.tanh(),
+        "radians" => |a, _, _| a.to_radians(),
+        "degrees" => |a, _, _| a.to_degrees(),
+        _ => |_, _, _| 0.0,
     }
 }
 
@@ -477,55 +482,56 @@ fn per_axis(a: Vec3, b: Vec3, f: impl Fn(f32, f32) -> f32) -> Vec3 {
 
 /// The Vector Math node's operations: a vector, or a number in `x` for the value operations.
 pub fn vector_math(op: &str, a: Vec3, b: Vec3, c: Vec3, scale: f32) -> Vec3 {
+    vector_math_op(op)(a, b, c, scale)
+}
+
+/// One of [`vector_math`]'s operations on its own, for work that repeats it.
+pub fn vector_math_op(op: &str) -> fn(Vec3, Vec3, Vec3, f32) -> Vec3 {
     match op {
-        "add" => a + b,
-        "subtract" => a - b,
-        "multiply" => a * b,
-        "divide" => per_axis(a, b, safe_divide),
-        "multiplyAdd" => a * b + c,
-        "crossProduct" => a.cross(b),
-        "project" => {
+        "add" => |a, b, _, _| a + b,
+        "subtract" => |a, b, _, _| a - b,
+        "multiply" => |a, b, _, _| a * b,
+        "divide" => |a, b, _, _| per_axis(a, b, safe_divide),
+        "multiplyAdd" => |a, b, c, _| a * b + c,
+        "crossProduct" => |a, b, _, _| a.cross(b),
+        "project" => |a, b, _, _| {
             let length = b.length_squared();
             if length > 0.0 { b * (a.dot(b) / length) } else { Vec3::ZERO }
-        }
-        "reflect" => {
+        },
+        "reflect" => |a, b, _, _| {
             let normal = b.normalize_or_zero();
             a - 2.0 * a.dot(normal) * normal
-        }
-        "refract" => {
+        },
+        "refract" => |a, b, _, scale| {
             let normal = b.normalize_or_zero();
             let cosine = a.dot(normal);
             let k = 1.0 - scale * scale * (1.0 - cosine * cosine);
             if k < 0.0 { Vec3::ZERO } else { scale * a - (scale * cosine + k.sqrt()) * normal }
-        }
-        "faceforward" => {
-            if c.dot(b) < 0.0 {
-                a
-            } else {
-                -a
-            }
-        }
-        "dotProduct" => Vec3::splat(a.dot(b)),
-        "distance" => Vec3::splat(a.distance(b)),
-        "length" => Vec3::splat(a.length()),
-        "scale" => a * scale,
-        "normalize" => a.normalize_or_zero(),
-        "absolute" => a.abs(),
-        "power" => per_axis(a, b, |x, y| math("power", x, y, 0.0)),
-        "sign" => per_axis(a, a, |x, _| math("sign", x, 0.0, 0.0)),
-        "minimum" => a.min(b),
-        "maximum" => a.max(b),
-        "round" => per_axis(a, a, |x, _| (x + 0.5).floor()),
-        "floor" => a.floor(),
-        "ceil" => a.ceil(),
-        "fraction" => a - a.floor(),
-        "modulo" => per_axis(a, b, |x, y| math("modulo", x, y, 0.0)),
-        "wrap" => Vec3::new(wrap(a.x, b.x, c.x), wrap(a.y, b.y, c.y), wrap(a.z, b.z, c.z)),
-        "snap" => per_axis(a, b, |x, y| math("snap", x, y, 0.0)),
-        "sine" => Vec3::new(a.x.sin(), a.y.sin(), a.z.sin()),
-        "cosine" => Vec3::new(a.x.cos(), a.y.cos(), a.z.cos()),
-        "tangent" => Vec3::new(a.x.tan(), a.y.tan(), a.z.tan()),
-        _ => Vec3::ZERO,
+        },
+        "faceforward" => |a, b, c, _| {
+            if c.dot(b) < 0.0 { a } else { -a }
+        },
+        "dotProduct" => |a, b, _, _| Vec3::splat(a.dot(b)),
+        "distance" => |a, b, _, _| Vec3::splat(a.distance(b)),
+        "length" => |a, _, _, _| Vec3::splat(a.length()),
+        "scale" => |a, _, _, scale| a * scale,
+        "normalize" => |a, _, _, _| a.normalize_or_zero(),
+        "absolute" => |a, _, _, _| a.abs(),
+        "power" => |a, b, _, _| per_axis(a, b, |x, y| math("power", x, y, 0.0)),
+        "sign" => |a, _, _, _| per_axis(a, a, |x, _| math("sign", x, 0.0, 0.0)),
+        "minimum" => |a, b, _, _| a.min(b),
+        "maximum" => |a, b, _, _| a.max(b),
+        "round" => |a, _, _, _| per_axis(a, a, |x, _| (x + 0.5).floor()),
+        "floor" => |a, _, _, _| a.floor(),
+        "ceil" => |a, _, _, _| a.ceil(),
+        "fraction" => |a, _, _, _| a - a.floor(),
+        "modulo" => |a, b, _, _| per_axis(a, b, |x, y| math("modulo", x, y, 0.0)),
+        "wrap" => |a, b, c, _| Vec3::new(wrap(a.x, b.x, c.x), wrap(a.y, b.y, c.y), wrap(a.z, b.z, c.z)),
+        "snap" => |a, b, _, _| per_axis(a, b, |x, y| math("snap", x, y, 0.0)),
+        "sine" => |a, _, _, _| Vec3::new(a.x.sin(), a.y.sin(), a.z.sin()),
+        "cosine" => |a, _, _, _| Vec3::new(a.x.cos(), a.y.cos(), a.z.cos()),
+        "tangent" => |a, _, _, _| Vec3::new(a.x.tan(), a.y.tan(), a.z.tan()),
+        _ => |_, _, _, _| Vec3::ZERO,
     }
 }
 
@@ -749,6 +755,15 @@ mod tests {
         assert_eq!(math("wrap", 5.0, 3.0, 1.0), 1.0);
         assert!((math("pingpong", 3.0, 2.0, 0.0) - 1.0).abs() < 1e-6);
         assert_eq!(math("multiplyAdd", 2.0, 3.0, 4.0), 10.0);
+    }
+
+    #[test]
+    fn pingpong_goes_up_and_down_from_zero() {
+        for (value, expected) in [(0.0, 0.0), (0.5, 0.5), (2.0, 2.0), (2.5, 1.5), (4.0, 0.0), (5.0, 1.0), (-0.5, 0.5), (-3.0, 1.0)] {
+            let found = math("pingpong", value, 2.0, 0.0);
+            assert!((found - expected).abs() < 1e-6, "{value}: {found}, not {expected}");
+        }
+        assert_eq!(math("pingpong", 1.0, 0.0, 0.0), 0.0);
     }
 
     #[test]

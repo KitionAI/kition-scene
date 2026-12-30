@@ -44,6 +44,9 @@ pub struct Mesh {
     /// empty when the mesh has none. U goes right and V up.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uvs: Vec<Vec<Vec2>>,
+    /// More texture coordinates, by name, which a material's Attribute node reads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uv_sets: Vec<crate::uv_sets::UvSet>,
     /// Edges marked as UV seams, each as (low, high) vertex indices: unwrapping cuts the surface
     /// open along them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -460,6 +463,7 @@ impl Mesh {
         if self.pinned.iter().any(|vertex| *vertex as usize >= count) {
             return Err(SceneError::InvalidFile("a pinned vertex is outside the mesh".into()));
         }
+        self.check_uv_sets()?;
         crate::vertex_data::check(self)
     }
 
@@ -498,9 +502,12 @@ impl Mesh {
     /// Reverses every face's winding.
     pub fn flip_all(&mut self) {
         let normals = self.own_corner_normals();
+        let mut sets = self.uv_sets_by_face();
         for face in &mut self.faces {
             face.reverse();
         }
+        sets.iter_mut().flat_map(|(_, faces)| faces).for_each(|face| face.reverse());
+        self.set_uv_sets(sets);
         if let Some(mut normals) = normals {
             for face in &mut normals {
                 face.iter_mut().for_each(|normal| *normal = -*normal);
@@ -525,7 +532,9 @@ impl Mesh {
         self.append_face_data(other, faces, extra_faces);
         // Where one side's corners have normals of their own, the other's keep what they show.
         let normals = (self.has_own_normals() || other.has_own_normals()).then(|| [self.corner_normals(), other.corner_normals()].concat());
+        let sets = self.joined_uv_sets(other);
         let offset = self.append_geometry(other);
+        self.set_uv_sets(sets);
         if let Some(normals) = normals {
             self.set_own_normals(&normals);
         }
@@ -546,6 +555,8 @@ impl Mesh {
         let uvs = self.has_uvs() && self.uvs_aligned();
         let normals = self.own_corner_normals();
         let mut own = Vec::new();
+        let sets = self.uv_sets_by_face();
+        let mut kept: Vec<Vec<Vec<Vec2>>> = vec![Vec::new(); sets.len()];
         for face in faces {
             let Some(corners) = self.faces.get(*face as usize) else { continue };
             let mapped: Vec<u32> = corners.iter().filter_map(|corner| map.get(corner).copied()).collect();
@@ -554,6 +565,9 @@ impl Mesh {
             }
             part.faces.push(mapped);
             own.extend(normals.as_ref().and_then(|normals| normals.get(*face as usize)).cloned());
+            for (kept, (_, set)) in kept.iter_mut().zip(&sets) {
+                kept.push(set.get(*face as usize).cloned().unwrap_or_default());
+            }
             if uvs {
                 part.uvs.push(self.uvs.get(*face as usize).cloned().unwrap_or_default());
             }
@@ -567,6 +581,7 @@ impl Mesh {
         if normals.is_some() {
             part.set_own_normals(&own);
         }
+        part.set_uv_sets(sets.into_iter().map(|(name, _)| name).zip(kept).collect());
         let both = |[a, b]: [u32; 2]| Some([*map.get(&a)?, *map.get(&b)?]);
         part.seams = self.seams.iter().filter_map(|edge| both(*edge)).map(|[a, b]| [a.min(b), a.max(b)]).collect();
         part.pinned = self.pinned.iter().filter_map(|vertex| map.get(vertex).copied()).collect();

@@ -4,7 +4,7 @@
 
 use glam::{DVec2, Vec2, Vec4};
 
-use super::{CasterAlpha, penumbra::TILE};
+use super::{Skin, penumbra::TILE};
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Coverage {
@@ -100,7 +100,7 @@ impl Coverage {
         (side >= 1.0 / 64.0).then_some(Footprint { size, first: self.layers.len(), side })
     }
 
-    pub(super) fn draw(&mut self, footprint: Footprint, clips: [Vec4; 3], uvs: Option<[Vec2; 3]>, alpha: Option<&CasterAlpha>, through_shell: bool) {
+    pub(super) fn draw(&mut self, footprint: Footprint, clips: [Vec4; 3], uvs: Option<[Vec2; 3]>, skin: Option<&Skin>, through_shell: bool) {
         let Footprint { size, side, .. } = footprint;
         let inset = 0.5 * (1.0 - side);
         let weight = (side * side).recip() as f32;
@@ -133,9 +133,9 @@ impl Coverage {
                 if !depth.is_finite() || depth <= 0.0 {
                     continue;
                 }
-                let opacity = alpha.map_or(1.0, |material| {
+                let opacity = skin.map_or(1.0, |skin| {
                     let uv = uvs.map(|[ta, tb, tc]| (ta * u as f32 + tb * v as f32 + tc * w as f32) * depth);
-                    let a = material.at(uv);
+                    let a = skin.at(uv);
                     if through_shell { a * (2.0 - a) } else { a }
                 });
                 if opacity > 0.0 {

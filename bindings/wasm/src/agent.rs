@@ -340,7 +340,7 @@ static KEPT: &[Kept] = &[
     kept(
         "object.set",
         Names::Objects,
-        "Changes the objects `ids`: `name` (one id only), `hidden`, `castsShadow` (whether they keep light from what is behind them), `unseenBy` (what does not see them in path-traced renders: camera, diffuse, glossy, transmission), `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).",
+        "Changes the objects `ids`: `name` (one id only), `hidden`, `castsShadow` (whether they keep light from what is behind them; for a light, whether things cast a shadow in it), `unseenBy` (what does not see them in path-traced renders: camera, diffuse, glossy, transmission), `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).",
     ),
     kept(
         "object.transform",
@@ -494,7 +494,7 @@ static KEPT: &[Kept] = &[
         "Changes camera `id`: `lens`, clipping (`clipStart`, `clipEnd`), the sensor (`sensor`, `sensorHeight`, `sensorFit`: auto, horizontal or vertical; lens and sensor in metres), orthographic, and depth of field (`dof`, as scene_inspect reads it).",
     ),
     kept("world.set", Names::Scene, "Changes the world: its `color`, `strength`, `rotation`, `image`, `volume`, `surface`."),
-    kept("world.setImage", Names::Scene, "Loads the image `path` (an .hdr, .png or .jpg in the workspace) as the world's light, or clears it."),
+    kept("world.setImage", Names::Scene, "Loads the image `path` (an .hdr, .exr, .png or .jpg in the workspace) as the world's light, or clears it."),
     kept("render.set", Names::Scene, "Changes the render settings: size, motion blur, ambient occlusion, colour management, lines."),
     // Node groups: a material's surface, the world's air, a mesh's modifier.
     kept(
@@ -829,7 +829,9 @@ fn object_set_schema() -> Value {
         ("hidden", s::boolean("Hidden in the viewport and renders")),
         (
             "castsShadow",
-            s::boolean("Whether they keep light from what is behind them; without, they are still drawn, lit and in the shadow of others"),
+            s::boolean(
+                "Whether they keep light from what is behind them; without, they are still drawn, lit and in the shadow of others. For a light, whether things cast a shadow in it",
+            ),
         ),
         ("unseenBy", crate::commands::unseen_by()),
         ("material", material_ref()),

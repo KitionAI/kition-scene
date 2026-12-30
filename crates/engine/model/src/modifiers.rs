@@ -688,7 +688,9 @@ impl Modifier {
                     if out.faces.len().saturating_mul(4) > MAX_FACES {
                         break;
                     }
-                    out = catmull_clark(&out);
+                    let (mut finer, sources) = refined(&out);
+                    sources.carry(&out, &mut finer);
+                    out = finer;
                 }
                 out
             }
@@ -758,13 +760,36 @@ impl Modifier {
             },
         };
         let out = if out.faces.len() > MAX_FACES { mesh.clone() } else { out };
-        carried(mesh, out, matches!(self.kind, ModifierKind::Boolean { .. }))
+        let out = carried(mesh, out, &self.kind);
+        self.with_uv_sets(mesh, out, object, scene, depth)
+    }
+
+    /// `out`, which it made from `mesh`, with the named texture coordinates of `mesh`. Where the
+    /// faces are others, each set is laid out as the mesh's own coordinates are.
+    fn with_uv_sets(&self, mesh: &Mesh, mut out: Mesh, object: &Object, scene: &Scene, depth: u32) -> Mesh {
+        if mesh.uv_sets.is_empty() {
+            return out;
+        }
+        if out.faces == mesh.faces {
+            out.uv_sets.clone_from(&mesh.uv_sets);
+            return out;
+        }
+        let sets = mesh.uv_sets_by_face().into_iter().filter_map(|(name, uvs)| {
+            let worn = Mesh { uvs, uv_sets: Vec::new(), ..mesh.clone() };
+            let made = self.apply_at(&worn, object, scene, depth);
+            (made.faces == out.faces && made.has_uvs()).then_some((name, made.uvs))
+        });
+        let sets = sets.collect();
+        out.set_uv_sets(sets);
+        out
     }
 }
 
 /// `out`, which a modifier made from `mesh`, with the coordinates, vertex groups and attributes it
-/// has no longer. `bare`: the modifier makes a mesh of its own with neither (a boolean).
-fn carried(mesh: &Mesh, mut out: Mesh, bare: bool) -> Mesh {
+/// has no longer.
+fn carried(mesh: &Mesh, mut out: Mesh, kind: &ModifierKind) -> Mesh {
+    // A boolean makes a mesh of its own; what a node group makes has what its nodes gave it.
+    let (bare, given) = (matches!(kind, ModifierKind::Boolean { .. }), matches!(kind, ModifierKind::GeometryNodes { .. }));
     // Modifiers that make faces of their own (boolean, screw) get coordinates from the faces
     // they came from; a result without them never keeps a broken layer.
     if mesh.has_uvs() && mesh.uvs_aligned() && !(out.has_uvs() && out.uvs_aligned()) {
@@ -774,7 +799,7 @@ fn carried(mesh: &Mesh, mut out: Mesh, bare: bool) -> Mesh {
     }
     // Vertex groups and attributes go along by position, so an Armature modifier further down and
     // the material still find them.
-    let lost = !crate::vertex_data::aligned(&out) || (bare && !crate::vertex_data::has_vertex_data(&out));
+    let lost = !crate::vertex_data::aligned(&out) || (!given && !crate::vertex_data::has_vertex_data(&out));
     if crate::vertex_data::has_vertex_data(mesh)
         && crate::vertex_data::aligned(mesh)
         && lost
@@ -859,7 +884,7 @@ fn bevel(mesh: &Mesh, width: f32, segments: u32, angle_limit: f32) -> Mesh {
 /// each other, or a boolean the meshes do not allow (see [`crate::csg::BooleanError`]), with
 /// what to do about it.
 pub fn boolean_result(mesh: &Mesh, operation: Operation, operand: Option<Id>, object: &Object, scene: &Scene) -> std::result::Result<Mesh, String> {
-    boolean(mesh, operation, operand, object, scene, 0).map(|out| carried(mesh, out, true))
+    boolean(mesh, operation, operand, object, scene, 0).map(|out| carried(mesh, out, &ModifierKind::Boolean { operation, object: operand }))
 }
 
 /// The first enabled Boolean modifier of `object` that cannot be made, with why (`None` when
@@ -1156,6 +1181,9 @@ fn solidify(mesh: &Mesh, thickness: f32, offset: f32, rim: bool, [with_outer, wi
         out.set_own_normals(own);
     }
     out.loose_edges = mesh.loose_edges.clone();
+    let mut sources = crate::vertex_data::Sources::default();
+    (0..count).chain(0..count).for_each(|vertex| sources.push(&[vertex]));
+    sources.carry(mesh, &mut out);
     out
 }
 
@@ -1221,6 +1249,14 @@ pub fn limit_positions(mesh: &mut Mesh) {
 /// One level of Catmull–Clark subdivision: every n-gon becomes n quads. Boundary edges and
 /// vertices follow the cubic B-spline boundary rule, so open meshes keep their outline.
 pub fn catmull_clark(mesh: &Mesh) -> Mesh {
+    refined(mesh).0
+}
+
+/// [`catmull_clark`], with the vertices each new one lies between: an old vertex keeps what it
+/// has, an edge's point is halfway between its ends and a face's in the middle of its corners.
+fn refined(mesh: &Mesh) -> (Mesh, crate::vertex_data::Sources) {
+    let mut sources = crate::vertex_data::Sources::default();
+    (0..mesh.vertex_count()).for_each(|index| sources.push(&[index]));
     let vertex = |index: u32| mesh.positions.get(index as usize).copied().unwrap_or(Vec3::ZERO);
     let face_points: Vec<Vec3> = mesh.faces.iter().map(|face| mesh.face_center(face)).collect();
 
@@ -1249,6 +1285,7 @@ pub fn catmull_clark(mesh: &Mesh) -> Mesh {
         edge_points.insert(*key, midpoint);
         edge_index.insert(*key, u32::try_from(positions.len()).unwrap_or(u32::MAX));
         positions.push(point);
+        sources.push(&[key.0, key.1]);
     }
 
     // Original vertices move: interior ones by (F + 2R + (n - 3)P) / n, boundary ones by the
@@ -1296,6 +1333,7 @@ pub fn catmull_clark(mesh: &Mesh) -> Mesh {
     for (face_index, face) in mesh.faces.iter().enumerate() {
         let centre = out.vertex_count();
         out.positions.push(face_points.get(face_index).copied().unwrap_or(Vec3::ZERO));
+        sources.push(face);
         let count = face.len();
         let uv = |corner: usize| mesh.corner_uv(face_index, corner % count.max(1));
         let centre_uv = (0..count).map(uv).sum::<glam::Vec2>() / count.max(1) as f32;
@@ -1317,7 +1355,7 @@ pub fn catmull_clark(mesh: &Mesh) -> Mesh {
     for [a, b] in &mesh.loose_edges {
         out.loose_edges.push([*a, *b]);
     }
-    out
+    (out, sources)
 }
 
 #[cfg(test)]
@@ -1327,6 +1365,45 @@ mod tests {
 
     fn cube() -> Mesh {
         Primitive::Cube { size: 2.0 }.build().unwrap()
+    }
+
+    #[test]
+    fn a_shell_and_a_finer_mesh_keep_what_their_vertices_have() {
+        // Two squares side by side, with each vertex's place kept as its attribute and as a weight.
+        let positions: Vec<Vec3> = [[0., 0.], [1., 0.], [2., 0.], [0., 1.], [1., 1.], [2., 1.]].map(|[x, y]| Vec3::new(x, y, 0.0)).to_vec();
+        let mut mesh = Mesh { positions, faces: vec![vec![0, 1, 4, 3], vec![1, 2, 5, 4]], ..Mesh::default() };
+        let values = mesh.positions.iter().map(|point| point.extend(1.0)).collect();
+        mesh.attributes = vec![crate::VertexAttribute { name: "place".into(), values }];
+        let weights = mesh.positions.iter().map(|point| point.x / 2.0).collect();
+        mesh.groups = vec![crate::VertexGroup { name: "Right".into(), weights }];
+        let mut scene = Scene::default();
+        let id = scene.add_object("Strip", crate::ObjectData::mesh(mesh.clone()));
+        let object = scene.object(id).unwrap();
+        let made = |kind: ModifierKind| Modifier::new(kind).apply(&mesh, object, &scene);
+        let shell = made(ModifierKind::Solidify { thickness: 0.5, offset: 0.0, rim: true, outer: true, inner: true });
+        // Both walls of the shell are as the sheet was.
+        assert_eq!(shell.positions.len(), 12);
+        for (point, value) in shell.positions.iter().zip(&shell.attributes[0].values) {
+            assert!((point.truncate() - value.truncate().truncate()).length() < 0.3 && value.z == 0.0, "{point} has {value}");
+        }
+        for wall in shell.attributes[0].values.chunks(6) {
+            assert_eq!(wall, mesh.attributes[0].values);
+        }
+        assert_eq!(shell.groups[0].weights, [0., 0.5, 1., 0., 0.5, 1., 0., 0.5, 1., 0., 0.5, 1.]);
+        // A vertex made on an edge has the mean of its ends, one made in a face that of its corners.
+        let fine = made(ModifierKind::Subdivision { levels: 1 });
+        let kept = &fine.attributes[0].values;
+        assert_eq!(kept.len(), fine.positions.len());
+        for corner in &mesh.positions {
+            assert_eq!(kept.iter().filter(|value| value.truncate() == *corner).count(), 1, "{corner}");
+        }
+        for middle in [Vec3::new(0.5, 0.5, 0.0), Vec3::new(1.5, 0.5, 0.0), Vec3::new(1.0, 0.5, 0.0), Vec3::new(1.5, 1.0, 0.0)] {
+            assert_eq!(kept.iter().filter(|value| value.truncate() == middle).count(), 1, "{middle}");
+        }
+        assert!(kept.iter().all(|value| value.w == 1.0));
+        assert!(fine.groups[0].weights.iter().zip(kept).all(|(weight, value)| *weight == value.x / 2.0));
+        // And a finer one still that of the finer one before.
+        assert_eq!(made(ModifierKind::Subdivision { levels: 2 }).attributes[0].values.len(), 45);
     }
 
     #[test]

@@ -194,6 +194,16 @@ pub(crate) fn draw_mesh(canvas: &mut Canvas, projector: &Projector, placed: &Pla
     }
 }
 
+/// A mesh to draw, which of the picture's it is, and whether it is see-through.
+pub(crate) struct Turn<'a> {
+    pub(crate) placed: Placed<'a>,
+    pub(crate) index: usize,
+    pub(crate) see_through: bool,
+}
+
+/// How many vertices are placed at once: a large scene is drawn a part at a time.
+const PLACED: usize = 1 << 20;
+
 /// What one strip keeps from mesh to mesh.
 pub(crate) struct Lane<S> {
     /// What covers its pixels in part.
@@ -214,7 +224,7 @@ impl<S: Send> Lanes<S> {
     /// strip that begins at a row and has so many keeps.
     pub(crate) fn new(width: u32, height: u32, samples: u32, whole: bool, state: impl Fn(u32, u32) -> S) -> Self {
         let threads = if whole { 1 } else { parallel::threads() as u32 };
-        let count = if threads > 1 { threads.saturating_mul(4) } else { 1 };
+        let count = if threads > 1 { threads.saturating_mul(8) } else { 1 };
         let rows = height.div_ceil(count).next_multiple_of(samples.max(1)).max(1);
         let count = height.div_ceil(rows).max(1);
         let lanes = (0..count)
@@ -227,28 +237,45 @@ impl<S: Send> Lanes<S> {
         Self { rows, lanes }
     }
 
-    /// Draws a mesh, each strip on one thread. A see-through mesh leaves what covers a pixel in
-    /// part in the strips' layers.
-    pub(crate) fn draw(
+    /// Draws meshes one after another, each strip on one thread. A see-through mesh leaves what
+    /// covers a pixel in part in the strips' layers. `shade` is told which mesh a fragment is of.
+    pub(crate) fn draw<'a>(
         &mut self,
         canvas: &mut Canvas,
         projector: &Projector,
-        placed: &Placed,
-        see_through: bool,
-        shade: impl Fn(&mut S, Fragment, u32) -> [f32; 4] + Sync + Send,
+        meshes: impl IntoIterator<Item = Turn<'a>>,
+        shade: impl Fn(&mut S, usize, Fragment) -> [f32; 4] + Sync + Send,
     ) {
-        let sorted = sort(&placed.prepared.triangles, self.rows, self.lanes.len(), |triangle| placed.rows(projector, triangle));
-        let mut strips: Vec<_> = canvas.strips(self.rows).into_iter().zip(&mut self.lanes).collect();
-        parallel::each(&mut strips, |index, (strip, lane)| {
-            let Lane { layers, state } = &mut **lane;
-            for number in sorted.iter().filter_map(|run| run.get(index)).flatten() {
-                let Some((corners, face)) = placed.corners(*number as usize) else { continue };
-                let layers = see_through.then_some(&mut *layers);
-                strip.triangle(projector, corners, placed.id, face, placed.flat, layers, &mut |fragment| {
-                    shade(state, Fragment { triangle: *number, ..fragment }, face)
-                });
+        let mut meshes = meshes.into_iter().peekable();
+        while meshes.peek().is_some() {
+            let mut held = Vec::new();
+            let mut room = PLACED;
+            // The strips go from mesh to mesh on their own: one that has little of one mesh does
+            // not wait for another that has much of it.
+            for turn in meshes.by_ref() {
+                let placed = &turn.placed;
+                let sorted = sort(&placed.prepared.triangles, self.rows, self.lanes.len(), |triangle| placed.rows(projector, triangle));
+                let vertices = placed.clips.len();
+                held.push((turn, sorted));
+                if vertices >= room {
+                    break;
+                }
+                room -= vertices;
             }
-        });
+            let mut strips: Vec<_> = canvas.strips(self.rows).into_iter().zip(&mut self.lanes).collect();
+            parallel::each(&mut strips, |strip_index, (strip, lane)| {
+                let Lane { layers, state } = &mut **lane;
+                for (Turn { placed, index, see_through }, sorted) in &held {
+                    for number in sorted.iter().filter_map(|run| run.get(strip_index)).flatten() {
+                        let Some((corners, face)) = placed.corners(*number as usize) else { continue };
+                        let layers = see_through.then_some(&mut *layers);
+                        strip.triangle(projector, corners, placed.id, face, placed.flat, layers, &mut |fragment| {
+                            shade(state, *index, Fragment { triangle: *number, ..fragment })
+                        });
+                    }
+                }
+            });
+        }
     }
 
     /// Lays each strip's layers over its pixels, in `veil` when the picture keeps them apart, and

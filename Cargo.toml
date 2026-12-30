@@ -58,6 +58,8 @@ png = "0.17"
 # .blend files are often zstd-compressed (pure Rust, MIT)
 # FBX arrays are zlib streams (pure Rust, MIT OR Zlib OR Apache-2.0)
 miniz_oxide = { version = "0.8", default-features = false, features = ["std", "with-alloc"] }
+# OpenEXR pictures (pure Rust, BSD-3-Clause)
+exr = { version = "1.74", default-features = false }
 ruzstd = { version = "0.8", default-features = false, features = ["std"] }
 sha2 = "0.10"
 zune-jpeg = { version = "0.4", default-features = false, features = ["std"] }

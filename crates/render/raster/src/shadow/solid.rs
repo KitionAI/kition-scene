@@ -3,12 +3,14 @@
 
 use std::ops::Range;
 
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3, Vec4};
+use kition_scene_shader::Scratch;
 
-use super::Face;
+use super::{Face, towards};
 use crate::cache::Prepared;
 use crate::draw::owns_sample;
 use crate::meshes::{covered, sort};
+use crate::nodes::Gauze;
 use kition_scene_model::parallel::{self, GRAIN};
 
 /// Rows of a depth picture `size` texels wide, from row `first`.
@@ -22,6 +24,56 @@ impl Face {
     /// All rows.
     pub(super) fn rows(&mut self) -> Rows<'_> {
         Rows { size: i64::from(self.size), first: 0, depth: &mut self.depth }
+    }
+
+    /// Draws triangles of a caster in a parallel light whose nodes say what it stops from point to
+    /// point. Each point takes much longer to work out than to keep: they are worked out side by side
+    /// and kept in the triangles' order.
+    pub(super) fn draw_varying(
+        &mut self,
+        mesh: &Prepared,
+        gauze: &Gauze,
+        corner: impl Fn(u32) -> Option<(Vec4, f32)> + Sync + Send,
+        light: Vec4,
+        blended: bool,
+        numbers: &[usize],
+    ) {
+        /// Triangles worked on before what they stop is kept, and by one thread at a time.
+        const HELD: usize = 1 << 14;
+        const TAKEN: usize = 32;
+        let size = i64::from(self.size);
+        let found = |_: usize, numbers: &[usize]| {
+            let mut scratch = Scratch::default();
+            let mut found: Vec<(u32, f32, f32)> = Vec::new();
+            for &number in numbers {
+                let Some(&([i, j, k], _)) = mesh.triangles.get(number) else { continue };
+                let (Some(a), Some(b), Some(c), Some(patch)) = (corner(i), corner(j), corner(k), gauze.patch(number)) else { continue };
+                let corners = [a, b, c].map(|(clip, depth)| {
+                    let ndc = clip.truncate() / clip.w;
+                    (Vec3::new((ndc.x + 1.0) * 0.5 * size as f32, (1.0 - ndc.y) * 0.5 * size as f32, depth), 1.0 / clip.w)
+                });
+                let [a, b, c] = corners.map(|corner| corner.0);
+                let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+                if !area.is_finite() || area.abs() < 1e-12 {
+                    continue;
+                }
+                let columns = (a.x.min(b.x).min(c.x).floor() as i64).max(0)..(a.x.max(b.x).max(c.x).ceil() as i64).min(size);
+                let rows = (a.y.min(b.y).min(c.y).floor() as i64).max(0)..(a.y.max(b.y).max(c.y).ceil() as i64).min(size);
+                texels(corners, area, columns, rows, |x, y, depth, [_, second, third], inverse| {
+                    let shares = Vec2::new(second, third) / inverse;
+                    let stops = patch.stops(shares, |position| towards(light, position), &mut scratch);
+                    if stops > 0.0 {
+                        found.push(((y * size + x) as u32, depth, stops));
+                    }
+                });
+            }
+            found
+        };
+        for numbers in numbers.chunks(HELD) {
+            for (slot, depth, stops) in parallel::runs(numbers, TAKEN, found).into_iter().flatten() {
+                self.stop(slot as usize, depth, stops, blended);
+            }
+        }
     }
 
     /// Draws a caster that lets no light through. `matrix` takes `positions` to the light's

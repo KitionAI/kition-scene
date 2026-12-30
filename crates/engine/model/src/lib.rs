@@ -19,6 +19,7 @@ pub mod drivers;
 pub mod dual_quat;
 pub mod error;
 pub mod expression;
+pub mod exr;
 pub mod fmodifier;
 pub mod hdr;
 pub mod heat;
@@ -60,6 +61,7 @@ pub mod text;
 pub mod tga;
 pub mod unwrap;
 pub mod uv;
+pub mod uv_sets;
 pub mod vertex_data;
 pub mod weight_paint;
 

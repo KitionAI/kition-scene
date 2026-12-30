@@ -14,7 +14,7 @@ use kition_scene_model::{Id, Object, Scene};
 use kition_scene_shader::{Brush, Space};
 
 use crate::bvh::{Bvh, Hit, Triangle};
-use crate::{Fragment, Lights, MeshCache, Prepared, Projector, Studio, Surface, SurfacePoint, Terms};
+use crate::{Around, Fragment, Lights, LitBy, MeshCache, Prepared, Projector, Room, Studio, Surface, SurfacePoint, Terms};
 
 // Bound transient acceleration data, more tightly in the web worker's 4 GiB. A larger
 // scene uses the filtered world throughout, never a partial set of possible occluders.
@@ -202,6 +202,7 @@ pub(super) struct Rays<'a> {
     terms: Terms,
     filter: satin::Filter,
     diffuse: Option<satin::Filter>,
+    room: Room,
 }
 
 impl Reflections {
@@ -217,7 +218,7 @@ impl Reflections {
     ) -> Option<Self> {
         let (before, veiled) = (cache.reflections.take(), cache.veils.take());
         let reflective = meshes.iter().zip(surfaces).any(|((object, _, _), surface)| match cache.programs.of(scene, object.material) {
-            Some(program) if program.varying() => program.metal(),
+            Some(look) if look.program.varying() => look.program.metal(),
             Some(_) => surface.glossy_metal(),
             None => object
                 .material
@@ -259,7 +260,7 @@ impl Reflections {
     /// The rays of the whole picture.
     pub(super) fn rays(&self, projector: &Projector, samples: u32) -> Rays<'_> {
         let filter = || satin::Filter::new(projector, samples);
-        Rays { near: self, terms: Terms::default(), filter: filter(), diffuse: self.bounce.as_ref().map(|_| filter()) }
+        Rays { near: self, terms: Terms::default(), filter: filter(), diffuse: self.bounce.as_ref().map(|_| filter()), room: Room::default() }
     }
 }
 
@@ -267,7 +268,7 @@ impl Rays<'_> {
     /// The rays of `rows` rows from row `first`, counted in samples.
     pub(super) fn strip(&self, first: u32, rows: u32) -> Self {
         let diffuse = self.diffuse.as_ref().map(|filter| filter.strip(first, rows));
-        Self { near: self.near, terms: Terms::default(), filter: self.filter.strip(first, rows), diffuse }
+        Self { near: self.near, terms: Terms::default(), filter: self.filter.strip(first, rows), diffuse, room: Room::default() }
     }
 
     /// Takes over what a strip's rays brought back for the mesh begun in both.
@@ -323,13 +324,15 @@ impl Rays<'_> {
             lights.terms(scene, studio, origin, fragment, &sample, &mut self.terms, None, brush);
             Vec3::from(lights.resolve(&self.terms, fragment, 1.0))
         };
-        let solid = near.solid.nearest(primary, origin, direction, bias, f32::INFINITY, point.roughness);
+        let mut around = Around { lit_by: Some(LitBy { scene, lights, studio, ambient: 1.0 }), room: &mut self.room };
+        let solid = near.solid.nearest(primary, origin, direction, bias, f32::INFINITY, point.roughness, &mut around);
         let depth = solid.as_ref().map_or(f32::INFINITY, |contact| contact.distance);
         let contact = solid.map(|contact| (contact.id, contact.distance, lit(contact)));
         // What is see-through lies over that, the nearest first, each in the air of its own distance.
         let (mut veil, mut clear, mut from) = (Vec3::ZERO, 1.0, bias);
         for _ in 0..MAX_VEILS {
-            let Some(contact) = near.veils.as_ref().and_then(|veils| veils.nearest(primary, origin, direction, from, depth, point.roughness)) else {
+            let veils = near.veils.as_ref();
+            let Some(contact) = veils.and_then(|veils| veils.nearest(primary, origin, direction, from, depth, point.roughness, &mut around)) else {
                 break;
             };
             let (id, distance, cover) = (contact.id, contact.distance, contact.cover);
@@ -369,7 +372,17 @@ fn origin_bias(position: Vec3) -> f32 {
 }
 
 impl Group {
-    fn nearest(&self, primary: Fragment, origin: Vec3, direction: Vec3, bias: f32, far: f32, roughness: f32) -> Option<Contact<'_>> {
+    #[allow(clippy::too_many_arguments)]
+    fn nearest<'s>(
+        &'s self,
+        primary: Fragment,
+        origin: Vec3,
+        direction: Vec3,
+        bias: f32,
+        far: f32,
+        roughness: f32,
+        around: &mut Around,
+    ) -> Option<Contact<'s>> {
         let mut near = bias;
         // A clipped texel does not block the next surface. Limit the work of
         // repeatedly crossing stacks of masked geometry.
@@ -380,7 +393,11 @@ impl Group {
             let fragment = source.fragment(triangle as usize, hit, at, roughness)?;
             // The lighting sample belongs to the same camera subpixel.
             let mut fragment = Fragment { x: primary.x, y: primary.y, ..fragment };
-            let sample = source.surface.at(&fragment, origin);
+            if source.surface.missing(&fragment, origin, around.room) {
+                near = hit.distance;
+                continue;
+            }
+            let sample = source.surface.at(&fragment, origin, around);
             let cover = source.surface.coverage(&sample, &fragment, origin);
             if cover <= 0.001 {
                 near = hit.distance;

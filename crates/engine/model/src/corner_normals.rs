@@ -18,8 +18,9 @@ pub struct CornerNormals {
     turned: Vec<Vec3>,
 }
 
-/// A mark of the faces (FNV-1a), the same everywhere and always.
-fn mark(faces: &[Vec<u32>]) -> u64 {
+/// A mark of the faces (FNV-1a), the same everywhere and always, and a whole number that every
+/// reader of JSON takes as it is.
+pub(crate) fn mark(faces: &[Vec<u32>]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     let mut add = |word: u32| {
         for byte in word.to_le_bytes() {
@@ -30,7 +31,7 @@ fn mark(faces: &[Vec<u32>]) -> u64 {
         add(u32::try_from(face.len()).unwrap_or(u32::MAX));
         face.iter().for_each(|vertex| add(*vertex));
     }
-    hash
+    (hash ^ (hash >> 53)) & ((1 << 53) - 1)
 }
 
 impl CornerNormals {

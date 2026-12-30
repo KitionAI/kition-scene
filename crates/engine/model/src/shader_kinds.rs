@@ -41,6 +41,8 @@ const MUSGRAVE_GAIN: &[&str] = &["ridgedMultifractal", "hybridMultifractal"];
 pub const RAMP_INTERPOLATIONS: &[&str] = &["linear", "constant", "ease"];
 /// Volume Scatter's phase functions: how scattered light spreads around its direction.
 pub const PHASES: &[&str] = &["henyeyGreenstein", "rayleigh"];
+/// The spaces Vector Transform goes between; the camera's has X right, Y up and Z ahead.
+pub const SPACES: &[&str] = &["world", "object", "camera"];
 /// Colour models of Separate and Combine Color.
 pub const COLOR_MODES: &[&str] = &["rgb", "hsv", "hsl"];
 
@@ -94,6 +96,14 @@ pub static SHADER_KINDS: &[NodeKind] = &[
             out("Incoming", SocketType::Vector),
             out("Backfacing", SocketType::Float),
         ],
+        settings: &[],
+    },
+    NodeKind {
+        id: "cameraData",
+        title: "Camera Data",
+        category: "Input",
+        inputs: &[],
+        outputs: &[out("View Vector", SocketType::Vector), out("View Z Depth", SocketType::Float), out("View Distance", SocketType::Float)],
         settings: &[],
     },
     NodeKind {
@@ -271,7 +281,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         inputs: &[implicit(vector("Vector", [0.0, 0.0, 0.0]), Implicit::Uv), s("Image", SocketType::String, SocketDefault::Str(""))],
         outputs: &[out("Color", SocketType::Color), out("Alpha", SocketType::Float)],
         settings: &[
-            Setting { id: "interpolation", choices: &["linear", "closest"], default: "linear" },
+            Setting { id: "interpolation", choices: &["linear", "closest", "cubic"], default: "linear" },
             Setting { id: "extension", choices: &["repeat", "extend", "clip", "mirror"], default: "repeat" },
             Setting { id: "colorSpace", choices: &["srgb", "nonColor"], default: "srgb" },
         ],
@@ -370,6 +380,14 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         settings: &[Setting { id: "interpolation", choices: RAMP_INTERPOLATIONS, default: "linear" }],
     },
     NodeKind {
+        id: "shaderToRgb",
+        title: "Shader to RGB",
+        category: "Converter",
+        inputs: &[shader("Shader")],
+        outputs: &[out("Color", SocketType::Color), out("Alpha", SocketType::Float)],
+        settings: &[],
+    },
+    NodeKind {
         id: "separateColor",
         title: "Separate Color",
         category: "Converter",
@@ -413,6 +431,18 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         inputs: &[float("Strength", 1.0), color("Color", [0.5, 0.5, 1.0, 1.0])],
         outputs: &[out("Normal", SocketType::Vector)],
         settings: &[Setting { id: "space", choices: &["tangent", "object", "world"], default: "tangent" }],
+    },
+    NodeKind {
+        id: "vectorTransform",
+        title: "Vector Transform",
+        category: "Vector",
+        inputs: &[vector("Vector", [0.5, 0.5, 0.5])],
+        outputs: &[out("Vector", SocketType::Vector)],
+        settings: &[
+            Setting { id: "transformType", choices: &["vector", "point", "normal"], default: "vector" },
+            Setting { id: "convertFrom", choices: SPACES, default: "world" },
+            Setting { id: "convertTo", choices: SPACES, default: "object" },
+        ],
     },
 ];
 

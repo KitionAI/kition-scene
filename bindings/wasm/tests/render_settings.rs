@@ -83,6 +83,21 @@ fn the_world_image_is_kept_saved_and_cleared() {
 }
 
 #[test]
+fn a_world_image_may_be_an_exr() {
+    let mut doc = starter();
+    let sky = include_bytes!("scenes/glow.exr");
+    let set = run(&mut doc, "world.setImage", json!({ "base64": base64(sky), "name": "Glow.exr" }));
+    assert_eq!((set["width"].as_u64(), set["height"].as_u64()), (Some(4), Some(2)));
+    // The scene keeps its light, brighter than white, in a file that every reader of a scene knows.
+    let scene = doc.scene();
+    let kept = scene.image(scene.world.image.as_deref().unwrap()).unwrap();
+    let (_, _, pixels) = hdr::decode(&kept.bytes).unwrap();
+    assert!(pixels.iter().flatten().any(|value| *value > 1.5), "{pixels:?}");
+    assert!(doc.execute("world.setImage", json!({ "base64": base64(&sky[..300]) })).is_err());
+    assert_eq!(doc.inspect().unwrap()["world"]["image"], set["image"], "a damaged one changes nothing");
+}
+
+#[test]
 fn freestyle_lines_are_render_settings() {
     let mut doc = starter();
     let render = |doc: &SceneDocument| doc.inspect().unwrap()["render"].clone();

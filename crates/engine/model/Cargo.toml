@@ -21,6 +21,7 @@ ttf-parser = { workspace = true }
 # The fonts of the kit's package, known before their files are read.
 kition-fontbook = { workspace = true }
 png = { workspace = true }
+exr = { workspace = true }
 zune-jpeg = { workspace = true }
 image-webp = { workspace = true }
 

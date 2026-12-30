@@ -5,7 +5,7 @@
 use glam::Vec3;
 
 use super::{Contact, Rays, origin_bias};
-use crate::{Fragment, Lights, Projector, SurfacePoint};
+use crate::{Around, Fragment, Lights, Projector, SurfacePoint};
 
 pub(super) struct Bounce {
     distance: f32,
@@ -53,7 +53,7 @@ impl Rays<'_> {
         let mut incoming = Vec3::ZERO;
         for direction in [up + side, up - side] {
             let Some(Contact { fragment: hit, point: paint, distance, .. }) =
-                self.near.solid.nearest(primary, origin, direction, bias, bounce.distance, 1.0)
+                self.near.solid.nearest(primary, origin, direction, bias, bounce.distance, 1.0, &mut Around::dark(&mut self.room))
             else {
                 continue;
             };

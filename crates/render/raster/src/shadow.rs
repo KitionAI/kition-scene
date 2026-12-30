@@ -15,12 +15,15 @@ mod penumbra;
 mod solid;
 mod strands;
 
+use std::cell::Cell;
 use std::sync::Arc;
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use kition_scene_model::{Bounds, LightKind};
+use kition_scene_shader::Scratch;
 
 use crate::cache::Prepared;
+use crate::nodes::{Gauze, Patch};
 use crate::texture::Texture;
 use kition_scene_model::parallel;
 pub(crate) use levels::Viewer;
@@ -50,6 +53,43 @@ impl CasterAlpha {
             None => alpha,
         }
     }
+}
+
+/// What each caster lets through, in the casters' order; those left out stop all light.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Through<'a> {
+    pub(crate) alphas: &'a [Option<CasterAlpha>],
+    /// Those whose materials' nodes say it.
+    pub(crate) gauzes: &'a [Option<Gauze>],
+}
+
+/// What a caster's triangle lets through.
+#[derive(Clone, Copy)]
+enum Skin<'a> {
+    Alpha(&'a CasterAlpha),
+    /// With the way to the light: along it, or from its place; and room to work the nodes out in.
+    Nodes(Patch<'a>, Vec4, &'a Cell<Scratch>),
+}
+
+impl Skin<'_> {
+    /// How much of the light it stops at a point: at texture coordinates, or for nodes at the
+    /// shares of the triangle's second and third corner.
+    fn at(&self, place: Option<Vec2>) -> f32 {
+        match self {
+            Self::Alpha(alpha) => alpha.at(place),
+            Self::Nodes(patch, light, room) => {
+                let mut scratch = room.take();
+                let stops = patch.stops(place.unwrap_or_default(), |position| towards(*light, position), &mut scratch);
+                room.set(scratch);
+                stops
+            }
+        }
+    }
+}
+
+/// The direction to a light that is at a place (`w` 1) or far off in a direction (`w` 0).
+fn towards(light: Vec4, position: Vec3) -> Vec3 {
+    (light.truncate() - position * light.w).normalize_or_zero()
 }
 
 /// One depth picture from a light: eye depth (distance in front of the light) per texel.
@@ -203,6 +243,7 @@ struct Projected<'a> {
     depths: Vec<f32>,
     mirrored: bool,
     alpha: Option<&'a CasterAlpha>,
+    gauze: Option<&'a Gauze>,
 }
 
 impl Face {
@@ -228,7 +269,7 @@ impl Face {
     /// Draws the casters' depth. A closed mesh draws only its faces turned away from the light:
     /// its lit side can then never shadow itself (no acne along edges and grazing faces), and
     /// the far side still blocks the light. Open meshes draw both sides, so nothing leaks.
-    fn draw(&mut self, casters: &Casters, alphas: &[Option<CasterAlpha>], bounds: &[Bounds]) {
+    fn draw(&mut self, casters: &Casters, through: Through, bounds: &[Bounds]) {
         for (index, (prepared, world)) in casters.iter().enumerate() {
             let matrix = self.view_projection * *world;
             if bounds.get(index).is_some_and(|bounds| clip::outside(matrix, *bounds)) {
@@ -238,13 +279,14 @@ impl Face {
             if self.depth.is_empty() {
                 self.depth = vec![f32::INFINITY; (self.size as usize).saturating_mul(self.size as usize)];
             }
-            let alpha = alphas.get(index).and_then(Option::as_ref);
+            let alpha = through.alphas.get(index).and_then(Option::as_ref);
+            let gauze = through.gauzes.get(index).and_then(Option::as_ref);
             let eye = self.view * *world;
             // A camera rotates the visible strip but never a lamp's view of a hair.
             let rotated = strands::facing(&prepared.mesh, eye, self.orthographic);
             let positions = rotated.as_deref().unwrap_or(&prepared.mesh.positions);
             let soft = !self.tile_rows.is_empty();
-            if self.orthographic && !soft && alpha.is_none() {
+            if self.orthographic && !soft && alpha.is_none() && gauze.is_none() {
                 self.draw_solid(prepared, positions, matrix, eye, world.determinant() < 0.0);
                 continue;
             }
@@ -264,7 +306,10 @@ impl Face {
                 depths,
                 mirrored: world.determinant() < 0.0,
                 alpha,
+                gauze,
             };
+            // The far side of a closed mesh stands for all of it only where both sides are alike.
+            let closed = |closed: bool| closed && gauze.is_none();
             // A closed texture can have different opacity on entry and exit.
             // Keep its two independent texture samples on the regular path.
             let textured = alpha.is_some_and(|a| a.cutoff.is_none() && a.texture.is_some());
@@ -274,17 +319,20 @@ impl Face {
                     self.draw_part(&caster, false, footprint, triangles);
                 }
             } else if parts.is_empty() {
-                let footprint =
-                    if soft && !(prepared.closed && textured) { self.coverage.footprint(caster.clips.iter(), self.size as usize) } else { None };
-                self.draw_part(&caster, prepared.closed, footprint, 0..prepared.triangles.len());
+                let footprint = if soft && !(closed(prepared.closed) && textured) {
+                    self.coverage.footprint(caster.clips.iter(), self.size as usize)
+                } else {
+                    None
+                };
+                self.draw_part(&caster, closed(prepared.closed), footprint, 0..prepared.triangles.len());
             } else {
                 for part in parts {
-                    let footprint = if part.closed && textured {
+                    let footprint = if closed(part.closed) && textured {
                         None
                     } else {
                         self.coverage.footprint(part.vertices.iter().filter_map(|&i| caster.clips.get(i)), self.size as usize)
                     };
-                    self.draw_part(&caster, part.closed, footprint, part.triangles.iter().copied());
+                    self.draw_part(&caster, closed(part.closed), footprint, part.triangles.iter().copied());
                 }
             }
         }
@@ -292,12 +340,19 @@ impl Face {
 
     fn draw_part(&mut self, caster: &Projected<'_>, closed: bool, footprint: Option<coverage::Footprint>, numbers: impl Iterator<Item = usize>) {
         let alpha = caster.alpha;
-        let blended = alpha.is_some_and(|a| a.cutoff.is_none());
+        let blended = alpha.is_some_and(|a| a.cutoff.is_none()) || caster.gauze.is_some_and(Gauze::blends);
+        // The way to the light: out of the picture, or to where all its rays meet.
+        let light =
+            if self.orthographic { (-self.depth_row.truncate()).extend(0.0) } else { self.view.inverse().transform_point3(Vec3::ZERO).extend(1.0) };
         if blended && footprint.is_none() && self.near.is_empty() {
             self.near = vec![f32::INFINITY; self.depth.len()];
             self.pass = vec![1.0; self.depth.len()];
         }
         let corner = |index: u32| -> Option<(Vec4, f32)> { Some((*caster.clips.get(index as usize)?, *caster.depths.get(index as usize)?)) };
+        if let Some(gauze) = caster.gauze.filter(|gauze| gauze.varies() && footprint.is_none() && self.orthographic && self.tile_rows.is_empty()) {
+            return self.draw_varying(caster.mesh, gauze, corner, light, blended, &numbers.collect::<Vec<_>>());
+        }
+        let room = Cell::default();
         for number in numbers {
             let Some(&([i, j, k], _)) = caster.mesh.triangles.get(number) else { continue };
             // A narrow closed part with uniform alpha accounts for both
@@ -316,29 +371,38 @@ impl Face {
                 }
             }
             let (Some(a), Some(b), Some(c)) = (corner(i), corner(j), corner(k)) else { continue };
-            let uvs = caster.mesh.triangle_uvs.get(number).copied();
-            let vertices = [a, b, c];
+            let mut uvs = caster.mesh.triangle_uvs.get(number).copied();
+            let mut skin = alpha.map(Skin::Alpha);
+            if let Some(patch) = caster.gauze.and_then(|gauze| gauze.patch(number)) {
+                skin = match patch.even(|position| towards(light, position)) {
+                    Some(stops) if stops <= 0.0 => continue,
+                    Some(stops) if stops >= 1.0 => None,
+                    _ => Some(Skin::Nodes(patch, light, &room)),
+                };
+                uvs = Some([Vec2::ZERO, Vec2::X, Vec2::Y]);
+            }
+            let (vertices, skin) = ([a, b, c], skin.as_ref());
             if let Some(footprint) = footprint {
-                self.coverage.draw(footprint, vertices.map(|v| v.0), uvs, alpha, closed && blended);
+                self.coverage.draw(footprint, vertices.map(|v| v.0), uvs, skin, closed && blended);
             } else if !self.orthographic && vertices.iter().any(|v| v.0.z < 0.0) {
                 if vertices.iter().any(|v| v.0.z >= 0.0) {
-                    self.clipped(vertices, uvs, alpha);
+                    self.clipped(vertices, uvs, skin, blended);
                 }
             } else {
-                self.project(vertices, uvs, alpha);
+                self.project(vertices, uvs, skin, blended);
             }
         }
     }
 
-    fn project(&mut self, vertices: [(Vec4, f32); 3], uvs: Option<[Vec2; 3]>, alpha: Option<&CasterAlpha>) {
+    fn project(&mut self, vertices: [(Vec4, f32); 3], uvs: Option<[Vec2; 3]>, skin: Option<&Skin>, blended: bool) {
         let size = self.size as f32;
         let screen = vertices.map(|(clip, depth)| {
             let ndc = clip.truncate() / clip.w;
             (Vec3::new((ndc.x + 1.0) * 0.5 * size, (1.0 - ndc.y) * 0.5 * size, depth), 1.0 / clip.w)
         });
-        match alpha {
+        match skin {
             None => self.raster(screen, None, &|_| 1.0),
-            Some(alpha) => self.raster(screen, Some((uvs, alpha.cutoff.is_none())), &|uv| alpha.at(uv)),
+            Some(skin) => self.raster(screen, Some((uvs, blended)), &|place| skin.at(place)),
         }
     }
 
@@ -370,32 +434,37 @@ impl Face {
             let slot = (y * size + x) as usize;
             // Texture coordinates over w are linear across the picture too.
             let uv = uvs.map(|[ta, tb, tc]| (ta * pa + tb * pb + tc * pc) / inverse);
-            let opacity = opacity(uv);
-            if opacity <= 0.0 {
-                return;
-            }
-            // Opaque texels keep their own depth even under a faint translucent layer.
-            if blended && opacity < 1.0 {
-                if let (Some(near), Some(pass)) = (self.near.get_mut(slot), self.pass.get_mut(slot)) {
-                    let (mut z, mut transmission) = (depth, 1. - opacity);
-                    if z < *near {
-                        std::mem::swap(&mut z, near);
-                        std::mem::swap(&mut transmission, pass);
-                    }
-                    // Keep coincident crossings together. Only overdraw
-                    // between distinct depths needs extra storage.
-                    if z.is_finite() && (z == *near || !self.coverage.crossing(self.size as usize, x as usize, y as usize, z, 1. - transmission)) {
-                        *pass *= transmission;
-                    }
-                }
-                return;
-            }
-            if let Some(stored) = self.depth.get_mut(slot)
-                && depth < *stored
-            {
-                *stored = depth;
-            }
+            self.stop(slot, depth, opacity(uv), blended);
         });
+    }
+
+    /// Lets a crossing at `depth` stop a share of the light at a texel.
+    fn stop(&mut self, slot: usize, depth: f32, opacity: f32, blended: bool) {
+        if opacity <= 0.0 {
+            return;
+        }
+        // Opaque texels keep their own depth even under a faint translucent layer.
+        if blended && opacity < 1.0 {
+            if let (Some(near), Some(pass)) = (self.near.get_mut(slot), self.pass.get_mut(slot)) {
+                let (mut z, mut transmission) = (depth, 1. - opacity);
+                if z < *near {
+                    std::mem::swap(&mut z, near);
+                    std::mem::swap(&mut transmission, pass);
+                }
+                // Keep coincident crossings together. Only overdraw
+                // between distinct depths needs extra storage.
+                let (size, across) = (self.size as usize, slot % self.size.max(1) as usize);
+                if z.is_finite() && (z == *near || !self.coverage.crossing(size, across, slot / size.max(1), z, 1. - transmission)) {
+                    *pass *= transmission;
+                }
+            }
+            return;
+        }
+        if let Some(stored) = self.depth.get_mut(slot)
+            && depth < *stored
+        {
+            *stored = depth;
+        }
     }
 
     /// The share of a point's filter footprint that the light reaches, or `None` when the point
@@ -575,6 +644,22 @@ impl ShadowMap {
         size: u32,
         taps: u32,
     ) -> Option<Self> {
+        Self::build_through(kind, position, direction, spot_size, radius, bounds, casters, Through { alphas, gauzes: &[] }, size, taps)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn build_through(
+        kind: LightKind,
+        position: Vec3,
+        direction: Vec3,
+        spot_size: f32,
+        radius: f32,
+        bounds: Bounds,
+        casters: &Casters,
+        through: Through,
+        size: u32,
+        taps: u32,
+    ) -> Option<Self> {
         if casters.is_empty() {
             return None;
         }
@@ -612,7 +697,7 @@ impl ShadowMap {
                 drawn.filter_radius = filter_radius;
                 drawn.begin_footprints();
             }
-            drawn.draw(casters, alphas, &local_bounds);
+            drawn.draw(casters, through, &local_bounds);
             if source_radius > 0.0 {
                 drawn.prepare_footprints();
             } else {

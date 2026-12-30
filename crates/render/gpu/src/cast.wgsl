@@ -17,7 +17,6 @@ struct Laid {
 @group(3) @binding(0) var<uniform> casting: vec4u;
 @group(3) @binding(1) var<storage, read_write> dims_first: Dimmed;
 @group(3) @binding(2) var<storage, read_write> dims: array<Laid>;
-@group(3) @binding(3) var solid: texture_depth_2d;
 
 @vertex
 fn caster(@builtin(vertex_index) vertex: u32, @builtin(instance_index) record: u32) -> Seen {
@@ -50,7 +49,7 @@ fn stopping(seen: Seen) -> f32 {
     let b = way * vec4f(vertex_place(seen.record, words[first + 1u]), 1.0);
     let c = way * vec4f(vertex_place(seen.record, words[first + 2u]), 1.0);
     let shares = shares_at(spot(vec2u(seen.place.xy), vec2u((*s).size)), a, b, c);
-    var p = seen_along(point_of(seen.record, seen.triangle, shares), (*s).toward);
+    var p = sheet_of(seen_along(point_of(seen.record, seen.triangle, shares), (*s).toward));
     // A shadow knows no tangents.
     p.tangent = vec4f(0.0);
     let share = there(p);
@@ -58,20 +57,18 @@ fn stopping(seen: Seen) -> f32 {
     return clamp(share, 0.0, 1.0);
 }
 
-// Where it stops all light.
+// Where it stops all light it hides what is behind. Where it stops part of it, that is noted.
 @fragment
-fn stops(seen: Seen) { if (stopping(seen) < 1.0) { discard; } }
-
-// Where it stops part of it.
-@fragment
-fn dims_light(seen: Seen) {
-    let here = vec2u(seen.place.xy);
-    if (seen.place.z >= textureLoad(solid, here, 0)) { discard; }
+fn stops(seen: Seen) {
     let share = stopping(seen);
-    if (share <= 0.0 || share >= 1.0) { discard; }
-    if (atomicLoad(&dims_first.count) >= COUNTED) { discard; }
-    let at = atomicAdd(&dims_first.count, 1u);
-    if (at >= frame.dims_room) { discard; }
-    let next = atomicExchange(&dims_first.first[sheets[casting.x].dimmed + here.y * sheets[casting.x].size + here.x - 1u], at + 1u);
-    dims[at] = Laid(seen.place.z, share, next, 0u);
+    if (share >= 1.0) { return; }
+    if (share > 0.0 && atomicLoad(&dims_first.count) < COUNTED) {
+        let here = vec2u(seen.place.xy);
+        let at = atomicAdd(&dims_first.count, 1u);
+        if (at < frame.dims_room) {
+            let next = atomicExchange(&dims_first.first[sheets[casting.x].dimmed + here.y * sheets[casting.x].size + here.x - 1u], at + 1u);
+            dims[at] = Laid(seen.place.z, share, next, 0u);
+        }
+    }
+    discard;
 }

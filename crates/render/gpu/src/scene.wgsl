@@ -60,8 +60,9 @@ struct Record {
     cutoff: f32,
     // Lights see only its far side, as its near side hides that and nothing else.
     far_side: u32,
+    // Where the numbers begin that say how much of it is there.
+    sheet: u32,
     spare: u32,
-    spare2: u32,
 }
 
 // A sun's shadow map: what it sees, as depths from 0, the nearest, to 1, nothing.
@@ -215,6 +216,14 @@ fn seen_along(from_side: Point, incoming: vec3f) -> Point {
     p.true_normal = face * p.side;
     return p;
 }
+
+fn fifth(x: f32) -> f32 { return x * x * x * x * x; }
+
+// Whether the side of a surface that a point is seen from is there at all.
+fn absent(p: Point) -> bool { return select(records[p.record].sides.x, records[p.record].sides.y, p.backfacing) <= 0.0; }
+
+// What nodes are told of the light that a surface sends to the viewer where only its shape matters.
+fn unlit(c: Closure, p: Point) -> vec3f { return c.emission; }
 
 fn turned_tangent(record: u32, tangent: vec4f) -> vec4f {
     return vec4f(unit_or_zero(turned_by(records[record].world, tangent.xyz)), tangent.w * records[record].mirror);

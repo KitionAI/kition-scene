@@ -14,12 +14,11 @@ pub(crate) const DIM: u64 = 16;
 /// Shadow maps, and what is needed to look them up.
 pub(crate) struct Shadows<'d> {
     _held: Scratch<'d>,
-    pub(crate) maps: wgpu::TextureView,
-    pub(crate) lamps: wgpu::Buffer,
+    /// The lights and all of that, as a shader that lights points reads it.
+    pub(crate) lights: wgpu::BindGroup,
     pub(crate) sheets: wgpu::Buffer,
     /// The number of dimmed places, then the first of each texel.
     pub(crate) lists: wgpu::Buffer,
-    pub(crate) dims: wgpu::Buffer,
     /// How many dimmed places there is room for, and how many texels.
     pub(crate) room: u64,
     pub(crate) texels: u64,
@@ -42,15 +41,22 @@ impl Gpu {
             return None;
         }
         let (lamps, sheets) = lamps(picture, dims)?;
-        let lamps = device.filled("lamps", BufferUsages::STORAGE, &[lamps.run()])?;
+        let lamps = device.filled("lamps", BufferUsages::UNIFORM, &[lamps.run()])?;
         let sheets = device.filled("sheets", BufferUsages::STORAGE, &[sheets.run()])?;
         let lists = device.room("lists", BufferUsages::STORAGE | BufferUsages::COPY_SRC, length);
         let places = device.room("dims", BufferUsages::STORAGE, room * DIM);
-        let texture = device.targets("maps", DEPTH, size, size, count.max(1));
+        let texture = device.targets("maps", DEPTH, size, size, count.max(1), wgpu::TextureUsages::RENDER_ATTACHMENT);
         let maps = texture.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() });
-        if count == 0 {
-            return Some(Shadows { _held: device, maps, lamps, sheets, lists, dims: places, room, texels });
-        }
+        let lights = self.bound(
+            &self.fixed.lights,
+            &[
+                lamps.as_entire_binding(),
+                wgpu::BindingResource::TextureView(&maps),
+                wgpu::BindingResource::Sampler(&self.fixed.nearest),
+                lists.as_entire_binding(),
+                places.as_entire_binding(),
+            ],
+        );
 
         let frame = device.filled("frame", BufferUsages::UNIFORM, &[frame(picture, &(0..picture.height), 0, room).run()])?;
         let common = [&frame, &plan.words, &plan.records, &sheets].map(wgpu::Buffer::as_entire_binding);
@@ -65,46 +71,24 @@ impl Gpu {
             };
             let map = texture.create_view(&only);
             let which = device.filled("map", BufferUsages::UNIFORM, &[&[sheet, 0, 0, 0]])?;
-            let casting = self.bound(&self.fixed.casting, &[which.as_entire_binding()]);
-            {
-                let mut pass = begin(&mut encoder, "solid", None, &map, Some(wgpu::LoadOp::Clear(1.0)));
-                pass.set_bind_group(0, &common, &[]);
-                pass.set_bind_group(3, &casting, &[]);
-                for (index, work, turn) in plan.turns() {
-                    match turn.stops {
-                        Stops::All => pass.set_pipeline(&self.fixed.solid),
-                        Stops::Parts { all: true, .. } if work.nodes.is_some_and(|nodes| nodes.sheet.is_some()) => {
-                            let kind = plan.kind(turn)?;
-                            pass.set_pipeline(state.shaders.pipeline(&kind.written, Part::Stops)?);
-                            pass.set_bind_group(1, &kind.images, &[]);
-                        }
-                        Stops::Parts { all: true, .. } => pass.set_pipeline(&self.fixed.stops),
-                        _ => continue,
-                    }
-                    pass.draw(corners(work), index..index + 1);
-                }
-            }
-            if !dims {
-                continue;
-            }
-            let resources =
-                [which.as_entire_binding(), lists.as_entire_binding(), places.as_entire_binding(), wgpu::BindingResource::TextureView(&map)];
-            let dimming = self.bound(&self.fixed.dimming, &resources);
-            let mut pass = begin(&mut encoder, "dimmed", None, &map, None);
+            let casting = self.bound(&self.fixed.casting, &[&which, &lists, &places].map(wgpu::Buffer::as_entire_binding));
+            let mut pass = begin(&mut encoder, "shadows", &[], &map, Some(wgpu::LoadOp::Clear(1.0)));
             pass.set_bind_group(0, &common, &[]);
-            pass.set_bind_group(3, &dimming, &[]);
-            for (index, work, turn) in plan.turns().filter(|(_, _, turn)| turn.stops.some()) {
-                if work.nodes.is_some_and(|nodes| nodes.sheet.is_some()) {
-                    let kind = plan.kind(turn)?;
-                    pass.set_pipeline(state.shaders.pipeline(&kind.written, Part::Dims)?);
-                    pass.set_bind_group(1, &kind.images, &[]);
-                } else {
-                    pass.set_pipeline(&self.fixed.dims);
+            pass.set_bind_group(3, &casting, &[]);
+            for (index, work, turn) in plan.turns() {
+                match (turn.stops, plan.sheet(turn)) {
+                    (Stops::Nothing, _) => continue,
+                    (Stops::All, _) => pass.set_pipeline(&self.fixed.solid),
+                    (Stops::Parts { .. }, None) => pass.set_pipeline(&self.fixed.stops),
+                    (Stops::Parts { .. }, Some(sheet)) => {
+                        pass.set_pipeline(state.shaders.pipeline(&sheet.written, Part::Stops)?);
+                        pass.set_bind_group(1, &sheet.images, &[]);
+                    }
                 }
                 pass.draw(corners(work), index..index + 1);
             }
         }
         device.queue.submit([encoder.finish()]);
-        Some(Shadows { _held: device, maps, lamps, sheets, lists, dims: places, room, texels })
+        Some(Shadows { _held: device, lights, sheets, lists, room, texels })
     }
 }

@@ -8,7 +8,11 @@ use kition_scene_model::{AlphaMode, parallel};
 use kition_scene_raster::cache::Prepared;
 use kition_scene_raster::shot::{Picture, Work};
 
+use crate::shaders::LAMPS;
 use crate::words::{Words, placed};
+
+/// The words of a light.
+const LAMP: usize = 16;
 
 /// "Not there" as a place among the words.
 pub(crate) const NOTHING: u32 = u32::MAX;
@@ -87,8 +91,9 @@ impl Shapes {
 /// What a work's program needs of the picture's words.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Look<'a> {
-    /// The numbers its shader reads.
+    /// The numbers its shader reads, and those of the one that says how much of it is there.
     pub(crate) numbers: &'a [f32],
+    pub(crate) sheet: &'a [f32],
     pub(crate) follows_tangent: bool,
     /// Which of the picture's kinds of surface it is.
     pub(crate) kind: u32,
@@ -156,7 +161,7 @@ pub(crate) fn lay_out(works: &[Work], looks: &[Look], depths: &Depths, shapes: &
         if let Some(nodes) = &work.nodes {
             words.numbers(nodes.attributes.iter().flatten().flat_map(|value| value.to_array()));
         }
-        words.numbers(look.numbers.iter().copied());
+        words.numbers(look.numbers.iter().chain(look.sheet).copied());
         words
     });
     let mut records = Words::default();
@@ -182,7 +187,8 @@ pub(crate) fn lay_out(works: &[Work], looks: &[Look], depths: &Depths, shapes: &
         records.vector(work.bounds.min).whole(*start);
         records.vector(work.bounds.max - work.bounds.min).whole(place(places.triangles));
         records.wholes([place(places.face_normals), place(places.corner_normals), places.smoothness, place(places.uvs)]);
-        records.wholes([place(places.tangents), *own, count as u32, own + 12 * attributes as u32]);
+        let numbers = own + 12 * attributes as u32;
+        records.wholes([place(places.tangents), *own, count as u32, numbers]);
         records.numbers(sides).number(least).number(if work.world.determinant() < 0.0 { -1.0 } else { 1.0 });
         let mode = match work.alpha_mode {
             AlphaMode::Opaque => 0,
@@ -190,7 +196,7 @@ pub(crate) fn lay_out(works: &[Work], looks: &[Look], depths: &Depths, shapes: &
             AlphaMode::Blend => 2,
         };
         records.wholes([work.object, look.kind, u32::from(work.mesh.closed), mode]);
-        records.number(work.alpha_cutoff).wholes([u32::from(far_side(work)), 0, 0]);
+        records.number(work.alpha_cutoff).wholes([u32::from(far_side(work)), numbers + look.numbers.len() as u32, 0]);
         names.wholes([work.object, place(places.triangles)]);
     }
     Some((Runs { runs, rest }, records, names))
@@ -222,9 +228,8 @@ pub(crate) enum Stops {
     Nothing,
     /// All of it everywhere.
     All,
-    /// All of it or some of it from place to place, as its nodes or its side say.
+    /// All of it, or with `some` part of it, from place to place, as its nodes or its side say.
     Parts {
-        all: bool,
         some: bool,
     },
 }
@@ -241,13 +246,16 @@ impl Stops {
         let sides = nodes.map_or([work.alpha; 2], |nodes| nodes.sides);
         let varies = nodes.is_some_and(|nodes| nodes.sheet.is_some());
         if work.alpha_mode == AlphaMode::Clip {
-            return Self::Parts { all: true, some: false };
+            return Self::Parts { some: false };
         }
-        Self::Parts { all: varies || sides.iter().any(|side| *side >= 1.0), some: varies || sides.iter().any(|side| *side > 0.0 && *side < 1.0) }
+        if !varies && sides.iter().all(|side| *side <= 0.0) {
+            return Self::Nothing;
+        }
+        Self::Parts { some: varies || sides.iter().any(|side| *side > 0.0 && *side < 1.0) }
     }
 
     pub(crate) fn some(self) -> bool {
-        matches!(self, Self::Parts { some: true, .. })
+        matches!(self, Self::Parts { some: true })
     }
 }
 
@@ -259,6 +267,9 @@ fn far_side(work: &Work) -> bool {
 /// The lamps and their shadow maps. `dimmed` says whether something lets part of the light through:
 /// the maps then have a list for each texel.
 pub(crate) fn lamps(picture: &Picture, dimmed: bool) -> Option<(Words, Words)> {
+    if picture.lamps.len() > LAMPS {
+        return None;
+    }
     let (mut lamps, mut sheets) = (Words::default(), Words::default());
     let (mut first, mut lists) = (0u32, 1u32);
     for lamp in &picture.lamps {
@@ -279,6 +290,8 @@ pub(crate) fn lamps(picture: &Picture, dimmed: bool) -> Option<(Words, Words)> {
             lists = lists.checked_add(sheet.size.checked_mul(sheet.size)?)?;
         }
     }
+    // As many as the shader's list has places for.
+    lamps.0.resize(LAMPS * LAMP, 0);
     Some((lamps, sheets))
 }
 

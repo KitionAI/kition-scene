@@ -22,11 +22,11 @@ struct Veil {
     spare: u32,
 }
 
-@group(2) @binding(4) var<storage, read> lamps: array<Lamp>;
-@group(2) @binding(5) var maps: texture_depth_2d_array;
-@group(2) @binding(6) var nearest: sampler;
-@group(2) @binding(7) var<storage, read> dimmed: array<u32>;
-@group(2) @binding(8) var<storage, read> veils: array<Veil>;
+@group(2) @binding(0) var<uniform> lamps: array<Lamp, 256>;
+@group(2) @binding(1) var maps: texture_depth_2d_array;
+@group(2) @binding(2) var nearest: sampler;
+@group(2) @binding(3) var<storage, read> dimmed: array<u32>;
+@group(2) @binding(4) var<storage, read> veils: array<Veil>;
 
 const BORDER = 16.0;
 
@@ -154,8 +154,6 @@ fn metal_gloss(normal: vec3f, directions: vec3f, power_of: f32) -> f32 {
     return power(alignment, power_of) * (power_of + 8.0) / (8.0 * PI);
 }
 
-fn fifth(x: f32) -> f32 { return x * x * x * x * x; }
-
 // The light a surface sends to the viewer: `normal` is the one it is lit with, `shadow_normal` the
 // one its shadows are looked up with.
 fn lighted(flat: Flat, position: vec3f, own_normal: vec3f, shadow_normal: vec3f, to_eye: vec3f, place: vec2u) -> vec3f {
@@ -212,6 +210,3 @@ fn lit(c: Closure, p: Point) -> vec3f {
     let normal = lit_normal(flat, p);
     return lighted(flat, p.position, normal, normal, p.incoming, p.place) * flat.alpha;
 }
-
-// The same where only the shape matters.
-fn unlit(c: Closure, p: Point) -> vec3f { return c.emission; }

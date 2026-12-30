@@ -110,9 +110,10 @@ host's store (`kition_scene_kdm::blobs::recall`). See section 7.5 for the KDM st
   (`crates/render/raster/src/shot.rs`), which has a `Picture` of its samples to draw where a GPU can draw
   them the same way. Each sample first finds the triangle it sees; then each way
   that a material's nodes are linked, written as WGSL by `crates/engine/shader/src/program/wgsl.rs`,
-  lights only the samples that see it; see-through surfaces are laid over that, each sample's from the
-  farthest to the nearest. The shaders hold no numbers of the materials, so one serves all that differ
-  only in those, and moving scenes compile nothing. The picture is the software renderer's: tests
+  works out what the surface is (its colour, roughness, normal and so on) for only the samples that see
+  it; then one shader lights them all. See-through surfaces go the same way, listed for each sample, and are
+  laid over that from the farthest to the nearest. The shaders hold no numbers of the materials, so one
+  serves all that differ only in those, and moving scenes compile nothing. The picture is the software renderer's: tests
   compare the two pixel by pixel, node by node. It takes scenes lit by suns and a plain world. It
   leaves to the software renderer: other lights, world images, landscapes, ambient occlusion, metal
   polished enough to mirror what is around it, the image slots of a material without nodes, fibres,
@@ -122,8 +123,8 @@ host's store (`kition_scene_kdm::blobs::recall`). See section 7.5 for the KDM st
   browser's WebGPU and answers other requests meanwhile, and `file.export` draws what the GPU leaves, or
   everything where a page has no GPU. A scene of 73 objects and 30 materials at 1280×720 and 2×2 samples
   takes 0.35 s in Chromium on an M4, where the engine alone, on its one thread, takes 20 s. A browser
-  compiles a material's shaders the first time it meets them, several for each material and one after
-  another, some 10 to 20 s for that scene and longer on a busy machine; the system keeps them on disk. A
+  compiles a material's shaders the first time it meets them, one after another, some 10 s for that scene
+  and longer on a busy machine; the system keeps them on disk. A
   picture waits 3 s for them, then the engine draws it and the next one has them; a movie waits. The page's
   GPU draws one picture at a time, and is sent what it draws rather than having it written to its memory:
   WebKit, which the desktop app has on a Mac, answers such a request only after the shaders, and with

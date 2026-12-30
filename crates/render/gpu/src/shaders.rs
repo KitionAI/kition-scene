@@ -14,10 +14,15 @@ use crate::device::Device;
 
 const SCENE: &str = include_str!("scene.wgsl");
 const LIGHT: &str = include_str!("light.wgsl");
-const DRAW: &str = include_str!("draw.wgsl");
+const PACKED: &str = include_str!("packed.wgsl");
+const POINTS: &str = include_str!("points.wgsl");
+const PAINT: &str = include_str!("paint.wgsl");
 const PARTLY: &str = include_str!("partly.wgsl");
 const CAST: &str = include_str!("cast.wgsl");
 const SEEN: &str = include_str!("seen.wgsl");
+const SORTED: &str = include_str!("sorted.wgsl");
+const LAY: &str = include_str!("lay.wgsl");
+const SHINE: &str = include_str!("shine.wgsl");
 const RESOLVE: &str = include_str!("resolve.wgsl");
 
 /// A material without nodes: its values are the numbers.
@@ -28,84 +33,116 @@ const PLAIN: &str = "fn flat_at(p: Point) -> Flat {
 ";
 
 pub(crate) const COLOR: TextureFormat = TextureFormat::Rgba32Float;
+pub(crate) const PACK: TextureFormat = TextureFormat::Rgba32Uint;
 pub(crate) const IDS: TextureFormat = TextureFormat::Rg32Uint;
 pub(crate) const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 
 /// How many kinds of surface a picture may have: each is a depth of its own.
 pub(crate) const KINDS: usize = 1000;
 
-/// The textures a material's shader reads besides its own images: what is seen, how far it is, and the
-/// shadow maps.
-const OWN_TEXTURES: usize = 3;
+/// How many lights a picture may have.
+pub(crate) const LAMPS: usize = 256;
 
-/// A material's nodes as a shader.
-#[derive(Debug)]
+/// The textures a material's shader reads besides its own images: which triangles are seen, and the
+/// shadow maps.
+const OWN_TEXTURES: usize = 2;
+
+/// Nodes as a shader, with the numbers and images it reads.
+#[derive(Debug, Default)]
 pub(crate) struct Written {
     pub(crate) text: String,
     pub(crate) numbers: Vec<f32>,
     pub(crate) pictures: Vec<Arc<Picture>>,
     pub(crate) follows_tangent: bool,
+    /// It makes something of the light that the surface sends to the viewer.
+    follows_light: bool,
 }
 
 impl Written {
-    /// `None` when the nodes have something no shader is written for.
-    fn of(nodes: &Nodes) -> Option<Self> {
-        let mut shader = Shader::default();
-        shader.write(nodes.program, "surface_at", "lit")?;
-        shader.text.push_str("fn flat_at(p: Point) -> Flat { return flattened(surface_at(p)); }\n");
-        if let Some(sheet) = nodes.sheet {
-            shader.write(sheet, "sheet_at", "unlit")?;
-            shader.text.push_str("fn there(p: Point) -> f32 { return coverage(sheet_at(p)); }\n");
-            shader.text.push_str(PARTLY);
-            shader.text.push_str(CAST);
-        }
+    /// Whether another shader is the same and shows the same images.
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        self.text == other.text
+            && self.pictures.len() == other.pictures.len()
+            && self.pictures.iter().zip(&other.pictures).all(|(a, b)| Arc::ptr_eq(a, b))
+    }
+
+    fn of(shader: Shader, follows_light: bool) -> Self {
         let mut text = String::new();
         for index in 0..shader.pictures.len() {
             text.push_str(&format!("@group(1) @binding({index}) var picture_{index}: texture_2d<f32>;\n"));
         }
         text.push_str(&shader.text);
-        Some(Self { text, numbers: shader.numbers, pictures: shader.pictures, follows_tangent: shader.follows_tangent })
+        Self { text, numbers: shader.numbers, pictures: shader.pictures, follows_tangent: shader.follows_tangent, follows_light }
+    }
+}
+
+/// A material's shaders.
+#[derive(Debug, Clone)]
+pub(crate) struct Look {
+    /// What the surface is at a point.
+    pub(crate) paint: Arc<Written>,
+    /// How much of it is there, where that changes from point to point.
+    pub(crate) sheet: Option<Arc<Written>>,
+}
+
+impl Look {
+    /// `None` when the nodes have something no shader is written for.
+    fn of(nodes: &Nodes) -> Option<Self> {
+        let mut paint = Shader::default();
+        paint.write(nodes.program, "surface_at", "lit")?;
+        paint.text.push_str("fn flat_at(p: Point) -> Flat { return flattened(surface_at(p)); }\n");
+        let sheet = nodes.sheet.map(|program| {
+            let mut sheet = Shader::default();
+            sheet.write(program, "sheet_at", "unlit")?;
+            sheet.text.push_str("fn there(p: Point) -> f32 { return coverage(sheet_at(p)); }\n");
+            Some(Arc::new(Written::of(sheet, false)))
+        });
+        let sheet = match sheet {
+            Some(written) => Some(written?),
+            None => None,
+        };
+        Some(Self { paint: Arc::new(Written::of(paint, nodes.program.follows_light())), sheet })
     }
 
     /// A material without nodes, whose values are `numbers`.
     pub(crate) fn plain(numbers: Vec<f32>) -> Self {
-        Self { text: PLAIN.into(), numbers, pictures: Vec::new(), follows_tangent: false }
+        Self { paint: Arc::new(Written { text: PLAIN.into(), numbers, ..Written::default() }), sheet: None }
     }
 }
 
 /// What a surface's shader does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Part {
+    /// Works out what the surface is at the points of its kind.
+    Paints,
     /// Finds which samples see it, where it leaves parts of itself out.
     Leaves,
-    /// Lights the samples that see it.
-    Lights,
-    /// Lays it over what is behind it.
-    Lays,
-    /// Finds where it keeps all light from what is behind it.
+    /// Finds how much light it keeps from what is behind it.
     Stops,
-    /// Finds where it keeps some from it.
-    Dims,
 }
 
 /// The shaders that no material changes.
 #[derive(Debug)]
 pub(crate) struct Fixed {
+    /// What finds the triangles that samples see and lights reach, and what sorts points by their kind.
     module: wgpu::ShaderModule,
+    sorts: wgpu::ShaderModule,
     pub(crate) frame: wgpu::BindGroupLayout,
-    pub(crate) ids: wgpu::BindGroupLayout,
-    pub(crate) seen: wgpu::BindGroupLayout,
+    pub(crate) lights: wgpu::BindGroupLayout,
+    pub(crate) points: wgpu::BindGroupLayout,
+    pub(crate) laying: wgpu::BindGroupLayout,
+    pub(crate) shining: wgpu::BindGroupLayout,
     pub(crate) casting: wgpu::BindGroupLayout,
-    pub(crate) dimming: wgpu::BindGroupLayout,
     pub(crate) resolving: wgpu::BindGroupLayout,
     pub(crate) whole: wgpu::RenderPipeline,
     pub(crate) sided: wgpu::RenderPipeline,
     pub(crate) sorted: wgpu::RenderPipeline,
+    pub(crate) lay: wgpu::RenderPipeline,
     /// What a mesh that lets no light through does to a shadow map, and one that does by its side.
     pub(crate) solid: wgpu::RenderPipeline,
     pub(crate) stops: wgpu::RenderPipeline,
-    pub(crate) dims: wgpu::RenderPipeline,
     pub(crate) nearest: wgpu::Sampler,
+    pub(crate) shine: wgpu::ComputePipeline,
     pub(crate) resolve: wgpu::ComputePipeline,
 }
 
@@ -149,12 +186,13 @@ impl Device {
         layouts: &[Option<&wgpu::BindGroupLayout>],
         vertex: (&wgpu::ShaderModule, &str),
         fragment: Option<(&wgpu::ShaderModule, &str)>,
-        color: Option<TextureFormat>,
+        colors: &[TextureFormat],
         depth: Option<wgpu::DepthStencilState>,
     ) -> wgpu::RenderPipeline {
         let descriptor = wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: layouts, immediate_size: 0 };
         let layout = self.device.create_pipeline_layout(&descriptor);
-        let target = color.map(|format| wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
+        let target = |format: &TextureFormat| Some(wgpu::ColorTargetState { format: *format, blend: None, write_mask: wgpu::ColorWrites::ALL });
+        let targets: Vec<_> = colors.iter().map(target).collect();
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: fragment.map(|fragment| fragment.1),
             layout: Some(&layout),
@@ -166,9 +204,21 @@ impl Device {
                 module,
                 entry_point: Some(entry),
                 compilation_options: Default::default(),
-                targets: if color.is_some() { std::slice::from_ref(&target) } else { &[] },
+                targets: &targets,
             }),
             multiview_mask: None,
+            cache: None,
+        })
+    }
+
+    fn computes(&self, layouts: &[Option<&wgpu::BindGroupLayout>], parts: &[&str], entry: &str) -> wgpu::ComputePipeline {
+        let layout = wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: layouts, immediate_size: 0 };
+        self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(entry),
+            layout: Some(&self.device.create_pipeline_layout(&layout)),
+            module: &self.module(parts),
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
             cache: None,
         })
     }
@@ -176,33 +226,35 @@ impl Device {
 
 impl Fixed {
     pub(crate) fn new(device: &Device) -> Self {
-        let (both, fragment, compute) = (ShaderStages::VERTEX_FRAGMENT, ShaderStages::FRAGMENT, ShaderStages::COMPUTE);
+        let (vertex, fragment, compute) = (ShaderStages::VERTEX_FRAGMENT, ShaderStages::FRAGMENT, ShaderStages::COMPUTE);
+        let (all, shading) = (vertex | compute, fragment | compute);
+        let uniform = BufferBindingType::Uniform;
+        let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None };
         let module = device.module(&[NODES, SCENE, SEEN, PARTLY, CAST]);
-        let frame =
-            device.layout(&[buffer(0, both, BufferBindingType::Uniform), buffer(1, both, READ), buffer(2, both, READ), buffer(3, both, READ)]);
-        let ids = device.layout(&[texture(0, fragment, TextureSampleType::Uint)]);
+        let frame = device.layout(&[buffer(0, all, uniform), buffer(1, all, READ), buffer(2, all, READ), buffer(3, all, READ)]);
         let maps = BindingType::Texture { sample_type: TextureSampleType::Depth, view_dimension: TextureViewDimension::D2Array, multisampled: false };
-        let nearest = BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering);
-        let seen = device.layout(&[
-            texture(0, fragment, TextureSampleType::Uint),
-            texture(1, fragment, TextureSampleType::Depth),
-            buffer(2, fragment, WRITE),
-            buffer(3, fragment, WRITE),
-            buffer(4, fragment, READ),
-            wgpu::BindGroupLayoutEntry { binding: 5, visibility: fragment, ty: maps, count: None },
-            wgpu::BindGroupLayoutEntry { binding: 6, visibility: fragment, ty: nearest, count: None },
-            buffer(7, fragment, READ),
-            buffer(8, fragment, READ),
+        let lights = device.layout(&[
+            buffer(0, shading, uniform),
+            entry(1, shading, maps),
+            entry(2, shading, BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering)),
+            buffer(3, shading, READ),
+            buffer(4, shading, READ),
         ]);
-        let casting = device.layout(&[buffer(0, both, BufferBindingType::Uniform)]);
-        let dimming = device.layout(&[
-            buffer(0, both, BufferBindingType::Uniform),
-            buffer(1, fragment, WRITE),
-            buffer(2, fragment, WRITE),
-            texture(3, fragment, TextureSampleType::Depth),
+        let points = device.layout(&[buffer(0, fragment, uniform), texture(1, fragment, TextureSampleType::Uint), buffer(2, fragment, READ)]);
+        let laying = device.layout(&[texture(0, fragment, TextureSampleType::Depth), buffer(1, fragment, WRITE), buffer(2, fragment, WRITE)]);
+        let access = wgpu::StorageTextureAccess::WriteOnly;
+        let colors = BindingType::StorageTexture { access, format: COLOR, view_dimension: TextureViewDimension::D2 };
+        let shining = device.layout(&[
+            buffer(0, compute, uniform),
+            texture(1, compute, TextureSampleType::Uint),
+            texture(2, compute, TextureSampleType::Uint),
+            texture(3, compute, TextureSampleType::Uint),
+            entry(4, compute, colors),
+            buffer(5, compute, WRITE),
         ]);
+        let casting = device.layout(&[buffer(0, vertex, uniform), buffer(1, fragment, WRITE), buffer(2, fragment, WRITE)]);
         let resolving = device.layout(&[
-            buffer(0, compute, BufferBindingType::Uniform),
+            buffer(0, compute, uniform),
             texture(1, compute, UNFILTERED),
             texture(2, compute, TextureSampleType::Uint),
             texture(3, compute, TextureSampleType::Depth),
@@ -213,27 +265,42 @@ impl Fixed {
             buffer(8, compute, READ),
         ]);
         let nearer = || depth(true, CompareFunction::Greater);
-        let whole = device.pipeline(&[Some(&frame)], (&module, "corner"), Some((&module, "whole")), Some(IDS), nearer());
-        let sided = device.pipeline(&[Some(&frame)], (&module, "corner"), Some((&module, "partly")), Some(IDS), nearer());
+        let (corner, caster) = ((&module, "corner"), (&module, "caster"));
+        let whole = device.pipeline(&[Some(&frame)], corner, Some((&module, "whole")), &[IDS], nearer());
+        let sided = device.pipeline(&[Some(&frame)], corner, Some((&module, "partly")), &[IDS], nearer());
+        let sorts = device.module(&[NODES, SCENE, POINTS, SORTED]);
         let always = depth(true, CompareFunction::Always);
-        let sorted = device.pipeline(&[Some(&frame), Some(&ids)], (&module, "everywhere"), Some((&module, "sorted")), None, always);
-        let caster = (&module, "caster");
+        let sorted = device.pipeline(&[Some(&frame), None, None, Some(&points)], (&sorts, "everywhere"), Some((&sorts, "sorted")), &[], always);
+        let lays = device.module(&[NODES, SCENE, POINTS, LAY]);
+        let beyond = depth(false, CompareFunction::Greater);
+        let lay = device.pipeline(&[Some(&frame), None, None, Some(&laying)], corner, Some((&lays, "lay")), &[], beyond);
         let darkens = [Some(&frame), None, None, Some(&casting)];
-        let solid = device.pipeline(&darkens, caster, None, None, depth(true, CompareFunction::Less));
-        let stops = device.pipeline(&darkens, caster, Some((&module, "stops")), None, depth(true, CompareFunction::Less));
-        let dims = [Some(&frame), None, None, Some(&dimming)];
-        let dims = device.pipeline(&dims, caster, Some((&module, "dims_light")), None, depth(false, CompareFunction::Always));
+        let solid = device.pipeline(&darkens, caster, None, &[], depth(true, CompareFunction::Less));
+        let stops = device.pipeline(&darkens, caster, Some((&module, "stops")), &[], depth(true, CompareFunction::Less));
         let nearest = device.device.create_sampler(&wgpu::SamplerDescriptor::default());
-        let layouts = wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&resolving)], immediate_size: 0 };
-        let resolve = device.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("resolve"),
-            layout: Some(&device.device.create_pipeline_layout(&layouts)),
-            module: &device.module(&[RESOLVE]),
-            entry_point: Some("resolve"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
-        Self { module, frame, ids, seen, casting, dimming, resolving, whole, sided, sorted, solid, stops, dims, nearest, resolve }
+        let lit = [Some(&frame), None, Some(&lights), Some(&shining)];
+        let shine = device.computes(&lit, &[NODES, SCENE, LIGHT, PACKED, POINTS, SHINE], "shine");
+        let resolve = device.computes(&[Some(&resolving)], &[POINTS, RESOLVE], "resolve");
+        Self {
+            module,
+            sorts,
+            frame,
+            lights,
+            points,
+            laying,
+            shining,
+            casting,
+            resolving,
+            whole,
+            sided,
+            sorted,
+            lay,
+            solid,
+            stops,
+            nearest,
+            shine,
+            resolve,
+        }
     }
 }
 
@@ -255,7 +322,7 @@ impl Drop for Shown {
 #[derive(Debug, Default)]
 pub(crate) struct Shaders {
     /// By the nodes' key; `None` for nodes no shader is written for.
-    written: HashMap<u64, Option<Arc<Written>>>,
+    looks: HashMap<u64, Option<Look>>,
     modules: HashMap<String, Module>,
     layouts: HashMap<usize, wgpu::BindGroupLayout>,
     images: HashMap<usize, Shown>,
@@ -270,57 +337,60 @@ struct Module {
 impl Shaders {
     /// The nodes of each surface as shaders; those of earlier pictures are forgotten.
     pub(crate) fn write<'a>(&mut self, nodes: impl Iterator<Item = &'a Nodes<'a>>) {
-        let known = std::mem::take(&mut self.written);
+        let known = std::mem::take(&mut self.looks);
         for nodes in nodes {
-            self.written.entry(nodes.key).or_insert_with(|| match known.get(&nodes.key) {
-                Some(written) => written.clone(),
-                None => Written::of(nodes).map(Arc::new),
-            });
+            self.looks.entry(nodes.key).or_insert_with(|| known.get(&nodes.key).cloned().unwrap_or_else(|| Look::of(nodes)));
         }
     }
 
-    pub(crate) fn of(&self, nodes: &Nodes) -> Option<Arc<Written>> {
-        self.written.get(&nodes.key).cloned().flatten()
+    pub(crate) fn of(&self, nodes: &Nodes) -> Option<Look> {
+        self.looks.get(&nodes.key).cloned().flatten()
     }
 
     /// Makes the pipelines that are missing, side by side, for shaders whose images are bound.
     pub(crate) fn compile(&mut self, device: &Device, fixed: &Fixed, wanted: &[(Arc<Written>, Part)]) {
-        let mut texts: Vec<&str> = wanted.iter().map(|(written, _)| written.text.as_str()).collect();
-        texts.sort_unstable();
-        texts.dedup();
+        let mut named: Vec<_> = wanted.iter().map(|(written, part)| (written.text.as_str(), *part, written)).collect();
+        named.sort_unstable_by_key(|(text, part, _)| (*text, *part as u8));
+        named.dedup_by_key(|(text, part, _)| (*text, *part));
         if self.modules.len() > KINDS {
-            self.modules.retain(|text, _| texts.binary_search(&text.as_str()).is_ok());
+            self.modules.retain(|text, _| named.binary_search_by_key(&text.as_str(), |(text, _, _)| *text).is_ok());
         }
-        texts.retain(|text| !self.modules.contains_key(*text));
-        let modules = parallel::map(&texts, 1, |text| device.module(&[NODES, SCENE, LIGHT, text, DRAW]));
-        for (text, module) in texts.into_iter().zip(modules) {
-            self.modules.insert(text.to_owned(), Module { module: Some(module), parts: HashMap::new() });
-        }
-        let mut missing: Vec<&(Arc<Written>, Part)> = Vec::new();
-        for entry in wanted {
-            let made = self.modules.get(&entry.0.text).is_some_and(|module| module.parts.contains_key(&entry.1));
-            if !made && !missing.iter().any(|(written, part)| *part == entry.1 && written.text == entry.0.text) {
-                missing.push(entry);
-            }
-        }
-        let made = parallel::map(&missing, 1, |(written, part)| {
-            let module = self.modules.get(&written.text)?.module.as_ref()?;
-            let pictures = self.layouts.get(&written.pictures.len());
-            let layouts = [Some(&fixed.frame), pictures, Some(&fixed.seen)];
-            let (corner, everywhere, caster) = ((&fixed.module, "corner"), (&fixed.module, "everywhere"), (&fixed.module, "caster"));
-            let own = |name| Some((module, name));
-            let casting = |last| [Some(&fixed.frame), pictures, None, Some(last)];
-            Some(match part {
-                Part::Leaves => {
-                    device.pipeline(&[Some(&fixed.frame), pictures], corner, own("partly"), Some(IDS), depth(true, CompareFunction::Greater))
-                }
-                Part::Lights => device.pipeline(&layouts, everywhere, own("shade"), Some(COLOR), depth(false, CompareFunction::Equal)),
-                Part::Lays => device.pipeline(&layouts, corner, own("laid"), None, depth(false, CompareFunction::Greater)),
-                Part::Stops => device.pipeline(&casting(&fixed.casting), caster, own("stops"), None, depth(true, CompareFunction::Less)),
-                Part::Dims => device.pipeline(&casting(&fixed.dimming), caster, own("dims_light"), None, depth(false, CompareFunction::Always)),
+        let mut texts = named.clone();
+        texts.dedup_by_key(|(text, _, _)| *text);
+        texts.retain(|(text, _, _)| !self.modules.contains_key(*text));
+        let modules = parallel::map(&texts, 1, |(text, part, written)| {
+            device.module(&match part {
+                // The light is worked out once for all, but for nodes that make something of it.
+                Part::Paints if written.follows_light => vec![NODES, SCENE, LIGHT, PACKED, POINTS, text, PAINT],
+                Part::Paints => vec![NODES, SCENE, PACKED, POINTS, text, PAINT],
+                Part::Leaves | Part::Stops => vec![NODES, SCENE, text, PARTLY, CAST],
             })
         });
-        let made: Vec<_> = missing.into_iter().zip(made).map(|((written, part), pipeline)| (written.text.clone(), *part, pipeline)).collect();
+        for ((text, _, _), module) in texts.into_iter().zip(modules) {
+            self.modules.insert(text.to_owned(), Module { module: Some(module), parts: HashMap::new() });
+        }
+        named.retain(|(text, part, _)| self.modules.get(*text).is_none_or(|module| !module.parts.contains_key(part)));
+        let made = parallel::map(&named, 1, |(text, part, written)| {
+            let module = self.modules.get(*text)?.module.as_ref()?;
+            let pictures = self.layouts.get(&written.pictures.len());
+            let own = |name| Some((module, name));
+            let theirs = |name| (&fixed.module, name);
+            Some(match part {
+                Part::Paints => {
+                    let layouts = [Some(&fixed.frame), pictures, Some(&fixed.lights), Some(&fixed.points)];
+                    device.pipeline(&layouts, (&fixed.sorts, "everywhere"), own("paint"), &[PACK; 2], depth(false, CompareFunction::Equal))
+                }
+                Part::Leaves => {
+                    let layouts = [Some(&fixed.frame), pictures];
+                    device.pipeline(&layouts, theirs("corner"), own("partly"), &[IDS], depth(true, CompareFunction::Greater))
+                }
+                Part::Stops => {
+                    let layouts = [Some(&fixed.frame), pictures, None, Some(&fixed.casting)];
+                    device.pipeline(&layouts, theirs("caster"), own("stops"), &[], depth(true, CompareFunction::Less))
+                }
+            })
+        });
+        let made: Vec<_> = named.into_iter().zip(made).map(|((text, part, _), pipeline)| (text.to_owned(), part, pipeline)).collect();
         for (text, part, pipeline) in made {
             if let (Some(module), Some(pipeline)) = (self.modules.get_mut(&text), pipeline) {
                 module.parts.insert(part, pipeline);
@@ -376,7 +446,9 @@ mod tests {
             Ok(module) => module,
             Err(error) => return Some(error.emit_to_string(&text)),
         };
-        let mut validator = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::default());
+        // Every WGSL has the built-in functions that pack half floats: only OpenGL's oldest have not.
+        let known = naga::valid::Capabilities::default() | naga::valid::Capabilities::SHADER_FLOAT16_IN_FLOAT32;
+        let mut validator = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), known);
         validator.validate(&module).err().map(|error| error.emit_to_string(&text))
     }
 
@@ -424,11 +496,18 @@ mod tests {
     #[test]
     fn every_shader_is_sound() {
         assert_eq!(fault(&[NODES, SCENE, SEEN, PARTLY, CAST]), None);
-        assert_eq!(fault(&[RESOLVE]), None);
-        assert_eq!(fault(&[NODES, SCENE, LIGHT, PLAIN, DRAW]), None);
+        for fixed in [
+            &[POINTS, RESOLVE][..],
+            &[NODES, SCENE, POINTS, SORTED],
+            &[NODES, SCENE, POINTS, LAY],
+            &[NODES, SCENE, LIGHT, PACKED, POINTS, SHINE],
+            &[NODES, SCENE, PACKED, POINTS, PLAIN, PAINT],
+        ] {
+            assert_eq!(fault(fixed), None);
+        }
         let mut scene = Scene::empty();
         let image = scene.add_image(white());
-        let mut texts: Vec<(String, String)> = Vec::new();
+        let mut texts: Vec<(String, Vec<String>)> = Vec::new();
         let mut left: Vec<&str> = Vec::new();
         for kind in kinds_of(Tree::Shader).into_iter().filter(|kind| kind.id != "materialOutput") {
             let choices = kind.settings.iter().flat_map(|setting| setting.choices.iter().map(|choice| Some((setting.id, *choice))));
@@ -437,21 +516,34 @@ mod tests {
                     let group = showing(kind, setting, &image, output.id, output.kind == SocketType::Shader);
                     let program = Program::new(&scene, &group, &mut Pictures::default());
                     let nodes = Nodes { key: 0, program: &program, sheet: Some(&program), sides: [1.0; 2], attributes: &[] };
-                    match Written::of(&nodes) {
-                        Some(written) => texts.push((format!("{} {setting:?} {}", kind.id, output.id), written.text)),
-                        None => left.push(kind.id),
-                    }
+                    let Some(Look { paint, sheet }) = Look::of(&nodes) else {
+                        left.push(kind.id);
+                        continue;
+                    };
+                    let light = if paint.follows_light { LIGHT } else { "" };
+                    let painted = [NODES, SCENE, light, PACKED, POINTS, &paint.text, PAINT].concat();
+                    let sheet = sheet.map(|sheet| [NODES, SCENE, &sheet.text, PARTLY, CAST].concat());
+                    texts.push((format!("{} {setting:?} {}", kind.id, output.id), std::iter::once(painted).chain(sheet).collect()));
                 }
             }
         }
         // To have a browser compile them too, which is stricter: all of them as a file.
         if let Ok(to) = std::env::var("SHADERS_OUT") {
-            let mut all = vec![[NODES, SCENE, SEEN, PARTLY, CAST].concat(), RESOLVE.into(), [NODES, SCENE, LIGHT, PLAIN, DRAW].concat()];
-            all.extend(texts.iter().map(|(_, text)| [NODES, SCENE, LIGHT, text, DRAW].concat()));
+            let mut all = vec![
+                [NODES, SCENE, SEEN, PARTLY, CAST].concat(),
+                [POINTS, RESOLVE].concat(),
+                [NODES, SCENE, POINTS, SORTED].concat(),
+                [NODES, SCENE, POINTS, LAY].concat(),
+                [NODES, SCENE, LIGHT, PACKED, POINTS, SHINE].concat(),
+                [NODES, SCENE, PACKED, POINTS, PLAIN, PAINT].concat(),
+            ];
+            all.extend(texts.iter().flat_map(|(_, texts)| texts.iter().cloned()));
             std::fs::write(to, serde_json::to_vec(&all).unwrap()).unwrap();
         }
-        let faults: Vec<_> =
-            parallel::map(&texts, 1, |(name, text)| fault(&[NODES, SCENE, LIGHT, text, DRAW]).map(|fault| format!("{name}: {fault}")));
+        let faults: Vec<_> = parallel::map(&texts, 1, |(name, texts)| {
+            let faults = texts.iter().filter_map(|text| fault(&[text])).map(|fault| format!("{name}: {fault}"));
+            faults.reduce(|all, fault| all + "\n" + &fault)
+        });
         let faults: Vec<_> = faults.into_iter().flatten().collect();
         assert!(faults.is_empty(), "{} of {}:\n{}", faults.len(), texts.len(), faults.join("\n"));
         // Nodes with no shader at all, or with none for some of their settings.

@@ -250,11 +250,11 @@ impl<'d> Scratch<'d> {
 
     /// A picture to draw into and to read from.
     pub(crate) fn target(&self, label: &str, format: TextureFormat, width: u32, height: u32) -> wgpu::TextureView {
-        self.targets(label, format, width, height, 1).create_view(&wgpu::TextureViewDescriptor::default())
+        self.targets(label, format, width, height, 1, TextureUsages::RENDER_ATTACHMENT).create_view(&wgpu::TextureViewDescriptor::default())
     }
 
-    /// Several of one size.
-    pub(crate) fn targets(&self, label: &str, format: TextureFormat, width: u32, height: u32, count: u32) -> wgpu::Texture {
+    /// Several of one size, that a pass draws into or a shader writes, as `usage` says.
+    pub(crate) fn targets(&self, label: &str, format: TextureFormat, width: u32, height: u32, count: u32, usage: TextureUsages) -> wgpu::Texture {
         let texture = self.device.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size: Extent3d { width, height, depth_or_array_layers: count },
@@ -262,7 +262,7 @@ impl<'d> Scratch<'d> {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+            usage: usage | TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         self.textures.borrow_mut().push(texture.clone());

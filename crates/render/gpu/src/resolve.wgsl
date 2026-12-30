@@ -9,15 +9,6 @@ struct Band {
     far: f32,
 }
 
-struct Layer {
-    light: vec3f,
-    covered: f32,
-    depth: f32,
-    object: u32,
-    face: u32,
-    next: u32,
-}
-
 struct Heads {
     count: u32,
     full: atomic<u32>,
@@ -29,7 +20,7 @@ struct Heads {
 @group(0) @binding(2) var ids: texture_2d<u32>;
 @group(0) @binding(3) var depths: texture_depth_2d;
 @group(0) @binding(4) var<storage, read_write> heads: Heads;
-@group(0) @binding(5) var<storage, read> layers: array<Layer>;
+@group(0) @binding(5) var<storage, read> layers: array<u32>;
 // The colours of all samples, then their distances, objects and faces.
 @group(0) @binding(6) var<storage, read_write> out: array<u32>;
 // The object of each record, and where the faces of its triangles are.
@@ -44,11 +35,19 @@ fn distance_of(depth: f32) -> f32 {
     return band.near + (1.0 - depth) * band.far;
 }
 
+fn part(layer: u32, part: u32) -> u32 { return layers[LAYER * layer + part]; }
+
+// The object and the face of a record's triangle.
+fn named(record: u32, triangle: u32) -> vec2u { return vec2u(names[record].x, words[names[record].y + 4u * triangle + 3u]); }
+
 // Whether a layer is laid after another: nearer, or of a later object and face at the same place.
 fn after(a: u32, b: u32) -> bool {
-    if (layers[a].depth != layers[b].depth) { return layers[a].depth > layers[b].depth; }
-    if (layers[a].object != layers[b].object) { return layers[a].object > layers[b].object; }
-    return layers[a].face > layers[b].face;
+    let depths = vec2f(bitcast<f32>(part(a, LAYER_DEPTH)), bitcast<f32>(part(b, LAYER_DEPTH)));
+    if (depths.x != depths.y) { return depths.x > depths.y; }
+    let one = named(part(a, LAYER_RECORD) - 1u, part(a, LAYER_TRIANGLE));
+    let other = named(part(b, LAYER_RECORD) - 1u, part(b, LAYER_TRIANGLE));
+    if (one.x != other.x) { return one.x > other.x; }
+    return one.y > other.y;
 }
 
 @compute @workgroup_size(8, 8)
@@ -64,19 +63,22 @@ fn resolve(@builtin(global_invocation_id) id: vec3u) {
     if (seen.x != NOTHING) {
         color = vec4f(textureLoad(colors, id.xy, 0).rgb, 1.0);
         depth = distance_of(textureLoad(depths, id.xy, 0));
-        object = names[seen.x].x;
-        face = words[names[seen.x].y + 4u * seen.y + 3u];
+        let own = named(seen.x, seen.y);
+        object = own.x;
+        face = own.y;
     }
     var next = heads.first[slot];
     if (next != 0u) {
         var order: array<u32, 48>;
         var count = 0u;
         while (next != 0u) {
+            let layer = next - 1u;
+            next = part(layer, LAYER_NEXT);
+            if (bitcast<f32>(part(layer, LAYER_COVERS)) <= 0.0) { continue; }
             if (count == MOST) {
                 atomicStore(&heads.full, 1u);
                 break;
             }
-            let layer = next - 1u;
             var at = count;
             while (at > 0u && after(order[at - 1u], layer)) {
                 order[at] = order[at - 1u];
@@ -84,24 +86,23 @@ fn resolve(@builtin(global_invocation_id) id: vec3u) {
             }
             order[at] = layer;
             count++;
-            next = layers[layer].next;
         }
         for (var at = 0u; at < count; at++) {
             let layer = order[at];
-            let covered = layers[layer].covered;
+            let covered = bitcast<f32>(part(layer, LAYER_COVERS));
+            let light = bitcast<vec3f>(vec3u(part(layer, LAYER_LIGHT), part(layer, LAYER_LIGHT + 1u), part(layer, LAYER_LIGHT + 2u)));
+            let own = named(part(layer, LAYER_RECORD) - 1u, part(layer, LAYER_TRIANGLE));
+            if (covered >= 0.5) {
+                object = own.x;
+                face = own.y;
+            }
             // One that is whole here hides what is behind it, as a solid surface does.
-            if (covered >= 0.999) {
-                color = vec4f(layers[layer].light, 1.0);
-                depth = distance_of(layers[layer].depth);
-                object = layers[layer].object;
-                face = layers[layer].face;
+            if (covered >= 1.0) {
+                color = vec4f(light, 1.0);
+                depth = distance_of(bitcast<f32>(part(layer, LAYER_DEPTH)));
                 continue;
             }
-            color = vec4f(color.rgb + (layers[layer].light - color.rgb) * covered, color.a + (1.0 - color.a) * covered);
-            if (covered >= 0.5) {
-                object = layers[layer].object;
-                face = layers[layer].face;
-            }
+            color = vec4f(color.rgb + (light - color.rgb) * covered, color.a + (1.0 - color.a) * covered);
         }
     }
     let samples = band.size.x * band.size.y;

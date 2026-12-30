@@ -1,7 +1,7 @@
 //! The picture being drawn: colour, eye depth, and which object and face covers each pixel;
 //! triangles with perspective-correct attributes, and depth-tested lines and dots.
 
-use glam::{Vec2, Vec3, Vec4};
+use glam::{DVec2, Vec2, Vec3, Vec4};
 
 use crate::view::Projector;
 
@@ -217,26 +217,28 @@ impl Strip<'_> {
         if min_x >= max_x || min_y >= max_y {
             return;
         }
-        // Barycentric weights are linear across the picture: step them along each row.
-        let inverse_area = 1.0 / area;
+        // Barycentric weights are linear across the picture: step them along each row. A floor that
+        // reaches the horizon has corners far outside the picture, where single precision would lose
+        // most of what tells one sample from the next.
+        let [wide_a, wide_b, wide_c] = [a, b, c].map(|corner| corner.truncate().as_dvec2());
+        let inverse_area = 1.0 / (wide_b - wide_a).perp_dot(wide_c - wide_a);
         let uv_area = (corners[1].uv - corners[0].uv).perp_dot(corners[2].uv - corners[0].uv).abs();
         let uv_per_pixel = (uv_area / area.abs().max(1e-12)).sqrt();
-        let (step0, step1) = ((b.y - c.y) * inverse_area, (c.y - a.y) * inverse_area);
+        let (step0, step1) = ((wide_b.y - wide_c.y) * inverse_area, (wide_c.y - wide_a.y) * inverse_area);
         // Depth over w is linear in the picture too; so is 1 / w.
         let depth_w = [corners[0].depth * inverse_w[0], corners[1].depth * inverse_w[1], corners[2].depth * inverse_w[2]];
         let across = (corners[1].position - corners[0].position).cross(corners[2].position - corners[0].position).normalize_or_zero();
         let width = self.width as usize;
         for y in min_y..max_y {
             let py = y as f32 + 0.5;
-            let px = min_x as f32 + 0.5;
-            let mut w0 = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) * inverse_area;
-            let mut w1 = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) * inverse_area;
+            let start = DVec2::new(min_x as f64 + 0.5, f64::from(py));
+            let mut w0 = (wide_b - start).perp_dot(wide_c - start) * inverse_area;
+            let mut w1 = (wide_c - start).perp_dot(wide_a - start) * inverse_area;
             let row = (y - first) as usize * width;
             for x in min_x..max_x {
-                let (u0, u1) = (w0, w1);
+                let [u0, u1, u2] = [w0, w1, 1.0 - w0 - w1].map(|weight| weight as f32);
                 w0 += step0;
                 w1 += step1;
-                let u2 = 1.0 - u0 - u1;
                 if !owns_sample(screen, area, Vec2::new(x as f32 + 0.5, py), [u0, u1, u2]) {
                     continue;
                 }

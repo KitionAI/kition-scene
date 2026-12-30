@@ -7,6 +7,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - Path-traced renders show light under a surface (skin, wax, marble), thin sheets lit from behind,
   coats and fibres of a material's shader nodes. They showed as plain paint.
 - Three shader nodes: Subsurface Scattering, Translucent BSDF and Sheen BSDF.
+- Fast renders of a ground that reaches from under the camera to the horizon are exact far away, where
+  places on it were a little off from one pixel to the next.
 - Surfaces that give light light the scene around them without specks, however small they are, and
   path-traced renders have less noise at the same number of samples.
 - Opening a .blend file brings in the nodes of its materials, with the node groups inside them, the

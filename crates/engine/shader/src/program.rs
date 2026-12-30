@@ -17,10 +17,11 @@ use kition_scene_model::node_tree::{self, Implicit, Node, NodeGroup, NodeKind, S
 use kition_scene_nodes::field::{map_range, math_op, vector_math_op};
 use serde_json::Value;
 
+use crate::classic::{self, ClassicCells};
 use crate::closure::{Closure, Lobe, Phase, Principled, VolumeLobe};
 use crate::noise::{Domain, Fractal, noise_texture};
 use crate::textures::{self, Extension, Interpolation, Picture, Pictures, Wave};
-use crate::voronoi::{self, Dims, Metric};
+use crate::voronoi::{self, Dims, Found, Metric};
 use crate::{Frame, Point, Space};
 pub use wgsl::{NODES, Shader};
 
@@ -172,12 +173,14 @@ enum Op {
         normalize: bool,
         /// Something reads the Color output.
         colored: bool,
+        classic: bool,
     },
     Voronoi {
         dims: Dims,
         distance: String,
         feature: String,
         normalize: bool,
+        classic: bool,
     },
     Gradient {
         kind: String,
@@ -188,6 +191,7 @@ enum Op {
         bands: String,
         rings: String,
         profile: String,
+        classic: bool,
     },
     ColorRamp {
         stops: Vec<(f32, Vec4)>,
@@ -364,12 +368,19 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
             let interpolation = Interpolation::parse(&setting("interpolation"));
             Op::Image { picture, extension: Extension::parse(&setting("extension")), interpolation, weighted: srgb }
         }
-        "noiseTexture" => Op::Noise { dims: setting("noiseDimensions"), kind: setting("noiseType"), normalize: flag("normalize"), colored: true },
+        "noiseTexture" => Op::Noise {
+            dims: setting("noiseDimensions"),
+            kind: setting("noiseType"),
+            normalize: flag("normalize"),
+            colored: true,
+            classic: setting("pattern") == "classic",
+        },
         "voronoiTexture" => Op::Voronoi {
             dims: Dims::parse(&setting("voronoiDimensions")),
             distance: setting("distance"),
             feature: setting("feature"),
             normalize: flag("normalize"),
+            classic: setting("pattern") == "classic",
         },
         "gradientTexture" => Op::Gradient { kind: setting("gradientType") },
         "checkerTexture" => Op::Checker,
@@ -378,6 +389,7 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
             bands: setting("bandsDirection"),
             rings: setting("ringsDirection"),
             profile: setting("waveProfile"),
+            classic: setting("pattern") == "classic",
         },
         "colorRamp" => {
             let mut stops = ramp(node);
@@ -1053,16 +1065,16 @@ impl Program {
                 outputs.push(Val::C((color.truncate() * part).extend(1.0)));
                 outputs.push(Val::F(color.w));
             }
-            Op::Noise { dims, kind, normalize, colored } => {
+            Op::Noise { dims, kind, normalize, colored, classic } => {
                 let fractal = Fractal { detail: f(2), roughness: f(3), lacunarity: f(4), offset: f(5), gain: f(6) };
                 let p = Domain::of(dims, v(0) * f(1));
-                let (value, color) = noise_texture(p, kind, &fractal, f(7), *normalize, *colored);
+                let texture = if *classic { classic::noise_texture } else { noise_texture };
+                let (value, color) = texture(p, kind, &fractal, f(7), *normalize, *colored);
                 outputs.push(Val::F(value));
                 outputs.push(Val::C(color.extend(1.0)));
             }
-            Op::Voronoi { dims, distance, feature, normalize } => {
+            Op::Voronoi { dims, distance, feature, normalize, classic } => {
                 let scale = f(1);
-                let p = v(0) * scale;
                 let settings = voronoi::Settings {
                     dims: *dims,
                     metric: Metric::parse(distance, f(6)),
@@ -1073,19 +1085,19 @@ impl Program {
                     smoothness: f(5),
                     normalize: *normalize,
                 };
-                match feature.as_str() {
-                    "distanceToEdge" => {
-                        outputs.extend([Val::F(voronoi::edge_distance(*dims, p, settings.randomness)), Val::None, Val::None, Val::F(0.0)])
-                    }
-                    "nSphereRadius" => {
-                        outputs.extend([Val::F(0.0), Val::None, Val::None, Val::F(voronoi::sphere_radius(*dims, p, settings.randomness))])
-                    }
-                    _ => {
-                        let found = voronoi::texture(feature, p, &settings);
+                let found = if *classic {
+                    voronoi::outputs(feature, v(0) * scale, &settings.of(ClassicCells(*dims)))
+                } else {
+                    voronoi::outputs(feature, v(0) * scale, &settings)
+                };
+                outputs.extend(match found {
+                    Found::Edge(distance) => [Val::F(distance), Val::None, Val::None, Val::F(0.0)],
+                    Found::Radius(radius) => [Val::F(0.0), Val::None, Val::None, Val::F(radius)],
+                    Found::Feature(found) => {
                         let position = if scale != 0.0 { found.position / scale } else { Vec3::ZERO };
-                        outputs.extend([Val::F(found.distance), Val::C(found.color.extend(1.0)), Val::V(position), Val::F(0.0)]);
+                        [Val::F(found.distance), Val::C(found.color.extend(1.0)), Val::V(position), Val::F(0.0)]
                     }
-                }
+                });
             }
             Op::Gradient { kind } => {
                 let value = textures::gradient(kind, v(0)).clamp(0.0, 1.0);
@@ -1097,10 +1109,10 @@ impl Program {
                 outputs.push(Val::C(if first { c(1) } else { c(2) }));
                 outputs.push(Val::F(f32::from(first)));
             }
-            Op::Wave { kind, bands, rings, profile } => {
+            Op::Wave { kind, bands, rings, profile, classic } => {
                 let wave =
                     Wave { kind, bands, rings, profile, distortion: f(2), detail: f(3), detail_scale: f(4), detail_roughness: f(5), phase: f(6) };
-                let value = textures::wave(&wave, v(0) * f(1));
+                let value = textures::wave(&wave, v(0) * f(1), *classic);
                 outputs.push(Val::C(Vec4::new(value, value, value, 1.0)));
                 outputs.push(Val::F(value));
             }

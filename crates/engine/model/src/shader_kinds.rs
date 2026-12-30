@@ -28,6 +28,9 @@ pub const DISTRIBUTIONS: &[&str] = &["ggx", "multiGgx"];
 pub const GRADIENT_TYPES: &[&str] = &["linear", "quadratic", "easing", "diagonal", "spherical", "quadraticSphere", "radial"];
 /// The Noise Texture's fractal kinds.
 pub const NOISE_TYPES: &[&str] = &["fbm", "multifractal", "ridgedMultifractal", "hybridMultifractal", "heteroTerrain"];
+/// Where a procedural texture has its spots and cells: where other makers of the same texture have
+/// them, or where Scene first had them, which a file's textures keep that say neither.
+pub const PATTERNS: &[&str] = &["standard", "classic"];
 /// The dimensions procedural textures work in.
 pub const DIMENSIONS: &[&str] = &["1d", "2d", "3d"];
 /// Voronoi distance metrics.
@@ -305,6 +308,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
             Setting { id: "noiseDimensions", choices: DIMENSIONS, default: "3d" },
             Setting { id: "noiseType", choices: NOISE_TYPES, default: "fbm" },
             Setting { id: "normalize", choices: BOOL, default: "true" },
+            Setting { id: "pattern", choices: PATTERNS, default: "standard" },
         ],
     },
     NodeKind {
@@ -332,6 +336,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
             Setting { id: "distance", choices: DISTANCES, default: "euclidean" },
             Setting { id: "feature", choices: FEATURES, default: "f1" },
             Setting { id: "normalize", choices: BOOL, default: "false" },
+            Setting { id: "pattern", choices: PATTERNS, default: "standard" },
         ],
     },
     NodeKind {
@@ -369,6 +374,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
             Setting { id: "bandsDirection", choices: &["x", "y", "z", "diagonal"], default: "x" },
             Setting { id: "ringsDirection", choices: &["x", "y", "z", "spherical"], default: "x" },
             Setting { id: "waveProfile", choices: &["sin", "saw", "tri"], default: "sin" },
+            Setting { id: "pattern", choices: PATTERNS, default: "standard" },
         ],
     },
     NodeKind {

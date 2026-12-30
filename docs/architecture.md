@@ -123,7 +123,7 @@ host's store (`kition_scene_kdm::blobs::recall`). See section 7.5 for the KDM st
   sample sees. It
   leaves to the software renderer: scenes without a lamp, world images, landscapes, metal
   polished enough to mirror what is around it, the image slots of a material without nodes, fibres,
-  brushed metal, and the Voronoi, Wave, Gradient and Bump nodes, normal maps in object or world space,
+  brushed metal, the Voronoi, Wave, Gradient and Bump nodes, noise of the classic pattern, normal maps in object or world space,
   HSL, volumes, and the rarer operations of Math and Mix, and a view without perspective of things so far
   apart in depth that the GPU could not tell the near ones apart. The editor's render dialog asks for it
   (`bindings/wasm/src/gpu.rs`, `web/src/pageRender.ts`): the engine in the page's worker draws with the

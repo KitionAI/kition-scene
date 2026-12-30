@@ -1726,7 +1726,7 @@ fn surface_at(
         metallic,
         roughness: roughness.clamp(0.0, 1.0),
         aspect: 1.0,
-        rise: Rise::Schlick,
+        rise: Rise::Fresnel,
     };
     // Glass is the dielectric part's transmission, tinted by the base colour.
     let eta = if entering { material.ior } else { 1.0 / material.ior };

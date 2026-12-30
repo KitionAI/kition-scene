@@ -268,12 +268,7 @@ impl Mesh {
 
     /// The face's normal by Newell's method (unit length, or zero for a degenerate face).
     pub fn face_normal(&self, face: &[u32]) -> Vec3 {
-        self.face_vector(face).normalize_or_zero()
-    }
-
-    /// The face's normal by Newell's method, as long as twice the face's area.
-    fn face_vector(&self, face: &[u32]) -> Vec3 {
-        newell(face.iter().filter_map(|index| self.positions.get(*index as usize).copied()))
+        newell(face.iter().filter_map(|index| self.positions.get(*index as usize).copied())).normalize_or_zero()
     }
 
     /// The face's centre (the mean of its corners).
@@ -309,18 +304,32 @@ impl Mesh {
         self.positions.iter().fold(Bounds::EMPTY, |bounds, point| bounds.with(transform.transform_point3(*point)))
     }
 
-    /// Per-vertex normals: the area-weighted mean of the normals of the faces around a vertex.
+    /// Per-vertex normals: the mean of the normals of the faces around a vertex, each weighted by
+    /// its angle there (Thürmer and Wüthrich, "Computing Vertex Normals from Polygonal Facets",
+    /// 1998), so neither long faces nor the way a face is cut into triangles tilts it.
     pub fn vertex_normals(&self) -> Vec<Vec3> {
-        let weighted = parallel::map(&self.faces, FACES, |face| self.face_vector(face));
+        let shares = parallel::map(&self.faces, FACES, |face| {
+            let normal = self.face_normal(face);
+            (0..face.len()).map(|place| normal * self.corner_angle(face, place)).collect::<Vec<Vec3>>()
+        });
         let mut normals = vec![Vec3::ZERO; self.positions.len()];
-        for (face, weighted) in self.faces.iter().zip(weighted) {
-            for index in face {
+        for (face, shares) in self.faces.iter().zip(shares) {
+            for (index, share) in face.iter().zip(shares) {
                 if let Some(normal) = normals.get_mut(*index as usize) {
-                    *normal += weighted;
+                    *normal += share;
                 }
             }
         }
         normals.into_iter().map(|normal| normal.normalize_or_zero()).collect()
+    }
+
+    /// The angle, in radians, between the two edges of a face that meet at its corner `place`.
+    fn corner_angle(&self, face: &[u32], place: usize) -> f32 {
+        let count = face.len().max(1);
+        let at = |place: usize| face.get(place % count).and_then(|index| self.positions.get(*index as usize)).copied().unwrap_or(Vec3::ZERO);
+        let corner = at(place);
+        let (before, after) = (at(place + count - 1) - corner, at(place + 1) - corner);
+        before.cross(after).length().atan2(before.dot(after))
     }
 
     /// Normals per face corner, parallel to `faces`: each face's own when flat; when smooth, the
@@ -346,10 +355,9 @@ impl Mesh {
                 })
                 .collect();
         };
-        let weighted = parallel::map(&self.faces, FACES, |face| self.face_vector(face));
-        let unit: Vec<Vec3> = weighted.iter().map(|normal| normal.normalize_or_zero()).collect();
+        let unit: Vec<Vec3> = parallel::map(&self.faces, FACES, |face| self.face_normal(face));
         let around = Around::of(self);
-        let fans = Fans { mesh: self, around: &around, weighted: &weighted, unit: &unit, limit: angle.clamp(0.0, std::f32::consts::PI).cos() - 1e-6 };
+        let fans = Fans { mesh: self, around: &around, unit: &unit, limit: angle.clamp(0.0, std::f32::consts::PI).cos() - 1e-6 };
         let normals = fans.normals();
         let faces: Vec<(u32, &Vec<u32>)> = (0u32..).zip(&self.faces).collect();
         parallel::map(&faces, FACES, |(index, face)| {
@@ -931,8 +939,7 @@ impl Around {
 struct Fans<'a> {
     mesh: &'a Mesh,
     around: &'a Around,
-    /// Each face's normal, as long as twice its area, and unit.
-    weighted: &'a [Vec3],
+    /// Each face's unit normal.
     unit: &'a [Vec3],
     /// The least cosine between two faces that meet at a smooth edge.
     limit: f32,
@@ -996,9 +1003,11 @@ impl Fans<'_> {
         }
         let base = normals.len();
         normals.resize(base + around.len(), Vec3::ZERO);
-        for (slot, number) in around.iter().enumerate() {
+        for slot in 0..around.len() {
+            let corners = face(slot);
+            let angle = corners.iter().position(|corner| *corner == vertex).map_or(0.0, |place| self.mesh.corner_angle(corners, place));
             if let Some(sum) = normals.get_mut(base + find(label, slot)) {
-                *sum += self.weighted.get(*number as usize).copied().unwrap_or(Vec3::ZERO);
+                *sum += normal(slot) * angle;
             }
         }
         // A fan's sum is kept at its first face, so the others can take it before that one changes.
@@ -1225,12 +1234,20 @@ mod tests {
             let mut mesh = if seed == 0 { cylinder() } else { tangle(seed) };
             (mesh.smooth, mesh.smooth_angle) = (true, Some(35.0 + seed as f32));
             let limit = mesh.smooth_angle.unwrap().to_radians().cos() - 1e-6;
-            let weighted: Vec<Vec3> = mesh.faces.iter().map(|face| newell_vector(&mesh.face_positions(face))).collect();
+            let unit: Vec<Vec3> = mesh.faces.iter().map(|face| newell_vector(&mesh.face_positions(face)).normalize_or_zero()).collect();
+            // A face counts by its angle at the vertex.
+            let angle = |face: usize, vertex: u32| {
+                let points = mesh.face_positions(&mesh.faces[face]);
+                let place = mesh.faces[face].iter().position(|corner| *corner == vertex).unwrap();
+                let (before, after) =
+                    (points[(place + points.len() - 1) % points.len()] - points[place], points[(place + 1) % points.len()] - points[place]);
+                before.cross(after).length().atan2(before.dot(after))
+            };
             let joined = |a: u32, b: u32| {
                 let on: Vec<usize> =
                     (0..mesh.faces.len()).filter(|face| face_edges(&mesh.faces[*face]).any(|edge| edge == (a, b) || edge == (b, a))).collect();
                 let [first, second] = on[..] else { return None };
-                (weighted[first].normalize_or_zero().dot(weighted[second].normalize_or_zero()) >= limit).then_some([first, second])
+                (unit[first].dot(unit[second]) >= limit).then_some([first, second])
             };
             for ((number, face), normals) in mesh.faces.iter().enumerate().zip(mesh.corner_normals()) {
                 for (vertex, normal) in face.iter().zip(normals) {
@@ -1252,11 +1269,38 @@ mod tests {
                             break;
                         }
                     }
-                    let sum = fan.iter().fold(Vec3::ZERO, |sum, face| sum + weighted[*face]).normalize_or_zero();
-                    let expected = if sum == Vec3::ZERO { weighted[number].normalize_or_zero() } else { sum };
+                    let sum = fan.iter().fold(Vec3::ZERO, |sum, face| sum + unit[*face] * angle(*face, *vertex)).normalize_or_zero();
+                    let expected = if sum == Vec3::ZERO { unit[number] } else { sum };
                     assert_eq!(normal, expected, "mesh {seed}, face {number}, vertex {vertex}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_long_face_does_not_tilt_the_normal_it_shares_with_a_narrow_one() {
+        // A ridge between a face 100 wide and one 0.1 wide, both square to it: halfway between them.
+        let mut mesh = Mesh {
+            positions: vec![
+                Vec3::ZERO,
+                Vec3::Y,
+                Vec3::new(-100.0, 1.0, 0.0),
+                Vec3::new(-100.0, 0.0, 0.0),
+                Vec3::new(0.0, 1.0, -0.1),
+                Vec3::new(0.0, 0.0, -0.1),
+            ],
+            faces: vec![vec![0, 1, 2, 3], vec![1, 0, 5, 4]],
+            ..Mesh::default()
+        };
+        let halfway = (mesh.face_normal(&mesh.faces[0]) + mesh.face_normal(&mesh.faces[1])).normalize();
+        assert!((halfway - Vec3::new(1.0, 0.0, 1.0).normalize()).length() < 1e-6, "{halfway}");
+        for vertex in [0, 1] {
+            assert!((mesh.vertex_normals()[vertex] - halfway).length() < 1e-6, "{}", mesh.vertex_normals()[vertex]);
+        }
+        (mesh.smooth, mesh.smooth_angle) = (true, Some(100.0));
+        let corners = mesh.corner_normals();
+        for normal in [corners[0][0], corners[0][1], corners[1][0], corners[1][1]] {
+            assert!((normal - halfway).length() < 1e-6, "{normal}");
         }
     }
 

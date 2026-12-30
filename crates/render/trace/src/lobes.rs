@@ -8,7 +8,7 @@ use std::f32::consts::PI;
 use glam::{Vec2, Vec3};
 use kition_scene_shader::{Closure, Lobe as Part, Principled, Sheen, normal_reflectance};
 
-use crate::bsdf::{Rise, Sample, Surface, layer_albedo, luminance, sample_visible_normal};
+use crate::bsdf::{Rise, Sample, Surface, dielectric_albedo, luminance, sample_visible_normal};
 use crate::glass::{Dielectric, Layered, fresnel};
 use crate::sampling::{Frame, cosine_hemisphere, cosine_pdf};
 
@@ -37,7 +37,7 @@ impl Coat {
 
     /// How much the coat reflects seen at `cos`.
     fn albedo(&self, cos: f32) -> f32 {
-        self.amount * layer_albedo(Vec3::splat(normal_reflectance(self.ior)), 1.0, cos.max(0.0), self.roughness, Rise::Fresnel).x
+        self.amount * dielectric_albedo(Vec3::splat(normal_reflectance(self.ior)), 1.0, cos.max(0.0), self.roughness).x
     }
 
     /// What the lobe under the coat keeps of its light, seen at `cos`: less what the coat
@@ -633,7 +633,7 @@ mod tests {
             metallic: 1.0,
             roughness: 0.05,
             aspect: 1.0,
-            rise: Rise::Schlick,
+            rise: Rise::Fresnel,
         };
         Lobes::one(Frame::new(Vec3::Z), Layered { surface, glass: Dielectric { eta: 1.5, roughness: 0.0, tint: Vec3::ONE }, share: 0.0 })
     }

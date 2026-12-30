@@ -524,7 +524,9 @@ impl Shader {
                 let part = if *weighted { format!("{value}.rgb * {value}.a") } else { format!("{value}.rgb") };
                 vec![Term::new(C, format!("vec4f({part}, 1.0)")), Term::new(F, format!("{value}.a"))]
             }
-            Op::Noise { dims, kind, normalize, colored } => {
+            // The classic pattern is drawn by the engine alone.
+            Op::Noise { classic: true, .. } => return None,
+            Op::Noise { dims, kind, normalize, colored, classic: false } => {
                 let dims = match dims.as_str() {
                     "1d" => 1,
                     "2d" => 2,

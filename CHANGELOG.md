@@ -39,7 +39,12 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   instead of a fixed millimetre, so wood grain and other fine bumps glint as they should.
 - The Noise, Wave and Voronoi textures have their spots and cells where other makers of these textures
   have them, so a .blend file's grain, stains and scales are where they were when it was saved. Scenes
-  that already have these textures show a different pattern of the same kind.
+  that already have these textures keep their pattern, which is the `classic` one of the nodes' new Pattern
+  setting.
+- Smooth surfaces keep their shading beside large faces: each face counts by its angle at a corner, not by
+  its size. A narrow bevel next to a long side looked flat.
+- Path-traced renders give a material's own fields the exact reflection at a slant that shader nodes have.
+  It was a quarter too weak around 60 degrees.
 - Rough glass passes all the light on in path-traced renders; frosted glass came out half as bright.
 - A lamp mirrored in a polished or lacquered surface is as bright as it is. It was dimmed.
 - Denoised path-traced renders have no specks from light that reaches a matt surface through glass or

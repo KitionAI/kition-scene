@@ -12,11 +12,9 @@ use crate::sampling::{cosine_hemisphere, cosine_pdf};
 /// How a surface's reflection grows from what it is head on to what it is at a grazing angle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Rise {
-    /// By Schlick's fifth power, as glTF's metallic-roughness model has it: a material's own
-    /// fields.
+    /// By Fresnel's equations for the dielectric part and Schlick's fifth power for the metal one:
+    /// a material's own fields and a Principled BSDF.
     #[default]
-    Schlick,
-    /// By Fresnel's equations for the dielectric part: a Principled BSDF.
     Fresnel,
     /// Not at all: a Glossy BSDF reflects the same colour at every angle.
     None,
@@ -42,6 +40,15 @@ pub struct Sample {
     /// BSDF × cosine ÷ density.
     pub weight: Vec3,
     pub pdf: f32,
+}
+
+/// The curves a reflectance rises by.
+#[derive(Debug, Clone, Copy)]
+enum Curve {
+    /// Schlick's approximation: metals.
+    Fifth,
+    /// Fresnel's equations: dielectrics.
+    Dielectric,
 }
 
 /// How far reflectance has risen from its value head on (0) to its value at a grazing angle (1) by
@@ -99,10 +106,8 @@ impl Surface {
     }
 
     fn fresnel(&self, cos: f32) -> Vec3 {
-        let fifth = fifth_power(cos);
         match self.rise {
-            Rise::Schlick => self.reflects(fifth, fifth),
-            Rise::Fresnel => self.reflects(dielectric_rise(cos), fifth),
+            Rise::Fresnel => self.reflects(dielectric_rise(cos), fifth_power(cos)),
             Rise::None => self.f0(),
         }
     }
@@ -110,7 +115,6 @@ impl Surface {
     /// The mean of [`Self::fresnel`] over the hemisphere, weighted by the cosine.
     fn fresnel_average(&self) -> Vec3 {
         match self.rise {
-            Rise::Schlick => self.reflects(1.0 / 21.0, 1.0 / 21.0),
             Rise::Fresnel => self.reflects(MEAN_DIELECTRIC_RISE, 1.0 / 21.0),
             Rise::None => self.f0(),
         }
@@ -144,10 +148,9 @@ impl Surface {
 
     /// BSDF × cosine for light arriving along `incoming` and leaving along `outgoing`.
     ///
-    /// The specular layer is single-scattering GGX plus the light that scatters between
-    /// microfacets before leaving: Kulla and Conty's lobe for a material's own fields, a brighter
-    /// single lobe for the shader nodes ([`Surface::rebounds`]). The base gets what the layer does
-    /// not reflect towards the viewer (one minus its directional albedo with Fresnel).
+    /// The specular layer is single-scattering GGX, brighter by the light that scatters between
+    /// microfacets before leaving ([`Surface::rebounds`]). The base gets what the layer does not
+    /// reflect towards the viewer (one minus its directional albedo with Fresnel).
     pub fn eval(&self, outgoing: Vec3, incoming: Vec3) -> Vec3 {
         let (cos_o, cos_i) = (outgoing.z, incoming.z);
         if cos_o <= 0.0 || cos_i <= 0.0 {
@@ -176,7 +179,7 @@ impl Surface {
         let half = (outgoing + incoming).normalize_or_zero();
         let fresnel = self.fresnel(outgoing.dot(half));
         let single = fresnel * (self.distribution(half) * self.masking(outgoing) * self.masking(incoming) / (4.0 * cos_o * cos_i));
-        if self.rise == Rise::Schlick { single + self.spread(cos_o, cos_i) } else { single * (Vec3::ONE + self.rebounds(cos_o)) }
+        single * (Vec3::ONE + self.rebounds(cos_o))
     }
 
     /// What the fibres leave for all that is under them, seen at `cos_out`.
@@ -189,16 +192,6 @@ impl Surface {
     fn kept(&self, mean: f32) -> Vec3 {
         let average = self.fresnel_average();
         average * mean / (Vec3::ONE - average * (1.0 - mean)).max(Vec3::splat(1e-3))
-    }
-
-    /// Kulla and Conty's lobe for light that meets the microfacets more than once.
-    fn spread(&self, cos_o: f32, cos_i: f32) -> Vec3 {
-        let mean = average_albedo(self.roughness);
-        if mean >= 0.999 {
-            return Vec3::ZERO;
-        }
-        let missed = |cos: f32| 1.0 - directional_albedo(cos, self.roughness);
-        self.fresnel_average() * self.kept(mean) * (missed(cos_o) * missed(cos_i) / (PI * (1.0 - mean)))
     }
 
     /// How much light that meets the microfacets more than once adds to what leaves after one
@@ -237,7 +230,11 @@ impl Surface {
 
     /// How much the dielectric part reflects seen at `cos_out`.
     fn dielectric_albedo(&self, cos_out: f32) -> Vec3 {
-        layer_albedo(self.reflectance, grazing_reflectance(self.reflectance, 0.0), cos_out, self.roughness, self.rise)
+        let grazing = grazing_reflectance(self.reflectance, 0.0);
+        match self.rise {
+            Rise::Fresnel => dielectric_albedo(self.reflectance, grazing, cos_out, self.roughness),
+            Rise::None => self.reflectance * directional_albedo(cos_out, self.roughness),
+        }
     }
 
     /// How much the specular layer reflects seen at `cos_out` (its colour, for the glossy
@@ -245,17 +242,14 @@ impl Surface {
     pub fn glossy_color(&self, cos_out: f32) -> Vec3 {
         let fibre = self.sheen.albedo(cos_out);
         let cos = cos_out.max(0.02);
-        let white = directional_albedo(cos, self.roughness);
-        let reflected = match self.rise {
-            // An estimate: the reflectance at the angle the surface is seen at, for every facet.
-            Rise::Schlick => self.fresnel(cos_out) * white,
+        let once = match self.rise {
             Rise::Fresnel => {
-                let metal = layer_albedo(self.base, 1.0, cos, self.roughness, Rise::Schlick);
-                self.dielectric_albedo(cos).lerp(metal, self.metallic.clamp(0.0, 1.0)) * (Vec3::ONE + self.rebounds(cos))
+                let metal = layer_albedo(self.base, 1.0, cos, self.roughness, Curve::Fifth);
+                self.dielectric_albedo(cos).lerp(metal, self.metallic.clamp(0.0, 1.0))
             }
-            Rise::None => self.f0() * white * (Vec3::ONE + self.rebounds(cos)),
+            Rise::None => self.f0() * directional_albedo(cos, self.roughness),
         };
-        fibre + self.sheen.leaves(fibre) * reflected
+        fibre + self.sheen.leaves(fibre) * once * (Vec3::ONE + self.rebounds(cos))
     }
 
     /// The density [`Surface::sample`] draws `incoming` with.
@@ -322,25 +316,28 @@ fn average_albedo(roughness: f32) -> f32 {
     at(row) + (at(row + 1) - at(row)) * (place - row as f32)
 }
 
-/// The part of [`directional_albedo`] that a reflectance rising by `rise` adds between its value
+/// The part of [`directional_albedo`] that a reflectance rising by `curve` adds between its value
 /// head on and its value at a grazing angle, tabulated the same way.
-fn risen_albedo(cos_out: f32, roughness: f32, rise: Rise) -> f32 {
+fn risen_albedo(cos_out: f32, roughness: f32, curve: Curve) -> f32 {
     static TABLES: [std::sync::OnceLock<Vec<f32>>; 2] = [const { std::sync::OnceLock::new() }; 2];
     let [fifth, dielectric] = &TABLES;
-    let (table, curve): (_, fn(f32) -> f32) = match rise {
-        Rise::Schlick => (fifth, fifth_power),
-        Rise::Fresnel => (dielectric, dielectric_rise),
-        Rise::None => return 0.0,
+    let (table, risen): (_, fn(f32) -> f32) = match curve {
+        Curve::Fifth => (fifth, fifth_power),
+        Curve::Dielectric => (dielectric, dielectric_rise),
     };
-    let table = table.get_or_init(|| tabulate(|outgoing, half, incoming, alpha| curve(outgoing.dot(half)) * Surface::smith_g1(alpha, incoming.z)));
+    let table = table.get_or_init(|| tabulate(|outgoing, half, incoming, alpha| risen(outgoing.dot(half)) * Surface::smith_g1(alpha, incoming.z)));
     lookup(table, cos_out, roughness)
 }
 
-/// The directional albedo of a specular layer that reflects `f0` head on and `grazing` at a
+/// The directional albedo of a dielectric layer that reflects `f0` head on and `grazing` at a
 /// grazing angle: the share of light the layer reflects, which the base under it does not get.
-pub fn layer_albedo(f0: Vec3, grazing: f32, cos_out: f32, roughness: f32, rise: Rise) -> Vec3 {
+pub fn dielectric_albedo(f0: Vec3, grazing: f32, cos_out: f32, roughness: f32) -> Vec3 {
+    layer_albedo(f0, grazing, cos_out, roughness, Curve::Dielectric)
+}
+
+fn layer_albedo(f0: Vec3, grazing: f32, cos_out: f32, roughness: f32, curve: Curve) -> Vec3 {
     let white = directional_albedo(cos_out, roughness);
-    let risen = risen_albedo(cos_out, roughness, rise);
+    let risen = risen_albedo(cos_out, roughness, curve);
     f0 * (white - risen).max(0.0) + Vec3::splat(grazing.max(0.0) * risen)
 }
 
@@ -423,7 +420,7 @@ mod tests {
                     metallic,
                     roughness,
                     aspect: 1.0,
-                    rise: Rise::Schlick,
+                    rise: Rise::Fresnel,
                 };
                 for cos in [0.2f32, 0.6, 1.0] {
                     let outgoing = Vec3::new((1.0 - cos * cos).sqrt(), 0.0, cos);
@@ -445,7 +442,7 @@ mod tests {
             metallic: 0.3,
             roughness: 0.4,
             aspect: 1.0,
-            rise: Rise::Schlick,
+            rise: Rise::Fresnel,
         };
         let outgoing = Vec3::new(0.3, 0.1, 0.95).normalize();
         let mut rng = Rng::for_sample(3, 2, 1);
@@ -468,7 +465,7 @@ mod tests {
             metallic: 1.0,
             roughness: 0.52,
             aspect: 0.48,
-            rise: Rise::Schlick,
+            rise: Rise::Fresnel,
         };
         let moment = |v: Vec3| Vec3::new(1.0, v.x * v.x, v.y * v.y);
         for outgoing in [Vec3::Z, Vec3::new(0.65, -0.62, 0.44).normalize()] {

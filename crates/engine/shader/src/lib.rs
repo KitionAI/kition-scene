@@ -9,6 +9,7 @@
 //! tests.
 
 mod brush;
+pub mod classic;
 pub mod closure;
 mod fibres;
 pub mod noise;

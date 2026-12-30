@@ -8,7 +8,8 @@ use glam::{Vec2, Vec3, Vec4};
 use kition_scene_model::node_tree::{self, Node, NodeGroup};
 use kition_scene_model::{ImageFormat, Scene, parallel};
 
-use crate::noise::{Domain, Fractal, fbm};
+use crate::classic::Classic;
+use crate::noise::{Domain, Fractal, Place, fbm};
 
 /// The Gradient Texture's value at `p`.
 pub fn gradient(kind: &str, p: Vec3) -> f32 {
@@ -47,8 +48,13 @@ pub struct Wave<'a> {
     pub phase: f32,
 }
 
-/// The Wave Texture's value at `p` (already scaled).
-pub fn wave(w: &Wave<'_>, p: Vec3) -> f32 {
+/// The Wave Texture's value at `p` (already scaled), its distortion in the classic pattern or the
+/// standard one.
+pub fn wave(w: &Wave<'_>, p: Vec3, classic: bool) -> f32 {
+    if classic { waves(w, p, |p| Classic(Domain::D3(p))) } else { waves(w, p, Domain::D3) }
+}
+
+fn waves<P: Place>(w: &Wave<'_>, p: Vec3, place: impl Fn(Vec3) -> P) -> f32 {
     // Scaled so one unit of the texture's scale is about one band.
     let p = (p + Vec3::splat(0.000_001)) * 0.999_999;
     let mut n = if w.kind == "rings" {
@@ -70,7 +76,7 @@ pub fn wave(w: &Wave<'_>, p: Vec3) -> f32 {
     n += w.phase;
     if w.distortion != 0.0 {
         let fractal = Fractal { detail: w.detail, roughness: w.detail_roughness, lacunarity: 2.0, offset: 0.0, gain: 1.0 };
-        n += w.distortion * (fbm(Domain::D3(p * w.detail_scale), &fractal, true) * 2.0 - 1.0);
+        n += w.distortion * (fbm(place(p * w.detail_scale), &fractal, true) * 2.0 - 1.0);
     }
     match w.profile {
         "saw" => {

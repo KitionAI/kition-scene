@@ -82,15 +82,15 @@ pub fn scatter3(x: i32, y: i32, z: i32) -> Vec3 {
     Vec3::new(portion(x), portion(y), portion(z))
 }
 
-fn fade(t: f32) -> f32 {
+pub(crate) fn fade(t: f32) -> f32 {
     t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 }
 
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
+pub(crate) fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
-fn grad3(hash: u32, x: f32, y: f32, z: f32) -> f32 {
+pub(crate) fn grad3(hash: u32, x: f32, y: f32, z: f32) -> f32 {
     let h = hash & 15;
     let u = if h < 8 { x } else { y };
     let v = if h < 4 {
@@ -103,13 +103,13 @@ fn grad3(hash: u32, x: f32, y: f32, z: f32) -> f32 {
     (if h & 1 == 0 { u } else { -u }) + (if h & 2 == 0 { v } else { -v })
 }
 
-fn grad2(hash: u32, x: f32, y: f32) -> f32 {
+pub(crate) fn grad2(hash: u32, x: f32, y: f32) -> f32 {
     let h = hash & 7;
     let (u, v) = if h < 4 { (x, y) } else { (y, x) };
     (if h & 1 == 0 { u } else { -u }) + (if h & 2 == 0 { 2.0 * v } else { -2.0 * v })
 }
 
-fn grad1(hash: u32, x: f32) -> f32 {
+pub(crate) fn grad1(hash: u32, x: f32) -> f32 {
     let h = hash & 15;
     let g = 1.0 + (h & 7) as f32;
     if h & 8 == 0 { g * x } else { -g * x }
@@ -173,8 +173,22 @@ impl Domain {
             _ => Self::D3(p),
         }
     }
+}
 
-    pub fn snoise(self) -> f32 {
+/// Somewhere a fractal sum takes its octaves: a [`Domain`] in the standard pattern, or
+/// [`crate::classic::Classic`].
+pub trait Place: Copy {
+    /// Signed noise there, about −1 to 1.
+    fn snoise(self) -> f32;
+
+    fn scaled(self, factor: f32) -> Self;
+
+    /// The point moved by `offset` (only the components it has).
+    fn moved(self, offset: Vec3) -> Self;
+}
+
+impl Place for Domain {
+    fn snoise(self) -> f32 {
         match self {
             Self::D1(x) => snoise1(x),
             Self::D2(p) => snoise2(p),
@@ -182,7 +196,7 @@ impl Domain {
         }
     }
 
-    pub fn scaled(self, factor: f32) -> Self {
+    fn scaled(self, factor: f32) -> Self {
         match self {
             Self::D1(x) => Self::D1(x * factor),
             Self::D2(p) => Self::D2(p * factor),
@@ -190,8 +204,7 @@ impl Domain {
         }
     }
 
-    /// The point moved by `offset` (only the components it has).
-    pub fn moved(self, offset: Vec3) -> Self {
+    fn moved(self, offset: Vec3) -> Self {
         match self {
             Self::D1(x) => Self::D1(x + offset.x),
             Self::D2(p) => Self::D2(p + offset.truncate()),
@@ -214,7 +227,7 @@ pub struct Fractal {
 }
 
 /// fBm: octaves summed, from 0 to 1 around 0.5 when `normalize` (else signed).
-pub fn fbm(p: Domain, f: &Fractal, normalize: bool) -> f32 {
+pub fn fbm(p: impl Place, f: &Fractal, normalize: bool) -> f32 {
     let detail = f.detail.clamp(0.0, 15.0);
     let (mut scale, mut amplitude, mut most, mut sum) = (1.0f32, 1.0f32, 0.0f32, 0.0f32);
     for _ in 0..=detail.floor() as u32 {
@@ -234,7 +247,7 @@ pub fn fbm(p: Domain, f: &Fractal, normalize: bool) -> f32 {
 }
 
 /// Multifractal: octaves multiplied.
-pub fn multifractal(p: Domain, f: &Fractal) -> f32 {
+pub fn multifractal(p: impl Place, f: &Fractal) -> f32 {
     let detail = f.detail.clamp(0.0, 15.0);
     let (mut value, mut power, mut scale) = (1.0f32, 1.0f32, 1.0f32);
     for _ in 0..=detail.floor() as u32 {
@@ -250,7 +263,7 @@ pub fn multifractal(p: Domain, f: &Fractal) -> f32 {
 }
 
 /// Hetero terrain: octaves scaled by the height so far.
-pub fn hetero_terrain(p: Domain, f: &Fractal) -> f32 {
+pub fn hetero_terrain(p: impl Place, f: &Fractal) -> f32 {
     let detail = f.detail.clamp(0.0, 15.0);
     let mut value = f.offset + p.snoise();
     let (mut power, mut scale) = (f.roughness, f.lacunarity);
@@ -267,7 +280,7 @@ pub fn hetero_terrain(p: Domain, f: &Fractal) -> f32 {
 }
 
 /// Hybrid multifractal: octaves weighted by the ones before.
-pub fn hybrid_multifractal(p: Domain, f: &Fractal) -> f32 {
+pub fn hybrid_multifractal(p: impl Place, f: &Fractal) -> f32 {
     let detail = f.detail.clamp(0.0, 15.0);
     let (mut value, mut weight, mut power, mut scale) = (0.0f32, 1.0f32, 1.0f32, 1.0f32);
     let octaves = detail.floor() as u32;
@@ -291,7 +304,7 @@ pub fn hybrid_multifractal(p: Domain, f: &Fractal) -> f32 {
 }
 
 /// Ridged multifractal: sharp ridges where the noise crosses zero.
-pub fn ridged_multifractal(p: Domain, f: &Fractal) -> f32 {
+pub fn ridged_multifractal(p: impl Place, f: &Fractal) -> f32 {
     let detail = f.detail.clamp(0.0, 15.0);
     let mut signal = (f.offset - p.snoise().abs()).powi(2);
     let mut value = signal;
@@ -307,7 +320,7 @@ pub fn ridged_multifractal(p: Domain, f: &Fractal) -> f32 {
 }
 
 /// The fractal sum `kind` names.
-pub fn fractal(kind: &str, p: Domain, f: &Fractal, normalize: bool) -> f32 {
+pub fn fractal(kind: &str, p: impl Place, f: &Fractal, normalize: bool) -> f32 {
     match kind {
         "multifractal" => multifractal(p, f),
         "ridgedMultifractal" => ridged_multifractal(p, f),

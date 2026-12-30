@@ -378,7 +378,7 @@ mod tests {
                 metallic: 0.0,
                 roughness: 0.4,
                 aspect: 1.0,
-                rise: crate::bsdf::Rise::Schlick,
+                rise: crate::bsdf::Rise::Fresnel,
             },
             glass: Dielectric { eta: 1.45, roughness: 0.3, tint: Vec3::splat(0.9) },
             share: 0.7,

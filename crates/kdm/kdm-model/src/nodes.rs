@@ -58,6 +58,7 @@ pub fn read_groups(kdm_state: &KdmState) -> Result<Vec<NodeGroup>, String> {
                 .into_iter()
                 .map(|(name, value)| crate::images::engine_node_value(&kind, &name, value, &node_key.to_string()).map(|value| (name, value)))
                 .collect::<Result<_, String>>()?;
+            let values = read_pattern(&kind, values);
             group.nodes.push(Node { id: node_key, kind, location, values });
         }
         for link_id in kdm_state.list(&id, "links").map_err(|error| error.to_string())? {
@@ -128,6 +129,36 @@ pub fn ids(scene: &Scene) -> impl Iterator<Item = Id> + '_ {
     scene.node_groups.iter().flat_map(|group| std::iter::once(group.id).chain(group.nodes.iter().map(|node| node.id)))
 }
 
+/// The setting that says which pattern a procedural texture has.
+const PATTERN: &str = "pattern";
+
+fn has_pattern(kind: &str) -> bool {
+    node_tree::node_kind(kind).is_some_and(|kind| kind.settings.iter().any(|setting| setting.id == PATTERN))
+}
+
+/// A texture's record always says its pattern. One that does not is from before there were two, and
+/// has the classic one; the engine's nodes leave out the standard one, as every default.
+fn read_pattern(kind: &str, mut values: BTreeMap<String, Value>) -> BTreeMap<String, Value> {
+    if has_pattern(kind) {
+        match values.get(PATTERN).and_then(Value::as_str) {
+            None => drop(values.insert(PATTERN.into(), "classic".into())),
+            Some("standard") => drop(values.remove(PATTERN)),
+            Some(_) => {}
+        }
+    }
+    values
+}
+
+/// A node's values as its record holds them ([`read_pattern`]).
+fn stored_values(node: &Node) -> BTreeMap<String, Value> {
+    let mut values: BTreeMap<String, Value> =
+        node.values.iter().map(|(name, value)| (name.clone(), crate::images::stored_node_value(&node.kind, name, value.clone()))).collect();
+    if has_pattern(&node.kind) {
+        values.entry(PATTERN.into()).or_insert_with(|| "standard".into());
+    }
+    values
+}
+
 fn node_record(node: &Node) -> KdmResult<Map<String, Value>> {
     let mut fields = Map::new();
     fields.insert("key".into(), Value::from(node.id));
@@ -164,8 +195,8 @@ fn sockets_value(sockets: &[GroupSocket]) -> KdmResult<Value> {
 
 fn add_node(tx: &mut Tx<'_>, group_id: &ObjectId, node: &Node) -> KdmResult<ObjectId> {
     let id = tx.create("Node", node_record(node)?)?;
-    for (name, value) in &node.values {
-        tx.map_set(&id, "values", name, crate::images::stored_node_value(&node.kind, name, value.clone()))?;
+    for (name, value) in stored_values(node) {
+        tx.map_set(&id, "values", &name, value)?;
     }
     let length = tx.list_items(group_id, "nodes")?.len();
     tx.list_insert(group_id, "nodes", length, &id)?;
@@ -337,12 +368,13 @@ fn write_group(tx: &mut Tx<'_>, id: &ObjectId, before: &NodeGroup, after: &NodeG
                 if previous.location != node.location {
                     tx.set(record, "location", serde_json::to_value(node.location).map_err(kdm_err)?)?;
                 }
-                for (name, value) in &node.values {
-                    if previous.values.get(name) != Some(value) {
-                        tx.map_set(record, "values", name, crate::images::stored_node_value(&node.kind, name, value.clone()))?;
+                let (previous, values) = (stored_values(previous), stored_values(node));
+                for (name, value) in &values {
+                    if previous.get(name) != Some(value) {
+                        tx.map_set(record, "values", name, value.clone())?;
                     }
                 }
-                for name in previous.values.keys().filter(|name| !node.values.contains_key(*name)) {
+                for name in previous.keys().filter(|name| !values.contains_key(*name)) {
                     tx.map_delete(record, "values", name)?;
                 }
             }

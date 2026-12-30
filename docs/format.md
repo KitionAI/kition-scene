@@ -104,6 +104,10 @@ setting's id, so two people setting two values of one node both keep theirs:
 { "$type": "Link", "from": 20, "fromSocket": "Value", "to": 21, "toSocket": "Value" }
 ```
 
+A Noise, Voronoi or Wave Texture's `pattern` says where its spots and cells are: `standard` (where other
+makers of the same textures have them) or `classic` (where Scene first had them). The kit always writes
+it. A record without it is `classic`: it is from before there were two.
+
 A **rigid body constraint**'s per-axis limits and springs (`Object.physics.rigidConstraint`) hold
 only the axes that have one: `"linearLimits": { "x": [0, 0.5] }`, `"angularSprings": { "z": 2.5 }`.
 

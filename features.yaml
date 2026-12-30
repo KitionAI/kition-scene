@@ -187,8 +187,8 @@ features:
     status: partial
     commands: [node.newGroup, node.addNode, node.link, node.setValue, render.trace.start, file.export]
     paths: [crates/render/trace/src/bsdf.rs, crates/render/trace/src/glass.rs, crates/render/trace/src/lobes.rs, crates/render/trace/src/subsurface.rs, crates/render/trace/src/emitters.rs, crates/render/trace/src/sampling.rs, crates/render/trace/src/lib.rs, crates/render/trace/tests/round_edge.rs, crates/engine/shader/src/**]
-    cases: [scene.render.traced-materials/layers, scene.render.traced-materials/light, scene.render.traced-materials/detail, scene.render.traced-materials/glass, scene.render.traced-materials/bump-shadow, scene.render.traced-materials/leaning-normals, scene.render.traced-materials/round-edge]
-    gap: Light under a surface leaves through the same object only and takes no notice of what stands inside. A material's own fields keep the simpler edge reflection; its nodes have the exact one. Light focused through glass keeps its specks unless the render is denoised, and is softened when it is. Pictures on a surface are not blurred with distance.
+    cases: [scene.render.traced-materials/layers, scene.render.traced-materials/light, scene.render.traced-materials/detail, scene.render.traced-materials/glass, scene.render.traced-materials/bump-shadow, scene.render.traced-materials/leaning-normals, scene.render.traced-materials/round-edge, regressions/issue-edge-reflection-of-own-fields]
+    gap: Light under a surface leaves through the same object only and takes no notice of what stands inside. Light focused through glass keeps its specks unless the render is denoised, and is softened when it is. Pictures on a surface are not blurred with distance.
     since: "2026-12-29"
   - id: scene.render.brushed-metal
     title: Directional highlights on metal with a Principled or Glossy surface
@@ -228,8 +228,8 @@ features:
     commands: [object.shadeSmoothByAngle, object.shadeSmooth, object.shadeFlat]
     paths: [crates/engine/model/src/mesh.rs, crates/engine/model/src/tangents.rs, crates/kdm/kdm-model/src/mesh_blob.rs, crates/render/raster/src/cache.rs, crates/render/raster/src/lib.rs, crates/render/trace/src/lib.rs, bindings/wasm/src/gl.rs, crates/formats/exchange/src/gltf.rs, crates/formats/fbx/src/export.rs, crates/formats/usd/src/export.rs, web/src/SidePanel.tsx]
     target: Blender
-    gap: The angle is a mesh setting rather than a Smooth by Angle modifier or marked sharp edges; no Keep Sharp Edges option; the sharp edges of a .blend file come in as normals of the corners (scene.mesh.own-normals), those of other files do not. Normals are area-weighted, as plain smooth shading here.
-    cases: [scene.mesh.smooth-by-angle/split-normals]
+    gap: The angle is a mesh setting rather than a Smooth by Angle modifier or marked sharp edges; no Keep Sharp Edges option; the sharp edges of a .blend file come in as normals of the corners (scene.mesh.own-normals), those of other files do not.
+    cases: [scene.mesh.smooth-by-angle/split-normals, regressions/issue-long-face-tilts-normal]
     since: "2026-11-17"
   - id: scene.mesh.own-normals
     title: "Corners that have normals of their own, as a file gives them"
@@ -813,7 +813,7 @@ features:
     status: partial
     commands: [file.import]
     paths: [crates/formats/blend/src/lib.rs, crates/formats/blend/src/surface.rs, crates/formats/blend/src/surface/graph.rs, crates/formats/blend/src/mesh.rs, crates/formats/blend/src/collections.rs, crates/formats/blend/src/curves.rs, crates/formats/blend/src/normals.rs, crates/engine/model/src/tga.rs, crates/engine/model/src/exr.rs, crates/engine/model/src/hdr.rs, crates/formats/exchange/src/lib.rs, crates/formats/exchange/src/left_out.rs]
-    cases: [scene.file.blend-nodes/surface, scene.file.blend-nodes/shapes, scene.file.blend-nodes/attributes, scene.file.blend-nodes/noise, scene.file.blend-nodes/scene-parts, scene.file.blend-nodes/tga, scene.file.blend-nodes/drawn-look, scene.file.blend-nodes/exr]
+    cases: [scene.file.blend-nodes/surface, scene.file.blend-nodes/shapes, scene.file.blend-nodes/attributes, scene.file.blend-nodes/noise, regressions/issue-pattern-of-older-files, scene.file.blend-nodes/scene-parts, scene.file.blend-nodes/tga, scene.file.blend-nodes/drawn-look, scene.file.blend-nodes/exr]
     gap: Paint kept per face or per corner is blurred over the faces that share a vertex. Curves on colours, sky and brick textures, environment images, box projection and displacement are left out. Pictures come in when they are packed in the file; an OpenEXR one keeps no alpha and nothing below zero. Keys on a node's value stay behind. Closed strands come in open, and a view's display gamma, a light's temperature and a panel's spread are not read.
     since: "2026-12-29"
   - id: scene.platform.color-scheme

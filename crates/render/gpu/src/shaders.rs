@@ -577,6 +577,7 @@ mod tests {
         let image = scene.add_image(white());
         let mut texts: Vec<(String, Vec<String>)> = Vec::new();
         let mut left: Vec<&str> = Vec::new();
+        let mut noises_left: Vec<String> = Vec::new();
         for kind in kinds_of(Tree::Shader).into_iter().filter(|kind| kind.id != "materialOutput") {
             let choices = kind.settings.iter().flat_map(|setting| setting.choices.iter().map(|choice| Some((setting.id, *choice))));
             for setting in choices.chain([None]) {
@@ -586,6 +587,9 @@ mod tests {
                     let nodes = Nodes { key: 0, program: &program, sheet: Some(&program), sides: [1.0; 2], attributes: &[] };
                     let Some(Look { paint, sheet }) = Look::of(&nodes) else {
                         left.push(kind.id);
+                        if kind.id == "noiseTexture" {
+                            noises_left.push(format!("{setting:?}"));
+                        }
                         continue;
                     };
                     let light = if paint.follows_light { LIGHT } else { "" };
@@ -619,7 +623,9 @@ mod tests {
         assert!(faults.is_empty(), "{} of {}:\n{}", faults.len(), texts.len(), faults.join("\n"));
         // Nodes with no shader at all, or with none for some of their settings.
         left.dedup();
-        let known = ["volumeAbsorption", "volumeScatter", "principledVolume", "voronoiTexture", "gradientTexture", "waveTexture", "separateColor"];
-        assert_eq!(left, [&known[..], &["combineColor", "bump", "normalMap", "mixColor", "math"]].concat());
+        let known = ["volumeAbsorption", "volumeScatter", "principledVolume", "noiseTexture", "voronoiTexture", "gradientTexture", "waveTexture"];
+        assert_eq!(left, [&known[..], &["separateColor", "combineColor", "bump", "normalMap", "mixColor", "math"]].concat());
+        // Of a noise only the classic pattern, which files from before the standard one have.
+        assert!(noises_left.iter().all(|setting| setting.contains("classic")) && !noises_left.is_empty(), "{noises_left:?}");
     }
 }

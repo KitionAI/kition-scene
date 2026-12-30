@@ -2,12 +2,13 @@
 //! draft merged while the person edited, and the repair after it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
-use kition_kit::kdm::{ActorId, DocId, KdmState, Origin};
+use kition_kit::kdm::{ActorId, DocId, KdmError, KdmState, Origin};
 use kition_kit::session::{BlobSink, KitModel, MemoryBlobs};
 use kition_scene_kdm::mesh_blob::MeshCache;
 use kition_scene_kdm::read::read_scene;
 use kition_scene_kdm::write::{Written, stored_form, write_changes, write_scene};
 use kition_scene_kdm::{SceneModel, ids, root_id, schema};
+use kition_scene_model::node_tree::Tree;
 use kition_scene_model::{GroupSocket, Id, Link, Modifier, ModifierKind, Node, NodeGroup, Scene, SocketType};
 use serde_json::json;
 
@@ -438,4 +439,60 @@ fn stray_group_values_go_when_the_group_went_meanwhile() {
         assert!(node.values.is_empty(), "node {} kept {:?}", node.id, node.values);
     }
     merged.validate().unwrap();
+}
+
+/// A procedural texture whose record does not say its pattern was made before there were two of them:
+/// it keeps the classic one, whatever else of it changes. New ones are of the standard pattern.
+#[test]
+fn textures_without_a_pattern_keep_the_classic_one() {
+    let texture = |id: Id, kind: &str| Node { id, kind: kind.into(), location: [0.0, 0.0], values: [("Scale".to_owned(), json!(3))].into() };
+    let mut scene = Scene::empty();
+    let [group, noise, voronoi, wave, checker] = [(); 5].map(|()| scene.take_id());
+    scene.node_groups.push(NodeGroup {
+        id: group,
+        name: "Look".into(),
+        tree: Tree::Shader,
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+        nodes: vec![
+            texture(noise, "noiseTexture"),
+            texture(voronoi, "voronoiTexture"),
+            texture(wave, "waveTexture"),
+            texture(checker, "checkerTexture"),
+        ],
+        links: Vec::new(),
+    });
+    let (mut kdm_state, mut blobs) = create(&scene);
+    assert_eq!(read(&kdm_state, &blobs).node_groups, scene.node_groups, "new textures are read back as they are");
+    let records = kdm_state.objects_of_type("Node");
+    let stored = |kdm_state: &KdmState| -> Vec<Option<serde_json::Value>> {
+        records
+            .iter()
+            .map(|id| kdm_state.map_entries(id, "values").unwrap().into_iter().find(|(name, _)| name == "pattern").map(|(_, value)| value))
+            .collect()
+    };
+    assert_eq!(stored(&kdm_state).iter().flatten().collect::<Vec<_>>(), [&json!("standard"); 3], "their records say so");
+
+    // As a file from before has them.
+    kdm_state
+        .transact(&Origin::person("p"), |tx| {
+            for id in &records {
+                tx.map_delete(id, "values", "pattern")?;
+            }
+            Ok::<_, KdmError>(())
+        })
+        .unwrap();
+    let patterns = |scene: &Scene| -> Vec<Option<serde_json::Value>> {
+        [noise, voronoi, wave, checker].map(|id| scene.node_groups[0].node(id).unwrap().values.get("pattern").cloned()).into()
+    };
+    let classic = Some(json!("classic"));
+    assert_eq!(patterns(&read(&kdm_state, &blobs)), [classic.clone(), classic.clone(), classic.clone(), None]);
+    edit(&mut kdm_state, &mut blobs, |scene| {
+        let group = scene.node_group_mut(group).unwrap();
+        group.node_mut(noise).unwrap().values.insert("Scale".into(), json!(4));
+        group.node_mut(wave).unwrap().values.remove("pattern");
+    });
+    let after = read(&kdm_state, &blobs);
+    assert_eq!(patterns(&after), [classic.clone(), classic, None, None], "one is now of the standard pattern");
+    assert_eq!(after.node_groups[0].node(noise).unwrap().values["Scale"], json!(4));
 }

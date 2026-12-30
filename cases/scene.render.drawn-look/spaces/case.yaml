@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.drawn-look/spaces
+feature: scene.render.drawn-look
+intent: >-
+  Vector Transform turns directions, places and normals between the world, an object that is drawn out and the
+  camera, whose space has X right, Y up and Z ahead.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/shader/src/lib.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-shader, filter: a_space_turns_what_it_is_told_between_its_frames }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

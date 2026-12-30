@@ -167,9 +167,19 @@ features:
     status: partial
     commands: [node.newGroup, node.addNode, node.link, node.setValue, material.set, render.image, file.export]
     paths: [crates/render/raster/src/nodes.rs, crates/render/raster/src/lib.rs, crates/render/raster/src/local.rs, crates/engine/shader/src/**]
-    cases: [scene.render.node-materials/surface, scene.render.node-materials/openings, scene.render.node-materials/time, regressions/issue-node-alpha-once, regressions/issue-node-specular-level]
-    gap: One representative surface stands for mixed shaders. Varying alpha does not open holes in shadows. Subsurface, coat, sheen and translucency show in path-traced renders only. The material viewport uses the material's own fields.
+    cases: [scene.render.node-materials/surface, scene.render.node-materials/openings, scene.render.node-materials/time, scene.render.node-materials/as-told, scene.render.node-materials/holes, scene.render.node-materials/pictures, regressions/issue-node-alpha-once, regressions/issue-node-specular-level]
+    gap: One representative surface stands for mixed shaders. Subsurface, coat, sheen and translucency show in path-traced renders only. The material viewport uses the material's own fields.
     since: "2026-12-22"
+  - id: scene.render.drawn-look
+    title: "Drawn looks: light on a surface turned into tones, outlines, and nodes that follow the camera"
+    dimension: [function, fidelity, conversion]
+    priority: P1
+    status: has
+    commands: [node.newGroup, node.addNode, node.link, node.setValue, object.shadow, object.set, render.image, render.trace.start, file.export, file.import]
+    paths: [crates/engine/model/src/shader_kinds.rs, crates/engine/shader/src/**, crates/render/raster/src/nodes.rs, crates/render/raster/src/lib.rs, crates/render/raster/src/shadow.rs, crates/render/raster/src/shadow/solid.rs, crates/render/trace/src/lib.rs, crates/render/trace/src/lights.rs]
+    cases: [scene.render.drawn-look/tones, scene.render.drawn-look/traced, scene.render.drawn-look/spaces]
+    gap: Shader to RGB takes the light of lamps and of the world, which nothing keeps off; light from other surfaces is not in it. A path-traced outline of a shell turned inside out keeps the light off what it holds unless the shell casts no shadow. What is there of a surface does not follow the light on it. The material viewport uses the material's own fields.
+    since: "2026-12-29"
   - id: scene.render.traced-materials
     title: "Layered materials in path-traced renders: light under a surface, thin sheets, coats, fibres, and surfaces that give light"
     dimension: [fidelity, function]
@@ -629,8 +639,18 @@ features:
     status: partial
     commands: [node.addNode, node.setValue, node.link, file.import]
     paths: [crates/engine/model/src/vertex_data.rs, crates/engine/model/src/shader_kinds.rs, crates/engine/shader/src/**, crates/engine/nodes/src/ops.rs, crates/render/raster/src/nodes.rs, crates/render/trace/src/lib.rs, crates/kdm/kdm-model/src/mesh_blob.rs]
-    cases: [scene.mesh.attributes/edits, scene.mesh.attributes/material]
-    gap: They come from imports and node groups; no command or brush paints them, and glTF, FBX, OBJ and USD files neither bring nor take vertex colours. A subdivided surface takes the value of the nearest vertex. The material viewport does not show them.
+    cases: [scene.mesh.attributes/edits, scene.mesh.attributes/material, scene.mesh.attributes/modifiers]
+    gap: They come from imports and node groups; no command or brush paints them, and glTF, FBX, OBJ and USD files neither bring nor take vertex colours. The material viewport does not show them.
+    since: "2026-12-29"
+  - id: scene.mesh.uv-sets
+    title: "More than one layout of texture coordinates on a mesh"
+    dimension: [function, conversion]
+    priority: P1
+    status: partial
+    commands: [node.addNode, node.setValue, node.link, file.import]
+    paths: [crates/engine/model/src/uv_sets.rs, crates/engine/model/src/mesh.rs, crates/engine/model/src/modifiers.rs, crates/engine/shader/src/lib.rs, crates/formats/blend/src/mesh.rs, crates/kdm/kdm-model/src/mesh_blob.rs]
+    cases: [scene.mesh.uv-sets/kept]
+    gap: They come in from .blend files only, when a material reads them, and an Attribute node with their name reads them. No command makes, edits or renames one, and glTF, FBX, OBJ and USD files take the mesh's own layout alone. An edit of the faces drops them. The material viewport does not show them.
     since: "2026-12-29"
   - id: scene.mesh.edit
     title: "Mesh editing: select modes, extrude, inset, bevel, loop cut and the other Edit Mode tools"
@@ -742,7 +762,7 @@ features:
     commands: [world.set, world.setImage, node.newGroup, node.removeGroup, render.trace.start, render.image]
     paths: [crates/render/raster/src/environment.rs, crates/render/raster/src/cache.rs, crates/formats/blend/src/surface.rs, bindings/wasm/src/commands.rs, bindings/wasm/src/commands_world.rs, web/src/SidePanel.tsx]
     gap: The nodes are worked out for 1024 directions around, so finer detail is lost and there is no sun disc; environment images inside the group are left out.
-    cases: [scene.render.sky-nodes/each-direction]
+    cases: [scene.render.sky-nodes/each-direction, scene.render.sky-nodes/exr]
     since: "2026-12-29"
   - id: scene.render.trace-shared
     title: "Path-traced renders keep a mesh that stands in many places once"
@@ -782,9 +802,9 @@ features:
     priority: P1
     status: partial
     commands: [file.import]
-    paths: [crates/formats/blend/src/lib.rs, crates/formats/blend/src/surface.rs, crates/formats/blend/src/surface/graph.rs, crates/formats/blend/src/mesh.rs, crates/formats/blend/src/collections.rs, crates/formats/blend/src/curves.rs, crates/formats/blend/src/normals.rs, crates/engine/model/src/tga.rs, crates/formats/exchange/src/lib.rs]
-    cases: [scene.file.blend-nodes/surface, scene.file.blend-nodes/shapes, scene.file.blend-nodes/attributes, scene.file.blend-nodes/noise, scene.file.blend-nodes/scene-parts, scene.file.blend-nodes/tga]
-    gap: Paint kept per face or per corner is blurred over the faces that share a vertex. Curves on colours, sky and brick textures, environment images, box projection and displacement are left out. Pictures come in when they are packed in the file. Keys on a node's value stay behind. Closed strands come in open, and a view's display gamma, a light's temperature and a panel's spread are not read.
+    paths: [crates/formats/blend/src/lib.rs, crates/formats/blend/src/surface.rs, crates/formats/blend/src/surface/graph.rs, crates/formats/blend/src/mesh.rs, crates/formats/blend/src/collections.rs, crates/formats/blend/src/curves.rs, crates/formats/blend/src/normals.rs, crates/engine/model/src/tga.rs, crates/engine/model/src/exr.rs, crates/engine/model/src/hdr.rs, crates/formats/exchange/src/lib.rs, crates/formats/exchange/src/left_out.rs]
+    cases: [scene.file.blend-nodes/surface, scene.file.blend-nodes/shapes, scene.file.blend-nodes/attributes, scene.file.blend-nodes/noise, scene.file.blend-nodes/scene-parts, scene.file.blend-nodes/tga, scene.file.blend-nodes/drawn-look, scene.file.blend-nodes/exr]
+    gap: Paint kept per face or per corner is blurred over the faces that share a vertex. Curves on colours, sky and brick textures, environment images, box projection and displacement are left out. Pictures come in when they are packed in the file; an OpenEXR one keeps no alpha and nothing below zero. Keys on a node's value stay behind. Closed strands come in open, and a view's display gamma, a light's temperature and a panel's spread are not read.
     since: "2026-12-29"
   - id: scene.platform.color-scheme
     title: "The viewport's background, grid and frame shade follow the host's light or dark color scheme, live; the scene's colours, the file and renders do not"

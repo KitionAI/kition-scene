@@ -1,0 +1,20 @@
+format: 1
+id: scene.render.node-materials/as-told
+feature: scene.render.node-materials
+intent: >-
+  A compiled shader group leaves out what makes no difference: values that are the same everywhere, nodes that
+  give the same, and the side of a mix that is not there. Four hundred groups linked at random give what all their
+  nodes give.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/shader/src/program/plan.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-shader, filter: plan }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

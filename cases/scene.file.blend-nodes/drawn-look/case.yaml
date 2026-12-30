@@ -1,0 +1,20 @@
+format: 1
+id: scene.file.blend-nodes/drawn-look
+feature: scene.file.blend-nodes
+intent: >-
+  A .blend file made to look drawn comes in as it is: the nodes that turn light into tones, a second layout of
+  texture coordinates, a packed OpenEXR picture brighter than white, an outline turned inside out, lamps with and
+  without shadows, and corners no darker for being corners.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/blend/tests/fixtures/drawn-look.blend (made for this test)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-blend, test: drawn_look }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

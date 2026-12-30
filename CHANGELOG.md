@@ -45,6 +45,21 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   instead of steps along the triangles, and a shiny side seen at a low angle is no longer dark.
 - Meshes can have normals of their own at their corners, kept through moves, joins and saving.
 - Solidify can leave out its outer or inner surface (`outer`, `inner`).
+- Three shader nodes for drawn looks: Shader to RGB makes a colour of the light on a surface, Vector
+  Transform turns directions, places and normals between the world, the object and the camera, and Camera
+  Data tells how far a point is. Fast and path-traced renders have them, and .blend files bring them in.
+- Fast renders of scenes with many shader nodes take much less time: values that are the same everywhere
+  are worked out once, a side of a mix that is not there is left alone, and what is hidden is not shaded. Path-traced renders no longer look for light on surfaces that only give it.
+- Light falls through the holes that a material's nodes leave in fast renders.
+- A light can shine without shadows: `castsShadow` in `object.set` and `object.shadow` for a light.
+- Subdivided meshes and shells keep the named values and the weights of their vertices. They lost them,
+  so colours read from them went black.
+- A mesh keeps more than one layout of texture coordinates, and the Attribute node reads one by its name.
+- OpenEXR pictures come in, as world images (`world.setImage`) and with .blend files. A scene keeps them
+  as HDR pictures, which now take less room.
+- Image Texture has a smooth `cubic` interpolation. A colour image that is partly transparent gives as
+  much of its colour as is there, unless its Alpha is read.
+- Math's Ping-Pong starts from zero as it should; it was half a turn off.
 - Four more looks (very high, medium high, medium low and very low contrast), and under AgX the contrast
   looks grade the light instead of the display picture.
 

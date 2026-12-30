@@ -1,0 +1,21 @@
+format: 1
+id: scene.mesh.uv-sets/kept
+feature: scene.mesh.uv-sets
+intent: >-
+  A mesh keeps more than one layout of texture coordinates through copies, joins, a turn inside out, a shell, a
+  finer mesh and saving, and lets go of one its faces no longer fit; a fast render reads one by its name.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/model/src/uv_sets.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, filter: uv_sets }
+  - cargo-test: { package: kition-scene-kdm, filter: sets_of_texture_coordinates_come_back }
+  - cargo-test: { package: kition-scene-raster, test: drawn_look, filter: another_set_of_texture_coordinates_lays_a_colour_out }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

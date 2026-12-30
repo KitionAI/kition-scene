@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.drawn-look/tones
+feature: scene.render.drawn-look
+intent: >-
+  In a fast render the light on a surface makes two tones, a shadow is one of them, a lamp can cast none, and a
+  shell turned inside out draws an outline without a shadow of its front.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/render/raster/tests/drawn_look.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: drawn_look }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

@@ -1,0 +1,19 @@
+format: 1
+id: scene.render.sky-nodes/exr
+feature: scene.render.sky-nodes
+intent: >-
+  The world takes an OpenEXR picture and keeps its light, brighter than white, as an HDR one; a damaged file
+  changes nothing.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/scenes/glow.exr (made for this test)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: render_settings, filter: a_world_image_may_be_an_exr }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

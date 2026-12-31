@@ -94,8 +94,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 - An object can be hidden from the camera, from matt or glossy surfaces, or from what is behind glass
   in path-traced renders: `unseenBy` in `object.set` and `object.shadow`.
 - A shader group can give the world its light from each direction: `surface` in `world.set`.
-- A change that writes an area light's `height`, a spot's `spotBlend` or the world's `surface` straight to the
-  document is refused when the value is outside its limits, as the commands refuse it.
+- A change that writes a value straight to the document is refused when the value is outside its limits, as the
+  commands refuse it, for more settings: the `height`, `angle` and `spotBlend` of lights, the world's `surface`,
+  the render's `filterScale`, the segments and curve handles of bones, and the children, clumps, roughness and
+  strand shape of hair.
 - Path-traced renders of a mesh that stands in many places keep it once, so a forest fits in memory, and
   scenes with many lights look at the ones that matter to each place.
 - Light low over a bumped surface fades instead of ending in a hard line, in path-traced renders.

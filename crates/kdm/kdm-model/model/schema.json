@@ -58,6 +58,7 @@
           "members": {
             "width": { "minimum": 1, "maximum": 8192, "multipleOf": 1 },
             "height": { "minimum": 1, "maximum": 8192, "multipleOf": 1 },
+            "filterScale": { "minimum": 0, "maximum": 4, "optional": true },
             "compositor": { "minimum": 1, "maximum": 4294967295, "multipleOf": 1, "optional": true }
           }
         },
@@ -305,6 +306,7 @@
             "radius": { "minimum": 0, "optional": true },
             "height": { "minimum": 0, "optional": true },
             "spotSize": { "minimum": 1, "maximum": 180, "optional": true },
+            "angle": { "minimum": 0, "maximum": 180, "optional": true },
             "spotBlend": { "minimum": 0, "maximum": 1, "optional": true },
             "lens": { "minimum": 0.001, "maximum": 5, "optional": true },
             "sensor": { "minimum": 0.001, "maximum": 0.20000000298023224, "optional": true },
@@ -461,7 +463,20 @@
     "ParticleSystem": {
       "fields": {
         "name": { "kind": "string" },
-        "data": { "kind": "json", "type": "ParticleSettings" }
+        "data": {
+          "kind": "json",
+          "type": "ParticleSettings",
+          "members": {
+            "childLengthFactor": { "minimum": 0, "maximum": 1, "optional": true },
+            "childLengthThreshold": { "minimum": 0, "maximum": 1, "optional": true },
+            "clumpShape": { "minimum": -1, "maximum": 1, "optional": true },
+            "clumpNoiseScale": { "minimum": 0, "optional": true },
+            "strandRoughness": { "minimum": 0, "optional": true },
+            "roughnessScale": { "minimum": 9.999999974752427e-7, "optional": true },
+            "tipWidth": { "minimum": 0, "optional": true },
+            "strandShape": { "minimum": -1, "maximum": 1, "optional": true }
+          }
+        }
       }
     },
     "NlaTrack": {
@@ -498,7 +513,15 @@
     "Bone": {
       "fields": {
         "name": { "kind": "string" },
-        "data": { "kind": "json", "type": "BoneData" },
+        "data": {
+          "kind": "json",
+          "type": "BoneData",
+          "members": {
+            "segments": { "minimum": 1, "maximum": 32, "multipleOf": 1, "optional": true },
+            "headEase": { "minimum": 0, "maximum": 5, "optional": true },
+            "tailEase": { "minimum": 0, "maximum": 5, "optional": true }
+          }
+        },
         "constraints": { "kind": "list", "of": "Constraint" }
       }
     },

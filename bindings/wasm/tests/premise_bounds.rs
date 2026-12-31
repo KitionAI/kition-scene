@@ -8,7 +8,7 @@ use kition_kit::{
     },
 };
 use kition_scene_kit::SceneDocument;
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[test]
 fn material_json_members_refuse_out_of_range_path_and_whole_writes_atomically() {
@@ -58,54 +58,87 @@ fn material_json_members_refuse_out_of_range_path_and_whole_writes_atomically() 
     }
 }
 
+/// The first record of type `ty`, of the kind `kind` when one is given.
+fn first(doc: &SceneDocument, ty: &str, kind: Option<&str>) -> String {
+    let state = KitSessionDocument::session(doc).kdm_state();
+    let found = state.objects_of_type(ty).into_iter().find(|id| kind.is_none_or(|kind| state.get(id, "kind").unwrap() == json!(kind)));
+    found.unwrap_or_else(|| panic!("the scene has no {ty}")).to_string()
+}
+
+/// What `field` of the record `target` holds.
+fn held(doc: &SceneDocument, target: &str, field: &str) -> Value {
+    let state = KitSessionDocument::session(doc).kdm_state();
+    let id = if target == "root" { kition_scene_kdm::root_id() } else { kition_kit::kdm::ObjectId::from_string(target) };
+    state.get(&id, field).unwrap()
+}
+
+/// A batch that writes `member` of `field` keeps each value of `inside` and refuses each of `outside`,
+/// leaving the document as it was, whether it writes the member alone or the whole value.
+fn keeps_to_its_limits(doc: &mut SceneDocument, target: &str, field: &str, member: &str, inside: &[Value], outside: &[Value]) {
+    for whole in [false, true] {
+        let write = |doc: &SceneDocument, value: &Value| {
+            let (path, value) = if whole {
+                let mut all = held(doc, target, field);
+                all[member] = value.clone();
+                (field.to_owned(), all)
+            } else {
+                (format!("{field}.{member}"), value.clone())
+            };
+            json!({"ops":[
+                {"op":"set","target":"root","field":"world.strength","value":2},
+                {"op":"set","target":target,"field":path,"value":value}
+            ]})
+        };
+        for value in outside {
+            let before = doc.save_file(None).unwrap();
+            let batch = write(doc, value);
+            let Err(error) = session_batch(doc, &batch, false) else { panic!("{member} took {value}, whole={whole}") };
+            assert_eq!(error.code, kition_kit::kdm::batch::BatchErrorCode::InvalidValue, "{member} {value}, whole={whole}: {error}");
+            assert_eq!(doc.save_file(None).unwrap(), before, "{member} {value}, whole={whole}");
+        }
+        for value in inside {
+            let mut kept = SceneDocument::open("Scene.kscene", &doc.save_file(None).unwrap()).unwrap();
+            let batch = write(&kept, value);
+            session_batch(&mut kept, &batch, false).unwrap_or_else(|error| panic!("{member} {value}, whole={whole}: {error}"));
+            assert_eq!(held(&kept, target, field)[member].as_f64(), value.as_f64(), "{member}, whole={whole}");
+        }
+    }
+}
+
 #[test]
 fn light_and_world_members_refuse_out_of_range_path_and_whole_writes_atomically() {
     let mut doc = SceneDocument::create("Scene.kscene", 320, 180).unwrap();
-    let light = KitSessionDocument::session(&doc)
-        .kdm_state()
-        .objects_of_type("Object")
-        .into_iter()
-        .find(|id| KitSessionDocument::session(&doc).kdm_state().get(id, "kind").unwrap() == json!("light"))
-        .unwrap();
-    let get = |doc: &SceneDocument, target: &str, field: &str| {
-        let id = if target == "root" { kition_scene_kdm::root_id() } else { light.clone() };
-        KitSessionDocument::session(doc).kdm_state().get(&id, field).unwrap()
-    };
-    let target = light.to_string();
-    for (target, field, member, inside, outside) in [
-        (target.as_str(), "data", "height", vec![json!(0), json!(2.5)], vec![json!(-0.1)]),
-        (target.as_str(), "data", "spotBlend", vec![json!(0), json!(1)], vec![json!(-0.1), json!(1.1)]),
-        ("root", "world", "surface", vec![], vec![json!(0), json!(-1), json!(1.5), json!(4_294_967_296_u64)]),
-    ] {
-        for whole in [false, true] {
-            let write = |doc: &SceneDocument, value: &serde_json::Value| {
-                let (path, value) = if whole {
-                    let mut all = get(doc, target, field);
-                    all[member] = value.clone();
-                    (field.to_owned(), all)
-                } else {
-                    (format!("{field}.{member}"), value.clone())
-                };
-                json!({"ops":[
-                    {"op":"set","target":"root","field":"world.strength","value":2},
-                    {"op":"set","target":target,"field":path,"value":value}
-                ]})
-            };
-            for value in &outside {
-                let before = doc.save_file(None).unwrap();
-                let batch = write(&doc, value);
-                let error = session_batch(&mut doc, &batch, false).unwrap_err();
-                assert_eq!(error.code, kition_kit::kdm::batch::BatchErrorCode::InvalidValue, "{member} {value}, whole={whole}: {error}");
-                assert_eq!(doc.save_file(None).unwrap(), before, "{member} {value}, whole={whole}");
-            }
-            for value in &inside {
-                let mut kept = SceneDocument::open("Scene.kscene", &doc.save_file(None).unwrap()).unwrap();
-                let batch = write(&kept, value);
-                session_batch(&mut kept, &batch, false).unwrap_or_else(|error| panic!("{member} {value}, whole={whole}: {error}"));
-                assert_eq!(get(&kept, target, field)[member].as_f64(), value.as_f64(), "{member}, whole={whole}");
-            }
-        }
+    let light = first(&doc, "Object", Some("light"));
+    keeps_to_its_limits(&mut doc, &light, "data", "height", &[json!(0), json!(2.5)], &[json!(-0.1)]);
+    keeps_to_its_limits(&mut doc, &light, "data", "spotBlend", &[json!(0), json!(1)], &[json!(-0.1), json!(1.1)]);
+    keeps_to_its_limits(&mut doc, "root", "world", "surface", &[], &[json!(0), json!(-1), json!(1.5), json!(4_294_967_296_u64)]);
+}
+
+#[test]
+fn sun_filter_bone_and_hair_members_refuse_out_of_range_path_and_whole_writes_atomically() {
+    let mut doc = SceneDocument::create("Scene.kscene", 320, 180).unwrap();
+    doc.execute("particle.add", json!({"object":"Cube","kind":"hair"})).unwrap();
+    // The least a command takes is kept in single precision, a little under what was asked for.
+    doc.execute("particle.set", json!({"object":"Cube","roughnessScale":0.000_001})).unwrap();
+    doc.execute("object.addArmature", json!({"location":[0, 0, -1]})).unwrap();
+    let (light, bone, hair) = (first(&doc, "Object", Some("light")), first(&doc, "Bone", None), first(&doc, "ParticleSystem", None));
+    let (below, above) = (json!(-0.1), json!(1.1));
+    keeps_to_its_limits(&mut doc, &light, "data", "angle", &[json!(0), json!(180)], &[below.clone(), json!(180.5)]);
+    keeps_to_its_limits(&mut doc, "root", "render", "filterScale", &[json!(0), json!(4)], &[below.clone(), json!(4.5)]);
+    keeps_to_its_limits(&mut doc, &bone, "data", "segments", &[json!(1), json!(32)], &[json!(0), json!(33), json!(1.5)]);
+    for member in ["headEase", "tailEase"] {
+        keeps_to_its_limits(&mut doc, &bone, "data", member, &[json!(0), json!(5)], &[below.clone(), json!(5.5)]);
     }
+    for member in ["childLengthFactor", "childLengthThreshold"] {
+        keeps_to_its_limits(&mut doc, &hair, "data", member, &[json!(0), json!(1)], &[below.clone(), above.clone()]);
+    }
+    for member in ["clumpShape", "strandShape"] {
+        keeps_to_its_limits(&mut doc, &hair, "data", member, &[json!(-1), json!(1)], &[json!(-1.1), above.clone()]);
+    }
+    for member in ["clumpNoiseScale", "strandRoughness", "tipWidth"] {
+        keeps_to_its_limits(&mut doc, &hair, "data", member, &[json!(0), json!(2.5)], std::slice::from_ref(&below));
+    }
+    keeps_to_its_limits(&mut doc, &hair, "data", "roughnessScale", &[json!(0.000_001), json!(2.5)], &[json!(0), below]);
 }
 
 #[test]
@@ -168,7 +201,7 @@ fn every_declared_json_member_bound_accepts_its_edges_and_refuses_values_beyond_
             }
         }
     }
-    assert_eq!(count, 51);
+    assert_eq!(count, 64);
 }
 
 #[test]

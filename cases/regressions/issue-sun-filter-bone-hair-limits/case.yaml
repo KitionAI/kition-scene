@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-sun-filter-bone-hair-limits
+feature: scene.agent.premises
+intent: Refuse a sun's angle, a render's filter size, a bone's segments and curve handles and a hair system's child, clump, roughness and strand settings outside the limits the schema gives them when a batch writes the member or the whole value, keep the edges of those limits as single precision holds them, and leave the scene as it was after a refusal.
+layer: gate
+dimension: collab
+source:
+  kind: synthetic
+  from: Kition Scene regression suite
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: premise_bounds, filter: sun_filter_bone_and_hair_members_refuse_out_of_range_path_and_whole_writes_atomically }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-30"

@@ -352,7 +352,7 @@ pub(super) fn export_animation(scene: &Scene, ids: &[Id], rigs: &Rigs, writer: &
                     continue;
                 };
                 let plan = plans.entry(index).or_insert_with(|| Sampling::new(start.frame, end.frame));
-                plan.add(&channel.keys, !channel.modifiers.is_empty(), channel.property == Property::BoneRotation);
+                plan.add(channel);
             }
         }
         if plans.is_empty() {
@@ -378,7 +378,7 @@ pub(super) fn export_animation(scene: &Scene, ids: &[Id], rigs: &Rigs, writer: &
             let samples = super::anim::sample(&plan, Layout::Transform, &mut |frame| {
                 locals(frame).get(index).cloned().ok_or_else(|| invalid("a bone went missing while its animation was sampled"))
             })?;
-            write_transform(&mut tracks, writer, *node, &samples, &rest, plan.mode == Mode::Step, fps);
+            write_transform(&mut tracks, writer, *node, &samples, &rest, plan.steps(), fps);
         }
     }
     for (node, mesh_id) in &rigs.morphed {
@@ -386,7 +386,7 @@ pub(super) fn export_animation(scene: &Scene, ids: &[Id], rigs: &Rigs, writer: &
         let Some((start, end)) = key_range(key_channels()) else { continue };
         let mut plan = Sampling::new(start, end);
         for channel in key_channels() {
-            plan.add(&channel.keys, !channel.modifiers.is_empty() || channel.driver.is_some(), false);
+            plan.add(channel);
         }
         let rest: Vec<f32> = scene.object(*mesh_id)?.mesh().map(|mesh| mesh.shape_keys.iter().map(|key| key.value).collect()).unwrap_or_default();
         let samples = super::anim::sample(&plan, Layout::Weights, &mut |frame| {
@@ -904,11 +904,8 @@ pub(super) fn import_animation(
                     moves.push(None);
                     continue;
                 }
-                let mut times: Vec<f32> = tracks.iter().flat_map(|paths| paths.values().flat_map(|sampler| sampler.times.iter().copied())).collect();
-                times.sort_by(f32::total_cmp);
-                times.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+                let (times, steps) = super::anim::transform_keys(&tracks, own.len() == 1);
                 spend(budget, times.len().saturating_mul(chain.len().max(1)))?;
-                let step = tracks.iter().all(|paths| paths.values().all(|sampler| sampler.step));
                 // A node's local matrix at `time` in this clip (at rest where it does not move).
                 let local_at = |node: usize, time: f32| -> Result<Mat4, SceneError> {
                     let rest = super::node_matrix(nodes.get(node).ok_or_else(|| invalid("a node is not there"))?)?;
@@ -948,7 +945,7 @@ pub(super) fn import_animation(
                     previous = Some(euler);
                     keys.push([location.x, location.y, location.z, euler.x, euler.y, euler.z, scale.x, scale.y, scale.z]);
                 }
-                moves.push(Some((times, keys, step)));
+                moves.push(Some((times, keys, steps)));
             }
             super::anim::emit(
                 clips,

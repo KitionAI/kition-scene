@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-gltf-mixed-steps
+feature: scene.file.import-export
+intent: >-
+  A glTF object or joint can hold its position until a key while it turns or grows smoothly.
+  Import and export keep those steps even between frames, independently of morph weights,
+  while the object or joint continues to follow its moving parent.
+layer: gate
+dimension: conversion
+source:
+  kind: synthetic
+  from: crates/formats/exchange/tests/clips.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-scene-exchange, filter: mixed_steps }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-31"

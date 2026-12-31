@@ -8,8 +8,8 @@
 //! away from the node's own value, and not at all when they stay at it. Properties glTF cannot
 //! animate without extensions (hidden, light power and colour, lens, material colour) stay out.
 //!
-//! In: each animated node's translation, rotation, and scale are read at every time any of its
-//! samplers has, and turned into location, rotation (XYZ Euler, the angles nearest the ones
+//! In: each animated node's translation, rotation, and scale are read at every time any of these
+//! three samplers has, and turned into location, rotation (XYZ Euler, the angles nearest the ones
 //! before, so it does not jump), and scale keys relative to the object's parent. Linear and cubic-spline
 //! samplers become linear keys at their times, step samplers constant keys.
 
@@ -154,33 +154,55 @@ pub(super) struct Plan {
     pub last: f32,
     pub keys: Vec<f32>,
     pub mode: Mode,
+    /// Whether each transform path holds between keys. None uses the whole transform's mode.
+    steps: [Option<bool>; 3],
 }
 
 impl Plan {
     pub(super) fn new(first: f32, last: f32) -> Self {
-        Self { first, last, keys: Vec::new(), mode: Mode::Step }
+        Self { first, last, keys: Vec::new(), mode: Mode::Step, steps: [None; 3] }
     }
 
-    /// Takes in keyed channel `keys` (with `modifiers` or a driver making it dense); a rotation
+    /// Takes in a keyed channel (with modifiers or a driver making it dense). A rotation
     /// turning more than half a turn between two keys is dense too.
-    pub(super) fn add(&mut self, keys: &[kition_scene_model::Keyframe], modified: bool, rotation: bool) {
+    pub(super) fn add(&mut self, channel: &kition_scene_model::Channel) {
+        let keys = &channel.keys;
+        let modified = !channel.modifiers.is_empty() || channel.driver.is_some();
+        let rotation = matches!(channel.property, Property::Rotation | Property::BoneRotation);
         let (Some(start), Some(end)) = (keys.first(), keys.last()) else { return };
         self.first = self.first.min(start.frame);
         self.last = self.last.max(end.frame);
         self.keys.extend(keys.iter().map(|key| key.frame));
-        let held = keys.len() < 2 || keys.iter().rev().skip(1).all(|key| key.interpolation == Interpolation::Constant);
+        if !modified && keys.iter().all(|key| key.value == start.value) {
+            return;
+        }
+        let held = !modified && keys.iter().rev().skip(1).all(|key| key.interpolation == Interpolation::Constant);
         let linear = keys.iter().rev().skip(1).all(|key| matches!(key.interpolation, Interpolation::Linear | Interpolation::Constant));
-        let turning = rotation && keys.windows(2).any(|pair| matches!(pair, [a, b] if (b.value - a.value).abs() > 180.0));
-        self.mode = match self.mode {
-            Mode::Dense => Mode::Dense,
-            _ if modified || !linear || turning => Mode::Dense,
-            Mode::Step if held => Mode::Step,
-            _ => Mode::Keys,
+        let turning = rotation && !held && keys.windows(2).any(|pair| matches!(pair, [a, b] if (b.value - a.value).abs() > 180.0));
+        if modified || !linear || turning {
+            self.mode = Mode::Dense;
+        } else if !held && self.mode != Mode::Dense {
+            self.mode = Mode::Keys;
+        }
+        // The three axes of one path must share a glTF sampler. The other paths need not.
+        let [translation, rotation, scale] = &mut self.steps;
+        let step = match channel.property {
+            Property::Location | Property::BoneLocation => translation,
+            Property::Rotation | Property::BoneRotation => rotation,
+            Property::Scale | Property::BoneScale => scale,
+            _ => return,
         };
+        *step = Some(held && step.unwrap_or(true));
+    }
+
+    pub(super) fn steps(&self) -> [bool; 3] {
+        self.steps.map(|step| step.unwrap_or(self.mode == Mode::Step))
     }
 
     pub(super) fn dense(&mut self) {
         self.mode = Mode::Dense;
+        // Constraints and simulation may drive any part of the transform.
+        self.steps = [Some(false); 3];
     }
 }
 
@@ -191,8 +213,11 @@ pub(super) enum Layout {
     Weights,
 }
 
-/// The straight blend glTF draws between samples `a` and `b` at `t`.
-fn between(a: &[f32], b: &[f32], t: f32, layout: Layout) -> Vec<f32> {
+/// The ranges in a transform sample, in the same order as `Plan::steps`.
+const TRS: [(&str, std::ops::Range<usize>); 3] = [("translation", 0..3), ("rotation", 3..7), ("scale", 7..10)];
+
+/// The blend glTF draws strictly between samples `a` and `b` at `t`.
+fn between(a: &[f32], b: &[f32], t: f32, layout: Layout, steps: [bool; 3]) -> Vec<f32> {
     let mut out: Vec<f32> = a.iter().zip(b).map(|(x, y)| x + (y - x) * t).collect();
     if layout == Layout::Transform
         && let (Some(qa), Some(qb)) = (a.get(3..7), b.get(3..7))
@@ -204,6 +229,13 @@ fn between(a: &[f32], b: &[f32], t: f32, layout: Layout) -> Vec<f32> {
         let q = qa.slerp(qb, t).normalize().to_array();
         for (slot, value) in out.iter_mut().skip(3).take(4).zip(q) {
             *slot = value;
+        }
+    }
+    if layout == Layout::Transform {
+        for ((_, range), step) in TRS.into_iter().zip(steps) {
+            if step && let (Some(target), Some(left)) = (out.get_mut(range.clone()), a.get(range)) {
+                target.copy_from_slice(left);
+            }
         }
     }
     out
@@ -230,24 +262,27 @@ pub(super) fn sample(
     at: &mut dyn FnMut(f32) -> Result<Vec<f32>, SceneError>,
 ) -> Result<Vec<(f32, Vec<f32>)>, SceneError> {
     let too_long = || invalid("an animation is too long to export");
-    let frames: Vec<f32> = match plan.mode {
+    let steps = plan.steps();
+    let mut frames: Vec<f32> = match plan.mode {
         Mode::Dense => {
             let (first, last) = (plan.first.floor() as i64, plan.last.ceil() as i64);
             if last - first + 1 > MAX_SAMPLES {
                 return Err(too_long());
             }
-            (first..=last).map(|frame| frame as f32).collect()
-        }
-        Mode::Keys | Mode::Step => {
-            let mut keys: Vec<f32> = plan.keys.iter().copied().filter(|frame| frame.is_finite()).collect();
-            keys.sort_by(f32::total_cmp);
-            keys.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
-            if keys.len() as i64 > MAX_SAMPLES {
-                return Err(too_long());
+            let mut frames: Vec<f32> = (first..=last).map(|frame| frame as f32).collect();
+            // A curve on another path must not move a step to the next whole frame.
+            if steps.contains(&true) {
+                frames.extend(plan.keys.iter().copied().filter(|frame| frame.is_finite() && frame.fract() != 0.0));
             }
-            keys
+            frames
         }
+        Mode::Keys | Mode::Step => plan.keys.iter().copied().filter(|frame| frame.is_finite()).collect(),
     };
+    frames.sort_by(f32::total_cmp);
+    frames.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
+    if frames.len() as i64 > MAX_SAMPLES {
+        return Err(too_long());
+    }
     let mut samples: Vec<(f32, Vec<f32>)> = Vec::with_capacity(frames.len());
     for frame in frames {
         samples.push((frame, at(frame)?));
@@ -259,7 +294,7 @@ pub(super) fn sample(
             let mut strays = false;
             for t in [0.25, 0.5, 0.75] {
                 let frame = a + (b - a) * t;
-                if !close(&at(frame)?, &between(va, vb, t, layout), layout) {
+                if !close(&at(frame)?, &between(va, vb, t, layout, steps), layout) {
                     strays = true;
                     break;
                 }
@@ -318,17 +353,17 @@ pub(super) fn write_transform(
     node: usize,
     samples: &[(f32, Vec<f32>)],
     rest: &[f32],
-    step: bool,
+    steps: [bool; 3],
     fps: f32,
 ) {
     let frames: Vec<f32> = samples.iter().map(|(frame, _)| *frame).collect();
-    for (path, range, rotation) in [("translation", 0..3, false), ("rotation", 3..7, true), ("scale", 7..10, false)] {
+    for ((path, range), step) in TRS.into_iter().zip(steps) {
         let values: Vec<&[f32]> = samples.iter().filter_map(|(_, value)| value.get(range.clone())).collect();
         let Some(rest) = rest.get(range.clone()) else { continue };
         if values.len() != samples.len() {
             continue;
         }
-        tracks.write(writer, node, path, &frames, &values, rest, rotation, step, fps);
+        tracks.write(writer, node, path, &frames, &values, rest, path == "rotation", step, fps);
     }
 }
 
@@ -388,7 +423,12 @@ pub(super) fn export(
             for channel in animation.channels.iter().filter(|channel| channel.target == at && transform_channel(channel.property)) {
                 if let (Some(start), Some(end)) = (channel.keys.first(), channel.keys.last()) {
                     let plan = plans.entry(node).or_insert_with(|| Plan::new(start.frame, end.frame));
-                    plan.add(&channel.keys, !channel.modifiers.is_empty() || channel.driver.is_some(), channel.property == Property::Rotation);
+                    plan.add(channel);
+                    if at != *id {
+                        // A folded parent's scale or rotation also moves the child. Only hold
+                        // the combined transform if every path in the plan is held.
+                        plan.steps = [None; 3];
+                    }
                 }
             }
             current = scene.object(at)?.parent;
@@ -413,7 +453,7 @@ pub(super) fn export(
             stepper.go_to_frame(frame);
             Ok(trs(node_placement(&stepper, stepper.object(id)?, exported, oriented)?.1))
         })?;
-        write_transform(&mut tracks, writer, node, &samples, &rest, plan.mode == Mode::Step, fps);
+        write_transform(&mut tracks, writer, node, &samples, &rest, plan.steps(), fps);
     }
     Ok((!tracks.channels.is_empty()).then_some(tracks))
 }
@@ -586,9 +626,31 @@ pub(super) fn read_clips(document: &Document<'_>, targets: &dyn Fn(usize) -> Opt
     Ok(out)
 }
 
+/// Only the transform samplers contribute times to a pose. Weights have their own keys.
+/// A chain folded into one bone can mix its nodes' transforms, so keep its shared mode.
+pub(super) fn transform_keys(tracks: &[&BTreeMap<String, Sampler>], direct: bool) -> (Vec<f32>, [bool; 3]) {
+    let mut times = Vec::new();
+    let mut held = true;
+    for paths in tracks {
+        for (path, sampler) in *paths {
+            if path != "weights" {
+                times.extend_from_slice(&sampler.times);
+                held &= sampler.step;
+            }
+        }
+    }
+    times.sort_by(f32::total_cmp);
+    times.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    let steps = match tracks {
+        [paths] if direct => TRS.map(|(path, _)| paths.get(path).map_or(held, |sampler| sampler.step)),
+        _ => [held; 3],
+    };
+    (times, steps)
+}
+
 /// Each clip's keys of nine numbers (location, Euler rotation, scale) for one object or bone
 /// (`None` where the clip does not move it), and how they interpolate.
-pub(super) type Moves = Vec<Option<(Vec<f32>, Vec<[f32; 9]>, bool)>>;
+pub(super) type Moves = Vec<Option<(Vec<f32>, Vec<[f32; 9]>, [bool; 3])>>;
 
 /// The objects each clip animates (by their nodes, joints, or weights).
 pub(super) type Participants = [BTreeSet<usize>];
@@ -618,7 +680,10 @@ pub(super) fn emit(
         }
         for (((clip, found), list), animates) in clips.iter().zip(moves).zip(out.iter_mut()).zip(participants) {
             let (mut keys, step): (Vec<(f32, f32)>, bool) = match found {
-                Some((times, values, step)) => (times.iter().zip(values).filter_map(|(time, key)| Some((*time, *key.get(slot)?))).collect(), *step),
+                Some((times, values, steps)) => (
+                    times.iter().zip(values).filter_map(|(time, key)| Some((*time, *key.get(slot)?))).collect(),
+                    steps.get(slot / 3).copied().unwrap_or(false),
+                ),
                 None => match clip.span {
                     Some((first, last)) if animates.contains(&object) => (vec![(first, rest_value), (last, rest_value)], false),
                     _ => continue,
@@ -677,10 +742,7 @@ pub(super) fn import(
                 moves.push(None);
                 continue;
             };
-            let mut times: Vec<f32> = paths.values().flat_map(|sampler| sampler.times.iter().copied()).collect();
-            times.sort_by(f32::total_cmp);
-            times.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
-            let step = paths.values().all(|sampler| sampler.step);
+            let (times, steps) = transform_keys(&[paths], true);
             let mut keys: Vec<[f32; 9]> = Vec::with_capacity(times.len());
             let mut previous: Option<[f32; 9]> = None;
             for time in &times {
@@ -697,9 +759,40 @@ pub(super) fn import(
                 previous = Some(key);
                 keys.push(key);
             }
-            moves.push(Some((times, keys, step)));
+            moves.push(Some((times, keys, steps)));
         }
         emit(clips, participants, &moves, nine(rest), [Property::Location, Property::Rotation, Property::Scale], object, "", &mut out, budget)?;
     }
     Ok(out)
+}
+
+#[test]
+fn mixed_steps_a_folded_parent_scale_also_moves_the_child() -> Result<(), SceneError> {
+    let mut scene = Scene::starter();
+    let parent = scene.object_named("Light").ok_or_else(|| invalid("missing Light"))?.id;
+    let child = scene.object_named("Cube").ok_or_else(|| invalid("missing Cube"))?.id;
+    scene.object_mut(parent)?.location = Vec3::ZERO;
+    scene.object_mut(child)?.parent = Some(parent);
+    for (frame, x, scale) in [(0.0, 2.0, 1.0), (24.0, 4.0, 2.0)] {
+        scene.object_mut(parent)?.scale = Vec3::splat(scale);
+        scene.object_mut(child)?.location = Vec3::X * x;
+        scene.insert_key(parent, Property::Scale, frame)?;
+        scene.insert_key(child, Property::Location, frame)?;
+    }
+    for channel in &mut scene.animation.channels {
+        for key in &mut channel.keys {
+            key.interpolation = if channel.target == parent { Interpolation::Linear } else { Interpolation::Constant };
+        }
+    }
+    scene.go_to_frame(0.0);
+    let mut writer = Writer { bin: Vec::new(), views: Vec::new(), accessors: Vec::new(), times: HashMap::new() };
+    let tracks = export(&scene, &[child], &HashMap::from([(child, 0)]), &BTreeSet::new(), &mut writer)?.unwrap_or_default();
+    let sampler = tracks
+        .channels
+        .iter()
+        .find(|channel| channel.pointer("/target/path").and_then(Value::as_str) == Some("translation"))
+        .and_then(|channel| usize_of(channel, "sampler"))
+        .and_then(|i| tracks.samplers.get(i));
+    assert_eq!(sampler.and_then(|s| s.get("interpolation")).and_then(Value::as_str), Some("LINEAR"));
+    Ok(())
 }

@@ -6,7 +6,7 @@
 use kition_scene_exchange::{Format, export, import, place, place_imported};
 use kition_scene_model::animation::Action;
 use kition_scene_model::glam::{Mat4, Quat, Vec3};
-use kition_scene_model::{Channel, Id, Property, Scene};
+use kition_scene_model::{Channel, Id, Interpolation, Property, Scene};
 use serde_json::{Value, json};
 
 /// A GLB written by hand: a JSON document and the binary chunk its accessors read.
@@ -457,4 +457,182 @@ fn hostile_clip_data_is_refused() {
     broken.extend(text);
     broken.extend(rest);
     assert!(import(&broken, Format::Glb).is_err());
+}
+
+#[test]
+fn mixed_steps_hold_the_prop_while_it_scales() {
+    let (scene, _) = imported(&rig_file(vec![(
+        Some("Prop step"),
+        vec![
+            (5, "translation", vec![0.0, 1.0], vec![2.0, 0.0, 0.0, 8.0, 0.0, 0.0], "STEP"),
+            (5, "scale", vec![0.0, 1.0], vec![1.0, 1.0, 1.0, 3.0, 3.0, 3.0], "LINEAR"),
+        ],
+    )]));
+    let check = |scene: &Scene| {
+        let prop = id(scene, "Prop");
+        for frame in [0.0, 12.0, 23.5, 24.0] {
+            let at = scene.at_frame(frame);
+            let object = at.object(prop).unwrap();
+            near(object.location, Vec3::X * if frame < 24.0 { 2.0 } else { 8.0 }, "stepped position");
+            near(object.scale, Vec3::splat(1.0 + frame / 12.0), "linear scale");
+        }
+    };
+    check(&scene);
+    let (back, _) = imported(&export(&scene, Format::Glb, None).unwrap());
+    check(&back);
+    same_actions(&scene, &back);
+}
+
+#[test]
+fn mixed_steps_keep_an_arm_joint_in_place_as_it_turns() {
+    let (scene, _) = imported(&rig_file(vec![(
+        Some("Joint step"),
+        vec![
+            (2, "translation", vec![0.0, 1.0], vec![0.0, 1.0, 0.0, 0.0, 1.5, 0.0], "STEP"),
+            (2, "rotation", vec![0.0, 1.0], [ID, quat(Vec3::Z, 90.0)].concat(), "LINEAR"),
+        ],
+    )]));
+    let check = |scene: &Scene| {
+        for frame in [0.0, 12.0, 23.5, 24.0] {
+            let y = if frame < 24.0 { 1.0 } else { 1.5 };
+            let angle = std::f32::consts::FRAC_PI_2 * frame / 24.0;
+            near(head(scene, "Arm", frame), scene_point(0.0, y, 0.0), "arm held");
+            near(head(scene, "Hand", frame), scene_point(-angle.sin(), y + angle.cos(), 0.0), "hand still turns");
+        }
+    };
+    check(&scene);
+    let (back, _) = imported(&export(&scene, Format::Glb, None).unwrap());
+    check(&back);
+}
+
+#[test]
+fn mixed_steps_ignore_the_mesh_weights_when_sampling_its_position() {
+    let (scene, _) = imported(&rig_file(vec![(
+        Some("Body step"),
+        vec![
+            (4, "translation", vec![0.0, 1.0], vec![0.0, 0.0, 0.0, 4.0, 0.0, 0.0], "STEP"),
+            (4, "weights", vec![0.0, 0.25, 1.0], vec![0.0, 1.0, 0.0], "LINEAR"),
+        ],
+    )]));
+    let at = scene.at_frame(15.0);
+    let body = at.object_named("Body").unwrap();
+    near(body.location, Vec3::ZERO, "body held");
+    assert!((body.mesh().unwrap().shape_keys[0].value - 0.5).abs() < 1e-4);
+    near(scene.at_frame(24.0).object_named("Body").unwrap().location, Vec3::X * 4.0, "body steps");
+}
+
+#[test]
+fn mixed_steps_export_each_path_with_its_own_sampler() {
+    let mut scene = Scene::starter();
+    let cube = id(&scene, "Cube");
+    for frame in [0.0, 24.0] {
+        let object = scene.object_mut(cube).unwrap();
+        object.location.x = frame / 12.0;
+        object.rotation.z = frame * 3.0;
+        object.scale = Vec3::splat(1.0 + frame / 24.0);
+        for property in [Property::Location, Property::Rotation, Property::Scale] {
+            scene.insert_key(cube, property, frame).unwrap();
+        }
+    }
+    for channel in &mut scene.animation.channels {
+        for key in &mut channel.keys {
+            key.interpolation = if channel.property == Property::Location { Interpolation::Linear } else { Interpolation::Constant };
+        }
+    }
+    let json = gltf_json(&export(&scene, Format::Glb, Some(&[cube])).unwrap());
+    let animation = &json["animations"][0];
+    for (path, mode) in [("rotation", "STEP"), ("scale", "STEP"), ("translation", "LINEAR")] {
+        let channel = animation["channels"].as_array().unwrap().iter().find(|c| c["target"]["path"] == path).unwrap();
+        let sampler = &animation["samplers"][channel["sampler"].as_u64().unwrap() as usize];
+        assert_eq!(sampler["interpolation"], mode, "{path}");
+        assert_eq!(json["accessors"][sampler["input"].as_u64().unwrap() as usize]["count"], 2, "{path} only needs its two keys");
+    }
+}
+
+#[test]
+fn mixed_steps_keep_a_fractional_jump_while_a_curve_is_baked() {
+    let mut scene = Scene::starter();
+    let cube = id(&scene, "Cube");
+    for frame in [0.0, 4.5] {
+        let object = scene.object_mut(cube).unwrap();
+        object.location.x = frame;
+        object.scale.x = 1.0 + frame;
+        scene.insert_key(cube, Property::Location, frame).unwrap();
+        scene.insert_key(cube, Property::Scale, frame).unwrap();
+    }
+    for channel in &mut scene.animation.channels {
+        if channel.property == Property::Location && channel.index == 0 {
+            channel.keys[0].interpolation = Interpolation::Constant;
+        }
+    }
+    let (back, _) = imported(&export(&scene, Format::Glb, Some(&[cube])).unwrap());
+    for frame in [0.0, 1.0, 4.0, 4.25, 4.5, 5.0] {
+        let at = back.at_frame(frame);
+        let object = at.object_named("Cube").unwrap();
+        assert!((object.location.x - if frame < 4.5 { 0.0 } else { 4.5 }).abs() < 1e-4, "{frame}: {}", object.location.x);
+        // Between samples the baked channel follows the straight line to the next key.
+        let scale = |frame| scene.at_frame(frame).object(cube).unwrap().scale;
+        let expected = if frame == 4.25 { scale(4.0).lerp(scale(4.5), 0.5) } else { scale(frame) };
+        near(object.scale, expected, "baked scale");
+    }
+}
+
+#[test]
+fn mixed_steps_only_the_child_is_selected_and_the_parent_turns_smoothly() {
+    let mut scene = Scene::starter();
+    let (parent, child) = (id(&scene, "Light"), id(&scene, "Cube"));
+    scene.object_mut(parent).unwrap().location = Vec3::ZERO;
+    scene.object_mut(child).unwrap().parent = Some(parent);
+    for (frame, x, scale, turn) in [(0.0, 2.0, 1.0, 0.0), (24.0, 4.0, 2.0, 90.0)] {
+        scene.object_mut(parent).unwrap().rotation = Vec3::Z * turn;
+        scene.object_mut(parent).unwrap().scale = Vec3::splat(scale);
+        scene.object_mut(child).unwrap().location = Vec3::X * x;
+        scene.insert_key(parent, Property::Rotation, frame).unwrap();
+        scene.insert_key(parent, Property::Scale, frame).unwrap();
+        scene.insert_key(child, Property::Location, frame).unwrap();
+    }
+    for channel in &mut scene.animation.channels {
+        channel.keys[0].interpolation = if channel.target == parent { Interpolation::Linear } else { Interpolation::Constant };
+    }
+    scene.go_to_frame(0.0);
+    let (back, _) = imported(&export(&scene, Format::Glb, Some(&[child])).unwrap());
+    let cube = id(&back, "Cube");
+    assert_eq!(back.object(cube).unwrap().parent, Some(id(&back, "Light")));
+    for frame in [0.0, 0.5, 12.0, 23.5, 24.0] {
+        let t = frame / 24.0;
+        let (sin, cos) = (std::f32::consts::FRAC_PI_2 * t).sin_cos();
+        let x = if frame < 24.0 { 2.0 } else { 4.0 };
+        let at = back.at_frame(frame);
+        near(at.object(cube).unwrap().location, Vec3::X * x, "local position");
+        near(at.world_matrix(cube).unwrap().w_axis.truncate(), Vec3::new(cos, sin, 0.0) * x * (1.0 + t), "world position");
+    }
+}
+
+#[test]
+fn mixed_steps_a_joint_keeps_moving_with_an_intermediate_node() {
+    // The non-joint Scale and the Arm joint are folded into a single bone pose.
+    let mut glb = Glb::default();
+    let clip = animation(
+        &mut glb,
+        (
+            Some("Reach"),
+            vec![
+                (2, "scale", vec![0.0, 1.0], vec![1.0, 1.0, 1.0, 2.0, 2.0, 2.0], "LINEAR"),
+                (3, "translation", vec![0.0, 0.5], vec![0.0, 1.0, 0.0, 0.0, 2.0, 0.0], "STEP"),
+            ],
+        ),
+    );
+    let (scene, _) = imported(&glb.bytes(json!({
+        "asset": { "version": "2.0" }, "scene": 0, "scenes": [{ "nodes": [0] }],
+        "nodes": [
+            { "name": "Rig", "children": [1] },
+            { "name": "Root", "children": [2] },
+            { "name": "Scale", "children": [3] },
+            { "name": "Arm", "translation": [0.0, 1.0, 0.0] },
+        ],
+        "skins": [{ "joints": [1, 3] }], "animations": [clip],
+    })));
+    for frame in [12.0, 12.5, 18.0, 24.0] {
+        near(head(&scene, "Arm", frame), scene_point(0.0, 2.0 * (1.0 + frame / 24.0), 0.0), "scale after the step");
+    }
 }

@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 use glam::{Mat3, Mat4, Vec2, Vec3};
 use kition_scene_model::node_tree::Tree;
 use kition_scene_model::{Scene, parallel};
-use kition_scene_shader::{Pictures, Point, Program, Space};
+use kition_scene_shader::{Pictures, Point, Program, Ray, RayKind, Space};
 
 use crate::texture::decode_linear;
 
@@ -31,6 +31,8 @@ pub struct Environment {
     height: usize,
     /// Linear radiance per texel, top row first, times the world's strength.
     texels: Vec<Vec3>,
+    /// What the camera sees, when that is not what lights the scene.
+    seen: Option<Vec<Vec3>>,
     /// The world's turn about the up axis: lookups turn directions by it.
     turn: Mat3,
     /// Row choice: running sums of each row's weight, normalised (length `height`).
@@ -57,8 +59,16 @@ impl Environment {
     /// and it can be read.
     pub fn of(scene: &Scene) -> Option<Self> {
         let (strength, rotation) = (scene.world.strength.max(0.0), scene.world.rotation.to_radians());
-        if let Some(texels) = shaded(scene) {
-            return Some(Self::new(SHADED_WIDTH, SHADED_WIDTH / 2, texels, strength, rotation));
+        if let Some((texels, seen)) = shaded(scene) {
+            let mut out = Self::new(SHADED_WIDTH, SHADED_WIDTH / 2, texels, strength, rotation);
+            if let Some(seen) = seen {
+                let mut hash = crate::cache::Fnv::new();
+                hash.long(out.key);
+                seen.iter().flat_map(Vec3::to_array).for_each(|channel| hash.word(channel.to_bits()));
+                out.key = hash.finish();
+                out.seen = Some(seen.into_iter().map(|texel| texel * strength).collect());
+            }
+            return Some(out);
         }
         let image = scene.image(scene.world.image.as_deref()?)?;
         let (width, height, texels) = decode_linear(image, true)?;
@@ -104,6 +114,7 @@ impl Environment {
             width,
             height,
             texels,
+            seen: None,
             turn: Mat3::from_rotation_z(rotation),
             rows,
             columns,
@@ -157,6 +168,11 @@ impl Environment {
     /// The radiance arriving from `direction` (bilinear).
     pub fn radiance(&self, direction: Vec3) -> Vec3 {
         reflection::lookup(self.width, self.height, &self.texels, self.uv(direction))
+    }
+
+    /// What the camera sees along `direction`.
+    pub fn background(&self, direction: Vec3) -> Vec3 {
+        reflection::lookup(self.width, self.height, self.seen.as_ref().unwrap_or(&self.texels), self.uv(direction))
     }
 
     /// The radiance of the texel `direction` falls in (what sampling assumes).
@@ -220,14 +236,21 @@ impl Environment {
     }
 }
 
-/// The light a shader group gives the world from every direction, as an image's texels; `None`
-/// without a group that has a surface.
-fn shaded(scene: &Scene) -> Option<Vec<Vec3>> {
+/// The light a shader group gives the world from every direction, as an image's texels, and what
+/// the camera sees there when the group has another look for it; `None` without a group that has a
+/// surface.
+fn shaded(scene: &Scene) -> Option<(Vec<Vec3>, Option<Vec<Vec3>>)> {
     let group = scene.node_group(scene.world.surface?).filter(|group| group.tree == Tree::Shader)?;
     let program = Program::new(scene, group, &mut Pictures::default());
     if !program.has_surface() {
         return None;
     }
+    let light = shaded_for(&program, if program.reads_ray() { Ray::new(RayKind::Diffuse) } else { Ray::CAMERA });
+    Some((light, program.reads_ray().then(|| shaded_for(&program, Ray::CAMERA))))
+}
+
+/// What `program` gives `ray` in every direction.
+fn shaded_for(program: &Program, ray: Ray) -> Vec<Vec3> {
     // Where a point is, and its generated coordinates, are the direction itself.
     let space = Space::new(Mat4::IDENTITY, Vec3::ZERO, Vec3::ONE);
     let height = SHADED_WIDTH / 2;
@@ -237,12 +260,12 @@ fn shaded(scene: &Scene) -> Option<Vec<Vec3>> {
         let texel = |x: usize| {
             let phi = (0.5 - (x as f32 + 0.5) / SHADED_WIDTH as f32) * 2.0 * PI;
             let direction = Vec3::new(theta.cos() * phi.cos(), theta.cos() * phi.sin(), theta.sin());
-            let light = program.eval(&Point::at(direction, -direction), &space).emission;
+            let light = program.eval(&Point { ray, ..Point::at(direction, -direction) }, &space).emission;
             if light.is_finite() { light.max(Vec3::ZERO) } else { Vec3::ZERO }
         };
         (0..SHADED_WIDTH).map(texel).collect::<Vec<_>>()
     });
-    Some(texels.into_iter().flatten().collect())
+    texels.into_iter().flatten().collect()
 }
 
 fn luminance(c: Vec3) -> f32 {

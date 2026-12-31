@@ -26,8 +26,9 @@ pub enum Shape {
     /// A sphere (radius 0: a point) of the given intensity; with `soft`, a disc as large that
     /// faces every place it lights.
     Sphere { centre: Vec3, radius: f32, intensity: Vec3, spot: Option<Spot>, soft: bool },
-    /// A directional light: the direction light travels, and irradiance.
-    Sun { direction: Vec3, irradiance: Vec3 },
+    /// A directional light: the direction light travels, the irradiance of what faces it, and the
+    /// cosine of half the angle it is seen in (1: a point), over which it is as bright everywhere.
+    Sun { direction: Vec3, irradiance: Vec3, cos_half: f32 },
     /// A rectangle, or the ellipse in it: centre, half sides, the direction it emits towards, and
     /// radiance.
     Rect { centre: Vec3, half_u: Vec3, half_v: Vec3, normal: Vec3, radiance: Vec3, round: bool },
@@ -85,6 +86,10 @@ pub fn collect(scene: &Scene) -> Vec<Lamp> {
         let ObjectData::Light(light) = &object.data else { continue };
         let Ok(world) = scene.world_matrix(object.id) else { continue };
         let colour = light.color.max(Vec3::ZERO);
+        // One that is off is not looked for.
+        if colour.max_element() * light.power <= 0.0 {
+            continue;
+        }
         let centre = world.transform_point3(Vec3::ZERO);
         let axis = world.transform_vector3(Vec3::NEG_Z).normalize_or_zero();
         let unseen = Rays::without(object.unseen);
@@ -99,7 +104,11 @@ pub fn collect(scene: &Scene) -> Vec<Lamp> {
                 let intensity = colour * (light.power / (4.0 * PI));
                 push(Shape::Sphere { centre, radius: light.radius.max(0.0), intensity, spot, soft: light.soft_falloff });
             }
-            LightKind::Sun => push(Shape::Sun { direction: axis, irradiance: colour * light.power }),
+            LightKind::Sun => {
+                // Seen in half a turn, what lies along its light still gets some of it.
+                let half = if light.angle.is_finite() { (light.angle / 2.0).clamp(0.0, 90.0).to_radians() } else { 0.0 };
+                push(Shape::Sun { direction: axis, irradiance: colour * light.power, cos_half: if half > 1e-4 { half.cos() } else { 1.0 } });
+            }
             LightKind::Area => {
                 let side = light.radius.max(1e-4);
                 let other = light.height.map_or(side, |height| height.max(1e-4));
@@ -207,6 +216,11 @@ fn area(half_u: Vec3, half_v: Vec3, round: bool) -> f32 {
     half_u.length() * half_v.length() * if round { PI } else { 4.0 }
 }
 
+/// How bright a sun is that gives what faces it `irradiance` from the cone around its middle.
+fn sun_radiance(irradiance: Vec3, cos_half: f32) -> Vec3 {
+    irradiance / (PI * (1.0 - cos_half * cos_half)).max(1e-12)
+}
+
 /// The density over directions of an even choice on a disc of `radius` that squarely faces a
 /// place `distance` from its middle, for a point of it `reach` away.
 fn disc_pdf(distance: f32, reach: f32, radius: f32) -> f32 {
@@ -241,7 +255,10 @@ impl Shape {
                 let mask = spot.map_or(1.0, |spot| spot.widest(-to / distance, radius / distance));
                 brightness(intensity) * mask * lit(to, distance, radius) / (distance * distance)
             }
-            Shape::Sun { direction, irradiance } => brightness(irradiance) * facing.map_or(1.0, |facing| towards(facing, -direction).max(0.0)),
+            Shape::Sun { direction, irradiance, cos_half } => {
+                let reach = (1.0 - cos_half * cos_half).max(0.0).sqrt();
+                brightness(irradiance) * facing.map_or(1.0, |facing| (towards(facing, -direction) + reach).clamp(0.0, 1.0))
+            }
             Shape::Rect { centre, half_u, half_v, normal, radiance, round } => {
                 let to = centre - point;
                 let distance = to.length().max(1e-6);
@@ -299,7 +316,12 @@ impl Shape {
                 let mask = mask(direction);
                 (mask > 0.0).then(|| LightSample { direction, distance: hit.max(0.0), contribution: radiance * mask / pdf, pdf })
             }
-            Shape::Sun { direction, irradiance } => {
+            Shape::Sun { direction, irradiance, cos_half } if cos_half < 1.0 => {
+                let direction = Frame::new(-direction).to_world(uniform_cone(u, cos_half)).normalize_or_zero();
+                let pdf = cone_pdf(cos_half);
+                Some(LightSample { direction, distance: f32::INFINITY, contribution: sun_radiance(irradiance, cos_half) / pdf, pdf })
+            }
+            Shape::Sun { direction, irradiance, .. } => {
                 Some(LightSample { direction: -direction, distance: f32::INFINITY, contribution: irradiance, pdf: 0.0 })
             }
             Shape::Rect { centre, half_u, half_v, normal, radiance, round } => {
@@ -359,7 +381,10 @@ impl Shape {
                 let cos_max = (1.0 - (radius * radius / offset.length_squared()).min(1.0)).max(0.0).sqrt();
                 Some((t, radiance, cone_pdf(cos_max)))
             }
-            Shape::Sun { .. } => None,
+            Shape::Sun { direction: way, irradiance, cos_half } => {
+                let seen = cos_half < 1.0 && direction.dot(-way) >= cos_half;
+                seen.then(|| (f32::INFINITY, sun_radiance(irradiance, cos_half), cone_pdf(cos_half)))
+            }
             Shape::Rect { centre, half_u, half_v, normal, radiance, round } => {
                 let denominator = direction.dot(normal);
                 // Only the side the light faces emits.

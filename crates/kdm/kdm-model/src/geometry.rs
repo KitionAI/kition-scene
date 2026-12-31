@@ -23,6 +23,7 @@ use std::sync::Arc;
 
 use kition_kit::kdm::asset::AssetRef;
 use kition_kit::session::{BlobSource, sha256_hex};
+use kition_scene_model::parallel;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -97,13 +98,13 @@ pub fn write(bytes: &[u8], mime: &str, written: &mut Written) -> Value {
         written.assets.push(NewBlob { hash: hash.clone(), bytes: bytes.to_vec() });
         return json!(AssetRef::new(&hash, mime).with_size(bytes.len() as u64));
     }
-    let mut parts = Vec::with_capacity(ranges.len());
-    for range in ranges {
-        let part = bytes.get(range).unwrap_or_default();
+    let parts = parallel::map(&ranges, 1, |range| {
+        let part = bytes.get(range.clone()).unwrap_or_default();
         let reference = AssetRef::of_bytes(part, mime);
-        written.assets.push(NewBlob { hash: reference.hash().unwrap_or_default().to_owned(), bytes: part.to_vec() });
-        parts.push(reference);
-    }
+        (NewBlob { hash: reference.hash().unwrap_or_default().to_owned(), bytes: part.to_vec() }, reference)
+    });
+    let (assets, parts): (Vec<_>, Vec<_>) = parts.into_iter().unzip();
+    written.assets.extend(assets);
     let list = serde_json::to_vec(&PartsList { mime: mime.to_owned(), size: bytes.len() as u64, parts }).unwrap_or_default();
     let reference = AssetRef::of_bytes(&list, PARTS_MIME);
     written.assets.push(NewBlob { hash: reference.hash().unwrap_or_default().to_owned(), bytes: list });

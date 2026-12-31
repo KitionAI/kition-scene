@@ -1,17 +1,17 @@
 //! Geometry as node trees pass it around: a mesh, a point cloud, curves, and instances (other
 //! geometry placed by transforms), each optional, with attributes stored per domain.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec3};
-use kition_scene_model::{Id, Mesh};
+use kition_scene_model::{Id, Mesh, parallel};
 
 use crate::curves::CurvesComponent;
-use crate::field::{Column, Scalar};
+use crate::field::{Column, Kind, Scalar};
 
 /// Where an attribute lives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Domain {
     Point,
     Edge,
@@ -97,6 +97,9 @@ pub enum Component<'a> {
 
 /// The largest number of elements a node may make (points, vertices, instances).
 pub const MAX_ELEMENTS: usize = 4_000_000;
+
+/// How many parts are joined one after another.
+const FEW: usize = 8;
 
 fn average(values: &[Scalar]) -> Option<Scalar> {
     let first = *values.first()?;
@@ -311,6 +314,29 @@ pub fn filter<T: Clone>(values: &[T], keep: &[bool]) -> Vec<T> {
     values.iter().zip(keep).filter(|(_, keep)| **keep).map(|(value, _)| value.clone()).collect()
 }
 
+/// Gives each attribute of `parts` the kind that joining them one after another would: that of the
+/// first part with an attribute of its name there.
+fn alike(parts: &mut [Geometry]) {
+    let mut kinds: HashMap<(u8, Domain, String), Kind> = HashMap::new();
+    for part in parts {
+        let own: [Option<&mut Attributes>; 4] = [
+            part.mesh.as_mut().map(|mesh| &mut mesh.attributes),
+            part.points.as_mut().map(|points| &mut points.attributes),
+            part.curves.as_mut().map(|curves| &mut curves.attributes),
+            part.instances.as_mut().map(|instances| &mut instances.attributes),
+        ];
+        for (component, attributes) in (0u8..).zip(own) {
+            for (name, attribute) in attributes.into_iter().flatten() {
+                let first = attribute.values.first().map_or(Kind::Float, |value| value.kind());
+                let kind = *kinds.entry((component, attribute.domain, name.clone())).or_insert(first);
+                if kind != first {
+                    attribute.values.iter_mut().for_each(|value| *value = value.to(kind));
+                }
+            }
+        }
+    }
+}
+
 pub(crate) fn join_attributes(target: &mut Attributes, target_len: usize, other: &Attributes, other_len: usize) {
     let names: Vec<String> = target.keys().chain(other.keys()).cloned().collect();
     for name in names {
@@ -334,13 +360,15 @@ pub(crate) fn join_attributes(target: &mut Attributes, target_len: usize, other:
 impl MeshComponent {
     /// Appends `other` (its attributes follow; ones only one side has are zero on the other).
     pub fn append(&mut self, other: &MeshComponent) {
-        let lens = |mesh: &MeshComponent| [Domain::Point, Domain::Edge, Domain::Face, Domain::Corner].map(|domain| mesh.domain_len(domain));
-        let (mine, theirs) = (lens(self), lens(other));
         let faces = self.mesh.faces.len();
         let had_materials = !self.materials.is_empty() || !other.materials.is_empty();
         let mut attributes = std::mem::take(&mut self.attributes);
         let mut by_domain: BTreeMap<String, Attribute> = BTreeMap::new();
-        for (index, domain) in [Domain::Point, Domain::Edge, Domain::Face, Domain::Corner].into_iter().enumerate() {
+        for domain in [Domain::Point, Domain::Edge, Domain::Face, Domain::Corner] {
+            // Edges take long to count.
+            if !attributes.values().chain(other.attributes.values()).any(|attribute| attribute.domain == domain) {
+                continue;
+            }
             let pick = |attributes: &Attributes| -> Attributes {
                 attributes
                     .iter()
@@ -350,7 +378,7 @@ impl MeshComponent {
             };
             let mut mine_domain = pick(&attributes);
             let theirs_domain = pick(&other.attributes);
-            join_attributes(&mut mine_domain, mine.get(index).copied().unwrap_or(0), &theirs_domain, theirs.get(index).copied().unwrap_or(0));
+            join_attributes(&mut mine_domain, self.domain_len(domain), &theirs_domain, other.domain_len(domain));
             by_domain.extend(mine_domain);
         }
         attributes.clear();
@@ -402,32 +430,46 @@ impl Geometry {
         Self { mesh: Some(MeshComponent::new(mesh)), ..Self::default() }
     }
 
-    /// Joins `others` into one geometry, component by component.
+    /// Joins `parts` into one geometry, component by component.
     pub fn join(parts: impl IntoIterator<Item = Geometry>) -> Self {
-        let mut out = Geometry::default();
-        for part in parts {
-            if let Some(mesh) = part.mesh {
+        // What a part is added to is gone over each time, so many parts are joined a few at a
+        // time, and then what comes of that.
+        let mut parts: Vec<Geometry> = parts.into_iter().collect();
+        if parts.len() > FEW {
+            alike(&mut parts);
+        }
+        while parts.len() > FEW {
+            parts = parallel::runs(&parts, FEW, |_, some| Self::join_few(some));
+        }
+        if parts.len() < 2 { parts.pop().unwrap_or_default() } else { Self::join_few(&parts) }
+    }
+
+    fn join_few(parts: &[Geometry]) -> Self {
+        let Some((first, rest)) = parts.split_first() else { return Self::default() };
+        let mut out = first.clone();
+        for part in rest {
+            if let Some(mesh) = &part.mesh {
                 match &mut out.mesh {
-                    Some(target) => target.append(&mesh),
-                    None => out.mesh = Some(mesh),
+                    Some(target) => target.append(mesh),
+                    None => out.mesh = Some(mesh.clone()),
                 }
             }
-            if let Some(points) = part.points {
+            if let Some(points) = &part.points {
                 match &mut out.points {
-                    Some(target) => target.append(&points),
-                    None => out.points = Some(points),
+                    Some(target) => target.append(points),
+                    None => out.points = Some(points.clone()),
                 }
             }
-            if let Some(curves) = part.curves {
+            if let Some(curves) = &part.curves {
                 match &mut out.curves {
-                    Some(target) => target.append(&curves),
-                    None => out.curves = Some(curves),
+                    Some(target) => target.append(curves),
+                    None => out.curves = Some(curves.clone()),
                 }
             }
-            if let Some(instances) = part.instances {
+            if let Some(instances) = &part.instances {
                 match &mut out.instances {
-                    Some(target) => target.append(&instances),
-                    None => out.instances = Some(instances),
+                    Some(target) => target.append(instances),
+                    None => out.instances = Some(instances.clone()),
                 }
             }
         }
@@ -458,16 +500,42 @@ impl Geometry {
         }
     }
 
-    /// The number of elements across every component and instance level, to cap growth.
-    pub fn size(&self) -> usize {
+    /// The number of elements it holds itself, without its instances.
+    fn own_size(&self) -> usize {
         let mesh = self.mesh.as_ref().map_or(0, |mesh| mesh.mesh.positions.len() + mesh.mesh.faces.len());
         let points = self.points.as_ref().map_or(0, |points| points.positions.len());
         let curves = self.curves.as_ref().map_or(0, |curves| curves.points_len().saturating_add(curves.evaluated_len()));
-        let instances = self
-            .instances
-            .as_ref()
-            .map_or(0, |instances| instances.items.iter().map(|item| 1 + item.geometry.size()).fold(0usize, usize::saturating_add));
-        mesh.saturating_add(points).saturating_add(curves).saturating_add(instances)
+        mesh.saturating_add(points).saturating_add(curves)
+    }
+
+    /// The number of elements it takes to keep: what is instanced counts once however often it
+    /// stands.
+    pub fn kept(&self) -> usize {
+        fn count(geometry: &Geometry, met: &mut HashSet<*const Geometry>) -> usize {
+            let instances = geometry.instances.iter().flat_map(|instances| &instances.items);
+            let within = instances.map(|item| if met.insert(Arc::as_ptr(&item.geometry)) { 1 + count(&item.geometry, met) } else { 1 });
+            within.fold(geometry.own_size(), usize::saturating_add)
+        }
+        count(self, &mut HashSet::new())
+    }
+
+    /// The number of elements across every component and instance level, to cap growth.
+    pub fn size(&self) -> usize {
+        fn count(geometry: &Geometry, met: &mut HashMap<*const Geometry, usize>) -> usize {
+            let mut size = geometry.own_size();
+            for item in geometry.instances.iter().flat_map(|instances| &instances.items) {
+                let place = Arc::as_ptr(&item.geometry);
+                let known = met.get(&place).copied();
+                let each = known.unwrap_or_else(|| {
+                    let each = count(&item.geometry, met);
+                    met.insert(place, each);
+                    each
+                });
+                size = size.saturating_add(1).saturating_add(each);
+            }
+            size
+        }
+        count(self, &mut HashMap::new())
     }
 
     /// Instances turned into real geometry (recursively), joined with the rest.
@@ -532,6 +600,44 @@ mod tests {
         let back = cube.adapt(&on_faces, Domain::Face, Domain::Point);
         assert_eq!(back.len(), 8);
         assert_eq!(cube.positions(Domain::Edge).len(), 12);
+    }
+
+    /// Many parts give what they give one after another.
+    #[test]
+    fn many_parts_join_as_two_do() {
+        let domains = [Domain::Point, Domain::Edge, Domain::Face, Domain::Corner];
+        let part = |index: usize| {
+            let size = 1.0 + index as f32;
+            let shape = if index.is_multiple_of(3) {
+                Primitive::Cube { size }
+            } else {
+                Primitive::Grid { size, x_subdivisions: 2, y_subdivisions: 1 + index as u32 % 2 }
+            };
+            let mut mesh = MeshComponent::new(shape.build().unwrap());
+            if index % 4 == 1 {
+                mesh.mesh.uvs.clear();
+            }
+            if index % 5 == 2 {
+                mesh.materials = vec![Some(index as Id); mesh.mesh.faces.len()];
+            }
+            for (slot, domain) in domains.into_iter().enumerate().filter(|(slot, _)| !(index + slot).is_multiple_of(3)) {
+                // Some have the same name and another kind of value.
+                let value = |at: usize| match (index / FEW + slot) % 3 {
+                    0 => Scalar::Vector(Vec3::new((at * 7 + index) as f32, 1.0, 0.0)),
+                    1 => Scalar::Int((at + index) as i32),
+                    _ => Scalar::Float((at * 7 + index) as f32),
+                };
+                let values = (0..mesh.domain_len(domain)).map(value).collect();
+                mesh.attributes.insert(format!("on {slot}"), Attribute { domain, values });
+            }
+            let points =
+                PointsComponent { positions: vec![Vec3::splat(size); index % 3], radius: vec![size; index % 3], attributes: Attributes::new() };
+            Geometry { mesh: Some(mesh), points: (!index.is_multiple_of(3)).then_some(points), ..Geometry::default() }
+        };
+        let parts: Vec<Geometry> = (0..FEW * FEW + 3).map(part).collect();
+        let slowly = parts.iter().cloned().reduce(|all, part| Geometry::join([all, part])).unwrap();
+        assert!(Geometry::join(parts) == slowly);
+        assert!(Geometry::join([]) == Geometry::default());
     }
 
     #[test]

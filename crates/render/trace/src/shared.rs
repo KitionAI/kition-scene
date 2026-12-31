@@ -88,8 +88,8 @@ impl Shared {
     }
 
     /// Numbers the places' triangles from `first`, and builds the hierarchy over the places.
-    /// `None` when there are more than numbers.
-    pub fn finish(&mut self, first: usize) -> Option<()> {
+    /// Answers the first number past them, or `None` when there are more than numbers.
+    pub fn finish(&mut self, first: usize) -> Option<u32> {
         let mut next = u32::try_from(first).ok()?;
         for place in &mut self.places {
             place.first = next;
@@ -97,7 +97,7 @@ impl Shared {
             next = next.checked_add(u32::try_from(count).ok()?)?;
         }
         self.tree = BoxBvh::build(&std::mem::take(&mut self.bounds));
-        Some(())
+        Some(next)
     }
 
     /// The nearest hit nearer than `far`, or with `any`, the first one found.
@@ -149,6 +149,7 @@ impl World {
     pub(crate) fn shading_of(&self, index: u32) -> Option<Cow<'_, Shading>> {
         match self.shading.get(index as usize) {
             Some(data) => Some(Cow::Borrowed(data)),
+            None if self.strands.has(index) => self.strands.shading(index).map(Cow::Owned),
             None => self.shared.shading(index).map(Cow::Owned),
         }
     }
@@ -157,8 +158,11 @@ impl World {
 /// The mesh an object draws, when nothing changes it on the way.
 fn unchanged<'a>(object: &'a Object, scene: &Scene) -> Option<&'a SharedMesh> {
     let kition_scene_model::ObjectData::Mesh(mesh) = &object.data else { return None };
-    (!object.modifiers.iter().any(|modifier| modifier.enabled) && mesh.shape_keys.is_empty() && scene.simulated_cloth(object.id).is_none())
-        .then_some(mesh)
+    (object.placed.is_none()
+        && !object.modifiers.iter().any(|modifier| modifier.enabled)
+        && mesh.shape_keys.is_empty()
+        && scene.simulated_cloth(object.id).is_none())
+    .then_some(mesh)
 }
 
 /// Whether `object` of `scene` is the same, in the same place, as `other` of `at` (the scene at
@@ -192,7 +196,7 @@ pub fn alike(scene: &Scene) -> HashMap<Id, usize> {
     kinds
         .into_iter()
         .enumerate()
-        .filter(|(_, (mesh, users))| mesh.faces.len().saturating_mul(users.len().saturating_sub(1)) >= WORTH)
+        .filter(|(_, (mesh, users))| (mesh.faces.len() + mesh.loose_edges.len()).saturating_mul(users.len().saturating_sub(1)) >= WORTH)
         .flat_map(|(kind, (_, users))| users.into_iter().map(move |id| (id, kind)))
         .collect()
 }

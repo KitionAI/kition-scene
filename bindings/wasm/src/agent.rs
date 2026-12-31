@@ -340,7 +340,7 @@ static KEPT: &[Kept] = &[
     kept(
         "object.set",
         Names::Objects,
-        "Changes the objects `ids`: `name` (one id only), `hidden`, `castsShadow` (whether they keep light from what is behind them; for a light, whether things cast a shadow in it), `unseenBy` (what does not see them in path-traced renders: camera, diffuse, glossy, transmission), `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).",
+        "Changes the objects `ids`: `name` (one id only), `hidden`, `castsShadow` (whether they keep light from what is behind them; for a light, whether things cast a shadow in it), `unseenBy` (what does not see them in path-traced renders: camera, diffuse, glossy, transmission), `color` (their own colour, which a material's Object Info node reads), `material` (a material id, or null for none), `lineArt` (include, occlusionOnly, exclude), and for meshes `smooth` and `smoothAngle` (degrees, or null).",
     ),
     kept(
         "object.transform",
@@ -486,7 +486,7 @@ static KEPT: &[Kept] = &[
     kept(
         "light.set",
         Names::Object,
-        "Changes light `id`: `lightKind`, `color`, `power` (watts; W/m² for a sun), `radius`, `spotSize` (degrees), `spotBlend`, `height`, `round`, `softFalloff`.",
+        "Changes light `id`: `lightKind`, `color`, `power` (watts; W/m² for a sun), `radius`, `spotSize` (degrees), `angle` (how wide a sun looks, in degrees), `spotBlend`, `height`, `round`, `softFalloff`.",
     ),
     kept(
         "camera.set",
@@ -834,6 +834,7 @@ fn object_set_schema() -> Value {
             ),
         ),
         ("unseenBy", crate::commands::unseen_by()),
+        ("color", s::color("Their own colour, which a material's Object Info node reads; white when never set")),
         ("material", material_ref()),
         ("lineArt", s::choice("How they take part in Freestyle lines", &["include", "occlusionOnly", "exclude"])),
         ("smooth", s::boolean("Meshes: smooth shading")),
@@ -870,7 +871,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
         "mesh.add" => mesh_add(doc, params),
         "light.add" => made(doc, "object.addLight", params, &["lightKind", "color", "power"], |doc, id, params| {
             let mut rest = Map::new();
-            for key in ["radius", "spotSize", "spotBlend", "height", "round", "softFalloff"] {
+            for key in ["radius", "spotSize", "angle", "spotBlend", "height", "round", "softFalloff"] {
                 if let Some(value) = params.get(key).filter(|value| !value.is_null()) {
                     rest.insert(key.into(), value.clone());
                 }
@@ -1026,6 +1027,7 @@ fn object_set(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> 
     let hidden = params::boolean(params, "hidden")?;
     let casts_shadow = params::boolean(params, "castsShadow")?;
     let unseen = crate::commands::unseen_param(params)?;
+    let color = params::color(params, "color")?;
     let line_art = match params::string(params, "lineArt")? {
         Some(name) => Some(
             kition_scene_model::LineArtUsage::from_name(name)
@@ -1060,12 +1062,13 @@ fn object_set(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> 
         && hidden.is_none()
         && casts_shadow.is_none()
         && unseen.is_none()
+        && color.is_none()
         && line_art.is_none()
         && material.is_none()
         && smooth.is_none()
         && smooth_angle.is_none()
     {
-        return Err(bad("give at least one of `name`, `hidden`, `castsShadow`, `unseenBy`, `material`, `lineArt`, `smooth`, `smoothAngle`"));
+        return Err(bad("give at least one of `name`, `hidden`, `castsShadow`, `unseenBy`, `color`, `material`, `lineArt`, `smooth`, `smoothAngle`"));
     }
     for id in &ids {
         if let Some(name) = name {
@@ -1084,6 +1087,7 @@ fn object_set(doc: &mut SceneDocument, params: &Value) -> Result<Value, String> 
             object.casts_shadow = casts;
         }
         object.unseen = unseen.unwrap_or(object.unseen);
+        object.color = color.unwrap_or(object.color);
         if let Some(usage) = line_art {
             object.line_art = usage;
         }
@@ -2287,6 +2291,9 @@ pub(crate) fn reads(doc: &SceneDocument, mut inspected: Value) -> Value {
             retype(fields, "id", Kind::Object);
             retype(fields, "parent", Kind::Object);
             retype(fields, "material", Kind::Material);
+            if let Some(color) = fields.get("color").cloned() {
+                fields.insert("color".into(), color_out(&color));
+            }
             if let Some(light) = fields.get_mut("light").and_then(Value::as_object_mut)
                 && let Some(color) = light.get("color").cloned()
             {

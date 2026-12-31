@@ -224,6 +224,53 @@ fn a_light_keeps_the_shape_it_is_given() {
 }
 
 #[test]
+fn a_sun_keeps_how_wide_it_looks() {
+    let mut doc = starter();
+    let light = |doc: &SceneDocument| {
+        doc.inspect().unwrap()["objects"].as_array().unwrap().iter().find(|object| object["name"] == "Light").unwrap()["light"].clone()
+    };
+    assert_eq!(light(&doc)["angle"], Value::Null, "a new light says nothing of it");
+    run(&mut doc, "light.set", json!({ "object": "Light", "lightKind": "sun", "angle": 11.4 }));
+    assert_eq!(light(&doc)["angle"], json!(11.4));
+    let reopened = SceneDocument::open("t.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(light(&reopened), light(&doc));
+    for wrong in [json!(-1), json!(181), json!("wide")] {
+        assert!(doc.execute("light.set", json!({ "object": "Light", "angle": wrong })).is_err(), "{wrong}");
+    }
+    run(&mut doc, "light.set", json!({ "object": "Light", "angle": 0 }));
+    assert_eq!(light(&doc)["angle"], Value::Null, "a point again");
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(light(&doc)["angle"], json!(11.4));
+    let agent = kition_kit::kdm::Origin::agent("agent:studio");
+    doc.execute_as("light.add", json!({ "lightKind": "sun", "name": "Low sun", "angle": 0.53 }), &agent).unwrap();
+    let kition_scene_model::ObjectData::Light(sun) = &doc.scene().object_named("Low sun").unwrap().data else { panic!("a light") };
+    assert_eq!(sun.angle, 0.53);
+}
+
+#[test]
+fn an_object_keeps_a_colour_of_its_own() {
+    let mut doc = starter();
+    let agent = kition_kit::kdm::Origin::agent("agent:studio");
+    let cube = doc.scene().object_named("Cube").unwrap().id;
+    let own = |doc: &SceneDocument| {
+        doc.inspect().unwrap()["objects"].as_array().unwrap().iter().find(|object| object["name"] == "Cube").unwrap()["color"].clone()
+    };
+    assert_eq!(own(&doc), Value::Null, "white is not said");
+    let id = doc.agent_inspect().unwrap()["objects"].as_array().unwrap().iter().find(|object| object["name"] == "Cube").unwrap()["id"].clone();
+    doc.execute_as("object.set", json!({ "ids": [id], "color": { "rgbFloat": [0.5, 0.25, 1.0], "alpha": 0.5 } }), &agent).unwrap();
+    assert_eq!(doc.scene().object(cube).unwrap().color, [0.5, 0.25, 1.0, 0.5]);
+    assert_eq!(own(&doc), json!([0.5, 0.25, 1.0, 0.5]));
+    let told = doc.agent_inspect().unwrap();
+    let told = told["objects"].as_array().unwrap().iter().find(|object| object["name"] == "Cube").unwrap();
+    assert_eq!(told["color"], json!({ "rgbFloat": [0.5, 0.25, 1.0], "alpha": 0.5 }), "an agent reads it as it writes it");
+    let reopened = SceneDocument::open("t.kscene", &doc.save_file(None).unwrap()).unwrap();
+    assert_eq!(reopened.scene().object(cube).unwrap().color, [0.5, 0.25, 1.0, 0.5]);
+    // A colour of another form is refused, and changes nothing.
+    assert!(doc.execute_as("object.set", json!({ "ids": [id], "color": "red" }), &agent).is_err());
+    assert_eq!(own(&doc), own(&reopened));
+}
+
+#[test]
 fn an_agent_adds_a_light_with_its_shape() {
     let mut doc = starter();
     let agent = kition_kit::kdm::Origin::agent("agent:studio");

@@ -13,6 +13,8 @@ use kition_kit::kdm::asset::{AssetRef, is_asset_hash};
 use kition_kit::session::{BlobSink, BlobSource, sha256_hex};
 use kition_scene_model::parallel;
 
+use crate::write::NewBlob;
+
 /// The asset bytes some session of this process holds, by hash, as long as one does: a scene file
 /// opened again in the same process (a reopened `.kscene`, a KDM state opened beside its file) finds
 /// them here, as it would in the host's store, before the editor hands them over.
@@ -94,6 +96,15 @@ impl SharedBlobs {
             store.entry(hash.to_owned()).or_insert(bytes);
         }
         count
+    }
+
+    /// Adds the assets a write needs beside it; an error when one does not hash to its name.
+    pub fn insert_written(&self, assets: &[NewBlob]) -> Result<(), String> {
+        let blobs: Vec<(&str, &[u8])> = assets.iter().map(|asset| (asset.hash.as_str(), asset.bytes.as_slice())).collect();
+        if self.insert_all(&blobs) < blobs.len() {
+            return Err("damaged: an asset does not hash to its name".into());
+        }
+        Ok(())
     }
 
     pub fn contains(&self, hash: &str) -> bool {

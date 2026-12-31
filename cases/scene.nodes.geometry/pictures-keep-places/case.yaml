@@ -1,0 +1,15 @@
+format: 1
+id: scene.nodes.geometry/pictures-keep-places
+feature: scene.nodes.geometry
+intent: >-
+  A picture has a mesh that a node group instances once, with its places, materials and named values,
+  and nothing of that is saved; a viewport gets as many of them as it can draw.
+layer: gate
+dimension: performance
+source: { kind: synthetic, from: crates/engine/nodes/tests/scatter.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-nodes, test: scatter }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

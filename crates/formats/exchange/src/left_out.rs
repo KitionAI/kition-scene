@@ -192,6 +192,8 @@ pub struct LeftOut {
     materials: Vec<(Parts, String, String, Vec<String>)>,
     /// Objects and bones whose animation has more keys than were left to read.
     animation: BTreeSet<String>,
+    /// The node groups of modifiers that have a node of a kind that is not read.
+    groups: BTreeSet<String>,
     /// The glTF extensions a file has that are not read.
     extensions: BTreeSet<String>,
 }
@@ -237,6 +239,11 @@ impl LeftOut {
         self.animation.insert(object.into());
     }
 
+    /// The node group `name` that modifiers run did not come in: it has a node of a kind that is not read.
+    pub fn group(&mut self, name: impl Into<String>) {
+        self.groups.insert(name.into());
+    }
+
     /// What the file says with the glTF extension `name` did not come in.
     pub fn extension(&mut self, name: impl Into<String>) {
         self.extensions.insert(name.into());
@@ -277,6 +284,10 @@ impl LeftOut {
             let named = few(self.animation.iter().map(|name| short(name)), ", ");
             said.push(format!("Animation left out, since the file has more keys than Scene reads: {named}."));
         }
+        if !self.groups.is_empty() {
+            let named = few(self.groups.iter().map(|name| short(name)), ", ");
+            said.push(format!("Node groups of modifiers left out, since they have nodes that Scene does not read: {named}."));
+        }
         if !self.extensions.is_empty() {
             let named = few(self.extensions.iter().map(|name| short(name)), ", ");
             said.push(format!("Left out, since Scene does not read it: what the file says with {named}."));
@@ -312,7 +323,7 @@ impl LeftOut {
         if !self.points.is_empty() {
             told.push(first("points", self.points.iter().map(|(object, count)| json!({ "object": short(object), "count": count }))));
         }
-        for (kind, names) in [("animation", &self.animation), ("extensions", &self.extensions)] {
+        for (kind, names) in [("animation", &self.animation), ("groups", &self.groups), ("extensions", &self.extensions)] {
             if !names.is_empty() {
                 told.push(first(kind, names.iter().map(|name| json!(short(name)))));
             }
@@ -376,6 +387,16 @@ mod tests {
         assert_eq!(said.matches("Sky (it takes more than 64 MiB)").count(), 1, "{said}");
         assert!(said.contains(&format!("{}… (it is damaged)", "x".repeat(60))) && said.len() < 600, "{said}");
     }
+
+    #[test]
+    fn node_groups_are_named() {
+        let mut left_out = LeftOut::default();
+        left_out.group("Ivy");
+        left_out.group("Ivy");
+        assert_eq!(left_out.said().unwrap_or_default(), "Node groups of modifiers left out, since they have nodes that Scene does not read: Ivy.");
+        assert_eq!(left_out.told(), Some(json!([{ "kind": "groups", "items": ["Ivy"], "more": 0 }])));
+    }
+
     #[test]
     fn an_editor_is_told_the_same_in_parts() {
         let mut left_out = LeftOut::default();

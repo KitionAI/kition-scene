@@ -720,6 +720,18 @@ impl<'a> Evaluator<'a> {
                 check_size(&joined)?;
                 out.insert("Geometry".into(), geometry(joined));
             }
+            "geometryToInstance" => {
+                let links: Vec<_> = self.group.links.iter().filter(|link| link.to == node.id && link.to_socket == "Geometry").cloned().collect();
+                let mut instances = InstancesComponent::default();
+                for link in links {
+                    if let Some(Data::Geometry(part)) = self.outputs(link.from)?.get(&link.from_socket) {
+                        instances.items.push(Instance { geometry: part.clone(), transform: Mat4::IDENTITY });
+                    }
+                }
+                let result = Geometry { instances: Some(instances), ..Geometry::default() };
+                check_size(&result)?;
+                out.insert("Instances".into(), geometry(result));
+            }
             "setPosition" => {
                 let mut target = self.owned(node, kind, "Geometry")?;
                 let selection = self.field(node, kind, "Selection")?;
@@ -986,8 +998,11 @@ impl<'a> Evaluator<'a> {
                 let source = self.geometry(node, kind, "Points")?;
                 let instance = self.geometry(node, kind, "Instance")?;
                 let selection = self.field(node, kind, "Selection")?;
+                let (pick, chosen) = (self.field(node, kind, "Pick Instance")?, self.field(node, kind, "Instance Index")?);
                 let rotation = self.field(node, kind, "Rotation")?;
                 let scale = self.field(node, kind, "Scale")?;
+                let choices: &[Instance] = instance.instances.as_ref().map_or(&[], |instances| &instances.items);
+                let nothing = Arc::new(Geometry::default());
                 let mut instances = InstancesComponent::default();
                 let components: Vec<Component<'_>> =
                     source.mesh.iter().map(Component::Mesh).chain(source.points.iter().map(Component::Points)).collect();
@@ -997,6 +1012,8 @@ impl<'a> Evaluator<'a> {
                     let positions = component.positions(Domain::Point);
                     let rotations = field::evaluate(&rotation, &context);
                     let scales = field::evaluate(&scale, &context);
+                    let picks = field::evaluate(&pick, &context);
+                    let chosen = field::evaluate(&chosen, &context);
                     let mut part = InstancesComponent::default();
                     for (at, position) in positions.iter().enumerate() {
                         if !keep.get(at).copied().unwrap_or(false) {
@@ -1005,7 +1022,17 @@ impl<'a> Evaluator<'a> {
                         let rotation = rotations.get(at).map_or(Vec3::ZERO, |value| value.vector());
                         let scale = scales.get(at).map_or(Vec3::ONE, |value| value.vector());
                         let transform = Mat4::from_translation(*position) * Mat4::from_mat3(euler_matrix_radians(rotation)) * Mat4::from_scale(scale);
-                        part.items.push(Instance { geometry: instance.clone(), transform });
+                        // One of the instances, round and round, or all there is.
+                        part.items.push(if picks.get(at).is_some_and(|pick| pick.bool()) {
+                            let count = i64::try_from(choices.len()).unwrap_or(i64::MAX).max(1);
+                            let wanted = i64::from(chosen.get(at).map_or(0, |index| index.int())).rem_euclid(count);
+                            match usize::try_from(wanted).ok().and_then(|index| choices.get(index)) {
+                                Some(choice) => Instance { geometry: choice.geometry.clone(), transform: transform * choice.transform },
+                                None => Instance { geometry: nothing.clone(), transform },
+                            }
+                        } else {
+                            Instance { geometry: instance.clone(), transform }
+                        });
                     }
                     let carried: Vec<(String, Column)> = match component {
                         Component::Mesh(mesh) => mesh
@@ -1027,9 +1054,7 @@ impl<'a> Evaluator<'a> {
             }
             "realizeInstances" => {
                 let source = self.geometry(node, kind, "Geometry")?;
-                let realized = source.realized();
-                check_size(&realized)?;
-                out.insert("Geometry".into(), geometry(realized));
+                out.insert("Geometry".into(), geometry(realized(&source)?));
             }
             "setMaterial" => {
                 let mut target = self.owned(node, kind, "Geometry")?;
@@ -1233,6 +1258,10 @@ impl<'a> Evaluator<'a> {
             return Ok(());
         };
         let mut geometry = crate::object_geometry(mesh);
+        // Its faces keep the object's material.
+        if let (Some(component), Some(_)) = (&mut geometry.mesh, target.material) {
+            component.materials = vec![target.material; component.mesh.faces.len()];
+        }
         let placed = if relative { matrix } else { Mat4::IDENTITY };
         let as_instance = self.single(node, kind, "As Instance")?.bool();
         let geometry = if as_instance {
@@ -1314,6 +1343,22 @@ pub(crate) fn retain_instances(instances: &mut InstancesComponent, keep: &[bool]
     }
 }
 
+/// Refuses a geometry that is too large to keep (its instances share what they show).
 pub(crate) fn check_size(geometry: &Geometry) -> Result<(), String> {
-    if geometry.size() > MAX_ELEMENTS { Err(format!("the geometry would have more than {MAX_ELEMENTS} elements")) } else { Ok(()) }
+    within(geometry.kept())
+}
+
+/// Refuses a geometry that is too large with every instance made into real geometry.
+pub(crate) fn check_laid_out(geometry: &Geometry) -> Result<(), String> {
+    within(geometry.size())
+}
+
+/// `geometry` with every instance made into real geometry, when that is not too large.
+pub(crate) fn realized(geometry: &Geometry) -> Result<Geometry, String> {
+    check_laid_out(geometry)?;
+    Ok(geometry.realized())
+}
+
+fn within(elements: usize) -> Result<(), String> {
+    if elements > MAX_ELEMENTS { Err(format!("the geometry would have more than {MAX_ELEMENTS} elements")) } else { Ok(()) }
 }

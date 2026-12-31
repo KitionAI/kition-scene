@@ -16,3 +16,6 @@ kition-scene-exchange = { workspace = true }
 ruzstd = { workspace = true }
 png = { workspace = true }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+kition-scene-nodes = { workspace = true }

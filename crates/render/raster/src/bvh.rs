@@ -1,7 +1,8 @@
 //! A bounding volume hierarchy over triangles, built with binned surface-area heuristics and
-//! walked without recursion.
+//! walked without recursion, four boxes and four triangles at a time (Dammertz, Hanika and
+//! Keller, "Shallow Bounding Volume Hierarchies for Fast SIMD Ray Tracing of Incoherent Rays").
 
-use glam::Vec3;
+use glam::{Vec3, Vec4};
 use kition_scene_model::parallel::{self, GRAIN};
 
 /// One triangle as the intersection test wants it.
@@ -73,16 +74,188 @@ pub struct Hit {
 #[derive(Debug, Clone, Default)]
 pub struct Bvh {
     nodes: Vec<Node>,
-    triangles: Vec<Triangle>,
-    /// The original index of each triangle in leaf order.
-    order: Vec<u32>,
-    /// The place in leaf order of each triangle, by its original index.
+    /// The same boxes, four to a node; its leaves count packs.
+    wide: Vec<Wide>,
+    packs: Vec<Pack>,
+    /// The pack of each triangle and its place there, by its original index.
     slots: Vec<u32>,
 }
 
 const BINS: usize = 12;
 const LEAF_SIZE: usize = 4;
-const STACK: usize = 64;
+const STACK: usize = 40;
+/// The number of a triangle that is not there.
+const NONE: u32 = u32::MAX;
+
+/// Four boxes side by side, each axis of them together, so that a ray is tested against all at
+/// once. Without a box, the least corner is past the greatest, and no ray meets it.
+#[derive(Debug, Clone, Copy)]
+struct Wide {
+    low: [Vec4; 3],
+    high: [Vec4; 3],
+    /// Each box's own four (when it counts nothing), or the first thing in it.
+    first: [u32; 4],
+    count: [u32; 4],
+}
+
+/// A ray as four of them side by side.
+struct Beam {
+    origin: [Vec4; 3],
+    direction: [Vec4; 3],
+    inverse: [Vec4; 3],
+    /// Whether it runs against each axis.
+    back: [bool; 3],
+    /// Whether it goes anywhere: no comparison with one that does not can be trusted.
+    goes: bool,
+}
+
+impl Beam {
+    fn new(origin: Vec3, direction: Vec3) -> Self {
+        // A ray along a box's side would divide nothing by nothing.
+        let over = |along: f32| 1.0 / if along.abs() < 1e-20 { 1e-20f32.copysign(along) } else { along };
+        let (x, y, z) = (over(direction.x), over(direction.y), over(direction.z));
+        Self {
+            origin: [Vec4::splat(origin.x), Vec4::splat(origin.y), Vec4::splat(origin.z)],
+            direction: [Vec4::splat(direction.x), Vec4::splat(direction.y), Vec4::splat(direction.z)],
+            inverse: [Vec4::splat(x), Vec4::splat(y), Vec4::splat(z)],
+            back: [x < 0.0, y < 0.0, z < 0.0],
+            goes: origin.is_finite() && direction.is_finite(),
+        }
+    }
+}
+
+impl Wide {
+    /// Which of the boxes the ray enters nearer than `far` (a bit each), and where.
+    fn meet(&self, beam: &Beam, far: f32) -> (u32, [f32; 4]) {
+        let [ox, oy, oz] = beam.origin;
+        let [ix, iy, iz] = beam.inverse;
+        let [lx, ly, lz] = self.low;
+        let [hx, hy, hz] = self.high;
+        let [bx, by, bz] = beam.back;
+        let sides = |low: Vec4, high: Vec4, back: bool| if back { (high, low) } else { (low, high) };
+        let ((nx, fx), (ny, fy), (nz, fz)) = (sides(lx, hx, bx), sides(ly, hy, by), sides(lz, hz, bz));
+        let near = ((nx - ox) * ix).max((ny - oy) * iy).max(((nz - oz) * iz).max(Vec4::ZERO));
+        let exit = ((fx - ox) * ix).min((fy - oy) * iy).min(((fz - oz) * iz).min(Vec4::splat(far)));
+        (near.cmple(exit).bitmask(), near.to_array())
+    }
+}
+
+/// The boxes of `nodes` four to a node, each leaf's first thing and their number as `leaf` says.
+fn widen(nodes: &[Node], leaf: impl Fn(&Node) -> (u32, u32)) -> Vec<Wide> {
+    let mut out: Vec<Wide> = Vec::with_capacity(nodes.len() / 3 + 1);
+    // Nothing to hold makes one box with nothing in it.
+    let Some(root) = nodes.first().filter(|root| root.count > 0 || root.first > 0) else { return out };
+    // A node with boxes of its own to make a wide one of, and the lane of the one that names it.
+    let mut work: Vec<(&Node, Option<(usize, usize)>)> = vec![(root, None)];
+    while let Some((node, named)) = work.pop() {
+        let place = u32::try_from(out.len()).unwrap_or(0);
+        if let Some((at, lane)) = named
+            && let Some(slot) = out.get_mut(at).and_then(|wide| wide.first.get_mut(lane))
+        {
+            *slot = place;
+        }
+        // Its two boxes, the biggest that has boxes of its own opened until there are four. A root
+        // that is a leaf is the only box.
+        let child = |node: &Node, second: u32| nodes.get((node.first + second) as usize);
+        let mut parts: [Option<&Node>; 4] =
+            if node.count > 0 { [Some(node), None, None, None] } else { [child(node, 0), child(node, 1), None, None] };
+        for free in 2..4 {
+            let size = |part: &Option<&Node>| part.filter(|node| node.count == 0).map(|node| area(node.min, node.max));
+            let biggest = parts.iter_mut().filter_map(|part| Some((size(part)?, part))).max_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((_, part)) = biggest else { break };
+            let Some(opened) = *part else { break };
+            *part = child(opened, 0);
+            parts.get_mut(free).into_iter().for_each(|slot| *slot = child(opened, 1));
+        }
+        let mut wide = Wide { low: [Vec4::INFINITY; 3], high: [Vec4::NEG_INFINITY; 3], first: [0; 4], count: [0; 4] };
+        for (lane, part) in parts.into_iter().enumerate() {
+            let Some(part) = part else { continue };
+            for (axis, (low, high)) in wide.low.iter_mut().zip(&mut wide.high).enumerate() {
+                (low[lane], high[lane]) = (part.min[axis], part.max[axis]);
+            }
+            if part.count > 0 {
+                let (first, count) = leaf(part);
+                wide.first.get_mut(lane).into_iter().for_each(|slot| *slot = first);
+                wide.count.get_mut(lane).into_iter().for_each(|slot| *slot = count);
+            } else {
+                work.push((part, Some((out.len(), lane))));
+            }
+        }
+        out.push(wide);
+    }
+    out
+}
+
+/// Four triangles side by side, each with its number among those the hierarchy was built over.
+#[derive(Debug, Clone, Copy)]
+struct Pack {
+    a: [Vec4; 3],
+    edge1: [Vec4; 3],
+    edge2: [Vec4; 3],
+    index: [u32; 4],
+}
+
+fn dot(a: [Vec4; 3], b: [Vec4; 3]) -> Vec4 {
+    let ([ax, ay, az], [bx, by, bz]) = (a, b);
+    ax * bx + ay * by + az * bz
+}
+
+fn cross(a: [Vec4; 3], b: [Vec4; 3]) -> [Vec4; 3] {
+    let ([ax, ay, az], [bx, by, bz]) = (a, b);
+    [ay * bz - by * az, az * bx - bz * ax, ax * by - bx * ay]
+}
+
+fn less(a: [Vec4; 3], b: [Vec4; 3]) -> [Vec4; 3] {
+    let ([ax, ay, az], [bx, by, bz]) = (a, b);
+    [ax - bx, ay - by, az - bz]
+}
+
+impl Pack {
+    fn new(triangles: impl Iterator<Item = (Triangle, u32)>) -> Self {
+        let mut pack = Self { a: [Vec4::ZERO; 3], edge1: [Vec4::ZERO; 3], edge2: [Vec4::ZERO; 3], index: [NONE; 4] };
+        for (lane, (triangle, index)) in triangles.enumerate().take(4) {
+            for (part, whole) in [(triangle.a, &mut pack.a), (triangle.edge1, &mut pack.edge1), (triangle.edge2, &mut pack.edge2)] {
+                for (value, four) in part.to_array().into_iter().zip(whole) {
+                    four[lane] = value;
+                }
+            }
+            pack.index.get_mut(lane).into_iter().for_each(|slot| *slot = index);
+        }
+        pack
+    }
+
+    fn triangle(&self, lane: usize) -> Triangle {
+        let part = |[x, y, z]: [Vec4; 3]| Vec3::new(x[lane & 3], y[lane & 3], z[lane & 3]);
+        Triangle { a: part(self.a), edge1: part(self.edge1), edge2: part(self.edge2) }
+    }
+
+    /// [`Triangle::intersect`] on all four: the nearest hit in (`near`, `far`).
+    fn intersect(&self, beam: &Beam, near: f32, far: f32) -> Option<Hit> {
+        let p = cross(beam.direction, self.edge2);
+        let determinant = dot(self.edge1, p);
+        let inverse = Vec4::ONE / determinant;
+        let s = less(beam.origin, self.a);
+        let u = dot(s, p) * inverse;
+        let q = cross(s, self.edge1);
+        let v = dot(beam.direction, q) * inverse;
+        let t = dot(self.edge2, q) * inverse;
+        let inside =
+            determinant.abs().cmpge(Vec4::splat(1e-12)) & u.cmpge(Vec4::ZERO) & u.cmple(Vec4::ONE) & v.cmpge(Vec4::ZERO) & (u + v).cmple(Vec4::ONE);
+        let mask = (inside & t.cmpgt(Vec4::splat(near)) & t.cmplt(Vec4::splat(far))).bitmask();
+        if mask == 0 {
+            return None;
+        }
+        let (u, v) = (u.to_array(), v.to_array());
+        let lanes = t.to_array().into_iter().zip(self.index).zip(u.into_iter().zip(v)).enumerate();
+        let mut best: Option<Hit> = None;
+        for (lane, ((distance, triangle), (u, v))) in lanes {
+            if mask >> lane & 1 == 1 && best.is_none_or(|known| distance < known.distance) {
+                best = Some(Hit { distance, triangle, u, v });
+            }
+        }
+        best
+    }
+}
 
 fn area(min: Vec3, max: Vec3) -> f32 {
     let size = (max - min).max(Vec3::ZERO);
@@ -247,13 +420,28 @@ impl Bvh {
         let bounds = parallel::map(&triangles, GRAIN, Triangle::bounds);
         let centroids = parallel::map(&triangles, GRAIN, Triangle::centroid);
         let (nodes, order) = build_nodes(&bounds, &centroids);
-        let nothing = Triangle { a: Vec3::ZERO, edge1: Vec3::ZERO, edge2: Vec3::ZERO };
-        let ordered = parallel::map(&order, GRAIN, |index| triangles.get(*index as usize).copied().unwrap_or(nothing));
+        // The packs lie in leaf order, a leaf's own together.
+        let mut leaves: Vec<(u32, u32)> = nodes.iter().filter(|node| node.count > 0).map(|node| (node.first, node.count)).collect();
+        leaves.sort_unstable();
+        let runs: Vec<(u32, u32)> = leaves
+            .iter()
+            .flat_map(|(first, count)| (0..count.div_ceil(4)).map(move |run| (first + run * 4, first + (run * 4 + 4).min(*count))))
+            .collect();
+        let packs = parallel::map(&runs, GRAIN, |(from, to)| {
+            let own = order.get(*from as usize..*to as usize).unwrap_or_default();
+            Pack::new(own.iter().filter_map(|index| Some((*triangles.get(*index as usize)?, *index))))
+        });
         let mut slots = vec![0; order.len()];
-        for (slot, index) in (0u32..).zip(&order) {
-            slots.get_mut(*index as usize).into_iter().for_each(|place| *place = slot);
+        for (at, pack) in (0u32..).zip(&packs) {
+            for (lane, index) in (0u32..).zip(&pack.index) {
+                slots.get_mut(*index as usize).into_iter().for_each(|place| *place = at * 4 + lane);
+            }
         }
-        Self { nodes, triangles: ordered, order, slots }
+        let wide = widen(&nodes, |node| {
+            let first = runs.partition_point(|(from, _)| *from < node.first);
+            (u32::try_from(first).unwrap_or(0), node.count.div_ceil(4))
+        });
+        Self { nodes, wide, packs, slots }
     }
 
     /// The boxes of the hierarchy, for whoever walks it elsewhere: the least corner, the greatest, the
@@ -264,18 +452,21 @@ impl Bvh {
     }
 
     /// The triangles in leaf order, each with its number among those the hierarchy was built over.
-    pub fn leaves(&self) -> impl Iterator<Item = (&Triangle, u32)> {
-        self.triangles.iter().zip(self.order.iter().copied())
+    pub fn leaves(&self) -> impl Iterator<Item = (Triangle, u32)> + '_ {
+        self.packs
+            .iter()
+            .flat_map(|pack| pack.index.iter().enumerate().filter(|(_, index)| **index != NONE).map(|(lane, index)| (pack.triangle(lane), *index)))
     }
 
     /// Triangle `index` of those the hierarchy was built over.
-    pub fn triangle(&self, index: u32) -> Option<&Triangle> {
-        self.triangles.get(*self.slots.get(index as usize)? as usize)
+    pub fn triangle(&self, index: u32) -> Option<Triangle> {
+        let slot = *self.slots.get(index as usize)? as usize;
+        Some(self.packs.get(slot / 4)?.triangle(slot % 4))
     }
 
     /// Whether the hierarchy holds nothing.
     pub fn is_empty(&self) -> bool {
-        self.triangles.is_empty()
+        self.packs.is_empty()
     }
 
     /// The box around every triangle; `None` without any.
@@ -288,20 +479,15 @@ impl Bvh {
 
     /// The nearest hit along the ray in (`near`, `far`), or with `any`, the first one found.
     pub fn intersect(&self, origin: Vec3, direction: Vec3, near: f32, far: f32, any: bool) -> Option<Hit> {
-        if self.triangles.is_empty() {
-            return None;
-        }
-        walk(&self.nodes, origin, direction, far, any, |slot, far| {
-            let (t, u, v) = self.triangles.get(slot)?.intersect(origin, direction, near, far)?;
-            Some(Hit { distance: t, triangle: self.order.get(slot).copied().unwrap_or(0), u, v })
-        })
+        let beam = Beam::new(origin, direction);
+        walk(&self.wide, &beam, far, any, |slot, far| self.packs.get(slot)?.intersect(&beam, near, far))
     }
 }
 
 /// A hierarchy over boxes that hold things of their own to hit.
 #[derive(Debug, Clone, Default)]
 pub struct BoxBvh {
-    nodes: Vec<Node>,
+    wide: Vec<Wide>,
     order: Vec<u32>,
 }
 
@@ -310,7 +496,7 @@ impl BoxBvh {
     pub fn build(bounds: &[(Vec3, Vec3)]) -> Self {
         let centres: Vec<Vec3> = bounds.iter().map(|(min, max)| (*min + *max) * 0.5).collect();
         let (nodes, order) = build_nodes(bounds, &centres);
-        Self { nodes, order }
+        Self { wide: widen(&nodes, |node| (node.first, node.count)), order }
     }
 
     /// The nearest hit along the ray nearer than `far`, or with `any`, the first one found:
@@ -319,67 +505,83 @@ impl BoxBvh {
         if self.order.is_empty() {
             return None;
         }
-        walk(&self.nodes, origin, direction, far, any, |slot, far| test(self.order.get(slot).copied()?, far))
+        walk(&self.wide, &Beam::new(origin, direction), far, any, |slot, far| test(self.order.get(slot).copied()?, far))
     }
-}
-
-fn slab(node: &Node, origin: Vec3, inverse: Vec3, far: f32) -> Option<f32> {
-    let t0 = (node.min - origin) * inverse;
-    let t1 = (node.max - origin) * inverse;
-    let near = t0.min(t1).max_element().max(0.0);
-    let exit = t0.max(t1).min_element().min(far);
-    (near <= exit).then_some(near)
 }
 
 /// Walks the hierarchy along a ray, testing leaf slots with `test` (given the nearest distance
 /// so far): the nearest hit, or with `any`, the first one found.
-fn walk(nodes: &[Node], origin: Vec3, direction: Vec3, mut far: f32, any: bool, mut test: impl FnMut(usize, f32) -> Option<Hit>) -> Option<Hit> {
-    let inverse = Vec3::ONE / direction;
+fn walk(nodes: &[Wide], beam: &Beam, mut far: f32, any: bool, mut test: impl FnMut(usize, f32) -> Option<Hit>) -> Option<Hit> {
+    // What is still to look at: a box by its node and lane (the root by itself) and where the ray
+    // enters it.
     let mut stack = [(0u32, 0.0f32); STACK];
-    stack.first_mut()?.1 = slab(nodes.first()?, origin, inverse, far)?;
-    let mut top = 1usize;
+    let mut top = 0usize;
+    // What the stack has no room for, in a hierarchy deeper than they are.
+    let mut more: Vec<(u32, f32)> = Vec::new();
     let mut best: Option<Hit> = None;
-    while top > 0 {
-        top -= 1;
-        let Some(&(index, entry)) = stack.get(top) else { break };
-        // The child passed its slab test on the way in. Only the closest
-        // known hit can change before we visit it.
-        if entry > far {
-            continue;
-        }
-        let Some(node) = nodes.get(index as usize) else { break };
-        if node.count > 0 {
-            let start = node.first as usize;
-            for slot in start..start + node.count as usize {
-                if let Some(hit) = test(slot, far) {
-                    far = hit.distance;
-                    best = Some(hit);
-                    if any {
-                        return best;
+    let mut node = nodes.first().filter(|_| beam.goes)?;
+    loop {
+        let (met, entries) = node.meet(beam, far);
+        // The boxes met, the farthest first, so that the nearest is taken up next.
+        let mut found = [(0u32, 0.0f32); 4];
+        let mut number = 0usize;
+        for ((lane, entry), (first, count)) in (0u32..).zip(entries).zip(node.first.iter().zip(&node.count)) {
+            if met >> lane & 1 == 0 {
+                continue;
+            }
+            if *count > 0 {
+                // A leaf is looked at where it is met: what it holds may spare the others.
+                if entry > far {
+                    continue;
+                }
+                let start = *first as usize;
+                for slot in start..start + *count as usize {
+                    if let Some(hit) = test(slot, far) {
+                        far = hit.distance;
+                        best = Some(hit);
+                        if any {
+                            return best;
+                        }
                     }
                 }
+                continue;
             }
-            continue;
-        }
-        // Nearer child last, so it is walked first.
-        let (left, right) = (node.first, node.first + 1);
-        let distance = |index: u32| nodes.get(index as usize).and_then(|child| slab(child, origin, inverse, far));
-        let (dl, dr) = (distance(left), distance(right));
-        let pushes: [(Option<f32>, u32); 2] = match (dl, dr) {
-            (Some(a), Some(b)) if a < b => [(dr, right), (dl, left)],
-            _ => [(dl, left), (dr, right)],
-        };
-        for (hit, index) in pushes {
-            if let Some(entry) = hit
-                && top < STACK
-                && let Some(slot) = stack.get_mut(top)
+            let mut at = number;
+            while at > 0
+                && let Some(before) = found.get(at - 1).copied()
+                && before.1 < entry
             {
-                *slot = (index, entry);
+                found.get_mut(at).into_iter().for_each(|slot| *slot = before);
+                at -= 1;
+            }
+            found.get_mut(at).into_iter().for_each(|slot| *slot = (*first, entry));
+            number += 1;
+        }
+        for next in found.iter().take(number) {
+            if let Some(slot) = stack.get_mut(top) {
+                *slot = *next;
                 top += 1;
+            } else {
+                more.push(*next);
             }
         }
+        node = loop {
+            let (index, entry) = match more.pop() {
+                Some(next) => next,
+                None if top == 0 => return best,
+                None => {
+                    top -= 1;
+                    stack.get(top).copied()?
+                }
+            };
+            // Only the closest known hit can have changed since the box was met.
+            if entry <= far
+                && let Some(next) = nodes.get(index as usize)
+            {
+                break next;
+            }
+        };
     }
-    best
 }
 
 /// A hierarchy over triangles that move while the shutter is open: each has its corners at
@@ -387,7 +589,7 @@ fn walk(nodes: &[Node], origin: Vec3, direction: Vec3, mut far: f32, any: bool, 
 /// Its boxes hold every time's corners, so one hierarchy serves the whole shutter.
 #[derive(Debug, Clone, Default)]
 pub struct MotionBvh {
-    nodes: Vec<Node>,
+    wide: Vec<Wide>,
     /// `steps` triangles per moving triangle, in leaf order.
     triangles: Vec<Triangle>,
     order: Vec<u32>,
@@ -418,7 +620,7 @@ impl MotionBvh {
             .iter()
             .flat_map(|index| triangles.get(*index as usize * steps..(*index as usize + 1) * steps).unwrap_or(&[]).iter().copied())
             .collect();
-        Self { nodes, triangles: ordered, order, steps }
+        Self { wide: widen(&nodes, |node| (node.first, node.count)), triangles: ordered, order, steps }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -450,7 +652,7 @@ impl MotionBvh {
         if self.triangles.is_empty() {
             return None;
         }
-        walk(&self.nodes, origin, direction, far, any, |slot, far| {
+        walk(&self.wide, &Beam::new(origin, direction), far, any, |slot, far| {
             let (t, u, v) = self.at(slot, time)?.intersect(origin, direction, near, far)?;
             Some(Hit { distance: t, triangle: self.order.get(slot).copied().unwrap_or(0), u, v })
         })

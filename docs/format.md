@@ -423,6 +423,7 @@ tool id `object:` + `key`.
 | `animation` | list | `Channel` |  |
 | `bones` | list | `Bone` |  |
 | `castsShadow` | boolean |  | optional, `false` when the object keeps no light from what is behind it; it is still drawn, lit and in the shadow of others. Of a light, `false` when nothing casts a shadow in its light. Left out when it casts a shadow. |
+| `color` | json | [`Rgba`](#rgba) | optional, The object's own colour, which a material's Object Info node reads; left out when it is white. |
 | `constraints` | list | `Constraint` |  |
 | `data` | json | object tagged by `kind`: `mesh`, `light`, `camera`, `empty`, `armature`, `curve`, `text`, `lattice`, `surface`; members `power`, `radius`, `spotSize`, `lens`, `sensor`, `sensorHeight`, `clipStart`, `clipEnd` and 16 more | What the object is, told apart by `kind` (the same word as the object's `kind`). A mesh's geometry is the `mesh` asset, an armature's bones are its `bones` records and a text's letters its `text` field, so their data holds only `kind`. |
 | `hair` | blob | [`kdm.AssetRef`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#kdmassetref) | optional |
@@ -480,7 +481,7 @@ tool id `object:` + `key`.
 
 Told apart by `kind`:
 - `mesh`: no further members
-- `light`: `lightKind`: one of `point`, `sun`, `spot`, `area`; `color`: [`Rgb`](#rgb); `power`: number; `radius`: number; `height`: number (≥ 0) (optional); `round`: boolean (optional); `spotSize`: number; `spotBlend`: number (≥ 0, ≤ 1) (optional); `softFalloff`: boolean (optional)
+- `light`: `lightKind`: one of `point`, `sun`, `spot`, `area`; `color`: [`Rgb`](#rgb); `power`: number; `radius`: number; `height`: number (≥ 0) (optional); `round`: boolean (optional); `spotSize`: number; `angle`: number (≥ 0, ≤ 180) (optional); `spotBlend`: number (≥ 0, ≤ 1) (optional); `softFalloff`: boolean (optional)
 - `camera`: `lens`: number; `sensor`: number; `sensorHeight`: number; `sensorFit`: one of `auto`, `horizontal`, `vertical`; `clipStart`: number; `clipEnd`: number; `orthographic`: boolean; `orthoScale`: number; `dof`: object: `enabled`, `fStop`, `focusDistance`, `focusObject`, `blades`, `rotation`, `ratio` (optional)
 - `empty`: `size`: number
 - `armature`: no further members
@@ -1174,7 +1175,7 @@ A range's lower and upper ends.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `view` | one of `standard`, `agx`, `khronosPbrNeutral` |  | required | The view transform. |
+| `view` | one of `standard`, `agx`, `khronosPbrNeutral`, `raw` |  | required | The view transform. |
 | `look` | one of `none`, `punchy`, `greyscale`, `veryHighContrast`, `highContrast`, `mediumHighContrast`, `mediumLowContrast`, `lowContrast`, `veryLowContrast` |  | required | The grade after the view transform. |
 | `exposure` | number |  | required | Stops: light is scaled by 2 to this power. |
 

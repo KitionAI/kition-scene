@@ -7,7 +7,7 @@
     "motionBlur": {"type": "boolean", "description": "Blur what moves while the shutter is open, the camera or an object, in fast and in path-traced renders"},
     "shutter": {"type": "number", "description": "How long the shutter is open, in frames (0.5)", "unit": "frame"},
     "shutterPosition": {"type": "string", "description": "Where the shutter opens around the frame (center)", "enum": ["center", "start", "end"]},
-    "view": {"type": "string", "description": "Colour management's view transform (standard): standard clips at white, agx and khronosPbrNeutral roll highlights off"},
+    "view": {"type": "string", "description": "Colour management's view transform (standard): standard clips at white, agx and khronosPbrNeutral roll highlights off, raw shows the numbers of the light as they are, not encoded"},
     "look": {"type": "string", "description": "A grade after the view transform (none)"},
     "ao": {"type": "boolean", "description": "Ambient occlusion in fast renders: creases and covered places get less of the world's light (on)"},
     "aoDistance": {"oneOf": [{"type": "number"},{"type": "null"}], "description": "How far around a point surfaces occlude it, in metres (up to 1000); null works it out from the scene's size (6 % of its diagonal, 0.05 to 2 m)"},

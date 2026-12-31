@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-shared-meshes-written-again
+feature: scene.file.import-export
+intent: >-
+  A mesh that many objects share is written into the document once, and prepared for drawing once. An import
+  of 1,369 objects with 136 meshes among them did both for every object, and took half a minute.
+layer: gate
+dimension: performance
+source: { kind: synthetic, from: crates/kdm/kdm-model/tests/kdm_state.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kdm, test: kdm_state, filter: a_mesh_that_objects_share }
+  - cargo-test: { package: kition-scene-raster, filter: objects_that_draw_one_mesh_as_it_is_share }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

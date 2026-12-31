@@ -59,9 +59,9 @@ impl Layers {
         if self.overflow {
             return Err("Too many translucent surfaces at one sample".into());
         }
-        self.entries.sort_unstable_by(|a, b| {
-            a.slot.cmp(&b.slot).then_with(|| b.depth.total_cmp(&a.depth)).then_with(|| (a.object, a.face).cmp(&(b.object, b.face)))
-        });
+        // One mesh may stand in one place twice: those keep the order they are listed in.
+        self.entries
+            .sort_by(|a, b| a.slot.cmp(&b.slot).then_with(|| b.depth.total_cmp(&a.depth)).then_with(|| (a.object, a.face).cmp(&(b.object, b.face))));
         for layer in self.entries.drain(..) {
             let slot = layer.slot as usize;
             if canvas.depth.get(slot).is_none_or(|z| layer.depth >= *z) {

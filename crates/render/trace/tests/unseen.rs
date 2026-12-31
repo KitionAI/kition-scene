@@ -157,3 +157,61 @@ fn an_even_sky_of_nodes_lights_as_the_world_colour_does() {
     let (plain, nodes) = (floor(false), floor(true));
     assert!((nodes / plain - Vec3::ONE).abs().max_element() < 0.01, "{nodes}, not {plain}");
 }
+
+#[test]
+fn a_sky_can_look_another_way_to_the_camera_than_it_lights() {
+    // The camera sees a red sky; what the sky lights is blue.
+    let mut scene = seen_from(Vec3::Z * 5.0, Vec3::ZERO);
+    let ray = node(&mut scene, "lightPath", &[]);
+    let from = ray.id;
+    let colours = node(&mut scene, "mixColor", &[("A", json!([0.0, 0.0, 1.0, 1.0])), ("B", json!([1.0, 0.0, 0.0, 1.0]))]);
+    let to = colours.id;
+    sky(&mut scene, colours, "Result");
+    let group = scene.node_groups.last_mut().unwrap();
+    group.nodes.push(ray);
+    group.links.push(Link { from, from_socket: "Is Camera Ray".into(), to, to_socket: "Factor".into() });
+    let sky = seen(&scene);
+    assert!((sky - Vec3::X).abs().max_element() < 0.01, "{sky}");
+    let floor = plane(&mut scene, "Floor", 4.0, Vec3::ZERO, Vec3::ZERO);
+    let lit = seen(&scene);
+    assert!(lit.x < 0.01 && lit.z > 0.5, "{lit}");
+    // A mirror shows the sky that lights, not the one the camera sees.
+    let material = scene.object(floor).unwrap().material.unwrap();
+    let material = scene.material_mut(material).unwrap();
+    (material.metallic, material.roughness, material.base_color) = (1.0, 0.0, [1.0; 4]);
+    let mirrored = seen(&scene);
+    assert!((mirrored - Vec3::Z).abs().max_element() < 0.02, "{mirrored}");
+}
+
+#[test]
+fn a_glow_that_hides_nothing_is_added_to_what_is_behind_it() {
+    // A clear card that glows, as a halo is made, a metre over a panel that glows by itself.
+    let mut scene = seen_from(Vec3::Z * 5.0, Vec3::ZERO);
+    let behind = plane(&mut scene, "Behind", 4.0, Vec3::ZERO, Vec3::ZERO);
+    let glow = scene.object(behind).unwrap().material.unwrap();
+    let material = scene.material_mut(glow).unwrap();
+    (material.base_color, material.ior, material.emission, material.emission_strength) = ([0.0, 0.0, 0.0, 1.0], 1.0, Vec3::X, 0.5);
+    let halo = plane(&mut scene, "Halo", 4.0, Vec3::Z, Vec3::ZERO);
+    let nodes = [
+        node(&mut scene, "transparentBsdf", &[]),
+        node(&mut scene, "emission", &[("Color", json!([0.0, 1.0, 0.0, 1.0])), ("Strength", json!(0.25))]),
+        node(&mut scene, "addShader", &[]),
+        node(&mut scene, "materialOutput", &[]),
+    ];
+    let [clear, light, sum, out] = nodes.each_ref().map(|node| node.id);
+    let link = |from: Id, from_socket: &str, to: Id, to_socket: &str| Link { from, from_socket: from_socket.into(), to, to_socket: to_socket.into() };
+    let id = scene.take_id();
+    scene.node_groups.push(NodeGroup {
+        id,
+        name: "Halo".into(),
+        tree: kition_scene_model::node_tree::Tree::Shader,
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+        nodes: nodes.to_vec(),
+        links: vec![link(clear, "BSDF", sum, "Shader"), link(light, "Emission", sum, "Shader_001"), link(sum, "Shader", out, "Surface")],
+    });
+    let material = scene.object(halo).unwrap().material.unwrap();
+    scene.material_mut(material).unwrap().shader = Some(id);
+    let both = seen(&scene);
+    assert!((both - Vec3::new(0.5, 0.25, 0.0)).abs().max_element() < 0.01, "{both}");
+}

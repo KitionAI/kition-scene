@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-many-instances-read-slowly
+feature: scene.nodes.geometry
+intent: >-
+  What an inspection tells of an object that instances meshes (vertices, faces, size) is that of its
+  one mesh, and is told without making it. An import of a scene with 130,000 instances ran into the
+  time limit of a command.
+layer: gate
+dimension: performance
+source: { kind: synthetic, from: crates/engine/nodes/tests/scatter.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-nodes, test: scatter, filter: how_much_there_is }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

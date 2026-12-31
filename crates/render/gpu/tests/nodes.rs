@@ -212,6 +212,14 @@ fn mixed(scene: &mut Scene, blend: &str, factor: Value, clamp: &str) -> Id {
 fn colours() {
     let Some(gpu) = gpu() else { return };
     let mut cards = Cards::new();
+    for (hue, saturation, value, factor) in [(0.5, 1.0, 1.0, 1.0), (0.8, 1.6, 0.7, 1.0), (0.1, 0.3, 1.4, 0.5), (0.5, 0.0, 1.0, 1.0)] {
+        let mut nodes = Nodes::default();
+        let at = nodes.add("textureCoordinate", json!({}));
+        let settings = json!({ "Hue": hue, "Saturation": saturation, "Value": value, "Fac": factor });
+        let given = nodes.from("hueSaturation", settings, &[("Image", at, "UV")]);
+        let material = nodes.shown(&mut cards.scene, given, "Image");
+        cards.flat(format!("hue {hue}, saturation {saturation}, value {value}, {factor}"), material);
+    }
     for blend in ["mix", "add", "subtract", "multiply", "screen", "difference", "darken", "lighten", "overlay", "softLight"] {
         for (factor, clamp) in [(0.7, "true"), (1.0, "false"), (0.0, "false"), (1.6, "false"), (1.6, "true")] {
             let material = mixed(&mut cards.scene, blend, json!(factor), clamp);
@@ -292,6 +300,83 @@ fn pictures() {
     let given = nodes.add("imageTexture", json!({ "Image": "" }));
     let material = nodes.shown(&mut cards.scene, given, "Color");
     cards.flat("no picture", material);
+    cards.check(gpu, 5);
+}
+
+#[test]
+fn pictures_on_a_box_and_all_around() {
+    let Some(gpu) = gpu() else { return };
+    let mut cards = Cards::new();
+    let hash = picture(&mut cards.scene);
+    for (projection, blend) in [("box", 0.0), ("box", 0.35), ("box", 1.0), ("equirectangular", 0.0)] {
+        for interpolation in ["linear", "closest"] {
+            let mut nodes = Nodes::default();
+            let at = nodes.add("textureCoordinate", json!({}));
+            let settings = json!({ "Image": hash, "projection": projection, "Blend": blend, "interpolation": interpolation });
+            let given = nodes.from("imageTexture", settings, &[("Vector", at, "Generated")]);
+            let material = nodes.shown(&mut cards.scene, given, "Color");
+            cards.ball(format!("{projection}, {blend}, {interpolation}"), material);
+        }
+    }
+    // One place of it all over: which sides show there is still the surface's to say.
+    let mut nodes = Nodes::default();
+    let at = nodes.add("combineXyz", json!({ "X": 0.1, "Y": 0.45, "Z": 0.9 }));
+    let given = nodes.from("imageTexture", json!({ "Image": hash, "projection": "box", "interpolation": "closest" }), &[("Vector", at, "Vector")]);
+    let material = nodes.shown(&mut cards.scene, given, "Color");
+    cards.ball("a box, one place", material);
+    let last = cards.names.last().unwrap().0;
+    cards.check(gpu, 5);
+    let drawn = both(gpu, &cards.scene, &options(1)).software;
+    let shown = drawn.color.iter().zip(&drawn.object).filter(|(_, object)| **object == last);
+    let mut colours: Vec<[u8; 3]> = shown.map(|(colour, _)| [0, 1, 2].map(|at| (colour[at].clamp(0.0, 1.0) * 255.0).round() as u8)).collect();
+    colours.sort_unstable();
+    colours.dedup();
+    assert!(colours.len() >= 3, "{colours:?}");
+}
+
+#[test]
+fn walls() {
+    let Some(gpu) = gpu() else { return };
+    let mut cards = Cards::new();
+    for (offset, offset_rows, squash, squash_rows, smooth, bias) in [
+        (0.5, 2.0, 1.0, 2.0, 0.0, 0.0),
+        (0.3, 3.0, 1.7, 3.0, 1.0, 0.2),
+        (0.25, 1.0, 0.6, 1.0, 0.1, -0.4),
+        (0.5, 0.0, 1.0, 0.0, 0.4, 0.0),
+        // Between two whole numbers of rows.
+        (0.3, 2.5, 1.7, 3.5, 0.0, 0.0),
+    ] {
+        for output in ["Color", "Fac"] {
+            let mut nodes = Nodes::default();
+            let at = nodes.add("textureCoordinate", json!({}));
+            let settings = json!({
+                "Color1": [0.8, 0.3, 0.1, 1.0], "Color2": [0.1, 0.4, 0.7, 1.0], "Mortar": [0.0, 1.0, 0.0, 1.0], "Scale": 2.3, "Mortar Size": 0.04,
+                "Mortar Smooth": smooth, "Bias": bias, "Offset": offset, "Offset Rows": offset_rows, "Squash": squash, "Squash Rows": squash_rows,
+            });
+            let given = nodes.from("brickTexture", settings, &[("Vector", at, "Object")]);
+            let material =
+                if output == "Color" { nodes.shown(&mut cards.scene, given, "Color") } else { number(nodes, &mut cards.scene, given, "Fac") };
+            cards.flat(format!("a wall's {output}, {offset} every {offset_rows}, {squash} every {squash_rows}, {smooth}"), material);
+        }
+    }
+    cards.check(gpu, 5);
+}
+
+#[test]
+fn what_the_ray_is() {
+    let Some(gpu) = gpu() else { return };
+    let mut cards = Cards::new();
+    for output in ["Is Camera Ray", "Is Shadow Ray", "Is Diffuse Ray", "Is Glossy Ray", "Is Reflection Ray", "Is Transmission Ray", "Ray Depth"] {
+        let mut nodes = Nodes::default();
+        let given = nodes.add("lightPath", json!({}));
+        let material = number(nodes, &mut cards.scene, given, output);
+        cards.flat(output, material);
+    }
+    let mut nodes = Nodes::default();
+    let given = nodes.add("lightPath", json!({}));
+    let near = nodes.from("math", json!({ "operation": "multiply", "Value_001": 0.05 }), &[("Value", given, "Ray Length")]);
+    let material = number(nodes, &mut cards.scene, near, "Value");
+    cards.ball("how far the ray came", material);
     cards.check(gpu, 5);
 }
 
@@ -445,6 +530,48 @@ fn surfaces() {
     cards.check(gpu, 5);
 }
 
+/// Leaves and paper with one sun before them and one behind.
+#[test]
+fn light_that_comes_through() {
+    let Some(gpu) = gpu() else { return };
+    let mut cards = Cards::new();
+    sun(&mut cards.scene, Vec3::new(150.0, 20.0, 0.0), 0.0, Vec3::new(0.5, 0.8, 1.0));
+    let hash = picture(&mut cards.scene);
+    let leaf = json!([0.8, 0.45, 0.1, 1.0]);
+    for bend in [0.0, 1.0] {
+        let bent = |nodes: &mut Nodes| {
+            let shown = nodes.add("imageTexture", json!({ "Image": hash, "colorSpace": "nonColor" }));
+            nodes.from("normalMap", json!({ "Strength": bend }), &[("Color", shown, "Color")])
+        };
+        let mut nodes = Nodes::default();
+        let normal = bent(&mut nodes);
+        let through = nodes.from("translucentBsdf", json!({ "Color": leaf }), &[("Normal", normal, "Normal")]);
+        let mut tones = nodes.clone();
+        let material = nodes.material(&mut cards.scene, through, "BSDF");
+        cards.flat(format!("a leaf bent by {bend}"), material);
+        let light = tones.from("shaderToRgb", json!({}), &[("Shader", through, "BSDF")]);
+        let material = tones.shown(&mut cards.scene, light, "Color");
+        cards.flat(format!("the light of a leaf bent by {bend}"), material);
+        for other in ["diffuseBsdf", "principledBsdf", "glossyBsdf"] {
+            for factor in [0.2, 0.7] {
+                let mut nodes = Nodes::default();
+                // A metal with a picture on it mirrors, which is not the GPU's to draw.
+                let through = if other == "glossyBsdf" {
+                    nodes.add("translucentBsdf", json!({ "Color": leaf }))
+                } else {
+                    let normal = bent(&mut nodes);
+                    nodes.from("translucentBsdf", json!({ "Color": leaf }), &[("Normal", normal, "Normal")])
+                };
+                let front = nodes.add(other, json!({ "Roughness": 0.8 }));
+                let mix = nodes.from("mixShader", json!({ "Fac": factor }), &[("Shader", through, "BSDF"), ("Shader_001", front, "BSDF")]);
+                let material = nodes.material(&mut cards.scene, mix, "Shader");
+                cards.flat(format!("{factor} of a {other} over a leaf bent by {bend}"), material);
+            }
+        }
+    }
+    cards.check(gpu, 5);
+}
+
 /// A picture of one card that the GPU does not draw: the software renderer does, as it would have.
 fn left(gpu: &Gpu, name: &str, material: impl FnOnce(&mut Scene) -> Id) {
     let mut cards = Cards::new();
@@ -494,4 +621,54 @@ fn what_it_has_no_form_of_it_leaves() {
             if socket == "BSDF" { nodes.material(scene, given, socket) } else { nodes.shown(scene, given, socket) }
         });
     }
+}
+
+#[test]
+fn what_an_object_has_as_a_whole() {
+    let Some(gpu) = gpu() else { return };
+    let mut cards = Cards::new();
+    for output in ["Location", "Color", "Alpha", "Random"] {
+        let mut nodes = Nodes::default();
+        let given = nodes.add("objectData", json!({}));
+        let near = nodes.from("vectorMath", json!({ "operation": "scale", "Scale": 0.2 }), &[("Vector", given, output)]);
+        let material = vector(nodes, &mut cards.scene, near, "Vector");
+        cards.ball(format!("{output} of the object"), material);
+        let (id, _) = cards.names.last().unwrap();
+        cards.scene.object_mut(*id).unwrap().color = [0.9, 0.3, 0.6, 0.4];
+    }
+    // What only an instance has, an object has nothing of.
+    let mut nodes = Nodes::default();
+    let given = nodes.add("attribute", json!({ "Name": "own", "attributeType": "instancer" }));
+    let material = vector(nodes, &mut cards.scene, given, "Color");
+    cards.ball("a value of the instance", material);
+    cards.check(gpu, 5);
+}
+
+#[test]
+fn hair() {
+    let Some(gpu) = gpu() else { return };
+    let mut cards = Cards::new();
+    let mut mesh = ball();
+    let values = mesh.positions.iter().map(|at| Vec4::new(at.x + 0.5, 0.3, at.y + 0.5, 1.0)).collect();
+    mesh.attributes.push(VertexAttribute { name: ".strand".into(), values });
+    let red = json!([0.8, 0.25, 0.1, 1.0]);
+    for values in [
+        json!({ "Color": red }),
+        json!({ "Color": red, "Random": 0.9, "Random Roughness": 0.8, "Roughness": 0.6, "IOR": 1.3 }),
+        json!({ "parametrization": "melanin", "Melanin": 0.6, "Melanin Redness": 0.4, "Random Color": 0.7 }),
+        json!({ "parametrization": "melanin", "Melanin": 0.2, "Tint": red, "Radial Roughness": 0.8 }),
+        json!({ "parametrization": "absorption", "Absorption Coefficient": [0.1, 0.4, 0.9] }),
+    ] {
+        let mut nodes = Nodes::default();
+        let given = nodes.add("principledHairBsdf", values.clone());
+        let material = nodes.material(&mut cards.scene, given, "BSDF");
+        cards.put(format!("hair {values}"), mesh.clone(), material);
+    }
+    for output in ["Is Strand", "Intercept", "Length", "Thickness", "Random"] {
+        let mut nodes = Nodes::default();
+        let given = nodes.add("hairInfo", json!({}));
+        let material = number(nodes, &mut cards.scene, given, output);
+        cards.put(format!("{output} of a hair"), mesh.clone(), material);
+    }
+    cards.check(gpu, 5);
 }

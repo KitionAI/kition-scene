@@ -203,8 +203,20 @@ pub struct View {
 }
 
 impl View {
+    /// The view as it is in the space of what stands at `world`.
+    pub fn within(self, world: Mat4) -> Self {
+        let inverse = world.inverse();
+        if !inverse.is_finite() {
+            return self;
+        }
+        let toward = self.orthographic.map(|toward| inverse.transform_vector3(toward).normalize_or_zero());
+        // A pixel of a perspective view is an angle, which does not change with the scale.
+        let scale = if toward.is_some() { world.determinant().abs().cbrt().max(1e-20) } else { 1.0 };
+        Self { eye: self.eye.map(|eye| inverse.transform_point3(eye)), pixel: self.pixel / scale, orthographic: toward }
+    }
+
     /// The smallest half-width that still shows at `point`.
-    fn least_half(&self, point: Vec3) -> f32 {
+    pub(crate) fn least_half(&self, point: Vec3) -> f32 {
         match (self.orthographic, self.eye) {
             _ if self.pixel <= 0.0 => 0.0,
             (Some(_), _) => self.pixel * 0.5,
@@ -214,7 +226,7 @@ impl View {
     }
 
     /// The direction a ribbon at `point` faces, if the view sets one.
-    fn toward(&self, point: Vec3) -> Option<Vec3> {
+    pub(crate) fn toward(&self, point: Vec3) -> Option<Vec3> {
         match (self.orthographic, self.eye) {
             (Some(toward), _) => Some(toward),
             (None, Some(eye)) => Some((eye - point).normalize_or_zero()),

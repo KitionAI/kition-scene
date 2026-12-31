@@ -121,13 +121,13 @@ impl Face {
         Self::new(self.view, projection, self.size, true, 2.0 * half / self.size as f32)
     }
 
-    /// How far to trust this map at `point`: 1 inside, falling to 0 where the filter would
-    /// reach over the border.
-    fn trust(&self, point: Vec3) -> f32 {
+    /// How far to trust this map at `point`: 1 inside, falling to 0 where a filter that reaches
+    /// `border` texels would go over the border.
+    pub(super) fn trust(&self, point: Vec3, border: f32) -> f32 {
         let at = self.view_projection.transform_point3(point).truncate().abs();
         let size = self.size as f32;
         let inside = (1.0 - at.max_element()) * 0.5 * size;
-        ((inside - BORDER) / (size / 16.0)).clamp(0.0, 1.0)
+        ((inside - border) / (size / 16.0)).clamp(0.0, 1.0)
     }
 }
 
@@ -173,7 +173,7 @@ impl ShadowMap {
         let mut lit = 0.0;
         let mut left = 1.0;
         for (index, face) in self.faces.iter().enumerate() {
-            let share = if index + 1 == self.faces.len() { left } else { left * face.trust(point) };
+            let share = if index + 1 == self.faces.len() { left } else { left * face.trust(point, BORDER) };
             if share > 0.0 {
                 lit += share * face.visibility(point, normal, to_light, self, phase).unwrap_or(1.0);
                 left -= share;

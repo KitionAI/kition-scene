@@ -76,6 +76,9 @@ pub fn inspect(doc: &SceneDocument) -> Value {
             if !object.unseen.is_none() {
                 map.insert("unseenBy".into(), json!(object.unseen));
             }
+            if object.color != [1.0; 4] {
+                map.insert("color".into(), color(object.color));
+            }
             if !object.line_art.is_include() {
                 map.insert("lineArt".into(), json!(object.line_art.name()));
             }
@@ -87,9 +90,8 @@ pub fn inspect(doc: &SceneDocument) -> Value {
             }
             match &object.data {
                 ObjectData::Mesh(mesh) => {
-                    let prepared = evaluated(doc, object);
-                    let evaluated = prepared.as_deref().map_or(&empty, |prepared| &prepared.mesh);
-                    let size = prepared.as_deref().map_or(glam::Vec3::ZERO, |prepared| prepared.size_at(object.scale));
+                    let extent = doc.meshes.borrow_mut().extent(&doc.scene, object);
+                    let size = extent.map_or(glam::Vec3::ZERO, |extent| extent.size_at(object.scale));
                     map.insert(
                         "mesh".into(),
                         without_nulls(json!({
@@ -99,7 +101,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                             "smooth": mesh.smooth,
                             "smoothAngle": mesh.smooth_angle.map(short),
                             "uvs": mesh.has_uvs(),
-                            "evaluated": { "vertices": evaluated.positions.len(), "faces": evaluated.faces.len() },
+                            "evaluated": { "vertices": extent.map_or(0, |extent| extent.vertices), "faces": extent.map_or(0, |extent| extent.faces) },
                         })),
                     );
                     if let Some(fields) = map.get_mut("mesh").and_then(Value::as_object_mut) {
@@ -132,7 +134,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                         "evaluated".into(),
                         json!({ "vertices": evaluated.positions.len(), "edges": prepared.as_deref().map_or(0, |prepared| prepared.edge_count()), "faces": evaluated.faces.len() }),
                     );
-                    map.insert("dimensions".into(), triple(prepared.as_deref().map_or(glam::Vec3::ZERO, |prepared| prepared.size_at(object.scale))));
+                    map.insert("dimensions".into(), triple(prepared.as_deref().map_or(glam::Vec3::ZERO, |prepared| prepared.extent().size_at(object.scale))));
                     if !object.modifiers.is_empty() {
                         map.insert("modifiers".into(), Value::Array(object.modifiers.iter().map(crate::commands::modifier_json).collect()));
                     }
@@ -144,7 +146,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                     // counts are beside it.
                     map.insert("text".into(), crate::commands_curve::text_json(text));
                     map.insert("evaluated".into(), json!({ "vertices": evaluated.positions.len(), "faces": evaluated.faces.len() }));
-                    map.insert("dimensions".into(), triple(prepared.as_deref().map_or(glam::Vec3::ZERO, |prepared| prepared.size_at(object.scale))));
+                    map.insert("dimensions".into(), triple(prepared.as_deref().map_or(glam::Vec3::ZERO, |prepared| prepared.extent().size_at(object.scale))));
                     if !object.modifiers.is_empty() {
                         map.insert("modifiers".into(), Value::Array(object.modifiers.iter().map(crate::commands::modifier_json).collect()));
                     }
@@ -167,7 +169,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                         })
                         .collect();
                     map.insert("surface".into(), json!({ "patches": Value::Array(patches), "smooth": surface.smooth, "faces": evaluated.faces.len() }));
-                    map.insert("dimensions".into(), triple(prepared.as_deref().map_or(glam::Vec3::ZERO, |prepared| prepared.size_at(object.scale))));
+                    map.insert("dimensions".into(), triple(prepared.as_deref().map_or(glam::Vec3::ZERO, |prepared| prepared.extent().size_at(object.scale))));
                     if !object.modifiers.is_empty() {
                         map.insert("modifiers".into(), Value::Array(object.modifiers.iter().map(crate::commands::modifier_json).collect()));
                     }
@@ -189,6 +191,7 @@ pub fn inspect(doc: &SceneDocument) -> Value {
                         "height": light.height.map(short),
                         "round": light.round.then_some(true),
                         "spotSize": short(light.spot_size),
+                        "angle": (light.angle != 0.0).then(|| short(light.angle)),
                         "spotBlend": (light.spot_blend != new.spot_blend).then(|| short(light.spot_blend)),
                         "softFalloff": light.soft_falloff.then_some(true),
                     }));

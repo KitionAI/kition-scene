@@ -14,6 +14,7 @@ mod levels;
 mod penumbra;
 mod solid;
 mod strands;
+mod wide;
 
 use std::cell::Cell;
 use std::sync::Arc;
@@ -25,11 +26,13 @@ use kition_scene_shader::Scratch;
 use crate::cache::Prepared;
 use crate::nodes::{Gauze, Patch};
 use crate::texture::Texture;
+pub(crate) use clip::outside;
 pub use coverage::Partial;
 use kition_scene_model::parallel;
 pub(crate) use levels::Viewer;
 pub use penumbra::{Footprint as Area, TILE as SQUARE};
-use solid::texels;
+use solid::{Solid, texels};
+pub use wide::Wide;
 
 /// How a caster lets light through by its alpha.
 #[derive(Debug, Clone)]
@@ -135,6 +138,8 @@ pub struct ShadowMap {
     pub(super) rectangle: Option<[Vec3; 2]>,
     /// Filter taps per side (2 in the viewport, 4 in renders).
     taps: u32,
+    /// How wide a sun is in a camera render.
+    pub(super) wide: Option<Wide>,
 }
 
 /// One of the depth pictures of a lamp with what helps to look it up, for whoever does that elsewhere.
@@ -180,19 +185,21 @@ pub struct Outline {
     /// How wide the shadows' edges are, in texels, and the samples across them.
     pub softness: f32,
     pub taps: u32,
+    /// How wide the sun is, unless it is a point.
+    pub wide: Option<Wide>,
 }
 
 impl Outline {
-    /// Those of a sun as wide as `radius` that shines along `direction` on `casters`, with the finer
-    /// ones that `viewer` needs.
-    pub(crate) fn of_sun(direction: Vec3, radius: f32, casters: &Casters, viewer: &Viewer, size: u32, taps: u32) -> Self {
+    /// Those of a sun that shines along `direction` on `casters`, with edges as soft as `radius` says
+    /// and as its `angle` (degrees) makes them, with the finer ones that `viewer` needs.
+    pub(crate) fn of_sun(direction: Vec3, [radius, angle]: [f32; 2], casters: &Casters, viewer: &Viewer, size: u32, taps: u32) -> Self {
         let bounds = sun_bounds(casters, direction);
         let plan = ShadowPlan::new(LightKind::Sun, Vec3::ZERO, direction, 0.0, radius, bounds, size, taps).filter(|_| !casters.is_empty());
         let Some((plan, view)) = plan.and_then(|plan| Some((plan.faces.first().copied()?, plan))) else { return Self::default() };
         let whole = Face::new(plan.view, plan.projection, plan.size, plan.orthographic, plan.texel);
         let sheet = |face: &Face| Sheet { view_projection: face.view_projection, depth_row: face.depth_row, size: face.size, texel: face.texel };
         let sheets = viewer.nearer(&whole).iter().chain([&whole]).map(sheet).collect();
-        Self { sheets, softness: view.softness, taps: view.taps }
+        Self { sheets, softness: view.softness, taps: view.taps, wide: Wide::of(angle, whole.depth_row, casters) }
     }
 }
 
@@ -331,9 +338,11 @@ impl Face {
     /// its lit side can then never shadow itself (no acne along edges and grazing faces), and
     /// the far side still blocks the light. Open meshes draw both sides, so nothing leaks.
     fn draw(&mut self, casters: &Casters, through: Through, bounds: &[Bounds]) {
+        // The nearest depth does not depend on the order: what lets no light through is drawn together.
+        let mut solid = Vec::new();
         for (index, (prepared, world)) in casters.iter().enumerate() {
             let matrix = self.view_projection * *world;
-            if bounds.get(index).is_some_and(|bounds| clip::outside(matrix, *bounds)) {
+            if bounds.get(index).is_some_and(|bounds| outside(matrix, *bounds)) {
                 continue;
             }
             // An empty cube face needs neither storage nor filtering.
@@ -343,14 +352,15 @@ impl Face {
             let alpha = through.alphas.get(index).and_then(Option::as_ref);
             let gauze = through.gauzes.get(index).and_then(Option::as_ref);
             let eye = self.view * *world;
+            let soft = !self.tile_rows.is_empty();
+            let mirrored = world.determinant() < 0.0;
+            if self.orthographic && !soft && alpha.is_none() && gauze.is_none() {
+                solid.push(Solid { mesh: prepared, matrix, eye, mirrored });
+                continue;
+            }
             // A camera rotates the visible strip but never a lamp's view of a hair.
             let rotated = strands::facing(&prepared.mesh, eye, self.orthographic);
             let positions = rotated.as_deref().unwrap_or(&prepared.mesh.positions);
-            let soft = !self.tile_rows.is_empty();
-            if self.orthographic && !soft && alpha.is_none() && gauze.is_none() {
-                self.draw_solid(prepared, positions, matrix, eye, world.determinant() < 0.0);
-                continue;
-            }
             let ribbons = if soft { strips(prepared) } else { None };
             let parts = if soft && ribbons.is_none() { prepared.shadow_parts() } else { &[] };
             let mut eyes = Vec::new();
@@ -365,7 +375,7 @@ impl Face {
                 clips: positions.iter().map(|point| matrix * point.extend(1.0)).collect(),
                 eyes,
                 depths,
-                mirrored: world.determinant() < 0.0,
+                mirrored,
                 alpha,
                 gauze,
             };
@@ -397,6 +407,7 @@ impl Face {
                 }
             }
         }
+        self.draw_solid(&solid);
     }
 
     fn draw_part(&mut self, caster: &Projected<'_>, closed: bool, footprint: Option<coverage::Footprint>, numbers: impl Iterator<Item = usize>) {
@@ -766,7 +777,14 @@ impl ShadowMap {
             }
             Arc::new(drawn)
         });
-        Some(Self { faces, centre: plan.centre, softness: plan.softness, taps: plan.taps, source_radius, rectangle: None })
+        Some(Self { faces, centre: plan.centre, softness: plan.softness, taps: plan.taps, source_radius, rectangle: None, wide: None })
+    }
+
+    /// The same map for a sun seen under `angle` degrees, which shines on `casters`. The viewport's
+    /// coarser filter leaves suns points.
+    pub(crate) fn with_width(mut self, angle: f32, casters: &Casters) -> Self {
+        self.wide = self.faces.last().filter(|face| face.orthographic && self.taps >= 4).and_then(|face| Wide::of(angle, face.depth_row, casters));
+        self
     }
 
     /// Its depth pictures: six around a point or an area light, one ahead of a spot.
@@ -815,7 +833,10 @@ impl ShadowMap {
                 };
                 self.faces.get(index).and_then(|face| face.visibility(point, normal, to_light, self, phase)).unwrap_or(1.0)
             }
-            None => self.nested(point, normal, to_light, phase),
+            None => match self.wide {
+                Some(wide) => self.widened(wide, point, normal, to_light, phase),
+                None => self.nested(point, normal, to_light, phase),
+            },
         }
     }
 }

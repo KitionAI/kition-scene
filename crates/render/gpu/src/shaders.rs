@@ -32,7 +32,7 @@ const TRACE: &str = concat!(include_str!("starts.wgsl"), include_str!("trace.wgs
 /// A material without nodes: its values are the numbers.
 const PLAIN: &str = "fn flat_at(p: Point) -> Flat {
     let at = p.constants;
-    return Flat(vector(at), number(at + 3u), vec3f(0.0), number(at + 4u), vector(at + 5u), number(at + 8u), vector(at + 9u), number(at + 12u));
+    return Flat(vector(at), number(at + 3u), vec3f(0.0), number(at + 4u), vector(at + 5u), number(at + 8u), vector(at + 9u), number(at + 12u), number(at + 13u));
 }
 ";
 
@@ -584,7 +584,7 @@ mod tests {
                 for output in kind.outputs {
                     let group = showing(kind, setting, &image, output.id, output.kind == SocketType::Shader);
                     let program = Program::new(&scene, &group, &mut Pictures::default());
-                    let nodes = Nodes { key: 0, program: &program, sheet: Some(&program), sides: [1.0; 2], attributes: &[] };
+                    let nodes = Nodes { key: 0, program: &program, sheet: Some(&program), sides: [1.0; 2], attributes: &[], own: &[] };
                     let Some(Look { paint, sheet }) = Look::of(&nodes) else {
                         left.push(kind.id);
                         if kind.id == "noiseTexture" {

@@ -58,6 +58,10 @@ impl Told {
     }
 }
 
+/// In how many parts, at about, the memory of a buffer is written side by side.
+#[cfg(not(target_arch = "wasm32"))]
+const PARTS: u64 = 64;
+
 impl Device {
     pub(crate) async fn open() -> Result<Self, String> {
         let backends = wgpu::Backends::PRIMARY;
@@ -184,14 +188,30 @@ impl Device {
         }
         let size = length.max(512).next_multiple_of(16);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: true });
-        let mut at = 0;
-        let mut parts = Vec::with_capacity(runs.len());
-        for run in runs.iter().filter(|run| !run.is_empty()) {
-            let bytes = 4 * run.len() as u64;
-            parts.push((run, buffer.slice(at..at + bytes).get_mapped_range_mut().ok()?));
-            at += 4 * placed(run.len() as u64);
+        // Each part of the memory is held against all those asked for before it, so there are few: runs that
+        // follow one another share one.
+        let share = (size / PARTS).max(1 << 16);
+        let mut parts = Vec::new();
+        let (mut at, mut left) = (0, runs);
+        while !left.is_empty() {
+            let (mut bytes, mut count) = (0, 0);
+            while let Some(run) = left.get(count).filter(|_| bytes < share) {
+                bytes += 4 * placed(run.len() as u64);
+                count += 1;
+            }
+            let (own, others) = left.split_at_checked(count)?;
+            if bytes > 0 {
+                parts.push((own, buffer.slice(at..at + bytes).get_mapped_range_mut().ok()?));
+            }
+            (at, left) = (at + bytes, others);
         }
-        kition_scene_model::parallel::each(&mut parts, |_, (run, part)| part.copy_from_slice(bytemuck::cast_slice(run)));
+        kition_scene_model::parallel::each(&mut parts, |_, (runs, part)| {
+            let mut at = 0;
+            for run in *runs {
+                part.slice(at..at + 4 * run.len()).copy_from_slice(bytemuck::cast_slice(run));
+                at += 4 * placed(run.len() as u64) as usize;
+            }
+        });
         drop(parts);
         buffer.unmap();
         Some(buffer)

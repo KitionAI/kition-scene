@@ -6,9 +6,9 @@ use kition_scene_model::Bounds;
 
 use super::{Face, Skin};
 
-/// A single separating plane is enough to skip an entire mesh on this face.
+/// Whether a whole mesh lies beside what `matrix` shows: a single separating plane is enough.
 /// Test in object space, including the overlap between adjacent cube faces.
-pub(super) fn outside(matrix: Mat4, bounds: Bounds) -> bool {
+pub(crate) fn outside(matrix: Mat4, bounds: Bounds) -> bool {
     let (x, y, w) = (matrix.row(0), matrix.row(1), matrix.row(3));
     let centre = bounds.center().extend(1.0);
     let half = bounds.size() * 0.5;

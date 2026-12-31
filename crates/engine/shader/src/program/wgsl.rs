@@ -11,9 +11,9 @@ use std::sync::Arc;
 use kition_scene_compositor::color::Blend;
 use kition_scene_model::node_tree::Implicit;
 
-use super::{Op, Program, Src, Step, Turn, Val};
+use super::{Op, Pigment, Program, Src, Step, Turn, Val};
 use crate::Frame;
-use crate::textures::{Extension, Interpolation, Picture};
+use crate::textures::{Extension, Interpolation, Picture, Projection};
 
 /// What the text of a program calls, and what it needs in turn (see the file's head).
 pub const NODES: &str = include_str!("../nodes.wgsl");
@@ -428,6 +428,7 @@ impl Shader {
                 ["x", "y", "z"].map(|axis| Term::new(F, format!("{value}.{axis}"))).to_vec()
             }
             Op::Invert => vec![Term::new(C, format!("inverted({}, {}, {} > 0.5, {} > 0.5)", c(0), f(1), f(2), f(3)))],
+            Op::HueSaturation => vec![Term::new(C, format!("hue_turned({}, {}, {}, {}, {})", c(0), f(1), f(2), f(3), f(4)))],
             Op::VectorMath { name, .. } => {
                 let [a, b, c] = [("a", 0), ("b", 1), ("c", 2)].map(|(kind, at)| first(kind, v(at)));
                 let value = first("o", vector_math(name, &a, &b, &c, &f(3))?);
@@ -461,6 +462,26 @@ impl Shader {
                     Term::new(F, format!("{value}.a")),
                 ]
             }
+            Op::Own(index) => {
+                let value = first("v", format!("own_of(p, {index}u)"));
+                vec![
+                    Term::new(C, value.clone()),
+                    Term::new(V, format!("{value}.rgb")),
+                    Term::new(F, format!("mean({value}.rgb)")),
+                    Term::new(F, format!("{value}.a")),
+                ]
+            }
+            Op::ObjectData { color, random } => {
+                let own = first("c", format!("own_of(p, {color}u)"));
+                let location = Term::new(V, "moved_by(object_to_world(p.record), vec3f(0.0))");
+                let random = Term::new(F, format!("own_of(p, {random}u).x"));
+                vec![location, Term::new(C, own.clone()), Term::new(F, format!("{own}.a")), random]
+            }
+            Op::Strand(index) => {
+                let value = first("v", format!("attribute_of(p, {index}u)"));
+                let parts = ["select(0.0, 1.0, @.w > 0.0)", "@.x", "@.y", "2.0 * @.w", "@.z"];
+                parts.map(|part| Term::new(F, part.replace('@', &value))).to_vec()
+            }
             Op::GeometryInfo => {
                 let tangent = Src::Slot(base + 2);
                 self.follows_tangent |= function.program.steps.iter().flat_map(|step| &step.inputs).any(|src| *src == tangent);
@@ -470,6 +491,11 @@ impl Shader {
             Op::CameraData => {
                 let seen = first("v", "moved_by(world_to_camera(), p.position)".into());
                 vec![Term::new(V, format!("unit_or_zero({seen})")), Term::new(F, format!("abs({seen}.z)")), Term::new(F, format!("length({seen})"))]
+            }
+            // What the GPU draws the camera sees straight.
+            Op::LightPath => {
+                let texts = ["1.0", "0.0", "0.0", "0.0", "0.0", "0.0", "length(moved_by(world_to_camera(), p.position))", "0.0"];
+                texts.map(|text| Term::new(F, text)).to_vec()
             }
             Op::VectorTransform { turn, from, to } => vec![Term::new(V, turned(*turn, *from, *to, &v(0)))],
             Op::Fresnel => vec![Term::new(F, format!("fresnel_node({}, {}, p)", f(0), unit(1)))],
@@ -483,13 +509,27 @@ impl Shader {
                 vec![Term::new(S, format!("principled({}.rgb, {numbers}, {}, {}, {}.rgb, {}, {light})", c(0), unit(5), f(9), c(10), f(14)))]
             }
             Op::Diffuse => matt(2),
-            Op::Translucent => matt(1),
+            Op::Translucent => vec![Term::new(S, format!("coming_through({}.rgb, {})", c(0), unit(1)))],
             Op::Subsurface => matt(3),
             Op::Sheen => matt(2),
             Op::Glossy => lobe(format!("{}.rgb", c(0)), "1.0", format!("clamp({}, 0.0, 1.0)", f(1)), "0.0", unit(4), "vec3f(0.0)".into()),
             Op::Glass => {
                 let reflectance = format!("vec3f(normal_reflectance(max({}, 1e-3)))", f(2));
                 lobe(format!("{}.rgb", c(0)), "0.0", format!("clamp({}, 0.0, 1.0)", f(1)), "1.0", unit(3), reflectance)
+            }
+            Op::Hair { by, random } => {
+                let random = first("n", random.map_or_else(|| f(12), |index| format!("attribute_of(p, {index}u).z")));
+                let rough = first("r", format!("varied({random}, {})", f(11)));
+                let radial = first("b", format!("clamp({} * {rough}, 0.0, 1.0)", f(6)));
+                let absorption = match by {
+                    Pigment::Absorption => format!("max({}, vec3f(0.0))", v(4)),
+                    Pigment::Color => format!("absorption_of({}.rgb, {radial})", c(0)),
+                    Pigment::Melanin => {
+                        let tint = format!("absorption_of({}.rgb, {radial})", c(3));
+                        format!("pigments({} * varied({random}, {}), {}) + {tint}", f(1), f(10), f(2))
+                    }
+                };
+                vec![Term::new(S, format!("hair({absorption}, clamp({} * {rough}, 0.0, 1.0), {radial}, {})", f(5), f(8)))]
             }
             Op::Transparent => vec![Term::new(S, format!("letting_through({}.rgb)", c(0)))],
             Op::Emission => vec![Term::new(S, format!("emitting({}.rgb * {})", c(0), f(1)))],
@@ -504,7 +544,7 @@ impl Shader {
                 let lit = format!("vec4f({}({closure}, p), 1.0)", function.lit);
                 vec![Term::new(C, lit), Term::new(F, format!("coverage({closure})"))]
             }
-            Op::Image { picture, extension, interpolation, weighted } => {
+            Op::Image { picture, extension, interpolation, weighted, projection } => {
                 let Some(picture) = picture else {
                     return Some(vec![Term::new(C, "vec4f(1.0, 0.0, 1.0, 1.0)"), Term::new(F, "1.0")]);
                 };
@@ -520,7 +560,21 @@ impl Shader {
                     Extension::Clip => "CLIP",
                     Extension::Mirror => "MIRROR",
                 };
-                let value = first("v", format!("picture_{read}(picture_{at}, {}.xy, {past})", v(0)));
+                let look = |place: String| format!("picture_{read}(picture_{at}, {place}, {past})");
+                let text = match projection {
+                    Projection::Flat => look(format!("{}.xy", v(0))),
+                    Projection::Globe => look(format!("on_globe(picture_{at}, {})", v(0))),
+                    Projection::Box => {
+                        let normal = first("n", "object_normal(p)".into());
+                        let shares = first("s", format!("box_shares({normal}, {})", f(2)));
+                        let side = |axis: usize| {
+                            let place = look(format!("box_place({}, {normal}, {axis}u)", v(0)));
+                            format!("{place} * {shares}[{axis}]")
+                        };
+                        format!("{} + {} + {}", side(0), side(1), side(2))
+                    }
+                };
+                let value = first("v", text);
                 let part = if *weighted { format!("{value}.rgb * {value}.a") } else { format!("{value}.rgb") };
                 vec![Term::new(C, format!("vec4f({part}, 1.0)")), Term::new(F, format!("{value}.a"))]
             }
@@ -553,6 +607,13 @@ impl Shader {
             Op::Checker => {
                 let odd = first("o", format!("checkered({} * {})", v(0), f(3)));
                 vec![Term::new(C, format!("select({}, {}, {odd})", c(2), c(1))), Term::new(F, format!("select(0.0, 1.0, {odd})"))]
+            }
+            Op::Brick => {
+                let sizes = format!("vec4f({}, {}, {}, {})", f(8), f(9), f(5), f(6));
+                let rows = format!("vec4f({}, {}, {}, {})", f(11), f(10), f(13), f(12));
+                let wall = first("w", format!("brick_wall({} * {}, {sizes}, {rows})", v(0), f(4)));
+                let brick = format!("mix({}, {}, clamp({wall}.x + {}, 0.0, 1.0))", c(1), c(2), f(7));
+                vec![Term::new(C, format!("mix({brick}, {}, {wall}.y)", c(3))), Term::new(F, format!("{wall}.y"))]
             }
             Op::ColorRamp { stops, interpolation } => {
                 let at = first("a", f(0));

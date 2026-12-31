@@ -1,0 +1,16 @@
+format: 1
+id: scene.file.blend-nodes/many-places
+feature: scene.file.blend-nodes
+intent: >-
+  A .blend file brings in what a node group puts on points, strands of hair, bricks, box and
+  environment projections, Light Path, shared meshes, the colours of objects, the depth of field of a
+  camera and the width of a sun.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: crates/formats/blend/tests/many_places.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-blend, test: many_places }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

@@ -1,0 +1,15 @@
+format: 1
+id: scene.render.finite-lights/wide-sun
+feature: scene.render.finite-lights
+intent: >-
+  In fast renders the edge of a shadow is as soft as the sun is wide and its caster far, and sharp
+  close by.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/render/raster/tests/wide_suns.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: wide_suns }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

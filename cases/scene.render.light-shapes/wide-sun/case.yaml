@@ -1,0 +1,15 @@
+format: 1
+id: scene.render.light-shapes/wide-sun
+feature: scene.render.light-shapes
+intent: >-
+  A sun with a width lights as much as one without, has soft shadows, and shows in a mirror as bright
+  as it lights.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/render/trace/tests/lamps.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, test: lamps, filter: a_wide_sun }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

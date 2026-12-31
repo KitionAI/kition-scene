@@ -12,6 +12,8 @@
 //!   lifted into its range at the brightness it had. The matrices are the ones Filament
 //!   publishes (google/filament, `ToneMapper.cpp`, Apache-2.0); the sigmoid's parameters are those
 //!   of AgX_LUT_Gen.
+//! - **Raw** shows the numbers of the light themselves, not encoded, clipped at white: for a picture
+//!   that is data, or that something else forms.
 //! - **Khronos PBR Neutral** is the Khronos Group's published tone mapper (KhronosGroup/
 //!   ToneMapping, Apache-2.0): colours below 0.76 pass through unchanged and highlights compress
 //!   towards white.
@@ -35,16 +37,19 @@ pub enum ViewTransform {
     Agx,
     /// The Khronos PBR Neutral curve.
     KhronosPbrNeutral,
+    /// The numbers of the light as they are, clipped at white: a picture that is not encoded.
+    Raw,
 }
 
 impl ViewTransform {
-    pub const NAMES: [&'static str; 3] = ["standard", "agx", "khronosPbrNeutral"];
+    pub const NAMES: [&'static str; 4] = ["standard", "agx", "khronosPbrNeutral", "raw"];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Standard => "standard",
             Self::Agx => "agx",
             Self::KhronosPbrNeutral => "khronosPbrNeutral",
+            Self::Raw => "raw",
         }
     }
 
@@ -53,6 +58,7 @@ impl ViewTransform {
             "standard" => Some(Self::Standard),
             "agx" => Some(Self::Agx),
             "khronosPbrNeutral" => Some(Self::KhronosPbrNeutral),
+            "raw" => Some(Self::Raw),
             _ => None,
         }
     }
@@ -181,6 +187,10 @@ impl ColorManagement {
                 let mapped = khronos_pbr_neutral(rgb);
                 if self.look == Look::None { mapped } else { self.graded(mapped) }
             }
+            ViewTransform::Raw => {
+                let decoded = rgb.map(shown_as);
+                if self.look == Look::None { decoded } else { self.graded(decoded) }
+            }
             ViewTransform::Agx => agx(rgb, self.look),
         };
         out.map(|value| if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 })
@@ -191,10 +201,17 @@ impl ColorManagement {
         let encode = |value: f32| value.clamp(0.0, 1.0).powf(1.0 / DISPLAY_GAMMA);
         let pivot = encode(match self.view {
             ViewTransform::KhronosPbrNeutral => khronos_pbr_neutral([MIDDLE_GREY; 3])[0],
+            ViewTransform::Raw => shown_as(MIDDLE_GREY),
             _ => MIDDLE_GREY,
         });
         look(self.look, rgb.map(encode), pivot).map(|value| value.max(0.0).powf(DISPLAY_GAMMA))
     }
+}
+
+/// The display light that an sRGB display shows for the number `value` in a picture.
+fn shown_as(value: f32) -> f32 {
+    let value = value.min(1.0);
+    if value <= 0.040_45 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
 }
 
 fn luma(rgb: [f32; 3]) -> f32 {
@@ -406,6 +423,19 @@ mod tests {
         assert!(near(neutral.apply([0.5, 0.3, 0.2]), [0.46, 0.26, 0.16], 1e-6));
         let white = neutral.apply([10.0; 3]);
         assert!(white[0] > 0.97 && white[0] <= 1.0, "{white:?}");
+    }
+
+    #[test]
+    fn raw_keeps_the_numbers_of_the_light() {
+        let raw = ColorManagement { view: ViewTransform::Raw, ..ColorManagement::default() };
+        let encode = |value: f32| if value <= 0.003_130_8 { value * 12.92 } else { 1.055 * value.powf(1.0 / 2.4) - 0.055 };
+        assert!(near(raw.apply([0.02, 0.18, 0.7]).map(encode), [0.02, 0.18, 0.7], 1e-5));
+        assert!(near(raw.apply([1.0, 5.0, -1.0]), [1.0, 1.0, 0.0], 1e-6));
+        // Its exposure is that of the light, and a contrast turns about middle grey.
+        let brighter = ColorManagement { exposure: 1.0, ..raw };
+        assert!(near(brighter.apply([0.1; 3]).map(encode), [0.2; 3], 1e-5));
+        let contrast = ColorManagement { look: Look::HighContrast, ..raw };
+        assert!(near(contrast.apply([MIDDLE_GREY; 3]).map(encode), [MIDDLE_GREY; 3], 1e-4));
     }
 
     #[test]

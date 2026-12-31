@@ -48,6 +48,13 @@ fn scalar(socket: View<'_>) -> Option<f32> {
     socket.follow("default_value")?.f32("value").filter(|v| v.is_finite())
 }
 
+/// Whether the nodes of a material are made for hair: they read what a strand has of its own, or
+/// scatter light as hair does.
+pub fn for_hair(material: View<'_>) -> bool {
+    let nodes = material.follow("nodetree").into_iter().flat_map(|tree| list(tree, "nodes", 10_000));
+    nodes.filter_map(|node| node.text("idname")).any(|kind| matches!(kind.as_str(), "ShaderNodeHairInfo" | "ShaderNodeBsdfHairPrincipled"))
+}
+
 pub fn world(data: View<'_>) -> Option<World> {
     let mut world = World::default();
     if let Some(node) = shader(data, "ShaderNodeBackground") {

@@ -133,12 +133,14 @@
         "set.castsShadow": { "direct": true },
         "set.unseenBy": { "direct": true },
         "set.lineArt": { "direct": true },
+        "set.color": { "direct": true },
         "set.mesh": { "direct": true },
         "set.hair": { "direct": true },
         "set.data.power": { "direct": true },
         "set.data.radius": { "direct": true },
         "set.data.spotSize": { "direct": true },
         "set.data.spotBlend": { "direct": true },
+        "set.data.angle": { "direct": true },
         "set.data.height": { "direct": true },
         "set.data.round": { "direct": true },
         "set.data.softFalloff": { "direct": true },
@@ -193,6 +195,7 @@
                 "height": { "kind": "number", "unit": "m", "minimum": 0, "optional": true, "description": "An area light's other side, along its Y; left out for a square one." },
                 "round": { "kind": "boolean", "optional": true, "description": "`true` when an area light is the ellipse in its rectangle (a disc in a square)." },
                 "spotSize": { "kind": "number", "unit": "deg", "description": "A spot's cone angle." },
+                "angle": { "kind": "number", "unit": "deg", "minimum": 0, "maximum": 180, "optional": true, "description": "How wide a sun looks in renders, which softens its shadows; left out for one that is a point." },
                 "spotBlend": { "kind": "number", "unit": "ratio", "minimum": 0, "maximum": 1, "optional": true, "description": "How much of a spot's cone its edge softens over in path-traced renders: 0 sharp, 1 from the middle on; left out at 0.15." },
                 "softFalloff": { "kind": "boolean", "optional": true, "description": "`true` when a point or spot light shines as a disc that faces each place it lights, not as a ball: what is close to it or inside it is lit without a harsh edge." }
               }
@@ -344,6 +347,7 @@
           "description": "What does not see the object in path-traced renders, as if it were not there: the camera, matt surfaces (they get no light from it), glossy ones (they do not reflect it), what is behind glass. Left out when everything does."
         },
         "lineArt": { "kind": "string", "optional": true },
+        "color": { "kind": "json", "optional": true, "type": "Rgba", "description": "The object's own colour, which a material's Object Info node reads; left out when it is white." },
         "material": { "kind": "integer", "optional": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
         "text": { "kind": "text" },
         "bones": { "kind": "list", "of": "Bone" },
@@ -1657,7 +1661,7 @@
           "optional": true,
           "description": "How a final render's light becomes the picture; left out at its defaults.",
           "members": {
-            "view": { "values": ["standard", "agx", "khronosPbrNeutral"], "description": "The view transform." },
+            "view": { "values": ["standard", "agx", "khronosPbrNeutral", "raw"], "description": "The view transform." },
             "look": { "values": ["none", "punchy", "greyscale", "veryHighContrast", "highContrast", "mediumHighContrast", "mediumLowContrast", "lowContrast", "veryLowContrast"], "description": "The grade after the view transform." },
             "exposure": { "kind": "number", "description": "Stops: light is scaled by 2 to this power." }
           }

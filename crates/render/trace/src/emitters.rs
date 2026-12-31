@@ -4,8 +4,9 @@
 //! and Egbert, "Importance Resampling for Global Illumination", 2005).
 
 use glam::Vec3;
+use kition_scene_shader::{Ray, RayKind};
 
-use crate::bvh::Triangle;
+use crate::bvh::{Hit, Triangle};
 use crate::lights::brightness;
 use crate::sampling::Rng;
 use crate::{MaterialData, World, coverage_at, own_light, program_closure, uv_at};
@@ -56,13 +57,28 @@ fn emission_at(world: &World, triangle: u32, u: f32, v: f32, position: Vec3, dir
         let [n0, n1, n2] = data.normals;
         let smooth = (n0 * (1.0 - u - v) + n1 * u + n2 * v).normalize_or(facing);
         let seen = if smooth.dot(facing) < 0.0 { -smooth } else { smooth };
-        return program_closure(world, program, data, position, seen, facing, direction, u, v, 0.0, &mut own_light).emission;
+        return program_closure(
+            world,
+            program,
+            triangle,
+            data,
+            position,
+            seen,
+            facing,
+            direction,
+            u,
+            v,
+            0.0,
+            Ray::new(RayKind::Diffuse),
+            &mut own_light,
+        )
+        .emission;
     }
     let mut emission = material.emission;
     if let (Some(texture), Some(uv)) = (&material.emission_texture, uv_at(data, u, v)) {
         emission *= texture.sample(uv, 0.0).truncate();
     }
-    emission * coverage_at(world, triangle, u, v, position, direction, 0.0)
+    emission * coverage_at(world, &Hit { triangle, u, v, distance: 0.0 }, position, direction, Ray::new(RayKind::Diffuse))
 }
 
 /// Whether a material's surface may give light of its own. What a Shader to RGB node makes of the

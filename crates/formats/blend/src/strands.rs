@@ -1,7 +1,7 @@
 //! Read path-rendered hair. Material slots and vertex group indices in the source start at one.
 
 use kition_scene_model::particles::{Children, Kind, ParticleSystem};
-use kition_scene_model::{Mesh, SceneError, VertexGroup};
+use kition_scene_model::{SceneError, SharedMesh, VertexGroup};
 
 use crate::file::{View, invalid};
 use crate::list;
@@ -31,7 +31,7 @@ impl Coats {
         &mut self,
         object: View<'_>,
         index: usize,
-        mesh: &mut Mesh,
+        mesh: &mut SharedMesh,
         mut material_for: impl FnMut(usize) -> Option<usize>,
     ) -> Result<(), SceneError> {
         let Some(data) = object.follow("data") else { return Ok(()) };
@@ -98,7 +98,8 @@ impl Coats {
                 && !mesh.groups.iter().any(|group| group.name == *name)
                 && mesh.groups.len().saturating_add(1).saturating_mul(mesh.positions.len()) <= crate::rig::MAX_WEIGHTS
             {
-                mesh.groups.push(VertexGroup { name: name.clone(), weights: vec![1.; mesh.positions.len()] });
+                let weights = vec![1.; mesh.positions.len()];
+                mesh.groups.push(VertexGroup { name: name.clone(), weights });
             }
             let material = settings.int("omat").and_then(|n| usize::try_from(n).ok()).and_then(|n| n.checked_sub(1)).and_then(&mut material_for);
             self.items.push(Coat { object: index, system, material });

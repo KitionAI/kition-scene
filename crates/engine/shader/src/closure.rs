@@ -94,6 +94,8 @@ pub enum Lobe {
         radius: Vec3,
         normal: Vec3,
     },
+    /// A hair: light goes around it, through it, and back out of it.
+    Hair(crate::hair::Hair),
     /// A layer of fibres alone.
     Sheen {
         color: Vec3,
@@ -186,8 +188,12 @@ impl Closure {
         }
         let (mut base, mut metallic, mut roughness, mut transmission, mut ior, mut normal) = (Vec3::ZERO, 0.0, 0.0, 0.0, 0.0, Vec3::ZERO);
         let mut reflectance = Vec3::ZERO;
+        let mut behind = 0.0;
         for (weight, lobe) in &self.lobes {
             let share = weight / total;
+            if let Lobe::Translucent { color, .. } = lobe {
+                behind += color.element_sum() * share;
+            }
             let (b, m, r, t, i, n, f) = match lobe {
                 Lobe::Principled(p) => (p.base, p.metallic, p.roughness, p.transmission, p.ior, p.normal, p.f0()),
                 Lobe::Diffuse { color, normal, .. } => (*color, 0.0, 1.0, 0.0, 1.5, *normal, Vec3::ZERO),
@@ -195,6 +201,10 @@ impl Closure {
                 Lobe::Glass { color, roughness, ior, normal } => (*color, 0.0, *roughness, 1.0, *ior, *normal, Vec3::splat(normal_reflectance(*ior))),
                 Lobe::Translucent { color, normal } | Lobe::Subsurface { color, normal, .. } | Lobe::Sheen { color, normal, .. } => {
                     (*color, 0.0, 1.0, 0.0, 1.5, *normal, Vec3::ZERO)
+                }
+                Lobe::Hair(hair) => {
+                    let color = crate::hair::color_of(hair.absorption, hair.radial);
+                    (color, 0.0, hair.roughness, 0.0, hair.ior, Vec3::ZERO, Vec3::splat(normal_reflectance(hair.ior)))
                 }
             };
             base += b * share;
@@ -212,6 +222,9 @@ impl Closure {
             [(_, Lobe::Glossy { anisotropy, rotation, tangent, .. })] => Brush::new(*anisotropy, *rotation, *tangent),
             _ => None,
         };
+        // Nothing lets light through a metal, not even in part.
+        let whole = base.element_sum();
+        flat.through = if metallic <= 0.0 && whole > 0.0 { (behind / whole).clamp(0.0, 1.0) } else { 0.0 };
         // Lobes with less weight than what is there of the surface darken it.
         flat.base = base * (total / there).min(1.0);
         flat.metallic = metallic;
@@ -231,6 +244,8 @@ impl Closure {
 pub struct Flat {
     pub brush: Option<Brush>,
     pub base: Vec3,
+    /// How much of what `base` gives is light that falls on the other side and comes through.
+    pub through: f32,
     pub metallic: f32,
     pub roughness: f32,
     pub emission: Vec3,
@@ -248,6 +263,7 @@ impl Default for Flat {
         Self {
             brush: None,
             base: Vec3::splat(0.8),
+            through: 0.0,
             metallic: 0.0,
             roughness: 0.5,
             emission: Vec3::ZERO,

@@ -13,7 +13,7 @@ use kition_scene_model::parallel::{self, GRAIN};
 use kition_scene_model::{Id, Object, Scene};
 use kition_scene_shader::{Brush, Space};
 
-use crate::bvh::{Bvh, Hit, Triangle};
+use crate::bvh::{BoxBvh, Bvh, Hit, Triangle};
 use crate::{Around, Fragment, Lights, LitBy, MeshCache, Prepared, Projector, Room, Studio, Surface, SurfacePoint, Terms};
 
 // Bound transient acceleration data, more tightly in the web worker's 4 GiB. A larger
@@ -31,6 +31,7 @@ struct Source {
     /// Its place among the picture's meshes.
     index: u32,
     prepared: Arc<Prepared>,
+    world: Mat4,
     normals: Mat3,
     surface: Surface,
     brush: Option<Box<(Brush, Space)>>,
@@ -75,15 +76,7 @@ impl Tree {
             (0u32..).zip(slots).map(|(mesh, &slot)| Some((mesh, layout.get(slot as usize)?, sources.get(slot as usize)?))).collect::<Option<_>>()?;
         let meshes = named.iter().map(|(_, placed, _)| (*placed).clone()).collect();
         let parts = parallel::map(&named, 1, |(mesh, placed, source)| {
-            let prepared = &source.prepared;
-            let points = parallel::map(&prepared.mesh.positions, GRAIN, |point| placed.1.transform_point3(*point));
-            let position = |i: u32| points.get(i as usize).copied().filter(|p| p.is_finite());
-            let mut part = Vec::with_capacity(prepared.triangles.len());
-            for (index, ([a, b, c], _)) in (0u32..).zip(&prepared.triangles) {
-                let (Some(a), Some(b), Some(c)) = (position(*a), position(*b), position(*c)) else { continue };
-                part.push((Triangle::new(a, b, c), (*mesh, index)));
-            }
-            part
+            standing(&source.prepared, placed.1).into_iter().map(|(triangle, index)| (triangle, (*mesh, index))).collect::<Vec<_>>()
         });
         let mut triangles = Vec::with_capacity(count);
         let mut indices = Vec::with_capacity(count);
@@ -92,6 +85,65 @@ impl Tree {
             indices.push(index);
         }
         (!triangles.is_empty()).then(|| Self { meshes, triangles: Bvh::build(triangles), indices })
+    }
+}
+
+/// The triangles of a mesh at `world`, each with its number there.
+fn standing(prepared: &Prepared, world: Mat4) -> Vec<(Triangle, u32)> {
+    let points = parallel::map(&prepared.mesh.positions, GRAIN, |point| world.transform_point3(*point));
+    let position = |i: u32| points.get(i as usize).copied().filter(|p| p.is_finite());
+    let numbered = (0u32..).zip(&prepared.triangles);
+    numbered.filter_map(|(index, ([a, b, c], _))| Some((Triangle::new(position(*a)?, position(*b)?, position(*c)?), index))).collect()
+}
+
+/// Meshes that stand in many places. Each has one hierarchy, in its own space, and what a ray looks
+/// through first is a hierarchy of the boxes around the places.
+struct Crowd {
+    boxes: BoxBvh,
+    meshes: Vec<(Bvh, Vec<u32>)>,
+    /// The mesh in each place, and the way from the world into its own space.
+    places: Vec<(u32, Mat4)>,
+    /// The source of the first place: the others follow.
+    first: u32,
+}
+
+impl Crowd {
+    /// Those of `sources` from the `first` on.
+    fn build(sources: &[Source], first: usize) -> Option<Self> {
+        let sources = sources.get(first..).filter(|sources| !sources.is_empty())?;
+        let mut slots: HashMap<*const Prepared, u32> = HashMap::new();
+        let mut distinct = Vec::new();
+        let mut places = Vec::with_capacity(sources.len());
+        for source in sources {
+            let slot = *slots.entry(Arc::as_ptr(&source.prepared)).or_insert_with(|| {
+                distinct.push(&source.prepared);
+                distinct.len() as u32 - 1
+            });
+            places.push((slot, source.world.inverse()));
+        }
+        let meshes = parallel::map(&distinct, 1, |prepared| {
+            let (triangles, names) = standing(prepared, Mat4::IDENTITY).into_iter().unzip();
+            (Bvh::build(triangles), names)
+        });
+        let boxes = parallel::map(sources, 64, |source| {
+            let bounds = source.prepared.mesh.bounds(source.world);
+            (bounds.min, bounds.max)
+        });
+        Some(Self { boxes: BoxBvh::build(&boxes), meshes, places, first: first as u32 })
+    }
+
+    /// The nearest hit in (`near`, `far`), with its source and the triangle in that source's mesh.
+    fn hit(&self, origin: Vec3, direction: Vec3, near: f32, far: f32) -> Option<(Hit, u32, u32)> {
+        let mut nearest = None;
+        self.boxes.intersect(origin, direction, far, false, |place, far| {
+            let (mesh, inward) = self.places.get(place as usize)?;
+            let (tree, names) = self.meshes.get(*mesh as usize)?;
+            // As long as in the world: distances stay what they are.
+            let hit = tree.intersect(inward.transform_point3(origin), inward.transform_vector3(direction), near, far, false)?;
+            nearest = Some((hit, self.first + place, *names.get(hit.triangle as usize)?));
+            Some(hit)
+        });
+        nearest
     }
 }
 
@@ -186,13 +238,24 @@ fn others(slots: &[u32], count: usize) -> Vec<u32> {
 
 /// Meshes sorted for rays, with their finish in this picture.
 struct Group {
-    geometry: Arc<Geometry>,
+    geometry: Option<Arc<Geometry>>,
+    crowd: Option<Crowd>,
     sources: Vec<Source>,
 }
 
 impl Group {
+    /// Those of `sources` that `layout` has, and then a crowd.
     fn build(previous: Option<Arc<Geometry>>, layout: Vec<Placed>, sources: Vec<Source>) -> Option<Self> {
-        Some(Self { geometry: Geometry::build(previous, layout, &sources)?, sources })
+        let crowd = Crowd::build(&sources, layout.len());
+        let geometry = Geometry::build(previous, layout, &sources);
+        (geometry.is_some() || crowd.is_some()).then_some(Self { geometry, crowd, sources })
+    }
+
+    /// The nearest hit in (`near`, `far`), with its source and the triangle in that source's mesh.
+    fn hit(&self, origin: Vec3, direction: Vec3, near: f32, far: f32) -> Option<(Hit, u32, u32)> {
+        let hit = self.geometry.as_ref().and_then(|geometry| geometry.hit(origin, direction, near, far));
+        let far = hit.map_or(far, |(hit, _, _)| hit.distance);
+        self.crowd.as_ref().and_then(|crowd| crowd.hit(origin, direction, near, far)).or(hit)
     }
 }
 
@@ -249,6 +312,7 @@ impl Reflections {
             return None;
         }
         let (mut solid, mut veils) = ((Vec::new(), Vec::new()), (Vec::new(), Vec::new()));
+        let (mut crowd, mut crowded_veils) = (Vec::new(), Vec::new());
         for (index, ((object, prepared, world), surface)) in (0u32..).zip(meshes.iter().zip(surfaces)) {
             // A landscape lays what is see-through over its reflections. Elsewhere it stays out of them.
             if prepared.triangles.is_empty() || (surface.see_through() && terrain.is_none()) {
@@ -258,20 +322,33 @@ impl Reflections {
             if !normals.is_finite() {
                 continue;
             }
-            let (layout, sources) = if surface.see_through() { &mut veils } else { &mut solid };
-            layout.push((Arc::downgrade(prepared), *world));
+            let ((layout, sources), crowd) = if surface.see_through() { (&mut veils, &mut crowded_veils) } else { (&mut solid, &mut crowd) };
             // Material edits can reuse the triangle hierarchy. Keep the evaluated
             // finish with this frame's sources, outside the cached geometry.
             let brush = crate::brushing(scene, object.material, *world).map(Box::new);
-            sources.push(Source { id: object.id, index, prepared: Arc::clone(prepared), normals, surface: surface.clone(), brush });
+            let source = Source { id: object.id, index, prepared: Arc::clone(prepared), world: *world, normals, surface: surface.clone(), brush };
+            if object.placed.is_some() {
+                crowd.push(source);
+            } else {
+                layout.push((Arc::downgrade(prepared), *world));
+                sources.push(source);
+            }
         }
-        if !fits(solid.1.iter().chain(&veils.1).map(|source| source.prepared.triangles.len())) {
+        // A mesh in many places is sorted once.
+        let mut known = HashSet::new();
+        let crowded = crowd.iter().chain(&crowded_veils).map(|source| match known.insert(Arc::as_ptr(&source.prepared)) {
+            true => source.prepared.triangles.len(),
+            false => 1,
+        });
+        if !fits(solid.1.iter().chain(&veils.1).map(|source| source.prepared.triangles.len()).chain(crowded)) {
             return None;
         }
+        solid.1.append(&mut crowd);
+        veils.1.append(&mut crowded_veils);
         let solid = Group::build(before, solid.0, solid.1)?;
         let veils = Group::build(veiled, veils.0, veils.1);
-        cache.reflections = Some(Arc::clone(&solid.geometry));
-        cache.veils = veils.as_ref().map(|group| Arc::clone(&group.geometry));
+        cache.reflections = solid.geometry.clone();
+        cache.veils = veils.as_ref().and_then(|group| group.geometry.clone());
         let pixels = ((projector.width / samples) as usize).saturating_mul((projector.height / samples) as usize);
         Some(Self { terrain, solid, veils, bounce, divisible: pixels <= satin::MAX_PIXELS })
     }
@@ -282,11 +359,11 @@ impl Reflections {
     }
 
     /// What stops a ray, for whoever sends them elsewhere: the hierarchies, and for each of their meshes
-    /// its place among the picture's.
+    /// its place among the picture's. What stands in many places is not among them.
     pub(super) fn trees(&self) -> Vec<(Arc<Tree>, Vec<u32>)> {
-        let Group { geometry, sources } = &self.solid;
+        let Group { geometry, sources, .. } = &self.solid;
         let index = |slot: &u32| sources.get(*slot as usize).map_or(u32::MAX, |source| source.index);
-        let parts = std::iter::once(&geometry.still).chain(&geometry.moving);
+        let parts = geometry.iter().flat_map(|geometry| std::iter::once(&geometry.still).chain(&geometry.moving));
         parts.map(|part| (Arc::clone(&part.tree), part.slots.iter().map(index).collect())).collect()
     }
 
@@ -312,10 +389,16 @@ impl Rays<'_> {
         }
     }
 
+    /// Whether the light that comes back is evened out over a surface: its mesh is drawn on its own then.
+    pub(super) fn evens(&self, surface: &Surface) -> bool {
+        self.filter.reflected(surface) > 0.0 || self.diffuse.as_ref().is_some_and(|filter| filter.diffuse(surface) > 0.0)
+    }
+
+    /// Before a mesh with `surface`, or others whose light is not evened out.
     pub(super) fn begin(&mut self, surface: &Surface) {
-        self.filter.begin(surface);
+        self.filter.begin(self.filter.reflected(surface));
         if let Some(filter) = &mut self.diffuse {
-            filter.begin_diffuse(surface);
+            filter.begin(filter.diffuse(surface));
         }
     }
 
@@ -420,7 +503,7 @@ impl Group {
         // A clipped texel does not block the next surface. Limit the work of
         // repeatedly crossing stacks of masked geometry.
         for _ in 0..8 {
-            let (hit, slot, triangle) = self.geometry.hit(origin, direction, near, far)?;
+            let (hit, slot, triangle) = self.hit(origin, direction, near, far)?;
             let source = self.sources.get(slot as usize)?;
             let at = origin + direction * hit.distance;
             let fragment = source.fragment(triangle as usize, hit, at, roughness)?;
@@ -442,7 +525,7 @@ impl Group {
             {
                 // Match the primary pass: transform each UV tangent before
                 // interpolation. A missing UV leaves the object's own fallback.
-                let turn = Mat3::from_mat4(self.geometry.layout.get(slot as usize)?.1);
+                let turn = Mat3::from_mat4(source.world);
                 let [a, b, c] = corners.map(|t| (turn * t.truncate()).normalize_or_zero());
                 fragment.tangent = (a * (1.0 - hit.u - hit.v) + b * hit.u + c * hit.v).extend(0.0);
             }

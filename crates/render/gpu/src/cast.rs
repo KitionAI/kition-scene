@@ -84,7 +84,7 @@ impl Gpu {
             let mut pass = begin(&mut encoder, "shadows", &[], &map, Some(wgpu::LoadOp::Clear(1.0)));
             pass.set_bind_group(0, &common, &[]);
             pass.set_bind_group(3, &casting, &[]);
-            for (index, work, turn) in plan.turns() {
+            for (alike, work, turn) in plan.alike(|_, turn| turn.stops != Stops::Nothing) {
                 match (turn.stops, plan.sheet(turn)) {
                     (Stops::Nothing, _) => continue,
                     (Stops::All, _) => pass.set_pipeline(&self.fixed.solid),
@@ -94,7 +94,7 @@ impl Gpu {
                         pass.set_bind_group(1, &sheet.images, &[]);
                     }
                 }
-                pass.draw(corners(work), index..index + 1);
+                pass.draw(corners(work), alike);
             }
         }
         device.queue.submit([encoder.finish()]);

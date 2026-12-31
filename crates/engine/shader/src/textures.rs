@@ -27,6 +27,51 @@ pub fn gradient(kind: &str, p: Vec3) -> f32 {
     }
 }
 
+/// The Brick Texture's wall: rows of bricks with mortar between them.
+#[derive(Debug, Clone, Copy)]
+pub struct Wall {
+    pub width: f32,
+    pub height: f32,
+    pub mortar: f32,
+    /// How much of the mortar, from its edge, runs over into the brick.
+    pub smooth: f32,
+    /// Every `0` rows the bricks are moved along by `1` of their width.
+    pub offset: (i32, f32),
+    /// Every `0` rows they are `1` times as wide.
+    pub squash: (i32, f32),
+}
+
+impl Wall {
+    /// What is at `p` (already scaled): a number of its own for the brick there, from 0 to 1, and how
+    /// much of it is mortar.
+    pub fn at(&self, p: Vec3) -> (f32, f32) {
+        let row = (p.y / self.height).floor() as i32;
+        let every = |rows: i32| rows > 0 && row % rows == 0;
+        let width = self.width * if every(self.squash.0) { self.squash.1 } else { 1.0 };
+        let along = p.x + if every(self.offset.0) { width * self.offset.1 } else { 0.0 };
+        let brick = (along / width).floor() as i32;
+        let (x, y) = (along - width * brick as f32, p.y - self.height * row as f32);
+        let inside = x.min(y).min((width - x).min(self.height - y));
+        let mortar = if inside >= self.mortar {
+            0.0
+        } else if self.smooth <= 0.0 {
+            1.0
+        } else {
+            let t = ((1.0 - inside / self.mortar) / self.smooth).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        (whole_noise(((row as u32) << 16).wrapping_add(brick as u32 & 0xffff)), mortar)
+    }
+}
+
+/// The well-known noise of whole numbers, from 0 to 1.
+fn whole_noise(n: u32) -> f32 {
+    let n = n.wrapping_add(1013) & 0x7fff_ffff;
+    let n = (n >> 13) ^ n;
+    let mixed = n.wrapping_mul(n.wrapping_mul(n).wrapping_mul(60_493).wrapping_add(19_990_303)).wrapping_add(1_376_312_589);
+    (mixed & 0x7fff_ffff) as f32 / 2_147_483_648.0
+}
+
 /// The Checker Texture: whether `p` (already scaled) is in a square of the first colour.
 pub fn checker(p: Vec3) -> bool {
     let q = (p + Vec3::splat(0.000_001)) * 0.999_999;
@@ -224,6 +269,76 @@ pub enum Kept<'a> {
         srgb: bool,
     },
     Light(&'a [[f32; 3]]),
+}
+
+/// How a picture is laid on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Projection {
+    Flat,
+    /// It shows everything around, and is looked up by a direction.
+    Globe,
+    /// It is thrown on from the six sides of a box, each surface from the side it faces.
+    Box,
+}
+
+impl Projection {
+    pub fn parse(text: &str) -> Self {
+        match text {
+            "equirectangular" => Self::Globe,
+            "box" => Self::Box,
+            _ => Self::Flat,
+        }
+    }
+}
+
+/// Where `point` is in the pictures thrown on it along X, Y and Z, and how much of each a surface
+/// facing `normal` shows. Without `blend` that is the one it faces most. With 1 each counts as the
+/// normal's share along it; in between, the more of the way from one to the next is blended.
+pub fn on_box(point: Vec3, normal: Vec3, blend: f32) -> [(Vec2, f32); 3] {
+    let away = |along: f32, value: f32| if along < 0.0 { 1.0 - value } else { value };
+    let places =
+        [Vec2::new(away(normal.x, point.y), point.z), Vec2::new(away(-normal.y, point.x), point.z), Vec2::new(away(-normal.z, point.y), point.x)];
+    let shares = box_shares(normal.abs() / normal.abs().element_sum().max(1e-20), blend);
+    let [x, y, z] = places;
+    [(x, shares.x), (y, shares.y), (z, shares.z)]
+}
+
+/// How much each of three sides shows where a normal's `parts` along them add to one.
+fn box_shares(parts: Vec3, blend: f32) -> Vec3 {
+    let blend = blend.clamp(0.0, 1.0);
+    // The least part of two at which the smaller still shows.
+    let least = 0.5 * (1.0 - blend);
+    let (most, few) = (parts.max_element(), parts.min_element());
+    let middle = 1.0 - most - few;
+    let first = |part: f32| part == most;
+    if blend <= 0.0 || middle <= least * (most + middle) {
+        // One side alone, the first when several are alike.
+        return if first(parts.x) {
+            Vec3::X
+        } else if first(parts.y) {
+            Vec3::Y
+        } else {
+            Vec3::Z
+        };
+    }
+    let out = if few * (1.0 + least) <= least {
+        // Between two: the third does not show.
+        let pair = |part: f32| if part == few { 0.0 } else { (part / (most + middle) - least) / blend };
+        Vec3::new(pair(parts.x), pair(parts.y), pair(parts.z))
+    } else {
+        (parts * (1.0 + least) - least) / blend
+    };
+    out.max(Vec3::ZERO) / out.max(Vec3::ZERO).element_sum().max(1e-20)
+}
+
+/// Where a direction is in a picture of everything around, `rows` texels high: from -X at its left
+/// side over Y, X and -Y back to there, and from straight down at its bottom to straight up.
+pub fn on_globe(direction: Vec3, rows: usize) -> Vec2 {
+    let ahead = direction.normalize_or_zero();
+    let half = 0.5 / rows.max(1) as f32;
+    let up = 0.5 + ahead.z.clamp(-1.0, 1.0).asin() / std::f32::consts::PI;
+    // The sides of the picture meet, its top and bottom do not.
+    Vec2::new((0.5 - ahead.y.atan2(ahead.x) / std::f32::consts::TAU).rem_euclid(1.0), up.clamp(half, 1.0 - half))
 }
 
 impl Picture {

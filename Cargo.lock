@@ -1272,6 +1272,7 @@ version = "0.2.2026122913"
 dependencies = [
  "kition-scene-exchange",
  "kition-scene-model",
+ "kition-scene-nodes",
  "png 0.17.16",
  "ruzstd",
  "serde_json",

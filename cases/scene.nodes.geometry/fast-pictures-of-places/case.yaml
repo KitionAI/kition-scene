@@ -1,0 +1,15 @@
+format: 1
+id: scene.nodes.geometry/fast-pictures-of-places
+feature: scene.nodes.geometry
+intent: >-
+  Fast renders show a mesh in many places as objects of their own there would look, each with its own
+  values and number.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/render/raster/tests/placed.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: placed }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

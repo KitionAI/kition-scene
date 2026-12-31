@@ -63,7 +63,8 @@ fn spares(step: &Step) -> Option<Spares> {
 fn gives_values(op: &Op) -> bool {
     let plain = matches!(op, Op::Value | Op::Rgb | Op::MixColor { .. } | Op::Invert | Op::Math { .. } | Op::VectorMath { .. } | Op::MapRange { .. });
     let parts = matches!(op, Op::SeparateXyz | Op::CombineXyz | Op::SeparateColor { .. } | Op::CombineColor { .. } | Op::Mapping { .. });
-    let pictures = matches!(op, Op::Image { .. } | Op::Noise { .. } | Op::Voronoi { .. } | Op::Gradient { .. } | Op::Checker | Op::Wave { .. });
+    let pictures =
+        matches!(op, Op::Image { .. } | Op::Noise { .. } | Op::Voronoi { .. } | Op::Gradient { .. } | Op::Checker | Op::Brick | Op::Wave { .. });
     plain || parts || pictures || matches!(op, Op::ColorRamp { .. } | Op::SceneTime { .. } | Op::Unknown)
 }
 
@@ -133,7 +134,7 @@ impl Program {
                 }
                 continue;
             }
-            let fixed = gives_values(&step.op) && step.inputs.iter().all(|src| matches!(src, Src::Const(_)));
+            let fixed = gives_values(&step.op) && !reads_point(&step.op) && step.inputs.iter().all(|src| matches!(src, Src::Const(_)));
             if fixed {
                 let (base, count) = (step.base, step.count);
                 let mut slots = vec![Val::None; self.slots];

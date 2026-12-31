@@ -162,7 +162,7 @@ pub fn geometry(scene: &Scene) -> Result<Geometry, String> {
                     let (px, py) = (x as f32 + (i as f32 + 0.5) / SIDE as f32, y as f32 + (j as f32 + 0.5) / SIDE as f32);
                     let (origin, direction) = camera.ray(px, py);
                     let Some(hit) = world.seen_by_camera(origin, direction) else {
-                        let light = crate::world_light(&world, direction);
+                        let light = crate::world_light(&world, direction, true);
                         if let Some(slot) = environment.get_mut(index) {
                             for (value, channel) in slot.iter_mut().zip(light.to_array()) {
                                 *value += channel * share;
@@ -172,7 +172,9 @@ pub fn geometry(scene: &Scene) -> Result<Geometry, String> {
                         continue;
                     };
                     let Some(data) = world.shading_of(hit.triangle) else { continue };
-                    let (outward, [n0, n1, n2]) = world.normals_at(hit.triangle, &data, 0.5);
+                    let strand = world.strands.spot(&hit, direction);
+                    let (outward, [n0, n1, n2]) =
+                        strand.map_or_else(|| world.normals_at(hit.triangle, &data, 0.5), |spot| (spot.normal, [spot.normal; 3]));
                     let w = 1.0 - hit.u - hit.v;
                     let mut shading = (n0 * w + n1 * hit.u + n2 * hit.v).normalize_or_zero();
                     if shading == Vec3::ZERO {
@@ -188,7 +190,7 @@ pub fn geometry(scene: &Scene) -> Result<Geometry, String> {
                     let facing = if outward.dot(direction) < 0.0 { outward } else { -outward };
                     let up = if shading.dot(facing) < 0.0 { -shading } else { shading };
                     let towards = Frame::new(up).to_world(cosine_hemisphere(rng.next2())).normalize_or_zero();
-                    let start = crate::offset(point, facing, towards);
+                    let start = crate::start_of(point, facing, None, strand, towards);
                     if towards.dot(facing) > 0.0 && world.intersect(start, towards, AO_DISTANCE, true, 0.5).is_none() {
                         for value in occlusion.get_mut(index).map_or(&mut [][..], |slot| &mut slot[..3]) {
                             *value += share;

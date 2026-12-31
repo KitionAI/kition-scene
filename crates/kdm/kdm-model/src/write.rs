@@ -2,7 +2,7 @@
 //! creating transaction ([`write_scene`]), or only what a command changed ([`write_changes`]),
 //! the changed meshes, groomed hair and images as new assets ([`crate::geometry`]).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use kition_kit::kdm::asset::{asset_hash_of, asset_ref};
 use kition_kit::kdm::{ObjectId, Tx};
@@ -31,15 +31,24 @@ pub struct Written {
     /// no bytes; the session's store keeps them and the host's asset store shares them, so no
     /// change carries them.
     pub assets: Vec<NewBlob>,
+    /// What the KDM state holds for each mesh written so far, by where the mesh lies in memory:
+    /// objects that share a mesh write it once.
+    meshes: HashMap<usize, Value>,
 }
 
 fn to_json(value: &impl Serialize) -> KdmResult<Value> {
     serde_json::to_value(value).map_err(kdm_err)
 }
 
-/// A mesh's manifest (its parts are assets).
+/// A mesh's manifest (its parts are assets). The mesh is one of the scene that `written` is for.
 fn mesh_value(mesh: &kition_scene_model::Mesh, written: &mut Written) -> Value {
-    geometry::write(&mesh_blob::encode(mesh), mesh_blob::MIME, written)
+    let place = std::ptr::from_ref(mesh).addr();
+    if let Some(known) = written.meshes.get(&place) {
+        return known.clone();
+    }
+    let value = geometry::write(&mesh_blob::encode(mesh), mesh_blob::MIME, written);
+    written.meshes.insert(place, value.clone());
+    value
 }
 
 /// The scene as the KDM state stores it: `after` with every animated property put back to the value
@@ -166,6 +175,14 @@ fn object_fields(object: &Object) -> KdmResult<BTreeMap<&'static str, Value>> {
     fields.insert("castsShadow", if object.casts_shadow { Value::Null } else { Value::Bool(false) });
     fields.insert("unseenBy", if object.unseen.is_none() { Value::Null } else { to_json(&object.unseen)? });
     fields.insert("lineArt", if object.line_art.is_include() { Value::Null } else { Value::String(object.line_art.name().to_owned()) });
+    fields.insert(
+        "color",
+        if object.color == [1.0; 4] {
+            Value::Null
+        } else {
+            kition_scene_model::stored_forms::rgba::serialize(&object.color, serde_json::value::Serializer).map_err(kdm_err)?
+        },
+    );
     fields.insert("material", object.material.map_or(Value::Null, Value::from));
     fields.insert(
         "physics",

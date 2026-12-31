@@ -50,14 +50,16 @@ fn part(layer: u32, part: u32) -> u32 { return layers[LAYER * layer + part]; }
 // The object and the face of a record's triangle.
 fn named(record: u32, triangle: u32) -> vec2u { return vec2u(names[record].x, words[names[record].y + 4u * triangle + 3u]); }
 
-// Whether a layer is laid after another: nearer, or of a later object and face at the same place.
+// Whether a layer is laid after another: nearer, or of a later object, face and record at the same place.
 fn after(a: u32, b: u32) -> bool {
     let depths = vec2f(bitcast<f32>(part(a, LAYER_DEPTH)), bitcast<f32>(part(b, LAYER_DEPTH)));
     if (depths.x != depths.y) { return depths.x > depths.y; }
     let one = named(part(a, LAYER_RECORD) - 1u, part(a, LAYER_TRIANGLE));
     let other = named(part(b, LAYER_RECORD) - 1u, part(b, LAYER_TRIANGLE));
     if (one.x != other.x) { return one.x > other.x; }
-    return one.y > other.y;
+    if (one.y != other.y) { return one.y > other.y; }
+    // One mesh may stand in one place twice.
+    return part(a, LAYER_RECORD) > part(b, LAYER_RECORD);
 }
 
 @compute @workgroup_size(8, 8)

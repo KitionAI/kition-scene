@@ -35,6 +35,11 @@ fn picture(scene: &Scene, samples: u32) -> Vec<f32> {
     tracer.linear().iter().map(|pixel| pixel[1]).collect()
 }
 
+/// A sun as strong as 2, `angle` degrees wide, straight above.
+fn sun(angle: f32) -> Light {
+    Light { power: 2.0, angle, ..Light::new(LightKind::Sun) }
+}
+
 /// The light on the floor right under one light, `height` metres below it.
 fn under(light: &Light, height: f32) -> f32 {
     let picture = picture(&floor(&[(light.clone(), Vec3::new(0.0, 0.0, height))], 0.02), 32);
@@ -134,4 +139,51 @@ fn a_lamp_mirrored_in_a_floor_is_clear_among_brighter_ones() {
     // The floor is the same everywhere in so small a frame: what differs is noise.
     let spread = (together.iter().map(|value| (value - alone).powi(2)).sum::<f32>() / together.len() as f32).sqrt();
     assert!(spread < 0.05 * alone, "{spread} around {alone}");
+}
+
+#[test]
+fn a_wide_sun_lights_as_much_and_has_soft_shadows() {
+    let point = under(&sun(0.0), 5.0);
+    assert!(point > 0.0);
+    for angle in [0.5, 11.0, 40.0] {
+        close(under(&sun(angle), 5.0) / point, 1.0, "a wide sun against a point");
+    }
+    // Half of the sky over the floor is shut out two metres up. A sun 20 degrees wide goes down
+    // behind the edge over 2 tan 10 degrees to each side of it, one that is a point at once.
+    let edge = |angle: f32| {
+        let mut scene = floor(&[(sun(angle), Vec3::Z * 5.0)], 2.0);
+        let board = scene.add_object("Board", ObjectData::mesh(Primitive::Plane { size: 20.0 }.build().unwrap()));
+        let object = scene.object_mut(board).unwrap();
+        (object.location, object.unseen.by_camera) = (Vec3::new(-10.0, 0.0, 2.0), true);
+        let picture = picture(&scene, 128);
+        // The mean of each column, from 1 metre left of the edge to 1 metre right of it.
+        (0..32).map(|x| (0..32).map(|y| picture[y * 32 + x]).sum::<f32>() / (32.0 * point)).collect::<Vec<f32>>()
+    };
+    let (sharp, soft) = (edge(0.0), edge(20.0));
+    assert!(sharp[..15].iter().all(|share| *share < 0.01) && sharp[17..].iter().all(|share| *share > 0.99), "{sharp:?}");
+    let reach = (2.0 * 10.0f32.to_radians().tan() / 2.0 * 32.0).ceil() as usize;
+    assert!(soft[..16 - reach].iter().all(|share| *share < 0.01) && soft[16 + reach..].iter().all(|share| *share > 0.99), "{soft:?}");
+    assert!((soft[15] + soft[16] - 1.0).abs() < 0.05, "half of it at the edge: {soft:?}");
+    assert!(soft[12] > 0.05 && soft[19] < 0.95, "{soft:?}");
+}
+
+#[test]
+fn a_wide_sun_shows_in_a_mirror_as_bright_as_it_lights() {
+    let mut scene = floor(&[(sun(20.0), Vec3::Z * 5.0)], 0.5);
+    let grey = scene.object_named("Floor").unwrap().material.unwrap();
+    let material = scene.material_mut(grey).unwrap();
+    (material.metallic, material.roughness) = (1.0, 0.0);
+    let seen = |scene: &Scene| {
+        let mut tracer = Tracer::new(scene, TraceOptions { samples: 32, bounces: 2, ..Default::default() }).unwrap();
+        tracer.finish();
+        tracer.linear().iter().map(|pixel| pixel[1]).sum::<f32>() / 1024.0
+    };
+    // Its light comes evenly from a disc of the sky; the metal gives half of it back.
+    let brightness = 2.0 / (std::f32::consts::PI * 10.0f32.to_radians().sin().powi(2));
+    close(seen(&scene), 0.5 * brightness, "the sun in the floor");
+    // What looks up to it sees the world alone, as with other lights.
+    let camera = scene.camera.unwrap();
+    let object = scene.object_mut(camera).unwrap();
+    (object.location, object.rotation) = (Vec3::Z, Vec3::new(180.0, 0.0, 0.0));
+    assert_eq!(seen(&scene), 0.0);
 }

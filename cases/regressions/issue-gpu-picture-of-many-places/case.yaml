@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-gpu-picture-of-many-places
+feature: scene.render.gpu
+intent: >-
+  A picture drawn by the GPU keeps a mesh once however many places it stands in, and draws those that follow
+  one another at once. One of 565,000 places took more than two minutes and 13 GB, and ran into the time limit
+  of a command.
+layer: gate
+dimension: performance
+source: { kind: synthetic, from: crates/render/gpu/tests/pictures.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-gpu, test: pictures, filter: one_mesh_in_many_places }
+  - cargo-test: { package: kition-scene-gpu, filter: a_mesh_is_kept_once }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

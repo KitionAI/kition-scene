@@ -45,6 +45,11 @@ impl<'a> Collections<'a> {
         Self { file, index_of, worlds: worlds(objects) }
     }
 
+    /// Each object's world matrix.
+    pub fn worlds(&self) -> &[Mat4] {
+        &self.worlds
+    }
+
     /// The copies that the empty `object` (number `at`) stands for, at most `room`.
     pub fn copies(&self, object: View<'a>, at: usize, room: usize) -> Vec<Copy> {
         let mut out = Vec::new();
@@ -84,7 +89,7 @@ fn has(view: View<'_>, field: &str) -> bool {
 }
 
 /// The blocks of the objects in a collection and those in it, each once.
-fn members(collection: View<'_>, depth: usize, seen: &mut HashSet<usize>, out: &mut Vec<usize>) {
+pub fn members(collection: View<'_>, depth: usize, seen: &mut HashSet<usize>, out: &mut Vec<usize>) {
     if depth > 64 || !seen.insert(collection.block) {
         return;
     }

@@ -17,7 +17,7 @@ what the kit lacks or does otherwise.
 | `scene.file.content-only` A .kscene holds the scene's content, not its history: content.json (the KDM content encoding, kition-base data model 7.4) and the blobs the state references, no deleted content, no overwritten values, no version, no origins (kition-base rule M16b); it opens as the same document alone or on the host's stored KDM state | P0 | has | — | — |
 | `scene.material.basics` Make, rename, colour and assign materials (roughness, transmission, IOR) | P0 | has | Blender | — |
 | `scene.mesh.basics` Select faces in edit mode, inset and extrude them | P0 | has | Blender | — |
-| `scene.modifier.basics` Add, change and reorder modifiers (subdivision, bevel, mirror) | P0 | has | Blender | — |
+| `scene.modifier.basics` Add, change, reorder and apply modifiers (subdivision, bevel, mirror) | P0 | has | Blender | — |
 | `scene.object.basics` Add cubes, cylinders and spheres, delete objects, and place, turn and size them | P0 | has | Blender | — |
 | `scene.agent.conversation` An agent builds a modifier stack over a conversation | P1 | has | — | — |
 | `scene.agent.preview` An agent previews the scene from a named view or a camera at a time, in a pass, or a sheet of views or times, whatever the editor shows | P1 | has | — | — |

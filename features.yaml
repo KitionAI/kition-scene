@@ -570,14 +570,14 @@ features:
     cases: [scene.material.basics/save-reopen]
     since: "2026-11-17"
   - id: scene.modifier.basics
-    title: Add, change and reorder modifiers (subdivision, bevel, mirror)
+    title: Add, change, reorder and apply modifiers (subdivision, bevel, mirror)
     dimension: [function, conversion, data-safety]
     priority: P0
     status: has
-    commands: [modifier.add, modifier.set, modifier.move]
-    paths: [bindings/wasm/src/commands.rs, bindings/wasm/tests/round_trip.rs]
+    commands: [modifier.add, modifier.set, modifier.move, modifier.apply]
+    paths: [bindings/wasm/src/commands.rs, bindings/wasm/tests/round_trip.rs, bindings/wasm/tests/edit_keeps_data.rs, crates/engine/model/src/modifiers.rs, crates/engine/model/tests/mirror_data.rs]
     target: Blender
-    cases: [scene.modifier.basics/save-reopen, regressions/issue-armature-modifier-operand]
+    cases: [scene.modifier.basics/save-reopen, regressions/issue-armature-modifier-operand, regressions/issue-mirror-modifier-data]
     since: "2026-11-17"
   - id: scene.mesh.basics
     title: Select faces in edit mode, inset and extrude them

@@ -1022,16 +1022,14 @@ fn mirror(mesh: &Mesh, axes: [bool; 3], merge: bool, threshold: f32) -> Mesh {
             *component = -1.0;
         }
         let mut copy = out.clone();
-        for point in &mut copy.positions {
-            *point *= flip;
-        }
-        copy.flip_all();
-        let original = out.vertex_count();
+        // Appending changes the topology, so no multiresolution level of the copy can survive.
+        copy.multires.clear();
+        copy.transform(glam::Mat4::from_scale(flip));
         let offset = out.append(&copy);
         if merge {
             // A vertex on the plane joins its own mirror image.
             let mut remap: Vec<u32> = (0..out.vertex_count()).collect();
-            for index in 0..original {
+            for index in 0..offset {
                 let on_plane = out
                     .positions
                     .get(index as usize)
@@ -1041,8 +1039,18 @@ fn mirror(mesh: &Mesh, axes: [bool; 3], merge: bool, threshold: f32) -> Mesh {
                     *slot = index;
                 }
             }
-            out.reindex(&remap);
-            out.remove_unused_vertices();
+            // Only those partners go away. Keep isolated points and compact the vertex
+            // data by index, even when two panels occupy exactly the same positions.
+            let keep: Vec<_> = (0u32..).zip(&remap).map(|(index, &target)| index == target).collect();
+            if keep.contains(&false) {
+                // Renumbering changes the face mark but leaves each face's corners in order.
+                let normals = out.own_corner_normals();
+                out.reindex(&remap);
+                crate::ops::keep_vertices(&mut out, &keep);
+                if let Some(normals) = normals {
+                    out.set_own_normals(&normals);
+                }
+            }
         }
     }
     out

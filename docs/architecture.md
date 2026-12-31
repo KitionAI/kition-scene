@@ -28,7 +28,10 @@ tests); the feature comparison with a desktop modeller is in `docs/parity/`.
   every viewport, render, and export; `object.shadeSmoothByAngle`, 30° by default). Triangles exist only for drawing and export (fan for convex faces, ear
   clipping for concave ones).
 - **Modifiers** (non-destructive, in order): mirror, array, subdivision (Catmull–Clark with
-  boundary rules), solidify, triangulate, weld, smooth. `modifier.apply` bakes one into the mesh.
+  boundary rules), solidify, triangulate, weld, smooth. `modifier.apply` bakes the stack through the
+  chosen modifier into the mesh. Mirror reflects shape offsets and corner normals with each copy.
+  Within the merge threshold each copy shares its own source vertex on the seam. Isolated vertices
+  and the data of overlapping surfaces stay distinct.
 - **Mesh operations** (edit mode): region extrude, per-face inset, subdivide, loop cut along an
   edge ring, merge at centre, delete vertices or faces, fill, flip, recalculate outside,
   translate and scale; selection is a vertex set (a face is selected when all its corners are).

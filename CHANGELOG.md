@@ -39,6 +39,9 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
   commands refuse it, for more settings: the `height`, `angle` and `spotBlend` of lights, the world's `surface`,
   the render's `filterScale`, the segments and curve handles of bones, and the children, clumps, roughness and
   strand shape of hair.
+- Mirror keeps isolated vertices, pins, weights, sculpt masks and material attributes with their copies
+  when it joins the seam. Applying it reflects shape key offsets and custom corner normals along each
+  chosen axis. Previously a shape key could disappear or move the reflected side the wrong way.
 
 ## 0.2.2026123007
 

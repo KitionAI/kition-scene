@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-light-world-member-limits
+feature: scene.agent.premises
+intent: Refuse an area light's height, a spot's edge softness and a world's shader group outside the limits the schema gives them when a batch writes the member or the whole value, keep the edges of those limits, and leave the scene as it was after a refusal.
+layer: gate
+dimension: collab
+source:
+  kind: synthetic
+  from: Kition Scene regression suite
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-scene-kit, test: premise_bounds, filter: light_and_world_members_refuse_out_of_range_path_and_whole_writes_atomically }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-30"

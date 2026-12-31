@@ -47,7 +47,8 @@
           "description": "What is behind everything and the light it gives.",
           "members": {
             "strength": { "minimum": 0 },
-            "volume": { "minimum": 1, "maximum": 4294967295, "multipleOf": 1, "optional": true }
+            "volume": { "minimum": 1, "maximum": 4294967295, "multipleOf": 1, "optional": true },
+            "surface": { "minimum": 1, "maximum": 4294967295, "multipleOf": 1, "optional": true }
           }
         },
         "render": {
@@ -302,7 +303,9 @@
           "members": {
             "power": { "minimum": 0, "optional": true },
             "radius": { "minimum": 0, "optional": true },
+            "height": { "minimum": 0, "optional": true },
             "spotSize": { "minimum": 1, "maximum": 180, "optional": true },
+            "spotBlend": { "minimum": 0, "maximum": 1, "optional": true },
             "lens": { "minimum": 0.001, "maximum": 5, "optional": true },
             "sensor": { "minimum": 0.001, "maximum": 0.20000000298023224, "optional": true },
             "sensorHeight": { "minimum": 1.401298464324817e-45, "optional": true },

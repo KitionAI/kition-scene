@@ -202,7 +202,7 @@ Generated from the kit's `model/schema.json` (`kit.scene`, schema version 1). Th
 | `physics` | json | [`PhysicsWorld`](#physicsworld); members `substeps`, `iterations`, `timeScale`, `frameStart`, `frameEnd` | optional, The rigid body world; left out at its defaults. |
 | `render` | json | [`RenderSettings`](#rendersettings); members `width`, `height`, `compositor` | The render settings. |
 | `timeline` | json | [`Timeline`](#timeline); members `start`, `end`, `fps` | The frame range and rate (the current frame is each person's own and is not stored). |
-| `world` | json | [`World`](#world); members `strength`, `volume` | What is behind everything and the light it gives. |
+| `world` | json | [`World`](#world); members `strength`, `volume`, `surface` | What is behind everything and the light it gives. |
 
 `Scene.activeKeyingSet` variants:
 
@@ -248,6 +248,7 @@ Told apart by the one member it holds:
 | --- | --- | --- | --- | --- |
 | `strength` | number (≥ 0) |  | required |  |
 | `volume` | number (≥ 1, ≤ 4294967295, multiple of 1) |  |  |  |
+| `surface` | number (≥ 1, ≤ 4294967295, multiple of 1) |  |  |  |
 
 ### `Action`
 
@@ -425,7 +426,7 @@ tool id `object:` + `key`.
 | `castsShadow` | boolean |  | optional, `false` when the object keeps no light from what is behind it; it is still drawn, lit and in the shadow of others. Of a light, `false` when nothing casts a shadow in its light. Left out when it casts a shadow. |
 | `color` | json | [`Rgba`](#rgba) | optional, The object's own colour, which a material's Object Info node reads; left out when it is white. |
 | `constraints` | list | `Constraint` |  |
-| `data` | json | object tagged by `kind`: `mesh`, `light`, `camera`, `empty`, `armature`, `curve`, `text`, `lattice`, `surface`; members `power`, `radius`, `spotSize`, `lens`, `sensor`, `sensorHeight`, `clipStart`, `clipEnd` and 16 more | What the object is, told apart by `kind` (the same word as the object's `kind`). A mesh's geometry is the `mesh` asset, an armature's bones are its `bones` records and a text's letters its `text` field, so their data holds only `kind`. |
+| `data` | json | object tagged by `kind`: `mesh`, `light`, `camera`, `empty`, `armature`, `curve`, `text`, `lattice`, `surface`; members `power`, `radius`, `height`, `spotSize`, `spotBlend`, `lens`, `sensor`, `sensorHeight` and 18 more | What the object is, told apart by `kind` (the same word as the object's `kind`). A mesh's geometry is the `mesh` asset, an armature's bones are its `bones` records and a text's letters its `text` field, so their data holds only `kind`. |
 | `hair` | blob | [`kdm.AssetRef`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#kdmassetref) | optional |
 | `hidden` | boolean |  | "hidden" |
 | `key` | integer |  | optional, read-only, ≥ 1, ≤ 4294967295 |
@@ -454,7 +455,9 @@ tool id `object:` + `key`.
 | --- | --- | --- | --- | --- |
 | `power` | number (≥ 0) |  |  |  |
 | `radius` | number (≥ 0) |  |  |  |
+| `height` | number (≥ 0) |  |  |  |
 | `spotSize` | number (≥ 1, ≤ 180) |  |  |  |
+| `spotBlend` | number (≥ 0, ≤ 1) |  |  |  |
 | `lens` | number (≥ 0.001, ≤ 5) |  |  |  |
 | `sensor` | number (≥ 0.001, ≤ 0.20000000298023224) |  |  |  |
 | `sensorHeight` | number (≥ 1.401298464324817e-45) |  |  |  |

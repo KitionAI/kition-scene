@@ -12,6 +12,7 @@ mod brush;
 pub mod classic;
 pub mod closure;
 mod fibres;
+pub mod hair;
 pub mod noise;
 pub mod program;
 mod sheen;
@@ -115,6 +116,11 @@ impl Space {
         (if from == to { normal } else { turned(self.frame(to)[0], turned(self.frame(from)[1], normal)) }).normalize_or_zero()
     }
 
+    /// How a value changes along the world's axes, told how it does along the object's.
+    pub fn slope(&self, object: Vec3) -> Vec3 {
+        self.normal_to_world * object
+    }
+
     /// World space as the object's, over the unit box around the origin.
     pub fn identity() -> Self {
         Self::new(Mat4::IDENTITY, Vec3::splat(-1.0), Vec3::splat(1.0))
@@ -153,6 +159,40 @@ pub struct Reading<'a> {
     pub weights: Vec2,
     /// How these two change with the position (zero where nothing asks).
     pub across: [Vec3; 2],
+    /// The values of the object, or of the instance, as a whole, in [`Program::own`]'s order.
+    pub own: &'a [Vec4],
+}
+
+/// Something a shader group reads of an object as a whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Own {
+    /// A named value of the instance.
+    Named(String),
+    /// The object's colour.
+    Color,
+    /// A number between 0 and 1 for each object and for each instance.
+    Random,
+}
+
+/// What `program` reads of `object` as a whole, where it stands in place `place` of those it has
+/// (0 for an object that stands in one).
+pub fn own_values<'a>(program: &'a Program, object: &'a kition_scene_model::Object, place: usize) -> impl Iterator<Item = Vec4> + 'a {
+    program.own().iter().map(move |own| match own {
+        Own::Named(name) => object.placed.as_ref().and_then(|placed| placed.value(name, place)).unwrap_or(Vec4::ZERO),
+        Own::Color => Vec4::from(object.color),
+        Own::Random => Vec4::splat(random(object, place)),
+    })
+}
+
+/// The random number of an object, or of its instance `place`: the same in every picture. The name
+/// gives it, so that one more object leaves those of the others as they are.
+fn random(object: &kition_scene_model::Object, place: usize) -> f32 {
+    let mix = |hash: u64, value: u64| (hash ^ value).wrapping_mul(0x0000_0100_0000_01b3);
+    let name = object.name.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| mix(hash, u64::from(byte)));
+    let mut bits = mix(name, place as u64).wrapping_add(0x9e37_79b9_7f4a_7c15);
+    bits = (bits ^ (bits >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    bits = (bits ^ (bits >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    ((bits ^ (bits >> 31)) >> 40) as f32 / (1u32 << 24) as f32
 }
 
 impl Reading<'_> {
@@ -200,6 +240,38 @@ pub fn corner_attributes(program: &Program, mesh: &kition_scene_model::Mesh, tri
     out
 }
 
+/// The ray that sees a point: a node can tell what the camera sees from what light does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ray {
+    pub kind: RayKind,
+    /// It went through the last surface it met.
+    pub through: bool,
+    /// How far it has come, in metres; 0 for one from the camera when nobody knows.
+    pub length: f32,
+    /// How many times light turned between it and the camera.
+    pub depth: u32,
+}
+
+/// Where a ray comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RayKind {
+    Camera,
+    /// It looks whether something is between a place and a light.
+    Shadow,
+    /// From a matt surface.
+    Diffuse,
+    /// From a shiny one.
+    Glossy,
+}
+
+impl Ray {
+    pub const CAMERA: Self = Self::new(RayKind::Camera);
+
+    pub const fn new(kind: RayKind) -> Self {
+        Self { kind, through: false, length: 0.0, depth: if matches!(kind, RayKind::Camera) { 0 } else { 1 } }
+    }
+}
+
 /// A surface point being shaded, in world space.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Point<'a> {
@@ -222,6 +294,7 @@ pub struct Point<'a> {
     pub footprint: f32,
     /// The mesh's attributes there.
     pub reading: Reading<'a>,
+    pub ray: Ray,
 }
 
 impl Point<'_> {
@@ -239,6 +312,7 @@ impl Point<'_> {
             backfacing: false,
             footprint: 0.0,
             reading: Reading::default(),
+            ray: Ray::CAMERA,
         }
     }
 

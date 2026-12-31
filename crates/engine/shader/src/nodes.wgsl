@@ -7,7 +7,7 @@
 //   fn object_to_world(record: u32) -> mat4x4f, world_to_object(record: u32) -> mat4x4f
 //   fn camera_to_world() -> mat4x4f, world_to_camera() -> mat4x4f
 //   fn box_low(record: u32) -> vec3f, box_size(record: u32) -> vec3f
-//   fn attribute_of(p: Point, index: u32) -> vec4f
+//   fn attribute_of(p: Point, index: u32) -> vec4f, own_of(p: Point, index: u32) -> vec4f
 //   fn lit(c: Closure, p: Point) -> vec3f
 
 const PI = 3.14159265358979;
@@ -182,6 +182,13 @@ fn of_hue(c: vec3f) -> vec3f {
     let k = vec3f(5.0, 3.0, 1.0) + c.x * 6.0;
     let turn = k - 6.0 * floor(k / 6.0);
     return c.z - c.z * c.y * clamp(min(turn, 4.0 - turn), vec3f(0.0), vec3f(1.0));
+}
+
+fn hue_turned(c: vec4f, hue: f32, saturation: f32, value: f32, f: f32) -> vec4f {
+    let own = hue_of(c.rgb);
+    let turn = own.x + hue - 0.5;
+    let turned = of_hue(vec3f(turn - floor(turn), clamp(own.y * saturation, 0.0, 1.0), own.z * value));
+    return vec4f(max(c.rgb + (turned - c.rgb) * f, vec3f(0.0)), c.a);
 }
 
 fn mix_mix(f: f32, a: vec4f, b: vec4f) -> vec4f { return a + (b - a) * f; }
@@ -404,6 +411,42 @@ fn texel(picture: texture_2d<f32>, size: vec2i, at: vec2i, extension: u32) -> ve
     return textureLoad(picture, place, 0);
 }
 
+fn on_globe(picture: texture_2d<f32>, direction: vec3f) -> vec2f {
+    let ahead = unit_or_zero(direction);
+    let half = 0.5 / f32(textureDimensions(picture).y);
+    let turn = 0.5 - atan2(ahead.y, ahead.x) / (2.0 * PI);
+    return vec2f(turn - floor(turn), clamp(0.5 + asin(clamp(ahead.z, -1.0, 1.0)) / PI, half, 1.0 - half));
+}
+
+// Where a point is in the picture thrown on it along one axis.
+fn box_place(place: vec3f, normal: vec3f, axis: u32) -> vec2f {
+    if (axis == 0u) { return vec2f(select(place.y, 1.0 - place.y, normal.x < 0.0), place.z); }
+    if (axis == 1u) { return vec2f(select(place.x, 1.0 - place.x, -normal.y < 0.0), place.z); }
+    return vec2f(select(place.y, 1.0 - place.y, -normal.z < 0.0), place.x);
+}
+
+// How much each of the three sides shows on a surface facing `normal`.
+fn box_shares(normal: vec3f, soft: f32) -> vec3f {
+    let ways = abs(normal);
+    let parts = ways / max(ways.x + ways.y + ways.z, 1e-20);
+    let blend = clamp(soft, 0.0, 1.0);
+    let least = 0.5 * (1.0 - blend);
+    let most = max(parts.x, max(parts.y, parts.z));
+    let few = min(parts.x, min(parts.y, parts.z));
+    let middle = 1.0 - most - few;
+    if (blend <= 0.0 || middle <= least * (most + middle)) {
+        if (parts.x == most) { return vec3f(1.0, 0.0, 0.0); }
+        if (parts.y == most) { return vec3f(0.0, 1.0, 0.0); }
+        return vec3f(0.0, 0.0, 1.0);
+    }
+    var out = (parts * (1.0 + least) - least) / blend;
+    if (few * (1.0 + least) <= least) {
+        out = select((parts / (most + middle) - least) / blend, vec3f(0.0), parts == vec3f(few));
+    }
+    out = max(out, vec3f(0.0));
+    return out / max(out.x + out.y + out.z, 1e-20);
+}
+
 fn picture_closest(picture: texture_2d<f32>, uv: vec2f, extension: u32) -> vec4f {
     let size = vec2i(textureDimensions(picture));
     return texel(picture, size, vec2i(floor(vec2f(uv.x, 1.0 - uv.y) * vec2f(size))), extension);
@@ -446,6 +489,34 @@ fn picture_cubic(picture: texture_2d<f32>, uv: vec2f, extension: u32) -> vec4f {
     return sum;
 }
 
+// The brick at a place (a number of its own, from 0 to 1) and how much of the place is mortar.
+// `sizes`: a brick's width, a row's height, the mortar and how soft it is; `rows`: every how many
+// rows the bricks are moved, how far, every how many they are wider, and by how much.
+fn brick_wall(p: vec3f, sizes: vec4f, rows: vec4f) -> vec2f {
+    let row = i32(floor(p.y / sizes.y));
+    let every = vec2i(clamp(floor(rows.xz + 0.5), vec2f(0.0), vec2f(99.0)));
+    var width = sizes.x;
+    if (every.y > 0 && row % max(every.y, 1) == 0) { width *= rows.w; }
+    var along = p.x;
+    if (every.x > 0 && row % max(every.x, 1) == 0) { along += width * rows.y; }
+    let brick = i32(floor(along / width));
+    let x = along - width * f32(brick);
+    let y = p.y - sizes.y * f32(row);
+    let inside = min(min(x, y), min(width - x, sizes.y - y));
+    var mortar = 0.0;
+    if (inside < sizes.z) {
+        mortar = 1.0;
+        if (sizes.w > 0.0) {
+            let t = clamp((1.0 - inside / sizes.z) / sizes.w, 0.0, 1.0);
+            mortar = t * t * (3.0 - 2.0 * t);
+        }
+    }
+    var n = ((bitcast<u32>(row) << 16u) + (bitcast<u32>(brick) & 0xffffu) + 1013u) & 0x7fffffffu;
+    n = (n >> 13u) ^ n;
+    let mixed = (n * (n * n * 60493u + 19990303u) + 1376312589u) & 0x7fffffffu;
+    return vec2f(f32(mixed) / 2147483648.0, mortar);
+}
+
 fn checkered(p: vec3f) -> bool {
     let q = floor((p + 0.000001) * 0.999999);
     let odd = (q - 2.0 * floor(q / 2.0)) == vec3f(1.0);
@@ -465,6 +536,8 @@ struct Closure {
     emission: vec3f,
     transmission: f32,
     transparent: vec3f,
+    // How much of the base, all colours together, is light from the other side.
+    behind: f32,
 }
 
 struct Flat {
@@ -476,9 +549,11 @@ struct Flat {
     alpha: f32,
     emission: vec3f,
     transmission: f32,
+    // How much of what the base gives is light that falls on the other side and comes through.
+    through: f32,
 }
 
-fn nothing() -> Closure { return Closure(vec3f(0.0), 0.0, vec3f(0.0), 0.0, vec3f(0.0), 0.0, vec3f(0.0), 0.0, vec3f(0.0)); }
+fn nothing() -> Closure { return Closure(vec3f(0.0), 0.0, vec3f(0.0), 0.0, vec3f(0.0), 0.0, vec3f(0.0), 0.0, vec3f(0.0), 0.0); }
 
 fn normal_reflectance(ior: f32) -> f32 {
     let index = select(1.5, ior, ior > 0.0);
@@ -487,7 +562,38 @@ fn normal_reflectance(ior: f32) -> f32 {
 }
 
 fn lobe(base: vec3f, metallic: f32, roughness: f32, transmission: f32, normal: vec3f, reflectance: vec3f) -> Closure {
-    return Closure(base, 1.0, normal, metallic, reflectance * (1.0 - clamp(metallic, 0.0, 1.0)), roughness, vec3f(0.0), transmission, vec3f(0.0));
+    return Closure(base, 1.0, normal, metallic, reflectance * (1.0 - clamp(metallic, 0.0, 1.0)), roughness, vec3f(0.0), transmission, vec3f(0.0), 0.0);
+}
+
+// Paper, a leaf: what falls on the other side comes out evenly on this one.
+fn coming_through(color: vec3f, normal: vec3f) -> Closure {
+    var c = lobe(color, 0.0, 1.0, 0.0, normal, vec3f(0.0));
+    c.behind = color.x + color.y + color.z;
+    return c;
+}
+
+// ---- hair, as `hair.rs` has it
+
+fn varied(random: f32, by: f32) -> f32 { return max(1.0 + 2.0 * (random - 0.5) * clamp(by, 0.0, 1.0), 0.0); }
+
+fn hair_spread(radial: f32) -> f32 {
+    let b = clamp(radial, 0.0, 1.0);
+    return ((((0.245 * b + 5.574) * b - 10.73) * b + 2.532) * b - 0.215) * b + 5.969;
+}
+
+fn absorption_of(shown: vec3f, radial: f32) -> vec3f {
+    let root = log(clamp(shown, vec3f(1e-5), vec3f(1.0))) / hair_spread(radial);
+    return root * root;
+}
+
+fn pigments(amount: f32, redness: f32) -> vec3f {
+    let share = -log(max(1.0 - clamp(amount, 0.0, 1.0), 1e-4));
+    return mix(vec3f(0.508, 0.842, 1.66), vec3f(0.346, 0.737, 1.93), clamp(redness, 0.0, 1.0)) * share;
+}
+
+fn hair(absorption: vec3f, roughness: f32, radial: f32, ior: f32) -> Closure {
+    let shown = exp(-sqrt(max(absorption, vec3f(0.0))) * hair_spread(radial));
+    return lobe(shown, 0.0, roughness, 0.0, vec3f(0.0), vec3f(normal_reflectance(max(ior, 1.0))));
 }
 
 fn emitting(light: vec3f) -> Closure {
@@ -503,12 +609,13 @@ fn letting_through(share: vec3f) -> Closure {
 }
 
 fn scaled(c: Closure, by: f32) -> Closure {
-    return Closure(c.base * by, c.weight * by, c.normal * by, c.metallic * by, c.reflectance * by, c.roughness * by, c.emission * by, c.transmission * by, c.transparent * by);
+    return Closure(c.base * by, c.weight * by, c.normal * by, c.metallic * by, c.reflectance * by, c.roughness * by, c.emission * by, c.transmission * by, c.transparent * by,
+        c.behind * by);
 }
 
 fn added(a: Closure, b: Closure) -> Closure {
     return Closure(a.base + b.base, a.weight + b.weight, a.normal + b.normal, a.metallic + b.metallic, a.reflectance + b.reflectance, a.roughness + b.roughness,
-        a.emission + b.emission, a.transmission + b.transmission, a.transparent + b.transparent);
+        a.emission + b.emission, a.transmission + b.transmission, a.transparent + b.transparent, a.behind + b.behind);
 }
 
 fn principled(base: vec3f, metallic: f32, roughness: f32, ior: f32, alpha: f32, normal: vec3f, level: f32, tint: vec3f, transmission: f32, light: vec3f) -> Closure {
@@ -527,11 +634,15 @@ fn flattened(c: Closure) -> Flat {
     let alpha = coverage(c);
     let there = select(1.0, alpha, alpha > 0.0);
     let light = c.emission / there;
-    if (c.weight <= 0.0) { return Flat(vec3f(0.0), 0.0, vec3f(0.0), 0.5, vec3f(0.0), alpha, light, 0.0); }
+    if (c.weight <= 0.0) { return Flat(vec3f(0.0), 0.0, vec3f(0.0), 0.5, vec3f(0.0), alpha, light, 0.0, 0.0); }
     let metallic = c.metallic / c.weight;
     var reflectance = vec3f(0.04);
     if (metallic < 1.0) { reflectance = clamp(c.reflectance / c.weight / (1.0 - max(metallic, 0.0)), vec3f(0.0), vec3f(1.0)); }
-    return Flat(c.base / c.weight * min(c.weight / there, 1.0), metallic, unit_or_zero(c.normal), c.roughness / c.weight, reflectance, alpha, light, c.transmission / c.weight);
+    // Nothing lets light through a metal, not even in part.
+    let whole = c.base.x + c.base.y + c.base.z;
+    var through = 0.0;
+    if (metallic <= 0.0 && whole > 0.0) { through = clamp(c.behind / whole, 0.0, 1.0); }
+    return Flat(c.base / c.weight * min(c.weight / there, 1.0), metallic, unit_or_zero(c.normal), c.roughness / c.weight, reflectance, alpha, light, c.transmission / c.weight, through);
 }
 
 fn dielectric_fresnel(cosine: f32, eta: f32) -> f32 {

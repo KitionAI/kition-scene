@@ -115,7 +115,7 @@ pub fn walk(world: &World, object: u32, beneath: &Beneath, position: Vec3, geome
 fn way_out(world: &World, object: u32, mut origin: Vec3, direction: Vec3, reach: f32, time: f32) -> Option<(crate::bvh::Hit, Vec3, [Vec3; 3])> {
     let mut gone = 0.0;
     for _ in 0..8 {
-        let mut hit = world.intersect(origin, direction, reach - gone, false, time)?;
+        let mut hit = world.meet_faces(origin, direction, reach - gone, false, time)?;
         let data = world.shading_of(hit.triangle)?;
         let (outward, smooth) = world.normals_at(hit.triangle, &data, time);
         if data.object == object && outward.dot(direction) > 0.0 {

@@ -8,7 +8,7 @@ use kition_scene_model::csg::Operation;
 use kition_scene_model::node_tree::{self, Node, NodeKind};
 use kition_scene_model::scene::euler_matrix_radians;
 
-use crate::eval::{Data, Evaluator, Outputs, apply, bools, check_size};
+use crate::eval::{Data, Evaluator, Outputs, apply, bools, check_size, realized};
 use crate::field::{self, Accumulate, Column, Context, Field, Function, Kind, MeshInput, Scalar};
 use crate::geometry::{Component, Domain, Geometry, MeshComponent};
 use crate::mesh_ops::{self, QuadMethod};
@@ -166,7 +166,7 @@ impl<'a> Evaluator<'a> {
                     _ => Operation::Difference,
                 };
                 let first = if operation == Operation::Difference {
-                    self.geometry(node, kind, "Mesh 1")?.realized().mesh.map(|mesh| mesh.mesh)
+                    realized(&*self.geometry(node, kind, "Mesh 1")?)?.mesh.map(|mesh| mesh.mesh)
                 } else {
                     None
                 };
@@ -174,7 +174,7 @@ impl<'a> Evaluator<'a> {
                 let mut others = Vec::new();
                 for link in links {
                     if let Some(Data::Geometry(part)) = self.outputs(link.from)?.get(&link.from_socket)
-                        && let Some(mesh) = part.realized().mesh
+                        && let Some(mesh) = realized(part)?.mesh
                     {
                         others.push(mesh.mesh);
                     }
@@ -282,7 +282,7 @@ impl<'a> Evaluator<'a> {
                 out.insert("Index".into(), Data::Field(Field::Sample(Arc::new(sample))));
             }
             "raycast" => {
-                let target = self.geometry(node, kind, "Target Geometry")?.realized();
+                let target = realized(&*self.geometry(node, kind, "Target Geometry")?)?;
                 let target = Arc::new(target);
                 let value_kind = data_kind(&setting("dataType"));
                 let attribute = self.field(node, kind, "Attribute")?.convert(value_kind);
@@ -304,7 +304,7 @@ impl<'a> Evaluator<'a> {
                 }
             }
             "geometryProximity" => {
-                let target = Arc::new(self.geometry(node, kind, "Target")?.realized());
+                let target = Arc::new(realized(&*self.geometry(node, kind, "Target")?)?);
                 let (group, source, sample_group) =
                     (self.field(node, kind, "Group ID")?, self.field(node, kind, "Source Position")?, self.field(node, kind, "Sample Group ID")?);
                 let element = match setting("targetElement").as_str() {

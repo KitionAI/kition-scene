@@ -47,7 +47,8 @@
           "description": "What is behind everything and the light it gives.",
           "members": {
             "strength": { "minimum": 0 },
-            "volume": { "minimum": 1, "maximum": 4294967295, "multipleOf": 1, "optional": true }
+            "volume": { "minimum": 1, "maximum": 4294967295, "multipleOf": 1, "optional": true },
+            "surface": { "minimum": 1, "maximum": 4294967295, "multipleOf": 1, "optional": true }
           }
         },
         "render": {
@@ -57,6 +58,7 @@
           "members": {
             "width": { "minimum": 1, "maximum": 8192, "multipleOf": 1 },
             "height": { "minimum": 1, "maximum": 8192, "multipleOf": 1 },
+            "filterScale": { "minimum": 0, "maximum": 4, "optional": true },
             "compositor": { "minimum": 1, "maximum": 4294967295, "multipleOf": 1, "optional": true }
           }
         },
@@ -133,12 +135,14 @@
         "set.castsShadow": { "direct": true },
         "set.unseenBy": { "direct": true },
         "set.lineArt": { "direct": true },
+        "set.color": { "direct": true },
         "set.mesh": { "direct": true },
         "set.hair": { "direct": true },
         "set.data.power": { "direct": true },
         "set.data.radius": { "direct": true },
         "set.data.spotSize": { "direct": true },
         "set.data.spotBlend": { "direct": true },
+        "set.data.angle": { "direct": true },
         "set.data.height": { "direct": true },
         "set.data.round": { "direct": true },
         "set.data.softFalloff": { "direct": true },
@@ -193,6 +197,7 @@
                 "height": { "kind": "number", "unit": "m", "minimum": 0, "optional": true, "description": "An area light's other side, along its Y; left out for a square one." },
                 "round": { "kind": "boolean", "optional": true, "description": "`true` when an area light is the ellipse in its rectangle (a disc in a square)." },
                 "spotSize": { "kind": "number", "unit": "deg", "description": "A spot's cone angle." },
+                "angle": { "kind": "number", "unit": "deg", "minimum": 0, "maximum": 180, "optional": true, "description": "How wide a sun looks in renders, which softens its shadows; left out for one that is a point." },
                 "spotBlend": { "kind": "number", "unit": "ratio", "minimum": 0, "maximum": 1, "optional": true, "description": "How much of a spot's cone its edge softens over in path-traced renders: 0 sharp, 1 from the middle on; left out at 0.15." },
                 "softFalloff": { "kind": "boolean", "optional": true, "description": "`true` when a point or spot light shines as a disc that faces each place it lights, not as a ball: what is close to it or inside it is lit without a harsh edge." }
               }
@@ -299,7 +304,10 @@
           "members": {
             "power": { "minimum": 0, "optional": true },
             "radius": { "minimum": 0, "optional": true },
+            "height": { "minimum": 0, "optional": true },
             "spotSize": { "minimum": 1, "maximum": 180, "optional": true },
+            "angle": { "minimum": 0, "maximum": 180, "optional": true },
+            "spotBlend": { "minimum": 0, "maximum": 1, "optional": true },
             "lens": { "minimum": 0.001, "maximum": 5, "optional": true },
             "sensor": { "minimum": 0.001, "maximum": 0.20000000298023224, "optional": true },
             "sensorHeight": { "minimum": 1.401298464324817e-45, "optional": true },
@@ -344,6 +352,7 @@
           "description": "What does not see the object in path-traced renders, as if it were not there: the camera, matt surfaces (they get no light from it), glossy ones (they do not reflect it), what is behind glass. Left out when everything does."
         },
         "lineArt": { "kind": "string", "optional": true },
+        "color": { "kind": "json", "optional": true, "type": "Rgba", "description": "The object's own colour, which a material's Object Info node reads; left out when it is white." },
         "material": { "kind": "integer", "optional": true, "readOnly": true, "minimum": 1, "maximum": 4294967295, "multipleOf": 1 },
         "text": { "kind": "text" },
         "bones": { "kind": "list", "of": "Bone" },
@@ -454,7 +463,20 @@
     "ParticleSystem": {
       "fields": {
         "name": { "kind": "string" },
-        "data": { "kind": "json", "type": "ParticleSettings" }
+        "data": {
+          "kind": "json",
+          "type": "ParticleSettings",
+          "members": {
+            "childLengthFactor": { "minimum": 0, "maximum": 1, "optional": true },
+            "childLengthThreshold": { "minimum": 0, "maximum": 1, "optional": true },
+            "clumpShape": { "minimum": -1, "maximum": 1, "optional": true },
+            "clumpNoiseScale": { "minimum": 0, "optional": true },
+            "strandRoughness": { "minimum": 0, "optional": true },
+            "roughnessScale": { "minimum": 9.999999974752427e-7, "optional": true },
+            "tipWidth": { "minimum": 0, "optional": true },
+            "strandShape": { "minimum": -1, "maximum": 1, "optional": true }
+          }
+        }
       }
     },
     "NlaTrack": {
@@ -491,7 +513,15 @@
     "Bone": {
       "fields": {
         "name": { "kind": "string" },
-        "data": { "kind": "json", "type": "BoneData" },
+        "data": {
+          "kind": "json",
+          "type": "BoneData",
+          "members": {
+            "segments": { "minimum": 1, "maximum": 32, "multipleOf": 1, "optional": true },
+            "headEase": { "minimum": 0, "maximum": 5, "optional": true },
+            "tailEase": { "minimum": 0, "maximum": 5, "optional": true }
+          }
+        },
         "constraints": { "kind": "list", "of": "Constraint" }
       }
     },
@@ -1657,7 +1687,7 @@
           "optional": true,
           "description": "How a final render's light becomes the picture; left out at its defaults.",
           "members": {
-            "view": { "values": ["standard", "agx", "khronosPbrNeutral"], "description": "The view transform." },
+            "view": { "values": ["standard", "agx", "khronosPbrNeutral", "raw"], "description": "The view transform." },
             "look": { "values": ["none", "punchy", "greyscale", "veryHighContrast", "highContrast", "mediumHighContrast", "mediumLowContrast", "lowContrast", "veryLowContrast"], "description": "The grade after the view transform." },
             "exposure": { "kind": "number", "description": "Stops: light is scaled by 2 to this power." }
           }

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-light-through-leaves
+feature: scene.render.node-materials
+intent: >-
+  Light that falls on the far side of a translucent leaf comes through to the viewer in a fast render,
+  as much as the near side of matt paint would give, a board behind the leaf keeps it off, and light
+  on the near side does not come back. The leaf was lit from the front, as paint.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/render/raster/tests/through_leaves.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: through_leaves }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

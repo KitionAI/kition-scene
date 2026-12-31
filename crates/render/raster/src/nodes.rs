@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 use kition_scene_model::node_tree::{NodeGroup, Tree};
-use kition_scene_model::{Id, Scene};
+use kition_scene_model::{Id, Object, Scene};
 use kition_scene_shader::{Closure, Flat, Pictures, Point, Program, Reading, Scratch, Space};
 
 use crate::draw::NONE;
@@ -120,43 +120,39 @@ fn only_brushes(group: &NodeGroup) -> bool {
 pub(crate) struct Graph {
     pub(crate) look: Arc<Look>,
     space: Space,
+    world: Mat4,
     /// The mesh's attributes, when the program reads any.
     reads: Option<Arc<Reads>>,
+    /// What the program reads of the object as a whole.
+    own: Arc<[Vec4]>,
 }
 
 /// The attributes a program reads of a mesh.
 #[derive(Debug, Clone)]
 struct Reads {
+    prepared: Arc<Prepared>,
     /// The corners' values, a triangle's together.
     corners: Vec<[Vec4; 3]>,
-    /// Each triangle's first corner in the world, and how the shares of the others change from
-    /// there.
-    places: Vec<(Vec3, [Vec3; 2])>,
 }
 
 impl Reads {
-    fn of(program: &Program, prepared: &Prepared, world: Mat4) -> Option<Self> {
-        if program.attributes().is_empty() {
-            return None;
-        }
-        let point = |vertex: u32| prepared.mesh.positions.get(vertex as usize).map_or(Vec3::ZERO, |point| world.transform_point3(*point));
-        let place = |([a, b, c], _): &([u32; 3], u32)| {
-            let first = point(*a);
-            (first, Reading::slopes(point(*b) - first, point(*c) - first))
-        };
-        Some(Self {
+    fn of(program: &Program, prepared: &Arc<Prepared>) -> Option<Self> {
+        (!program.attributes().is_empty()).then(|| Self {
+            prepared: Arc::clone(prepared),
             corners: kition_scene_shader::corner_attributes(program, &prepared.mesh, &prepared.triangles),
-            places: prepared.triangles.iter().map(place).collect(),
         })
     }
 
-    /// The attributes at a point of triangle `triangle`.
-    fn at(&self, triangle: u32, position: Vec3, count: usize) -> Reading<'_> {
+    /// The attributes at a point of triangle `triangle` of the mesh where `world` puts it.
+    fn at(&self, triangle: u32, position: Vec3, count: usize, world: &Mat4) -> Reading<'_> {
         let (number, first) = (triangle as usize, (triangle as usize).saturating_mul(count));
-        let Some((corner, across)) = self.places.get(number) else { return Reading::default() };
-        let from = position - *corner;
+        let Some(([a, b, c], _)) = self.prepared.triangles.get(number) else { return Reading::default() };
+        let point = |vertex: &u32| self.prepared.mesh.positions.get(*vertex as usize).map_or(Vec3::ZERO, |point| world.transform_point3(*point));
+        let corner = point(a);
+        let across = Reading::slopes(point(b) - corner, point(c) - corner);
+        let from = position - corner;
         let weights = Vec2::new(across[0].dot(from), across[1].dot(from));
-        Reading { corners: self.corners.get(first..first.saturating_add(count)).unwrap_or_default(), weights, across: *across }
+        Reading { corners: self.corners.get(first..first.saturating_add(count)).unwrap_or_default(), weights, across, own: &[] }
     }
 }
 
@@ -168,10 +164,23 @@ fn facing(fragment: &Fragment, incoming: Vec3) -> (Vec3, bool) {
 }
 
 impl Graph {
-    pub(crate) fn new(look: Arc<Look>, prepared: &Prepared, world: Mat4, camera: Mat4) -> Self {
+    pub(crate) fn new(look: Arc<Look>, object: Option<&Object>, prepared: &Arc<Prepared>, world: Mat4, camera: Mat4) -> Self {
         let bounds = prepared.bounds;
-        let reads = Reads::of(&look.program, prepared, world).map(Arc::new);
-        Self { look, space: Space::new(world, bounds.min, bounds.max).seen_from(camera), reads }
+        let reads = Reads::of(&look.program, prepared).map(Arc::new);
+        let own = object.map(|object| kition_scene_shader::own_values(&look.program, object, 0).collect::<Vec<_>>()).unwrap_or_default();
+        Self { look, space: Space::new(world, bounds.min, bounds.max).seen_from(camera), world, reads, own: own.into() }
+    }
+
+    /// The same nodes on the instance of `object` that stands in its place `place`, at `world`.
+    pub(crate) fn placed(&self, object: &Object, place: usize, prepared: &Prepared, world: Mat4, camera: Mat4) -> Self {
+        let own: Vec<Vec4> = kition_scene_shader::own_values(&self.look.program, object, place).collect();
+        let space = Space::new(world, prepared.bounds.min, prepared.bounds.max).seen_from(camera);
+        Self { look: Arc::clone(&self.look), space, world, reads: self.reads.clone(), own: own.into() }
+    }
+
+    /// What the nodes read of the object as a whole.
+    pub(crate) fn own(&self) -> &[Vec4] {
+        &self.own
     }
 
     /// The corners' values of the attributes the nodes read, each triangle's together.
@@ -197,8 +206,9 @@ impl Graph {
         point.tangent = fragment.tangent;
         point.backfacing = backfacing;
         if let Some(reads) = &self.reads {
-            point.reading = reads.at(fragment.triangle, fragment.position, self.look.program.attributes().len());
+            point.reading = reads.at(fragment.triangle, fragment.position, self.look.program.attributes().len(), &self.world);
         }
+        point.reading.own = &self.own;
         (point, side)
     }
 
@@ -260,6 +270,9 @@ impl Gauze {
     pub(crate) fn name(&self, key: &mut crate::cache::Fnv) {
         key.long(self.graph.look.key);
         key.word(self.cutoff.map_or(u32::MAX, f32::to_bits));
+        for value in self.graph.own.iter().flat_map(|own| own.to_array()) {
+            key.word(value.to_bits());
+        }
         if matches!(&self.graph.look.cover, Cover::Nodes(sheet) if sheet.follows_camera()) {
             for place in [Vec3::ZERO, Vec3::X, Vec3::Y] {
                 self.graph.space.view(place).to_array().into_iter().for_each(|value| key.word(value.to_bits()));

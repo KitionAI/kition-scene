@@ -3,9 +3,12 @@
 
 mod alike;
 
+use std::sync::Arc;
+
 use alike::{Nodes, both, gpu, options, put, seen_from, sun};
 use kition_scene_gpu::Gpu;
-use kition_scene_model::glam::Vec3;
+use kition_scene_model::glam::{Mat4, Quat, Vec3, Vec4};
+use kition_scene_model::placements::Placements;
 use kition_scene_model::{AlphaMode, Camera, Fill, Id, Light, LightKind, Mesh, ObjectData, Primitive, Scene};
 use kition_scene_raster::{RenderOptions, render_camera_cached, render_camera_passes};
 use serde_json::json;
@@ -88,6 +91,26 @@ fn solids_and_their_shadows() {
     scene.object_mut(soft).unwrap().casts_shadow = false;
     scene.objects.iter_mut().find(|object| object.name == "Ball").unwrap().casts_shadow = false;
     both(gpu, &scene, &options(2)).check("without a sun's shadows and a ball's", few(2));
+}
+
+/// Suns that are seen under an angle, over solid things and over ones that let light through.
+#[test]
+fn wide_suns() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = still([240, 160]);
+    let mist = film(&mut scene, GREEN, 0.4);
+    let pane = put(&mut scene, "Pane", shape(Primitive::Plane { size: 1.5 }, false), Vec3::new(0.0, -1.5, 1.6), mist);
+    scene.object_mut(pane).unwrap().rotation = Vec3::new(20.0, 10.0, 0.0);
+    let suns: Vec<Id> = scene.objects.iter().filter(|object| matches!(object.data, ObjectData::Light(_))).map(|object| object.id).collect();
+    for angle in [0.5, 3.0, 25.0, 120.0] {
+        for id in &suns {
+            let ObjectData::Light(light) = &mut scene.object_mut(*id).unwrap().data else { panic!("a light") };
+            light.angle = angle;
+        }
+        for samples in [1, 2] {
+            both(gpu, &scene, &options(samples)).check(&format!("a sun {angle} degrees wide, {samples} samples"), few(samples));
+        }
+    }
 }
 
 /// A lamp at a place, turned by an angle about each axis (degrees).
@@ -304,6 +327,89 @@ fn the_darkest_surfaces() {
         lamp(&mut lit, Light { power: 0.8 / color, radius: 0.1, ..Light::new(LightKind::Point) }, Vec3::new(0.0, -3.0, 3.0), Vec3::ZERO);
         both(gpu, &lit, &options(1)).check(&format!("a surface of {color}"), few(1));
     }
+}
+
+/// Where `count` things stand on the floor in rows, each turned its own way.
+fn rows(count: usize, height: f32) -> Vec<Mat4> {
+    let place = |index: usize| {
+        let at = Vec3::new((index % 50) as f32 * 0.16 - 4.0, (index / 50) as f32 * 0.2 - 3.0, height);
+        Mat4::from_rotation_translation(Quat::from_rotation_z(index as f32), at)
+    };
+    (0..count).map(place).collect()
+}
+
+#[test]
+fn one_mesh_in_many_places() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = view([240, 160]);
+    floor(&mut scene);
+    // Each has a colour of its own, and a third of them are not seen by the sun or stand behind others.
+    let mut nodes = Nodes::default();
+    let hue = nodes.add("attribute", json!({ "Name": "hue", "attributeType": "instancer" }));
+    let paint = nodes.from("principledBsdf", json!({ "Roughness": 0.6 }), &[("Base Color", hue, "Color")]);
+    let paint = nodes.material(&mut scene, paint, "BSDF");
+    let cubes = put(&mut scene, "Cubes", shape(Primitive::Cube { size: 0.09 }, false), Vec3::ZERO, paint);
+    let hues = (0..1500).map(|index| Vec4::new((index % 7) as f32 / 7.0, (index % 11) as f32 / 11.0, 0.4, 1.0)).collect();
+    scene.object_mut(cubes).unwrap().placed = Some(Arc::new(Placements { places: rows(1500, 0.05), values: vec![("hue".into(), hues)] }));
+    // Films over them, one before the other.
+    let thin = film(&mut scene, GREEN, 0.3);
+    let films = put(&mut scene, "Films", shape(Primitive::Plane { size: 0.2 }, false), Vec3::ZERO, thin);
+    scene.object_mut(films).unwrap().placed = Some(Arc::new(Placements { places: rows(400, 0.4), values: Vec::new() }));
+    // The first mesh again between two others, in another colour.
+    let (red, grey) = (plain(&mut scene, RED), plain(&mut scene, GREY));
+    let mesh = scene.object(cubes).unwrap().data.clone();
+    for (index, material) in [red, grey, red].into_iter().enumerate() {
+        let one = put(&mut scene, "Large", ball(0.5), Vec3::new(index as f32 - 1.0, 2.0, 0.5), material);
+        let object = scene.object_mut(one).unwrap();
+        if index == 1 {
+            (object.data, object.scale) = (mesh.clone(), Vec3::splat(9.0));
+        }
+    }
+    sun(&mut scene, Vec3::new(40.0, 30.0, 0.0), 0.0, Vec3::ONE);
+    both(gpu, &scene, &options(2)).check("one mesh in many places", 5);
+}
+
+#[test]
+fn films_in_one_place_lie_in_the_order_they_are_listed() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = view([160, 120]);
+    floor(&mut scene);
+    let mut nodes = Nodes::default();
+    let hue = nodes.add("attribute", json!({ "Name": "hue", "attributeType": "instancer" }));
+    let paint = nodes.from("principledBsdf", json!({ "Alpha": 0.6 }), &[("Base Color", hue, "Color")]);
+    let paint = nodes.material(&mut scene, paint, "BSDF");
+    scene.material_mut(paint).unwrap().alpha_mode = AlphaMode::Blend;
+    let films = put(&mut scene, "Films", shape(Primitive::Plane { size: 3.0 }, false), Vec3::Z, paint);
+    sun(&mut scene, Vec3::new(40.0, 30.0, 0.0), 0.0, Vec3::ONE);
+    // Four sheets in the same place, and two elsewhere: one before the other depends on nothing but
+    // which is listed first.
+    let places = [0.0f32, 0.0, 3.5, 0.0, 3.5, 0.0].map(|x| Mat4::from_translation(Vec3::new(x, 0.0, 0.0))).to_vec();
+    let mut hues = vec![Vec4::X, Vec4::Y, Vec4::Z, Vec4::new(1.0, 1.0, 0.0, 1.0), Vec4::new(0.0, 1.0, 1.0, 1.0), Vec4::ONE];
+    let mut last = None;
+    for name in ["as listed", "the other way"] {
+        let values = vec![("hue".into(), hues.clone())];
+        scene.object_mut(films).unwrap().placed = Some(Arc::new(Placements { places: places.clone(), values }));
+        let pair = both(gpu, &scene, &options(1));
+        pair.check(name, 5);
+        let differ = last.replace(pair.gpu.color.clone()).is_none_or(|before: Vec<[f32; 4]>| before != pair.gpu.color);
+        assert!(differ, "the order shows");
+        hues.reverse();
+    }
+}
+
+#[test]
+fn many_meshes_of_their_own() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = view([240, 160]);
+    floor(&mut scene);
+    let looks = [plain(&mut scene, RED), plain(&mut scene, GREEN), plain(&mut scene, GREY)];
+    // Some with an odd number of words, in more memory than is written at once.
+    for (index, place) in rows(240, 0.1).into_iter().enumerate() {
+        let mesh = shape(Primitive::UvSphere { radius: 0.08, segments: 24 + (index % 5) as u32, rings: 13 }, index % 2 == 0);
+        put(&mut scene, "Ball", mesh, place.w_axis.truncate(), looks[index % 3]);
+    }
+    sun(&mut scene, Vec3::new(40.0, 30.0, 0.0), 0.0, Vec3::ONE);
+    both(gpu, &scene, &options(2)).check("many meshes", 5);
 }
 
 #[test]

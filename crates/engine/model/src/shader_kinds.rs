@@ -46,6 +46,10 @@ pub const RAMP_INTERPOLATIONS: &[&str] = &["linear", "constant", "ease"];
 pub const PHASES: &[&str] = &["henyeyGreenstein", "rayleigh"];
 /// The spaces Vector Transform goes between; the camera's has X right, Y up and Z ahead.
 pub const SPACES: &[&str] = &["world", "object", "camera"];
+/// What an Attribute node reads: the mesh's values around a point, or the instance's as a whole.
+pub const ATTRIBUTE_TYPES: &[&str] = &["geometry", "instancer"];
+/// What a Principled Hair BSDF node says the hair's inside absorbs by.
+pub const HAIR_COLORS: &[&str] = &["color", "melanin", "absorption"];
 /// Colour models of Separate and Combine Color.
 pub const COLOR_MODES: &[&str] = &["rgb", "hsv", "hsl"];
 
@@ -84,6 +88,33 @@ pub static SHADER_KINDS: &[NodeKind] = &[
             named(out("Fac", SocketType::Float), "Factor"),
             out("Alpha", SocketType::Float),
         ],
+        settings: &[Setting { id: "attributeType", choices: ATTRIBUTE_TYPES, default: "geometry" }],
+    },
+    NodeKind {
+        id: "objectData",
+        title: "Object Info",
+        category: "Input",
+        inputs: &[],
+        outputs: &[
+            out("Location", SocketType::Vector),
+            out("Color", SocketType::Color),
+            out("Alpha", SocketType::Float),
+            out("Random", SocketType::Float),
+        ],
+        settings: &[],
+    },
+    NodeKind {
+        id: "hairInfo",
+        title: "Hair Info",
+        category: "Input",
+        inputs: &[],
+        outputs: &[
+            out("Is Strand", SocketType::Float),
+            out("Intercept", SocketType::Float),
+            out("Length", SocketType::Float),
+            out("Thickness", SocketType::Float),
+            out("Random", SocketType::Float),
+        ],
         settings: &[],
     },
     NodeKind {
@@ -107,6 +138,23 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         category: "Input",
         inputs: &[],
         outputs: &[out("View Vector", SocketType::Vector), out("View Z Depth", SocketType::Float), out("View Distance", SocketType::Float)],
+        settings: &[],
+    },
+    NodeKind {
+        id: "lightPath",
+        title: "Light Path",
+        category: "Input",
+        inputs: &[],
+        outputs: &[
+            out("Is Camera Ray", SocketType::Float),
+            out("Is Shadow Ray", SocketType::Float),
+            out("Is Diffuse Ray", SocketType::Float),
+            out("Is Glossy Ray", SocketType::Float),
+            out("Is Reflection Ray", SocketType::Float),
+            out("Is Transmission Ray", SocketType::Float),
+            out("Ray Length", SocketType::Float),
+            out("Ray Depth", SocketType::Float),
+        ],
         settings: &[],
     },
     NodeKind {
@@ -215,6 +263,28 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         settings: &[],
     },
     NodeKind {
+        id: "principledHairBsdf",
+        title: "Principled Hair BSDF",
+        category: "Shader",
+        inputs: &[
+            color("Color", [0.017_513, 0.005_763, 0.002_059, 1.0]),
+            float("Melanin", 0.8),
+            float("Melanin Redness", 1.0),
+            color("Tint", WHITE),
+            vector("Absorption Coefficient", [0.245_531, 0.52, 1.365]),
+            float("Roughness", 0.3),
+            float("Radial Roughness", 0.3),
+            float("Coat", 0.0),
+            float("IOR", 1.55),
+            angle(float("Offset", 2.0)),
+            float("Random Color", 0.0),
+            float("Random Roughness", 0.0),
+            float("Random", 0.0),
+        ],
+        outputs: &[out("BSDF", SocketType::Shader)],
+        settings: &[Setting { id: "parametrization", choices: HAIR_COLORS, default: "color" }],
+    },
+    NodeKind {
         id: "transparentBsdf",
         title: "Transparent BSDF",
         category: "Shader",
@@ -281,12 +351,20 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         id: "imageTexture",
         title: "Image Texture",
         category: "Texture",
-        inputs: &[implicit(vector("Vector", [0.0, 0.0, 0.0]), Implicit::Uv), s("Image", SocketType::String, SocketDefault::Str(""))],
+        inputs: &[
+            implicit(vector("Vector", [0.0, 0.0, 0.0]), Implicit::Uv),
+            s("Image", SocketType::String, SocketDefault::Str("")),
+            // How far the sides of a box projection run into each other.
+            float("Blend", 0.0),
+        ],
         outputs: &[out("Color", SocketType::Color), out("Alpha", SocketType::Float)],
         settings: &[
             Setting { id: "interpolation", choices: &["linear", "closest", "cubic"], default: "linear" },
             Setting { id: "extension", choices: &["repeat", "extend", "clip", "mirror"], default: "repeat" },
             Setting { id: "colorSpace", choices: &["srgb", "nonColor"], default: "srgb" },
+            // Laid on by two coordinates, a picture of everything around looked up by a direction, or
+            // thrown on from the sides of a box, each surface from the side it faces.
+            Setting { id: "projection", choices: &["flat", "equirectangular", "box"], default: "flat" },
         ],
     },
     NodeKind {
@@ -352,6 +430,31 @@ pub static SHADER_KINDS: &[NodeKind] = &[
         title: "Checker Texture",
         category: "Texture",
         inputs: &[GENERATED, color("Color1", GREY), color("Color2", [0.2, 0.2, 0.2, 1.0]), float("Scale", 5.0)],
+        outputs: &[out("Color", SocketType::Color), named(out("Fac", SocketType::Float), "Factor")],
+        settings: &[],
+    },
+    NodeKind {
+        id: "brickTexture",
+        title: "Brick Texture",
+        category: "Texture",
+        inputs: &[
+            GENERATED,
+            color("Color1", GREY),
+            color("Color2", [0.2, 0.2, 0.2, 1.0]),
+            color("Mortar", [0.0, 0.0, 0.0, 1.0]),
+            float("Scale", 5.0),
+            float("Mortar Size", 0.02),
+            float("Mortar Smooth", 0.1),
+            float("Bias", 0.0),
+            float("Brick Width", 0.5),
+            float("Row Height", 0.25),
+            // Every so many rows, how far the bricks are moved along (a share of one), and how much
+            // wider they are.
+            float("Offset", 0.5),
+            float("Offset Rows", 2.0),
+            float("Squash", 1.0),
+            float("Squash Rows", 2.0),
+        ],
         outputs: &[out("Color", SocketType::Color), named(out("Fac", SocketType::Float), "Factor")],
         settings: &[],
     },
@@ -455,7 +558,7 @@ pub static SHADER_KINDS: &[NodeKind] = &[
 /// Kinds of the other trees a shader group also takes: inputs, colour, and maths nodes that
 /// work the same on a surface point.
 pub const SHARED_WITH_SHADERS: &[&str] =
-    &["value", "rgb", "mixColor", "invert", "math", "vectorMath", "separateXyz", "combineXyz", "mapRange", "sceneTime"];
+    &["value", "rgb", "mixColor", "invert", "hueSaturation", "math", "vectorMath", "separateXyz", "combineXyz", "mapRange", "sceneTime"];
 
 #[cfg(test)]
 mod tests {

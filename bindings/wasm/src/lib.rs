@@ -762,9 +762,7 @@ impl SceneDocument {
             Ok(written) => {
                 // Images and the parts of meshes and hair are attachments: the session keeps their
                 // bytes (the editor puts the new ones in the host's asset store), no change carries them.
-                for asset in written.assets {
-                    self.blobs.insert(&asset.hash, &asset.bytes)?;
-                }
+                self.blobs.insert_written(&written.assets)?;
                 self.tool.check_anchor(&before.scene, &self.scene);
                 self.kdm_state.model_mut().adopt(after);
                 match agent_wrote {
@@ -1086,9 +1084,7 @@ impl KitDocument for SceneDocument {
                 write::write_scene(tx, &scene)
             })
             .map_err(|error| error.to_string())?;
-        for blob in written.assets {
-            blobs.insert(&blob.hash, &blob.bytes)?;
-        }
+        blobs.insert_written(&written.assets)?;
         let kdm_state = KitSession::from_kdm_state(kdm_state, Box::new(blobs.clone())).map_err(|error| error.to_string())?;
         let cube = scene.object_named("Cube").map(|object| object.id);
         let editor = Editor { selected: cube.into_iter().collect(), active: cube, ..Editor::default() };

@@ -6,7 +6,7 @@ use std::ops::Range;
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use kition_scene_shader::Scratch;
 
-use super::{Face, towards};
+use super::{Face, strands, towards};
 use crate::cache::Prepared;
 use crate::draw::owns_sample;
 use crate::meshes::{covered, sort};
@@ -76,40 +76,91 @@ impl Face {
         }
     }
 
-    /// Draws a caster that lets no light through. `matrix` takes `positions` to the light's
-    /// picture and `eye` to the space in front of the light.
-    pub(super) fn draw_solid(&mut self, prepared: &Prepared, positions: &[Vec3], matrix: Mat4, eye: Mat4, mirrored: bool) {
-        let size = self.size as f32;
-        let corners = parallel::map(positions, GRAIN, |point| {
+    /// Draws casters that let no light through.
+    pub(super) fn draw_solid(&mut self, casters: &[Solid]) {
+        /// Vertices worked on at once: a large scene is drawn a part at a time.
+        const HELD: usize = 1 << 20;
+        let strips = if parallel::threads() > 1 { parallel::threads() as u32 * 4 } else { 1 };
+        let rows = self.size.div_ceil(strips).max(1);
+        let (size, strips) = (self.size, self.size.div_ceil(rows) as usize);
+        let mut casters = casters;
+        while !casters.is_empty() {
+            let mut room = HELD;
+            let fits = |caster: &&Solid| {
+                let whole = room > 0;
+                room = room.saturating_sub(caster.mesh.mesh.positions.len());
+                whole
+            };
+            let (held, rest) = casters.split_at(casters.iter().take_while(fits).count());
+            casters = rest;
+            let held = parallel::map(held, 1, |caster| Standing::new(caster, size));
+            let counts = held.iter().map(|caster| caster.mesh.triangles.len());
+            let sorted = sort(counts, rows, strips, |caster, number| held.get(caster)?.rows(number, size));
+            let width = i64::from(size);
+            let picture = self.depth.chunks_mut((size as usize).saturating_mul(rows as usize).max(1));
+            let mut parts: Vec<_> = (0i64..).zip(picture).map(|(part, depth)| Rows { size: width, first: part * i64::from(rows), depth }).collect();
+            parallel::each(&mut parts, |index, part| {
+                for &(caster, number) in sorted.iter().filter_map(|run| run.get(index)).flatten() {
+                    if let Some(corners) = held.get(caster as usize).and_then(|caster| caster.corners(number as usize)) {
+                        part.solid(corners);
+                    }
+                }
+            });
+        }
+    }
+}
+
+/// A caster that lets no light through.
+pub(super) struct Solid<'a> {
+    pub(super) mesh: &'a Prepared,
+    /// Its own space to the light's picture, and to the space in front of the light.
+    pub(super) matrix: Mat4,
+    pub(super) eye: Mat4,
+    pub(super) mirrored: bool,
+}
+
+/// Such a caster in the light's picture.
+struct Standing<'a> {
+    mesh: &'a Prepared,
+    eye: Mat4,
+    mirrored: bool,
+    /// Hair turned towards the light.
+    turned: Option<Vec<Vec3>>,
+    corners: Vec<(Vec3, f32)>,
+}
+
+impl<'a> Standing<'a> {
+    fn new(&Solid { mesh, matrix, eye, mirrored }: &Solid<'a>, size: u32) -> Self {
+        let size = size as f32;
+        let turned = strands::facing(&mesh.mesh, eye, true);
+        let corners = parallel::map(turned.as_deref().unwrap_or(&mesh.mesh.positions), GRAIN, |point| {
             let clip = matrix * point.extend(1.0);
             let ndc = clip.truncate() / clip.w;
             let depth = -eye.transform_point3(*point).z;
             (Vec3::new((ndc.x + 1.0) * 0.5 * size, (1.0 - ndc.y) * 0.5 * size, depth), 1.0 / clip.w)
         });
-        let triangle = |[i, j, k]: [u32; 3]| Some([*corners.get(i as usize)?, *corners.get(j as usize)?, *corners.get(k as usize)?]);
-        // A closed mesh draws only its faces turned away from the light.
-        let away = |vertices: [u32; 3]| {
-            let [Some(a), Some(b), Some(c)] = vertices.map(|vertex| positions.get(vertex as usize).map(|point| eye.transform_point3(*point))) else {
-                return false;
-            };
-            let normal = (b - a).cross(c - a);
-            if mirrored { -normal.z <= 0.0 } else { normal.z <= 0.0 }
+        Self { mesh, eye, mirrored, turned, corners }
+    }
+
+    fn corners(&self, triangle: usize) -> Option<[(Vec3, f32); 3]> {
+        let ([i, j, k], _) = self.mesh.triangles.get(triangle)?;
+        Some([*self.corners.get(*i as usize)?, *self.corners.get(*j as usize)?, *self.corners.get(*k as usize)?])
+    }
+
+    /// The rows a triangle may cover. A closed mesh draws only its faces turned away from the light.
+    fn rows(&self, triangle: usize, size: u32) -> Option<(u32, u32)> {
+        let reached = covered(self.corners(triangle)?.map(|corner| corner.0), size, size)?;
+        (!self.mesh.closed || self.away(triangle)).then_some(reached)
+    }
+
+    fn away(&self, triangle: usize) -> bool {
+        let positions = self.turned.as_deref().unwrap_or(&self.mesh.mesh.positions);
+        let Some((vertices, _)) = self.mesh.triangles.get(triangle) else { return false };
+        let [Some(a), Some(b), Some(c)] = vertices.map(|vertex| positions.get(vertex as usize).map(|point| self.eye.transform_point3(*point))) else {
+            return false;
         };
-        let strips = if parallel::threads() > 1 { parallel::threads() as u32 * 4 } else { 1 };
-        let rows = self.size.div_ceil(strips).max(1);
-        let sorted = sort(&prepared.triangles, rows, self.size.div_ceil(rows) as usize, |&(vertices, _)| {
-            let reached = covered(triangle(vertices)?.map(|corner| corner.0), self.size, self.size)?;
-            (!prepared.closed || away(vertices)).then_some(reached)
-        });
-        let width = i64::from(self.size);
-        let picture = self.depth.chunks_mut((self.size as usize).saturating_mul(rows as usize).max(1));
-        let mut parts: Vec<_> = (0i64..).zip(picture).map(|(part, depth)| Rows { size: width, first: part * i64::from(rows), depth }).collect();
-        parallel::each(&mut parts, |index, part| {
-            for number in sorted.iter().filter_map(|run| run.get(index)).flatten() {
-                let Some(corners) = prepared.triangles.get(*number as usize).and_then(|(vertices, _)| triangle(*vertices)) else { continue };
-                part.solid(corners);
-            }
-        });
+        let normal = (b - a).cross(c - a);
+        if self.mirrored { -normal.z <= 0.0 } else { normal.z <= 0.0 }
     }
 }
 

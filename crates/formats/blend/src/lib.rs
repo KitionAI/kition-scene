@@ -17,6 +17,7 @@ mod file;
 mod mesh;
 mod normals;
 mod rig;
+mod scatter;
 mod shape;
 mod strands;
 mod surface;
@@ -24,7 +25,7 @@ mod surface;
 use std::collections::HashMap;
 
 use kition_scene_exchange::{Imported, ImportedObject};
-use kition_scene_model::color::Look;
+use kition_scene_model::color::{Look, ViewTransform};
 use kition_scene_model::glam::{Mat3, Mat4, Quat, Vec3};
 use kition_scene_model::modifiers::{ModifierKind, ScrewAxis};
 use kition_scene_model::node_tree::NodeGroup;
@@ -48,6 +49,12 @@ pub struct BlendScene {
     pub hidden: Vec<usize>,
     /// Modifiers whose operand is another imported object: (object, modifier, operand).
     pub booleans: Vec<(usize, usize, usize)>,
+    /// The node groups of Geometry Nodes modifiers, and the modifiers that run them: (object,
+    /// modifier, group).
+    pub scatters: Vec<scatter::Scatter>,
+    pub scattered: Vec<(usize, usize, usize)>,
+    /// Objects with a colour of their own.
+    pub colors: Vec<(usize, [f32; 4])>,
     /// Objects that cast no shadow, or that some light does not find.
     pub shown: Vec<(usize, bool, Unseen)>,
     /// The scene camera, as an object index.
@@ -101,11 +108,15 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
     let scene = file.blocks.iter().find(|block| &block.code == b"SC\0\0").and_then(|block| file.view_in("Scene", block, 0));
     let shown = scene.and_then(collections::shown);
     let mut booleans = Vec::new();
+    // Each Geometry Nodes modifier with the block of its group.
+    let mut grouped: Vec<(usize, usize, usize)> = Vec::new();
+    let mut colors: Vec<(usize, [f32; 4])> = Vec::new();
     let mut hidden = Vec::new();
     let mut shown_to: Vec<(usize, bool, Unseen)> = Vec::new();
     let fps = frame_rate(&file);
     let read_by_nodes = mesh::names_in_nodes(&file);
     let mut meshes: HashMap<usize, Vec<(usize, SharedMesh)>> = HashMap::new();
+    let mut strands_of: HashMap<(usize, bool), SharedMesh> = HashMap::new();
     for (index, block) in object_blocks.iter().enumerate() {
         let Some(block) = file.blocks.get(*block) else { continue };
         let object = file.view_in("Object", block, 0).ok_or_else(|| invalid("the file's objects have no layout"))?;
@@ -120,6 +131,16 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
                     meshes.entry(data.block).or_insert(read).clone()
                 }
             },
+            (Some(27), Some(data)) => {
+                let hair = material_slot(&file, &object, 0).is_some_and(surface::for_hair);
+                match strands_of.get(&(data.block, hair)) {
+                    Some(known) => vec![(0, known.clone())],
+                    None => {
+                        let read = curves::read(&file, &data, &read_by_nodes, hair).map_err(|error| invalid(format!("{name}: {error}")))?;
+                        vec![(0, strands_of.entry((data.block, hair)).or_insert(read.into()).clone())]
+                    }
+                }
+            }
             _ => Vec::new(),
         }
         .into_iter();
@@ -153,7 +174,10 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
         let (location, rotation, scale) = transform(&object);
         let parent = object.target("parent").and_then(|block| index_of.get(&block.index)).copied().filter(|parent| *parent != index);
         let parent_inverse = if parent.is_some() { matrix(&object, "parentinv").unwrap_or(Mat4::IDENTITY) } else { Mat4::IDENTITY };
-        let (mut list, operands, linings) = read_modifiers(&file, &object, &index_of);
+        let (mut list, operands, linings, trees) = read_modifiers(&file, &object, &index_of);
+        grouped.extend(trees.into_iter().map(|(slot, tree)| (index, slot, tree)));
+        let color = object.floats("color").or_else(|| object.floats("col")).and_then(|color| <[f32; 4]>::try_from(color).ok());
+        colors.extend(color.filter(|color| *color != [1.0; 4] && color.iter().all(|value| value.is_finite())).map(|color| (index, color)));
         // A thickness whose inside or edge wears another of the object's materials: those sides
         // are objects of their own.
         if let Some(lining) = linings {
@@ -210,6 +234,7 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
         modifiers.push(list);
         let like_parent = shown_to.iter().find(|(object, _, _)| *object == parent).copied();
         shown_to.extend(like_parent.map(|(_, casts, unseen)| (index, casts, unseen)));
+        like(&mut grouped, &mut colors, parent, index);
         // Source links are in object order. Only copy this parent's links.
         let links = booleans.get(..original_links).unwrap_or_default();
         let first = links.partition_point(|(source, _, _)| *source < parent);
@@ -230,6 +255,21 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
         }
     }
     let groups = collections::Collections::new(&file, &index_of, &imported.objects);
+    let (mut scatters, mut scattered) = (Vec::new(), Vec::new());
+    let mut read_groups: HashMap<usize, Option<usize>> = HashMap::new();
+    let mut unread_groups = Vec::new();
+    for (_, _, tree) in &grouped {
+        read_groups.entry(*tree).or_insert_with(|| {
+            let tree = file.blocks.get(*tree).and_then(|block| file.view_in("bNodeTree", block, 0))?;
+            let objects = scatter::Objects { index_of: &index_of, parts_of: &parts_of, worlds: groups.worlds() };
+            let Some(read) = scatter::read(tree, &objects) else {
+                unread_groups.push(id_name(&tree));
+                return None;
+            };
+            scatters.push(read);
+            Some(scatters.len() - 1)
+        });
+    }
     let mut copies = Vec::new();
     for (index, block) in object_blocks.iter().enumerate() {
         let Some(object) = file.blocks.get(*block).and_then(|block| file.view_in("Object", block, 0)) else { continue };
@@ -258,9 +298,11 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
             modifiers.push(modifiers.get(source).cloned().unwrap_or_default());
             let like_source = shown_to.iter().find(|(object, _, _)| *object == source).copied();
             shown_to.extend(like_source.map(|(_, casts, unseen)| (index, casts, unseen)));
+            like(&mut grouped, &mut colors, source, index);
             booleans.extend(links.iter().filter(|(user, _, _)| *user == source).map(|(_, slot, operand)| (index, *slot, *operand)));
         }
     }
+    scattered.extend(grouped.iter().filter_map(|(object, slot, tree)| Some((*object, *slot, (*read_groups.get(tree)?)?))));
     // Object-space fields can be baked only when the texture belongs to
     // one surface. Do not imprint the first mesh on other users of a material.
     let mut surfaces = HashMap::new();
@@ -320,12 +362,19 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
                 let mut output = RenderSettings { width, height, filter_scale, ..RenderSettings::default() };
                 output.ambient_occlusion.enabled = !unshaded(&file, &scene, &settings);
                 if let Some(view) = scene.nested("view_settings") {
-                    if view.text("view_transform").as_deref() == Some("AgX") {
-                        output.color_management.view = kition_scene_model::color::ViewTransform::Agx;
-                        // A look is named after the view it is for.
-                        let look = view.text("look").and_then(|look| look_named(look.strip_prefix("AgX - ")?));
-                        output.color_management.look = look.unwrap_or_default();
-                    }
+                    let shown = match view.text("view_transform").as_deref() {
+                        Some("AgX") => ViewTransform::Agx,
+                        Some("Khronos PBR Neutral") => ViewTransform::KhronosPbrNeutral,
+                        Some("Raw") => ViewTransform::Raw,
+                        _ => ViewTransform::Standard,
+                    };
+                    output.color_management.view = shown;
+                    // The looks of AgX are named after it, and those of the others all alike.
+                    let look = view.text("look").and_then(|look| match shown {
+                        ViewTransform::Agx => look_named(look.strip_prefix("AgX - ")?),
+                        _ => look_named(&look),
+                    });
+                    output.color_management.look = look.unwrap_or_default();
                     output.color_management.exposure = view.f32("exposure").filter(|value| value.is_finite()).unwrap_or(0.).clamp(-10., 10.);
                 }
                 render = Some(output);
@@ -333,11 +382,35 @@ fn read_scene(bytes: &[u8], action: Option<&str>) -> Result<BlendScene, SceneErr
         }
     }
     imported.left_out = images.left_out;
+    unread_groups.into_iter().for_each(|name| imported.left_out.group(name));
     if let Some(name) = action {
         let clip = action::read(&file, name, &imported.objects, &object_blocks, fps)?;
         imported.clips.push(clip);
     }
-    Ok(BlendScene { imported, coats: coats.items, modifiers, hidden, booleans, shown: shown_to, camera, world, sky, render, timeline })
+    Ok(BlendScene {
+        imported,
+        coats: coats.items,
+        modifiers,
+        hidden,
+        booleans,
+        scatters,
+        scattered,
+        colors,
+        shown: shown_to,
+        camera,
+        world,
+        sky,
+        render,
+        timeline,
+    })
+}
+
+/// Gives object `to` the node groups and the colour of object `from`.
+fn like(grouped: &mut Vec<(usize, usize, usize)>, colors: &mut Vec<(usize, [f32; 4])>, from: usize, to: usize) {
+    let same: Vec<_> = grouped.iter().filter(|(object, _, _)| *object == from).map(|(_, slot, tree)| (to, *slot, *tree)).collect();
+    grouped.extend(same);
+    let same = colors.iter().find(|(object, _)| *object == from).map(|(_, color)| (to, *color));
+    colors.extend(same);
 }
 
 /// Whether a scene is one that is drawn fast, with its rays off: corners get as much of the world's
@@ -429,6 +502,30 @@ pub fn place(scene: &mut Scene, file: BlendScene) -> Result<Vec<Id>, SceneError>
             && let ModifierKind::Boolean { object, .. } | ModifierKind::Armature { object, .. } = &mut modifier.kind
         {
             *object = Some(*other);
+        }
+    }
+    let mut groups = Vec::with_capacity(file.scatters.len());
+    for scatter::Scatter { mut group, objects } in file.scatters {
+        for (node, object) in objects {
+            if let (Some(node), Some(object)) = (group.node_mut(node), placed.get(object)) {
+                node.values.insert("Object".into(), serde_json::json!(object));
+            }
+        }
+        group.renumber(|| scene.take_id());
+        group.name = kition_scene_model::scene::unique_name(&group.name, |name| scene.node_groups.iter().any(|group| group.name == name));
+        group.validate(&scene.node_groups)?;
+        groups.push(group.id);
+        scene.node_groups.push(group);
+    }
+    for (index, slot, group) in file.scattered {
+        let modifier = placed.get(index).and_then(|id| scene.object_mut(*id).ok()?.modifiers.get_mut(slot));
+        if let Some(ModifierKind::GeometryNodes { group: run, .. }) = modifier.map(|modifier| &mut modifier.kind) {
+            *run = groups.get(group).copied();
+        }
+    }
+    for (index, color) in file.colors {
+        if let Some(id) = placed.get(index) {
+            scene.object_mut(*id)?.color = color;
         }
     }
     for (index, casts_shadow, unseen) in file.shown {
@@ -530,7 +627,6 @@ fn object_data(file: &File, object: &View<'_>) -> Result<ObjectData, SceneError>
         (25, Some(data)) if data.info.name == "bArmature" => ObjectData::Armature(rig::read(*object, data)?),
         (2, Some(curve)) => shape::read_curve(file, &curve)?,
         (4, Some(curve)) => shape::read_text(file, &curve)?,
-        (27, Some(strands)) => ObjectData::mesh(curves::read(file, &strands)?),
         (10, Some(lamp)) => ObjectData::Light(read_light(&lamp)),
         (11, Some(camera)) => ObjectData::Camera(read_camera(&camera)),
         _ => ObjectData::Empty { size: object.f32("empty_drawsize").filter(|size| size.is_finite() && *size > 0.0).unwrap_or(1.0) },
@@ -566,6 +662,9 @@ fn read_light(lamp: &View<'_>) -> Light {
     // A rectangle and an ellipse have two sides.
     if kind == LightKind::Area && matches!(lamp.int("area_shape"), Some(1 | 5)) {
         light.height = finite("area_sizey").map(|side| side.max(0.0));
+    }
+    if kind == LightKind::Sun {
+        light.angle = finite("sun_angle").map_or(0.0, |angle| angle.to_degrees().clamp(0.0, 180.0));
     }
     light.round = kind == LightKind::Area && matches!(lamp.int("area_shape"), Some(4 | 5));
     light.soft_falloff = matches!(kind, LightKind::Point | LightKind::Spot) && lamp.int("mode").unwrap_or(0) & (1 << 21) != 0;
@@ -605,6 +704,15 @@ fn read_camera(camera: &View<'_>) -> Camera {
     out.orthographic = camera.int("type") == Some(1);
     if let Some(scale) = positive(camera.f32("ortho_scale")) {
         out.ortho_scale = scale;
+    }
+    if let Some(dof) = camera.nested("dof") {
+        out.dof.enabled = dof.int("flag").unwrap_or(0) & 1 != 0;
+        out.dof.f_stop = positive(dof.f32("aperture_fstop")).unwrap_or(out.dof.f_stop);
+        out.dof.focus_distance = positive(dof.f32("focus_distance")).unwrap_or(out.dof.focus_distance);
+        out.dof.ratio = positive(dof.f32("aperture_ratio")).unwrap_or(1.0);
+        out.dof.rotation = dof.f32("aperture_rotation").filter(|turn| turn.is_finite()).map_or(0.0, f32::to_degrees);
+        out.dof.blades =
+            dof.int("aperture_blades").and_then(|blades| u32::try_from(blades).ok()).unwrap_or(0).min(kition_scene_model::scene::MAX_BLADES);
     }
     out
 }
@@ -668,9 +776,13 @@ fn part_of(index: usize, name: String, mesh: SharedMesh, material: Option<usize>
     }
 }
 
-/// The object's modifiers Kition Scene knows, in order, and their operands as object indices.
-fn read_modifiers(file: &File, object: &View<'_>, index_of: &HashMap<usize, usize>) -> (Vec<Modifier>, Vec<(usize, usize)>, Option<Lining>) {
+/// An object's modifiers Kition Scene knows, in order; their operands as object indices; how a
+/// thickness is lined; and the blocks of the node groups of Geometry Nodes modifiers.
+type Modifiers = (Vec<Modifier>, Vec<(usize, usize)>, Option<Lining>, Vec<(usize, usize)>);
+
+fn read_modifiers(file: &File, object: &View<'_>, index_of: &HashMap<usize, usize>) -> Modifiers {
     let mut out = Vec::new();
+    let mut trees = Vec::new();
     let mut operands = Vec::new();
     let mut lining = None;
     let mut next = object.nested("modifiers").and_then(|list| list.target("first"));
@@ -785,6 +897,11 @@ fn read_modifiers(file: &File, object: &View<'_>, index_of: &HashMap<usize, usiz
                 }
                 Some(ModifierKind::Boolean { operation, object: None })
             }
+            "NodesModifierData" => {
+                let Some(tree) = view.target("node_group") else { continue };
+                trees.push((out.len(), tree.index));
+                Some(ModifierKind::GeometryNodes { group: None, inputs: Default::default() })
+            }
             "ScrewModifierData" => Some(ModifierKind::Screw {
                 steps: int("steps").unwrap_or(16).clamp(1, 1000) as u32,
                 angle: number("angle").map_or(360.0, f32::to_degrees),
@@ -811,5 +928,5 @@ fn read_modifiers(file: &File, object: &View<'_>, index_of: &HashMap<usize, usiz
         modifier.enabled = enabled;
         out.push(modifier);
     }
-    (out, operands, lining)
+    (out, operands, lining, trees)
 }

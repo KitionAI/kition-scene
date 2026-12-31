@@ -235,6 +235,19 @@ impl Plan<'_> {
         (0u32..).zip(self.picture.works.iter().zip(&self.turns)).map(|(index, (work, turn))| (index, work, turn))
     }
 
+    /// The works that are `shown`, in order: those with one mesh that do the same and come one after another
+    /// are drawn at once.
+    fn alike(&self, shown: impl Fn(&Work, &Turn) -> bool) -> Vec<(Range<u32>, &Work<'_>, &Turn)> {
+        let mut all: Vec<(Range<u32>, &Work, &Turn)> = Vec::new();
+        for (index, work, turn) in self.turns().filter(|(_, work, turn)| shown(work, turn)) {
+            match all.last_mut() {
+                Some((run, first, its)) if run.end == index && Arc::ptr_eq(first.mesh, work.mesh) && *its == turn => run.end += 1,
+                _ => all.push((index..index + 1, work, turn)),
+            }
+        }
+        all
+    }
+
     /// What says how much of a work is there, where that is not its side alone.
     fn sheet(&self, turn: &Turn) -> Option<&Sheet> {
         self.sheets.get(turn.sheet?)
@@ -272,8 +285,8 @@ impl Plan<'_> {
         pass.set_bind_group(0, common, &[]);
         // What is see-through hides what is behind it in places only: it comes last.
         for last in [false, true] {
-            let turns = self.turns().filter(|(_, work, turn)| turn.way.laid == last && turn.way.hides != Hides::Never && shown(work, turn));
-            for (index, work, turn) in turns {
+            let shown = |work: &Work, turn: &Turn| turn.way.laid == last && turn.way.hides != Hides::Never && shown(work, turn);
+            for (alike, work, turn) in self.alike(shown) {
                 match self.sheet(turn).filter(|_| turn.way.hides == Hides::Nodes) {
                     Some(sheet) => {
                         pass.set_pipeline(sheet.leaves.as_ref()?);
@@ -282,7 +295,7 @@ impl Plan<'_> {
                     None if turn.way.hides == Hides::Whole => pass.set_pipeline(&fixed.whole),
                     None => pass.set_pipeline(&fixed.sided),
                 }
-                pass.draw(corners(work), index..index + 1);
+                pass.draw(corners(work), alike);
             }
         }
         Some(())
@@ -388,6 +401,7 @@ impl Stage<'_> {
     }
 }
 
+#[derive(Debug, PartialEq)]
 struct Turn {
     sheet: Option<usize>,
     way: Way,
@@ -450,7 +464,7 @@ fn plain(work: &Work) -> Vec<f32> {
     // One that is clipped is there or it is not.
     numbers.push(if work.alpha_mode == AlphaMode::Clip { f32::from(u8::from(work.alpha >= work.alpha_cutoff)) } else { work.alpha });
     numbers.extend(work.emission.to_array());
-    numbers.push(work.transmission);
+    numbers.extend([work.transmission, work.through]);
     numbers
 }
 
@@ -688,8 +702,8 @@ impl Gpu {
                 pass.set_pipeline(&self.fixed.lay);
                 pass.set_bind_group(0, common, &[]);
                 pass.set_bind_group(3, &laying, &[]);
-                for (index, work, _) in plan.turns().filter(|(_, _, turn)| turn.way.laid) {
-                    pass.draw(corners(work), index..index + 1);
+                for (alike, work, _) in plan.alike(|_, turn| turn.way.laid) {
+                    pass.draw(corners(work), alike);
                 }
             }
             stage.work_out(&mut encoder, Points::Laid, &layers, room, &Targets::listed(device, room), &self.fixed.shine)?;

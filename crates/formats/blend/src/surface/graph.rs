@@ -206,6 +206,10 @@ fn twin_of(node: View<'_>, name: &str, further_uvs: &BTreeSet<String>) -> Option
         "ShaderNodeBsdfTransparent" => twin("transparentBsdf"),
         "ShaderNodeSubsurfaceScattering" => twin("subsurfaceScattering"),
         "ShaderNodeBsdfSheen" => twin("sheenBsdf"),
+        "ShaderNodeBsdfHairPrincipled" => {
+            let by = field("parametrization").or(first);
+            twin("principledHairBsdf").set("parametrization", &["color", "melanin", "absorption"], by).only_if(field("model").unwrap_or(0) == 0)
+        }
         "ShaderNodeEmission" => twin("emission"),
         "ShaderNodeBackground" => twin("emission").renamed(&[], &[("Background", "Emission")]),
         "ShaderNodeMixShader" => twin("mixShader"),
@@ -230,20 +234,32 @@ fn twin_of(node: View<'_>, name: &str, further_uvs: &BTreeSet<String>) -> Option
             field("gradient_type"),
         ),
         "ShaderNodeTexChecker" => twin("checkerTexture"),
+        "ShaderNodeTexBrick" => {
+            let brick = stored?;
+            let number = |name: &str, usual: f32| json!(brick.f32(name).filter(|value| value.is_finite()).unwrap_or(usual));
+            twin("brickTexture")
+                .value("Offset", number("offset", 0.5))
+                .value("Offset Rows", json!(brick.int("offset_freq").unwrap_or(2)))
+                .value("Squash", number("squash", 1.0))
+                .value("Squash Rows", json!(brick.int("squash_freq").unwrap_or(2)))
+        }
         "ShaderNodeTexWave" => twin("waveTexture")
             .set("waveType", &["bands", "rings"], field("wave_type"))
             .set("bandsDirection", &["x", "y", "z", "diagonal"], field("bands_direction"))
             .set("ringsDirection", &["x", "y", "z", "spherical"], field("rings_direction"))
             .set("waveProfile", &["sin", "saw", "tri"], field("wave_profile")),
-        "ShaderNodeTexImage" => {
-            let plain = node.follow("id").and_then(|image| image.nested("colorspace_settings")).and_then(|space| space.text("name"));
-            let linear = plain.is_some_and(|name| matches!(name.as_str(), "Non-Color" | "Raw" | "Generic Data" | "Linear Rec.709" | "Linear"));
-            twin("imageTexture")
-                .set("interpolation", &["linear", "closest", "cubic", "cubic"], field("interpolation"))
-                .set("extension", &["repeat", "extend", "clip", "mirror"], field("extension"))
-                .set("colorSpace", &["srgb", "nonColor"], Some(i64::from(linear)))
-                .only_if(field("projection").unwrap_or(0) == 0)
-        }
+        "ShaderNodeTexImage" => twin("imageTexture")
+            .set("interpolation", &["linear", "closest", "cubic", "cubic"], field("interpolation"))
+            .set("extension", &["repeat", "extend", "clip", "mirror"], field("extension"))
+            .set("colorSpace", &["srgb", "nonColor"], Some(i64::from(holds_numbers(node))))
+            .set("projection", &["flat", "box"], field("projection"))
+            .value("Blend", json!(stored.and_then(|image| image.f32("projection_blend")).filter(|blend| blend.is_finite()).unwrap_or(0.0)))
+            .only_if(matches!(field("projection").unwrap_or(0), 0 | 1)),
+        "ShaderNodeTexEnvironment" => twin("imageTexture")
+            .set("projection", &["equirectangular"], Some(0))
+            .set("interpolation", &["linear", "closest", "cubic", "cubic"], field("interpolation"))
+            .set("colorSpace", &["srgb", "nonColor"], Some(i64::from(holds_numbers(node))))
+            .only_if(field("projection").unwrap_or(0) == 0),
         "ShaderNodeValToRGB" => {
             let band = stored?;
             let count = band.int("tot").and_then(|count| usize::try_from(count).ok())?.min(32);
@@ -287,7 +303,16 @@ fn twin_of(node: View<'_>, name: &str, further_uvs: &BTreeSet<String>) -> Option
         "ShaderNodeCombineXYZ" => twin("combineXyz"),
         "ShaderNodeInvert" => twin("invert"),
         "ShaderNodeHueSaturation" => twin("hueSaturation").renamed(&[("Color", "Image")], &[("Color", "Image")]),
-        "ShaderNodeBrightContrast" => twin("brightContrast").renamed(&[("Color", "Image")], &[("Color", "Image")]),
+        // A straight line through the colour, for values that nothing drives.
+        "ShaderNodeBrightContrast" => {
+            let (bright, contrast) = (input_value(node, "Bright").unwrap_or(0.0), input_value(node, "Contrast").unwrap_or(0.0));
+            twin("vectorMath")
+                .set("operation", &["multiplyAdd"], Some(0))
+                .value("Vector_001", json!(vec![1.0 + contrast; 3]))
+                .value("Vector_002", json!(vec![bright - 0.5 * contrast; 3]))
+                .renamed(&[("Color", "Vector")], &[("Color", "Vector")])
+                .only_if(unlinked(node, "Bright") && unlinked(node, "Contrast"))
+        }
         // A power of each channel.
         "ShaderNodeGamma" => {
             twin("vectorMath").set("operation", &["power"], Some(0)).renamed(&[("Color", "Vector"), ("Gamma", "Vector_001")], &[("Color", "Vector")])
@@ -307,8 +332,14 @@ fn twin_of(node: View<'_>, name: &str, further_uvs: &BTreeSet<String>) -> Option
             Some(name) => twin("attribute").value("Name", json!(name)).renamed(&[], &[("UV", "Vector")]),
             None => twin("textureCoordinate"),
         },
-        // Only what the mesh itself keeps: an object's own properties stay behind.
-        "ShaderNodeAttribute" => twin("attribute").value("Name", json!(stored?.text("name")?)).only_if(field("type").unwrap_or(0) == 0),
+        // What the mesh or the instance keeps: an object's own properties stay behind.
+        "ShaderNodeAttribute" => twin("attribute").value("Name", json!(stored?.text("name")?)).set(
+            "attributeType",
+            &["geometry", "", "instancer"],
+            field("type").or(Some(0)),
+        ),
+        "ShaderNodeObjectInfo" => twin("objectData"),
+        "ShaderNodeHairInfo" => twin("hairInfo"),
         // Without a name it is the mesh's active colour, which a material cannot tell.
         "ShaderNodeVertexColor" => {
             let name = stored?.text("layer_name")?;
@@ -317,6 +348,7 @@ fn twin_of(node: View<'_>, name: &str, further_uvs: &BTreeSet<String>) -> Option
         }
         "ShaderNodeNewGeometry" => twin("geometryInfo"),
         "ShaderNodeCameraData" => twin("cameraData"),
+        "ShaderNodeLightPath" => twin("lightPath"),
         "ShaderNodeShaderToRGB" => twin("shaderToRgb"),
         "ShaderNodeVectorTransform" => {
             let frames = &["world", "object", "camera"];
@@ -351,6 +383,12 @@ fn twin_of(node: View<'_>, name: &str, further_uvs: &BTreeSet<String>) -> Option
     })
 }
 
+/// Whether the picture of a node is kept as light or plain numbers, not as sRGB.
+fn holds_numbers(node: View<'_>) -> bool {
+    let space = node.follow("id").and_then(|image| image.nested("colorspace_settings")).and_then(|space| space.text("name"));
+    space.is_some_and(|name| matches!(name.as_str(), "Non-Color" | "Raw" | "Generic Data" | "Linear Rec.709" | "Linear"))
+}
+
 fn input_value(node: View<'_>, name: &str) -> Option<f32> {
     inputs(node).find(|socket| socket.text("identifier").as_deref() == Some(name)).and_then(scalar)
 }
@@ -363,7 +401,7 @@ fn kept(socket: View<'_>, kind: &Socket) -> Option<Value> {
         values.iter().all(|value| value.is_finite()).then(|| values.to_vec())
     };
     match kind.kind {
-        SocketType::Float => Some(json!(scalar(socket)?)),
+        SocketType::Float => scalar(socket).map(|value| json!(if kind.is_angle() { value.to_degrees() } else { value })),
         SocketType::Vector => {
             // A number stands for three alike.
             let values = numbers(3).filter(|values| values.len() == 3).or_else(|| Some(vec![scalar(socket)?; 3]))?;
@@ -534,7 +572,7 @@ impl Reader<'_> {
                     self.needed |= match node.text("idname").as_deref() {
                         Some("ShaderNodeTexCoord") => output != "UV",
                         // Nothing in a material's own fields follows the mesh's attributes.
-                        Some("ShaderNodeAttribute" | "ShaderNodeVertexColor") => true,
+                        Some("ShaderNodeAttribute" | "ShaderNodeVertexColor" | "ShaderNodeHairInfo") => true,
                         Some("ShaderNodeUVMap") => output != "UV",
                         _ => false,
                     };

@@ -200,3 +200,36 @@ fn a_mesh_attribute_colours_the_surface() {
 fn glam_vec4(r: f32, g: f32, b: f32) -> kition_scene_model::glam::Vec4 {
     kition_scene_model::glam::Vec4::new(r, g, b, 1.0)
 }
+
+#[test]
+fn what_a_surface_lets_through_may_follow_how_far_the_ray_came() {
+    // A pane that is there from five metres on, before a wall that shines.
+    let seen = |away: f32| {
+        let mut scene = scene(Vec3::new(0.0, -away, 0.0), 90.0, 0.0);
+        let shining = surface(&mut scene, "emission", "Emission", &[("Color", json!([1.0, 1.0, 1.0, 1.0]))]);
+        let wall = put(&mut scene, "Wall", Primitive::Plane { size: 20.0 }, shining, false);
+        let object = scene.object_mut(wall).unwrap();
+        (object.location, object.rotation) = (Vec3::new(0.0, 3.0, 0.0), Vec3::new(90.0, 0.0, 0.0));
+        let pane = surface(&mut scene, "principledBsdf", "BSDF", &[("Base Color", json!([0.0, 0.0, 0.0, 1.0])), ("Specular IOR Level", json!(0.0))]);
+        let group = scene.material(pane).unwrap().shader.unwrap();
+        let (path, far) = (scene.take_id(), scene.take_id());
+        let graph = scene.node_groups.iter_mut().find(|known| known.id == group).unwrap();
+        let principled = graph.nodes.iter().find(|node| node.kind == "principledBsdf").unwrap().id;
+        let values = |value: Value| value.as_object().unwrap().clone().into_iter().collect();
+        graph.nodes.push(Node { id: path, kind: "lightPath".into(), location: [0.0; 2], values: values(json!({})) });
+        let settings = json!({ "operation": "greaterThan", "Value_001": 5.0 });
+        graph.nodes.push(Node { id: far, kind: "math".into(), location: [0.0; 2], values: values(settings) });
+        let link = |from: Id, output: &str, to: Id, input: &str| Link { from, from_socket: output.into(), to, to_socket: input.into() };
+        graph.links.extend([link(path, "Ray Length", far, "Value"), link(far, "Value", principled, "Alpha")]);
+        let pane = put(&mut scene, "Pane", Primitive::Plane { size: 20.0 }, pane, false);
+        scene.object_mut(pane).unwrap().rotation = Vec3::new(90.0, 0.0, 0.0);
+        // Before it is one that is nowhere, which the ray is not to be measured from.
+        let clear = surface(&mut scene, "principledBsdf", "BSDF", &[("Alpha", json!(0.0))]);
+        let clear = put(&mut scene, "Clear", Primitive::Plane { size: 20.0 }, clear, false);
+        let object = scene.object_mut(clear).unwrap();
+        (object.location, object.rotation) = (Vec3::new(0.0, -2.0, 0.0), Vec3::new(90.0, 0.0, 0.0));
+        middle(&scene, 8).0.x
+    };
+    let (near, far) = (seen(4.0), seen(6.0));
+    assert!((near - 1.0).abs() < 1e-3 && far < 1e-3, "{near} {far}");
+}

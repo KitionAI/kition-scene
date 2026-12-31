@@ -200,9 +200,9 @@ Generated from the kit's `model/schema.json` (`kit.scene`, schema version 1). Th
 | `nodeGroups` | list | `NodeGroup` |  |
 | `objects` | list | `Object` |  |
 | `physics` | json | [`PhysicsWorld`](#physicsworld); members `substeps`, `iterations`, `timeScale`, `frameStart`, `frameEnd` | optional, The rigid body world; left out at its defaults. |
-| `render` | json | [`RenderSettings`](#rendersettings); members `width`, `height`, `compositor` | The render settings. |
+| `render` | json | [`RenderSettings`](#rendersettings); members `width`, `height`, `filterScale`, `compositor` | The render settings. |
 | `timeline` | json | [`Timeline`](#timeline); members `start`, `end`, `fps` | The frame range and rate (the current frame is each person's own and is not stored). |
-| `world` | json | [`World`](#world); members `strength`, `volume` | What is behind everything and the light it gives. |
+| `world` | json | [`World`](#world); members `strength`, `volume`, `surface` | What is behind everything and the light it gives. |
 
 `Scene.activeKeyingSet` variants:
 
@@ -232,6 +232,7 @@ Told apart by the one member it holds:
 | --- | --- | --- | --- | --- |
 | `width` | number (≥ 1, ≤ 8192, multiple of 1) |  | required |  |
 | `height` | number (≥ 1, ≤ 8192, multiple of 1) |  | required |  |
+| `filterScale` | number (≥ 0, ≤ 4) |  |  |  |
 | `compositor` | number (≥ 1, ≤ 4294967295, multiple of 1) |  |  |  |
 
 `Scene.timeline` members:
@@ -248,6 +249,7 @@ Told apart by the one member it holds:
 | --- | --- | --- | --- | --- |
 | `strength` | number (≥ 0) |  | required |  |
 | `volume` | number (≥ 1, ≤ 4294967295, multiple of 1) |  |  |  |
+| `surface` | number (≥ 1, ≤ 4294967295, multiple of 1) |  |  |  |
 
 ### `Action`
 
@@ -261,8 +263,16 @@ Told apart by the one member it holds:
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
 | `constraints` | list | `Constraint` |  |
-| `data` | json | [`BoneData`](#bonedata) |  |
+| `data` | json | [`BoneData`](#bonedata); members `segments`, `headEase`, `tailEase` |  |
 | `name` | string |  |  |
+
+`Bone.data` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `segments` | number (≥ 1, ≤ 32, multiple of 1) |  |  |  |
+| `headEase` | number (≥ 0, ≤ 5) |  |  |  |
+| `tailEase` | number (≥ 0, ≤ 5) |  |  |  |
 
 ### `Channel`
 
@@ -423,8 +433,9 @@ tool id `object:` + `key`.
 | `animation` | list | `Channel` |  |
 | `bones` | list | `Bone` |  |
 | `castsShadow` | boolean |  | optional, `false` when the object keeps no light from what is behind it; it is still drawn, lit and in the shadow of others. Of a light, `false` when nothing casts a shadow in its light. Left out when it casts a shadow. |
+| `color` | json | [`Rgba`](#rgba) | optional, The object's own colour, which a material's Object Info node reads; left out when it is white. |
 | `constraints` | list | `Constraint` |  |
-| `data` | json | object tagged by `kind`: `mesh`, `light`, `camera`, `empty`, `armature`, `curve`, `text`, `lattice`, `surface`; members `power`, `radius`, `spotSize`, `lens`, `sensor`, `sensorHeight`, `clipStart`, `clipEnd` and 16 more | What the object is, told apart by `kind` (the same word as the object's `kind`). A mesh's geometry is the `mesh` asset, an armature's bones are its `bones` records and a text's letters its `text` field, so their data holds only `kind`. |
+| `data` | json | object tagged by `kind`: `mesh`, `light`, `camera`, `empty`, `armature`, `curve`, `text`, `lattice`, `surface`; members `power`, `radius`, `height`, `spotSize`, `angle`, `spotBlend`, `lens`, `sensor` and 19 more | What the object is, told apart by `kind` (the same word as the object's `kind`). A mesh's geometry is the `mesh` asset, an armature's bones are its `bones` records and a text's letters its `text` field, so their data holds only `kind`. |
 | `hair` | blob | [`kdm.AssetRef`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#kdmassetref) | optional |
 | `hidden` | boolean |  | "hidden" |
 | `key` | integer |  | optional, read-only, ≥ 1, ≤ 4294967295 |
@@ -453,7 +464,10 @@ tool id `object:` + `key`.
 | --- | --- | --- | --- | --- |
 | `power` | number (≥ 0) |  |  |  |
 | `radius` | number (≥ 0) |  |  |  |
+| `height` | number (≥ 0) |  |  |  |
 | `spotSize` | number (≥ 1, ≤ 180) |  |  |  |
+| `angle` | number (≥ 0, ≤ 180) |  |  |  |
+| `spotBlend` | number (≥ 0, ≤ 1) |  |  |  |
 | `lens` | number (≥ 0.001, ≤ 5) |  |  |  |
 | `sensor` | number (≥ 0.001, ≤ 0.20000000298023224) |  |  |  |
 | `sensorHeight` | number (≥ 1.401298464324817e-45) |  |  |  |
@@ -480,7 +494,7 @@ tool id `object:` + `key`.
 
 Told apart by `kind`:
 - `mesh`: no further members
-- `light`: `lightKind`: one of `point`, `sun`, `spot`, `area`; `color`: [`Rgb`](#rgb); `power`: number; `radius`: number; `height`: number (≥ 0) (optional); `round`: boolean (optional); `spotSize`: number; `spotBlend`: number (≥ 0, ≤ 1) (optional); `softFalloff`: boolean (optional)
+- `light`: `lightKind`: one of `point`, `sun`, `spot`, `area`; `color`: [`Rgb`](#rgb); `power`: number; `radius`: number; `height`: number (≥ 0) (optional); `round`: boolean (optional); `spotSize`: number; `angle`: number (≥ 0, ≤ 180) (optional); `spotBlend`: number (≥ 0, ≤ 1) (optional); `softFalloff`: boolean (optional)
 - `camera`: `lens`: number; `sensor`: number; `sensorHeight`: number; `sensorFit`: one of `auto`, `horizontal`, `vertical`; `clipStart`: number; `clipEnd`: number; `orthographic`: boolean; `orthoScale`: number; `dof`: object: `enabled`, `fStop`, `focusDistance`, `focusObject`, `blades`, `rotation`, `ratio` (optional)
 - `empty`: `size`: number
 - `armature`: no further members
@@ -520,8 +534,21 @@ Told apart by `kind`:
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
-| `data` | json | [`ParticleSettings`](#particlesettings) |  |
+| `data` | json | [`ParticleSettings`](#particlesettings); members `childLengthFactor`, `childLengthThreshold`, `clumpShape`, `clumpNoiseScale`, `strandRoughness`, `roughnessScale`, `tipWidth`, `strandShape` |  |
 | `name` | string |  |  |
+
+`ParticleSystem.data` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `childLengthFactor` | number (≥ 0, ≤ 1) |  |  |  |
+| `childLengthThreshold` | number (≥ 0, ≤ 1) |  |  |  |
+| `clumpShape` | number (≥ -1, ≤ 1) |  |  |  |
+| `clumpNoiseScale` | number (≥ 0) |  |  |  |
+| `strandRoughness` | number (≥ 0) |  |  |  |
+| `roughnessScale` | number (≥ 9.999999974752427e-7) |  |  |  |
+| `tipWidth` | number (≥ 0) |  |  |  |
+| `strandShape` | number (≥ -1, ≤ 1) |  |  |  |
 
 ## Definitions
 
@@ -1174,7 +1201,7 @@ A range's lower and upper ends.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `view` | one of `standard`, `agx`, `khronosPbrNeutral` |  | required | The view transform. |
+| `view` | one of `standard`, `agx`, `khronosPbrNeutral`, `raw` |  | required | The view transform. |
 | `look` | one of `none`, `punchy`, `greyscale`, `veryHighContrast`, `highContrast`, `mediumHighContrast`, `mediumLowContrast`, `lowContrast`, `veryLowContrast` |  | required | The grade after the view transform. |
 | `exposure` | number |  | required | Stops: light is scaled by 2 to this power. |
 

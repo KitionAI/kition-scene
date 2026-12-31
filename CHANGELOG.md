@@ -4,6 +4,42 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+- Pictures of blossom on trees, grass on a hill and other things that a node group puts in many places need
+  a small part of the time and memory: a mesh is kept once with the places it stands in. Each instance has
+  its own material and named values there. The editor's viewport shows as many of them as it can draw.
+- Reading a scene with many instances no longer makes one mesh of them to tell how large it is, and
+  joining many parts takes a time that grows with their number. An agent that brought such a scene in waited
+  until the command was given up.
+- A picture drawn by the GPU keeps such a mesh once too, and draws the places that follow one another at once:
+  one of half a million blossoms takes seconds, where it took minutes and more memory than many machines have.
+- Objects that share a mesh are brought in, checked and drawn with one mesh. Each had a copy of its own made,
+  measured and written, and an import could take half a minute.
+- A view transform for renders that are data or are formed elsewhere: Raw (`view: raw` in `render.set`) shows
+  the numbers of the light as they are. A .blend file made with it, or with Khronos PBR Neutral, keeps it.
+- Hair is hair in path-traced renders: the new Principled Hair BSDF scatters light along and around each strand,
+  by colour, melanin or absorption, and Hair Info tells how far along its strand a point is, how long and
+  how thick it is, and a number of its own. Fast renders draw such strands as ribbons.
+- A sun can have the width it has in the sky (`angle` in `light.add` and `light.set`, Angle in the side panel):
+  its shadows are sharp near what casts them and softer farther away, in fast and path-traced renders, and it
+  shows in mirrors as a disc.
+- Light that falls on the far side of a leaf, a petal or a sheet of paper with a Translucent BSDF comes
+  through in fast renders. They lit it from the front, as paint.
+- Two shader nodes: Brick Texture, and Light Path, which tells the camera's rays from those that light the scene.
+  Image Texture can lay a picture on an object from all six sides (`box`, with a Blend) and read one of
+  everything around it (`equirectangular`).
+- An object can have a colour of its own (`color` in `object.set`), which the Object Info node of a
+  material reads, so that one material dresses many objects differently.
+- A surface that is see-through and gives light, as a glow does, adds its light to what is behind it in
+  path-traced renders. It was lost where nothing of the surface was there.
+- Path-traced renders of large scenes take down to half the time.
+- Opening a .blend file also brings in instances from node groups on points, strands of hair with their
+  material, the depth of field of cameras, the width of suns, the colours of objects, brick textures, box and
+  environment projections, and Light Path. Objects that share a mesh share it here too.
+- A change that writes a value straight to the document is refused when the value is outside its limits, as the
+  commands refuse it, for more settings: the `height`, `angle` and `spotBlend` of lights, the world's `surface`,
+  the render's `filterScale`, the segments and curve handles of bones, and the children, clumps, roughness and
+  strand shape of hair.
+
 ## 0.2.2026123007
 
 - The render dialog's fast renders are drawn by the GPU where the browser has WebGPU, in a fraction of a

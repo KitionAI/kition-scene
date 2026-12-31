@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-glow-behind-nothing
+feature: scene.render.traced-materials
+intent: >-
+  A surface that lets everything through and gives light adds its light to what is behind it in a
+  path-traced render. The light was lost.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/render/trace/tests/unseen.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, test: unseen, filter: a_glow_that_hides_nothing }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

@@ -94,9 +94,18 @@ struct Kept {
 const KEPT: u64 = 16;
 
 impl Shapes {
-    /// The words of each mesh, which is given with whether its surface follows its tangents.
-    fn of(&self, meshes: &[(&Arc<Prepared>, bool)]) -> Vec<Arc<Shape>> {
+    /// The words of the meshes, each once however many show it, and which of them each entry shows: a mesh
+    /// with whether its surface follows its tangents.
+    fn of(&self, entries: &[(&Arc<Prepared>, bool)]) -> (Vec<Arc<Shape>>, Vec<usize>) {
         let key = |(mesh, follows): &(&Arc<Prepared>, bool)| (Arc::as_ptr(mesh) as usize, *follows);
+        let (mut meshes, mut numbers) = (Vec::new(), HashMap::new());
+        let which = entries.iter().map(|entry| {
+            *numbers.entry(key(entry)).or_insert_with(|| {
+                meshes.push(*entry);
+                meshes.len() - 1
+            })
+        });
+        let which = which.collect();
         let known = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let found: Vec<_> = {
             let known = known();
@@ -111,7 +120,7 @@ impl Shapes {
         let entries = meshes.iter().zip(&shapes);
         known.shapes.extend(entries.map(|(entry, shape)| (key(entry), Kept { mesh: Arc::downgrade(entry.0), shape: Arc::clone(shape), shown })));
         known.shapes.retain(|_, kept| kept.mesh.strong_count() > 0 && kept.shown + KEPT > shown);
-        shapes
+        (shapes, which)
     }
 }
 
@@ -126,16 +135,19 @@ pub(crate) struct Look<'a> {
     pub(crate) kind: u32,
 }
 
-/// The meshes with their attributes and numbers, to lay one after another in a buffer.
+/// The meshes, and the attributes and numbers of the surfaces, to lay one after another in a buffer.
 #[derive(Debug, Default)]
 pub(crate) struct Runs {
-    runs: Vec<Arc<Shape>>,
+    shapes: Vec<Arc<Shape>>,
     rest: Vec<Words>,
 }
 
+/// How many surfaces' attributes and numbers are one run.
+const SURFACES: usize = 1024;
+
 impl Runs {
     pub(crate) fn all(&self) -> Vec<&[u32]> {
-        self.runs.iter().map(|shape| &shape.words).chain(&self.rest).map(Words::run).collect()
+        self.shapes.iter().map(|shape| &shape.words).chain(&self.rest).map(Words::run).collect()
     }
 }
 
@@ -182,32 +194,69 @@ impl Depths {
     }
 }
 
+/// The words that `write` writes for each of `items`, [`SURFACES`] of them to a run, and where those of
+/// each begin in their run.
+fn in_runs<T: Sync>(items: &[T], write: impl Fn(&mut Words, &T) + Sync + Send) -> Vec<(Words, Vec<u32>)> {
+    parallel::runs(items, SURFACES, |_, items| {
+        let mut words = Words::default();
+        let begins = items.iter().map(|item| {
+            let at = words.len();
+            write(&mut words, item);
+            at
+        });
+        let begins = begins.collect();
+        (words, begins)
+    })
+}
+
 /// Lays out the meshes with their surfaces: the words they are read from, and a record for each.
 /// `None` when they are too many for 32-bit places.
 pub(crate) fn lay_out(works: &[Work], looks: &[Look], depths: &Depths, shapes: &Shapes) -> Option<(Runs, Words, Words)> {
     let entries: Vec<_> = works.iter().zip(looks).map(|(work, look)| (work.mesh, look.follows_tangent)).collect();
-    let runs = shapes.of(&entries);
+    let (shapes, which) = shapes.of(&entries);
+    // The attributes the surfaces read of their meshes: a mesh in many places has them once.
+    let (mut fields, mut known) = (Vec::new(), HashMap::new());
+    let of_work = works.iter().map(|work| {
+        let field = work.nodes.as_ref().map(|nodes| nodes.attributes).filter(|attributes| !attributes.is_empty())?;
+        Some(*known.entry((field.as_ptr(), field.len())).or_insert_with(|| {
+            fields.push(field);
+            fields.len() - 1
+        }))
+    });
+    let of_work: Vec<Option<usize>> = of_work.collect();
+    // More than there are places for is not even written.
+    let (shaped, read): (usize, usize) = (shapes.iter().map(|shape| shape.words.0.len()).sum(), fields.iter().map(|field| 12 * field.len()).sum());
+    u32::try_from(shaped.saturating_add(read)).ok()?;
+    let fields = in_runs(&fields, |words, field| {
+        words.numbers(field.iter().flatten().flat_map(|value| value.to_array()));
+    });
+    // The numbers and the own values of the surfaces.
     let pairs: Vec<_> = works.iter().zip(looks).collect();
-    // The attributes and the numbers of each surface.
-    let rest = parallel::map(&pairs, 1, |(work, look)| {
-        let mut words = Words::default();
-        if let Some(nodes) = &work.nodes {
-            words.numbers(nodes.attributes.iter().flatten().flat_map(|value| value.to_array()));
-        }
+    let rest = in_runs(&pairs, |words, (work, look)| {
         words.numbers(look.numbers.iter().chain(look.sheet).copied());
-        words
+        words.numbers(work.nodes.iter().flat_map(|nodes| nodes.own).flat_map(|value| value.to_array()));
     });
     let mut records = Words::default();
     let mut names = Words::default();
     let mut at = 0u64;
-    let mut starts = Vec::with_capacity(runs.len());
-    for length in runs.iter().map(|shape| shape.words.0.len()).chain(rest.iter().map(|words| words.0.len())) {
+    let mut starts = Vec::with_capacity(shapes.len());
+    for shape in &shapes {
         starts.push(u32::try_from(at).ok()?);
-        at += placed(length as u64);
+        at += placed(shape.words.0.len() as u64);
     }
+    let mut begins = |runs: &[(Words, Vec<u32>)]| {
+        let mut all = Vec::new();
+        for (words, begins) in runs {
+            let start = u32::try_from(at).ok()?;
+            at += placed(words.0.len() as u64);
+            all.extend(begins.iter().map(|begin| start.saturating_add(*begin)));
+        }
+        Some(all)
+    };
+    let (read, owns) = (begins(&fields)?, begins(&rest)?);
     u32::try_from(at).ok()?;
-    let (starts, rest_starts) = starts.split_at_checked(runs.len())?;
-    for ((((work, look), shape), start), own) in works.iter().zip(looks).zip(&runs).zip(starts).zip(rest_starts) {
+    for ((((work, look), which), own), field) in works.iter().zip(looks).zip(which).zip(&owns).zip(of_work) {
+        let (shape, start) = (shapes.get(which)?, starts.get(which)?);
         let places = shape.places;
         let place = |at: u32| if at == NOTHING { NOTHING } else { start + at };
         let from_world = work.world.inverse();
@@ -220,8 +269,9 @@ pub(crate) fn lay_out(works: &[Work], looks: &[Look], depths: &Depths, shapes: &
         records.vector(work.bounds.min).whole(*start);
         records.vector(work.bounds.max - work.bounds.min).whole(place(places.triangles));
         records.wholes([place(places.face_normals), place(places.corner_normals), places.smoothness, place(places.uvs)]);
-        let numbers = own + 12 * attributes as u32;
-        records.wholes([place(places.tangents), *own, count as u32, numbers]);
+        let numbers = *own;
+        let field = field.and_then(|field| read.get(field)).copied().unwrap_or(NOTHING);
+        records.wholes([place(places.tangents), field, count as u32, numbers]);
         records.numbers(sides).number(least).number(if work.world.determinant() < 0.0 { -1.0 } else { 1.0 });
         let mode = match work.alpha_mode {
             AlphaMode::Opaque => 0,
@@ -229,10 +279,13 @@ pub(crate) fn lay_out(works: &[Work], looks: &[Look], depths: &Depths, shapes: &
             AlphaMode::Blend => 2,
         };
         records.wholes([work.object, look.kind, u32::from(work.mesh.closed), mode]);
-        records.number(work.alpha_cutoff).wholes([u32::from(far_side(work)), numbers + look.numbers.len() as u32, u32::from(work.receives)]);
+        let sheet = numbers + look.numbers.len() as u32;
+        records.number(work.alpha_cutoff).wholes([u32::from(far_side(work)), sheet, u32::from(work.receives)]);
+        records.wholes([sheet + look.sheet.len() as u32, 0, 0, 0]);
         names.wholes([work.object, place(places.triangles)]);
     }
-    Some((Runs { runs, rest }, records, names))
+    let rest = fields.into_iter().chain(rest).map(|(words, _)| words).collect();
+    Some((Runs { shapes, rest }, records, names))
 }
 
 /// How much of a surface is there on its front and its back where its nodes do not say so point by
@@ -324,7 +377,8 @@ pub(crate) fn lamps(picture: &Picture, panes: &[[u32; 2]], dimmed: bool) -> Opti
         };
         let (softness, radius, taps) = map.map_or((lamp.shadow.softness, 0.0, lamp.shadow.taps), ShadowMap::filter);
         lamps.vector(lamp.direction).whole(begin).vector(lamp.power).whole(many).vector(lamp.position).whole(kind);
-        lamps.vector(u).whole(shape).vector(v).number((lamp.spot_size / 2.0).cos()).numbers([softness, taps as f32, radius, 0.0]);
+        let [radius, nearest] = lamp.shadow.wide.map_or([radius, 0.0], |wide| [wide.tangent, wide.nearest]);
+        lamps.vector(u).whole(shape).vector(v).number((lamp.spot_size / 2.0).cos()).numbers([softness, taps as f32, radius, nearest]);
         first = first.checked_add(count)?;
         let Some(row) = lamp.shadow.sheets.first().map(|sheet| sheet.depth_row) else { continue };
         let depths = picture.works.iter().filter(|work| work.casts).flat_map(corners).map(|corner| row.dot(corner.extend(1.0)));
@@ -352,4 +406,25 @@ fn corners<'a>(work: &'a Work) -> impl Iterator<Item = Vec3> + 'a {
         let pick = |bit: u8, low: f32, high: f32| if corner & bit == 0 { low } else { high };
         work.world.transform_point3(Vec3::new(pick(1, low.x, high.x), pick(2, low.y, high.y), pick(4, low.z, high.z)))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use kition_scene_model::Primitive;
+
+    use super::*;
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_mesh_is_kept_once_however_many_show_it() {
+        let cube = |size: f32| Arc::new(Prepared::new(Primitive::Cube { size }.build().unwrap()));
+        let (one, other) = (cube(1.0), cube(2.0));
+        let shapes = Shapes::default();
+        let entries = [(&one, false), (&other, false), (&one, false), (&one, true), (&other, false)];
+        let (kept, which) = shapes.of(&entries);
+        assert_eq!((kept.len(), which), (3, vec![0, 1, 0, 2, 1]));
+        // The next picture has them from the last.
+        let (again, _) = shapes.of(&entries);
+        assert!(kept.iter().zip(&again).all(|(a, b)| Arc::ptr_eq(a, b)));
+    }
 }

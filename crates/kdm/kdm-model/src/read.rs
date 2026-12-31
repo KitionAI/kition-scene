@@ -9,9 +9,8 @@ use kition_kit::kdm::{KdmState, ObjectId};
 use kition_kit::session::BlobSource;
 use kition_scene_model::animation::{Animation, Channel, Timeline};
 use kition_scene_model::glam::{Mat4, Vec3};
-use kition_scene_model::parallel;
 use kition_scene_model::particles::ParticleSystem;
-use kition_scene_model::{Id, Image, ImageFormat, Material, Mesh, Modifier, Object, ObjectData, RenderSettings, Scene, World};
+use kition_scene_model::{Id, Image, ImageFormat, Material, Modifier, Object, ObjectData, RenderSettings, Scene, SharedMesh, World};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -160,7 +159,7 @@ fn read_meshes(
     ids: &[ObjectId],
     blobs: &dyn BlobSource,
     meshes: &mut MeshCache,
-) -> Result<(HashMap<ObjectId, Mesh>, BTreeSet<String>), String> {
+) -> Result<(HashMap<ObjectId, SharedMesh>, BTreeSet<String>), String> {
     let wanted: Vec<(&ObjectId, geometry::Manifest)> = ids
         .iter()
         .filter(|id| field(kdm_state, id, "kind").as_str() == Some("mesh"))
@@ -173,9 +172,7 @@ fn read_meshes(
             decoded.push(((*id).clone(), mesh.map_err(|error| error.to_string())?));
         }
     }
-    let copies = parallel::map(&decoded, 1, |(_, mesh)| mesh.as_ref().clone());
-    let own = decoded.into_iter().map(|(id, _)| id).zip(copies).collect();
-    Ok((own, wanted.into_iter().map(|(_, manifest)| manifest.key).collect()))
+    Ok((decoded.into_iter().collect(), wanted.into_iter().map(|(_, manifest)| manifest.key).collect()))
 }
 
 /// The scene the KDM state holds ([`read`]).
@@ -220,7 +217,7 @@ pub fn read(kdm_state: &KdmState, blobs: &dyn BlobSource, meshes: &mut MeshCache
                 if mesh.is_none() && lacks_bytes(&field(kdm_state, &id, "mesh"), blobs) {
                     absent.meshes.insert(object_key);
                 }
-                ObjectData::mesh(mesh.unwrap_or_default())
+                ObjectData::Mesh(mesh.unwrap_or_default())
             }
             kind => {
                 let mut data = field(kdm_state, &id, "data");
@@ -261,6 +258,10 @@ pub fn read(kdm_state: &KdmState, blobs: &dyn BlobSource, meshes: &mut MeshCache
                 kition_scene_model::LineArtUsage::from_name(&usage).ok_or_else(|| format!("damaged: {name}'s line art usage {usage:?} is unknown"))?
             }
             _ => return Err(format!("damaged: {name}'s line art usage is not a name")),
+        };
+        object.color = match field(kdm_state, &id, "color") {
+            Value::Null => [1.0; 4],
+            value => kition_scene_model::stored_forms::rgba::deserialize(value).map_err(|error| format!("damaged: {name}'s own colour: {error}"))?,
         };
         object.material = key(&field(kdm_state, &id, "material"));
         let mut modifiers = list(kdm_state, &id, "modifiers", &held::MODIFIER, &name)?;

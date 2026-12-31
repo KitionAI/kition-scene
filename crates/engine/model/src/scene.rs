@@ -42,6 +42,9 @@ pub struct Light {
     /// A spot's cone angle, in degrees.
     #[serde(default = "Light::default_spot_size")]
     pub spot_size: f32,
+    /// How wide a sun looks, in degrees: 0 for one that is a point, with sharp shadows.
+    #[serde(default, skip_serializing_if = "Light::is_point")]
+    pub angle: f32,
     /// How much of a spot's cone its edge softens over: 0 sharp, 1 from the middle on.
     #[serde(default = "Light::default_spot_blend", skip_serializing_if = "Light::is_default_blend")]
     pub spot_blend: f32,
@@ -71,6 +74,11 @@ impl Light {
     }
 
     #[allow(clippy::trivially_copy_pass_by_ref)]
+    fn is_point(angle: &f32) -> bool {
+        *angle == 0.0
+    }
+
+    #[allow(clippy::trivially_copy_pass_by_ref)]
     fn is_default_blend(blend: &f32) -> bool {
         *blend == Self::default_spot_blend()
     }
@@ -88,6 +96,7 @@ impl Light {
             power,
             radius: Self::default_radius(),
             spot_size: Self::default_spot_size(),
+            angle: 0.0,
             spot_blend: Self::default_spot_blend(),
             height: None,
             round: false,
@@ -385,6 +394,9 @@ pub struct Object {
     pub line_art: LineArtUsage,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<Id>,
+    /// Its own colour, which a material's Object Info node reads (linear, with alpha).
+    #[serde(default = "white", skip_serializing_if = "is_white")]
+    pub color: [f32; 4],
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modifiers: Vec<Modifier>,
     /// Constraints, evaluated after the object's own transform, in order.
@@ -399,6 +411,18 @@ pub struct Object {
     /// Nonlinear animation: tracks of action strips under the object's own keys.
     #[serde(default, skip_serializing_if = "crate::nla::Nla::is_empty")]
     pub nla: crate::nla::Nla,
+    /// Every place its mesh stands in, in its own space, instead of the one it has: only in a copy of
+    /// the scene made for a picture ([`crate::placements::realize`]).
+    #[serde(skip)]
+    pub placed: Option<std::sync::Arc<crate::placements::Placements>>,
+}
+
+fn white() -> [f32; 4] {
+    [1.0; 4]
+}
+
+fn is_white(color: &[f32; 4]) -> bool {
+    *color == white()
 }
 
 fn identity() -> Mat4 {
@@ -491,11 +515,13 @@ impl Object {
             unseen: Unseen::default(),
             line_art: LineArtUsage::Include,
             material: None,
+            color: white(),
             modifiers: Vec::new(),
             constraints: Vec::new(),
             physics: None,
             particles: Vec::new(),
             nla: crate::nla::Nla::default(),
+            placed: None,
         }
     }
 
@@ -596,6 +622,13 @@ impl Object {
         }
     }
 
+    /// The object's mesh where it is drawn as it is, with nothing of the object's own done to it.
+    pub fn plain_mesh(&self, scene: &Scene) -> Option<&SharedMesh> {
+        let ObjectData::Mesh(mesh) = &self.data else { return None };
+        let as_it_is = mesh.shape_keys.is_empty() && !self.modifiers.iter().any(|modifier| modifier.enabled);
+        (as_it_is && scene.simulated_cloth(self.id).is_none()).then_some(mesh)
+    }
+
     /// The mesh after the object's enabled modifiers, for mesh objects.
     pub fn evaluated_mesh(&self, scene: &Scene) -> Option<Mesh> {
         self.evaluated_mesh_at(scene, 0)
@@ -633,6 +666,12 @@ impl Object {
     /// [`Object::evaluated_mesh`] reached `depth` booleans deep (a boolean operand's own
     /// booleans are one deeper; a cycle stops at a fixed depth).
     pub fn evaluated_mesh_at(&self, scene: &Scene, depth: u32) -> Option<Mesh> {
+        let enabled: Vec<&Modifier> = self.modifiers.iter().filter(|modifier| modifier.enabled).collect();
+        self.evaluated_through(scene, depth, &enabled)
+    }
+
+    /// The mesh after some of the object's modifiers.
+    pub(crate) fn evaluated_through(&self, scene: &Scene, depth: u32, modifiers: &[&Modifier]) -> Option<Mesh> {
         let mut mesh = self.base_mesh(scene)?;
         // Shape keys come first.
         crate::vertex_data::apply_shape_keys(&mut mesh);
@@ -641,7 +680,7 @@ impl Object {
             mesh.positions = positions;
         }
         let mut stack = crate::modifiers::Stack::default();
-        for modifier in self.modifiers.iter().filter(|modifier| modifier.enabled) {
+        for modifier in modifiers {
             mesh = stack.apply(modifier, mesh, self, scene, depth);
         }
         Some(mesh)

@@ -891,6 +891,7 @@ fn dynamic(rests: &mut Rests, command: &str, subjects: &[Id]) {
                 ("castsShadow", "castsShadow"),
                 ("unseenBy", "unseenBy"),
                 ("lineArt", "lineArt"),
+                ("color", "color"),
                 ("material", "material"),
                 ("smooth", "mesh"),
                 ("smoothAngle", "mesh"),

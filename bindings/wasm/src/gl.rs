@@ -557,8 +557,9 @@ impl SceneDocument {
     /// One object's geometry for the GPU viewport (the module's layout), or an error when the
     /// object draws nothing.
     pub fn gl_mesh(&self, id: Id, tangents: bool) -> Result<Vec<u8>, String> {
-        // Particles are objects of the scene shown, not of the document.
-        let shown = if self.scene.object(id).is_ok() { None } else { self.shown_scene() };
+        // Particles are objects of the scene shown, not of the document, and strands are ribbons there.
+        let same = self.scene.object(id).is_ok_and(|object| !kition_scene_model::strands::has_strands(object));
+        let shown = if same { None } else { self.shown_scene() };
         let scene = shown.as_ref().unwrap_or(&self.scene);
         let object = scene.object(id).map_err(|error| error.to_string())?;
         let overlays = self.overlays();

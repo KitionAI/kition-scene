@@ -3,11 +3,14 @@
 //! strip and sees the triangles in the mesh's order, so the picture does not depend on the
 //! number of strips.
 
+use std::ops::Range;
+
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 use kition_scene_model::Id;
 
 use crate::draw::{Corner, Fragment};
 use crate::layers::{Layers, Veil};
+use crate::shadow::outside;
 use crate::{Canvas, Prepared, Projector};
 use kition_scene_model::parallel::{self, GRAIN};
 
@@ -125,7 +128,8 @@ impl<'a> Placed<'a> {
     }
 
     /// The picture's rows a triangle may cover; `None` when it cannot show.
-    fn rows(&self, projector: &Projector, &([i, j, k], face): &([u32; 3], u32)) -> Option<(u32, u32)> {
+    fn rows(&self, projector: &Projector, triangle: usize) -> Option<(u32, u32)> {
+        let &([i, j, k], face) = self.prepared.triangles.get(triangle)?;
         let clip = |vertex: u32| self.clips.get(vertex as usize).copied();
         let corners = [clip(i)?, clip(j)?, clip(k)?];
         let behind = corners.iter().filter(|clip| clip.z < 0.0).count();
@@ -142,26 +146,44 @@ impl<'a> Placed<'a> {
     }
 }
 
-/// The numbers of the triangles in each of `strips` strips of `rows` rows, in their order: a list
-/// of strips for every run of triangles. `reach` gives the rows a triangle may cover, as
-/// (first, end), or `None` for one that is not drawn.
+/// The triangles of some meshes in each of `strips` strips of `rows` rows, as (mesh, triangle), in
+/// their order: a list of strips for every run of triangles. The meshes have `counts` of them.
+/// `reach` gives the rows a triangle of a mesh may cover, as (first, end), or `None` for one that is
+/// not drawn. Many small meshes share a run: there may be hundreds of thousands of them.
 pub(crate) fn sort(
-    triangles: &[([u32; 3], u32)],
+    counts: impl Iterator<Item = usize>,
     rows: u32,
     strips: usize,
-    reach: impl Fn(&([u32; 3], u32)) -> Option<(u32, u32)> + Sync + Send,
-) -> Vec<Vec<Vec<u32>>> {
+    reach: impl Fn(usize, usize) -> Option<(u32, u32)> + Sync + Send,
+) -> Vec<Vec<Vec<(u32, u32)>>> {
     let rows = rows.max(1);
-    parallel::runs(triangles, GRAIN, |first, triangles| {
+    let mut runs: Vec<Vec<(usize, Range<usize>)>> = Vec::new();
+    let mut room = 0;
+    for (mesh, count) in counts.enumerate() {
+        let mut first = 0;
+        while first < count {
+            if room == 0 {
+                runs.push(Vec::new());
+                room = GRAIN;
+            }
+            let end = count.min(first + room);
+            if let Some(run) = runs.last_mut() {
+                run.push((mesh, first..end));
+            }
+            room -= end - first;
+            first = end;
+        }
+    }
+    parallel::map(&runs, 1, |run| {
         let mut sorted = Vec::new();
-        for (number, triangle) in (first as u32..).zip(triangles) {
-            let Some((top, bottom)) = reach(triangle) else { continue };
+        for (mesh, number) in run.iter().flat_map(|(mesh, numbers)| numbers.clone().map(|number| (*mesh, number))) {
+            let Some((top, bottom)) = reach(mesh, number) else { continue };
             if sorted.is_empty() {
                 sorted.resize_with(strips, Vec::new);
             }
             let (from, to) = ((top / rows) as usize, (bottom.saturating_sub(1) / rows) as usize);
             for strip in sorted.iter_mut().take(to + 1).skip(from) {
-                strip.push(number);
+                strip.push((mesh as u32, number as u32));
             }
         }
         sorted
@@ -194,11 +216,29 @@ pub(crate) fn draw_mesh(canvas: &mut Canvas, projector: &Projector, placed: &Pla
     }
 }
 
-/// A mesh to draw, which of the picture's it is, and whether it is see-through.
+/// A mesh to draw.
 pub(crate) struct Turn<'a> {
-    pub(crate) placed: Placed<'a>,
+    pub(crate) prepared: &'a Prepared,
+    pub(crate) world: Mat4,
+    pub(crate) id: Id,
+    /// A flat face is shaded once.
+    pub(crate) flat_fill: bool,
+    /// The corners have tangents.
+    pub(crate) tangents: bool,
+    /// Which of the picture's meshes it is.
     pub(crate) index: usize,
     pub(crate) see_through: bool,
+}
+
+impl<'a> Turn<'a> {
+    /// The mesh before the camera, unless all of it lies beside the picture.
+    fn placed(&self, projector: &Projector) -> Option<(Placed<'a>, usize, bool)> {
+        if outside(projector.view_projection() * self.world, self.prepared.bounds) {
+            return None;
+        }
+        let placed = Placed::new(projector, self.prepared, self.world, self.id, self.flat_fill, self.tangents);
+        Some((placed, self.index, self.see_through))
+    }
 }
 
 /// How many vertices are placed at once: a large scene is drawn a part at a time.
@@ -248,31 +288,31 @@ impl<S: Send> Lanes<S> {
     ) {
         let mut meshes = meshes.into_iter().peekable();
         while meshes.peek().is_some() {
-            let mut held = Vec::new();
+            let mut turns = Vec::new();
             let mut room = PLACED;
-            // The strips go from mesh to mesh on their own: one that has little of one mesh does
-            // not wait for another that has much of it.
             for turn in meshes.by_ref() {
-                let placed = &turn.placed;
-                let sorted = sort(&placed.prepared.triangles, self.rows, self.lanes.len(), |triangle| placed.rows(projector, triangle));
-                let vertices = placed.clips.len();
-                held.push((turn, sorted));
+                let vertices = turn.prepared.mesh.positions.len();
+                turns.push(turn);
                 if vertices >= room {
                     break;
                 }
                 room -= vertices;
             }
+            let held: Vec<_> = parallel::map(&turns, 1, |turn| turn.placed(projector)).into_iter().flatten().collect();
+            let counts = held.iter().map(|(placed, ..)| placed.prepared.triangles.len());
+            let sorted = sort(counts, self.rows, self.lanes.len(), |mesh, number| held.get(mesh)?.0.rows(projector, number));
             let mut strips: Vec<_> = canvas.strips(self.rows).into_iter().zip(&mut self.lanes).collect();
+            // The strips go from mesh to mesh on their own: one that has little of one mesh does
+            // not wait for another that has much of it.
             parallel::each(&mut strips, |strip_index, (strip, lane)| {
                 let Lane { layers, state } = &mut **lane;
-                for (Turn { placed, index, see_through }, sorted) in &held {
-                    for number in sorted.iter().filter_map(|run| run.get(strip_index)).flatten() {
-                        let Some((corners, face)) = placed.corners(*number as usize) else { continue };
-                        let layers = see_through.then_some(&mut *layers);
-                        strip.triangle(projector, corners, placed.id, face, placed.flat, layers, &mut |fragment| {
-                            shade(state, *index, Fragment { triangle: *number, ..fragment })
-                        });
-                    }
+                for &(mesh, number) in sorted.iter().filter_map(|run| run.get(strip_index)).flatten() {
+                    let Some((placed, index, see_through)) = held.get(mesh as usize) else { continue };
+                    let Some((corners, face)) = placed.corners(number as usize) else { continue };
+                    let layers = see_through.then_some(&mut *layers);
+                    strip.triangle(projector, corners, placed.id, face, placed.flat, layers, &mut |fragment| {
+                        shade(state, *index, Fragment { triangle: number, ..fragment })
+                    });
                 }
             });
         }

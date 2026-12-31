@@ -16,7 +16,7 @@ impl Rays {
     /// From a glossy one.
     pub const GLOSSY: Self = Self(4);
     /// Through a surface.
-    const TRANSMISSION: Self = Self(8);
+    pub const TRANSMISSION: Self = Self(8);
 
     /// The kinds that do not meet a thing.
     pub fn without(unseen: Unseen) -> Self {

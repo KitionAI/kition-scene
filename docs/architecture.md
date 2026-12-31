@@ -104,6 +104,15 @@ host's store (`kition_scene_kdm::blobs::recall`). See section 7.5 for the KDM st
   ambient: a plain world colour lights diffusely and is reflected, so metals and gloss show it). Overlays: ground grid with coloured X/Y axes, selection outlines, origins, edit-mode
   vertices/edges/selected faces, camera/light/empty gizmos, and the dimmed outside of the camera
   frame. Final renders go through the scene camera at the render size with supersampling.
+- **Instances** (`crates/engine/model/src/placements.rs`). What reads an object gets one mesh of all that
+  its Geometry Nodes modifier instances. A picture gets a copy of the scene (`realize`) in which each mesh so
+  instanced is an object with `placed`: the matrices of its places and the instances' named values there, from
+  `crates/engine/nodes/src/scatter.rs`. Both renderers keep its triangles once. An inspection asks for no
+  more than how much there is (`extent`), so neither it nor a picture makes the one mesh.
+- **Strands** (`crates/engine/model/src/strands.rs`): hair is loose edges with the vertex attribute `.strand` (how
+  far along, the length, a number of its own, the radius). The path tracer meets them as cones with a round
+  section and scatters light in them by `crates/engine/shader/src/hair.rs`; the software renderer draws ribbons
+  that face the camera, never thinner than it can sample, with the coverage they lack.
 - **GPU renderer** (`crates/render/gpu`, wgpu): draws the samples of a fast camera render on a GPU. The
   software renderer still prepares the picture (meshes, surfaces, lights, where the shadow maps look)
   and finishes it (pixel filter, focus, shutter, display transform): both are a `Shot`

@@ -5,7 +5,8 @@
 //! Geometry carries a mesh, a point cloud, curves, and instances, with attributes on points,
 //! edges, faces, corners, curves, and instances. Numbers and vectors flow between nodes as
 //! fields, evaluated on the domain of the geometry node that reads them. What comes out of the
-//! group becomes the modifier's mesh: instances are realized, points become loose vertices,
+//! group becomes the modifier's mesh: instances are realized (a picture takes them apart instead,
+//! [`scatter`]), points become loose vertices,
 //! curves become wires through their evaluated points, and named number attributes on points
 //! become vertex groups.
 
@@ -21,12 +22,14 @@ pub mod ops;
 pub mod prims;
 pub mod random;
 pub mod sample;
+pub mod scatter;
 mod spline_limits;
 pub mod spline_types;
 pub mod zones;
 
 use kition_scene_model::Mesh;
 use kition_scene_model::modifiers::{NodesCall, install_nodes_evaluator};
+use kition_scene_model::placements::{install_nodes_measurer, install_nodes_scatterer};
 
 use crate::field::Scalar;
 use crate::geometry::{Domain, Geometry, MeshComponent};
@@ -35,18 +38,26 @@ use crate::geometry::{Domain, Geometry, MeshComponent};
 /// nothing).
 pub fn install() {
     install_nodes_evaluator(evaluate);
+    install_nodes_scatterer(scatter::scatter);
+    install_nodes_measurer(scatter::measure);
 }
 
 /// Runs the call's node group on its mesh.
 pub fn evaluate(call: &NodesCall<'_>) -> Result<Mesh, String> {
+    let output = output(call)?;
+    eval::check_laid_out(&output)?;
+    let mesh = finish(output);
+    mesh.validate().map_err(|error| error.to_string())?;
+    Ok(mesh)
+}
+
+/// The geometry the call's node group gives.
+fn output(call: &NodesCall<'_>) -> Result<Geometry, String> {
     if call.depth > eval::MAX_DEPTH {
         return Err("objects read each other's geometry too deeply".into());
     }
     let group = call.scene.node_group(call.group).ok_or("the node group is missing")?;
-    let output = eval::Evaluator::new(call, group, object_geometry(call.mesh.clone())).run()?;
-    let mesh = finish(output);
-    mesh.validate().map_err(|error| error.to_string())?;
-    Ok(mesh)
+    eval::Evaluator::new(call, group, object_geometry(call.mesh.clone())).run()
 }
 
 /// Both the modifier input and Object Info read evaluated meshes. Expose their

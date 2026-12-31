@@ -13,7 +13,7 @@ use kition_scene_shader::Program;
 use crate::draw::Fragment;
 pub use crate::emitter::Emitter;
 pub use crate::local::Tree;
-use crate::meshes::{Lanes, Placed, Turn};
+use crate::meshes::{Lanes, Turn};
 use crate::nodes::{Cover, Graph};
 use crate::shadow::{Outline, ShadowMap, Viewer};
 use crate::view::{CameraView, Projector, camera_view};
@@ -28,7 +28,7 @@ pub struct Shot<'a> {
     pub(crate) view: CameraView,
     /// Of the samples, not of the pixels.
     pub(crate) projector: Projector,
-    pub(crate) meshes: Vec<(&'a Object, Arc<Prepared>, Mat4)>,
+    pub(crate) meshes: Vec<Standing<'a>>,
     pub(crate) surfaces: Vec<Surface>,
     pub(crate) casters: Vec<(Id, Arc<Prepared>, Mat4)>,
     pub(crate) lights: Lights,
@@ -39,6 +39,33 @@ pub struct Shot<'a> {
     pub(crate) samples: u32,
     /// Light brighter than white is kept.
     hdr: bool,
+}
+
+/// How many faces a picture draws strands with.
+const MOST_RIBBONS: usize = 3_000_000;
+
+/// The meshes with their strands as ribbons that face the camera.
+fn with_ribbons<'a>(meshes: Vec<Standing<'a>>, projector: &Projector) -> Vec<Standing<'a>> {
+    let count = meshes.iter().filter(|(_, prepared, _)| prepared.mesh.strands().is_some()).count();
+    if count == 0 {
+        return meshes;
+    }
+    let eye = projector.eye();
+    let back = projector.view.inverse().transform_vector3(glam::Vec3::Z).normalize_or_zero();
+    let view = kition_scene_model::particles::View { eye: Some(eye), pixel: 0.0, orthographic: (!projector.perspective).then_some(back) };
+    let made = parallel::map(&meshes, 1, |(object, prepared, world)| {
+        // What stands in many places is turned as the first of them is.
+        let place = object.placed.as_ref().and_then(|placed| placed.places.first()).map_or(*world, |place| *world * *place);
+        kition_scene_model::strands::ribbons(&prepared.mesh, view.within(place), MOST_RIBBONS / count).map(|mesh| Arc::new(Prepared::new(mesh)))
+    });
+    let mut out = Vec::with_capacity(meshes.len());
+    for ((object, prepared, world), made) in meshes.into_iter().zip(made) {
+        if made.is_none() || !prepared.mesh.faces.is_empty() {
+            out.push((object, prepared, world));
+        }
+        out.extend(made.map(|made| (object, made, world)));
+    }
+    out
 }
 
 impl<'a> Shot<'a> {
@@ -58,12 +85,14 @@ impl<'a> Shot<'a> {
             scene.objects.iter().filter(|object| !object.hidden).filter_map(|object| Some((object, scene.world_matrix(object.id).ok()?))).collect();
         let objects: Vec<_> = shown.iter().map(|(object, _)| *object).collect();
         let prepared = cache.get_all(scene, &objects);
-        let meshes: Vec<(&Object, Arc<Prepared>, Mat4)> =
+        let meshes: Vec<Standing> =
             shown.into_iter().zip(prepared).filter_map(|((object, world), prepared)| Some((object, prepared?, world))).collect();
         let camera_at = view.view.inverse();
+        let meshes = with_ribbons(meshes, &projector);
         cache.programs.gather(scene, meshes.iter().filter_map(|(object, _, _)| object.material));
         let surfaces: Vec<Surface> =
-            meshes.iter().map(|(object, prepared, world)| Surface::drawn(scene, object.material, prepared, *world, camera_at, cache)).collect();
+            meshes.iter().map(|(object, prepared, world)| Surface::drawn(scene, object, prepared, *world, camera_at, cache)).collect();
+        let (meshes, surfaces) = every_place(meshes, surfaces, camera_at);
         let mut lights = Lights::of(scene, true);
         lights.sample_grid = samples;
         lights.environment = cache.environment(scene);
@@ -81,8 +110,12 @@ impl<'a> Shot<'a> {
     /// How far away something makes a corner darker.
     pub(crate) fn occluding_distance(&self) -> f32 {
         let boxes = parallel::map(&self.meshes, 1, |(object, prepared, world)| (object.id, prepared.mesh.bounds(*world)));
-        let boxes: HashMap<Id, Bounds> = boxes.into_iter().filter(|(_, bounds)| !bounds.is_empty()).collect();
-        let around = self.scene.bounds_with(None, |object, _| boxes.get(&object.id).copied());
+        let mut around: HashMap<Id, Bounds> = HashMap::new();
+        for (id, bounds) in boxes.into_iter().filter(|(_, bounds)| !bounds.is_empty()) {
+            // An object may stand in many places.
+            around.entry(id).and_modify(|all| *all = all.union(bounds)).or_insert(bounds);
+        }
+        let around = self.scene.bounds_with(None, |object, _| around.get(&object.id).copied());
         self.scene.render.ambient_occlusion.distance_for(around.size().length())
     }
 
@@ -105,8 +138,8 @@ impl<'a> Shot<'a> {
         let Self { scene, surfaces, casters, viewer, .. } = self;
         let Some(viewer) = viewer else { return };
         let clouds = |id: Id| scene.render.landscape && scene.object(id).is_ok_and(|object| landscape::is_cloud(scene, object));
-        let grounded: Vec<_> = casters.iter().filter(|(id, _, _)| !clouds(*id)).cloned().collect();
-        let worn: HashMap<Id, &Surface> = casters.iter().map(|(id, _, _)| *id).zip(surfaces).collect();
+        let grounded = casters.iter().zip(surfaces).filter(|((id, _, _), _)| !clouds(*id));
+        let (grounded, worn): (Vec<_>, Vec<&Surface>) = grounded.map(|(caster, surface)| (caster.clone(), surface)).unzip();
         lights.cast_shadows(scene, &grounded, RENDER_SHADOW_SIZE, RENDER_SHADOW_TAPS, Some((viewer, &worn)), cache);
     }
 
@@ -117,7 +150,8 @@ impl<'a> Shot<'a> {
             return None;
         }
         let shown = || lights.lights.iter().filter(|light| light.power != Vec3::ZERO);
-        if local::reflective(scene, meshes, surfaces, cache) {
+        // Light that comes back from what stands in many places is only worked out here.
+        if local::reflective(scene, meshes, surfaces, cache) || (self.occluded && meshes.iter().any(|(object, _, _)| object.placed.is_some())) {
             return None;
         }
         let viewer = self.viewer.as_ref();
@@ -125,7 +159,7 @@ impl<'a> Shot<'a> {
         let casters: Vec<_> =
             meshes.iter().filter(|(object, mesh, _)| casting(object, mesh)).map(|(_, mesh, world)| (Arc::clone(mesh), *world)).collect();
         let shadow = |light: &LightInfo| match viewer.filter(|_| light.casts && light.kind == LightKind::Sun) {
-            Some(viewer) => Outline::of_sun(light.direction, light.radius, &casters, viewer, RENDER_SHADOW_SIZE, RENDER_SHADOW_TAPS),
+            Some(viewer) => Outline::of_sun(light.direction, [light.radius, light.angle], &casters, viewer, RENDER_SHADOW_SIZE, RENDER_SHADOW_TAPS),
             None => Outline::default(),
         };
         let works = meshes.iter().zip(surfaces).map(|((object, mesh, world), surface)| {
@@ -138,6 +172,7 @@ impl<'a> Shot<'a> {
                 bounds: mesh.bounds,
                 world: *world,
                 base: surface.base,
+                through: surface.through,
                 metallic: surface.metallic,
                 roughness: surface.roughness,
                 emission: surface.emission,
@@ -219,6 +254,28 @@ impl<'a> Shot<'a> {
     }
 }
 
+/// A mesh of an object, and where it stands.
+type Standing<'a> = (&'a Object, Arc<Prepared>, Mat4);
+
+/// The meshes and their surfaces, those of an object that stands in many places once for each.
+fn every_place(meshes: Vec<Standing<'_>>, surfaces: Vec<Surface>, camera_at: Mat4) -> (Vec<Standing<'_>>, Vec<Surface>) {
+    if meshes.iter().all(|(object, _, _)| object.placed.is_none()) {
+        return (meshes, surfaces);
+    }
+    let (mut all, mut worn) = (Vec::new(), Vec::new());
+    for ((object, prepared, world), surface) in meshes.into_iter().zip(surfaces) {
+        let Some(placed) = &object.placed else {
+            all.push((object, prepared, world));
+            worn.push(surface);
+            continue;
+        };
+        let places: Vec<(usize, Mat4)> = placed.places.iter().map(|place| world * *place).enumerate().collect();
+        worn.extend(parallel::map(&places, parallel::GRAIN, |(place, stand)| surface.placed(object, *place, &prepared, *stand, camera_at)));
+        all.extend(places.into_iter().map(|(_, stand)| (object, Arc::clone(&prepared), stand)));
+    }
+    (all, worn)
+}
+
 /// The depth of the nearest thing in a camera's picture, read from a small one.
 fn nearest_depth(view: &CameraView, width: u32, height: u32, casters: &[(Id, Arc<Prepared>, Mat4)]) -> f32 {
     let scale = (128.0 / width.max(height).max(1) as f32).min(1.0);
@@ -228,7 +285,11 @@ fn nearest_depth(view: &CameraView, width: u32, height: u32, casters: &[(Id, Arc
     let mut lanes = Lanes::new(across, down, 1, false, |_, _| f32::INFINITY);
     let forward = projector.view.row(2);
     let turns = casters.iter().map(|(id, prepared, world)| Turn {
-        placed: Placed::new(&projector, prepared, *world, *id, false, false),
+        prepared,
+        world: *world,
+        id: *id,
+        flat_fill: false,
+        tangents: false,
         index: 0,
         see_through: false,
     });
@@ -302,6 +363,8 @@ pub struct Nodes<'a> {
     pub sides: [f32; 2],
     /// The mesh's attributes that the program reads, each triangle's together.
     pub attributes: &'a [[Vec4; 3]],
+    /// What the program reads of the object as a whole.
+    pub own: &'a [Vec4],
 }
 
 /// A mesh to draw, with its surface.
@@ -313,6 +376,8 @@ pub struct Work<'a> {
     pub bounds: Bounds,
     pub world: Mat4,
     pub base: Vec3,
+    /// How much of what the base gives is light that falls on the other side and comes through.
+    pub through: f32,
     pub metallic: f32,
     pub roughness: f32,
     pub emission: Vec3,
@@ -366,5 +431,5 @@ fn nodes(graph: &Graph) -> Nodes<'_> {
         Cover::Sides(sides) => (None, *sides),
         Cover::Nodes(sheet) => (Some(sheet), [1.0; 2]),
     };
-    Nodes { key: look.key, program: &look.program, sheet, sides, attributes: graph.attributes() }
+    Nodes { key: look.key, program: &look.program, sheet, sides, attributes: graph.attributes(), own: graph.own() }
 }

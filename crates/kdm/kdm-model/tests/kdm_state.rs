@@ -73,6 +73,50 @@ fn the_starter_scene_round_trips() {
 }
 
 #[test]
+fn a_mesh_that_objects_share_is_written_once() {
+    let ball = |radius: f32| ObjectData::mesh(Primitive::UvSphere { segments: 96, rings: 64, radius }.build().unwrap());
+    let written = |scene: &Scene| {
+        let (kdm_state, written) =
+            KdmState::create_with(schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| write_scene(tx, scene)).unwrap();
+        let mut blobs = MemoryBlobs::default();
+        let count = written.assets.len();
+        keep(&mut blobs, written);
+        assert_eq!(read(&kdm_state, &blobs), stored_form(scene, scene));
+        count
+    };
+    let mut scene = Scene::default();
+    let (one, other) = (ball(1.0), ball(2.0));
+    scene.add_object("First", one.clone());
+    let alone = written(&scene);
+    assert!(alone > 1, "a mesh of several parts: {alone}");
+    for index in 0..20 {
+        scene.add_object(&format!("Copy {index}"), one.clone());
+    }
+    assert_eq!(written(&scene), alone);
+    // Another mesh is written too, and what an edit adds likewise once.
+    scene.add_object("Other", other.clone());
+    assert!(written(&scene) > alone);
+    // Read back, they share it again.
+    let (kdm_state, blobs) = create(&scene);
+    let back = read(&kdm_state, &blobs);
+    let mesh = |name: &str| match &back.object_named(name).unwrap().data {
+        ObjectData::Mesh(mesh) => mesh.clone(),
+        _ => panic!("{name} is a mesh"),
+    };
+    assert!((0..20).all(|index| mesh(&format!("Copy {index}")).shares(&mesh("First"))));
+    assert!(!mesh("Other").shares(&mesh("First")));
+    let (kdm_state, blobs) = create(&Scene::default());
+    let before = read(&kdm_state, &blobs);
+    let mut after = before.clone();
+    for index in 0..5 {
+        after.add_object(&format!("Copy {index}"), one.clone());
+    }
+    let mut kdm_state = kdm_state;
+    let added = kdm_state.transact(&Origin::person("p"), |tx| write_changes(tx, &before, &after, None)).unwrap();
+    assert_eq!(added.assets.len(), alone);
+}
+
+#[test]
 fn edits_write_only_what_changed_and_read_back() {
     let (mut kdm_state, mut blobs) = create(&Scene::starter());
     let version = kdm_state.version();
@@ -149,6 +193,30 @@ fn glass_depth_of_field_and_the_world_image_round_trip() {
     let image = back.image(back.world.image.as_deref().unwrap()).unwrap();
     assert_eq!(image.format, kition_scene_model::ImageFormat::Hdr);
     assert_eq!(image.bytes.as_slice(), sky().as_slice());
+}
+
+#[test]
+fn an_object_s_own_colour_and_the_width_of_a_sun_round_trip() {
+    let mut scene = Scene::starter();
+    let cube = scene.object_named("Cube").unwrap().id;
+    let light = scene.object_named("Light").unwrap().id;
+    scene.object_mut(cube).unwrap().color = [0.5, 0.25, 1.0, 0.5];
+    let ObjectData::Light(sun) = &mut scene.object_mut(light).unwrap().data else { panic!("a light") };
+    (sun.kind, sun.angle) = (kition_scene_model::LightKind::Sun, 11.4);
+    let (mut a, mut blobs) = create(&scene);
+    let back = read(&a, &blobs);
+    assert_eq!(back.object(cube).unwrap().color, [0.5, 0.25, 1.0, 0.5]);
+    assert_eq!(back.object(light).unwrap().data, scene.object(light).unwrap().data);
+    // White again, and a point: neither is kept.
+    edit(&mut a, &mut blobs, |scene| {
+        scene.object_mut(cube).unwrap().color = [1.0; 4];
+        if let ObjectData::Light(sun) = &mut scene.object_mut(light).unwrap().data {
+            sun.angle = 0.0;
+        }
+    });
+    let back = read(&a, &blobs);
+    assert_eq!(back.object(cube).unwrap().color, [1.0; 4]);
+    assert!(matches!(&back.object(light).unwrap().data, ObjectData::Light(sun) if sun.angle == 0.0));
 }
 
 #[test]

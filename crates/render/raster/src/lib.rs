@@ -25,11 +25,11 @@ pub mod shot;
 pub mod texture;
 pub mod view;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
-use kition_scene_model::{Id, LightKind, Mesh, ObjectData, Scene, parallel};
+use kition_scene_model::{Id, LightKind, Mesh, Object, ObjectData, Scene, parallel};
 use kition_scene_shader::{Brush, Space, grazing_reflectance};
 use serde::{Deserialize, Serialize};
 
@@ -659,7 +659,11 @@ fn draw_shot(mut shot: Shot, cache: &mut MeshCache) -> Result<Canvas, String> {
         // Only what hides the world gives occlusion.
         let hiding = meshes.iter().zip(surfaces).enumerate().filter(|(_, (_, surface))| !surface.see_through());
         let turns = hiding.map(|(index, ((object, prepared, world), surface))| Turn {
-            placed: Placed::new(projector, prepared, *world, object.id, !cutout(surface) && !surface.one_sided, turned(index)),
+            prepared,
+            world: *world,
+            id: object.id,
+            flat_fill: !cutout(surface) && !surface.one_sided,
+            tangents: turned(index),
             index,
             see_through: false,
         });
@@ -697,7 +701,11 @@ fn draw_shot(mut shot: Shot, cache: &mut MeshCache) -> Result<Canvas, String> {
         // The nearest first: what it hides is not looked at.
         let nearest = order.iter().rev().copied().filter(|index| hides(*index));
         let turns = nearest.filter_map(|index| Some((index, meshes.get(index)?))).map(|(index, (object, prepared, world))| Turn {
-            placed: Placed::new(projector, prepared, *world, object.id, false, turned(index)),
+            prepared,
+            world: *world,
+            id: object.id,
+            flat_fill: false,
+            tangents: turned(index),
             index,
             see_through: false,
         });
@@ -739,8 +747,8 @@ fn draw_shot(mut shot: Shot, cache: &mut MeshCache) -> Result<Canvas, String> {
     // face too (the viewport works a flat face out once).
     let place = |index: usize| {
         let (object, prepared, world) = meshes.get(index)?;
-        let placed = Placed::new(projector, prepared, *world, object.id, false, turned(index));
-        Some(Turn { placed, index, see_through: surfaces.get(index)?.see_through() })
+        let see_through = surfaces.get(index)?.see_through();
+        Some(Turn { prepared, world: *world, id: object.id, flat_fill: false, tangents: turned(index), index, see_through })
     };
     let shade = |Stroke { terms, rays, room }: &mut Stroke, index: usize, fragment: Fragment| {
         let (Some(surface), Some((_, prepared, _))) = (surfaces.get(index), meshes.get(index)) else { return [0.0; 4] };
@@ -771,16 +779,20 @@ fn draw_shot(mut shot: Shot, cache: &mut MeshCache) -> Result<Canvas, String> {
         // What is opaque is drawn once, what is see-through again while samples of it are left.
         let drawn = order.iter().copied().filter(|index| turn == 0 || surfaces.get(*index).is_some_and(Surface::see_through));
         if let Some(rays) = &mut rays {
-            for (turn, surface) in drawn.filter_map(|index| place(index).zip(surfaces.get(index))) {
-                if turn.see_through {
-                    lanes.draw(&mut canvas, projector, [turn], shade);
-                    continue;
-                }
+            // A mesh over which light is evened out is drawn on its own, one that stands in many places
+            // at once, and the rest together.
+            let own = |index: usize| {
+                let (surface, (object, _, _)) = (surfaces.get(index)?, meshes.get(index)?);
+                Some((index, surface, (!surface.see_through() && rays.evens(surface)).then_some(object.id)))
+            };
+            let drawn: Vec<_> = drawn.filter_map(own).collect();
+            for turns in drawn.chunk_by(|(_, _, a), (_, _, b)| a == b) {
+                let Some((_, surface, _)) = turns.first() else { continue };
                 rays.begin(surface);
                 for rays in lanes.lanes.iter_mut().filter_map(|lane| lane.state.rays.as_mut()) {
                     rays.begin(surface);
                 }
-                lanes.draw(&mut canvas, projector, [turn], shade);
+                lanes.draw(&mut canvas, projector, turns.iter().filter_map(|(index, _, _)| place(*index)), shade);
                 for strip in lanes.lanes.iter_mut().filter_map(|lane| lane.state.rays.as_mut()) {
                     rays.join(strip);
                 }
@@ -878,7 +890,7 @@ fn fill_environment(canvas: &mut Canvas, projector: &Projector, environment: &en
             let near = inverse * glam::Vec4::new(ndc_x, ndc_y, 0.0, 1.0);
             let far = inverse * glam::Vec4::new(ndc_x, ndc_y, 0.5, 1.0);
             let direction = (far.truncate() / far.w - near.truncate() / near.w).normalize_or_zero();
-            let radiance = environment.radiance(direction);
+            let radiance = environment.background(direction);
             *pixel = [radiance.x, radiance.y, radiance.z, 1.0];
         }
     });
@@ -1331,6 +1343,8 @@ struct LightInfo {
     power: Vec3,
     spot_size: f32,
     radius: f32,
+    /// How wide a sun looks, in degrees.
+    angle: f32,
     emitter: emitter::Emitter,
     /// Something in its way keeps its light from what is behind.
     casts: bool,
@@ -1419,6 +1433,7 @@ impl Lights {
                 power: light.color * light.power,
                 spot_size: light.spot_size.to_radians(),
                 radius: emitter.shadow_size(light.radius),
+                angle: if light.kind == LightKind::Sun { light.angle } else { 0.0 },
                 emitter,
                 casts: object.casts_shadow,
                 shadow: None,
@@ -1439,20 +1454,27 @@ impl Lights {
         casters: &[(Id, Arc<Prepared>, Mat4)],
         size: u32,
         taps: u32,
-        viewer: Option<(&shadow::Viewer, &HashMap<Id, &Surface>)>,
+        viewer: Option<(&shadow::Viewer, &[&Surface])>,
         cache: &mut MeshCache,
     ) {
+        // Each caster's own surface: an object that stands in many places may have another in each.
+        let surfaces: Vec<&Surface> = viewer
+            .iter()
+            .flat_map(|(_, worn)| casters.iter().zip(*worn))
+            .filter(|((id, mesh, _), _)| casts_shadow(scene, *id, mesh))
+            .map(|(_, surface)| *surface)
+            .collect();
+        let viewer = viewer.map(|(viewer, _)| viewer);
         let casters = &shadow_casters(scene, casters);
-        let (viewer, worn) = (viewer.map(|(viewer, _)| viewer), viewer.map(|(_, worn)| worn));
-        let worn = |(id, prepared, world): &(Id, Arc<Prepared>, Mat4)| {
-            let surface = worn?.get(id)?;
+        let worn = |(number, (_, prepared, world)): (usize, &(Id, Arc<Prepared>, Mat4))| {
+            let surface = surfaces.get(number)?;
             let cutoff = (surface.alpha_mode == kition_scene_model::AlphaMode::Clip).then_some(surface.alpha_cutoff);
             let gauze = surface.graph.as_ref().filter(|_| surface.one_sided || surface.alpha_mode != kition_scene_model::AlphaMode::Opaque);
             let gauze = gauze.map(|graph| nodes::Gauze::new(graph.clone(), Arc::clone(prepared), *world, cutoff));
             let plain = gauze.is_none() && surface.alpha_mode != kition_scene_model::AlphaMode::Opaque;
             Some((plain.then(|| shadow::CasterAlpha { alpha: surface.alpha, texture: surface.base_texture.clone(), cutoff }), gauze))
         };
-        let (alphas, gauzes): (Vec<_>, Vec<_>) = casters.iter().map(|caster| worn(caster).unwrap_or_default()).unzip();
+        let (alphas, gauzes): (Vec<_>, Vec<_>) = casters.iter().enumerate().map(|caster| worn(caster).unwrap_or_default()).unzip();
         let through = shadow::Through { alphas: &alphas, gauzes: &gauzes };
         let mut key = cache::Fnv::new();
         key.word(size);
@@ -1495,7 +1517,8 @@ impl Lights {
             let mut key = cache::Fnv::new();
             key.long(caster_key);
             key.word(light.kind as u32);
-            for value in [light.position, light.direction].into_iter().flat_map(|v| v.to_array()).chain([light.spot_size, light.radius]) {
+            for value in [light.position, light.direction].into_iter().flat_map(|v| v.to_array()).chain([light.spot_size, light.radius, light.angle])
+            {
                 key.word(value.to_bits());
             }
             // A lamp can turn about its normal without changing its area, direction or centre.
@@ -1534,7 +1557,7 @@ impl Lights {
                         continue;
                     };
                     map.rectangle = rectangle;
-                    Arc::new(map)
+                    Arc::new(map.with_width(light.angle, meshes))
                 }
             };
             cache.shadows.insert(light.id, (key, Arc::clone(&map)));
@@ -1603,6 +1626,7 @@ impl Lights {
                 let reflected = (-to_eye).reflect(normal);
                 let gloss = (1.0 - roughness.clamp(0.0, 1.0)).powi(2);
                 let diffuse_light = environment.diffuse(normal);
+                let matt_light = if point.through > 0. { diffuse_light.lerp(environment.diffuse(-normal), point.through) } else { diffuse_light };
                 let specular_light = if self.camera {
                     let image = environment.reflection(reflected, roughness);
                     diffuse_light.lerp(image, 1.0 - roughness.clamp(0.0, 1.0).powi(2))
@@ -1617,7 +1641,7 @@ impl Lights {
                     }
                     None => specular_light,
                 };
-                through * (diffuse_color * diffuse_light + fresnel * specular_light) + fibre * diffuse_light
+                through * (diffuse_color * matt_light + fresnel * specular_light) + fibre * diffuse_light
             }
             // A plain world colour is the same light from every direction: diffuse light, and
             // the same colour seen in the surface (so metals reflect it and plastics have their
@@ -1645,7 +1669,10 @@ impl Lights {
             }
             let (to_light, irradiance, distance_squared) = light.incident(fragment.position);
             let cosine = normal.dot(to_light).max(0.);
-            let lambert = if metallic < 1. { light.emitter.diffuse(normal, to_light, distance_squared) } else { 0. };
+            let mut lambert = if metallic < 1. { light.emitter.diffuse(normal, to_light, distance_squared) } else { 0. };
+            if point.through > 0. {
+                lambert += (light.emitter.diffuse(-normal, to_light, distance_squared) - lambert) * point.through;
+            }
             let mut direct = if fibre == Vec3::ZERO {
                 Vec3::ZERO
             } else {
@@ -1788,6 +1815,8 @@ struct SurfacePoint {
     sheen: kition_scene_shader::Sheen,
     reflectance: Vec3,
     base: Vec3,
+    /// How much of what the base gives is light that falls on the other side and comes through.
+    through: f32,
     metallic: f32,
     roughness: f32,
     emission: Vec3,
@@ -1807,6 +1836,7 @@ impl SurfacePoint {
             sheen,
             reflectance: flat.reflectance,
             base: flat.base.clamp(Vec3::ZERO, Vec3::ONE),
+            through: flat.through,
             metallic: flat.metallic.clamp(0.0, 1.0),
             roughness: flat.roughness.clamp(0.0, 1.0),
             emission: flat.emission,
@@ -1821,6 +1851,8 @@ impl SurfacePoint {
 #[derive(Clone)]
 struct Surface {
     base: Vec3,
+    /// How much of what the base gives is light from the other side.
+    through: f32,
     metallic: f32,
     roughness: f32,
     emission: Vec3,
@@ -1844,7 +1876,8 @@ struct Surface {
 
 impl Surface {
     /// The surface in a camera render: what the material's nodes give, if it has any.
-    fn drawn(scene: &Scene, material: Option<Id>, prepared: &Prepared, world: Mat4, camera: Mat4, cache: &mut MeshCache) -> Self {
+    fn drawn(scene: &Scene, object: &Object, prepared: &Arc<Prepared>, world: Mat4, camera: Mat4, cache: &mut MeshCache) -> Self {
+        let material = object.material;
         let own = Self::of(scene, material, &mut cache.textures);
         let Some(look) = cache.programs.of(scene, material) else { return own };
         let refracts = look.program.refracts();
@@ -1852,7 +1885,7 @@ impl Surface {
         let one_sided =
             look.program.varying() && matches!(look.cover, nodes::Cover::Sides([front, back]) if front + back == 1.0 && front * back == 0.0);
         let passes = !one_sided && !matches!(look.cover, nodes::Cover::Whole);
-        let graph = nodes::Graph::new(look, prepared, world, camera);
+        let graph = nodes::Graph::new(look, Some(object), prepared, world, camera);
         let flat = graph.constant();
         let clear = flat.map_or(passes, |flat| flat.alpha < 1.0);
         let alpha_mode = match own.alpha_mode {
@@ -1863,6 +1896,7 @@ impl Surface {
         let shown = flat.unwrap_or_default();
         Self {
             base: shown.base,
+            through: shown.through,
             metallic: shown.metallic,
             roughness: shown.roughness,
             emission: shown.emission,
@@ -1883,6 +1917,11 @@ impl Surface {
         }
     }
 
+    /// The same surface on the instance of `object` in its place `place`, at `world`.
+    fn placed(&self, object: &Object, place: usize, prepared: &Prepared, world: Mat4, camera: Mat4) -> Self {
+        Self { graph: self.graph.as_ref().map(|graph| graph.placed(object, place, prepared, world, camera)), ..self.clone() }
+    }
+
     /// Whether the surface mirrors what is around it.
     fn glossy_metal(&self) -> bool {
         self.metallic > local::MIN_METAL && self.roughness < local::MAX_ROUGHNESS
@@ -1893,6 +1932,7 @@ impl Surface {
         let Some(material) = material else {
             return Self {
                 base: Vec3::splat(0.8),
+                through: 0.0,
                 metallic: 0.0,
                 roughness: 0.5,
                 emission: Vec3::ZERO,
@@ -1914,6 +1954,7 @@ impl Surface {
         };
         Self {
             base: Vec3::new(material.base_color[0], material.base_color[1], material.base_color[2]),
+            through: 0.0,
             metallic: material.metallic,
             roughness: material.roughness,
             emission: material.emission * material.emission_strength,
@@ -2049,6 +2090,7 @@ impl Surface {
             sheen: self.sheen,
             reflectance: self.reflectance,
             base: self.base,
+            through: self.through,
             metallic: self.metallic,
             roughness: self.roughness,
             emission: self.emission,

@@ -1142,6 +1142,11 @@ function LightSection({ object }: { object: SceneObject }) {
           <NumberInput label={t('spotBlend')} value={light.spotBlend ?? 0.15} min={0} max={1} step={0.01} track onCommit={(spotBlend) => run('light.set', { ...target, spotBlend })} testId="scene-light-spot-blend" />
         </Row>
       ) : null}
+      {light.lightKind === 'sun' ? (
+        <Row label={t('sunAngle')}>
+          <NumberInput label={t('sunAngle')} value={light.angle ?? 0} min={0} max={180} step={0.1} unit="°" onCommit={(angle) => run('light.set', { ...target, angle })} testId="scene-light-angle" />
+        </Row>
+      ) : null}
       {light.lightKind !== 'sun' ? (
         <Row label={t(light.lightKind === 'area' ? 'width' : 'lightRadius')}>
           <NumberInput label={t(light.lightKind === 'area' ? 'width' : 'lightRadius')} value={light.radius} min={0} max={1000} step={0.05} unit="m" onCommit={(radius) => run('light.set', { ...target, radius })} testId="scene-light-radius" />
@@ -1316,6 +1321,7 @@ function SceneSection({ info }: { info: SceneInfo }) {
             ['standard', t('viewStandard')],
             ['agx', t('viewAgx')],
             ['khronosPbrNeutral', t('viewKhronos')],
+            ['raw', t('viewRaw')],
           ]}
           testId="scene-view-transform"
           onChange={(view) => run('render.set', { view })}

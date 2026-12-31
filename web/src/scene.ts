@@ -157,8 +157,8 @@ export type SceneObject = {
   mesh: { vertices: number; edges: number; faces: number; smooth: boolean; smoothAngle?: number | null; evaluated: { vertices: number; faces: number }; multiresLevels?: number; faceSets?: number; hiddenFaces?: number } | null
   dimensions: Vec3 | null
   modifiers: Modifier[]
-  /** `spotBlend`, `height`, `round` and `softFalloff` are there where they are not a new light's. */
-  light: { lightKind: string; color: Vec3; power: number; radius: number; spotSize: number; spotBlend?: number; height?: number; round?: boolean; softFalloff?: boolean } | null
+  /** `angle`, `spotBlend`, `height`, `round` and `softFalloff` are there where they are not a new light's. */
+  light: { lightKind: string; color: Vec3; power: number; radius: number; spotSize: number; angle?: number; spotBlend?: number; height?: number; round?: boolean; softFalloff?: boolean } | null
   camera: {
     lens: number
     sensor: number
@@ -347,7 +347,7 @@ export type SceneInfo = {
     landscape: boolean
     filterScale: number
     /** Colour management: view transform, look, and exposure in stops. */
-    view: 'standard' | 'agx' | 'khronosPbrNeutral'
+    view: 'standard' | 'agx' | 'khronosPbrNeutral' | 'raw'
     look: Look
     exposure: number
   }
@@ -537,7 +537,7 @@ export function describe(info: KitEngineInfo): SceneInfo {
       aoStrength: Number(raw.render?.aoStrength ?? 1),
       landscape: raw.render?.landscape === true,
       filterScale: Number(raw.render?.filterScale ?? 0),
-      view: raw.render?.view === 'agx' || raw.render?.view === 'khronosPbrNeutral' ? raw.render.view : 'standard',
+      view: ['agx', 'khronosPbrNeutral', 'raw'].includes(raw.render?.view) ? raw.render.view : 'standard',
       look: LOOKS.includes(raw.render?.look) ? raw.render.look : 'none',
       exposure: Number(raw.render?.exposure ?? 0),
     },

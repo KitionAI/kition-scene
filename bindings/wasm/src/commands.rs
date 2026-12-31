@@ -41,6 +41,10 @@ pub(crate) const LIGHT_SIZE: &str = "Point or spot radius in metres, or area sid
 pub(crate) fn light_shape() -> Vec<(&'static str, Value)> {
     vec![
         (
+            "angle",
+            s::quantity("How wide a sun looks in renders, 0 (a point, with sharp shadows) to 180; the real one is 0.53. 0 when never set", "deg"),
+        ),
+        (
             "spotBlend",
             s::quantity(
                 "How much of a spot's cone its edge softens over in path-traced renders, 0 (sharp) to 1 (from the middle on); 0.15 when never set",
@@ -3341,6 +3345,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             let power = params::number(params, "power")?;
             let radius = params::number(params, "radius")?;
             let spot = params::number(params, "spotSize")?;
+            let angle = params::number_in(params, "angle", (0.0, 180.0), "how wide a sun looks, in degrees")?;
             let blend = params::number_in(params, "spotBlend", (0.0, 1.0), "how much of the cone its edge softens over")?;
             let height = match params.get("height") {
                 None => None,
@@ -3372,6 +3377,7 @@ pub(crate) fn run_change(doc: &mut SceneDocument, command: &str, params: &Value)
             if let Some(spot) = spot {
                 light.spot_size = spot.clamp(1.0, 180.0);
             }
+            light.angle = angle.unwrap_or(light.angle);
             light.spot_blend = blend.unwrap_or(light.spot_blend);
             light.height = height.unwrap_or(light.height);
             light.round = round.unwrap_or(light.round);

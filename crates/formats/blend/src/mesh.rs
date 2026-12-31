@@ -147,12 +147,13 @@ fn read_by_nodes(attributes: &[(String, Attribute<'_>)], wanted: &BTreeSet<Strin
     }
 }
 
-/// The names the file's shader nodes read attributes by, those of texture coordinates that are
+/// The names the file's nodes read attributes by, those of texture coordinates that are
 /// not a mesh's own among them.
 pub fn names_in_nodes(file: &File) -> BTreeSet<String> {
     let general = file.all("NodeShaderAttribute").filter_map(|node| node.text("name"));
     let colors = file.all("NodeShaderVertexColor").filter_map(|node| node.text("layer_name"));
-    general.chain(colors).filter(|name| !name.is_empty()).chain(further_uvs(file)).collect()
+    let in_shaders = general.chain(colors).filter(|name| !name.is_empty());
+    in_shaders.chain(crate::scatter::names_in_nodes(file)).chain(further_uvs(file)).collect()
 }
 
 /// The names of texture coordinates which a UV Map node reads and which some mesh has beside its
@@ -381,6 +382,8 @@ pub fn read(file: &File, mesh: &View<'_>, wanted: &BTreeSet<String>) -> Result<V
             out.uv_sets.push(UvSet::new(name.clone(), &out.faces, uvs_of(layer, 0..corners)?)?);
         }
         read_by_nodes(&attributes, wanted, &offsets, &corner_vertices, &mut out);
+    } else {
+        read_by_nodes(&attributes, wanted, &[], &[], &mut out);
     }
     // Edges in no face are loose edges (a circle without a fill, a wire).
     if let Some(edges) = find(".edge_verts") {

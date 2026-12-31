@@ -149,13 +149,17 @@ impl Filter {
         slot.checked_sub(self.held.start)
     }
 
-    fn reset(&mut self, surface: &Surface) -> bool {
-        // A varying finish needs its own ray at each sample. A homogeneous
-        // receiver can share one broad reflection across a pixel.
-        self.radius = 0.0;
+    /// Readies the filter for a mesh over which light is evened out this far, or not at all.
+    pub(super) fn begin(&mut self, radius: f32) {
+        self.radius = radius;
         self.kernels.clear();
         self.overflow = false;
         self.changed = false;
+    }
+
+    /// A varying finish needs its own ray at each sample. A homogeneous
+    /// receiver can share one broad reflection across a pixel.
+    fn homogeneous(&self, surface: &Surface) -> bool {
         surface.alpha_mode == AlphaMode::Opaque
             && surface.graph.is_none()
             && surface.base_texture.is_none()
@@ -166,26 +170,24 @@ impl Filter {
             && self.count <= 16_777_216
     }
 
-    pub(super) fn begin_diffuse(&mut self, surface: &Surface) {
-        if self.reset(surface) && surface.metallic < 1.0 && surface.base.max_element() > 0.0 {
-            self.radius = 4.0;
-        }
+    /// How far the light that comes back from close by is evened out over a surface.
+    pub(super) fn diffuse(&self, surface: &Surface) -> f32 {
+        if self.homogeneous(surface) && surface.metallic < 1.0 && surface.base.max_element() > 0.0 { 4.0 } else { 0.0 }
     }
 
     pub(super) fn active(&self) -> bool {
         self.radius > 0.0 && !self.overflow
     }
 
-    pub(super) fn begin(&mut self, surface: &Surface) {
-        if !self.reset(surface) || surface.metallic <= super::MIN_METAL || surface.roughness >= super::MAX_ROUGHNESS {
-            return;
+    /// How far a reflection is evened out over a surface.
+    pub(super) fn reflected(&self, surface: &Surface) -> f32 {
+        if !self.homogeneous(surface) || surface.metallic <= super::MIN_METAL || surface.roughness >= super::MAX_ROUGHNESS {
+            return 0.0;
         }
         // Approximate a reflection cone at mid-depth. Keep the narrow mirror
         // region sharp and bound work independently of the camera lens.
         let radius = self.focal * (surface.roughness.powi(2) - 0.07_f32.powi(2)) * 0.46;
-        if radius > 0.0 {
-            self.radius = radius.min(MAX_RADIUS);
-        }
+        if radius > 0.0 { radius.min(MAX_RADIUS) } else { 0.0 }
     }
 
     /// Stratify the shared ray over a fixed four by four tile. Each column

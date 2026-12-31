@@ -437,12 +437,23 @@ pub fn install_nodes_evaluator(evaluate: NodesEvaluator) {
 /// the first failing modifier's error.
 pub fn nodes_error(object: &Object, scene: &Scene) -> Option<String> {
     let evaluate = NODES_EVALUATOR.get()?;
+    if !object.modifiers.iter().any(|modifier| modifier.enabled && matches!(modifier.kind, ModifierKind::GeometryNodes { group: Some(_), .. })) {
+        return None;
+    }
     let mut mesh = object.base_mesh(scene)?;
     crate::vertex_data::apply_shape_keys(&mut mesh);
     let mut stack = Stack::default();
-    for modifier in object.modifiers.iter().filter(|modifier| modifier.enabled) {
+    let mut enabled = object.modifiers.iter().filter(|modifier| modifier.enabled).peekable();
+    while let Some(modifier) = enabled.next() {
         if let ModifierKind::GeometryNodes { group: Some(group), inputs } = &modifier.kind {
-            match evaluate(&NodesCall { mesh: &mesh, object, scene, group: *group, inputs, depth: 0 }) {
+            let call = NodesCall { mesh: &mesh, object, scene, group: *group, inputs, depth: 0 };
+            // Nothing reads the mesh of the last one, and measuring it fails as making it does.
+            let measured = if enabled.peek().is_none() { crate::placements::measured(&call) } else { None };
+            let made = match measured {
+                Some(measured) => measured.map(|_| Mesh::default()),
+                None => evaluate(&call),
+            };
+            match made {
                 Ok(out) => mesh = out,
                 Err(error) => return Some(format!("{}: {error}", modifier.name)),
             }

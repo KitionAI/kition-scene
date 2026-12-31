@@ -1,9 +1,10 @@
 //! Polygon meshes: positions, n-gon faces (counter-clockwise seen from outside), and loose
 //! edges, the way a modeller keeps them. Triangles exist only for drawing and export.
 
+use std::any::Any;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::{Deref, DerefMut};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use glam::{Mat4, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
@@ -100,6 +101,23 @@ struct Known {
     levels: OnceLock<u32>,
     key: OnceLock<u64>,
     valid: OnceLock<()>,
+    made: Made,
+}
+
+/// What someone else made of a version of a mesh, while anyone holds it.
+#[derive(Default)]
+struct Made(Mutex<Option<Weak<dyn Any + Send + Sync>>>);
+
+impl std::fmt::Debug for Made {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Made")
+    }
+}
+
+impl Made {
+    fn lock(&self) -> MutexGuard<'_, Option<Weak<dyn Any + Send + Sync>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Clone for Version {
@@ -120,6 +138,19 @@ impl SharedMesh {
         Arc::ptr_eq(&self.0, &other.0)
     }
 
+    /// What [`SharedMesh::keep`] was given, while anyone holds it.
+    pub fn kept<T: Any + Send + Sync>(&self) -> Option<Arc<T>> {
+        let made = self.0.known.made.lock().as_ref()?.upgrade()?;
+        made.downcast().ok()
+    }
+
+    /// Remembers `made`, which was worked out of this mesh and nothing else, for whoever has the same
+    /// mesh. It is not held here, and a change of the mesh forgets it.
+    pub fn keep<T: Any + Send + Sync>(&self, made: &Arc<T>) {
+        let made: Arc<dyn Any + Send + Sync> = Arc::<T>::clone(made);
+        *self.0.known.made.lock() = Some(Arc::downgrade(&made));
+    }
+
     /// How many edges the mesh has ([`Mesh::edges`]).
     pub fn edge_count(&self) -> usize {
         *self.0.known.edges.get_or_init(|| self.0.mesh.edges().len())
@@ -130,7 +161,7 @@ impl SharedMesh {
         *self.0.known.levels.get_or_init(|| crate::multires::levels(&self.0.mesh))
     }
 
-    /// A key of what is drawn of the mesh: its shape, shading, texture coordinates and
+    /// A key of what is drawn of the mesh: its shape, shading, texture coordinates, attributes and
     /// multiresolution. Groups and shape keys are the object's to add.
     pub fn content_key(&self) -> u64 {
         use std::hash::{Hash, Hasher};
@@ -157,6 +188,18 @@ impl SharedMesh {
             for point in mesh.multires.iter().flatten() {
                 point.to_array().map(f32::to_bits).hash(&mut hasher);
             }
+            for set in &mesh.uv_sets {
+                set.name.hash(&mut hasher);
+                for uv in set.corners() {
+                    uv.to_array().map(f32::to_bits).hash(&mut hasher);
+                }
+            }
+            for attribute in &mesh.attributes {
+                attribute.name.hash(&mut hasher);
+                for value in &attribute.values {
+                    value.to_array().map(f32::to_bits).hash(&mut hasher);
+                }
+            }
             hasher.finish()
         })
     }
@@ -182,6 +225,12 @@ impl Deref for SharedMesh {
 
     fn deref(&self) -> &Mesh {
         &self.0.mesh
+    }
+}
+
+impl AsRef<Mesh> for SharedMesh {
+    fn as_ref(&self) -> &Mesh {
+        self
     }
 }
 
@@ -280,23 +329,13 @@ impl Mesh {
     /// Every edge once, as `(low, high)` vertex pairs, in a stable order: face edges by first
     /// appearance, then loose edges.
     pub fn edges(&self) -> Vec<[u32; 2]> {
-        let mut seen = BTreeSet::new();
-        let mut edges = Vec::new();
-        let mut push = |a: u32, b: u32| {
-            let key = if a < b { [a, b] } else { [b, a] };
-            if a != b && seen.insert(key) {
-                edges.push(key);
-            }
-        };
-        for face in &self.faces {
-            for (a, b) in face_edges(face) {
-                push(a, b);
-            }
-        }
-        for [a, b] in &self.loose_edges {
-            push(*a, *b);
-        }
-        edges
+        let sides = self.faces.iter().flat_map(|face| face_edges(face)).chain(self.loose_edges.iter().map(|[a, b]| (*a, *b)));
+        let mut edges: Vec<([u32; 2], usize)> = sides.filter(|(a, b)| a != b).enumerate().map(|(at, (a, b))| ([a.min(b), a.max(b)], at)).collect();
+        // The same edges side by side, the first of them in front, and then in their order again.
+        edges.sort_unstable();
+        edges.dedup_by_key(|(edge, _)| *edge);
+        edges.sort_unstable_by_key(|(_, at)| *at);
+        edges.into_iter().map(|(edge, _)| edge).collect()
     }
 
     /// The bounding box of the positions, after `transform`.
@@ -1128,6 +1167,13 @@ fn ear_clip(points: &[Vec3], normal: Vec3) -> Vec<[usize; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edges_come_once_each_as_faces_and_wires_first_have_them() {
+        let faces = vec![vec![5, 1, 0], vec![0, 1, 2, 3], vec![3, 2, 5], vec![4, 4, 0]];
+        let mesh = Mesh { positions: vec![Vec3::ZERO; 7], faces, loose_edges: vec![[6, 0], [2, 1], [0, 6], [6, 6]], ..Mesh::default() };
+        assert_eq!(mesh.edges(), [[1, 5], [0, 1], [0, 5], [1, 2], [2, 3], [0, 3], [2, 5], [3, 5], [0, 4], [0, 6]]);
+    }
 
     #[test]
     fn a_shared_mesh_is_copied_by_its_first_change_and_nothing_known_of_it_stays() {

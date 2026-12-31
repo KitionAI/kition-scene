@@ -1,7 +1,7 @@
 //! `check()`: what is probably wrong with a scene, errors first, each with a stable
 //! `cube.<name>` code, the object it is about, and the command that fixes it where one does.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use glam::{Mat4, Vec3};
 use kition_kit::diagnostics::{Diagnostic, Severity, Target};
@@ -9,7 +9,7 @@ use kition_scene_kdm::read::Absent;
 use kition_scene_model::node_reads::modifier_reads;
 use kition_scene_model::particles::Kind;
 use kition_scene_model::physics::BodyKind;
-use kition_scene_model::{Mesh, ModifierKind, Object, ObjectData, Scene, SocketType, ops};
+use kition_scene_model::{Bounds, Mesh, ModifierKind, Object, ObjectData, Scene, SocketType, ops};
 use serde_json::{Value, json};
 
 /// A diagnostic about object `id`, named by its typed id as every read gives it.
@@ -44,6 +44,31 @@ fn volume(mesh: &Mesh) -> f32 {
         })
         .sum::<f32>()
         / 6.0
+}
+
+/// What is amiss with a mesh, whichever object has it.
+#[derive(Clone, Copy)]
+struct Shape {
+    /// How many faces have no area.
+    degenerate: usize,
+    /// It is closed and its faces point inwards.
+    inside_out: bool,
+    /// It is closed and some of its faces point the other way from their neighbours.
+    mixed: bool,
+}
+
+impl Shape {
+    fn of(mesh: &Mesh) -> Self {
+        let flat = |face: &&Vec<u32>| kition_scene_model::mesh::newell_vector(&mesh.face_positions(face)).length() < 1e-10;
+        let closed = !mesh.faces.is_empty() && kition_scene_model::modifiers::boundary_edges(mesh).is_empty();
+        let inside_out = closed && volume(mesh) < 0.0;
+        let mixed = closed && !inside_out && {
+            let mut oriented = mesh.clone();
+            ops::recalculate_outside(&mut oriented);
+            oriented.faces != mesh.faces
+        };
+        Self { degenerate: mesh.faces.iter().filter(flat).count(), inside_out, mixed }
+    }
 }
 
 /// What `name` has that is not here, as a diagnostic says it.
@@ -110,6 +135,8 @@ pub fn check(scene: &Scene, absent: &Absent) -> Vec<Diagnostic> {
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     let mut notes = Vec::new();
+    // Objects can share a mesh: it is looked at once.
+    let mut shapes = HashMap::new();
     for object in &scene.objects {
         if object.scale.to_array().iter().any(|value| value.abs() < 1e-8) {
             errors.push(
@@ -173,16 +200,14 @@ pub fn check(scene: &Scene, absent: &Absent) -> Vec<Diagnostic> {
             warnings.push(Diagnostic::new("scene.emptyMesh", Severity::Warning, format!("{} has no geometry", object.name)).on(on(object.id)));
             continue;
         }
-        let degenerate =
-            mesh.faces.iter().filter(|face| kition_scene_model::mesh::newell_vector(&mesh.face_positions(face)).length() < 1e-10).count();
+        let Shape { degenerate, inside_out, mixed } = *shapes.entry(std::ptr::from_ref::<Mesh>(mesh)).or_insert_with(|| Shape::of(mesh));
         if degenerate > 0 {
             warnings.push(
                 Diagnostic::new("scene.degenerateFaces", Severity::Warning, format!("{} has {degenerate} faces with no area", object.name))
                     .on(on(object.id)),
             );
         }
-        let closed = !mesh.faces.is_empty() && kition_scene_model::modifiers::boundary_edges(mesh).is_empty();
-        if closed && volume(mesh) < 0.0 {
+        if inside_out {
             warnings.push(
                 Diagnostic::new(
                     "scene.insideOut",
@@ -192,20 +217,16 @@ pub fn check(scene: &Scene, absent: &Absent) -> Vec<Diagnostic> {
                 .on(on(object.id))
                 .fix("mesh.recalculateNormals", Some(json!({ "ids": [id(object.id)] }))),
             );
-        } else if closed {
-            let mut oriented = mesh.clone();
-            ops::recalculate_outside(&mut oriented);
-            if oriented.faces != mesh.faces {
-                warnings.push(
-                    Diagnostic::new(
-                        "scene.mixedNormals",
-                        Severity::Warning,
-                        format!("Some of {}'s faces point the other way from their neighbours", object.name),
-                    )
-                    .on(on(object.id))
-                    .fix("mesh.recalculateNormals", Some(json!({ "ids": [id(object.id)] }))),
-                );
-            }
+        } else if mixed {
+            warnings.push(
+                Diagnostic::new(
+                    "scene.mixedNormals",
+                    Severity::Warning,
+                    format!("Some of {}'s faces point the other way from their neighbours", object.name),
+                )
+                .on(on(object.id))
+                .fix("mesh.recalculateNormals", Some(json!({ "ids": [id(object.id)] }))),
+            );
         }
     }
     for image in scene.images.iter().filter(|image| absent.images.contains(&image.hash)) {
@@ -225,8 +246,15 @@ pub fn check(scene: &Scene, absent: &Absent) -> Vec<Diagnostic> {
                 let still = !moves(scene);
                 for object in visible_meshes.iter().filter(|object| !absent.meshes.contains(&object.id)) {
                     let Ok(world) = scene.world_matrix(object.id) else { continue };
-                    let Some(mesh) = object.evaluated_mesh(scene) else { continue };
-                    if !in_view(&projector, &mesh, world) {
+                    let bounds = if let Some(mesh) = object.plain_mesh(scene) {
+                        mesh.bounds(Mat4::IDENTITY)
+                    } else if let Some(extent) = kition_scene_model::placements::extent(scene, object) {
+                        extent.bounds
+                    } else {
+                        let Some(mesh) = object.evaluated_mesh(scene) else { continue };
+                        mesh.bounds(Mat4::IDENTITY)
+                    };
+                    if !in_view(&projector, bounds, world) {
                         let mut note = Diagnostic::new(
                             "scene.outOfShot",
                             Severity::Info,
@@ -279,11 +307,10 @@ pub fn check(scene: &Scene, absent: &Absent) -> Vec<Diagnostic> {
     errors
 }
 
-/// Whether any vertex of the mesh projects inside the camera's frame (a cheap test that errs
+/// Whether any corner of the box projects inside the camera's frame (a cheap test that errs
 /// towards "in view" for meshes larger than the frame).
-fn in_view(projector: &kition_scene_raster::Projector, mesh: &Mesh, world: Mat4) -> bool {
+fn in_view(projector: &kition_scene_raster::Projector, bounds: Bounds, world: Mat4) -> bool {
     let matrix = projector.view_projection() * world;
-    let bounds = mesh.bounds(Mat4::IDENTITY);
     let corners = (0..8).map(|bits| {
         Vec3::new(
             if bits & 1 == 0 { bounds.min.x } else { bounds.max.x },

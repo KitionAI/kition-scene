@@ -10,6 +10,7 @@ use kition_scene_shader::{Closure, Lobe as Part, Principled, Sheen, normal_refle
 
 use crate::bsdf::{Rise, Sample, Surface, dielectric_albedo, luminance, sample_visible_normal};
 use crate::glass::{Dielectric, Layered, fresnel};
+use crate::hair::Fibre;
 use crate::sampling::{Frame, cosine_hemisphere, cosine_pdf};
 
 /// The index of refraction of what a Subsurface Scattering node is made of: skin, wax, milk.
@@ -85,6 +86,8 @@ enum Body {
     Layered(Layered),
     /// Light spread evenly over the far side, by this colour.
     Through(Vec3),
+    /// A hair, which sends light all around.
+    Hair(Fibre),
 }
 
 /// One lobe with its share of the surface.
@@ -132,6 +135,7 @@ impl Lobe {
             }
             Body::Layered(layered) => layered.eval(o, i),
             Body::Through(_) => self.body_diffuse(outgoing, incoming),
+            Body::Hair(fibre) => fibre.eval(incoming),
         }
     }
 
@@ -140,6 +144,7 @@ impl Lobe {
         let seen = self.frame.normal.dot(outgoing);
         let cos = self.matt_normal().dot(incoming);
         match &self.body {
+            Body::Hair(_) => Vec3::ZERO,
             _ if seen <= 0.0 => Vec3::ZERO,
             Body::Layered(layered) => layered.diffuse_color(seen, self.matt_normal().dot(outgoing)) * (cos.max(0.0) / PI * self.lit(incoming)),
             Body::Through(color) => *color * ((-cos).max(0.0) / PI * self.lit(incoming)),
@@ -155,11 +160,15 @@ impl Lobe {
             },
             Body::Through(_) if o.z > 0.0 => cosine_pdf(-self.matt_normal().dot(incoming)),
             Body::Through(_) => 0.0,
+            Body::Hair(fibre) => fibre.pdf(incoming),
         }
     }
 
     /// Draws a direction light comes to the body from.
     fn body_sample(&self, outgoing: Vec3, choice: f32, u: Vec2, second: f32) -> Option<Vec3> {
+        if let Body::Hair(fibre) = &self.body {
+            return Some(fibre.sample(choice, u, second));
+        }
         let o = self.frame.to_local(outgoing);
         if o.z <= 0.0 {
             return None;
@@ -169,6 +178,7 @@ impl Lobe {
             Body::Layered(layered) if self.matt.is_some() && layered.draws_matt(o.z, choice, second) => Some(about_matt()),
             Body::Layered(layered) => layered.sample(o, choice, u, second).map(|sample| self.frame.to_world(sample.direction)),
             Body::Through(_) => Some(-about_matt()),
+            Body::Hair(_) => None,
         }
     }
 
@@ -201,6 +211,7 @@ impl Lobe {
                 layered.diffuse_color(seen(self.frame.normal), seen(self.matt_normal()))
             }
             Body::Through(color) => *color,
+            Body::Hair(_) => Vec3::ZERO,
         };
         part * self.under(outgoing)
     }
@@ -209,6 +220,7 @@ impl Lobe {
         let part = match &self.body {
             Body::Layered(layered) => layered.glossy_color(self.frame.normal.dot(outgoing).clamp(0.0, 1.0)),
             Body::Through(_) => Vec3::ZERO,
+            Body::Hair(fibre) => fibre.color(),
         };
         let coat = self.coat.as_ref().map_or(0.0, |coat| coat.albedo(coat.frame.normal.dot(outgoing)));
         part * self.under(outgoing) + Vec3::splat(coat)
@@ -430,6 +442,10 @@ impl Lobes {
                         lobes.push(lobe.lit_by(leaning(*normal)));
                     }
                 }
+                Part::Hair(hair) => {
+                    lobes.push(Lobe::new(weight, Frame::new(normal), Body::Hair(Fibre::new(hair, normal, outgoing))));
+                    transmits = true;
+                }
                 Part::Sheen { color, roughness, normal } => {
                     let surface = Surface { sheen: Sheen::scattered(*color, *roughness), ..matt(Vec3::ZERO) };
                     let lobe = Lobe::new(weight, Frame::new(turned(*normal)), Body::Layered(solid(surface)));
@@ -530,7 +546,7 @@ impl Lobes {
 
     /// Whether the point is seen from the front of its shading.
     pub fn faces(&self, outgoing: Vec3) -> bool {
-        self.all().any(|lobe| lobe.frame.normal.dot(outgoing) > 0.0)
+        self.all().any(|lobe| matches!(lobe.body, Body::Hair(_)) || lobe.frame.normal.dot(outgoing) > 0.0)
     }
 
     /// Draws a direction from one lobe; the weight is the whole surface's.

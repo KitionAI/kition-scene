@@ -18,9 +18,10 @@ struct Lamp {
     edge: f32,
     softness: f32,
     taps: f32,
-    // The lamp's radius where its shadows have soft edges.
+    // The lamp's radius where its shadows have soft edges; of a sun the tangent of half the angle it is
+    // seen under, 0 for one that is a point, and how deep the nearest thing is that casts a shadow.
     radius: f32,
-    spare: f32,
+    top: f32,
 }
 
 const SUN = 0u;
@@ -129,22 +130,160 @@ fn reaching(sheet: u32, lamp: u32, point: vec3f, normal: vec3f, to_light: vec3f,
     return 1.0 - blocked / (8.0 * f32(end - first));
 }
 
+// How far a look for a wide sun's shadows goes at most, in texels: where a coarser map can take over, and
+// on the coarsest.
+const WIDE_REACH = 24.0;
+const WIDE_MOST = 64.0;
+
+// A place as one map of a wide sun has it.
+struct Glance {
+    // Whether the map has it at all.
+    there: bool,
+    // In texels, from the middle of the first.
+    centre: vec2f,
+    // How deep it is, and how deep what stops its light is at most.
+    depth: f32,
+    reference: f32,
+    // How much nearer to the sun the cone's side comes over a texel.
+    rise: f32,
+    // The filter for sharp edges, in texels.
+    least: f32,
+}
+
+fn glance_at(sheet: u32, lamp: u32, point: vec3f, normal: vec3f, to_light: vec3f) -> Glance {
+    let s = &sheets[sheet];
+    var look: Glance;
+    let depth = dot((*s).depth_row, vec4f(point, 1.0));
+    let shift = normal * (*s).texel * 1.5;
+    let at = (*s).view_projection * vec4f(point + shift, 1.0);
+    if (depth <= 0.0 || any(abs(at.xy) > vec2f(1.0))) { return look; }
+    let cosine = clamp(dot(normal, to_light), 0.05, 1.0);
+    let slope = sqrt(1.0 - cosine * cosine) / cosine;
+    look.there = true;
+    look.centre = vec2f(at.x + 1.0, 1.0 - at.y) * 0.5 * f32((*s).size) - 0.5;
+    look.depth = depth + dot((*s).depth_row.xyz, shift);
+    look.reference = look.depth - (*s).texel * (1.0 + 2.0 * min(slope, 8.0));
+    look.rise = (*s).texel / lamps[lamp].radius;
+    look.least = clamp(lamps[lamp].softness, 0.75, 6.0) * lamps[lamp].taps * 0.5;
+    return look;
+}
+
+// What stops light `away` texels to the side is in the cone when it is nearer to the sun than this.
+fn in_cone(look: Glance, away: f32) -> f32 {
+    return min(look.reference, look.depth - max(away - look.least, 0.0) * look.rise);
+}
+
+// What stops the light before `depth` at a texel: how much of it, and how deep the nearest of it is.
+fn stopper(sheet: u32, texel: vec2i, depth: f32) -> vec2f {
+    let s = &sheets[sheet];
+    let size = i32((*s).size);
+    if (any(texel < vec2i(0)) || any(texel >= vec2i(size))) { return vec2f(0.0); }
+    let before = (depth - (*s).low) / (*s).range;
+    let stored = textureLoad(maps, texel, sheet, 0);
+    if (stored < min(before, 1.0)) { return vec2f(1.0, stored * (*s).range + (*s).low); }
+    if ((*s).dimmed == NOTHING) { return vec2f(0.0); }
+    var found = vec2f(0.0);
+    var next = dimmed[(*s).dimmed + u32(texel.y * size + texel.x)];
+    while (next != 0u) {
+        let veil = veils[next - 1u];
+        if (veil.depth < before) {
+            let own = veil.depth * (*s).range + (*s).low;
+            found = vec2f(found.x + (1.0 - found.x) * veil.stops, select(own, min(found.y, own), found.x > 0.0));
+        }
+        next = veil.next;
+    }
+    return found;
+}
+
+// How far over a place what stops its light is, on the average of `radius` texels around; 0 where
+// nothing does.
+fn height_over(sheet: u32, look: Glance, radius: f32, phase: u32) -> f32 {
+    let middle = stopper(sheet, vec2i(floor(look.centre + 0.5)), in_cone(look, 0.0));
+    var sum = middle.x * middle.y;
+    var weight = middle.x;
+    for (var turn = select(phase, 0u, phase > 3u); turn < select(phase + 1u, 4u, phase > 3u); turn++) {
+        for (var tap = 0u; tap < 8u; tap++) {
+            let offset = in_disc(turn, tap) * radius;
+            let found = stopper(sheet, vec2i(floor(look.centre + 0.5 + offset)), in_cone(look, length(offset)));
+            sum += found.x * found.y;
+            weight += found.x;
+        }
+    }
+    if (weight <= 0.0) { return 0.0; }
+    return max(look.depth - sum / weight, 0.0);
+}
+
+// How much of the light comes through a filter of `radius` texels.
+fn left_of(sheet: u32, look: Glance, radius: f32, phase: u32) -> f32 {
+    let first = select(phase, 0u, phase > 3u);
+    let end = select(phase + 1u, 4u, phase > 3u);
+    var blocked = 0.0;
+    for (var turn = first; turn < end; turn++) {
+        for (var tap = 0u; tap < 8u; tap++) {
+            let offset = in_disc(turn, tap) * radius;
+            blocked += stopped(sheet, look.centre + offset, (in_cone(look, length(offset)) - sheets[sheet].low) / sheets[sheet].range);
+        }
+    }
+    return 1.0 - blocked / (8.0 * f32(end - first));
+}
+
+// How far to trust a map at a point: 1 inside, falling to 0 where a filter would go over its border.
+fn trust(sheet: u32, point: vec3f, border: f32) -> f32 {
+    let at = sheets[sheet].view_projection * vec4f(point, 1.0);
+    let size = f32(sheets[sheet].size);
+    let inside = (1.0 - max(abs(at.x), abs(at.y))) * 0.5 * size;
+    return clamp((inside - border) / (size / 16.0), 0.0, 1.0);
+}
+
+// How much of a sun with a width reaches a point: what stops its light within the cone to its disc makes
+// a soft edge as wide as it is far away.
+fn wide_reaching(lamp: u32, point: vec3f, normal: vec3f, to_light: vec3f, phase: u32) -> f32 {
+    let first = lamps[lamp].first;
+    let last = first + lamps[lamp].count - 1u;
+    let tangent = lamps[lamp].radius;
+    // The widest edge that something above can make here.
+    let widest = tangent * (dot(sheets[last].depth_row, vec4f(point, 1.0)) - lamps[lamp].top);
+    if (widest <= 0.0) { return 1.0; }
+    var searched = first;
+    while (searched < last && !(widest <= WIDE_REACH * sheets[searched].texel && trust(searched, point, WIDE_REACH + 2.0) > 0.0)) { searched++; }
+    let around = glance_at(searched, lamp, point, normal, to_light);
+    var height = 0.0;
+    if (around.there) {
+        height = height_over(searched, around, clamp(widest / sheets[searched].texel, 1.0, select(WIDE_REACH, WIDE_MOST, searched == last)), phase);
+    }
+    let edge = tangent * height;
+    var lit = 0.0;
+    var left = 1.0;
+    for (var sheet = first; sheet <= last; sheet++) {
+        let radius = edge / sheets[sheet].texel;
+        var share = left;
+        if (sheet < last) { share = left * trust(sheet, point, WIDE_REACH + 2.0) * clamp((WIDE_REACH - radius) / (WIDE_REACH / 4.0), 0.0, 1.0); }
+        if (share > 0.0) {
+            let look = glance_at(sheet, lamp, point, normal, to_light);
+            var through = 1.0;
+            if (look.there) { through = left_of(sheet, look, clamp(radius, look.least, select(WIDE_REACH, WIDE_MOST, sheet == last)), phase); }
+            lit += share * through;
+            left -= share;
+        }
+        if (left <= 1e-4) { break; }
+    }
+    return lit;
+}
+
 // How much of a sun reaches a point: by the finest of its maps, blended into the next one towards
 // the border.
 fn sun_reaching(lamp: u32, point: vec3f, surface_normal: vec3f, to_light: vec3f, phase: u32) -> f32 {
     let count = lamps[lamp].count;
     if (count == 0u) { return 1.0; }
     let normal = select(surface_normal, -surface_normal, dot(surface_normal, to_light) < 0.0);
+    if (lamps[lamp].radius > 0.0) { return wide_reaching(lamp, point, normal, to_light, phase); }
     var lit = 0.0;
     var left = 1.0;
     for (var index = 0u; index < count; index++) {
         let sheet = lamps[lamp].first + index;
         var share = left;
         if (index + 1u < count) {
-            let at = sheets[sheet].view_projection * vec4f(point, 1.0);
-            let size = f32(sheets[sheet].size);
-            let inside = (1.0 - max(abs(at.x), abs(at.y))) * 0.5 * size;
-            share = left * clamp((inside - BORDER) / (size / 16.0), 0.0, 1.0);
+            share = left * trust(sheet, point, BORDER);
         }
         if (share > 0.0) {
             lit += share * reaching(sheet, lamp, point, normal, to_light, phase);
@@ -184,7 +323,8 @@ fn lighted(flat: Flat, position: vec3f, own_normal: vec3f, shadow_normal: vec3f,
         let light = incident(lamp, position);
         let to_light = light.toward;
         let cosine = max(dot(normal, to_light), 0.0);
-        let lambert = select(0.0, matt(lamp, normal, to_light, light.squared), metallic < 1.0);
+        var lambert = select(0.0, matt(lamp, normal, to_light, light.squared), metallic < 1.0);
+        if (flat.through > 0.0) { lambert = mix(lambert, matt(lamp, -normal, to_light, light.squared), flat.through); }
         if (cosine <= 0.0 && lambert <= 0.0) { continue; }
         var reflected = vec3f(0.0);
         if (metallic < 1.0) {

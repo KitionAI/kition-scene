@@ -63,8 +63,13 @@ const STRIP: [Vec2; 8] = [
 ];
 const SQUARE: [[Vec2; 8]; 4] = [STRIP, rotate(STRIP), rotate(rotate(STRIP)), rotate(rotate(rotate(STRIP)))];
 
+/// Places in a disc: all of them, or the quarter that one of a pixel's samples takes.
+pub(super) fn disc(phase: Option<usize>) -> &'static [Vec2] {
+    phase.and_then(|quarter| DISC.get(quarter)).map_or(DISC.as_flattened(), |part| part.as_slice())
+}
+
 #[derive(Clone, Copy)]
-struct Receiver<'a> {
+pub(super) struct Receiver<'a> {
     face: &'a Face,
     centre: Vec2,
     depth: f32,
@@ -202,16 +207,7 @@ impl Face {
     }
 
     pub(super) fn sun_disc(&self, position: Vec2, reference: f32, spread: f32, phase: Option<usize>) -> f32 {
-        let receiver = Receiver {
-            face: self,
-            partial: self.coverage.has_layers(),
-            centre: position - Vec2::splat(0.5),
-            depth: reference,
-            reference,
-            gradient: Vec2::ZERO,
-            axes: None,
-        };
-        1.0 - receiver.mean(spread, phase)
+        1.0 - Receiver::flat(self, position - Vec2::splat(0.5), reference).mean(spread, phase)
     }
 
     pub(super) fn penumbra(&self, position: Vec2, normal: Vec3, depth: f32, map: &super::ShadowMap, phase: Option<usize>) -> f32 {
@@ -252,11 +248,17 @@ impl Face {
     }
 }
 
-impl Receiver<'_> {
+impl<'a> Receiver<'a> {
+    /// What faces the light, at `centre` (in texels, from the middle of the first): what is nearer
+    /// than `reference` stops its light.
+    pub(super) fn flat(face: &'a Face, centre: Vec2, reference: f32) -> Self {
+        Self { face, partial: face.coverage.has_layers(), centre, depth: reference, reference, gradient: Vec2::ZERO, axes: None }
+    }
+
     /// Share of light blocked at one texel and depth of the blocking layer
     /// relative to the receiver plane at that texel.
     #[inline]
-    fn blocker(&self, x: i32, y: i32) -> (f32, f32) {
+    pub(super) fn blocker(&self, x: i32, y: i32) -> (f32, f32) {
         let size = self.face.size as i32;
         if x < 0 || y < 0 || x >= size || y >= size {
             return (0.0, 0.0);
@@ -308,7 +310,7 @@ impl Receiver<'_> {
     }
 
     #[inline]
-    fn filtered(&self, position: Vec2) -> f32 {
+    pub(super) fn filtered(&self, position: Vec2) -> f32 {
         let corner = position.floor();
         let t = position - corner;
         let (x, y) = (corner.x as i32, corner.y as i32);

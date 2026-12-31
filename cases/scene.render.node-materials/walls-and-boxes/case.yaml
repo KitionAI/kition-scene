@@ -1,0 +1,16 @@
+format: 1
+id: scene.render.node-materials/walls-and-boxes
+feature: scene.render.node-materials
+intent: >-
+  Bricks lie where reference values put them, a picture laid on an object from all sides shows as much
+  of each side as they say and reads the right way round, and one of everything around is looked up by
+  direction.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/shader/tests/walls_and_boxes.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-shader, test: walls_and_boxes }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

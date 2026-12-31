@@ -19,10 +19,11 @@ use serde_json::Value;
 
 use crate::classic::{self, ClassicCells};
 use crate::closure::{Closure, Lobe, Phase, Principled, VolumeLobe};
+use crate::hair::{self, Hair};
 use crate::noise::{Domain, Fractal, noise_texture};
-use crate::textures::{self, Extension, Interpolation, Picture, Pictures, Wave};
+use crate::textures::{self, Extension, Interpolation, Picture, Pictures, Projection, Wave};
 use crate::voronoi::{self, Dims, Found, Metric};
-use crate::{Frame, Point, Space};
+use crate::{Frame, Own, Point, RayKind, Space};
 pub use wgsl::{NODES, Shader};
 
 /// The light a surface sends towards the viewer, its own included: what the renderer around a
@@ -94,6 +95,14 @@ enum Turn {
     Normal,
 }
 
+/// What says how much light the inside of a hair absorbs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pigment {
+    Color,
+    Melanin,
+    Absorption,
+}
+
 /// A node with its settings parsed.
 #[derive(Debug, Clone)]
 enum Op {
@@ -106,6 +115,7 @@ enum Op {
         clamp_result: bool,
     },
     Invert,
+    HueSaturation,
     Math {
         op: fn(f32, f32, f32) -> f32,
         name: String,
@@ -130,8 +140,16 @@ enum Op {
     TextureCoordinate,
     /// A named value of the mesh, by its place in the program's list.
     Attribute(usize),
+    /// A value of the object, or of the instance, as a whole, by its place in the program's list.
+    Own(usize),
+    /// The object's location, its colour and its random number, the last two by their places there.
+    ObjectData {
+        color: usize,
+        random: usize,
+    },
     GeometryInfo,
     CameraData,
+    LightPath,
     VectorTransform {
         turn: Turn,
         from: Frame,
@@ -146,6 +164,14 @@ enum Op {
     Translucent,
     Subsurface,
     Sheen,
+    /// A hair, whose inside absorbs by one of its colours; `random` is where a strand's own number is
+    /// read (among the attributes) when nothing else gives one.
+    Hair {
+        by: Pigment,
+        random: Option<usize>,
+    },
+    /// What a strand has of its own, read among the attributes.
+    Strand(usize),
     Transparent,
     Emission,
     VolumeAbsorption,
@@ -166,6 +192,7 @@ enum Op {
         /// The colour is that of what is there of the picture: something reads it without the Alpha
         /// output that says how much that is.
         weighted: bool,
+        projection: Projection,
     },
     Noise {
         dims: String,
@@ -186,6 +213,7 @@ enum Op {
         kind: String,
     },
     Checker,
+    Brick,
     Wave {
         kind: String,
         bands: String,
@@ -257,6 +285,8 @@ pub struct Program {
     volume_varying: bool,
     /// The names of the attributes its nodes read, each once.
     attributes: Vec<String>,
+    /// What its nodes read of the object as a whole, each once.
+    own: Vec<Own>,
 }
 
 fn json_val(value: &Value, kind: SocketType) -> Val {
@@ -322,6 +352,7 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
             Op::MixColor { blend: Blend::parse(&setting("blendType")), clamp_factor: flag("clampFactor"), clamp_result: flag("clampResult") }
         }
         "invert" => Op::Invert,
+        "hueSaturation" => Op::HueSaturation,
         "math" => Op::Math { op: math_op(&setting("operation")), name: setting("operation"), clamp: flag("useClamp") },
         "vectorMath" => Op::VectorMath { op: vector_math_op(&setting("operation")), name: setting("operation") },
         "separateXyz" => Op::SeparateXyz,
@@ -336,6 +367,7 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
         "textureCoordinate" => Op::TextureCoordinate,
         "geometryInfo" => Op::GeometryInfo,
         "cameraData" => Op::CameraData,
+        "lightPath" => Op::LightPath,
         "vectorTransform" => Op::VectorTransform {
             turn: match setting("transformType").as_str() {
                 "point" => Turn::Point,
@@ -366,7 +398,13 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
             let srgb = setting("colorSpace") != "nonColor";
             let picture = textures::shown(node).and_then(|(hash, srgb)| pictures.get(scene, hash, srgb));
             let interpolation = Interpolation::parse(&setting("interpolation"));
-            Op::Image { picture, extension: Extension::parse(&setting("extension")), interpolation, weighted: srgb }
+            Op::Image {
+                picture,
+                extension: Extension::parse(&setting("extension")),
+                interpolation,
+                weighted: srgb,
+                projection: Projection::parse(&setting("projection")),
+            }
         }
         "noiseTexture" => Op::Noise {
             dims: setting("noiseDimensions"),
@@ -384,6 +422,7 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
         },
         "gradientTexture" => Op::Gradient { kind: setting("gradientType") },
         "checkerTexture" => Op::Checker,
+        "brickTexture" => Op::Brick,
         "waveTexture" => Op::Wave {
             kind: setting("waveType"),
             bands: setting("bandsDirection"),
@@ -407,14 +446,27 @@ fn op_of(scene: &Scene, node: &Node, kind: &NodeKind, pictures: &mut Pictures) -
 
 /// Nodes that read the point themselves (beyond their inputs).
 fn reads_point(op: &Op) -> bool {
-    let shape = matches!(op, Op::TextureCoordinate | Op::Attribute(_) | Op::GeometryInfo | Op::Fresnel | Op::Bump { .. } | Op::NormalMap { .. });
-    shape || matches!(op, Op::CameraData | Op::VectorTransform { turn: Turn::Point, .. } | Op::ShaderToRgb)
+    let shape =
+        matches!(op, Op::TextureCoordinate | Op::Attribute(_) | Op::Own(_) | Op::GeometryInfo | Op::Fresnel | Op::Bump { .. } | Op::NormalMap { .. });
+    shape
+        || matches!(
+            op,
+            Op::Strand(_)
+                | Op::Hair { random: Some(_), .. }
+                | Op::LightPath
+                | Op::CameraData
+                | Op::ObjectData { .. }
+                | Op::VectorTransform { turn: Turn::Point, .. }
+                | Op::ShaderToRgb
+                // Which sides of the box show there is the surface's to say.
+                | Op::Image { projection: Projection::Box, .. }
+        )
 }
 
 /// Nodes that make surfaces: their Normal inputs follow the point without making the surface's
 /// values vary.
 fn makes_surface(op: &Op) -> bool {
-    matches!(op, Op::Principled | Op::Diffuse | Op::Glossy | Op::Glass | Op::Translucent | Op::Subsurface | Op::Sheen)
+    matches!(op, Op::Principled | Op::Diffuse | Op::Glossy | Op::Glass | Op::Translucent | Op::Subsurface | Op::Sheen | Op::Hair { .. })
 }
 
 impl crate::Brush {
@@ -502,6 +554,7 @@ impl Program {
             volume_steps: Vec::new(),
             volume_varying: false,
             attributes: Vec::new(),
+            own: Vec::new(),
         };
         // The last Material Output is the one that counts.
         let output = group.nodes.iter().rev().find(|node| node.kind == "materialOutput");
@@ -549,6 +602,19 @@ impl Program {
             Some(base_of.get(&from)? + index)
         };
         let mut attributes: Vec<String> = Vec::new();
+        let mut read_place = |wanted: &str| {
+            attributes.iter().position(|known| known == wanted).unwrap_or_else(|| {
+                attributes.push(wanted.to_owned());
+                attributes.len() - 1
+            })
+        };
+        let mut own: Vec<Own> = Vec::new();
+        let mut own_place = |wanted: Own| {
+            own.iter().position(|known| *known == wanted).unwrap_or_else(|| {
+                own.push(wanted);
+                own.len() - 1
+            })
+        };
         let mut steps = Vec::new();
         // What tells a step from others with the same inputs.
         let mut names: Vec<String> = Vec::new();
@@ -556,12 +622,23 @@ impl Program {
         for id in &order {
             let Some(node) = group.node(*id) else { continue };
             let Some(kind) = node_tree::node_kind(&node.kind) else { continue };
-            let op = if node.kind == "attribute" {
-                let name = node.values.get("Name").and_then(Value::as_str).unwrap_or_default();
-                Op::Attribute(attributes.iter().position(|known| known == name).unwrap_or_else(|| {
-                    attributes.push(name.to_owned());
-                    attributes.len() - 1
-                }))
+            let op = if node.kind == "objectData" {
+                Op::ObjectData { color: own_place(Own::Color), random: own_place(Own::Random) }
+            } else if node.kind == "attribute" && node_tree::setting(node, kind, "attributeType") == "instancer" {
+                Op::Own(own_place(Own::Named(node.values.get("Name").and_then(Value::as_str).unwrap_or_default().to_owned())))
+            } else if node.kind == "attribute" {
+                Op::Attribute(read_place(node.values.get("Name").and_then(Value::as_str).unwrap_or_default()))
+            } else if node.kind == "hairInfo" {
+                Op::Strand(read_place(hair::STRAND))
+            } else if node.kind == "principledHairBsdf" {
+                let by = match node_tree::setting(node, kind, "parametrization") {
+                    "absorption" => Pigment::Absorption,
+                    "melanin" => Pigment::Melanin,
+                    _ => Pigment::Color,
+                };
+                // Without a link the number is the strand's own.
+                let random = (!incoming.contains_key(&(node.id, "Random"))).then(|| read_place(hair::STRAND));
+                Op::Hair { by, random }
             } else if node_tree::in_tree(&node.kind, Tree::Shader) {
                 op_of(scene, node, kind, pictures)
             } else {
@@ -586,7 +663,9 @@ impl Program {
                             json_val(value, socket.kind)
                         });
                     }
-                    match socket.implicit {
+                    // A picture of everything around is looked up by where a point is.
+                    let around = matches!(op, Op::Image { projection: Projection::Globe, .. });
+                    match if around && socket.implicit.is_some() { Some(Implicit::Position) } else { socket.implicit } {
                         Some(implicit) => {
                             varying |= !(implicit == Implicit::Normal && makes_surface(&op));
                             Src::Implicit(implicit)
@@ -631,7 +710,7 @@ impl Program {
         let (surface, volume) = (input("Surface"), input("Volume"));
         let (varying, volume_varying) = (varies(&surface), varies(&volume));
         let program =
-            Self { steps, slots, surface, surface_steps: Vec::new(), varying, volume, volume_steps: Vec::new(), volume_varying, attributes };
+            Self { steps, slots, surface, surface_steps: Vec::new(), varying, volume, volume_steps: Vec::new(), volume_varying, attributes, own };
         (program, names, colours)
     }
 
@@ -664,6 +743,7 @@ impl Program {
             volume_steps: Vec::new(),
             volume_varying: false,
             attributes: self.attributes.clone(),
+            own: self.own.clone(),
         };
         sheet.trimmed()
     }
@@ -695,6 +775,11 @@ impl Program {
         self.steps.iter().any(|step| matches!(step.op, Op::Transparent) || matches!(step.op, Op::Principled) && step.input(4) != Some(1.0))
     }
 
+    /// Whether its nodes ask which ray sees a point.
+    pub fn reads_ray(&self) -> bool {
+        self.steps.iter().any(|step| matches!(step.op, Op::LightPath))
+    }
+
     /// Whether the surface may be glass somewhere.
     pub fn refracts(&self) -> bool {
         self.steps.iter().any(|step| matches!(step.op, Op::Glass) || matches!(step.op, Op::Principled) && step.input(14) != Some(0.0))
@@ -723,6 +808,11 @@ impl Program {
     /// The names of the attributes its nodes read, in the order [`crate::Reading`] gives their values.
     pub fn attributes(&self) -> &[String] {
         &self.attributes
+    }
+
+    /// What its nodes read of the object as a whole, in the order [`crate::Reading`] gives the values.
+    pub fn own(&self) -> &[Own] {
+        &self.own
     }
 
     /// Whether something links into the Material Output's Volume.
@@ -859,6 +949,14 @@ impl Program {
                 let color = c(0).to_array();
                 outputs.push(Val::C(Vec4::from(compositor_color::invert(color, f(1), f(2) > 0.5, f(3) > 0.5))));
             }
+            Op::HueSaturation => {
+                let color = c(0);
+                let [hue, saturation, value] = compositor_color::rgb_to_hsv(color.truncate().to_array());
+                // Of a surface's colour nothing is more than fully saturated.
+                let turned = [(hue + f(1) - 0.5).rem_euclid(1.0), (saturation * f(2)).clamp(0.0, 1.0), value * f(3)];
+                let turned = Vec3::from(compositor_color::hsv_to_rgb(turned));
+                outputs.push(Val::C(color.truncate().lerp(turned, f(4)).max(Vec3::ZERO).extend(color.w)));
+            }
             Op::VectorMath { op, .. } => {
                 let out = op(v(0), v(1), v(2), f(3));
                 outputs.push(Val::V(out));
@@ -891,6 +989,26 @@ impl Program {
                 let rgb = value.truncate();
                 outputs.extend([Val::C(value), Val::V(rgb), Val::F(rgb.element_sum() / 3.0), Val::F(value.w)]);
             }
+            Op::Strand(index) => {
+                let value = point.reading.value(*index);
+                outputs.extend([
+                    Val::F(f32::from(u8::from(value.w > 0.0))),
+                    Val::F(value.x),
+                    Val::F(value.y),
+                    Val::F(2.0 * value.w),
+                    Val::F(value.z),
+                ]);
+            }
+            Op::Own(index) => {
+                let value = point.reading.own.get(*index).copied().unwrap_or(Vec4::ZERO);
+                let rgb = value.truncate();
+                outputs.extend([Val::C(value), Val::V(rgb), Val::F(rgb.element_sum() / 3.0), Val::F(value.w)]);
+            }
+            Op::ObjectData { color, random } => {
+                let own = |index: &usize| point.reading.own.get(*index).copied().unwrap_or(Vec4::ONE);
+                let location = space.turn_point(Frame::Object, Frame::World, Vec3::ZERO);
+                outputs.extend([Val::V(location), Val::C(own(color)), Val::F(own(color).w), Val::F(own(random).x)]);
+            }
             Op::GeometryInfo => outputs.extend([
                 Val::V(point.position),
                 Val::V(point.normal),
@@ -899,6 +1017,15 @@ impl Program {
                 Val::V(point.incoming),
                 Val::F(f32::from(point.backfacing)),
             ]),
+            Op::LightPath => {
+                let ray = point.ray;
+                let is = |holds: bool| Val::F(f32::from(u8::from(holds)));
+                let kinds = [RayKind::Camera, RayKind::Shadow, RayKind::Diffuse, RayKind::Glossy];
+                outputs.extend(kinds.map(|kind| is(ray.kind == kind)));
+                let bounced = matches!(ray.kind, RayKind::Diffuse | RayKind::Glossy);
+                let length = if ray.kind == RayKind::Camera && ray.length <= 0.0 { space.view(point.position).length() } else { ray.length };
+                outputs.extend([is(bounced && !ray.through), is(ray.through), Val::F(length), Val::F(ray.depth as f32)]);
+            }
             Op::CameraData => {
                 let seen = space.view(point.position);
                 outputs.extend([Val::V(seen.normalize_or_zero()), Val::F(seen.z.abs()), Val::F(seen.length())]);
@@ -1001,6 +1128,30 @@ impl Program {
                 let lobe = Lobe::Sheen { color: c(0).truncate(), roughness: f(1).clamp(0.0, 1.0), normal: unit(2) };
                 outputs.push(push(closures, Closure::lobe(lobe)));
             }
+            Op::Hair { by, random } => {
+                let random = random.map_or_else(|| f(12), |index| point.reading.value(index).z);
+                let rough = hair::varied(random, f(11));
+                let radial = (f(6) * rough).clamp(0.0, 1.0);
+                let absorption = match by {
+                    Pigment::Absorption => v(4).max(Vec3::ZERO),
+                    Pigment::Color => hair::absorption_of(c(0).truncate(), radial),
+                    Pigment::Melanin => {
+                        let melanin = hair::absorption_of_melanin(f(1) * hair::varied(random, f(10)), f(2));
+                        melanin + hair::absorption_of(c(3).truncate(), radial)
+                    }
+                };
+                let along = point.tangent.truncate().normalize_or(point.normal.any_orthonormal_vector());
+                let hair = Hair {
+                    absorption,
+                    roughness: (f(5) * rough).clamp(0.0, 1.0),
+                    radial,
+                    coat: f(7).clamp(0.0, 1.0),
+                    ior: f(8).max(1.0),
+                    tilt: f(9),
+                    along,
+                };
+                outputs.push(push(closures, Closure::lobe(Lobe::Hair(hair))));
+            }
             Op::Transparent => outputs.push(push(closures, Closure { transparent: c(0).truncate(), ..Closure::default() })),
             Op::Emission => outputs.push(push(closures, Closure { emission: c(0).truncate() * f(1), ..Closure::default() })),
             // Volumes, per metre and unit density: absorption
@@ -1058,9 +1209,19 @@ impl Program {
                 let clear = 1.0 - f(0).clamp(0.0, 1.0);
                 outputs.push(push(closures, Closure { transparent: Vec3::splat(clear), ..Closure::default() }));
             }
-            Op::Image { picture, extension, interpolation, weighted } => {
-                let uv = v(0).truncate();
-                let color = picture.as_ref().map_or(Vec4::new(1.0, 0.0, 1.0, 1.0), |picture| picture.sample(uv, *extension, *interpolation));
+            Op::Image { picture, extension, interpolation, weighted, projection } => {
+                let look = |picture: &Arc<Picture>| {
+                    let at = |place| picture.sample(place, *extension, *interpolation);
+                    match projection {
+                        Projection::Flat => at(v(0).truncate()),
+                        Projection::Globe => at(textures::on_globe(v(0), picture.size()[1])),
+                        Projection::Box => {
+                            let sides = textures::on_box(v(0), space.object_normal(point.normal), f(2));
+                            sides.into_iter().filter(|(_, share)| *share > 0.0).map(|(place, share)| at(place) * share).sum()
+                        }
+                    }
+                };
+                let color = picture.as_ref().map_or(Vec4::new(1.0, 0.0, 1.0, 1.0), look);
                 let part = if *weighted { color.w } else { 1.0 };
                 outputs.push(Val::C((color.truncate() * part).extend(1.0)));
                 outputs.push(Val::F(color.w));
@@ -1108,6 +1269,15 @@ impl Program {
                 let first = textures::checker(v(0) * f(3));
                 outputs.push(Val::C(if first { c(1) } else { c(2) }));
                 outputs.push(Val::F(f32::from(first)));
+            }
+            Op::Brick => {
+                let rows = |index: usize| f(index).round().clamp(0.0, 99.0) as i32;
+                let wall =
+                    textures::Wall { width: f(8), height: f(9), mortar: f(5), smooth: f(6), offset: (rows(11), f(10)), squash: (rows(13), f(12)) };
+                let (tint, mortar) = wall.at(v(0) * f(4));
+                let brick = c(1).lerp(c(2), (tint + f(7)).clamp(0.0, 1.0));
+                outputs.push(Val::C(brick.lerp(c(3), mortar)));
+                outputs.push(Val::F(mortar));
             }
             Op::Wave { kind, bands, rings, profile, classic } => {
                 let wave =
@@ -1411,8 +1581,12 @@ mod tests {
             };
         }
         let mut point = Point::at(Vec3::new(0.5, 1.0, 0.0), Vec3::Z);
-        point.reading =
-            crate::Reading { corners: &corners, weights: Vec2::new(0.25, 0.5), across: crate::Reading::slopes(Vec3::X * 2.0, Vec3::Y * 2.0) };
+        point.reading = crate::Reading {
+            corners: &corners,
+            own: &[],
+            weights: Vec2::new(0.25, 0.5),
+            across: crate::Reading::slopes(Vec3::X * 2.0, Vec3::Y * 2.0),
+        };
         let closure = program.eval(&point, &Space::identity());
         let Some((_, Lobe::Diffuse { normal, color, .. })) = closure.lobes.first() else { panic!() };
         assert!((*color - Vec3::new(0.25, 0.25, 0.5)).length() < 1e-6, "{color}");

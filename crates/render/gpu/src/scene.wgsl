@@ -70,6 +70,11 @@ struct Record {
     sheet: u32,
     // Whether light that comes back from what is close shows on it.
     receives: u32,
+    // Where the values begin that it has as a whole.
+    own: u32,
+    spare_a: u32,
+    spare_b: u32,
+    spare_c: u32,
 }
 
 // A sun's shadow map: what it sees, as depths from 0, the nearest, to 1, nothing.
@@ -110,6 +115,8 @@ fn attribute_of(p: Point, index: u32) -> vec4f {
     let a = color(first);
     return a + (color(first + 4u) - a) * p.shares.x + (color(first + 8u) - a) * p.shares.y;
 }
+
+fn own_of(p: Point, index: u32) -> vec4f { return color(records[p.record].own + 4u * index); }
 
 fn vertex_place(record: u32, vertex: u32) -> vec3f { return vector(records[record].positions + 3u * vertex); }
 

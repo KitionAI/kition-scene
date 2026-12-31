@@ -6,14 +6,13 @@
 //! every count and index.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use kition_kit::session::BlobSource;
 use kition_scene_model::corner_normals::CornerNormals;
 use kition_scene_model::glam::{Vec2, Vec3, Vec4};
 use kition_scene_model::parallel;
 use kition_scene_model::uv_sets::{MAX_UV_SETS, UvSet};
-use kition_scene_model::{Mesh, SceneError};
+use kition_scene_model::{Mesh, SceneError, SharedMesh};
 use serde::{Deserialize, Serialize};
 
 use crate::geometry::Manifest;
@@ -327,19 +326,20 @@ pub fn decode(bytes: &[u8]) -> Result<Mesh, SceneError> {
     Ok(mesh)
 }
 
-/// Decoded meshes by blob hash, so reading a KDM state again decodes only meshes that changed.
+/// Decoded meshes by blob hash, so reading a KDM state again decodes only meshes that changed, and
+/// objects with the same mesh share it.
 #[derive(Debug, Clone, Default)]
-pub struct MeshCache(HashMap<String, Arc<Mesh>>);
+pub struct MeshCache(HashMap<String, SharedMesh>);
 
 impl MeshCache {
     /// The mesh whose bytes hash to `hash`, decoded once: `bytes` are asked for only when it is not
     /// decoded yet, and `None` when they are not all here.
-    pub fn get(&mut self, hash: &str, bytes: impl FnOnce() -> Option<Vec<u8>>) -> Option<Result<Arc<Mesh>, SceneError>> {
+    pub fn get(&mut self, hash: &str, bytes: impl FnOnce() -> Option<Vec<u8>>) -> Option<Result<SharedMesh, SceneError>> {
         if let Some(mesh) = self.0.get(hash) {
             return Some(Ok(mesh.clone()));
         }
         let mesh = match decode(&bytes()?) {
-            Ok(mesh) => Arc::new(mesh),
+            Ok(mesh) => SharedMesh::from(mesh),
             Err(error) => return Some(Err(error)),
         };
         self.0.insert(hash.to_owned(), mesh.clone());
@@ -355,7 +355,7 @@ impl MeshCache {
             .filter(|manifest| !self.0.contains_key(&manifest.key) && named.insert(&manifest.key))
             .filter_map(|manifest| Some((manifest, manifest.held(blobs)?)))
             .collect();
-        let decoded = parallel::map(&missing, 1, |(manifest, parts)| decode(&manifest.join(parts)?).ok().map(Arc::new));
+        let decoded = parallel::map(&missing, 1, |(manifest, parts)| decode(&manifest.join(parts)?).ok().map(SharedMesh::from));
         for ((manifest, _), mesh) in missing.iter().zip(decoded) {
             if let Some(mesh) = mesh {
                 self.0.insert(manifest.key.clone(), mesh);

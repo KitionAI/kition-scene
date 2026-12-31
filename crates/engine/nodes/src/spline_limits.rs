@@ -1,5 +1,8 @@
 //! Bounds for the additional spline types and finite output checks for their consumers.
 
+use std::collections::HashSet;
+use std::sync::Arc;
+
 use crate::curves::CurveType;
 use crate::field::Scalar;
 use crate::geometry::{Attributes, Geometry};
@@ -8,9 +11,18 @@ fn additional(kind: CurveType) -> bool {
     matches!(kind, CurveType::CatmullRom | CurveType::Nurbs)
 }
 
+/// The geometries met so far: what is instanced is looked at once, however often it stands.
+type Met = HashSet<*const Geometry>;
+
 pub(crate) fn contains_new_splines(geometry: &Geometry) -> bool {
-    geometry.curves.as_ref().is_some_and(|curves| curves.kinds.iter().copied().any(additional))
-        || geometry.instances.as_ref().is_some_and(|instances| instances.items.iter().any(|item| contains_new_splines(&item.geometry)))
+    fn within(geometry: &Geometry, met: &mut Met) -> bool {
+        geometry.curves.as_ref().is_some_and(|curves| curves.kinds.iter().copied().any(additional))
+            || geometry
+                .instances
+                .as_ref()
+                .is_some_and(|instances| instances.items.iter().any(|item| met.insert(Arc::as_ptr(&item.geometry)) && within(&item.geometry, met)))
+    }
+    within(geometry, &mut Met::new())
 }
 
 fn attributes_finite(attributes: &Attributes) -> bool {
@@ -26,6 +38,10 @@ fn attributes_finite(attributes: &Attributes) -> bool {
 /// A linear check of produced geometry. The tighter coordinate bound applies only to the
 /// new spline types; converted meshes, points and other curves must remain finite.
 pub(crate) fn validate(geometry: &Geometry) -> Result<(), String> {
+    validate_unmet(geometry, &mut Met::new())
+}
+
+fn validate_unmet(geometry: &Geometry, met: &mut Met) -> Result<(), String> {
     let nonfinite = || "the spline operation produced non-finite geometry".to_string();
     if let Some(mesh) = &geometry.mesh
         && (!mesh.mesh.positions.iter().all(|point| point.is_finite()) || !attributes_finite(&mesh.attributes))
@@ -74,7 +90,9 @@ pub(crate) fn validate(geometry: &Geometry) -> Result<(), String> {
             if !instance.transform.is_finite() {
                 return Err(nonfinite());
             }
-            validate(&instance.geometry)?;
+            if met.insert(Arc::as_ptr(&instance.geometry)) {
+                validate_unmet(&instance.geometry, met)?;
+            }
         }
     }
     Ok(())

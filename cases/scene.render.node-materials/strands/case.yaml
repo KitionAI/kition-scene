@@ -1,0 +1,15 @@
+format: 1
+id: scene.render.node-materials/strands
+feature: scene.render.node-materials
+intent: >-
+  In fast renders strands cover and shade what rods as thick do, also in a scene that has nothing
+  else.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/render/raster/tests/strands.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-raster, test: strands }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

@@ -1,0 +1,14 @@
+format: 1
+id: scene.render.traced-materials/hair
+feature: scene.render.traced-materials
+intent: >-
+  A strand of hair looks as a rod as thick does, and a tuft in many places as a tuft in each.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/render/trace/tests/strands.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-trace, test: strands }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

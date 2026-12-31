@@ -56,3 +56,49 @@ fn a_big_hierarchy_finds_what_is_nearest_and_is_the_same_on_any_number_of_thread
     }
     assert!(struck > 50, "only {struck} rays struck something");
 }
+
+#[test]
+fn small_hierarchies_and_an_empty_one_find_what_is_there() {
+    // Four boxes are tested at once and four triangles: the counts around those leave places empty.
+    for count in [0, 1, 2, 3, 4, 5, 7, 8, 9, 16, 17, 31, 64, 65, 200] {
+        let triangles: Vec<Triangle> = strewn(count);
+        let tree = Bvh::build(triangles.clone());
+        assert_eq!((tree.is_empty(), tree.bounds().is_none()), (count == 0, count == 0));
+        let mut leaves: Vec<u32> = tree.leaves().map(|(_, index)| index).collect();
+        leaves.sort_unstable();
+        assert_eq!(leaves, (0..count as u32).collect::<Vec<u32>>(), "each triangle is kept once");
+        let mut struck = 0;
+        for ray in 0..400u32 {
+            // Half of the rays go to a triangle, the others anywhere.
+            let origin = Vec3::new(-5.0, (ray % 20) as f32 * 2.0, (ray / 20) as f32 * 2.0);
+            let aim = triangles.get(ray as usize % count.max(1)).filter(|_| ray % 2 == 0);
+            let spot = aim.map_or(Vec3::new(40.0, 20.0, 5.0), |triangle| triangle.a + (triangle.edge1 + triangle.edge2) / 3.0);
+            let direction = (spot - origin).normalize();
+            let hits =
+                || triangles.iter().filter_map(|triangle| triangle.intersect(origin, direction, 0.0, f32::INFINITY)).map(|(distance, ..)| distance);
+            let nearest = hits().reduce(f32::min);
+            let found = tree.intersect(origin, direction, 0.0, f32::INFINITY, false);
+            assert_eq!(found.map(|hit| hit.distance), nearest, "{count} triangles, ray {ray}");
+            assert_eq!(tree.intersect(origin, direction, 0.0, f32::INFINITY, true).is_some(), nearest.is_some());
+            struck += usize::from(nearest.is_some());
+        }
+        assert!(count == 0 || struck > 100, "only {struck} rays struck something among {count}");
+    }
+}
+
+#[test]
+fn a_ray_that_goes_nowhere_meets_nothing() {
+    let tree = Bvh::build(strewn(300));
+    let place = Vec3::new(-5.0, 20.0, 5.0);
+    for (origin, direction) in [
+        (Vec3::NAN, Vec3::X),
+        (place, Vec3::NAN),
+        (place, Vec3::new(1.0, f32::NAN, 0.0)),
+        (place.with_y(f32::INFINITY), Vec3::X),
+        (place, Vec3::INFINITY),
+    ] {
+        for any in [false, true] {
+            assert!(tree.intersect(origin, direction, 0.0, f32::INFINITY, any).is_none(), "{origin} {direction}");
+        }
+    }
+}

@@ -10,7 +10,7 @@ export type LeftOutPart =
   | { kind: 'maps'; map: string; items: string[]; more: number }
   | { kind: 'materials' | 'wires' | 'wiresBesideFaces' | 'facesAndWires'; items: { object: string; shown: string | null; others: (string | null)[]; more: number }[]; more: number }
   | { kind: 'points'; items: { object: string; count: number }[]; more: number }
-  | { kind: 'animation' | 'extensions'; items: string[]; more: number }
+  | { kind: 'animation' | 'groups' | 'extensions'; items: string[]; more: number }
 
 type Translate = (key: string, values?: Record<string, string | number>) => string
 

@@ -18,6 +18,7 @@ use kition_kit::KitCommand;
 use kition_kit::tools::{PointerAction, ToolOverlay, ToolPointer, ToolResponse};
 use kition_scene_model::particles::{self, Cache, GroomBrush, GroomDab, HairDynamics, Kind, ParticleSystem, View, hair};
 use kition_scene_model::{Id, ObjectData, Scene};
+use kition_scene_model::{placements, strands};
 use kition_scene_raster::Projector;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -907,9 +908,43 @@ pub fn cancel(doc: &mut SceneDocument) -> bool {
     true
 }
 
+/// How many faces a viewport shows of what is instanced.
+const MOST_INSTANCED: usize = 1_000_000;
+
+/// How a picture has what Geometry Nodes instance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Instanced {
+    /// As a part of its object's mesh, like any other modifier's work.
+    Within,
+    /// Laid out as meshes, with some of it left out when there is very much. The object named here
+    /// shows its own mesh instead: someone edits it.
+    LaidOut(Option<Id>),
+    /// Each mesh once, with its places.
+    Placed,
+}
+
+/// `scene` for a picture: its particles as meshes for one from `view`, and its instances as
+/// `instanced` says. `None` when it has neither; remembers which object each added one belongs to,
+/// for picking.
+fn shown(doc: &SceneDocument, scene: &Scene, view: View, instanced: Instanced) -> Option<Scene> {
+    let with_particles = realized(doc, scene, view);
+    let (most, except) = match instanced {
+        Instanced::Within => return with_particles,
+        Instanced::LaidOut(edited) => (Some(MOST_INSTANCED), edited),
+        Instanced::Placed => (None, None),
+    };
+    let Some(placed) = placements::realize(with_particles.as_ref().unwrap_or(scene), most, except) else { return with_particles };
+    let mut derived = doc.particles.borrow_mut();
+    if with_particles.is_none() {
+        derived.owners.clear();
+    }
+    derived.owners.extend(placed.owners);
+    Some(placed.scene)
+}
+
 /// `scene` with its particles as meshes for a picture from `view`, or `None` when it has no
 /// particle systems; remembers which emitter each added object is, for picking.
-pub fn realized(doc: &SceneDocument, scene: &Scene, view: View) -> Option<Scene> {
+fn realized(doc: &SceneDocument, scene: &Scene, view: View) -> Option<Scene> {
     if !particles::any(scene) {
         return None;
     }
@@ -936,21 +971,33 @@ pub fn camera_view(scene: &Scene) -> View {
     View { eye, ..View::default() }
 }
 
-/// The scene the viewport draws: with particles for the current view.
+/// The scene the viewport draws: with particles and strands for the current view, and with
+/// instances.
 pub fn viewport_scene(doc: &SceneDocument) -> Option<Scene> {
-    realized(doc, &doc.scene, viewport_view(&projector(doc)))
+    let view = viewport_view(&projector(doc));
+    let edited = edited(doc);
+    let shown = shown(doc, &doc.scene, view, Instanced::LaidOut(edited));
+    strands::laid_out(shown.as_ref().unwrap_or(&doc.scene), view, MOST_INSTANCED, edited).or(shown)
+}
+
+/// The object whose own mesh the viewport shows, because someone edits, sculpts or paints it.
+fn edited(doc: &SceneDocument) -> Option<Id> {
+    match doc.session.mode {
+        crate::Mode::Edit(object) => Some(object),
+        crate::Mode::Object => doc.session.sculpt.as_ref().map(|session| session.object).or_else(|| Some(doc.session.paint.as_ref()?.object)),
+    }
 }
 
 /// `scene` (the document's at some frame) as a camera render sees it.
 pub fn render_scene(doc: &SceneDocument, scene: Scene) -> Scene {
     let view = camera_view(&scene);
-    realized(doc, &scene, view).unwrap_or(scene)
+    shown(doc, &scene, view, Instanced::Placed).unwrap_or(scene)
 }
 
 /// `doc`'s scene as exports write it (hair baked to ribbons across their roots' normals), with
 /// `only` widened to the particles of the objects it names.
 pub fn export_scene(doc: &SceneDocument, only: Option<Vec<Id>>) -> (Scene, Option<Vec<Id>>) {
-    match realized(doc, &doc.scene, View::default()) {
+    match shown(doc, &doc.scene, View::default(), Instanced::Within) {
         Some(scene) => {
             let owners = doc.particles.borrow().owners.clone();
             let only = only.map(|mut ids| {

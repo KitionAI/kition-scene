@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-mirror-modifier-data
+feature: scene.modifier.basics
+intent: >-
+  A Mirror modifier gives the same posed shape before and after it is applied.
+  Each reflected vertex takes the original's weights, mask and attribute values
+  and the reflected shape offset. Keep loose edges and isolated vertices. Join only partners
+  within the merge threshold, including on overlapping panels. Keep the winding,
+  corner normals and both texture layouts of the reflected faces.
+  Apply two mirrors together, undo, redo and reopen the saved mesh.
+layer: gate
+dimension: data-safety
+source: { kind: synthetic, from: "crates/engine/model/tests/mirror_data.rs, bindings/wasm/tests/edit_keeps_data.rs", license: Apache-2.0 }
+input: []
+steps:
+  - cargo-test: { package: kition-scene-model, test: mirror_data, filter: mirror_ }
+  - cargo-test: { package: kition-scene-kit, test: edit_keeps_data, filter: mirror_modifiers_ }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-31"
+timeout_s: 300

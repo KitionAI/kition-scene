@@ -878,6 +878,48 @@ fn panel_edit_bevel_keeps_a_weighted_guide_through_history_and_reopen() {
 }
 
 #[test]
+fn mirror_modifiers_keep_the_posed_shape_and_guides_through_history_and_reopen() {
+    let mut doc = new_doc();
+    run(
+        &mut doc,
+        "mesh.setGeometry",
+        json!({
+            "object":"Cube","positions":[[0,0,0],[1,0,0],[0,1,0],[2,3,0],[0,0,1]],
+            "faces":[[0,1,2]],"faceUvs":[[[0,0],[1,0],[0,1]]]
+        }),
+    );
+    run(&mut doc, "vertexGroup.assign", json!({"object":"Cube","name":"Guide","vertices":[1,3],"weight":0.75}));
+    run(&mut doc, "shapeKey.add", json!({"object":"Cube","name":"Reach","offsets":[[0,0,0],[1,0,0],[0,2,0],[1,2,3],[0,0,1]]}));
+    run(&mut doc, "shapeKey.set", json!({"object":"Cube","name":"Reach","value":0.5}));
+    run(&mut doc, "modifier.add", json!({"object":"Cube","kind":"mirror"}));
+    run(&mut doc, "modifier.add", json!({"object":"Cube","kind":"mirror","axes":{"x":false,"y":true,"z":false}}));
+    let before = mesh(&doc, "Cube").clone();
+    let preview = |doc: &SceneDocument| doc.scene().object_named("Cube").unwrap().evaluated_mesh(doc.scene()).unwrap();
+    let live = preview(&doc);
+    run(&mut doc, "modifier.apply", json!({"object":"Cube","index":1}));
+    let after = mesh(&doc, "Cube").clone();
+    assert!(doc.scene().object_named("Cube").unwrap().modifiers.is_empty());
+    assert_eq!(after.positions.len(), 10);
+    assert_eq!((after.faces.len(), after.uvs.len()), (4, 4));
+    for x in [-1.0, 1.0] {
+        for y in [-1.0, 1.0] {
+            let guide = after.positions.iter().position(|&p| p == Vec3::new(x * 2.0, y * 3.0, 0.0)).unwrap();
+            assert_eq!(group(&after, "Guide")[guide], 0.75);
+            assert_eq!(key(&after, "Reach")[guide], Vec3::new(x, y * 2.0, 3.0));
+        }
+    }
+    assert_eq!(preview(&doc).positions, live.positions);
+    run(&mut doc, "edit.undo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &before);
+    assert_eq!(doc.scene().object_named("Cube").unwrap().modifiers.len(), 2);
+    run(&mut doc, "edit.redo", json!({}));
+    assert_eq!(mesh(&doc, "Cube"), &after);
+    let saved = reopened(&mut doc);
+    assert_eq!(mesh(&saved, "Cube"), &after);
+    assert_eq!(preview(&saved).positions, live.positions);
+}
+
+#[test]
 fn panel_edit_spin_only_sweeps_the_chosen_uv_layer_and_its_group() {
     for angle in [90, -360] {
         let mut doc = new_doc();

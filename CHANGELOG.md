@@ -4,6 +4,8 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+## 0.2.2027010100
+
 - A glTF object or joint can stay in place while it grows or turns, then jump at its key. Reading
   and writing a clip now keeps the steps of each transform separate, even when a mesh changes shape.
 - Pictures of blossom on trees, grass on a hill and other things that a node group puts in many places need

@@ -4,6 +4,10 @@ Changes to Kition Scene, newest first. A version is the `version` in `kit.json`.
 
 ## Unreleased
 
+## 0.2.2027010117
+
+- Changes since 0.2.2027010100.
+
 ## 0.2.2027010100
 
 - A glTF object or joint can stay in place while it grows or turns, then jump at its key. Reading

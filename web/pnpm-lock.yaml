@@ -11,8 +11,8 @@ importers:
   .:
     dependencies:
       '@kition/base':
-        specifier: 0.2.2027010100
-        version: 0.2.2027010100(@kition/tessera@0.2.2026123015(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.2.2027010117
+        version: 0.2.2027010117(@kition/tessera@0.2.2026123015(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@kition/tessera':
         specifier: 0.2.2026123015
         version: 0.2.2026123015(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -59,8 +59,8 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@kition/base@0.2.2027010100':
-    resolution: {integrity: sha512-ag3BO/ut9u4IWNj5sg+0KUcNfPJr27z0v6eZ+3JVdbwuNzl/ja+2QIHLHGLL1PWQHjTFzLI7TKzc7huujHo4nQ==}
+  '@kition/base@0.2.2027010117':
+    resolution: {integrity: sha512-Lp+spOUnlZFZ/JSmhpFhrZmDUei0IJbwitr1Vwj0UQABS0mOz88lVGHsBnsY7gqOhJD5LO320OXBrPhnw+yaTg==}
     peerDependencies:
       '@kition/tessera': ^0.2.0
       react: '>=19'
@@ -1379,7 +1379,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@kition/base@0.2.2027010100(@kition/tessera@0.2.2026123015(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@kition/base@0.2.2027010117(@kition/tessera@0.2.2026123015(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     optionalDependencies:
       '@kition/tessera': 0.2.2026123015(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react: 19.3.1

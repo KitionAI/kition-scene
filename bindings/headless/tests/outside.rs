@@ -900,13 +900,13 @@ async fn c8f8_receipts_in_space() {
     let (details, _) = f.inspect().await;
     let names = typed_ids_by_name(&details);
     let all: Vec<String> = (0..200).map(|n| names[&format!("C{n}")].clone()).collect();
-    // Every cube stands at its spot: each placed 1 m up, in one run.
-    let steps: Vec<Value> = all
+    // Every cube stands at its spot: each placed 1 m up, in one batch (a run takes at most 50 steps).
+    let moves: Vec<Value> = all
         .iter()
         .enumerate()
-        .map(|(n, id)| json!({ "command": "object.transform", "params": { "ids": [id], "location": [spot(n)[0], spot(n)[1], 1.0] } }))
+        .map(|(n, id)| json!({ "op": "set", "target": id, "field": "location", "value": [spot(n)[0], spot(n)[1], 1.0] }))
         .collect();
-    let ran = f.ok("run", json!({ "steps": steps })).await;
+    let ran = f.batch_ok(json!({ "ops": moves })).await;
     show("move 200 objects by one offset", &ran["changes"]);
     f.shutdown().await;
     let f = Fixture::with(50, CallOptions::default());

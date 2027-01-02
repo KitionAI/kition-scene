@@ -108,13 +108,11 @@ async fn two_hundred_equal_offsets_have_one_complete_footprint() {
     let (details, _) = f.inspect().await;
     let ids = typed_ids_by_name(&details);
     let all: Vec<String> = (0..200).map(|i| ids[&format!("C{i}")].clone()).collect();
-    // Every cube stands at its spot: each placed one metre up, in one write.
-    let steps: Vec<serde_json::Value> = all
-        .iter()
-        .enumerate()
-        .map(|(i, id)| json!({"command":"object.transform","params":{"ids":[id],"location":[spot(i)[0], spot(i)[1], 1.0]}}))
-        .collect();
-    let ran = f.ok("run", json!({"steps":steps})).await;
+    // Every cube stands at its spot: each placed one metre up, in one write. It is what
+    // `object.transform` writes, one op a cube: a run takes at most 50 steps, a batch 200 ops.
+    let moves: Vec<serde_json::Value> =
+        all.iter().enumerate().map(|(i, id)| json!({"op":"set","target":id,"field":"location","value":[spot(i)[0], spot(i)[1], 1.0]})).collect();
+    let ran = f.batch_ok(json!({"ops":moves})).await;
     let changes = &ran["changes"];
     let footprint = &changes["footprint"][0];
     assert_eq!(footprint["ids"].as_array().unwrap().len(), 200, "{changes}");
